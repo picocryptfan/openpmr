@@ -33,8 +33,8 @@ Rules for the order: what a feature builds on comes first; every release is test
 4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted.
 5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore.
 6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
-7. Display driver for the fitted panel, with UHSDR's screens on it.
-8. Keys, encoder and power button.
+7. Display driver for the fitted panel, with UHSDR's screens on it. The panel is known: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
+8. Keys, encoder and power button. Traced so far: six direct key pins and four expander input bits; key names, the encoder and the power button are still open (`docs/reports/board-io.md`).
 9. A scripted SWD runner: flash, verify, read state, restore, one call per test row.
 
 ## 0.2 receives

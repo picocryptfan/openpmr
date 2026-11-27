@@ -29,11 +29,12 @@ Outside decisions read to: 27 Nov 2026
 
 My last message: about 23:07 UTC 27 Nov 2026, "ran out of usage" (the 5-hour limit, resets 22:40 UTC, 18:40 Halifax). Before it, 19:25 UTC: the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
 
-- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`). Both repositories private and pushed.
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) and `board-io` (`9f3b976`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
 - Chips (`docs/reports/board-chips.md`): BK4819 on SPI2, eight PCA9555-class expanders on a soft I2C bus (PH7/PH8, likely band, filter and PA switching), SPI NOR, an accelerometer. Unknown: the SPI4 device (24-bit words, probably a PLL), the codecs, the display bus. Clocks: 16 MHz HSE, SYSCLK 400 MHz. PC13 holds power; battery on PA6.
-- Running again since 23:08 UTC after the usage limit (stopped about 19:56, no work lost): `board-io` (`docs/briefs/board-io.md`, roadmap 7 and 8 groundwork: display, keys, encoder, power button), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/board-io`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
-- Next, no device, back to back: the expander bit map (band, filter, PA, TX/RX) and the SPI4 device; SWD runner (9, written now, run later); calibration format (12); TX bound table (20). Device items (4, 5) wait on Waiting on me 1.
+- Board I/O (`docs/reports/board-io.md`): display ST7789V on SPI2 (select PD7, D/C PI8, backlight PD2, reset on expander 0 bit 5), 320x240. Six direct key pins and four expander key bits, not yet named; encoder and power button not traced.
+- Running: `rf-switch` (`docs/briefs/rf-switch.md`, roadmap 10 and 20 groundwork: expander bits, filter edges, RF path, SPI4 device, TX/RX sequence), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/rf-switch`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
+- Next, no device, back to back: the TX bound table (20) from rf-switch's filter edges; key names (8); SWD runner (9, written now, run later); calibration format (12); display driver (7). Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
 ## Waiting on me
@@ -65,12 +66,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `board-io` agent.
+None. Lives only in this session: the `rf-switch` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 27 Nov 2026 19:55 and 23:08-23:20 UTC, board-io (Opus high): 59 requests, 4.7M cache reads, 54k out, 0.96M price-weighted, ended at 134k context (`usage.py`). Stopped once by the 5-hour limit, resumed after the reset.
 - 27 Nov 2026 19:37-19:51 UTC, board-chips (Opus high): 48 requests, 3.7M cache reads, 70k out, 0.97M price-weighted, ended at 141k context (`usage.py`). One network drop, resumed.
 - 27 Nov 2026 18:58-19:21 UTC, pin-map (Opus high): 44 requests, 4.1M cache reads, 107k out, 1.14M price-weighted, ended at 160k context (`usage.py`). unicorn installed for it, unused, removed.
 - 27 Nov 2026 18:37-18:50 UTC, bsp-flash (Opus high): 36 requests, 1.9M cache reads, 43k out, 0.50M price-weighted (`usage.py`).
