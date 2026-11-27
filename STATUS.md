@@ -18,6 +18,7 @@ At the end of a session: rewrite "Pick up here", update the queue and Waiting on
 
 Lessons every session needs (one line each; add, don't remove):
 
+- Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
 Last pull request merged: none
@@ -26,24 +27,24 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Nov 2026)
 
-My last message: about 17:50 UTC 27 Nov 2026 (13:50 Halifax), "read the handoff and go".
+My last message: about 18:24 UTC 27 Nov 2026 (14:24 Halifax), "ok how about having the tx lock and region locks in the settings for people to turn on themselves?" (answered yes: Decisions in force).
 
-- State: handoff step 1 done. Upstream UHSDR 2.12.2 builds clean for OVI40 H7 with GCC 16.2 (`docs/reports/2026-11-27-uhsdr-h7-baseline.md`). Branch `bringup-h7` here; `uhsdr/` branch `pmr171` = upstream `dcbebe5f`, no own commits yet.
-- Running: job `cat-glue` (`docs/briefs/cat-glue.md`), worker agent (pmr171-dev loads from the next session), Opus high. If its report never lands: check `git -C uhsdr log pmr171` and the brief's Done when, and restart from its last commit.
-- Next: 1. Merge `cat-glue`. 2. Relink the firmware for `0x08020000` behind the stock bootloader (BSP job). 3. Pin map from the stock image and SWD reads. 4. Display driver. 5. RF control (band filters, PA), with TX gated by what the hardware covers.
-- Open: the TX default for public builds (Waiting on me 3).
+- State: handoff steps 1 and 2 done, merged to `master` at `31195a1`. Checks on the merge: firmware self-tests pass; upstream H7 build at the baseline (5 and 40 warnings); `firmware-pmr171` links, 0 errors. `uhsdr/` branch `pmr171` at `b5cfb621`, two commits on upstream `dcbebe5f`. Reports: `docs/reports/2026-11-27-uhsdr-h7-baseline.md`, `docs/reports/cat-glue.md`. No remote; bundles in `~/Work/backups/`.
+- Running: job `bsp-flash` (`docs/briefs/bsp-flash.md`), pmr171-dev, Opus high, branch `bsp-flash` here and `pmr171` in `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commit.
+- Next: 1. Merge `bsp-flash`. 2. Pin map: a read-only SWD dump of the GPIO and peripheral registers with the stock firmware running (Waiting on me 3); fallback, static analysis of the stock image. 3. Display driver. 4. RF control: TX bounded by what the filters and PA cover, plus the opt-in TX and region lock settings. 5. First boot on the radio, with a tested restore from the stock backup.
+- Open: does the stock bootloader check the app (CRC, header) before jumping to `0x08020000`? Find out before the first boot.
 
 ## Waiting on me
 
-1. Create two empty private GitHub repositories (no README, licence or `.gitignore`): `pmr171-open-source` and `pmr171-uhsdr`. github.com → + → New repository → name → Private → Create. Then tell me; I'll add the remotes and hand you the push commands. Default: work stays local, backed up by a bundle at the end of each session.
+1. Create two empty private GitHub repositories (no README, licence or `.gitignore`): `pmr171-open-source` and `pmr171-uhsdr`. github.com → + → New repository → name → Private → Create. Then tell me; I'll add the remotes and hand you the push commands. Default: work stays local, backed up by bundles in `~/Work/backups/` at the end of each session.
 2. Where this project ranks in `PRIORITIES.md`. Default: rank 3, one agent at a time.
-3. TX default. Recommendation: no region or model lock in the code, TX gated only by what the filters and PA cover; for any public build, decide before release whether out-of-band TX is on out of the box or one setting away. Default: on by default for builds on this radio (the handoff's goal); no public release without asking.
-4. Device hours for SWD runs (reads only, no flash writes without asking). Default: none until you name them.
-5. A `/usage` reading. Default: one agent at a time.
+3. A read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6`; I read the GPIO and peripheral registers, no flash writes, no halt. Say OK and the hours it may run. Default: no device run.
+4. A `/usage` reading. Default: one agent at a time.
 
 ## Decisions in force
 
-- 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood.
+- 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
+- 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
 - 27 Nov 2026, session: the UHSDR fork is its own repository (`uhsdr/`, branch `pmr171`); the fork's Makefile points at this repo's `firmware/` modules instead of copying them.
 
 ## Parked
@@ -56,8 +57,10 @@ GPS and compass: confirm they're fitted before writing drivers. DMR once the voc
 
 ## Routines and reminders
 
-None. Lives only in this session: the `cat-glue` agent.
+None. Lives only in this session: the `bsp-flash` agent.
 
 ## Usage
 
-Limits unknown (27 Nov 2026 17:53 UTC): no `/usage` reading yet.
+Limits unknown (27 Nov 2026): no `/usage` reading yet.
+
+- 27 Nov 2026 18:00-18:12 UTC, cat-glue: 46 requests, 2.9M cache reads, 45k out, 0.64M price-weighted (`usage.py`).
