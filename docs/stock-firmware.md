@@ -174,7 +174,7 @@ Not in the manual but in the strings: see Gaps and the report.
 4. Scanning: does stock have memory or band scan at all? The manual says nothing.
 5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work?
 6. Network: the manual calls the port "reserved" while V3.7.7 needs it; the "Code" mode is not defined; the WaveLink cloud dependency is the opposite of our aims. Is there a LAN-only path?
-7. Bootloader image check: only the file name and 8 GB limit are known. Does it check a CRC, a header or a version before jumping to the app?
+7. Bootloader image check: only the file name and 8 GB limit are known. Does it check a CRC, a header or a version before jumping to the app? Answered by static reading of the V3.7.6 bootloader (`docs/reports/pin-map.md`): no. Before jumping to `0x08020000` it checks only that the app's first word, the initial stack pointer, lies in `0x24000000`-`0x24100000` (check at `0x0800268c`, called from `0x08002b3c` and again inside the jump at `0x08002af4`). No CRC, length, header or magic word over the app, and the CRC unit is never touched. A RAM word at `0x38000000` holding `0x99` sends it to the chip's ROM bootloader (`0x1FF09800`, at `0x080031a4`); a USB update file is refused above `0x1E0000` bytes (`0x08002a80`).
 8. Calibration screens: where are they, and what keys open them?
 9. V3.7.7 change list does not exist in the sources.
 10. "OUT-BAND-EN" wording differs between the manual (locks band data) and the Nov 2025 notes (on by default): confirm sense on hardware.

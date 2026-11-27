@@ -13,7 +13,7 @@ Reproduce (the image stays local):
 
 `pinmap.py` finds `HAL_GPIO_Init`, `HAL_GPIO_WritePin` and the like by their structure, follows constants into every call and every store to the GPIO and RCC registers, and finds (port, pin) tables. `check.py` runs it on the UHSDR OVI40 H7 build, where the pins are known: 84 of the 85 pins `UHSDR_UI_ovi40_config.h` names come out with the right kind of setup (98.8 %). The one miss, `IQ_CLOCK_DIV4_SIG` (PC9), is only written in that build, never set up by a traced call.
 
-In the stock image: 85 `HAL_GPIO_Init` calls (struct form, at `0x08024548`), 81 of them with port and pin known; 97 pins set up; 43 with two anchors, 22 with one, 32 a guess.
+In the stock image: 85 `HAL_GPIO_Init` calls (struct form, at `0x08024548`), 82 of them with port and pin known; 97 pins set up; 43 with two anchors, 22 with one, 32 a guess.
 
 ## How to read the table
 
