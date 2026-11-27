@@ -9,7 +9,8 @@ Runs tools/pinmap on ELF and fails (exit 1) if:
   - PH7 or PH8 (the expander bus) appears at all, even read;
   - a GPIO setup, write or MODER/ODR/BSRR store has a port or pin that cannot be
     resolved, or a full MODER store sets any pin outside the allow-list;
-  - a peripheral clock other than GPIOC, GPIOD, GPIOI and SPI2 is enabled;
+  - an allow-listed select (a PMR171_BOOT_*_SEL pin) is ever written low;
+  - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOG, GPIOI and SPI2 is enabled;
   - the image holds mchfMain or RadioManagement_SwitchTxRx.
 The allow-list is the PMR171_BOOT_*_PORT / _PIN pairs in HEADER (default: the
 fork's drivers/pmr171/pmr171_boot_pins.h).  Run with ~/Work/.venv/bin/python -I.
@@ -25,7 +26,7 @@ import pinmap  # noqa: E402
 
 HEADER = os.path.join(ROOT, "uhsdr", "mchf-eclipse", "drivers", "pmr171", "pmr171_boot_pins.h")
 NEVER = {"PH7", "PH8"}
-CLOCKS = {"GPIOC", "GPIOD", "GPIOI", "SPI2"}
+CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
 
@@ -47,6 +48,8 @@ def check(elf, allow):
         used = [k for k in ("cfg", "set", "reset", "read") if p[k]]
         if name in NEVER and used:
             bad.append("%s (expander bus) appears: %s" % (name, ", ".join(used)))
+        elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
+            bad.append("%s (%s, held high) written low at %s" % (name, allow[name], " ".join(p["reset"][:4])))
         elif name not in allow:
             touched = [k for k in ("cfg", "set", "reset") if p[k]]
             if touched:
