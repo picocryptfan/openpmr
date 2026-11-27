@@ -337,8 +337,15 @@ class Image:
                         self.gfun[f] = "read"
         if init_c:
             n, f, b = max(init_c)
-            struct_abi = any(o.type == A.ARM_OP_MEM and self.rn(i, o.mem.base) == "r1"
-                             for i in b[:20] for o in i.operands)
+            alias, struct_abi = {"r1"}, False
+            for i in b:
+                ops = i.operands
+                if i.id == I.MOV and len(ops) == 2 and ops[1].type == A.ARM_OP_REG and \
+                        self.rn(i, ops[1].reg) in alias:
+                    alias.add(self.rn(i, ops[0].reg))
+                if any(o.type == A.ARM_OP_MEM and self.rn(i, o.mem.base) in alias for o in ops):
+                    struct_abi = True
+                    break
             self.gfun[f] = "init" if struct_abi else "init-args"
         return self.gfun
 
