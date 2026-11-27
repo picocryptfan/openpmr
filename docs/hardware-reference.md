@@ -22,8 +22,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **DMR voice:** no dedicated vocoder chip identified on the main board. Reportedly
   available as a separate add-on module (purchased alongside the radio); which UART it
   uses is not yet identified.
-- **Display:** an `ST7789V`-class SPI TFT most likely fitted; the stock driver also
-  supports `ILI9486` and `RA8875` alternates (same driver family).
+- **Display:** the stock image names `ST7789V SPI`, `ILI9486` and `RA8875` drivers. Its bus
+  is not traced: SPI4 carries a 24-bit-word device instead, and PG3 is a flash select, not
+  the display RS (board-chips).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -32,14 +33,40 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
   charger only) recharges the battery — neither it nor USB powers the radio directly
   without a battery fitted.
+- **Chips** (from the stock image, tool `tools/boardchips/`; report `docs/reports/board-chips.md`):
+
+  | chip | bus | evidence | conf. | marking to look for |
+  |---|---|---|---|---|
+  | Beken BK4819 FM/AM transceiver | SPI2, select PB13 | 24-bit writes (8-bit register, 16-bit value): soft reset 0x8000 to register 0, then the known BK4819 start-up values (register 0x37 0x1D0F, AGC table 0x10-0x14, 0x30 0xC1FE/0xBFF1), frequency in 0x38/0x39 | two | `BK4819` |
+  | 16-bit I2C GPIO expanders, eight (PCA9555 or TCA9555 class) | soft I2C on PH7/PH8 | 16-bit writes to registers 2, 4 and 6 (output, polarity, direction) with a cached copy; eight objects whose start-up data holds addresses 0x40-0x4E; drive the power-on path and most likely band, filter and PA switching | two (type), one (addresses) | `PCA9555`, `TCA9555`, `TCA6416`, `XL9555` |
+  | 25-series SPI NOR flash | SPI2, select PG3 | commands 06, 03, 02, 20 (4 KB erase), 35 (status 2) | two | `W25Q`, `GD25Q` |
+  | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
+  | 3-axis accelerometer (LIS3DH or LSM303 class) | soft I2C, address 0x32 | register 0x20 set to 0x37, 0x23 to 0 | one | `LIS3DH`, `LSM303` |
+  | unknown, most likely a PLL or synthesizer | SPI4, select PB10 | 24-bit words, low bits look like a register address, 10 ms after each; its caller picks values from a frequency table | guess | any `ADF`, `LMX`, `MAX2`, `Si4` part near the RF section |
+  | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
+  | audio codecs on SAI1 and SAI2 | SAI only | no control bus found: no hardware I2C, no codec writes | unknown | `WM8731`, `PCM`, `ES8388`, `CS4` |
+- **Clocks** (stock, `tools/boardchips/boardchips.py`): HSE 16 MHz, bypass (an external oscillator,
+  not a crystal), the same `HSE_VALUE` as OVI40. PLL1 M8 N400 P2 Q2 R2: SYSCLK 400 MHz, HCLK
+  200 MHz, all APB buses 100 MHz, flash latency 3 (OVI40 2). PLL2 M10 N192 P25 Q100 R2: P 12.288
+  MHz for SAI1 and SAI2/3 (256 x 48 kHz). PLL3 M16 N192 P3 Q4 R2: P 64 MHz for SPI1-3 (OVI40 P2,
+  96 MHz), Q 48 MHz for USB, SPI4/5 and USART1/6, R 96 MHz for the ADCs. I2C1-3 APB1, I2C4 HSI.
+  ETH runs from the RMII reference clock (pin PA1), no kernel clock mux. Everything else matches
+  our OVI40 build.
+- **Power** (stock): PC13 is the power hold, set high early in `main` and cleared by the
+  shutdown routine, with two expander outputs switched beside it. Battery voltage is ADC1
+  input 3 on PA6, as UHSDR's supply sense. ADC3 reads inputs 1, 7 (PF8) and 10 (PC0). What the
+  power button does is not traced: the shutdown routine's callers were followed four levels
+  up without reaching a key handler.
 - **Peripheral map** (STM32H743 IRQ/peripheral assignments, from the stock firmware):
 
   | peripheral | use |
   |---|---|
   | SAI1 | voice codec (mic/speaker) |
   | SAI2 (+SAI3) | SDR I/Q stream to/from the RF front end |
-  | SPI2/3/6 | set up by the stock firmware; RF control (PLL/synth, band/BPF/LPF switching, attenuator) is the likely use, not yet traced to chips (`docs/pin-map.md`) |
-  | SPI4 | display panel: PE2 SCK, PE6 MOSI, with PD2 backlight, PD3 reset, PG3 RS (`docs/pin-map.md`) |
+  | SPI2 | shared bus, 8-bit, mode 0, kernel clock / 4: BK4819 (select PB13), SPI NOR flash (PG3), XPT2046 touch, one more device (PD6); chips table below |
+  | SPI3, SPI6 | clocks enabled by the shared SPI setup, but no handle, no transfers: unused |
+  | SPI4 | 8-bit, one data line, kernel clock / 16 (3 MHz): a device written in 24-bit words, select PB10 |
+  | soft I2C | bit-banged on PH7/PH8: eight 16-bit GPIO expanders and an accelerometer |
   | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
   | ETH | wired Ethernet |
