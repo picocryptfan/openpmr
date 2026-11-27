@@ -1,7 +1,7 @@
 # Open-firmware handoff
 
 Written 2026-11-27 for whoever (or whichever session) picks up the firmware build next.
-Read this file plus `docs/open-firmware/hardware-reference.md` — that's the complete
+Living status: `STATUS.md` (this file is the original brief, kept as written). Read this file plus `docs/hardware-reference.md` — that's the complete
 technical brief, no other background needed.
 
 ## Goal
@@ -22,7 +22,7 @@ this work. Ignore them.)
 - `firmware/channel/` — channel memory manager, same state: reconstructed, self-tested.
 - `pmr171/` — host-side Python control library; reference implementation, frames
   byte-identical to the above.
-- `docs/open-firmware/hardware-reference.md` — the complete technical reference: flash
+- `docs/hardware-reference.md` — the complete technical reference: flash
   map, peripheral map, the config-storage mechanism, the exact TX-lock logic to not carry
   forward, what's fitted vs. not fitted on this specific unit.
 - A full backup of the current stock firmware pulled from a real unit via SWD
