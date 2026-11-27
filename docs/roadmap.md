@@ -28,11 +28,11 @@ Rules for the order: what a feature builds on comes first; every release is test
 ## 0.1 boots
 
 1. Done: pin map from the stock image, `docs/pin-map.md`; the TX-side pins wait on an SWD check.
-2. The board's chips: RF transceiver and synthesizer, codec, PA control, display controller, Ethernet PHY. From the stock image's bus traffic and from board photos. Receive hinges on the RF chain.
+2. Done in part: chips from the stock image, `docs/reports/board-chips.md`: BK4819 transceiver on SPI2, eight I2C GPIO expanders, SPI NOR flash, an accelerometer. Still open: the SPI4 device, the codecs, the display controller and the Ethernet PHY, from later jobs and board photos.
 3. Done: the stock bootloader checks only the app's stack pointer before jumping (`docs/stock-firmware.md` gap 7); our image passes.
 4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted.
 5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore.
-6. Clocks and power: the crystal and clock tree, any power-hold line, battery voltage.
+6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
 7. Display driver for the fitted panel, with UHSDR's screens on it.
 8. Keys, encoder and power button.
 9. A scripted SWD runner: flash, verify, read state, restore, one call per test row.
