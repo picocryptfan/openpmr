@@ -29,11 +29,11 @@ Outside decisions read to: 27 Nov 2026
 
 My last message: about 19:25 UTC 27 Nov 2026 (15:25 Halifax), the feature list now in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time." Before it: "provide me with your roadmap", and the radio is unplugged from the ST-Link.
 
-- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (merged `accbeb6`) and the roadmap (merged `2cbd7a2`). Both repositories private and pushed.
-- Pin map: `docs/pin-map.md`, 97 pins from the stock image, 43 with two anchors; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer (`0x24000000`-`0x24100000`) before jumping: our image passes (gap 7).
-- Roadmap: `docs/roadmap.md`, 74 items in releases 0.1 boots to 0.8 extras; the owner asked for the order I think best.
-- Running: `board-chips` (`docs/briefs/board-chips.md`, roadmap items 2 and 6), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/board-chips`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
-- Next, jobs that need no device, back to back: display driver (7) once the panel is known, keys and encoder (8), SWD runner (9, written now, run later), calibration format (12, from the local backup), TX bound table (20). Device items (4, 5) wait on Waiting on me 1.
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`). Both repositories private and pushed.
+- Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
+- Chips (`docs/reports/board-chips.md`): BK4819 on SPI2, eight PCA9555-class expanders on a soft I2C bus (PH7/PH8, likely band, filter and PA switching), SPI NOR, an accelerometer. Unknown: the SPI4 device (24-bit words, probably a PLL), the codecs, the display bus. Clocks: 16 MHz HSE, SYSCLK 400 MHz. PC13 holds power; battery on PA6.
+- Running: `board-io` (`docs/briefs/board-io.md`, roadmap 7 and 8 groundwork: display, keys, encoder, power button), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/board-io`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
+- Next, no device, back to back: the expander bit map (band, filter, PA, TX/RX) and the SPI4 device; SWD runner (9, written now, run later); calibration format (12); TX bound table (20). Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
 ## Waiting on me
@@ -65,12 +65,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `board-chips` agent.
+None. Lives only in this session: the `board-io` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 27 Nov 2026 19:37-19:51 UTC, board-chips (Opus high): 48 requests, 3.7M cache reads, 70k out, 0.97M price-weighted, ended at 141k context (`usage.py`). One network drop, resumed.
 - 27 Nov 2026 18:58-19:21 UTC, pin-map (Opus high): 44 requests, 4.1M cache reads, 107k out, 1.14M price-weighted, ended at 160k context (`usage.py`). unicorn installed for it, unused, removed.
 - 27 Nov 2026 18:37-18:50 UTC, bsp-flash (Opus high): 36 requests, 1.9M cache reads, 43k out, 0.50M price-weighted (`usage.py`).
 - 27 Nov 2026 18:32-18:36 UTC, stock-features (Sonnet): 17 requests, 0.6M cache reads, 18k out, 0.24M price-weighted (`usage.py`).
