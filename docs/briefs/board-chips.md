@@ -1,6 +1,6 @@
 # board-chips: the PMR-171's chips, clock tree and power control, from the stock image
 
-Agent: pmr171-dev, Opus high. Call budget 60, hard: keep the last 10 for the checks and the report. Written 27 Nov 2026 19:40 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 2 and 6 (`docs/roadmap.md`).
+Agent: pmr171-dev, Opus high. Call budget 60, hard: keep the last 10 for the checks and the report. Written 27 Nov 2026 19:25 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 2 and 6 (`docs/roadmap.md`).
 
 ## Why
 
