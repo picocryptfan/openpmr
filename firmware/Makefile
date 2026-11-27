@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# PMR-171 open firmware — reconstruction modules.
+#
+#   make test     build + run the host self-tests
+#   make check    -Wall -Wextra -Werror compile of the portable cores
+#
+# The CAT + channel_manager cores are portable C11 with no hardware deps, so
+# they build with the host compiler for testing and CI.
+
+CC      ?= cc
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Iinclude
+CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c
+
+.PHONY: test check clean
+test: build/test_cat
+	./build/test_cat
+
+check:
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE)
+	@echo "cores compile clean"
+
+build/test_cat: $(CORE) test/test_cat.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build:
+	@mkdir -p build
+
+clean:
+	rm -rf build

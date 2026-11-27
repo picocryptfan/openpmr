@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pmr171"
+version = "0.1.0"
+description = "Open control library for the Guohetec PMR-171 family of SDR transceivers"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "PMR-171 open-firmware project" }]
+keywords = ["hamradio", "cat", "sdr", "pmr-171", "q900", "guohetec"]
+classifiers = [
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Topic :: Communications :: Ham Radio",
+    "Programming Language :: Python :: 3",
+]
+dependencies = []
+
+[project.optional-dependencies]
+serial = ["pyserial>=3.5"]
+ble = ["bleak>=0.21"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+pmr171 = "pmr171.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/OWNER/pmr171-open"   # TODO: set on publish
+
+[tool.setuptools]
+packages = ["pmr171"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

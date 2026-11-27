@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware — memory-channel manager (reconstruction).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ *
+ * Reconstructs `channel_manager.c` (a Guohetec-original TU, no upstream UHSDR
+ * equivalent).  Record layout and the 0x40 / 0x41 wire formats come from the
+ * stock handlers 0x08066574 (write) and 0x0805E830 (read) — see docs/11.
+ *
+ * 1000 channels, index 0..999.  The stock firmware keeps 116-byte records in
+ * RAM and flushes dirty ones to the config flash area; this reconstruction
+ * keeps the same in-RAM record and leaves the flash backing to a callback.
+ */
+#ifndef PMR171_CHANNEL_MANAGER_H
+#define PMR171_CHANNEL_MANAGER_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define CHAN_COUNT       1000
+#define CHAN_NAME_LEN    12
+#define CHAN_RECORD_SIZE 0x74      /* 116 — the stock in-RAM record stride     */
+
+/* In-RAM record.  Offsets kept where the stock firmware places them so a
+ * straight flash image is byte-compatible.
+ *
+ * DMR: when a 0x40 write payload is > 0x10 data bytes, the stock handler
+ * (branch at 0x0806663A) zeroes rec[0x27..0x3A] and memcpys the extra payload
+ * there — i.e. the DMR fields (chType, callId/talkgroup u32 BE, ownId/radio-id
+ * u32, rxCc/txCc, slot, callFormat) start at rec offset 0x27, overlapping the
+ * tail of `name` (so a DMR channel's on-screen name is effectively the first
+ * 7 bytes). Exact sub-layout still TODO — see docs/11. */
+typedef struct {
+    uint8_t  _pre[0x20];                 /* 0x00: reserved                   */
+    char     name[CHAN_NAME_LEN];        /* 0x20: ASCII, NUL padded (FM).     */
+                                         /*   DMR overlays rx[0x27..0x3A]:    */
+                                         /*   chType, callId u32 BE (TG),     */
+                                         /*   ownId u32, rxCc/txCc, slot,     */
+                                         /*   callFormat — see docs/11.       */
+    uint8_t  _pad0[0x3C - 0x2C];
+    uint32_t rx_hz;                      /* 0x3C                              */
+    uint32_t tx_hz;                      /* 0x40                              */
+    uint8_t  _pad1[0x45 - 0x44];
+    uint8_t  rx_mode;                    /* 0x45                              */
+    uint8_t  tx_mode;                    /* 0x46                              */
+    uint8_t  _pad2[0x48 - 0x47];
+    uint32_t flags;                      /* 0x48: bit7 = split; bit0..? dirty */
+    uint8_t  _pad3[0x58 - 0x4C];
+    uint32_t rx_ctcss;                   /* 0x58: CTCSS table index           */
+    uint32_t tx_ctcss;                   /* 0x5C                              */
+    uint8_t  _pad4[0x6F - 0x60];
+    uint8_t  band;                       /* 0x6F: derived from rx_hz          */
+    uint8_t  _pad5[CHAN_RECORD_SIZE - 0x70];
+} chan_record_t;
+
+_Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
+
+#define CHAN_FLAG_SPLIT  0x80u
+
+/* Persistence hook: the firmware supplies real flash read/write here. */
+struct chan_backend {
+    void (*load)(uint16_t idx, chan_record_t *rec);   /* may zero-fill      */
+    void (*store)(uint16_t idx, const chan_record_t *rec);
+    uint8_t (*band_from_hz)(uint32_t hz);
+};
+
+void chan_init(const struct chan_backend *be);
+
+/* CAT 0x41: fill `out24` with the wire record for `idx`.  Returns 0 on OK. */
+int  chan_read_wire(uint16_t idx, uint8_t out24[24]);
+
+/* CAT 0x40: apply a 32-byte write payload (index BE, rxMode, txMode,
+ * rxFreq BE, txFreq BE, rxCTCSS, txCTCSS, name[12]). */
+int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
+
+/* Direct access for the UI. */
+const chan_record_t *chan_get(uint16_t idx);
+
+#endif /* PMR171_CHANNEL_MANAGER_H */

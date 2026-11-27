@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware — memory-channel manager (reconstruction).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ */
+#include "channel_manager.h"
+
+#include <string.h>
+
+static struct chan_backend s_be;
+static chan_record_t       s_cache;          /* single-record cache (stock keeps all in RAM) */
+static uint16_t            s_cache_idx = 0xFFFF;
+
+static uint16_t clamp_idx(uint16_t idx)
+{
+    return idx >= CHAN_COUNT ? CHAN_COUNT - 1 : idx;
+}
+
+static uint32_t rd_be32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void wr_be32(uint8_t *p, uint32_t v)
+{
+    p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
+}
+
+void chan_init(const struct chan_backend *be)
+{
+    s_be = *be;
+    s_cache_idx = 0xFFFF;
+}
+
+static chan_record_t *fetch(uint16_t idx)
+{
+    idx = clamp_idx(idx);
+    if (idx != s_cache_idx) {
+        memset(&s_cache, 0, sizeof(s_cache));
+        if (s_be.load)
+            s_be.load(idx, &s_cache);
+        s_cache_idx = idx;
+    }
+    return &s_cache;
+}
+
+const chan_record_t *chan_get(uint16_t idx)
+{
+    return fetch(idx);
+}
+
+/* CAT 0x41 wire record (24 bytes), layout from handler 0x0805E830:
+ *   [0] rxMode  [1] txMode
+ *   [2..5]  rxFreq BE   [6..9] txFreq BE
+ *   [10] rxCTCSS  [11] txCTCSS
+ *   [12..23] name (12) */
+int chan_read_wire(uint16_t idx, uint8_t out24[24])
+{
+    const chan_record_t *r = fetch(idx);
+    out24[0] = r->rx_mode;
+    out24[1] = r->tx_mode;
+    wr_be32(&out24[2], r->rx_hz);
+    wr_be32(&out24[6], r->tx_hz);
+    out24[10] = (uint8_t)r->rx_ctcss;
+    out24[11] = (uint8_t)r->tx_ctcss;
+    memcpy(&out24[12], r->name, CHAN_NAME_LEN);
+    return 0;
+}
+
+/* CAT 0x40 write payload (>=32 bytes), layout from handler 0x08066574:
+ *   [0..1] index BE   [2] rxMode  [3] txMode
+ *   [4..7] rxFreq BE  [8..11] txFreq BE
+ *   [12] rxCTCSS  [13] txCTCSS   [14..25] name (12) */
+int chan_write_wire(uint16_t idx, const uint8_t p[32])
+{
+    idx = clamp_idx(idx);
+    chan_record_t *r = fetch(idx);
+
+    r->rx_mode = p[2];
+    r->tx_mode = p[3];
+    r->rx_hz   = rd_be32(&p[4]);
+    r->tx_hz   = rd_be32(&p[8]);
+    r->rx_ctcss = p[12];
+    r->tx_ctcss = p[13];
+    memcpy(r->name, &p[14], CHAN_NAME_LEN);
+
+    if (r->rx_hz != r->tx_hz)
+        r->flags |= CHAN_FLAG_SPLIT;
+    else
+        r->flags &= ~CHAN_FLAG_SPLIT;
+    if (s_be.band_from_hz)
+        r->band = s_be.band_from_hz(r->rx_hz);
+
+    if (s_be.store)
+        s_be.store(idx, r);
+    return 0;
+}

@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware — CAT protocol core (portable, no hardware deps).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ *
+ * Reconstructed from reverse engineering of the stock firmware
+ * (dispatcher 0x08068380, CRC 0x080A5B9C, builders 0x080637E0 / 0x0805B0A4)
+ * and cross-checked against Guohetec's own LGPL Hamlib backend and the QRadioBLE
+ * app.  See the project's docs/03, docs/06, docs/10, docs/13, docs/17.
+ *
+ * The stock firmware is a GPLv3 UHSDR derivative; this file is GPLv3 too.
+ */
+#ifndef PMR171_CAT_PROTO_H
+#define PMR171_CAT_PROTO_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+/* ---- wire format -----------------------------------------------------------
+ *   A5 A5 A5 A5 | LEN | CMD | DATA... | CRC_hi CRC_lo
+ *   LEN = len(DATA) + 3          (CMD + DATA + 2 CRC bytes)
+ *   total  = 8 + len(DATA)
+ *   CRC    = CRC-16/CCITT-FALSE over  frame[4 .. 4+LEN-1]  == [LEN,CMD,DATA...]
+ *            transmitted big-endian.
+ *   Spectrum stream frames start 7E 7E 7E 7E and carry raw bytes, no CRC.
+ */
+#define CAT_SYNC0            0xA5u
+#define CAT_SPEC_SYNC0       0x7Eu
+#define CAT_MAX_DATA         252
+#define CAT_MAX_FRAME        (8 + CAT_MAX_DATA)
+#define CAT_MIN_FRAME        8            /* A5x4 + LEN + CMD + CRCx2 */
+
+/* ---- command ids (see docs/10; handlers exist for 0x00..0x69) ------------- */
+enum cat_cmd {
+    CAT_CONNECT        = 0x00,  /* replies as PTT(0)                           */
+    CAT_CONNECT_ALT    = 0x01,  /* replies as PTT(1)                           */
+    CAT_QUERY_STATUSW  = 0x03,
+    CAT_ENABLE         = 0x04,
+    CAT_DISABLE        = 0x05,
+    CAT_PING           = 0x06,
+    CAT_PTT            = 0x07,  /* data[0]: 0 = key down, 1 = key up           */
+    CAT_SET_FREQ       = 0x09,  /* VFOA u32 BE, VFOB u32 BE                    */
+    CAT_SET_MODE       = 0x0A,  /* VFOA mode, VFOB mode                        */
+    CAT_STATUS         = 0x0B,  /* poll -> status struct (docs/13)             */
+    CAT_POWER          = 0x0C,
+    CAT_SPK_VOL        = 0x0D,  CAT_HP_VOL        = 0x0E,
+    CAT_MIC_GAIN       = 0x0F,  CAT_COMPRESSION   = 0x10,
+    CAT_BASS_EQ        = 0x11,  CAT_TREBLE_EQ     = 0x12,
+    CAT_RF_GAIN        = 0x13,  CAT_IF_GAIN       = 0x14,
+    CAT_SQUELCH        = 0x15,  CAT_AGC           = 0x16,
+    CAT_PREAMP         = 0x17,  CAT_FILTER        = 0x18,
+    CAT_NR             = 0x19,  CAT_NB            = 0x1A,
+    CAT_VFO_AB         = 0x1B,  CAT_SPLIT         = 0x1C,
+    CAT_BAND           = 0x1D,  CAT_NR_THRESH     = 0x1E,
+    CAT_NB_THRESH      = 0x1F,  CAT_PEAK_THRESH   = 0x20,
+    CAT_ATU            = 0x21,  CAT_SPAN          = 0x22,
+    CAT_REF_LEVEL      = 0x23,  CAT_SPEC_RATE     = 0x24,
+    CAT_SPEC_MODE      = 0x25,  CAT_CTCSS         = 0x26,
+    CAT_DEVICE_TYPE    = 0x27,  CAT_POWER_LEVEL   = 0x28,
+    CAT_RIT            = 0x29,  CAT_XIT           = 0x2A,
+    CAT_PRE            = 0x2B,  /* app sends it; stock radio has no handler    */
+    CAT_HPOWER         = 0x2C,  CAT_METER         = 0x2D,
+    CAT_PARAM_SYNC     = 0x2E,  CAT_SIDETONE_HZ   = 0x31,
+    CAT_LTIME          = 0x32,  CAT_SPECTRUM_REQ  = 0x39,
+    CAT_CHAN_WRITE     = 0x40,  CAT_CHAN_READ     = 0x41,
+    CAT_CHAN_WRITE_ACK = 0x43,
+    CAT_CMD_MAX        = 0x67   /* dispatcher ignores anything above this      */
+};
+
+enum cat_mode { CAT_M_USB=0, CAT_M_LSB, CAT_M_CWR, CAT_M_CWL, CAT_M_AM,
+                CAT_M_WFM, CAT_M_NFM, CAT_M_DIGI, CAT_M_PKT, CAT_M_DMR };
+
+/* ---- CRC ----------------------------------------------------------------- */
+uint16_t cat_crc16(const uint8_t *buf, size_t len);   /* CCITT-FALSE          */
+
+/* ---- frame build ------------------------------------------------------------
+ * Writes a full frame into out[] (must be >= 8 + data_len).  Returns length.  */
+size_t cat_frame_build(uint8_t *out, uint8_t cmd,
+                       const uint8_t *data, size_t data_len);
+
+/* ---- incremental parser ---------------------------------------------------- */
+typedef struct {
+    uint8_t  buf[CAT_MAX_FRAME + 4];
+    uint16_t len;
+} cat_parser_t;
+
+typedef struct {
+    uint8_t        cmd;          /* command id, or 0x7E for a spectrum frame   */
+    const uint8_t *data;
+    uint8_t        data_len;
+    bool           crc_ok;       /* always true for spectrum frames           */
+} cat_frame_t;
+
+void cat_parser_init(cat_parser_t *p);
+
+/* Feed one received byte.  Returns true and fills *out when a complete frame
+ * has been assembled (out->data points into the parser buffer, valid until the
+ * next call).  CMD 0x09 (SET_FREQ) frames are accepted on length alone — their
+ * payload can contain 0xA5/0x7E — mirroring the stock firmware. */
+bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out);
+
+/* Spectrum payload sizes: V1 hardware = 160 bytes, V2 = 80.  Set once. */
+void cat_parser_set_spectrum_len(cat_parser_t *p, uint8_t n);
+
+#endif /* PMR171_CAT_PROTO_H */
