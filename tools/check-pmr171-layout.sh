@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Check that a firmware ELF fits the PMR-171 flash layout (128 KB sectors):
+# sector 0 stock bootloader, 1-9 the app (0x08020000-0x0813FFFF),
+# 10-13 the config store (0x08140000-0x081BFFFF), 14-15 the unit's calibration.
+# Fails unless every loadable section lies in sectors 1-9, the vector table sits
+# at 0x08020000 (where the stock bootloader jumps) with its reset vector inside
+# the app, and the config store and the flash guard's window (the
+# pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 10-13.
+# Usage: tools/check-pmr171-layout.sh <elf>
+set -u
+elf=${1:?usage: $0 <elf>}
+[ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
+OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
+command -v $OBJDUMP >/dev/null || { echo "layout: $OBJDUMP not found"; exit 2; }
+APP_LO=$((0x08020000)) APP_HI=$((0x08140000)) CFG_LO=$((0x08140000)) CFG_HI=$((0x081C0000))
+fail=0
+bad() { echo "layout FAIL: $*"; fail=1; }
+hex() { printf '0x%08x' "$1"; }
+
+# words <addr> <count>: little-endian 32-bit words from the image at addr
+words() {
+  local a=$1 n=$2
+  $OBJDUMP -s --start-address="$a" --stop-address=$((a + 4 * n)) "$elf" 2>/dev/null |
+    awk '/^ [0-9a-f]+ / { for (i = 2; i <= 5 && $i ~ /^[0-9a-f]+$/; i++) s = s $i } END { print s }' |
+    fold -w8 | head -n "$n" |
+    while read -r w; do [ ${#w} -eq 8 ] && echo $((0x${w:6:2}${w:4:2}${w:2:2}${w:0:2})); done
+}
+
+# 1. every loadable section (by load address) in sectors 1-9
+lowest=$((0xFFFFFFFF)) n=0
+while read -r name size lma; do
+  size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
+  n=$((n + 1)); [ "$lma" -lt "$lowest" ] && lowest=$lma
+  if [ "$lma" -lt $APP_LO ] || [ $((lma + size)) -gt $APP_HI ]; then
+    bad "section $name $(hex $lma)-$(hex $((lma + size - 1))) outside $(hex $APP_LO)-$(hex $((APP_HI - 1)))"
+  fi
+done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
+                                   /LOAD/ && name != "" { print name, size, lma; name = "" }')
+[ "$n" -gt 0 ] || bad "no loadable sections"
+
+# 2. vector table at the app base, reset vector inside the app, VTOR source matches
+[ "$lowest" -eq $APP_LO ] || bad "lowest load address $(hex $lowest), not $(hex $APP_LO)"
+mapfile -t vec < <(words $APP_LO 2)
+if [ "${#vec[@]}" -ne 2 ]; then
+  bad "no vector table at $(hex $APP_LO)"
+else
+  reset=$(( vec[1] & ~1 ))
+  { [ "$reset" -ge $APP_LO ] && [ "$reset" -lt $APP_HI ]; } || bad "reset vector $(hex "${vec[1]}") outside the app"
+fi
+isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
+[ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
+
+# 3. config store and guard window in sectors 10-13
+lay=$($NM -S "$elf" | awk '$4 == "pmr171_flash_layout" { print $1, $2 }')
+if [ -z "$lay" ]; then
+  bad "no pmr171_flash_layout table (built without -DPMR171_BOARD?)"
+else
+  read -r addr sz <<<"$lay"
+  mapfile -t L < <(words $((0x$addr)) 4)
+  if [ $((0x$sz)) -ne 16 ] || [ "${#L[@]}" -ne 4 ]; then
+    bad "pmr171_flash_layout unreadable"
+  else
+    { [ "${L[0]}" -ge $CFG_LO ] && [ "${L[1]}" -le $CFG_HI ] && [ "${L[0]}" -lt "${L[1]}" ]; } ||
+      bad "config store $(hex "${L[0]}")-$(hex $((L[1] - 1))) outside sectors 10-13"
+    { [ "${L[2]}" -eq $CFG_LO ] && [ "${L[3]}" -eq $CFG_HI ]; } ||
+      bad "flash guard window $(hex "${L[2]}")-$(hex $((L[3] - 1))) is not sectors 10-13"
+  fi
+fi
+
+if [ $fail -eq 0 ]; then
+  echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), store $(hex "${L[0]}")-$(hex $((L[1] - 1))), guard $(hex "${L[2]}")-$(hex $((L[3] - 1)))"
+fi
+exit $fail
