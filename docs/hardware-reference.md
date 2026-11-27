@@ -143,8 +143,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   Patterns in hex. Bits 0-1 give the path (0 below 9 MHz, 1 for 9-108 MHz, 2 or 3 above),
   bits 4-7 a filter code (the two tables differ by swapping bits 4/5 and 6/7, a wiring
   change), bits 8-9 the bank. Entries above 108 MHz also set bit 3 (variant A 0-2) or bit
-  13 (above 2). Mode and setting overrides (variant B, `+0x5bd`) pick entries 7, 9, 10 or
-  12 for 74-108, 108-230, 230-330, above 330 and 223-273 MHz; traced in part.
+  13 (above 2). Overrides on variant B, `+0x5bd` and a flag at `0x2405e1ec` replace the
+  entry: 223-273 MHz entry 7; 74-108 and 108-230 MHz entry 9; 230-330 MHz entry 10;
+  above 330 MHz entry 12; with variant A above 1, 218-319 MHz entry 12. Traced in part.
 - **Expander output bits** (functions with one anchor unless noted):
 
   | exp | bits | function | conf. |
