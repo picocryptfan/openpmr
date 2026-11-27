@@ -27,7 +27,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Nov 2026)
 
-My last message: about 19:02 UTC 27 Nov 2026 (15:02 Halifax), "the radio is unplugged from the st-link, what did you need it for?" Answered: nothing needs it now; the pin map comes from the stock image. Before it: the stock manual, repos private, pytest, `CLAUDE.md` from the guides, "usage is good".
+My last message: about 19:07 UTC 27 Nov 2026 (15:07 Halifax), "before we go all over the place. provide me with your roadmap for this project". Answered with `docs/roadmap.md` (branch `roadmap`, Waiting on me 3). Before it: the radio is unplugged from the ST-Link.
 
 - State: handoff steps 1 and 2 done (`master` `31195a1`). Both repositories private on GitHub and pushed: `master` here, `pmr171` (`b5cfb621`, full history) in the fork. `CLAUDE.md` rebuilt from the guides (`5affdeb`). pytest installed: 18 pass in `pmr171/`.
 - Manual: none written for 3.7.7 that I could find. Newest is User Manual V2.1 (Jan 2026, `~/Work/pmr171-re/vendor/`); firmware V3.7.7 (July 2026) and its network remote guide are in `~/Work/pmr171-re/vendor/passion-radio-2026-11-27/`, local only. The stock image on hand reports V3.7.6.
@@ -41,6 +41,9 @@ My last message: about 19:02 UTC 27 Nov 2026 (15:02 Halifax), "the radio is unpl
 
 1. Where this project ranks in `PRIORITIES.md`. Default: rank 3, one agent at a time.
 2. A read-only SWD run (the radio is unplugged from the ST-Link, 27 Nov 2026): radio on its battery running the stock firmware, ST-Link on `P6`; I read the GPIO and peripheral registers, no flash writes, no halt. Say OK and the hours it may run. Default: no device run; the pin map comes from static analysis of the stock image, slower and less certain.
+
+3. The roadmap: `docs/roadmap.md` on branch `roadmap`, releases 0.1 boots, 0.2 receives, 0.3 transmits, 0.4 stock parity, 0.5 improvements, 1.0 public. Say OK or what to move. Default: I work in its order and merge it into `master` at your OK.
+4. Board photos, next time the radio is open: both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips identified from the stock image only (roadmap item 2), slower and less certain.
 
 ## Decisions in force
 
@@ -56,7 +59,7 @@ My last message: about 19:02 UTC 27 Nov 2026 (15:02 Halifax), "the radio is unpl
 
 ## Queue
 
-Stock features with no UHSDR match: 37 rows in `docs/stock-firmware.md` §3, the feature backlog after the board work. Make `uhsdr/` a submodule of this repo once the worktree routine has run a job or two. GPS and compass: confirm they're fitted before writing drivers. DMR once the vocoder module and its UART are found. Ethernet/LwIP, Bluetooth AT glue. Hardware tests over SWD.
+The one numbered list is `docs/roadmap.md` (on branch `roadmap` until the owner's OK). The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
