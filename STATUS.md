@@ -27,23 +27,20 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Nov 2026)
 
-My last message: about 19:07 UTC 27 Nov 2026 (15:07 Halifax), "before we go all over the place. provide me with your roadmap for this project". Answered with `docs/roadmap.md` (branch `roadmap`, Waiting on me 3). Before it: the radio is unplugged from the ST-Link.
+My last message: about 19:25 UTC 27 Nov 2026 (15:25 Halifax), the feature list now in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time." Before it: "provide me with your roadmap", and the radio is unplugged from the ST-Link.
 
-- State: handoff steps 1 and 2 done (`master` `31195a1`). Both repositories private on GitHub and pushed: `master` here, `pmr171` (`b5cfb621`, full history) in the fork. `CLAUDE.md` rebuilt from the guides (`5affdeb`). pytest installed: 18 pass in `pmr171/`.
-- Manual: none written for 3.7.7 that I could find. Newest is User Manual V2.1 (Jan 2026, `~/Work/pmr171-re/vendor/`); firmware V3.7.7 (July 2026) and its network remote guide are in `~/Work/pmr171-re/vendor/passion-radio-2026-11-27/`, local only. The stock image on hand reports V3.7.6.
-- Done: `stock-features` merged at `397ce66`: `docs/stock-firmware.md` (64 settings, 27 with a UHSDR match). The stock image is itself a UHSDR build (`UHSDR-ForQ900-H7-V6-171`).
-- Done: `bsp-flash` merged, `master` `231778c`, fork `pmr171` `7f463a88` (report `docs/reports/bsp-flash.md`). `-DPMR171_BOARD`: app at `0x08020000` in sectors 1-9, config store in 10-11, one guard refuses any erase or write outside 10-13. Checks on the merge: `both` 5 and 40 warnings, fw text 560,132 (baseline); `firmware-pmr171` guard 59/0, layout ok; upstream ELF refused; firmware and pytest pass.
-- Running: `pin-map` (`docs/briefs/pin-map.md`), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/pin-map`, this repo only: pin table from static analysis of the stock image, method checked on our own OVI40 build, TX-side pins marked for an SWD check, gap 7 if calls allow. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
-- Next: 1. Merge `pin-map`. 2. Display. 3. RF control: TX inside the filter and PA bound, opt-in TX and region lock settings. 4. First boot, with a tested restore from the stock backup.
-- Open: does the stock bootloader check the app (CRC, header) before jumping to `0x08020000`? The manual and strings don't say (`docs/stock-firmware.md` §6, gap 7).
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (merged `accbeb6`) and the roadmap (merged `2cbd7a2`). Both repositories private and pushed.
+- Pin map: `docs/pin-map.md`, 97 pins from the stock image, 43 with two anchors; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer (`0x24000000`-`0x24100000`) before jumping: our image passes (gap 7).
+- Roadmap: `docs/roadmap.md`, 74 items in releases 0.1 boots to 0.8 extras; the owner asked for the order I think best.
+- Running: `board-chips` (`docs/briefs/board-chips.md`, roadmap items 2 and 6), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/board-chips`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
+- Next, jobs that need no device, back to back: display driver (7) once the panel is known, keys and encoder (8), SWD runner (9, written now, run later), calibration format (12, from the local backup), TX bound table (20). Device items (4, 5) wait on Waiting on me 1.
+- Open: none.
 
 ## Waiting on me
 
-1. Where this project ranks in `PRIORITIES.md`. Default: rank 3, one agent at a time.
-2. A read-only SWD run (the radio is unplugged from the ST-Link, 27 Nov 2026): radio on its battery running the stock firmware, ST-Link on `P6`; I read the GPIO and peripheral registers, no flash writes, no halt. Say OK and the hours it may run. Default: no device run; the pin map comes from static analysis of the stock image, slower and less certain.
-
-3. The roadmap: `docs/roadmap.md` on branch `roadmap`, releases 0.1 boots, 0.2 receives, 0.3 transmits, 0.4 stock parity, 0.5 improvements, 1.0 public. Say OK or what to move. Default: I work in its order and merge it into `master` at your OK.
-4. Board photos, next time the radio is open: both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips identified from the stock image only (roadmap item 2), slower and less certain.
+1. Device hours and an OK for a read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6` (it's unplugged now). It confirms the TX-side pins (steps in `docs/reports/pin-map.md` § Device steps) and comes before roadmap items 4 and 5, which also need your OK for each flash write. Default: no device run; no-device jobs carry on.
+2. Board photos, next time the radio is open: both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
+3. For release 0.3, not yet: a 50 ohm dummy load rated 20 W or more, and you present for TX tests.
 
 ## Decisions in force
 
@@ -53,22 +50,28 @@ My last message: about 19:07 UTC 27 Nov 2026 (15:07 Halifax), "before we go all 
 - 27 Nov 2026, the user: both repositories private on GitHub ("create the git repos. but private").
 - 27 Nov 2026, session: the UHSDR fork is its own repository (`uhsdr/`, branch `pmr171`); the fork's Makefile points at this repo's `firmware/` modules instead of copying them.
 
+- 27 Nov 2026, the user: "opensource firmware working with tx lock and unlock in the settings page, and a region select." Region select is roadmap item 24.
+- 27 Nov 2026, the user: the feature list in `docs/roadmap.md` § Goals. Encryption and frequency hopping "are features we will keep and improve on"; "i dont want a lecture about legalities" (`CLAUDE.md`).
+- 27 Nov 2026, the user: "add these features to the roadmap ... in the order you think is best." `docs/roadmap.md` is the numbered list, merged.
+- 27 Nov 2026, the user: "for now you work non stop one agent at a time." Jobs run back to back, one agent at a time; this also answers the rank question.
+
 ## Parked
 
 - GPLv3 compliance letters (handoff, 27 Nov 2026).
 
 ## Queue
 
-The one numbered list is `docs/roadmap.md` (on branch `roadmap` until the owner's OK). The 37 stock gaps are its item 23.
+The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `pin-map` agent.
+None. Lives only in this session: the `board-chips` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 27 Nov 2026 18:58-19:21 UTC, pin-map (Opus high): 44 requests, 4.1M cache reads, 107k out, 1.14M price-weighted, ended at 160k context (`usage.py`). unicorn installed for it, unused, removed.
 - 27 Nov 2026 18:37-18:50 UTC, bsp-flash (Opus high): 36 requests, 1.9M cache reads, 43k out, 0.50M price-weighted (`usage.py`).
 - 27 Nov 2026 18:32-18:36 UTC, stock-features (Sonnet): 17 requests, 0.6M cache reads, 18k out, 0.24M price-weighted (`usage.py`).
 - 27 Nov 2026 18:00-18:12 UTC, cat-glue: 46 requests, 2.9M cache reads, 45k out, 0.64M price-weighted (`usage.py`).
