@@ -52,8 +52,7 @@ The start-up code does not clear it; `main` writes every field. After a HardFaul
 - PLL3 runs its 1 MHz input with the medium VCO (the wide one needs 2 MHz in); OVI40 uses wide. The supply set-up copies OVI40's.
 - The documented negative gamma (0xE1) has 13 values, the command takes 14: sent as documented, so the last stays at its reset value.
 - The window for drawing puts x on the column address (0x2A) and y on the row address (0x2B), as MADCTL 0x60 implies; the stock start-up writes columns 0-239, rows 0-319 before its fill, which I kept. If text comes out skewed on the device, swap these.
-- To keep every GPIO store resolvable, the data/command level is set by two small functions instead of one computed write: pinmap's single forward pass took the wrong port register for a store the compiler had placed after a return (a false PD8 write). Worth a look in pinmap at the next review.
-- The 4 build warnings are newlib's `_close`, `_lseek`, `_read`, `_write` stubs (nosys.specs).
+- The 4 build warnings are newlib's `_close`, `_lseek`, `_read`, `_write` stubs. To keep every GPIO store resolvable, the data/command level is set by two small functions instead of one computed write: pinmap's single forward pass took the wrong port register for a store the compiler had placed after a return (a false PD8 write). Worth a look in pinmap at the next review.
 
 ## Owner decision before the device run
 
@@ -67,18 +66,14 @@ The start-up code does not clear it; `main` writes every field. After a HardFaul
 3. Radio on its own battery, probe on P6, no antenna load needed (nothing keys), probe never powering it.
 4. Write `build/uhsdr/fw-i40h7-pmr171-boot.bin` at `0x08020000` only (sectors 1-9); never erase sectors 0, 14 or 15.
 5. Reset, let the stock bootloader jump in; release the power button after about 3 s.
-6. Read `0x20000000`, 10 words: magic, stage 6, counter rising between two reads; fault marker 0.
-7. Look: text on the panel, backlight on, counter changing; power holds with the button released.
-8. Restore the stock image and verify, unless the owner says to keep the test image.
+6. Read `0x20000000`, 10 words: magic, stage 6, counter rising between two reads, fault marker 0; text on the panel, backlight on, power held with the button released.
+7. Restore the stock image and verify, unless the owner says to keep the test image.
 
 ## Checks (on the commits above)
 
 Fork `7e30a9a6`, here `d2e8402`, one run (`build/first-boot/checks-1.log`): `both` bootloader rc 0, 5 warnings, firmware rc 0, 40 warnings (unchanged); `firmware-pmr171` flash guard 59/59, rc 0, 40 warnings, layout ok; `firmware-pmr171-boot` rc 0, 4 warnings, layout ok (no flash writer), pins ok, `[OK]` symbol rule; `make -C firmware check test` clean, all self-tests passed. Negative tests: the pin check fails `build/uhsdr/fw-i40h7.elf` with 143 problems (once on the copied reference, once on the `both` rebuild, which overwrote that copy); that ELF holds both forbidden symbols; `--no-flash-writes` fails `fw-i40h7-pmr171.elf` (`Flash_Program`, `pmr171_flash_layout`).
 
-## Docs now out of date
-
-- `docs/roadmap.md` items 5 and 7 (the boot-test image exists); `STATUS.md` Pick up here. Both are the coordinator's.
-
 ## Next
 
+- Docs now out of date: `docs/roadmap.md` items 5 and 7 (the image exists), `STATUS.md` Pick up here: the coordinator's.
 - Owner: the SPI2 selects decision above; then the SWD runner (roadmap 9) and the first device run.
