@@ -30,8 +30,8 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 
 | pin | why it is on this list | conf. |
 |---|---|---|
-| PB1 | TX/RX switch: OVI40 `TXRX_CNTR`, same setup; set and cleared by the stock function that also drives the LEDs (PB9, PB12), as `RadioManagement_SwitchTxRx` does | two |
-| PA9 | output cleared and set by helpers the PB1 function calls, and set in the key interrupt: a TX-path control (PA enable, bias or key line) | one |
+| PB1 | TX/RX switch: OVI40 `TXRX_CNTR`, same setup; set and cleared by the stock function that also drives the LEDs (PB9, PB12), as `RadioManagement_SwitchTxRx` does; set on key unless the band check picks PA9 (guess: HF TX) | two |
+| PA9 | output cleared and set by helpers the PB1 function calls, and set in the key interrupt: a TX-path control (PA enable, bias or key line); the TX/RX function sets it instead of PB1 when a band check says so (guess: VHF/UHF TX), `docs/hardware-reference.md` § Hardware, TX/RX sequence | one |
 | PA5, PA4 | DAC1 outputs, same as OVI40, where `DAC_CH2` sets the PA bias | two |
 | PF0, PF1, PF2 | three outputs, pulled down, set up together, never written by a traced call: band or filter select bits is a guess | guess |
 | PC2, PB8, PA10, PG10 | key inputs whose interrupt branch tests the demodulator mode like UHSDR's PTT/paddle handler; PA10 and PG10 share EXTI line 10, so only one can hold it | one |
@@ -66,7 +66,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PA6 | analog | 0802f2f6 0802f344 | - | ADC1 input 3, the only ADC1 channel set up: battery voltage, as UHSDR's ADC1_PWR supply sense (board-chips) | ADC/DAC clock; OVI40 ADC1_PWR; channel setup at 0802f1c2 | two | same |
 | PA7 | af-pp AF11 | 0806580e | - | Ethernet RMII CRS_DV | AF11 with the other RMII pins, one setup function | one | differs |
 | PA8 | in up; out-pp up | 0802f6b8 0806cbec 0807ed60 | - | output, use not traced | OVI40 BAND1 | one | same |
-| PA9 | out-pp down | 0802f696 | 0806d16a 0806d17c 0809529c | TX-path output: cleared and set by helpers the TX/RX function calls, set by the key interrupt | OVI40 TP_CS; called from the PB1 writer; written in the key interrupt | two | same |
+| PA9 | out-pp down | 0802f696 | 0806d16a 0806d17c 0809529c | TX-path output: cleared and set by helpers the TX/RX function calls, set by the key interrupt; set on key instead of PB1 for some bands (rf-switch) | OVI40 TP_CS; called from the PB1 writer; written in the key interrupt | two | same |
 | PA10 | in-irq-both up | 0802f6cc | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PG10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: BAND2) |
 | PA11 | af-pp AF10 | 080308fa | - | USB OTG_FS D- | clock USB2OTGFS; OVI40 main | two | same |
 | PA12 | af-pp AF10 | 080308fa | - | USB OTG_FS D+ | clock USB2OTGFS; OVI40 main | two | same |

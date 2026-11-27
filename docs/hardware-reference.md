@@ -81,7 +81,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 25-series SPI NOR flash | SPI2, select PG3 | commands 06, 03, 02, 20 (4 KB erase), 35 (status 2) | two | `W25Q`, `GD25Q` |
   | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
   | 3-axis accelerometer (LIS3DH or LSM303 class) | soft I2C, address 0x32 | register 0x20 set to 0x37, 0x23 to 0 | one | `LIS3DH`, `LSM303` |
-  | unknown, most likely a PLL or synthesizer | SPI4, select PB10 | 24-bit words, low bits look like a register address, 10 ms after each; its caller picks values from a frequency table | guess | any `ADF`, `LMX`, `MAX2`, `Si4` part near the RF section |
+  | unknown PLL or synthesizer | SPI4, select PB10 | 24-bit words, MSB first, select low around each; four words per tune from a 24-byte entry chosen by frequency (RAM table `0x24000ca4`), register number in the low bits (0, 2, 3, 5 seen), two fixed words `0x2001f6`, `0x014001` (rf-switch) | guess | `ADF4153`, `ADF4157`, `LMX2571`, `LMX2572`, or any `ADF`/`LMX` part near a VCO |
+  | Si5351-class clock synthesizer | not traced (write helper `0x08044e4c`) | register 3 (output enable) 0xF8, register 177 (PLL reset) 0xAC, R divider for outputs below 4 MHz and 500 kHz, VCO 600-900 MHz arithmetic (rf-switch) | two | `Si5351`, `MS5351` |
   | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
   | audio codecs on SAI1 and SAI2 | SAI only | no control bus found: no hardware I2C, no codec writes | unknown | `WM8731`, `PCM`, `ES8388`, `CS4` |
 - **Clocks** (stock, `tools/boardchips/boardchips.py`): HSE 16 MHz, bypass (an external oscillator,
@@ -104,7 +105,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | SAI2 (+SAI3) | SDR I/Q stream to/from the RF front end |
   | SPI2 | shared bus, 8-bit, mode 0, kernel clock / 4: BK4819 (select PB13), SPI NOR flash (PG3), XPT2046 touch, one more device (PD6); chips table below |
   | SPI3, SPI6 | clocks enabled by the shared SPI setup, but no handle, no transfers: unused |
-  | SPI4 | 8-bit, one data line, kernel clock / 16 (3 MHz): a device written in 24-bit words, select PB10 |
+  | SPI4 | 8-bit, one data line, kernel clock / 16 (3 MHz): a PLL written in 24-bit words, select PB10 (RF switching below) |
   | soft I2C | bit-banged on PH7/PH8: eight 16-bit GPIO expanders and an accelerometer |
   | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
@@ -112,6 +113,68 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | OTG_HS / OTG_FS | USB-C device / USB-A host, as above |
   | USART1/2/3, UART4/7 | CAT/console, Bluetooth AT-command module, GPS/GNSS (if
     fitted), DMR module (if fitted) — exact assignment per-unit, not yet pinned down |
+
+- **RF switching** (stock image, rf-switch job; static reading only, every TX-side item to
+  be confirmed by SWD before our firmware drives it). Expanders are numbered 0-7 for
+  addresses 0x40-0x4E; their cached objects sit at `0x24000b20 + 4 x number`. The bytes
+  "variant A" (`0x2405d3a0 + 0x5cf`) and "variant B" (`+0x5a2`, values 0-6) pick between
+  two sets of tables and wirings; where they are set from is not traced.
+- **RF path** (from the frequency-set routine `0x08046fd4`): below 108 MHz the low-pass
+  relays on expander 3 are switched; every frequency up to 700 MHz selects a pattern on
+  the band-pass/path bank, expander 7 bits 0-9. Tuned parts called from the same routine:
+  the Si5351-class synthesizer (`0x0804537c`), and, on a branch taken on the flag bytes
+  `0x2405e1ec` and `0x24016f8c`, the SPI4 PLL (`0x0806bed4`) followed by a timed sequence
+  on expander 4 (`0x0806bc70`). Which chip serves which range is not settled; the BK4819's
+  frequency path is not traced. One anchor.
+- **Low-pass filters** (TX side, expander 3), table `0x080e60e0` (variant A above 1) or
+  `0x080e6120` (else): upper edges 2.7, 4.6, 8, 15, 22, 30, 70 (variant A above 1 only)
+  and 108 MHz, eight relay settings 0-7 (the 30-108 MHz range shares setting 6 when the
+  70 MHz entry is absent). Above 108 MHz the low-pass relays are left as they were. Each
+  setting pulses four latching-relay coils: coils 11 and 9 for settings 0-3, 10 and 8 for
+  4-7, then one coil of 2/3 and one of 0/1 (settings 0-3) or of 6/7 and 4/5 (4-7).
+- **Band-pass/path bank** (expander 7, bits 0-9 written, bits 10-15 kept), first entry
+  whose upper edge is above the frequency; no match (above 700 MHz) falls back to entry 0:
+
+  | below MHz | 2.7 | 4 | 6 | 9 | 16 | 24 | 45 | 108 | 219 | 230 | 330 | 480 | 700 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | variant A above 1 (`0x080e5fd0`) | 040 | 020 | 0B0 | 0D0 | 141 | 121 | 1B1 | 1D1 | 342 | 342 | 3D2 | 321 | 3B2 |
+  | else (`0x080e6058`) | 080 | 010 | 070 | 0E0 | 281 | 211 | 271 | 2E1 | 382 | 103 | 3E2 | 312 | 372 |
+
+  Patterns in hex. Bits 0-1 give the path (0 below 9 MHz, 1 for 9-108 MHz, 2 or 3 above),
+  bits 4-7 a filter code (the two tables differ by swapping bits 4/5 and 6/7, a wiring
+  change), bits 8-9 the bank. Entries above 108 MHz also set bit 3 (variant A 0-2) or bit
+  13 (above 2). Mode and setting overrides (variant B, `+0x5bd`) pick entries 7, 9, 10 or
+  12 for 74-108, 108-230, 230-330, above 330 and 223-273 MHz; traced in part.
+- **Expander output bits** (functions with one anchor unless noted):
+
+  | exp | bits | function | conf. |
+  |---|---|---|---|
+  | 0 | 2 | switched with exp 7 bit 15 by `0x0806cd60` (off, on, exp 7 only) from frequency set: not traced | one |
+  | 0 | 3 | set and cleared by `0x0806d21c`, 15 call sites: not traced | - |
+  | 0 | 5 | display reset (board-io) | two |
+  | 0 | 8, 9, 10, 11, 14, 15 | six lines, one per index 1, 4, 2, 3, 0, 5 of `0x0806d418(index, on)`, 22 call sites; indexes 0, 1, 4 also set exp 2 bits 11-13 to 1,1,0 / 0,0,0 / 1,0,1. Guess: RX options (preamp, attenuator, IF filter) | guess |
+  | 1 | 2, 3, 7 | `0x0805eec8`, reached from the PTT handler: not traced | - |
+  | 1 | 14 | follows the setting byte `+0x24c` (`0x0806ccf8`): not traced | - |
+  | 2 | 1-4 | VHF/UHF TX-side select (`0x0806cfc4`): bit 3 high up to 174 MHz, bit 4 above; both cleared on unkey. Variant B 3: a 4-bit code on bits 2, 1, 4, 3 (71-134 MHz 0xA, 135-174 9, 175-299 5, 300 up 6). Confirm by SWD before driving | one |
+  | 2 | 5, 6 | switched with the PC13 power hold (`0x0806cd24`) | one |
+  | 2 | 7 | cleared by `0x0805fe94`, set in a start-up path (`0x0806d8a0`): not traced | - |
+  | 3 | 2, 3 | bit 2 high above 70 MHz (variant A 0-1) or 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
+  | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
+  | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
+  | 4 | 2, 3, 7-12, 15 | timed sequence (`0x0806bc70`, delays between steps) beside the SPI4 PLL write: not traced (guess: VHF/UHF front end) | guess |
+  | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
+  | 6 | 12, 13, 14 | with exp 5 above | - |
+  | 7 | 0-9, 13 | band-pass/path bank above | two |
+  | 7 | 10, 11, 12 | written by the frequency-set routine itself: not traced | - |
+  | 7 | 15 | with exp 0 bit 2 | one |
+
+- **TX/RX sequence** (PTT handler `0x080473e8`; no delay calls between steps). Key:
+  frequency set forced (`0x08046fd4`), PB12 high (red LED), PB9 low (green LED), the exp 5/6
+  routine, exp 1 bits 2, 3, 7 (`0x0806d524`), then `0x0806d1a0(1)`: PB1 high, or PA9 high
+  when the band check `0x0804ee70` says so (guess: PB1 HF TX, PA9 VHF/UHF TX). Unkey: the
+  exp 5/6 routine with 2, PB12 low, PB9 high, `0x0806d1a0(0)`: PB1 low, PA9 low, exp 2 bits 3
+  and 4 low. Other callers of `0x0806d1a0`: `0x08046638`, `0x08048558`, `0x0807319c`, not
+  traced. Confirm by SWD before driving.
 
 ## Firmware base
 
