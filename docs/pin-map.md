@@ -36,8 +36,8 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 | PF0, PF1, PF2 | three outputs, pulled down, set up together, never written by a traced call: band or filter select bits is a guess | guess |
 | PC2, PB8, PA10, PG10 | key inputs whose interrupt branch tests the demodulator mode like UHSDR's PTT/paddle handler; PA10 and PG10 share EXTI line 10, so only one can hold it | one |
 | PD4, PB5, PI9 | other inputs with interrupts, use not traced | guess |
-| PI1-PI3, PC10-PC12, PE2, PE6, PG12-PG14 | SPI2, SPI3, SPI4 and SPI6 pins: the hardware reference puts band, filter and attenuator control on SPI; their chip selects are not traced | one |
-| PA8 PA15 PB10 PB13 PC7 PC13 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH7 PH8 PH15 PI0 PI8 PI9 PI10 PI11 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
+| PI1-PI3, PE2, PE6 | SPI2 (BK4819, NOR flash, touch, one more device) and SPI4 (a 24-bit-word device on PB10): the selects are traced (board-chips); SPI3 and SPI6 have no handle and no transfers, so PC10-PC12 and PG12-PG14 look unused | one |
+| PA8 PA15 PC7 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH15 PI0 PI8 PI9 PI10 PI11 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
 
 ## Pins with more than one setup
 
@@ -63,7 +63,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PA3 | af-pp up AF7 | 080940f8 | - | USART2_RX | `__FILE__` usart.c; clock USART2 | two | differs (OVI40: ADC2_RET) |
 | PA4 | analog | 0802f4a4 | - | DAC1 out 1; OVI40 DAC_CH1 | ADC/DAC clock; OVI40 DAC_CH1 | two | same |
 | PA5 | analog | 0802f4a4 | - | DAC1 out 2; OVI40 DAC_CH2, the PA bias in UHSDR | ADC/DAC clock; OVI40 DAC_CH2 | two | same |
-| PA6 | analog | 0802f2f6 0802f344 | - | ADC input; OVI40 ADC1_PWR (power sense) | ADC/DAC clock; OVI40 ADC1_PWR | two | same |
+| PA6 | analog | 0802f2f6 0802f344 | - | ADC1 input 3, the only ADC1 channel set up: battery voltage, as UHSDR's ADC1_PWR supply sense (board-chips) | ADC/DAC clock; OVI40 ADC1_PWR; channel setup at 0802f1c2 | two | same |
 | PA7 | af-pp AF11 | 0806580e | - | Ethernet RMII CRS_DV | AF11 with the other RMII pins, one setup function | one | differs |
 | PA8 | in up; out-pp up | 0802f6b8 0806cbec 0807ed60 | - | output, use not traced | OVI40 BAND1 | one | same |
 | PA9 | out-pp down | 0802f696 | 0806d16a 0806d17c 0809529c | TX-path output: cleared and set by helpers the TX/RX function calls, set by the key interrupt | OVI40 TP_CS; called from the PB1 writer; written in the key interrupt | two | same |
@@ -81,10 +81,10 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PB7 | af-pp up AF7 | 08094034 | - | USART1_RX | `__FILE__` usart.c; clock USART2 | two | differs (OVI40: I2C1_SDA_PIN) |
 | PB8 | in-irq-fall up | 0802f72e | - | key input (PTT, dit or dah candidate) | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: BUTTON_G2) |
 | PB9 | out-pp up | 0806cb80 | 0806cf78 0806cf82 | green LED; OVI40 GREEN_LED | OVI40 GREEN_LED; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
-| PB10 | out-pp up | 0802f704 | 0806b7a2 0806b7c6 | output, use not traced | - | guess | differs (OVI40: I2C2_SCL_PIN) |
+| PB10 | out-pp up | 0802f704 | 0806b7a2 0806b7c6 | chip select (active low) of the SPI4 device that takes 24-bit words (board-chips) | cleared before and set after each 3-byte SPI4 transmit | two | differs (OVI40: I2C2_SCL_PIN) |
 | PB11 | af-pp AF11 | 0806581c | - | Ethernet RMII TX_EN | AF11 with the other RMII pins, one setup function | one | differs (OVI40: I2C2_SDA_PIN) |
 | PB12 | out-pp down; out-pp up | 0802f6e4 0806cb8e | 0806cfa4 0806cfae | red LED, lit on TX; OVI40 RED_LED | OVI40 RED_LED; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
-| PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | output, use not traced | - | guess | differs (OVI40: LCD_SCK) |
+| PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first | two | differs (OVI40: LCD_SCK) |
 | PB14 | af-pp AF12 | 08030c12 | - | USB OTG_HS D- (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PB15 | af-pp AF12 | 08030c12 | - | USB OTG_HS D+ (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PC0 | analog | 0802f3da | - | ADC input | ADC/DAC clock | one | differs |
@@ -98,7 +98,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_SCK, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SCK | two | same |
 | PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MISO, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDI | two | same |
 | PC12 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MOSI, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDO | two | same |
-| PC13 | out-pp up | 0802f766 | 0806cd2e 0806cd44 | output, use not traced | - | guess | differs (unused) |
+| PC13 | out-pp up | 0802f766 | 0806cd2e 0806cd44 | power hold: set high early in `main` (its 11th call), cleared by the shutdown routine (board-chips) | the same helper also drives two expander outputs | two | differs (unused) |
 | PD2 | out-pp | 0802f778 0803bede | 0803bee2 0803bef2 0803befa | display backlight; OVI40 LCD_BACKLIGHT | OVI40 LCD_BACKLIGHT; written from the display start-up path | two | same |
 | PD3 | out-pp | 0802f778 0803bf60 | - | display reset; OVI40 LCD_RESET | OVI40 LCD_RESET | one | same |
 | PD4 | in-irq-both up | 0805ea38 | - | input, use not traced | - | guess | differs (OVI40: LCD_RD) |
@@ -121,7 +121,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC input, SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF9 | analog; af-pp AF6 | 0802f3ae 0802ff6c | - | ADC input or SAI1_FS_B | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF10 | out-pp | 0808f1f2 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_E3) |
-| PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | display RS; OVI40 LCD_RS | OVI40 LCD_RS | one | same |
+| PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | chip select (active low) of the SPI NOR flash on SPI2 (board-chips); not the display RS | set and cleared around the 25-series commands (06, 03, 02, 20, 35) | two | same pin as OVI40 LCD_RS, different use |
 | PG6 | out-pp | 0808f1e0 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G1) |
 | PG7 | out-pp | 0808f204 | 0803bc78 0803bd0a | output, use not traced | - | guess | differs (OVI40: BUTTON_E4) |
 | PG9 | in up | 0802f81c | - | input, use not traced | - | guess | differs |
@@ -133,8 +133,8 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PH1 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_S18) |
 | PH4 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (unused) |
 | PH6 | in up | 0802f842 | - | front-panel key | in the (port, pin) key table at 0x080eb1cc, as UHSDR's key map | one | differs (unused) |
-| PH7 | out-pp up | 0805da0c | - | output, use not traced | - | guess | differs (unused) |
-| PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | output, use not traced | - | guess | differs (unused) |
+| PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock, most likely (board-chips) | set up by the same function as PH8 | one | differs (unused) |
+| PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | bit-banged I2C data: the bus of the GPIO expanders (board-chips) | its mode is switched between output and input inside the software I2C routines | two | differs (unused) |
 | PH9 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | scan line, set and read in turn: guess, key matrix | - | guess | differs (unused) |
 | PH10 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
 | PH11 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
