@@ -1,0 +1,180 @@
+# Stock PMR-171 firmware: what it does
+
+Checklist for the UI, menu and feature jobs. Sources: User Manual V2.1 (Jan 2026), the network remote guide published with V3.7.7, the firmware release history (to V3.4.0 by version label, later entries by date), and strings of the V3.7.6 and V3.7.7 images. Page refs (p. N) are PDF pages of the manual. "UHSDR" is the matching item in `uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c`, or none. Owner's decision (27 Nov 2026): emulate this, then improve it. The manual is thin and partly machine-translated; where it is unclear, see Gaps.
+
+## 1. Controls and display
+
+Short press is about 0.5 s, long press about 2 s (p. 5). Panel: VHF/UHF antenna (74-520 MHz), tactical headphone jack, GPS antenna, HF antenna (100 kHz-74 MHz), keypad, encoder, function keys, mic jack, LCD (p. 5).
+
+| Key | Short | Long |
+|---|---|---|
+| Power | cycle SWR / ALC / mic-audio meters | power on / off (hold 3 s) |
+| BAND | band list | CW settings |
+| SPLIT | split-frequency screen | FM CTCSS settings (T-CTSS, R-CTSS, lead-in rate and time) |
+| AF | audio screen: volume, mic gain, compression, bass, treble | switches between frequency and channel-memory operation |
+| RF | RF gain, IF gain, AGC, squelch, preamp | USB audio output format (USB or SDR) |
+| R/X | RIT / XIT select | RIT / XIT offset screen (value x 20 Hz) |
+| MODE | next mode | switch USB/LSB, NFM/WFM, CWR/CWL |
+| TUNE | tuner on / off | start / stop tuning |
+| A/B | swap VFO A and B | A = B |
+| BW | digital filter bandwidth | spectrum span, reference level, refresh rate |
+| NR | NB or NR on, then toggle | spectrum / waterfall / both / neither |
+| DSP | NR, NB, PEAK thresholds | turn off NR / NB |
+| PA | power adjust | jump between 5 W and 20 W ranges; high / low (L/H) |
+| . | DMR settings (module fitted) | 5 W CW carrier for antenna checks; in DMR, BS / MS |
+| D-pad | select / change value | up, down: fast frequency step |
+| MENU | confirm | application menu / back |
+| 0-9 | frequency entry; text entry in input screens | 1-4 (RTTY 1-5): send auto-call text |
+
+- Digital hand microphone (p. 6): A, B, C, D, P1-P4, UP, DWN, `*`, `#` repeat BAND, MODE, AF, RF, BW, MENU, left, right, up, down, TUNE and NR/spectrum.
+- Encoder (p. 7): turn = left/right or down/up; short press selects a menu item; long press enters or leaves the menu.
+- Main screen (p. 7): digital filter, waterfall, spectrum, VFO A/B, mode, SWR/AUD/ALC meter, S-meter (power when sending), secondary and main frequency, voltage, power level H/L, tuner state, compass, LoRa, GPS and Bluetooth icons, time, filter and spectrum widths, NR/NB, RIT/XIT.
+- USB keyboard on the HUSB port (p. 27): F1 PA, F2 BAND, F3 BW, F4 RFG, F5 IFG, F6 MODE, F7 spectrum, F8 AF, F9/ENTER MENU short, F10 MENU long, TAB PTT in RTTY, ALT+F1-F5 auto-call 1-5, arrows. The input screens also take it.
+- Text entry on the radio (p. 22, 27): phone-style multi-tap on 2-9, 0 space, `.` symbols, MODE deletes, long 1 cycles upper / lower / digits / symbols.
+- Connectors (p. 9-10): charging jack 5.5x2.5 mm (16.8 V max, 3 A, original charger); battery bay; DC in 9-18 V, 6 A for full power; USB for firmware and peripherals (HUSB: keyboard, encoder wheel, stick); USB-C to PC (serial + sound card); headphone out; ACC (PTT out for amplifiers); RS232; 3.5 mm CW key jack (straight key, paddle, keyer); network port (the manual says "reserved", the V3.7.7 guide uses it).
+- Power-off state is saved: frequency and mode return at power on (p. 18).
+
+## 2. Modes, bands, VFO, memories, scanning
+
+- Receive 100 kHz-2 GHz; transmit 160 m-70 cm amateur bands (p. 3). A 300-400 MHz transmit band (MARS) was added in 2024.
+- Modes (p. 3, 13): LSB, USB, CW (CWL/CWR), AM, FM (NFM/WFM, WFM receive only), RTTY, FT8, DMR (optional). FT8 mode sets the radio for the sound-card data path; with no FT8 mode, set USB data output (p. 13).
+- Convention: LSB below 7 MHz, USB above 14 MHz, FM above 28 MHz (p. 19).
+- Frequency entry (p. 19): cursor with left / right, change digits with up / down, or type on the keypad (014270000 or 14.270000) and MENU.
+- VFO: A and B, split with receive on the top line and transmit below (p. 12), RIT and XIT, a transmit frequency that can change while sending (Dec 2023 note).
+- Repeaters (p. 21-22): split plus T-CTSS / R-CTSS tones.
+- Channels (p. 22-23): long AF opens channel mode; long left/right makes the channel number red, MENU turns it green, up/down picks a channel; saving prompts for a name (RENAME). PC programming software reads and writes channels over the serial port (frequency in Hz, full digits, file save and open). Channels: 100, raised to 1000 in Nov 2024.
+- Scanning: no frequency or memory scan is described. There is a VSWR sweep (menu 8) and a spectrum display. Doppler tracking is listed as a feature (p. 3) without any operating text.
+- Tuner: built-in automatic 160-4 m (p. 3, 14). Press Power for the SWR meter, long TUNE to tune; T turns green on success, grey on failure.
+- Spectrum and waterfall (p. 14-15, 19): SPAN 1.5, 3, 6, 12, 24, 48 kHz; REF level; SPEED. Digital filter up to 4.8 kHz.
+- Noise: NR or NB (not both), PEAK; manual advises NR with the filter at 4.8 kHz.
+
+## 3. Menu settings
+
+Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CALL, 3 GPS/compass, 4 Q-CHAT, 5 HFSS, 6 MESSAGE (reserved), 7 MUSIC, 8 VSWR scan, 9 APRS (reserved), 10 SET, 11 ABOUT. "Default" is blank where the manual gives none.
+
+| Menu path | What it does | Options / range | Default | UHSDR |
+|---|---|---|---|---|
+| SET › KEY-LED | keypad backlight | on / off | | none |
+| SET › OUT-BAND-EN | band-edge lock: limits transmit to band data | on / off | ON (V3.7.x notes) | Configuration › TX on Out-Of-Band Freq. (opposite sense) |
+| SET › TX-EN | transmit switch; factory-off until enabled | ON / OFF | OFF from factory | Configuration › Transmit Disable |
+| SET › KEY-VOLUME | key click volume | number | | Configuration › Key Beep Volume |
+| SET › BACKLIGHT | LCD brightness | number | | none |
+| SET › LED_BRIGHTNESS | key light brightness | number | | none |
+| SET › HOUR, MINUTE, SECOND | set the clock | number | | none (RTC is set elsewhere in UHSDR) |
+| SET › FAN-EN-TEMP | fan switch-on temperature | number | | none |
+| SET › FAN-AUTO | automatic fan control | on / off | | none |
+| SET › VSWR-THRESHOLD | SWR protection trip point | off = no protection | | PA Configuration › VSWR Protect.threshold |
+| SET › VSWR-TUNER | SWR the tuner accepts as matched | number | | none |
+| SET › TOT-TIMER | transmit time-out | time | | none |
+| SET › AUTO-SLEEP | time before the backlight turns off | time | | Display › LCD Auto Blank |
+| SET › VOX_EN | voice trigger on USB audio | on / off | | none |
+| SET › VOX_THRESHOLD | VOX level | number | | none |
+| SET › EX_SQL | squelch in all modes | on / off | | none |
+| SET › DBM_EN | show signal in dBm | on / off | | Display › dBm display |
+| SET › GPS_TRANS | pass GPS data out to sync other clocks | on / off | | none |
+| SET › FW-VERSION | firmware version, read-only | | | System Info › Firmware |
+| ABOUT › CALLSIGN | call sign shown at boot | text | | none |
+| ABOUT › MODEL, SN, HW, SW | read-only identity | | | System Info (partly) |
+| AF › SVOL | speaker volume | number | | Standard (volume is a front control) |
+| AF › HVOL | front handset volume | number | | none |
+| AF › MIC | mic gain (advice: 70) | number | | Standard › Mic Input Gain |
+| AF › CMP | mic compression (advice: 0; off for AM) | number | 0 advised | Standard › TX Audio Compress |
+| AF › BAS, TRB | bass, treble | number | | none |
+| RF › RFG | RF gain (advice: at most 50) | number | 50 | none (AGC gain) |
+| RF › IFG | IF gain | number | 50 | Standard › RX Codec Gain |
+| RF › AGC | AGC speed | steps | | Standard › AGC WDSP Mode |
+| RF › SQL | FM squelch | number | | none (fixed per mode) |
+| RF › AMP | preamp, stages A and B | off / A / B | | none |
+| RF long › USB / SDR | USB sound-card format | USB (WSJT-X etc.), SDR (HDSDR etc.) | | Debug › TX Audio via USB (not the same) |
+| R/X long › RIT, XIT | receive and transmit offset | value x 20 Hz | | none |
+| BW long › SPAN, REF, SPEED | spectrum width, level, speed | span as above | | Display › Spectrum Size, Scope Light, Scope 1/Speed |
+| BW short › filter | digital filter width | up to 4.8 kHz | | Filter Selection › filter items |
+| DSP › NR, NB, PEAK thresholds | noise settings | number | | Standard › DSP NR Strength, RX NB Setting |
+| PA | transmit power | 5 W and 20 W ranges, fine steps | | PA Configuration › power adjust items |
+| BAND long › KEY MODE | keyer type | manual / automatic | | CW › CW Keyer Mode |
+| BAND long › KEY SPEED | keyer words per minute | number | | CW › CW Keyer Speed |
+| BAND long › TX-RX | CW transmit-to-receive delay | number | | CW › CW TX->RX Delay |
+| BAND long › STF | sidetone pitch | Hz | | CW › CW Side/Offset Freq |
+| BAND long › STG | sidetone volume | number | | CW › CW Sidetone Gain |
+| BAND long › TRAINING | practice mode, no transmit | on / off | | none |
+| BAND long › DECODE | CW / RTTY decoder display | on / off | | CW › CW decoder enable |
+| BAND long › THRESHOLD | decoder threshold | number | | CW › Signal threshold |
+| SPLIT long › T-CTSS, R-CTSS | transmit, receive sub-tone | tone list | | Standard › FM Sub Tone Gen / Det |
+| SPLIT long › L-Voice, L-Time | lead-in (tone burst) rate and time | number | | Standard › FM Tone Burst |
+| A-CALL › KEY1-KEY4 | auto-call texts (CW and RTTY; RTTY also 5) | text | | none |
+| A-CALL › COUNT | repeats | number | | none |
+| A-CALL › DELAY | seconds between calls | seconds | | none |
+| HFSS › Frequency Hopping | enable hopping (needs GPS sync) | on / off | | none |
+| HFSS › Hop Count | hops per second | fixed 10 (manual); 1-1000 (Nov 2024 notes) | 10 | none |
+| HFSS › Encryption, Secret Key | not supported | | | none |
+| VSWR scan › BAND, Marker, START | sweep SWR over a band | band list | | none |
+| DMR › Call type | single, group, all | | | none |
+| DMR › SLOT | time slot | 0 dual, 1, 2 | | none |
+| DMR › TX_CC, RX_CC | colour codes | number | | none |
+| DMR › CALL ID, OWN_ID | IDs | number | | none |
+| DMR › CH_TYPE | DMR digital or DFM analog FM | | | none |
+| DMR › RX_CTCSS, TX_CTCSS | sub-tones | tone list | | none |
+| DMR › RXGAIN | receive IF gain | number | 3 advised | none |
+| DMR › SQL | squelch, fixed | | | none |
+| DMR › ENCRY, SEED | not supported | | | none |
+| Network (V3.7.7) | IP, gateway, auto-detect, connect status | see section 5 | DHCP | none |
+
+Not in the manual but in the strings: see Gaps and the report.
+
+## 4. Interfaces
+
+- USB-C to PC (p. 23): one cable gives a virtual serial port (CAT) and a sound card; Windows 10 driver only. Two output formats (RF long): USB for FT8 and logging software, SDR for CNSDR and HDSDR (I/Q).
+- CAT (p. 23, 29-40): the maker's own open protocol (Appendix 2). Frame and checksum details are in `docs/hardware-reference.md`. A customised WSJT-X and a Hamlib library replacement exist (Jun 2025 notes).
+- RS232 and ACC: serial port and PTT output (p. 9). GPS data can leave by serial (V3.1.8) and as pass-through for PC time sync (Nov 2024).
+- Bluetooth (p. 3, 21, 23): the radio shows as PMR-171-BT. Used as a headset-style audio link for wireless FT8 (FT8CN app), a music player (menu 7), the QRadioBLE app (control), the HAM-BOX app (custom digital mode: text, pictures, coordinates), and a Bluetooth microphone interface (Nov 2024).
+- Network (p. 9 says reserved; guide for V3.7.7): see section 5.
+- GPS (optional, GPS/Beidou): menu 3 shows UTC, position, speed, heading, altitude; also drives HFSS timing; the electronic compass / motion sensor (MPU6050 driver, Mar 2023) gives heading and attitude. LoRa has a screen icon (p. 7) but no text.
+- DMR (optional module): menu 1; tested with Hytera RD980 repeater; works with Hytera and Motorola radios (Mar 2023). No encryption.
+- USB host (HUSB): keyboard, mouse as encoder (V3.1.8), encoder wheel, stick.
+- FM and repeater: UV segments, CTCSS, split offset.
+- Audio out: AFO interface sends different audio per mode to external speakers (V3.1.4).
+- ALE: added Jun 2025 (automatic link establishment); the notes say voltage display was removed because of it, to return later (the V2.1 manual still shows voltage).
+
+## 5. Network remote (V3.7.7 guide)
+
+1. Radio on V3.7.6 or newer (About page: long MENU). Before V3.6.0, back up data first: an upgrade may lose it.
+2. Switch the radio to "Code" mode, then long press RF to choose.
+3. Plug Ethernet into the rear port (a label may cover it). Power from the supply, never a charger.
+4. Long MENU › Network: the local IP and gateway must match the LAN; most units detect them. "Success!" at bottom right means connected. If not, edit only Local-IP and gateway. As a last resort the guide says one resistor on the DSP board needs changing (picture only).
+5. Go to the maker's WaveLink site, register, add a device (Radio or Power Amplifier), enter the SN from the About page, open it for the remote screen.
+- Behind it: radio control by Ethernet TCP and audio by UDP (Nov 2024); DHCP (Mar 2026); network audio source selection fixed (Mar 2026). The service sits on the maker's cloud, so remote use needs their server.
+
+## 6. Firmware update and calibration
+
+- Update (p. 25-26): put `FW-NEW.bin` (exact name, no renaming) on a USB stick of 8 GB or less (the bootloader rejects bigger ones), plug into HUSB, hold Power. The bootloader finds the file, flashes it, shows progress and an error code on failure. At 100%, pull the stick and reboot; leaving the stick in reflashes. The history notes the "FLASH ECC error" bricking after an upgrade (Nov 2025 fix) and a black screen after refresh (Jun 2025).
+- Bootloader hints: file name fixed; capacity limit; the bootloader prints codes; strings show `BOOTLOADER: %s`, `Flash READ EERO`, `Flash RESET`, `SPI Flash was not detected`. No size, header, CRC or signature rule is documented. Layout from our own work: bootloader 0x08000000, app from 0x08020000 (`docs/hardware-reference.md`).
+- Calibration: user calibration (frequency, voltage, S-meter) opened in May 2022 (V3.1.1); strings show "dBm calibrate", "Factory Reset", "factory setup". The V2.1 manual has no calibration chapter.
+- Settings storage: EEPROM; a bug where some units could not read it was fixed in Jan 2024.
+
+## 7. Version history (newest first)
+
+- V3.7.7 (July 2026, per the guide; image built 29 Jun 2026): no change list found. Image grew from 1.13 to 1.37 MB with an Opus audio codec (network audio, inferred); one new string "Mic/Line Select".
+- V3.7.6 (30 Mar 2026; build stamp matches): network stack memory and driver fixes, DHCP, audio source logic, UV-band and NFM 21 MHz VSWR protection fixes, handset PTT power match, knob lag, old GPS modules.
+- 21 Nov 2025: frequency hopping stability (disables spectrum), signal-setting CAT commands, IP entry error, FLASH ECC boot failure, channel-init fix with OUT_BAND_EN on by default, NFM PA freeze, BAND list overflow.
+- 24 Jun 2025: adjustable power, better VSWR, network port off for faster boot, ALE, voltage display removed, custom WSJT-X and Hamlib library, black screen fix.
+- 16 Nov 2024: Bluetooth mic interface, Ethernet TCP/UDP, 300-400 MHz transmit (MARS), better encoder, new GPS driver and pass-through, channels 100 to 1000, hops up to 1000/s, Ethernet channel read/write.
+- 13 Jul 2024: power-amplifier link fix above 5 W; network driver (disabled in that build).
+- 9 Jan 2024: EEPROM read fix. 27 Dec 2023: tuner restart fix.
+- 19 Dec 2023: black screen, DMR repeater (Hytera RD980), adjustable power, approval-code display fix.
+- 5 Dec 2023: network driver, key-press interference, encoder, input method window, DMR repeater link, UV high-power mode, no transmit in DMR radio mode, TX frequency change while sending, continuous-tuning algorithm removed.
+- V3.4.0 (16 Apr 2023): NFM offset. V3.3.2 (20 Mar 2023): DMR power-on, MPU6050, channel save and write, DMR shortcut keys, Hytera and Motorola compatibility.
+- V3.1.8 and V3.1.4 (22 Aug 2022): NFM modulation, mouse as encoder, GPS serial out, channel data fix, AFO audio out.
+- 7 Jun 2022: Bluetooth input to headphone audio for FT8. V3.1.1 (4 May 2022): TX offset fix, user calibration, NFM sub-tone fix, new local oscillator driver.
+
+## 8. Gaps (questions)
+
+1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM?
+2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given.
+3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".)
+4. Scanning: does stock have memory or band scan at all? The manual says nothing.
+5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work?
+6. Network: the manual calls the port "reserved" while V3.7.7 needs it; the "Code" mode is not defined; the WaveLink cloud dependency is the opposite of our aims. Is there a LAN-only path?
+7. Bootloader image check: only the file name and 8 GB limit are known. Does it check a CRC, a header or a version before jumping to the app?
+8. Calibration screens: where are they, and what keys open them?
+9. V3.7.7 change list does not exist in the sources.
+10. "OUT-BAND-EN" wording differs between the manual (locks band data) and the Nov 2025 notes (on by default): confirm sense on hardware.
