@@ -27,7 +27,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Nov 2026)
 
-My last message: about 18:32 UTC 27 Nov 2026 (14:32 Halifax), "also read the pmr-171 manual ... try to find a manual that goes with firmware version 3.7.7 if possible." Before it: repos private, pytest, `CLAUDE.md` from the guides, "usage is good".
+My last message: about 19:02 UTC 27 Nov 2026 (15:02 Halifax), "the radio is unplugged from the st-link, what did you need it for?" Answered: nothing needs it now; the pin map comes from the stock image. Before it: the stock manual, repos private, pytest, `CLAUDE.md` from the guides, "usage is good".
 
 - State: handoff steps 1 and 2 done (`master` `31195a1`). Both repositories private on GitHub and pushed: `master` here, `pmr171` (`b5cfb621`, full history) in the fork. `CLAUDE.md` rebuilt from the guides (`5affdeb`). pytest installed: 18 pass in `pmr171/`.
 - Manual: none written for 3.7.7 that I could find. Newest is User Manual V2.1 (Jan 2026, `~/Work/pmr171-re/vendor/`); firmware V3.7.7 (July 2026) and its network remote guide are in `~/Work/pmr171-re/vendor/passion-radio-2026-11-27/`, local only. The stock image on hand reports V3.7.6.
@@ -40,7 +40,7 @@ My last message: about 18:32 UTC 27 Nov 2026 (14:32 Halifax), "also read the pmr
 ## Waiting on me
 
 1. Where this project ranks in `PRIORITIES.md`. Default: rank 3, one agent at a time.
-2. A read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6`; I read the GPIO and peripheral registers, no flash writes, no halt. Say OK and the hours it may run. Default: no device run; the pin map comes from static analysis of the stock image, slower and less certain.
+2. A read-only SWD run (the radio is unplugged from the ST-Link, 27 Nov 2026): radio on its battery running the stock firmware, ST-Link on `P6`; I read the GPIO and peripheral registers, no flash writes, no halt. Say OK and the hours it may run. Default: no device run; the pin map comes from static analysis of the stock image, slower and less certain.
 
 ## Decisions in force
 
