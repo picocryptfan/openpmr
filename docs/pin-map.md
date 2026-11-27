@@ -73,10 +73,10 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PA15 | out-pp up | 0807ed4c | - | output, use not traced | - | guess | differs (OVI40: BUTTON_F1) |
 | PB0 | analog | 0802f306 | - | ADC input | ADC/DAC clock | one | differs (OVI40: BUTTON_BNDM) |
 | PB1 | out-pp down | 0802f6e4 0806cc12 | 0806d1ae 0806d1c6 | TX/RX switch; OVI40 TXRX_CNTR | OVI40 TXRX_CNTR; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
-| PB2 | ? up | 0806db3e | - | not traced | - | guess | differs (OVI40: BUTTON_BNDP) |
+| PB2 | ? up | 0806db3e | - | input polled beside tick counters: key candidate | read in the polling function 0x0806dcfc (board-io) | guess | differs (OVI40: BUTTON_BNDP) |
 | PB3 | in up | 0802f716 | - | front-panel key | OVI40 BUTTON_M2; in the (port, pin) key table at 0x080eb1cc, as UHSDR's key map | two | same |
 | PB4 | in up | 0802f716 | - | front-panel key | OVI40 ENC_ONE_CH1; in the (port, pin) key table at 0x080eb1cc, as UHSDR's key map | two | same |
-| PB5 | in-irq-rise down | 0802f740 | - | input, use not traced | - | guess | differs (OVI40: ENC_ONE_CH2) |
+| PB5 | in-irq-rise down | 0802f740 | - | EXTI 5, rising: encoder A candidate (OVI40 ENC_ONE_CH2) | its interrupt branch writes two state words (board-io) | guess | differs (OVI40: ENC_ONE_CH2) |
 | PB6 | af-pp up AF7 | 0809401c | - | USART1_TX | `__FILE__` usart.c; clock USART1 | two | differs (OVI40: I2C1_SCL_PIN) |
 | PB7 | af-pp up AF7 | 08094034 | - | USART1_RX | `__FILE__` usart.c; clock USART2 | two | differs (OVI40: I2C1_SDA_PIN) |
 | PB8 | in-irq-fall up | 0802f72e | - | key input (PTT, dit or dah candidate) | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: BUTTON_G2) |
@@ -93,18 +93,18 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PC4 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD0 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPM) |
 | PC5 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD1 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPP) |
 | PC7 | out-pp | 0808f1ce | - | output, use not traced | - | guess | differs (OVI40: FREQ_ENC_CH2) |
-| PC8 | in | 0806cbb2 | - | input, use not traced | OVI40 POWER_DOWN | one | same |
+| PC8 | in | 0806cbb2 | - | input polled beside tick counters: key or power-button candidate | read in the polling function 0x0806dcfc with PB2 and PG9 (board-io) | guess | same |
 | PC9 | af-pp AF0; out-pp; in | 0802f932 0808f11c 0808f2cc +1 | 0808f2d8 | MCO2 clock out (AF0), or a scan line: several setups | - | guess | differs (OVI40: IQ_CLOCK_DIV4_SIG) |
 | PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_SCK, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SCK | two | same |
 | PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MISO, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDI | two | same |
 | PC12 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MOSI, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDO | two | same |
 | PC13 | out-pp up | 0802f766 | 0806cd2e 0806cd44 | power hold: set high early in `main` (its 11th call), cleared by the shutdown routine (board-chips) | the same helper also drives two expander outputs | two | differs (unused) |
 | PD2 | out-pp | 0802f778 0803bede | 0803bee2 0803bef2 0803befa | display backlight; OVI40 LCD_BACKLIGHT | OVI40 LCD_BACKLIGHT; written from the display start-up path | two | same |
-| PD3 | out-pp | 0802f778 0803bf60 | - | display reset; OVI40 LCD_RESET | OVI40 LCD_RESET | one | same |
-| PD4 | in-irq-both up | 0805ea38 | - | input, use not traced | - | guess | differs (OVI40: LCD_RD) |
+| PD3 | out-pp | 0802f778 0803bf60 | - | set up as the display reset (OVI40 LCD_RESET) but never written: the panel is reset through expander 0 bit 5 | display GPIO setup; the reset routine drives the expander (board-io) | one | same |
+| PD4 | in-irq-both up | 0805ea38 | - | EXTI 4, both edges: input of the module that also sets up PD5 | its interrupt branch reads PD4 and a flag (board-io) | guess | differs (OVI40: LCD_RD) |
 | PD5 | in up | 0805ea26 | - | input, use not traced | - | guess | differs (OVI40: LCD_WR) |
 | PD6 | out-pp; af-pp AF6 | 0802f778 0802fed6 | - | SAI1_SD_A (codec), or an output: both set up | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
-| PD7 | out-pp | 0802f778 | - | output, use not traced | - | guess | differs (OVI40: LCD_CSA) |
+| PD7 | out-pp | 0802f778 | - | display chip select (active low), as OVI40 LCD_CSA | select port and pin of the SPI display entries; set low and high around each display byte (board-io) | two | differs (OVI40: LCD_CSA) |
 | PD8 | af-pp up AF7 | 080941e0 | - | USART3_TX | `__FILE__` usart.c; clock USART3 | two | differs (OVI40: LCD_D13) |
 | PD9 | af-pp up AF7 | 080941e0 | - | USART3_RX | `__FILE__` usart.c; clock USART3 | two | differs (OVI40: LCD_D14) |
 | PD13 | in up | 0802f78c | - | front-panel key | in the (port, pin) key table at 0x080eb1cc, as UHSDR's key map | one | differs (OVI40: ENC_TWO_CH2) |
@@ -123,8 +123,8 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PF10 | out-pp | 0808f1f2 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_E3) |
 | PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | chip select (active low) of the SPI NOR flash on SPI2 (board-chips); not the display RS | set and cleared around the 25-series commands (06, 03, 02, 20, 35) | two | same pin as OVI40 LCD_RS, different use |
 | PG6 | out-pp | 0808f1e0 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G1) |
-| PG7 | out-pp | 0808f204 | 0803bc78 0803bd0a | output, use not traced | - | guess | differs (OVI40: BUTTON_E4) |
-| PG9 | in up | 0802f81c | - | input, use not traced | - | guess | differs |
+| PG7 | out-pp | 0808f204 | 0803bc78 0803bd0a | touch controller select (touch not fitted) | raised before the display prescaler is restored, as UHSDR's touch transfer end (board-io) | one | differs (OVI40: BUTTON_E4) |
+| PG9 | in up | 0802f81c | - | input polled beside tick counters: key candidate | read in the polling function 0x0806dcfc (board-io) | guess | differs |
 | PG10 | in-irq-fall up | 0802f830 | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PA10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs |
 | PG11 | out-pp | 0808f176 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G4) |
 | PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | SPI6_MISO, or an output: both set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
@@ -150,7 +150,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 | PI5 | af-pp AF10 | 08030004 | - | SAI2_SCK_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
 | PI6 | af-pp AF10 | 08030004 | - | SAI2_SD_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
 | PI7 | af-pp AF10 | 08030004 | - | SAI2_FS_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
-| PI8 | out-pp; ? | 0802f85a 0803bf7a | - | output, use not traced | - | guess | differs (unused) |
+| PI8 | out-pp; ? | 0802f85a 0803bf7a | - | display data/command: high for data, low for a command | BSRR stores in the display's prepare functions and its data write (board-io) | two | differs (unused) |
 | PI9 | in down; in-irq-both up; out-pp | 0802f86e 0808f342 0808f36c | - | output, use not traced | - | guess | differs (unused) |
 | PI10 | out-pp | 0808f1b8 | - | output, use not traced | - | guess | differs (unused) |
 | PI11 | out-pp up; in | 0807ed74 0807edf2 | - | output, use not traced | - | guess | differs (unused) |
