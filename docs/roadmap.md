@@ -39,7 +39,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 0.2 receives
 
-10. RF receive chain: synthesizer, mixer or transceiver chip, band and filter switching, attenuator, preamp.
+10. RF receive chain: synthesizer, mixer or transceiver chip, band and filter switching, attenuator, preamp. Switching and filter edges traced from the stock image (`docs/reports/rf-switch.md`); the SPI4 chip and the BK4819's frequency path are open.
 11. IQ in over SAI2/3, audio out over the SAI1 codec, speaker and headphone.
 12. The unit's calibration from sectors 14-15, read-only: its format (gap 8).
 13. IQ balance: the stock calibration first, then UHSDR's automatic balancing.
@@ -52,7 +52,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 0.3 transmits
 
-20. The TX bound table: what the filters and PA actually cover.
+20. The TX bound table: what the filters and PA actually cover. Filter edges known (`docs/reports/rf-switch.md`); the PA limits need an SWD read or board photos.
 21. PTT from mic, key, CAT and VOX; TX/RX switching; PA enable and bias; the real power steps (gap 3).
 22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT.
 23. Settings page entries: TX lock on/off and region lock on/off, both off by default (gap 10 for the stock's sense).
