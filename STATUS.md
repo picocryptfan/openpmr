@@ -31,9 +31,10 @@ My last message: about 18:32 UTC 27 Nov 2026 (14:32 Halifax), "also read the pmr
 
 - State: handoff steps 1 and 2 done (`master` `31195a1`). Both repositories private on GitHub and pushed: `master` here, `pmr171` (`b5cfb621`, full history) in the fork. `CLAUDE.md` rebuilt from the guides (`5affdeb`). pytest installed: 18 pass in `pmr171/`.
 - Manual: none written for 3.7.7 that I could find. Newest is User Manual V2.1 (Jan 2026, `~/Work/pmr171-re/vendor/`); firmware V3.7.7 (July 2026) and its network remote guide are in `~/Work/pmr171-re/vendor/passion-radio-2026-11-27/`, local only. The stock image on hand reports V3.7.6.
-- Running: `stock-features` (`docs/briefs/stock-features.md`), pmr171-dev, Sonnet medium, worktree `~/Work/pmr171-wt/stock-features`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
-- Next: 1. Merge `stock-features`. 2. `bsp-flash` (brief ready; make both worktrees first, `CLAUDE.md` Agents). 3. Pin map: read-only SWD dump (Waiting on me 2); fallback, static analysis of the stock image. 4. Display. 5. RF control: TX inside the filter and PA bound, opt-in TX and region lock settings. 6. First boot, with a tested restore from the stock backup.
-- Open: does the stock bootloader check the app (CRC, header) before jumping to `0x08020000`? `stock-features` reports what the manual's update steps show.
+- Done: `stock-features` merged at `397ce66`: `docs/stock-firmware.md` (64 settings, 27 with a UHSDR match), report `docs/reports/stock-features.md`. The stock image is itself a UHSDR build (`UHSDR-ForQ900-H7-V6-171`).
+- Running: `bsp-flash` (`docs/briefs/bsp-flash.md`), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/bsp-flash` with the fork at its `uhsdr/`, branch `bsp-flash` in both. If its report never lands: check both branches against the brief's Done when and restart from their last commits.
+- Next: 1. Merge `bsp-flash` in both repositories. 2. Pin map: read-only SWD dump (Waiting on me 2); fallback, static analysis of the stock image. 3. Display. 4. RF control: TX inside the filter and PA bound, opt-in TX and region lock settings. 5. First boot, with a tested restore from the stock backup.
+- Open: does the stock bootloader check the app (CRC, header) before jumping to `0x08020000`? The manual and strings don't say (`docs/stock-firmware.md` §6, gap 7).
 
 ## Waiting on me
 
@@ -54,14 +55,15 @@ My last message: about 18:32 UTC 27 Nov 2026 (14:32 Halifax), "also read the pmr
 
 ## Queue
 
-Make `uhsdr/` a submodule of this repo once the worktree routine has run a job or two. GPS and compass: confirm they're fitted before writing drivers. DMR once the vocoder module and its UART are found. Ethernet/LwIP, Bluetooth AT glue. Hardware tests over SWD.
+Stock features with no UHSDR match: 37 rows in `docs/stock-firmware.md` §3, the feature backlog after the board work. Make `uhsdr/` a submodule of this repo once the worktree routine has run a job or two. GPS and compass: confirm they're fitted before writing drivers. DMR once the vocoder module and its UART are found. Ethernet/LwIP, Bluetooth AT glue. Hardware tests over SWD.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `stock-features` agent.
+None. Lives only in this session: the `bsp-flash` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 27 Nov 2026 18:32-18:36 UTC, stock-features (Sonnet): 17 requests, 0.6M cache reads, 18k out, 0.24M price-weighted (`usage.py`).
 - 27 Nov 2026 18:00-18:12 UTC, cat-glue: 46 requests, 2.9M cache reads, 45k out, 0.64M price-weighted (`usage.py`).
