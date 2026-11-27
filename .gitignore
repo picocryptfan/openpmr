@@ -1,0 +1,18 @@
+# Proprietary or unit-specific: never commit (stock images, SWD dumps, vendor tools)
+vendor/
+swd/
+# UHSDR fork: its own git repository (branch pmr171), not tracked here
+/uhsdr/
+# Build outputs
+build/
+firmware/build/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+# Python
+__pycache__/
+.pytest_cache/
+*.egg-info/
