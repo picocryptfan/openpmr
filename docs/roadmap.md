@@ -1,0 +1,134 @@
+# Roadmap
+
+Current as of 27 Nov 2026 19:40 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+
+Goals, in the owner's words (27 Nov 2026):
+- "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
+- "opensource firmware working with tx lock and unlock in the settings page, and a region select."
+- Of the stock firmware: "we will emulate the functionality, and make heavy improvements"; its encryption and frequency hopping "are features we will keep and improve on."
+- "an android app and a linux app so you can use all the radios features over bt, usb, or networking on a bigger screen, touch on non touch device."
+- "freedv, js8call and ft8 full functionality, aprs, and free data."
+
+Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX always stays inside what the filters and PA cover, and that bound is never a setting. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT; 0.7 brings them onto the radio and into our apps.
+
+| release | what it proves | items | needs from the owner |
+|---|---|---|---|
+| done | UHSDR H7 builds; CAT and channel modules; stock features listed; flash layout and guard | `docs/reports/` | |
+| 0.1 boots | our firmware runs on the radio, shows its screen, reads its keys; stock restore proven | 1-9 | device hours; OK for each flash write; board photos |
+| 0.2 receives | every band the stock covers, with its noise, filter and balance tools | 10-19 | device hours |
+| 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | a 50 ohm dummy load rated 20 W or more; present for TX tests |
+| 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
+| 0.5 stock apps | each stock app kept and improved | 36-50 | |
+| 0.6 apps | Linux and Android apps over USB, Bluetooth and network | 51-56 | an Android phone or tablet to test on |
+| 0.7 digital modes | FreeDV, FT8, JS8Call, APRS, FreeDATA, in full | 57-62 | |
+| 0.8 extras | proposals, picked by the owner | 63-69 | your picks |
+| 1.0 public | a release others can use | 70 | your word (`LAUNCH.md`) |
+| later | | 71-74 | |
+
+## 0.1 boots
+
+1. Done: pin map from the stock image, `docs/pin-map.md`; the TX-side pins wait on an SWD check.
+2. The board's chips: RF transceiver and synthesizer, codec, PA control, display controller, Ethernet PHY. From the stock image's bus traffic and from board photos. Receive hinges on the RF chain.
+3. Done: the stock bootloader checks only the app's stack pointer before jumping (`docs/stock-firmware.md` gap 7); our image passes.
+4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted.
+5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore.
+6. Clocks and power: the crystal and clock tree, any power-hold line, battery voltage.
+7. Display driver for the fitted panel, with UHSDR's screens on it.
+8. Keys, encoder and power button.
+9. A scripted SWD runner: flash, verify, read state, restore, one call per test row.
+
+## 0.2 receives
+
+10. RF receive chain: synthesizer, mixer or transceiver chip, band and filter switching, attenuator, preamp.
+11. IQ in over SAI2/3, audio out over the SAI1 codec, speaker and headphone.
+12. The unit's calibration from sectors 14-15, read-only: its format (gap 8).
+13. IQ balance: the stock calibration first, then UHSDR's automatic balancing.
+14. Noise tools: NR, NB, notch and peak, at least as good as the stock's.
+15. Filters: every stock bandwidth (to 4.8 kHz) and UHSDR's wider set; AGC.
+16. Meters: S-meter, battery, PA temperature.
+17. CAT over USB-C (`firmware/cat`), channel memories (`firmware/channel`); the stock PC software works unchanged.
+18. USB audio.
+19. Coverage 100 kHz-2 GHz in every stock receive mode, WFM included.
+
+## 0.3 transmits
+
+20. The TX bound table: what the filters and PA actually cover.
+21. PTT from mic, key, CAT and VOX; TX/RX switching; PA enable and bias; the real power steps (gap 3).
+22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT.
+23. Settings page entries: TX lock on/off and region lock on/off, both off by default (gap 10 for the stock's sense).
+24. Region select: band plans per region, shown on screen and used by the region lock when it's on.
+25. Built-in tuner (160-4 m) with the stock's accept threshold.
+26. VSWR band scan: pick a band or set a range, sweep at low power, SWR plot with markers and the best match. Improved: saved sweeps to compare antennas, and export to the apps.
+27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control.
+28. FT8, RTTY and other data modes through USB audio and CAT, with WSJT-X, JS8Call, FreeDATA and Hamlib.
+29. Updates by USB stick through the stock bootloader (`FW-NEW.bin`).
+30. TX tests into a dummy load, scripted, with the owner present.
+
+## 0.4 modern display
+
+31. A Linux host build of the screen code, for fast work and screenshot tests without the radio.
+32. A screen design system: layout, fonts, colours, themes, readable outdoors.
+33. New main screen: frequency, mode, meters, a wider and faster spectrum and waterfall.
+34. A settings page holding every setting, TX lock and region select included.
+35. An app launcher in place of the stock's app list.
+
+## 0.5 stock apps, kept and improved
+
+36. CW decoder, automatic, with the stock's threshold; RTTY decoder.
+37. Preset messages (stock A-CALL: CW and RTTY texts, count, delay). Improved: more slots, fields for callsign, grid and time.
+38. Keyboard for CW and RTTY over USB (as stock) and over Bluetooth.
+39. GPS, compass and time (stock: UTC, position, speed, heading, altitude, attitude). Improved: grid locator, clock set from GPS, sun times, bearing and distance to a station, GPS time out to a PC.
+40. Audio player and recorder. Stock MUSIC plays phone music over Bluetooth. Improved: Bluetooth audio and sound files on a USB stick, played to the speaker or over TX (recorded messages, voice keyer, sounds), and recording of RX or TX audio.
+41. FM broadcast radio app: WFM with presets and station search; stereo and RDS if the processor allows.
+42. Frequency hopping (stock HFSS, GPS-synced, up to 1000 hops/s). Improved: an open, documented hop pattern from a shared key, working between our radios.
+43. Encryption (stock: key setting). Improved: an open, documented cipher with a shared key, working between our radios and apps.
+44. Q-CHAT, MESSAGE, LoRa, ALE and Doppler tracking: find what each does (gap 5), then keep and improve.
+45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with.
+46. Ethernet network remote over the LAN, with no cloud account (gap 6).
+47. Scanning, which the stock lacks: memory, band and priority channel.
+48. The rest of the stock settings with no UHSDR match (`docs/stock-firmware.md` §3); defaults and ranges from the image (gaps 1, 2).
+49. Settings and channel backup to a USB stick.
+50. VOX, auto-sleep and the other power settings.
+
+## 0.6 apps
+
+51. One open, versioned protocol for control, audio, spectrum and waterfall, over USB, Bluetooth and the network, beside the stock CAT.
+52. App design: one codebase for Linux and Android; the toolkit is chosen in the design, with its reasons.
+53. Linux app: every radio feature, touch and mouse, large spectrum and waterfall.
+54. Android app: the same, over USB, Bluetooth and the network.
+55. Remote operation over the internet, self-hosted, no cloud.
+56. Hamlib and flrig support, so other programs control the radio.
+
+## 0.7 digital modes
+
+57. FreeDV: UHSDR's mode checked on this radio, then the newer modes where the processor allows; in the apps too.
+58. FT8: decode and send on the radio's own screen, and in full in the apps.
+59. JS8Call: the same.
+60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps.
+61. FreeDATA: full use through the apps and PCs, the radio as sound card and CAT.
+62. WSPR beacon timed by GPS.
+
+## 0.8 extras (proposals: the owner picks)
+
+63. Satellite mode with Doppler correction from GPS time and position.
+64. An emergency profile: one press sets a chosen channel and mode, starts a position beacon, saves battery.
+65. Logbook on the radio and in the apps, with ADIF export.
+66. SSTV send and receive in the apps.
+67. Frequency and mode read out in CW or speech, for operators who can't see the screen.
+68. Screens in other languages.
+69. Antenna analyser views from the VSWR scan: impedance and bandwidth where the hardware can measure them.
+
+## 1.0 public
+
+70. Release checklist (`RELEASE.md`), source with every binary (GPLv3), on the owner's word only.
+
+## Later
+
+71. DMR, once the add-on module and its UART are found.
+72. Q900 support, if a unit is available to test.
+73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
+74. Make `uhsdr/` a submodule of this repository.
+
+## Parked
+
+- GPLv3 compliance letters (handoff, 27 Nov 2026): when the owner raises them.
