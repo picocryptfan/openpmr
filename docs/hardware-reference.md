@@ -38,7 +38,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   |---|---|
   | SAI1 | voice codec (mic/speaker) |
   | SAI2 (+SAI3) | SDR I/Q stream to/from the RF front end |
-  | SPI2/3/4 | RF control: PLL/synth, band/BPF/LPF switching, attenuator |
+  | SPI2/3/6 | set up by the stock firmware; RF control (PLL/synth, band/BPF/LPF switching, attenuator) is the likely use, not yet traced to chips (`docs/pin-map.md`) |
+  | SPI4 | display panel: PE2 SCK, PE6 MOSI, with PD2 backlight, PD3 reset, PG3 RS (`docs/pin-map.md`) |
   | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
   | ETH | wired Ethernet |
@@ -105,8 +106,9 @@ build-time choice.
 
 ## Known gaps
 
-- No UHSDR build exists yet for this board — no pin-level board support package beyond
-  the peripheral map above.
+- Pin map: `docs/pin-map.md`, from the stock image (97 pins, 43 with two anchors). The
+  TX-side pins wait on a read-only SWD check. Our UHSDR build links for this board
+  (`-DPMR171_BOARD`) but has no board support yet.
 - DMR voice path (vocoder) not located — may be an external module.
 - GPS/compass: driver code exists upstream in the stock firmware; physical presence on
   this unit unconfirmed.
