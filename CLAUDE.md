@@ -17,7 +17,8 @@ This file rides on every call of every session and agent: keep it under about 60
   - `picocryptfan/pmr171-uhsdr`, checked out at `uhsdr/` and gitignored here: the UHSDR fork, default branch `pmr171`, from upstream `active-devel` `dcbebe5f` (2.12.2, the stock firmware's base). Its remote `upstream` (df8oe/UHSDR) is for fetching only.
 - Making either repository public, a release or a tag needs my word (CORE §5.4, `LAUNCH.md`). The fork is GPLv3: any binary given to anyone else comes with its source.
 - Never commit anything under `vendor/` or `swd/`, here or in `~/Work/pmr171-re`: stock firmware, manuals and SWD dumps are proprietary, and the dumps hold this unit's calibration. The stock flash backup is `~/Work/pmr171-re/swd/dump-*/flash_2M.bin`, local only (handoff, 27 Nov 2026). Docs describe the stock firmware in our own words, with no copied passages or images.
-- Push each commit when it's made. Force-pushes, history rewrites and branch deletes need my word in the session, and the permission check refuses them: hand me the exact command (handoff, 27 Nov 2026).
+- Push each commit when it's made. Force-pushes, history rewrites and branch deletes: hand me the exact command; the permission check refuses them.
+- Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (the user, 27 Nov 2026).
 - Docs: `docs/hardware-reference.md` (the hardware), `docs/stock-firmware.md` (what the stock firmware does), `docs/briefs/`, `docs/reports/`.
 - Agents: the lean type `.claude/agents/pmr171-dev.md`. Rank 3, so one agent at a time. Each job gets its own worktree and a branch named after it, in the fork too when it changes the fork:
   - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
