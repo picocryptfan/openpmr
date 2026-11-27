@@ -2,7 +2,9 @@
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
 # Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171]   (default: both)
-# firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel).
+# firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
+# and -DPMR171_BOARD (the PMR-171 flash layout): first the flash guard's host test, then the build,
+# then tools/check-pmr171-layout.sh on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,6 +37,12 @@ one() {  # one <target> <configflags> [label]
   od -An -tx4 -N8 "$OUT/$dest.bin" | awk '{print "  vectors: sp=0x"$1" reset=0x"$2}'
 }
 
+guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171_flash_guard.h)
+  local v="$SRC/misc/v_eprom"
+  cc -std=c99 -Wall -Wextra -Werror -I"$v" "$v/pmr171_flash_guard_test.c" -o "$OUT/pmr171_flash_guard_test" &&
+    "$OUT/pmr171_flash_guard_test"
+}
+
 case $what in
   bootloader|firmware|both|firmware-pmr171) ;;
   *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171]"; exit 2 ;;
@@ -43,7 +51,9 @@ rc=0
 case $what in
   bootloader|both) one bootloader "-DUI_BRD_OVI40" || rc=1 ;;&
   firmware|both)   one firmware   "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40" || rc=1 ;;
-  firmware-pmr171) one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT" firmware-pmr171 || rc=1 ;;
+  firmware-pmr171) guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" firmware-pmr171 &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" || rc=1 ;;
 esac
 make -s -C "$SRC" "${common[@]}" clean >/dev/null 2>&1
 # the PMR171_CAT objects sit next to their sources in firmware/: clean them too
