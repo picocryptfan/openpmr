@@ -22,9 +22,48 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **DMR voice:** no dedicated vocoder chip identified on the main board. Reportedly
   available as a separate add-on module (purchased alongside the radio); which UART it
   uses is not yet identified.
-- **Display:** the stock image names `ST7789V SPI`, `ILI9486` and `RA8875` drivers. Its bus
-  is not traced: SPI4 carries a 24-bit-word device instead, and PG3 is a flash select, not
-  the display RS (board-chips).
+- **Display** (stock, board-io): an ST7789V panel on SPI2, 320x240 landscape, RGB565.
+  The stock image keeps UHSDR's display table (seven entries, parallel ones included) but
+  starts only the `ST7789V SPI` entry; it does not probe the others. Device code 0x7789 is
+  returned without reading the panel. Pins: SCK PI1, MISO PI2, MOSI PI3 (SPI2, AF5), select
+  PD7 (active low, as OVI40 `LCD_CSA`), data/command PI8 (high for data), backlight PD2.
+  Reset is expander 0 output bit 5 (high, wait 1 ms, low, wait 10 ms,
+  high, wait 300 ms), not PD3: PD3 is set up as an output but never written. Before each transfer the
+  driver raises the selects of the other SPI2 devices (PB13 BK4819, PG3 flash, PD6). Clock:
+  SPI2 runs at 64 MHz / 4 = 16 MHz, 8-bit, mode 0; the display's own prescaler setting is
+  /8 (8 MHz), written to SPI2 only after a touch transfer (the touch select is PG7; touch is
+  not fitted). Each command is sent as 0x00 then the command byte with data/command low;
+  each data byte is one transfer with data/command high. Confidence: two anchors (the table
+  entry's select port and pin, the data/command store in its prepare function, the SPI2
+  handle reached from its register write).
+- **Panel start-up** (stock routine at `0x0803d0de`, run in place of the register table when
+  the ID is 0x7789): reset; 0x11 sleep out, wait 120 ms; 0x36 MADCTL 0x60 (row/column
+  exchange and column order: landscape); 0x3A COLMOD 0x05 (16-bit RGB565); 0xB2 porch
+  08 08 00 22 22; 0xB7 gate control 0x70; 0xBB VCOM 0x3E; 0xC0 LCM control 0x2C; 0xC2 VDV/VRH
+  enable 0x01; 0xC3 VRH 0x0D; 0xC4 VDV 0x20; 0xC6 frame rate 0x0F (60 Hz); 0xD0 power control
+  A4 A1; 0xE0 positive gamma F0 03 05 08 08 05 1F 44 2F 14 0B 0A 06 0D; 0xE1 negative gamma
+  F0 03 06 05 04 12 1F 53 2F 27 0A 0A 05; 0x21 inversion on; 0x2A columns 0-239; 0x2B rows
+  0-319; 0x29 display on; 0x2C memory write; then the whole 320x240 window filled black.
+  Confidence: two anchors (the command/data call sequence, and the ST7789V command set it
+  matches). The ST7789V entry also points at a 59-pair register table (`0x080df048`: 0x11,
+  120 ms, 0x36 0, 0x3A 5, then ILI932x-style 16-bit registers); the start-up path skips it.
+- **Keys** (stock): six direct inputs with pull-up, in a (port, pin, index) table at
+  `0x080eb1cc` (index 0-5: PD13, PH6, PB4, PB3, PE5, PE4); no code loads its flash address,
+  so it is likely copied to RAM. PC8, PB2 and PG9 are read in one polling function
+  (`0x0806dcfc`) beside two tick counters: key or power-button candidates. Expander inputs:
+  expander 0 bits 6 and 7 and expander 3 bits 0 and 1 are set as inputs; the rest of the
+  eight expanders are outputs. No key matrix is confirmed; PC9-PC12 and PH9 are switched
+  between input and output by direct register writes (`0x0808f2a0`), purpose not traced.
+  Which manual key sits on which input is not found: none of BAND, SPLIT, AF, RF, R/X, MODE,
+  TUNE, A/B, BW, NR, DSP, PA, `.`, the D-pad, MENU or 0-9 is tied to a pin yet. Long-press
+  timing is not found (the manual gives about 0.5 s short, 2 s long, 3 s for power).
+- **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
+  8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12). Lines 2, 8 and 10 are the PTT and paddle
+  candidates (board-chips); PD4's handler checks PD4 and a flag and calls code that also
+  sets up PD5; PB5's handler writes two state words (purpose not traced).
+- **Encoder** (stock): not counted by a timer: no timer encoder setup and no timer pins.
+  Guess: PB5 (EXTI rising) with PB4 (in the key table), the pins of OVI40's `ENC_ONE`; its
+  push switch is not found.
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
@@ -54,9 +93,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   our OVI40 build.
 - **Power** (stock): PC13 is the power hold, set high early in `main` and cleared by the
   shutdown routine, with two expander outputs switched beside it. Battery voltage is ADC1
-  input 3 on PA6, as UHSDR's supply sense. ADC3 reads inputs 1, 7 (PF8) and 10 (PC0). What the
-  power button does is not traced: the shutdown routine's callers were followed four levels
-  up without reaching a key handler.
+  input 3 on PA6, as UHSDR's supply sense. ADC3 reads inputs 1, 7 (PF8) and 10 (PC0). The power
+  button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
+  the polling function above. The manual's hold time is 3 s.
 - **Peripheral map** (STM32H743 IRQ/peripheral assignments, from the stock firmware):
 
   | peripheral | use |
