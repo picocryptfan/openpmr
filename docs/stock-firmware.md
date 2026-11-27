@@ -11,7 +11,7 @@ Short press is about 0.5 s, long press about 2 s (p. 5). Panel: VHF/UHF antenna 
 | Power | cycle SWR / ALC / mic-audio meters | power on / off (hold 3 s) |
 | BAND | band list | CW settings |
 | SPLIT | split-frequency screen | FM CTCSS settings (T-CTSS, R-CTSS, lead-in rate and time) |
-| AF | volume, mic gain, compression, bass, treble | toggle frequency mode / channel memory mode |
+| AF | audio screen: volume, mic gain, compression, bass, treble | switches between frequency and channel-memory operation |
 | RF | RF gain, IF gain, AGC, squelch, preamp | USB audio output format (USB or SDR) |
 | R/X | RIT / XIT select | RIT / XIT offset screen (value x 20 Hz) |
 | MODE | next mode | switch USB/LSB, NFM/WFM, CWR/CWL |
