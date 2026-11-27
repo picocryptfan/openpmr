@@ -6,9 +6,18 @@
 # at 0x08020000 (where the stock bootloader jumps) with its reset vector inside
 # the app, and the config store and the flash guard's window (the
 # pmr171_flash_layout table, uhsdr misc/v_eprom/uhsdr_flash.c) lie in 10-13.
-# Usage: tools/check-pmr171-layout.sh <elf>
+# With --no-flash-writes (the boot test image) the image must instead hold no flash
+# writer at all: no pmr171_flash_layout table, no Flash_Erase, Flash_Program or
+# HAL_FLASH_Program/HAL_FLASHEx_Erase.
+# Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf>}
+elf=${1:?usage: $0 <elf> [--no-flash-writes]}
+noflash=0
+case ${2:-} in
+  '') ;;
+  --no-flash-writes) noflash=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes]"; exit 2 ;;
+esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
 command -v $OBJDUMP >/dev/null || { echo "layout: $OBJDUMP not found"; exit 2; }
@@ -50,7 +59,15 @@ fi
 isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
 
-# 3. config store and guard window in sectors 10-13
+# 3. config store and guard window in sectors 10-13 (or, with --no-flash-writes, no writer)
+if [ $noflash -eq 1 ]; then
+  w=$($NM "$elf" | awk '$3 ~ /^(pmr171_flash_layout|Flash_Erase|Flash_Program|HAL_FLASH_Program|HAL_FLASHEx_Erase)$/ { print $3 }' | sort -u | tr '\n' ' ')
+  [ -z "$w" ] || bad "flash writer in an image built without one: $w"
+  if [ $fail -eq 0 ]; then
+    echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), no flash writer"
+  fi
+  exit $fail
+fi
 lay=$($NM -S "$elf" | awk '$4 == "pmr171_flash_layout" { print $1, $2 }')
 if [ -z "$lay" ]; then
   bad "no pmr171_flash_layout table (built without -DPMR171_BOARD?)"
