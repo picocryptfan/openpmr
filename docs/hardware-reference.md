@@ -142,7 +142,19 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   be confirmed by SWD before our firmware drives it). Expanders are numbered 0-7 for
   addresses 0x40-0x4E; their cached objects sit at `0x24000b20 + 4 x number`. The bytes
   "variant A" (`0x2405d3a0 + 0x5cf`) and "variant B" (`+0x5a2`, values 0-6) pick between
-  two sets of tables and wirings; where they are set from is not traced.
+  two sets of tables and wirings (sources under "Variant bytes" below).
+- **Variant bytes** (stock image, rx-switch job; static reading). Variant A (`+0x5cf`) is
+  a saved setting (id 485, default 1), but the start-up (`0x0806d250`, after the
+  expander start-up) overwrites it from a direct read of expander 6 (0x4C) input port 0,
+  bits 6-7: 0 gives A 2, 1 gives 3, 2 gives 1, 3 keeps the saved value (two anchors:
+  the read and the stores). Those two pins are outputs driven low by then, so on a board
+  where expander 6 answers the read gives 0 and A is 2 (one anchor; whether HW_VERSION
+  straps sit on those pins is not traced). Variant B (`+0x5a2`) is the model identity: a
+  saved setting (id 63, default 0, 0-8), the menu beside the brand names, and CAT
+  command 0x67 sets it from its data byte, clamped to 0-7 (two anchors). Index 6 is
+  likely PMR-171 (guess, from the name order). The override byte `+0x5bd` is the region
+  setting (id 34, default 3): 0 ALL, 1-3 ITU regions 1-3, 4 AIR; CAT command 0x54 sets it,
+  clamped to 0-4 (two anchors). Which inputs read the straps is still not traced.
 - **RF path** (from the frequency-set routine `0x08046fd4`): below 108 MHz the low-pass
   relays on expander 3 are switched; every frequency up to 700 MHz selects a pattern on
   the band-pass/path bank, expander 7 bits 0-9. Tuned parts called from the same routine:
@@ -155,21 +167,35 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   and 108 MHz, eight relay settings 0-7 (the 30-108 MHz range shares setting 6 when the
   70 MHz entry is absent). Above 108 MHz the low-pass relays are left as they were. Each
   setting pulses four latching-relay coils: coils 11 and 9 for settings 0-3, 10 and 8 for
-  4-7, then one coil of 2/3 and one of 0/1 (settings 0-3) or of 6/7 and 4/5 (4-7).
+  4-7, then one coil of 2/3 and one of 0/1 (settings 0-3) or of 6/7 and 4/5 (4-7):
+  settings 0-7 end on 2,0 / 3,0 / 3,1 / 2,1 / 6,4 / 7,4 / 7,5 / 6,5. Sequence (two
+  anchors): bit 10 set first and never cleared after; per coil, bits 12-15 written one
+  bit at a time, bit 11 low, a 10-tick wait on the HAL tick (10 to 11 ms), bit 11 high;
+  no wait between coils. Bit 10 and bit 11 are both low after the start-up, so bit 10
+  reads as the coil driver's enable and bit 11 as an active-low strobe (guess). The
+  stock pulses only when the table entry differs from the last one it pulsed, and does
+  the same for the band-pass bank and exp 3 bits 2-3. Ours (`firmware/rfpath`) writes
+  the coil number, bit 10 and bit 11 high in one write, so no coil is driven while the
+  number changes, and pulses after any failed or unknown state.
 - **Band-pass/path bank** (expander 7, bits 0-9 written, bits 10-15 kept), first entry
   whose upper edge is above the frequency; no match (above 700 MHz) falls back to entry 0:
 
   | below MHz | 2.7 | 4 | 6 | 9 | 16 | 24 | 45 | 108 | 219 | 230 | 330 | 480 | 700 |
   |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-  | variant A above 1 (`0x080e5fd0`) | 040 | 020 | 0B0 | 0D0 | 141 | 121 | 1B1 | 1D1 | 342 | 342 | 3D2 | 321 | 3B2 |
+  | variant A above 1 (`0x080e5fd0`) | 040 | 020 | 0B0 | 0D0 | 141 | 121 | 1B1 | 1D1 | 342 | 342 | 3D2 | 322 | 3B2 |
   | else (`0x080e6058`) | 080 | 010 | 070 | 0E0 | 281 | 211 | 271 | 2E1 | 382 | 103 | 3E2 | 312 | 372 |
 
   Patterns in hex. Bits 0-1 give the path (0 below 9 MHz, 1 for 9-108 MHz, 2 or 3 above),
   bits 4-7 a filter code (the two tables differ by swapping bits 4/5 and 6/7, a wiring
   change), bits 8-9 the bank. Entries above 108 MHz also set bit 3 (variant A 0-2) or bit
-  13 (above 2). Overrides on variant B, `+0x5bd` and a flag at `0x2405e1ec` replace the
-  entry: 223-273 MHz entry 7; 74-108 and 108-230 MHz entry 9; 230-330 MHz entry 10;
-  above 330 MHz entry 12; with variant A above 1, 218-319 MHz entry 12. Traced in part.
+  13 (above 2); the stock sets bit 13 but never clears it (ours clears it below 108 MHz).
+  Overrides replace the entry, in this order (rx-switch job, two anchors): model 0 with
+  region AIR and the flag `0x2405e1ec + 1` clear, 225-275 MHz entry 7; models 3-6, 74-108
+  MHz entry 9; region ALL or AIR or models 3-5, when that flag is set or the mode byte
+  `+0xb3` is 5 with `+0x1e6` bit 1 clear, 108-230 MHz entry 9, 230-330 entry 10, above 330
+  entry 12; else the table, with variant A above 1 turning 219-320 MHz into entry 12.
+  Exp 3 bit 2 is high above 74 MHz (A above 1) or from 70 MHz, bits 2-3 not written at
+  all for models 0-2 with A 1.
 - **Expander output bits** (functions with one anchor unless noted):
 
   | exp | bits | function | conf. |
@@ -183,7 +209,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 2 | 1-4 | VHF/UHF TX-side select (`0x0806cfc4`): bit 3 high up to 174 MHz, bit 4 above; both cleared on unkey. Variant B 3: a 4-bit code on bits 2, 1, 4, 3 (71-134 MHz 0xA, 135-174 9, 175-299 5, 300 up 6). Confirm by SWD before driving | one |
   | 2 | 5, 6 | switched with the PC13 power hold (`0x0806cd24`) | one |
   | 2 | 7 | cleared by `0x0805fe94`, set in a start-up path (`0x0806d8a0`): not traced | - |
-  | 3 | 2, 3 | bit 2 high above 70 MHz (variant A 0-1) or 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
+  | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
   | 4 | 2, 3, 7-12, 15 | timed sequence (`0x0806bc70`, delays between steps) beside the SPI4 PLL write: not traced (guess: VHF/UHF front end) | guess |
