@@ -45,7 +45,7 @@ My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant w
 - Full-image pins (`docs/reports/full-pins.md`): `tools/check-pmr171-pins.py --full` with the allow-list in the fork's `drivers/pmr171/pmr171_full_pins.h`, run by `firmware-pmr171`; 18 pins, no TX-side pin outside `RadioManagement_SwitchTxRx`, no PH7/PH8 yet; `firmware-pmr171-negtest` puts the touch start-up back and must fail. Power hold is PC13 as the stock does; unset key and paddle pins read as released. I2C has no pins, so the oscillator and codec probes time out.
 - Expander bus (`docs/reports/expander-bus.md`): `firmware/softi2c/` (PH7/PH8 open-drain, about 100 kHz; writes to 7-bit 0x50-0x57 refused at the bus, reads there with at most two address bytes) and `firmware/expander/` (the stock's start-up table for the eight expanders; `expander_set` refuses moving a TX-side bit off its receive level). The fork runs the start-up and the panel reset from board start-up; the full image touches 20 pins. A 200,000-call fuzz puts no write cycle on the EEPROM model.
 - Receive filters (`docs/reports/rx-switch.md`): `firmware/rfpath/` picks the low-pass relays (10 ms coil pulses, unchanged settings not re-pulsed), the band-pass/path pattern and exp 3 bits 2-3 per frequency, only through `expander_set` on expanders 3 and 7. The stock picks its tables by the model id (63, "variant B", likely 6 for a PMR-171) and a value read from expander 6 at start-up ("variant A", 2 on this board, one anchor); the region setting (34) picks overrides. In the fork: "RX Filter Model", unset by default, so no filter switches until it's set.
-- Running: `synth` (`docs/briefs/synth.md`, roadmap 10: the Si5351's bus and crystal, the per-range tuning plan, the soft bus's 0x22 device, UHSDR's Si5351 driver on the real bus), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/synth` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart it from there.
+- Running: `synth-match` (`docs/briefs/synth-match.md`) on the `synth` branches, worktree `~/Work/pmr171-wt/synth`. synth (`docs/reports/synth.md`, not merged) found the Si5351 on the PH7/PH8 bus at 7-bit 0x60, 26 MHz crystal, not the receive LO: the SPI4 PLL tunes receive on every range; in receive the Si5351 holds CLK0 26 MHz and CLK1 22 MHz (likely the BK4819's and the PLL's references) and CLK2 off; CLK2 is 4 x the TX IF in transmit. 0x22 is an RDA5807-class FM receiver. Its driver still ran CLK2 in receive and its test failed by 1-2 Hz, so synth-match fixes both before the merge. If its report never lands: check the branches against that brief's Done when and restart it from there.
 - Next, no device, back to back, briefs written: `audio-sai` (11), `keys` (8); then drivers for the SPI4 PLL and the BK4819 (10). TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
@@ -80,12 +80,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `synth` agent.
+None. Lives only in this session: the `synth-match` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time. No reading since; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
 
+- 28 Nov 2026 04:28-04:41 UTC, synth (Opus high): 63 requests, 4.2M cache reads, 55k out, 0.84M price-weighted, ended at 125k context (`usage.py`).
 - 28 Nov 2026 04:07-04:24 UTC, rx-switch (Opus high): 60 requests, 5.5M cache reads, 82k out, 1.17M price-weighted, ended at 164k context (`usage.py`).
 - 28 Nov 2026 02:53-03:13 UTC, expander-bus (Opus high): 55 requests, 4.9M cache reads, 80k out, 1.08M price-weighted, ended at 158k context (`usage.py`).
 
