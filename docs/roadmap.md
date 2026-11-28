@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 28 Nov 2026 04:58 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 28 Nov 2026 05:21 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -40,7 +40,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 ## 0.2 receives
 
 10. RF receive chain: synthesizer, mixer or transceiver chip, band and filter switching, attenuator, preamp. Switching and filter edges traced from the stock image (`docs/reports/rf-switch.md`); the SPI4 chip and the BK4819's frequency path are open. The bus and the eight expanders' stock start-up are in, with TX-side bits held at receive and EEPROM writes refused at the bus (`docs/reports/expander-bus.md`); receive filter switching is in too (`docs/reports/rx-switch.md`), off until the unit's model value is set; the Si5351 runs in the stock's receive state, and it turns out not to be the receive LO (`docs/reports/synth.md`, `synth-match.md`): the SPI4 PLL tunes receive on every range, so its driver is next, then the BK4819.
-11. IQ in over SAI2/3, audio out over the SAI1 codec, speaker and headphone.
+11. IQ and audio over SAI2 (one stereo codec, likely pin-set, no control bus), speaker and headphone. The SAI start-up matches the stock's and a check holds it (`docs/reports/audio-sai.md`); mute and amplifier bits are open.
 12. The unit's calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in UHSDR's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`). The EEPROM is a 24xx at 0xA8 on the soft I2C bus PH7/PH8 (`docs/reports/eeprom-guard.md`). Our firmware never writes it (the writers are compiled out and a build check holds that); the stock's copy is saved over SWD (row `eeprom-cache`) before any full-firmware run, then the calibration ids are read. Sector 14 holds the stock's channels and APRS, DMR and network settings; `firmware/calib/` parses them for import.
 13. IQ balance: the stock calibration first, then UHSDR's automatic balancing.
 14. Noise tools: NR, NB, notch and peak, at least as good as the stock's.
