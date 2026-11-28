@@ -50,7 +50,7 @@ My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document 
 ## Waiting on me
 
 1. Device hours and an OK for a read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6` (it's unplugged now). It saves the stock's copy of the calibration (the flash backup doesn't hold it), confirms the TX-side pins (steps in `docs/reports/pin-map.md` § Device steps) and comes before roadmap items 4 and 5, which also need your OK for each flash write. Default: no device run; no-device jobs carry on.
-2. Board photos, next time the radio is open: both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
+2. Board photos, next time the radio is open (one received 28 Nov 2026: the MCU side around `P6`, mirrored left to right; still wanted: the chips inside the shield frames, the back, unmirrored and without glare): both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
 3. For release 0.3, not yet: a 50 ohm dummy load rated 20 W or more, and you present for TX tests.
 
 ## Decisions in force
