@@ -13,7 +13,15 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   either order. `3V3` is sense-only — do not power the board from a debug probe; it runs
   on its own battery.
 - **Flash map:** bootloader `0x08000000`–`0x0801FFFF` (128 KB); app from `0x08020000`;
-  config/calibration region starting around `0x081C0000`.
+  sector 14 (`0x081C0000`) holds the stock's user store (channels, APRS, DMR, network
+  settings), sector 15 an older copy in the same format (`docs/reports/calib-format.md`).
+- **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
+  serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
+  frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
+  RX/TX IQ gain and phase per band (17-20, 139-142, 168, 300-301, 358, 414-425), TX
+  power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
+  RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
+  SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
 - **Confirmed NOT fitted on this unit:** touchscreen (an `XPT2046` driver exists in the
   stock firmware's code but the physical controller isn't populated on this board);
   cellular modem (a Quectel AT-command driver exists in code, not fitted here).
@@ -204,8 +212,13 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
 A generic key-value store, not a flat memory-mapped array. Each setting has a 24-byte
 descriptor: `{type: u32, id: u32, ptr: u32 (a RAM address), default: u32, min: u32,
 max: u32}`, in one array table. A generic apply-loop walks the whole table (at boot and
-on save) to populate/persist RAM from/to flash; there is no per-setting dedicated code.
-Reading or writing a setting means finding its descriptor by `id` and following `ptr`.
+on save) to populate/persist RAM from/to the store; there is no per-setting dedicated
+code. Reading or writing a setting means finding its descriptor by `id` and following
+`ptr`. The store is the I2C serial EEPROM, value `id` at byte `2 * id`, big-endian, read
+whole into a RAM cache at boot (588 ids, against upstream's 433). UHSDR's internal-flash
+emulation (pages at sectors 14 and 15) is still linked but never selected. The `id` is a
+u16 followed by two pad bytes, and the type word carries `0x10000000` on calibration
+entries (`docs/reports/calib-format.md`).
 
 ## TX-lock mechanism — the restriction to not carry forward
 
