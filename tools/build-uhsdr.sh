@@ -16,6 +16,16 @@ what=${1:-both}
 [ -d "$SRC" ] || { echo "missing $SRC: git clone --filter=blob:none https://github.com/df8oe/UHSDR uhsdr"; exit 2; }
 command -v arm-none-eabi-gcc >/dev/null || { echo "arm-none-eabi-gcc not found"; exit 2; }
 mkdir -p "$OUT"
+# One heavy build at a time on this machine, any project's: wait while another build runs
+# (make, ninja or a compiler), capped at 20 minutes, then build at low priority.
+for i in $(seq 1 120); do
+  n=$(( $(pgrep -c -x make) + $(pgrep -c -x ninja) + $(pgrep -c -x cc1) + $(pgrep -c -x cc1plus) ))
+  [ "$n" -eq 0 ] && break
+  [ "$i" -eq 120 ] && { echo "gave up: another build (make, ninja or a compiler) still running after 20 min"; exit 3; }
+  [ "$i" -eq 1 ] && echo "waiting for another build to finish (at most 20 min)"
+  sleep 10
+done
+renice -n 10 $$ >/dev/null 2>&1
 common=(BUILDFOR=H7 TRX_ID=i40h7 TRX_NAME=OVI40H7)
 BOOTFLAGS="-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_BOARD -DPMR171_BOOT_TEST"
 PY=${PY:-$HOME/Work/.venv/bin/python}
