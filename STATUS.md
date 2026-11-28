@@ -27,11 +27,11 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (27 Nov 2026)
+## Pick up here (28 Nov 2026)
 
-My last message: about 03:14 UTC 28 Nov 2026, "continue doing everything you can. dont stop until you have exhausted all work you can do by yoursel[f]", after four board photos. Before it, about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
+My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant when the timer is up", after "pause for 45m. then continue." (03:17 UTC; the session waited until 04:02 UTC). Before it, about 03:14 UTC, "continue doing everything you can. dont stop until you have exhausted all work you can do by yoursel[f]", after four board photos. Before it, about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
 
-- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`) `panel-ui` (`883d28e`, fork `pmr171` `af79e11e`) `calib-format` (`24793d9`) `eeprom-guard` (`b92c298`, fork `pmr171` `b09cc94b`) `main-screen` (`509894a`, fork `pmr171` `6e91d40d`) and `full-pins` (`87750d0`, fork `pmr171` `bf604948`). Both repositories private and pushed.
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`) `panel-ui` (`883d28e`, fork `pmr171` `af79e11e`) `calib-format` (`24793d9`) `eeprom-guard` (`b92c298`, fork `pmr171` `b09cc94b`) `main-screen` (`509894a`, fork `pmr171` `6e91d40d`) and `full-pins` (`87750d0`, fork `pmr171` `bf604948`) `expander-bus` (`3e924ec`, fork `pmr171` `690da9ff`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
 - Chips (`docs/reports/board-chips.md`): BK4819 on SPI2, eight PCA9555-class expanders on a soft I2C bus (PH7/PH8, likely band, filter and PA switching), SPI NOR, an accelerometer. Unknown: the SPI4 device (24-bit words, probably a PLL), the codecs, the display bus. Clocks: 16 MHz HSE, SYSCLK 400 MHz. PC13 holds power; battery on PA6.
 - Board I/O (`docs/reports/board-io.md`): display ST7789V on SPI2 (select PD7, D/C PI8, backlight PD2, reset on expander 0 bit 5), 320x240. Six direct key pins and four expander key bits, not yet named; encoder and power button not traced.
@@ -43,15 +43,17 @@ My last message: about 03:14 UTC 28 Nov 2026, "continue doing everything you can
 - Calibration (`docs/reports/calib-format.md`): sector 14 is the stock's user store (channels, APRS, DMR, network; one block, magic 1, no checksum, rewritten whole), sector 15 an older copy; `firmware/calib/` and `tools/calib/` parse it. The calibration is in UHSDR's config store on a 24xx I2C EEPROM, cached by the stock in RAM at `0x2405d994`; ids for frequency 75, S-meter 379, voltmeter 178, PA bias 7, IQ, power per band 97-131, SWR coupling. The stock's setup screen has user, agent and factory levels behind codes.
 - EEPROM (`docs/reports/eeprom-guard.md`): a 24xx at 0xA8 (7-bit 0x54, high confidence) on the soft I2C bus PH7/PH8 shared with the expanders (medium-high). With `-DPMR171_BOARD` every EEPROM writer and the probe are compiled out; `tools/check-pmr171-eeprom.sh` fails the `firmware-pmr171` build if one returns. SWD row `eeprom-cache` (read-only) saves the stock's 0x49A-byte RAM copy locally; not run on the radio.
 - Full-image pins (`docs/reports/full-pins.md`): `tools/check-pmr171-pins.py --full` with the allow-list in the fork's `drivers/pmr171/pmr171_full_pins.h`, run by `firmware-pmr171`; 18 pins, no TX-side pin outside `RadioManagement_SwitchTxRx`, no PH7/PH8 yet; `firmware-pmr171-negtest` puts the touch start-up back and must fail. Power hold is PC13 as the stock does; unset key and paddle pins read as released. I2C has no pins, so the oscillator and codec probes time out.
-- Running: `expander-bus` (`docs/briefs/expander-bus.md`, roadmap 8 and 10: the PH7/PH8 soft bus and the eight expanders at their stock start-up state, TX-side bits held at receive, EEPROM writes impossible at the bus), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/expander-bus` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commits.
-- Next, no device, back to back: receive band and filter switching on the expanders (10), exp 5/6 and the BK4819 frequency path (10); key names (8) after the SWD read with keys held, which settles them faster than the stock image. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
+- Expander bus (`docs/reports/expander-bus.md`): `firmware/softi2c/` (PH7/PH8 open-drain, about 100 kHz; writes to 7-bit 0x50-0x57 refused at the bus, reads there with at most two address bytes) and `firmware/expander/` (the stock's start-up table for the eight expanders; `expander_set` refuses moving a TX-side bit off its receive level). The fork runs the start-up and the panel reset from board start-up; the full image touches 20 pins. A 200,000-call fuzz puts no write cycle on the EEPROM model.
+- Running: `rx-switch` (`docs/briefs/rx-switch.md`, roadmap 10: receive band and filter switching through `expander_set`, and where the stock's two board-variant bytes come from), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/rx-switch` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart it from there.
+- Next, no device, back to back: the synthesizers (the Si5351-class chip's bus, the SPI4 PLL) and the BK4819 frequency path (10); key names (8) after the SWD read with keys held, which settles them faster than the stock image. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
 ## Waiting on me
 
 1. Device hours and an OK for a read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6` (it's unplugged now). It saves the stock's copy of the calibration (the flash backup doesn't hold it), confirms the TX-side pins (steps in `docs/reports/pin-map.md` § Device steps) and comes before roadmap items 4 and 5, which also need your OK for each flash write. Default: no device run; no-device jobs carry on.
 2. Board photos, next time the radio is open (four received 28 Nov 2026: the MCU and `P6`, the DSP and ADDAC corner, the straps and expander block, and the whole top side; findings in `docs/hardware-reference.md`. Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge, the back of the board and the RF/PA board): both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
-3. For release 0.3, not yet: a 50 ohm dummy load rated 20 W or more, and you present for TX tests.
+3. A `/usage` reading (session and weekly percentages), so the pace can match the limits; until then one agent at a time.
+4. For release 0.3, not yet: a 50 ohm dummy load rated 20 W or more, and you present for TX tests.
 
 ## Decisions in force
 
@@ -76,11 +78,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `expander-bus` agent.
+None. Lives only in this session: the `rx-switch` agent.
 
 ## Usage
 
-Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time.
+Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time. No reading since; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+
+- 28 Nov 2026 02:53-03:13 UTC, expander-bus (Opus high): 55 requests, 4.9M cache reads, 80k out, 1.08M price-weighted, ended at 158k context (`usage.py`).
 
 - 28 Nov 2026 02:35-02:49 UTC, full-pins (Opus high): 43 requests, 3.3M cache reads, 62k out, 0.80M price-weighted, ended at 134k context (`usage.py`).
 - 28 Nov 2026 02:17-02:34 UTC, main-screen-2 (Opus high), resumed once for 30 calls: 87 requests, 7.6M cache reads, 56k out, 1.20M price-weighted, ended at 138k context (`usage.py`).
