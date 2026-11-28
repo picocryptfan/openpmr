@@ -6,6 +6,8 @@ first, in their own openocd session; then the row runs in a second one. Read
 rows never halt the core. Write rows need --write and touch only flash sectors
 1-13. A summary of at most 20 lines goes to stdout, the full record to
 ~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
+eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
+(<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256 and the store byte.
 
 Exit codes: 0 done and checked, 1 openocd or run error, 2 refused (a guard or
 an argument), 3 the row ran and a check failed.
@@ -59,8 +61,12 @@ SPI4_TABLE, SPI4_ENTRIES = 0x24000CA4, 8      # 24-byte entries, 6 words each
 SPI2_REGS = 0x40003800                        # CR1, CR2, CFG1, CFG2
 STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
                0x2405E1EC, 0x24016F8C]
+# the stock's config store (UHSDR's, on its serial EEPROM): the store byte reads 0xAA
+# while it runs from its RAM copy of the chip's first 0x49A bytes (calib-format report)
+STORE_BYTE, STORE_EXPECT = 0x2405D3A0 + 0x24E, 0xAA
+EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
 
-READ_ROWS = ("probe", "gpio", "stock-ram", "heartbeat", "verify-app")
+READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
 FLASH_ROWS = ("verify-app",) + WRITE_ROWS     # need RDP level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
@@ -379,6 +385,14 @@ def prepare(args, tmp, dry_run):
                  "mdw 0x%08x %d" % (SPI4_TABLE, SPI4_ENTRIES * 6),
                  "mdw 0x%08x 4" % SPI2_REGS]
                 + ["mdb 0x%08x 1" % a for a in STOCK_BYTES] + ["shutdown"]), ctx
+    if row == "eeprom-cache":
+        # the store byte before and after, and the cache read twice: it must not change
+        ctx["dumps"] = [os.path.join(tmp, "eeprom-cache-%d.bin" % i) for i in (1, 2)]
+        rd = "mdb 0x%08x 1" % STORE_BYTE
+        return (["init", rd]
+                + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), EEPROM_CACHE, EEPROM_CACHE_SIZE)
+                   for d in ctx["dumps"]]
+                + [rd, "shutdown"]), ctx
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
@@ -492,6 +506,31 @@ def read_file(path):
         return None
 
 
+def decode_eeprom(reads, ctx, rec):
+    """Save the cache only if the store byte reads 0xAA both times and both reads agree."""
+    store = [v[0] for a, w, v in reads if a == STORE_BYTE and w == 1]
+    dumps = [read_file(d) for d in ctx["dumps"]]
+    if len(store) != 2 or any(d is None or len(d) != EEPROM_CACHE_SIZE for d in dumps):
+        raise RunError("eeprom-cache reads missing or short in openocd output")
+    s = ["store byte (0x%08x): %02x before, %02x after" % (STORE_BYTE, store[0], store[1])]
+    rec.add(*s)
+    if store != [STORE_EXPECT, STORE_EXPECT]:
+        return 2, s + ["refused: the store byte isn't 0x%02x, so the cache isn't the stock's "
+                       "EEPROM copy; nothing saved" % STORE_EXPECT]
+    if dumps[0] != dumps[1]:
+        return 3, s + ["the cache changed between its two reads; nothing saved"]
+    path = rec.path[:-len(".txt")] + ".bin"
+    os.makedirs(rec.dir, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(dumps[0])
+    h = hashlib.sha256(dumps[0]).hexdigest()
+    s += ["eeprom-cache: %d bytes from 0x%08x, sha256 %s" % (len(dumps[0]), EEPROM_CACHE, h),
+          "saved: %s" % path]
+    rec.add(*s[1:])
+    return 0, s
+
+
 def decode_verify(ctx, rec):
     got = read_file(ctx["dump"])
     want = ctx["backup"][APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
@@ -576,6 +615,8 @@ def main(argv=None):
                 code, s = decode_gpio(parse_reads(out), rec, args.label)
             elif args.row == "stock-ram":
                 code, s = decode_stock(parse_reads(out), rec)
+            elif args.row == "eeprom-cache":
+                code, s = decode_eeprom(parse_reads(out), ctx, rec)
             elif args.row == "heartbeat":
                 code, s = decode_heartbeat(parse_reads(out), rec)
             else:

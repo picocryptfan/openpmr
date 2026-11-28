@@ -103,7 +103,7 @@ def dry(p, prefix):
 
 
 GUARDS = ["init", "mdw 0xe000ed00", "mdw 0x5c001000", "mdw 0x5200201c", "shutdown"]
-READ_ROWS = [("probe", []), ("gpio", ["--label", "rx"]), ("stock-ram", []),
+READ_ROWS = [("probe", []), ("gpio", ["--label", "rx"]), ("stock-ram", []), ("eeprom-cache", []),
              ("heartbeat", []), ("verify-app", [])]
 
 
@@ -118,6 +118,10 @@ def test_dry_run_read_rows(rig):
         "stock-ram": ["init", "mdw 0x24000b20 8", "mdw 0x24000ca4 48", "mdw 0x40003800 4",
                       "mdb 0x2405d96f 1", "mdb 0x2405d942 1", "mdb 0x2405d95d 1",
                       "mdb 0x2405e1ec 1", "mdb 0x24016f8c 1", "shutdown"],
+        "eeprom-cache": ["init", "mdb 0x2405d5ee 1",
+                         "dump_image {<tmp>/eeprom-cache-1.bin} 0x2405d994 0x49a",
+                         "dump_image {<tmp>/eeprom-cache-2.bin} 0x2405d994 0x49a",
+                         "mdb 0x2405d5ee 1", "shutdown"],
         "heartbeat": ["init", "mdw 0x20000000 10", "sleep 1000", "mdw 0x20000000 10",
                       "shutdown"],
         "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
@@ -159,6 +163,7 @@ def test_dry_run_write_rows(rig):
 
 def test_read_rows_never_halt_or_write(rig):
     rig.flash.write_bytes(pattern(0))
+    rig.mem["bytes"]["0x2405d5ee"] = 0xAA
     for row, extra in READ_ROWS:
         p = rig.run(row, *extra)
         assert p.returncode in (0, 3), p.stdout
@@ -399,3 +404,55 @@ def test_stock_ram_decode(rig):
 def test_wrong_file_arguments(rig):
     assert "only flash-boot-test takes a file" in rig.run("probe", "x.elf").stdout
     assert "needs an ELF file" in rig.run("flash-boot-test", "--write").stdout
+
+
+# eeprom-cache
+
+STORE = "0x2405d5ee"
+
+
+def cache_bytes(rig, seed):
+    for i in range(0x49A):
+        rig.mem["bytes"]["0x%08x" % (0x2405D994 + i)] = (seed + 7 * i) & 0xFF
+
+
+def test_eeprom_cache_saved(rig):
+    rig.mem["bytes"][STORE] = 0xAA
+    cache_bytes(rig, 0x3C)
+    want = bytes((0x3C + 7 * i) & 0xFF for i in range(0x49A))
+    p = rig.run("eeprom-cache")
+    assert p.returncode == 0, p.stdout
+    h = hashlib.sha256(want).hexdigest()
+    assert "store byte (0x2405d5ee): aa before, aa after" in p.stdout
+    assert "eeprom-cache: 1178 bytes from 0x2405d994, sha256 %s" % h in p.stdout
+    bins = list(rig.runs.glob("*-eeprom-cache.bin"))
+    assert len(bins) == 1 and bins[0].read_bytes() == want
+    assert oct(bins[0].stat().st_mode & 0o777) == "0o600"
+    # the values stay in the binary: neither the summary nor the record shows them
+    rec = (rig.runs / rig.records()[0]).read_text()
+    for text in (p.stdout, rec):
+        assert want[:8].hex() not in text.replace(" ", "")
+    for cmds in rig.calls():
+        for c in cmds:
+            assert not any(f in c.split(" {")[0] for f in FORBIDDEN), c
+
+
+@pytest.mark.parametrize("store,line,code", [
+    (0x00, "refused: the store byte isn't 0xaa", 2),
+    (0xFF, "refused: the store byte isn't 0xaa", 2),
+    ([0xAA, 0x00], "refused: the store byte isn't 0xaa", 2),
+])
+def test_eeprom_cache_refused_on_store_byte(rig, store, line, code):
+    rig.mem["bytes"][STORE] = store
+    cache_bytes(rig, 1)
+    p = rig.run("eeprom-cache")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert not list(rig.runs.glob("*.bin"))
+
+
+def test_eeprom_cache_changed_between_reads(rig):
+    rig.mem["bytes"][STORE] = 0xAA
+    rig.mem["bytes"]["0x2405d994"] = [0x11, 0x22]
+    p = rig.run("eeprom-cache")
+    assert p.returncode == 3 and "changed between its two reads; nothing saved" in p.stdout
+    assert not list(rig.runs.glob("*.bin"))

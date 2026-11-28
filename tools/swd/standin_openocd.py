@@ -56,6 +56,16 @@ def main():
             v = v[min(n, len(v) - 1)]
         return v
 
+    seenb = {}
+
+    def byte(a):
+        v = bytes_.get(a, 0)
+        if isinstance(v, list):
+            n = seenb.get(a, 0)
+            seenb[a] = n + 1
+            v = v[min(n, len(v) - 1)]
+        return v
+
     def save():
         with open(flash_path, "wb") as f:
             f.write(flash)
@@ -82,7 +92,7 @@ def main():
                     + "".join("%08x " % word(a + 4 * j) for j in range(i, min(n, i + 8))))
         elif parts[0] == "mdb":
             a = int(parts[1], 16)
-            say("0x%08x: %02x " % (a, bytes_.get(a, 0)))
+            say("0x%08x: %02x " % (a, byte(a)))
         elif parts[0] in ("sleep", "echo"):
             continue
         elif c in ("reset halt", "reset run"):
@@ -113,8 +123,12 @@ def main():
         elif parts[0] == "dump_image":
             m = re.match(r"dump_image \{(.+)\} (0x[0-9a-f]+) (0x[0-9a-f]+)$", c)
             off, n = int(m.group(2), 16) - FLASH_BASE, int(m.group(3), 16)
+            if flash is not None and 0 <= off < len(flash):
+                data = bytes(flash[off:off + n])
+            else:                       # RAM: from "bytes", 0 where unset
+                data = bytes(byte(off + FLASH_BASE + i) for i in range(n))
             with open(m.group(1), "wb") as f:
-                f.write(flash[off:off + n])
+                f.write(data)
             say("dumped %d bytes" % n)
         elif c == "shutdown":
             say("shutdown command invoked")
