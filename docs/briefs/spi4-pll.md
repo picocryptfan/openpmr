@@ -44,6 +44,7 @@ No device, no `openocd`, no flashing. TX keying and every TX-side bit; the trans
 - `~/Work/.venv/bin/python -I tools/panelsim/check.py` passes, 5/5 scenes; `tools/pinmap/check.py`.
 - Small commits, plain one-line messages, no trailers; push each, in both repositories (`git push -u origin spi4-pll` the first time).
 - Context: past about 150k tokens with work left, commit, push, list what's left in the report and stop.
+- Running record: write `docs/reports/spi4-pll.md` at your first commit and keep it current (findings with evidence and confidence, items done with their commits, a Next line with the exact next step); commit it docs-only and push it with each commit, and at least every 10 calls while tracing. A usage limit can stop you without warning, and the next job carries on from your last push.
 
 ## Done when
 

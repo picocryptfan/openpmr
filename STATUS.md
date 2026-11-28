@@ -9,7 +9,7 @@ Every session, before anything else:
 1. Pull the guides (`CORE.md` and this project's `CLAUDE.md` are loaded already). Read this file's Session handoff, Pick up here and Waiting on me, nothing more; read other sections and guides only when a task needs them.
 2. Check the decision index (`ORG.md` §3) and fold anything new into this file. Then move the date below.
 3. Pull requests: none; job branches merge locally (`CLAUDE.md`, Merges).
-4. Check what's running: agents, builds, and both repositories' branches (`git -C uhsdr log --oneline -3`).
+4. Check what's running: agents, builds, and both repositories' branches (`git -C uhsdr log --oneline -3`). After a stop (a usage limit, an outage, a crash): `master` and the fork's `pmr171` against origin (a merge not pushed gets `build/merge-check.sh` again, then the push); each Running job's worktree (`git status -s`, `git diff --stat`) and its report draft's Next. Resume that job from its Next, never from the brief's start (GUIDE §4, Git).
 5. Check the usage limits (`RESOURCES.md` §2) and add a line under Usage.
 6. Tell me what's next and what's waiting on me.
 7. At each status commit, keep the time of my last message in Pick up here.
