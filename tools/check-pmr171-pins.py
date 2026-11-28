@@ -7,7 +7,8 @@
 Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
   - any pin outside the allow-list is set up (HAL_GPIO_Init, a MODER write or a
     key-scan table) or written (BSRR, ODR);
-  - PH7 or PH8 (the expander bus) appears at all, even read;
+  - PH7 or PH8 (the expander bus) appears at all, even read (the boot test), or
+    outside the bus hook functions BUS_FUNCS (the full firmware);
   - a GPIO setup, write or MODER/ODR/BSRR store has a port or pin that cannot be
     resolved, or a full MODER store sets any pin outside the allow-list;
   - an allow-listed select (a *_SEL pin) is ever written low.
@@ -34,7 +35,10 @@ import pinmap  # noqa: E402
 
 HEADER = os.path.join(ROOT, "uhsdr", "mchf-eclipse", "drivers", "pmr171", "pmr171_boot_pins.h")
 FULL_HEADER = os.path.join(os.path.dirname(HEADER), "pmr171_full_pins.h")
-NEVER = {"PH7", "PH8"}  # the expander bus: no function drives it yet, so any use fails
+BUS = {"PH7", "PH8"}  # the expander bus: only its hooks may touch it (full), nothing may (boot)
+# the fork's drivers/pmr171/pmr171_expander_glue.c: one constant store or read each
+BUS_FUNCS = {"Pmr171I2c_PinsInit", "Pmr171I2c_SclHigh", "Pmr171I2c_SclLow",
+             "Pmr171I2c_SdaHigh", "Pmr171I2c_SdaLow", "Pmr171I2c_SdaRead"}
 # docs/pin-map.md, TX-side pins, less PD7, PG7 and PI8 (the display trace, board-io,
 # accounts for them); the SPI2/SPI4 bus pins of that list are not TX lines
 TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA15 PC7 "
@@ -61,7 +65,7 @@ def check(elf, allow, full=False):
     bad = []
 
     def fn(site):
-        return (img.symname(int(site, 16)) or site).split("+")[0]
+        return (img.symname(int(site, 16)) or site).split("+")[0].split(".")[0]
 
     for name, p in r["pins"].items():
         if full and name in TX_SIDE:
@@ -73,8 +77,13 @@ def check(elf, allow, full=False):
                 bad.append("%s (TX-side) driven by the TX switch without a PMR171_FULL_TX_ entry" % name)
             continue
         used = [k for k in ("cfg", "set", "reset", "read") if p[k]]
-        if name in NEVER and used:
-            bad.append("%s (expander bus) appears: %s" % (name, ", ".join(used)))
+        if name in BUS:
+            sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"] + p["read"]
+            out = sorted({fn(s) for s in sites} - BUS_FUNCS)
+            if used and not full:
+                bad.append("%s (expander bus) appears: %s" % (name, ", ".join(used)))
+            elif out:
+                bad.append("%s (expander bus) used outside the bus hooks: %s" % (name, ", ".join(out[:4])))
         elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
             bad.append("%s (%s, held high) written low at %s" % (name, allow[name], " ".join(p["reset"][:4])))
         elif name not in allow:

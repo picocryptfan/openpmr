@@ -6,6 +6,11 @@
 # 1. the pmr171_eeprom_guard table is in the image ('EEro', then 0 write paths);
 # 2. no EEPROM writer's name is anywhere in the image: not as a symbol, and not in
 #    the debug info, which names functions that LTO inlined into their callers too.
+# 3. the pmr171_softi2c_guard table is in the image ('SI2r', the refused range
+#    0x50-0x57, at most 2 address bytes on a read), and so are the names of the
+#    expander bus's calls and its refusal (firmware/softi2c: softi2c_refused, which
+#    both calls run before touching the bus), so the bus the EEPROM sits on has the
+#    refusal at the bus itself.
 # So it needs an ELF built with debug info (the fork builds with -g3).
 # Negative test: it fails on the upstream OVI40 ELF (build/uhsdr/fw-i40h7.elf).
 # Usage: tools/check-pmr171-eeprom.sh <elf>
@@ -43,5 +48,24 @@ PY
 )
 [ -z "$found" ] || bad "EEPROM writers in the image: $found"
 
-[ $fail -eq 0 ] && echo "eeprom ok: guard table in place, none of $(echo $WRITERS | wc -w) EEPROM writers in the symbols or debug info"
+# 3. the soft I2C refusal: its table and its names
+g=$($NM -S "$elf" | awk '$4 == "pmr171_softi2c_guard" { print $1, $2 }')
+if [ -z "$g" ]; then
+  bad "no pmr171_softi2c_guard table (no expander bus?)"
+else
+  read -r addr sz <<<"$g"
+  w=$($OBJDUMP -s --start-address=$((0x$addr)) --stop-address=$((0x$addr + 8)) "$elf" 2>/dev/null |
+      awk '/^ [0-9a-f]+ / { print $2 $3 }')
+  [ $((0x$sz)) -eq 8 ] && [ "$w" = "5349327250570200" ] || bad "pmr171_softi2c_guard is not 'SI2r', 0x50-0x57, 2"
+fi
+BUSCALLS="softi2c_refused softi2c_write softi2c_write_read"
+missing=$(python3 -I - "$elf" $BUSCALLS <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+print(" ".join(n for n in sys.argv[2:] if b"\0" + n.encode() + b"\0" not in data))
+PY
+)
+[ -z "$missing" ] || bad "soft I2C refusal not in the image: $missing"
+
+[ $fail -eq 0 ] && echo "eeprom ok: guard table in place, none of $(echo $WRITERS | wc -w) EEPROM writers in the symbols or debug info, soft I2C refusal in place"
 exit $fail
