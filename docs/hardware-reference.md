@@ -309,14 +309,15 @@ value) that has not been traced or explained. It may be unrelated to the region 
 possibly a genuine safety interlock (a mode where transmitting isn't appropriate). Don't
 assume it's safe to drop until it's understood.
 
-## Model-identity mechanism — cosmetic only, probably not needed
+## Model-identity mechanism — a label, and the receive filter tables
 
-A separate config id selects which of 8 cosmetic brand identities
-(`Q900/HS2/QR20/TBR-119/PMR-119/SJR-188/PMR-171/MX-1000`) the firmware presents — display
-strings, Bluetooth device name, APRS destination callsign. It is not itself a TX
-restriction; it's a label. Confirmed working end-to-end against real hardware. The open
-firmware doesn't need this mechanism at all — it can just be one fixed identity, or a
-build-time choice.
+A separate config id (63, set over CAT 0x67, 0-7) selects which of 8 brand identities
+(`Q900/HS2/QR20/TBR-119/PMR-119/SJR-188/PMR-171/MX-1000`, index 0-7) the firmware presents —
+display strings, Bluetooth device name, APRS destination callsign. It is not itself a TX
+restriction. Confirmed working end-to-end against real hardware. It is not only a label:
+the stock's band-pass/path switching also reads it ("variant B", `docs/reports/rx-switch.md`),
+so our firmware keeps it as the setting "RX Filter Model", unset by default, and switches no
+receive filter until it is set. A unit sold as a PMR-171 is most likely index 6.
 
 ## Known gaps
 
