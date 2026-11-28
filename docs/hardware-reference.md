@@ -11,6 +11,19 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   until the SWD guard line shows `rev 0x2003` (rev V) or `0x1003` (rev Y).
 - **Board:** silkscreen "PMR-171 V4.2 GUOHE". Stock firmware reports `HW: V4.0` on its
   ABOUT screen.
+- **Board layout** (owner's photos, 28 Nov 2026, kept locally): the main board's silkscreen
+  names its shielded sections: FILTER (the low-pass bank), RX, TX_BASE (two crystals marked
+  "IF 49.95M" and "LO 49.95M", a 4.8 V rail), LO (a 22 MHz crystal), DSP (the MCU, `P6` and a
+  coin cell, likely the RTC backup), LDO (3.3 V), ADDAC (a QFN, likely the audio codec, on
+  5 V and 3.3 V), LAN (a small QFN, likely the Ethernet PHY) and TX. Beside DSP sits a block
+  of TSSOP-24 chips, likely the PCA9555-class expanders (guess: markings not readable yet).
+- **Straps:** a silkscreen table beside the expander block lists "ALL_BAND_TX" (OFF / ON)
+  and "HW_VERSION" twice (0 / 1), over three rows of resistor pads: R29 / R18, R46 / R39,
+  R47 / R45 (left pad OFF or 0, right pad ON or 1, by position). On this unit all six
+  appear empty (tinned pads, no part), so each line reads whatever its pull gives. Which
+  inputs read them, and what the stock does with them, is not traced yet. Our TX bound
+  comes from the filters and PA and the locks are settings, so ALL_BAND_TX takes no part;
+  HW_VERSION may be why the stock reports V4.0 on a V4.2 board (guess).
 - **SWD debug header:** `P6`, 5 pins next to the MCU. Pin 5 = `GND`, pin 3 = `SWDIO`
   (internal pull-up), pin 4 = `SWCLK` (internal pull-down), pins 1/2 = `3V3`/`NRST` in
   either order. `3V3` is sense-only — do not power the board from a debug probe; it runs
