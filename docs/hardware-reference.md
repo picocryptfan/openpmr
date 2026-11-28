@@ -106,7 +106,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
   | 3-axis accelerometer (LIS3DH or LSM303 class) | soft I2C, address 0x32 | register 0x20 set to 0x37, 0x23 to 0 | one | `LIS3DH`, `LSM303` |
   | unknown PLL or synthesizer | SPI4, select PB10 | 24-bit words, MSB first, select low around each; four words per tune from a 24-byte entry chosen by frequency (RAM table `0x24000ca4`), register number in the low bits (0, 2, 3, 5 seen), two fixed words `0x2001f6`, `0x014001` (rf-switch) | guess | `ADF4153`, `ADF4157`, `LMX2571`, `LMX2572`, or any `ADF`/`LMX` part near a VCO |
-  | Si5351-class clock synthesizer | soft I2C on PH7/PH8 (the expander bus), write address 0xC0 (7-bit 0x60); the stock's wrappers would use I2C3 only if a handle held it, and none does | 26 MHz crystal in the arithmetic (a RAM copy, default 26 000 000); CLK0 26 MHz and CLK1 22 MHz from start-up; register 3 0xFC (CLK0, CLK1 on) in receive, 0xFA (CLK0, CLK2 on) in transmit with CLK2 at 4x the TX IF setting; PLL B at 32 x 26 = 832 MHz with a fractional multisynth up to 100 MHz, integer /6 and /4 above (synth) | two (address and register map) | `Si5351`, `MS5351` |
+  | Si5351-class clock synthesizer | soft I2C on PH7/PH8 (the expander bus), write address 0xC0 (7-bit 0x60); the stock's wrappers would use I2C3 only if a handle held it, and none does | 26 MHz crystal in the arithmetic (a RAM copy, default 26 000 000); CLK0 26 MHz and CLK1 22 MHz from start-up; register 3 0xFC (CLK0, CLK1 on) in receive, 0xFA (CLK0, CLK2 on) in transmit with CLK2 at 4x the TX IF setting; CLK0 and CLK1 on PLL B at 32 x 26 = 832 MHz (/32 and 37 + 9/11, exact), drive codes 2 and 3; CLK2 on PLL A with a fractional multisynth up to 100 MHz, integer /6 and /4 above. Not the receive LO: the fork holds the receive state from start-up and never retunes it (synth, synth-match) | two (address and register map) | `Si5351`, `MS5351` |
   | RDA5807-class broadcast FM receiver | soft I2C on PH7/PH8, write address 0x22 (7-bit 0x11) | 8-bit register, 16-bit value MSB first: register 2 0x0002 (soft reset), 0xC001 (audio on, enable), 0 (off), bit 9 (seek up); register 3 channel, tune bit 4, band bits 2-3 (87, 76, 76, 50 MHz bases), spacing bits 0-1 (100, 200, 50 kHz); reads of 0x0A and 0x0B (status, signal); the FM radio app (synth) | two | `RDA5807`, `RDA5807M`, `RDA5807FP` |
   | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
   | audio codecs on SAI1 and SAI2 | SAI only | no control bus found: no hardware I2C, no codec writes | unknown | `WM8731`, `PCM`, `ES8388`, `CS4` |
@@ -174,12 +174,16 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   tuned to dial + TX IF. FM above 17 MHz: no IF, the BK4819 is tuned to the dial
   frequency with audio on (0x50 0x3B20). So the HF transmit chain reads as a 4x quadrature
   exciter at the IF mixed with the BK4819's carrier at dial + IF (guess, from the
-  arithmetic only). The TX IF setting is a menu value, 45 to 200 MHz; its default is not
-  traced. The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
+  arithmetic only). The TX IF setting (settings `+0x4c`, a 32-bit word) is in Hz: the menu
+  steps it by a step setting and clamps it to 45 000 000 - 200 000 000, and both its reset
+  key and a settings-reset routine store 45 000 000, so the default is 45 MHz (two anchors
+  for the unit and range, one for the default). The mode offset (`0x08032fd4`) comes from
+  settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
+  for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
   steps; what sets those bytes is not traced.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
-  fifth (so the 4x IF of a 200 MHz setting comes out at 160 MHz). The PLL is reset when
+  fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
   the divider mode changes. Two anchors.
 - **BK4819 frequency** (`0x0805f580`): value x (1 + c / 10^7) with c a calibration in
   0.1 ppm (setting `+0x5dc`), divided by 10 (10 Hz units), low 16 bits to 0x38, the rest to
