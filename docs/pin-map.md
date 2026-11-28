@@ -47,6 +47,21 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 
 64 of the 97 pins differ. The display is not on the FMC bus (no FMC pins set up): SPI4 (PE2, PE6) with PD2 backlight, PD3 reset and PG3 RS fits an SPI panel. The OVI40 band pins (PG0, PA8, PA10, PG1) are not band outputs here. Ethernet (RMII on PA1, PA2, PA7, PB11, PC1, PC4, PC5, PG13, PG14), USART1/2/3, UART4 and UART7 are new.
 
+## What our full image does
+
+The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, job full-pins) sets up or writes 18 pins and leaves every other pin in its reset state (analog on the H7):
+
+| pins | what it does |
+|---|---|
+| PC13 | power hold: set high at start-up, cleared by the power-off routine, as the stock does |
+| PI1, PI2, PI3, PD7, PI8, PD2 | display: SPI2, select, data/command, backlight |
+| PB13, PG3, PD6, PG7 | the other SPI2 selects, held high, never written low |
+| PB9, PB12 | green and red LEDs |
+| PA11, PA12, PB14, PB15 | USB OTG_FS and OTG_HS (internal full-speed PHY) |
+| PA6 | ADC1 battery voltage, analog |
+
+No TX-side pin is set up or driven, the DAC is never started, and the RTC output (PC13) is off. `tools/check-pmr171-pins.py --full` holds this on every `firmware-pmr171` build; a driver that needs another pin adds it to the allow-list with its row here.
+
 ## Limits
 
 - Not traced: writes whose port or pin is computed at run time, reads of the input registers, and the order setups run in. Four calls stay unresolved: `HAL_GPIO_Init` at `0x0803bf4e` (out), `0x0803bfa6` (in), `0x0806db0c` (out), all with port and pin from variables, and one `WritePin` at `0x0806b1b4`.
