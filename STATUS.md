@@ -42,7 +42,7 @@ My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document 
 - Panel (`docs/reports/panel-ui.md`): the ST7789V is UHSDR display type `DISPLAY_ST7789V_SPI` under `-DPMR171_BOARD`; `~/Work/.venv/bin/python -I tools/panelsim/check.py` builds the fork's LCD code on the host and writes the boot and test screens as PNGs to `build/panelsim/`. The pin check breaks if LTO inlines `boot_pins` into `main` (`noinline` holds it for now).
 - Calibration (`docs/reports/calib-format.md`): sector 14 is the stock's user store (channels, APRS, DMR, network; one block, magic 1, no checksum, rewritten whole), sector 15 an older copy; `firmware/calib/` and `tools/calib/` parse it. The calibration is in UHSDR's config store on a 24xx I2C EEPROM, cached by the stock in RAM at `0x2405d994`; ids for frequency 75, S-meter 379, voltmeter 178, PA bias 7, IQ, power per band 97-131, SWR coupling. The stock's setup screen has user, agent and factory levels behind codes.
 - EEPROM (`docs/reports/eeprom-guard.md`): a 24xx at 0xA8 (7-bit 0x54, high confidence) on the soft I2C bus PH7/PH8 shared with the expanders (medium-high). With `-DPMR171_BOARD` every EEPROM writer and the probe are compiled out; `tools/check-pmr171-eeprom.sh` fails the `firmware-pmr171` build if one returns. SWD row `eeprom-cache` (read-only) saves the stock's 0x49A-byte RAM copy locally; not run on the radio.
-- Running: `main-screen` (`docs/briefs/main-screen.md`, roadmap 7: UHSDR's main screen and spectrum drawn by the real UI code in the panel simulator), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/main-screen` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commits.
+- Running: `main-screen-2` (`docs/briefs/main-screen-2.md`, roadmap 7: the first job got all of `ui_driver.c` drawing under qemu-arm but its three scenes fail on bus errors, an empty spectrum and settings that don't reach the screen; this job finishes it on the same branch), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/main-screen` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commits.
 - Next, no device, back to back: the PH7/PH8 soft bus and expander driver, exp 5/6 and the BK4819 frequency path (10); key names (8) after the SWD read with keys held, which settles them faster than the stock image. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
@@ -75,12 +75,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `main-screen` agent.
+None. Lives only in this session: the `main-screen-2` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 28 Nov 2026 02:02-02:16 UTC, main-screen (Opus high): 69 requests, 6.0M cache reads, 68k out, 1.12M price-weighted, ended at 142k context (`usage.py`). Stopped at its budget with the scenes failing; main-screen-2 carries on.
 - 28 Nov 2026 01:28-01:45 UTC, eeprom-guard (Opus high): 55 requests, 4.1M cache reads, 54k out, 0.84M price-weighted, ended at 132k context (`usage.py`). Its merge checks waited behind the other project's builds until the gate became load-based.
 - 28 Nov 2026 01:07-01:27 UTC, calib-format (Opus high): 48 requests, 3.6M cache reads, 73k out, 0.89M price-weighted, ended at 144k context (`usage.py`).
 - 28 Nov 2026 00:40-01:03 UTC, panel-ui (Opus high): 61 requests, 5.6M cache reads, 90k out, 1.25M price-weighted (`usage.py`).
