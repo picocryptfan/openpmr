@@ -78,7 +78,8 @@ case $what in
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" firmware-pmr171 &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
-                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" || rc=1
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
+                     "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
                    if [ -r "$OUT/fw-i40h7.elf" ]; then
                      if "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7.elf" >/dev/null; then
                        echo "eeprom check FAIL: it passes the upstream fw-i40h7.elf"; rc=1

@@ -44,6 +44,9 @@ BUS_FUNCS = {"Pmr171I2c_PinsInit", "Pmr171I2c_SclHigh", "Pmr171I2c_SclLow",
 TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA15 PC7 "
                "PF10 PG6 PG11 PH1 PH4 PH15 PI0 PI10 PI11").split())
 TX_FUNCS = {"RadioManagement_SwitchTxRx"}
+# the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
+# there and nowhere else, and never written as outputs
+SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
 FULL_NO_CLOCKS = {"DAC12"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
@@ -84,6 +87,12 @@ def check(elf, allow, full=False):
                 bad.append("%s (expander bus) appears: %s" % (name, ", ".join(used)))
             elif out:
                 bad.append("%s (expander bus) used outside the bus hooks: %s" % (name, ", ".join(out[:4])))
+        elif full and allow.get(name, "").startswith("SAI2_"):
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - SAI_FUNCS)
+            if out:
+                bad.append("%s (SAI2) set up outside the SAI set-up: %s" % (name, ", ".join(out[:4])))
+            if p["set"] or p["reset"]:
+                bad.append("%s (SAI2) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
         elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
             bad.append("%s (%s, held high) written low at %s" % (name, allow[name], " ".join(p["reset"][:4])))
         elif name not in allow:
