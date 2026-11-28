@@ -352,13 +352,25 @@ class Image:
     # ---- pass 2: forward constant propagation, one state per function
     def propagate(self):
         self._starts, self._clob = sorted(self.fstarts), {}
-        f, st = None, St()
+        f, st, pend, dead = None, St(), {}, False
         for a in self.order:
             if a in self.fstarts:
-                f, st = a, St()
+                f, st, pend = a, St(), {}
                 self.flits.setdefault(f, set())
+            elif dead:
+                # after an unconditional branch the line-by-line state is not this
+                # instruction's: take the state a forward branch brings, else none
+                st = pend.pop(a, None) or St()
+            dead = False
             if f is not None:
-                self.step(st, self.ins[a], f)
+                ins = self.ins[a]
+                if ins.id in (I.B, I.CBZ, I.CBNZ) and ins.operands and ins.operands[-1].type == A.ARM_OP_IMM \
+                        and ins.operands[-1].imm > a:
+                    c = St()
+                    c.regs, c.stack = dict(st.regs), dict(st.stack)
+                    pend.setdefault(ins.operands[-1].imm, c)
+                self.step(st, ins, f)
+                dead = ins.id == I.B and ins.cc in (A.ARM_CC_AL, A.ARM_CC_INVALID)
 
     def opval(self, st, ins, op):
         if op.type == A.ARM_OP_IMM:

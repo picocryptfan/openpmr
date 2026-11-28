@@ -41,7 +41,7 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 
 ## Pins with more than one setup
 
-PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 PH12 PI9 PI11. Some are left over from the OVI40 base (SAI1 on PF6-PF9 while UART7 and the ADC also claim PF6-PF9; SPI6 on PG12-PG14 while Ethernet claims PG13-PG14); some are pins a driver turns between output and input (PH8, PH9-PH12, PC9-PC12). Which setup holds at run time is for the SWD read to settle.
+PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 PH12 PI9 PI11. Some are left over from the OVI40 base (SAI1 on PF6-PF9 while UART7 and the ADC also claim PF6-PF9; SPI6 on PG12-PG14 while Ethernet claims PG13-PG14); some are pins a driver turns between output and input (PH8, PH9-PH12, PC9-PC12). The SAI1 setups never run: the stock never sets up a SAI1 handle (audio-sai), so PD6 and PF6-PF9 keep their other roles. Which setup holds at run time is for the SWD read to settle.
 
 ## What differs from OVI40
 
@@ -72,7 +72,7 @@ No TX-side pin is set up or driven, the DAC is never started, and the RTC output
 
 | pin | setup (mode, pull, AF) | set up at | written at | use (our reading) | anchors | conf. | OVI40 |
 |---|---|---|---|---|---|---|---|
-| PA0 | out-pp down; af-pp AF10 | 0802f696 08030098 | - | SAI2_SD_B (AF10) or a plain output: both set up | `__FILE__` sai.c; clock SAI2 | two | differs (OVI40: ENC_THREE_CH1) |
+| PA0 | out-pp down; af-pp AF10 | 0802f696 08030098 | - | SAI2_SD_B (AF10), the stream's input, from the SAI2 set-up; the plain output set-up is elsewhere (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (OVI40: ENC_THREE_CH1) |
 | PA1 | af-pp AF11 | 0806580e | - | Ethernet RMII REF_CLK | AF11 with the other RMII pins, one setup function | one | differs (OVI40: ENC_THREE_CH2) |
 | PA2 | af-pp AF11 | 0806580e | - | Ethernet MDIO | AF11 with the other RMII pins, one setup function | one | differs |
 | PA3 | af-pp up AF7 | 080940f8 | - | USART2_RX | `__FILE__` usart.c; clock USART2 | two | differs (OVI40: ADC2_RET) |
@@ -161,10 +161,10 @@ No TX-side pin is set up or driven, the DAC is never started, and the RTC output
 | PI1 | af-pp down AF5 | 0803025c | - | SPI2_SCK | `__FILE__` spi.c; clock SPI2 | two | differs (unused) |
 | PI2 | af-pp down AF5 | 0803025c | - | SPI2_MISO | `__FILE__` spi.c; clock SPI2 | two | differs (unused) |
 | PI3 | af-pp down AF5 | 0803026a | - | SPI2_MOSI (tool: SPI2 or SPI3) | `__FILE__` spi.c; clock SPI3 | two | differs (unused) |
-| PI4 | af-pp AF10 | 08030004 | - | SAI2_MCLK_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
-| PI5 | af-pp AF10 | 08030004 | - | SAI2_SCK_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
-| PI6 | af-pp AF10 | 08030004 | - | SAI2_SD_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
-| PI7 | af-pp AF10 | 08030004 | - | SAI2_FS_A | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
+| PI4 | af-pp AF10 | 08030004 | - | SAI2_MCLK_A, 12.288 MHz (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
+| PI5 | af-pp AF10 | 08030004 | - | SAI2_SCK_A, 3.072 MHz (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
+| PI6 | af-pp AF10 | 08030004 | - | SAI2_SD_A, the stream's output (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
+| PI7 | af-pp AF10 | 08030004 | - | SAI2_FS_A, 48 kHz (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
 | PI8 | out-pp; ? | 0802f85a 0803bf7a | - | display data/command: high for data, low for a command | BSRR stores in the display's prepare functions and its data write (board-io) | two | differs (unused) |
 | PI9 | in down; in-irq-both up; out-pp | 0802f86e 0808f342 0808f36c | - | output, use not traced | - | guess | differs (unused) |
 | PI10 | out-pp | 0808f1b8 | - | output, use not traced | - | guess | differs (unused) |
