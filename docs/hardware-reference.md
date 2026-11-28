@@ -101,7 +101,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | chip | bus | evidence | conf. | marking to look for |
   |---|---|---|---|---|
   | Beken BK4819 FM/AM transceiver | SPI2, select PB13 | 24-bit writes (8-bit register, 16-bit value): soft reset 0x8000 to register 0, then the known BK4819 start-up values (register 0x37 0x1D0F, AGC table 0x10-0x14, 0x30 0xC1FE/0xBFF1), frequency in 0x38/0x39 | two | `BK4819` |
-  | 16-bit I2C GPIO expanders, eight (PCA9555 or TCA9555 class) | soft I2C on PH7/PH8 | 16-bit writes to registers 2, 4 and 6 (output, polarity, direction) with a cached copy; eight objects whose start-up data holds addresses 0x40-0x4E; drive the power-on path and most likely band, filter and PA switching | two (type), one (addresses) | `PCA9555`, `TCA9555`, `TCA6416`, `XL9555` |
+  | 16-bit I2C GPIO expanders, eight (PCA9555 or TCA9555 class) | soft I2C on PH7/PH8 | 16-bit writes to registers 2, 4 and 6 (output, polarity, direction) with a cached copy; eight objects whose start-up data holds addresses 0x40-0x4E; drive the power-on path and most likely band, filter and PA switching | two (type and addresses, expander-bus) | `PCA9555`, `TCA9555`, `TCA6416`, `XL9555` |
   | 25-series SPI NOR flash | SPI2, select PG3 | commands 06, 03, 02, 20 (4 KB erase), 35 (status 2) | two | `W25Q`, `GD25Q` |
   | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
   | 3-axis accelerometer (LIS3DH or LSM303 class) | soft I2C, address 0x32 | register 0x20 set to 0x37, 0x23 to 0 | one | `LIS3DH`, `LSM303` |
