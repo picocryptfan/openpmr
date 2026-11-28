@@ -17,13 +17,21 @@ what=${1:-both}
 [ -d "$SRC" ] || { echo "missing $SRC: git clone --filter=blob:none https://github.com/df8oe/UHSDR uhsdr"; exit 2; }
 command -v arm-none-eabi-gcc >/dev/null || { echo "arm-none-eabi-gcc not found"; exit 2; }
 mkdir -p "$OUT"
-# One heavy build at a time on this machine, any project's: wait while another build runs
-# (make, ninja or a compiler), capped at 20 minutes, then build at low priority.
+# One heavy build at a time on this machine, which other projects share: wait while the
+# machine is busy (1-minute load at half the threads or more, or under 4 GB available) or
+# another build of this project runs, capped at 20 minutes; then build at low priority.
+busy() {
+  local load avail
+  load=$(cut -d' ' -f1 /proc/loadavg); avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
+  awk -v l="$load" -v n="$(nproc)" 'BEGIN { exit !(l >= n/2) }' && { why="load $load of $(nproc) threads"; return 0; }
+  [ "$avail" -lt 4 ] && { why="${avail} GB available"; return 0; }
+  pgrep -f "[m]ake .*-C [^ ]*/(pmr171-open-source|pmr171-wt)/" >/dev/null && { why="another build of this project"; return 0; }
+  return 1
+}
 for i in $(seq 1 120); do
-  n=$(( $(pgrep -c -x make) + $(pgrep -c -x ninja) + $(pgrep -c -x cc1) + $(pgrep -c -x cc1plus) ))
-  [ "$n" -eq 0 ] && break
-  [ "$i" -eq 120 ] && { echo "gave up: another build (make, ninja or a compiler) still running after 20 min"; exit 3; }
-  [ "$i" -eq 1 ] && echo "waiting for another build to finish (at most 20 min)"
+  busy || break
+  [ "$i" -eq 120 ] && { echo "gave up: machine still busy after 20 min ($why)"; exit 3; }
+  [ "$i" -eq 1 ] && echo "waiting: $why (at most 20 min)"
   sleep 10
 done
 renice -n 10 $$ >/dev/null 2>&1
