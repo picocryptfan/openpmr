@@ -109,7 +109,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | Si5351-class clock synthesizer | soft I2C on PH7/PH8 (the expander bus), write address 0xC0 (7-bit 0x60); the stock's wrappers would use I2C3 only if a handle held it, and none does | 26 MHz crystal in the arithmetic (a RAM copy, default 26 000 000); CLK0 26 MHz and CLK1 22 MHz from start-up; register 3 0xFC (CLK0, CLK1 on) in receive, 0xFA (CLK0, CLK2 on) in transmit with CLK2 at 4x the TX IF setting; CLK0 and CLK1 on PLL B at 32 x 26 = 832 MHz (/32 and 37 + 9/11, exact), drive codes 2 and 3; CLK2 on PLL A with a fractional multisynth up to 100 MHz, integer /6 and /4 above. Not the receive LO: the fork holds the receive state from start-up and never retunes it (synth, synth-match) | two (address and register map) | `Si5351`, `MS5351` |
   | RDA5807-class broadcast FM receiver | soft I2C on PH7/PH8, write address 0x22 (7-bit 0x11) | 8-bit register, 16-bit value MSB first: register 2 0x0002 (soft reset), 0xC001 (audio on, enable), 0 (off), bit 9 (seek up); register 3 channel, tune bit 4, band bits 2-3 (87, 76, 76, 50 MHz bases), spacing bits 0-1 (100, 200, 50 kHz); reads of 0x0A and 0x0B (status, signal); the FM radio app (synth) | two | `RDA5807`, `RDA5807M`, `RDA5807FP` |
   | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
-  | audio codecs on SAI1 and SAI2 | SAI only | no control bus found: no hardware I2C, no codec writes | unknown | `WM8731`, `PCM`, `ES8388`, `CS4` |
+  | one stereo ADC and DAC (ADDAC section, a QFN) | SAI2 only, slave to the MCU's clocks | no control bus: no hardware I2C, no codec writes; MCLK 12.288 MHz (256 fs), 32-bit I2S slots (audio-sai) | guess: a codec in hardware (pin-set) mode, or a pin-set ADC and DAC pair | `PCM30`, `AK455`, `AK4558`, `CS4270`, `WM87`, `ES7` |
 - **Clocks** (stock, `tools/boardchips/boardchips.py`): HSE 16 MHz, bypass (an external oscillator,
   not a crystal), the same `HSE_VALUE` as OVI40. PLL1 M8 N400 P2 Q2 R2: SYSCLK 400 MHz, HCLK
   200 MHz, all APB buses 100 MHz, flash latency 3 (OVI40 2). PLL2 M10 N192 P25 Q100 R2: P 12.288
@@ -117,6 +117,28 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   96 MHz), Q 48 MHz for USB, SPI4/5 and USART1/6, R 96 MHz for the ADCs. I2C1-3 APB1, I2C4 HSI.
   ETH runs from the RMII reference clock (pin PA1), no kernel clock mux. Everything else matches
   our OVI40 build.
+- **Audio and IQ stream** (stock, audio-sai): one stereo stream on SAI2, 48 kHz, nothing on
+  SAI1 or SAI3. The stock keeps UHSDR's single-codec buffer scheme (as on the mcHF): the
+  stream carries IQ in and, on the way out, audio in receive and IQ in transmit.
+
+  | | SAI2 block A | SAI2 block B |
+  |---|---|---|
+  | role (conf.) | out: speaker audio in RX, IQ in TX (guess) | in: IQ in RX, the mic path in TX (guess) |
+  | mode | master transmitter, MCLK on, divider 1 (two) | slave receiver, synchronous to A (two) |
+  | format | I2S: free protocol, FS = channel, active low, one bit early; 32-bit data, 32-bit slots, 2 slots, 64-bit frame; data out on the falling edge (two) | same, sampled on the rising edge (two) |
+  | clocks | MCLK 12.288 MHz, SCK 3.072 MHz, FS 48 kHz (two) | from A (two) |
+  | pins | PI4 MCLK, PI5 SCK, PI6 SD, PI7 FS, AF10 (two) | PA0 SD, AF10 (two) |
+  | DMA | DMA2 stream 6, request SAI2_A, memory to peripheral (two) | DMA2 stream 2, request SAI2_B, peripheral to memory (two) |
+  | DMA set-up | circular, FIFO full, single bursts, low priority; halfword at init, word before the start (two) | same (two) |
+  | buffer | 64 frames (128 words) at `0x30000300`, two halves of 32 (two) | 64 frames at `0x30000500` (two) |
+
+  Start-up: both blocks set up 16-bit, then switched to 32-bit with word DMA; receive DMA
+  started before transmit. Only block B's callbacks do work: the half callback hands the
+  first 32 frames to the DSP, the full one the second 32, with the output written to the
+  same half of A's buffer (two). Codec control: none over any bus (two). Mute, power and
+  amplifier bits: not traced (unknown). The stock image still holds UHSDR's OVI40 SAI1 pin
+  and DMA set-up (PD6, PF6-PF9, DMA2 streams 0 and 1), but no SAI1 handle is ever set up,
+  so it never runs (two).
 - **Power** (stock): PC13 is the power hold, set high early in `main` and cleared by the
   shutdown routine, with two expander outputs switched beside it. Battery voltage is ADC1
   input 3 on PA6, as UHSDR's supply sense. ADC3 reads inputs 1, 7 (PF8) and 10 (PC0). The power
@@ -126,8 +148,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 
   | peripheral | use |
   |---|---|
-  | SAI1 | voice codec (mic/speaker) |
-  | SAI2 (+SAI3) | SDR I/Q stream to/from the RF front end |
+  | SAI1, SAI3 | unused: no handle is set up (audio-sai) |
+  | SAI2 | the one stereo stream: IQ in, audio or IQ out (Audio and IQ stream above) |
   | SPI2 | shared bus, 8-bit, mode 0, kernel clock / 4: BK4819 (select PB13), SPI NOR flash (PG3), XPT2046 touch, one more device (PD6); chips table below |
   | SPI3, SPI6 | clocks enabled by the shared SPI setup, but no handle, no transfers: unused |
   | SPI4 | 8-bit, one data line, kernel clock / 16 (3 MHz): a PLL written in 24-bit words, select PB10 (RF switching below) |
