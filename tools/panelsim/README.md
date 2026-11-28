@@ -31,3 +31,16 @@ The PNG shows colours as the panel does with inversion on (the stock setting); u
 ## Record format (`build/panelsim/<scene>.rec`)
 
 Two bytes per record: `0x10 | flags, byte` for an SPI2 byte (flags: 1 data, 2 panel select high, 4 another select low, 8 not mode 0); `0x30, 0` select rise; `0x50, level` backlight; `0x40` then 4 bytes little-endian for a delay in ms.
+
+## Main scenes (`main`, `lsb`, `battery`)
+
+UHSDR's own main screen, built by `mainbuild.py` with the firmware's compiler and flags (`arm-none-eabi-gcc`, Cortex-M7, `-O2`, `-DPMR171_BOARD`, the H7 HAL and CMSIS headers) and run as a Linux program under `qemu-arm-static`. Needs both on the PATH.
+
+- Runs for real: `ui_driver.c`, `ui_spectrum.c`, the LCD layer and fonts, `ui_lcd_layouts.c`, `ui_configuration.c` (the defaults), `radio_management.c`, `audio_filter.c` and `drivers/audio/filters/*.c`, `osc_interface.c` (its dummy oscillator), `uhsdr_main.c` (`TransceiverStateInit` only; the linker drops the rest), the TX policy and its glue, and the CMSIS DSP sources the scope needs (FFT, magnitude, tables).
+- `main/host.c`: start-up, newlib's file and heap hooks as Linux calls, and the AHB/D3 and core register ranges mapped as plain memory. The APB range clashes with qemu's own mappings, so the SPI2 handle points at a plain struct.
+- `stub/main/uhsdr_mcu.h`: the fork's header with the GPIO helpers turned into recorded calls; put first in each file with `-include`.
+- `main/stubs.c`: made from the fork's own prototypes, so the compiler checks each signature. Every function returns 0, false or nothing; pointer returns give 4 KB of zeros (an empty string). Data objects are zeroed. Set by hand, at the end: `HAL_ADC_GetValue` (ADC1 reads the scene's supply voltage, 13.8 V or 9.0 V; ADC2 and ADC3 read 0), `AudioDriver_SetProcessingChain` (sets only `ts.filters_p`), `hUsbHostHS`.
+- `main/sim_main.c`: the recorder (same format as `sim.c`) and the scene: `TransceiverStateInit`, `UiLcdHy28_Init`, the dummy oscillator, `UiDriver_StartUpScreenInit`, `UiDriver_Init`, `AudioFilter_SetDefaultMemories`, `UiDriver_StartUpScreenFinish`, then a fixed frequency and mode (`main` 14.200 MHz USB, `lsb` 7.074 MHz LSB, `battery` as `main` at 9.0 V), then 40 frames of `UiDriver_TaskHandler_MainTasks`, each with a new block of synthetic I/Q (five carriers over noise, one switching level every 4 frames) in the scope's ring buffer and the scope and waterfall timers run out.
+- The check: the same bus, start-up and end-state checks as the other scenes, then each `area` line of the manifest (frequency digits, S-meter, scope, waterfall, from the real layout and `sd.Slayout`) must hold its count of non-black pixels. Fork files must build with no warning beyond the firmware build's own (`KNOWN_FORK_WARNINGS`).
+
+To add a main scene: give `sim_main.c` a scene name and what it changes, add it to `MAIN_SCENES` in `check.py`, and add `area` lines for what it must show. A crash under qemu is found with `qemu-arm-static -g PORT build/panelsim/main/sim_main.elf ...` and `gdb` (`target remote :PORT`): the build carries `-g`.
