@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """check-pmr171-pins: fail a PMR-171 boot test image that touches a pin it may not.
 
-  check-pmr171-pins.py ELF [--allow HEADER]
+  check-pmr171-pins.py ELF [--allow HEADER]          the boot test image
+  check-pmr171-pins.py --full ELF [--allow HEADER]   the full firmware
 
-Runs tools/pinmap on ELF and fails (exit 1) if:
+Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
   - any pin outside the allow-list is set up (HAL_GPIO_Init, a MODER write or a
     key-scan table) or written (BSRR, ODR);
   - PH7 or PH8 (the expander bus) appears at all, even read;
   - a GPIO setup, write or MODER/ODR/BSRR store has a port or pin that cannot be
     resolved, or a full MODER store sets any pin outside the allow-list;
-  - an allow-listed select (a PMR171_BOOT_*_SEL pin) is ever written low;
+  - an allow-listed select (a *_SEL pin) is ever written low.
+The boot test also fails if:
   - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOG, GPIOI and SPI2 is enabled;
   - the image holds mchfMain or RadioManagement_SwitchTxRx.
-The allow-list is the PMR171_BOOT_*_PORT / _PIN pairs in HEADER (default: the
-fork's drivers/pmr171/pmr171_boot_pins.h).  Run with ~/Work/.venv/bin/python -I.
+The full firmware also fails if:
+  - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
+    switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
+    allow-list as a PMR171_FULL_TX_* entry;
+  - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias).
+The allow-list is the PMR171_BOOT_*_PORT / _PIN pairs (PMR171_FULL_* with --full) in
+HEADER (default: the fork's drivers/pmr171/pmr171_boot_pins.h, pmr171_full_pins.h with
+--full).  Run with ~/Work/.venv/bin/python -I.
 """
 import argparse
 import os
@@ -25,26 +33,45 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "pinmap"))
 import pinmap  # noqa: E402
 
 HEADER = os.path.join(ROOT, "uhsdr", "mchf-eclipse", "drivers", "pmr171", "pmr171_boot_pins.h")
-NEVER = {"PH7", "PH8"}
+FULL_HEADER = os.path.join(os.path.dirname(HEADER), "pmr171_full_pins.h")
+NEVER = {"PH7", "PH8"}  # the expander bus: no function drives it yet, so any use fails
+# docs/pin-map.md, TX-side pins, less PD7, PG7 and PI8 (the display trace, board-io,
+# accounts for them); the SPI2/SPI4 bus pins of that list are not TX lines
+TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA15 PC7 "
+               "PF10 PG6 PG11 PH1 PH4 PH15 PI0 PI10 PI11").split())
+TX_FUNCS = {"RadioManagement_SwitchTxRx"}
+FULL_NO_CLOCKS = {"DAC12"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
 
 
-def allow_list(path):
+def allow_list(path, prefix="PMR171_BOOT_"):
     text = open(path).read()
-    ports = dict(re.findall(r"#define\s+PMR171_BOOT_(\w+)_PORT\s+GPIO([A-K])\b", text))
-    pins = dict(re.findall(r"#define\s+PMR171_BOOT_(\w+)_PIN\s+GPIO_PIN_(\d+)\b", text))
+    ports = dict(re.findall(r"#define\s+%s(\w+)_PORT\s+GPIO([A-K])\b" % prefix, text))
+    pins = dict(re.findall(r"#define\s+%s(\w+)_PIN\s+GPIO_PIN_(\d+)\b" % prefix, text))
     if not ports or set(ports) != set(pins):
         sys.exit("pins: %s: PORT/PIN pairs missing or unmatched" % path)
     return {"P%s%s" % (ports[k], pins[k]): k for k in ports}
 
 
-def check(elf, allow):
+def check(elf, allow, full=False):
     img = pinmap.load_image(elf)
     r = img.run()
     bad = []
+
+    def fn(site):
+        return (img.symname(int(site, 16)) or site).split("+")[0]
+
     for name, p in r["pins"].items():
+        if full and name in TX_SIDE:
+            sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
+            out = sorted({fn(s) for s in sites} - TX_FUNCS)
+            if out:
+                bad.append("%s (TX-side) set up or written outside the TX switch: %s" % (name, ", ".join(out[:4])))
+            elif sites and not allow.get(name, "").startswith("TX_"):
+                bad.append("%s (TX-side) driven by the TX switch without a PMR171_FULL_TX_ entry" % name)
+            continue
         used = [k for k in ("cfg", "set", "reset", "read") if p[k]]
         if name in NEVER and used:
             bad.append("%s (expander bus) appears: %s" % (name, ", ".join(used)))
@@ -73,10 +100,10 @@ def check(elf, allow):
     for f, recs in img.rcc.items():
         for site, names in recs:
             for n in names:
-                if n not in CLOCKS:
+                if (n in FULL_NO_CLOCKS) if full else (n not in CLOCKS):
                     bad.append("clock %s enabled at 0x%08x" % (n, site))
     held = sorted(SYMBOLS & {s[2] for s in img.syms})
-    if held:
+    if held and not full:
         bad.append("image holds %s" % ", ".join(held))
     return r, bad
 
@@ -84,10 +111,11 @@ def check(elf, allow):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("elf")
-    ap.add_argument("--allow", default=HEADER)
+    ap.add_argument("--full", action="store_true", help="the full firmware (pmr171_full_pins.h)")
+    ap.add_argument("--allow")
     a = ap.parse_args()
-    allow = allow_list(a.allow)
-    r, bad = check(a.elf, allow)
+    allow = allow_list(a.allow or (FULL_HEADER if a.full else HEADER), "PMR171_FULL_" if a.full else "PMR171_BOOT_")
+    r, bad = check(a.elf, allow, a.full)
     seen = sorted(n for n, p in r["pins"].items() if any(p[k] for k in ("cfg", "set", "reset", "read")))
     for b in bad[:20]:
         print("pins FAIL: " + b)
