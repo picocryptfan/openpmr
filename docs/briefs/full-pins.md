@@ -1,6 +1,6 @@
 # full-pins: the full firmware touches only the PMR-171 pins it should, and a build check holds that
 
-Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the checks and the report. Written 28 Nov 2026 02:40 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 5 (`docs/roadmap.md`): the full firmware's first run waits on this.
+Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the checks and the report. Written 28 Nov 2026 02:31 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 5 (`docs/roadmap.md`): the full firmware's first run waits on this.
 
 ## Why
 
@@ -15,11 +15,11 @@ Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the che
 ## What the code does now
 
 - `tools/build-uhsdr.sh firmware-pmr171` builds the full image with `-DPMR171_BOARD` and runs the layout and EEPROM checks; nothing checks its pins.
-- Fork commit `05df1a91` (branch `main-screen`, not yet merged) turns off the touchscreen probe under `PMR171_BOARD`; the touch start-up still drives PA9.
+- Fork commit `05df1a91` (merged into `pmr171` as `6e91d40d`) turns off the touchscreen probe under `PMR171_BOARD`; the touch start-up still drives PA9.
 
 ## What to change
 
-Worktree `~/Work/pmr171-wt/full-pins`, branch `full-pins` here, the fork at its `uhsdr/` on branch `full-pins` from `origin/pmr171` (the coordinator makes both, merges `main-screen` first and sets the commit identity).
+Worktree `~/Work/pmr171-wt/full-pins`, branch `full-pins` here, the fork at its `uhsdr/` on branch `full-pins` from `origin/pmr171` (the coordinator makes both and sets the commit identity).
 
 1. Inventory: run `tools/pinmap` on `build/uhsdr/fw-i40h7-pmr171.elf`. For every pin the image sets up (GPIO init, alternate function, MODER) or writes, the function that does it and when (start-up, a driver, the TX path), against the pin's role on the PMR-171 from the pin map. Verdict per pin: matches, harmless (input, or a peripheral whose pins are free on this board), or hazard. The table goes in the report.
 2. Fork, under `PMR171_BOARD`: every hazard fixed at its source, in small commits: a PMR-171 pin header in place of the OVI40 one where pins differ, or the OVI40 start-up writer left out on this board. Pins whose PMR-171 role isn't known stay untouched (reset state). TX-side pins (PB1, PA9 and the rest of § TX-side pins) are never set up or driven at start-up; the TX switching path keeps them only where `docs/pin-map.md` backs the role, otherwise it is cut off from them too, and the report says what TX keying still needs. Upstream targets unchanged.
