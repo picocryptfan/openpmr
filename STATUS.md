@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
 
-- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) and `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`). Both repositories private.
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`) and `panel-ui` (`883d28e`, fork `pmr171` `af79e11e`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
 - Chips (`docs/reports/board-chips.md`): BK4819 on SPI2, eight PCA9555-class expanders on a soft I2C bus (PH7/PH8, likely band, filter and PA switching), SPI NOR, an accelerometer. Unknown: the SPI4 device (24-bit words, probably a PLL), the codecs, the display bus. Clocks: 16 MHz HSE, SYSCLK 400 MHz. PC13 holds power; battery on PA6.
 - Board I/O (`docs/reports/board-io.md`): display ST7789V on SPI2 (select PD7, D/C PI8, backlight PD2, reset on expander 0 bit 5), 320x240. Six direct key pins and four expander key bits, not yet named; encoder and power button not traced.
@@ -38,8 +38,9 @@ My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document 
 - Boot test (`docs/reports/first-boot.md`): `tools/build-uhsdr.sh firmware-pmr171-boot` builds a 10.8 KB image that holds power, starts the panel and keeps a heartbeat at `0x20000000`; it touches 11 allow-listed pins (the SPI2 selects held high), and `tools/check-pmr171-pins.py` fails the build otherwise. TX code is not in the image. Not run on the radio.
 - SWD runner (`docs/device-runs.md`): `tools/swd/run.py <row>`, rows probe, gpio, stock-ram, heartbeat, verify-app (read-only) and restore-app, flash-boot-test (need `--write`, sectors 1-13 only); guards: no other openocd, probe answers, 3.0-3.4 V, Cortex-M7 and ID 0x450, readout protection level 0 for flash rows. 32 tests against a stand-in; not run on the radio.
 - TX policy (`docs/reports/tx-policy.md`): `firmware/txpolicy/` checks the hardware bound (fixed, provisional rows 1.8-54, 144-148, 300-400, 420-450 MHz), then TX lock, then region lock; regions ITU 1-3, Canada, US. In the fork: Configuration › TX Lock, Region Lock, Region, all off or none by default, saved (ids 432-433). Not run on the radio.
-- Running: `panel-ui` (`docs/briefs/panel-ui.md`, roadmap 7: the ST7789V as a display type in UHSDR's LCD layer, a host panel simulator writing PNGs to `build/panelsim/`, the fork's `ui_menu.Td` untracked), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/panel-ui` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commits.
-- Next, no device, back to back: calibration format (12); UHSDR's main screen in the panel simulator (7); exp 5/6 and the BK4819 frequency path (10); key names (8) after the SWD read with keys held, which settles them faster than the stock image. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
+- Panel (`docs/reports/panel-ui.md`): the ST7789V is UHSDR display type `DISPLAY_ST7789V_SPI` under `-DPMR171_BOARD`; `~/Work/.venv/bin/python -I tools/panelsim/check.py` builds the fork's LCD code on the host and writes the boot and test screens as PNGs to `build/panelsim/`. The pin check breaks if LTO inlines `boot_pins` into `main` (`noinline` holds it for now).
+- Running: `calib-format` (`docs/briefs/calib-format.md`, roadmap 12: the stock's settings and calibration format in sectors 14-15, `tools/calib/`, a read-only parser in `firmware/calib/`), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/calib-format`. If its report never lands: check the branch against the brief's Done when and restart from the last commits.
+- Next, no device, back to back: UHSDR's main screen in the panel simulator (7, stubs listed in the panel-ui report); exp 5/6 and the BK4819 frequency path (10); key names (8) after the SWD read with keys held, which settles them faster than the stock image. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
 ## Waiting on me
@@ -71,12 +72,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `panel-ui` agent.
+None. Lives only in this session: the `calib-format` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 28 Nov 2026 00:40-01:03 UTC, panel-ui (Opus high): 61 requests, 5.6M cache reads, 90k out, 1.25M price-weighted (`usage.py`).
 - 28 Nov 2026 00:11-00:33 UTC, tx-policy (Opus high): 46 requests, 3.1M cache reads, 60k out, 0.74M price-weighted, ended at 106k context (`usage.py`).
 - 27-28 Nov 2026 23:59-00:10 UTC, swd-runner (Opus high): 24 requests, 1.4M cache reads, 67k out, 0.58M price-weighted, ended at 92k context (`usage.py`).
 - 27 Nov 2026 23:41-23:58 UTC, first-boot (Opus high): 54 requests, 4.0M cache reads, 67k out, 0.87M price-weighted, ended at 119k context (`usage.py`). Resumed once to hold the other SPI2 selects high.
