@@ -14,14 +14,18 @@ TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
 EXP      = softi2c/softi2c.c expander/expander.c
 RFP      = rfpath/rfpath.c
+# UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
+SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
+SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 
 .PHONY: test check clean
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath $(SI5351_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
 	./build/test_expander
 	./build/test_rfpath
+	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP)
@@ -41,6 +45,10 @@ build/test_expander: $(EXP) test/test_expander.c | build
 
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_si5351: test/test_si5351.c $(SI5351) | build
+	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
+	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c -lm -o $@
 
 build:
 	@mkdir -p build
