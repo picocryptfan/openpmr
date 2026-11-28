@@ -17,7 +17,7 @@ Stopped early: the owner paused all work at call 10 of 70 (28 Nov 2026). No code
   both `FD.IMG` and `FD.FW.__init__.__defaults__` to that file (the default path is bound
   when the module loads), run with `~/Work/.venv/bin/python -I` (system Python has no
   capstone) from a scratch folder holding an empty `work/` for the cache. The cache build
-  ran to the end (exit 0, over 2 minutes); the scratch copy and cache were then deleted.
+  ran to the end (exit 0, 0m23.277s wall time); the scratch copy and cache were then deleted.
 - No stock fact from item 1 is traced yet: the matrix scan `0x0808f2a0`, the six-key table
   `0x080eb1cc`, the polling function `0x0806dcfc` and the encoder (PB5/PB4 guess) are still
   as `docs/reports/board-io.md` left them.
