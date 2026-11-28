@@ -4,7 +4,8 @@
 # Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout): first the flash guard's host test, then the build,
-# then tools/check-pmr171-layout.sh on its ELF.
+# then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
+# check's negative test (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one).
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -67,7 +68,13 @@ case $what in
   firmware|both)   one firmware   "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40" || rc=1 ;;
   firmware-pmr171) guardtest || rc=1
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" firmware-pmr171 &&
-                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" || rc=1 ;;
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" || rc=1
+                   if [ -r "$OUT/fw-i40h7.elf" ]; then
+                     if "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7.elf" >/dev/null; then
+                       echo "eeprom check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
+                     else echo "eeprom check negative test ok: fails on the upstream fw-i40h7.elf"; fi
+                   fi ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-boot.elf" --no-flash-writes &&

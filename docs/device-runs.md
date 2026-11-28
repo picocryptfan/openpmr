@@ -46,6 +46,7 @@ Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sl
 | `probe` | the guards only | the guards |
 | `gpio --label NAME` | `MODER`, `IDR`, `ODR`, `AFRL`, `AFRH` of GPIOA to GPIOK (`0x58020000 + 0x400 * n`, 10 words each), `RCC_AHB4ENR` (port clocks), `EXTI_CPUPR1` (pending lines). The label (rx, tx, a key name) goes in the record's name | the record has a per-pin table (mode, alternate function, ODR, IDR) to compare between labels |
 | `stock-ram` | expander output cache `0x24000B20` (8 words), SPI4 table `0x24000CA4` (8 entries of 24 bytes), SPI2 `CR1`, `CR2`, `CFG1`, `CFG2` (`0x40003800`), the bytes `0x2405D3A0 + 0x5CF`, `+0x5A2`, `+0x5BD`, `0x2405E1EC`, `0x24016F8C` | `CFG1` decoded: clock divider and word size |
+| `eeprom-cache` | the stock's config store byte `0x2405D3A0 + 0x24E` (before and after) and its RAM copy of the serial EEPROM, `0x49A` bytes at `0x2405D994`, read twice | the store byte must read `0xAA` both times (the stock runs from the copy) and the two reads must match; else nothing is saved (exit 2 for the store byte, 3 for a change). Saves the copy as `<UTC time>-eeprom-cache.bin` next to its record (mode 600) and prints only its size, its SHA-256 and the store byte, never the values |
 | `heartbeat` | our boot-test words at `0x20000000` (10 words), read twice a second apart | magic `0x31373150`, stage (1 to 6, or failed at stage n), loop counter moving, fault record (`0xFA17FA17` with stacked PC, LR, `CFSR`, `HFSR`, `BFAR`). Exit 0 only for stage 6, counter moving, no fault |
 | `verify-app` | sectors 1-9 (`0x08020000`-`0x0813FFFF`) read back, nothing written | SHA-256 of each sector against the stock backup. The first read of the backup records its hash in `runs/backup.sha256` |
 | `restore-app --write` | writes sectors 1-9 from the backup, one write per flash bank | see write rows |
@@ -64,14 +65,20 @@ Then one session: `reset halt`, for each bank's part `flash write_image erase` a
 1. `probe`
 2. `gpio --label rx`, radio in RX
 3. `stock-ram`
-4. `verify-app` (also records the backup's hash)
-5. Only with the owner's OK for each write: `restore-app --write` (the restore drill, roadmap 5), then `flash-boot-test build/uhsdr/fw-i40h7-pmr171-boot.elf --write`, `heartbeat`, `restore-app --write`.
+4. `eeprom-cache`, before any write row: it saves the only copy of the calibration we can take without code on the target
+5. `verify-app` (also records the backup's hash)
+6. Only with the owner's OK for each write: `restore-app --write` (the restore drill, roadmap 5), then `flash-boot-test build/uhsdr/fw-i40h7-pmr171-boot.elf --write`, `heartbeat`, `restore-app --write`.
 
 The TX and key reads from `docs/reports/pin-map.md` and `docs/reports/board-io.md` (`gpio --label tx`, `gpio --label <key>`) come after, each with its own OK.
+
+## The calibration is not in the flash backup
+
+The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in the stock's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`, `docs/reports/eeprom-guard.md`), so `flash_2M.bin` doesn't hold it. `eeprom-cache` saves the stock's RAM copy of the chip's first `0x49A` bytes, which is what the stock reads at boot; the chip may hold more than that. A read of the whole chip needs code running on the target, which is a later job, with the owner's OK. Our firmware never writes the chip (`tools/check-pmr171-eeprom.sh`).
 
 ## Known limits
 
 - A debug read of RAM goes around the core's data cache: with the D-cache on, a value the core has just written to AXI SRAM (`0x24000000` on) can lag in the read. DTCM (`0x20000000`, the heartbeat) is not cached.
+- The same goes for `eeprom-cache`: the copy is written once at boot, so a line still dirty in the D-cache would read stale in both reads alike. Check the saved copy against what the stock shows before relying on it.
 - The register reads are a snapshot: two reads in one row are a few milliseconds apart, and `IDR` changes with the inputs.
 - The expanders' own input registers are inside the chips, not in memory; SWD sees only the stock firmware's RAM copies.
 - `openocd`'s `stm32h7x.cfg` writes `DBGMCU_CR` when it attaches (debug in low-power modes, watchdogs frozen while halted). That is a debug-unit write, not a halt, and it stays until the next power cycle.
