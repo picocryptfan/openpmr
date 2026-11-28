@@ -55,8 +55,8 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | Menu path | What it does | Options / range | Default | UHSDR |
 |---|---|---|---|---|
 | SET › KEY-LED | keypad backlight | on / off | | none |
-| SET › OUT-BAND-EN | band-edge lock: limits transmit to band data | on / off | ON (V3.7.x notes) | Configuration › TX on Out-Of-Band Freq. (opposite sense) |
-| SET › TX-EN | transmit switch; factory-off until enabled | ON / OFF | OFF from factory | Configuration › Transmit Disable |
+| SET › OUT-BAND-EN | band-edge lock: limits transmit to band data | on / off | ON (V3.7.x notes) | Ours: Configuration › Region Lock (off by default) and Region; UHSDR's TX on Out-Of-Band Freq. is gone on this board |
+| SET › TX-EN | transmit switch; factory-off until enabled | ON / OFF | OFF from factory | Ours: Configuration › TX Lock (UHSDR's saved Transmit Disable, off by default) |
 | SET › KEY-VOLUME | key click volume | number | | Configuration › Key Beep Volume |
 | SET › BACKLIGHT | LCD brightness | number | | none |
 | SET › LED_BRIGHTNESS | key light brightness | number | | none |

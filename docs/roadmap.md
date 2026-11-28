@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 27 Nov 2026 19:53 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 28 Nov 2026 00:40 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -52,11 +52,11 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 0.3 transmits
 
-20. The TX bound table: what the filters and PA actually cover. Filter edges known (`docs/reports/rf-switch.md`); the PA limits need an SWD read or board photos.
-21. PTT from mic, key, CAT and VOX; TX/RX switching; PA enable and bias; the real power steps (gap 3).
+20. The TX bound table: what the filters and PA actually cover. Built as a fixed table in `firmware/txpolicy/` with provisional rows 1.8-54, 144-148, 300-400 and 420-450 MHz (`docs/reports/tx-policy.md`); the PA limits need an SWD read or board photos to firm them up.
+21. PTT from mic, key, CAT and VOX; TX/RX switching; PA enable and bias; the real power steps (gap 3). With it: power outside UHSDR's own band table (UHSDR caps it at 5 mW; on this board the hardware bound decides), and the CW offset added in the TX check.
 22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT.
-23. Settings page entries: TX lock on/off and region lock on/off, both off by default (gap 10 for the stock's sense).
-24. Region select: band plans per region, shown on screen and used by the region lock when it's on.
+23. Built, not yet on a device (`docs/reports/tx-policy.md`): Configuration › TX Lock and Region Lock, both off by default, saved; the check order is the hardware bound, then TX lock, then region lock.
+24. Built, not yet on a device: Configuration › Region (none by default), band plans for ITU Regions 1-3, Canada and the US, used by the region lock. Showing the plan on screen is release 0.4.
 25. Built-in tuner (160-4 m) with the stock's accept threshold.
 26. VSWR band scan: pick a band or set a range, sweep at low power, SWR plot with markers and the best match. Improved: saved sweeps to compare antennas, and export to the apps.
 27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control.
