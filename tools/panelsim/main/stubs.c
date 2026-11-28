@@ -1,0 +1,168 @@
+/*  panelsim main scene: the stubs.  Each function here stands in for fork code
+ *  that drives hardware, audio or DSP, or the menu, the RTC and the config store,
+ *  and returns zero, false or NULL, or does nothing; each data object is zeroed.
+ *  The ones that return something else are at the end, under "set by hand".
+ *  Made from the fork's own prototypes, so the compiler checks each signature.
+ *
+ *  Licence: GNU GPLv3
+ */
+#include <string.h>
+/* what each pointer stub returns: 4 KB of zeros (an empty string, a zeroed struct) */
+static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
+#include "adc.h"
+#include "audio_agc.h"
+#include "audio_driver.h"
+#include "audio_management.h"
+#include "audio_nr.h"
+#include "cat_driver.h"
+#include "codec.h"
+#include "config_storage.h"
+#include "cw_decoder.h"
+#include "cw_gen.h"
+#include "freedv_uhsdr.h"
+#include "osc_interface.h"
+#include "osc_si5351a.h"
+#include "profiling.h"
+#include "psk.h"
+#include "rtc.h"
+#include "rtty.h"
+#include "serial_eeprom.h"
+#include "soft_tcxo.h"
+#include "uhsdr_board.h"
+#include "uhsdr_digi_buffer.h"
+#include "uhsdr_keypad.h"
+#include "uhsdr_math.h"
+#include "uhsdr_rtc.h"
+#include "ui_driver.h"
+#include "ui_menu.h"
+#include "ui_rotary.h"
+#include "ui_vkeybrd.h"
+#include "usb_host.h"
+#include "usbh_hid.h"
+#include "usbh_hid_keybd.h"
+
+AudioDriverState ads;
+agc_wdsp_params_t agc_wdsp_conf;
+cw_config_t cw_decoder_config;
+EventProfile_t eventProfile;
+freedv_conf_t freedv_conf;
+freedv_mode_desc_t freedv_modes[64];
+ADC_HandleTypeDef hadc1;
+ADC_HandleTypeDef hadc2;
+ADC_HandleTypeDef hadc3;
+RTC_HandleTypeDef hrtc;
+freq_adjust_point_t iq_adjust[64];
+LoTcxo lo;
+NoiseReduction2 NR2;
+audio_nr_params_t nr_params;
+psk_ctrl_t psk_ctrl_config;
+const psk_speed_item_t psk_speeds[PSK_SPEED_NUM];
+rtty_ctrl_t rtty_ctrl_config;
+const rtty_shift_item_t rtty_shifts[RTTY_SHIFT_NUM];
+const rtty_speed_item_t rtty_speeds[RTTY_SPEED_NUM];
+SnapCarrier sc;
+const SerialEEPROM_EEPROMTypeDescriptor SerialEEPROM_eepromTypeDescs[SERIAL_EEPROM_DESC_NUM];
+SMeter sm;
+__IO TransceiverState ts;
+
+void AudioDriver_AgcWdsp_Set(void) { }
+int32_t AudioDriver_GetTranslateFreq(void) { int32_t r; memset(&r, 0, sizeof r); return r; }
+void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }
+void AudioManagement_CalcTxCompLevel(void) { }
+void AudioManagement_KeyBeep(void) { }
+void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
+void AudioNr_HandleNoiseReduction(void) { }
+void AudioNr_Prepare(void) { }
+const char* Board_BootloaderVersion(void) { return (const char*)sim_zero; }
+void Board_EnableTXSignalPath(bool tx_enable) { }
+void Board_GreenLed(ledstate_t state) { }
+void Board_HandlePowerDown(void) { }
+void Board_PostInit(void) { }
+void Board_Powerdown(void) { }
+bool Board_PttDahLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
+void Board_Reboot(void) { }
+void Board_RedLed(ledstate_t state) { }
+void Board_SelectLpfBpf(uint8_t group) { }
+void Board_SetPaBiasValue(uint16_t bias) { }
+bool CatDriver_CatPttActive(void) { bool r; memset(&r, 0, sizeof r); return r; }
+void CatDriver_HandleProtocol(void) { }
+void Codec_IQInGainAdj(uint8_t gain) { }
+void Codec_MuteDAC(bool state) { }
+void Codec_PrepareTx(uint8_t current_txrx_mode) { }
+bool Codec_ReadyForIrqCall(void) { bool r; memset(&r, 0, sizeof r); return r; }
+void Codec_RestartI2S(void) { }
+void Codec_SwitchMicTxRxMode(uint8_t mode) { }
+void Codec_SwitchTxRxMode(uint8_t txrx_mode) { }
+void Codec_TxSidetoneSetgain(uint8_t mode) { }
+void Codec_VolumeSpkr(uint8_t vol) { }
+void ConfigStorage_CopySerial2Array(uint32_t Addr, uint8_t *buffer, uint16_t length) { }
+void ConfigStorage_CopySerial2RAMCache(void) { }
+uint16_t ConfigStorage_ReadVariable(uint16_t addr, uint16_t *value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
+uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
+void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
+void CwDecoder_WpmDisplayUpdate(bool force_update) { }
+void CwGen_SetSpeed(void) { }
+void DigiModes_Restore_BufferConsumer(void) { }
+digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }
+int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source) { int32_t r; memset(&r, 0, sizeof r); return r; }
+bool DigiModes_TxBufferRemove(uint8_t* c_ptr, digi_buff_consumer_t consumer) { bool r; memset(&r, 0, sizeof r); return r; }
+void DigiModes_TxBufferReset(void) { }
+void _Error_Handler(char *, int) { }
+void FreeDv_DisplayClear(void) { }
+void FreeDv_DisplayPrepare(void) { }
+void FreeDv_DisplayUpdate(void) { }
+void FreeDv_HandleFreeDv(void) { }
+const char* Keypad_GetLabelOfButton(uint32_t id_button) { return (const char*)sim_zero; }
+bool Keypad_IsAnyKeyPressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool Keypad_IsKeyPressed(uint32_t key_num) { bool r; memset(&r, 0, sizeof r); return r; }
+uint32_t Keypad_KeyStates(void) { uint32_t r; memset(&r, 0, sizeof r); return r; }
+void Keypad_Scan(void) { }
+float32_t Math_log10f_fast(float32_t X) { float32_t r; memset(&r, 0, sizeof r); return r; }
+void MX_USB_HOST_Process(void) { }
+void Psk_Modem_Init(uint32_t output_sample_rate) { }
+psk_modulator_t Psk_Modulator_GetState(void) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
+void Psk_Modulator_PrepareTx(void) { }
+psk_modulator_t Psk_Modulator_SetState(psk_modulator_t newState) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
+void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { }
+void Rtty_Modem_Init(uint32_t output_sample_rate) { }
+bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
+int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
+const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }
+void UiMenu_MapColors(uint32_t color ,char* options,volatile uint32_t* clr_ptr) { }
+void UiMenu_RenderChangeItem(int16_t pot_diff) { }
+void UiMenu_RenderChangeItemValue(int16_t pot_diff) { }
+void UiMenu_RenderFirstScreen(void) { }
+void UiMenu_RenderLastScreen(void) { }
+void UiMenu_RenderMenu(MenuProcessingMode_t mode) { }
+bool UiMenu_RenderNextScreen(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool UiMenu_RenderPrevScreen(void) { bool r; memset(&r, 0, sizeof r); return r; }
+void UiVk_BndFreqSetVirtualKeys(void) { }
+void UiVk_BndSelVirtualKeys(void) { }
+void UiVk_DSPVirtualKeys(void) { }
+void UiVk_ModSelVirtualKeys(void) { }
+bool UiVk_Process_VirtualKeypad(bool LongPress) { bool r; memset(&r, 0, sizeof r); return r; }
+void UiVk_Redraw(void) { }
+uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
+HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }
+HID_KEYBD_Info_TypeDef * USBH_HID_GetKeybdInfo(USBH_HandleTypeDef *phost) { return (HID_KEYBD_Info_TypeDef *)sim_zero; }
+
+/* ---- set by hand ---- */
+#include "usbh_core.h"
+#include "sim_main.h"
+USBH_HandleTypeDef hUsbHostHS;
+float sim_adc_volts = 13.8f;
+
+/* ADC1 is the supply voltage (UiDriver_HandleVoltage's scale: 10 mV steps,
+ * voltmeter_calibrate + 900 over 2500); ADC2 and ADC3, the SWR bridge, read 0 */
+uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef* hadc)
+{
+    if (hadc != &hadc1) { return 0; }
+    return (uint32_t)(sim_adc_volts * 100.0f * 2500.0f / (float)(ts.voltmeter_calibrate + 900));
+}
+
+/* of AudioDriver_SetProcessingChain only the line the UI reads back: the filter path */
+void AudioDriver_SetProcessingChain(uint8_t dmod_mode, bool reset_dsp_nr)
+{
+    ts.filters_p = &FilterPathInfo[ts.filter_path];
+}

@@ -1,0 +1,192 @@
+/*  panelsim main scene: UHSDR's main screen drawn by the fork's own ui_driver.c,
+ *  ui_spectrum.c and LCD layer, built for the H7 with the firmware's compiler and
+ *  run under qemu-arm.  The radio's state comes from the fork's own start-up
+ *  (TransceiverStateInit, the config defaults); what touches hardware is a stub
+ *  (stubs.c, README).  What reaches the panel is recorded in sim.c's format.
+ *
+ *  sim_main <main|lsb|battery> <stream file> <manifest file>
+ *
+ *  Licence: GNU GPLv3
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "uhsdr_board.h"
+#include "ui_driver.h"
+#include "ui_spectrum.h"
+#include "ui_lcd_hy28.h"
+#include "radio_management.h"
+#include "audio_driver.h"
+#include "audio_filter.h"
+#include "spi.h"
+#include "pmr171_boot_pins.h"
+#include "host.h"
+#include "sim_main.h"
+
+void TransceiverStateInit(void);
+extern const OscillatorInterface_t osc_dummy;
+
+/* ---- the recorder, as sim.c's ---- */
+enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50 };
+enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
+
+static uint8_t rec[24u << 20];
+static size_t rec_len;
+static void put(uint8_t tag, uint8_t v)
+{
+    if (rec_len + 2 > sizeof rec) { fprintf(stderr, "record full\n"); host_exit(2); }
+    rec[rec_len++] = tag;
+    rec[rec_len++] = v;
+}
+static int level(GPIO_TypeDef* port, uint32_t pin) { return (port->ODR & pin) != 0; }
+
+static void gpio_set(GPIO_TypeDef* port, uint32_t pins, int high)
+{
+    const int cs_was = level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN);
+    const int bl_was = level(PMR171_BOOT_LCD_BL_PORT, PMR171_BOOT_LCD_BL_PIN);
+    if (high) { port->ODR |= pins; } else { port->ODR &= ~pins; }
+    if (!cs_was && level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN)) { put(REC_CS_RISE, 0); }
+    if (bl_was != level(PMR171_BOOT_LCD_BL_PORT, PMR171_BOOT_LCD_BL_PIN)) { put(REC_BACKLIGHT, !bl_was); }
+}
+void GPIO_SetBits(GPIO_TypeDef* port, uint32_t pins) { gpio_set(port, pins, 1); }
+void GPIO_ResetBits(GPIO_TypeDef* port, uint32_t pins) { gpio_set(port, pins, 0); }
+void GPIO_ToggleBits(GPIO_TypeDef* port, uint32_t pins) { port->ODR ^= pins; }
+void HAL_GPIO_WritePin(GPIO_TypeDef* port, uint16_t pin, GPIO_PinState s) { gpio_set(port, pin, s == GPIO_PIN_SET); }
+GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef* port, uint16_t pin) { return level(port, pin) ? GPIO_PIN_SET : GPIO_PIN_RESET; }
+void HAL_GPIO_Init(GPIO_TypeDef* port, GPIO_InitTypeDef* init) { (void)port; (void)init; }
+
+void HAL_Delay(uint32_t ms)
+{
+    put(REC_DELAY, ms & 0xFF);
+    rec[rec_len - 1] = REC_DELAY;   /* tag then four bytes, as sim.c */
+    rec_len--;
+    for (int i = 0; i < 4; i++) { rec[rec_len++] = (ms >> (8 * i)) & 0xFF; }
+}
+
+SPI_HandleTypeDef hspi2;
+SRAM_HandleTypeDef hsram1;
+HAL_StatusTypeDef HAL_SPI_Init(SPI_HandleTypeDef* h) { (void)h; return HAL_OK; }
+HAL_StatusTypeDef HAL_SPI_Transmit_DMA(SPI_HandleTypeDef* h, uint8_t* tx, uint16_t n)
+{
+    (void)h; (void)tx; (void)n;
+    fprintf(stderr, "SPI DMA used\n");
+    host_exit(2);
+}
+HAL_StatusTypeDef HAL_SRAM_DeInit(SRAM_HandleTypeDef* h) { (void)h; return HAL_OK; }
+void MX_FMC_Init(void) { fprintf(stderr, "parallel bus started\n"); host_exit(2); }
+
+static void spi_byte(uint8_t b)
+{
+    uint8_t f = 0;
+    if (level(PMR171_BOOT_LCD_DC_PORT, PMR171_BOOT_LCD_DC_PIN)) { f |= F_DC; }
+    if (level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN)) { f |= F_CS_HIGH; }
+    if (!level(PMR171_BOOT_BK4819_SEL_PORT, PMR171_BOOT_BK4819_SEL_PIN) ||
+        !level(PMR171_BOOT_FLASH_SEL_PORT, PMR171_BOOT_FLASH_SEL_PIN) ||
+        !level(PMR171_BOOT_SPI2_DEV4_SEL_PORT, PMR171_BOOT_SPI2_DEV4_SEL_PIN) ||
+        !level(PMR171_BOOT_TOUCH_SEL_PORT, PMR171_BOOT_TOUCH_SEL_PIN)) { f |= F_OTHER_SEL_LOW; }
+    if (hspi2.Init.CLKPolarity != SPI_POLARITY_LOW || hspi2.Init.CLKPhase != SPI_PHASE_1EDGE) { f |= F_NOT_MODE0; }
+    put(REC_BYTE | f, b);
+}
+HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef* h, uint8_t* tx, uint8_t* rx, uint16_t n, uint32_t timeout)
+{
+    (void)timeout;
+    if (h != &hspi2) { fprintf(stderr, "not SPI2\n"); host_exit(2); }
+    for (uint16_t i = 0; i < n; i++) { spi_byte(tx[i]); rx[i] = 0; }
+    return HAL_OK;
+}
+
+/* ---- the synthetic band: a few carriers over noise, as I/Q into the scope's ring buffer ---- */
+static uint32_t lcg = 12345;
+static float noise(void) { lcg = lcg * 1664525u + 1013904223u; return ((float)(lcg >> 8) / 16777216.0f - 0.5f); }
+
+static void feed_spectrum(uint32_t frame)
+{
+    /* carriers as fractions of the I/Q rate; one fades in and out to vary the waterfall */
+    static const float freq[] = { -0.31f, -0.12f, 0.05f, 0.18f, 0.37f };
+    static const float amp[]  = { 0.02f, 0.2f, 0.06f, 0.5f, 0.01f };
+    for (uint32_t i = 0; i + 1 < sd.fft_iq_len; i += 2)
+    {
+        const float t = (float)(frame * sd.fft_iq_len + i) / 2.0f;
+        float re = 0.002f * noise(), im = 0.002f * noise();
+        for (int c = 0; c < 5; c++)
+        {
+            float a = amp[c];
+            if (c == 2) { a *= (frame / 4) & 1 ? 1.0f : 0.1f; }
+            re += a * cosf(2.0f * (float)M_PI * freq[c] * t);
+            im += a * sinf(2.0f * (float)M_PI * freq[c] * t);
+        }
+        sd.FFT_RingBuffer[i] = im;
+        sd.FFT_RingBuffer[i + 1] = re;
+    }
+    sd.samp_ptr = 0;
+}
+
+static FILE* man;
+static void area(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t min)
+{
+    fprintf(man, "area %s %lu %lu %lu %lu %lu\n", name, x, y, w, h, min);
+}
+
+int main(int argc, char** argv)
+{
+    if (argc != 4) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest>\n"); return 2; }
+    const char* scene = argv[1];
+    const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
+    if (!lsb && !battery && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    man = fopen(argv[3], "w");
+    if (!man) { fprintf(stderr, "manifest\n"); return 2; }
+
+    /* as Board_InitMinimal leaves the bus: other SPI2 selects high, SPI2 in the OVI40 mode 3 */
+    GPIO_SetBits(PMR171_BOOT_BK4819_SEL_PORT, PMR171_BOOT_BK4819_SEL_PIN);
+    GPIO_SetBits(PMR171_BOOT_FLASH_SEL_PORT, PMR171_BOOT_FLASH_SEL_PIN);
+    GPIO_SetBits(PMR171_BOOT_SPI2_DEV4_SEL_PORT, PMR171_BOOT_SPI2_DEV4_SEL_PIN);
+    GPIO_SetBits(PMR171_BOOT_TOUCH_SEL_PORT, PMR171_BOOT_TOUCH_SEL_PIN);
+    static SPI_TypeDef spi2_regs;      /* SPI2 itself (APB1) is not mapped: host.c */
+    hspi2.Instance = &spi2_regs;
+    hspi2.Init.CLKPolarity = SPI_POLARITY_HIGH;
+    hspi2.Init.CLKPhase = SPI_PHASE_2EDGE;
+    sim_adc_volts = battery ? 9.0f : 13.8f;
+
+    /* mchfMain's UI start-up, in its order, without the hardware steps */
+    TransceiverStateInit();
+    UiLcdHy28_Init();                   /* as Board_InitMinimal (uhsdr_board.c) */
+    if (mchf_display.DeviceCode != 0x7789 || ts.Layout != &LcdLayouts[LcdLayout_320x240])
+    {
+        fprintf(stderr, "UiLcdHy28_Init did not pick the ST7789V at 320x240\n");
+        return 2;
+    }
+    osc = &osc_dummy;                   /* what Osc_Init picks when no synthesiser answers */
+    UiDriver_StartUpScreenInit();
+    UiDriver_Init();
+    AudioFilter_SetDefaultMemories();
+    UiDriver_StartUpScreenFinish();
+
+    /* a fixed frequency and mode */
+    const uint32_t freq = lsb ? 7074000 : 14200000;
+    df.tune_new = freq;
+    ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
+    UiDriver_SetDemodMode(ts.dmod_mode);
+
+    for (uint32_t frame = 0; frame < 40; frame++)
+    {
+        feed_spectrum(frame);
+        ts.scope_scheduler = 0;
+        ts.waterfall.scheduler = 0;
+        ts.sysclock += 10;
+        UiDriver_TaskHandler_MainTasks();
+    }
+
+    const LcdLayout* L = ts.Layout;
+    fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_old, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
+    area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
+    area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
+    area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
+    area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
+    fclose(man);
+
+    int fd = host_create(argv[2]);
+    if (fd < 0) { fprintf(stderr, "stream\n"); return 2; }
+    host_write(fd, rec, rec_len);
+    host_close(fd);
+    return 0;
+}
