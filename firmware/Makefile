@@ -4,23 +4,25 @@
 #   make test     build + run the host self-tests
 #   make check    -Wall -Wextra -Werror compile of the portable cores
 #
-# The CAT, channel_manager, txpolicy and calib cores are portable C11 with no hardware deps, so
+# The CAT, channel_manager, txpolicy, calib, softi2c and expander cores are portable C11 with no hardware deps, so
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
+EXP      = softi2c/softi2c.c expander/expander.c
 
 .PHONY: test check clean
-test: build/test_cat build/test_txpolicy build/test_calib
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
+	./build/test_expander
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) test/test_cat.c | build
@@ -30,6 +32,9 @@ build/test_txpolicy: $(TXP) test/test_txpolicy.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_calib: $(CAL) test/test_calib.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_expander: $(EXP) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build:
