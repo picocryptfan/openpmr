@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 28 Nov 2026 02:36 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 28 Nov 2026 02:58 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -31,7 +31,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 2. Done in part: chips from the stock image, `docs/reports/board-chips.md`: BK4819 transceiver on SPI2, eight I2C GPIO expanders, SPI NOR flash, an accelerometer. Still open: the SPI4 device, the codecs, the display controller and the Ethernet PHY, from later jobs and board photos.
 3. Done: the stock bootloader checks only the app's stack pointer before jumping (`docs/stock-firmware.md` gap 7); our image passes.
 4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted. The flash backup doesn't hold the calibration: row `eeprom-cache` saves the stock's copy first (item 12).
-5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore. The image is built and checked (`docs/reports/first-boot.md`, `tools/build-uhsdr.sh firmware-pmr171-boot`); the run waits on the owner's OK. The full firmware's first run also waits on a pin check of its whole image, as the boot test has: UHSDR's OVI40 start-up drives pins the PMR-171 uses for other things (its touchscreen start-up drives PA9, likely a VHF/UHF TX line, high; `docs/reports/main-screen.md`).
+5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore. The image is built and checked (`docs/reports/first-boot.md`, `tools/build-uhsdr.sh firmware-pmr171-boot`); the run waits on the owner's OK. The full image has a pin check too (`docs/reports/full-pins.md`): UHSDR's OVI40 start-up drove 110 pins, some of them TX-side (PA9 among them); it now touches 18 allow-listed pins and no TX-side pin at start-up.
 6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
 7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V is a UHSDR display type in the fork, and `tools/panelsim/` draws its screens on the host as pictures (`docs/reports/panel-ui.md`); UHSDR's own main screen and spectrum draw there too, three scenes checked (`docs/reports/main-screen.md`); the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
 8. Keys, encoder and power button. Traced so far: six direct key pins and four expander input bits; key names, the encoder and the power button are still open (`docs/reports/board-io.md`).
