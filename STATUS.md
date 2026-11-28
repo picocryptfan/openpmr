@@ -62,6 +62,7 @@ My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant w
 
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
 - 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
+- 28 Nov 2026, the user: "this firmware should be flashable on the tbr-119 and q900 in the future". Per-model facts (filter tables, TX bounds, pins that differ) go in tables keyed by the model id (setting 63, the stock's eight names) and the board variant, never hard-coded; the stock already runs one image for all eight and picks its tables that way. Flash layout and bootloader on those units: unknown until one is read.
 - 27 Nov 2026, the user: "we will emulate the functionality, and make heavy improvements" (of the stock firmware). Every stock feature gets a place in ours; `docs/stock-firmware.md` is the list.
 - 27 Nov 2026, the user: both repositories private on GitHub ("create the git repos. but private").
 - 27 Nov 2026, session: the UHSDR fork is its own repository (`uhsdr/`, branch `pmr171`); the fork's Makefile points at this repo's `firmware/` modules instead of copying them.

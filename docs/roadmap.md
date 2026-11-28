@@ -125,7 +125,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 ## Later
 
 71. DMR, once the add-on module and its UART are found.
-72. Q900 support, if a unit is available to test.
+72. TBR-119 and Q900 support (the user, 28 Nov 2026: flashable on both later), once a unit can be read and tested. Until then, per-model facts are kept in tables keyed by the model id and board variant (`STATUS.md` § Decisions in force).
 73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
 74. Make `uhsdr/` a submodule of this repository.
 
