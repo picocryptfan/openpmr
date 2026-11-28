@@ -88,7 +88,7 @@ def doc_startup():
 class Panel:
     def __init__(self):
         self.frame = [None] * (W * H)
-        self.errors, self.cmds, self.nerr, self.empty = [], [], 0, False      # cmds: [cmd, params, delay after, pixels written]
+        self.errors, self.cmds, self.nerr, self.empty, self.areas = [], [], 0, False, []      # cmds: [cmd, params, delay after, pixels written]
         self.madctl = self.colmod = None
         self.sleep, self.on, self.inverted, self.backlight = True, False, False, False
         self.win = (0, W - 1, 0, H - 1)
@@ -299,16 +299,41 @@ def check_areas(p, manifest):
             errs.append(f"area {name} outside the frame")
             continue
         lit = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] not in (None, 0))
+        p.areas.append(f"{name} {lit}/{least}")
         if lit < least:
             errs.append(f"area {name} ({x},{y} {w}x{h}): {lit} non-black pixels, want {least} or more")
     return errs
+
+
+# what each main scene changes against "main": these regions must differ, the rest of
+# the listed regions must match
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}}
+
+
+def check_differ(shown):
+    """Compares each main scene's settings regions with the main scene's."""
+    if "main" not in shown:
+        return 0
+    base, regions = shown["main"]
+    bad = 0
+    for scene, want in DIFFER.items():
+        if scene not in shown:
+            continue
+        frame = shown[scene][0]
+        got = {n for n, (x, y, w, h) in regions.items()
+               if any(base[yy * W + xx] != frame[yy * W + xx] for yy in range(y, y + h) for xx in range(x, x + w))}
+        ok = got == want
+        bad += not ok
+        print(f"{scene} against main: differs in {', '.join(sorted(got)) or 'nothing'}, "
+              f"want {', '.join(sorted(want))}: {'ok' if ok else 'FAIL'}")
+    return bad
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
     expected = doc_startup()
-    failed = 0
+    failed, shown = 0, {}
     ok, fork_w, own_w, msg = mainbuild.build()
     fork_w = [w for w in fork_w if not any(k in w for k in KNOWN_FORK_WARNINGS)]
     if not ok or fork_w:
@@ -336,7 +361,12 @@ def main():
             print(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
         for e in errs[:5]:
             print("  " + e)
+        if p.areas:
+            print("  areas lit/wanted: " + ", ".join(p.areas))
+            shown[scene] = (p.frame, {l.split()[1]: tuple(map(int, l.split()[2:6]))
+                                      for l in man.read_text().splitlines() if l.startswith("region ")})
         failed += bool(errs)
+    failed += check_differ(shown)
     n = len(SCENES) + len(MAIN_SCENES)
     print(f"panelsim: host build {warnings} warnings, main build {len(fork_w)} new fork warnings and "
           f"{len(own_w)} in panelsim's own files, start-up {len(expected) + 1} commands from the doc, "

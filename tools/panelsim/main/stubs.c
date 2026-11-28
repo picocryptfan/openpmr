@@ -98,7 +98,6 @@ void Codec_TxSidetoneSetgain(uint8_t mode) { }
 void Codec_VolumeSpkr(uint8_t vol) { }
 void ConfigStorage_CopySerial2Array(uint32_t Addr, uint8_t *buffer, uint16_t length) { }
 void ConfigStorage_CopySerial2RAMCache(void) { }
-uint16_t ConfigStorage_ReadVariable(uint16_t addr, uint16_t *value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
 uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
 void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
@@ -129,7 +128,6 @@ bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
 int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }
-void UiMenu_MapColors(uint32_t color ,char* options,volatile uint32_t* clr_ptr) { }
 void UiMenu_RenderChangeItem(int16_t pot_diff) { }
 void UiMenu_RenderChangeItemValue(int16_t pot_diff) { }
 void UiMenu_RenderFirstScreen(void) { }
@@ -168,4 +166,25 @@ void AudioDriver_SetProcessingChain(uint8_t dmod_mode, bool reset_dsp_nr)
     ts.filter_path = AudioFilter_NextApplicableFilterPath(PATH_ALL_APPLICABLE | PATH_LAST_USED_IN_MODE,
                                                           AudioFilter_GetFilterModeFromDemodMode(dmod_mode), ts.filter_path);
     ts.filters_p = &FilterPathInfo[ts.filter_path];
+}
+
+/* an empty config store: every read fails, so each setting takes its default, as on a
+ * radio whose store is blank.  (Returning 0 here left the caller's value uninitialised,
+ * which turned on transverter mode x2 and so doubled the large frequency.) */
+uint16_t ConfigStorage_ReadVariable(uint16_t addr, uint16_t *value) { return 1; }
+
+/* ui_menu.c's colour map, which the scope trace, grid and labels read their colours
+ * through (stubbed to nothing, the scope trace was drawn black) */
+static const ColorNameValue sim_colours[SPEC_MAX_COLOUR] =
+{
+    { White, "Whit" }, { Grey, "Grey" }, { Blue, "Blue" }, { Red, "Red1" }, { Red2, "Red2" },
+    { Red3, "Red3" }, { Magenta, "Mgnt" }, { Green, "Gren" }, { Cyan, "Cyan" }, { Yellow, "Yelw" },
+    { Orange, "Oran" }, { Cream, "Crea" }, { Black, "Blck" }, { Grey1, "Gry1" }, { Grey2, "Gry2" },
+    { Grey3, "Gry3" }, { Grey4, "Gry4" }, { Grey5, "Gry5" }, { Grey6, "Gry6" },
+};
+void UiMenu_MapColors(uint32_t color, char* options, volatile uint32_t* clr_ptr)
+{
+    const ColorNameValue* cnv = &sim_colours[color < SPEC_MAX_COLOUR ? color : SPEC_GREY];
+    if (options != NULL) { strcpy(options, cnv->name); }
+    *clr_ptr = cnv->value;
 }

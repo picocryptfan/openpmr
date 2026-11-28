@@ -115,13 +115,18 @@ static void feed_spectrum(uint32_t frame)
             re += a * cosf(2.0f * (float)M_PI * freq[c] * t);
             im += a * sinf(2.0f * (float)M_PI * freq[c] * t);
         }
-        sd.FFT_RingBuffer[i] = im;
-        sd.FFT_RingBuffer[i + 1] = re;
+        /* the audio driver hands the scope codec counts (16-bit full scale 32768) */
+        sd.FFT_RingBuffer[i] = 16384.0f * im;
+        sd.FFT_RingBuffer[i + 1] = 16384.0f * re;
     }
     sd.samp_ptr = 0;
 }
 
 static FILE* man;
+static void region(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+    fprintf(man, "region %s %lu %lu %lu %lu\n", name, x, y, w, h);
+}
 static void area(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t min)
 {
     fprintf(man, "area %s %lu %lu %lu %lu %lu\n", name, x, y, w, h, min);
@@ -189,6 +194,11 @@ int main(int argc, char** argv)
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
     area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
+    /* where the scenes' settings show, for check.py's comparison of the scenes */
+    const uint32_t th = UiLcdHy28_TextHeight(0);
+    region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
+    region("mode", L->DEMOD_MODE_MASK.x, L->DEMOD_MODE_MASK.y, L->DEMOD_MODE_MASK.w, th);
+    region("volt", L->PWR_IND.x, L->PWR_IND.y, 8 * UiLcdHy28_TextWidth("0", 0), th);
     area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     fclose(man);
 
