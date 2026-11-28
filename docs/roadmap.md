@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 28 Nov 2026 00:40 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 28 Nov 2026 01:33 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -30,7 +30,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 1. Done: pin map from the stock image, `docs/pin-map.md`; the TX-side pins wait on an SWD check.
 2. Done in part: chips from the stock image, `docs/reports/board-chips.md`: BK4819 transceiver on SPI2, eight I2C GPIO expanders, SPI NOR flash, an accelerometer. Still open: the SPI4 device, the codecs, the display controller and the Ethernet PHY, from later jobs and board photos.
 3. Done: the stock bootloader checks only the app's stack pointer before jumping (`docs/stock-firmware.md` gap 7); our image passes.
-4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted.
+4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted. The flash backup doesn't hold the calibration (item 12).
 5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore. The image is built and checked (`docs/reports/first-boot.md`, `tools/build-uhsdr.sh firmware-pmr171-boot`); the run waits on the owner's OK.
 6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
 7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V is a UHSDR display type in the fork, and `tools/panelsim/` draws its screens on the host as pictures (`docs/reports/panel-ui.md`); UHSDR's main screen is next; the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
@@ -41,7 +41,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 10. RF receive chain: synthesizer, mixer or transceiver chip, band and filter switching, attenuator, preamp. Switching and filter edges traced from the stock image (`docs/reports/rf-switch.md`); the SPI4 chip and the BK4819's frequency path are open.
 11. IQ in over SAI2/3, audio out over the SAI1 codec, speaker and headphone.
-12. The unit's calibration from sectors 14-15, read-only: its format (gap 8).
+12. The unit's calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in UHSDR's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`). Our firmware never writes the EEPROM; the stock's copy is saved over SWD before any full-firmware run, then the calibration ids are read. Sector 14 holds the stock's channels and APRS, DMR and network settings; `firmware/calib/` parses them for import.
 13. IQ balance: the stock calibration first, then UHSDR's automatic balancing.
 14. Noise tools: NR, NB, notch and peak, at least as good as the stock's.
 15. Filters: every stock bandwidth (to 4.8 kHz) and UHSDR's wider set; AGC.
