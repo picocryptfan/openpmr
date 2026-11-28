@@ -45,6 +45,8 @@ static double out_hz(const uint8_t *g, int pll, int ms, uint64_t *vco)
     ratio(g + pll, &pn, &pd);
     ratio(g + ms, &mn, &md);
     uint64_t rdiv = 1u << ((g[ms + 2] >> 4) & 7);
+    *vco = 0;
+    if (pd == 0 || mn == 0) return 0.0; /* registers never written */
     *vco = 26000000ull * pn / pd;
     return 26000000.0 * pn / pd * md / mn / rdiv;
 }
@@ -61,7 +63,7 @@ static int exact(const uint8_t *g, int pll, int ms, uint64_t want)
     ratio(g + pll, &pn, &pd);
     ratio(g + ms, &mn, &md);
     uint64_t rdiv = 1u << ((g[ms + 2] >> 4) & 7);
-    if (pn % pd) return 0;
+    if (pd == 0 || mn == 0 || pn % pd) return 0;
     x = 26000000ull * (pn / pd) * md; y = mn * rdiv;
     t = x / y;
     return x % y == 0 && t == want;
