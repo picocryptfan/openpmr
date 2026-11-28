@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the eight 16-bit I2C GPIO expanders (PCA9555 class),
+ * portable C11 over softi2c.
+ *
+ * Registers come in pairs, port 0 then port 1, sent low byte first: input 0,
+ * output 2, polarity 4, configuration 6 (a 1 bit is an input). The driver keeps a
+ * shadow of each output register, updated only when the chip acknowledged the
+ * whole write, and changes outputs by read-modify-write of the shadow.
+ *
+ * TX-side bits: expander_startup[n].tx_side marks the bits the stock's PTT handler
+ * moves on key and unkey. Their start-up output is their receive level, and
+ * expander_set refuses any change that would move one off it. There is no other
+ * writer: TX keying adds its own path later.
+ */
+#ifndef EXPANDER_H
+#define EXPANDER_H
+
+#include <stdint.h>
+#include "softi2c.h"
+
+#define EXPANDER_COUNT    8u
+#define EXP_REG_INPUT     0u
+#define EXP_REG_OUTPUT    2u
+#define EXP_REG_POLARITY  4u
+#define EXP_REG_CONFIG    6u
+
+typedef struct {
+    uint8_t addr7;
+    uint16_t output;   /* start-up output: the receive level of every bit */
+    uint16_t polarity;
+    uint16_t config;   /* 1 = input */
+    uint16_t tx_side;  /* bits no call may move off their start-up output */
+} expander_init_t;
+
+/* The stock's start-up state, expanders 0-7 (docs/hardware-reference.md). */
+extern const expander_init_t expander_startup[EXPANDER_COUNT];
+
+typedef enum {
+    EXP_OK = 0,
+    EXP_IO,          /* the bus call failed; the shadow is unchanged */
+    EXP_REFUSED_TX,  /* would move a TX-side bit off its receive level */
+    EXP_NOT_STARTED, /* this expander did not take its start-up */
+    EXP_BADARG
+} expander_status_t;
+
+typedef struct {
+    const softi2c_bus_t *bus;
+    uint16_t output[EXPANDER_COUNT]; /* shadow of each output register */
+    uint8_t started;                 /* bit n: expander n took its whole start-up */
+} expander_t;
+
+/* Writes each expander's output, then polarity, then configuration from the
+ * table: the outputs hold their levels before any pin starts driving. Returns a
+ * mask of the expanders that failed (0 when all eight answered). */
+uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
+
+/* Output bits under mask take value's bits; the others keep the shadow. */
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
+expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on);
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins);
+uint16_t expander_output(const expander_t *ex, unsigned n);
+
+#endif

@@ -148,8 +148,8 @@ No TX-side pin is set up or driven, the DAC is never started, and the RTC output
 | PH1 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_S18) |
 | PH4 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (unused) |
 | PH6 | in up | 0802f842 | - | front-panel key | in the (port, pin) key table at 0x080eb1cc, as UHSDR's key map | one | differs (unused) |
-| PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock, most likely (board-chips) | set up by the same function as PH8 | one | differs (unused) |
-| PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | bit-banged I2C data: the bus of the GPIO expanders (board-chips) | its mode is switched between output and input inside the software I2C routines | two | differs (unused) |
+| PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock (SCL) of the expanders and the EEPROM; ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | set up with PH8; only ever written, never switched to input (expander-bus) | two | differs (unused) |
+| PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | bit-banged I2C data (SDA) of the expanders and the EEPROM; ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | its mode is switched between output and input inside the software I2C routines, around each ACK and read | two | differs (unused) |
 | PH9 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | scan line, set and read in turn: guess, key matrix | - | guess | differs (unused) |
 | PH10 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
 | PH11 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |

@@ -193,6 +193,35 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 7 | 10, 11, 12 | written by the frequency-set routine itself: not traced | - |
   | 7 | 15 | with exp 0 bit 2 | one |
 
+- **Expander bus** (stock image, expander-bus job; static reading). PH7 is SCL and PH8 is
+  SDA: only pin 8's mode bits are switched between output and input, around each ACK and
+  each read (two anchors). The stock sets both up as push-pull outputs with the pull-up on
+  and turns SDA into an input to read it. SCL is read once, with SDA, before the probe's
+  START; there is no clock stretching. Every half bit is a 4-unit wait on a SysTick-based
+  delay, most likely 4 us, so under 125 kHz (one anchor). START, STOP and the repeated
+  START of a register read (no STOP between the register byte and the read address) are
+  standard. For an ACK the master releases SDA, raises SCL and polls SDA up to 250 times,
+  4 units apart; with no ACK it sends a STOP and reports a failure, but the byte writer
+  goes on clocking the rest of its bytes onto the idle bus. Reads ACK each byte but the
+  last. The bus carries 8-bit write addresses 0x40-0x4E (the expanders; 0x4C is also read
+  directly), 0x22 (a device with 16-bit registers, not in the start-up) and 0xA8 (the
+  EEPROM). Register writes send the register, then port 0, then port 1.
+- **Expander start-up** (`0x0805ed04`, run right after the bus set-up; two anchors: the
+  call sequence and the PCA9555 register map it matches). For each expander 0-7 in turn:
+  configuration (register 6) 0, polarity (4) 0, then the output (2). A configuration
+  write with no ACK logs that expander's part number as lost: 0-7 are U25, U11, U8, U19,
+  U38, AT_U8, AT_U3, U29. Expander 0 then gets configuration 0x00C0 (bits 6, 7 in) and,
+  at the very end, expander 3 gets 0x0003 (bits 0, 1 in). Outputs: 0x0002 (exp 1),
+  0x2000 (exp 2), 0 then 0x0003 (exp 7), 0 elsewhere. Next the start-up clears exp 0 bit
+  3 and runs the power-on step: PC13 high, exp 2 bit 5 low and bit 6 high. The display
+  driver pulses exp 0 bit 5 later. The stock's cached copy takes every register write,
+  not only the output's, so after start-up exp 3's copy holds 0x0003 (harmless: those
+  bits are inputs). A PCA9555 powers up with all pins as inputs and its outputs at 1, so
+  between the stock's configuration and output writes every output drives high for a
+  few hundred microseconds. Our firmware (`firmware/expander`) writes the same final
+  state (exp 2 output 0x2040) in the order output, polarity, configuration, so no pin
+  ever drives a level other than its start-up one.
+
 - **TX/RX sequence** (PTT handler `0x080473e8`; no delay calls between steps). Key:
   frequency set forced (`0x08046fd4`), PB12 high (red LED), PB9 low (green LED), the exp 5/6
   routine, exp 1 bits 2, 3, 7 (`0x0806d524`), then `0x0806d1a0(1)`: PB1 high, or PA9 high
