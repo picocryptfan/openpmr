@@ -10,6 +10,12 @@ only when, for every scene:
   - the panel ends awake, on, inverted, backlight on;
   - each box in the scene's manifest holds the colours and counts it lists, and
     every pixel outside the boxes is the black background.
+The main scenes (main, lsb, battery) run UHSDR's own main screen, built by
+mainbuild.py with arm-none-eabi-gcc and run under qemu-arm-static: the same bus,
+start-up and end-state checks, then each area in the manifest (the frequency
+digits, the S-meter, the scope and the waterfall, where the layout puts them)
+must hold at least its count of non-black pixels.  Fork code must build with no
+warnings beyond the firmware build's own (KNOWN_FORK_WARNINGS).
 Run: ~/Work/.venv/bin/python -I tools/panelsim/check.py
 """
 import pathlib
@@ -21,10 +27,15 @@ import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SIM = ROOT / "tools" / "panelsim"
+sys.path.insert(0, str(SIM))
+import mainbuild  # noqa: E402  (tools/panelsim/mainbuild.py, -I drops the script folder)
 FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
+MAIN_SCENES = ("main", "lsb", "battery")
+# warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
+KNOWN_FORK_WARNINGS = ("ui_driver.c:5894:30: warning: variable 'samples' set but not used",)
 PARAM_CMDS = {0x36, 0x3A, 0x2A, 0x2B, 0xB2, 0xB7, 0xBB, 0xC0, 0xC2, 0xC3, 0xC4, 0xC6, 0xD0, 0xE0, 0xE1}
 PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 
@@ -77,13 +88,14 @@ def doc_startup():
 class Panel:
     def __init__(self):
         self.frame = [None] * (W * H)
-        self.errors, self.cmds = [], []      # cmds: [cmd, params, delay after, pixels written]
+        self.errors, self.cmds, self.nerr, self.empty, self.areas = [], [], 0, False, []      # cmds: [cmd, params, delay after, pixels written]
         self.madctl = self.colmod = None
         self.sleep, self.on, self.inverted, self.backlight = True, False, False, False
         self.win = (0, W - 1, 0, H - 1)
         self.cmd, self.half, self.pos = None, None, None
 
     def err(self, msg):
+        self.nerr += 1
         if len(self.errors) < 20:
             self.errors.append(msg)
 
@@ -112,8 +124,10 @@ class Panel:
                 self.err(f"memory write with MADCTL {self.madctl} COLMOD {self.colmod}: only 0x60 and 0x05 modelled")
             if self.sleep:
                 self.err("memory write while asleep")
-            if not (xs <= xe < W and ys <= ye < H):
+            if not (xe < W and ye < H):
                 self.err(f"window {self.win} outside the frame")
+            # an end before its start (a zero-width draw) is harmless until a pixel is sent
+            self.empty = xe < xs or ye < ys
             self.pos = (xs, ys)
 
     def __init_state(self):
@@ -129,6 +143,9 @@ class Panel:
             pix, self.half = (self.half << 8) | b, None
             x, y = self.pos
             xs, xe, ys, ye = self.win
+            if self.empty:
+                self.err(f"pixel sent into the empty window {self.win}")
+                return
             if y > ye:
                 self.err(f"pixel past the end of window {self.win}")
                 return
@@ -271,14 +288,61 @@ def png(path, p):
                      + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
+def check_areas(p, manifest):
+    errs = []
+    for line in manifest.read_text().splitlines():
+        if not line.startswith("area "):
+            continue
+        _, name, x, y, w, h, least = line.split()
+        x, y, w, h, least = map(int, (x, y, w, h, least))
+        if x + w > W or y + h > H:
+            errs.append(f"area {name} outside the frame")
+            continue
+        lit = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] not in (None, 0))
+        p.areas.append(f"{name} {lit}/{least}")
+        if lit < least:
+            errs.append(f"area {name} ({x},{y} {w}x{h}): {lit} non-black pixels, want {least} or more")
+    return errs
+
+
+# what each main scene changes against "main": these regions must differ, the rest of
+# the listed regions must match
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}}
+
+
+def check_differ(shown):
+    """Compares each main scene's settings regions with the main scene's."""
+    if "main" not in shown:
+        return 0
+    base, regions = shown["main"]
+    bad = 0
+    for scene, want in DIFFER.items():
+        if scene not in shown:
+            continue
+        frame = shown[scene][0]
+        got = {n for n, (x, y, w, h) in regions.items()
+               if any(base[yy * W + xx] != frame[yy * W + xx] for yy in range(y, y + h) for xx in range(x, x + w))}
+        ok = got == want
+        bad += not ok
+        print(f"{scene} against main: differs in {', '.join(sorted(got)) or 'nothing'}, "
+              f"want {', '.join(sorted(want))}: {'ok' if ok else 'FAIL'}")
+    return bad
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
     expected = doc_startup()
-    failed = 0
-    for scene in SCENES:
+    failed, shown = 0, {}
+    ok, fork_w, own_w, msg = mainbuild.build()
+    fork_w = [w for w in fork_w if not any(k in w for k in KNOWN_FORK_WARNINGS)]
+    if not ok or fork_w:
+        print("main build failed: " + msg[:600] + "".join("\n  " + w for w in fork_w[:10]))
+        failed += len(MAIN_SCENES)
+    for scene in SCENES + (MAIN_SCENES if ok and not fork_w else ()):
         rec, man = OUT / f"{scene}.rec", OUT / f"{scene}.man"
-        r = subprocess.run([str(OUT / "sim"), scene, str(rec), str(man)], capture_output=True, text=True,
+        sim = [str(OUT / "sim")] if scene in SCENES else ["qemu-arm-static", msg]
+        r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
         if r.returncode:
             print(f"{scene}: sim failed: {r.stderr.strip()[:200]}")
@@ -286,18 +350,27 @@ def main():
             continue
         p = Panel()
         p.feed(rec.read_bytes())
-        errs = p.errors + check_startup(p, expected) + check_boxes(p, man)
+        errs = p.errors + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
         if not (p.on and not p.sleep and p.inverted and p.backlight):
             errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
         png(OUT / f"{scene}.png", p)
         boxes = sum(1 for _ in man.read_text().splitlines())
         print(f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
               f" -> build/panelsim/{scene}.png")
-        for e in errs[:10]:
+        if errs:
+            print(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
+        for e in errs[:5]:
             print("  " + e)
+        if p.areas:
+            print("  areas lit/wanted: " + ", ".join(p.areas))
+            shown[scene] = (p.frame, {l.split()[1]: tuple(map(int, l.split()[2:6]))
+                                      for l in man.read_text().splitlines() if l.startswith("region ")})
         failed += bool(errs)
-    print(f"panelsim: host build {warnings} warnings, start-up {len(expected) + 1} commands from the doc, "
-          f"{len(SCENES) - failed}/{len(SCENES)} scenes pass")
+    failed += check_differ(shown)
+    n = len(SCENES) + len(MAIN_SCENES)
+    print(f"panelsim: host build {warnings} warnings, main build {len(fork_w)} new fork warnings and "
+          f"{len(own_w)} in panelsim's own files, start-up {len(expected) + 1} commands from the doc, "
+          f"{n - failed}/{n} scenes pass")
     return 1 if failed else 0
 
 

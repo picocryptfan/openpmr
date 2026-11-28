@@ -1,0 +1,98 @@
+"""Builds tools/panelsim/main: the fork's UI with the firmware's own compiler
+(arm-none-eabi-gcc, the H7 flags of uhsdr/mchf-eclipse/Makefile) as a Linux
+user program for qemu-arm.  Imported by check.py; run alone it builds and lists
+what failed."""
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SIM = ROOT / "tools" / "panelsim"
+FORK = ROOT / "uhsdr" / "mchf-eclipse"
+OUT = ROOT / "build" / "panelsim" / "main"
+
+# fork code that runs for real
+FORK_SRC = [
+    "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c", "drivers/ui/lcd/ui_lcd_hy28.c",
+    "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
+    "drivers/ui/ui_configuration.c", "drivers/ui/radio_management.c", "drivers/audio/audio_filter.c",
+    "drivers/pmr171/pmr171_txpolicy_glue.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
+] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
+TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
+DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
+DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
+           "TransformFunctions/arm_bitreversal2.S", "CommonTables/arm_common_tables.c",
+           "CommonTables/arm_const_structs.c", "ComplexMathFunctions/arm_cmplx_mag_f32.c",
+           "BasicMathFunctions/arm_scale_f32.c", "BasicMathFunctions/arm_add_f32.c",
+           "BasicMathFunctions/arm_sub_f32.c", "SupportFunctions/arm_copy_f32.c",
+           "MatrixFunctions/arm_mat_init_f32.c", "MatrixFunctions/arm_mat_inverse_f32.c",
+           "MatrixFunctions/arm_mat_mult_f32.c", "MatrixFunctions/arm_mat_trans_f32.c",
+           "FilteringFunctions/arm_fir_init_f32.c", "FilteringFunctions/arm_fir_decimate_init_f32.c",
+           "FastMathFunctions/arm_sin_f32.c", "FastMathFunctions/arm_cos_f32.c"]
+OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c")]
+
+MACH = ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-mthumb"]
+DEFS = ['-D_GNU_SOURCE', '-DTRX_ID="i40h7"', '-DTRX_NAME="OVI40H7"', "-DUI_BRD_OVI40", "-DRF_BRD_MCHF",
+        "-DRF_BRD_OVI40", "-DPMR171_BOARD", "-DUSE_HAL_DRIVER", "-DFDV_ARM_MATH", "-DFREEDV_MODE_EN_DEFAULT=0",
+        "-DFREEDV_MODE_1600_EN=1", "-DCODEC2_MODE_EN_DEFAULT=0", "-DCODEC2_MODE_1300_EN=1",
+        "-DFREEDV_MODE_700D_EN=1", "-DCODEC2_MODE_700C_EN=1", "-DARM_MATH_CM7", "-DCORTEX_M7",
+        "-DSTM32H743xx", "-D__FPU_PRESENT=1"]
+# the firmware's warning set (Makefile COMPILEFLAGS) at its -O2, without -flto
+WARN = ["-Wall", "-Wuninitialized", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-function",
+        "-Wno-sign-compare", "-Wno-format-truncation"]
+
+
+# the fork's headers include uhsdr_mcu.h by a quoted name from their own folder, so
+# the stub (same include guard) goes in first and the fork's copy is then skipped
+PRE = ["-include", str(SIM / "stub" / "main" / "uhsdr_mcu.h")]
+
+
+def dirs(mak, var):
+    t = (FORK / mak).read_text()
+    block = t.split(var + " :=", 1)[1].split("\n\n", 1)[0]
+    return [d.strip().rstrip("\\").strip() for d in block.splitlines()[1:] if d.strip().rstrip("\\").strip()]
+
+
+def includes():
+    inc = ["-I" + str(SIM / "stub" / "main"), "-I" + str(SIM / "main"),
+           "-I" + str(FORK / "drivers/pmr171"), "-I" + str(ROOT / "firmware/txpolicy")]
+    inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
+    inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
+    return inc
+
+
+def build():
+    """Returns (ok, fork warnings, stub warnings, message)."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    inc = includes()
+    objs, fork_w, own_w = [], [], []
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY] + \
+           [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
+    for src, kind in srcs:
+        obj = OUT / (src.name + ".o")
+        cmd = ["arm-none-eabi-gcc", *MACH, "-std=gnu11", "-O2", "-g", "-ffunction-sections", "-fdata-sections",
+               *DEFS, *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
+        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        w = [l for l in r.stderr.splitlines() if "warning:" in l]
+        (fork_w if kind == "fork" else own_w).extend(w)
+        if r.returncode != 0:
+            return False, fork_w, own_w, "compile %s:\n%s" % (src.name, "\n".join(r.stderr.splitlines()[:12]))
+        objs.append(str(obj))
+    elf = OUT / "sim_main.elf"
+    cmd = ["arm-none-eabi-gcc", *MACH, "-nostartfiles", "-Wl,--gc-sections", "-Wl,-Ttext-segment=0x10000",
+           *objs, "-o", str(elf), "-lm"]
+    r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        und = sorted(set(re.findall(r"undefined reference to `([^']+)'", r.stderr)))
+        return False, fork_w, own_w, "link: %d undefined: %s\n%s" % (len(und), " ".join(und), r.stderr[-600:] if not und else "")
+    return True, fork_w, own_w, str(elf)
+
+
+if __name__ == "__main__":
+    ok, fw, ow, msg = build()
+    print("fork warnings %d, own %d" % (len(fw), len(ow)))
+    for l in (fw + ow)[:12]:
+        print(" ", l.split("mchf-eclipse/")[-1][:200])
+    print("ok" if ok else "FAIL", msg[:3000])
+    sys.exit(0 if ok else 1)
