@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host self-tests for firmware/txpolicy: every refusal, the order, the defaults.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "txpolicy.h"

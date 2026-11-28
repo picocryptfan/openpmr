@@ -2,6 +2,7 @@
  * PMR-171 open firmware: TX policy logic.  Tables in txpolicy_plans.c.
  * Copyright (C) 2026  PMR-171 open-firmware project
  */
+#include <stdbool.h>
 #include "txpolicy.h"
 
 void txp_settings_default(txp_settings_t *s)

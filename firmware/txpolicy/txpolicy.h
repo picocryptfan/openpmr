@@ -16,8 +16,10 @@
 #define PMR171_TXPOLICY_H
 
 #include <stdint.h>
-#include <stdbool.h>
 #include <stddef.h>
+
+/* _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`,
+ * which <stdbool.h> would redefine in every file that includes this one. */
 
 typedef enum {
     TXP_OK = 0,
@@ -51,8 +53,8 @@ typedef enum {
 } txp_region_t;
 
 typedef struct {
-    bool    tx_lock;
-    bool    region_lock;
+    _Bool    tx_lock;
+    _Bool    region_lock;
     uint8_t region;             /* txp_region_t */
 } txp_settings_t;
 
@@ -84,14 +86,14 @@ void         txp_settings_default(txp_settings_t *s);
 
 /* Setters: TXP_OK when applied; otherwise the settings are left unchanged and
  * the result names why (txp_reason gives text the menu can show). */
-txp_result_t txp_set_tx_lock(txp_settings_t *s, bool on);
-txp_result_t txp_set_region_lock(txp_settings_t *s, bool on);
+txp_result_t txp_set_tx_lock(txp_settings_t *s, _Bool on);
+txp_result_t txp_set_region_lock(txp_settings_t *s, _Bool on);
 txp_result_t txp_set_region(txp_settings_t *s, uint8_t region);
 
 txp_result_t txp_check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mode);
 
 /* True when [lo, hi] sits inside one row of the table. */
-bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);
+_Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);
 
 const char  *txp_reason(txp_result_t r);
 const char  *txp_region_name(uint8_t region);
