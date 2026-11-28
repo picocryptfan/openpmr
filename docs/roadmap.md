@@ -33,7 +33,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 4. Restore drill over SWD: the stock app written back to sectors 1-9 from the backup, verified, booted.
 5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore. The image is built and checked (`docs/reports/first-boot.md`, `tools/build-uhsdr.sh firmware-pmr171-boot`); the run waits on the owner's OK.
 6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
-7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V start-up is in the fork (first-boot); the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
+7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V is a UHSDR display type in the fork, and `tools/panelsim/` draws its screens on the host as pictures (`docs/reports/panel-ui.md`); UHSDR's main screen is next; the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
 8. Keys, encoder and power button. Traced so far: six direct key pins and four expander input bits; key names, the encoder and the power button are still open (`docs/reports/board-io.md`).
 9. SWD runner: written and tested against a stand-in (`tools/swd/run.py`, `docs/device-runs.md`); not yet run on the radio.
 
