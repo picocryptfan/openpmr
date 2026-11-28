@@ -5,7 +5,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 ## Hardware
 
 - **MCU:** STM32H743IIT6 (Cortex-M7, LQFP176 package), confirmed from the chip's own top
-  marking.
+  marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov
+  2026, kept locally): the last "V" is likely the silicon revision, rev V, which runs to
+  480 MHz where rev Y stops at 400 MHz, and 334 likely the date code (2023, week 34). Guess
+  until the SWD guard line shows `rev 0x2003` (rev V) or `0x1003` (rev Y).
 - **Board:** silkscreen "PMR-171 V4.2 GUOHE". Stock firmware reports `HW: V4.0` on its
   ABOUT screen.
 - **SWD debug header:** `P6`, 5 pins next to the MCU. Pin 5 = `GND`, pin 3 = `SWDIO`
