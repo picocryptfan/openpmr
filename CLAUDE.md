@@ -6,6 +6,7 @@ This file rides on every call of every session and agent: keep it under about 60
 
 - What it's for, in my words: "Build fully open-source firmware for this radio (Guohetec PMR-171 / Q900 hardware family), based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default — no region lock, no out-of-band restriction, no model lock." (`OPEN-FIRMWARE-HANDOFF.md`, 27 Nov 2026), and, of the stock firmware, "we will emulate the functionality, and make heavy improvements." (27 Nov 2026). Every plan, brief and feature idea is checked against it.
 - TX lock and region lock are settings, off by default, each user's own choice (the user, 27 Nov 2026). TX always stays inside what the filters and PA cover; that bound is not a setting.
+- Other models: the firmware must stay flashable on the TBR-119 and Q900 later (the user, 28 Nov 2026). Anything that differs by model goes in tables keyed by the model id and board variant, as the receive filters do, never hard-coded to the PMR-171.
 - Status file: `STATUS.md`, the one living hand-off between sessions.
 - Commit identity: `trashphyer <trashphyer@pm.me>`, in both repositories and every branch and worktree. Set it with `git config` before the first commit.
 - My time zone: `America/Halifax`. Every routine and every time in a reply uses it.
@@ -24,5 +25,5 @@ This file rides on every call of every session and agent: keep it under about 60
   - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
   - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
 - Merges: the coordinator merges job branches with merge commits, into `master` here and `pmr171` in the fork (CORE §3.4).
-- Builds and tests: `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171]` (summary only, logs in `build/`); `make -C firmware check test`; `python -m pytest -q` in `pmr171/`. One heavy build at a time on this machine, which other projects share: `tools/build-uhsdr.sh` waits while the load is at half the threads or more, under 4 GB is free, or another build of ours runs, then builds at low priority; any other heavy job checks the same first.
+- Builds and tests: `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171]` (summary only, logs in `build/`); `make -C firmware check test`; `python -m pytest -q` in `pmr171/`. One heavy build at a time (the machine is shared): `tools/build-uhsdr.sh` waits for load, memory and our other builds, then builds at low priority; any other heavy job checks the same first.
 - Device: the radio over SWD (ST-Link V2 on header `P6`, `openocd`). It runs on its own battery; never power it from the probe. No flash write without my OK in the thread and a tested restore from the stock backup. Our firmware never erases or writes flash sectors 0, 14 or 15, or the serial EEPROM (it holds the unit's calibration). Device hours aren't set yet: ask before any device run.
