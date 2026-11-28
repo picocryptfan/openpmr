@@ -88,13 +88,14 @@ def doc_startup():
 class Panel:
     def __init__(self):
         self.frame = [None] * (W * H)
-        self.errors, self.cmds = [], []      # cmds: [cmd, params, delay after, pixels written]
+        self.errors, self.cmds, self.nerr, self.empty = [], [], 0, False      # cmds: [cmd, params, delay after, pixels written]
         self.madctl = self.colmod = None
         self.sleep, self.on, self.inverted, self.backlight = True, False, False, False
         self.win = (0, W - 1, 0, H - 1)
         self.cmd, self.half, self.pos = None, None, None
 
     def err(self, msg):
+        self.nerr += 1
         if len(self.errors) < 20:
             self.errors.append(msg)
 
@@ -123,8 +124,10 @@ class Panel:
                 self.err(f"memory write with MADCTL {self.madctl} COLMOD {self.colmod}: only 0x60 and 0x05 modelled")
             if self.sleep:
                 self.err("memory write while asleep")
-            if not (xs <= xe < W and ys <= ye < H):
+            if not (xe < W and ye < H):
                 self.err(f"window {self.win} outside the frame")
+            # an end before its start (a zero-width draw) is harmless until a pixel is sent
+            self.empty = xe < xs or ye < ys
             self.pos = (xs, ys)
 
     def __init_state(self):
@@ -140,6 +143,9 @@ class Panel:
             pix, self.half = (self.half << 8) | b, None
             x, y = self.pos
             xs, xe, ys, ye = self.win
+            if self.empty:
+                self.err(f"pixel sent into the empty window {self.win}")
+                return
             if y > ye:
                 self.err(f"pixel past the end of window {self.win}")
                 return
@@ -326,7 +332,9 @@ def main():
         boxes = sum(1 for _ in man.read_text().splitlines())
         print(f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
               f" -> build/panelsim/{scene}.png")
-        for e in errs[:10]:
+        if errs:
+            print(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
+        for e in errs[:5]:
             print("  " + e)
         failed += bool(errs)
     n = len(SCENES) + len(MAIN_SCENES)

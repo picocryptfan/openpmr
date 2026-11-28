@@ -17,7 +17,7 @@ FORK_SRC = [
     "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c", "drivers/ui/lcd/ui_lcd_hy28.c",
     "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
     "drivers/ui/ui_configuration.c", "drivers/ui/radio_management.c", "drivers/audio/audio_filter.c",
-    "drivers/pmr171/pmr171_txpolicy_glue.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c",
+    "drivers/pmr171/pmr171_txpolicy_glue.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"

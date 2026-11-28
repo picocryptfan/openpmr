@@ -12,6 +12,7 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "adc.h"
 #include "audio_agc.h"
 #include "audio_driver.h"
+#include "audio_filter.h"
 #include "audio_management.h"
 #include "audio_nr.h"
 #include "cat_driver.h"
@@ -117,7 +118,6 @@ bool Keypad_IsAnyKeyPressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool Keypad_IsKeyPressed(uint32_t key_num) { bool r; memset(&r, 0, sizeof r); return r; }
 uint32_t Keypad_KeyStates(void) { uint32_t r; memset(&r, 0, sizeof r); return r; }
 void Keypad_Scan(void) { }
-float32_t Math_log10f_fast(float32_t X) { float32_t r; memset(&r, 0, sizeof r); return r; }
 void MX_USB_HOST_Process(void) { }
 void Psk_Modem_Init(uint32_t output_sample_rate) { }
 psk_modulator_t Psk_Modulator_GetState(void) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
@@ -161,8 +161,11 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef* hadc)
     return (uint32_t)(sim_adc_volts * 100.0f * 2500.0f / (float)(ts.voltmeter_calibrate + 900));
 }
 
-/* of AudioDriver_SetProcessingChain only the line the UI reads back: the filter path */
+/* of AudioDriver_SetProcessingChain only the lines the UI reads back: the filter path
+ * picked for the mode, and its descriptor */
 void AudioDriver_SetProcessingChain(uint8_t dmod_mode, bool reset_dsp_nr)
 {
+    ts.filter_path = AudioFilter_NextApplicableFilterPath(PATH_ALL_APPLICABLE | PATH_LAST_USED_IN_MODE,
+                                                          AudioFilter_GetFilterModeFromDemodMode(dmod_mode), ts.filter_path);
     ts.filters_p = &FilterPathInfo[ts.filter_path];
 }

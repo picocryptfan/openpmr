@@ -161,23 +161,31 @@ int main(int argc, char** argv)
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 
-    /* a fixed frequency and mode */
+    /* the scene's frequency and mode, stored in the band memory and selected as a
+     * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const uint32_t freq = lsb ? 7074000 : 14200000;
-    df.tune_new = freq;
-    ts.dmod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
-    UiDriver_SetDemodMode(ts.dmod_mode);
+    const BandInfo* band = RadioManagement_GetBand(freq);
+    const vfo_name_t v = get_active_vfo();
+    vfo[v].band[band->band_mode].dial_value = freq;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
+    UiDriver_SelectBandMemory(v, band->band_mode);
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+    AudioDriver_SetProcessingChain(ts.dmod_mode, false);    /* as AudioDriver_Init */
 
-    for (uint32_t frame = 0; frame < 40; frame++)
+    /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
+     * the tick, the scope and waterfall rate counters, and a new block of samples */
+    enum { TICKS = 2000, FEED_EVERY = 25 };
+    for (uint32_t tick = 0; tick < TICKS; tick++)
     {
-        feed_spectrum(frame);
-        ts.scope_scheduler = 0;
-        ts.waterfall.scheduler = 0;
-        ts.sysclock += 10;
+        if (tick % FEED_EVERY == 0) { feed_spectrum(tick / FEED_EVERY); }
+        if (ts.scope_scheduler) { ts.scope_scheduler--; }
+        if (ts.waterfall.scheduler) { ts.waterfall.scheduler--; }
+        ts.sysclock++;
         UiDriver_TaskHandler_MainTasks();
     }
 
     const LcdLayout* L = ts.Layout;
-    fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_old, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
+    fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
     area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
