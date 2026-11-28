@@ -1,6 +1,6 @@
 # audio-sai: the stock's SAI audio and IQ paths traced, and UHSDR's audio start-up matched to them
 
-Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the checks and the report. Written 28 Nov 2026 04:06 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 11 (`docs/roadmap.md`), release 0.2 (receive).
+Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the checks and the report. Written 28 Nov 2026 04:05 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 11 (`docs/roadmap.md`), release 0.2 (receive).
 
 ## Why
 
