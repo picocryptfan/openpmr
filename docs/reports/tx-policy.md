@@ -65,11 +65,7 @@ Mode spans chosen (Hz below/above the dial frequency): CW 200/200, LSB 3000/0, U
 ## Tests and builds, on `5b01a5b` here and `321deeef` in the fork
 
 - `make -C firmware check test`: cores compile clean; `test_cat` passes; `test_txpolicy` passes, 93 CHECK lines in 7 groups (defaults, bound and edges, TX lock, setters, region lock per region, bad mode, tables and reasons). Three hand mutations (TX lock check removed, region-lock setter guard removed, bound edge off by 1 Hz) each failed it (7, 2 and 6 checks).
-- `tools/build-uhsdr.sh both`: bootloader rc=0, 5 warnings; firmware rc=0, 40 warnings (unchanged). `firmware-pmr171`: rc=0, 40 warnings, none in changed files, layout ok, `txp_check`, `txp_hw_bound`, `txp_plans` linked. `firmware-pmr171-boot`: rc=0, layout ok, no flash writer, pins ok (11 of 11).
-- No dependencies added. No permission changes.
-
-## Notes for the coordinator
-
+- `tools/build-uhsdr.sh both`: bootloader rc=0, 5 warnings; firmware rc=0, 40 warnings (unchanged). `firmware-pmr171`: rc=0, 40 warnings, none in changed files, layout ok, `txp_check`, `txp_hw_bound`, `txp_plans` linked. `firmware-pmr171-boot`: rc=0, layout ok, no flash writer, pins ok (11 of 11). No dependencies added, no permission changes.
 - A build rewrites the fork's tracked `mchf-eclipse/drivers/ui/menu/ui_menu.Td` (the dependency step moves it); restored with `git checkout` before the report. It should probably be untracked in the fork.
 
 ## Docs now out of date
