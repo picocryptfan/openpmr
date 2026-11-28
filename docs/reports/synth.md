@@ -62,8 +62,7 @@ Job `synth`, brief `docs/briefs/synth.md`, 28 Nov 2026. Static reading of the st
 
 - `make -C firmware check test`: cores clean; cat, txpolicy, calib, expander, rfpath all pass; si5351 7 failures (above).
 - `tools/build-uhsdr.sh`: `both` 5 and 40 warnings; `firmware-pmr171` 39 warnings, with the layout, EEPROM and pin checks ok (20/20); `-negtest` fails its pin check (PA9, PG4) as it should; `-boot` ok (11/11).
-- panelsim 5/5 scenes; pinmap 84/85, pass.
-- No dependencies added, no permission changes.
+- panelsim 5/5 scenes; pinmap 84/85, pass. No dependencies added, no permission changes.
 
 ## Docs made out of date
 
