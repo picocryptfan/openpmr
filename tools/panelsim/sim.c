@@ -22,7 +22,6 @@
 #include "pmr171_boot_pins.h"
 #include "pmr171_boot_screen.h"
 
-extern const sFONT GL_Font16x24, GL_Font12x12, GL_Font8x12;
 
 /* ---- the recorder ---- */
 enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50 };
@@ -132,15 +131,12 @@ static void scene_boot(void)
     Pmr171_BootScreen_Loop(&boot_bus, 1);
 
     const unsigned fg = ST7789_RGB565(255, 255, 255), dim = ST7789_RGB565(160, 160, 160);
-    const char* l1 = "PMR-171 open firmware";
-    const char* l2 = "boot test, TX compiled out";
-    const char* l3 = "built " __DATE__ " " __TIME__;
     const int w16 = GL_Font16x24.Width + GL_Font16x24.Spacing, w8 = GL_Font8x12.Width + GL_Font8x12.Spacing;
-    const int w12 = GL_Font12x12.Width + GL_Font12x12.Spacing;
-    box("text", 8, 8, (int)strlen(l1) * w12, 12, fg, 0);
-    box("text", 8, 40, (int)strlen(l2) * w8, 12, dim, 0);
-    box("text", 8, 56, (int)strlen(l3) * w8, 12, dim, 0);
-    box("text", 8, 88, 6 * w16, 24, fg, 0);                 /* "loop 1" */
+    box("text", 8, 8, (int)strlen("PMR-171") * w16, 24, fg, 0);
+    box("text", 8, 32, (int)strlen("open firmware") * w16, 24, fg, 0);
+    box("text", 8, 64, (int)strlen("boot test, TX compiled out") * w8, 12, dim, 0);
+    box("text", 8, 80, (int)strlen("built " __DATE__ " " __TIME__) * w8, 12, dim, 0);
+    box("text", 8, PMR171_BOOT_LOOP_Y, 6 * w16, 24, fg, 0);         /* "loop 1" */
 }
 
 /* ---- scene test: UHSDR's primitives on the ST7789V ---- */

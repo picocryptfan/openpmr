@@ -32,7 +32,7 @@ PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 def build():
     srcs = [SIM / "sim.c"] + [FORK / p for p in (
         "drivers/ui/lcd/ui_lcd_hy28.c", "drivers/ui/lcd/ui_lcd_st7789.c",
-        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_boot_screen.c")]
+        "drivers/ui/lcd/ui_lcd_hy28_fonts.c")]
     inc = ["-I" + str(d) for d in (SIM / "stub", FORK / "hardware", FORK / "drivers/ui/lcd", FORK / "drivers/pmr171")]
     cmd = ["cc", "-std=gnu11", "-O1", "-Wall", "-Wno-unused-function", "-DPMR171_BOARD", *inc,
            *map(str, srcs), "-o", str(OUT / "sim")]
