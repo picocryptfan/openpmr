@@ -35,7 +35,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 6. Done: 16 MHz HSE, SYSCLK 400 MHz, PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
 7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V start-up is in the fork (first-boot); the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
 8. Keys, encoder and power button. Traced so far: six direct key pins and four expander input bits; key names, the encoder and the power button are still open (`docs/reports/board-io.md`).
-9. A scripted SWD runner: flash, verify, read state, restore, one call per test row.
+9. SWD runner: written and tested against a stand-in (`tools/swd/run.py`, `docs/device-runs.md`); not yet run on the radio.
 
 ## 0.2 receives
 

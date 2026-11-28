@@ -29,13 +29,14 @@ Outside decisions read to: 27 Nov 2026
 
 My last message: about 23:07 UTC 27 Nov 2026, "ran out of usage" (the 5-hour limit, resets 22:40 UTC, 18:40 Halifax). Before it, 19:25 UTC: the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
 
-- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) and `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`). Both repositories private and pushed.
+- State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) and `swd-runner` (`0eb395c`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
 - Chips (`docs/reports/board-chips.md`): BK4819 on SPI2, eight PCA9555-class expanders on a soft I2C bus (PH7/PH8, likely band, filter and PA switching), SPI NOR, an accelerometer. Unknown: the SPI4 device (24-bit words, probably a PLL), the codecs, the display bus. Clocks: 16 MHz HSE, SYSCLK 400 MHz. PC13 holds power; battery on PA6.
 - Board I/O (`docs/reports/board-io.md`): display ST7789V on SPI2 (select PD7, D/C PI8, backlight PD2, reset on expander 0 bit 5), 320x240. Six direct key pins and four expander key bits, not yet named; encoder and power button not traced.
 - RF (`docs/reports/rf-switch.md`): low-pass relays on expander 3 (2.7 to 108 MHz), a band-pass/path bank on expander 7 (13 ranges, 2.7-700 MHz), a Si5351-class synthesizer, the SPI4 chip still unknown. Keying: LEDs, expander groups, then PB1 (HF, guess) or PA9 (VHF/UHF, guess); all TX-side items wait on SWD.
 - Boot test (`docs/reports/first-boot.md`): `tools/build-uhsdr.sh firmware-pmr171-boot` builds a 10.8 KB image that holds power, starts the panel and keeps a heartbeat at `0x20000000`; it touches 11 allow-listed pins (the SPI2 selects held high), and `tools/check-pmr171-pins.py` fails the build otherwise. TX code is not in the image. Not run on the radio.
-- Running: `swd-runner` (`docs/briefs/swd-runner.md`, roadmap 9: one command per SWD test row, guards inside, tested with a stand-in openocd), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/swd-runner`. If its report never lands: check the branch against the brief's Done when and restart from its last commit.
+- SWD runner (`docs/device-runs.md`): `tools/swd/run.py <row>`, rows probe, gpio, stock-ram, heartbeat, verify-app (read-only) and restore-app, flash-boot-test (need `--write`, sectors 1-13 only); guards: no other openocd, probe answers, 3.0-3.4 V, Cortex-M7 and ID 0x450, readout protection level 0 for flash rows. 32 tests against a stand-in; not run on the radio.
+- Running: `tx-policy` (`docs/briefs/tx-policy.md`, roadmap 23 and 24: TX lock, region lock and region select as settings off by default, inside a fixed hardware bound; module in `firmware/txpolicy/`, wired into the fork's TX path and menu), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/tx-policy` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart from the last commits.
 - Next, no device, back to back: key names (8); calibration format (12); the full UHSDR UI on the panel (7); exp 5/6 and the BK4819 frequency path (10). TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
@@ -68,12 +69,13 @@ The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
 
-None. Lives only in this session: the `swd-runner` agent.
+None. Lives only in this session: the `tx-policy` agent.
 
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time.
 
+- 27-28 Nov 2026 23:59-00:10 UTC, swd-runner (Opus high): 24 requests, 1.4M cache reads, 67k out, 0.58M price-weighted, ended at 92k context (`usage.py`).
 - 27 Nov 2026 23:41-23:58 UTC, first-boot (Opus high): 54 requests, 4.0M cache reads, 67k out, 0.87M price-weighted, ended at 119k context (`usage.py`). Resumed once to hold the other SPI2 selects high.
 - 27 Nov 2026 23:22-23:36 UTC, rf-switch (Opus high): 49 requests, 3.5M cache reads, 62k out, 0.83M price-weighted, ended at 141k context (`usage.py`).
 - 27 Nov 2026 19:55 and 23:08-23:20 UTC, board-io (Opus high): 59 requests, 4.7M cache reads, 54k out, 0.96M price-weighted, ended at 134k context (`usage.py`). Stopped once by the 5-hour limit, resumed after the reset.
