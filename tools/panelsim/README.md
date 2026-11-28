@@ -44,3 +44,10 @@ UHSDR's own main screen, built by `mainbuild.py` with the firmware's compiler an
 - The check: the same bus, start-up and end-state checks as the other scenes, then each `area` line of the manifest (frequency digits, S-meter, scope, waterfall, from the real layout and `sd.Slayout`) must hold its count of non-black pixels. Fork files must build with no warning beyond the firmware build's own (`KNOWN_FORK_WARNINGS`).
 
 To add a main scene: give `sim_main.c` a scene name and what it changes, add it to `MAIN_SCENES` in `check.py`, and add `area` lines for what it must show. A crash under qemu is found with `qemu-arm-static -g PORT build/panelsim/main/sim_main.elf ...` and `gdb` (`target remote :PORT`): the build carries `-g`.
+
+Since main-screen-2 (`docs/reports/main-screen.md`):
+
+- The scene's frequency and mode go into the band memory and `UiDriver_SelectBandMemory` picks it; the main loop then runs 2000 ticks, and the loop itself does the audio interrupt's part (the tick, the scope and waterfall counters, a sample block every 25 ticks, in codec counts).
+- Now real or set by hand: `Math_log10f_fast` (`misc/uhsdr_math.c` linked), `UiMenu_MapColors` (ui_menu.c's colour table), the filter path in `AudioDriver_SetProcessingChain`, and `ConfigStorage_ReadVariable`, which fails every read so each setting takes its default, as a blank store.
+- Still stubbed: the menu, audio and DSP, codec, CAT, keys and encoders, RTC, USB, and the touch controller (off on the PMR-171 since fork `05df1a91`).
+- `check.py` prints each area's lit and wanted pixels, an error count per scene with the first five, and compares the scenes' settings regions: `lsb` must differ from `main` in the frequency and mode only, `battery` in the voltage only. A window whose end is before its start is an error only when a pixel is sent into it.
