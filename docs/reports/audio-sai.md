@@ -68,5 +68,4 @@ The linear sweep carried register state past an unconditional branch; after this
 
 ## Next
 
-- Receive audio end to end on the device (with the owner's OK): DSP output level and slot.
-- The amplifier and mute bits, once traced (expander job).
+All items of the brief are done; nothing is left over. Next step: the coordinator merges `audio-sai` in both repositories. After that, with the owner's OK, an SWD read in RX of SAI2 A/B CR1, FRCR and SLOTR and DMA2 streams 2 and 6, checked against the table above. Then the amplifier and mute bits (expander job).
