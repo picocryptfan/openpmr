@@ -1,36 +1,52 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * UHSDR's Si5351 driver (the fork's osc_si5351a.c, built as for the PMR-171) on the
- * host: for a few HF frequencies, the registers it writes must give CLK2 at 4x the
- * frequency within 1 Hz, from the 26 MHz crystal, with CLK0 and CLK1 off. The stock
- * drives CLK2 at 4x the value it is given (docs/hardware-reference.md, Si5351). */
-#include <math.h>
+ * The Si5351 on the PMR-171 (docs/hardware-reference.md, Si5351): UHSDR's driver from
+ * the fork, built for this board on the host, over firmware/si5351.
+ *   - start-up gives the stock's receive state: CLK0 26 MHz and CLK1 22 MHz exactly,
+ *     from PLL B, CLK2 disabled and powered down, register 3 0xFC;
+ *   - a frequency change through the oscillator interface writes nothing;
+ *   - the transmit plan puts CLK2 at 4 x (TX IF + offset), or the stock's third of
+ *     that above 270 MHz, within 1 Hz, and leaves PLL B, CLK0 and CLK1 alone. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "uhsdr_board.h"
 #include SI5351_SRC
+#include "si5351_plan.h"
 
 struct test_ts ts;
 const OscillatorInterface_t *osc;
 static uint8_t regs[256];
-static int fails;
+static int writes, fails;
 
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
     if (reg + len > sizeof regs) return -1;
     memcpy(regs + reg, val, len);
+    writes++;
     return 0;
 }
 
 int Pmr171Si5351_Ready(void) { return 0; }
 
-/* AN619: a + b/c = (P1 + 512 + P2 / P3) / 128 for a PLL or a multisynth at base. */
-static double ratio(int base)
+/* AN619: a + b/c = (P1 + 512 + P2 / P3) / 128, as the fraction n/d. */
+static void ratio(const uint8_t *r, uint64_t *n, uint64_t *d)
 {
-    const uint8_t *r = regs + base;
-    uint32_t p3 = (uint32_t)r[0] << 8 | r[1] | (uint32_t)(r[5] >> 4) << 16;
-    uint32_t p1 = (uint32_t)(r[2] & 3) << 16 | (uint32_t)r[3] << 8 | r[4];
-    uint32_t p2 = (uint32_t)(r[5] & 15) << 16 | (uint32_t)r[6] << 8 | r[7];
-    return (p1 + 512.0 + (p3 ? (double)p2 / p3 : 0.0)) / 128.0;
+    uint64_t p3 = (uint64_t)r[0] << 8 | r[1] | (uint64_t)(r[5] >> 4) << 16;
+    uint64_t p1 = (uint64_t)(r[2] & 3) << 16 | (uint64_t)r[3] << 8 | r[4];
+    uint64_t p2 = (uint64_t)(r[5] & 15) << 16 | (uint64_t)r[6] << 8 | r[7];
+    *n = (p1 + 512) * p3 + p2;
+    *d = 128 * p3;
+}
+
+/* Output of a multisynth at ms fed by the PLL at pll: xtal x Pn/Pd x Md/Mn / R; *vco
+ * gets the PLL's frequency, truncated to 1 Hz. */
+static double out_hz(const uint8_t *g, int pll, int ms, uint64_t *vco)
+{
+    uint64_t pn, pd, mn, md;
+    ratio(g + pll, &pn, &pd);
+    ratio(g + ms, &mn, &md);
+    uint64_t rdiv = 1u << ((g[ms + 2] >> 4) & 7);
+    *vco = 26000000ull * pn / pd;
+    return 26000000.0 * pn / pd * md / mn / rdiv;
 }
 
 static void check(int ok, const char *what, uint32_t f)
@@ -38,27 +54,82 @@ static void check(int ok, const char *what, uint32_t f)
     if (!ok) { fails++; printf("FAIL %s at %lu Hz\n", what, (unsigned long)f); }
 }
 
+/* exact: an integer PLL, and VCO x Md == want x Mn x R with no remainder */
+static int exact(const uint8_t *g, int pll, int ms, uint64_t want)
+{
+    uint64_t pn, pd, mn, md, x, y, t;
+    ratio(g + pll, &pn, &pd);
+    ratio(g + ms, &mn, &md);
+    uint64_t rdiv = 1u << ((g[ms + 2] >> 4) & 7);
+    if (pn % pd) return 0;
+    x = 26000000ull * (pn / pd) * md; y = mn * rdiv;
+    t = x / y;
+    return x % y == 0 && t == want;
+}
+
 int main(void)
 {
-    static const uint32_t hf[] = { 1840000, 3573000, 7074000, 10136000, 14074000,
-                                   18100000, 21074000, 24915000, 28074000, 29600000 };
+    uint64_t n;
     Si5351a_Init();
     check(osc == &osc_si5351a, "probe", 0);
+    check(regs[3] == 0xFC, "register 3 0xFC (CLK0, CLK1 on, CLK2 off)", 0);
+    check(exact(regs, SI5351_SYNTH_PLL_B, SI5351_SYNTH_MS_0, 26000000), "CLK0 26 MHz exactly", 26000000);
+    check(exact(regs, SI5351_SYNTH_PLL_B, SI5351_SYNTH_MS_1, 22000000), "CLK1 22 MHz exactly", 22000000);
+    check((regs[SI5351_CLK0_CONTROL] & 0xA0) == 0x20 && (regs[SI5351_CLK1_CONTROL] & 0xA0) == 0x20,
+          "CLK0, CLK1 powered, from PLL B", 0);
+    check((regs[SI5351_CLK0_CONTROL] & 3) == 2 && (regs[SI5351_CLK1_CONTROL] & 3) == 3,
+          "drive 2 on CLK0, 3 on CLK1", 0);
+    check(regs[SI5351_CLK2_CONTROL] & 0x80, "CLK2 powered down", 0);
+    check(regs[3] & 4, "CLK2 disabled", 0);
+    out_hz(regs, SI5351_SYNTH_PLL_B, SI5351_SYNTH_MS_0, &n);
+    check(n >= SI5351_MIN_PLL && n <= SI5351_MAX_PLL, "PLL B in range", (uint32_t)n);
+
+    /* a frequency change on this board writes nothing to the Si5351 */
+    static const uint32_t dial[] = { 1840000, 7074000, 14074000, 29600000, 50313000 };
+    uint8_t before[256];
+    memcpy(before, regs, sizeof regs);
+    writes = 0;
     osc->setPPM(0);
-    for (size_t i = 0; i < sizeof hf / sizeof hf[0]; i++) {
-        uint32_t f = hf[i];
-        check(osc->prepareNextFrequency(f, 0) == OSC_OK, "prepare", f);
-        check(osc->changeToNextFrequency() == OSC_OK, "apply", f);
-        double vco = SI5351_XTAL_FREQ * ratio(SI5351_SYNTH_PLL_A);
-        double div = ratio(SI5351_SYNTH_MS_2) * (1u << ((regs[SI5351_SYNTH_MS_2 + 2] >> 4) & 7));
-        double out = vco / div, want = 4.0 * f;
-        check(fabs(out - want) <= 1.0, "CLK2 within 1 Hz of 4x", f);
-        if (fabs(out - want) > 1.0) printf("  got %.3f Hz, want %.0f Hz\n", out, want);
-        check(vco >= SI5351_MIN_PLL && vco <= SI5351_MAX_PLL, "VCO range", f);
-        check(regs[SI5351_CLK2_CONTROL] == SI5351_OUTPUT_ON, "CLK2 on from PLL A", f);
-        check(regs[SI5351_CLK0_CONTROL] == SI5351_OUTPUT_OFF
-              && regs[SI5351_CLK1_CONTROL] == SI5351_OUTPUT_OFF, "CLK0, CLK1 off", f);
+    for (size_t i = 0; i < sizeof dial / sizeof dial[0]; i++) {
+        check(osc->prepareNextFrequency(dial[i], 0) == OSC_OK, "prepare", dial[i]);
+        check(osc->changeToNextFrequency() == OSC_OK, "apply", dial[i]);
     }
+    check(writes == 0 && memcmp(before, regs, sizeof regs) == 0, "no write on a frequency change", 0);
+
+    /* transmit plan: CLK2 at 4 x (TX IF + offset), the stock's /3 above 270 MHz */
+    static const struct { uint32_t txif; int32_t off; } tx[] = {
+        { 45000000, 0 }, { 45000000, 6000 }, { 45000000, -12000 }, { 60000000, 0 },
+        { 70000000, 6000 }, { 100000000, -6000 }, { 145000000, 0 }, { 200000000, 0 } };
+    for (size_t i = 0; i < sizeof tx / sizeof tx[0]; i++) {
+        si5351_plan_t p;
+        uint32_t asked = 0;
+        uint8_t g[256];
+        memcpy(g, before, sizeof g);
+        uint64_t want4 = 4 * (uint64_t)((int64_t)tx[i].txif + tx[i].off);
+        uint64_t want = want4 > 810000000 ? want4 / 5 : want4 > 270000000 ? want4 / 3 : want4;
+        check(si5351_tx_plan(26000000, tx[i].txif, tx[i].off, &p, &asked) == 0, "tx plan", tx[i].txif);
+        for (uint8_t k = 0; k < p.n; k++) {
+            memcpy(g + p.w[k].reg, p.w[k].val, p.w[k].len);
+            check(p.w[k].reg + p.w[k].len <= SI5351_SYNTH_PLL_B || p.w[k].reg >= SI5351_SYNTH_MS_2,
+                  "tx plan leaves PLL B, MS0, MS1 alone", tx[i].txif);
+            check(p.w[k].reg != SI5351_CLK0_CONTROL || p.w[k].len == 1, "tx plan leaves CLK0 alone", tx[i].txif);
+        }
+        uint32_t f = (uint32_t)want;
+        double got = out_hz(g, SI5351_SYNTH_PLL_A, SI5351_SYNTH_MS_2, &n);
+        check(asked == want, "asked output", f);
+        check(got >= want - 1.0 && got <= want + 1.0, "CLK2 within 1 Hz", f);
+        if (got < want - 1.0 || got > want + 1.0) printf("  got %.3f Hz, want %lu Hz\n", got, (unsigned long)want);
+        check(g[3] == 0xFA, "register 3 0xFA in transmit", f);
+        check((g[SI5351_CLK2_CONTROL] & 0xA0) == 0 && (g[SI5351_CLK2_CONTROL] & 3) == 3,
+              "CLK2 powered, PLL A, drive 3", f);
+        check(memcmp(g + SI5351_SYNTH_PLL_B, before + SI5351_SYNTH_PLL_B, 16) == 0
+              && g[SI5351_CLK0_CONTROL] == before[SI5351_CLK0_CONTROL]
+              && g[SI5351_CLK1_CONTROL] == before[SI5351_CLK1_CONTROL], "CLK0, CLK1 kept", f);
+    }
+    /* the fraction finder: exact when it fits, else within 1/c^2 */
+    uint32_t a, b, c;
+    check(si5351_frac(832, 22, &a, &b, &c) == 1 && a == 37 && b == 9 && c == 11, "37 + 9/11", 0);
+    check(si5351_frac(1000000007ull, 26000000, &a, &b, &c) == 0 && c <= SI5351_FRAC_MAX, "closest fraction", 0);
     printf("si5351: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
