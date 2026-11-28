@@ -29,7 +29,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (27 Nov 2026)
 
-My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
+My last message: about 03:14 UTC 28 Nov 2026, "continue doing everything you can. dont stop until you have exhausted all work you can do by yoursel[f]", after four board photos. Before it, about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
 
 - State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`) `panel-ui` (`883d28e`, fork `pmr171` `af79e11e`) `calib-format` (`24793d9`) `eeprom-guard` (`b92c298`, fork `pmr171` `b09cc94b`) `main-screen` (`509894a`, fork `pmr171` `6e91d40d`) and `full-pins` (`87750d0`, fork `pmr171` `bf604948`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
@@ -50,7 +50,7 @@ My last message: about 23:08 UTC 27 Nov 2026, "continue your work. and document 
 ## Waiting on me
 
 1. Device hours and an OK for a read-only SWD run: radio on its battery running the stock firmware, ST-Link on `P6` (it's unplugged now). It saves the stock's copy of the calibration (the flash backup doesn't hold it), confirms the TX-side pins (steps in `docs/reports/pin-map.md` § Device steps) and comes before roadmap items 4 and 5, which also need your OK for each flash write. Default: no device run; no-device jobs carry on.
-2. Board photos, next time the radio is open (one received 28 Nov 2026: the MCU side around `P6`, mirrored left to right; still wanted: the chips inside the shield frames, the back, unmirrored and without glare): both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
+2. Board photos, next time the radio is open (four received 28 Nov 2026: the MCU and `P6`, the DSP and ADDAC corner, the straps and expander block, and the whole top side; findings in `docs/hardware-reference.md`. Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge, the back of the board and the RF/PA board): both sides of the main board, close enough to read the chip markings, saved to `~/Work/pmr171-re/vendor/board-photos/` (local, never committed). Default: chips from the stock image only (roadmap item 2), slower and less certain.
 3. For release 0.3, not yet: a 50 ohm dummy load rated 20 W or more, and you present for TX tests.
 
 ## Decisions in force
