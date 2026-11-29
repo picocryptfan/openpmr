@@ -63,7 +63,7 @@ The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, 
 | PD13, PH6, PB4, PB3, PE5, PE4, PB2, PG9 | front panel keys (job keys): the six matrix lines idle as inputs with pull-ups and are driven low one at a time only in the scan; BAND and MENU are inputs |
 | PD4, PD5 | the main tuning encoder (job encoder): inputs with pull-ups, PD4 on EXTI 4 at both edges |
 | PI4, PI5, PI6, PI7, PA0 | SAI2 to the codec (audio-sai), set up only by the SAI set-up |
-| PH7, PH8 | the expander and EEPROM bus, open drain, touched only by its bus hooks (expander-bus) |
+| PH7, PH8 | the expander and EEPROM bus, open drain, touched only by its bus hooks (expander-bus). On it, a receive change sets expander 4 (U38) pins 7 and 9-10, and the range's second pair as the stock does: 12-11 below 60 MHz, 3-2 from 60 MHz up (exp4-range); pins 8 and 15 never move |
 
 No TX-side pin is driven, and the only one set up is PD4, as the encoder's input; the DAC is never started, and the RTC output (PC13) is off. `tools/check-pmr171-pins.py --full` holds this on every `firmware-pmr171` build; a driver that needs another pin adds it to the allow-list with its row here.
 
