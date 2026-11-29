@@ -121,6 +121,12 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 
 Not in the manual but in the strings: see Gaps and the report.
 
+Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's receive chain is UHSDR's, with its own panels on top.
+
+- Filters: UHSDR's 30 widths (300 Hz to 10 kHz) and 87 filter paths, unchanged, relabelled by passband edges (for example 0 to 4.8k, or 500 to 2.3k for an SSB band-pass). SSB paths go to 10 kHz; 4.8 kHz is the manual's advice, not a limit. The three FM filters show their two-sided widths, 7.2k, 10k and 12k.
+- WFM and NFM: both are UHSDR's FM demodulator at the 48 kHz IQ rate. WFM is its 5 kHz deviation setting and NFM its 2.5 kHz one; the mode name and the audio scale follow the same flag. It is not broadcast FM: no wider rate and no stereo decoder were found.
+- AGC, NR, NB, notch: UHSDR's WDSP AGC, noise reduction, noise blanker and LMS notch are all present. The DSP panel has NR, NB and PEAK sliders and a PEAK switch. The steps and ranges the stock panels show for AGC, RFG, IFG, SQL and the sliders are not read yet.
+
 ## 4. Interfaces
 
 - USB-C to PC (p. 23): one cable gives a virtual serial port (CAT) and a sound card; Windows 10 driver only. Two output formats (RF long): USB for FT8 and logging software, SDR for CNSDR and HDSDR (I/Q).
@@ -175,7 +181,7 @@ Not in the manual but in the strings: see Gaps and the report.
 ## 8. Gaps (questions)
 
 1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM?
-2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given.
+2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. Partly answered (`docs/reports/rx-dsp.md`): AGC is UHSDR's WDSP AGC and SQL sits on UHSDR's squelch; the steps the stock panel shows are still open.
 3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".)
 4. Scanning: does stock have memory or band scan at all? The manual says nothing.
 5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work?
