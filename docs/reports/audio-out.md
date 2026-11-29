@@ -45,7 +45,12 @@ The right change is: under `PMR171_BOARD`, `Codec_WriteRegister` sends to write 
 
 ## Checks
 
-Build chain running (log `~/Work/audio-out-logs/build1.log`); results to follow.
+All the checks below ran on fork `2bf0506a` and on this branch at `664319d`; `firmware/` is unchanged.
+
+- `firmware-pmr171`: rc 0, 37 warnings (39 at the base: the two adc.c warnings are gone, no new ones). The layout and EEPROM checks pass. The pin check passes (42 pins, all on the allow-list). saicheck passes, 15 of 15 fields.
+- `firmware-pmr171-negtest`: its pin check fails as it should, with 5 pin problems. `firmware-pmr171-boot`: rc 0, 4 warnings.
+- `both`: bootloader 5 warnings; firmware 38, not the brief's 40. The struct is shared, so the upstream build loses the same two warnings. That is an inference: no adc.c warning is left in either log, and the base was not rebuilt to compare.
+- `tools/pinmap/check.py`: 84/85 matched, pass; IDR reads 4/4, pass. `make -C firmware check test`: all suites pass. `make -C firmware hamlib`: 33 of 33 pass. panelsim: 5/5 scenes pass.
 
 ## SWD read list (a device run would confirm)
 
