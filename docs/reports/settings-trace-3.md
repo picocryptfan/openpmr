@@ -32,13 +32,9 @@ Brief: `docs/briefs/settings-trace-3.md`. Stock V3.7.6 image from the SWD backup
 
 - `0x0804ec90` returns bit 6 of `ts+0x214`: 0 for VFO A, 1 for VFO B. The status line shows "V-A" or "V-B" from the same bit (`0x0804eca8`), blank when `ts+0x298` is set. The bit is cleared at `0x08046c0c` and set at `0x08046d04`. So Hamlib and PanCAT are right; ours' on-channel guess is wrong: d11 should carry the VFO (0 A, 1 B).
 
-## 6. Doc
-
-`docs/stock-firmware.md` § 3: Factory Reset, HAM_AERA and VSWR scan rows; gap 3 partly answered.
-
 ## Commits and checks
 
-- `7031843` report (Factory Reset); `71e34bc` `docs/stock-firmware.md` § 3 cells and gap 3; `369c678` report (items 2-5).
+- `7031843` report (Factory Reset); `71e34bc` `docs/stock-firmware.md` § 3 cells (Factory Reset, HAM_AERA, VSWR scan) and gap 3 in part (item 6); `369c678` report (items 2-5).
 - Checks on `369c678` (docs only): `make -C firmware check test` exit 0, every suite passing, 0 failures; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. Budget: the tooling (a full annotated listing, call-graph scripts, kept in STOCK_ANA_DIR) took Factory Reset to about 20 calls, so items 2-4 are shallower than planned.
 
 ## What a device run would confirm
