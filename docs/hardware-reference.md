@@ -151,7 +151,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | Si5351-class clock synthesizer | soft I2C on PH7/PH8 (the expander bus), write address 0xC0 (7-bit 0x60); the stock's wrappers would use I2C3 only if a handle held it, and none does | 26 MHz crystal in the arithmetic (a RAM copy, default 26 000 000); CLK0 26 MHz and CLK1 22 MHz from start-up; register 3 0xFC (CLK0, CLK1 on) in receive, 0xFA (CLK0, CLK2 on) in transmit with CLK2 at 4x the TX IF setting; CLK0 and CLK1 on PLL B at 32 x 26 = 832 MHz (/32 and 37 + 9/11, exact), drive codes 2 and 3; CLK2 on PLL A with a fractional multisynth up to 100 MHz, integer /6 and /4 above. Not the receive LO: the fork holds the receive state from start-up and never retunes it (synth, synth-match) | two (address and register map) | `Si5351`, `MS5351` |
   | RDA5807-class broadcast FM receiver | soft I2C on PH7/PH8, write address 0x22 (7-bit 0x11, random access; the image also has a driver for 0x10, sequential access) | 8-bit register, 16-bit value MSB first: register 2 0x0002 (soft reset), 0xC001 (audio on, enable), 0 (off), bit 9 (seek up); register 3 channel, tune bit 4, band bits 2-3 (87, 76, 76, 50 MHz bases), spacing bits 0-1 (100, 200, 50 kHz); reads of 0x0A and 0x0B (status, signal); the FM radio app (synth) | two | `RDA5807`, `RDA5807M`, `RDA5807FP` |
   | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
-  | one stereo ADC and DAC (ADDAC section, a QFN) | SAI2 only, slave to the MCU's clocks | no control bus: no hardware I2C, no codec writes; MCLK 12.288 MHz (256 fs), 32-bit I2S slots (audio-sai) | guess: a codec in hardware (pin-set) mode, or a pin-set ADC and DAC pair | `PCM30`, `AK455`, `AK4558`, `CS4270`, `WM87`, `ES7` |
+  | one stereo ADC and DAC (ADDAC section, a QFN) | SAI2, slave to the MCU's clocks; control on the soft I2C bus (PH7/PH8), write address 0x34 (audio-out) | MCLK 12.288 MHz (256 fs), 32-bit I2S slots (audio-sai). The stock runs UHSDR's mcHF WM8731 driver on it: reset (register 15), active (9), power (6), path (4), DAC mute (5), left and right headphone volume (2, 3), each a 7-bit register and 9-bit value through the I2C wrapper at `0x0806d974`, which takes the soft bus as no handle holds I2C3 (audio-out, two anchors: the wrapper's address and byte layout, the register map) | WM8731-class codec (audio-out; whether a chip answers at 0x34 needs a device read) | `PCM30`, `AK455`, `AK4558`, `CS4270`, `WM87`, `ES7` |
 - **Broadcast FM audio** (stock, `docs/reports/radio-trace.md`, medium): opening RADIO sets
   expander 0 bit 14 low and bit 10 high, and selects the FM source on expander 5 (bit 9 or 13,
   chosen by a board variant byte; both low is the receiver); closing reverses them and powers the
@@ -170,7 +170,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 
   | | SAI2 block A | SAI2 block B |
   |---|---|---|
-  | role (conf.) | out: speaker audio in RX, IQ in TX (guess) | in: IQ in RX, the mic path in TX (guess) |
+  | role (conf.) | out: speaker audio in RX, IQ in TX (guess); left slot to the codec's left headphone output (register 2, SVOL: the speaker), right slot to its right one (register 3, HVOL: the front handset) (audio-out, one) | in: IQ in RX, the mic path in TX (guess) |
   | mode | master transmitter, MCLK on, divider 1 (two) | slave receiver, synchronous to A (two) |
   | format | I2S: free protocol, FS = channel, active low, one bit early; 32-bit data, 32-bit slots, 2 slots, 64-bit frame; data out on the falling edge (two) | same, sampled on the rising edge (two) |
   | clocks | MCLK 12.288 MHz, SCK 3.072 MHz, FS 48 kHz (two) | from A (two) |
@@ -182,7 +182,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   Start-up: both blocks set up 16-bit, then switched to 32-bit with word DMA; receive DMA
   started before transmit. Only block B's callbacks do work: the half callback hands the
   first 32 frames to the DSP, the full one the second 32, with the output written to the
-  same half of A's buffer (two). Codec control: none over any bus (two). Mute, power and
+  same half of A's buffer (two). Codec control: a WM8731-class register set at 0x34 on the soft I2C bus (audio-out; earlier "none" missed the wrapper). Mute, power and
   amplifier bits: not traced (unknown). The stock image still holds UHSDR's OVI40 SAI1 pin
   and DMA set-up (PD6, PF6-PF9, DMA2 streams 0 and 1), but no SAI1 handle is ever set up,
   so it never runs (two).
@@ -332,7 +332,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | exp | bits | function | conf. |
   |---|---|---|---|
   | 0 | 2 | switched with exp 7 bit 15 by `0x0806cd60` (off, on, exp 7 only) from frequency set: not traced | one |
-  | 0 | 3 | set and cleared by `0x0806d21c`, 15 call sites: not traced | - |
+  | 0 | 3 | set and cleared by `0x0806d21c` (mode 1 sets it, 2 clears it; mode 0 writes the high byte of exp 0 instead): cleared at start-up and power-off, set when SVOL is 4 or less or HVOL 65 or less (rx-panels), also by the loop at `0x0806d374` on `ts+0x5d7`; not in the codec's TX/RX switch (`0x080361d4`), other TX callers not checked. A speaker amplifier gain or shutdown pin (guess, audio-out) | one |
   | 0 | 5 | display reset (board-io) | two |
   | 0 | 8, 9, 10, 11, 14, 15 | six lines, one per index 1, 4, 2, 3, 0, 5 of `0x0806d418(index, on)`, 22 call sites; indexes 0, 1, 4 also set exp 2 bits 11-13 to 1,1,0 / 0,0,0 / 1,0,1. Guess: RX options (preamp, attenuator, IF filter) | guess |
   | 1 | 2, 3, 7 | `0x0805eec8`, reached from the PTT handler: not traced | - |
