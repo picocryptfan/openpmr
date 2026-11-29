@@ -4,82 +4,86 @@ The owner's measure (29 Nov 2026): "This project will be 100% successful when al
 
 This table is the list that measures it: one row per protocol, mode, app or feature, from OpenX6X00 and the X6100 GUI ([x6200-research](reports/x6200-research.md), [x6200-deep-dive](reports/x6200-deep-dive.md)) and from the wider ham radio list. Written 29 Nov 2026 from web sources, some unchecked: the evidence column of the report says which.
 
-Where it runs: `radio` = fits our hardware alone (STM32H743, about 1 MB RAM, 1.125 MB application flash, 320x240 screen, no touch); `radio + phone` = the radio supplies the listed link and the phone or computer runs the rest; `closed` = no public specification found (named, nothing more). Status: `stock` = the stock firmware has it; `UHSDR` = UHSDR's code has it, not yet running on this radio; `planned` = has a roadmap item; `not planned` = nothing yet. Sizes are not measured on our hardware: "radio" rows are judged from evidence of the code running on STM32F4/F7/H7, Teensy 4 or similar, in the report.
+Where it runs: `radio` = fits our hardware alone (STM32H743, 1 MB of RAM in banks of which our linker script uses 640 KiB today, 1152 KiB application flash, 320x240 screen, no touch); `radio + phone` = the radio supplies the listed link and the phone or computer runs the rest; `closed` = no public specification found (named, nothing more). Status: `stock` = the stock firmware has it; `UHSDR` = UHSDR's code has it, not yet running on this radio; `planned` = has a roadmap item; `not planned` = nothing yet. Sizes are not measured on our hardware: "radio" rows are judged from evidence of the code running on STM32F4/F7/H7, Teensy 4 or similar, in the report. The flash and RAM budget behind the radio rows, measured where it says so, is in [coverage-design](reports/coverage-design.md).
 
-| area | item | where | radio supplies | phone or computer part | open base (licence) | roadmap | status |
-|---|---|---|---|---|---|---|---|
-| voice | SSB, AM, FM, NFM | radio | RX/TX chain | none | UHSDR (GPLv3) | 10-30 | stock; planned |
-| voice | WFM, broadcast FM (RDA5807 chip) | radio | chip control | none | none needed (chip driver) | 10-19 | stock; planned |
-| voice | SAM, noise reduction, notch, AGC | radio | DSP | none | UHSDR (GPLv3) | 10-19 | UHSDR; planned |
-| voice | voice recorder, voice keyer, voice messages | radio + phone | audio on USB; storage on SPI flash is small | recording to phone or PC storage; long keyer clips | none found for MCU; a phone app is ours | 65 | not planned |
-| voice | spoken frequency and menus (accessibility) | radio + phone | frequency, mode over CAT | speech from the phone's text-to-speech | RHVoice (LGPL-2.1+, runs on Linux, not MCU) | 67 | planned |
-| CW | keyer, paddles, memories, macros | radio | keying input | none | UHSDR (GPLv3) | 36 | UHSDR; stock; planned |
-| CW | CW decoder | radio | audio | none | UHSDR (GPLv3) | 36 | UHSDR; planned |
-| CW | CW trainer (Koch) | radio + phone | key or keyboard input | trainer app, word lists | none needed (ours) | 63-69 | not planned |
-| CW | typed CW from a keyboard, send queue | radio + phone | keyer input over CAT | keyboard and text box | none needed (ours) | 51-54 | not planned |
-| CW | CW over the network (keying by a remote client) | radio + phone | keyer input over the link | the remote client, timing | none found on MCU | 55 | not planned |
-| CW | QRSS beacon | radio | keyer, timed | none | none needed | 63-69 | not planned |
-| weak signal | FT8 | radio | audio, time | phone or PC for logging and uploads | ft8_lib (MIT; check); Pocket FT8 on Teensy 4.1 | 58, 28 | planned |
-| weak signal | FT4 | radio | audio, time | as FT8 | ft8_lib | 58 | not planned |
-| weak signal | FST4, FST4W | radio + phone | audio, time | decode on phone or PC | ft8_lib fork by howard0su (check); WSJT-X (GPLv3) | 28 | not planned |
-| weak signal | JT65, JT9, Q65, MSK144 | radio + phone | audio, time | WSJT-X or similar on PC | WSJT-X (GPLv3); mfsk-core (GPL-3.0-only, unproven on MCU) | 28 | not planned |
-| weak signal | WSPR beacon and decode | radio | audio, time; GPS for time | upload to WSPRnet needs internet | wsprd (GPLv3); RP2040 beacon projects | 62 | planned |
-| weak signal | FT2 (new mode) | closed | n/a | n/a | no public specification found | none | not planned |
-| keyboard | RTTY | radio | audio | none | UHSDR (GPLv3) | 36 | UHSDR; planned |
-| keyboard | PSK31 (BPSK), PSK63 | radio | audio | none | UHSDR (BPSK31 only; GPLv3) | 28 | UHSDR; planned |
-| keyboard | Olivia, Contestia, MFSK, THOR, DominoEX | radio + phone | audio over USB | fldigi on PC; browser decoder | fldigi (GPLv3); no MCU port found | 28 | not planned |
-| keyboard | Hellschreiber | radio + phone | audio over USB | fldigi | fldigi (GPLv3) | 28 | not planned |
-| keyboard | JS8Call | radio + phone | audio, time | JS8Call on PC | JS8Call, js8core (GPLv3); no MCU port found | 59 | planned |
-| keyboard | NBEMS forms (flmsg, flarq) | radio + phone | audio over USB | fldigi suite | fldigi suite (GPLv3, flmsg licence unchecked) | 28 | not planned |
-| keyboard | NavTex, DSC receive | radio + phone | audio | decoder on the phone | decoder licence not stated | none | not planned |
-| images | SSTV receive and send | radio + phone | audio | picture display, storage | PicoSSTV (RP2040, licence unchecked); libsstv | 66 | not planned |
-| images | WeFax, weather fax | radio + phone | audio | picture storage, fax schedules | decoder licence not stated | none | not planned |
-| digital voice | FreeDV 1600, 700D, 700E | radio | audio, codec on the MCU | none | codec2, FreeDV (LGPL-2.1); UHSDR | 57 | UHSDR; planned |
-| digital voice | FreeDV RADE | radio + phone | audio, CAT | RADE decoder on PC, Pi 4 class (needs 1 MB weights and about 300 MMAC/s) | rade_c (BSD-2-Clause) | 57 | not planned |
-| digital voice | M17 | radio + phone | RF in and out | codec2 vocoder on phone; or MMDVM firmware | M17-Project MMDVM (GPLv2); codec2 (LGPL-2.1) | none | not planned |
-| digital voice | DMR | closed | stock stack is a vendor SDK | n/a | stock DMR stack closed; open path is MMDVM (GPLv2) and mbelib (ISC) | 71 | stock |
-| digital voice | D-STAR, System Fusion, P25, NXDN | radio + phone | RF and audio | modem and vocoder on host or MMDVM board | MMDVM (GPLv2); vocoders have patent licensing, no more said | 71 | not planned |
-| packet | AX.25, KISS TNC | radio | audio | none | pico_tnc, vp-digi (check licences) | 60 | not planned |
-| packet | APRS on air, 1200 baud | radio | audio, GPS position | map, messages, APRS-IS gateway | Direwolf (GPLv2+), LibAPRS lineage | 60 | stock (internet only); planned |
-| packet | IL2P, FX.25 | radio | audio | none | esp32-ax25-modem (IL2P); Direwolf | 60 | not planned |
-| packet | Winlink (Pat, ARDOP) | radio + phone | audio over USB, CAT, PTT | Pat mail client, ardopcf modem on the host | Pat (MIT), ardopcf (MIT) | none | not planned |
-| packet | Winlink VARA | closed | n/a | n/a | closed, no public specification; XARA (MIT) and Mercury (GPL-3.0+) are not on-air compatible | none | not planned |
-| packet | Winlink Mercury, XARA | radio + phone | audio, CAT | modem on host | Mercury (GPL-3.0+), XARA (MIT) | none | not planned |
-| packet | FreeDATA | radio + phone | audio, CAT | Python modem on the PC | FreeDATA (GPL-3.0), codec2 data modes | 61 | planned |
-| packet | VarAC | closed | n/a | n/a | closed, rides on VARA | none | not planned |
-| packet | file and email transfer over HF | radio + phone | audio, CAT | host program | Pat, FreeDATA, fldigi | 61 | not planned |
-| satellites | pass prediction | radio + phone | GPS time and position; TLE needs internet | TLE download, sky plot | SGP4 library (SparkFun, MIT; check) | 63 | not planned |
-| satellites | Doppler correction | radio | frequency control; time and position from GPS | TLE from phone | SGP4 library | 63 | planned |
-| operating aids | logging, ADIF | radio + phone | QSO info | log book, import and export | Wavelog (licence unchecked); ADIF format is open | 65 | planned |
-| operating aids | QSL services (LoTW, QRZ, eQSL, Club Log) | radio + phone | none | uploads need internet and accounts | service APIs | 65 | not planned |
-| operating aids | DX cluster | radio + phone | frequency, mode | telnet to the cluster, spots on the waterfall | DXSpider (licence unchecked) | none | not planned |
-| operating aids | Reverse Beacon Network, PSK Reporter, WSPRnet spots | radio + phone | none | network clients | PSK Reporter code in OpenX6X00 (GPLv3) | none | not planned |
-| operating aids | contests and exchanges | radio + phone | CW messages, serial numbers | contest logger, dupe check | not searched | none | not planned |
-| operating aids | band plans per region, TX limits | radio | tables keyed by model | none | IARU plans | 20-30 | stock; planned |
-| operating aids | propagation, solar data, NCDXF beacons | radio + phone | none | internet data | N0NBH solar data (hamqsl) | none | not planned |
-| operating aids | grid squares, distance and bearing | radio | GPS position | none | none needed | none | not planned |
-| operating aids | time sync from GPS, time stations, FT8 | radio | GPS or phone time over the link | phone clock | none needed | 62 | stock; planned |
-| operating aids | activations (SOTA, POTA, WWFF, others), self-spots | radio + phone | frequency, mode | reference lists, spotting, maps | programme lists (licences unchecked) | none | not planned |
-| repeaters | CTCSS, DCS tones, offsets, DTMF | radio | BK4819 chip | none | none needed (chip features) | 10-19 | stock; planned |
-| repeaters | repeater directory import | radio + phone | memories over CAT | directory download | Open Repeater (CC0); RepeaterBook restricts bulk use | 47 | not planned |
-| repeaters | scanning (memory, band, priority) | radio | RX control | none | none needed | 47 | planned |
-| station gear | antenna analyser, SWR sweep | radio + phone | VSWR scan, sweep data | plot, bandwidth and impedance views | NanoVNA-D (GPL), EU1KY analyser (STM32F7, licence unchecked) | 69 | stock (VSWR scan); planned |
-| station gear | ATU control and tune | radio | tuner lines | none | none needed | 20-30 | stock; planned |
-| station gear | rotator, amplifier keying, band decode | radio + phone | band data over CAT or pins | rotator program, amp control | Hamlib (LGPL) | 56 | not planned |
-| station gear | transverters, offsets | radio | per-band shift tables | none | none needed | none | not planned |
-| station gear | external keyboard, paddles (USB or Bluetooth) | radio | USB host or Bluetooth | none | none needed | 45 | not planned |
-| remote | CAT and Hamlib, flrig | radio + phone | CAT over USB, Bluetooth, TCP | host programs | Hamlib (LGPL) | 56 | stock; planned |
-| remote | spectrum and waterfall on a big screen | radio + phone | spectrum stream | drawing, tap to tune | PanCAT (DJ0MZ); ours | 51-54 | stock; planned |
-| remote | browser panel from a web app | radio + phone | the protocol over serial, Bluetooth or LAN | browser web app | ours; OpenX6X00 panel (LGPL-2.1+) | 51-54 | not planned |
-| remote | TCI server for SDR programs | radio + phone | audio and IQ over the link | a TCI bridge in the app | TCI protocol (open spec); AetherSDR | 51 | not planned |
-| remote | remote station over the internet | radio + phone | LAN or USB link | self-hosted VPN on the host | Tailscale or WireGuard (host side) | 55 | not planned |
-| remote | USB audio sound card | radio | UAC1 stereo 48 kHz | host digital-mode programs | stock | 28 | stock |
-| remote | audio over Bluetooth | closed | module's audio path; no public specification found for the stock module | n/a | not found | 45 | stock |
-| remote | Ethernet network remote | radio | TCP 8081, UDP 8000, LwIP | stock PC software | stock | 46 | stock; planned |
-| security | encryption and frequency hopping | radio | stock features kept and improved | key entry on the phone | stock; open design to be written | none | stock |
-| security | firmware update with rollback | radio + phone | flash write tested restore path | update file from the phone | OpenX6X00 signed updates (design only) | 49 | not planned |
-| security | settings and channel backup | radio + phone | memories, settings over CAT | file storage | none needed | 49 | planned |
-| display | themes, screensaver, languages | radio | 320x240 screen, SPI flash | none | none needed | 68 | not planned |
-| display | on-screen keyboard (encoder driven) | radio | screen | none | none needed | 31-35 | not planned |
-| internet apps | internet radio, weather, flights, Zello, SVXConnect, DMR over internet | radio + phone | audio over USB | the phone's internet and apps | SvxLink, radio-browser.info, Open-Meteo | none | not planned |
-| internet apps | Birdie calibration, RX recorder, walkie screen | radio | RX data, storage | none | none needed | 36-50 | not planned |
+Our route (coverage-design, 29 Nov 2026), with no other software: `radio` = the radio alone; `radio + web app` = our web app in a browser over USB, Bluetooth or the LAN ([link plan](link-plan.md)); `radio + our app` = a native app of ours, and why a page can't; `closed` = nothing open to build on; `compatibility` = a test with another program, kept but not on the route to done; `outside the measure` = not a ham radio need. Each row that another program carried names our part that replaces it.
+
+| area | item | where | our route | radio supplies | phone or computer part | open base (licence) | roadmap | status |
+|---|---|---|---|---|---|---|---|---|
+| voice | SSB, AM, FM, NFM | radio | radio | RX/TX chain | none | UHSDR (GPLv3) | 10-30 | stock; planned |
+| voice | WFM, broadcast FM (RDA5807 chip) | radio | radio | chip control | none | none needed (chip driver) | 10-19 | stock; planned |
+| voice | SAM, noise reduction, notch, AGC | radio | radio | DSP | none | UHSDR (GPLv3) | 10-19 | UHSDR; planned |
+| voice | voice recorder, voice keyer, voice messages | radio | radio: keyer clips on the SPI flash (size to check), long recordings on a USB stick; the web app saves them to the phone | audio on USB; storage on SPI flash is small | recording to phone or PC storage; long keyer clips | none found for MCU; a phone app is ours | 65 | not planned |
+| voice | spoken frequency and menus (accessibility) | radio + phone | radio + web app: CW readout on the radio; speech from the browser's own speech synthesis (every platform, iOS over the LAN); replaces RHVoice | frequency, mode over CAT | speech from the phone's text-to-speech | RHVoice (LGPL-2.1+, runs on Linux, not MCU) | 67 | planned |
+| CW | keyer, paddles, memories, macros | radio | radio | keying input | none | UHSDR (GPLv3) | 36 | UHSDR; stock; planned |
+| CW | CW decoder | radio | radio: in today's image (measured) | audio | none | UHSDR (GPLv3) | 36 | UHSDR; planned |
+| CW | CW trainer (Koch) | radio | radio: Koch sender, and the CW decoder grading your sending; the web app keeps word lists and progress | key or keyboard input | trainer app, word lists | none needed (ours) | 63-69 | not planned |
+| CW | typed CW from a keyboard, send queue | radio | radio: USB keyboard on USB-A, as the stock; the web app's keyboard over the link | keyer input over CAT | keyboard and text box | none needed (ours) | 51-54 | not planned |
+| CW | CW over the network (keying by a remote client) | radio + phone | radio + web app on the LAN (key events with times over a WebSocket); over the internet, as the remote station row | keyer input over the link | the remote client, timing | none found on MCU | 55 | not planned |
+| CW | QRSS beacon | radio | radio | keyer, timed | none | none needed | 63-69 | not planned |
+| weak signal | FT8 | radio | radio: ft8_lib decode and send, the list on the screen; the web app logs and uploads; replaces WSJT-X | audio, time | phone or PC for logging and uploads | ft8_lib (MIT; check); Pocket FT8 on Teensy 4.1 | 58, 28 | planned |
+| weak signal | FT4 | radio | radio: as FT8, same code, less RAM | audio, time | as FT8 | ft8_lib | 58 | not planned |
+| weak signal | FST4, FST4W | radio + phone | radio + web app: an FST4 decoder built for the browser (WebAssembly) from the ft8_lib fork (check); replaces WSJT-X | audio, time | decode on phone or PC | ft8_lib fork by howard0su (check); WSJT-X (GPLv3) | 28 | not planned |
+| weak signal | JT65, JT9, Q65, MSK144 | radio + phone | radio + web app: decoders of ours built for the browser (WebAssembly) from the modes' published descriptions; replaces WSJT-X; the largest new code here | audio, time | WSJT-X or similar on PC | WSJT-X (GPLv3); mfsk-core (GPL-3.0-only, unproven on MCU) | 28 | not planned |
+| weak signal | WSPR beacon and decode | radio | radio: beacon; decode in turns with FT8 (RAM, see the budget); upload by the web app, or by the radio on the LAN | audio, time; GPS for time | upload to WSPRnet needs internet | wsprd (GPLv3); RP2040 beacon projects | 62 | planned |
+| weak signal | FT2 (new mode) | closed | closed | n/a | n/a | no public specification found | none | not planned |
+| keyboard | RTTY | radio | radio: in today's image (measured) | audio | none | UHSDR (GPLv3) | 36 | UHSDR; planned |
+| keyboard | PSK31 (BPSK), PSK63 | radio | radio: BPSK31 in today's image; PSK63 added | audio | none | UHSDR (BPSK31 only; GPLv3) | 28 | UHSDR; planned |
+| keyboard | Olivia, Contestia, MFSK, THOR, DominoEX | radio + phone | radio + web app: fldigi's modem code built for the browser (WebAssembly); the radio later if the budget allows; replaces fldigi | audio over USB | fldigi on PC; browser decoder | fldigi (GPLv3); no MCU port found | 28 | not planned |
+| keyboard | Hellschreiber | radio | radio: Feld Hell drawn as columns on the screen, sent from a font; small (estimated) | audio over USB | fldigi | fldigi (GPLv3) | 28 | not planned |
+| keyboard | JS8Call | radio + phone | radio + web app: the JS8 modem on the radio (ft8_lib adapted, FT8's RAM, in turns); chat, inbox and keyboard in the web app; replaces JS8Call | audio, time | JS8Call on PC | JS8Call, js8core (GPLv3); no MCU port found | 59 | planned |
+| keyboard | NBEMS forms (flmsg, flarq) | radio + phone | radio + web app: forms in the browser, the modem on the radio (PSK) or in the browser (MT63, Olivia); replaces fldigi and flmsg | audio over USB | fldigi suite | fldigi suite (GPLv3, flmsg licence unchecked) | 28 | not planned |
+| keyboard | NavTex, DSC receive | radio | radio: 100 baud FSK decoders, small (estimated), text on the screen | audio | decoder on the phone | decoder licence not stated | none | not planned |
+| images | SSTV receive and send | radio | radio: decode line by line to the screen and the SPI flash, send stored pictures; the web app moves pictures to and from the phone | audio | picture display, storage | PicoSSTV (RP2040, licence unchecked); libsstv | 66 | not planned |
+| images | WeFax, weather fax | radio + phone | radio + web app: the radio decodes and shows a scaled copy; the full picture streams to the web app | audio | picture storage, fax schedules | decoder licence not stated | none | not planned |
+| digital voice | FreeDV 1600, 700D, 700E | radio | radio: 1600 and 700D are in today's image (measured); 700E to add | audio, codec on the MCU | none | codec2, FreeDV (LGPL-2.1); UHSDR | 57 | UHSDR; planned |
+| digital voice | FreeDV RADE | radio + phone | radio + web app: rade_c built for the browser (WebAssembly), audio by Web Audio over USB audio; iOS by our app | audio, CAT | RADE decoder on PC, Pi 4 class (needs 1 MB weights and about 300 MMAC/s) | rade_c (BSD-2-Clause) | 57 | not planned |
+| digital voice | M17 | radio | radio: OpenRTX's M17 stack (GPLv3, runs on an STM32F405, check) with codec2 (in the image); needs a flat FM path (check) | RF in and out | codec2 vocoder on phone; or MMDVM firmware | M17-Project MMDVM (GPLv2); codec2 (LGPL-2.1) | none | not planned |
+| digital voice | DMR | closed | closed: the stock's module only; the open path waits on item 71 | stock stack is a vendor SDK | n/a | stock DMR stack closed; open path is MMDVM (GPLv2) and mbelib (ISC) | 71 | stock |
+| digital voice | D-STAR, System Fusion, P25, NXDN | radio + phone | closed for TX voice (no open vocoder encoder found); RX voice by mbelib on the radio if it proves out (check) | RF and audio | modem and vocoder on host or MMDVM board | MMDVM (GPLv2); vocoders have patent licensing, no more said | 71 | not planned |
+| packet | AX.25, KISS TNC | radio | radio: a TNC of ours (vp-digi and pico_tnc as models, licences to check), KISS over USB, Bluetooth and the LAN | audio | none | pico_tnc, vp-digi (check licences) | 60 | not planned |
+| packet | APRS on air, 1200 baud | radio | radio: modem, beacons, messages and the station list on the screen; the web app draws the map; replaces Direwolf | audio, GPS position | map, messages, APRS-IS gateway | Direwolf (GPLv2+), LibAPRS lineage | 60 | stock (internet only); planned |
+| packet | IL2P, FX.25 | radio | radio | audio | none | esp32-ax25-modem (IL2P); Direwolf | 60 | not planned |
+| packet | Winlink (Pat, ARDOP) | radio + phone | radio + web app: a mail client of ours in the browser with ardopcf built for WebAssembly; VHF Winlink through the radio's TNC; replaces Pat and ardopcf | audio over USB, CAT, PTT | Pat mail client, ardopcf modem on the host | Pat (MIT), ardopcf (MIT) | none | not planned |
+| packet | Winlink VARA | closed | closed | n/a | n/a | closed, no public specification; XARA (MIT) and Mercury (GPL-3.0+) are not on-air compatible | none | not planned |
+| packet | Winlink Mercury, XARA | radio + phone | radio + web app: Mercury or XARA built for WebAssembly (check its CPU in a browser), else in our app | audio, CAT | modem on host | Mercury (GPL-3.0+), XARA (MIT) | none | not planned |
+| packet | FreeDATA | radio + phone | radio + web app: codec2's data modes on the radio (the 700D OFDM code is in the image) or in the browser; our ARQ and chat in the web app, on air with FreeDATA (check); replaces FreeDATA | audio, CAT | Python modem on the PC | FreeDATA (GPL-3.0), codec2 data modes | 61 | planned |
+| packet | VarAC | closed | closed | n/a | n/a | closed, rides on VARA | none | not planned |
+| packet | file and email transfer over HF | radio + phone | radio + web app: as the Winlink and FreeDATA rows | audio, CAT | host program | Pat, FreeDATA, fldigi | 61 | not planned |
+| satellites | pass prediction | radio + phone | radio + web app: SGP4 and a sky plot on the radio; the web app fetches TLEs and sends them | GPS time and position; TLE needs internet | TLE download, sky plot | SGP4 library (SparkFun, MIT; check) | 63 | not planned |
+| satellites | Doppler correction | radio | radio | frequency control; time and position from GPS | TLE from phone | SGP4 library | 63 | planned |
+| operating aids | logging, ADIF | radio + phone | radio + web app: the log on the SPI flash; ADIF import and export as files in the browser | QSO info | log book, import and export | Wavelog (licence unchecked); ADIF format is open | 65 | planned |
+| operating aids | QSL services (LoTW, QRZ, eQSL, Club Log) | radio + phone | radio + our app (Linux, Android): LoTW signs with its certificate, and the services may refuse calls from a page (CORS, check); the web app where one allows | none | uploads need internet and accounts | service APIs | 65 | not planned |
+| operating aids | DX cluster | radio + phone | radio + our app (Linux, Android), or the radio on the LAN: clusters are telnet, which a browser can't open; a web feed over HTTP if one allows it (check) | frequency, mode | telnet to the cluster, spots on the waterfall | DXSpider (licence unchecked) | none | not planned |
+| operating aids | Reverse Beacon Network, PSK Reporter, WSPRnet spots | radio + phone | radio on the LAN (it sends PSK Reporter's UDP itself) or our app; reading spots in the web app over HTTP (CORS, check) | none | network clients | PSK Reporter code in OpenX6X00 (GPLv3) | none | not planned |
+| operating aids | contests and exchanges | radio + phone | radio + web app: logger and dupe check in the browser; messages and serial numbers on the radio | CW messages, serial numbers | contest logger, dupe check | not searched | none | not planned |
+| operating aids | band plans per region, TX limits | radio | radio | tables keyed by model | none | IARU plans | 20-30 | stock; planned |
+| operating aids | propagation, solar data, NCDXF beacons | radio + phone | radio + web app: the web app fetches solar data (CORS, check) for the radio's screen; beacon times on the radio from GPS | none | internet data | N0NBH solar data (hamqsl) | none | not planned |
+| operating aids | grid squares, distance and bearing | radio | radio | GPS position | none | none needed | none | not planned |
+| operating aids | time sync from GPS, time stations, FT8 | radio | radio: GPS; else the phone's clock over the link | GPS or phone time over the link | phone clock | none needed | 62 | stock; planned |
+| operating aids | activations (SOTA, POTA, WWFF, others), self-spots | radio + phone | radio + web app: lists and self-spots in the browser (APIs to check), a list cached on the SPI flash for the field | frequency, mode | reference lists, spotting, maps | programme lists (licences unchecked) | none | not planned |
+| repeaters | CTCSS, DCS tones, offsets, DTMF | radio | radio | BK4819 chip | none | none needed (chip features) | 10-19 | stock; planned |
+| repeaters | repeater directory import | radio + phone | radio + web app: the Open Repeater download in the browser, written to memories over the link | memories over CAT | directory download | Open Repeater (CC0); RepeaterBook restricts bulk use | 47 | not planned |
+| repeaters | scanning (memory, band, priority) | radio | radio | RX control | none | none needed | 47 | planned |
+| station gear | antenna analyser, SWR sweep | radio | radio: sweep and plot on the screen, minimum and bandwidth in numbers (small); the web app keeps sweeps to compare | VSWR scan, sweep data | plot, bandwidth and impedance views | NanoVNA-D (GPL), EU1KY analyser (STM32F7, licence unchecked) | 69 | stock (VSWR scan); planned |
+| station gear | ATU control and tune | radio | radio | tuner lines | none | none needed | 20-30 | stock; planned |
+| station gear | rotator, amplifier keying, band decode | radio + phone | radio + web app: band data and amp keying on the radio; the web app drives a rotator controller over Web Serial (GS-232 class, check) | band data over CAT or pins | rotator program, amp control | Hamlib (LGPL) | 56 | not planned |
+| station gear | transverters, offsets | radio | radio | per-band shift tables | none | none needed | none | not planned |
+| station gear | external keyboard, paddles (USB or Bluetooth) | radio | radio | USB host or Bluetooth | none | none needed | 45 | not planned |
+| remote | CAT and Hamlib, flrig | radio + phone | compatibility: our CAT tested with Hamlib, flrig and the stock PC software | CAT over USB, Bluetooth, TCP | host programs | Hamlib (LGPL) | 56 | stock; planned |
+| remote | spectrum and waterfall on a big screen | radio + phone | radio + web app: Web Serial over USB (desktop Chrome, Edge, Firefox 151+, Android Chrome), the radio's page over the LAN everywhere, iOS included; replaces PanCAT | spectrum stream | drawing, tap to tune | PanCAT (DJ0MZ); ours | 51-54 | stock; planned |
+| remote | browser panel from a web app | radio + phone | radio + web app: the same app | the protocol over serial, Bluetooth or LAN | browser web app | ours; OpenX6X00 panel (LGPL-2.1+) | 51-54 | not planned |
+| remote | TCI server for SDR programs | radio + phone | compatibility: for SDR programs only; a bridge in our app or a WebSocket on the LAN, later | audio and IQ over the link | a TCI bridge in the app | TCI protocol (open spec); AetherSDR | 51 | not planned |
+| remote | remote station over the internet | radio + phone | radio + our app (Linux, Android): a page can't run a tunnel or take a connection in; WireGuard inside our app (check); replaces a separate VPN | LAN or USB link | self-hosted VPN on the host | Tailscale or WireGuard (host side) | 55 | not planned |
+| remote | USB audio sound card | radio | radio: UAC1, which the web app's audio rides on | UAC1 stereo 48 kHz | host digital-mode programs | stock | 28 | stock |
+| remote | audio over Bluetooth | closed | closed: the module's own audio path; audio stays on USB and the LAN | module's audio path; no public specification found for the stock module | n/a | not found | 45 | stock |
+| remote | Ethernet network remote | radio | radio + web app: the radio serves the web app and its protocol over the LAN; the stock PC software is compatibility | TCP 8081, UDP 8000, LwIP | stock PC software | stock | 46 | stock; planned |
+| security | encryption and frequency hopping | radio | radio: keys entered on the radio or from the web app | stock features kept and improved | key entry on the phone | stock; open design to be written | none | stock |
+| security | firmware update with rollback | radio + phone | radio: a USB stick through the stock bootloader; rollback needs our own bootloader (73) | flash write tested restore path | update file from the phone | OpenX6X00 signed updates (design only) | 49 | not planned |
+| security | settings and channel backup | radio + phone | radio + web app: a USB stick (49) or a file in the browser | memories, settings over CAT | file storage | none needed | 49 | planned |
+| display | themes, screensaver, languages | radio | radio | 320x240 screen, SPI flash | none | none needed | 68 | not planned |
+| display | on-screen keyboard (encoder driven) | radio | radio | screen | none | none needed | 31-35 | not planned |
+| internet apps | internet radio, weather, flights, Zello, SVXConnect, DMR over internet | radio + phone | outside the measure for radio, weather and flights (the phone's own apps, the radio as USB audio); SvxLink-style links in our app (UDP and raw TCP, which a page can't open) | audio over USB | the phone's internet and apps | SvxLink, radio-browser.info, Open-Meteo | none | not planned |
+| internet apps | Birdie calibration, RX recorder, walkie screen | radio | radio: the recorder to the SPI flash or a USB stick | RX data, storage | none | none needed | 36-50 | not planned |
+| compatibility | WSJT-X, JS8Call, fldigi through USB audio, CAT and PTT | radio + phone | compatibility: one test per program (28); not on the route to done | USB audio, CAT, PTT | the program | the programs (GPLv3) | 28 | planned |
+| compatibility | Pat with ardopcf, FreeDATA, Mercury through USB audio and CAT | radio + phone | compatibility: one test per program (28, 61); not on the route to done | USB audio, CAT, PTT | the program | Pat, ardopcf (MIT), FreeDATA, Mercury (GPL-3.0) | 28, 61 | planned |
