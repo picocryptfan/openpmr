@@ -108,7 +108,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, FreeDV, SSTV pictures).
 58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app.
 59. JS8: its modem built on FT8's code, the chat in the web app.
-60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`).
+60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`). The modem, AX.25, KISS and APRS cores are written and host-tested; the fork glue is next (`docs/reports/aprs-modem.md`).
 61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
 62. WSPR beacon timed by GPS. WSPR decode in the mode arena (76), in 16-bit.
 
