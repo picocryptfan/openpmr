@@ -596,12 +596,14 @@ class Image:
 
     def on_idr(self, ins, f, ad, reg):
         """A direct IDR read: its pin from the next use of the loaded register (UBFX,
-        TST/AND with a constant, or LSLS to the sign bit); a read whose pin it cannot
-        tell is not recorded."""
+        TST/AND with a constant, or LSLS to the sign bit), looked for in the next 12
+        instructions on the fall-through path, up to an unconditional branch or a write
+        to the register; a read whose pin it cannot tell is not recorded."""
         a, pin = ins.address + ins.size, None
-        for _ in range(4):
+        for _ in range(12):
             i = self.ins.get(a)
-            if i is None:
+            if i is None or i.id in (I.BX, I.BL, I.BLX, I.POP) or \
+                    (i.id == I.B and i.cc in (A.ARM_CC_AL, A.ARM_CC_INVALID)):
                 break
             ops = i.operands
             regs = [self.rn(i, o.reg) for o in ops if o.type == A.ARM_OP_REG]
