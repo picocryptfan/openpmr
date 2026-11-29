@@ -141,6 +141,14 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 - Bluetooth (p. 3, 21, 23): the radio shows as PMR-171-BT. Used as a headset-style audio link for wireless FT8 (FT8CN app), a music player (menu 7), the QRadioBLE app (control), the HAM-BOX app (custom digital mode: text, pictures, coordinates), and a Bluetooth microphone interface (Nov 2024).
 - Network (p. 9 says reserved; guide for V3.7.7): see section 5.
 - GPS (optional, GPS/Beidou): menu 3 shows UTC, position, speed, heading, altitude; also drives HFSS timing; the electronic compass / motion sensor (MPU6050 driver, Mar 2023) gives heading and attitude. LoRa has a screen icon (p. 7) but no text.
+- Serial ports in the V3.7.6 image (`docs/reports/uart-trace.md`), each 8 data bits, no parity, one stop bit, fixed baud:
+  - USART1 (PB6/PB7, 115200): the Bluetooth module. At start-up the radio probes it with AT commands, names it after the model (`PMR-171-BT` here; the same table holds TBR-119, Q900 and others), sets up a BLE service (FFF0 with FFF1 and FFF2) and its volume. Afterwards it carries CAT, plus two short frames from the Bluetooth microphone that press and release PTT. Bluetooth audio does not pass through the processor's serial or I2S links: the module seems to handle it as analog audio.
+  - UART7 (PF6/PF7, 9600): a CAT port, most likely the RS-232 jack. It takes the same frames as USB-C and answers the same way.
+  - USART3 (PD8/PD9, 115200): a second CAT port that takes the maker's frames; which connector it reaches is not known.
+  - USART2 (PA3, receive only) and UART4 (PH13, send only): the GPS module. The radio first tries a GPS/Beidou receiver at 9600, which it sets to send only position fixes (GGA); failing that, a cellular module with GNSS at 115200, which it polls for RMC, GGA and VTG and which can also send APRS position reports over the cellular link. With neither it shows that the GPS module was not detected.
+  - CAT also works in a second form, the 5-byte commands of the Yaesu FT-817, on USB-C, Bluetooth and UART7. The radio tells the two apart by the length of each burst of bytes, which can misread a frame of the maker's protocol whose length is a multiple of 5.
+  - The reply port is whichever link sent CAT bytes last, so one link's traffic can steal another's replies. GPS pass-through (SET › GPS_TRANS) seems to send the raw GPS sentences out on that same port.
+  - Network: a LAN8720 Ethernet chip; CAT over TCP, port 8081 by default.
 - DMR (optional module): menu 1; tested with Hytera RD980 repeater; works with Hytera and Motorola radios (Mar 2023). No encryption.
 - USB host (HUSB): keyboard, mouse as encoder (V3.1.8), encoder wheel, stick.
 - FM and repeater: UV segments, CTCSS, split offset.
