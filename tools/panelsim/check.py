@@ -35,7 +35,8 @@ W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "battery")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
-KNOWN_FORK_WARNINGS = ("ui_driver.c:5908:30: warning: variable 'samples' set but not used",)
+# (file, message): no line numbers, which move whenever the fork adds code above them
+KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
 PARAM_CMDS = {0x36, 0x3A, 0x2A, 0x2B, 0xB2, 0xB7, 0xBB, 0xC0, 0xC2, 0xC3, 0xC4, 0xC6, 0xD0, 0xE0, 0xE1}
 PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 
@@ -335,7 +336,7 @@ def main():
     expected = doc_startup()
     failed, shown = 0, {}
     ok, fork_w, own_w, msg = mainbuild.build()
-    fork_w = [w for w in fork_w if not any(k in w for k in KNOWN_FORK_WARNINGS)]
+    fork_w = [w for w in fork_w if not any(f in w and m in w for f, m in KNOWN_FORK_WARNINGS)]
     if not ok or fork_w:
         print("main build failed: " + msg[:600] + "".join("\n  " + w for w in fork_w[:10]))
         failed += len(MAIN_SCENES)
