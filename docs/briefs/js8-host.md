@@ -1,6 +1,6 @@
 # js8-host: JS8 on the radio alone, its modem, messages and station list, host-tested
 
-Agent: pmr171-dev, Opus high. Call budget 50, hard, host only: about 8 for the source check, 12 for the modem on the FT8 code, 12 for the messages, 6 for the station side, the last 12 for the tests, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:26 UTC by the coordinator. Owner's word (29 Nov 2026), asked whether JS8 works with no phone or laptop: yes, as band activity, heartbeats and directed messages on the screen, typed with T9. Owner's decisions: `STATUS.md` § Decisions in force (outside libraries as pinned, unchanged submodules built from source). Roadmap 59, 84, 76; `docs/coverage.md` row JS8Call.
+Agent: pmr171-dev, Opus high. Call budget 50, hard, host only: about 8 for the source check, 12 for the modem on the FT8 code, 12 for the messages, 6 for the station side, the last 12 for the tests, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:24 UTC by the coordinator. Owner's word (29 Nov 2026), asked whether JS8 works with no phone or laptop: yes, as band activity, heartbeats and directed messages on the screen, typed with T9. Owner's decisions: `STATUS.md` § Decisions in force (outside libraries as pinned, unchanged submodules built from source). Roadmap 59, 84, 76; `docs/coverage.md` row JS8Call.
 
 ## Why
 
