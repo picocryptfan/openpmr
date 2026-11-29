@@ -8,28 +8,30 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
 EXP      = softi2c/softi2c.c expander/expander.c
 RFP      = rfpath/rfpath.c
 SIP      = si5351/si5351_plan.c
+KEY      = keys/keys.c keys/keys_map.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
 SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 
 .PHONY: test check clean
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath $(SI5351_T)
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys $(SI5351_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
 	./build/test_expander
 	./build/test_rfpath
+	./build/test_keys
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) test/test_cat.c | build
@@ -45,6 +47,9 @@ build/test_expander: $(EXP) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_keys: $(KEY) test/test_keys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_si5351: test/test_si5351.c $(SIP) $(SI5351) | build

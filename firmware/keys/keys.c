@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "keys.h"
+
+const keys_timing_t keys_default_timing = { 20u, 1500u };
+
+uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsigned n,
+                       const keys_direct_key_t *dmap, unsigned nd)
+{
+    uint8_t low[KEYS_LINES] = { 0 };
+    for (unsigned d = 0; d < KEYS_LINES; d++) {
+        h->drive_low(h->ctx, d);
+        for (unsigned s = 0; s < KEYS_LINES; s++)
+            if (s != d && !h->read(h->ctx, s))
+                low[d] |= (uint8_t)(1u << s);
+        h->release(h->ctx, d);
+    }
+    uint32_t bits = 0;
+    for (unsigned k = 0; k < n; k++) {
+        unsigned a = map[k].drive, c = map[k].sense;
+        if (a >= KEYS_LINES || c >= KEYS_LINES || !(low[a] & (1u << c)))
+            continue;
+        int ghost = 0;
+        for (unsigned b = 0; b < KEYS_LINES; b++)
+            if (b != a && b != c && (low[a] & (1u << b)) && (low[b] & (1u << c)))
+                ghost = 1;
+        if (!ghost && map[k].code < 32u)
+            bits |= 1ul << map[k].code;
+    }
+    for (unsigned k = 0; k < nd; k++)
+        if (h->direct(h->ctx, dmap[k].input) && dmap[k].code < 32u)
+            bits |= 1ul << dmap[k].code;
+    return bits;
+}
+
+void keys_init(keys_state_t *s)
+{
+    s->stable = s->last_raw = s->held_ms = 0;
+    s->same_ms = 0;
+    s->active = KEYS_NONE;
+    s->long_sent = 0;
+}
+
+keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms)
+{
+    keys_event_t ev = { KEYS_EV_NONE, KEYS_NONE };
+    if (raw != s->last_raw) {
+        s->last_raw = raw;
+        s->same_ms = 0;
+    } else {
+        uint32_t m = (uint32_t)s->same_ms + dt_ms;
+        s->same_ms = (uint16_t)(m > 0xffffu ? 0xffffu : m);
+    }
+    if (s->same_ms >= t->debounce_ms)
+        s->stable = raw;
+
+    if (s->active == KEYS_NONE) {
+        if (s->stable) {
+            uint8_t c = 0;
+            while (!(s->stable & (1ul << c)))
+                c++;
+            s->active = c;
+            s->held_ms = 0;
+            s->long_sent = 0;
+        }
+    } else if (s->stable & (1ul << s->active)) {
+        s->held_ms += dt_ms;
+        if (!s->long_sent && s->held_ms >= t->long_ms) {
+            s->long_sent = 1;
+            ev.kind = KEYS_EV_LONG;
+            ev.code = s->active;
+        }
+    } else {
+        if (!s->long_sent) {
+            ev.kind = KEYS_EV_SHORT;
+            ev.code = s->active;
+        }
+        s->active = KEYS_NONE;
+    }
+    return ev;
+}
+
+void keys_quad_init(keys_quad_t *q, int a_now, uint8_t per_detent, int8_t sign)
+{
+    q->count = 0;
+    q->last_a = (int8_t)(a_now != 0);
+    q->per_detent = per_detent ? per_detent : 1u;
+    q->sign = sign < 0 ? -1 : 1;
+}
+
+void keys_quad_edge(keys_quad_t *q, int a, int b)
+{
+    a = a != 0;
+    b = b != 0;
+    if (a == q->last_a)
+        return;
+    q->last_a = (int8_t)a;
+    q->count += (a == b) ? q->sign : -q->sign;
+}
+
+int32_t keys_quad_take(keys_quad_t *q)
+{
+    int32_t whole = q->count / (int32_t)q->per_detent;
+    q->count -= whole * (int32_t)q->per_detent;
+    return whole;
+}
