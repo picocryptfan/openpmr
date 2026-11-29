@@ -7,13 +7,32 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 0 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 1 };
+  const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
+  // the eight modes, then the channel-only ones
+  const CHAN_MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U', 'WFM', 'DMR', 'PKT'];
+  // CHAN_INFO's tone and DCS bitmaps index these (docs/protocol.md 1.1)
+  const TONES = [670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230,
+    1273, 1318, 1365, 1413, 1462, 1500, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862, 1899,
+    1928, 1966, 1995, 2035, 2065, 2107, 2138, 2181, 2213, 2257, 2291, 2336, 2371, 2418, 2455, 2503, 2541];
+  const DCS = ('023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116 122 125 131 132 134 143 145 '
+    + '152 155 156 162 165 172 174 205 212 223 225 226 243 244 245 246 251 252 255 261 263 265 266 271 274 306 311 315 '
+    + '325 331 332 343 346 351 356 364 365 371 411 412 413 423 431 432 445 446 452 454 455 462 464 465 466 503 506 516 '
+    + '523 526 532 546 565 606 612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754').split(' ').map(c => parseInt(c, 8));
+  // channel tags: tag -> [field, format; 's' text, 'b' bytes]
+  const TAGS = { 0x01: ['rx_hz', 'I'], 0x02: ['tx_hz', 'I'], 0x03: ['mode', 'B'], 0x04: ['rx_tone', 'H'], 0x05: ['tx_tone', 'H'],
+    0x06: ['rx_dcs', 'H'], 0x07: ['tx_dcs', 'H'], 0x08: ['name', 's'], 0x09: ['power', 'B'], 0x0A: ['step_hz', 'I'],
+    0x0B: ['offset_hz', 'i'], 0x0C: ['flags', 'B'], 0x10: ['dmr_own', 'I'], 0x11: ['dmr_call', 'I'], 0x12: ['dmr_type', 'B'],
+    0x13: ['dmr_cc', 'B'], 0x14: ['dmr_slot', 'B'], 0x7F: ['raw', 'b'] };
+  const TAG_OF = {};
+  for (const t in TAGS) TAG_OF[TAGS[t][0]] = Number(t);
 
   const T = {
     HELLO: 0x01, HELLO_ACK: 0x02, BYE: 0x03, PING: 0x04, PONG: 0x05, ERROR: 0x06,
     CONTROL: 0x10, ACCESS: 0x11, STATE_GET: 0x20, STATE: 0x21, STATE_SET: 0x22, METERS: 0x23,
     SUBSCRIBE: 0x24, SUBSCRIBED: 0x25, PTT: 0x30, PTT_STATE: 0x31, SPECTRUM: 0x40,
     TEXT: 0x50, TEXT_SEND: 0x51, MEM_GET: 0x60, MEM: 0x61, MEM_SET: 0x62,
+    CHAN_INFO_GET: 0x63, CHAN_INFO: 0x64, CHAN_READ: 0x65, CHAN: 0x66, CHAN_END: 0x67, CHAN_SET: 0x6C,
     LOG_GET: 0x68, LOG_REC: 0x69, LOG_END: 0x6A, LOG_ADD: 0x6B, AUDIO: 0x70,
   };
   const NAMES = {};
@@ -23,7 +42,7 @@
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
-  const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256 };
+  const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512 };
   const MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U'];
   const ACCESS_REASONS = ['', 'the operator accepted', 'the operator refused', 'another client has control',
     'the link dropped', 'given back', 'the operator took it back'];
@@ -75,6 +94,9 @@
     [T.MEM_GET]: ['H', ['index']],
     [T.MEM]: ['HBIIBHB', ['index', 'flags', 'rx_hz', 'tx_hz', 'mode', 'tone_dhz', '_n'], ['name', 'n8', MEM_NAME_MAX, true]],
     [T.MEM_SET]: ['HBIIBHB', ['index', 'flags', 'rx_hz', 'tx_hz', 'mode', 'tone_dhz', '_n'], ['name', 'n8', MEM_NAME_MAX, true]],
+    [T.CHAN_INFO_GET]: ['', []],
+    [T.CHAN_READ]: ['HH', ['first', 'count']],
+    [T.CHAN_END]: ['H', ['next']],
     [T.LOG_GET]: ['IH', ['first', 'count']],
     [T.LOG_REC]: ['I', ['number'], ['adif', 'rest', null, true]],
     [T.LOG_END]: ['I', ['next']],
@@ -84,9 +106,90 @@
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
-  const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.LOG_ADD, T.AUDIO]); // and PTT on
+  const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO]); // and PTT on
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
-    T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END]);
+    T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END]);
+
+  function concat(parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  }
+  // A channel's tags in tag order, then the tags it kept and doesn't know (extra, as received).
+  function chanTags(f) {
+    const parts = [];
+    for (const t of Object.keys(TAGS).map(Number).sort((a, b) => a - b)) {
+      const [name, c] = TAGS[t];
+      if (f[name] === undefined) continue;
+      let v;
+      if (c === 's') v = Uint8Array.from(f[name], ch => ch.charCodeAt(0) & 0xFF);
+      else if (c === 'b') v = Uint8Array.from(f[name]);
+      else { v = new Uint8Array(SIZE[c]); put(new DataView(v.buffer), 0, c, f[name]); }
+      if (v.length > 255 || (c === 'b' && !v.length)) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + v.length + ' bytes');
+      parts.push(Uint8Array.of(t, v.length), v);
+    }
+    if (f.extra) parts.push(Uint8Array.from(f.extra));
+    return concat(parts);
+  }
+  // Tags as fields; unknown ones kept whole in extra. values: the checks the radio makes on a CHAN_SET.
+  function chanParse(p, values) {
+    const out = {}, extra = [];
+    let i = 0;
+    while (i < p.length) {
+      if (i + 2 > p.length || i + 2 + p[i + 1] > p.length) throw new OprotoError(Err.BAD_LENGTH, 'tag at ' + i + ' runs past the end');
+      const t = p[i], n = p[i + 1], v = p.subarray(i + 2, i + 2 + n);
+      if (!TAGS[t]) extra.push(p.subarray(i, i + 2 + n));
+      else {
+        const [name, c] = TAGS[t];
+        if (c === 'b' && !n) throw new OprotoError(Err.BAD_LENGTH, 'raw: empty');
+        if (c !== 's' && c !== 'b' && n !== SIZE[c]) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + n + ' bytes');
+        if (values && out[name] !== undefined) throw new OprotoError(Err.BAD_VALUE, name + ' twice');
+        out[name] = c === 's' ? String.fromCharCode(...v) : c === 'b' ? Uint8Array.from(v) : get(new DataView(v.buffer, v.byteOffset, n), 0, c);
+      }
+      i += 2 + n;
+    }
+    if (extra.length) out.extra = concat(extra);
+    if (values) {
+      const name = out.name || '';
+      const bad = (out.mode || 0) > CHAN_MODE_MAX || name.length > CHAN_NAME_MAX || /[^\x20-\x7e]/.test(name)
+        || ((out.rx_dcs || 0) & 0x7E00) || ((out.tx_dcs || 0) & 0x7E00) || ((out.flags || 0) & ~(CF_SKIP | CF_TX_OFF))
+        || (out.dmr_type || 0) > 2 || (out.dmr_cc || 0) > 15 || (out.dmr_slot !== undefined && out.dmr_slot !== 1 && out.dmr_slot !== 2);
+      if (bad) throw new OprotoError(Err.BAD_VALUE, 'CHAN_SET: ' + JSON.stringify(out));
+    }
+    return out;
+  }
+  function infoEncode(f) {
+    const ranges = f.ranges || [], power = f.power_dw || [];
+    if (ranges.length > CHAN_RANGES || power.length > CHAN_POWERS) throw new OprotoError(Err.BAD_VALUE, 'CHAN_INFO: too many ranges or power levels');
+    const out = new Uint8Array(30 + 8 * ranges.length + 2 * power.length), dv = new DataView(out.buffer);
+    dv.setUint16(0, f.count || 0, true); out[2] = f.name_len || 0; out[3] = f.raw_len || 0; dv.setUint32(4, (f.fields || 0) >>> 0, true);
+    out.set(Uint8Array.from(f.tones || []).subarray(0, 7), 8); out.set(Uint8Array.from(f.dcs || []).subarray(0, 13), 15);
+    out[28] = ranges.length;
+    let at = 29;
+    for (const [lo, hi] of ranges) { dv.setUint32(at, lo, true); dv.setUint32(at + 4, hi, true); at += 8; }
+    out[at++] = power.length;
+    for (const w of power) { dv.setUint16(at, w, true); at += 2; }
+    return out;
+  }
+  function infoDecode(p, dv) {
+    const short = () => new OprotoError(Err.BAD_LENGTH, 'CHAN_INFO: ' + p.length + ' bytes');
+    if (p.length < 29) throw short();
+    const f = { count: dv.getUint16(0, true), name_len: p[2], raw_len: p[3], fields: dv.getUint32(4, true),
+      tones: Uint8Array.from(p.subarray(8, 15)), dcs: Uint8Array.from(p.subarray(15, 28)), ranges: [], power_dw: [] };
+    let n = p[28], at = 29;
+    if (n > CHAN_RANGES) throw new OprotoError(Err.BAD_VALUE, 'CHAN_INFO: ' + n + ' ranges');
+    if (at + 8 * n + 1 > p.length) throw short();
+    for (let k = 0; k < n; k++, at += 8) f.ranges.push([dv.getUint32(at, true), dv.getUint32(at + 4, true)]);
+    n = p[at++];
+    if (n > CHAN_POWERS) throw new OprotoError(Err.BAD_VALUE, 'CHAN_INFO: ' + n + ' power levels');
+    if (at + 2 * n > p.length) throw short();
+    for (let k = 0; k < n; k++, at += 2) f.power_dw.push(dv.getUint16(at, true));
+    return f;
+  }
+  // CHAN_INFO's bitmaps: table indexes in and out
+  function bitmap(indexes, nbytes) { const b = new Uint8Array(nbytes); for (const i of indexes) b[i >> 3] |= 1 << (i & 7); return b; }
+  function bitsOf(b) { const out = []; for (let i = 0; i < b.length * 8; i++) if (b[i >> 3] & (1 << (i & 7))) out.push(i); return out; }
 
   const utf8 = new TextEncoder();
   const fromUtf8 = new TextDecoder('utf-8');
@@ -102,6 +205,12 @@
 
   function encodePayload(type, fields) {
     fields = fields || {};
+    if (type === T.CHAN || type === T.CHAN_SET) {
+      const head = new Uint8Array(2);
+      new DataView(head.buffer).setUint16(0, fields.index || 0, true);
+      return concat([head, chanTags(fields)]);
+    }
+    if (type === T.CHAN_INFO) return infoEncode(fields);
     if (type === T.STATE_SET) {
       const parts = [];
       let mask = 0, size = 1;
@@ -136,13 +245,18 @@
     const bad = (type === T.HELLO && f.max_payload < CLIENT_MIN) || (type === T.CONTROL && f.want > 1)
       || (type === T.SUBSCRIBE && !(f.stream >= Stream.STATE && f.stream <= Stream.AUDIO))
       || (type === T.PTT && f.on > 1) || (type === T.TEXT_SEND && !(f.target >= 1 && f.target <= 3))
-      || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.AUDIO && f.format !== 1);
+      || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1);
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
 
   function decodePayload(type, p) {
     p = p instanceof Uint8Array ? p : Uint8Array.from(p);
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+    if (type === T.CHAN || type === T.CHAN_SET) {
+      if (p.length < 2) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': no index');
+      return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
+    }
+    if (type === T.CHAN_INFO) return infoDecode(p, dv);
     if (type === T.STATE_SET) {
       if (!p.length) throw new OprotoError(Err.BAD_LENGTH, 'STATE_SET: empty');
       const mask = p[0], out = { mask };
@@ -278,7 +392,9 @@
   const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
-    encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex };
+    encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
+    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
+    bitmap, bitsOf };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,6 +1,6 @@
-# The open protocol, version 1.0
+# The open protocol, version 1.1
 
-Written 29 Nov 2026 (open-protocol). One framed, versioned protocol between the radio and our apps (the web app first), with the same bytes on USB serial (CDC-ACM), Bluetooth SPP and the LAN, where each frame rides in one binary WebSocket message. The stock CAT (A5 A5 frames) stays beside it on the same ports, for Hamlib, PanCAT and the stock PC software. Plan: [link plan](link-plan.md), roadmap 51 and 75. Code: `firmware/oproto` (the radio's side) and `pmr171/pmr171/oproto.py` (a client codec). Both test against `firmware/oproto/vectors.json`; the web app's codec reads the same file.
+Written 29 Nov 2026 (open-protocol). One framed, versioned protocol between the radio and our apps (the web app first), with the same bytes on USB serial (CDC-ACM), Bluetooth SPP and the LAN, where each frame rides in one binary WebSocket message. The stock CAT (A5 A5 frames) stays beside it on the same ports, for Hamlib, PanCAT and the stock PC software. Plan: [link plan](link-plan.md), roadmap 51 and 75. Code: `firmware/oproto` (the radio's side) and `pmr171/pmr171/oproto.py` (a client codec). Both test against `firmware/oproto/vectors.json`; the web app's codec reads the same file. Version 1.1 (channels-proto, 29 Nov 2026) adds the channel messages (§3, 0x63-0x67 and 0x6C, capability bit 9); MEM stays as it is for 1.0 clients.
 
 ## 1. The frame
 | offset | bytes | field |
@@ -22,7 +22,7 @@ Written 29 Nov 2026 (open-protocol). One framed, versioned protocol between the 
 
 ## 2. Session: version, capabilities, access
 1. The client sends HELLO with its version, the longest payload it takes (at least 64) and a name up to 32 bytes ("web app, Chrome"). The radio answers HELLO_ACK: its version, its longest payload, model id and board variant (as the radio's tables use them), the capability bits and the client's access. Until a HELLO of the same major version, the radio takes only HELLO, PING and BYE, and answers anything else with ERROR "hello first".
-2. Capability bits (u32): 0 state, 1 meters, 2 PTT, 3 spectrum, 4 decoder text, 5 text to send, 6 memories, 7 log, 8 audio (LAN only). A client uses only what the bits list.
+2. Capability bits (u32): 0 state, 1 meters, 2 PTT, 3 spectrum, 4 decoder text, 5 text to send, 6 memories, 7 log, 8 audio (LAN only), 9 channels (1.1). A client uses only what the bits list.
 3. Every client starts listen-only: it reads state and takes streams, and changes nothing. Messages marked "control" in §3 need control: the client sends CONTROL (want 1), the radio shows "Allow <name> on <link> to control and transmit?" and the operator answers on the radio. ACCESS tells the client each change. One client holds control at a time; another asking is told ERROR "busy". Control ends when the client gives it back (CONTROL 0 or BYE), when the operator takes it back on the radio, or when its link drops (USB port closed, Bluetooth gone, WebSocket closed). A new connection asks again.
 4. Why accept on the radio and not a pairing code: the person at the radio says yes at the moment it matters and sees who is asking and over which link, as TCI's listen-only clients and its ask-before-transmit work. There is no secret to show, type, keep or leak, and nothing is written to flash per client. The cost: someone must be at the radio once per connection, which remote operation (roadmap 55) will need an answer for (question for the owner).
 
@@ -53,6 +53,12 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | 0x60 | MEM_GET | C | u16 index; answered by MEM | |
 | 0x61 | MEM | R | u16 index, u8 flags (bit 0 in use, bit 1 skip in scans), u32 RX Hz, u32 TX Hz, u8 mode, u16 tone in 0.1 Hz (0 none), u8 n, name[n] (n up to 16) | |
 | 0x62 | MEM_SET | C | as MEM; answered by MEM as stored | yes |
+| 0x63 | CHAN_INFO_GET | C | empty; answered by CHAN_INFO (1.1) | |
+| 0x64 | CHAN_INFO | R | u16 channel count, u8 name length, u8 raw length, u32 fields (bit n: the model keeps tag n; bit 31: raw), tones[7] (bit i: tone table entry i), dcs[13] (bit i: DCS table entry i), u8 n (up to 4), n x (u32 low Hz, u32 high Hz), u8 p (up to 8), p x u16 power level in 0.1 W | |
+| 0x65 | CHAN_READ | C | u16 first, u16 count (at least 1); answered by a CHAN for each channel from first up to the last one, then CHAN_END | |
+| 0x66 | CHAN | R | u16 index, rest: tags | |
+| 0x67 | CHAN_END | R | u16 next index (the channel count when all were read) | |
+| 0x6C | CHAN_SET | C | as CHAN; answered by CHAN as stored | yes |
 | 0x68 | LOG_GET | C | u32 first record, u16 count; answered by LOG_REC frames, then LOG_END | |
 | 0x69 | LOG_REC | R | u32 record number, rest: the QSO as ADIF fields | |
 | 0x6A | LOG_END | R | u32 next record number (the count when all were read) | |
@@ -60,6 +66,9 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | 0x70 | AUDIO | R, C | u16 counter, u8 format (1: 48 kHz 16-bit mono), rest: samples, 480 (10 ms) a frame | from C: yes, keyed |
 
 - Modes: 0 LSB, 1 USB, 2 CW, 3 CW reverse, 4 AM, 5 FM, 6 digital LSB, 7 digital USB. STATE flags: 0 transmitting, 1 split, 2 VFO B, 3 TX lock on, 4 region lock on, 5 squelch open. Streams: 1 state (a STATE on each change), 2 meters, 3 spectrum, 4 decoder text, 5 audio. TEXT sources: 1 CW, 2 RTTY, 3 PSK, 4 FT8, 5 FT4, 6 APRS, 7 the radio's own notices.
+- Channel tags (1.1): u8 tag, u8 length, value, in tag order. 0x01 u32 RX Hz (0: the channel is empty), 0x02 u32 TX Hz, 0x03 u8 mode (the eight modes, then 8 wide FM, 9 DMR, 10 packet), 0x04 and 0x05 u16 RX and TX tone in 0.1 Hz (0 none), 0x06 and 0x07 u16 RX and TX DCS (the code's octal value in bits 0-8, bit 15 inverted, 0 none), 0x08 name (printable ASCII, up to the model's name length, at most 32), 0x09 u8 power (an index into CHAN_INFO's levels), 0x0A u32 step Hz, 0x0B s32 offset Hz (TX minus RX), 0x0C u8 flags (bit 0 skip in scans, bit 1 TX off), 0x10 u32 DMR own id, 0x11 u32 DMR call id, 0x12 u8 DMR call type (0 group, 1 private, 2 all), 0x13 u8 colour code (0-15), 0x14 u8 slot (1 or 2), 0x7F raw: the model's record with the bytes the named tags carry zeroed, so a backup restored to the same model gives back the same record. Tables: tone entry i is UHSDR's 55 tones (the 50 standard ones and 150.0, 213.8, 221.3, 237.1, 245.5 Hz), DCS entry i the 104 standard codes (`oproto_tones`, `oproto_dcs`).
+- A radio sends only the tags CHAN_INFO lists, an empty channel as its index and RX 0, and leaves raw out when the frame would pass the client's max payload. A client keeps the tags it doesn't know and sends them back as they came. A model that differs (TBR-119, Q900) lists its own tags and limits.
+- CHAN_SET: tags not sent keep their stored values; raw goes first and the named tags over it; RX 0 clears the channel. A tag the model doesn't list is ignored, and the answer shows what was stored. Offset without TX sets TX to RX plus the offset; both sent must agree. A value outside the model's limits (frequency ranges, tone and DCS tables, power levels, name or raw length) refuses the whole set with ERROR 3 and nothing is written. A fixed tag of the wrong length or a tag past the end is ERROR 2; a tag twice is ERROR 3.
 - ERROR codes: 1 unknown type, 2 bad length, 3 bad value (a mask bit, mode or count it doesn't know), 4 listen-only, 5 hello first, 6 version, 7 busy, 8 not for this side (a radio message sent to the radio), 9 TX refused (detail: the TX check's reason). Nobody answers an ERROR with an ERROR.
 - ACCESS reasons: 0 none, 1 the operator accepted, 2 the operator refused, 3 another client has control, 4 the link dropped, 5 given back, 6 the operator took it back. PTT_STATE reasons: 0 as asked, 1 refused by the TX check, 2 listen-only, 3 the keep-alive lapsed, 4 another source is keying, 5 the link closed, 6 the operator unkeyed.
 
@@ -90,5 +99,5 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
    - A host test of this line-state rule ships with the glue.
 
 ## 7. Versioning
-- Major 1, minor 0. A minor version only adds: new types, new capability bits, new fields at the end of a payload. A receiver reads the fields it knows and ignores the rest; a client ignores types it doesn't know, the radio answers them with ERROR 1. So an older client and a newer radio talk at the client's level with nothing special, and a newer client reads the radio's minor and capability bits before it uses anything newer. A payload that ends in `rest` can't gain fields: a new type replaces it.
+- Major 1, minor 1 (1.1 added the channel messages). A minor version only adds: new types, new capability bits, new fields at the end of a payload. A receiver reads the fields it knows and ignores the rest; a client ignores types it doesn't know, the radio answers them with ERROR 1. So an older client and a newer radio talk at the client's level with nothing special, and a newer client reads the radio's minor and capability bits before it uses anything newer. A payload that ends in `rest` can't gain fields: a new type replaces it.
 - The major changes only when an existing field moves or changes meaning. The frame header and the first two bytes of HELLO and HELLO_ACK (major, minor) never change, so each side can read the other's version. When the majors differ, the radio answers HELLO with HELLO_ACK and ERROR 6, and takes nothing else; the client says which side to update.
