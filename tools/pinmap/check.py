@@ -61,11 +61,36 @@ def find_config():
     return None
 
 
+# Direct IDR reads in the full PMR-171 firmware that must resolve to these pins:
+# the LCD chip select in Pmr171Bk_BusFree (inlined into Pmr171Bk_Send), and both
+# encoder lines in Pmr171Keys_EncoderEdge (B's use is 8 instructions after its load).
+IDR_CASES = [("Pmr171Bk_Send", "PD7"), ("Pmr171Keys_EncoderEdge", "PD4"),
+             ("Pmr171Keys_EncoderEdge", "PD5")]
+
+
+def check_reads(path):
+    im = pinmap.load_image(path)
+    r = im.run()
+    bad = []
+    for sym, pn in IDR_CASES:
+        got = sorted(p for p, v in r["pins"].items() for s in v["read"]
+                     if im.symname(int(s, 16)) == sym)
+        if pn not in got:
+            bad.append("%s: %s not read (reads %s)" % (sym, pn, " ".join(got) or "none"))
+    for b in bad:
+        print("miss:", b)
+    print("pinmap IDR reads: %d/%d cases in %s: %s" % (len(IDR_CASES) - len(bad), len(IDR_CASES),
+          os.path.basename(path), "pass" if not bad else "FAIL"))
+    return not bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--elf", default=os.path.join(ROOT, "build", "uhsdr", "fw-i40h7.elf"))
     ap.add_argument("--config", default=find_config())
     ap.add_argument("--min-rate", type=float, default=0.98)
+    ap.add_argument("--pmr171", default=os.path.join(ROOT, "build", "uhsdr", "fw-i40h7-pmr171.elf"),
+                    help="the full PMR-171 firmware, for the direct IDR read cases (skipped if absent)")
     a = ap.parse_args()
     if not a.config or not os.path.exists(a.elf):
         sys.exit("check: needs the OVI40 config and the reference ELF (see --help)")
@@ -89,6 +114,8 @@ def main():
     ok = rate >= a.min_rate
     print("pinmap check: %d/%d OVI40 pins matched (%.1f%%), needed %.1f%%: %s"
           % (len(hit), len(exp), 100 * rate, 100 * a.min_rate, "pass" if ok else "FAIL"))
+    if os.path.exists(a.pmr171):
+        ok = check_reads(a.pmr171) and ok
     return 0 if ok else 1
 
 
