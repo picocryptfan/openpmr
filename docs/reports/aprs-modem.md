@@ -33,8 +33,7 @@ Brief `docs/briefs/aprs-modem.md`, branch `aprs-modem`. Host only: no fork chang
 - Host (x86-64, -O2): 15 to 21 ns, 29 to 41 TSC cycles a sample. A guess for the M7: under 100 cycles a sample, about 1% of 480 MHz at 48 kHz.
 
 ## How the glue should feed it
-- UHSDR's FM path: `AudioDriver_DemodFM` runs at `IQ_SAMPLE_RATE`, 48 kHz (`uhsdr_board_config.h`), and writes float32 audio to `adb.a_buffer[0]`; FM is not decimated; the demodulator de-emphasises (a one-pole low pass), so the modem sees twist, which it tolerates. Feed `a_buffer[0]` right after the demodulator, before the squelch mute, at 48 kHz, or decimate by 4 to 12 kHz for a quarter of the cycles (same results above). The SSB path is decimated to 12 kHz (`ads.decimated_freq`): feed that for 300 Bd.
-- Open: if VHF/UHF FM audio on this radio comes from the BK4819 rather than the IQ path, the glue takes it from the codec instead; the modem only needs the rate.
+- UHSDR's FM path: `AudioDriver_DemodFM` runs at `IQ_SAMPLE_RATE`, 48 kHz (`uhsdr_board_config.h`), and writes float32 audio to `adb.a_buffer[0]`; FM is not decimated; the demodulator de-emphasises (a one-pole low pass), so the modem sees twist, which it tolerates. Feed `a_buffer[0]` right after the demodulator, before the squelch mute, at 48 kHz, or decimate by 4 to 12 kHz for a quarter of the cycles (same results above). The SSB path is decimated to 12 kHz (`ads.decimated_freq`): feed that for 300 Bd. Open: if VHF/UHF FM audio on this radio comes from the BK4819 rather than the IQ path, the glue takes it from the codec instead; the modem only needs the rate.
 - Transmit: `afsk_mod_render` into the TX audio path in place of the microphone, keyed by the KISS channel access (`kiss_may_send` each slot time, `afsk_demod_dcd` as busy); the TX bound stays with txpolicy.
 
 ## Screen and web app
