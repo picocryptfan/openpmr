@@ -20,14 +20,14 @@ import re
 import struct
 import sys
 
-from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB
+from capstone import Cs, CS_ARCH_ARM, CS_MODE_MCLASS, CS_MODE_THUMB
 from capstone import arm as A
 
 M = 0xFFFFFFFF
 GPIO0, NPORT, PORTS = 0x58020000, 11, "ABCDEFGHIJK"
 RCC = 0x58024400
 CANON = {"sb": "r9", "sl": "r10", "fp": "r11", "ip": "r12"}
-_N = ("B BL BLX BX CBZ CBNZ TBB TBH POP PUSH LDR LDRB LDRH LDRSB LDRSH LDRD STR STRB "
+_N = ("UBFX TST B BL BLX BX CBZ CBNZ TBB TBH POP PUSH LDR LDRB LDRH LDRSB LDRSH LDRD STR STRB "
       "STRH STRD STM STMDB LDM LDMDB MOV MOVW MOVT MVN ADD ADDW SUB SUBW ORR AND BIC EOR "
       "LSL LSR UXTH UXTB ADR RSB ORN UDF BKPT").split()
 I = type("I", (), {n: getattr(A, "ARM_INS_" + n, -1000 - i) for i, n in enumerate(_N)})
@@ -186,7 +186,9 @@ class Image:
         self.code_end = code_end or self.end
         self.syms = list(syms)
         self.symaddr = [s[0] for s in self.syms]
-        self.md = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
+        # M-class: without it MRS/MSR of the core registers (IPSR, PRIMASK) do not decode
+        # and the walk stops there, missing the rest of the function
+        self.md = Cs(CS_ARCH_ARM, CS_MODE_THUMB | CS_MODE_MCLASS)
         self.md.detail = True
         self.ins, self.cover, self.data = {}, set(), set()
         self.fstarts, self.calls = set(), {}
@@ -290,11 +292,17 @@ class Image:
                 vec.append(w & ~1)
         self.fstarts.update(vec)
         self.walk(vec)
-        # code pointers in data: odd words into the code that start with a prologue
+        # code pointers in data, literal pools and tables: odd words into the code that
+        # start a function the ELF names (leaf functions too), or, with no names (a raw
+        # image), that start with a prologue
+        named = {s[0] for s in self.syms}
         ptrs = set()
         for o in range(0, len(self.img) - 3, 4):
             w = int.from_bytes(self.img[o:o + 4], "little")
             if w & 1 and self.base <= w < self.code_end and (w & ~1) not in self.ins:
+                if (w & ~1) in named:
+                    ptrs.add(w & ~1)
+                    continue
                 ins = self.dis(w & ~1)
                 if ins and (ins.id == I.PUSH or (ins.id == I.STMDB and ins.writeback and
                             self.rn(ins, ins.operands[0].reg) == "sp")):
@@ -476,6 +484,9 @@ class Image:
                 v = self.load(st, vadd(ad, 4 * k) if ad is not None else None, n)
                 if mop.mem.base == A.ARM_REG_PC and isinstance(v, int):
                     self.flits[f].add(v)
+                if k == 0 and isinstance(ad, int) and GPIO0 <= ad < GPIO0 + 0x400 * NPORT and \
+                        (ad - GPIO0) % 0x400 == 0x10:
+                    self.on_idr(ins, f, ad, self.rn(ins, r.reg))
                 setr(r, v)
             self.writeback(st, ins, mop, ops)
             return
@@ -582,6 +593,35 @@ class Image:
             for k, nm in enumerate(("mode", "pull", "speed", "af"), 1):
                 ev[nm] = fld[k] if isinstance(fld[k], int) else None
         self.events.append(ev)
+
+    def on_idr(self, ins, f, ad, reg):
+        """A direct IDR read: its pin from the next use of the loaded register (UBFX,
+        TST/AND with a constant, or LSLS to the sign bit); a read whose pin it cannot
+        tell is not recorded."""
+        a, pin = ins.address + ins.size, None
+        for _ in range(4):
+            i = self.ins.get(a)
+            if i is None:
+                break
+            ops = i.operands
+            regs = [self.rn(i, o.reg) for o in ops if o.type == A.ARM_OP_REG]
+            imms = [o.imm & M for o in ops if o.type == A.ARM_OP_IMM]
+            if reg in regs[1:] or (i.id == I.TST and regs[:1] == [reg]):
+                if i.id == I.UBFX and len(imms) == 2:
+                    pin = ((1 << imms[1]) - 1) << imms[0]
+                elif i.id in (I.TST, I.AND) and imms:
+                    pin = imms[0]
+                elif i.id == I.LSL and imms:
+                    pin = 1 << (31 - imms[0])
+                elif i.id == I.LSL and len(ops) == 2 and ops[1].shift.type == A.ARM_SFT_LSL:
+                    pin = 1 << (31 - ops[1].shift.value)
+                break
+            if regs[:1] == [reg]:
+                break
+            a += i.size
+        if pin and pin < 1 << 16:
+            self.events.append({"kind": "read", "site": ins.address, "func": f,
+                                "port": PORTS[(ad - GPIO0) // 0x400], "port_raw": ad - 0x10, "pin": pin})
 
     def on_store(self, a, f, ad, v, n):
         if GPIO0 <= ad < GPIO0 + 0x400 * NPORT:

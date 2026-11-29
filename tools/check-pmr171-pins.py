@@ -11,7 +11,10 @@ Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
     outside the bus hook functions BUS_FUNCS (the full firmware);
   - a GPIO setup, write or MODER/ODR/BSRR store has a port or pin that cannot be
     resolved, or a full MODER store sets any pin outside the allow-list;
-  - an allow-listed select (a *_SEL pin) is ever written low.
+  - an allow-listed select (a *_SEL pin) is ever written low (but by its own driver);
+  - a rule's exception is never seen: the select written low by its driver, and with
+    --full also the encoder set-up and read, the SAI2 set-up, each bus hook and the TX
+    switch (when the allow-list has PMR171_FULL_TX_ entries), each found at least once, so every rule is shown to reach its code.
 The boot test also fails if:
   - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOG, GPIOI and SPI2 is enabled;
   - the image holds mchfMain or RadioManagement_SwitchTxRx.
@@ -120,9 +123,8 @@ def check(elf, allow, full=False):
                 bad.append("%s (SAI2) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
         elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
             own = SEL_LOW_FUNCS.get(allow[name], set())
-            out = [s for s in p["reset"] if fn(s) not in own]
-            if out:
-                bad.append("%s (%s, held high) written low at %s%s" % (name, allow[name], " ".join(out[:4]),
+            for s in [s for s in p["reset"] if fn(s) not in own][:4]:
+                bad.append("%s (%s, held high) written low at %s in %s%s" % (name, allow[name], s, fn(s),
                            ", outside %s" % ", ".join(sorted(own)) if own else ""))
         elif name not in allow:
             touched = [k for k in ("cfg", "set", "reset") if p[k]]
@@ -149,10 +151,43 @@ def check(elf, allow, full=False):
             for n in names:
                 if (n in FULL_NO_CLOCKS) if full else (n not in CLOCKS):
                     bad.append("clock %s enabled at 0x%08x" % (n, site))
+    bad += unseen(r, allow, full, fn, {s[2].split(".")[0] for s in img.syms})
     held = sorted(SYMBOLS & {s[2] for s in img.syms})
     if held and not full:
         bad.append("image holds %s" % ", ".join(held))
     return r, bad
+
+
+def unseen(r, allow, full, fn, names):
+    """The exceptions never seen: a rule whose exception the analyzer never reaches
+    passes whatever its code does, so each must be seen at least once."""
+    P = r["pins"]
+
+    def sites(pins, kinds, funcs):
+        return {fn(s if isinstance(s, str) else s["site"]) for n in pins if n in P
+                for k in kinds for s in P[n][k]} & set(funcs)
+
+    rules = []
+    for name, k in allow.items():
+        own = SEL_LOW_FUNCS.get(k)
+        if own and (full or own & names):
+            rules.append(("%s (%s) written low in %s" % (name, k, ", ".join(sorted(own))),
+                          sites([name], ["reset"], own)))
+    if full:
+        enc = [n for n, k in allow.items() if n == ENC_A and k == "ENC_A"]
+        edge = ENC_READ - ENC_SETUP
+        rules += [("%s (encoder A) set up in %s" % (ENC_A, ", ".join(sorted(ENC_SETUP))),
+                   sites(enc, ["cfg"], ENC_SETUP)),
+                  ("%s (encoder A) read in %s" % (ENC_A, ", ".join(sorted(edge))), sites(enc, ["read"], edge)),
+                  ("the SAI2 pins set up in %s" % ", ".join(sorted(SAI_FUNCS)),
+                   sites([n for n, k in allow.items() if k.startswith("SAI2_")], ["cfg"], SAI_FUNCS)),
+                  ]
+        if any(k.startswith("TX_") for k in allow.values()):  # none yet: the TX switch drives no pin
+            rules.append(("a TX-side pin driven in %s" % ", ".join(sorted(TX_FUNCS)),
+                          sites(TX_SIDE, ["cfg", "set", "reset"], TX_FUNCS)))
+        rules += [("the expander bus used in %s" % f, sites(BUS, ["cfg", "set", "reset", "read"], {f}))
+                  for f in sorted(BUS_FUNCS)]
+    return ["rule never exercised: %s not seen" % what for what, hit in rules if not hit]
 
 
 def main():
@@ -172,7 +207,7 @@ def main():
         print("pins FAIL: %d problems in %s" % (len(bad), os.path.basename(a.elf)))
         return 1
     missing = sorted(set(allow) - set(seen))
-    print("pins ok: %d pins touched (%s), all on the allow-list of %d%s" % (
+    print("pins ok: %d pins touched (%s), all on the allow-list of %d, every exception seen%s" % (
         len(seen), " ".join(seen), len(allow), "; never touched: " + " ".join(missing) if missing else ""))
     return 0
 
