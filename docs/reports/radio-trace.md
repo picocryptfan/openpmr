@@ -40,7 +40,7 @@ Source state (`0x0805ccc4`): states 2, 3 and 4 write code 6 then 4 into exp 5's 
 1. Open RADIO with a logic probe on PH7/PH8: reset, id read, start table, tune to 93.8 MHz even when the saved frequency differs. 2. SWD read of exp 0 and exp 5 outputs before, during and after RADIO. 3. Choose MESSAGE: nothing changes.
 
 ## Checks
-Pending on the final commit.
+`make -C firmware check test` on `7a559ff`: exit 0; cat, txpolicy, calib, expander, rfpath, keys, spipll, eepromcal, bk4819, exp4, tune passed with 0 failures; si5351 and flash store skipped (no fork in this worktree), as before. Docs only; build folder removed.
 
 ## Next
 Done: all four items. Left: the second driver's callers (`0x0805f200`, `0x08055a60`), the meaning of `ts+0x1e1` bit 1 and `0x0804a850`; then a device run as above.
