@@ -66,5 +66,8 @@ Done: `docs/screen-plan.md` (eight views and the linked view, rows, keys, what U
 - WebAssembly builds of rade_c, ardopcf, Mercury and fldigi's modems, and their CPU on a mid-range phone.
 - The spectrum's rows in UHSDR's 320x240 layout (panelsim's `main` manifest).
 
+## Checks
+`make -s -C firmware check test` on dd02120 (docs only since): exit 0, 13 ok lines, 0 failure lines, 2 suites skipped (si5351 and flash store read the fork at `../uhsdr`, which this worktree lacks).
+
 ## Next
 All five items done. For the coordinator: merge, ask the questions, apply the roadmap changes agreed.
