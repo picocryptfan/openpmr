@@ -449,6 +449,29 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
   frames).
 - Full command dispatch table and builder logic: `firmware/cat/cat_dispatch.{c,h}`.
 
+## Serial ports (uart-trace, static reading)
+
+The stock sets up five UARTs, all 8N1 at a fixed baud, each receiving by DMA with
+an idle-line event (`docs/reports/uart-trace.md`):
+
+| Port | Pins | Baud | Carries | Confidence |
+|---|---|---|---|---|
+| UART7 | PF6 RX, PF7 TX | 9600 | CAT, both A5 frames and FT-817 style 5-byte commands; most likely the RS-232 jack | set-up high, connector medium |
+| USART1 | PB6 TX, PB7 RX | 115200 | the Bluetooth module: AT set-up at boot, then CAT | high |
+| USART3 | PD8 TX, PD9 RX | 115200 | CAT A5 frames; which connector is unknown | port high, connector low |
+| USART2 | PA3 RX only | 9600 (115200 for a cellular module) | GPS NMEA in | high |
+| UART4 | PH13 TX only | 9600 (115200 likewise) | commands to the GPS module | high |
+
+USB-C (CDC) and the network port carry CAT too.  The stock keeps one "last port"
+for every reply, so a frame on one link can be answered on another; ours keeps a
+parser per link and answers on the frame's own link.  Ours runs CAT on UART7
+(menu RS-232 CAT: on at 9600 by default, or off, or 4800 to 115200 baud) and
+tells A5 frames from FT-817 commands by the A5 sync, not by burst length as the
+stock does.  The pins, port and stock baud are in `firmware/cat/cat_ports.c`,
+keyed by model and board variant.  USART3 stays unused until its connector is
+known; Bluetooth is a later job.  PF6 and PF7 are also set up as SAI1 in the
+OVI40 base; that set-up is compiled out on the PMR-171.
+
 ## Channel memory — already reconstructed, `firmware/channel/`
 
 1000 channels, 116-byte records each. Wire codecs and flash-backing hook in

@@ -13,7 +13,7 @@ Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
     resolved, or a full MODER store sets any pin outside the allow-list;
   - an allow-listed select (a *_SEL pin) is ever written low (but by its own driver);
   - a rule's exception is never seen: the select written low by its driver, and with
-    --full also the encoder set-up and read, the SAI2 set-up, each bus hook and the TX
+    --full also the encoder set-up and read, the SAI2 and UART7 set-ups, each bus hook and the TX
     switch (when the allow-list has PMR171_FULL_TX_ entries), each found at least once, so every rule is shown to reach its code.
 The boot test also fails if:
   - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOG, GPIOI and SPI2 is enabled;
@@ -53,6 +53,10 @@ TX_FUNCS = {"RadioManagement_SwitchTxRx"}
 # the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
 # there and nowhere else, and never written as outputs
 SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
+# the fork's drivers/pmr171/pmr171_uart_glue.c: the UART7 pins (PMR171_FULL_UART7_*, PF6
+# and PF7, which the OVI40 base also sets up as SAI1) are set up there and nowhere else,
+# and never written as outputs
+UART7_FUNCS = {"Pmr171Uart_PinsInit"}
 # the fork's drivers/pmr171/pmr171_keys_glue.c: PD4, the encoder's A line, stays on the
 # TX-side list but may be set up there as an input as the stock does, since an input can
 # neither key nor switch anything (the coordinator, 29 Nov 2026)
@@ -121,6 +125,12 @@ def check(elf, allow, full=False):
                 bad.append("%s (SAI2) set up outside the SAI set-up: %s" % (name, ", ".join(out[:4])))
             if p["set"] or p["reset"]:
                 bad.append("%s (SAI2) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+        elif full and allow.get(name, "").startswith("UART7_"):
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - UART7_FUNCS)
+            if out:
+                bad.append("%s (UART7) set up outside the UART7 set-up: %s" % (name, ", ".join(out[:4])))
+            if p["set"] or p["reset"]:
+                bad.append("%s (UART7) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
         elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
             own = SEL_LOW_FUNCS.get(allow[name], set())
             for s in [s for s in p["reset"] if fn(s) not in own][:4]:
@@ -182,6 +192,10 @@ def unseen(r, allow, full, fn, names):
                   ("the SAI2 pins set up in %s" % ", ".join(sorted(SAI_FUNCS)),
                    sites([n for n, k in allow.items() if k.startswith("SAI2_")], ["cfg"], SAI_FUNCS)),
                   ]
+        uart7 = [n for n, k in allow.items() if k.startswith("UART7_")]
+        if uart7:
+            rules.append(("the UART7 pins set up in %s" % ", ".join(sorted(UART7_FUNCS)),
+                          sites(uart7, ["cfg"], UART7_FUNCS)))
         if any(k.startswith("TX_") for k in allow.values()):  # none yet: the TX switch drives no pin
             rules.append(("a TX-side pin driven in %s" % ", ".join(sorted(TX_FUNCS)),
                           sites(TX_SIDE, ["cfg", "set", "reset"], TX_FUNCS)))

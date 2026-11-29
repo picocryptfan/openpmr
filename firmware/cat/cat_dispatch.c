@@ -84,7 +84,8 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
     c->board_model = CAT_MODEL_PMR171;
     c->model_id = CAT_MODEL_ID_DEFAULT;
     c->region = 3;                       /* stock setting id 34 default    */
-    cat_parser_init(&c->parser);
+    for (int i = 0; i < CAT_IF_COUNT; i++)
+        cat_parser_init(&c->parser[i]);
 }
 
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id)
@@ -316,10 +317,12 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,
             const uint8_t *bytes, size_t n)
 {
+    if ((unsigned)iface >= CAT_IF_COUNT)
+        return;
     c->active = iface;
     cat_frame_t fr;
     for (size_t i = 0; i < n; i++)
-        if (cat_parser_feed(&c->parser, bytes[i], &fr))
+        if (cat_parser_feed(&c->parser[iface], bytes[i], &fr))
             handle(c, &fr);
 }
 

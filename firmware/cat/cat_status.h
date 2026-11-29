@@ -21,7 +21,8 @@ typedef struct {
     bool     tx;                 /* d0                                        */
     uint8_t  mode_a, mode_b;     /* d1, d2  (enum cat_mode)                   */
     uint32_t freq_a, freq_b;     /* d3..6, d7..10  (big-endian on the wire)   */
-    bool     on_channel;         /* d11                                       */
+    bool     vfo_b;              /* d11: the VFO, 0 A, 1 B (stock; Hamlib and
+                                  * PanCAT read it so: settings-trace-3 § 5)   */
     uint8_t  nr_nb;              /* d12: 0 off / 1 NR / 2 NB                  */
     int8_t   rit, xit;           /* d13, d14: -60..+60 (wire carries value+60)*/
     uint8_t  filter_bw;          /* d15                                       */

@@ -85,7 +85,7 @@ static uint8_t op_status(uint8_t out[27])
     cat_status_t s;
     memset(&s, 0, sizeof s);
     s.tx = r.tx; s.mode_a = r.ma; s.mode_b = r.mb; s.freq_a = r.fa; s.freq_b = r.fb;
-    s.on_channel = false;               /* d11: see docs/reports/hamlib-check.md */
+    s.vfo_b = r.vfo_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
     s.voltage_mv = 12000; s.s_or_po = r.s_meter; s.meter_is_po = r.tx;
     return cat_status_encode(&s, out);
 }

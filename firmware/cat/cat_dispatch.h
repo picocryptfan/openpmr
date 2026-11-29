@@ -22,7 +22,8 @@
  * of the cat_rx() call that completed its frame.  The stock numbers its ports
  * differently (0x0803b948: 0 USB, 1 USART1 Bluetooth, 2 UART7, 3 TCP,
  * 4 USART3; docs/reports/uart-trace.md); these are ours. */
-enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET };
+enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET,
+                  CAT_IF_COUNT };
 
 /* --- what the protocol layer needs from the radio ------------------------- */
 struct cat_radio_ops {
@@ -71,7 +72,8 @@ uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
 
 struct cat_ctx {
     const struct cat_radio_ops *ops;
-    cat_parser_t                parser;
+    cat_parser_t                parser[CAT_IF_COUNT]; /* one per interface: bytes on
+                                       * one never break a frame on another */
     enum cat_iface              active;
     enum cat_model              board_model;  /* from the board, not CAT       */
     uint8_t                     model_id;     /* reported by 0x53/0x66, set by 0x67 */
@@ -88,7 +90,9 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 
-/* Feed received bytes from one interface. */
+/* Feed received bytes from one interface, into that interface's own parser; a
+ * frame's reply goes out on the interface that completed it.  An iface outside
+ * enum cat_iface is dropped. */
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,
             const uint8_t *bytes, size_t n);
 

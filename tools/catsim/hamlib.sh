@@ -83,12 +83,10 @@ row split-on "1|VFOB" '!PTT|SPLIT' S 1 VFOB s
 row split-off "0|VFOA" '!PTT|SPLIT' S 0 VFOA s
 row split-freq "14080000" "FREQ 14074000 14080000" S 1 VFOB I 14080000 i
 row split-mode "LSB|0" "MODE " S 1 VFOB X LSB 0 x
-# 0x0B d11 is the stock's 0x0804ec90 (on-channel, guess) and Hamlib reads it as
-# VFO B.  The harness keeps our encoder's 0, so Hamlib reads VFO A, and skips
-# V VFOA: the radio stays on B (known, docs/reports/hamlib-check.md).  Last
-# before power, as it leaves the radio on VFO B.
-row vfo-B "VFOA" "VFO 1" V VFOB v
-row vfo-A-known "VFOA" "!VFO 0" V VFOA v
+# 0x0B d11 is the VFO, 0 A and 1 B, as the stock (docs/reports/settings-trace-3.md
+# § 5) and as Hamlib reads it.
+row vfo-B "VFOB" "VFO 1" V VFOB v
+row vfo-A "VFOA" "VFO 0" V VFOA v
 # set_powerstat has no letter; rigctl takes its command byte 0x87
 row power-on "" "TX cmd 0C" $'\x87' 1
 row power-off "" "POWER_OFF" $'\x87' 0

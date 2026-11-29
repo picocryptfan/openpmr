@@ -7,6 +7,7 @@
 
 #include "cat_proto.h"
 #include "cat_dispatch.h"
+#include "cat_ports.h"
 #include "cat_status.h"
 #include "channel_manager.h"
 #include "txpolicy.h"
@@ -331,6 +332,60 @@ static void t_channel(void)
 }
 
 /* -- 0x0B / 0x2E codec round-trips (biases, inversions) -- */
+/* Each interface has its own parser: frames interleaved byte by byte on two
+ * ports, and a frame split across bursts on one port while the other talks,
+ * each get their reply on their own port. */
+static void t_two_ports(void)
+{
+    uint8_t fa[CAT_MAX_FRAME], fb[CAT_MAX_FRAME];
+    k_reset();
+    size_t na = cat_frame_build(fa, CAT_MODEL_INFO, NULL, 0);
+    size_t nb = cat_frame_build(fb, CAT_SPK_VOL, D(7));
+    int replies_a = 0, replies_b = 0, wrong = 0;
+    for (size_t i = 0; i < na || i < nb; i++) {
+        int before = sent_count;
+        if (i < na) cat_rx(&kc, CAT_IF_USB, &fa[i], 1);
+        if (sent_count != before) { replies_a++; wrong += sent_if != CAT_IF_USB; }
+        before = sent_count;
+        if (i < nb) cat_rx(&kc, CAT_IF_RS232, &fb[i], 1);
+        if (sent_count != before) { replies_b++; wrong += sent_if != CAT_IF_RS232; }
+    }
+    CHECK(replies_a == 1 && replies_b == 1 && wrong == 0);
+    CHECK(sent_len == nb && memcmp(sent_raw, fb, nb) == 0);      /* B's echo */
+
+    /* split: half of A on USB, all of B on RS-232, then the rest of A */
+    int before = sent_count;
+    cat_rx(&kc, CAT_IF_USB, fa, 5);
+    CHECK(sent_count == before);
+    cat_rx(&kc, CAT_IF_RS232, fb, nb);
+    CHECK(sent_count == before + 1 && sent_if == CAT_IF_RS232);
+    cat_rx(&kc, CAT_IF_USB, fa + 5, na - 5);
+    CHECK(sent_count == before + 2 && sent_if == CAT_IF_USB && sent_cmd == CAT_MODEL_INFO);
+    /* junk on one port leaves the other's partial frame alone */
+    cat_rx(&kc, CAT_IF_USB, fa, 3);
+    cat_rx(&kc, CAT_IF_RS232, (const uint8_t *)"\xA5\x00\x13\xFF", 4);
+    cat_rx(&kc, CAT_IF_USB, fa + 3, na - 3);
+    CHECK(sent_count == before + 3 && sent_if == CAT_IF_USB);
+    /* an interface out of range is dropped */
+    cat_rx(&kc, (enum cat_iface)CAT_IF_COUNT, fa, na);
+    CHECK(sent_count == before + 3);
+}
+
+/* The serial port table: RS-232 is UART7 on PF6/PF7 at 9600 for every model and
+ * variant; USB has no serial row. */
+static void t_ports(void)
+{
+    cat_port_t p;
+    for (uint8_t m = 0; m < 8; m++) {
+        CHECK(cat_port_for(m, 1, CAT_IF_RS232, &p) == 1);
+        CHECK(p.uart == 7 && p.rx_port == 'F' && p.rx_pin == 6 && p.tx_port == 'F' && p.tx_pin == 7);
+        CHECK(p.baud == 9600u && p.iface == CAT_IF_RS232);
+    }
+    CHECK(cat_port_for(0xFF, CAT_PORTS_ANY, CAT_IF_RS232, &p) == 1 && p.uart == 7);
+    CHECK(cat_port_for(6, 2, CAT_IF_USB, &p) == 0);
+    CHECK(cat_port_for(6, 2, CAT_IF_NET, &p) == 0);
+}
+
 static void t_status_codec(void)
 {
     cat_status_t s = {0};
@@ -338,7 +393,7 @@ static void t_status_codec(void)
     s.freq_a = 14074000u; s.freq_b = 7074000u;
     s.rit = -30; s.xit = 15; s.filter_bw = 12; s.span = 3;
     s.voltage_mv = 13800; s.utc_h = 12; s.utc_m = 34; s.utc_s = 56;
-    s.bt = true; s.high_power = true;
+    s.bt = true; s.high_power = true; s.vfo_b = true;
     s.meter_is_po = false; s.s_or_po = 9;               /* S9 */
     s.saa_type = 0; s.saa = 3;
 
@@ -347,13 +402,16 @@ static void t_status_codec(void)
     CHECK(n == 24);
     CHECK(w[13] == 30 && w[14] == 75);                  /* +60 bias */
     CHECK(w[17] == 138);                                /* 13800 mV -> 138 */
+    CHECK(w[11] == 1);                                  /* d11: VFO B */
     CHECK(((uint32_t)w[3]<<24|w[4]<<16|w[5]<<8|w[6]) == 14074000u);
 
     cat_status_t s2;
     CHECK(cat_status_decode(w, n, &s2));
     CHECK(s2.freq_a == s.freq_a && s2.rit == -30 && s2.xit == 15);
     CHECK(s2.voltage_mv == 13800 && s2.bt && s2.high_power && !s2.lora);
-    CHECK(s2.mode_a == CAT_M_USB && s2.s_or_po == 9);
+    CHECK(s2.mode_a == CAT_M_USB && s2.s_or_po == 9 && s2.vfo_b);
+    s.vfo_b = false; cat_status_encode(&s, w);
+    CHECK(w[11] == 0 && cat_status_decode(w, n, &s2) && !s2.vfo_b);
 }
 
 static void t_params_codec(void)
@@ -467,6 +525,7 @@ int main(void)
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
+    t_two_ports(); t_ports();
     t_pancat(); t_hamlib();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
