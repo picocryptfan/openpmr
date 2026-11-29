@@ -48,7 +48,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 16. Meters: S-meter, battery, PA temperature.
 17. CAT over USB-C (`firmware/cat`), channel memories (`firmware/channel`); the stock PC software works unchanged.
 18. USB audio.
-19. Coverage 100 kHz-2 GHz in every stock receive mode, WFM included.
+19. Coverage 100 kHz-2 GHz in every stock receive mode, WFM included. The dial, band keys and CAT now reach 100 kHz-2 GHz (`docs/reports/tune-limits.md`, 29 Nov 2026); the receive chain above HF and WFM are still to do.
 
 ## 0.3 transmits
 
