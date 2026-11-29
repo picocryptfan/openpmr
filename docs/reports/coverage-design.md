@@ -27,7 +27,8 @@ Today, measured: flash, sectors 1-9 (1152 KiB): 566.8 KiB used (.text 577 052 B,
 ## 2. Our route for each row (`docs/coverage.md`, column "our route")
 77 rows (75 and two compatibility rows): radio 39, radio + web app 24, radio + our app 3 (QSL services, DX cluster, remote over the internet), closed 6, compatibility 4, outside the measure 1. "Where it runs" moved to `radio` for 8 rows on the budget: voice keyer, CW trainer, typed CW, Hellschreiber, NavTex and DSC, SSTV, M17, SWR sweep (38 radio, 34 radio + phone, 5 closed). Each row the deep dive gave to WSJT-X, JS8Call, fldigi, Pat or FreeDATA names our part: on the radio (FT8, JS8 modem, PSK, TNC, codec2 data modes) or built for the browser (WebAssembly: FST4, the WSJT modes, fldigi's modems, RADE, ardopcf, Mercury).
 
-## 3. Screen plan: `docs/screen-plan.md`. 4. Link plan: `docs/link-plan.md`. (In progress.)
+## 3-4. Screen plan and link plan
+Done: `docs/screen-plan.md` (eight views and the linked view, rows, keys, what UHSDR's layout gives, what panelsim needs) and `docs/link-plan.md` (one protocol, LAN audio in the WebSocket since a page can't open UDP, where the page comes from, per platform, the `file://` test).
 
 ## Ten to build first, against the measure
 1. The open protocol on USB with a spectrum push stream, and the web app on Web Serial (51, new 75): it is the base of all 24 web app rows.
@@ -42,10 +43,20 @@ Today, measured: flash, sectors 1-9 (1152 KiB): 566.8 KiB used (.text 577 052 B,
 10. JS8 on FT8's code, with its chat in the web app (59).
 
 ## Roadmap changes (the coordinator applies what the owner agrees to)
-In progress.
+- 28: "Compatibility: USB audio, CAT and PTT tested with WSJT-X, JS8Call, fldigi, Pat with ardopcf, FreeDATA, Mercury and Hamlib, one test per program"; the rules line on FT8, JS8Call and FreeDATA from 0.3 says "as compatibility".
+- 31, 33-35: built to `docs/screen-plan.md` (the common frame, views 1 and 4), a panelsim scene per view. 45: a baud and throughput test of the module's UART, SPP or BLE from it. 46: serves the web app and the protocol over http and a WebSocket.
+- 51: the spectrum as a push stream, rate and points set by the client; audio on USB and in the LAN WebSocket, none on Bluetooth. 52-54: the web app first (75); native Linux and Android apps for what a page can't do (QSL signing, telnet clusters, the internet tunnel, SvxLink-style links); iOS by the LAN page. 55: WireGuard inside our app.
+- 57: 1600 and 700D on the radio, RADE in the web app. 58: FT8 and FT4 with ft8_lib in the mode arena (76). 59: JS8's modem from FT8's code, chat in the web app. 61: codec2's data modes with our ARQ in the web app. 62: WSPR decode in the arena as 16-bit.
+- 65: the logbook on the SPI flash (77), ADIF in the web app. 66: SSTV on the radio. 67: speech from the browser. 71: D-STAR, Fusion, P25 and NXDN join DMR as one item.
+- New: 75 the web app on Web Serial and the LAN page (0.6, before 53); 76 the mode arena, one large working set at a time in SRAM1-3 (0.7, before 58); 77 the SPI flash's id, a read-only copy, then a file area (0.5, before 40, 49, 65); 78 small decoders on the radio: Hellschreiber, NavTex, DSC, WeFax (0.8); 79 modems built for the browser: fldigi's, ardopcf, Mercury, FST4 and the WSJT modes (0.8); 80 a Winlink mail client in the web app (0.8, after 60, 79); 81 spots, cluster, QSL and activations (0.8); 82 a contest logger in the web app (0.8); 83 M17 on the radio (later).
+- Deep dive, taken: 28's split (as compatibility), 47's Open Repeater, 57's split, 71's grouping, items for rows with none (grouped above). Not taken: its fourth pick as the route to done (other programs become compatibility), TCI in 51 (only other programs use it: later), Tailscale on the host (other software).
 
 ## Questions for the owner
-In progress.
+1. Web app first, native Linux and Android apps only for what a page can't do? Recommend yes; if you say nothing, the plan goes that way.
+2. A read-only copy of the PG3 SPI flash over SWD in a later device job, no writes? Recommend yes; if you say nothing, its rows wait and the plan assumes 2 MiB.
+3. An iPhone app (Apple's yearly developer fee would be yours)? Recommend no for now, iOS uses the LAN page; if you say nothing, no iOS app.
+4. Do internet radio, weather and flights count toward done? Recommend no (not ham radio needs); if you say nothing, they stay outside the measure.
+5. The `file://` test in `docs/link-plan.md` (2 minutes, desktop Chrome)? If you say nothing, the USB drive route waits.
 
 ## To check
 - SPI flash size (JEDEC id over SWD, read only) and what the stock keeps there.
@@ -56,4 +67,4 @@ In progress.
 - The spectrum's rows in UHSDR's 320x240 layout (panelsim's `main` manifest).
 
 ## Next
-Write `docs/screen-plan.md` and `docs/link-plan.md`, then the roadmap list and the questions here.
+All five items done. For the coordinator: merge, ask the questions, apply the roadmap changes agreed.
