@@ -15,7 +15,7 @@ Brief: `docs/briefs/setup-trace.md`. Static reading of the SWD backup's app (lin
 ## The ids (descriptor: default, range; the table is 372 records of 24 bytes at `0x080e6464`, 184 flagged)
 | Ids | Descriptor | Where it lives | Reader | Calibrates | Choice | Conf. |
 |---|---|---|---|---|---|---|
-| 45-55, 496-498 | 100, 0-200, 14 u16 | struct `0x24017014` `+0x0c` | SWR routine `0x08046638`, index band `ts+0xab` + 4 (setup-trace-4) | SWR x value/100, only lowering, before the trip | carry as stock-only, slot k = band index k | high for the band |
+| 45-55, 496-498 | 100, 0-200, 14 u16 | struct `0x24017014` `+0x0c` | SWR routine `0x08046638`, index band `ts+0xab` + 4 (setup-trace-4) | SWR x value/100, only lowering, before the trip | carry as stock-only, slot k = band index k | high for the band Applied only while the tuner is switched in with a stored match for the band, in TX (setup-trace-5). |
 | 499-509, 527-531 | 40, 0-200, 16 u16 | `+0x264`, one per band slot | per-band row, first column; SWR routine `0x08046638`, index band `ts+0xab` + 0x130 (setup-trace-4) | forward W, per band | carry as stock-only, slot k = band index k | high for the band |
 | 510-520, 524-526 | 50 (510-519) or 100, 0-250, 14 u16 | `+0x286`, slot k at `+0x286+2k`: 510-519 slots 0-9, 520 10, 524 11, 525 14, 526 15 (high, descriptors) | setup-trace-2: per-band row and editor only (they show slots 14 and 15); no other reader by offset, index or literal search | unknown | leave out | low |
 | 521-523, 532-544 | 7, 0-7, 16 u8 | `+0x2a8`, slot k at `+0x2a8+k`: 521-523 slots 0-2, 532-544 slots 3-15 (high) | setup-trace-2: per-band row and editor only; no other reader found | unknown, a 0-7 step per band | leave out | low |
