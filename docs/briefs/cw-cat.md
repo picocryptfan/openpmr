@@ -8,7 +8,7 @@ bw-cat-trace read the stock's CW_SET panel as CAT 0x2F-0x37, the 30 settings 0x2
 
 ## Read only
 
-- `docs/reports/bw-cat-trace.md` (all, 61 lines), `docs/reports/spectrum-trace.md` (0x2C and the 0x55-0x64 save), `docs/reports/rx-config.md` (what it did to the glue's `set_level` and `firmware/rxpanel`).
+- `docs/reports/bw-cat-trace.md` (all, 61 lines), `docs/reports/spectrum-trace.md` (0x2C; it didn't reach the 0x55-0x64 save, so item 5's rule stands), `docs/reports/rx-config.md` (what it did to the glue's `set_level` and `firmware/rxpanel`).
 - `firmware/cat/` (`cat_dispatch.h` whole; the level, 0x0B and 0x2E handlers by function) and its tests; `firmware/rxpanel/`; `firmware/txpolicy/` (the check every TX request goes through).
 - Fork, branch `pmr171`: `mchf-eclipse/drivers/pmr171/pmr171_cat_glue.[ch]`; UHSDR's keyer, sidetone, CW RX delay and CW decoder settings, its power levels and per-band power calibration (open by function).
 
@@ -19,7 +19,7 @@ Worktree `~/Work/pmr171-wt/cw-cat`, branch `cw-cat` here, the fork at its `uhsdr
 1. `firmware/rxpanel` (or a CW table beside it, as rx-config shaped it): the CW panel's controls with the stock's ranges and steps (KEY MODE AUTO-L, AUTO-R, KEY; sidetone frequency 400-2000 Hz step 10; sidetone gain 0-15; speed 5-48; TX-to-RX delay 0-50; decoder on/off and threshold 1-50; practice on/off) and each CAT command's clamp (0x2F 0-2, 0x30 0-15, 0x33 d0 + 1 in 1-5, 0x34 and 0x36 0-1, 0x35 5-48, 0x37 1-50). Host tests: each edge and clamp.
 2. Fork, the glue: those levels on UHSDR's keyer mode and paddle reverse, sidetone frequency and gain, keyer speed, CW RX delay and the CW decoder's settings; practice a new saved setting (new config value id at the end of the list), its meaning from bw-cat-trace or, if unknown, stored and reported only. `fill_params` gives 0x2E's 30 bytes in the stock's order, key mode reported as the stock does (0x2F's 0/1/2 read back as 1/2/0).
 3. `firmware/cat`: the 0x2E byte order documented beside `fill_params`, a test filling each position; 0x0B d17 truncated (mV / 100) as the stock does, its test.
-4. Fork, the glue, TX-side and bounded: 0x28 sets UHSDR's power level by the stock's scale (d0 / 10 to 0-10, or d0 / 5 to 0-20 by range), mapped onto UHSDR's own levels only, never past what UHSDR allows today; 0x2C as spectrum-trace found it. Power over CAT never keys TX and never moves the TX bound.
+4. Fork, the glue, TX-side and bounded: 0x28 sets UHSDR's power level by the stock's scale (d0 / 10 to 0-10, or d0 / 5 to 0-20 by range), mapped onto UHSDR's own levels only, never past what UHSDR allows today; 0x2C as the stock does (spectrum-trace, medium): when d0 equals the current power range, the range steps to the next one, wrapping, and any other d0 changes nothing; echoed either way. Power over CAT never keys TX and never moves the TX bound.
 5. Fork, the glue: 0x55-0x64 get and set on UHSDR's per-band calibration values by bw-cat-trace's id map. A set changes the value in RAM, clamped to the range UHSDR's own calibration menu allows; it is saved only the way UHSDR saves its settings (never a write from the CAT handler, never the serial EEPROM, never sectors 0, 14 or 15). Host test in `firmware/cat`: get and set reply layout per id.
 6. `docs/stock-firmware.md` is the trace jobs'; here only the report.
 

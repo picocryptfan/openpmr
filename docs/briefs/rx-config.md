@@ -46,7 +46,7 @@ From `docs/reports/bw-cat-trace.md` § 5a, items 1 and 5 (its items 2-4, the CW 
 
 - BW key: step with `PATH_ALL_APPLICABLE` up and down (UHSDR's encoder call), wrapping, and keep the result as the mode's last used path, per mode and not per band; FM keeps its slots 1-3. Test: in SSB, 62 steps up return to the start path.
 - RIT and XIT: CAT 0x29 and 0x2A, value d0 - 60, on UHSDR's RIT and XIT values, on while nonzero. Test: CAT 0x29 with d0 70 gives +10 and RIT on.
-- Not traced: the start path after a reset (keep UHSDR's) and whether WFM is limited by band (offer it at every frequency we receive; a later trace may narrow it).
+- Not traced: the start path after a reset (keep UHSDR's). WFM: the stock's MODE long press in FM is a plain deviation toggle with no band, frequency or filter test (spectrum-trace, high), so offer it at every frequency we receive.
 
 ## After
 
