@@ -20,6 +20,7 @@ FORK_SRC = [
     "drivers/pmr171/pmr171_txpolicy_glue.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
+TUNE = [ROOT / "firmware/rfpath/rfp_tune.c"]  # the receive tuning limits
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
 DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
            "TransformFunctions/arm_bitreversal2.S", "CommonTables/arm_common_tables.c",
@@ -56,7 +57,7 @@ def dirs(mak, var):
 
 def includes():
     inc = ["-I" + str(SIM / "stub" / "main"), "-I" + str(SIM / "main"),
-           "-I" + str(FORK / "drivers/pmr171"), "-I" + str(ROOT / "firmware/txpolicy")]
+           "-I" + str(FORK / "drivers/pmr171"), "-I" + str(ROOT / "firmware/txpolicy"), "-I" + str(ROOT / "firmware/rfpath")]
     inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
     inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
     return inc
@@ -67,7 +68,7 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")
