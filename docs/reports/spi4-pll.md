@@ -19,8 +19,32 @@ Job `spi4-pll`, brief `docs/briefs/spi4-pll.md`. Image traced: the SWD backup's 
 
 ## Done
 
-- `aeb1f04` `firmware/spipll/`: words for a tune frequency from the PMR-171 plan (our table), refused at 2400 MHz and above; `test_spipll` decodes each word set back to the LO (range edges, one inside each range, 3 refusals, gain word). New test, so it fails without the module.
+- Here `aeb1f04` `firmware/spipll/`: the six words for a tune frequency from the PMR-171 plan (our table, our integer arithmetic: exact where the stock uses float32), refused at 2400 MHz and above with nothing to send. `test_spipll` (new, so it fails without the module) decodes each word set back to the LO: every range edge and the hertz below it, ten inside, three refusals, the gain word's three bands.
+- Fork `88de17cf`, `66769036`, `9e3bb4d8` (`pmr171_pll_glue.c/.h`): SPI4 as the stock (master, one line, 8-bit, mode 0, MSB first, soft select, prescaler picked so SCK <= 3 MHz from APB2, which feeds SPI4 here), PB10 high then output, PE2/PE6 AF5 pull-down; start-up R1 0x014001 x14 at 10 ms. Hook `pmr171_pll_tune` (radio_management.c, beside the filter switch) tunes on each receive frequency change with UHSDR's tune frequency (dial + IQ offset + CW offset + RIT, as the stock adds them), never when `txrx_mode` is TX. Allow-list gains exactly PE2, PE6, PB10 (`PMR171_FULL_PLL_*`; PB10 not a `*_SEL` entry, since it goes low per word).
+- Docs `a8d2f1b`: `docs/hardware-reference.md` new section "SPI4 PLL: the receive LO", chip row, SPI4 row, expander 4 row; `docs/pin-map.md` rows 40, 49 (the panel-on-SPI4 guess dropped: SPI4's handle has one user), PB10.
+
+## The LO plan and what the fork tunes
+
+- LO = tune frequency, + 132 MHz below 64 MHz (so HF goes to a 132 MHz IF; 132 = 6 x 22 MHz, CLK1). VCO = LO x ratio. Whether the chip's output really is VCO / ratio at the mixer is inferred from the arithmetic (10 kHz LO steps come out exact only that way): medium.
+- UHSDR's tuning limits are unchanged (the Si5351 driver still sets them and is still UHSDR's `osc`); the PLL is tuned beside it, so the Si5351 and its receive state are untouched.
+- Left as stock defaults or chosen: gain setting 102 (R1 = 0x014001; the stock's default for settings `+0x1d` is not traced); R0 bit 14 = 0 (the stock's start-up value of obj `+0x23`; its other writers not traced). Range picked on the tune frequency, not the dial (the stock picks on the dial and adds the IQ offset after: differs only within 12 kHz of a range edge). Start-up: our first tune comes with UHSDR's first frequency change, not between the R1 words and the two R1/R6 pairs as the stock does.
+
+## Left out
+
+- Expander 4 (`0x0806bc70`): pins 15 and 8 go high in TX, so the whole step is left out (brief). Pins 9-12 (band code) and 7 (receive high) would be safe alone; a later job can drive those through `expander_set` once the coordinator agrees to split it.
+- The flags' sources (`0x2400dd04` bytes, the UI path that sets `0x2405e1ec[1]`) and the second tune call `0x08047080` (taken when `0x2405e1ec[1]` is set): not driven; our hook tunes on every receive change.
+- The BK4819 and transmit: untouched.
+
+## What an SWD read or photo would settle
+
+1. Photo: the SPI4 chip's marking (beside PB10, a VCO or a wideband receiver part), and where its output goes (a mixer or a quadrature divider).
+2. SWD in receive at 7.1, 145 and 435 MHz: obj `0x2405d208` (bytes `+0x20`, `+0x23`, words `+0x04`-`+0x1c`), settings `+0x1d` (gain), `0x24016f8c`, `0x2405e1ec[1]`, `0x2400dd04` bytes 0, 8, `0x14`; compare the six words with ours.
+
+## Checks (fork `9e3bb4d8`, here `aeb1f04` for the modules)
+
+- `make -C firmware check test`: 9 suites pass, `spipll: ok (0 failures)`.
+- `firmware-pmr171` rc 0, 37 warnings, layout, EEPROM, full pins (38 pins, PB10 PE2 PE6 among them), saicheck pass; negtest rc 0 and its pin check fails as it should (3 problems, PA9/PG4, PD4); boot rc 0, 4 warnings, 11 pins.
 
 ## Next
 
-Fork driver: SPI4 and PB10 set-up, start-up words, receive tune hook.
+Run `both`, panelsim and the pin-map check on the final commits; then the coordinator merges `spi4-pll` in both repositories.
