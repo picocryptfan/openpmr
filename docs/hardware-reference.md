@@ -412,6 +412,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   0-102 setting; 0x014001 at 102), R6 fixed 0x2001f6. 10 us between words; select low
   1 us before and after the 3 bytes. No read-back or lock check.
 - Start-up: R1 0x014001 fourteen times 10 ms apart, one tune, then R1 and R6 twice.
+- Our R1: `spipll_r1` of the RF panel's RFG (config id 486, 0-100, default 40, 0-48 with B) in every tune and the fourteen start-up words, never in TX (a change made in TX goes out back in receive).
 - Gates: the tune runs on receive when flag `0x24016f8c` is set (bytes 0, 8, `0x14` of
   `0x2400dd04` all nonzero, cleared on each TX state change), or on the branch that
   flag `0x2405e1ec[1]` selects (set after path switches 0 off and 4 on, `0x08072aec`).

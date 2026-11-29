@@ -177,7 +177,8 @@ static void t_echo(void)
     CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, D(0,0xD6,0xC0,0x90, 0,0x6B,0xF9,0x28)) == 1 && is_echo());
     CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(0, 1)) == 1 && is_echo());
     CHECK(send1(CAT_IF_USB, CAT_SPK_VOL, D(40)) == 1 && is_echo());
-    CHECK(k.lvl_calls == 1 && k.lvl_cmd == CAT_SPK_VOL && k.lvl == 30);
+    /* the wire byte as sent: firmware/rxpanel clamps the panel levels */
+    CHECK(k.lvl_calls == 1 && k.lvl_cmd == CAT_SPK_VOL && k.lvl == 40);
     /* no-handler commands echo too, inside and above the table */
     CHECK(send1(CAT_IF_USB, CAT_PRE, D(1)) == 1 && is_echo());
     CHECK(send1(CAT_IF_USB, 0x3A, D(1, 2, 3)) == 1 && is_echo());
@@ -493,6 +494,14 @@ static void t_pancat(void)
     CHECK(send1(CAT_IF_USB, 0x21, D(2)) == 1 && k.lvl_cmd == CAT_ATU && k.lvl == 2);
     CHECK(send1(CAT_IF_USB, 0x2C, D(1)) == 1 && k.lvl_cmd == CAT_HPOWER && k.lvl == 1);
     CHECK(send1(CAT_IF_USB, 0x0D, D(30)) == 1 && k.lvl_cmd == CAT_SPK_VOL && k.lvl == 30);
+    /* panel levels pass the wire byte through (rxpanel clamps); RIT is d0 - 60 */
+    CHECK(send1(CAT_IF_USB, 0x0E, D(200)) == 1 && k.lvl_cmd == CAT_HP_VOL && k.lvl == 200);
+    CHECK(send1(CAT_IF_USB, 0x13, D(150)) == 1 && k.lvl_cmd == CAT_RF_GAIN && k.lvl == 150);
+    CHECK(send1(CAT_IF_USB, 0x16, D(0)) == 1 && k.lvl_cmd == CAT_AGC && k.lvl == 0);
+    CHECK(send1(CAT_IF_USB, 0x17, D(7)) == 1 && k.lvl_cmd == CAT_PREAMP && k.lvl == 7);
+    CHECK(send1(CAT_IF_USB, 0x29, D(70)) == 1 && k.lvl_cmd == CAT_RIT && k.lvl == 10);
+    CHECK(send1(CAT_IF_USB, 0x29, D(200)) == 1 && k.lvl == 60);
+    CHECK(send1(CAT_IF_USB, 0x2A, D(0)) == 1 && k.lvl_cmd == CAT_XIT && k.lvl == -60);
     CHECK(k.key_calls == 1 && !k.keyed);
     /* Hamlib's set_split_vfo sends 0x07 0x1C: no reply, no key (stock remap) */
     CHECK(send1(CAT_IF_USB, CAT_PTT, D(0x1C)) == 0 && k.key_calls == 1 && !k.keyed);

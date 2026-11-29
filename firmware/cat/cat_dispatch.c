@@ -199,29 +199,33 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     }
 
     /* ---- level setters: set, then echo ------------------------------- */
-    case CAT_SPK_VOL:        if (dl) level(c, h, clampi(d[0], 0, 30));  break;
-    case CAT_HP_VOL:         if (dl) level(c, h, clampi(d[0], 0, 80));  break;
+    /* 0x0D, 0x0E, 0x11-0x17, 0x1E-0x20: the wire byte; firmware/rxpanel holds
+     * their offsets and clamps (rx-panels § CAT levels) */
+    case CAT_SPK_VOL:        if (dl) level(c, h, d[0]);  break;
+    case CAT_HP_VOL:         if (dl) level(c, h, d[0]);  break;
     case CAT_MIC_GAIN:       if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_COMPRESSION:    if (dl) level(c, h, clampi(d[0], 0, 14));  break;
     case CAT_BASS_EQ:
-    case CAT_TREBLE_EQ:      if (dl) level(c, h, clampi(d[0], 0, 40));  break;
-    case CAT_RF_GAIN:        if (dl) level(c, h, clampi(d[0], 0, 100)); break;
-    case CAT_IF_GAIN:        if (dl) level(c, h, clampi(d[0], 0, 80));  break;
-    case CAT_SQUELCH:        if (dl) level(c, h, clampi(d[0], 0, 20));  break;
-    case CAT_AGC:            if (dl) level(c, h, clampi(d[0], 0, 5));   break;
-    case CAT_PREAMP:         if (dl) level(c, h, d[0] ? 1 : 0);         break;
+    case CAT_TREBLE_EQ:      if (dl) level(c, h, d[0]);  break;
+    case CAT_RF_GAIN:        if (dl) level(c, h, d[0]); break;
+    case CAT_IF_GAIN:        if (dl) level(c, h, d[0]);  break;
+    case CAT_SQUELCH:        if (dl) level(c, h, d[0]);  break;
+    case CAT_AGC:            if (dl) level(c, h, d[0]);   break;
+    case CAT_PREAMP:         if (dl) level(c, h, d[0]);         break;
     case CAT_FILTER:         if (dl) level(c, h, clampi(d[0], 1, 85));  break;
     case CAT_NR:
     case CAT_NB:             if (dl) level(c, h, d[0] ? 1 : 0);         break;
-    case CAT_NR_THRESH:      if (dl) level(c, h, clampi(d[0], 1, 200)); break;
-    case CAT_NB_THRESH:      if (dl) level(c, h, clampi(d[0], 0, 15));  break;
-    case CAT_PEAK_THRESH:    if (dl) level(c, h, clampi(d[0], 0, 20));  break;
+    case CAT_NR_THRESH:      if (dl) level(c, h, d[0]); break;
+    case CAT_NB_THRESH:      if (dl) level(c, h, d[0]);  break;
+    case CAT_PEAK_THRESH:    if (dl) level(c, h, d[0]);  break;
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
     case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 30));  break;
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
-    case CAT_RIT:            if (dl) level(c, h, clampi(d[0], 0, 120)); break;
+    case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
+        if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
+        break;
     case CAT_XIT:            /* 0x2A: map(d0,0..120) - 60  (docs/13)        */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
         break;
