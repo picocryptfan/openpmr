@@ -37,7 +37,7 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 | PC2, PB8, PA10, PG10 | key inputs whose interrupt branch tests the demodulator mode like UHSDR's PTT/paddle handler; PA10 and PG10 share EXTI line 10, so only one can hold it | one |
 | PD4 | the main encoder's A line (keys); an input can't key or switch anything, so ours sets it up as the stock does, an input with pull-up on EXTI 4, and the pin check allows nothing else (encoder) | one |
 | PB5, PI9 | other inputs with interrupts, use not traced | guess |
-| PI1-PI3, PE2, PE6 | SPI2 (BK4819, NOR flash, touch, one more device) and SPI4 (a 24-bit-word device on PB10): the selects are traced (board-chips); SPI3 and SPI6 have no handle and no transfers, so PC10-PC12 and PG12-PG14 look unused | one |
+| PI1-PI3, PE2, PE6 | SPI2 (BK4819, NOR flash, touch, one more device) and SPI4 (the receive LO, select PB10, its only device: spi4-pll): the selects are traced (board-chips); SPI3 and SPI6 have no handle and no transfers, so PC10-PC12 and PG12-PG14 look unused | one |
 | PA8 PA15 PC7 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH15 PI0 PI8 PI9 PI10 PI11 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
 
 ## Pins with more than one setup
@@ -46,7 +46,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 
 ## What differs from OVI40
 
-64 of the 97 pins differ. The display is not on the FMC bus (no FMC pins set up): SPI4 (PE2, PE6) with PD2 backlight, PD3 reset and PG3 RS fits an SPI panel. The OVI40 band pins (PG0, PA8, PA10, PG1) are not band outputs here. Ethernet (RMII on PA1, PA2, PA7, PB11, PC1, PC4, PC5, PG13, PG14), USART1/2/3, UART4 and UART7 are new.
+64 of the 97 pins differ. The display is not on the FMC bus (no FMC pins set up), and not on SPI4 either: SPI4's handle is used only by the receive LO's word writer (spi4-pll). The OVI40 band pins (PG0, PA8, PA10, PG1) are not band outputs here. Ethernet (RMII on PA1, PA2, PA7, PB11, PC1, PC4, PC5, PG13, PG14), USART1/2/3, UART4 and UART7 are new.
 
 ## What our full image does
 
@@ -101,7 +101,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PB7 | af-pp up AF7 | 08094034 | - | USART1_RX | `__FILE__` usart.c; clock USART2 | two | differs (OVI40: I2C1_SDA_PIN) |
 | PB8 | in-irq-fall up | 0802f72e | - | key input (PTT, dit or dah candidate) | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: BUTTON_G2) |
 | PB9 | out-pp up | 0806cb80 | 0806cf78 0806cf82 | green LED; OVI40 GREEN_LED | OVI40 GREEN_LED; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
-| PB10 | out-pp up | 0802f704 | 0806b7a2 0806b7c6 | chip select (active low) of the SPI4 device that takes 24-bit words (board-chips) | cleared before and set after each 3-byte SPI4 transmit | two | differs (OVI40: I2C2_SCL_PIN) |
+| PB10 | out-pp up | 0802f704 | 0806b7a2 0806b7c6 | chip select (active low) of the receive LO on SPI4, 24-bit words (board-chips, spi4-pll; driven by our firmware) | cleared before and set after each 3-byte SPI4 transmit | two | differs (OVI40: I2C2_SCL_PIN) |
 | PB11 | af-pp AF11 | 0806581c | - | Ethernet RMII TX_EN | AF11 with the other RMII pins, one setup function | one | differs (OVI40: I2C2_SDA_PIN) |
 | PB12 | out-pp down; out-pp up | 0802f6e4 0806cb8e | 0806cfa4 0806cfae | red LED, lit on TX; OVI40 RED_LED | OVI40 RED_LED; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
 | PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first | two | differs (OVI40: LCD_SCK) |
