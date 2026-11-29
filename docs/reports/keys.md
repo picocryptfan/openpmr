@@ -1,7 +1,6 @@
 # keys: report
 
-Second job (the first stopped at its call 13 by the owner's pause). Stock image traced:
-the SWD dump from `0x20000`, linked at `0x08020000`, with `ana.py` through a wrapper.
+Second job (the first was paused); stock traced in the SWD dump. Mic keys (ADC 7, 10): hardware-reference.
 
 ## Commits
 
@@ -20,8 +19,6 @@ the SWD dump from `0x20000`, linked at `0x08020000`, with `ana.py` through a wra
 - Direct keys (sure): PC8 code 16, PB2 code 3 (input, pull-up), PG9 code 10, low =
   pressed, read in the same scan. PG9's release also toggles a flag (purpose unknown).
   Codes are bits of a 32-bit map; PG9 and PE4-PB4 share code 10.
-- Mic keys (likely): ADC channels 7 and 10 read with thresholds (`0x0806db50`) add codes
-  through a small table; not wired here.
 - Press handling (sure for the counts; the tick unit is a guess, 1 ms): key task
   `0x08051ba4` follows one key (the lowest code). Still down at 200 ticks counts as a
   press; release before 1500 = short; 1500 = long, fired while held. The tick counter is
