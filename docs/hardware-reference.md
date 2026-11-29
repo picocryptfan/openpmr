@@ -57,7 +57,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   exists in the stock firmware; physical population on this specific unit not verified.
 - **DMR voice:** no dedicated vocoder chip identified on the main board. Reportedly
   available as a separate add-on module (purchased alongside the radio); which UART it
-  uses is not yet identified.
+  uses is not yet identified. The stock image drives no DMR baseband chip on any bus
+  (dmr-trace). It detects the module on PI9 (an input, apps-trace); the DMR stack drives
+  PB9 and PB12 as a complementary pair (audio routing is a guess) and PG6, PG7 and PC7
+  (LEDs or PTT, a guess), and reads PG10. USART1 carries the DMR stack's replies and debug
+  text as well as the Bluetooth module's traffic (polled).
 - **Display** (stock, board-io): an ST7789V panel on SPI2, 320x240 landscape, RGB565.
   The stock image keeps UHSDR's display table (seven entries, parallel ones included) but
   starts only the `ST7789V SPI` entry; it does not probe the others. Device code 0x7789 is
@@ -103,7 +107,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
   8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12). Lines 2, 8 and 10 are the PTT and paddle
   candidates (board-chips); PD4's is the encoder (below); PB5's resets a timer counter and
-  sends a command (a GPS pulse is a guess).
+  sends a command: it restarts the frequency-hopping pattern (dmr-trace; a GPS
+  one-pulse-per-second input is a guess). TIM4 is the hop timer, its update rate the hop
+  count per second (1-1000); TIM3 is the system tick.
 - **Encoder** (stock, job keys): A on PD4 (EXTI 4, both edges), B on PD5, no timer. At
   each A edge the handler `0x0805ea84` compares the two: equal counts +1, different -1,
   into a 16-bit count (likely). Which way is clockwise, counts per detent and its push
@@ -483,7 +489,8 @@ receive filter until it is set. A unit sold as a PMR-171 is most likely index 6.
 - Pin map: `docs/pin-map.md`, from the stock image (97 pins, 43 with two anchors). The
   TX-side pins wait on a read-only SWD check. Our UHSDR build links for this board
   (`-DPMR171_BOARD`) but has no board support yet.
-- DMR voice path (vocoder) not located — may be an external module.
+- DMR voice path (vocoder) not located: no baseband chip on any bus the stock drives, so
+  likely the add-on module (dmr-trace).
 - GPS/compass: driver code exists upstream in the stock firmware; physical presence on
   this unit unconfirmed.
 - Ethernet/LwIP integration, Bluetooth AT-command glue: not yet reconstructed as open
