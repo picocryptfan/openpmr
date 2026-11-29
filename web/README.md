@@ -1,0 +1,46 @@
+# The web app
+
+One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). There is no build step and it loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
+
+## Open it from disk
+1. Get the `web` folder onto your computer: the five files `index.html`, `app.js`, `link.js`, `oproto.js` and `demo.js`, kept together.
+2. Open `index.html` in desktop Chrome or Edge (version 89 or later) or desktop Firefox (151 or later): drag it into a window, or use File › Open File. The address bar shows `file:///` and the path.
+3. Click **Try the demo** to run it against the demo radio, or **Connect radio** to pick the radio's serial port.
+
+Tested in headless Chromium on Linux (`tools/web-smoke.js`). Edge and Firefox should work the same way but haven't been tried yet.
+
+## The demo radio
+The demo radio lives in the page (`demo.js`) and answers the way the protocol says the radio will, with made-up signals: a CW carrier, a voice signal and a few FT8-like tones every 25 kHz, new tones every 15 seconds. Nothing goes on the air.
+
+1. Click **Try the demo**. The page starts listen-only: you can watch, but not tune or transmit.
+2. Click **Ask for control** (or press **C**). A box labelled as the demo radio's screen asks whether to allow the page. On a real radio that question shows on the radio itself, for the person at the radio to answer.
+3. Click **Allow**. Now tune with the arrow keys or the + and − buttons, click the spectrum to tune there, and change the mode, filter and power.
+4. Hold **Hold to transmit** or the space bar. The demo shows 5.0 W forward power while keyed. Let go, switch tabs or click **Take control back** on the demo's screen, and transmit stops.
+
+The demo refuses to transmit outside 1.8 to 54 MHz, 144 to 148 MHz and 420 to 450 MHz. Those ranges are made up for the demo; the real radio's limits come from its filters and PA.
+
+## Keys
+| key | does |
+|---|---|
+| Space, held | transmit while held |
+| ↑ ↓ | tune one step up or down |
+| ← → | smaller or larger step |
+| M, F | next mode, next filter width |
+| G | type a frequency (7.074 is MHz, 7074 is kHz) |
+| C | ask for control |
+| Esc | stop transmitting |
+
+## What needs our firmware on the radio
+**Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
+
+## Where it doesn't run yet
+Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial. The page says so and still offers the demo. Those browsers will reach the radio through the LAN page, served by the radio itself, which is planned and not built yet. See [docs/link-plan.md](../docs/link-plan.md) for the plan per platform.
+
+## Safety
+- The page lowers RTS the moment the port opens and never raises it, so opening the port can't key the radio. Only PTT frames key it.
+- While you hold transmit, the page repeats PTT every 250 ms from a background worker. If the repeats stop (a crashed tab, a pulled cable, a phone out of range), the radio unkeys within a second.
+- Every key-up still passes the radio's own TX check. The page can't remove any of it.
+
+## Tests
+- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json`, and a whole session against the demo radio.
+- `timeout 120 node tools/web-smoke.js OUTDIR`: opens the page in headless Chromium, runs the demo through it and saves screenshots in OUTDIR.

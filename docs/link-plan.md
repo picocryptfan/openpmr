@@ -27,6 +27,7 @@ Written 29 Nov 2026 (coverage-design), from [x6200-research](reports/x6200-resea
 - iOS over USB or Bluetooth needs a native app of ours; the LAN page covers it until then.
 
 ## The `file://` Web Serial test (for the owner: desktop Chrome, about 2 minutes, no radio needed)
+The web app itself opens the same way: [web/README.md](../web/README.md). If its Connect radio button opens a port chooser, this test has passed too.
 1. Open a text editor, paste the 11 lines below, and save as `serial-test.html` on the desktop.
 2. Drag the file into a desktop Chrome window. The address bar shows `file:///` and the path.
 3. Read the two lines the page prints, then click "Pick a port".

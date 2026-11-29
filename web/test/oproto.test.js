@@ -1,0 +1,93 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const O = require('../oproto.js');
+
+const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../firmware/oproto/vectors.json'), 'utf8')).vectors;
+const BYTE_FIELDS = new Set(['points', 'samples']);
+const norm = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v instanceof Uint8Array ? O.toHex(v) : v]));
+
+test('the CRC is CCITT-FALSE', () => {
+  assert.equal(O.crc16(new TextEncoder().encode('123456789')), 0x29B1);
+});
+
+test('every good vector both ways', () => {
+  const ok = VECTORS.filter(v => v.expect === 'ok');
+  assert.equal(ok.length, 30);
+  for (const v of ok) {
+    const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
+    assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
+    const got = new O.Decoder().feed(O.fromHex(v.frame));
+    assert.equal(got.length, 1, v.name);
+    assert.deepEqual([got[0].type, got[0].seq], [v.type, v.seq], v.name);
+    assert.deepEqual(norm(O.decodePayload(got[0].type, got[0].payload)), v.fields, v.name);
+  }
+});
+
+test('every bad vector is refused', () => {
+  const bad = VECTORS.filter(v => v.expect !== 'ok');
+  assert.deepEqual(new Set(bad.map(v => v.expect)), new Set(['bad_crc', 'too_long', 'truncated', 'stock_cat']));
+  for (const v of bad) {
+    const d = new O.Decoder();
+    assert.deepEqual(d.feed(O.fromHex(v.frame)), [], v.name);
+    if (v.expect === 'bad_crc') assert.equal(d.badCrc, 1);
+    if (v.expect === 'too_long') assert.equal(d.badLen, 1);
+  }
+});
+
+test('the decoder finds a good frame behind garbage, byte by byte, and drops an idle partial', () => {
+  const a = O.encode(O.T.PING, 1, { token: 5 }), b = O.encode(O.T.PING, 2, { token: 6 });
+  const junk = Array.from({ length: 64 }, (_, i) => (i * 37 + 0xC3) & 0xFF);
+  const d = new O.Decoder();
+  const got = [];
+  for (const x of [...junk, ...a, ...a.slice(0, 5), ...b]) got.push(...d.feed([x]));
+  assert.deepEqual(got.map(g => g.seq), [1, 2]);
+  const e = new O.Decoder();
+  assert.deepEqual(e.feed(a.slice(0, 7), 0), []);
+  assert.equal(e.feed(a.slice(7), 600).length, 0);
+  assert.equal(e.idleDrops, 1);
+});
+
+test('payload errors carry the radio error codes', () => {
+  const code = (t, p) => { try { O.decodePayload(t, Uint8Array.from(p)); } catch (e) { return e.code; } return 0; };
+  assert.equal(code(0x7F, []), O.Err.UNKNOWN_TYPE);
+  assert.equal(code(O.T.PING, [1, 2]), O.Err.BAD_LENGTH);
+  assert.equal(code(O.T.STATE_SET, [0x20]), O.Err.BAD_VALUE);
+  assert.equal(code(O.T.STATE_SET, [0x04, 9]), O.Err.BAD_VALUE);
+  assert.equal(code(O.T.HELLO, [1, 0, 32, 0, 0]), O.Err.BAD_VALUE);
+  assert.equal(code(O.T.PTT, [2]), O.Err.BAD_VALUE);
+  assert.throws(() => O.encodePayload(O.T.HELLO, { name: 'x'.repeat(33) }), e => e.code === O.Err.BAD_VALUE);
+});
+
+test('reducing points keeps the largest of each run', () => {
+  const src = new Uint8Array(512);
+  src[301] = 200;
+  for (const n of [32, 100, 128, 256, 512]) {
+    const r = O.reducePoints(src, n);
+    assert.equal(r.length, n);
+    assert.equal(Math.max(...r), 200, String(n));
+  }
+  assert.throws(() => O.reducePoints(src, 31));
+  assert.deepEqual(O.streamClamp(O.Link.BT, O.Stream.SPECTRUM, 30, 512), [14, 512]);
+  assert.deepEqual(O.streamClamp(O.Link.USB, O.Stream.SPECTRUM, 40, 9), [30, 32]);
+});
+
+test('the keep-alive repeats every 250 ms while held and stops on release', () => {
+  const sent = [];
+  const k = new O.PttKeepAlive(on => sent.push(on));
+  assert.equal(k.tick(0), false);
+  k.press(1000);
+  for (let t = 1000; t <= 2000; t += 50) k.tick(t);
+  assert.deepEqual(sent, [1, 1, 1, 1, 1]);
+  assert.equal(k.press(2010), false);
+  k.release();
+  assert.deepEqual(sent.slice(-1), [0]);
+  for (let t = 2050; t <= 3000; t += 50) k.tick(t);
+  assert.equal(sent.length, 6);
+  assert.equal(k.release(), false);
+  k.press(4000); k.drop();
+  assert.equal(k.tick(4300), false);
+  assert.equal(k.release(), false);
+});

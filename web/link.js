@@ -1,0 +1,198 @@
+/* The link to the radio: a session over any transport (Web Serial here, the demo radio in demo.js).
+ * A transport has open(), write(bytes), close(), and calls onData(bytes) and onClose(why). */
+(function (root) {
+  'use strict';
+  const O = root.Oproto || require('./oproto.js');
+  const T = O.T;
+  const clockNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  class Emitter {
+    constructor() { this.handlers = {}; }
+    on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+    emit(ev, arg) { for (const fn of this.handlers[ev] || []) fn(arg); }
+  }
+
+  class Session extends Emitter {
+    constructor(transport, opts) {
+      super();
+      opts = opts || {};
+      this.t = transport;
+      this.name = opts.name || 'web app';
+      this.now = opts.now || clockNow;
+      this.replyMs = opts.replyMs || 1000;
+      this.dec = new O.Decoder();
+      this.seq = 0;
+      this.pending = null;
+      this.queue = Promise.resolve();
+      this.connected = false;
+      this.radio = null;
+      this.access = O.Access.LISTEN;
+      this.state = null;
+      this.ptt = { on: 0, reason: 0, txcheck: 0 };
+      this.lastFrame = null;
+      this.gaps = 0;
+      this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
+    }
+
+    async open() {
+      this.t.onData = b => this.feed(b);
+      this.t.onClose = why => this.lost(why);
+      await this.t.open();
+      this.connected = true;
+      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      if (ack.major !== O.VERSION.major) {
+        const which = ack.major > O.VERSION.major ? 'this page' : "the radio's firmware";
+        await this.close();
+        throw new Error('The radio speaks protocol ' + ack.major + '.' + ack.minor + ' and this page speaks '
+          + O.VERSION.major + '.' + O.VERSION.minor + '. Update ' + which + '.');
+      }
+      this.radio = ack;
+      this.access = ack.access;
+      this.emit('access', { access: ack.access, reason: 0 });
+      return ack;
+    }
+
+    has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
+    send(type, fields) {
+      if (!this.connected) return -1;
+      const seq = this.nextSeq();
+      this.t.write(O.encode(type, seq, fields));
+      return seq;
+    }
+
+    // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
+    request(type, fields, replies) {
+      const run = () => new Promise((resolve, reject) => {
+        if (!this.connected) { reject(new Error('Not connected.')); return; }
+        const seq = this.nextSeq();
+        const timer = setTimeout(() => {
+          this.pending = null;
+          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.'));
+        }, this.replyMs);
+        this.pending = { seq, type, replies, resolve, reject, timer };
+        this.t.write(O.encode(type, seq, fields));
+      });
+      const p = this.queue.then(run, run);
+      this.queue = p.catch(() => {});
+      return p;
+    }
+    settle(ok, value) {
+      const p = this.pending;
+      this.pending = null;
+      clearTimeout(p.timer);
+      if (ok) p.resolve(value); else p.reject(value);
+    }
+
+    feed(bytes) {
+      for (const fr of this.dec.feed(bytes, this.now())) {
+        let f;
+        try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        const p = this.pending;
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
+          const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
+          e.detail = f.detail;
+          this.settle(false, e);
+          continue;
+        }
+        this.dispatch(fr, f);
+      }
+    }
+
+    dispatch(fr, f) {
+      switch (fr.type) {
+        case T.STATE: this.state = f; this.emit('state', f); break;
+        case T.METERS: this.emit('meters', f); break;
+        case T.SPECTRUM:
+          if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
+          this.lastFrame = f.frame;
+          this.emit('spectrum', f);
+          break;
+        case T.ACCESS:
+          this.access = f.access;
+          if (f.access !== O.Access.CONTROL) this.keep.drop();
+          this.emit('access', f);
+          break;
+        case T.PTT_STATE:
+          this.ptt = f;
+          if (!f.on) this.keep.drop();
+          this.emit('ptt', f);
+          break;
+        case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
+        case T.TEXT: this.emit('text', f); break;
+        case T.ERROR: this.emit('error', f); break;
+        default: break;
+      }
+    }
+
+    getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
+    setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
+    subscribe(stream, rate, points) {
+      if (stream === O.Stream.SPECTRUM) this.lastFrame = null;
+      return this.request(T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
+    }
+    askControl() { return this.send(T.CONTROL, { want: 1 }); }
+    giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
+    pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
+    pttOff() { return this.keep.release(); }
+    pttTick() { return this.keep.tick(this.now()); }
+
+    async close() {
+      if (!this.connected) return;
+      this.keep.release();
+      this.send(T.BYE, {});
+      this.connected = false;
+      if (this.pending) this.settle(false, new Error('Closed.'));
+      try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
+    }
+    lost(why) {
+      if (!this.connected) return;
+      this.connected = false;
+      this.keep.drop();
+      if (this.pending) this.settle(false, new Error('The link dropped.'));
+      this.emit('close', { why: why || 'lost' });
+    }
+  }
+
+  // Web Serial: USB (CDC-ACM) or Bluetooth SPP. Line signals per the RTS rule (docs/protocol.md §6.5):
+  // opening raises DTR and RTS, so RTS goes low at once and stays low; frames key, RTS never does.
+  class SerialTransport {
+    static supported() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
+    static async pick() { return new SerialTransport(await navigator.serial.requestPort()); }
+    constructor(port, baudRate) { this.port = port; this.baudRate = baudRate || 115200; this.label = 'USB or Bluetooth serial'; }
+    async open() {
+      await this.port.open({ baudRate: this.baudRate });
+      await this.port.setSignals({ dataTerminalReady: true, requestToSend: false });
+      this.closing = false;
+      this.writer = this.port.writable.getWriter();
+      this.reading = this.readLoop();
+    }
+    async readLoop() {
+      this.reader = this.port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          if (value && this.onData) this.onData(value);
+        }
+      } catch (e) { /* unplugged or out of range */ }
+      try { this.reader.releaseLock(); } catch (e) { /* already released */ }
+      if (!this.closing && this.onClose) this.onClose('lost');
+    }
+    write(bytes) { return this.writer.write(bytes).catch(() => { if (!this.closing && this.onClose) this.onClose('lost'); }); }
+    async close() {
+      this.closing = true;
+      try { await this.writer.ready; this.writer.releaseLock(); } catch (e) { /* port gone */ }
+      try { await this.reader.cancel(); } catch (e) { /* port gone */ }
+      await this.reading;
+      try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
+      try { await this.port.close(); } catch (e) { /* port gone */ }
+    }
+  }
+
+  const api = { Emitter, Session, SerialTransport };
+  root.OprotoLink = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
