@@ -92,6 +92,7 @@ void Codec_MuteDAC(bool state) { }
 void Codec_PrepareTx(uint8_t current_txrx_mode) { }
 bool Codec_ReadyForIrqCall(void) { bool r; memset(&r, 0, sizeof r); return r; }
 void Codec_RestartI2S(void) { }
+void Codec_RestartI2S_Retry(void) { }
 void Codec_SwitchMicTxRxMode(uint8_t mode) { }
 void Codec_SwitchTxRxMode(uint8_t txrx_mode) { }
 void Codec_TxSidetoneSetgain(uint8_t mode) { }
