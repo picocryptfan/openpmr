@@ -131,6 +131,8 @@ SWR trip timing, trims and the TX timer (protect-trace-3):
 - Per-band SWR trims: ids 45-55 and 496-498 (14 bands), default 100, range 0-200; the reading is scaled by value/100. Per-band forward power trims: ids 499-509 and 527-531 (16 bands), default 40, range 0-200; forward watts are scaled by 1 + (value - 100)/100 (high for the ids, defaults and ranges; which band each id is, medium). No menu or calibration screen that sets them was found (not searched in full).
 - TX timer: when it unkeys, it also clears the flag the keying path sets on key-up; whether a PTT still held keys the radio again was not settled. No warning before the unkey was found (medium).
 
+With the PTT held, the TX timer still ends the transmission: it clears the TX request and sets an unkey request, and the keying routine's next pass returns the radio to receive. That routine keys only on the request, which the held PTT does not set again, so the radio stays in receive (high for the routine; which press sets the request again, medium). The timer does not count while the first byte of the trim block is non-zero. Whether the stock shows a warning after the unkey is not known (low). The per-band SWR trims (ids 45-55, 496-498) and forward trims (ids 499-509, 527-531) likely follow the stock's band index: index 0, 160 m to 10 m, 6 m, then 74-118, 118-230 and (forward only) 400-520 MHz (low-medium); the screen that sets them was not found.
+
 Not in the manual but in the strings: see Gaps and the report.
 
 Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's receive chain is UHSDR's, with its own panels on top.
