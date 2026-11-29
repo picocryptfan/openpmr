@@ -177,7 +177,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
 void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
-const char *Pmr171TxProtect_Tick(void) { return NULL; }
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 
 /* of AudioDriver_SetProcessingChain only the lines the UI reads back: the filter path
  * picked for the mode, and its descriptor */
