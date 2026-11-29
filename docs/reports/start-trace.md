@@ -1,5 +1,7 @@
 # start-trace: start state, the 0x55-0x64 save, MESSAGE, RADIO's bus, 0x44's fields
 
+Corrected 29 Nov 2026 by jt-recheck: the app list's selection switch is the tbb at `0x080592c4`, cases 0-11 in icon order; case 5 (MESSAGE) goes straight to the common exit, as radio-trace found.
+
 Brief: `docs/briefs/start-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's analysis folder; UHSDR read in the fork, unchanged. No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` = `0x2405d3a0`.
 
 ## Commits

@@ -1,5 +1,7 @@
 # gps-trace: the GPS module, the compass and the clock, as the stock drives them
 
+Corrected 29 Nov 2026 by jt-recheck: GPS_TRANS is SET row 0x13 (19) only; row 0x12 (18) is DBM_EN (`ts+0x259`).
+
 Brief `docs/briefs/gps-trace.md`. Stock app from the SWD backup (`tools/stock-ana.sh`). No code changed, nothing built. `S` = the settings block as in earlier reports.
 
 ## Commits
