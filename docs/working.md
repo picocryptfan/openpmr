@@ -1,0 +1,31 @@
+# Working on the repositories
+
+The detail behind `CLAUDE.md`'s repository, agent, merge and build rules: read it when a task needs it.
+
+## Repositories
+
+Both are private on GitHub (the user, 27 Nov 2026: "create the git repos. but private").
+
+- `picocryptfan/pmr171-open-source`, default branch `master`: docs, the portable `firmware/` modules, the host library `pmr171/`, tools.
+- `picocryptfan/pmr171-uhsdr`, checked out at `uhsdr/` and gitignored here: the UHSDR fork, default branch `pmr171`, from upstream `active-devel` `dcbebe5f` (2.12.2, the stock firmware's base). Its remote `upstream` (df8oe/UHSDR) is for fetching only.
+
+## A job's worktrees
+
+Each job gets its own worktree and a branch named after it, in the fork too when it changes the fork:
+
+- `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
+- `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
+- In each, `git config user.name trashphyer` and `git config user.email trashphyer@pm.me`.
+- Copy `build/uhsdr/fw-i40h7.elf` and `fw-i40h7-pmr171.elf` into the worktree's `build/uhsdr/`: the checks compare against them.
+
+Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their branches are merged, never with `git worktree remove` by hand. Run it on both repositories with `STATUS.md` as a keep file, so a job that is running or paused keeps its worktrees even when its fork worktree has no commits yet.
+
+## Merges
+
+The coordinator merges job branches with merge commits (CORE §3.4), into `pmr171` in the fork and `master` here, runs the merge checks once on the result, pushes the fork first, then `master`, and checks the authors after (`git log --format='%an %ae'`).
+
+## Builds and tests
+
+- `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-negtest|firmware-pmr171-boot]`: summary only, logs in `build/`.
+- `make -C firmware check test`; `python -m pytest -q` in `pmr171/`; `~/Work/.venv/bin/python -I tools/panelsim/check.py`; `tools/pinmap/check.py`.
+- One heavy build at a time: the machine is shared. `tools/build-uhsdr.sh` waits for load, memory and our other builds, then builds at low priority; any other heavy job checks the same first.
