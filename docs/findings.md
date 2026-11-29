@@ -67,3 +67,5 @@ One line per job, each pointing to its report; read the line a task needs. Moved
 - Receive settings built (`docs/reports/rx-config.md`): RF gain on the SPI4 gain word, A/B and HVOL saved (ids 486-488); A/B moves no expander pin until a device run shows what pins 15 and 8 do.
 - CW settings and CW CAT built (`docs/reports/cw-cat.md`): the CW panel on UHSDR's keyer and decoder, the CW CAT clamps and order, the calibration commands RAM only and clamped.
 - Packet modem built (`docs/reports/aprs-modem.md`): our own Bell 202 and 103 modem, AX.25, KISS and APRS in `firmware/packet`, 500 of 500 frames clean, 6.7 KB of code; the glue taps UHSDR's 48 kHz FM audio.
+- Spectrum over CAT built (`docs/reports/cat-spectrum.md`): 0x39 answers with the stock's frame (520 bytes on USB, 84 on Bluetooth), 0x44 the channel summary; the byte scale is a guess to check against PanCAT.
+- Scan and memories built (`docs/reports/scan-memories.md`): a scan engine (memory, band, priority, resume rules) in `firmware/scan`, MEM to the channel record, the web app's Memories view with CSV; MEM lacks DCS, a second tone, power, TX off and DMR fields.
