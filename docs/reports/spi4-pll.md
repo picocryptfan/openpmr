@@ -42,9 +42,9 @@ Job `spi4-pll`, brief `docs/briefs/spi4-pll.md`. Image traced: the SWD backup's 
 
 ## Checks (fork `9e3bb4d8`, here `aeb1f04` for the modules)
 
-- `make -C firmware check test`: 9 suites pass, `spipll: ok (0 failures)`.
+- `make -C firmware check test`: exit 0, 9 suites pass, `spipll: ok (0 failures)`. `both`: bootloader rc 0, 5 warnings; firmware rc 0, 40 warnings. panelsim 5/5 scenes, 0 new warnings; `tools/pinmap/check.py` 84/85 (pass).
 - `firmware-pmr171` rc 0, 37 warnings, layout, EEPROM, full pins (38 pins, PB10 PE2 PE6 among them), saicheck pass; negtest rc 0 and its pin check fails as it should (3 problems, PA9/PG4, PD4); boot rc 0, 4 warnings, 11 pins.
 
 ## Next
 
-Run `both`, panelsim and the pin-map check on the final commits; then the coordinator merges `spi4-pll` in both repositories.
+Coordinator: merge `spi4-pll` here (`master`) and in the fork (`pmr171`). Then, with the owner's OK and device hours, the SWD read above; a later job may drive expander 4 pins 7 and 9-12.
