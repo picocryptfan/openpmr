@@ -43,6 +43,7 @@ Dialog array `0x080ecea4` (9 widgets, all text), created at `0x08093244` with ca
 ## Commits and checks
 
 - `d0f9c18` FM_SET; `8a0405b` § 3 cells; the next report commit: A-CALL, VSWR scan, HAM_AERA, checks. § 3 cells: SPLIT long (2 rows), A-CALL (3), VSWR scan (1). Gap 3 is not settled and is unchanged.
+- Checks on `bc2e725`: `make -C firmware check test` exit 0, every suite passing, 0 failures; si5351 and flash store skipped (no `uhsdr/` in this worktree), as on the base.
 
 ## What a device run would confirm
 
