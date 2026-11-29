@@ -38,6 +38,6 @@ Job of 29 Nov 2026, branch `protect-trace`, docs only. Read with `tools/stock-an
 Where `swrm+0x3d` is cleared and how it reaches `ts+0x5d`; the SWR result rate; the call passing bit 2 to `0x0804ac30`; `0x08072c02`; byte `0x24017014+0` in the timer; the per-band trims' ids.
 
 ## Commits and checks
-- Pending.
+- `6e08779`: this report and `docs/stock-firmware.md` § 3 (VSWR-THRESHOLD and TOT-TIMER cells, a TX protection row). Checks on `6e08779`: `make -s -C firmware check test` exit 0, every suite ok (0 failed); si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. 30 of 34 calls. No device, no build, no fork.
 
 Next: none for this job; a short trace job could settle the not-found list (about 15 calls).
