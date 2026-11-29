@@ -17,6 +17,10 @@ Job `spi4-pll`, brief `docs/briefs/spi4-pll.md`. Image traced: the SWD backup's 
 - Flags: `0x24016f8c` = 1 when bytes 0, 8 and `0x14` of `0x2400dd04` are all nonzero, cleared on each TX state change (`0x08047040`-`0x0804705e`); what sets those bytes is not traced. `0x2405e1ec[1]` = 1 in `0x08072aec` (after path switches `0x0806d418(0, 0)` and `(4, 1)`), 0 in `0x080462cc` (the reverse); both reached from `0x080462a0`, under the UI routine `0x0803a790`. Medium.
 - Part: unknown. Fractional-N, 88 MHz comparison, 12-bit modulus plus a 12-bit second fraction, VCO about 1.3-5.3 GHz, a one-hot output path field, a gain register. Not Si4112/Si4133 (integer-N, no fraction registers), not ADF41xx (2-3 control bits), not LMX257x/LMX259x (address in the top byte), not ADF435x/MAX287x (32-bit words). Low.
 
+## Done
+
+- `aeb1f04` `firmware/spipll/`: words for a tune frequency from the PMR-171 plan (our table), refused at 2400 MHz and above; `test_spipll` decodes each word set back to the LO (range edges, one inside each range, 3 refusals, gain word). New test, so it fails without the module.
+
 ## Next
 
-Write `firmware/spipll/`, then the fork driver.
+Fork driver: SPI4 and PB10 set-up, start-up words, receive tune hook.
