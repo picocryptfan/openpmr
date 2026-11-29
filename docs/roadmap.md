@@ -8,6 +8,7 @@ Goals, in the owner's words (27 Nov 2026):
 - Of the stock firmware: "we will emulate the functionality, and make heavy improvements"; its encryption and frequency hopping "are features we will keep and improve on."
 - "an android app and a linux app so you can use all the radios features over bt, usb, or networking on a bigger screen, touch on non touch device."
 - "freedv, js8call and ft8 full functionality, aprs, and free data."
+- Done (29 Nov 2026): "This project will be 100% successful when all the ham radio protocols, features, and needs are fulfilled by this radio and a phone or laptop, without the need of any other software." The list it is measured against: `docs/coverage.md`.
 
 Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX always stays inside what the filters and PA cover, and that bound is never a setting. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT; 0.7 brings them onto the radio and into our apps.
 
