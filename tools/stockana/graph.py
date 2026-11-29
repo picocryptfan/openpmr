@@ -3,6 +3,8 @@
 #                                 an I2C peripheral or GPIOH (the soft I2C bus on PH7/PH8: expanders, Si5351, FM
 #                                 chip, serial EEPROM); and, for each --fn address, whether its function is in it.
 #   path ROOT TARGET...           the shortest call path from ROOT to each TARGET (BFS over the cached graph).
+#   cases ADDR...                 each TBB/TBH switch at ADDR in table order (case n: target), with the cmp bound
+#                                 before it. Read case and row numbers from this, never from ana.py's jt (sorted).
 #   listing OUT                   a linear Thumb disassembly of the app to OUT, pc-relative loads annotated with the
 #                                 word loaded. OUT must lie outside every repository: never commit or quote it.
 # The cache is ana.py's work/fw_cache.pkl, which this project's own tools build in $STOCK_ANA_DIR.
@@ -66,5 +68,28 @@ elif cmd == 'listing':
                     s += f' ; ={struct.unpack_from("<I", img, a)[0]:#010x}'
             out.write(s + '\n')
     print('listing written:', args[0])
+elif cmd == 'cases':
+    # ana.py's jt sorts a switch's targets by address and drops repeats, so a case number read from it is wrong.
+    img = open(img_path, 'rb').read()
+    for a in (int(x, 0) for x in args):
+        o = a - base
+        h1, h2 = struct.unpack_from('<HH', img, o)
+        if h1 != 0xe8df or h2 & 0xffe0 != 0xf000:
+            print(f'{a:#010x}: not a tbb/tbh [pc, rm]'); continue
+        is_h, rm, tbl, bound = bool(h2 & 0x10), h2 & 0xf, a + 4, None
+        for back in range(2, 14, 2):                 # cmp rm, #imm8 (16-bit form) a few halfwords before
+            w = struct.unpack_from('<H', img, o - back)[0]
+            if rm < 8 and w & 0xff00 == 0x2800 | rm << 8:
+                bound = w & 0xff; break
+        out, va, end = [], tbl, tbl + (0x400 if is_h else 0x200)
+        while va < end and (bound is None or len(out) <= bound):
+            e = struct.unpack_from('<H', img, va - base)[0] if is_h else img[va - base]
+            t = tbl + 2 * e
+            if not base <= t < base + len(img): break
+            out.append(t); end = min(end, min(out)); va += 2 if is_h else 1
+        b = f'cmp #{bound}: cases 0-{bound}, higher ones take the default' if bound is not None else 'no 16-bit cmp found'
+        print(f'{a:#010x}: {"tbh" if is_h else "tbb"} r{rm}, {b}, {len(out)} entries in table order')
+        for i, t in enumerate(out):
+            print(f'  case {i}: {t:#010x}')
 else:
-    sys.exit('graph.py: reach, path or listing')
+    sys.exit('graph.py: reach, path, listing or cases')

@@ -8,7 +8,8 @@
 # every repository: never commit or quote them. The first run builds the cache (about 25 s for the app). One job
 # at a time per folder: a second job sets its own STOCK_ANA_DIR.
 # Call-graph queries (tools/stockana/graph.py, its header says more): `stock-ana.sh reach ROOT... [--fn ADDR...]`,
-# `stock-ana.sh path ROOT TARGET...`, `stock-ana.sh listing OUT` (OUT outside every repository).
+# `stock-ana.sh path ROOT TARGET...`, `stock-ana.sh listing OUT` (OUT outside every repository), `stock-ana.sh cases
+# ADDR...` (a switch in table order: read case and row numbers from it, never from jt, which sorts the targets).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 part=${STOCK_ANA_PART:-app}
@@ -27,7 +28,7 @@ fi
 cd "$D"
 tools="$HOME/Work/pmr171-re/tools"
 case "${1:-}" in
-  reach|path|listing)
+  reach|path|listing|cases)
     [ -s work/fw_cache.pkl ] || "$here/stock-ana.sh" "func $base" >/dev/null
     exec "$HOME/Work/.venv/bin/python" -I "$here/stockana/graph.py" "$tools" "$D/work/fw_cache.pkl" "$img" "$base" "$@" ;;
 esac
