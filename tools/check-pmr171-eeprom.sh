@@ -67,5 +67,48 @@ PY
 )
 [ -z "$missing" ] || bad "soft I2C refusal not in the image: $missing"
 
-[ $fail -eq 0 ] && echo "eeprom ok: guard table in place, none of $(echo $WRITERS | wc -w) EEPROM writers in the symbols or debug info, soft I2C refusal in place"
+# 4. the calibration import's read path: every function reachable by direct calls
+# from Pmr171EepromCal_Import must include the EEPROM read and none of the writers
+# or softi2c_write (the bus's only write call). Indirect calls are the bus's pin
+# hooks; they are counted, not followed.
+walk=$(python3 -I - "$elf" "$NM" "$OBJDUMP" softi2c_write $WRITERS <<'PY'
+import re, subprocess, sys
+elf, nm, od, forbidden = sys.argv[1], sys.argv[2], sys.argv[3], set(sys.argv[4:])
+syms = {}
+for l in subprocess.run([nm, "-S", "--defined-only", elf], capture_output=True, text=True).stdout.splitlines():
+    p = l.split()
+    if len(p) == 4 and p[2] in "tTwW":
+        syms[int(p[0], 16) & ~1] = (int(p[1], 16), p[3].split(".")[0])
+names = {n: a for a, (s, n) in syms.items()}
+if "Pmr171EepromCal_Import" not in names:
+    print("FAIL no Pmr171EepromCal_Import"); sys.exit()
+todo, seen, ind = [names["Pmr171EepromCal_Import"]], set(), 0
+while todo and len(seen) < 400:
+    a = todo.pop()
+    if a in seen or a not in syms:
+        continue
+    seen.add(a)
+    out = subprocess.run([od, "-d", "--no-show-raw-insn", "--start-address=%d" % a,
+                          "--stop-address=%d" % (a + syms[a][0]), elf], capture_output=True, text=True).stdout
+    for m in re.finditer(r"\t(bl|b\.w|blx|b)(?:\.n)?\s+([0-9a-f]+) <", out):
+        t = int(m.group(2), 16) & ~1
+        if t in syms and t != a:
+            todo.append(t)
+    ind += len(re.findall(r"\tblx\s+r", out))
+reached = {syms[a][1] for a in seen}
+bad = sorted(reached & forbidden)
+if bad:
+    print("FAIL writes reachable: " + " ".join(bad))
+elif "Pmr171I2c_EepromRead" not in reached:
+    print("FAIL Pmr171I2c_EepromRead not reached")
+else:
+    print("ok %d functions, %d indirect calls" % (len(seen), ind))
+PY
+)
+case "$walk" in
+  ok*) walkmsg=", import read path ${walk#ok } with no write call" ;;
+  *) bad "calibration import: ${walk#FAIL }"; walkmsg= ;;
+esac
+
+[ $fail -eq 0 ] && echo "eeprom ok: guard table in place, none of $(echo $WRITERS | wc -w) EEPROM writers in the symbols or debug info, soft I2C refusal in place$walkmsg"
 exit $fail
