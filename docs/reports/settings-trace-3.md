@@ -38,7 +38,8 @@ Brief: `docs/briefs/settings-trace-3.md`. Stock V3.7.6 image from the SWD backup
 
 ## Commits and checks
 
-- `7031843` report (Factory Reset); doc and report commits below.
+- `7031843` report (Factory Reset); `71e34bc` `docs/stock-firmware.md` § 3 cells and gap 3; `369c678` report (items 2-5).
+- Checks on `369c678` (docs only): `make -C firmware check test` exit 0, every suite passing, 0 failures; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. Budget: the tooling (a full annotated listing, call-graph scripts, kept in STOCK_ANA_DIR) took Factory Reset to about 20 calls, so items 2-4 are shallower than planned.
 
 ## What a device run would confirm
 
