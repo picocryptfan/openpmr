@@ -86,6 +86,15 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
     echo "eeprom check tail test FAIL: check 2 misses a writer named as a tail"; return 1
   fi
   echo "eeprom check tail test ok: finds SerialEEPROM_Detect kept only as the tail of X_SerialEEPROM_Detect"
+  local t   # check 2 must fail when nm fails (false) or gives no names (true)
+  for t in false true; do
+    if PMR171_CHECK_NM=$t "$ROOT/tools/check-pmr171-eeprom.sh" "$e" > "$r" 2>&1; then
+      echo "eeprom check tool test FAIL: it passes with nm=$t"; return 1
+    elif ! grep -q 'check 2 could not read the names' "$r"; then
+      echo "eeprom check tool test FAIL: nm=$t not caught as a tool failure"; return 1
+    fi
+  done
+  echo "eeprom check tool test ok: a failing nm and an empty name set both fail check 2"
 }
 
 case $what in
