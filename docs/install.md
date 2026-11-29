@@ -15,7 +15,7 @@ The stock bootloader in sector 0 does the work. Neither our firmware nor the sto
 
 1. Charge the battery. A power cut part way leaves no working firmware (see "If it fails").
 2. Turn the radio off and put the stick in the USB-A port.
-3. Hold the update key and turn the radio on. The manual says to hold Power. The bootloader reads the key on pin PB2, which has not been matched to a key name yet.
+3. Hold the update key and turn the radio on. The manual says to hold Power. The bootloader reads the key on pin PB2, which the stock's key table names BAND (`docs/reports/keys.md`, code 3), so it is likely BAND, not Power. A device run settles it.
 4. The screen shows "USB Disk detected.", then "Ereasing Flash..." (the stock's spelling) and a percentage.
 5. At 100% it shows "Finished." and "Remove USB drive to reboot." Let go of the key and pull the stick out. The radio restarts into the new firmware.
 
