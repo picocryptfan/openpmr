@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -22,6 +22,7 @@ BK       = bk4819/bk4819.c
 RX4      = rfpath/rfp_exp4.c
 TUN      = rfpath/rfp_tune.c
 USBID    = usbid/usb_ident.c
+MTR      = meters/meters.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
 SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
@@ -30,7 +31,7 @@ FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
 
 .PHONY: test check clean hamlib
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid $(SI5351_T) $(FLASH_T)
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters $(SI5351_T) $(FLASH_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
@@ -43,11 +44,12 @@ test: build/test_cat build/test_txpolicy build/test_calib build/test_expander bu
 	./build/test_exp4
 	./build/test_tune
 	./build/test_usbid
+	./build/test_meters
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -85,6 +87,8 @@ build/test_tune: $(EXP) $(RFP) $(TUN) $(SPL) $(TXP) test/test_tune.c | build
 
 build/test_usbid: $(USBID) test/test_usbid.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/test_meters: $(MTR) test/test_meters.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
