@@ -30,14 +30,10 @@ Brief: `docs/briefs/settings-trace-5.md`. Stock V3.7.6 app from the SWD backup, 
 
 1. A "keep frequency outside bands" setting (off by default), separate from Region Lock: band changes and recalls snap to band start + 3 kHz when off. 2. VOX for USB audio: enable, threshold 0-100 (0 off), 50-packet average, hang of 50 ticks, keys only when the TX source is USB; off by default. 3. The SWR sweep keys at the low power level and restores level and mode after. 4. GPS forwarding setting, off by default, also on during hopping.
 
-## What a device run would confirm
-
-1. OUT-BAND-EN off: tune past a band edge with the band keys, watch the frequency return to start + 3 kHz. 2. VOX on USB audio at thresholds 1, 20 and 50 (dummy load, owner's OK), and the hang time. 3. The SWR sweep's power on a meter and the level after.
-
 ## Commits and checks
 
-- `2a1a1b3` report (rows, OUT-BAND-EN); `c8d28e3` `docs/stock-firmware.md` § 3 cells (OUT-BAND-EN, VOX_EN, VOX_THRESHOLD, GPS_TRANS, VSWR scan); `e9dbc36` and this commit, report. Checks on `e9dbc36` (docs only after it): `make -C firmware check test` exit 0, no suite failed. 33 of 38 calls. Not traced: GPS_TRANS's and OUT-BAND-EN's defaults and saving, VOX's saving. Found on the way: the `jt` query sorts a switch's targets, so case numbers read from it are wrong (§ 0).
+- `2a1a1b3` report (rows, OUT-BAND-EN); `c8d28e3` `docs/stock-firmware.md` § 3 cells (OUT-BAND-EN, VOX_EN, VOX_THRESHOLD, GPS_TRANS, VSWR scan); `e9dbc36` and this commit, report. Checks on `e9dbc36` (docs only after it): `make -C firmware check test` exit 0, no suite failed; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. 33 of 38 calls. Not traced: GPS_TRANS's and OUT-BAND-EN's defaults and saving, VOX's saving. Found on the way: the `jt` query sorts a switch's targets, so case numbers read from it are wrong (§ 0).
 
 ## Next
 
-Exact next step: none needed for these items; a device run (above) settles VOX's level range and hang time. Before using `jt` again, read the table in order (§ 0), and recheck settings-trace-4's row numbers against § 0.
+Exact next step: none needed for these items; a device run settles VOX's level range and hang time. What a device run would confirm: 1. OUT-BAND-EN off: tune past a band edge with the band keys, watch the frequency return to start + 3 kHz. 2. VOX on USB audio at thresholds 1, 20 and 50 (dummy load, owner's OK), and the hang time. 3. The SWR sweep's power on a meter and the level after. Before using `jt` again, read the table in order (§ 0), and recheck settings-trace-4's row numbers against § 0.
