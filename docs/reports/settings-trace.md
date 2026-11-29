@@ -4,7 +4,8 @@ Static reading of the SWD backup's app (`0x08020000`), no device, no build. Conf
 
 ## Commits
 
-- `settings-trace`: this report; `docs/stock-firmware.md` § 3 cells and gaps 1-3 (next commit). Checks: see the end.
+- `b3cb4e3` this report; `d14f3ca` `docs/stock-firmware.md` § 3 cells (SET rows, A-CALL COUNT and DELAY, new rows Factory Reset and HAM_AERA) and gaps 1, 2 (settled for SET) and 3 (still open).
+- Checks on `d14f3ca`: `make -C firmware check test` exit 0, 9 suites passing, 0 failures; si5351 and flash store skipped (no `uhsdr/` in this worktree), as on the base. HAM_AERA's region names are option labels read from the image.
 
 ## How the SET screen works (high)
 
