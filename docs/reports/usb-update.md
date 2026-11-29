@@ -55,8 +55,6 @@ Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static r
 4. Our config store starting clean over the stock's leftover bytes in sectors 10-11.
 5. Going back with the stock's file: channels in sector 14 and calibration intact.
 
-## Commits
-
-`bfec178` tool and test; `c65af2f`, `72d699f` and the last commit: report; `Docs: stick update traced` commit: install guide and docs.
+Commits: `bfec178` tool and test; `e44f89c` install guide and docs; `c65af2f`, `72d699f`, `f6bcde6` and this one: report.
 
 Next: coordinator review and merge; then a device run of the list above, with the owner's OK and an SWD backup first.
