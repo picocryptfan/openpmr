@@ -62,7 +62,8 @@ PHY LAN8720 (link strings at 0x08065958), RMII pins in pin-map, PE3 likely its r
 5. TCP 8081 open on the network port.
 
 ## Checks
-- `make -C firmware check test` on the final commit: see the final message.
+- `make -C firmware check test` on `c18e512`: exit 0; cat + channel_manager, txpolicy, calib, expander, rfpath, keys, spipll, eepromcal, bk4819, exp4, tune all pass; si5351 skipped (no fork in this worktree, as before). Later commits are docs only.
+- Query helper and logs (local, outside the repositories): `~/Work/pmr171-ana-uart-scripts/q.sh`, `~/Work/pmr171-ana/uart-trace-logs/`.
 
 ## Next
 Trace the GGA/RMC/VTG field use (0x080603F0, 0x08060184, 0x080604A4) and the detection string at 0x08060050; tie `S`+0x454 and `S`+0x5E2 to their menu items (table code 0x080919FA); the MDIO address in 0x08065958; the network CAT parser 0x08094DB0; then device steps 1-5.
