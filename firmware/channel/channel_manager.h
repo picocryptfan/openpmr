@@ -29,6 +29,18 @@
  * u32, rxCc/txCc, slot, callFormat) start at rec offset 0x27, overlapping the
  * tail of `name` (so a DMR channel's on-screen name is effectively the first
  * 7 bytes). Exact sub-layout still TODO — see docs/11. */
+/* Stock fields (docs/stock-firmware.md § Channel record, chan-trace).  The
+ * offsets in this struct count from the stock block, so the stock record's
+ * own offset is this one minus 0x24 (rx_hz 0x3C is the record's 0x18).  In
+ * these offsets: 0x24 u16 the record's number; 0x26 DMR flag; 0x27-0x32 the
+ * name, 12 bytes (not 0x20: the stock 0x41 copies from 0x27); 0x44 the live
+ * demodulator mode; 0x45/0x46 RX/TX CAT modes; 0x48 flags, bit 7 split;
+ * 0x4C DSP mode, 0x4D RIT/XIT on, 0x4E RIT, 0x50 XIT; 0x56 filter path;
+ * 0x58 the TX tone (UHSDR's generator select) and 0x5C the RX tone (detector
+ * select), against the names below; both index UHSDR's 55-tone table, 0 off;
+ * 0x60 tone burst; 0x64-0x6E live settings (RF gain 0x64, FM squelch 0x66,
+ * mic, compression, bass, treble 0x6B-0x6E); 0x6F band; 0x70-0x89 a copy of
+ * the DMR defaults.  No stock power, step, TX-off or skip field. */
 typedef struct {
     uint8_t  _pre[0x20];                 /* 0x00: reserved                   */
     char     name[CHAN_NAME_LEN];        /* 0x20: ASCII, NUL padded (FM).     */

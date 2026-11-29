@@ -43,10 +43,47 @@ Short press is about 0.5 s, long press about 2 s (p. 5). Panel: VHF/UHF antenna 
 - VFO: A and B, split with receive on the top line and transmit below (p. 12), RIT and XIT, a transmit frequency that can change while sending (Dec 2023 note).
 - Repeaters (p. 21-22): split plus T-CTSS / R-CTSS tones.
 - Channels (p. 22-23): long AF opens channel mode; long left/right makes the channel number red, MENU turns it green, up/down picks a channel; saving prompts for a name (RENAME). PC programming software reads and writes channels over the serial port (frequency in Hz, full digits, file save and open). Channels: 100, raised to 1000 in Nov 2024.
+- Channel mode in the image (`docs/reports/chan-trace.md`, medium): storing the VFO copies the live state into the record in RAM; a CAT 0x40 write sets the number, both frequencies and modes, both tones and the name (or the DMR fields), recomputes split and band, and recalls the channel when it is the current one. Both reach flash only at the stock's next whole-block save of sector 14. CAT 0x41 sends the modes, frequencies, both tones and the name. With Factory Reset at YES a recall also loads record 0x40-0x4A. Rename, delete and the recall's own steps were not traced.
 - Scanning: no frequency or memory scan is described, and none was found in the V3.7.6 image: its only scan texts are the VSWR sweep (menu 8) and the DMR stack's own channel-scan command (`docs/reports/apps-trace.md`, medium). There is a spectrum display. Doppler tracking is listed as a feature (p. 3) without any operating text, and the image has no trace of it.
 - Tuner: built-in automatic 160-4 m (p. 3, 14). Press Power for the SWR meter, long TUNE to tune; T turns green on success, grey on failure. The tuner keeps one state byte (setup-trace-5, high for the code read): 0 bypassed, 1 switched in with a match stored for the band, 2 tuning. A tune step stores the relay pattern as the band's match (state 1) once the measured SWR is within 5 % above the config word at +0x262 (the VSWR-TUNER limit, medium); otherwise it clears the band's match and keeps tuning (state 2). The TUNE handler recalls a stored match (state 1), or bypasses and starts a tune. The per-band SWR trim applies only in state 1, in TX.
 - Spectrum and waterfall (p. 14-15, 19): SPAN 1.5, 3, 6, 12, 24, 48 kHz; REF level; SPEED. Digital filter up to 4.8 kHz.
 - Noise: NR or NB (not both), PEAK; manual advises NR with the filter at 4.8 kHz.
+
+### Channel record
+
+The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`). Writers and readers: the store-VFO routine `0x08050df0` (every field below 0x66), CAT 0x40 `0x08055d3c`, CAT 0x41 `0x0804e050`, CAT 0x44 `0x0804e0d4`. Offsets are from the record's start, sector-14 block + 0x24 + 0x74 n; `firmware/channel/channel_manager.h` counts from the block (record + 0x24). Little-endian. Conf.: high = a writer and a reader, or a writer and UHSDR's own field; medium = one; low = a guess.
+
+| Offset | Size | Meaning | Values | Conf. |
+|---|---|---|---|---|
+| 0x00 | u16 | the record's own number (0x40 writes it) | 0-1000; 0x59 marks a filled work copy | medium |
+| 0x02 | u8 | DMR channel | 1 when the mode is DMR, else 0 | high |
+| 0x03 | 12 B | name, ASCII, NUL padded (0x41 sends it) | | high |
+| 0x03-0x16 | 20 B | on a DMR channel set by 0x40 with more than 16 data bytes: cleared, then the DMR fields from the payload (order not traced) | | medium |
+| 0x0F-0x17 | 9 B | unknown (0x44 sends 0x14-0x17) | | unknown |
+| 0x18 | u32 | RX frequency | Hz | high |
+| 0x1C | u32 | TX frequency | Hz | high |
+| 0x20 | u8 | demodulator mode (the live mode byte) | 2 CW, 8 DMR | high |
+| 0x21, 0x22 | u8 | RX mode, TX mode, in the CAT mode codes | | high |
+| 0x23 | u8 | unknown | | unknown |
+| 0x24 | u32 | flags, a copy of the live VFO flags | bit 7 split (0x40 sets it when TX differs from RX, clears it when equal) | high |
+| 0x28 | u8 | DSP mode (NR or NB) when DSP is on, else 0 | | medium |
+| 0x29 | u8 | RIT/XIT on | 0, 1 | medium |
+| 0x2A, 0x2C | s16 | RIT, XIT offsets (0x44 sends 0x2C + 60) | -60..60 | medium |
+| 0x2E-0x30 | u8 | three settings the 0x2E report also carries (one from a separate state block; two reported as 21-x and 31-x) | | low |
+| 0x32 | u16 | receive filter path index | | medium |
+| 0x34 | u32 | TX CTCSS index (UHSDR's tone generator select) | 0 off, 1-55 | high |
+| 0x38 | u32 | RX CTCSS index (UHSDR's tone detector select) | 0 off, 1-55 | high |
+| 0x3C | u8 | tone burst mode (UHSDR's) | | medium |
+| 0x3E | u16 | the stock's own u16 beside the tones (DCS code: a guess) | | low |
+| 0x40 | u8 | RF gain | | medium |
+| 0x42 | u8 | FM squelch threshold | | medium |
+| 0x41, 0x43-0x46 | u8 | five more live settings (one is an expander-pin setting, preamp or attenuator a guess) | | unknown |
+| 0x47-0x4A | u8 | mic gain, compression, bass, treble | | medium |
+| 0x4B | u8 | band index (0x40 recomputes it from the frequency) | | high |
+| 0x4C-0x65 | 26 B | copy of the block's DMR defaults (0x1C62C-0x1C645), made only while they are valid; 0x50 and 0x54 are the two u32 DMR ids (own and call, order unknown), 0x5E default 0x50, 0x65 the valid flag; colour codes, slot, call format, group and encryption are among the bytes, not separated | | medium copy, unknown fields |
+| 0x66-0x73 | 14 B | unknown (the save doesn't write them) | | unknown |
+
+CTCSS index order: the stock's table (`0x080d8070`) is UHSDR's: 0 off, then 55 tones from 67.0 to 254.1 Hz, the 50 standard ones plus 150.0 (index 25), 213.8 (45), 221.3 (47), 237.1 (51) and 245.5 (53). Not in the record (none of the writers stores them): a power level, a step, a shift or offset other than TX minus RX, TX off or busy lock, a scan-skip bit, a CW side (CWL or CWR). Encryption keys: not in the record; where they live was not traced. Records 0-1000 are channels; 1001 is the work copy (`docs/reports/settings-trace-3.md`); the current channel number is the block's u16 at 0x20 (channel screens and 0x40 read it).
 
 ## 3. Menu settings
 
