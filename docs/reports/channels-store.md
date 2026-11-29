@@ -31,18 +31,14 @@ All are under the H7's 10,000 cycles; the worst case uses 40 %.
 - Stall (from memory of the H743 datasheet, not checked: no PDF here): a word program about 16 µs, up to about 100 µs; a 128 KB sector erase 1-2 s, up to about 4 s. Code fetched from bank 2 (app sectors 8-9) waits that long. A save is 4 programs (under 0.5 ms). A copy is up to 4000 programs (about 64 ms, up to 0.4 s).
 - Erases: never during TX (`ts.txrx_mode`). They can't hurt the audio at power-off (`UiDriver_PowerDownCleanup`, DAC already muted, before its 3 s wait) or at boot. In RX they run only when a save needs one: the second copy in a session. A save that meets TX waits (up to 8, newest kept per channel) and is written after TX or at power-off.
 - Gaps: a save the store refuses (full, flash error), or a ninth waiting save, is dropped silently: `chan_backend.store` returns nothing. `channel_manager.h`'s offsets are 0x24 off the stock record (chan-trace), so imported channels read wrong over 0x41 and MEM until channels-proto fixes the header. Channels written over 0x40 before that fix are laid out by the old header; bump `CHANSTORE_REC_LAYOUT` with the fix. Risk for the review: on the H7, reading a word torn by a power cut may raise an ECC double-error fault (the boot scan reads every word). The config store has the same exposure.
-
 ## 4. USB
 MEM_GET and MEM_SET in `pmr171_oproto_glue.c`, through `memmap` with `Pmr171Tune_Limits()`. Capability bit 6 is set (caps 0x4F). MEM_SET needs control (the link's gate). Channel messages (bit 9) skipped: channels-proto has not started.
-
 ## 5. Docs
 `docs/hardware-reference.md` flash map: one line. `docs/install.md` § What each way keeps: a row for our channels, and the sector-14 row updated.
-
 ## Checks
 - `make -C firmware check test` exit 0 (all suites pass, chanstore 0 failed, flash store 10/10). `hamlib` 33/33 (6 differ, as before). pytest 30 passed. panelsim 5/5 on fork `39f88244`. pinmap 84/85 pass, IDR 4/4.
 - Fork `39f88244`: `firmware-pmr171` rc 0, 37 warnings (37 in the main checkout's last build, same list); layout ok, EEPROM ok, pins 44/44, saicheck 15/15, flash guard 59/59. `firmware-pmr171-negtest` 5 pin problems. On `85e57215`: `both` 5 and 38, `firmware-pmr171-boot` 4 warnings, 11/11 pins. Neither image builds the glue, the only file changed after. No tracked file deleted.
 - Size against the main checkout's last `firmware-pmr171`: text 598,004 to 602,564 (+4.5 KB). bss 149,856 to 122,832 (-27 KB: the 36 KB RAM table is gone; the index and waiting saves add 5 KB).
-
 ## A device run would confirm
 1. The stock PC software writes a channel; a power cycle keeps it.
 2. The stock's channels show after our first boot (once channels-proto fixes the record offsets).
