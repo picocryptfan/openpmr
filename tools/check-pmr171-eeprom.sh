@@ -69,8 +69,9 @@ PY
 
 # 4. the calibration import's read path: every function reachable by direct calls
 # from Pmr171EepromCal_Import must include the EEPROM read and none of the writers
-# or softi2c_write (the bus's only write call). Indirect calls are the bus's pin
-# hooks; they are counted, not followed.
+# or softi2c_write (the bus's only write call). Indirect calls (the bus's pin
+# hooks, the flash driver's) are counted, not followed. A data-dependent
+# softi2c_write added to Pmr171I2c_EepromRead makes it fail (run once, not kept).
 walk=$(python3 -I - "$elf" "$NM" "$OBJDUMP" softi2c_write $WRITERS <<'PY'
 import re, subprocess, sys
 elf, nm, od, forbidden = sys.argv[1], sys.argv[2], sys.argv[3], set(sys.argv[4:])
