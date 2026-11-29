@@ -33,7 +33,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 |---|---|---|---|---|
 | 0x01 | HELLO | C | u8 major, u8 minor, u16 max payload, u8 n, name[n] (n up to 32) | |
 | 0x02 | HELLO_ACK | R | u8 major, u8 minor, u16 max payload, u8 model, u8 variant, u32 capabilities, u8 access | |
-| 0x03 | BYE | C | empty: gives back control, drops the link's PTT, stops its streams | |
+| 0x03 | BYE | C | empty: gives back control, drops the link's PTT, stops its streams; a new HELLO starts over | |
 | 0x04 | PING | C, R | u32 token | |
 | 0x05 | PONG | C, R | u32 token, echoed | |
 | 0x06 | ERROR | R, C | u8 code, u8 type it answers, u8 sequence it answers, u8 detail | |
@@ -81,7 +81,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 ## 6. TX safety (no setting removes any of it)
 1. A link's PTT keys through `RadioManagement_Request_TxOn`, as the FT-817 driver's CAT PTT does, so it meets the hardware bound, the TX protection check, TX lock and region lock in `RadioManagement_SwitchTxRx` (`docs/reports/tx-protect.md`). No new TX path; a refusal comes back as PTT_STATE reason 1 with the check's reason.
 2. Listen-only until the operator accepts on the radio (§2). PTT on from a listen-only client gets PTT_STATE off, reason 2.
-3. Keep-alive: while keyed, the client repeats PTT on every 250 ms. The radio unkeys 1000 ms after the last one (PTT_STATE reason 3), and at once when the link drops or the client sends BYE. Other messages don't count: the repeat says the client still means to transmit, not only that it is alive. Why 1000 ms: it rides out three lost repeats and the 100 to 200 ms stalls Bluetooth SPP and USB scheduling show, and it caps a carrier left on by a pulled cable, a crashed tab or a phone out of Bluetooth range at one second. A page hidden in a background tab has its timers slowed to once a second, so the web app sends the repeats from a worker.
+3. Keep-alive: while keyed, the client repeats PTT on every 250 ms; the radio answers the first PTT on and each change, not the repeats. It unkeys 1000 ms after the last one (PTT_STATE reason 3), and at once when the link drops or the client sends BYE. Other messages don't count: the repeat says the client still means to transmit, not only that it is alive. Why 1000 ms: it rides out three lost repeats and the 100 to 200 ms stalls Bluetooth SPP and USB scheduling show, and it caps a carrier left on by a pulled cable, a crashed tab or a phone out of Bluetooth range at one second. A page hidden in a background tab has its timers slowed to once a second, so the web app sends the repeats from a worker.
 4. Text queued to the CW keyer or a digital mode is keyed by the radio's own keyer through the same check, and the queue is cleared when the client's control ends.
 5. The RTS hazard. Opening a serial port raises DTR and RTS on Linux and Windows unless the program changes them first, and Web Serial gives a page no way to open with RTS low. UHSDR's FT-817 loop keys on virtual RTS. The rule for the USB glue job:
    - RTS never keys at the moment the port opens. A line-state request that raises DTR is an opening, whatever RTS says; RTS keys only when it goes from low to high at least 500 ms after DTR rose, with DTR still high. Programs that key by RTS lower it after opening (Hamlib does, to check).
@@ -91,4 +91,4 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 
 ## 7. Versioning
 - Major 1, minor 0. A minor version only adds: new types, new capability bits, new fields at the end of a payload. A receiver reads the fields it knows and ignores the rest; a client ignores types it doesn't know, the radio answers them with ERROR 1. So an older client and a newer radio talk at the client's level with nothing special, and a newer client reads the radio's minor and capability bits before it uses anything newer. A payload that ends in `rest` can't gain fields: a new type replaces it.
-- The major changes only when an existing field moves or changes meaning. The frame header and HELLO_ACK's first two bytes never change, so any client can read any radio's version. When the majors differ, the radio answers HELLO with HELLO_ACK and ERROR 6, and takes nothing else; the client says which side to update.
+- The major changes only when an existing field moves or changes meaning. The frame header and the first two bytes of HELLO and HELLO_ACK (major, minor) never change, so each side can read the other's version. When the majors differ, the radio answers HELLO with HELLO_ACK and ERROR 6, and takes nothing else; the client says which side to update.
