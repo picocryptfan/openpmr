@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 29 Nov 2026 14:37 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 29 Nov 2026 14:48 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -34,7 +34,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 5. First boot: our image with TX compiled out, a heartbeat read over SWD, then a restore. The image is built and checked (`docs/reports/first-boot.md`, `tools/build-uhsdr.sh firmware-pmr171-boot`); the run waits on the owner's OK. The full image has a pin check too (`docs/reports/full-pins.md`): UHSDR's OVI40 start-up drove 110 pins, some of them TX-side (PA9 among them); it now touches 18 allow-listed pins and no TX-side pin at start-up.
 6. Done: 16 MHz HSE, SYSCLK 400 MHz (the chip's marking suggests silicon rev V, which would allow 480 MHz and 20% more DSP time: confirm by SWD first), PC13 holds power, battery on PA6 (`docs/hardware-reference.md` § Hardware). The power button goes with item 8.
 7. Display driver for the fitted panel, with UHSDR's screens on it. The ST7789V is a UHSDR display type in the fork, and `tools/panelsim/` draws its screens on the host as pictures (`docs/reports/panel-ui.md`); UHSDR's own main screen and spectrum draw there too, three scenes checked (`docs/reports/main-screen.md`); the panel: ST7789V on SPI2, 320x240, RGB565, its start-up table in `docs/hardware-reference.md` (`docs/reports/board-io.md`).
-8. Keys, encoder and power button. The 28-key diode matrix on six lines and three key pins are traced and read by our image (`docs/reports/keys.md`); the encoder (PD4, PD5) is traced and wired next; the power button and nine key names wait on an SWD read with keys held.
+8. Keys, encoder and power button. The 28-key diode matrix on six lines and three key pins are traced and read by our image (`docs/reports/keys.md`); the tuning encoder (PD4, PD5) is wired too (`docs/reports/encoder.md`); the power button and nine key names wait on an SWD read with keys held.
 9. SWD runner: written and tested against a stand-in (`tools/swd/run.py`, `docs/device-runs.md`); not yet run on the radio.
 
 ## 0.2 receives
