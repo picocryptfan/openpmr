@@ -3,13 +3,12 @@
 Brief `docs/briefs/aprs-modem.md`, branch `aprs-modem`. Host only: no fork change, no fork build, no device. Written from the public specs (Bell 202, AX.25 2.2, KISS, APRS 1.0); no code from any other project read or copied. No dependencies added.
 
 ## Commits and items
-- `5c73dec` module `firmware/packet/` (afsk, ax25, kiss, aprs; portable C11, no allocation), tests `firmware/test/test_packet.c`, Makefile targets `packet-table`, `packet-size`. `b054ba9` roadmap item 60 and the three coverage rows point here. Report commits after.
+- `5c73dec` module `firmware/packet/` (afsk, ax25, kiss, aprs; portable C11, no allocation), tests `firmware/test/test_packet.c`, Makefile targets `packet-table`, `packet-size`. `b054ba9` (item 5) roadmap item 60 and the coverage rows "AX.25, KISS TNC", "APRS on air", "IL2P, FX.25" point here. Report commits after.
 - 1, modem. Bell 202 (1200 Bd, 1200/2200 Hz) and HF 300 Bd at 1600/1800 Hz (the usual HF packet pair, 200 Hz shift, centre 1700 Hz; a different pair is just `afsk_cfg`). Sample rate set at init; 12 and 48 kHz tested. Receive: mix the centre to 0 Hz, 4th-order low pass, an FM discriminator (blind to tone amplitude, so twist only matters in noise), a click limiter, a slicer that tracks both tone levels (so a mistuned pair still slices), a bit clock nudged at each transition, NRZI. Float32: the H743's FPU does it in a cycle and UHSDR hands float32 audio on; sinf, cosf, tanf at init only.
 - Fixed before the first commit (found by the clean round trips, 22 to 49 of 50): the level tracker was dragged by the preamble's single bits and by rounding as a signal fades out; it now learns only from the second bit of a run, while the clock is locked, and the discriminator is limited to 2.5x the deviation.
 - 2, HDLC and AX.25: flags, stuffing, aborts, NRZI, FCS (CRC-16/X.25, check value `0x906E`); frames built and parsed with SSIDs, 8 digipeaters with the H bit, control, PID, info. Tests: both ways at the longest frame (328 bytes, 8 digis, 256 info with `0x7E` and `0xFF` runs in it), a flipped level refused, an overlong frame refused, bad calls, SSIDs and padding refused.
 - 3, KISS: FEND, FESC, TFEND, TFESC; data on port 0 (other ports dropped); TXDELAY, P, SLOTTIME, TXTAIL, FULLDUPLEX kept as settings (defaults 50, 63, 10, 0, 0), p-persistence, the TX delay as a flag count. Tests: escapes at both ends and the middle, each setting, a bad escape and port 1 dropped.
 - 4, APRS: positions both ways, uncompressed (1/100 minute) and compressed (base 91), with symbol, `!`, `=`, `/` and `@`; the spec's own examples parse; messages with number, ack, rej and the `{MM}AA` reply form; message ids 1..99999; 32-station table (call, position, symbol, last heard, path), the longest unheard dropped when full; beacon interval as a setting (0 off). Tocall `APZ171` (experimental block) until one is registered.
-- 5, docs: roadmap item 60 and the coverage rows "AX.25, KISS TNC", "APRS on air", "IL2P, FX.25" point here.
 
 ## Decode table (frames of 500; SNR is signal over noise in 3 kHz; 12 kHz / 48 kHz; "worst" is the worse of the + and - cases)
 | 1200 Bd | clean | 15 dB | 12 dB | 9 dB | 6 dB | 3 dB |
@@ -45,8 +44,8 @@ Brief `docs/briefs/aprs-modem.md`, branch `aprs-modem`. Host only: no fork chang
 ## Checks on `b054ba9`
 - `make -C firmware check test` passed (packet units 0 failed, packet 0 failed; si5351 and flash store skipped, no `uhsdr/` in this worktree); `make hamlib` 33 of 33; pytest in `pmr171/` 28 passed.
 
-## A device run would confirm
+## Device run, to confirm
 1. A packet from a local digipeater decoded through the FM path, and the real twist and level. 2. Our beacon on aprs.fi through an iGate (needs the owner there and an OK for the key-up). 3. 300 Bd on HF SSB through the 12 kHz path.
 
 ## Next
-- The fork glue: audio in at the FM demodulator and the 12 kHz SSB path, audio out on TX, KISS on USB, Bluetooth and the LAN, the screen. Then the modem: a twist equaliser or a two-tone correlator; Mic-E parsing (common on handhelds); message retries.
+The fork glue: audio in at the FM demodulator and the 12 kHz SSB path, audio out on TX, KISS on USB, Bluetooth and the LAN, the screen. Then the modem: a twist equaliser or a two-tone correlator; Mic-E parsing (common on handhelds); message retries.
