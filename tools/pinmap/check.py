@@ -63,9 +63,11 @@ def find_config():
 
 # Direct IDR reads in the full PMR-171 firmware that must resolve to these pins:
 # the LCD chip select in Pmr171Bk_BusFree (inlined into Pmr171Bk_Send), and both
-# encoder lines in Pmr171Keys_EncoderEdge (B's use is 8 instructions after its load).
+# encoder lines in Pmr171Keys_EncoderEdge (B's use is 8 instructions after its load),
+# and km_read's case 5 (PE4), whose code starts right after its TBB table's even
+# byte count. Names are compared without an LTO suffix (".lto_priv.0").
 IDR_CASES = [("Pmr171Bk_Send", "PD7"), ("Pmr171Keys_EncoderEdge", "PD4"),
-             ("Pmr171Keys_EncoderEdge", "PD5")]
+             ("Pmr171Keys_EncoderEdge", "PD5"), ("km_read", "PE4")]
 
 
 def check_reads(path):
@@ -74,7 +76,7 @@ def check_reads(path):
     bad = []
     for sym, pn in IDR_CASES:
         got = sorted(p for p, v in r["pins"].items() for s in v["read"]
-                     if im.symname(int(s, 16)) == sym)
+                     if (im.symname(int(s, 16)) or "").split(".")[0] == sym)
         if pn not in got:
             bad.append("%s: %s not read (reads %s)" % (sym, pn, " ".join(got) or "none"))
     for b in bad:

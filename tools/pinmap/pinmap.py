@@ -258,7 +258,7 @@ class Image:
                         off = self.word(tb + k * sz, sz)
                         if off is not None:
                             todo.append(tb + 2 * off)
-                    self.data.update(range(tb, tb + n * sz + 1, 2))
+                    self.data.update(range(tb, tb + ((n * sz + 1) & ~1), 2))  # whole halfwords only
                     break
                 elif not cond and (iid in (I.BX, I.UDF, I.BKPT) or
                                    (iid in (I.POP, I.LDM, I.LDR, I.MOV) and ops and
