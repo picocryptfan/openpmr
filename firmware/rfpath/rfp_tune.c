@@ -29,7 +29,7 @@ int rfp_tune_limits(uint8_t model, uint8_t a, rfp_tune_limits_t *out)
         const rfp_tune_row_t *r = &rfp_tune_rows[i];
         if (r->lo_hz > all.lo_hz) all.lo_hz = r->lo_hz;
         if (r->hi_hz < all.hi_hz) all.hi_hz = r->hi_hz;
-        if (r->model != model || a < 1u || a > 3u)
+        if (r->model != model || a > 3u)
             continue;
         if (r->a == a) { out->lo_hz = r->lo_hz; out->hi_hz = r->hi_hz; return 1; }
         if (r->a == RFP_TUNE_ANY_A && !any) any = r;

@@ -77,9 +77,9 @@ build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
 build/test_tune: $(EXP) $(RFP) $(TUN) $(SPL) $(TXP) test/test_tune.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_si5351: test/test_si5351.c $(SIP) $(SI5351) | build
+build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
-	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) -lm -o $@
+	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) $(TUN) -lm -o $@
 
 build:
 	@mkdir -p build

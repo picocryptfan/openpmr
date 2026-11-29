@@ -30,7 +30,8 @@ extern const rfp_tune_row_t rfp_tune_rows[];
 extern const unsigned       rfp_tune_row_count;
 
 /* The row for (model, a): an exact one first, then the model's RFP_TUNE_ANY_A row;
- * returns 1. With none (model unset or unknown, a out of 1-3), returns 0 and gives
+ * returns 1; a = RFP_TUNE_ANY_A asks for the any-A row only. With none (model unset
+ * or unknown, a above 3), returns 0 and gives
  * the range every row covers, so an unknown unit never tunes past any model. */
 int rfp_tune_limits(uint8_t model, uint8_t a, rfp_tune_limits_t *out);
 

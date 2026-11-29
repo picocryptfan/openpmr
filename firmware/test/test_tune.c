@@ -92,7 +92,7 @@ int main(void)
     rfp_tune_limits_t l;
     CHECK(rfp_tune_limits(8, 2, &l) == 0 && l.lo_hz == LO && l.hi_hz == HI, "model 8");
     CHECK(rfp_tune_limits(0xFF, 2, &l) == 0 && l.lo_hz == LO && l.hi_hz == HI, "model unset");
-    CHECK(rfp_tune_limits(6, 0, &l) == 0 && l.lo_hz == LO && l.hi_hz == HI, "a 0");
+    CHECK(rfp_tune_limits(6, RFP_TUNE_ANY_A, &l) == 1 && l.lo_hz == LO && l.hi_hz == HI, "a any");
     CHECK(rfp_tune_limits(6, 4, &l) == 0 && l.lo_hz == LO && l.hi_hz == HI, "a 4");
     tx_sweep();
     printf("tune: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);

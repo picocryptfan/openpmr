@@ -132,6 +132,14 @@ int main(void)
     uint32_t a, b, c;
     check(si5351_frac(832, 22, &a, &b, &c) == 1 && a == 37 && b == 9 && c == 11, "37 + 9/11", 0);
     check(si5351_frac(1000000007ull, 26000000, &a, &b, &c) == 0 && c <= SI5351_FRAC_MAX, "closest fraction", 0);
+    /* the driver reports the board's receive limits (rfp_tune), not its 4x Johnson ones */
+    check(osc_si5351a.getMinFrequency() == 100000u, "min frequency is the board's", osc_si5351a.getMinFrequency());
+    check(osc_si5351a.getMaxFrequency() == 2000000000u, "max frequency is the board's", osc_si5351a.getMaxFrequency());
+    {
+        const int before = writes;
+        check(osc_si5351a.prepareNextFrequency(2000000000u, 0) == OSC_OK && osc_si5351a.changeToNextFrequency() == OSC_OK
+              && writes == before, "the top tunes with nothing written to the Si5351", 2000000000u);
+    }
     printf("si5351: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
