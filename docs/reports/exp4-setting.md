@@ -22,5 +22,12 @@ Running record. Brief: `docs/briefs/exp4-setting.md`. Stock image read with `too
 - Cause: `tools/pinmap/pinmap.py` marked a TBB table's bytes as data with `n * sz + 1`, one halfword too many for an even count, so the code right after `km_read`'s 6-byte table (case 5, `ldr [GPIOE,#0x10]; ubfx #4`) was taken for data. Fix: round up to whole halfwords (`9fc2662`).
 - Check: `tools/pinmap/check.py` gains `("km_read", "PE4")` (names compared without the `.lto_priv` suffix). Before the fix: `3/4 cases: FAIL` (PE4 not read); after: `4/4: pass`.
 
+## Item 4: docs (`bdce605`)
+- `docs/hardware-reference.md`: the expander 4 step's pins 15, 7, 8 follow the A/B setting, not transmit (two places); a new bullet for the setting and its SWD read (live byte `0x2405d3bf`, saved copy `0x30000fdd`). `docs/pin-map.md` already said pins 8 and 15 never move: no change. Neither doc gives PG4 to the BK4819 bus check: nothing to rename.
+
+## Checks
+- `tools/pinmap/check.py` on `9fc2662`: 84/85 OVI40 pins (98.8 %), pass; IDR reads 4/4, pass (3/4 FAIL before the fix).
+- Not finished (call budget): builds, `make -C firmware check test` and panelsim. They run detached as pid 2035901 (`/tmp/exp4-setting-job/builds.sh`, log `/tmp/exp4-setting-job/builds1.log`), on the code of `6a94296` and fork `exp4-setting` head; the build guard was waiting on machine load when this was written.
+
 ## Next
-Item 4: docs (`docs/pin-map.md`, `docs/hardware-reference.md`), then the checks.
+Read the end of `/tmp/exp4-setting-job/builds1.log` (lines `exit <target> <code>`, the make and panelsim lines, `ALLDONE`) and compare with the expected counts: bootloader 5, firmware 40, firmware-pmr171 37 with layout, EEPROM and full pins ok, boot 4, negtest 37 failing its pin check on 5 problems. The pinmap TBB fix can add reads or writes the full pin check sees; any new problem there is a finding. If the log is gone, run the four `tools/build-uhsdr.sh` targets, then the host checks.
