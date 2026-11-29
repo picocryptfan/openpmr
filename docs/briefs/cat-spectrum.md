@@ -1,6 +1,6 @@
 # cat-spectrum: CAT 0x39 answers with a spectrum frame, as the stock does
 
-Agent: pmr171-dev, Opus high. Call budget 40, hard: about 12 for `firmware/cat` and its tests, 6 for the host parser, 8 for the glue's spectrum source, the last 14 for the builds, the checks and the report. Written 29 Nov 2026 18:27 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 17 and 33 (`docs/roadmap.md`), `docs/reports/spectrum-trace.md` § 3.
+Agent: pmr171-dev, Opus high. Call budget 46, hard: about 12 for `firmware/cat` and its tests, 6 for the host parser, 8 for the glue's spectrum source, 6 for 0x44, the last 14 for the builds, the checks and the report. Written 29 Nov 2026 18:27 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 17 and 33 (`docs/roadmap.md`), `docs/reports/spectrum-trace.md` § 3.
 
 ## Why
 
@@ -8,7 +8,7 @@ The stock PC software polls the spectrum: each 0x39 request gets one frame holdi
 
 ## Read only
 
-- `docs/reports/spectrum-trace.md` § 3 (the frame layouts, the source array, the port byte); `docs/reports/cat-fix.md` (the reply interface, `enum cat_iface`), and the last report of whichever of serial-glue, rx-config and cw-cat merged before you (what they changed in `firmware/cat` and the glue).
+- `docs/reports/spectrum-trace.md` § 3 (the frame layouts, the source array, the port byte); `docs/reports/start-trace.md` (0x44's fields); `docs/reports/hamlib-check.md` (what Hamlib and PanCAT expect of 0x39 and 0x44); `docs/reports/cat-fix.md` (the reply interface, `enum cat_iface`), and the last report of whichever of serial-glue, rx-config and cw-cat merged before you (what they changed in `firmware/cat` and the glue).
 - `firmware/cat/` (`cat_dispatch.[ch]` by function, `cat_proto.h`) and its tests; `pmr171/` (search "0x39", "7E": the host parser spectrum-trace calls mismatched).
 - Fork, branch `pmr171`: `mchf-eclipse/drivers/pmr171/pmr171_cat_glue.[ch]`; UHSDR's spectrum code (`UiSpectrum_CalculateDisplay`, `FFT_AVGData`, the display values it makes from them), open by function.
 
@@ -16,14 +16,15 @@ The stock PC software polls the spectrum: each 0x39 request gets one frame holdi
 
 Worktree `~/Work/pmr171-wt/cat-spectrum`, branch `cat-spectrum` here, the fork at its `uhsdr/` on branch `cat-spectrum` from `origin/pmr171` (the coordinator makes both and sets the commit identity). Fork changes under `PMR171_BOARD`; the plain `firmware` build stays as upstream.
 
-1. `firmware/cat`: replace `spectrum_enable` with a callback that fills 512 bytes, and answer each 0x39 with the stock's frame for the interface it came in on: the USB layout (four A5, length 0, 0x39, 512 bytes, two trailing bytes, which ours sets to zero, no CRC) on USB and RS-232, the 84-byte layout (four 7E, 80 points picked as the stock picks them) on Bluetooth. No reply while the callback is unset or the radio is transmitting, if the stock's handler says so (check). Host tests: each layout byte for byte from a known ramp, the picking at both ends, no reply without a callback.
+1. `firmware/cat`: replace `spectrum_enable` with a callback that fills 512 bytes, and answer each 0x39 with the stock's frame for the interface it came in on: the USB layout (four A5, length 0, 0x39, 512 bytes, two trailing bytes) on USB and RS-232. The stock leaves the two trailing bytes stale; ours puts a CRC16-CCITT-FALSE there, high byte first, over the frame from its first A5 to its last point, as DJ0MZ's PanCAT web app checks it (`docs/reports/hamlib-check.md`: PanCAT turns its spectrum check on once one frame passes and off after six bad ones, which is how it copes with the stock), the 84-byte layout (four 7E, 80 points picked as the stock picks them) on Bluetooth. No reply while the callback is unset or the radio is transmitting, if the stock's handler says so (check). Host tests: each layout byte for byte from a known ramp, the picking at both ends, no reply without a callback.
 2. `pmr171/`: the host parser reads both layouts; its tests from the same ramp.
 3. Fork glue: fill the 512 bytes from UHSDR's own display spectrum (the averaged FFT the scope draws from), rounded to bytes on the same scale the stock uses, as far as spectrum-trace found it; where the scale is unknown, say which you chose and why. Never block the main loop: copy the current frame, don't wait for a new one.
-4. Interfaces without a driver yet (Bluetooth): the layout is in `firmware/cat` and tested on the host; nothing in the fork.
+4. `firmware/cat`, 0x44: the 26-byte channel summary from `firmware/channel`, in the layout start-trace found (`docs/reports/start-trace.md`, medium): the channel number, then the fields it names (RX and TX frequency, mode) at their offsets, zeros in every byte it couldn't name. Host test: the layout from a known channel, a number past 999 clamped.
+5. Interfaces without a driver yet (Bluetooth): the layout is in `firmware/cat` and tested on the host; nothing in the fork.
 
 ## Leave alone
 
-No device, no `openocd`, no flashing. `firmware/txpolicy/` and every TX-side bit. 0x44 (its fields are traced next) and 0x04 (ours has no broadcast FM app yet: stays silent, as the stock is with RADIO off). The config store code, sectors 0, 14 and 15 and the serial EEPROM. Commit nothing from `vendor/` or `swd/`, no stock disassembly or byte dumps, no values from this unit.
+No device, no `openocd`, no flashing. `firmware/txpolicy/` and every TX-side bit. 0x04 (ours has no broadcast FM app yet: stays silent, as the stock is with RADIO off). The config store code, sectors 0, 14 and 15 and the serial EEPROM. Commit nothing from `vendor/` or `swd/`, no stock disassembly or byte dumps, no values from this unit.
 
 ## Checks
 
