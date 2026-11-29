@@ -25,6 +25,10 @@ make test      # host build + self-tests (CRC KAT, frame round-trip, dispatch, c
 The frames these emit are **byte-identical** to the `../pmr171` Python library's, which is
 in turn validated against Guohetec's own Hamlib backend.
 
+## Hamlib and PanCAT
+
+Hamlib's own driver lists this radio as model 40001 (PMR-171) and 40002 (Q900), 115200 8N1. `make -C firmware hamlib` builds `tools/catsim/` (firmware/cat on a pseudo-terminal, a stub radio, PTT through the real TX policy check with a stub bound) and runs `rigctl -m 40001` through every command the driver marks Y or E; `tools/catsim/hamlib.sh ./build/catsim 40002` does the Q900. It skips when `rigctl` or the model is missing. PanCAT (DJ0MZ's web app) is covered by host tests in `test/test_cat.c`. Results and the open questions: `docs/reports/hamlib-check.md`.
+
 ## What still has TODOs
 
 - `cat_dispatch.c`: handlers `0x03/0x04/0x05/0x25/0x42/0x44/0x45/0x49` — present in stock,
