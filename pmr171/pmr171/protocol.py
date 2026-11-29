@@ -47,10 +47,10 @@ def crc16_ccitt(data: bytes) -> int:
 class Cmd(enum.IntEnum):
     """CAT command IDs.  Names/values confirmed from the firmware dispatch table
     (docs/10) and the QRadioBLE builders (docs/12).  Handlers exist for 0x00-0x69;
-    IDs > 0x67 are ignored by the radio."""
+    IDs above 0x67 (but 0x69) are echoed back by the radio."""
     # session / PTT
-    CONNECT        = 0x00   # replies as PTT(0); app/undoc
-    CONNECT_ALT    = 0x01   # replies as PTT(1); app/undoc
+    CONNECT        = 0x00   # KEYS TX like PTT key down, replies 07 00 (stock 0x08057c1e)
+    CONNECT_ALT    = 0x01   # data 1: echoed; else no reply; no TX change
     QUERY_STATUSW  = 0x03   # returns the [ts+0x64] status word; undoc
     ENABLE         = 0x04   # 0x80630E0(1); undoc
     DISABLE        = 0x05   # 0x80630E0(0); undoc

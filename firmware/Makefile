@@ -44,7 +44,7 @@ check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN)
 	@echo "cores compile clean"
 
-build/test_cat: $(CORE) test/test_cat.c | build
+build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_txpolicy: $(TXP) test/test_txpolicy.c | build
