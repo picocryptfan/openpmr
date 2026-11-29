@@ -23,6 +23,8 @@ Running record. Brief: `docs/briefs/exp4-range.md`.
 
 ## Checks
 - `make -C firmware check test`: 11 suites pass (on the working tree that became `08f7141`).
-- Builds, pinmap, panelsim: pending.
+- On `62e4dab` (fork tree `b95671be`, unchanged): `tools/build-uhsdr.sh` bootloader 5 and firmware 40 warnings; firmware-pmr171 37, flash guard 59/59, layout, EEPROM and full pins ok (39 pins, every exception seen), both negative tests ok; firmware-pmr171-boot 4, layout and pins ok, every exception seen; firmware-pmr171-negtest 37, fails its pin check: 5 problems (2 PA9/PG4, 1 PD4, 2 PB13). No build gave up.
+- The full ELF's `rows_a1` from 60 MHz up reads mask 0x068C, values 0x0280, 0x028C, 0x0284, 0x0288, as traced.
+- `tools/pinmap/check.py`: 84/85 OVI40 pins (98.8%), IDR cases 3/3, pass. Panelsim: 5/5 scenes, 0 warnings.
 
-Next: run `tools/pinmap/check.py`, `tools/build-uhsdr.sh both` and panelsim on `62e4dab`, record them here.
+Next: none here. The step's second argument (`+0x1f`) is the next job; SWD read of expander 4 at 70, 145, 435 and 1296 MHz when device hours are set.
