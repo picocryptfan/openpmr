@@ -18,12 +18,17 @@ what=${1:-both}
 command -v arm-none-eabi-gcc >/dev/null || { echo "arm-none-eabi-gcc not found"; exit 2; }
 mkdir -p "$OUT"
 # One heavy build at a time on this machine, which other projects share: wait while the
-# machine is busy (1-minute load at half the threads or more, or under 4 GB available) or
+# machine is busy (half the CPU time or more in use over 2 s, or under 4 GB available) or
 # another build of this project runs, capped at 20 minutes; then build at low priority.
+# CPU time, not the load average: the load counts tasks waiting on disk, so a backup or a
+# large copy reads as busy while the CPU is idle.
+cpu_ticks() { awk '/^cpu / { print $2+$3+$4+$7+$8+$9, $5+$6 }' /proc/stat; }
 busy() {
-  local load avail
-  load=$(cut -d' ' -f1 /proc/loadavg); avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
-  awk -v l="$load" -v n="$(nproc)" 'BEGIN { exit !(l >= n/2) }' && { why="load $load of $(nproc) threads"; return 0; }
+  local avail b0 i0 b1 i1 pct
+  read -r b0 i0 < <(cpu_ticks); sleep 2; read -r b1 i1 < <(cpu_ticks)
+  pct=$(( (b1 - b0) * 100 / ((b1 - b0) + (i1 - i0) + 1) ))
+  avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
+  [ "$pct" -ge 50 ] && { why="CPU ${pct}% in use"; return 0; }
   [ "$avail" -lt 4 ] && { why="${avail} GB available"; return 0; }
   pgrep -f "[m]ake .*-C [^ ]*/(pmr171-open-source|pmr171-wt)/" >/dev/null && { why="another build of this project"; return 0; }
   return 1
@@ -35,6 +40,7 @@ for i in $(seq 1 120); do
   sleep 10
 done
 renice -n 10 $$ >/dev/null 2>&1
+ionice -c2 -n7 -p $$ >/dev/null 2>&1
 common=(BUILDFOR=H7 TRX_ID=i40h7 TRX_NAME=OVI40H7)
 BOOTFLAGS="-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_BOARD -DPMR171_BOOT_TEST"
 PY=${PY:-$HOME/Work/.venv/bin/python}
