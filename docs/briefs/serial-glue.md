@@ -1,6 +1,6 @@
 # serial-glue: CAT on the RS-232 port, each reply on its frame's own port
 
-Agent: pmr171-dev, Opus high. Call budget 50, hard: about 8 for the port per frame, 14 for the UART7 driver, 6 for the FT-817 split, 4 for the tables, 2 for the doc, the last 16 for the builds, the checks and the report. Written 29 Nov 2026 17:47 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 17 and 28 (`docs/roadmap.md`), items 1, 2, 5, 6 and 7 of `docs/reports/uart-trace.md` § What our firmware needs. Bluetooth (items 3 and 4) is a later job.
+Agent: pmr171-dev, Opus high. Call budget 53, hard: about 8 for the port per frame, 3 for 0x0B's byte 11, 14 for the UART7 driver, 6 for the FT-817 split, 4 for the tables, 2 for the doc, the last 16 for the builds, the checks and the report. Written 29 Nov 2026 17:47 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 17 and 28 (`docs/roadmap.md`), items 1, 2, 5, 6 and 7 of `docs/reports/uart-trace.md` § What our firmware needs. Bluetooth (items 3 and 4) is a later job.
 
 ## Why
 
@@ -22,6 +22,7 @@ Worktree `~/Work/pmr171-wt/serial-glue`, branch `serial-glue` here, the fork at 
 3. A saved setting for the RS-232 link: on by default at 9600, with UHSDR's usual baud choices, as a new config value id at the end (no existing id or default changes).
 4. Pins, baud and port in the per-model, per-board tables, as the tune limits are keyed. USART3 stays untouched (its connector is unknown).
 5. `docs/hardware-reference.md`: the serial ports from uart-trace's table, in our own words.
+6. `firmware/cat`, 0x0B's byte 11: it holds the VFO, 0 for A and 1 for B, not on-channel as ours guesses (`docs/reports/settings-trace-3.md` § 5, high; Hamlib and PanCAT read it that way). Rename `on_channel` in `cat_status.[ch]` to the VFO, fill it from the glue's VFO A/B state, and bring the status tests and `make -C firmware hamlib` to the stock's meaning.
 
 ## Leave alone
 
