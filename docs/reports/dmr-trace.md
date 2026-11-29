@@ -3,7 +3,8 @@
 Static reading of the V3.7.6 app image (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small capstone helpers outside the repository. No device, no build, no code changed. Brief: `docs/briefs/dmr-trace.md`. Call budget 50: spent mostly on DMR (about 30), so RADIO and MESSAGE are shallower than planned.
 
 ## Commits
-- This report and the `docs/stock-firmware.md` rows: the commit that adds this file (docs only).
+- `67289e4`: this report and the `docs/stock-firmware.md` DMR, HFSS, RADIO and MESSAGE rows (docs only).
+- The next commit: the checks line in this report.
 
 ## DMR: what the stack talks to
 - What the stack is (high): an AT-style command server in the form of a DMR module's host interface. Its table maps reply names (apps-trace counted 31) (+ZONE, +CH, +RXFREQ, +TXFREQ, +SPK, +MIC, +GLED, +RLED, +SDKREAD, +SDKWRITE, +CHIP, +TXPWR, +TDMA, +SLOT, +DMRCALLID, +DMRGID, +DMROWNID and others, table at 0x080EB7E0) to handlers; each handler formats a `+NAME:value` reply. A version block names the vendor and build ("Sicomm", a V1.6 SDK version string, a 2019 build date), so the stack is a third-party DMR module SDK built into the image.
@@ -45,7 +46,7 @@ Static reading of the V3.7.6 app image (SWD backup from 0x20000, linked at 0x080
 4. RADIO on the air: whether it tunes 88-108 MHz through the main receive chain.
 
 ## Checks
-- `make -C firmware check test` on this commit: see the final message's line (this job changes docs only).
+- `make -C firmware check test` on `67289e4`: exit 0; cat, channel_manager, txpolicy, calib, rfpath, keys, spipll, eepromcal, bk4819 all pass (0 failures); si5351 and flash store skipped (no fork in this worktree). Unchanged: docs only.
 
 ## Next
 Trace the RADIO dialog's callback (the frame entry before the "93.8" widget, near 0x080ED4A0) for its tuning call, range and step; trace the main menu's icon-index switch for MESSAGE; map the FHSS bytes 9, 0x0C, 0x13, 0x15 to the screen's fields through the widget ids in 0x080560F8.
