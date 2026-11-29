@@ -9,12 +9,7 @@ Brief: `docs/briefs/cw-text.md`. Branch `cw-text`, based on master 0d88318. Host
 3. 12a1775, bb1c43a: the web app. `web/cw.js` holds the same timing, Koch vector and grading as the C module. The CW view shows the decoder's TEXT (source 1). It has a text box with Send, the queue with Clear, four preset buttons (CQ, Report, Locator, 73) filled from CW settings (callsign, grid, next serial, wpm, Farnsworth, sidetone), and the Koch trainer (Web Audio sidetone with 5 ms edges, 10 groups of 5, per-character grades, progress in localStorage, next lesson at 90%). The demo radio now has TEXT and TEXT_SEND: it keys one letter at a time at the page's speed and echoes the text in upper case. It drops its queue when control ends, as §6.4 says. `Session.textSend` needs control. `web/test/cw.test.js` covers timing, Koch and grading against the C vector, presets and the serial, and a session where listen-only sends nothing. With control, it covers send and echo, clear mid-send (the radio finishes at most two words), and control given back dropping the demo's queue. The smoke test has a new CW check (it blurs after the click and polls up to 4 s).
 4. 751b010: roadmap 36-38, the five CW coverage rows and `web/README.md` (file list, a CW section, tests) now point here.
 
-Checks on bb1c43a (751b010 is docs only):
-- `make -C firmware check test`: all passed, exit 0. si5351 and flash store were skipped because the worktree has no `uhsdr/`.
-- `make hamlib`: 33 of 33.
-- pytest: 30 passed.
-- `node --test web/test/`: 16 of 16.
-- `web-smoke.js`: all passed.
+Checks on bb1c43a (751b010 is docs only): `make -C firmware check test` all passed, exit 0 (si5351 and flash store skipped, no `uhsdr/` in the worktree); `make hamlib` 33 of 33; pytest 30 passed; `node --test web/test/` 16 of 16; `web-smoke.js` all passed.
 
 ## Sizes
 
