@@ -1,0 +1,19 @@
+# exp4-setting: report
+
+Running record. Brief: `docs/briefs/exp4-setting.md`. Stock image read with `tools/stock-ana.sh` on the SWD backup; addresses only, no bytes.
+
+## Item 1: the setting at `+0x1f` (state struct `0x2405d3a0`, so the byte is `0x2405d3bf`)
+- Two values, 0 and 1, shown as "A" and "B". High: the stepping site `0x08056be4` calls the wrap step `0x0804e194(value, dir, 0, 1)`, stores the byte, calls the expander 4 step with it, then the redraw `0x0804bec4`, which prints "A" when the byte is 0 and "B" otherwise (and moves a toggle marker: 100 for A, 0 for B).
+- Where it is stepped: item 4 of a five-item panel turned by a knob (`0x08056aec`, a +1/-1 direction, a `tbb` on `+0xb5` 0-4, locked while `+0xaf` is set). The other items: 0, a level `+0x1d` sent to a staged gain routine `0x0806bba4`; 1, a value -20 to 60 in steps of 5 (`0x24003f84`); 2, `+0x23a`, 0-20; 3, `+0x00`, OFF and I-V. High for the layout, the panel's on-screen title not found.
+- A/B also sets item 0's range: 0-100 in steps of 2 with A, 0-48 in steps of 1 with B (`0x08056b4c`). High.
+- Pins per value (bk4819 trace of `0x0806bc70`): A (0): pins 15, 7, 8 = 0, 1, 0. B (1): 1, 0, 1. The two sides are complementary, as for an RF switch with two control lines. High for the pins.
+- What A and B select (antenna port, RF path, attenuator) is not known: no string beyond "A" and "B". Low; a guess: two RF paths or ports, B with the lower level range.
+- Writers of the byte (byte scan for `strb`/`strb.w` at `#0x1f` near the struct's literal, each read in context): the knob step above; the start-up restore `0x0804e182` from the saved settings (`0x30000f54 + 0x89`); the load of the five panel items from a stored record (`0x08055438`, record bytes `+0x64`-`+0x68`, A/B at `+0x68`); a copy from a channel-like record `0x0804a9b6` (`+0x21`); a reset to 0 with other settings `0x08054840`; and the command parser `0x08057b28` case at `0x08057ee0`, which sets it from a frame byte (`+0x51a`, part of a frame buffer `+0x518`-`+0x51b`) and calls the expander 4 step. Medium: the scan is heuristic.
+- TX: no writer is in the TX path; the tune `0x08046fd4` passes the byte unchanged at both its sites. So the stock does not change pins 15, 7, 8 for TX; they follow A/B only. Medium: the PTT handler is still not identified.
+- Our image (15 and 8 low, 7 high) matches A. Pins 15 and 8 stay refused, pin 7 stays high (brief).
+
+## Done
+(none yet)
+
+## Next
+Item 2: fork, `UiLcdHy28_TouchscreenDetectPress` (PG4) and `Keypad_Scan` (PG9, PB2).
