@@ -45,4 +45,4 @@ On 6d441f8 (fork fbdab9bf): `make -C firmware check test` passes (flash store 10
 
 ## Next
 
-`firmware-pmr171-boot` and `-negtest` were waiting on machine load (runner pid 2141248, log `~/Work/pmr171-wt/store-h7-job/builds-1.log`); read their lines there, or run `tools/build-uhsdr.sh firmware-pmr171-boot` and `firmware-pmr171-negtest` (want 4 warnings and no flash writer; a pin-check failure with 5 problems).
+`firmware-pmr171-boot` and `-negtest` were still waiting on machine load at 17:43 UTC, 11 minutes in, load 17 (runner pid 2141248, retries once if the guard gives up; log `~/Work/pmr171-wt/store-h7-job/builds-1.log`); read their lines there, or run `tools/build-uhsdr.sh firmware-pmr171-boot` and `firmware-pmr171-negtest` (want 4 warnings and no flash writer; a pin-check failure with 5 problems).
