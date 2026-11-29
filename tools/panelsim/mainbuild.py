@@ -59,7 +59,8 @@ def dirs(mak, var):
 def includes():
     inc = ["-I" + str(SIM / "stub" / "main"), "-I" + str(SIM / "main"),
            "-I" + str(FORK / "drivers/pmr171"), "-I" + str(ROOT / "firmware/txpolicy"), "-I" + str(ROOT / "firmware/rfpath"),
-           "-I" + str(ROOT / "firmware/txprotect")]
+           "-I" + str(ROOT / "firmware/txprotect"),
+           "-I" + str(ROOT / "firmware/eepromcal"), "-I" + str(ROOT / "firmware/softi2c")]  # eepromcal.h, header only
     inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
     inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
     return inc
