@@ -374,11 +374,100 @@ static void t_params_codec(void)
     CHECK(p2.compression == 3 && p2.agc == 4);
 }
 
+/* PanCAT 1.15/1.16 (DJ0MZ): _tryCatAt0 takes a frame when LEN is 3-255 and the
+ * CRC over [LEN .. end-2) matches; its 0x0B parser needs 24 data bytes and reads
+ * d0 TX, d1/d2 modes, d3-10 VFO A/B BE, d11 A/B, d16 span, d18-20 UTC,
+ * d21 bit 1 GPS / bit 2 LoRa / bit 3 compass, d22 S, d23 & 0x3F. */
+static bool pancat_takes(const uint8_t *f, size_t n)
+{
+    if (n < 8 || f[0] != 0xA5 || f[1] != 0xA5 || f[2] != 0xA5 || f[3] != 0xA5) return false;
+    if (f[4] < 3 || (size_t)f[4] + 5 != n) return false;
+    return cat_crc16(f + 4, n - 6) == (uint16_t)((f[n - 2] << 8) | f[n - 1]);
+}
+static uint32_t pbe32(const uint8_t *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+static uint8_t p_status(uint8_t out[27])
+{
+    cat_status_t s;
+    memset(&s, 0, sizeof s);
+    s.tx = true; s.mode_a = CAT_M_LSB; s.mode_b = CAT_M_CWR;
+    s.freq_a = 7074000u; s.freq_b = 145500000u; s.span = 3;
+    s.utc_h = 12; s.utc_m = 34; s.utc_s = 56; s.gps = true; s.ecompass = true;
+    s.s_or_po = 9; s.saa = 0x22; s.saa_type = 1;
+    return cat_status_encode(&s, out);
+}
+static void t_pancat(void)
+{
+    k_reset();
+    static struct cat_radio_ops ops;
+    ops = *kc.ops;
+    ops.fill_status = p_status;
+    kc.ops = &ops;
+    CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && pancat_takes(sent_raw, sent_len));
+    const uint8_t *d = sent_raw + 6;
+    CHECK(sent_raw[5] == CAT_STATUS && sent_len - 8 >= 24);
+    CHECK(d[0] == 1 && d[1] == CAT_M_LSB && d[2] == CAT_M_CWR);
+    CHECK(pbe32(d + 3) == 7074000u && pbe32(d + 7) == 145500000u);
+    CHECK(d[16] == 3 && d[18] == 12 && d[19] == 34 && d[20] == 56);
+    CHECK((d[21] & 0x0E) == 0x0A);              /* GPS bit 1, compass bit 3  */
+    CHECK((d[22] & 0x7F) == 9 && (d[23] & 0x3F) == 0x22);
+    /* every frame PanCAT sends gets a reply it takes, or none; none keys TX */
+    static const struct { uint8_t cmd, n, d[8]; } tx[] = {
+        { 0x07, 1, {1} },                       /* PTT release, at disconnect */
+        { 0x09, 8, {0x00,0x6B,0xF0,0xD0, 0x00,0x6B,0xF0,0xD0} },
+        { 0x0A, 2, {0, 1} }, { 0x1B, 1, {1} }, { 0x1C, 1, {1} },
+        { 0x21, 1, {2} }, { 0x22, 1, {3} }, { 0x0D, 1, {30} }, { 0x13, 1, {50} },
+        { 0x14, 1, {40} }, { 0x15, 1, {5} }, { 0x16, 1, {2} }, { 0x17, 1, {1} },
+        { 0x18, 1, {20} }, { 0x19, 1, {1} }, { 0x1A, 1, {1} }, { 0x2F, 1, {1} },
+        { 0x30, 1, {5} }, { 0x31, 1, {60} }, { 0x34, 1, {0} }, { 0x35, 1, {20} },
+        { 0x2C, 1, {1} }, { 0x52, 6, {26, 11, 29, 12, 0, 0} },
+    };
+    for (size_t i = 0; i < sizeof tx / sizeof tx[0]; i++) {
+        int r = send1(CAT_IF_USB, tx[i].cmd, tx[i].d, tx[i].n);
+        CHECK(r <= 1);
+        if (r == 1) CHECK(pancat_takes(sent_raw, sent_len) && sent_raw[5] == tx[i].cmd);
+        CHECK(!k.keyed);
+    }
+    CHECK(k.key_calls == 1);                    /* only the 0x07 release      */
+    /* 0x21 2 (tuner scan) and 0x2C 1 (high power) reach the level hook only */
+    CHECK(send1(CAT_IF_USB, 0x21, D(2)) == 1 && k.lvl_cmd == CAT_ATU && k.lvl == 2);
+    CHECK(send1(CAT_IF_USB, 0x2C, D(1)) == 1 && k.lvl_cmd == CAT_HPOWER && k.lvl == 1);
+    CHECK(send1(CAT_IF_USB, 0x0D, D(30)) == 1 && k.lvl_cmd == CAT_SPK_VOL && k.lvl == 30);
+    CHECK(k.key_calls == 1 && !k.keyed);
+    /* Hamlib's set_split_vfo sends 0x07 0x1C: no reply, no key (stock remap) */
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0x1C)) == 0 && k.key_calls == 1 && !k.keyed);
+}
+
+/* Hamlib master's guohetec_decode_status (after 7b71d0d27): reads 5 bytes,
+ * then LEN more; LEN >= 15, cmd 0x0B, CRC over [LEN .. LEN-1 bytes]; d0 PTT,
+ * d1/d2 modes, d3-10 VFO A/B BE, d11 == 1 for VFO B.  Its replies read by
+ * length: 0x09 16 bytes, 0x07 9, 0x0A by LEN (>= 3). */
+static void t_hamlib(void)
+{
+    k_reset();
+    static struct cat_radio_ops ops;
+    ops = *kc.ops;
+    ops.fill_status = p_status;
+    kc.ops = &ops;
+    CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1);
+    const uint8_t *r = sent_raw;
+    CHECK(r[4] >= 15 && sent_len == (size_t)5 + r[4] && r[5] == 0x0B);
+    CHECK(cat_crc16(r + 4, (size_t)r[4] - 1) == (uint16_t)(r[sent_len - 2] << 8 | r[sent_len - 1]));
+    CHECK(r[6] == 1 && r[7] == CAT_M_LSB && r[8] == CAT_M_CWR);
+    CHECK(pbe32(r + 9) == 7074000u && pbe32(r + 13) == 145500000u && r[17] == 0);
+    CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, D(0, 0x6B, 0xF0, 0xD0, 0, 0xD6, 0xC0, 0x90)) == 1 && sent_len == 16);
+    CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(0, 0xFF)) == 1 && sent_raw[4] >= 3 && sent_raw[6] == 0);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && sent_len == 9 && !k.keyed);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
+    t_pancat(); t_hamlib();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

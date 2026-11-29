@@ -29,7 +29,7 @@ SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
 
-.PHONY: test check clean
+.PHONY: test check clean hamlib
 test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid $(SI5351_T) $(FLASH_T)
 	./build/test_cat
 	./build/test_txpolicy
@@ -93,6 +93,14 @@ build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) | build
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' test/test_flash_store.c -o $@
+
+# firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
+SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
+build/catsim: $(CORE) txpolicy/txpolicy.c $(SIM) | build
+	$(CC) $(CFLAGS) $^ -lutil -o $@
+
+hamlib: build/catsim
+	timeout 600 ../tools/catsim/hamlib.sh ./build/catsim 40001
 
 build:
 	@mkdir -p build
