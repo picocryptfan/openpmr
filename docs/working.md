@@ -24,6 +24,10 @@ Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their bran
 
 The coordinator merges job branches with merge commits (CORE §3.4), into `pmr171` in the fork and `master` here, runs the merge checks once on the result, pushes the fork first, then `master`, and checks the authors after (`git log --format='%an %ae'`).
 
+## Tracing the stock image
+
+`tools/stock-ana.sh CMDS` runs `~/Work/pmr171-re/tools/ana.py` on the SWD backup's app (the flash dump from offset `0x20000`), never on `vendor/.../FW-NEW.bin`, which differs from the radio. The app copy and its cache stay in `~/Work/pmr171-ana`, outside every repository.
+
 ## Builds and tests
 
 - `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-negtest|firmware-pmr171-boot]`: summary only, logs in `build/`.

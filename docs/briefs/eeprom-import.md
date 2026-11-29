@@ -11,7 +11,7 @@ The unit's calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per ba
 - `docs/reports/calib-format.md` § The calibration and § What the fork needs; `docs/reports/eeprom-guard.md` § The EEPROM; `docs/reports/expander-bus.md` § Bus protocol (the read call and its two-address-byte limit).
 - `firmware/softi2c/`, `firmware/calib/`, `firmware/test/` (the simulated bus with its 24xx model that fails a test on any write cycle).
 - Fork, branch `pmr171`: UHSDR's config store (`ConfigStorage_` functions; open by function), the descriptor table in `ui_configuration.c` (search the id names from calib-format), the `PMR171_BOARD` flash store glue, `drivers/pmr171/pmr171_expander_glue.c`, `tools/check-pmr171-eeprom.sh`.
-- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000`.
+- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000` (not `vendor/.../FW-NEW.bin`, which differs). Trace it with `tools/stock-ana.sh` (its header says how; it keeps the app copy outside the repositories).
 
 ## What the code does now
 

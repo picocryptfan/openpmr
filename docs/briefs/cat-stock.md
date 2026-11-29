@@ -13,7 +13,7 @@ The goal says the stock PC software works unchanged over USB-C. `firmware/cat` s
 - `pmr171/`: the host side of the same protocol; open by function, and its tests.
 - `docs/stock-firmware.md`: search "CAT", "USB-C", "channel", "band"; read those ranges only.
 - Fork, branch `pmr171`: the CAT glue (`grep -rln cat_rx drivers/`), UHSDR's band table (`bandInfo`).
-- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000` (not `vendor/.../FW-NEW.bin`, which differs). `docs/reports/keys.md` § Next (merged with keys) says how to run `~/Work/pmr171-re/tools/ana.py` on it.
+- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000` (not `vendor/.../FW-NEW.bin`, which differs). Trace it with `tools/stock-ana.sh` (its header says how; it keeps the app copy outside the repositories).
 
 ## What to change
 

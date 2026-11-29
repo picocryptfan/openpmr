@@ -12,7 +12,7 @@ The meters need the ADC inputs. pin-map found the battery on ADC1 input 3 (PA6),
 - `docs/reports/calib-format.md` § The calibration (voltmeter id 178, the SWR coupling ids 91-96 and 311-312).
 - `firmware/` for the module and test style.
 - Fork, branch `pmr171`: UHSDR's supply sense, SWR and PA temperature code (find the ADC handles and `ADC1_PWR` in `drivers/` and `hardware/`; open by function), the OVI40 board header's ADC pins, `drivers/pmr171/pmr171_full_pins.h`.
-- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000` (not `vendor/.../FW-NEW.bin`, which differs). `docs/reports/keys.md` § Next says how to run `~/Work/pmr171-re/tools/ana.py` on it.
+- Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000` (not `vendor/.../FW-NEW.bin`, which differs). Trace it with `tools/stock-ana.sh` (its header says how; it keeps the app copy outside the repositories).
 
 ## What to change
 
