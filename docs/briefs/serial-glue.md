@@ -38,7 +38,7 @@ No device, no `openocd`, no flashing. `firmware/txpolicy/` and every TX-side bit
 
 ## Done when
 
-All checks pass on the final commits. Report at `docs/reports/serial-glue.md` (at most 50 lines): commits in both repositories, each item with its tests, the warnings, what a device run would confirm (an A5 status request at 9600 on the RS-232 jack gets its reply there and nowhere else; hamlib's FT-817 model answers there), Next.
+All checks pass on the final commits. Report at `docs/reports/serial-glue.md` (at most 50 lines): commits in both repositories, each item with its tests, the warnings, what a device run would confirm (an A5 status request at 9600 on the RS-232 jack gets its reply there and nowhere else; Hamlib's PMR-171 model 40001, with the link's baud set to its 115200, and its FT-817 model answer there), Next.
 
 ## After
 
