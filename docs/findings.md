@@ -64,3 +64,4 @@ One line per job, each pointing to its report; read the line a task needs. Moved
 - TX calibration import built (`docs/reports/tx-cal-import.md`): the stock's per-band forward and SWR trims and TX level as config ids 440-485, imported once; the meter shows the trimmed SWR, the trip the untrimmed; no unit has our store yet, so the once-only flag needs no second pass.
 - Web app built (`docs/reports/web-app.md`): `web/` on Web Serial with a demo radio, no libraries, opens from disk; tested in Node on the shared vectors and in headless Chromium.
 - The stock's SWR trim gate traced (`docs/reports/setup-trace-5.md`): `ts+0x143` is the tuner state; the trim applies only in TX with the tuner matched, so our trip and meter stay untrimmed until we drive the tuner.
+- Receive settings built (`docs/reports/rx-config.md`): RF gain on the SPI4 gain word, A/B and HVOL saved (ids 486-488); A/B moves no expander pin until a device run shows what pins 15 and 8 do.
