@@ -6,6 +6,7 @@ Brief: `docs/briefs/web-app.md`. Branch `web-app`, base 0b51d40. Host only: no f
 - ce2307b codec `web/oproto.js` and `web/test/oproto.test.js`
 - 9f799c8 link `web/link.js`, demo radio `web/demo.js`, `web/test/session.test.js`
 - d520fba page `web/index.html`, `web/app.js`, `web/README.md`, smoke test `tools/web-smoke.js`
+- f1941c0 fix: a failed connect keeps its message on screen; arrows don't change the shown frequency without control
 
 ## Items
 1. Codec: `web/oproto.js`, a classic script that also loads in Node. Tests (`node --test web/test/`): CRC check value, all 30 good vectors both ways (frame bytes and fields), the 4 bad ones refused (CRC and length counters), resync byte by byte, idle drop, error codes, the reducer and the link clamp, the keep-alive's repeats, release and drop. 7 tests pass.
@@ -14,5 +15,21 @@ Brief: `docs/briefs/web-app.md`. Branch `web-app`, base 0b51d40. Host only: no f
    Test: `tools/web-smoke.js` in headless Chromium from `file://`: 18 checks (connect, listen-only, PTT disabled, waiting, operator prompt, accept, arrow tuning, mouse hold past 1 s, forward power, release, Space hold and release, blur stops, disconnect, no console errors), all pass; screenshots at 1100 and 390 px, light and dark, looked at.
 4. `web/README.md`: open from disk, the demo step by step, keys, what needs `oproto-usb`, where Web Serial is missing, the safety rules, the tests. `docs/link-plan.md` § The `file://` test points to it.
 
+## Checks on f1941c0
+`node --test web/test/` 9 pass; `make -C firmware check test` exit 0, every suite 0 failures; `pytest -q` in `pmr171/` 28 pass; `tools/web-smoke.js` 18 of 18 in headless Chromium 
+from `file://`.
+
+## Choices
+- Model id in the demo's HELLO_ACK: 0 (as `cat_model`'s PMR-171); the page doesn't show it. The demo's TX ranges are made up and the README says so.
+- Spectrum: 20 frames a second at the canvas's width in points (32 to 512); meters 5 a second; state stream 10.
+- CONTROL and PTT aren't waited on as requests: ACCESS and PTT_STATE are handled as events, whatever their sequence.
+- The smoke test lives in `tools/`, not `web/test/`, because `node --test` runs every file under a `test` folder.
+
+## What you can try now
+Open `web/index.html` from disk in desktop Chrome or Edge, click Try the demo, then Ask for control, Allow on the demo's screen, tune and hold to transmit. Firefox 151+ should work the same but wasn't tried. Safari and iOS show the no-Web-Serial note and the demo.
+
+## Needs `oproto-usb` on the radio
+Connect radio: HELLO over CDC-ACM, the RTS rule in the glue, and the operator's accept prompt on the radio's screen. Not tried against any radio; not tried against the stock firmware (its RTS handling is unchecked; the README says keep to the demo).
+
 ## Next
-The checks on the final commit, then hand back.
+Merge `web-app`; the owner opens the demo. After `oproto-usb`: a bench run on USB (HELLO, state, spectrum; no key-up without the owner there).
