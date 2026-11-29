@@ -8,7 +8,7 @@ Our meters and SWR trip take every band's forward and SWR scale as x1 (`pmr171_m
 
 ## Read only
 
-- `docs/reports/setup-trace-3.md` (all, about 40 lines: the import table, the band index `ts+0xab`), `docs/reports/eeprom-import.md` (the read-only import, the once-only flag), `docs/reports/adc-meters.md` (the power and SWR rules), `docs/reports/tx-protect.md` (where the trip reads the SWR), and `docs/reports/tx-review.md` if it merged before you: its fixes in this glue come first and you build on them.
+- `docs/reports/setup-trace-3.md` (all, about 40 lines: the import table, the band index `ts+0xab`), `docs/reports/eeprom-import.md` (the read-only import, the once-only flag), `docs/reports/adc-meters.md` (the power and SWR rules), `docs/reports/tx-protect.md` (where the trip reads the SWR), `docs/reports/tx-review.md` if it merged before you (its fixes in this glue come first and you build on them), and `docs/reports/setup-trace-4.md` if merged (the band edges behind `ts+0xab`, the trims' readers, which SWR the trip sees: where it answers, it overrides items 2 and 4's fallbacks).
 - `firmware/eepromcal/` (the id table, `uhsdr_band_of_slot`, the clamps, the flagged count) and `firmware/meters/` (`meters_power`'s `fwd_scale`), with their tests.
 - Fork, branch `pmr171`: `drivers/pmr171/pmr171_eepromcal_glue.c`, `pmr171_meters_glue.c`, `pmr171_txprotect_glue.c`, `ui_configuration.[ch]` (how the jobs since usb-glue added ids at the end) and the config store's variable limit, open by function.
 
