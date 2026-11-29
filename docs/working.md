@@ -26,7 +26,7 @@ The coordinator merges job branches with merge commits (CORE §3.4), into `pmr17
 
 ## Tracing the stock image
 
-`tools/stock-ana.sh CMDS` runs `~/Work/pmr171-re/tools/ana.py` on the SWD backup's app (the flash dump from offset `0x20000`), never on `vendor/.../FW-NEW.bin`, which differs from the radio. The app copy and its cache stay in `~/Work/pmr171-ana`, outside every repository.
+`tools/stock-ana.sh CMDS` runs `~/Work/pmr171-re/tools/ana.py` on the SWD backup's app (the flash dump from offset `0x20000`), never on `vendor/.../FW-NEW.bin`, which differs from the radio. The app copy and its cache stay in `~/Work/pmr171-ana`, outside every repository. `STOCK_ANA_PART=boot` reads the bootloader (sector 0, linked at `0x08000000`) from `~/Work/pmr171-ana-boot`.
 
 ## Builds and tests
 
