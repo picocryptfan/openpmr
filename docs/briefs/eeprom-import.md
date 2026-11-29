@@ -33,7 +33,7 @@ No device, no `openocd`, no flashing. No EEPROM write of any kind, and no change
 ## Checks
 
 - `make -C firmware check test`, the new tests included.
-- `tools/build-uhsdr.sh both` unchanged (5 and 40 warnings); `firmware-pmr171` passes the layout, EEPROM and full pin checks with no more than 39 warnings; `firmware-pmr171-negtest` still fails its pin check as it should; `firmware-pmr171-boot` passes. Start builds only through `tools/build-uhsdr.sh`; if one gives up (exit 3), run it once more, then report it.
+- `tools/build-uhsdr.sh both` unchanged (5 and 40 warnings); `firmware-pmr171` passes the layout, EEPROM and full pin checks with no more than 37 warnings; `firmware-pmr171-negtest` still fails its pin check as it should; `firmware-pmr171-boot` passes. Start builds only through `tools/build-uhsdr.sh`; if one gives up (exit 3), run it once more, then report it.
 - `~/Work/.venv/bin/python -I tools/panelsim/check.py` passes, 5/5 scenes; `tools/pinmap/check.py`.
 - Small commits, plain one-line messages, no trailers; push each, in both repositories (`git push -u origin eeprom-import` the first time).
 - Context: past about 150k tokens with work left, commit, push, list what's left in the report and stop.
