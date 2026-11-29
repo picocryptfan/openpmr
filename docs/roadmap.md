@@ -97,7 +97,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 53. Linux app: every radio feature, touch and mouse, large spectrum and waterfall.
 54. Android app: the same, over USB, Bluetooth and the network.
 55. Remote operation over the internet, self-hosted, no cloud.
-56. Hamlib and flrig support, so other programs control the radio.
+56. Hamlib and flrig support, so other programs control the radio. Hamlib 4.7 already has drivers for the PMR-171 (model 40001) and the Q900 (40002): frequency, mode, VFO, PTT and split at 115200; `hamlib-check` tests our CAT against it on the host.
 
 ## 0.7 digital modes
 
