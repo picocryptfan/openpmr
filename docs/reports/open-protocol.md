@@ -27,7 +27,7 @@ RTS never keys when the port opens: a line-state request raising DTR is an openi
 `size` on the host object (x86-64, -O2): text 13 851 B. Cortex-M7 `-Os -mthumb`: text 4 368 B. No data or bss: the state lives in the caller's `struct oproto_link`.
 
 ## Checks
-On the final commit (named in the hand-back): `make -C firmware check test`, `make -C firmware hamlib`, `pytest -q` in `pmr171/`; results below.
+On `a0174bf` (the last code and docs commit; this line is docs only): `make -C firmware check test` exit 0, cores compile clean, every suite passed, oproto 0 failed (vectors 30 good, 4 bad); si5351 and flash store skipped (no `uhsdr/` in this worktree, as the Makefile allows). `make -C firmware hamlib`: 33 passed, 0 failed (6 answers differ from the radio, the same count as before this job). `pytest -q` in `pmr171/`: 28 passed.
 
 ## To check in the glue job
 - No FT-817 command UHSDR's driver reads takes 0xC3 as its first parameter.
