@@ -39,6 +39,11 @@ void txpr_init(txpr_t *p, uint8_t model, uint8_t variant)
     p->keyup = p->b ? TXPR_NO_TEMP : TXPR_NO_MODEL;  /* nothing read yet */
 }
 
+static uint32_t sat_add(uint32_t a, uint32_t b)
+{
+    return a > UINT32_MAX - b ? UINT32_MAX : a + b;
+}
+
 static _Bool swr_over(float swr, uint8_t threshold)
 {
     /* NaN and readings under 1 are unknown: they count as over (fail safe) */
@@ -55,9 +60,23 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->tx_ms = 0;
         p->swr_count = 0;
         p->hot_keyed = 0;
+        p->swr_wait_ms = 0;
     }
-    if (!keyed && !in->ptt_held)
-        p->latch = TXPR_OK;          /* a trip holds until PTT is released */
+    /* a trip holds until TXPR_RELEASE_MS pass unkeyed with no key request, so a
+     * sender that asks again at once (the CW text, one request a character) can't key */
+    if (keyed || in->key_req)
+        p->quiet_ms = 0;
+    else
+        p->quiet_ms = sat_add(p->quiet_ms, in->dt_ms);
+    if (!keyed && p->quiet_ms >= TXPR_RELEASE_MS)
+        p->latch = TXPR_OK;
+    /* the audio clock watchdog: the meters and UHSDR's timers run on it */
+    if (p->clock_seen && in->clock == p->clock_last)
+        p->clock_still_ms = sat_add(p->clock_still_ms, in->dt_ms);
+    else
+        p->clock_still_ms = 0;
+    p->clock_last = in->clock;
+    p->clock_seen = 1;
     p->was_keyed = keyed;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_OFF && in->swr_threshold <= TXPR_SWR_MAX;
@@ -87,7 +106,17 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     }
 
     if (keyed && b && p->latch == TXPR_OK) {
-        if (in->swr_scan) {
+        if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS)
+            p->latch = TXPR_NO_CLOCK;
+        /* the SWR result watchdog, with the threshold on and outside the scan */
+        if (in->swr_new || in->swr_scan || !swr_ok || in->swr_threshold <= TXPR_SWR_OFF)
+            p->swr_wait_ms = 0;
+        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms)) >= TXPR_SWR_STALL_MS
+                 && p->latch == TXPR_OK)
+            p->latch = TXPR_NO_SWR;
+        if (p->latch != TXPR_OK) {
+            /* a watchdog tripped: no SWR count or timer this tick */
+        } else if (in->swr_scan) {
             p->swr_count = 0;        /* no trip during the VSWR scan */
         } else if (in->swr_new && swr_ok && in->swr_threshold > TXPR_SWR_OFF) {
             if (!swr_over(in->swr, in->swr_threshold))
@@ -100,7 +129,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         /* the timer at every power level; out of range: the longest limit */
         const uint8_t tot = tot_ok ? in->tot_s : TXPR_TOT_MAX;
         if (p->latch == TXPR_OK && tot <= TXPR_TOT_MAX) {
-            p->tx_ms += in->dt_ms;
+            p->tx_ms = sat_add(p->tx_ms, in->dt_ms);
             if (p->tx_ms >= (uint32_t)tot * 1000u)
                 p->latch = TXPR_TOT;
         }
@@ -111,13 +140,14 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     }
 
     out->unkey     = keyed && (p->latch != TXPR_OK || !b);
-    out->pa_off    = keyed && (p->latch == TXPR_VSWR_HIGH || !b);
+    out->pa_off    = keyed && (p->latch != TXPR_OK || !b);   /* every trip */
     out->power_min = keyed && p->hot_keyed;
 
     txpr_reason_t r = TXPR_OK;
     if (p->latch != TXPR_OK)       r = p->latch;
     else if (!b)                   r = TXPR_NO_MODEL;
     else if (!swr_ok || !tot_ok)   r = TXPR_BAD_SETTING;
+    else if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS) r = TXPR_NO_CLOCK;
     else if (in->freq_hz == 0)     r = TXPR_NO_BAND;
     else if (!temp_ok)             r = TXPR_NO_TEMP;
     else if (p->hot)               r = TXPR_HIGH_TEMP;
@@ -146,6 +176,36 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_NO_TEMP]      = "NO TX: PA TEMP",
         [TXPR_NO_VOLTAGE]   = "NO TX: BATTERY",
         [TXPR_BAD_SETTING]  = "NO TX: SETTING",
+        [TXPR_NO_CLOCK]     = "NO TX: AUDIO CLOCK",
+        [TXPR_NO_SWR]       = "NO TX: NO SWR READING",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
+}
+
+uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                  uint8_t user_level, uint8_t lowest)
+{
+    if (power_min) {
+        if (!s->stepped) {
+            s->saved = user_level;   /* before tune, so a hot tune gives it back */
+            s->stepped = 1;
+        }
+        return level != lowest ? lowest : TXPR_LEVEL_KEEP;   /* held: a change is undone */
+    }
+    if (!keyed && s->stepped) {
+        s->stepped = 0;
+        return s->saved != level ? s->saved : TXPR_LEVEL_KEEP;
+    }
+    return TXPR_LEVEL_KEEP;
+}
+
+int txpr_swr_step(uint8_t *threshold, uint8_t *done)
+{
+    if (*done)
+        return 0;
+    *done = 1;
+    if (*threshold != TXPR_SWR_OFF)
+        return 0;
+    *threshold = TXPR_SWR_DEFAULT;
+    return 1;
 }

@@ -4,9 +4,9 @@
  *
  * Fed once a tick with the readings from firmware/meters and the keying state.
  * It answers whether a key-up is allowed (the reason when not) and, while keyed,
- * the trip actions: PA off and unkey on an SWR trip, unkey at the TX timer's
- * limit, power to the lowest level once the PA runs hot.  A trip is latched until
- * PTT is released.  Any input that reads as unknown or out of range refuses
+ * the trip actions: PA off and unkey at every trip (SWR, the TX timer, a stopped
+ * audio clock or SWR result), power to the lowest level once the PA runs hot.  A
+ * trip is latched until TXPR_RELEASE_MS pass with no key request at all.  Any input that reads as unknown or out of range refuses
  * key-up with its own reason.  Every limit is in a table keyed by model id and
  * board variant; the temperature and battery limits are bounds, not settings.
  *
@@ -25,6 +25,11 @@
 #define TXPR_TOT_MIN      40u    /* TOT-TIMER, seconds */
 #define TXPR_TOT_MAX      60u
 #define TXPR_TOT_OFF      61u    /* the stock's coding for off */
+#define TXPR_SWR_DEFAULT  3u     /* VSWR-THRESHOLD's default on this firmware */
+#define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
+#define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
+#define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
+#define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 
 typedef enum {
     TXPR_OK = 0,
@@ -38,6 +43,8 @@ typedef enum {
     TXPR_NO_TEMP,        /* PA temperature unknown or out of range          */
     TXPR_NO_VOLTAGE,     /* battery reading unknown or out of range         */
     TXPR_BAD_SETTING,    /* VSWR-THRESHOLD or TOT-TIMER out of range        */
+    TXPR_NO_CLOCK,       /* the audio clock stopped (a trip while keyed)    */
+    TXPR_NO_SWR,         /* keyed, threshold on: no SWR result came (trip)  */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
@@ -60,7 +67,8 @@ const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
 
 typedef struct {
     _Bool    keyed;          /* transmitting now */
-    _Bool    ptt_held;       /* PTT (or the CAT's PTT) still asserted */
+    _Bool    key_req;        /* any key request: PTT, CAT PTT, a sender busy, tune,
+                                a refused key-up since the last tick */
     _Bool    swr_new;        /* a new SWR result this tick */
     float    swr;            /* that result */
     _Bool    swr_scan;       /* the VSWR scan is running: no SWR trip */
@@ -71,7 +79,8 @@ typedef struct {
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
-    uint16_t dt_ms;          /* time since the last tick */
+    uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
+    uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
 } txpr_in_t;
 
 typedef struct {
@@ -84,7 +93,11 @@ typedef struct {
 
 typedef struct {
     const txpr_board_t *b;
-    txpr_reason_t latch;     /* VSWR_HIGH or TOT until PTT is released */
+    txpr_reason_t latch;     /* a trip's reason until TXPR_RELEASE_MS with no key request */
+    uint32_t quiet_ms;       /* unkeyed with no key request this long */
+    _Bool    clock_seen;
+    uint32_t clock_last, clock_still_ms;   /* the audio clock watchdog */
+    uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed;
     uint8_t  swr_count;
@@ -96,5 +109,18 @@ void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
+
+/* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
+ * power level now, the user's level (before tune, when tuning) and the lowest level.
+ * Returns the level to set now, or TXPR_LEVEL_KEEP: the lowest while power_min (again
+ * whenever it differs), the user's level at the first unkeyed tick after. */
+typedef struct { _Bool stepped; uint8_t saved; } txpr_step_t;
+uint8_t       txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                        uint8_t user_level, uint8_t lowest);
+
+/* The one-time step for a store saved before VSWR-THRESHOLD defaulted to 3: with
+ * *done 0, a threshold of 1 (off) becomes TXPR_SWR_DEFAULT; *done is then 1, so a
+ * later OFF stays.  Returns 1 when it changed the threshold. */
+int           txpr_swr_step(uint8_t *threshold, uint8_t *done);
 
 #endif

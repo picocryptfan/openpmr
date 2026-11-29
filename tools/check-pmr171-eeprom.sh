@@ -22,7 +22,8 @@
 set -u
 elf=${1:?usage: $0 <elf>}
 [ -r "$elf" ] || { echo "eeprom: cannot read $elf"; exit 2; }
-OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
+# PMR171_CHECK_NM and PMR171_CHECK_OBJDUMP: other tools, for the negative tests only
+OBJDUMP=${PMR171_CHECK_OBJDUMP:-arm-none-eabi-objdump} NM=${PMR171_CHECK_NM:-arm-none-eabi-nm}
 command -v $OBJDUMP >/dev/null || { echo "eeprom: $OBJDUMP not found"; exit 2; }
 WRITERS="SerialEEPROM_24Cxx_Write SerialEEPROM_24Cxx_WriteBulk SerialEEPROM_WriteVariable
  SerialEEPROM_UpdateVariable SerialEEPROM_Set_UseStateInSignature SerialEEPROM_Detect
@@ -48,23 +49,33 @@ $OBJDUMP -h "$elf" | grep -q ' \.debug_info ' || bad "no debug info: inlined wri
 found=$(python3 -I - "$elf" "$NM" "$OBJDUMP" $WRITERS <<'PY'
 import re, subprocess, sys
 elf, nm, od, writers = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-names = set()
-for l in subprocess.run([nm, "--defined-only", elf], capture_output=True, text=True).stdout.splitlines():
+names, dnames = set(), set()
+try:
+    out = subprocess.run([nm, "--defined-only", elf], capture_output=True, text=True, check=True).stdout
+except (OSError, subprocess.CalledProcessError) as e:
+    sys.exit("nm failed: %s" % e)
+for l in out.splitlines():
     p = l.split()
     if len(p) >= 3:
         names.add(p[-1].split(".")[0])
+if not names:
+    sys.exit("nm gave no names")
 dw = subprocess.Popen([od, "--dwarf=info", elf], stdout=subprocess.PIPE, text=True, errors="replace")
 pat = re.compile(r"DW_AT_(?:name|linkage_name|MIPS_linkage_name)\s*:\s*(?:\([^)]*\):\s*)?(\S+)")
 for l in dw.stdout:
     if "_name" in l:
         m = pat.search(l)
         if m:
-            names.add(m.group(1).split(".")[0])
-dw.wait()
+            dnames.add(m.group(1).split(".")[0])
+if dw.wait() != 0:
+    sys.exit("objdump --dwarf=info failed: exit %d" % dw.returncode)
+if not dnames:
+    sys.exit("objdump gave no debug-info names")
+names |= dnames
 data = open(elf, "rb").read()
 print(" ".join(n for n in writers if n in names or b"\0" + n.encode() + b"\0" in data))
 PY
-)
+) || { bad "check 2 could not read the names (the tool's exit code or an empty name set)"; found=; }
 [ -z "$found" ] || bad "EEPROM writers in the image: $found"
 
 # 3. the soft I2C refusal: its table and its names

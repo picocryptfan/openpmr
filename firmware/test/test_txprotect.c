@@ -15,13 +15,29 @@ static txpr_t p;
 static txpr_in_t in;
 static txpr_out_t out;
 
+static _Bool clock_stop, swr_auto;
+static unsigned swr_n;
 static void fresh(void)
 {
     txpr_init(&p, TXPR_PMR171, TXPR_ANY_VARIANT);
     in = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10 };
+    clock_stop = 0; swr_auto = 1; swr_n = 0;
 }
-static txpr_reason_t tick(void) { txpr_tick(&p, &in, &out); return out.keyup; }
+/* each tick moves the audio clock and, every 5th, brings an SWR result of 1.0 (50 ms) */
+static txpr_reason_t tick(void)
+{
+    if (!clock_stop)
+        in.clock++;
+    _Bool fed = 0;
+    if (swr_auto && !in.swr_new && ++swr_n % 5 == 0) {
+        in.swr_new = 1; in.swr = 1.0f; fed = 1;
+    }
+    txpr_tick(&p, &in, &out);
+    if (fed)
+        in.swr_new = 0;
+    return out.keyup;
+}
 static void ticks(unsigned n) { while (n--) tick(); }
 
 static void test_temp(void)
@@ -55,24 +71,26 @@ static void test_battery(void)
     in.bat_10mv = 1750; CHECK(tick() == TXPR_OK, "17.50 V on 2 m allowed");
 }
 
-static void key(void) { in.keyed = 1; in.ptt_held = 1; }
-static void unkey_release(void) { in.keyed = 0; tick(); in.ptt_held = 0; tick(); }
+static void key(void) { in.keyed = 1; in.key_req = 1; }
+static void unkey_release(void) { in.keyed = 0; tick(); in.key_req = 0; tick(); }
 static void swr(float s, unsigned n) { in.swr_new = 1; in.swr = s; while (n--) tick(); in.swr_new = 0; }
 
 static void test_swr(void)
 {
-    fresh(); tick(); key();
+    fresh(); swr_auto = 0; tick(); key();
     swr(3.5f, 24); CHECK(!out.unkey && out.tripped == TXPR_OK, "24 over: no trip");
     swr(3.0f, 1);  CHECK(!out.unkey, "at the threshold is not over");
     swr(3.5f, 24); CHECK(!out.unkey, "one good result restarts the count");
-    ticks(50);     CHECK(!out.unkey, "ticks without a new result don't count");
+    ticks(20);     CHECK(!out.unkey, "ticks without a new result don't count (200 ms: under the SWR watchdog)");
     swr(3.5f, 1);
     CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "25 in a row trips: PA off, unkey");
     tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_OK, "held while still keyed; tripped only on the trip tick");
     in.keyed = 0; tick();
     CHECK(!out.unkey && !out.pa_off && out.keyup == TXPR_VSWR_HIGH, "unkeyed, PTT held: key-up refused");
     ticks(100); CHECK(out.keyup == TXPR_VSWR_HIGH, "latch holds while PTT is held");
-    in.ptt_held = 0; CHECK(tick() == TXPR_OK, "PTT released: latch cleared");
+    in.key_req = 0; CHECK(tick() == TXPR_VSWR_HIGH, "PTT released: held for 500 ms");
+    ticks(48); CHECK(out.keyup == TXPR_VSWR_HIGH, "490 ms quiet: held");
+    CHECK(tick() == TXPR_OK, "500 ms quiet: latch cleared");
     key(); swr(3.5f, 24); CHECK(!out.unkey, "count starts afresh at key-up");
 
     fresh(); tick(); key(); in.swr_threshold = TXPR_SWR_OFF;
@@ -104,10 +122,10 @@ static void test_timer(void)
     ticks(20000); key(); tick();
     CHECK(!out.unkey, "time unkeyed doesn't count");
     ticks(5998); CHECK(!out.unkey, "59.99 s: still keyed");
-    tick(); CHECK(out.unkey && !out.pa_off && out.tripped == TXPR_TOT, "60 s: unkey");
+    tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_TOT, "60 s: PA off, unkey");
     in.keyed = 0; tick(); CHECK(out.keyup == TXPR_TOT, "PTT held at the limit: no key-up");
     ticks(1000); CHECK(out.keyup == TXPR_TOT, "still held");
-    in.ptt_held = 0; CHECK(tick() == TXPR_OK, "released: allowed");
+    in.key_req = 0; ticks(49); CHECK(tick() == TXPR_OK, "released, 500 ms quiet: allowed");
     key(); ticks(3000); CHECK(!out.unkey, "restarts at each key-up");
 
     fresh(); in.tot_s = 40; tick(); key();
@@ -143,6 +161,68 @@ static void test_unknown(void)
     CHECK(txpr_text(TXPR_VSWR_HIGH)[0] == 'V' && txpr_text(TXPR_REASON_COUNT)[0] == 'N', "texts");
 }
 
+static void test_rekey(void)
+{
+    fresh(); tick(); key(); swr(14.0f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "trip");
+    in.keyed = 0; tick(); in.key_req = 0; ticks(30);
+    in.key_req = 1; CHECK(tick() == TXPR_VSWR_HIGH, "a sender asks again at 310 ms: no key-up");
+    in.key_req = 0; ticks(49); CHECK(out.keyup == TXPR_VSWR_HIGH, "490 ms quiet after it: held");
+    CHECK(tick() == TXPR_OK, "500 ms quiet: allowed");
+    key(); ticks(10); CHECK(!out.unkey && out.tripped == TXPR_OK, "a request after 500 ms keys");
+}
+
+static void test_watchdogs(void)
+{
+    fresh(); tick(); key(); tick(); clock_stop = 1;
+    ticks(9); CHECK(!out.unkey, "audio clock still 90 ms: keyed");
+    tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_CLOCK, "100 ms: PA off, unkey");
+    in.keyed = 0; in.key_req = 0; ticks(60); CHECK(out.keyup == TXPR_NO_CLOCK, "unkeyed, still stopped: refused");
+    clock_stop = 0; CHECK(tick() == TXPR_OK, "clock moving, quiet: allowed");
+    clock_stop = 1; ticks(10); CHECK(out.keyup == TXPR_NO_CLOCK, "unkeyed stop for 100 ms: refused");
+
+    fresh(); swr_auto = 0; tick(); key();
+    ticks(24); CHECK(!out.unkey, "240 ms keyed with no SWR result");
+    tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR, "250 ms: PA off, unkey");
+    fresh(); swr_auto = 0; tick(); key(); ticks(20); swr(1.5f, 1); ticks(24);
+    CHECK(!out.unkey, "a result restarts the SWR watchdog");
+    fresh(); swr_auto = 0; in.swr_threshold = TXPR_SWR_OFF; tick(); key(); ticks(100);
+    CHECK(!out.unkey, "threshold off: no SWR watchdog");
+    fresh(); swr_auto = 0; in.swr_scan = 1; tick(); key(); ticks(100);
+    CHECK(!out.unkey, "VSWR scan: no SWR watchdog");
+
+    fresh(); in.swr_threshold = TXPR_SWR_OFF; tick(); key(); tick();
+    in.dt_ms = 59980; tick(); CHECK(!out.unkey, "a 59.98 s stall: 59.99 s keyed");
+    in.dt_ms = 10; tick(); CHECK(out.unkey && out.tripped == TXPR_TOT, "counted in full: 60 s trips");
+    fresh(); in.swr_threshold = TXPR_SWR_OFF; tick(); key(); tick();
+    in.dt_ms = 1500; tick(); in.dt_ms = 10; ticks(5848); CHECK(!out.unkey, "1.5 s stall + 58.49 s: keyed");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_TOT, "1.5 s stall counted in full");
+}
+
+static void test_step_held(void)
+{
+    txpr_step_t s = { 0 };
+    CHECK(txpr_step(&s, 0, 1, 0, 0, 4) == TXPR_LEVEL_KEEP, "cool: keep");
+    CHECK(txpr_step(&s, 1, 1, 0, 0, 4) == 4, "hot: lowest");
+    CHECK(txpr_step(&s, 1, 1, 4, 4, 4) == TXPR_LEVEL_KEEP, "held at the lowest");
+    CHECK(txpr_step(&s, 1, 1, 1, 1, 4) == 4, "a power change while hot is undone at the next tick");
+    CHECK(txpr_step(&s, 0, 1, 4, 4, 4) == TXPR_LEVEL_KEEP, "keyed, no longer flagged: kept until unkey");
+    CHECK(txpr_step(&s, 0, 0, 4, 4, 4) == 0, "unkeyed: the level from before the step");
+    CHECK(txpr_step(&s, 0, 0, 0, 0, 4) == TXPR_LEVEL_KEEP, "once");
+    s = (txpr_step_t){ 0 };   /* tune at level 2, the user's level 0 */
+    CHECK(txpr_step(&s, 1, 1, 2, 0, 4) == 4, "hot tune: lowest");
+    CHECK(txpr_step(&s, 0, 0, 2, 2, 4) == 0, "after a hot tune: the user's level, not the tune level");
+}
+
+static void test_swr_step(void)
+{
+    uint8_t t = 1, d = 0;
+    CHECK(txpr_swr_step(&t, &d) == 1 && t == TXPR_SWR_DEFAULT && d == 1, "old store, OFF: 3 once");
+    t = 1; CHECK(txpr_swr_step(&t, &d) == 0 && t == 1, "OFF set after the step stays");
+    t = 3; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 3 && d == 1, "fresh store: 3 kept, marked done");
+    t = 5; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 5, "a set threshold stays");
+}
+
 int main(void)
 {
     test_temp();
@@ -151,6 +231,10 @@ int main(void)
     test_step_down();
     test_timer();
     test_unknown();
+    test_rekey();
+    test_watchdogs();
+    test_step_held();
+    test_swr_step();
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
