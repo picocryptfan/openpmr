@@ -123,7 +123,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 25-series SPI NOR flash | SPI2, select PG3 | commands 06, 03, 02, 20 (4 KB erase), 35 (status 2) | two | `W25Q`, `GD25Q` |
   | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
   | 3-axis accelerometer (LIS3DH or LSM303 class) | soft I2C, address 0x32 | register 0x20 set to 0x37, 0x23 to 0 | one | `LIS3DH`, `LSM303` |
-  | unknown PLL or synthesizer | SPI4, select PB10 | 24-bit words, MSB first, select low around each; four words per tune from a 24-byte entry chosen by frequency (RAM table `0x24000ca4`), register number in the low bits (0, 2, 3, 5 seen), two fixed words `0x2001f6`, `0x014001` (rf-switch) | guess | `ADF4153`, `ADF4157`, `LMX2571`, `LMX2572`, or any `ADF`/`LMX` part near a VCO |
+  | unknown fractional-N synthesizer, the receive LO (spi4-pll) | SPI4, select PB10 | 24-bit words, MSB first, register number in bits 0-3; 88 MHz comparison, 12-bit modulus plus a 12-bit second fraction, VCO about 1.3-5.3 GHz, a one-hot output path field, a gain register (R1). Not Si4112/Si4133 (integer-N), ADF41xx, LMX257x/LMX259x, ADF435x or MAX287x (word layouts differ) | low | any part beside PB10's trace and a VCO; `docs/reports/spi4-pll.md` |
   | Si5351-class clock synthesizer | soft I2C on PH7/PH8 (the expander bus), write address 0xC0 (7-bit 0x60); the stock's wrappers would use I2C3 only if a handle held it, and none does | 26 MHz crystal in the arithmetic (a RAM copy, default 26 000 000); CLK0 26 MHz and CLK1 22 MHz from start-up; register 3 0xFC (CLK0, CLK1 on) in receive, 0xFA (CLK0, CLK2 on) in transmit with CLK2 at 4x the TX IF setting; CLK0 and CLK1 on PLL B at 32 x 26 = 832 MHz (/32 and 37 + 9/11, exact), drive codes 2 and 3; CLK2 on PLL A with a fractional multisynth up to 100 MHz, integer /6 and /4 above. Not the receive LO: the fork holds the receive state from start-up and never retunes it (synth, synth-match) | two (address and register map) | `Si5351`, `MS5351` |
   | RDA5807-class broadcast FM receiver | soft I2C on PH7/PH8, write address 0x22 (7-bit 0x11) | 8-bit register, 16-bit value MSB first: register 2 0x0002 (soft reset), 0xC001 (audio on, enable), 0 (off), bit 9 (seek up); register 3 channel, tune bit 4, band bits 2-3 (87, 76, 76, 50 MHz bases), spacing bits 0-1 (100, 200, 50 kHz); reads of 0x0A and 0x0B (status, signal); the FM radio app (synth) | two | `RDA5807`, `RDA5807M`, `RDA5807FP` |
   | unknown device | SPI2, select PD6 | one 1-byte register read (0x12, sent with bit 7 clear) | guess | - |
@@ -170,7 +170,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | SAI2 | the one stereo stream: IQ in, audio or IQ out (Audio and IQ stream above) |
   | SPI2 | shared bus, 8-bit, mode 0, kernel clock / 4: BK4819 (select PB13), SPI NOR flash (PG3), XPT2046 touch, one more device (PD6); chips table below |
   | SPI3, SPI6 | clocks enabled by the shared SPI setup, but no handle, no transfers: unused |
-  | SPI4 | 8-bit, one data line, kernel clock / 16 (3 MHz): a PLL written in 24-bit words, select PB10 (RF switching below) |
+  | SPI4 | master, transmit only on one line, 8-bit, mode 0, MSB first, software select, kernel clock / 16 (3 MHz): the receive LO, 24-bit words, select PB10; nothing else uses SPI4 (spi4-pll) |
   | soft I2C | bit-banged on PH7/PH8: eight 16-bit GPIO expanders and an accelerometer |
   | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
@@ -201,14 +201,17 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the band-pass/path bank, expander 7 bits 0-9. Tuned parts called from the same routine:
   the Si5351-class synthesizer (`0x0804537c`), and, on a branch taken on the flag bytes
   `0x2405e1ec` and `0x24016f8c`, the SPI4 PLL (`0x0806bed4`) followed by a timed sequence
-  on expander 4 (`0x0806bc70`). One anchor.
+  on expander 4 (`0x0806bc70`). One anchor. The expander 4 step has no delays: pins 9-12
+  from its own range table (bounds 12, 30, 60, 108, 240, 960 and 1675 MHz, coded through
+  the model setting), then pins 15, 7, 8 at 0, 1, 0 in receive and 1, 0, 1 in transmit
+  (spi4-pll).
 - **Synthesizers per range** (synth job, static reading of `0x08046fd4`; one anchor unless
   marked). The third argument is the TX state (the PTT handler passes it; the others pass
   the stored one). Receive, every frequency: the Si5351 goes to its receive state (CLK0
   and CLK1 on, CLK2 off, CLK1 set to 22 MHz), then the SPI4 PLL is tuned to the dial
   frequency (plus a mode offset for one mode and the RIT, `0x08046d3c`), then the BK4819
   gets its receive-on writes (0x37 0x1F0F, 0x30 0 then 0xBFF1) but no frequency. Whether
-  the SPI4 PLL adds an IF itself is in its table and not traced. Transmit outside FM, or
+  the SPI4 PLL adds an IF: it does, 132 MHz below 64 MHz (see SPI4 PLL below). Transmit outside FM, or
   FM up to 17 MHz: the Si5351 goes to its transmit state, CLK2 = 4 x (the TX IF setting
   plus a mode offset), the BK4819's audio path is muted (0x50 0xBB20) and the BK4819 is
   tuned to dial + TX IF. FM above 17 MHz: no IF, the BK4819 is tuned to the dial
@@ -278,7 +281,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
-  | 4 | 2, 3, 7-12, 15 | timed sequence (`0x0806bc70`, delays between steps) beside the SPI4 PLL write: not traced (guess: VHF/UHF front end) | guess |
+  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-12 a band code from its own range table, 7 high in receive, 8 and 15 high in transmit (TX-side); 2 and 3 not written there | likely |
   | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
   | 6 | 12, 13, 14 | with exp 5 above | - |
   | 7 | 0-9, 13 | band-pass/path bank above | two |
@@ -321,6 +324,28 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   exp 5/6 routine with 2, PB12 low, PB9 high, `0x0806d1a0(0)`: PB1 low, PA9 low, exp 2 bits 3
   and 4 low. Other callers of `0x0806d1a0`: `0x08046638`, `0x08048558`, `0x0807319c`, not
   traced. Confirm by SWD before driving.
+
+## SPI4 PLL: the receive LO (spi4-pll, static reading)
+
+- Range table (initialised data, copied from flash at reset; nothing writes it). Lower
+  bounds in MHz, output path code, ratio VCO / LO: 0, 12 and 30 (path 1, ratio 16, HF:
+  132 MHz added); 64 (2, 32); 108 and 250 (4, 16); 330 (8, 4); 960 (16, 2); the table
+  ends at 2400 MHz. A sixth value per entry is never read by the tune routine.
+- Tune (`0x0806bed4`): LO = the dial frequency, plus UHSDR's IQ conversion offset (+-6 or
+  +-12 kHz), plus 132 MHz on the HF ranges. VCO = LO x ratio, N = VCO / 88 MHz, DEN =
+  88 MHz / (10 kHz x ratio), NUM the 10 kHz x ratio steps left over, a second fraction
+  in 1/4096 of a step; DEN over 4095 (ratio 2 only) halves DEN and NUM. The stock does
+  the fraction in single-precision floating point.
+- Words, in order: R0 (path one-hot in bits 4-8, HF bits 9 and 11, fixed 0x3400 and
+  bit 17), R5 (DEN), R2 (NUM, N in bits 16-21), R3 (second fraction), R1 (gain from a
+  0-102 setting; 0x014001 at 102), R6 fixed 0x2001f6. 10 us between words; select low
+  1 us before and after the 3 bytes. No read-back or lock check.
+- Start-up: R1 0x014001 fourteen times 10 ms apart, one tune, then R1 and R6 twice.
+- Gates: the tune runs on receive when flag `0x24016f8c` is set (bytes 0, 8, `0x14` of
+  `0x2400dd04` all nonzero, cleared on each TX state change), or on the branch that
+  flag `0x2405e1ec[1]` selects (set after path switches 0 off and 4 on, `0x08072aec`).
+- Our firmware: `firmware/spipll/` builds the words; the fork tunes on each receive
+  frequency change, never in transmit, at gain setting 102.
 
 ## Firmware base
 
