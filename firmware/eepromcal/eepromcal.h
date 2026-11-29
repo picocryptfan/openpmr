@@ -61,4 +61,57 @@ uint16_t eepromcal_uhsdr_id(uint16_t stock_id);
  * entry has ok 0. *flagged gets the number of entries with ok 0. */
 eepromcal_status_t eepromcal_extract(const uint8_t *img, size_t len,
                                      eepromcal_value_t out[EEPROMCAL_COUNT], unsigned *flagged);
+
+/* ---- The per-band trims and TX level (docs/reports/setup-trace-3.md, -4.md) ----
+ * Slot k is the stock's band index k (ts+0xab): forward trim ids 499-509 then
+ * 527-531 (index 0-15), SWR trim ids 45-55 then 496-498 (index 0-13), TX level,
+ * likely a PA bias, ids 547-562 (index 0-15). Ids 563-578 are left out. */
+#define EEPROMCAL_FWD_SLOTS  16u
+#define EEPROMCAL_SWR_SLOTS  14u
+#define EEPROMCAL_BIAS_SLOTS 16u
+#define EEPROMCAL_BAND_IDS   (EEPROMCAL_FWD_SLOTS + EEPROMCAL_SWR_SLOTS + EEPROMCAL_BIAS_SLOTS)
+#define EEPROMCAL_TRIM_X1    100u /* trims: x1, ours when never imported (the stock's: 40 forward, 100 SWR) */
+#define EEPROMCAL_TRIM_MAX   200u
+#define EEPROMCAL_BIAS_MAX   100u
+#define EEPROMCAL_BIAS_UNSET 101u /* no TX level held (the stock's default is 70) */
+#define EEPROMCAL_NO_BAND    17u  /* the stock's index for a frequency in no band */
+#define EEPROMCAL_MODEL_PMR171 6u /* model identity (rfp_tune.c, firmware/meters) */
+#define EEPROMCAL_ANY_VARIANT  0u
+
+typedef struct {
+    uint8_t fwd[EEPROMCAL_FWD_SLOTS];   /* 0-200: forward W x v/100 */
+    uint8_t swr[EEPROMCAL_SWR_SLOTS];   /* 0-200: SWR x v/100, lowering only */
+    uint8_t bias[EEPROMCAL_BIAS_SLOTS]; /* 0-100, or EEPROMCAL_BIAS_UNSET */
+} eepromcal_bands_t;
+
+extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
+extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
+extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
+
+/* Every slot at its default: trims x1, no TX level. */
+void eepromcal_bands_default(eepromcal_bands_t *b);
+/* Fills *out from a checked image; a value outside its range keeps the default
+ * and counts in *flagged. A failed check gives all defaults, all 46 flagged. */
+eepromcal_status_t eepromcal_extract_bands(const uint8_t *img, size_t len,
+                                           eepromcal_bands_t *out, unsigned *flagged);
+
+/* The stock's band lists, picked by its region setting. AIR is not traced. */
+typedef enum { EEPROMCAL_PLAN_ALL, EEPROMCAL_PLAN_ITU1, EEPROMCAL_PLAN_ITU2, EEPROMCAL_PLAN_ITU3,
+               EEPROMCAL_PLAN_COUNT } eepromcal_plan_t;
+/* The stock's band index for freq_hz on (model, variant): the first band with
+ * start <= f <= end, from index 0. EEPROMCAL_NO_BAND for none, an unknown model
+ * (TBR-119, Q900: not traced) or plan. */
+uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz);
+/* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
+uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);
+uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index);
+/* The stock's trimmed SWR: swr x trim/100 taken only when smaller, and above
+ * SWR 8 only on index 0-1; never below 1. An SWR under 1 or NaN comes back as is. */
+float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index);
+/* The TX level for the band, for the job that drives TX: DAC1 channel 2 on the
+ * V/UHF group (index 11-15 on ALL, 12-13 on ITU 1-3), channel 1 on HF, value
+ * 2 x level capped at 250. 0 (nothing to set): unknown model, no slot, unset. */
+int eepromcal_bias_dac(uint8_t model, uint8_t variant, uint8_t plan, const eepromcal_bands_t *b,
+                       uint8_t band_index, uint8_t *channel, uint8_t *value);
+
 #endif

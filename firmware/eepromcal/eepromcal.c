@@ -117,3 +117,146 @@ eepromcal_status_t eepromcal_extract(const uint8_t *img, size_t len,
     *flagged = bad;
     return st;
 }
+
+/* ---- Per-band trims and TX level ---- */
+const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS] = {
+    499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 527, 528, 529, 530, 531
+};
+const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS] = {
+    45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 496, 497, 498
+};
+const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS] = {
+    547, 548, 549, 550, 551, 552, 553, 554, 555, 556, 557, 558, 559, 560, 561, 562
+};
+
+void eepromcal_bands_default(eepromcal_bands_t *b)
+{
+    for (unsigned k = 0; k < EEPROMCAL_FWD_SLOTS; k++)
+        b->fwd[k] = EEPROMCAL_TRIM_X1;
+    for (unsigned k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        b->swr[k] = EEPROMCAL_TRIM_X1;
+    for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
+        b->bias[k] = EEPROMCAL_BIAS_UNSET;
+}
+
+/* One group: each id's u16, kept when it is at most max. Returns the misses. */
+static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
+                     unsigned max, uint8_t *dst)
+{
+    unsigned bad = 0;
+    for (unsigned k = 0; k < n; k++) {
+        uint16_t raw = ok ? (uint16_t)(img[2u * ids[k]] << 8 | img[2u * ids[k] + 1u]) : 0xFFFFu;
+        if (raw <= max)
+            dst[k] = (uint8_t)raw;
+        else
+            bad++;
+    }
+    return bad;
+}
+
+eepromcal_status_t eepromcal_extract_bands(const uint8_t *img, size_t len,
+                                           eepromcal_bands_t *out, unsigned *flagged)
+{
+    if (!out || !flagged)
+        return EEPROMCAL_BADARG;
+    eepromcal_status_t st = eepromcal_check(img, len);
+    int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
+    eepromcal_bands_default(out);
+    *flagged = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, out->fwd)
+             + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, out->swr)
+             + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, out->bias);
+    return st;
+}
+
+typedef struct { uint32_t lo, hi; } band_edge_t; /* Hz, both inclusive; lo > hi: none */
+#define HZ100(x) ((uint32_t)(x) * 100u) /* x in units of 100 Hz */
+#define B(a, b) { HZ100(a), HZ100(b) }
+#define B1(a, b) { HZ100(a), HZ100(b) - 1u } /* upper edge 1 Hz below the next start */
+#define ITU_COMMON(b0, b1, b3, b14) /* edges in 100 Hz */                                                    \
+    { b0, b1, B(53320, 54050), b3, B(101000, 101500), B(140000, 143500), B(180680, 181680),  \
+      B(210000, 214500), B(248900, 249900), B(280000, 297000), B(500000, 540000), B(260000, 280000), B(1180000, 2250000), \
+      B(3000000, 5200000), b14, B(1357, 1378), B(4720, 4790) }
+
+/* setup-trace-4 § 1: the start-up values of the stock's 17-band lists. */
+static const band_edge_t stock_plans[EEPROMCAL_PLAN_COUNT][17] = {
+    [EEPROMCAL_PLAN_ALL] = { B1(10000, 35000), B1(35000, 53515), B1(53515, 70000), B1(70000, 101000),
+        B1(101000, 140000), B1(140000, 180680), B1(180680, 210000), B1(210000, 248900), B1(248900, 280000),
+        B1(280000, 500000), B1(500000, 740000), B1(740000, 1180000), B1(1180000, 2300000), B(4000000, 5200000), B1(2300000, 3300000),
+        B1(3300000, 4000000), B(4720, 4790) },
+    [EEPROMCAL_PLAN_ITU1] = ITU_COMMON(B(18100, 20000), B(35000, 38000), B(70000, 72000), B(2100000, 2100000)),
+    [EEPROMCAL_PLAN_ITU2] = ITU_COMMON(B(18000, 20000), B(35000, 40000), B(70000, 73000), B(700000, 740000)),
+    [EEPROMCAL_PLAN_ITU3] = ITU_COMMON(B(18000, 20000), B(35000, 39000), B(70000, 72000), B(2100000, 2100000)),
+};
+
+typedef struct {
+    uint8_t model, variant;
+    const band_edge_t (*plans)[17]; /* indexed by eepromcal_plan_t */
+} band_row_t;
+
+/* Keyed by model id and board variant; TBR-119 and Q900 have no row yet. */
+static const band_row_t band_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, stock_plans },
+};
+
+static const band_row_t *band_row(uint8_t model, uint8_t variant)
+{
+    const band_row_t *any = NULL;
+    for (size_t i = 0; i < sizeof band_rows / sizeof band_rows[0]; i++) {
+        if (band_rows[i].model != model)
+            continue;
+        if (band_rows[i].variant == variant)
+            return &band_rows[i];
+        if (band_rows[i].variant == EEPROMCAL_ANY_VARIANT)
+            any = &band_rows[i];
+    }
+    return any;
+}
+
+uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz)
+{
+    const band_row_t *r = band_row(model, variant);
+    if (!r || plan >= EEPROMCAL_PLAN_COUNT)
+        return EEPROMCAL_NO_BAND;
+    for (uint8_t k = 0; k < 17u; k++)
+        if (freq_hz >= r->plans[plan][k].lo && freq_hz <= r->plans[plan][k].hi)
+            return k;
+    return EEPROMCAL_NO_BAND;
+}
+
+uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index)
+{
+    if (!b || band_index >= EEPROMCAL_FWD_SLOTS || b->fwd[band_index] > EEPROMCAL_TRIM_MAX)
+        return EEPROMCAL_TRIM_X1;
+    return b->fwd[band_index];
+}
+
+uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index)
+{
+    if (!b || band_index >= EEPROMCAL_SWR_SLOTS || b->swr[band_index] > EEPROMCAL_TRIM_MAX)
+        return EEPROMCAL_TRIM_X1;
+    return b->swr[band_index];
+}
+
+float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index)
+{
+    if (!(swr >= 1.0f))
+        return swr;
+    float t = swr * (float)trim / 100.0f;
+    if ((swr <= 8.0f || band_index <= 1u) && t < swr)
+        swr = t;
+    return swr < 1.0f ? 1.0f : swr;
+}
+
+int eepromcal_bias_dac(uint8_t model, uint8_t variant, uint8_t plan, const eepromcal_bands_t *b,
+                       uint8_t band_index, uint8_t *channel, uint8_t *value)
+{
+    if (!b || !channel || !value || !band_row(model, variant) || plan >= EEPROMCAL_PLAN_COUNT
+        || band_index >= EEPROMCAL_BIAS_SLOTS || b->bias[band_index] > EEPROMCAL_BIAS_MAX)
+        return 0;
+    int vuhf = plan == EEPROMCAL_PLAN_ALL ? band_index >= 11u && band_index <= 15u
+                                          : band_index >= 12u && band_index <= 13u;
+    unsigned v = 2u * b->bias[band_index];
+    *channel = vuhf ? 2u : 1u;
+    *value = (uint8_t)(v > 250u ? 250u : v);
+    return 1;
+}

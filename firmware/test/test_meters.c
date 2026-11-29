@@ -68,6 +68,15 @@ int main(void)
 
     /* power: high branch, low branch, full scale, coupling, forward scale */
     meters_power_t p = { .swr = 1.0f };
+    {   /* the band's forward trim: W x v/100 (the stock's W x (1 + (v - 100)/100)) */
+        meters_power_t q1 = { .swr = 1.0f }, q50 = q1, q200 = q1;
+        meters_power(b, 1000, 0, 100, 100, 100, &q1);
+        meters_power(b, 1000, 0, 100, 100, 50, &q50);
+        meters_power(b, 1000, 0, 100, 100, 200, &q200);
+        CHECK(q1.fwd_w > 0.0f, "trim x1 reading");
+        CHECK(fabsf(q50.fwd_w - 0.5f * q1.fwd_w) < 1e-4f * q1.fwd_w, "trim 50 halves");
+        CHECK(fabsf(q200.fwd_w - 2.0f * q1.fwd_w) < 1e-4f * q1.fwd_w, "trim 200 doubles");
+    }
     meters_power(b, 1000, 0, 100, 100, 100, &p);
     CHECK(near(p.fwd_w, bridge_w(1000, 0, 0), 1e-3), "fwd 1000: %f want %f", p.fwd_w, bridge_w(1000, 0, 0));
     CHECK(near(p.fwd_dbm, 10 * log10(bridge_w(1000, 0, 0)) + 30, 1e-4), "fwd dBm %f", p.fwd_dbm);
