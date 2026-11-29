@@ -34,6 +34,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   A stick update erases sector 1 up to the sector holding the file's last byte, never sector 0:
   a 1.37 MB stock file erases 1-11, a file over 1,703,936 bytes reaches 14-15
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
+  Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
