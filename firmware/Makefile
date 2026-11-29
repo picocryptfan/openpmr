@@ -4,7 +4,7 @@
 #   make test     build + run the host self-tests
 #   make check    -Wall -Wextra -Werror compile of the portable cores
 #
-# The CAT, channel_manager, txpolicy, calib, softi2c, expander, rfpath, si5351, spipll and eepromcal cores are portable C11 with no hardware deps, so
+# The CAT, channel_manager, txpolicy, calib, softi2c, expander, rfpath (with rfp_tune), si5351, spipll and eepromcal cores are portable C11 with no hardware deps, so
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
@@ -20,12 +20,13 @@ SPL      = spipll/spipll.c
 EEC      = eepromcal/eepromcal.c
 BK       = bk4819/bk4819.c
 RX4      = rfpath/rfp_exp4.c
+TUN      = rfpath/rfp_tune.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
 SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 
 .PHONY: test check clean
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 $(SI5351_T)
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune $(SI5351_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
@@ -36,10 +37,11 @@ test: build/test_cat build/test_txpolicy build/test_calib build/test_expander bu
 	./build/test_eepromcal
 	./build/test_bk4819
 	./build/test_exp4
+	./build/test_tune
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) test/test_cat.c | build
@@ -70,6 +72,9 @@ build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_tune: $(EXP) $(RFP) $(TUN) $(SPL) $(TXP) test/test_tune.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_si5351: test/test_si5351.c $(SIP) $(SI5351) | build
