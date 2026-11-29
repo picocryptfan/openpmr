@@ -7,6 +7,7 @@
 
 #include "cat_proto.h"
 #include "cat_dispatch.h"
+#include "cat_ports.h"
 #include "cat_status.h"
 #include "channel_manager.h"
 #include "txpolicy.h"
@@ -370,6 +371,21 @@ static void t_two_ports(void)
     CHECK(sent_count == before + 3);
 }
 
+/* The serial port table: RS-232 is UART7 on PF6/PF7 at 9600 for every model and
+ * variant; USB has no serial row. */
+static void t_ports(void)
+{
+    cat_port_t p;
+    for (uint8_t m = 0; m < 8; m++) {
+        CHECK(cat_port_for(m, 1, CAT_IF_RS232, &p) == 1);
+        CHECK(p.uart == 7 && p.rx_port == 'F' && p.rx_pin == 6 && p.tx_port == 'F' && p.tx_pin == 7);
+        CHECK(p.baud == 9600u && p.iface == CAT_IF_RS232);
+    }
+    CHECK(cat_port_for(0xFF, CAT_PORTS_ANY, CAT_IF_RS232, &p) == 1 && p.uart == 7);
+    CHECK(cat_port_for(6, 2, CAT_IF_USB, &p) == 0);
+    CHECK(cat_port_for(6, 2, CAT_IF_NET, &p) == 0);
+}
+
 static void t_status_codec(void)
 {
     cat_status_t s = {0};
@@ -509,7 +525,7 @@ int main(void)
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
-    t_two_ports();
+    t_two_ports(); t_ports();
     t_pancat(); t_hamlib();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
