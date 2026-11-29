@@ -3,7 +3,7 @@
 Brief: `docs/briefs/setup-trace.md`. Static reading of the SWD backup's app (linked at `0x08020000`) with `tools/stock-ana.sh`; no device, no build. Times UTC. Budget ran out before the readers were traced in full: what is open is marked "unknown" and listed in Next.
 
 ## Commits
-- `setup-trace`: this report and `docs/stock-firmware.md` § 6 and gap 8 (hashes in the hand-back; docs only).
+- `setup-trace`: `01e423f` this report, `5de26ec` `docs/stock-firmware.md` § 6 and gap 8; docs only.
 
 ## The setup screen (confidence per fact)
 - Way in: open the icon screen, focus SET (icon 10 of the 12: DMR ... RADIO, SET, ABOUT) and press MENU short (key code 10). The handler is the short-press entry for code 10 in the key table at `0x080e8974` (`0x0805929c`); it acts only when no other mode is up, and for SET it sets bit `0x10` of the mode word (store struct `+0x64`) and shows "Password". High for the table entry and the bit, medium for "the icon screen" (the guard is a flag bit, `+0x60` bit 7, taken as "icon screen open").
@@ -40,7 +40,7 @@ TX-side: none of these is shown to be TX-side yet. 547-562 (a per-band level up 
 2. Watch the per-band arrays (`0x24017014` `+0x264`, `+0x2b9`, `+0x2ca`) and `0x08045590`'s result while changing band and power, to tell RX from TX use.
 
 ## Checks
-- `make -C firmware check test` on the final commit (result in the hand-back). No dependencies, permissions or device steps.
+- `make -C firmware check test` on `5de26ec` (docs only after it): exit 0, 0 failures in every suite that ran; si5351 and flash store skipped (the worktree has no `uhsdr/`). No dependencies, permissions or device steps.
 
 ## Out of date
 - `docs/reports/keys.md` (digit codes 19-28 marked "guess": now confirmed), `docs/reports/calib-format.md` (setup screen: key path now traced).
