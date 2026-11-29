@@ -3,7 +3,7 @@
 Brief: `docs/briefs/uart-trace.md`. Image: the SWD backup from 0x20000, linked at 0x08020000; addresses are in that image. State block: `S` = 0x2405D3A0. No code changed, nothing built, no device.
 
 ## Commits
-- The commit holding this file first: report; then `docs/stock-firmware.md` § 4 serial ports. Hashes in the final message.
+- `d810599` report (first push); then `docs/stock-firmware.md` § 4 serial ports and this file's update in the commits after it.
 
 ## Port table
 | Port | Pins | Set-up (init) | Receive | Carries | CAT no. | Confidence |
@@ -31,15 +31,15 @@ Brief: `docs/briefs/uart-trace.md`. Image: the SWD backup from 0x20000, linked a
 - No mode switch or handshake on the RS-232 side: bytes in, frames out.
 
 ## GPS
-- Boot probe 0x0805FF7C: UART4/USART2 at 9600, sends `$PCAS03,1,0,...*03` five times 50 ms apart (CASIC sentence-rate command: GGA on, all others off), then looks up to five times for a reply (0x0805FEFC: more than 5 bytes waiting and a string match). Found: module type 2 at `S`+0x59D.
-- Not found: both ports to 115200, 500 ms, `AT` twice. A reply means type 1: a Quectel GSM+GNSS module (`AT+QGNSSC?`/`=1`, then polled with `AT+QGNSSRD="NMEA/RMC"`, `"NMEA/GGA"`, `"NMEA/VTG"`). No reply: type 0, "The GPS module was not detected". High.
+- Boot probe 0x0805FF7C: UART4/USART2 at 9600, sends `$PCAS03,1,0,...*03` five times 50 ms apart (CASIC sentence-rate command: GGA on, all others off), then looks up to five times for a reply (0x0805FEFC: more than 5 bytes waiting and `$G` among them). Found: module type 2 at `S`+0x59D.
+- Not found: both ports to 115200, 500 ms, `AT` twice. `OK` means type 1: a Quectel GSM+GNSS module (`AT+QGNSSC?`/`=1`, then polled with `AT+QGNSSRD="NMEA/RMC"`, `"NMEA/GGA"`, `"NMEA/VTG"`). No reply: type 0, "The GPS module was not detected". High.
 - Type 1 also does APRS-IS over the cellular link: `AT+CPIN?`, `AT+CREG?`, `AT+QIOPEN="TCP"` to a fixed APRS-IS server on port 14580, login `user %s pass %s ver Q900 0.0.1 filter m/500`, position packets `%s-%s>APRS,TCPIP*:!` (0x08030E2C-0x08031010). High for the strings, medium for when it runs.
-- Sentences: `$GNGGA` (0x080603F0, 0x08060540), `$GNVTG` (0x080604A4), `GNRMC` (0x08060184); talker GN only, no `$GP` string. Fields kept: not traced; GGA gives UTC time, position, altitude; RMC and VTG speed and course (menu 3 shows these). With the CASIC module only GGA is switched on, so speed and heading would come from... unknown (low).
+- Sentences: `$GNGGA` (0x080603F0, 0x08060540), `$GNVTG` (0x080604A4), `GNRMC` (0x08060184); talker GN only, no `$GP` string. Fields kept: not traced; GGA gives UTC time, position, altitude; RMC and VTG speed and course (menu 3 shows these). With the CASIC module only GGA is switched on, so where menu 3's speed and heading come from is unknown (low).
 - PPS: no pin traced here; pin-map's PB5 (EXTI 5 rising, resets a timer counter) is the candidate. Low.
 - Pass-through: after each USART2 burst, if `S`+0x5E2 is set and the module is type 2, the burst goes to 0x0803A768, the 5-byte reply sender, so out on USB, Bluetooth or UART7, whichever sent the last CAT bytes (USB after power-on). That `S`+0x5E2 is GPS_TRANS is a guess (medium-low); the length sent is not set at the call (low).
 
 ## Bluetooth
-- USART1 at 115200; set-up 0x0805DF88 (called from the boot path). Probe `AT+QV`, `AT+TD`, `AT+TM`; `AT+CA30`, `AT+BG0`; the name is `<model>-BT` from a table keyed by the model string (Q900, AILUNCE, QR20, TBR-119, PMR-119, SJR-188, PMR-171, MX-1000), sent as `AT+BD<name>` and `AT+BM<name>`; BLE GATT service FFF0 with characteristics FFF1 and FFF2 (`AT+UUFFF0`, `AT+U1FFF1`, `AT+U2FFF2`, checked by `AT+T6`/`T7`/`T8`). A second module family gets `AT+NAME<name>`/`AT+NAMA<name>`, `AT+CALEN1`, `AT+SING`, `AT+MICVL5`, a `AT+BAUD` check and `AT+BAUD8`. Both: `AT+VOLUME`, `AT+VOLUME5`/`15`, `AT+RST`; "The BT module was not detected". High for the strings, medium for the two-family reading (`BD`/`BM` classic and BLE names: guess).
+- USART1 at 115200; set-up 0x0805DF88, called from the same start-up callers as the GPS probe (0x0804E910, 0x0806D88C and others). Probe `AT+QV`, `AT+TD`, `AT+TM`; `AT+CA30`, `AT+BG0`; the name is `<model>-BT` from a table keyed by the model string (Q900, AILUNCE, QR20, TBR-119, PMR-119, SJR-188, PMR-171, MX-1000), sent as `AT+BD<name>` and `AT+BM<name>`; BLE GATT service FFF0 with characteristics FFF1 and FFF2 (`AT+UUFFF0`, `AT+U1FFF1`, `AT+U2FFF2`, checked by `AT+T6`/`T7`/`T8`). A second module family gets `AT+NAME<name>`/`AT+NAMA<name>`, `AT+CALEN1`, `AT+SING`, `AT+MICVL5`, a `AT+BAUD` check and `AT+BAUD8`. Both: `AT+VOLUME`, `AT+VOLUME5`/`15`, `AT+RST`; "The BT module was not detected". High for the strings, medium for the two-family reading (`BD`/`BM` classic and BLE names: guess).
 - No pairing PIN command among the set-up strings. BLE: yes (the FFF0 service; the QRadioBLE app). Audio: not over the UART and not over SAI (audio-sai: no SAI handle is set up), and the module takes volume and mic-level commands, so it carries audio as analog into the radio's audio path. Medium-low.
 
 ## Network (one paragraph)
