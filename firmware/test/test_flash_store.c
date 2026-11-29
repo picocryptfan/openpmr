@@ -1,0 +1,307 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host test of the fork's settings store (uhsdr misc/v_eprom/uhsdr_flash.c,
+ * built with -DSTM32H7 -DPMR171_BOARD) against a model of the H7's flash:
+ * sectors 10-13 are mapped at their real address; an erase sets a whole
+ * sector to 0xFF; a program must be one aligned 32-byte flash word that is
+ * still erased, or it fails; any erase or program outside sectors 10-13 is
+ * refused and counted. A power loss is modelled before, or in the middle of,
+ * any chosen erase or program. Each case runs in a child process, so a fault
+ * in the code under test fails that case only. */
+#define _GNU_SOURCE
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "flash_hal_stub.h"
+#include FLASH_SRC
+
+#define WIN_BASE   0x08140000u                 /* sector 10 */
+#define SECT       0x20000u
+#define WIN_SIZE   (4 * SECT)                  /* sectors 10-13 */
+#define FW         32u
+#define NFW        (WIN_SIZE / FW)
+
+stub_flash_regs_t stub_flash_regs;
+static uint8_t* flash;
+static uint8_t programmed[NFW];
+static long refused, erases[16], programs;
+static long budget = -1;                       /* flash operations left before the power goes */
+static int torn;                               /* the cut lands in the middle of that operation */
+static jmp_buf cut;
+
+HAL_StatusTypeDef HAL_FLASH_Unlock(void) { return HAL_OK; }
+HAL_StatusTypeDef HAL_FLASH_Lock(void) { return HAL_OK; }
+
+static bool power_goes(void)
+{
+    if (budget == 0) return true;
+    if (budget > 0) budget--;
+    return false;
+}
+
+HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorError)
+{
+    uint32_t sector = (e->Banks == FLASH_BANK_2 ? 8u : 0u) + e->Sector;
+    *sectorError = 0;
+    if (e->TypeErase != FLASH_TYPEERASE_SECTORS || e->NbSectors != 1 || sector < 10 || sector > 13)
+    {
+        refused++;
+        return HAL_ERROR;
+    }
+    uint8_t* s = flash + (sector - 10) * SECT;
+    if (power_goes())
+    {
+        if (torn) memset(s + SECT / 2, 0xFF, SECT / 2);   /* the header half survives */
+        longjmp(cut, 1);
+    }
+    erases[sector]++;
+    memset(s, 0xFF, SECT);
+    memset(programmed + (sector - 10) * (SECT / FW), 0, SECT / FW);
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
+{
+    if (type != FLASH_TYPEPROGRAM_FLASHWORD || addr % FW != 0 || addr < WIN_BASE
+        || addr - WIN_BASE > WIN_SIZE - FW || programmed[(addr - WIN_BASE) / FW])
+    {
+        refused++;
+        return HAL_ERROR;
+    }
+    uint8_t* d = flash + (addr - WIN_BASE);
+    const uint8_t* src = (const uint8_t*)(uintptr_t)data;
+    if (power_goes())
+    {
+        if (torn) { memcpy(d, src, FW / 2); programmed[(addr - WIN_BASE) / FW] = 1; }
+        longjmp(cut, 1);
+    }
+    programs++;
+    memcpy(d, src, FW);
+    programmed[(addr - WIN_BASE) / FW] = 1;
+    return HAL_OK;
+}
+
+/* ---- helpers ---------------------------------------------------------- */
+static uint16_t model[NB_OF_VAR];
+static bool has[NB_OF_VAR];
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("    line %d: %s\n", __LINE__, #c); fails++; return; } } while (0)
+
+static void flash_blank(void)
+{
+    memset(flash, 0xFF, WIN_SIZE);
+    memset(programmed, 0, sizeof programmed);
+    memset(has, 0, sizeof has);
+    refused = programs = 0;
+    memset(erases, 0, sizeof erases);
+}
+
+static bool page_blank(int page)
+{
+    for (uint32_t i = 0; i < SECT; i++) if (flash[page * SECT + i] != 0xFF) return false;
+    return true;
+}
+
+/* stock code left in a page: pseudo-random words, some of which look like
+ * old-format variables (virtual addresses 0xAA01 and up), header halfword set;
+ * over_data leaves the first 64 bytes blank instead */
+static void fill_stock(int page, uint16_t header, bool over_data)
+{
+    uint32_t x = 0x12345678u + (uint32_t)page;
+    uint8_t* p = flash + page * SECT;
+    for (uint32_t i = 0; i < SECT; i += 4)
+    {
+        x = x * 1664525u + 1013904223u;
+        uint32_t w = (i % 64 == 8) ? (0xAA01u + (x >> 24)) << 16 | (x & 0xFFFF) : x;
+        memcpy(p + i, &w, 4);
+    }
+    if (over_data) memset(p, 0xFF, 64);
+    else memcpy(p, &header, 2);
+    memset(programmed + page * (SECT / FW), 1, SECT / FW);
+}
+
+static void read_all(void)
+{
+    for (uint16_t id = 0; id < NB_OF_VAR; id++)
+    {
+        uint16_t v = 0xDEAD;
+        uint16_t r = Flash_ReadVariable(id, &v);
+        CHECK(has[id] ? (r == 0 && v == model[id]) : r == 1);
+    }
+}
+
+static void put(uint16_t id, uint16_t v)
+{
+    CHECK(Flash_WriteVariable(id, v) == HAL_OK);
+    model[id] = v; has[id] = true;
+}
+
+/* ---- cases -------------------------------------------------------------- */
+static void case_blank(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(refused == 0);
+    CHECK(page_blank(1));
+    read_all();
+    put(7, 0x1234);
+    CHECK(Flash_Init() == HAL_OK);              /* second boot keeps it */
+    read_all();
+    CHECK(refused == 0);
+}
+
+static void stock(uint16_t header, bool over_data, bool page1_stock)
+{
+    flash_blank();
+    fill_stock(0, header, over_data);
+    if (page1_stock) fill_stock(1, header, over_data);
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(refused == 0);
+    CHECK(page_blank(1));
+    read_all();                                 /* nothing of the stock code reads as a setting */
+    put(3, 0x0042);
+    put(400, 0xBEEF);
+    read_all();
+    CHECK(refused == 0);
+}
+static void case_stock_0000(void) { stock(0x0000, false, false); stock(0x0000, false, true); }
+static void case_stock_eeee(void) { stock(0xEEEE, false, false); stock(0xEEEE, false, true); }
+static void case_stock_other(void) { stock(0x4F21, false, false); stock(0x4F21, false, true); }
+static void case_stock_ffff(void) { stock(0, true, false); stock(0, true, true); }
+
+static void case_every_variable(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 3u + 1u));
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    CHECK(refused == 0);
+}
+
+static void case_transfer(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id ^ 0x5A5A));
+    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    {
+        long before = erases[10] + erases[11];
+        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
+        CHECK(erases[10] + erases[11] == before + 1);
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+    }
+    CHECK(refused == 0);
+}
+
+static void power_loss(int tornmode)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    static uint16_t snapmodel[NB_OF_VAR];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
+    long before = erases[10] + erases[11];
+    for (int n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put(9, (uint16_t)(model[9] + 1));
+    CHECK(erases[10] + erases[11] == before + 1);   /* one transfer done */
+    for (uint32_t n = 0; n < 4094u - NB_OF_VAR - 1 && !fails; n++) put(11, (uint16_t)n);  /* page nearly full */
+    CHECK(!fails);
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW); memcpy(snapmodel, model, sizeof model);
+    long steps = 0;
+    for (long cutat = 0; ; cutat++)     /* each case stops at its first failure */
+    {
+        memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
+        before = erases[10] + erases[11];
+        put(11, 0x7777);                        /* fills the last slot */
+        budget = cutat; torn = tornmode;
+        volatile bool lost = false;
+        if (setjmp(cut) == 0) Flash_WriteVariable(5, 0x5555);   /* starts the next transfer */
+        else lost = true;
+        budget = -1;
+        if (!lost)
+        {
+            model[5] = 0x5555;
+            CHECK(erases[10] + erases[11] == before + 1);
+            read_all();
+            break;
+        }
+        steps++;
+        CHECK(Flash_Init() == HAL_OK);          /* the boot after the power comes back */
+        uint16_t v = 0;
+        CHECK(Flash_ReadVariable(5, &v) == 0 && (v == model[5] || v == 0x5555));
+        model[5] = v;
+        read_all();
+        put(5, 0x1111);                         /* still writable */
+        read_all();
+        if (fails) return;
+        CHECK(cutat < 5000);                    /* a transfer is about 515 steps */
+    }
+    CHECK(steps > NB_OF_VAR);                   /* every step of the transfer was cut once */
+    CHECK(refused == 0);
+}
+static void case_power_loss_before(void) { power_loss(0); }
+static void case_power_loss_torn(void) { power_loss(1); }
+
+static void case_guard(void)
+{
+    flash_blank();
+    uint32_t bad[] = { 0, 1, 9, 14, 15, 16 };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(Flash_Erase(bad[i]) != HAL_OK);
+    CHECK(refused == 0);                        /* refused before the HAL is called */
+    CHECK(Flash_Erase(10) == HAL_OK && erases[10] == 1);
+    stub_flash_regs.OPTCR |= FLASH_OPTCR_SWAP_BANK;
+    CHECK(Flash_Erase(10) != HAL_OK && erases[10] == 1);
+    stub_flash_regs.OPTCR = 0;
+}
+
+static const struct { const char* name; void (*fn)(void); } cases[] =
+{
+    { "first boot on blank sectors", case_blank },
+    { "stock leftovers, header 0x0000", case_stock_0000 },
+    { "stock leftovers, header 0xEEEE", case_stock_eeee },
+    { "stock leftovers, other header", case_stock_other },
+    { "stock leftovers, 0xFFFF over data", case_stock_ffff },
+    { "every variable written and read back", case_every_variable },
+    { "page transfer, both ways", case_transfer },
+    { "power loss before each step of a transfer", case_power_loss_before },
+    { "power loss in the middle of each step", case_power_loss_torn },
+    { "guard refuses sectors 0-9, 14, 15", case_guard },
+};
+
+int main(void)
+{
+    flash = mmap((void*)(uintptr_t)WIN_BASE, WIN_SIZE, PROT_READ | PROT_WRITE,
+                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (flash != (uint8_t*)(uintptr_t)WIN_BASE)
+    {
+        printf("flash store: can't map sectors 10-13 at 0x%08x\n", WIN_BASE);
+        return 2;
+    }
+    int passed = 0, n = (int)(sizeof cases / sizeof cases[0]);
+    for (int i = 0; i < n; i++)
+    {
+        fflush(stdout);
+        pid_t pid = fork();
+        if (pid == 0)
+        {
+            alarm(60); /* a case that loops fails by SIGALRM, never hangs make */
+            cases[i].fn();
+            fflush(stdout);
+            _exit(fails ? 1 : 0);
+        }
+        int st = 0;
+        waitpid(pid, &st, 0);
+        bool ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+        if (ok) passed++;
+        else if (WIFSIGNALED(st)) printf("  FAIL %s (signal %d)\n", cases[i].name, WTERMSIG(st));
+        else printf("  FAIL %s\n", cases[i].name);
+    }
+    printf("flash store: %d/%d cases passed\n", passed, n);
+    return passed == n ? 0 : 1;
+}
