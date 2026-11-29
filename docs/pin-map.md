@@ -153,7 +153,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PH1 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_S18) |
 | PH4 | out-pp up | 0806cbd8 | - | output, use not traced | - | guess | differs (unused) |
 | PH6 | in up | 0802f842 | - | key matrix line 1 | as PD13 (keys) | one | differs (unused) |
-| PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock (SCL) of the expanders and the EEPROM; ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | set up with PH8; only ever written, never switched to input (expander-bus) | two | differs (unused) |
+| PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock (SCL) of the expanders, the EEPROM and the codec (WM8731-class, write address 0x34, audio-out); ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | set up with PH8; only ever written, never switched to input (expander-bus) | two | differs (unused) |
 | PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | bit-banged I2C data (SDA) of the expanders and the EEPROM; ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | its mode is switched between output and input inside the software I2C routines, around each ACK and read | two | differs (unused) |
 | PH9 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | scan line, set and read in turn: guess, key matrix | - | guess | differs (unused) |
 | PH10 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
