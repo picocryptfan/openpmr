@@ -21,7 +21,7 @@ This file rides on every call of every session and agent: keep it under about 60
 - Push each commit when it's made. Force-pushes, history rewrites and branch deletes: hand me the exact command; the permission check refuses them.
 - Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (the user, 27 Nov 2026).
 - Docs: `docs/hardware-reference.md` (the hardware), `docs/stock-firmware.md` (what the stock firmware does), `docs/briefs/`, `docs/reports/`.
-- Agents: the lean type `.claude/agents/pmr171-dev.md`. Rank 3, so one agent at a time. Each job gets its own worktree and a branch named after it, in the fork too when it changes the fork:
+- Agents: the lean type `.claude/agents/pmr171-dev.md`. Rank 1 (the user, 29 Nov 2026): agents as `RESOURCES.md` §2 allows, one at a time while the limits are unknown. Each job gets its own worktree and a branch named after it, in the fork too when it changes the fork:
   - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
   - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
 - Merges: the coordinator merges job branches with merge commits, into `master` here and `pmr171` in the fork (CORE §3.4).
