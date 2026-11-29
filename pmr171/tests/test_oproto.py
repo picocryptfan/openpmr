@@ -13,10 +13,10 @@ import pytest
 from pmr171 import build, Cmd
 from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, decode_payload, encode,
                            encode_payload, frame, needs_control, ptt_lapsed, ptt_repeat_due, reduce_points,
-                           stream_clamp, IDLE_MS, PAYLOAD_MAX)
+                           stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples")
+BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs")
 
 # made-up values only
 SPECS = [
@@ -54,6 +54,21 @@ SPECS = [
                         "tone_dhz": 1000, "name": "Simplex"}),
     ("mem_set", T.MEM_SET, 12, {"index": 3, "flags": 1, "rx_hz": 7074000, "tx_hz": 7074000, "mode": 7,
                                 "tone_dhz": 0, "name": ""}),
+    ("chan_info_get", T.CHAN_INFO_GET, 20, {}),
+    ("chan_info", T.CHAN_INFO, 20, {"count": 1000, "name_len": 12, "raw_len": 116,
+                                    "fields": sum(1 << t for t in (1, 2, 3, 4, 5, 8, 12)) | 1 << 31,
+                                    "tones": bitmap(range(55), 7), "dcs": bitmap((0, 1, 103), 13),
+                                    "ranges": [[1800000, 54000000], [144000000, 148000000], [430000000, 450000000]],
+                                    "power_dw": [10, 50, 200]}),
+    ("chan_read", T.CHAN_READ, 21, {"first": 0, "count": 1000}),
+    ("chan", T.CHAN, 21, {"index": 0, "rx_hz": 146520000, "tx_hz": 146520000, "mode": 5, "rx_tone": 0,
+                          "tx_tone": 1000, "name": "Simplex", "flags": 1, "raw": bytes(8) + bytes((1, 2, 3))}),
+    ("chan_dmr", T.CHAN, 21, {"index": 5, "rx_hz": 438500000, "tx_hz": 430900000, "mode": 9, "dmr_own": 1234567,
+                              "dmr_call": 91, "dmr_type": 0, "dmr_cc": 1, "dmr_slot": 1,
+                              "extra": bytes((0x40, 2, 9, 9))}),
+    ("chan_end", T.CHAN_END, 21, {"next": 1000}),
+    ("chan_set", T.CHAN_SET, 22, {"index": 7, "rx_hz": 147000000, "rx_dcs": 0o23, "tx_dcs": 0o23 | 0x8000,
+                                  "power": 2, "step_hz": 12500, "offset_hz": 600000}),
     ("log_get", T.LOG_GET, 13, {"first": 10, "count": 5}),
     ("log_rec", T.LOG_REC, 13, {"number": 10, "adif": "<CALL:6>X1TEST<BAND:3>40m<MODE:3>FT8<EOR>"}),
     ("log_end", T.LOG_END, 13, {"next": 15}),
@@ -69,6 +84,18 @@ BAD = [
     ("truncated", _PING[:-1]),
     ("stock_cat", build(Cmd.STATUS)),
 ]
+_IX = b"\x07\x00"
+# frames that decode but whose payload is refused: (name, error, type, payload)
+BAD_PAYLOAD = [
+    ("chan_set_tag_size", "bad_length", T.CHAN_SET, _IX + bytes((1, 3, 1, 2, 3))),
+    ("chan_set_past_end", "bad_length", T.CHAN_SET, _IX + bytes((8, 10)) + b"abc"),
+    ("chan_set_no_index", "bad_length", T.CHAN_SET, b"\x07"),
+    ("chan_set_mode", "bad_value", T.CHAN_SET, _IX + bytes((3, 1, 11))),
+    ("chan_set_twice", "bad_value", T.CHAN_SET, _IX + bytes((1, 4)) + bytes(4) + bytes((1, 4)) + bytes(4)),
+    ("chan_set_name", "bad_value", T.CHAN_SET, _IX + bytes((8, 3)) + b"a\x07b"),
+    ("chan_set_slot", "bad_value", T.CHAN_SET, _IX + bytes((0x14, 1, 3))),
+    ("chan_read_none", "bad_value", T.CHAN_READ, bytes(4)),
+]
 
 
 def _to_json(f):
@@ -83,7 +110,9 @@ def vectors_text():
     lines = [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                          "fields": _to_json(f)}) for n, t, s, f in SPECS]
     lines += [json.dumps({"name": n, "expect": n, "frame": fr.hex()}) for n, fr in BAD]
-    return ('{"protocol": "1.0", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
+    lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
+              for n, e, t, p in BAD_PAYLOAD]
+    return ('{"protocol": "1.1", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
 def _vectors():
@@ -107,10 +136,29 @@ def test_vectors_both_ways():
 
 
 def test_bad_vectors_make_no_frame():
-    bad = [v for v in _vectors() if v["expect"] != "ok"]
+    bad = [v for v in _vectors() if v["expect"] not in ("ok", "bad_length", "bad_value")]
     assert {v["expect"] for v in bad} == {"bad_crc", "too_long", "truncated", "stock_cat"}
     for v in bad:
         assert Decoder().feed(bytes.fromhex(v["frame"])) == [], v["name"]
+
+
+def test_bad_payload_vectors_refused():
+    bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
+    assert len(bad) == len(BAD_PAYLOAD)
+    for v in bad:
+        got = Decoder().feed(bytes.fromhex(v["frame"]))
+        assert len(got) == 1, v["name"]
+        with pytest.raises(OprotoError) as e:
+            decode_payload(v["type"], got[0][2])
+        assert e.value.code == {"bad_length": Err.BAD_LENGTH, "bad_value": Err.BAD_VALUE}[v["expect"]], v["name"]
+
+
+def test_chan_tags_keep_unknown_and_order():
+    f = {"name": "Rpt", "rx_hz": 1, "extra": bytes((0x55, 1, 7))}
+    p = chan_tags(f)
+    assert p[0] == TAG_OF["rx_hz"] and p.endswith(bytes((0x55, 1, 7)))
+    assert chan_parse(p) == f
+    assert chan_parse(bytes((3, 1, 99)), values=False) == {"mode": 99}   # what a radio sends may grow
 
 
 def test_frame_layout():

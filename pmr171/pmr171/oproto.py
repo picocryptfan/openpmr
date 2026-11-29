@@ -30,6 +30,30 @@ RATE_MAX = 30
 BT_STREAM_BPS = 8000
 SPECTRUM_HEAD = 15
 MODE_MAX = 7
+CHAN_MODE_MAX = 10          # the eight modes, then 8 wide FM, 9 DMR, 10 packet
+CHAN_NAME_MAX = 32
+CHAN_RANGES = 4
+CHAN_POWERS = 8
+CAP_CHANNELS = 1 << 9
+CF_SKIP, CF_TX_OFF = 0x01, 0x02
+DCS_INVERT = 0x8000
+# CHAN_INFO's tone and DCS bitmaps index these (docs/protocol.md 1.1)
+TONES = (670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188, 1230,
+         1273, 1318, 1365, 1413, 1462, 1500, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835,
+         1862, 1899, 1928, 1966, 1995, 2035, 2065, 2107, 2138, 2181, 2213, 2257, 2291, 2336, 2371, 2418, 2455,
+         2503, 2541)
+DCS = tuple(int(c, 8) for c in (
+    "023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116 122 125 131 132 134 143 145 "
+    "152 155 156 162 165 172 174 205 212 223 225 226 243 244 245 246 251 252 255 261 263 265 266 271 274 306 "
+    "311 315 325 331 332 343 346 351 356 364 365 371 411 412 413 423 431 432 445 446 452 454 455 462 464 465 "
+    "466 503 506 516 523 526 532 546 565 606 612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754").split())
+# channel tags: tag -> (field, struct format; "s" text, "b" bytes)
+TAGS = {0x01: ("rx_hz", "I"), 0x02: ("tx_hz", "I"), 0x03: ("mode", "B"), 0x04: ("rx_tone", "H"),
+        0x05: ("tx_tone", "H"), 0x06: ("rx_dcs", "H"), 0x07: ("tx_dcs", "H"), 0x08: ("name", "s"),
+        0x09: ("power", "B"), 0x0A: ("step_hz", "I"), 0x0B: ("offset_hz", "i"), 0x0C: ("flags", "B"),
+        0x10: ("dmr_own", "I"), 0x11: ("dmr_call", "I"), 0x12: ("dmr_type", "B"), 0x13: ("dmr_cc", "B"),
+        0x14: ("dmr_slot", "B"), 0x7F: ("raw", "b")}
+TAG_OF = {name: t for t, (name, _) in TAGS.items()}
 
 
 class T(enum.IntEnum):
@@ -55,6 +79,12 @@ class T(enum.IntEnum):
     MEM_GET = 0x60
     MEM = 0x61
     MEM_SET = 0x62
+    CHAN_INFO_GET = 0x63
+    CHAN_INFO = 0x64
+    CHAN_READ = 0x65
+    CHAN = 0x66
+    CHAN_END = 0x67
+    CHAN_SET = 0x6C
     LOG_GET = 0x68
     LOG_REC = 0x69
     LOG_END = 0x6A
@@ -121,6 +151,9 @@ _LAYOUT = {
             ("name", "n8", MEM_NAME_MAX, True)),
     T.MEM_SET: ("HBIIBHB", ("index", "flags", "rx_hz", "tx_hz", "mode", "tone_dhz", "_n"),
                 ("name", "n8", MEM_NAME_MAX, True)),
+    T.CHAN_INFO_GET: ("", (), None),
+    T.CHAN_READ: ("HH", ("first", "count"), None),
+    T.CHAN_END: ("H", ("next",), None),
     T.LOG_GET: ("IH", ("first", "count"), None),
     T.LOG_REC: ("I", ("number",), ("adif", "rest", None, True)),
     T.LOG_END: ("I", ("next",), None),
@@ -132,12 +165,16 @@ _LAYOUT = {
 _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
-CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.LOG_ADD, T.AUDIO}   # and PTT on
+CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO}   # and PTT on
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
+    if mtype in (T.CHAN, T.CHAN_SET):
+        return struct.pack("<H", fields.get("index", 0)) + chan_tags(fields)
+    if mtype == T.CHAN_INFO:
+        return _info_encode(fields)
     if mtype == T.STATE_SET:
         mask, out = 0, b""
         for bit, name, fmt in _SET_FIELDS:
@@ -167,6 +204,12 @@ def decode_payload(mtype: int, p: bytes) -> dict:
     except ValueError:
         raise OprotoError(Err.UNKNOWN_TYPE, f"type 0x{mtype:02x}") from None
     p = bytes(p)
+    if mtype in (T.CHAN, T.CHAN_SET):
+        if len(p) < 2:
+            raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: no index")
+        return {"index": struct.unpack_from("<H", p)[0], **chan_parse(p[2:], mtype == T.CHAN_SET)}
+    if mtype == T.CHAN_INFO:
+        return _info_decode(p)
     if mtype == T.STATE_SET:
         if not p:
             raise OprotoError(Err.BAD_LENGTH, "STATE_SET: empty")
@@ -213,9 +256,96 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 3)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
+           or (mtype == T.CHAN_READ and f["count"] == 0)
            or (mtype == T.AUDIO and f["format"] != 1))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
+
+
+def chan_tags(fields: dict) -> bytes:
+    """A channel's tags in tag order, then the tags it kept and doesn't know ("extra", as received)."""
+    out = b""
+    for t, (name, fmt) in TAGS.items():
+        if name not in fields:
+            continue
+        v = fields[name]
+        v = v.encode("ascii") if fmt == "s" else bytes(v) if fmt == "b" else struct.pack("<" + fmt, v)
+        if len(v) > 255 or (fmt == "b" and not v):
+            raise OprotoError(Err.BAD_LENGTH, f"{name}: {len(v)} bytes")
+        out += bytes((t, len(v))) + v
+    return out + bytes(fields.get("extra", b""))
+
+
+def chan_parse(p: bytes, values: bool = True) -> dict:
+    """Tags as fields; unknown tags kept whole in "extra". values: the checks the radio makes on a CHAN_SET."""
+    out, extra, i = {}, b"", 0
+    while i < len(p):
+        if i + 2 > len(p) or i + 2 + p[i + 1] > len(p):
+            raise OprotoError(Err.BAD_LENGTH, f"tag at {i} runs past the end")
+        t, n = p[i], p[i + 1]
+        v = p[i + 2:i + 2 + n]
+        if t not in TAGS:
+            extra += p[i:i + 2 + n]
+        else:
+            name, fmt = TAGS[t]
+            if fmt in "sb":
+                if fmt == "b" and not n:
+                    raise OprotoError(Err.BAD_LENGTH, "raw: empty")
+            elif n != struct.calcsize("<" + fmt):
+                raise OprotoError(Err.BAD_LENGTH, f"{name}: {n} bytes")
+            if values and name in out:
+                raise OprotoError(Err.BAD_VALUE, f"{name} twice")
+            out[name] = v.decode("latin-1") if fmt == "s" else v if fmt == "b" else struct.unpack("<" + fmt, v)[0]
+        i += 2 + n
+    if extra:
+        out["extra"] = extra
+    if values:
+        name = out.get("name", "")
+        bad = (out.get("mode", 0) > CHAN_MODE_MAX or len(name) > CHAN_NAME_MAX
+               or any(not 0x20 <= ord(c) <= 0x7E for c in name)
+               or out.get("rx_dcs", 0) & 0x7E00 or out.get("tx_dcs", 0) & 0x7E00
+               or out.get("flags", 0) & ~(CF_SKIP | CF_TX_OFF) or out.get("dmr_type", 0) > 2
+               or out.get("dmr_cc", 0) > 15 or ("dmr_slot" in out and out["dmr_slot"] not in (1, 2)))
+        if bad:
+            raise OprotoError(Err.BAD_VALUE, f"CHAN_SET: {out}")
+    return out
+
+
+def _info_encode(f: dict) -> bytes:
+    ranges, power = f.get("ranges", []), f.get("power_dw", [])
+    if len(ranges) > CHAN_RANGES or len(power) > CHAN_POWERS:
+        raise OprotoError(Err.BAD_VALUE, "CHAN_INFO: too many ranges or power levels")
+    out = struct.pack("<HBBI", f.get("count", 0), f.get("name_len", 0), f.get("raw_len", 0), f.get("fields", 0))
+    out += bytes(f.get("tones", bytes(7))).ljust(7, b"\0")[:7] + bytes(f.get("dcs", bytes(13))).ljust(13, b"\0")[:13]
+    out += bytes((len(ranges),)) + b"".join(struct.pack("<II", lo, hi) for lo, hi in ranges)
+    return out + bytes((len(power),)) + b"".join(struct.pack("<H", w) for w in power)
+
+
+def _info_decode(p: bytes) -> dict:
+    try:
+        count, name_len, raw_len, fields = struct.unpack_from("<HBBI", p)
+        f = {"count": count, "name_len": name_len, "raw_len": raw_len, "fields": fields,
+             "tones": p[8:15], "dcs": p[15:28]}
+        n, i = p[28], 29
+        if n > CHAN_RANGES:
+            raise OprotoError(Err.BAD_VALUE, f"CHAN_INFO: {n} ranges")
+        f["ranges"] = [list(struct.unpack_from("<II", p, i + 8 * k)) for k in range(n)]
+        i += 8 * n
+        n = p[i]
+        if n > CHAN_POWERS:
+            raise OprotoError(Err.BAD_VALUE, f"CHAN_INFO: {n} power levels")
+        f["power_dw"] = list(struct.unpack_from("<" + "H" * n, p, i + 1))
+        return f
+    except (struct.error, IndexError):
+        raise OprotoError(Err.BAD_LENGTH, f"CHAN_INFO: {len(p)} bytes") from None
+
+
+def bitmap(indexes, nbytes: int) -> bytes:
+    """CHAN_INFO's tone or DCS bitmap from table indexes."""
+    b = bytearray(nbytes)
+    for i in indexes:
+        b[i // 8] |= 1 << (i % 8)
+    return bytes(b)
 
 
 def frame(mtype: int, seq: int, payload: bytes = b"") -> bytes:

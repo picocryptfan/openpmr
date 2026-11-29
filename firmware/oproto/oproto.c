@@ -15,6 +15,23 @@ uint16_t oproto_crc16(const uint8_t *p, size_t n)
     return crc;
 }
 
+/* ---- tables ---- */
+
+const uint16_t oproto_tones[OPROTO_TONES] = {
+    670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148,
+    1188, 1230, 1273, 1318, 1365, 1413, 1462, 1500, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773,
+    1799, 1835, 1862, 1899, 1928, 1966, 1995, 2035, 2065, 2107, 2138, 2181, 2213, 2257, 2291, 2336, 2371,
+    2418, 2455, 2503, 2541 };
+const uint16_t oproto_dcs[OPROTO_DCS_CODES] = {
+    0023, 0025, 0026, 0031, 0032, 0036, 0043, 0047, 0051, 0053, 0054, 0065, 0071,
+    0072, 0073, 0074, 0114, 0115, 0116, 0122, 0125, 0131, 0132, 0134, 0143, 0145,
+    0152, 0155, 0156, 0162, 0165, 0172, 0174, 0205, 0212, 0223, 0225, 0226, 0243,
+    0244, 0245, 0246, 0251, 0252, 0255, 0261, 0263, 0265, 0266, 0271, 0274, 0306,
+    0311, 0315, 0325, 0331, 0332, 0343, 0346, 0351, 0356, 0364, 0365, 0371, 0411,
+    0412, 0413, 0423, 0431, 0432, 0445, 0446, 0452, 0454, 0455, 0462, 0464, 0465,
+    0466, 0503, 0506, 0516, 0523, 0526, 0532, 0546, 0565, 0606, 0612, 0624, 0627,
+    0631, 0632, 0654, 0662, 0664, 0703, 0712, 0723, 0731, 0732, 0734, 0743, 0754 };
+
 /* ---- payloads ---- */
 
 struct wr { uint8_t *p; size_t cap, n; int bad; };
@@ -60,7 +77,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.hello_ack.model); w8(&w, m->u.hello_ack.variant); w32(&w, m->u.hello_ack.caps);
         w8(&w, m->u.hello_ack.access);
         break;
-    case OP_BYE: case OP_STATE_GET:
+    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
     case OP_PING: case OP_PONG:
         w32(&w, m->u.ping.token);
@@ -121,6 +138,26 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.mem.mode); w16(&w, m->u.mem.tone_dhz); w8(&w, m->u.mem.name_len);
         wbytes(&w, m->u.mem.name, m->u.mem.name_len);
         break;
+    case OP_CHAN_INFO: {
+        const struct oproto_chan_info *c = &m->u.chan_info;
+        if (c->n_ranges > OPROTO_CHAN_RANGES || c->n_power > OPROTO_CHAN_POWERS) return -1;
+        w16(&w, c->count); w8(&w, c->name_len); w8(&w, c->raw_len); w32(&w, c->fields);
+        wbytes(&w, c->tones, sizeof c->tones); wbytes(&w, c->dcs, sizeof c->dcs);
+        w8(&w, c->n_ranges);
+        for (unsigned i = 0; i < c->n_ranges; i++) { w32(&w, c->range[i].lo_hz); w32(&w, c->range[i].hi_hz); }
+        w8(&w, c->n_power);
+        for (unsigned i = 0; i < c->n_power; i++) w16(&w, c->power_dw[i]);
+        break;
+    }
+    case OP_CHAN_READ:
+        w16(&w, m->u.chan_read.first); w16(&w, m->u.chan_read.count);
+        break;
+    case OP_CHAN: case OP_CHAN_SET:
+        w16(&w, m->u.chan.index); wbytes(&w, m->u.chan.tags, m->u.chan.len);
+        break;
+    case OP_CHAN_END:
+        w16(&w, m->u.chan_end.next);
+        break;
     case OP_LOG_GET:
         w32(&w, m->u.log_get.first); w16(&w, m->u.log_get.count);
         break;
@@ -163,7 +200,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hello_ack.model = r8(&r); m->u.hello_ack.variant = r8(&r); m->u.hello_ack.caps = r32(&r);
         m->u.hello_ack.access = r8(&r);
         break;
-    case OP_BYE: case OP_STATE_GET:
+    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
     case OP_PING: case OP_PONG:
         m->u.ping.token = r32(&r);
@@ -238,6 +275,38 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (type == OP_MEM_SET && m->u.mem.mode > OPROTO_MODE_MAX) return OPE_BAD_VALUE;
         m->u.mem.name = rbytes(&r, m->u.mem.name_len);
         break;
+    case OP_CHAN_INFO: {
+        struct oproto_chan_info *c = &m->u.chan_info;
+        c->count = r16(&r); c->name_len = r8(&r); c->raw_len = r8(&r); c->fields = r32(&r);
+        const uint8_t *t = rbytes(&r, sizeof c->tones), *d = rbytes(&r, sizeof c->dcs);
+        c->n_ranges = r8(&r);
+        FIXED_OK();
+        memcpy(c->tones, t, sizeof c->tones); memcpy(c->dcs, d, sizeof c->dcs);
+        if (c->n_ranges > OPROTO_CHAN_RANGES) return OPE_BAD_VALUE;
+        for (unsigned i = 0; i < c->n_ranges; i++) { c->range[i].lo_hz = r32(&r); c->range[i].hi_hz = r32(&r); }
+        c->n_power = r8(&r);
+        FIXED_OK();
+        if (c->n_power > OPROTO_CHAN_POWERS) return OPE_BAD_VALUE;
+        for (unsigned i = 0; i < c->n_power; i++) c->power_dw[i] = r16(&r);
+        break;
+    }
+    case OP_CHAN_READ:
+        m->u.chan_read.first = r16(&r); m->u.chan_read.count = r16(&r);
+        FIXED_OK();
+        if (!m->u.chan_read.count) return OPE_BAD_VALUE;
+        break;
+    case OP_CHAN: case OP_CHAN_SET: {
+        m->u.chan.index = r16(&r);
+        FIXED_OK();
+        m->u.chan.tags = rrest(&r, &m->u.chan.len);
+        struct oproto_chan c;
+        int e = oproto_chan_parse(m->u.chan.tags, m->u.chan.len, type == OP_CHAN_SET, &c);
+        if (e != OPE_OK) return e;
+        break;
+    }
+    case OP_CHAN_END:
+        m->u.chan_end.next = r16(&r);
+        break;
     case OP_LOG_GET:
         m->u.log_get.first = r32(&r); m->u.log_get.count = r16(&r);
         break;
@@ -264,6 +333,108 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     return r.bad ? OPE_BAD_LENGTH : OPE_OK;
 }
 
+/* ---- channel tags ---- */
+
+/* the fixed size of a known tag, 0 for the variable ones (name, raw), -1 unknown */
+static int tag_size(uint8_t t)
+{
+    switch (t) {
+    case OPT_RX_HZ: case OPT_TX_HZ: case OPT_STEP_HZ: case OPT_OFFSET_HZ: case OPT_DMR_OWN: case OPT_DMR_CALL:
+        return 4;
+    case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS:
+        return 2;
+    case OPT_MODE: case OPT_POWER: case OPT_FLAGS: case OPT_DMR_TYPE: case OPT_DMR_CC: case OPT_DMR_SLOT:
+        return 1;
+    case OPT_NAME: case OPT_RAW:
+        return 0;
+    default:
+        return -1;
+    }
+}
+
+int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_chan *c)
+{
+    memset(c, 0, sizeof *c);
+    struct rd r = { p, n, 0, 0 };
+    while (r.i < r.n) {
+        uint8_t t = r8(&r), len = r8(&r);
+        const uint8_t *v = rbytes(&r, len);
+        if (r.bad) return OPE_BAD_LENGTH;
+        int sz = tag_size(t);
+        if (sz < 0) continue;
+        if (sz > 0 && len != sz) return OPE_BAD_LENGTH;
+        if (t == OPT_RAW && !len) return OPE_BAD_LENGTH;
+        if (values && (c->have & OPROTO_TAG_BIT(t))) return OPE_BAD_VALUE;
+        c->have |= OPROTO_TAG_BIT(t);
+        struct rd q = { v, len, 0, 0 };
+        switch (t) {
+        case OPT_RX_HZ: c->rx_hz = r32(&q); break;
+        case OPT_TX_HZ: c->tx_hz = r32(&q); break;
+        case OPT_STEP_HZ: c->step_hz = r32(&q); break;
+        case OPT_OFFSET_HZ: c->offset_hz = (int32_t)r32(&q); break;
+        case OPT_DMR_OWN: c->dmr_own = r32(&q); break;
+        case OPT_DMR_CALL: c->dmr_call = r32(&q); break;
+        case OPT_RX_TONE: c->rx_tone = r16(&q); break;
+        case OPT_TX_TONE: c->tx_tone = r16(&q); break;
+        case OPT_RX_DCS: c->rx_dcs = r16(&q); break;
+        case OPT_TX_DCS: c->tx_dcs = r16(&q); break;
+        case OPT_MODE: c->mode = r8(&q); break;
+        case OPT_POWER: c->power = r8(&q); break;
+        case OPT_FLAGS: c->flags = r8(&q); break;
+        case OPT_DMR_TYPE: c->dmr_type = r8(&q); break;
+        case OPT_DMR_CC: c->dmr_cc = r8(&q); break;
+        case OPT_DMR_SLOT: c->dmr_slot = r8(&q); break;
+        case OPT_NAME: c->name_len = len; c->name = v; break;
+        default: c->raw_len = len; c->raw = v; break;
+        }
+    }
+    if (!values) return OPE_OK;
+    if (c->mode > OPROTO_CHAN_MODE_MAX || c->name_len > OPROTO_CHAN_NAME_MAX) return OPE_BAD_VALUE;
+    for (unsigned i = 0; i < c->name_len; i++) if (c->name[i] < 0x20 || c->name[i] > 0x7E) return OPE_BAD_VALUE;
+    if ((c->rx_dcs & 0x7E00u) || (c->tx_dcs & 0x7E00u)) return OPE_BAD_VALUE;
+    if (c->flags & ~(OPROTO_CF_SKIP | OPROTO_CF_TX_OFF)) return OPE_BAD_VALUE;
+    if (c->dmr_type > 2 || c->dmr_cc > 15) return OPE_BAD_VALUE;
+    if ((c->have & OPROTO_TAG_BIT(OPT_DMR_SLOT)) && (c->dmr_slot < 1 || c->dmr_slot > 2)) return OPE_BAD_VALUE;
+    return OPE_OK;
+}
+
+int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
+{
+    struct wr w = { p, cap, 0, 0 };
+    static const uint8_t ORDER[] = { OPT_RX_HZ, OPT_TX_HZ, OPT_MODE, OPT_RX_TONE, OPT_TX_TONE, OPT_RX_DCS, OPT_TX_DCS,
+                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_DMR_OWN,
+                                     OPT_DMR_CALL, OPT_DMR_TYPE, OPT_DMR_CC, OPT_DMR_SLOT, OPT_RAW };
+    for (unsigned k = 0; k < sizeof ORDER; k++) {
+        uint8_t t = ORDER[k];
+        if (!(c->have & OPROTO_TAG_BIT(t))) continue;
+        int sz = tag_size(t);
+        uint8_t len = (uint8_t)(t == OPT_NAME ? c->name_len : t == OPT_RAW ? c->raw_len : sz);
+        if (t == OPT_RAW && !len) return -1;
+        w8(&w, t); w8(&w, len);
+        switch (t) {
+        case OPT_RX_HZ: w32(&w, c->rx_hz); break;
+        case OPT_TX_HZ: w32(&w, c->tx_hz); break;
+        case OPT_STEP_HZ: w32(&w, c->step_hz); break;
+        case OPT_OFFSET_HZ: w32(&w, (uint32_t)c->offset_hz); break;
+        case OPT_DMR_OWN: w32(&w, c->dmr_own); break;
+        case OPT_DMR_CALL: w32(&w, c->dmr_call); break;
+        case OPT_RX_TONE: w16(&w, c->rx_tone); break;
+        case OPT_TX_TONE: w16(&w, c->tx_tone); break;
+        case OPT_RX_DCS: w16(&w, c->rx_dcs); break;
+        case OPT_TX_DCS: w16(&w, c->tx_dcs); break;
+        case OPT_MODE: w8(&w, c->mode); break;
+        case OPT_POWER: w8(&w, c->power); break;
+        case OPT_FLAGS: w8(&w, c->flags); break;
+        case OPT_DMR_TYPE: w8(&w, c->dmr_type); break;
+        case OPT_DMR_CC: w8(&w, c->dmr_cc); break;
+        case OPT_DMR_SLOT: w8(&w, c->dmr_slot); break;
+        case OPT_NAME: wbytes(&w, c->name, c->name_len); break;
+        default: wbytes(&w, c->raw, c->raw_len); break;
+        }
+    }
+    return w.bad ? -1 : (int)w.n;
+}
+
 size_t oproto_frame_msg(const struct oproto_msg *m, uint8_t seq, uint8_t *out, size_t cap)
 {
     if (cap < OPROTO_HEADER + 2u) return 0;
@@ -284,9 +455,11 @@ uint8_t oproto_type_from(uint8_t type)
     switch (type) {
     case OP_HELLO: case OP_BYE: case OP_CONTROL: case OP_STATE_GET: case OP_STATE_SET: case OP_SUBSCRIBE:
     case OP_PTT: case OP_TEXT_SEND: case OP_MEM_GET: case OP_MEM_SET: case OP_LOG_GET: case OP_LOG_ADD:
+    case OP_CHAN_INFO_GET: case OP_CHAN_READ: case OP_CHAN_SET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
+    case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
         return 3;
@@ -298,7 +471,7 @@ uint8_t oproto_type_from(uint8_t type)
 bool oproto_needs_control(const struct oproto_msg *m)
 {
     switch (m->type) {
-    case OP_STATE_SET: case OP_TEXT_SEND: case OP_MEM_SET: case OP_LOG_ADD: case OP_AUDIO:
+    case OP_STATE_SET: case OP_TEXT_SEND: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
         return true;
     case OP_PTT:
         return m->u.ptt.on != 0;

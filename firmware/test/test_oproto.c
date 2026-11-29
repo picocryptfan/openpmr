@@ -403,6 +403,11 @@ static void t_vectors(void)
             struct oproto_msg m;
             CHECK(oproto_msg_decode(G.type[0], G.pay[0], G.len[0], &m) == OPE_OK, "vector %d: payload", ok);
             CHECK(oproto_frame_msg(&m, G.seq[0], f2, sizeof f2) == n && memcmp(f, f2, n) == 0, "vector %d: framed again differs", ok);
+        } else if (strstr(line, "\"expect\": \"bad_length\"") || strstr(line, "\"expect\": \"bad_value\"")) {
+            bad++;
+            int want = strstr(line, "bad_length") ? OPE_BAD_LENGTH : OPE_BAD_VALUE;
+            struct oproto_msg m;
+            CHECK(G.n == 1 && oproto_msg_decode(G.type[0], G.pay[0], G.len[0], &m) == want, "bad payload vector %d", bad);
         } else {
             bad++;
             CHECK(G.n == 0, "bad vector %d decoded", bad);

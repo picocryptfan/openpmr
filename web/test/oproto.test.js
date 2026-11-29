@@ -6,7 +6,7 @@ const path = require('node:path');
 const O = require('../oproto.js');
 
 const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../firmware/oproto/vectors.json'), 'utf8')).vectors;
-const BYTE_FIELDS = new Set(['points', 'samples']);
+const BYTE_FIELDS = new Set(['points', 'samples', 'raw', 'extra', 'tones', 'dcs']);
 const norm = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v instanceof Uint8Array ? O.toHex(v) : v]));
 
 test('the CRC is CCITT-FALSE', () => {
@@ -15,7 +15,7 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const ok = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(ok.length, 30);
+  assert.equal(ok.length, 37);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -27,7 +27,7 @@ test('every good vector both ways', () => {
 });
 
 test('every bad vector is refused', () => {
-  const bad = VECTORS.filter(v => v.expect !== 'ok');
+  const bad = VECTORS.filter(v => !['ok', 'bad_length', 'bad_value'].includes(v.expect));
   assert.deepEqual(new Set(bad.map(v => v.expect)), new Set(['bad_crc', 'too_long', 'truncated', 'stock_cat']));
   for (const v of bad) {
     const d = new O.Decoder();
@@ -35,6 +35,26 @@ test('every bad vector is refused', () => {
     if (v.expect === 'bad_crc') assert.equal(d.badCrc, 1);
     if (v.expect === 'too_long') assert.equal(d.badLen, 1);
   }
+});
+
+test('every bad channel payload is refused with its error', () => {
+  const bad = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
+  assert.equal(bad.length, 8);
+  for (const v of bad) {
+    const got = new O.Decoder().feed(O.fromHex(v.frame));
+    assert.equal(got.length, 1, v.name);
+    assert.throws(() => O.decodePayload(got[0].type, got[0].payload), e => e.code === (v.expect === 'bad_length' ? O.Err.BAD_LENGTH : O.Err.BAD_VALUE), v.name);
+  }
+});
+
+test('channel tags keep unknown ones, in order, and tables match the protocol', () => {
+  const f = { rx_hz: 1, name: 'Rpt', extra: Uint8Array.of(0x55, 1, 7) };
+  const p = O.chanTags(f);
+  assert.equal(p[0], 1);
+  assert.deepEqual(O.chanParse(p, true), f);
+  assert.deepEqual(O.chanParse(Uint8Array.of(3, 1, 99), false), { mode: 99 });
+  assert.equal(O.TONES.length, 55); assert.equal(O.DCS.length, 104); assert.equal(O.TONES[24], 1500);
+  assert.deepEqual(O.bitsOf(O.bitmap([0, 9, 54], 7)), [0, 9, 54]);
 });
 
 test('the decoder finds a good frame behind garbage, byte by byte, and drops an idle partial', () => {

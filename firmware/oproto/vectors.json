@@ -1,4 +1,4 @@
-{"protocol": "1.0", "spec": "docs/protocol.md", "vectors": [
+{"protocol": "1.1", "spec": "docs/protocol.md", "vectors": [
 {"name": "hello", "expect": "ok", "type": 1, "seq": 1, "frame": "c35a14000101010000040f776562206170702c204368726f6d651646", "fields": {"major": 1, "minor": 0, "max_payload": 1024, "name": "web app, Chrome"}},
 {"name": "hello_ack", "expect": "ok", "type": 2, "seq": 1, "frame": "c35a0b000201010000040600ff010000000a59", "fields": {"major": 1, "minor": 0, "max_payload": 1024, "model": 6, "variant": 0, "caps": 511, "access": 0}},
 {"name": "bye", "expect": "ok", "type": 3, "seq": 2, "frame": "c35a00000302d1f1", "fields": {}},
@@ -24,6 +24,13 @@
 {"name": "mem_get", "expect": "ok", "type": 96, "seq": 11, "frame": "c35a0200600bc700b0a3", "fields": {"index": 199}},
 {"name": "mem", "expect": "ok", "type": 97, "seq": 11, "frame": "c35a1600610bc70001c0b7bb08c0b7bb0805e8030753696d706c6578598d", "fields": {"index": 199, "flags": 1, "rx_hz": 146520000, "tx_hz": 146520000, "mode": 5, "tone_dhz": 1000, "name": "Simplex"}},
 {"name": "mem_set", "expect": "ok", "type": 98, "seq": 12, "frame": "c35a0f00620c030001d0f06b00d0f06b0007000000635d", "fields": {"index": 3, "flags": 1, "rx_hz": 7074000, "tx_hz": 7074000, "mode": 7, "tone_dhz": 0, "name": ""}},
+{"name": "chan_info_get", "expect": "ok", "type": 99, "seq": 20, "frame": "c35a000063140c88", "fields": {}},
+{"name": "chan_info", "expect": "ok", "type": 100, "seq": 20, "frame": "c35a3c006414e8030c743e110080ffffffffffff7f030000000000000000000000800340771b0080f9370300449508004dd2088047a1198074d21a030a003200c8008b2c", "fields": {"count": 1000, "name_len": 12, "raw_len": 116, "fields": 2147488062, "tones": "ffffffffffff7f", "dcs": "03000000000000000000000080", "ranges": [[1800000, 54000000], [144000000, 148000000], [430000000, 450000000]], "power_dw": [10, 50, 200]}},
+{"name": "chan_read", "expect": "ok", "type": 101, "seq": 21, "frame": "c35a040065150000e8033fac", "fields": {"first": 0, "count": 1000}},
+{"name": "chan", "expect": "ok", "type": 102, "seq": 21, "frame": "c35a3200661500000104c0b7bb080204c0b7bb08030105040200000502e803080753696d706c65780c01017f0b0000000000000000010203e0c1", "fields": {"index": 0, "rx_hz": 146520000, "tx_hz": 146520000, "mode": 5, "rx_tone": 0, "tx_tone": 1000, "name": "Simplex", "flags": 1, "raw": "0000000000000000010203"}},
+{"name": "chan_dmr", "expect": "ok", "type": 102, "seq": 21, "frame": "c35a2a00661505000104a0fa221a02042003af19030109100487d6120011045b000000120100130101140101400209094a7e", "fields": {"index": 5, "rx_hz": 438500000, "tx_hz": 430900000, "mode": 9, "dmr_own": 1234567, "dmr_call": 91, "dmr_type": 0, "dmr_cc": 1, "dmr_slot": 1, "extra": "40020909"}},
+{"name": "chan_end", "expect": "ok", "type": 103, "seq": 21, "frame": "c35a02006715e803448c", "fields": {"next": 1000}},
+{"name": "chan_set", "expect": "ok", "type": 108, "seq": 22, "frame": "c35a1f006c1607000104c00ac30806021300070213800901020a04d43000000b04c027090070bb", "fields": {"index": 7, "rx_hz": 147000000, "rx_dcs": 19, "tx_dcs": 32787, "power": 2, "step_hz": 12500, "offset_hz": 600000}},
 {"name": "log_get", "expect": "ok", "type": 104, "seq": 13, "frame": "c35a0600680d0a00000005001992", "fields": {"first": 10, "count": 5}},
 {"name": "log_rec", "expect": "ok", "type": 105, "seq": 13, "frame": "c35a2d00690d0a0000003c43414c4c3a363e5831544553543c42414e443a333e34306d3c4d4f44453a333e4654383c454f523ef3b9", "fields": {"number": 10, "adif": "<CALL:6>X1TEST<BAND:3>40m<MODE:3>FT8<EOR>"}},
 {"name": "log_end", "expect": "ok", "type": 106, "seq": 13, "frame": "c35a04006a0d0f000000dd12", "fields": {"next": 15}},
@@ -32,5 +39,13 @@
 {"name": "bad_crc", "expect": "bad_crc", "frame": "c35a040004030100000094a1"},
 {"name": "too_long", "expect": "too_long", "frame": "c35a01040000000000000000"},
 {"name": "truncated", "expect": "truncated", "frame": "c35a040004030100000094"},
-{"name": "stock_cat", "expect": "stock_cat", "frame": "a5a5a5a5030bf937"}
+{"name": "stock_cat", "expect": "stock_cat", "frame": "a5a5a5a5030bf937"},
+{"name": "chan_set_tag_size", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a07006c1e07000103010203da5a"},
+{"name": "chan_set_past_end", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a07006c1e0700080a61626336fd"},
+{"name": "chan_set_no_index", "expect": "bad_length", "type": 108, "seq": 30, "frame": "c35a01006c1e07cc05"},
+{"name": "chan_set_mode", "expect": "bad_value", "type": 108, "seq": 30, "frame": "c35a05006c1e070003010b36a8"},
+{"name": "chan_set_twice", "expect": "bad_value", "type": 108, "seq": 30, "frame": "c35a0e006c1e07000104000000000104000000007dbe"},
+{"name": "chan_set_name", "expect": "bad_value", "type": 108, "seq": 30, "frame": "c35a07006c1e07000803610762bfea"},
+{"name": "chan_set_slot", "expect": "bad_value", "type": 108, "seq": 30, "frame": "c35a05006c1e0700140103cdef"},
+{"name": "chan_read_none", "expect": "bad_value", "type": 101, "seq": 30, "frame": "c35a0400651e00000000b8e9"}
 ]}

@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            0u
+#define OPROTO_MINOR            1u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -41,6 +41,8 @@ enum oproto_type {
     OP_SPECTRUM = 0x40,
     OP_TEXT = 0x50, OP_TEXT_SEND = 0x51,
     OP_MEM_GET = 0x60, OP_MEM = 0x61, OP_MEM_SET = 0x62,
+    OP_CHAN_INFO_GET = 0x63, OP_CHAN_INFO = 0x64, OP_CHAN_READ = 0x65, OP_CHAN = 0x66, OP_CHAN_END = 0x67,
+    OP_CHAN_SET = 0x6C,
     OP_LOG_GET = 0x68, OP_LOG_REC = 0x69, OP_LOG_END = 0x6A, OP_LOG_ADD = 0x6B,
     OP_AUDIO = 0x70,
 };
@@ -63,6 +65,48 @@ enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT =
 #define OPROTO_SET_FILTER       0x08u
 #define OPROTO_SET_POWER        0x10u
 #define OPROTO_SET_ALL          0x1Fu
+
+/* Channels (1.1, capability bit 9): CHAN and CHAN_SET carry u16 index, then tags: u8 tag, u8 length, value. */
+#define OPROTO_CAP_CHANNELS     (1u << 9)
+enum oproto_tag {
+    OPT_RX_HZ = 0x01, OPT_TX_HZ = 0x02, OPT_MODE = 0x03, OPT_RX_TONE = 0x04, OPT_TX_TONE = 0x05,
+    OPT_RX_DCS = 0x06, OPT_TX_DCS = 0x07, OPT_NAME = 0x08, OPT_POWER = 0x09, OPT_STEP_HZ = 0x0A,
+    OPT_OFFSET_HZ = 0x0B, OPT_FLAGS = 0x0C,
+    OPT_DMR_OWN = 0x10, OPT_DMR_CALL = 0x11, OPT_DMR_TYPE = 0x12, OPT_DMR_CC = 0x13, OPT_DMR_SLOT = 0x14,
+    OPT_RAW = 0x7F,                     /* the model's record, the bytes the named tags carry zeroed */
+};
+#define OPROTO_TAG_BIT(t)       ((t) == OPT_RAW ? 0x80000000u : (1u << (t)))
+#define OPROTO_CHAN_NAME_MAX    32u
+#define OPROTO_CHAN_MODE_MAX    10u     /* the eight modes, then 8 wide FM, 9 DMR, 10 packet */
+#define OPROTO_CF_SKIP          0x01u   /* FLAGS: skipped in scans */
+#define OPROTO_CF_TX_OFF        0x02u   /* FLAGS: receive only */
+#define OPROTO_DCS_INVERT       0x8000u /* DCS: the code's octal value in bits 0-8, bit 15 inverted */
+#define OPROTO_CHAN_RANGES      4u
+#define OPROTO_CHAN_POWERS      8u
+#define OPROTO_TONES            55u
+#define OPROTO_DCS_CODES        104u
+extern const uint16_t oproto_tones[OPROTO_TONES];     /* 0.1 Hz; CHAN_INFO's tone bitmap indexes it */
+extern const uint16_t oproto_dcs[OPROTO_DCS_CODES];   /* octal values; CHAN_INFO's DCS bitmap indexes it */
+struct oproto_chan_info {
+    uint16_t count; uint8_t name_len, raw_len; uint32_t fields;   /* fields: OPROTO_TAG_BIT of each tag */
+    uint8_t tones[7], dcs[13];                                     /* bit i: table entry i */
+    uint8_t n_ranges; struct { uint32_t lo_hz, hi_hz; } range[OPROTO_CHAN_RANGES];
+    uint8_t n_power; uint16_t power_dw[OPROTO_CHAN_POWERS];
+};
+/* One channel's tags, parsed. have: OPROTO_TAG_BIT of each tag present. Name and raw point into the tags. */
+struct oproto_chan {
+    uint32_t have, rx_hz, tx_hz, step_hz, dmr_own, dmr_call;
+    int32_t offset_hz;
+    uint16_t rx_tone, tx_tone, rx_dcs, tx_dcs;
+    uint8_t mode, power, flags, dmr_type, dmr_cc, dmr_slot, name_len, raw_len;
+    const uint8_t *name, *raw;
+};
+/* Tags (n bytes) into c: OPE_OK; OPE_BAD_LENGTH when a tag runs past the end or a fixed one has the wrong
+ * size; with values set, OPE_BAD_VALUE for a tag twice or a value outside the protocol's range. Unknown tags
+ * are skipped. */
+int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_chan *c);
+/* c's tags, in tag order, into p: their length, or -1 when they don't fit. */
+int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 
 struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; };
 
@@ -88,6 +132,10 @@ struct oproto_msg {
         struct { uint16_t index; } mem_get;
         struct { uint16_t index; uint8_t flags; uint32_t rx_hz, tx_hz; uint8_t mode; uint16_t tone_dhz;
                  uint8_t name_len; const uint8_t *name; } mem;           /* MEM, MEM_SET */
+        struct oproto_chan_info chan_info;
+        struct { uint16_t first, count; } chan_read;
+        struct { uint16_t index; uint16_t len; const uint8_t *tags; } chan;   /* CHAN, CHAN_SET */
+        struct { uint16_t next; } chan_end;
         struct { uint32_t first; uint16_t count; } log_get;
         struct { uint32_t number; uint16_t len; const uint8_t *adif; } log_rec;      /* LOG_REC; LOG_ADD: len, adif */
         struct { uint32_t next; } log_end;
