@@ -44,7 +44,7 @@ struct cat_radio_ops {
     int  (*chan_write)(uint16_t idx, const uint8_t rec[32]);
     /* status / params: fill the reply payload, return its length */
     uint8_t (*fill_status)(uint8_t out[27]);      /* 0x0B  */
-    uint8_t (*fill_params)(uint8_t out[30]);      /* 0x2E  */
+    uint8_t (*fill_params)(uint8_t out[30]);      /* 0x2E: enum cat_param_pos */
     uint8_t (*fill_meter)(uint8_t out[2]);        /* 0x2D  */
     /* spectrum */
     void (*spectrum_enable)(bool on);
@@ -54,7 +54,60 @@ struct cat_radio_ops {
     bool (*in_tx)(void);
     /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
     uint32_t (*tick)(void);
+    /* 0x55-0x59, 0x60-0x64: the stock's calibration value `id` (cat_cal_id) for
+     * the current band. Get, and set in RAM only, clamped to the radio's own
+     * range: never a flash or EEPROM write. NULL cal_get: no reply.          */
+    int32_t (*cal_get)(uint8_t id);
+    void    (*cal_set)(uint8_t id, int32_t v);
 };
+
+/* 0x2E's 30 data bytes, in the stock's order (docs/reports/bw-cat-trace.md § 4:
+ * high for the order, medium for the bytes marked untraced). Each is the byte the
+ * matching level command takes, so a set reads back as sent, except where noted.
+ * cat_params_encode (cat_status.h) writes the same positions. */
+enum cat_param_pos {
+    CAT_P_SVOL = 0,   /*  0 speaker volume (0x0D)                          */
+    CAT_P_HVOL,       /*  1 HVOL - 50 (0x0E)                               */
+    CAT_P_MIC,        /*  2 mic gain (0x0F)                                */
+    CAT_P_CMP,        /*  3 compression + 1 (0x10)                         */
+    CAT_P_BASS,       /*  4 bass + 20 (0x11)                               */
+    CAT_P_TREBLE,     /*  5 treble + 20 (0x12)                             */
+    CAT_P_RFG,        /*  6 RF gain (0x13)                                 */
+    CAT_P_IFG,        /*  7 AGC threshold + 20 (0x14)                      */
+    CAT_P_SQL,        /*  8 squelch (0x15)                                 */
+    CAT_P_AGC,        /*  9 AGC mode + 1, OFF reports 0 (0x16)             */
+    CAT_P_AB,         /* 10 A/B (0x17)                                     */
+    CAT_P_NR,         /* 11 NR strength (0x1E)                             */
+    CAT_P_NB,         /* 12 NB (0x1F)                                      */
+    CAT_P_PEAK,       /* 13 peak Hz / 50, / 100 with the 10 kHz flag (0x20)*/
+    CAT_P_14,         /* 14 untraced (the app reads it as the span)        */
+    CAT_P_REF,        /* 15 21 - reference level (0x23)                    */
+    CAT_P_SPEC_SPEED, /* 16 31 - spectrum speed (0x24)                     */
+    CAT_P_17, CAT_P_18, CAT_P_19, CAT_P_20, /* 17-20 untraced setters      */
+    CAT_P_KEY_MODE,   /* 21 AUTO-L 1, AUTO-R 2, KEY 0 (0x2F sets 0, 1, 2)  */
+    CAT_P_DELAY,      /* 22 TX-to-RX delay (0x32)                          */
+    CAT_P_TRAINING,   /* 23 practice (0x34)                                */
+    CAT_P_STF,        /* 24 sidetone Hz / 10 (0x31)                        */
+    CAT_P_STG,        /* 25 sidetone gain (0x30)                           */
+    CAT_P_SPEED,      /* 26 keyer speed (0x35)                             */
+    CAT_P_DECODE,     /* 27 decoder on (0x36)                              */
+    CAT_P_THRESH,     /* 28 decoder threshold / 1000 (0x37)                */
+    CAT_P_33,         /* 29 0x33's value - 1                               */
+    CAT_P_COUNT       /* 30                                                */
+};
+
+/* 0x28's power value for the stock's power range (bw-cat-trace § 3): range 1
+ * d0 / 10 in 0-10, range 0 d0 / 5 in 0-20. */
+uint8_t cat_power_scale(uint8_t range, uint8_t d0);
+/* That value as a percent of full power (0-100). */
+uint8_t cat_power_percent(uint8_t range, uint8_t v);
+/* 0x2C (spectrum-trace § 5): d0 equal to the current range steps it to the next
+ * of count, wrapping; any other d0 leaves it. */
+uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
+/* 0x55-0x59, 0x60-0x64 to the stock's calibration id (bw-cat-trace § 4), else -1.
+ * 0x60 and 0x61 carry the value + 100 on the wire (cat_cal_offset). */
+int     cat_cal_id(uint8_t cmd);
+int32_t cat_cal_offset(uint8_t cmd);
 
 /* Board models, for the tables keyed by model (CLAUDE.md).  These come from
  * the board, never from CAT. */

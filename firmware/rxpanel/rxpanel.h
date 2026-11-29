@@ -69,6 +69,10 @@ int32_t rxp_step(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v, int dir
  * CAT clamp, then the control's range for ab). Returns 1, or 0 when cmd is not one. */
 int rxp_from_cat(const rxp_row_t *r, uint8_t cmd, uint8_t d, uint8_t ab,
                  rxp_ctl_t *ctl, int32_t *v);
+/* The byte 0x2E reports for field value v (kept in its range for ab first): the
+ * CAT wire byte, except AGC OFF reports 0 and PEAK reports Hz / 50 (bw-cat-trace
+ * § 4). */
+uint8_t rxp_param_byte(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v);
 /* The panel's text for v ("I".."V", "OFF", "A", "B", or the number). */
 void rxp_show(const rxp_row_t *r, rxp_ctl_t c, int32_t v, char *buf, size_t n);
 

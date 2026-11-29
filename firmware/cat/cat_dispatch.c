@@ -229,11 +229,15 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_XIT:            /* 0x2A: map(d0,0..120) - 60  (docs/13)        */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
         break;
-    case CAT_HPOWER:         if (dl) level(c, h, d[0] ? 1 : 0);         break;
-    case CAT_SIDETONE_HZ:    /* 0x31: clamp(d0*10, 400..2000)               */
-        if (dl) level(c, h, clampi((int32_t)d[0] * 10, 400, 2000));
+    case CAT_HPOWER:         /* 0x2C: the wire byte; the radio steps its    */
+        if (dl) level(c, h, d[0]);  /* range when it equals the current one */
         break;
-    case CAT_LTIME:          if (dl) level(c, h, clampi(d[0], 0, 50));  break;
+    /* the CW_SET panel 0x2F-0x37: the wire byte, for firmware/rxpanel/cwpanel */
+    case CAT_KEY_MODE:  case CAT_SIDETONE_GAIN: case CAT_SIDETONE_HZ:
+    case CAT_LTIME:     case CAT_CW_33:         case CAT_TRAINING:
+    case CAT_CW_SPEED:  case CAT_DECODE:        case CAT_DECODE_THRESH:
+        if (dl) level(c, h, d[0]);
+        break;
     case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
         if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
         break;
@@ -242,7 +246,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_DEVICE_TYPE:                      /* 0x27: stock replies 27 00 */
         reply_ack(c, CAT_DEVICE_TYPE, 0);
         return;
-    case CAT_PARAM_SYNC: {                     /* 0x2E (layout: Next)       */
+    case CAT_PARAM_SYNC: {                     /* 0x2E: enum cat_param_pos  */
         uint8_t p[30];
         uint8_t n = o->fill_params ? o->fill_params(p) : 0;
         if (n) reply(c, CAT_PARAM_SYNC, p, n);
@@ -302,11 +306,22 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
             o->chan_write(((uint16_t)d[0] << 8) | d[1], d);
         break;
 
-    /* Built replies whose layouts aren't traced yet: no reply for now
-     * (0x44 0x0804e0d4; 0x55-0x59, 0x60-0x64 0x08058970 / 0x08058a36). */
-    case 0x44: case 0x50:                      /* 0x50: stock sends none    */
+    /* 0x55-0x59, 0x60-0x64 (0x08058970, 0x08058a36): d0 0 gets, else sets d1
+     * (0x60, 0x61: d1 - 100); reply (d0 != 0), the value (0x60, 0x61: + 100) */
     case 0x55: case 0x56: case 0x57: case 0x58: case 0x59:
-    case 0x60: case 0x61: case 0x62: case 0x63: case 0x64:
+    case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: {
+        const int id = cat_cal_id(h);
+        if (id < 0 || !dl || !o->cal_get) return;
+        const int32_t off = cat_cal_offset(h);
+        if (d[0] && dl >= 2 && o->cal_set)
+            o->cal_set((uint8_t)id, (int32_t)d[1] - off);
+        uint8_t r[2] = { (uint8_t)(d[0] != 0),
+                         (uint8_t)clampi(o->cal_get((uint8_t)id) + off, 0, 255) };
+        reply(c, h, r, 2);
+        return;
+    }
+    /* A built reply whose layout isn't traced yet: no reply for now (0x0804e0d4) */
+    case 0x44: case 0x50:                      /* 0x50: stock sends none    */
         return;
 
     /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x42, 0x43, 0x45-0x4F,
@@ -316,6 +331,39 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         break;
     }
     echo(c, fr);
+}
+
+uint8_t cat_power_scale(uint8_t range, uint8_t d0)
+{
+    return range ? (uint8_t)clampi(d0 / 10, 0, 10) : (uint8_t)clampi(d0 / 5, 0, 20);
+}
+
+uint8_t cat_power_percent(uint8_t range, uint8_t v)
+{
+    return range ? (uint8_t)clampi(v * 10, 0, 100) : (uint8_t)clampi(v * 5, 0, 100);
+}
+
+uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
+{
+    if (!count || d0 != range)
+        return range;
+    return (uint8_t)((range + 1u) % count);
+}
+
+int cat_cal_id(uint8_t cmd)
+{
+    switch (cmd) {
+    case 0x55: return 8;  case 0x56: return 1;  case 0x57: return 9;
+    case 0x58: return 2;  case 0x59: return 4;  case 0x60: return 3;
+    case 0x61: return 7;  case 0x62: return 5;  case 0x63: return 6;
+    case 0x64: return 10;
+    default:   return -1;
+    }
+}
+
+int32_t cat_cal_offset(uint8_t cmd)
+{
+    return (cmd == 0x60 || cmd == 0x61) ? 100 : 0;
 }
 
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,

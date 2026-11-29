@@ -27,7 +27,7 @@ typedef struct {
     int8_t   rit, xit;           /* d13, d14: -60..+60 (wire carries value+60)*/
     uint8_t  filter_bw;          /* d15                                       */
     uint8_t  span;               /* d16: 0..5                                 */
-    uint16_t voltage_mv;         /* d17: wire = round(mV/100)                 */
+    uint16_t voltage_mv;         /* d17: wire = mV / 100, truncated (stock)   */
     uint8_t  utc_h, utc_m, utc_s;/* d18..20                                   */
     bool     bt, gps, lora, ecompass, sidetone, high_power;   /* d21 bitfield */
     bool     meter_is_po;        /* d22 bit7                                  */
