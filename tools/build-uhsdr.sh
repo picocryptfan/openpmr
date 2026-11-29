@@ -5,7 +5,8 @@
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout): first the flash guard's host test, then the build,
 # then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
-# check's negative test (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one).
+# check's negative tests (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one,
+# and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -72,6 +73,21 @@ guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171
     "$OUT/pmr171_flash_guard_test"
 }
 
+eepromtail() {  # check 2 must find a writer whose name the linker keeps only as a longer name's tail
+  local e="$OUT/eeprom-tail.elf" r="$OUT/eeprom-tail.txt"
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -g -O1 -nostdlib -Wl,--entry=X_SerialEEPROM_Detect \
+    "$ROOT/tools/eeprom-negtest/tail_writer.c" -o "$e" || { echo "eeprom check tail test FAIL: no test ELF"; return 1; }
+  if ! "$PY" -I -c 'import sys; sys.exit(b"\0SerialEEPROM_Detect\0" in open(sys.argv[1], "rb").read())' "$e"; then
+    echo "eeprom check tail test FAIL: the test ELF holds the name whole, not as a tail"; return 1
+  fi
+  if "$ROOT/tools/check-pmr171-eeprom.sh" "$e" > "$r"; then
+    echo "eeprom check tail test FAIL: it passes a writer named as a tail"; return 1
+  elif ! grep -q 'EEPROM writers in the image: SerialEEPROM_Detect$' "$r"; then
+    echo "eeprom check tail test FAIL: check 2 misses a writer named as a tail"; return 1
+  fi
+  echo "eeprom check tail test ok: finds SerialEEPROM_Detect kept only as the tail of X_SerialEEPROM_Detect"
+}
+
 case $what in
   bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest) ;;
   *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest]"; exit 2 ;;
@@ -93,7 +109,8 @@ case $what in
                      if "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7.elf" >/dev/null; then
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
-                   fi ;;
+                   fi
+                   eepromtail || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
                    if [ "$rc" -eq 0 ]; then

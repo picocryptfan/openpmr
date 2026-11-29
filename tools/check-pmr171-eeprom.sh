@@ -4,15 +4,20 @@
 # fork compiles out every EEPROM writer (uhsdr misc/serial_eeprom.c, config_storage.c).
 # Fails unless:
 # 1. the pmr171_eeprom_guard table is in the image ('EEro', then 0 write paths);
-# 2. no EEPROM writer's name is anywhere in the image: not as a symbol, and not in
-#    the debug info, which names functions that LTO inlined into their callers too.
+# 2. no EEPROM writer's name is anywhere in the image: not as a symbol (nm, with
+#    .constprop/.isra/.part/.lto_priv cut off), not as a DW_AT_name or linkage name in
+#    the debug info, which names functions that LTO inlined into their callers too,
+#    and not as a whole string. Names come from nm and objdump, not a string search
+#    alone: the linker shares string tails, so a writer named as the tail of a longer
+#    name (X_SerialEEPROM_Detect) is stored only inside it.
 # 3. the pmr171_softi2c_guard table is in the image ('SI2r', the refused range
 #    0x50-0x57, at most 2 address bytes on a read), and so are the names of the
 #    expander bus's calls and its refusal (firmware/softi2c: softi2c_refused, which
 #    both calls run before touching the bus), so the bus the EEPROM sits on has the
 #    refusal at the bus itself.
 # So it needs an ELF built with debug info (the fork builds with -g3).
-# Negative test: it fails on the upstream OVI40 ELF (build/uhsdr/fw-i40h7.elf).
+# Negative tests: it fails on the upstream OVI40 ELF (build/uhsdr/fw-i40h7.elf), and
+# check 2 fails on tools/eeprom-negtest/tail_writer.c (a writer named as a tail).
 # Usage: tools/check-pmr171-eeprom.sh <elf>
 set -u
 elf=${1:?usage: $0 <elf>}
@@ -40,10 +45,24 @@ fi
 
 # 2. no writer's name in the symbols or the debug info
 $OBJDUMP -h "$elf" | grep -q ' \.debug_info ' || bad "no debug info: inlined writers can't be ruled out"
-found=$(python3 -I - "$elf" $WRITERS <<'PY'
-import sys
-data = open(sys.argv[1], "rb").read()
-print(" ".join(n for n in sys.argv[2:] if b"\0" + n.encode() + b"\0" in data))
+found=$(python3 -I - "$elf" "$NM" "$OBJDUMP" $WRITERS <<'PY'
+import re, subprocess, sys
+elf, nm, od, writers = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+names = set()
+for l in subprocess.run([nm, "--defined-only", elf], capture_output=True, text=True).stdout.splitlines():
+    p = l.split()
+    if len(p) >= 3:
+        names.add(p[-1].split(".")[0])
+dw = subprocess.Popen([od, "--dwarf=info", elf], stdout=subprocess.PIPE, text=True, errors="replace")
+pat = re.compile(r"DW_AT_(?:name|linkage_name|MIPS_linkage_name)\s*:\s*(?:\([^)]*\):\s*)?(\S+)")
+for l in dw.stdout:
+    if "_name" in l:
+        m = pat.search(l)
+        if m:
+            names.add(m.group(1).split(".")[0])
+dw.wait()
+data = open(elf, "rb").read()
+print(" ".join(n for n in writers if n in names or b"\0" + n.encode() + b"\0" in data))
 PY
 )
 [ -z "$found" ] || bad "EEPROM writers in the image: $found"
