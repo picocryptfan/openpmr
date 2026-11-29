@@ -125,6 +125,11 @@ Not in the manual but in the strings: see Gaps and the report.
 
 - USB-C to PC (p. 23): one cable gives a virtual serial port (CAT) and a sound card; Windows 10 driver only. Two output formats (RF long): USB for FT8 and logging software, SDR for CNSDR and HDSDR (I/Q).
 - CAT (p. 23, 29-40): the maker's own open protocol (Appendix 2). Frame and checksum details are in `docs/hardware-reference.md`. A customised WSJT-X and a Hamlib library replacement exist (Jun 2025 notes).
+- CAT handler in the V3.7.6 image (`docs/reports/cat-trace.md`): frames arrive on USB-C, the main serial port and a network stream, and each reply goes back on the port the last good frame came from. Over USB a frame must fit in one USB packet. A frame with a bad checksum is dropped without a reply. One command waits at a time and the main loop runs it.
+  - Replies: most set commands answer by echoing the request; status (0x0B), parameters (0x2E), meter (0x2D), channel read (0x41), spectrum (0x39), device type (0x27, always 0), model id (0x53, 0x66) and a few others build their own reply; commands with no handler echo too.
+  - PTT and session: 0x07 keys (0) and unkeys (1), and 0x00 keys like 0x07 with 0; 0x01, 0x02, 0x05 and 0x08 choose their action by their first data byte.
+  - Bands (0x1D): numbers 1-11 are 160 m to 6 m in order, 12 is 2 m, 13 is 70 cm; the 4 m slot can't be chosen over CAT. Ignored while transmitting.
+  - 0x67 sets the model id that 0x53 and 0x66 report.
 - RS232 and ACC: serial port and PTT output (p. 9). GPS data can leave by serial (V3.1.8) and as pass-through for PC time sync (Nov 2024).
 - Bluetooth (p. 3, 21, 23): the radio shows as PMR-171-BT. Used as a headset-style audio link for wireless FT8 (FT8CN app), a music player (menu 7), the QRadioBLE app (control), the HAM-BOX app (custom digital mode: text, pictures, coordinates), and a Bluetooth microphone interface (Nov 2024).
 - Network (p. 9 says reserved; guide for V3.7.7): see section 5.
