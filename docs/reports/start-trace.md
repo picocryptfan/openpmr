@@ -38,7 +38,7 @@ Brief: `docs/briefs/start-trace.md`. Static reading of the V3.7.6 app (SWD backu
 1. Power-cycle, check BW on LSB, CW, AM and FM shows paths 4, 4, 66 and 1. 2. CAT 0x44 for a stored channel against the channel screen (bytes 2-5, 15-25). 3. CAT 0x55 set, power off and on, 0x55 get: value kept. 4. Open RADIO with a logic probe on PH7/PH8: writes to 0x20.
 
 ## Checks
-Pending.
+`make -C firmware check test` on `353cdcb`: exit 0; cat, txpolicy, calib, expander, rfpath, keys, spipll, eepromcal, bk4819, exp4, tune passed with 0 failures; si5351 and flash store skipped (no fork in this worktree), as before. Docs only; build folder removed.
 
 ## Next
 MESSAGE: find the app list's dialog callback (the pointer to `0x08091604`'s caller) and its switch case 5; RADIO's audio path (a switch bit or the codec input when RADIO opens: the callees of `0x0806b0f0`, `0x0806b094`); 0x44's unknown bytes against a device run.
