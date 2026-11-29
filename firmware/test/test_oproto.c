@@ -1,0 +1,424 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host tests for oproto: every message type framed, decoded and framed again to
+ * the same bytes; the decoder on a truncated frame, a bad CRC, a length past the
+ * maximum and garbage around good frames; the link's gates (hello first,
+ * listen-only, unknown type), stock A5 A5 bytes left alone, the PTT keep-alive
+ * at its time and not before, the reducer at both ends of its range, the
+ * Bluetooth budget, and the shared vectors (firmware/oproto/vectors.json).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "oproto.h"
+
+#ifndef VECTORS
+#define VECTORS "oproto/vectors.json"
+#endif
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* frames a decoder found */
+struct got { int n; uint8_t type[64], seq[64]; uint16_t len[64]; uint8_t pay[64][OPROTO_PAYLOAD_MAX]; };
+static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    struct got *g = ctx;
+    if (g->n >= 64) return;
+    g->type[g->n] = type; g->seq[g->n] = seq; g->len[g->n] = len;
+    memcpy(g->pay[g->n], p, len);
+    g->n++;
+}
+static struct got G, S;
+
+static void feed(struct oproto_dec *d, const uint8_t *p, size_t n, uint32_t t, struct got *g)
+{
+    for (size_t i = 0; i < n; i++) oproto_dec_feed(d, p[i], t, on_frame, g);
+}
+
+/* the app behind a test link: what it sent, what reached it */
+struct app { uint8_t sent[8192]; size_t sn; int msgs; uint8_t last_type, last_seq; int drops; uint8_t drop_reason; };
+static struct app A;
+static void app_send(void *ctx, const uint8_t *f, size_t n)
+{
+    struct app *a = ctx;
+    if (a->sn + n <= sizeof a->sent) { memcpy(a->sent + a->sn, f, n); a->sn += n; }
+}
+static void app_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
+    (void)l;
+    struct app *a = ctx;
+    a->msgs++; a->last_type = m->type; a->last_seq = seq;
+}
+static void app_drop(void *ctx, struct oproto_link *l, uint8_t reason)
+{
+    (void)l;
+    struct app *a = ctx;
+    a->drops++; a->drop_reason = reason;
+}
+static const struct oproto_handlers H = { app_send, app_msg, app_drop };
+
+/* what the link sent, as frames */
+static void sent_frames(void)
+{
+    struct oproto_dec d;
+    oproto_dec_init(&d);
+    memset(&S, 0, sizeof S);
+    feed(&d, A.sent, A.sn, 0, &S);
+    A.sn = 0;
+}
+
+static size_t frame(uint8_t type, uint8_t seq, const struct oproto_msg *src, uint8_t *out)
+{
+    struct oproto_msg m = *src;
+    m.type = type;
+    return oproto_frame_msg(&m, seq, out, OPROTO_FRAME_MAX);
+}
+
+static void client(struct oproto_link *l, const struct oproto_msg *m, uint8_t seq, uint32_t t)
+{
+    uint8_t f[OPROTO_FRAME_MAX];
+    size_t n = oproto_frame_msg(m, seq, f, sizeof f);
+    CHECK(n > 0, "client frame of type 0x%02x", m->type);
+    oproto_link_rx(l, f, n, t);
+}
+
+/* framed, decoded, framed again: the same bytes */
+static void roundtrip(const struct oproto_msg *m, uint8_t seq)
+{
+    uint8_t f[OPROTO_FRAME_MAX], f2[OPROTO_FRAME_MAX];
+    struct oproto_dec d;
+    struct oproto_msg back;
+    size_t n = oproto_frame_msg(m, seq, f, sizeof f);
+    CHECK(n >= 8, "type 0x%02x: no frame", m->type);
+    oproto_dec_init(&d);
+    memset(&G, 0, sizeof G);
+    feed(&d, f, n, 0, &G);
+    CHECK(G.n == 1 && G.type[0] == m->type && G.seq[0] == seq, "type 0x%02x: decoder found %d", m->type, G.n);
+    if (G.n != 1) return;
+    CHECK(oproto_msg_decode(G.type[0], G.pay[0], G.len[0], &back) == OPE_OK, "type 0x%02x: payload", m->type);
+    CHECK(oproto_frame_msg(&back, seq, f2, sizeof f2) == n && memcmp(f, f2, n) == 0, "type 0x%02x: not the same", m->type);
+    CHECK(oproto_type_from(m->type) != 0, "type 0x%02x: no side", m->type);
+}
+
+static void t_messages(void)
+{
+    static const uint8_t name[] = "web app", pts[512] = { 1, 2, 3, 250 }, txt[] = "CQ TEST", adif[] = "<CALL:4>VE1X<EOR>";
+    static const uint8_t pcm[960] = { 0x34, 0x12 };
+    struct oproto_msg m;
+#define M(T) memset(&m, 0, sizeof m); m.type = (T)
+    M(OP_HELLO); m.u.hello.major = 1; m.u.hello.max_payload = 1024; m.u.hello.name_len = 7; m.u.hello.name = name; roundtrip(&m, 1);
+    M(OP_HELLO_ACK); m.u.hello_ack.major = 1; m.u.hello_ack.max_payload = 1024; m.u.hello_ack.model = 6; m.u.hello_ack.caps = 0x1FF; roundtrip(&m, 1);
+    M(OP_BYE); roundtrip(&m, 2);
+    M(OP_PING); m.u.ping.token = 0xDEADBEEFu; roundtrip(&m, 3);
+    M(OP_PONG); m.u.ping.token = 7; roundtrip(&m, 3);
+    M(OP_ERROR); m.u.error.code = 1; m.u.error.about_type = 0x7F; m.u.error.about_seq = 9; roundtrip(&m, 9);
+    M(OP_CONTROL); m.u.control.want = 1; roundtrip(&m, 4);
+    M(OP_ACCESS); m.u.access.access = 2; m.u.access.reason = 1; roundtrip(&m, 0);
+    M(OP_STATE_GET); roundtrip(&m, 5);
+    M(OP_STATE); m.u.state.rx_hz = 14074000u; m.u.state.tx_hz = 14074000u; m.u.state.mode = 7; m.u.state.filter_hz = 3000; m.u.state.power_dw = 50; roundtrip(&m, 5);
+    M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | OPROTO_SET_POWER; m.u.state_set.v.rx_hz = 7074000u; m.u.state_set.v.mode = 6; m.u.state_set.v.power_dw = 100; roundtrip(&m, 6);
+    M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
+    M(OP_METERS); m.u.meters.signal_dbm_x10 = -1234; m.u.meters.swr_x100 = 150; m.u.meters.battery_mv = 12100; m.u.meters.pa_temp_x10 = -50; roundtrip(&m, 0);
+    M(OP_SUBSCRIBE); m.u.sub.stream = OPS_SPECTRUM; m.u.sub.rate = 10; m.u.sub.points = 512; roundtrip(&m, 7);
+    M(OP_SUBSCRIBED); m.u.sub.stream = OPS_SPECTRUM; m.u.sub.rate = 10; m.u.sub.points = 256; roundtrip(&m, 7);
+    M(OP_PTT); m.u.ptt.on = 1; roundtrip(&m, 8);
+    M(OP_PTT_STATE); m.u.ptt_state.reason = 1; m.u.ptt_state.txcheck = 4; roundtrip(&m, 8);
+    M(OP_SPECTRUM); m.u.spectrum.frame = 65535; m.u.spectrum.centre_hz = 145500000u; m.u.spectrum.span_hz = 48000; m.u.spectrum.floor_dbm_x10 = -1400; m.u.spectrum.step_x10 = 5; m.u.spectrum.count = 512; m.u.spectrum.points = pts; roundtrip(&m, 0);
+    M(OP_TEXT); m.u.text.source = 4; m.u.text.flags = 1; m.u.text.len = 7; m.u.text.text = txt; roundtrip(&m, 0);
+    M(OP_TEXT_SEND); m.u.text.source = 1; m.u.text.len = 7; m.u.text.text = txt; roundtrip(&m, 10);
+    M(OP_MEM_GET); m.u.mem_get.index = 199; roundtrip(&m, 11);
+    M(OP_MEM); m.u.mem.index = 199; m.u.mem.flags = 1; m.u.mem.rx_hz = 146520000u; m.u.mem.mode = 5; m.u.mem.tone_dhz = 1000; m.u.mem.name_len = 7; m.u.mem.name = name; roundtrip(&m, 11);
+    M(OP_MEM_SET); m.u.mem.index = 3; m.u.mem.mode = 5; roundtrip(&m, 12);
+    M(OP_LOG_GET); m.u.log_get.first = 10; m.u.log_get.count = 5; roundtrip(&m, 13);
+    M(OP_LOG_REC); m.u.log_rec.number = 10; m.u.log_rec.len = 17; m.u.log_rec.adif = adif; roundtrip(&m, 13);
+    M(OP_LOG_END); m.u.log_end.next = 15; roundtrip(&m, 13);
+    M(OP_LOG_ADD); m.u.log_rec.len = 17; m.u.log_rec.adif = adif; roundtrip(&m, 14);
+    M(OP_AUDIO); m.u.audio.counter = 9; m.u.audio.format = 1; m.u.audio.len = 960; m.u.audio.samples = pcm; roundtrip(&m, 0);
+    /* past the maximum or out of range: no frame */
+    uint8_t f[OPROTO_FRAME_MAX];
+    M(OP_SPECTRUM); m.u.spectrum.count = 513; m.u.spectrum.points = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "513 points framed");
+    M(OP_HELLO); m.u.hello.name_len = 33; m.u.hello.name = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "33-byte name framed");
+    M(OP_AUDIO); m.u.audio.format = 1; m.u.audio.len = 1022; m.u.audio.samples = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "1025-byte payload framed");
+    M(OP_STATE_SET); m.u.state_set.mask = 0x20; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
+    /* short payloads and bad values */
+    struct oproto_msg b;
+    CHECK(oproto_msg_decode(OP_STATE, f, 13, &b) == OPE_BAD_LENGTH, "STATE of 13 bytes");
+    uint8_t set[] = { OPROTO_SET_RX | OPROTO_SET_MODE, 1, 2, 3, 4 };
+    CHECK(oproto_msg_decode(OP_STATE_SET, set, sizeof set, &b) == OPE_BAD_LENGTH, "STATE_SET without its mode");
+    uint8_t ptt2 = 2;
+    CHECK(oproto_msg_decode(OP_PTT, &ptt2, 1, &b) == OPE_BAD_VALUE, "PTT 2");
+    uint8_t hello_small[] = { 1, 0, 63, 0, 0 };
+    CHECK(oproto_msg_decode(OP_HELLO, hello_small, sizeof hello_small, &b) == OPE_BAD_VALUE, "HELLO max 63");
+    uint8_t ext[] = { 1, 9, 9 };   /* a later minor's extra bytes are ignored */
+    CHECK(oproto_msg_decode(OP_PTT, ext, sizeof ext, &b) == OPE_OK && b.u.ptt.on == 1, "PTT with extra bytes");
+    CHECK(oproto_msg_decode(0x7F, ext, 1, &b) == OPE_UNKNOWN_TYPE, "type 0x7F");
+#undef M
+}
+
+static void t_decoder(void)
+{
+    uint8_t a[OPROTO_FRAME_MAX], b[OPROTO_FRAME_MAX], junk[64];
+    struct oproto_msg m = { .type = OP_PING };
+    struct oproto_dec d;
+    m.u.ping.token = 0x01020304u;
+    size_t na = frame(OP_PING, 1, &m, a), nb = frame(OP_PING, 2, &m, b);
+    static const uint8_t check[] = "123456789";
+    CHECK(oproto_crc16(check, 9) == 0x29B1, "CRC check value %04x", oproto_crc16(check, 9));
+    CHECK(na == 12 && a[0] == 0xC3 && a[1] == 0x5A && a[2] == 4 && a[3] == 0, "PING frame layout");
+
+    /* truncated: nothing until the idle time drops it, then the next frame */
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    feed(&d, a, na - 1, 100, &G);
+    CHECK(G.n == 0 && oproto_dec_busy(&d, 100 + OPROTO_IDLE_MS - 1) && !oproto_dec_busy(&d, 100 + OPROTO_IDLE_MS), "truncated: busy until idle");
+    feed(&d, b, nb, 100 + OPROTO_IDLE_MS, &G);
+    CHECK(G.n == 1 && G.seq[0] == 2 && d.idle_drops == 1, "after the idle drop: %d frames", G.n);
+
+    /* truncated inside a stream: the bad CRC, then the frame behind it */
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    feed(&d, a, na - 3, 0, &G);
+    feed(&d, b, nb, 0, &G);
+    CHECK(G.n == 1 && G.seq[0] == 2 && d.bad_crc == 1, "cut frame then good: %d frames, %u bad CRC", G.n, (unsigned)d.bad_crc);
+
+    /* bad CRC */
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    a[na - 1] ^= 0x01;
+    feed(&d, a, na, 0, &G);
+    a[na - 1] ^= 0x01;
+    feed(&d, b, nb, 0, &G);
+    CHECK(G.n == 1 && G.seq[0] == 2 && d.bad_crc == 1, "bad CRC: %d frames", G.n);
+
+    /* a length past the maximum is refused at once */
+    uint8_t big[] = { 0xC3, 0x5A, 0x01, 0x04 };    /* 1025 */
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    feed(&d, big, sizeof big, 0, &G);
+    CHECK(d.bad_len == 1 && d.n == 0, "length 1025: refused at once");
+    feed(&d, b, nb, 0, &G);
+    CHECK(G.n == 1, "after length 1025: %d frames", G.n);
+
+    /* garbage, a false start holding two good frames, garbage */
+    for (size_t i = 0; i < sizeof junk; i++) junk[i] = (uint8_t)(i * 37u + 0xC3u);
+    uint8_t lie[] = { 0xC3, 0x5A, 0x10, 0x00 };     /* claims 16 bytes */
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    feed(&d, junk, sizeof junk, 0, &G);
+    feed(&d, lie, sizeof lie, 0, &G);
+    feed(&d, a, na, 0, &G);
+    feed(&d, b, nb, 0, &G);
+    feed(&d, junk, sizeof junk, 0, &G);
+    feed(&d, a, na, 0, &G);
+    CHECK(G.n == 3 && G.seq[0] == 1 && G.seq[1] == 2 && G.seq[2] == 1, "frames inside garbage: %d", G.n);
+
+    /* two frames in one burst, and the shortest frame */
+    struct oproto_msg e = { .type = OP_BYE };
+    uint8_t c[16];
+    size_t nc = frame(OP_BYE, 3, &e, c);
+    oproto_dec_init(&d); memset(&G, 0, sizeof G);
+    feed(&d, c, nc, 0, &G); feed(&d, a, na, 0, &G);
+    CHECK(nc == 8 && G.n == 2 && G.len[0] == 0, "BYE and PING back to back");
+}
+
+static void t_link(void)
+{
+    struct oproto_link l;
+    struct oproto_msg m;
+    uint8_t f[OPROTO_FRAME_MAX];
+    memset(&A, 0, sizeof A);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu, &H, &A);
+
+    /* stock A5 A5 packets are not ours, and the decoder takes nothing from them */
+    static const uint8_t stock[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x03, 0x0B, 0x8E, 0x6C };
+    CHECK(!oproto_link_wants(&l, stock, sizeof stock, 0), "A5 A5 claimed");
+    oproto_link_rx(&l, stock, sizeof stock, 0);
+    CHECK(A.sn == 0 && A.msgs == 0 && l.dec.n == 0 && l.dec.frames == 0, "A5 A5 made traffic");
+    static const uint8_t ours[] = { 0xC3, 0x5A }, half[] = { 0xC3 }, ft817[] = { 0x00, 0x14, 0x07, 0x40, 0x01 };
+    CHECK(oproto_link_wants(&l, ours, 2, 0) && oproto_link_wants(&l, half, 1, 0) && !oproto_link_wants(&l, ft817, 5, 0), "wants by sync");
+
+    /* before HELLO: only HELLO, PING, BYE */
+    memset(&m, 0, sizeof m); m.type = OP_STATE_GET;
+    client(&l, &m, 5, 0);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_HELLO_FIRST && S.pay[0][2] == 5 && A.msgs == 0, "hello first");
+
+    /* another major: HELLO_ACK with ours, then ERROR version */
+    uint8_t h2[] = { 2, 0 };
+    struct oproto_msg raw = { .type = OP_AUDIO };
+    (void)raw;
+    size_t n = 0;
+    f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 2; f[n++] = 0; f[n++] = OP_HELLO; f[n++] = 1; f[n++] = h2[0]; f[n++] = h2[1];
+    uint16_t c = oproto_crc16(f + 2, 6); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+    oproto_link_rx(&l, f, n, 0);
+    sent_frames();
+    CHECK(S.n == 2 && S.type[0] == OP_HELLO_ACK && S.pay[0][0] == 1 && S.type[1] == OP_ERROR && S.pay[1][0] == OPE_VERSION && !l.hello, "major 2");
+
+    /* HELLO: the ack carries model, caps and listen-only */
+    static const uint8_t nm[] = "test";
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    client(&l, &m, 1, 0);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_HELLO_ACK && S.seq[0] == 1 && S.pay[0][4] == 6 && S.pay[0][6] == 0xFF && S.pay[0][10] == OPA_LISTEN, "HELLO_ACK");
+    CHECK(l.hello && l.client_max == 512 && A.msgs == 1 && A.last_type == OP_HELLO, "after HELLO");
+
+    /* unknown type, and a radio message sent to the radio */
+    n = 0;
+    f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 0; f[n++] = 0; f[n++] = 0x7F; f[n++] = 42;
+    c = oproto_crc16(f + 2, 4); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+    oproto_link_rx(&l, f, n, 0);
+    memset(&m, 0, sizeof m); m.type = OP_STATE;
+    client(&l, &m, 43, 0);
+    sent_frames();
+    CHECK(S.n == 2 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == 0x7F && S.pay[0][2] == 42 && S.seq[0] == 42, "unknown type");
+    CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
+
+    /* PING is answered by the codec */
+    memset(&m, 0, sizeof m); m.type = OP_PING; m.u.ping.token = 77;
+    client(&l, &m, 9, 0);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_PONG && S.pay[0][0] == 77 && S.seq[0] == 9, "PONG");
+
+    /* listen-only: PTT on and STATE_SET are refused, STATE_GET passes */
+    int msgs = A.msgs;
+    memset(&m, 0, sizeof m); m.type = OP_PTT; m.u.ptt.on = 1;
+    client(&l, &m, 20, 0);
+    memset(&m, 0, sizeof m); m.type = OP_STATE_SET; m.u.state_set.mask = OPROTO_SET_RX;
+    client(&l, &m, 21, 0);
+    memset(&m, 0, sizeof m); m.type = OP_STATE_GET;
+    client(&l, &m, 22, 0);
+    sent_frames();
+    CHECK(S.n == 2 && S.type[0] == OP_PTT_STATE && S.pay[0][0] == 0 && S.pay[0][1] == OPP_LISTEN_ONLY, "PTT while listen-only");
+    CHECK(S.type[1] == OP_ERROR && S.pay[1][0] == OPE_LISTEN_ONLY && S.pay[1][2] == 21, "STATE_SET while listen-only");
+    CHECK(A.msgs == msgs + 1 && A.last_type == OP_STATE_GET && A.last_seq == 22 && !l.ka.keyed, "only STATE_GET reached the app");
+
+    /* control; PTT on at 1000; the keep-alive */
+    oproto_link_set_access(&l, OPA_CONTROL, 1);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_ACCESS && S.pay[0][0] == OPA_CONTROL, "ACCESS");
+    memset(&m, 0, sizeof m); m.type = OP_PTT; m.u.ptt.on = 1;
+    client(&l, &m, 30, 1000);
+    CHECK(A.last_type == OP_PTT && A.last_seq == 30, "PTT on reached the app");
+    oproto_link_ptt_result(&l, 30, true, OPP_OK, 0, 1000);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_PTT_STATE && S.pay[0][0] == 1 && S.seq[0] == 30, "PTT_STATE on");
+    msgs = A.msgs;
+    oproto_link_tick(&l, 1000 + OPROTO_PTT_TIMEOUT_MS - 1);
+    CHECK(l.ka.keyed && A.drops == 0, "dropped before its time");
+    client(&l, &m, 31, 1800);                            /* the repeat */
+    CHECK(A.msgs == msgs && A.sn == 0, "a repeat made traffic");
+    oproto_link_tick(&l, 2000);
+    oproto_link_tick(&l, 1800 + OPROTO_PTT_TIMEOUT_MS - 1);
+    CHECK(l.ka.keyed && A.drops == 0, "dropped though repeated");
+    oproto_link_tick(&l, 1800 + OPROTO_PTT_TIMEOUT_MS);
+    sent_frames();
+    CHECK(!l.ka.keyed && A.drops == 1 && A.drop_reason == OPP_LAPSED, "not dropped at its time");
+    CHECK(S.n == 1 && S.type[0] == OP_PTT_STATE && S.pay[0][0] == 0 && S.pay[0][1] == OPP_LAPSED, "PTT_STATE lapsed");
+    oproto_link_tick(&l, 5000);
+    CHECK(A.drops == 1, "dropped twice");
+
+    /* other messages don't keep PTT up */
+    client(&l, &m, 32, 6000);
+    oproto_link_ptt_result(&l, 32, true, OPP_OK, 0, 6000);
+    memset(&m, 0, sizeof m); m.type = OP_STATE_GET;
+    client(&l, &m, 33, 6900);
+    oproto_link_tick(&l, 7000);
+    CHECK(A.drops == 2 && A.drop_reason == OPP_LAPSED, "STATE_GET kept PTT up");
+
+    /* the operator takes control back while keyed; BYE and close while keyed */
+    memset(&m, 0, sizeof m); m.type = OP_PTT; m.u.ptt.on = 1;
+    client(&l, &m, 34, 8000);
+    oproto_link_ptt_result(&l, 34, true, OPP_OK, 0, 8000);
+    A.sn = 0;
+    oproto_link_set_access(&l, OPA_LISTEN, 6);
+    sent_frames();
+    CHECK(A.drops == 3 && A.drop_reason == OPP_OPERATOR && S.n == 2 && S.type[0] == OP_PTT_STATE && S.type[1] == OP_ACCESS, "operator took control back");
+    oproto_link_set_access(&l, OPA_CONTROL, 1);
+    client(&l, &m, 35, 9000);
+    oproto_link_ptt_result(&l, 35, true, OPP_OK, 0, 9000);
+    memset(&m, 0, sizeof m); m.type = OP_BYE;
+    client(&l, &m, 36, 9100);
+    CHECK(A.drops == 4 && A.drop_reason == OPP_LINK_CLOSED && l.access == OPA_LISTEN && !l.hello && A.last_type == OP_BYE, "BYE while keyed");
+    l.hello = 1; oproto_link_set_access(&l, OPA_CONTROL, 1);
+    memset(&m, 0, sizeof m); m.type = OP_PTT; m.u.ptt.on = 1;
+    client(&l, &m, 37, 9200);
+    oproto_link_ptt_result(&l, 37, true, OPP_OK, 0, 9200);
+    oproto_link_close(&l);
+    CHECK(A.drops == 5 && A.drop_reason == OPP_LINK_CLOSED && !l.ka.keyed && !l.hello, "close while keyed");
+
+    /* the keep-alive alone, across the counter's wrap */
+    struct oproto_ka k;
+    oproto_ka_set(&k, true, 0xFFFFFF00u);
+    CHECK(!oproto_ka_expired(&k, 0xFFFFFF00u + OPROTO_PTT_TIMEOUT_MS - 1) && oproto_ka_expired(&k, 0xFFFFFF00u + OPROTO_PTT_TIMEOUT_MS), "keep-alive across the wrap");
+    oproto_ka_set(&k, false, 0);
+    CHECK(!oproto_ka_expired(&k, 100000), "unkeyed expired");
+}
+
+static void t_reduce(void)
+{
+    uint8_t in[512], out[512];
+    for (int i = 0; i < 512; i++) in[i] = (uint8_t)(i & 0x3F);
+    in[300] = 200;
+    CHECK(oproto_reduce(in, 512, out, 512) == 512 && memcmp(in, out, 512) == 0, "512 to 512 not the same");
+    CHECK(oproto_reduce(in, 512, out, 32) == 32, "512 to 32");
+    for (int i = 0; i < 32; i++) {
+        uint8_t want = i == 300 / 16 ? 200 : (uint8_t)(((i * 16 + 15) & 0x3F));
+        CHECK(out[i] == want, "32 points: [%d] %u, want %u", i, out[i], want);
+    }
+    CHECK(oproto_reduce(in, 512, out, 100) == 100 && out[300 * 100 / 512] == 200, "the peak at 100 points");
+    int peaks = 0;
+    for (int i = 0; i < 100; i++) peaks += out[i] == 200;
+    CHECK(peaks == 1, "the peak in %d points", peaks);
+    CHECK(oproto_reduce(in, 512, out, 31) == 0 && oproto_reduce(in, 512, out, 513) == 0, "out of range");
+
+    uint8_t r; uint16_t p;
+    r = 25; p = 512; oproto_stream_clamp(OPL_BT, OPS_SPECTRUM, &r, &p); CHECK(r == 14 && p == 512, "BT 512: %u", r);
+    r = 25; p = 256; oproto_stream_clamp(OPL_BT, OPS_SPECTRUM, &r, &p); CHECK(r == 25 && p == 256, "BT 256: %u", r);
+    r = 30; p = 512; oproto_stream_clamp(OPL_USB, OPS_SPECTRUM, &r, &p); CHECK(r == 30 && p == 512, "USB 512 at 30");
+    r = 50; p = 10; oproto_stream_clamp(OPL_LAN, OPS_SPECTRUM, &r, &p); CHECK(r == 30 && p == 32, "LAN clamp");
+    r = 10; p = 600; oproto_stream_clamp(OPL_USB, OPS_METERS, &r, &p); CHECK(r == 10 && p == 0, "meters");
+}
+
+/* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
+static void t_vectors(void)
+{
+    static char buf[1 << 17];
+    FILE *fp = fopen(VECTORS, "r");
+    CHECK(fp != NULL, "no %s", VECTORS);
+    if (!fp) return;
+    size_t len = fread(buf, 1, sizeof buf - 1, fp);
+    fclose(fp);
+    buf[len] = 0;
+    int ok = 0, bad = 0;
+    for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
+        char *fr = strstr(line, "\"frame\": \""), *ty = strstr(line, "\"type\": "), *sq = strstr(line, "\"seq\": ");
+        if (!fr) continue;
+        fr += 10;
+        static uint8_t f[OPROTO_FRAME_MAX + 64], f2[OPROTO_FRAME_MAX];
+        size_t n = 0;
+        while (fr[0] && fr[0] != '"' && n < sizeof f) { char h[3] = { fr[0], fr[1], 0 }; f[n++] = (uint8_t)strtoul(h, NULL, 16); fr += 2; }
+        struct oproto_dec d;
+        oproto_dec_init(&d); memset(&G, 0, sizeof G);
+        feed(&d, f, n, 0, &G);
+        if (strstr(line, "\"expect\": \"ok\"")) {
+            ok++;
+            long t = ty ? strtol(ty + 8, NULL, 10) : -1, s = sq ? strtol(sq + 7, NULL, 10) : -1;
+            CHECK(G.n == 1 && G.type[0] == t && G.seq[0] == s, "vector %d: %d frames", ok, G.n);
+            if (G.n != 1) continue;
+            struct oproto_msg m;
+            CHECK(oproto_msg_decode(G.type[0], G.pay[0], G.len[0], &m) == OPE_OK, "vector %d: payload", ok);
+            CHECK(oproto_frame_msg(&m, G.seq[0], f2, sizeof f2) == n && memcmp(f, f2, n) == 0, "vector %d: framed again differs", ok);
+        } else {
+            bad++;
+            CHECK(G.n == 0, "bad vector %d decoded", bad);
+        }
+    }
+    CHECK(ok >= 28 && bad >= 3, "vectors: %d good, %d bad", ok, bad);
+    printf("oproto vectors: %d good, %d bad\n", ok, bad);
+}
+
+int main(void)
+{
+    t_messages();
+    t_decoder();
+    t_link();
+    t_reduce();
+    t_vectors();
+    printf("oproto: %d failed\n", fails);
+    return fails != 0;
+}
