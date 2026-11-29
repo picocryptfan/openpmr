@@ -79,9 +79,9 @@ Rules for the order: what a feature builds on comes first; every release is test
 38. Keyboard for CW and RTTY over USB (as stock) and over Bluetooth.
 39. GPS, compass and time (stock: UTC, position, speed, heading, altitude, attitude). Improved: grid locator, clock set from GPS, sun times, bearing and distance to a station, GPS time out to a PC. The stock's DIR app shows GPS and attitude.
 40. Audio player and recorder. Stock MUSIC plays phone music over Bluetooth. Improved: Bluetooth audio and sound files on a USB stick, played to the speaker or over TX (recorded messages, voice keyer, sounds), and recording of RX or TX audio.
-41. FM broadcast radio app: WFM with presets and station search; stereo and RDS if the processor allows. The stock has a RADIO app for broadcast FM with its own volume; what it tunes with is still open (`docs/reports/apps-trace.md`).
-42. Frequency hopping (stock HFSS, GPS-synced, up to 1000 hops/s). Improved: an open, documented hop pattern from a shared key, working between our radios. The stock hops through the stored memory channels in order, Hop Count hops per second (1-1000), once a GPS-ready and a sync flag are set; nothing secret enters the pattern, and what sets the sync is open (PB5, likely the GPS pulse) (`docs/reports/apps-trace.md`).
-43. Encryption (stock: key setting). Improved: an open, documented cipher with a shared key, working between our radios and apps. The stock's Encryption, Secret Key and OWN/Target ID settings are stored, but nothing found reads them (`docs/reports/apps-trace.md`).
+41. FM broadcast radio app: WFM with presets and station search; stereo and RDS if the processor allows. The stock has a RADIO app for broadcast FM with its own volume; what it tunes with is still open; no presets, stereo or RDS in the image (`docs/reports/dmr-trace.md`).
+42. Frequency hopping (stock HFSS, GPS-synced, up to 1000 hops/s). Improved: an open, documented hop pattern from a shared key, working between our radios. The stock hops through the stored memory channels in order, Hop Count hops per second (1-1000), once a GPS-ready and a sync flag are set; nothing secret enters the pattern, and each PB5 rising edge (likely the GPS pulse) restarts the pattern; TIM4 is the hop timer (`docs/reports/dmr-trace.md`).
+43. Encryption (stock: key setting). Improved: an open, documented cipher with a shared key, working between our radios and apps. The stock's Encryption, Secret Key and OWN/Target ID settings are stored, and nothing but their screen reads them: they change nothing on air (`docs/reports/dmr-trace.md`).
 44. Q-CHAT, LoRa, ALE and Doppler tracking are in the manual but not in the V3.7.6 image, and MESSAGE is an icon with no screen of its own (`docs/reports/apps-trace.md`): nothing to port. Each is new work if wanted; LoRa needs a radio chip the board isn't known to carry.
 45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with.
 46. Ethernet network remote over the LAN, with no cloud account (gap 6).
@@ -124,7 +124,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## Later
 
-71. DMR. The stock carries a whole DMR and dPMR stack and starts it only when PI9 reads high at boot (the add-on module); the module's bus and chip are still open, and none of the serial ports carries it (`docs/reports/apps-trace.md`).
+71. DMR. The stock carries a whole DMR and dPMR stack and starts it only when PI9 reads high at boot (the add-on module); the stack is a third-party module SDK that drives no DMR chip, only a few GPIOs, and sends replies on USART1 that nothing answers, so a fitted module would be a complete board of its own, or DMR doesn't work in V3.7.6; a photo of the module would tell (`docs/reports/dmr-trace.md`).
 72. TBR-119 and Q900 support (the user, 28 Nov 2026: flashable on both later), once a unit can be read and tested. Until then, per-model facts are kept in tables keyed by the model id and board variant (`STATUS.md` § Decisions in force).
 73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
 74. Make `uhsdr/` a submodule of this repository.
