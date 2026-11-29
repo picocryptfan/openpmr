@@ -3,8 +3,8 @@
 Static reading of the V3.7.6 app image (SWD backup from 0x20000, linked at 0x08020000), `tools/stock-ana.sh` with small capstone helpers outside the repository. No device, no build, no code changed. Brief: `docs/briefs/apps-trace.md`.
 
 ## Commits
-- `docs/stock-firmware.md`: application list, scanning, HFSS and DMR rows, gaps 4 and 5 (see the hash in the merge).
-- This report.
+- `24980b2` `docs/stock-firmware.md`: application list, scanning, HFSS and DMR rows, gaps 4 and 5.
+- `89b4745` and the next commit: this report.
 
 ## Apps
 The image's icon list (strings and icon table, high): DMR, A-CALL, DIR, NETWORK, FHSS, MESSAGE, MUSIC, VSWR, APRS, RADIO, SET, ABOUT. Each screen is an emWin dialog: one table of 101 widget entries split by frame entries, each frame with its own callback.
@@ -53,7 +53,7 @@ No memory, band or range scan (medium): the image's seven scan texts are the VSW
 4. Hop rate above 15 per second on air.
 
 ## Checks
-- `make -C firmware check test`: see the last line below.
+- `make -C firmware check test` on `89b4745`: exit 0; calib, keys, spipll, eepromcal, tune ok (0 failures); si5351 skipped (no fork in this worktree). Unchanged: this job changes docs only.
 
 ## Next
 Trace the DMR stack's lowest calls (from 0x08071AD8 and 0x08071CB4 down) to the HAL to name its bus; find the caller of the hop-sync function; find readers of the FHSS key fields.
