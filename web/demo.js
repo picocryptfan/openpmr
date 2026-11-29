@@ -5,6 +5,7 @@
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, Err = O.Err;
   const TONES = (root.OprotoMem || require('./memories.js')).TONES;
+  const Cw = root.OprotoCw || require('./cw.js');
   // Made up for the demo: 100 memories and 12-character names (as the PMR-171's record holds).
   const DEMO_MEMS = 100, DEMO_NAME_MAX = 12;
   const DEMO_SEED = [[146520000, 146520000, 5, 0, 'Simplex', 0], [147060000, 147660000, 5, 1000, 'Demo rptr', 0],
@@ -25,7 +26,8 @@
       this.model = opts.model || 0;
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES;
+      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND;
+    this.cwWpm = 20; this.cwEff = 0; // the demo's keyer speed: the page sets it from its own settings
     this.mems = [];
     for (let i = 0; i < DEMO_MEMS; i++) this.mems.push({ index: i, flags: 0, rx_hz: 0, tx_hz: 0, mode: 0, tone_dhz: 0, name: '' });
     DEMO_SEED.forEach(([rx_hz, tx_hz, mode, tone_dhz, name, skip], i) => { this.mems[i] = { index: i, flags: 1 | skip, rx_hz, tx_hz, mode, tone_dhz, name }; });
@@ -39,6 +41,7 @@
       this.dec = new O.Decoder();
       this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
+      this.cwq = ''; this.cwNext = 0;
       this.state.flags &= ~1;
     }
     connect(send) { this.reset(); this.out = send; }
@@ -79,7 +82,7 @@
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);
           } else {
-            this.unkey(5);
+            this.unkey(5); this.cwq = ''; // control ended: the text queue goes too (§6.4)
             this.access = O.Access.LISTEN;
             this.reply(T.ACCESS, seq, { access: 0, reason: 5 });
           }
@@ -97,7 +100,7 @@
         }
         case T.SUBSCRIBE: {
           let [rate, points] = O.streamClamp(this.link, f.stream, f.rate, f.points);
-          if (f.stream > O.Stream.SPECTRUM) rate = 0; // the demo has no decoder text and no audio
+          if (f.stream > O.Stream.TEXT) rate = 0; // the demo has no audio; its decoder text echoes what it sends
           this.streams[f.stream] = { rate, points, next: now, sent: null };
           return this.reply(T.SUBSCRIBED, seq, { stream: f.stream, rate, points });
         }
@@ -124,9 +127,23 @@
           }
           return this.reply(T.MEM, seq, this.mems[f.index]);
         }
-        default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, text, audio: not in the demo
+        case T.TEXT_SEND: // the demo has only the CW keyer
+          if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);
+          this.cwq += f.text;
+          return;
+        default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, audio: not in the demo
       }
     }
+
+    // The demo's keyer: one letter (or a whole <prosign>) at a time at cwWpm, echoed as the decoder's text.
+    sendCw(now) {
+      if (!this.cwq || now < this.cwNext) return;
+      const m = /^<[^>]*>|^[\s\S]/.exec(this.cwq), tok = m[0];
+      this.cwq = this.cwq.slice(tok.length);
+      this.cwNext = Math.max(now, this.cwNext) + Cw.duration(tok, Cw.times(this.cwWpm, this.cwEff));
+      if (this.streams[O.Stream.TEXT] && this.streams[O.Stream.TEXT].rate) this.push(T.TEXT, { source: 1, flags: 0, text: tok.toUpperCase() }); // as a decoder prints it
+    }
+    cwSending() { return this.cwq.length > 0; }
 
     unkey(reason) {
       if (!this.keyed) return;
@@ -137,10 +154,11 @@
     // What the demo's operator does on the radio's screen.
     operatorAccept() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.CONTROL; this.push(T.ACCESS, { access: 2, reason: 1 }); }
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
-    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
+    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
     tick(now) {
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
+      this.sendCw(now);
       for (const id of Object.keys(this.streams)) {
         const st = this.streams[id];
         if (!st.rate || now < st.next) continue;

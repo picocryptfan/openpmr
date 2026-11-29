@@ -75,9 +75,9 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 0.5 stock apps, kept and improved
 
-36. CW decoder, automatic, with the stock's threshold; RTTY decoder.
-37. Preset messages (stock A-CALL: CW and RTTY texts, count, delay). Improved: more slots, fields for callsign, grid and time. The stock's has four texts, each with its own enable (`docs/reports/apps-trace.md`).
-38. Keyboard for CW and RTTY over USB (as stock) and over Bluetooth.
+36. CW decoder, automatic, with the stock's threshold; RTTY decoder. The web app shows the decoder's text as it arrives, and RTTY's ITA2 encoder is built and host-tested (`docs/reports/cw-text.md`).
+37. Preset messages (stock A-CALL: CW and RTTY texts, count, delay). Improved: more slots, fields for callsign, grid and time. The stock's has four texts, each with its own enable (`docs/reports/apps-trace.md`). Built on the host: `firmware/cwtext` with fields {CALL}, {GRID}, {UTC} and {NR}, and the web app's preset buttons; the keyer glue is next (`docs/reports/cw-text.md`).
+38. Keyboard for CW and RTTY over USB (as stock) and over Bluetooth. The send queue and the web app's text box are built (`docs/reports/cw-text.md`); the USB keyboard is glue.
 39. GPS, compass and time (stock: UTC, position, speed, heading, altitude, attitude). Improved: grid locator, clock set from GPS, sun times, bearing and distance to a station, GPS time out to a PC. The stock's DIR app shows GPS and attitude.
 77. The SPI flash on PG3: its id, a read-only copy over SWD (waits on the owner's OK), then a file area for the logbook, recordings and backups (40, 49, 65).
 40. Audio player and recorder. Stock MUSIC plays phone music over Bluetooth. Improved: Bluetooth audio and sound files on a USB stick, played to the speaker or over TX (recorded messages, voice keyer, sounds), and recording of RX or TX audio.

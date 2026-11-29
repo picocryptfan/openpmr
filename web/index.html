@@ -88,6 +88,17 @@ table.mems td.hz { font-family: var(--mono); }
 #mem-errors li { color: var(--tx); }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
+.cw-rx { font: 1rem/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3);
+  min-height: 4.5em; max-height: 9em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--s3); }
+.cw-send { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.cw-send input { flex: 1 1 16rem; font-family: var(--mono); text-transform: uppercase; }
+.cw-send input::placeholder { text-transform: none; }
+.cw-presets { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s3) 0; }
+#cw-queue { font-family: var(--mono); }
+#cw, #koch { margin-top: var(--s6); }
+textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2);
+  width: 100%; box-sizing: border-box; text-transform: uppercase; margin-top: var(--s3); }
+.hint { color: var(--muted); font-size: 0.9rem; max-width: 70ch; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
 </style>
 </head>
@@ -164,6 +175,44 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
   <p id="ptt-why" role="status" aria-live="polite"></p>
 </div>
 
+<section id="cw" aria-label="CW">
+  <h2>CW</h2>
+  <pre id="cw-rx" class="cw-rx" aria-live="polite" aria-label="Decoded CW"></pre>
+  <form id="cw-form" class="cw-send">
+    <input id="cw-text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="200" placeholder="Type, then Send" aria-label="Text to send in CW">
+    <button id="cw-send" class="main" type="submit" disabled>Send</button>
+    <button id="cw-clear" type="button" disabled>Clear queue</button>
+  </form>
+  <div class="cw-presets" id="cw-presets"></div>
+  <p>Queue: <span id="cw-queue">empty</span></p>
+  <p id="cw-why" class="hint" role="status" aria-live="polite">The decoder’s text shows here as it arrives. Sending needs control, as transmit does. The radio keys it with its own keyer.</p>
+  <details>
+    <summary>CW settings</summary>
+    <div class="controls">
+      <label>Callsign <input id="cw-call" maxlength="12" autocapitalize="characters" spellcheck="false"></label>
+      <label>Grid <input id="cw-grid" maxlength="8" spellcheck="false"></label>
+      <label>Next serial <input id="cw-nr" type="number" min="1" max="9999"></label>
+      <label>Speed, wpm <input id="cw-wpm" type="number" min="5" max="60"></label>
+      <label>Farnsworth, wpm <input id="cw-eff" type="number" min="0" max="60"></label>
+      <label>Sidetone, Hz <input id="cw-tone" type="number" min="300" max="1200" step="10"></label>
+    </div>
+    <p class="hint">Match the speed to the radio’s keyer: the page paces the queue by it, a word at a time. Farnsworth 0 is off. These stay in this browser.</p>
+  </details>
+</section>
+
+<section id="koch" aria-label="Koch trainer">
+  <h2>Koch trainer</h2>
+  <p class="hint">Runs in this browser, no radio needed. Play a lesson, type what you hear, then grade it. At 90% the next lesson adds a character.</p>
+  <div class="cw-send">
+    <label>Lesson <select id="koch-lesson"></select></label>
+    <button id="koch-play" class="main" type="button">Play lesson</button>
+    <button id="koch-grade" type="button" disabled>Grade</button>
+  </div>
+  <textarea id="koch-copy" rows="3" spellcheck="false" autocapitalize="characters" aria-label="What you copied"></textarea>
+  <p id="koch-result" role="status" aria-live="polite"></p>
+  <p id="koch-progress" class="hint"></p>
+</section>
+
 <section id="memories" aria-label="Memories">
   <h2>Memories</h2>
   <div class="row">
@@ -211,6 +260,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
 <script src="oproto.js"></script>
 <script src="link.js"></script>
 <script src="memories.js"></script>
+<script src="cw.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 </body>
