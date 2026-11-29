@@ -77,8 +77,8 @@
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
     } catch (e) {
-      say(e.message + (useDemo ? '' : " Check that the radio runs our firmware with the open protocol."));
       if (session) await session.close().catch(() => {});
+      say(e.message + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
     }
   }
   async function subscribeSpectrum() {
@@ -165,7 +165,7 @@
     go();
   }
   function tune(dir) {
-    if (!state) return;
+    if (!state || !control()) return;
     const step = +ui.step.value, base = wanted && wanted.rx_hz !== undefined ? wanted.rx_hz : state.rx_hz;
     const hz = Math.round(base / step) * step + dir * step;
     ui.freq.value = fmtHz(hz);
