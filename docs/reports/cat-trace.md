@@ -3,11 +3,9 @@
 Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at 0x08020000; addresses are in that image. The ones in `cat_proto.h` (0x08068380, 0x080A5B9C) come from `FW-NEW.bin` and point at unrelated code here (0x08068200 is the network stack's TCP input). No code changed.
 
 ## Commits
-
 - `b8d1bab` report, receive path; `5b237f8` `docs/stock-firmware.md` CAT summary; the commit holding this file: report, command table, bands.
 
 ## Receive path and CRC (confidence high unless marked)
-
 - Ports: USB-C CDC (port 0, the power-on default), USART1 (port 1, DMA ring of 224 bytes), a third parser at 0x08094db0 (port 3; guess: network TCP). UART7 (port 2) and USART3/USART2 (port 4) set the port but feed other code (not traced). `0x2400dd1c` holds the port of the last good frame; every reply goes out on it (`0x0803b948`). Medium: which physical link each number is.
 - USB: `0x0803ba64` scans one USB packet (buffer `0x2400dd24`, 520 bytes) with its parser state local, so a frame split across two packets is lost; packets of 5 bytes or fewer are skipped.
 - Sync: a counter of A5 bytes that other bytes don't reset; past 3, the next non-A5 byte is LEN and LEN+1 bytes are taken (LEN, CMD, DATA, CRC). On USART1, four A5 inside a payload restart the frame.
@@ -19,7 +17,6 @@ Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at
 - Reply modes (epilogue 0x08058b02): a built reply with CRC; no reply; or echo: the request frame copied back with a fresh CRC, but the byte count sent is the previous reply's LEN+5 (stale, so short or padded; medium). Commands with no handler echo.
 
 ## Command table (stock against ours)
-
 | cmd | stock | ours | verdict |
 |---|---|---|---|
 | 00 | TX on (`0x08094308`), reply 07 00 | replies as PTT(0) | check ours keys TX |
@@ -53,11 +50,9 @@ Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at
 | 67 | sets the model id (+0x5a2) from data[0], echo | ignored | missing in ours (a set, not a query) |
 
 ## Bands (medium)
-
 0x1D data n: 1-11 select stock band 0-10, 12 and 13 select 12 and 13 (band 11, the 4 m slot, can't be reached; 0 wraps). Stock order: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 4 m, 12 2 m, 13 70 cm, 14 23 cm, 15 2200 m, 16 630 m, 17 general. Receive coverage table (0x080e6214, start + size, MHz): 160 m 1.0-3.5, 80 m 3.5-5.35, 60 m 5.35-7.0, 40 m 7.0-10.1, 30 m 10.1-14.0, 20 m 14.0-18.068, 17 m to 21.0, 15 m to 24.89, 12 m to 28.0, 10 m 28-50, 6 m 50-74, 4 m 74-118, 2 m 118-230, 70 cm 300-520. Transmit tables (0x080e6314, region variants): 160 m 1.8/1.81-2.0, 80 m 3.5-3.8/3.9/4.0, 60 m 5.332-5.405, 40 m 7.0-7.2/7.3, 30 m 10.1-10.15, 20 m 14.0-14.35, 17 m 18.068-18.168, 15 m 21.0-21.45, 12 m 24.89-24.99, 10 m 28.0-29.7, 6 m 50-54, slot 11 26-28, slot 14 70-74, 630 m 0.472-0.479, 2200 m 0.1357-0.1378; no VHF/UHF rows there. Some name labels in these tables don't fit their rows (guess: reused labels).
 
 ## Fixes for `firmware/cat` (for the next job, whole)
-
 1. Echo the request frame (fresh CRC, its own length) for every command the table marks echo, the no-handler ones included.
 2. Remap 0x01, 0x02, 0x05, 0x07, 0x08 by data byte as the stock does; 0x00 keys TX like 0x07 data 0.
 3. 0x1D: map 1-11 and 12-13 as above through the per-model band table; ignore in TX.
@@ -66,9 +61,7 @@ Brief: `docs/briefs/cat-trace.md`. Image: the SWD backup from 0x20000, linked at
 6. Keep our parser's better behaviour (frames split across USB packets, LEN checked) and say so in the code.
 
 ## Checks
-
-`make -C firmware check test` exit 0 and `pytest -q` in `pmr171/` 18 passed, run on `b8d1bab`; later commits are docs only.
+`make -C firmware check test` exit 0 and `pytest -q` in `pmr171/` 18 passed, run again on the final commit (docs only since `b8d1bab`).
 
 ## Next
-
 Trace the 0x0B field layout (`0x08052fb8`) against `cat_status.c`, the 0x2E block (`0x0804a8c4`), 0x39 (`0x0804d338`), 0x44 and the 0x55-0x64 handlers (`0x08058970`, `0x08058a36`); confirm 0x00, 0x06 and 0x07 against `cat_dispatch.c` lines 66-78.
