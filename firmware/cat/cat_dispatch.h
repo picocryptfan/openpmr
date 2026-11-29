@@ -36,7 +36,8 @@ struct cat_radio_ops {
     /* stock band index (0 160 m ... 13 70 cm, docs/reports/cat-trace.md),
      * after the per-model table; never called while in TX                  */
     void (*set_band)(uint8_t band_index);
-    /* levels (values already range-checked by the handler) */
+    /* levels: the receive panel ones (0x0D, 0x0E, 0x11-0x17, 0x1E-0x20) as the
+     * wire byte, for firmware/rxpanel; the others range-checked by the handler */
     void (*set_level)(uint8_t cmd, int32_t value);
     /* memory channels (see channel_manager) */
     int  (*chan_read)(uint16_t idx, uint8_t out24[24]);
