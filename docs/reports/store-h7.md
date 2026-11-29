@@ -35,7 +35,7 @@ Stub HAL in `firmware/test/flash_stub/`; sectors 10-13 mapped at 0x08140000. Cas
 
 ## Checks
 
-On 6d441f8 (fork fbdab9bf): `make -C firmware check test` passes (flash store 10/10), exit 0; `tools/pinmap/check.py` passes (84/85, IDR 4/4).
+On 6d441f8 (fork fbdab9bf): `make -C firmware check test` passes (flash store 10/10), exit 0; `tools/pinmap/check.py` passes (84/85, IDR 4/4, again on the new ELF). `tools/build-uhsdr.sh both`: bootloader 5, firmware 40 warnings. `firmware-pmr171`: 37 warnings; flash guard 59 checks, layout, EEPROM, pins (every exception seen), SAI and both negative tests pass. Panelsim 5/5 scenes, 0 warnings.
 
 ## A device run would confirm (read-only first)
 
@@ -45,4 +45,4 @@ On 6d441f8 (fork fbdab9bf): `make -C firmware check test` passes (flash store 10
 
 ## Next
 
-Builds running (pid 2141248, log `~/Work/pmr171-wt/store-h7-job/builds-1.log`): both, firmware-pmr171, -boot, -negtest; then the checks line.
+`firmware-pmr171-boot` and `-negtest` were waiting on machine load (runner pid 2141248, log `~/Work/pmr171-wt/store-h7-job/builds-1.log`); read their lines there, or run `tools/build-uhsdr.sh firmware-pmr171-boot` and `firmware-pmr171-negtest` (want 4 warnings and no flash writer; a pin-check failure with 5 problems).
