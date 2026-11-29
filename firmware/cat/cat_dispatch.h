@@ -46,8 +46,12 @@ struct cat_radio_ops {
     uint8_t (*fill_status)(uint8_t out[27]);      /* 0x0B  */
     uint8_t (*fill_params)(uint8_t out[30]);      /* 0x2E: enum cat_param_pos */
     uint8_t (*fill_meter)(uint8_t out[2]);        /* 0x2D  */
-    /* spectrum */
-    void (*spectrum_enable)(bool on);
+    /* spectrum (0x39): copy the current 512-point display spectrum, one byte a
+     * point, low frequency first, without waiting for a new one; false: none
+     * yet, no reply.  NULL: no reply.                                       */
+    bool (*spectrum_read)(uint8_t out[512]);
+    /* 0x44: channel idx's 26-byte summary (chan_summary_wire); 0 on success */
+    int  (*chan_summary)(uint16_t idx, uint8_t out26[26]);
     /* power */
     void (*power_off)(void);
     /* true while transmitting; NULL: the dispatcher's own CAT key state     */
@@ -108,6 +112,31 @@ uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
  * 0x60 and 0x61 carry the value + 100 on the wire (cat_cal_offset). */
 int     cat_cal_id(uint8_t cmd);
 int32_t cat_cal_offset(uint8_t cmd);
+
+/* 0x39's reply (spectrum-trace § 3, hamlib-check): one frame per request.
+ * USB, RS-232 and every port but Bluetooth: A5 A5 A5 A5, 00, 39, the 512
+ * points, then a CRC-16/CCITT-FALSE over the 514 bytes from the 00, high byte
+ * first (the stock leaves these two bytes stale; PanCAT checks them): 520
+ * bytes.  Bluetooth (the stock's USART1): 7E 7E 7E 7E, then 80 points,
+ * point i = v[i x 512 / 80], no CRC: 84 bytes.  Returns the length. */
+#define CAT_SPEC_POINTS     512u
+#define CAT_SPEC_USB_FRAME  520u
+#define CAT_SPEC_BT_POINTS  80u
+#define CAT_SPEC_BT_FRAME   84u
+size_t cat_spectrum_frame(enum cat_iface iface, const uint8_t v[CAT_SPEC_POINTS],
+                          uint8_t out[CAT_SPEC_USB_FRAME]);
+/* Rotate the 512 points so carrier_bin lands on point 256, then fill the
+ * DC bin (dc_bin before the rotation) and its two neighbours with the mean of
+ * the points two away on either side: the full span centred, no DC spike. */
+void cat_spectrum_centre(uint8_t v[CAT_SPEC_POINTS], int32_t carrier_bin,
+                         int32_t dc_bin);
+/* 0x22 (span): the stock's code order, which reverses the manual's (PanCAT's
+ * author, hamlib-check): code 0 48 kHz, 1 24, 2 12, 3 6, 4 3, 5 1.5 kHz, so
+ * the span is 48 kHz >> code (UHSDR's magnify).  Past 5: 0 Hz. */
+#define CAT_SPAN_CODES 6u
+uint32_t cat_span_hz(uint8_t code);
+/* 0x44: the channel number is clamped to 0-999 (0x0804e0d4). */
+#define CAT_CHAN_SUMMARY_MAX 999u
 
 /* Board models, for the tables keyed by model (CLAUDE.md).  These come from
  * the board, never from CAT. */

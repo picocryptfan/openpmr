@@ -42,7 +42,7 @@ size_t cat_frame_build(uint8_t *out, uint8_t cmd,
 
 /* --------------------------------------------------------------------------- */
 
-#define P_SPEC_DEFAULT 160     /* V1 hw; call cat_parser_set_spectrum_len(80) for V2 */
+#define P_SPEC_DEFAULT 80      /* the stock's Bluetooth spectrum frame */
 
 struct spec_cfg { uint8_t n; };
 static uint8_t s_spec_len[1] = { P_SPEC_DEFAULT };   /* single-radio firmware */

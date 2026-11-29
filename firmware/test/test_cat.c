@@ -91,10 +91,12 @@ static uint8_t op_status(uint8_t out[27]) {
 }
 static uint8_t sent_cmd; static uint8_t sent_data[64]; static uint8_t sent_dl;
 static enum cat_iface sent_if; static int sent_count;
-static uint8_t sent_raw[CAT_MAX_FRAME]; static size_t sent_len;
+static uint8_t sent_raw[CAT_SPEC_USB_FRAME + 8]; static size_t sent_len;
 static void my_send(enum cat_iface i, const uint8_t *f, size_t n) {
-    sent_if = i; sent_count++; sent_len = n; memcpy(sent_raw, f, n);
-    sent_cmd = f[5]; sent_dl = f[4] - 3;
+    sent_if = i; sent_count++; sent_len = n;
+    memcpy(sent_raw, f, n < sizeof sent_raw ? n : sizeof sent_raw);
+    sent_cmd = f[5];                /* a spectrum frame (LEN 0, 7E) has no data */
+    sent_dl = (f[0] == 0xA5 && f[4] >= 3 && f[4] - 3u <= sizeof sent_data) ? f[4] - 3 : 0;
     memcpy(sent_data, &f[6], sent_dl);
 }
 
@@ -607,13 +609,94 @@ static void t_cw_cat(void)
     s.voltage_mv = 13899; cat_status_encode(&s, o); CHECK(o[17] == 138);
 }
 
+/* -- 0x39 spectrum reply, 0x22 span, 0x44 channel summary -- */
+static uint8_t ramp[CAT_SPEC_POINTS]; static bool spec_have;
+static bool k_spec(uint8_t out[512]) { if (spec_have) memcpy(out, ramp, 512); return spec_have; }
+static uint16_t ref_crc(const uint8_t *b, size_t n)   /* CCITT-FALSE, bit by bit */
+{
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        c ^= (uint16_t)(b[i] << 8);
+        for (int k = 0; k < 8; k++) c = (c & 0x8000) ? (uint16_t)((c << 1) ^ 0x1021) : (uint16_t)(c << 1);
+    }
+    return c;
+}
+static void t_spectrum_reply(void)
+{
+    for (int i = 0; i < 512; i++) ramp[i] = (uint8_t)(i / 2);
+    uint8_t f[CAT_SPEC_USB_FRAME];
+    CHECK(cat_spectrum_frame(CAT_IF_USB, ramp, f) == 520);
+    CHECK(f[0] == 0xA5 && f[1] == 0xA5 && f[2] == 0xA5 && f[3] == 0xA5 && f[4] == 0 && f[5] == 0x39);
+    bool same = true;
+    for (int i = 0; i < 512; i++) same = same && f[6 + i] == (uint8_t)(i / 2);
+    CHECK(same);
+    uint16_t crc = ref_crc(&f[4], 514);
+    CHECK(f[518] == (crc >> 8) && f[519] == (crc & 0xFF));
+    CHECK(cat_spectrum_frame(CAT_IF_RS232, ramp, f) == 520 && f[0] == 0xA5);
+    CHECK(cat_spectrum_frame(CAT_IF_BT, ramp, f) == 84);
+    CHECK(f[0] == 0x7E && f[1] == 0x7E && f[2] == 0x7E && f[3] == 0x7E);
+    CHECK(f[4] == 0 && f[5] == 3);                 /* points 0, 1: v[0], v[6]   */
+    CHECK(f[4 + 40] == 128);                       /* point 40: v[256]          */
+    CHECK(f[4 + 78] == 249 && f[4 + 79] == 252);   /* 78: v[499]; 79: v[505]    */
+
+    k_reset();
+    static struct cat_radio_ops so;
+    so = *kc.ops;
+    cat_ctx_init(&kc, &so, my_send);
+    CHECK(send1(CAT_IF_USB, CAT_SPECTRUM_REQ, NULL, 0) == 0);   /* no callback  */
+    so.spectrum_read = k_spec; spec_have = false;
+    CHECK(send1(CAT_IF_USB, CAT_SPECTRUM_REQ, NULL, 0) == 0);   /* none yet     */
+    spec_have = true;
+    CHECK(send1(CAT_IF_USB, CAT_SPECTRUM_REQ, NULL, 0) == 1);
+    CHECK(sent_if == CAT_IF_USB && sent_len == 520 && sent_raw[5] == 0x39 && sent_raw[6 + 511] == 255);
+    CHECK(send1(CAT_IF_BT, CAT_SPECTRUM_REQ, D(0x01)) == 1); /* data ignored */
+    CHECK(sent_if == CAT_IF_BT && sent_len == 84 && sent_raw[0] == 0x7E);
+    k.keyed = true;                                /* the stock checks no TX    */
+    CHECK(send1(CAT_IF_RS232, CAT_SPECTRUM_REQ, NULL, 0) == 1 && sent_len == 520);
+    k.keyed = false;
+
+    uint8_t v[512]; memcpy(v, ramp, 512);          /* full span: carrier at 128 */
+    cat_spectrum_centre(v, 128, 256);
+    CHECK(v[256] == 64 && v[0] == 192 && v[511] == 191);
+    CHECK(v[383] == 128 && v[384] == 128 && v[385] == 128 && v[386] == 129 && v[382] == 127);
+    memcpy(v, ramp, 512); cat_spectrum_centre(v, 256, 256);   /* centred: DC only */
+    CHECK(v[0] == 0 && v[100] == 50 && v[255] == 128 && v[256] == 128 && v[257] == 128 && v[258] == 129);
+
+    static const uint32_t span[6] = { 48000, 24000, 12000, 6000, 3000, 1500 };
+    for (uint8_t c = 0; c < 6; c++) {
+        CHECK(cat_span_hz(c) == span[c]);
+        k.lvl_calls = 0;
+        send1(CAT_IF_USB, CAT_SPAN, &c, 1);
+        CHECK(k.lvl_calls == 1 && k.lvl_cmd == CAT_SPAN && k.lvl == c && is_echo());
+    }
+    CHECK(cat_span_hz(6) == 0);
+    send1(CAT_IF_USB, CAT_SPAN, D(9)); CHECK(k.lvl == 5);
+
+    memset(&store_cell, 0, sizeof store_cell);
+    struct chan_backend be = { be_load, be_store, be_band };
+    chan_init(&be);
+    uint8_t w[32] = {0, 42, CAT_M_NFM, CAT_M_USB, 0x08, 0xAF, 0x2E, 0xC0, 0x08, 0xA9, 0x9E, 0xC0, 9, 9};
+    memcpy(&w[14], "RPT-1", 5);
+    CHECK(chan_write_wire(42, w) == 0);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x00, 0x2A)) == 0);        /* no hook       */
+    so.chan_summary = chan_summary_wire;
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x00, 0x2A)) == 1);
+    static const uint8_t want[26] = { 0, 42, 0, 0, 0, 0, 0x08, 0xAF, 0x2E, 0xC0,
+                                      0x08, 0xA9, 0x9E, 0xC0, CAT_M_NFM };
+    CHECK(sent_cmd == 0x44 && sent_raw[4] == 0x1D && sent_dl == 26 && memcmp(sent_data, want, 26) == 0);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x03, 0xE8)) == 1 && sent_data[0] == 0x03 && sent_data[1] == 0xE7);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0xFF, 0xFF)) == 1 && sent_data[0] == 0x03 && sent_data[1] == 0xE7);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x03, 0xE7)) == 1 && sent_data[1] == 0xE7 && sent_data[6] == 0x08);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x00)) == 0);              /* short          */
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
-    t_pancat(); t_hamlib(); t_cw_cat();
+    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

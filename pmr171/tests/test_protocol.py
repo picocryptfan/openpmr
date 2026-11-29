@@ -89,6 +89,41 @@ def test_spectrum_frame_v2():
     assert fr is not None and fr.cmd == 0x7E and fr.data == payload
 
 
+RAMP = bytes(i // 2 for i in range(512))
+
+
+def _usb_spectrum(tail=None):
+    body = b"\x00\x39" + RAMP
+    c = crc16_ccitt(body)
+    return b"\xa5" * 4 + body + (tail if tail is not None else bytes([c >> 8, c & 0xFF]))
+
+
+def test_spectrum_usb_frame():
+    f = _usb_spectrum()
+    assert len(f) == 520 and f[518:] == bytes([crc16_ccitt(f[4:518]) >> 8, crc16_ccitt(f[4:518]) & 0xFF])
+    fr, rest = parse(f + build(Cmd.PTT, b"\x01"))
+    assert fr.cmd == 0x39 and fr.data == RAMP and fr.crc_ok and fr.raw == f
+    fr2, rest = parse(rest)
+    assert fr2.cmd == Cmd.PTT and fr2.crc_ok and rest == b""
+    fr, _ = parse(_usb_spectrum(b"\x12\x34"))           # the stock's stale tail
+    assert fr.cmd == 0x39 and fr.data == RAMP and not fr.crc_ok
+    assert parse(f[:519])[0] is None                     # not complete yet
+    d = P.Decoder()
+    got = []
+    for i in range(0, len(f), 7):
+        got += list(d.feed(f[i:i + 7]))
+    assert len(got) == 1 and got[0].data == RAMP and got[0].crc_ok
+
+
+def test_spectrum_bt_frame():
+    pts = bytes(RAMP[i * 512 // 80] for i in range(80))
+    assert pts[0] == 0 and pts[1] == 3 and pts[40] == 128 and pts[78] == 249 and pts[79] == 252
+    fr, rest = parse(b"\x7e" * 4 + pts + build(Cmd.PTT, b"\x01"))
+    assert fr.cmd == 0x7E and fr.data == pts and fr.crc_ok
+    assert parse(rest)[0].cmd == Cmd.PTT
+    assert parse(b"\x7e" * 4 + pts[:79])[0] is None
+
+
 def test_mode_and_ctcss_tables():
     assert Mode.USB == 0 and Mode.NFM == 6 and Mode.DMR == 9
     assert P.ctcss_index(0.0) == 0
