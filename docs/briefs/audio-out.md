@@ -1,6 +1,6 @@
 # audio-out: speaker and handset volume and mute on a codec with no control bus
 
-Agent: pmr171-dev, Opus high. Call budget 45, hard: keep the last 8 for the checks and the report. Written 29 Nov 2026 16:13 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 11 (`docs/roadmap.md`), release 0.2 (receive).
+Agent: pmr171-dev, Opus high. Call budget 52, hard: about 15 for item 1, 10 for item 2, 12 for item 3, 4 for item 4, the last 8 for the checks and the report. Written 29 Nov 2026 16:13 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 11 (`docs/roadmap.md`), release 0.2 (receive).
 
 ## Why
 
