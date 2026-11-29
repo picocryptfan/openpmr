@@ -10,21 +10,17 @@ Brief: `docs/briefs/settings-trace-5.md`. Stock V3.7.6 app from the SWD backup, 
 
 - Step: the on/off helper (`0x0803fb3c`) toggles bit 4 (mask 0x10) of the flags halfword `ts+0x1e6`; the draw shows ON when the bit is set. Other bits of that halfword: bit 2 is changed by KEY-VOLUME's step, bits 1, 3, 6, 7 elsewhere.
 - Readers of bit 4: `0x08049d40` (a band-record helper: with the bit clear, a frequency outside the band is replaced by the band's start + 3 kHz; with it set the frequency is kept), `0x08055296` and `0x080552c6` (with it set, a recalled channel's frequency from the 0x74-byte records at `0x2401773c` is used as is; clear, it goes through the region list `0x240003e4` and the per-band frequency store `0x2403402c`), and the UHSDR-style menu (`0x0804243e`).
-- So it neither lifts nor widens the TX gate: the retune gate (settings-trace-4 § 1) never reads it, and OUT-BAND still refuses TX outside the picked list. It lets the VFO and recalled channels sit outside the region's bands instead of being pulled back in. Default and saving: not traced (the halfword is in `ts`; no code default found).
-- UHSDR match: by name, TX on Out-Of-Band Freq. (`FLAGS1_TX_OUTSIDE_BANDS`, 0x2000 in our fork's `ts.flags1`), but that one lifts the TX gate; the stock's bit only stops band snapping.
+- So it neither lifts nor widens the TX gate: the retune gate (settings-trace-4 § 1) never reads it, and OUT-BAND still refuses TX outside the picked list. It lets the VFO and recalled channels sit outside the region's bands instead of being pulled back in. Default and saving: not traced (the halfword is in `ts`; no code default found). UHSDR match: by name, TX on Out-Of-Band Freq. (`FLAGS1_TX_OUTSIDE_BANDS`, 0x2000 in our fork's `ts.flags1`), but that one lifts the TX gate; the stock's bit only stops band snapping.
 
 ## 2. VOX (medium)
 
 - Rows: VOX_EN is the byte `0x2405d23c` (on/off), VOX_THRESHOLD `+0x70` (0-100, 0 = off). The block sits outside `ts` and the user block `0x24017014`; saving not traced (one more reference at `0x0808f9ac` not read).
 - Source: the USB audio data callback (`0x0805b164`) runs the VOX path only when the TX audio source bytes `ts+0x131` or `ts+0x132` pick USB (1 or 2). With VOX_EN on it passes one byte per packet (`ldrb` of the buffer's first byte, so likely the low byte of the first sample: low) to `0x0806bf04`, which averages 50 packets into `+0x6e`; in mode 2 (`ts+0xb3`) the level is held at 0. When the USB stream state reaches 2 it sets `+0x71` (stream running).
-- Keying (`0x0806bff4`, called from the main loop at `0x08059d42`): with VOX_EN on and the threshold not 0, the level over (threshold + 4) × 10, or `+0x71` set, keys TX (`0x0806bf6c(1)`: unless the PTT is already held (`ts+0xaf`), sets `ts+0x1c` to 2, keeps `ts+0x131` and forces it to 1 if 0, keys through `0x08094308`). Otherwise, after 50 ticks of `ts+0x1e8` (the clock counter; 0.5 s if it is UHSDR's 100 Hz sysclock: guess), it unkeys (`0x08094370`) and restores `ts+0x131`.
-- Range: the averaged level is at most 255 if the byte reading holds, so thresholds above 21 could only key through the stream flag (low; a device run settles it).
-- UHSDR match: none (UHSDR has no VOX). Closest place: its TX audio source setting (`ts.tx_audio_source`, Line/USB) and PTT handling.
+- Keying (`0x0806bff4`, called from the main loop at `0x08059d42`): with VOX_EN on and the threshold not 0, the level over (threshold + 4) × 10, or `+0x71` set, keys TX (`0x0806bf6c(1)`: unless the PTT is already held (`ts+0xaf`), sets `ts+0x1c` to 2, keeps `ts+0x131` and forces it to 1 if 0, keys through `0x08094308`). Otherwise, after 50 ticks of `ts+0x1e8` (the clock counter; 0.5 s if it is UHSDR's 100 Hz sysclock: guess), it unkeys (`0x08094370`) and restores `ts+0x131`. Range: the averaged level is at most 255 if the byte reading holds, so thresholds above 21 could only key through the stream flag (low; a device run settles it). UHSDR match: none (UHSDR has no VOX). Closest place: its TX audio source setting (`ts.tx_audio_source`, Line/USB) and PTT handling.
 
 ## 3. The VSWR scan's drive, `ts+0x128` (TX side, described only; medium)
 
-- `ts+0x128` is the power-level index: stepped with wrap by `0x08056c1c` over a 2-entry table at `0x080e6178` (entry 0 named FULL), then applied for the band `ts+0xab` (`0x0804caec`). Other writers: the frequency-range code (`0x08045ee2`, with `ts+0x12c` the frequency), a swap with `ts+0x255` (`0x080477b8`), and a clear at `0x08045704`. UHSDR match: `ts.power_level` (FULL = 0 in both).
-- The scan's key/unkey helper (`0x08057234`): on start (scan flag `ts+0x5b0` set, `ts+0x142` clear) it saves the mode (7 instead when `ts+0x5d3` is set) and the power level, sets mode 2, steps the level once when it is FULL, then keys (`0x08050d6c`). On stop it unkeys when `ts+0x142` is 1, restores the mode, and steps the level back when it differs from the saved one. So it restores the user's level and mode.
+- `ts+0x128` is the power-level index: stepped with wrap by `0x08056c1c` over a 2-entry table at `0x080e6178` (entry 0 named FULL), then applied for the band `ts+0xab` (`0x0804caec`). Other writers: the frequency-range code (`0x08045ee2`, with `ts+0x12c` the frequency), a swap with `ts+0x255` (`0x080477b8`), and a clear at `0x08045704`. UHSDR match: `ts.power_level` (FULL = 0 in both). The scan's key/unkey helper (`0x08057234`): on start (scan flag `ts+0x5b0` set, `ts+0x142` clear) it saves the mode (7 instead when `ts+0x5d3` is set) and the power level, sets mode 2, steps the level once when it is FULL, then keys (`0x08050d6c`). On stop it unkeys when `ts+0x142` is 1, restores the mode, and steps the level back when it differs from the saved one. So it restores the user's level and mode.
 
 ## 4. GPS_TRANS (high on the row, medium on the rest)
 
@@ -40,8 +36,8 @@ Brief: `docs/briefs/settings-trace-5.md`. Stock V3.7.6 app from the SWD backup, 
 
 ## Commits and checks
 
-- `2a1a1b3` report (rows, OUT-BAND-EN); docs and report commits below. Budget 38 calls; GPS_TRANS default, VOX saving not traced.
+- `2a1a1b3` report (rows, OUT-BAND-EN); `c8d28e3` `docs/stock-firmware.md` § 3 cells (OUT-BAND-EN, VOX_EN, VOX_THRESHOLD, GPS_TRANS, VSWR scan); `e9dbc36` and this commit, report. Checks on `e9dbc36` (docs only after it): `make -C firmware check test` exit 0, no suite failed. 33 of 38 calls. Not traced: GPS_TRANS's and OUT-BAND-EN's defaults and saving, VOX's saving. Found on the way: the `jt` query sorts a switch's targets, so case numbers read from it are wrong (§ 0).
 
 ## Next
 
-Exact next step: none needed for these items; a device run (above) settles VOX's level range and hang time.
+Exact next step: none needed for these items; a device run (above) settles VOX's level range and hang time. Before using `jt` again, read the table in order (§ 0), and recheck settings-trace-4's row numbers against § 0.
