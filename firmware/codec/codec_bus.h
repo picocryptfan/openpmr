@@ -7,7 +7,9 @@
  * Every softi2c call of every user goes through the hooks, so none needs to
  * claim the bus itself. A bus left stuck stays held until the next STOP.
  *
- * wm8731_softi2c_write is the wm8731 write callback: 7-bit 0x1A only, the bus
+ * (Not named *softi2c_write: the linker would store "softi2c_write" as its suffix,
+ * and tools/check-pmr171-eeprom.sh finds the refusal by that whole name.)
+ * wm8731_bus_write is the wm8731 write callback: 7-bit 0x1A only, the bus
  * claimed with interrupts off (BUSY when held, or when a part holds SDA low:
  * the foreground's recovery is due), then softi2c_write, so softi2c's
  * EEPROM rule covers every codec write.
@@ -36,9 +38,9 @@ typedef struct {
     i2c_hold_t          *hold;
     uint32_t (*irq_off)(void);  /* both may be NULL (host tests) */
     void     (*irq_restore)(uint32_t state);
-} wm8731_softi2c_t;
+} wm8731_bus_t;
 
-/* ctx is a wm8731_softi2c_t. */
-wm8731_status_t wm8731_softi2c_write(void *ctx, uint8_t addr7, const uint8_t bytes[2]);
+/* ctx is a wm8731_bus_t. */
+wm8731_status_t wm8731_bus_write(void *ctx, uint8_t addr7, const uint8_t bytes[2]);
 
 #endif /* CODEC_BUS_H */

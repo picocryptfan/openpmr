@@ -39,9 +39,9 @@ int i2c_hold_claim(i2c_hold_t *h)
     return 1;
 }
 
-wm8731_status_t wm8731_softi2c_write(void *ctx, uint8_t addr7, const uint8_t bytes[2])
+wm8731_status_t wm8731_bus_write(void *ctx, uint8_t addr7, const uint8_t bytes[2])
 {
-    const wm8731_softi2c_t *w = ctx;
+    const wm8731_bus_t *w = ctx;
     if (!w || !w->bus || !w->hold || !bytes || addr7 != WM8731_ADDR7)
         return WM8731_REFUSED;
     uint32_t s = w->irq_off ? w->irq_off() : 0;

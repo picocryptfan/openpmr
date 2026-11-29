@@ -66,7 +66,7 @@ static void h_sda(void *c, int v)
 }
 static int h_read(void *c) { (void)c; hooks++; return line(); }
 static const softi2c_bus_t bus;
-static wm8731_softi2c_t wbus = { &bus, &hold, NULL, NULL };
+static wm8731_bus_t wbus = { &bus, &hold, NULL, NULL };
 static void h_delay(void *c)
 {
     (void)c; hooks++;
@@ -132,7 +132,7 @@ int main(void)
     CHECK(wm8731_write(&c, 15, 0) == WM8731_OK && wm8731_shadow(&c, 6, &v) && v == 0x09F, "reset values");
 
     /* on the wire, through softi2c: START 0x34 b1 b2 STOP, bus held at every clock, free after */
-    wm8731_init(&c, wm8731_softi2c_write, &wbus);
+    wm8731_init(&c, wm8731_bus_write, &wbus);
     wire_reset();
     CHECK(wm8731_write(&c, 6, 0x162) == WM8731_OK, "wire write");
     CHECK(nlog == 5 && wlog[0] == -1 && wlog[1] == 0x34 && wlog[2] == 0x0D && wlog[3] == 0x62 && wlog[4] == -2,
@@ -145,8 +145,8 @@ int main(void)
     ack_set[0] = WM8731_ADDR7;
     /* only 0x1A: the callback refuses any other address with no hook call */
     wire_reset();
-    CHECK(wm8731_softi2c_write(&wbus, 0x54, (const uint8_t[2]){0, 0}) == WM8731_REFUSED && hooks == 0 && !hold.held, "0x54 sent");
-    CHECK(wm8731_softi2c_write(&wbus, 0x1B, (const uint8_t[2]){0, 0}) == WM8731_REFUSED && hooks == 0, "0x1B sent");
+    CHECK(wm8731_bus_write(&wbus, 0x54, (const uint8_t[2]){0, 0}) == WM8731_REFUSED && hooks == 0 && !hold.held, "0x54 sent");
+    CHECK(wm8731_bus_write(&wbus, 0x1B, (const uint8_t[2]){0, 0}) == WM8731_REFUSED && hooks == 0, "0x1B sent");
     /* other users of the bus (an EEPROM read, an expander write): held through them, free after */
     uint8_t rd[4], wr[3] = { 2, 0, 0 };
     wire_reset();
@@ -158,7 +158,7 @@ int main(void)
      * write: refused while held (BUSY, no hook call), and the foreground's bytes intact */
     int busy_seen = 0, sent_seen = 0;
     for (int at = 1; at < 400; at++) {
-        wm8731_init(&irq_codec, wm8731_softi2c_write, &wbus);
+        wm8731_init(&irq_codec, wm8731_bus_write, &wbus);
         wire_reset();
         irq_at = at; irq_result = -1;
         softi2c_status_t st = softi2c_write_read(&bus, 0x54, (const uint8_t[2]){0, 0x10}, 2, rd, 2);
@@ -183,7 +183,7 @@ int main(void)
     }
     /* a stuck bus: the recovery clocks hold it too */
     for (int at = 1; at < 200; at++) {
-        wm8731_init(&irq_codec, wm8731_softi2c_write, &wbus);
+        wm8731_init(&irq_codec, wm8731_bus_write, &wbus);
         wire_reset();
         stuck = 4; irq_at = at; irq_result = -1;
         softi2c_write(&bus, 0x20, wr, 3);
@@ -192,7 +192,7 @@ int main(void)
     }
     CHECK(busy_seen > 100 && sent_seen >= 2, "interrupt cases: %d busy, %d sent", busy_seen, sent_seen);
     /* idle bus: the interrupt's write goes out whole */
-    wm8731_init(&irq_codec, wm8731_softi2c_write, &wbus);
+    wm8731_init(&irq_codec, wm8731_bus_write, &wbus);
     wire_reset();
     CHECK(wm8731_write(&irq_codec, 5, 8) == WM8731_OK && nlog == 5 && wlog[1] == 0x34 && wlog[2] == 0x0A && wlog[3] == 0x08, "idle irq write");
 
