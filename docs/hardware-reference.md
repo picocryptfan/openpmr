@@ -188,7 +188,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   so it never runs (two).
 - **Power** (stock): PC13 is the power hold, set high early in `main` and cleared by the
   shutdown routine, with two expander outputs switched beside it. Battery voltage is ADC1
-  input 3 on PA6, as UHSDR's supply sense. ADC3 reads inputs 1, 7 (PF8) and 10 (PC0). The power
+  input 3 on PA6, as UHSDR's supply sense, through a 21:1 divider on a 2.5 V reference (full
+  scale 52.5 V; adc-meters). ADC1 input 9 (PB0) is the PA temperature: a 10 kohm NTC (B 3435)
+  to ground with 2 kohm up to the reference. ADC3 input 1 (the analog-only pad PC3_C) is
+  forward power and input 2 (PF9) reflected, read on UHSDR's mcHF bridge curve; inputs 7
+  (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
+  conversion, 1.5-cycle sampling, no DMA. The power
   button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
   the polling function above. The manual's hold time is 3 s.
 - **Peripheral map** (STM32H743 IRQ/peripheral assignments, from the stock firmware):
@@ -201,7 +206,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | SPI3, SPI6 | clocks enabled by the shared SPI setup, but no handle, no transfers: unused |
   | SPI4 | master, transmit only on one line, 8-bit, mode 0, MSB first, software select, kernel clock / 16 (3 MHz): the receive LO, 24-bit words, select PB10; nothing else uses SPI4 (spi4-pll) |
   | soft I2C | bit-banged on PH7/PH8: eight 16-bit GPIO expanders and an accelerometer |
-  | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
+  | ADC1 | battery voltage (input 3, PA6), PA temperature (input 9, PB0) (adc-meters) |
+  | ADC2 | unused by the stock |
+  | ADC3 | forward power (input 1, PC3_C), reflected (input 2, PF9), the hand mic's keys (inputs 7 and 10) |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
   | ETH | wired Ethernet |
   | OTG_FS / OTG_HS | USB-C device / USB-A host, as above |

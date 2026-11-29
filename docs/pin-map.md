@@ -91,7 +91,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PA11 | af-pp AF10 | 080308fa | - | USB OTG_FS D- | clock USB2OTGFS; OVI40 main | two | same |
 | PA12 | af-pp AF10 | 080308fa | - | USB OTG_FS D+ | clock USB2OTGFS; OVI40 main | two | same |
 | PA15 | out-pp up | 0807ed4c | - | output, use not traced | - | guess | differs (OVI40: BUTTON_F1) |
-| PB0 | analog | 0802f306 | - | ADC input | ADC/DAC clock | one | differs (OVI40: BUTTON_BNDM) |
+| PB0 | analog | 0802f306 | - | ADC1 input 9: the PA temperature NTC (10 kohm, B 3435, 2 kohm to the 2.5 V reference), read with the battery at 08056728; the fan rule and the over-temperature flag use it (adc-meters) | ADC/DAC clock; the NTC curve at 0806d660 | two | differs (OVI40: BUTTON_BNDM) |
 | PB1 | out-pp down | 0802f6e4 0806cc12 | 0806d1ae 0806d1c6 | TX/RX switch; OVI40 TXRX_CNTR | OVI40 TXRX_CNTR; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
 | PB2 | ? up | 0806db3e | - | BAND key, own pin, low = pressed (code 3) | read in the scan 0x0806dcfc; the USB keyboard's F2 sends code 3 (keys) | one | differs (OVI40: BUTTON_BNDP) |
 | PB3 | in up | 0802f716 | - | key matrix line 3 | as PD13 (keys) | two | same |
@@ -107,7 +107,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first. Ours: low only in `Pmr171Bk_Send`, which sends nothing while SPI2 is busy or the display (PD7) is selected (bk4819) | two | differs (OVI40: LCD_SCK) |
 | PB14 | af-pp AF12 | 08030c12 | - | USB OTG_HS D- (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PB15 | af-pp AF12 | 08030c12 | - | USB OTG_HS D+ (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
-| PC0 | analog | 0802f3da | - | ADC input | ADC/DAC clock | one | differs |
+| PC0 | analog | 0802f3da | - | ADC3 input 10: the hand mic's keys, read at 0806daf0 and 0806db50 (adc-meters) | ADC/DAC clock | two | differs |
 | PC1 | af-pp AF11 | 08065828 | - | Ethernet MDC | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_M3) |
 | PC2 | in-irq-fall up | 0802f752 | - | key input (PTT, dit or dah candidate) | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: LCD_MISO) |
 | PC4 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD0 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPM) |
@@ -138,8 +138,8 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PF2 | out-pp down | 0802f7de | - | as PF0 | OVI40 main | one | same |
 | PF6 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_RX or SAI1_SD_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF7 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_TX or SAI1_MCLK_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
-| PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC input, SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
-| PF9 | analog; af-pp AF6 | 0802f3ae 0802ff6c | - | ADC input or SAI1_FS_B | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
+| PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC3 input 7, the hand mic's keys (read at 0806daf0, 0806db50); SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
+| PF9 | analog; af-pp AF6 | 0802f3ae 0802ff6c | - | ADC3 input 2: reflected power, read with forward (ADC3 input 1, the analog-only pad PC3_C) at 08046638 and 0805cf90 into UHSDR's SWR meter (adc-meters); or SAI1_FS_B | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF10 | out-pp | 0808f1f2 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_E3) |
 | PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | chip select (active low) of the SPI NOR flash on SPI2 (board-chips); not the display RS | set and cleared around the 25-series commands (06, 03, 02, 20, 35) | two | same pin as OVI40 LCD_RS, different use |
 | PG6 | out-pp | 0808f1e0 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G1) |
