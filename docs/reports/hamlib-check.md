@@ -39,18 +39,8 @@ Evidence per row (rigctl -vvvvv, harness events, `table.tsv`): /tmp/hamlib-check
 | 07 01 x5 | at disconnect (60 ms; 1.16 100 ms) | unkey; PanCAT never sends key-down |
 For `docs/briefs/cat-spectrum.md`: send A5 A5 A5 A5, 0x00, 0x39, 512 bins, CRC high, low: CRC-16/CCITT-FALSE over the 514 bytes from the 0x00. PanCAT enforces the CRC once one frame passes and turns it off after 6 failures, so a CRC is safer than random tail bytes; cat-trace's stock frame (0x204 bytes, no CRC) and the author's 3.7.2 note (with CRC) disagree. `cat_proto.h`'s spectrum note (7E sync, 160/80 bytes) is out of date against both. 48 kHz span: 12 kHz offset and DC spike (author). `usb-diagnostic.html` (read only): opens the serial port and the USB audio input (2 channels asked) and tells audio from I/Q.
 
-## Q900 (40002)
-The same 33 rows send the same frames as 40001 and pass. The driver sources read differ in names and spacing only. Nothing for the model tables from this run.
-
-## Defaults chosen
-Stub bound 1.8-29.7, 50-54, 144-148, 420-450 MHz; harness d11 0 (our encoder); harness ignores modes above 9; logs under a new mktemp folder (`OUT=` overrides).
-
-## Checks (on the final commit)
-- `make -C firmware check test`: all suites pass (si5351, flash store skipped: no fork). `make -C firmware hamlib`: 33/33. Q900 run: 33/33.
-
-## A device run would confirm
-1. WSJT-X with model 40001 reads and sets the frequency and keys through the TX policy.
-2. PanCAT in Chrome draws the spectrum and tunes.
-3. What 0x0B d11 holds on VFO B, and the 0x0B length on 3.7.6.
-
+Q900 (40002): the same 33 rows send the same frames as 40001 and pass. The driver sources read differ in names and spacing only. Nothing for the model tables from this run.
+Defaults: stub bound 1.8-29.7, 50-54, 144-148, 420-450 MHz; harness d11 0 (our encoder); harness ignores modes above 9; logs under a new mktemp folder (`OUT=` overrides).
+Checks, on the final commit: `make -C firmware check test`: all suites pass (si5351, flash store skipped: no fork). `make -C firmware hamlib`: 33/33. Q900 run: 33/33.
+A device run would confirm: (1) WSJT-X with model 40001 reads and sets the frequency and keys through the TX policy; (2) PanCAT in Chrome draws the spectrum and tunes; (3) what 0x0B d11 holds on VFO B, and the 0x0B length on 3.7.6.
 Next: coordinator merges; then trace 0x0804ec90 (item 1).
