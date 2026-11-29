@@ -31,7 +31,7 @@ uint8_t cat_status_encode(const cat_status_t *s, uint8_t out[27])
     out[14] = (uint8_t)(s->xit + 60);
     out[15] = s->filter_bw;
     out[16] = s->span;
-    out[17] = (uint8_t)((s->voltage_mv + 50) / 100);
+    out[17] = (uint8_t)(s->voltage_mv / 100);  /* truncated, as the stock */
     out[18] = s->utc_h;
     out[19] = s->utc_m;
     out[20] = s->utc_s;

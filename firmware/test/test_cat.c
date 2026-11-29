@@ -529,13 +529,91 @@ static void t_hamlib(void)
     CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && sent_len == 9 && !k.keyed);
 }
 
+/* -- cw-cat: the CW_SET levels, 0x2C, the 0x2E order, 0x55-0x64, d17 -- */
+static int32_t cal_vals[11]; static int cal_sets; static uint8_t cal_last_id;
+static int32_t k_cal_get(uint8_t id) { return id < 11 ? cal_vals[id] : 0; }
+static void k_cal_set(uint8_t id, int32_t v) { cal_sets++; cal_last_id = id; if (id < 11) cal_vals[id] = v; }
+static uint8_t k_params(uint8_t out[30])
+{
+    static const uint8_t pos[] = { CAT_P_SVOL, CAT_P_HVOL, CAT_P_MIC, CAT_P_CMP, CAT_P_BASS,
+        CAT_P_TREBLE, CAT_P_RFG, CAT_P_IFG, CAT_P_SQL, CAT_P_AGC, CAT_P_AB, CAT_P_NR, CAT_P_NB,
+        CAT_P_PEAK, CAT_P_14, CAT_P_REF, CAT_P_SPEC_SPEED, CAT_P_17, CAT_P_18, CAT_P_19, CAT_P_20,
+        CAT_P_KEY_MODE, CAT_P_DELAY, CAT_P_TRAINING, CAT_P_STF, CAT_P_STG, CAT_P_SPEED,
+        CAT_P_DECODE, CAT_P_THRESH, CAT_P_33 };
+    memset(out, 0, 30);
+    for (unsigned i = 0; i < sizeof pos; i++) out[pos[i]] = (uint8_t)(0x40 + i);
+    return CAT_P_COUNT;
+}
+static void t_cw_cat(void)
+{
+    k_reset();
+    /* 0x2F-0x37: the wire byte to the level hook (cwpanel clamps), echoed */
+    for (uint8_t cmd = 0x2F; cmd <= 0x37; cmd++) {
+        k.lvl_calls = 0;
+        CHECK(send1(CAT_IF_USB, cmd, D(200)) == 1 && is_echo() && k.lvl_calls == 1
+              && k.lvl_cmd == cmd && k.lvl == 200);
+        CHECK(send1(CAT_IF_USB, cmd, D(0)) == 1 && is_echo() && k.lvl == 0);
+    }
+    /* 0x2C: the wire byte (the glue compares it with the range), echoed */
+    CHECK(send1(CAT_IF_USB, 0x2C, D(7)) == 1 && is_echo() && k.lvl_cmd == CAT_HPOWER && k.lvl == 7);
+    /* 0x28: clamped 0-100 here, then the stock's scale */
+    CHECK(send1(CAT_IF_USB, 0x28, D(255)) == 1 && is_echo() && k.lvl_cmd == CAT_POWER_LEVEL && k.lvl == 100);
+    CHECK(cat_power_scale(1, 100) == 10 && cat_power_scale(0, 100) == 20);
+    CHECK(cat_power_scale(1, 255) == 10 && cat_power_scale(0, 255) == 20);
+    CHECK(cat_power_scale(1, 9) == 0 && cat_power_scale(0, 4) == 0 && cat_power_scale(0, 57) == 11);
+    CHECK(cat_power_percent(1, 10) == 100 && cat_power_percent(0, 20) == 100
+          && cat_power_percent(0, 11) == 55 && cat_power_percent(1, 3) == 30);
+    CHECK(cat_power_range_step(0, 0, 2) == 1 && cat_power_range_step(1, 1, 2) == 0);
+    CHECK(cat_power_range_step(0, 1, 2) == 0 && cat_power_range_step(1, 0, 2) == 1
+          && cat_power_range_step(1, 9, 2) == 1);
+    /* 0x2E: 30 bytes, each position where the fill put it */
+    static struct cat_radio_ops ops;
+    ops = *kc.ops; ops.fill_params = k_params; ops.cal_get = k_cal_get; ops.cal_set = k_cal_set;
+    kc.ops = &ops;
+    CHECK(send1(CAT_IF_USB, 0x2E, D(0)) == 1 && sent_cmd == 0x2E && sent_dl == 30);
+    for (unsigned i = 0; i < 30; i++)
+        CHECK(sent_data[i] == 0x40 + i);
+    cat_params_t p; uint8_t w[30];
+    memset(&p, 0, sizeof p);
+    p.key_mode = 2; p.tx_rx = 9; p.training = 1; p.stf = 75; p.stg = 7; p.key_speed = 22;
+    p.decode = 1; p.threshold = 32; p.data_format = 1;
+    CHECK(cat_params_encode(&p, w) == CAT_P_COUNT);
+    CHECK(w[CAT_P_KEY_MODE] == 2 && w[CAT_P_DELAY] == 9 && w[CAT_P_TRAINING] == 1
+          && w[CAT_P_STF] == 75 && w[CAT_P_STG] == 7 && w[CAT_P_SPEED] == 22
+          && w[CAT_P_DECODE] == 1 && w[CAT_P_THRESH] == 32 && w[CAT_P_33] == 1);
+    /* 0x55-0x64: get (d0 0) and set (d0 != 0) per id; 0x60, 0x61 carry + 100 */
+    static const struct { uint8_t cmd, id; int off; } cal[] = {
+        { 0x55, 8, 0 }, { 0x56, 1, 0 }, { 0x57, 9, 0 }, { 0x58, 2, 0 }, { 0x59, 4, 0 },
+        { 0x60, 3, 100 }, { 0x61, 7, 100 }, { 0x62, 5, 0 }, { 0x63, 6, 0 }, { 0x64, 10, 0 },
+    };
+    for (unsigned i = 0; i < sizeof cal / sizeof cal[0]; i++) {
+        CHECK(cat_cal_id(cal[i].cmd) == cal[i].id && cat_cal_offset(cal[i].cmd) == cal[i].off);
+        cal_vals[cal[i].id] = 20; cal_sets = 0;
+        CHECK(send1(CAT_IF_USB, cal[i].cmd, D(0, 99)) == 1 && sent_cmd == cal[i].cmd && sent_dl == 2
+              && sent_data[0] == 0 && sent_data[1] == 20 + cal[i].off && cal_sets == 0);
+        CHECK(send1(CAT_IF_USB, cal[i].cmd, D(3, 150)) == 1 && sent_cmd == cal[i].cmd && sent_dl == 2
+              && sent_data[0] == 1 && sent_data[1] == 150 && cal_sets == 1 && cal_last_id == cal[i].id
+              && cal_vals[cal[i].id] == 150 - cal[i].off);
+    }
+    CHECK(cat_cal_id(0x5A) == -1 && cat_cal_id(0x54) == -1 && cat_cal_id(0x65) == -1);
+    CHECK(send1(CAT_IF_USB, 0x5A, D(1, 2)) == 1 && is_echo());   /* not one: echo */
+    ops.cal_get = NULL;
+    CHECK(send1(CAT_IF_USB, 0x56, D(0)) == 0);                    /* no hook: no reply */
+    /* d17: mV / 100, truncated as the stock */
+    cat_status_t s; uint8_t o[27];
+    memset(&s, 0, sizeof s);
+    s.voltage_mv = 1299; cat_status_encode(&s, o); CHECK(o[17] == 12);
+    s.voltage_mv = 1350; cat_status_encode(&s, o); CHECK(o[17] == 13);
+    s.voltage_mv = 13899; cat_status_encode(&s, o); CHECK(o[17] == 138);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
-    t_pancat(); t_hamlib();
+    t_pancat(); t_hamlib(); t_cw_cat();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

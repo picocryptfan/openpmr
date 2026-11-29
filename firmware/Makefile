@@ -17,7 +17,7 @@ RFP      = rfpath/rfpath.c
 SIP      = si5351/si5351_plan.c
 KEY      = keys/keys.c keys/keys_map.c
 SPL      = spipll/spipll.c
-RXP      = rxpanel/rxpanel.c
+RXP      = rxpanel/rxpanel.c rxpanel/cwpanel.c
 EEC      = eepromcal/eepromcal.c
 BK       = bk4819/bk4819.c
 RX4      = rfpath/rfp_exp4.c
@@ -35,7 +35,7 @@ FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
 
 .PHONY: test check clean hamlib
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rxpanel $(SI5351_T) $(FLASH_T)
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rxpanel build/test_cwpanel $(SI5351_T) $(FLASH_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
@@ -53,6 +53,7 @@ test: build/test_cat build/test_txpolicy build/test_calib build/test_expander bu
 	./build/test_txprotect
 	./build/test_oproto
 	./build/test_rxpanel
+	./build/test_cwpanel
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 
@@ -127,4 +128,6 @@ build:
 clean:
 	rm -rf build
 build/test_rxpanel: $(RXP) test/test_rxpanel.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+build/test_cwpanel: $(RXP) test/test_cwpanel.c | build
 	$(CC) $(CFLAGS) $^ -o $@

@@ -100,3 +100,14 @@ void rxp_show(const rxp_row_t *r, rxp_ctl_t c, int32_t v, char *buf, size_t n)
     default:              snprintf(buf, n, "%ld", (long)v); break;
     }
 }
+
+uint8_t rxp_param_byte(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v)
+{
+    const rxp_ctl_def_t d = rxp_def(r, c, ab);
+    v = clampi(v, d.lo, d.hi);
+    if (c == RXP_AGC && v == d.hi)    /* OFF */
+        return 0;
+    if (c == RXP_PEAK)
+        return (uint8_t)(v / 50);
+    return (uint8_t)clampi((v - d.cat_off) / (d.cat_mul ? d.cat_mul : 1), 0, 255);
+}

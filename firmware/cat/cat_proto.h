@@ -65,6 +65,11 @@ enum cat_cmd {
     CAT_HPOWER         = 0x2C,  CAT_METER         = 0x2D,
     CAT_PARAM_SYNC     = 0x2E,  CAT_SIDETONE_HZ   = 0x31,
     CAT_LTIME          = 0x32,  CAT_SPECTRUM_REQ  = 0x39,
+    /* the CW_SET panel (bw-cat-trace § 3); clamps in firmware/rxpanel/cwpanel */
+    CAT_KEY_MODE       = 0x2F,  CAT_SIDETONE_GAIN = 0x30,
+    CAT_CW_33          = 0x33,  CAT_TRAINING      = 0x34,
+    CAT_CW_SPEED       = 0x35,  CAT_DECODE        = 0x36,
+    CAT_DECODE_THRESH  = 0x37,
     CAT_CHAN_WRITE     = 0x40,  CAT_CHAN_READ     = 0x41,
     CAT_CHAN_WRITE_ACK = 0x43,
     CAT_KEY_SPEED      = 0x08,  /* 5..48 to +0x11b (guess: CW keyer speed)     */
