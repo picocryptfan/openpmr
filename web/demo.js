@@ -7,7 +7,12 @@
   const TONES = (root.OprotoMem || require('./memories.js')).TONES;
   const Cw = root.OprotoCw || require('./cw.js');
   // Made up for the demo: 100 memories and 12-character names (as the PMR-171's record holds).
-  const DEMO_MEMS = 100, DEMO_NAME_MAX = 12;
+  const DEMO_MEMS = 100, DEMO_NAME_MAX = 12, TONES_ALL = O.TONES;
+  // Made up for the demo: every tag but raw, one range, four power levels.
+  const DEMO_INFO = { count: DEMO_MEMS, name_len: DEMO_NAME_MAX, raw_len: 0,
+    fields: Object.keys(O.TAGS).map(Number).filter(t => t !== 0x7F).reduce((a, t) => (a | (1 << t)) >>> 0, 0),
+    tones: O.bitmap([...Array(55).keys()], 7), dcs: O.bitmap([...Array(104).keys()], 13),
+    ranges: [[100000, 470000000]], power_dw: [10, 50, 100, 200] };
   const DEMO_SEED = [[146520000, 146520000, 5, 0, 'Simplex', 0], [147060000, 147660000, 5, 1000, 'Demo rptr', 0],
     [14074000, 14074000, 7, 0, 'FT8 20m', 0], [7030000, 7030000, 2, 0, 'CW 40m', 0], [446000000, 446000000, 5, 0, 'UHF call', 2]];
 
@@ -26,16 +31,28 @@
       this.model = opts.model || 0;
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND;
+      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS;
     this.cwWpm = 20; this.cwEff = 0; // the demo's keyer speed: the page sets it from its own settings
     this.mems = [];
     for (let i = 0; i < DEMO_MEMS; i++) this.mems.push({ index: i, flags: 0, rx_hz: 0, tx_hz: 0, mode: 0, tone_dhz: 0, name: '' });
+    this.ext = this.mems.map(() => ({}));
     DEMO_SEED.forEach(([rx_hz, tx_hz, mode, tone_dhz, name, skip], i) => { this.mems[i] = { index: i, flags: 1 | skip, rx_hz, tx_hz, mode, tone_dhz, name }; });
       this.state = { rx_hz: 14074000, tx_hz: 14074000, mode: 7, flags: 0x20, filter_hz: 3000, power_dw: 50 };
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
       this.reset();
+    }
+    // A channel as CHAN: MEM's fields and the ones only the channel messages carry (kept by the demo alone).
+    chan(i) {
+      const m = this.mems[i], e = this.ext[i] || {};
+      if (!(m.flags & 1)) return { index: i, rx_hz: 0 };
+      const c = { index: i, rx_hz: m.rx_hz, tx_hz: m.tx_hz, mode: e.mode !== undefined ? e.mode : m.mode, rx_tone: e.rx_tone || 0, tx_tone: m.tone_dhz,
+        rx_dcs: e.rx_dcs || 0, tx_dcs: e.tx_dcs || 0, power: e.power || 0, step_hz: e.step_hz || 12500, offset_hz: m.tx_hz - m.rx_hz,
+        flags: (m.flags & 2 ? O.CF_SKIP : 0) | ((e.flags || 0) & O.CF_TX_OFF) };
+      if (c.mode === 9) for (const k of ['dmr_own', 'dmr_call', 'dmr_type', 'dmr_cc', 'dmr_slot']) c[k] = e[k] || (k === 'dmr_slot' ? 1 : 0);
+      else c.name = m.name;
+      return c;
     }
     reset() {
       this.dec = new O.Decoder();
@@ -126,6 +143,34 @@
             this.mems[f.index] = { index: f.index, flags: f.flags, rx_hz: f.rx_hz, tx_hz: f.tx_hz, mode: f.mode, tone_dhz: f.tone_dhz, name: f.name };
           }
           return this.reply(T.MEM, seq, this.mems[f.index]);
+        }
+        case T.CHAN_INFO_GET:
+          return this.reply(T.CHAN_INFO, seq, DEMO_INFO);
+        case T.CHAN_READ: {
+          if (f.first >= DEMO_MEMS) return this.error(Err.BAD_VALUE, type, seq);
+          const end = Math.min(DEMO_MEMS, f.first + f.count);
+          for (let i = f.first; i < end; i++) this.reply(T.CHAN, seq, this.chan(i));
+          return this.reply(T.CHAN_END, seq, { next: end });
+        }
+        case T.CHAN_SET: { // checked as the firmware's mapping does: refused whole, or stored
+          if (f.index >= DEMO_MEMS) return this.error(Err.BAD_VALUE, type, seq);
+          const m = this.mems[f.index], ext = this.ext[f.index];
+          if (f.rx_hz === 0) { this.mems[f.index] = { index: f.index, flags: 0, rx_hz: 0, tx_hz: 0, mode: m.mode, tone_dhz: 0, name: '' }; this.ext[f.index] = {}; return this.reply(T.CHAN, seq, this.chan(f.index)); }
+          const c = Object.assign({ rx_hz: m.rx_hz, mode: m.mode, name: m.name, tx_tone: m.tone_dhz, flags: m.flags & 2 ? O.CF_SKIP : 0 }, ext);
+          for (const k in f) if (k !== 'index' && k !== 'extra' && k !== 'raw') c[k] = f[k];
+          const ok = hz => hz >= 100000 && hz <= 470000000, dmr = c.mode === 9;
+          const tx = f.tx_hz !== undefined ? f.tx_hz : f.offset_hz !== undefined ? c.rx_hz + f.offset_hz : (m.flags & 1) ? m.tx_hz : c.rx_hz;
+          const dcsOk = v => !v || O.DCS.includes(v & 0x1FF);
+          if (!ok(c.rx_hz) || !ok(tx) || (f.tx_hz !== undefined && f.offset_hz !== undefined && f.tx_hz !== c.rx_hz + f.offset_hz)
+            || [c.rx_tone, c.tx_tone].some(t => t && !TONES_ALL.includes(t)) || !dcsOk(c.rx_dcs) || !dcsOk(c.tx_dcs)
+            || (c.power || 0) >= DEMO_INFO.power_dw.length || (c.name || '').length > DEMO_NAME_MAX || (dmr && f.name)
+            || (!dmr && ['dmr_own', 'dmr_call', 'dmr_type', 'dmr_cc', 'dmr_slot'].some(k => f[k] !== undefined))) return this.error(Err.BAD_VALUE, type, seq);
+          this.mems[f.index] = { index: f.index, flags: 1 | (c.flags & O.CF_SKIP ? 2 : 0), rx_hz: c.rx_hz, tx_hz: tx, mode: c.mode > 7 ? 5 : c.mode,
+            tone_dhz: c.tx_tone || 0, name: dmr ? '' : c.name || '' };
+          const e = {};
+          for (const k of ['mode', 'rx_tone', 'rx_dcs', 'tx_dcs', 'power', 'step_hz', 'flags', 'dmr_own', 'dmr_call', 'dmr_type', 'dmr_cc', 'dmr_slot']) if (c[k] !== undefined) e[k] = c[k];
+          this.ext[f.index] = e;
+          return this.reply(T.CHAN, seq, this.chan(f.index));
         }
         case T.TEXT_SEND: // the demo has only the CW keyer
           if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);

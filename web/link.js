@@ -63,15 +63,17 @@
     }
 
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
-    request(type, fields, replies) {
+    // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
+    request(type, fields, replies, item) {
       const run = () => new Promise((resolve, reject) => {
         if (!this.connected) { reject(new Error('Not connected.')); return; }
         const seq = this.nextSeq();
-        const timer = setTimeout(() => {
+        const late = () => {
           this.pending = null;
           reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.'));
-        }, this.replyMs);
-        this.pending = { seq, type, replies, resolve, reject, timer };
+        };
+        const timer = setTimeout(late, this.replyMs);
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [] };
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -82,7 +84,7 @@
       const p = this.pending;
       this.pending = null;
       clearTimeout(p.timer);
-      if (ok) p.resolve(value); else p.reject(value);
+      if (ok) p.resolve(p.item ? { items: p.items, end: value } : value); else p.reject(value);
     }
 
     feed(bytes) {
@@ -90,6 +92,9 @@
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
         const p = this.pending;
+        if (p && p.item === fr.type && fr.seq === p.seq) {
+          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
+        }
         if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
           const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
