@@ -31,6 +31,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Flash map:** bootloader `0x08000000`–`0x0801FFFF` (128 KB); app from `0x08020000`;
   sector 14 (`0x081C0000`) holds the stock's user store (channels, APRS, DMR, network
   settings), sector 15 an older copy in the same format (`docs/reports/calib-format.md`).
+  A stick update erases sector 1 up to the sector holding the file's last byte, never sector 0:
+  a 1.37 MB stock file erases 1-11, a file over 1,703,936 bytes reaches 14-15
+  (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
@@ -118,8 +121,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
-  radio. USB-A is host mode, for a firmware-update stick (FAT32, drop a new image on it,
-  boots into the update) and other peripherals (keyboard, encoder wheel).
+  radio. USB-A is host mode, for a firmware-update stick (FAT32, `FW-NEW.bin`, read only while
+  the PB2 key is held at power-on; `docs/install.md`) and other peripherals (keyboard, encoder wheel).
 - **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
   charger only) recharges the battery — neither it nor USB powers the radio directly
   without a battery fitted.

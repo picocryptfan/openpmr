@@ -1,0 +1,50 @@
+# Installing by USB stick (draft)
+
+Not yet tried on a radio. Every step below comes from reading the stock bootloader's code (`docs/reports/usb-update.md`), and none has been run on a PMR-171 yet. Until one has, keep an SWD backup of your radio's flash and a way to restore it.
+
+The stock bootloader in sector 0 does the work. Neither our firmware nor the stock's own update file ever erases or writes that sector, so the stick stays a way back as long as the bootloader is intact.
+
+## What you need
+
+- A USB stick of 8 GB or less, formatted FAT32. Bigger sticks usually come formatted exFAT, which the bootloader can't read.
+- The update file, named exactly `FW-NEW.bin`, in the top folder of the stick.
+  - Our firmware: build it, then run `tools/make-update.py`. It writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start or one that would reach the flash our settings use.
+  - Going back to stock: the stock release's own `FW-NEW.bin`.
+
+## Steps
+
+1. Charge the battery. A power cut part way leaves no working firmware (see "If it fails").
+2. Turn the radio off and put the stick in the USB-A port.
+3. Hold the update key and turn the radio on. The manual says to hold Power. The bootloader reads the key on pin PB2, which has not been matched to a key name yet.
+4. The screen shows "USB Disk detected.", then "Ereasing Flash..." (the stock's spelling) and a percentage.
+5. At 100% it shows "Finished." and "Remove USB drive to reboot." Let go of the key and pull the stick out. The radio restarts into the new firmware.
+
+If you turn the radio on with the stick in and the key not held, it starts the installed firmware and ignores the stick.
+
+## What each way keeps
+
+| | Our firmware, installed over stock | Stock, installed over ours |
+|---|---|---|
+| Firmware in sectors 1 up to the file's size | replaced | replaced |
+| Our settings (flash sectors 10-11) | start from defaults | erased: a stock file of about 1.37 MB reaches sector 11 |
+| Stock channels, APRS, DMR, network settings (sector 14) | kept, not used yet | kept: a stock file stays below sector 14 |
+| Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
+
+The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
+
+## If it fails
+
+The screen shows "Error Code" with a number, and the light blinks that many times. Turn the radio off.
+
+| Code | What happened | What to do |
+|---|---|---|
+| 1 | USB problem | try another stick |
+| 2 | no `FW-NEW.bin`, or the stick could not be read | check the name and the FAT32 format |
+| 3 | the file is too big (over 1,966,080 bytes) | use the right file |
+| 5 | the file could not be read | copy it again or try another stick |
+| 7 | flash erase failed | try again |
+| 8 | flash is write protected | needs SWD |
+
+Codes 2 and 3 stop before anything is erased, so the old firmware still starts. After any other code, or a power cut part way, the old firmware is gone or broken. Hold the update key with a good stick in and it installs again: the bootloader looks at the key before it checks the firmware.
+
+The bootloader does not check what it wrote. A flash write that failed shows no error, and the radio may then not start. Install again, and if that fails too, restore over SWD.
