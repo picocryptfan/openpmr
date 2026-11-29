@@ -290,6 +290,7 @@ int main(void)
         pid_t pid = fork();
         if (pid == 0)
         {
+            alarm(60); /* a case that loops fails by SIGALRM, never hangs make */
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
