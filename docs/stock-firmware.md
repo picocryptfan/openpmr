@@ -126,6 +126,11 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | MESSAGE (image) | an icon and a name in the app list only (icon 6 of 12, index 5): choosing it does nothing, as the selection switch sends index 5 straight to its common exit (radio-trace) | | | none |
 | Network (V3.7.7) | IP, gateway, auto-detect, connect status | see section 5 | DHCP | none |
 
+SWR trip timing, trims and the TX timer (protect-trace-3):
+- One SWR result per 6 main-loop ticks: the routine runs once per 10 ms tick, adds one forward and one reflected reading per call for 5 calls, and on the 6th works out the SWR from the averages and starts over. So 25 results over VSWR-THRESHOLD in a row take about 1.5 s, longer only when the loop runs late (high for the 6, medium for the 10 ms tick). The smoothed value the SWR bar shows (a quarter new, three quarters old) does not feed the trip.
+- Per-band SWR trims: ids 45-55 and 496-498 (14 bands), default 100, range 0-200; the reading is scaled by value/100. Per-band forward power trims: ids 499-509 and 527-531 (16 bands), default 40, range 0-200; forward watts are scaled by 1 + (value - 100)/100 (high for the ids, defaults and ranges; which band each id is, medium). No menu or calibration screen that sets them was found (not searched in full).
+- TX timer: when it unkeys, it also clears the flag the keying path sets on key-up; whether a PTT still held keys the radio again was not settled. No warning before the unkey was found (medium).
+
 Not in the manual but in the strings: see Gaps and the report.
 
 Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's receive chain is UHSDR's, with its own panels on top.
