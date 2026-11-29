@@ -123,6 +123,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
   radio. USB-A is host mode, for a firmware-update stick (FAT32, `FW-NEW.bin`, read only while
   the PB2 key is held at power-on; `docs/install.md`) and other peripherals (keyboard, encoder wheel).
+  - USB-C device: OTG_FS on PA11/PA12 (AF10), internal full-speed PHY, no ULPI. One composite
+    device: CDC-ACM (the CAT port) and UAC1 audio, 48 kHz 16-bit stereo each way. The stock
+    shows VID 0x5680, PID 0x5740 and its own strings; the layout and formats are UHSDR's.
+    The baud rate set by the PC is stored and ignored. Our firmware takes the ids and strings
+    from `firmware/usbid/`, by model (`docs/reports/usb-trace.md`, `docs/reports/usb-glue.md`).
+  - USB-A host: OTG_HS on its internal full-speed PHY, PB14/PB15 (AF12).
 - **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
   charger only) recharges the battery — neither it nor USB powers the radio directly
   without a battery fitted.
@@ -187,7 +193,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | ADC1/2/3 | forward/reflected power (SWR), PA temperature, battery voltage, S-meter |
   | DMA2D | TFT framebuffer (real framebuffer, not a character LCD) |
   | ETH | wired Ethernet |
-  | OTG_HS / OTG_FS | USB-C device / USB-A host, as above |
+  | OTG_FS / OTG_HS | USB-C device / USB-A host, as above |
   | USART1/2/3, UART4/7 | CAT/console, Bluetooth AT-command module, GPS/GNSS (if
     fitted), DMR module (if fitted) — exact assignment per-unit, not yet pinned down |
 
