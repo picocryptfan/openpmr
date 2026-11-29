@@ -127,7 +127,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 
   | chip | bus | evidence | conf. | marking to look for |
   |---|---|---|---|---|
-  | Beken BK4819 FM/AM transceiver | SPI2, select PB13 | 24-bit writes (8-bit register, 16-bit value): soft reset 0x8000 to register 0, then the known BK4819 start-up values (register 0x37 0x1D0F, AGC table 0x10-0x14, 0x30 0xC1FE/0xBFF1), frequency in 0x38/0x39 | two | `BK4819` |
+  | Beken BK4819 FM/AM transceiver | SPI2, select PB13 | 24-bit writes (8-bit register, 16-bit value), never read: soft reset 0x8000 to register 0, then its start-up (0x37 0x1D0F, a PA write to 0x36, AGC table 0x10-0x14, ending with the receive-on 0x30 0xBFF1; no transmit bit in 0x30), frequency in 0x38/0x39 in transmit only (see "BK4819" below) | two | `BK4819` |
   | 16-bit I2C GPIO expanders, eight (PCA9555 or TCA9555 class) | soft I2C on PH7/PH8 | 16-bit writes to registers 2, 4 and 6 (output, polarity, direction) with a cached copy; eight objects whose start-up data holds addresses 0x40-0x4E; drive the power-on path and most likely band, filter and PA switching | two (type and addresses, expander-bus) | `PCA9555`, `TCA9555`, `TCA6416`, `XL9555` |
   | 25-series SPI NOR flash | SPI2, select PG3 | commands 06, 03, 02, 20 (4 KB erase), 35 (status 2) | two | `W25Q`, `GD25Q` |
   | XPT2046 touch controller (not fitted on this unit) | SPI2, select from a variable | 7-byte read 91 00 D1 00 90 00 00; SPI2 slowed to / 32 for it; driver name in the image | two | `XPT2046` |
@@ -210,10 +210,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the band-pass/path bank, expander 7 bits 0-9. Tuned parts called from the same routine:
   the Si5351-class synthesizer (`0x0804537c`), and, on a branch taken on the flag bytes
   `0x2405e1ec` and `0x24016f8c`, the SPI4 PLL (`0x0806bed4`) followed by a timed sequence
-  on expander 4 (`0x0806bc70`). One anchor. The expander 4 step has no delays: pins 9-12
-  from its own range table (bounds 12, 30, 60, 108, 240, 960 and 1675 MHz, coded through
-  the model setting), then pins 15, 7, 8 at 0, 1, 0 in receive and 1, 0, 1 in transmit
-  (spi4-pll).
+  on expander 4 (`0x0806bc70`). One anchor. The expander 4 step has no delays: a 2-bit band code on
+  pins 9-10 from its own range table (upper edges 12, 30, 60, 108, 240, 960 MHz, the last
+  range from 960 MHz up), a second code on pins 12-11 below 60 MHz and on pins 3-2 from
+  60 MHz up; codes 1 and 2 swap when variant A is 2 or 3. Then pins 15, 7, 8 at 0, 1, 0
+  in receive and 1, 0, 1 in transmit (spi4-pll, bk4819; table in the bk4819 report).
 - **Synthesizers per range** (synth job, static reading of `0x08046fd4`; one anchor unless
   marked). The third argument is the TX state (the PTT handler passes it; the others pass
   the stored one). Receive, every frequency: the Si5351 goes to its receive state (CLK0
@@ -237,9 +238,27 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
   the divider mode changes. Two anchors.
+- **BK4819** (SPI2, select PB13; bk4819 job, static reading, one anchor unless marked).
+  Write `0x0805f2b4`: register byte, then the value high byte and low byte, one 3-byte
+  transfer with the select low; nothing else lowers PB13. The stock never reads the chip:
+  its read routine returns 0 without a transfer, so the S-meter, squelch and tone
+  detection don't come from the BK4819 (two anchors). Start-up `0x0805f700`: soft reset,
+  10 ms, then fixed values to 0x37, 0x36 (PA), the AGC registers 0x10-0x14, 0x49, 0x7B,
+  then 0x10, 0x7D, 0x48, 0x1F, 0x3E, 0x19, 0x29, 0x50 (TX audio mute), then the receive-on.
+  Receive-on `0x0805f5e8`: 0x37 0x1F0F, 0x30 0, 0x30 0xBFF1 (receive bits only). Transmit-on
+  `0x0805f4ec`: the PA write, 0x37 0x1D0F, then deviation (0x40), bandwidth (0x43), 150 ms,
+  and 0x30 0xC1FE (FM) or 0xC0FA (else), which set the TX DSP, PA gain and, for FM, mic ADC
+  bits. The PA write `0x0805f2e8` (0x36, PA enable bit 7 and bias 0xFF) goes out at start-up
+  and on power changes, in receive too. Sub-tone 0x51/0x07 is sent only in FM transmit.
+  Role in receive: switched on but never tuned; where its audio goes is unknown; our guess
+  is none. Ours (`firmware/bk4819`) sends the start-up without the PA write and the
+  receive-on after each SPI4 tune, refuses 0x30 with bits 1-3 and 0x36 with any value but
+  0, and sends no frequency.
 - **BK4819 frequency** (`0x0805f580`): value x (1 + c / 10^7) with c a calibration in
   0.1 ppm (setting `+0x5dc`), divided by 10 (10 Hz units), low 16 bits to 0x38, the rest to
-  0x39. Called for transmit (above) and from two other places, not traced. Two anchors.
+  0x39. Its only caller is the frequency set, at two sites, both transmit (above), and it
+  ends by calling the BK4819 transmit-on, so the stock never tunes the BK4819 in receive
+  (bk4819 job). Two anchors.
 - **Low-pass filters** (TX side, expander 3), table `0x080e60e0` (variant A above 1) or
   `0x080e6120` (else): upper edges 2.7, 4.6, 8, 15, 22, 30, 70 (variant A above 1 only)
   and 108 MHz, eight relay settings 0-7 (the 30-108 MHz range shares setting 6 when the
@@ -290,7 +309,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
-  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-12 a band code from its own range table, 7 high in receive, 8 and 15 high in transmit (TX-side); 2 and 3 not written there | likely |
+  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up, 7 high in receive, 8 and 15 high in transmit (TX-side) | likely |
   | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
   | 6 | 12, 13, 14 | with exp 5 above | - |
   | 7 | 0-9, 13 | band-pass/path bank above | two |
