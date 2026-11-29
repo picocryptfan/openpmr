@@ -19,7 +19,8 @@ Brief `docs/briefs/setup-trace-2.md`; docs only, static reading of the SWD backu
 - No descriptor at `+0`-`+0xb`: not a setting. Written only in `0x08047fe4` (no direct callers: a screen handler; sets 1, and r5 after a draw), `0x0804934c` (called by `0x08056fc0`, beside the touch dispatcher; sets 3) and `0x0804ab7c`. All in the setup-screen code, so likely "calibration open"; the VSWR scan was not seen writing it.
 
 ## Commits and checks
-- See the next lines. No device, no build, no fork.
+- `1285793`: this report, `docs/stock-firmware.md` § 6 (a bullet before the setup screen's), `docs/reports/setup-trace.md` rows 510-578 and the TX-side line, in place. Docs only.
+- `make -s -C firmware check test` on the report's last commit: exit 0, txprotect 0 failed; si5351 and flash store skipped (no `uhsdr/` in the worktree). 13 of 16 calls. No device, build or fork.
 
 ## Next
 - Read `0x0804ee70` and `0x2405d2d0` (when 547-562 apply), `0x0804d6d2` (what 563-578 feed), the EXTI interrupt's call into `0x08095180`, and what the forward and SWR trims' readers index by.
