@@ -35,7 +35,7 @@ W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "battery")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
-KNOWN_FORK_WARNINGS = ("ui_driver.c:5894:30: warning: variable 'samples' set but not used",)
+KNOWN_FORK_WARNINGS = ("ui_driver.c:5908:30: warning: variable 'samples' set but not used",)
 PARAM_CMDS = {0x36, 0x3A, 0x2A, 0x2B, 0xB2, 0xB7, 0xBB, 0xC0, 0xC2, 0xC3, 0xC4, 0xC6, 0xD0, 0xE0, 0xE1}
 PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 
