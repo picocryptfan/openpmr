@@ -263,9 +263,15 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         reply(c, CAT_METER, m, 2);
         return;
     }
-    case CAT_SPECTRUM_REQ:                     /* 0x39 (layout: Next)       */
-        if (o->spectrum_enable) o->spectrum_enable(true);
+    case CAT_SPECTRUM_REQ: {                   /* 0x39: one frame a request; */
+        static uint8_t pts[CAT_SPEC_POINTS];   /* the stock checks only the  */
+        static uint8_t spf[CAT_SPEC_USB_FRAME];/* port (0x0804d338), not TX; */
+        if (!o->spectrum_read || !o->spectrum_read(pts) || !c->send)
+            return;                            /* static: the USB send is    */
+        c->send(c->active, spf,                /* asynchronous               */
+                cat_spectrum_frame(c->active, pts, spf));
         return;
+    }
     case CAT_MODEL_INFO:                       /* 0x53: the identity byte   */
         reply_ack(c, CAT_MODEL_INFO, c->model_id);
         return;
@@ -320,8 +326,16 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         reply(c, h, r, 2);
         return;
     }
-    /* A built reply whose layout isn't traced yet: no reply for now (0x0804e0d4) */
-    case 0x44: case 0x50:                      /* 0x50: stock sends none    */
+    case 0x44: {                               /* 0x0804e0d4: n clamped 0-999 */
+        if (dl < 2 || !o->chan_summary) return;
+        uint16_t n = (uint16_t)clampi(((int32_t)d[0] << 8) | d[1], 0,
+                                      CAT_CHAN_SUMMARY_MAX);
+        uint8_t r[26];
+        if (o->chan_summary(n, r) == 0)
+            reply(c, 0x44, r, sizeof r);
+        return;
+    }
+    case 0x50:                                 /* 0x50: stock sends none    */
         return;
 
     /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x42, 0x43, 0x45-0x4F,
@@ -331,6 +345,50 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         break;
     }
     echo(c, fr);
+}
+
+size_t cat_spectrum_frame(enum cat_iface iface, const uint8_t v[CAT_SPEC_POINTS],
+                          uint8_t out[CAT_SPEC_USB_FRAME])
+{
+    if (iface == CAT_IF_BT) {
+        memset(out, CAT_SPEC_SYNC0, 4);
+        for (uint32_t i = 0; i < CAT_SPEC_BT_POINTS; i++)
+            out[4 + i] = v[i * CAT_SPEC_POINTS / CAT_SPEC_BT_POINTS];
+        return CAT_SPEC_BT_FRAME;
+    }
+    memset(out, CAT_SYNC0, 4);
+    out[4] = 0;
+    out[5] = CAT_SPECTRUM_REQ;
+    memcpy(&out[6], v, CAT_SPEC_POINTS);
+    const uint16_t crc = cat_crc16(&out[4], 2 + CAT_SPEC_POINTS);
+    out[6 + CAT_SPEC_POINTS] = (uint8_t)(crc >> 8);
+    out[7 + CAT_SPEC_POINTS] = (uint8_t)crc;
+    return CAT_SPEC_USB_FRAME;
+}
+
+static uint32_t wrap512(int32_t i)
+{
+    return (uint32_t)i & (CAT_SPEC_POINTS - 1u);
+}
+
+void cat_spectrum_centre(uint8_t v[CAT_SPEC_POINTS], int32_t carrier_bin,
+                         int32_t dc_bin)
+{
+    uint8_t t[CAT_SPEC_POINTS];
+    const int32_t shift = carrier_bin - (int32_t)(CAT_SPEC_POINTS / 2);
+    for (int32_t i = 0; i < (int32_t)CAT_SPEC_POINTS; i++)
+        t[i] = v[wrap512(i + shift)];
+    const int32_t dc = (int32_t)wrap512(dc_bin - shift);
+    const uint8_t fill = (uint8_t)(((uint32_t)t[wrap512(dc - 2)] +
+                                    t[wrap512(dc + 2)] + 1u) / 2u);
+    for (int32_t k = -1; k <= 1; k++)
+        t[wrap512(dc + k)] = fill;
+    memcpy(v, t, CAT_SPEC_POINTS);
+}
+
+uint32_t cat_span_hz(uint8_t code)
+{
+    return code < CAT_SPAN_CODES ? 48000u >> code : 0u;
 }
 
 uint8_t cat_power_scale(uint8_t range, uint8_t d0)

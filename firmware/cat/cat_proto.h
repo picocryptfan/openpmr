@@ -25,7 +25,11 @@
  *   total  = 8 + len(DATA)
  *   CRC    = CRC-16/CCITT-FALSE over  frame[4 .. 4+LEN-1]  == [LEN,CMD,DATA...]
  *            transmitted big-endian.
- *   Spectrum stream frames start 7E 7E 7E 7E and carry raw bytes, no CRC.
+ *   Spectrum (0x39's reply, cat_spectrum_frame, spectrum-trace § 3): on USB
+ *   and RS-232 A5 A5 A5 A5, 00, 39, 512 points, CRC-16/CCITT-FALSE high, low
+ *   over the 514 bytes from the 00 (520 bytes; LEN 0, so not a CAT frame by
+ *   LEN); on Bluetooth 7E 7E 7E 7E and 80 points, no CRC (84 bytes).  The
+ *   parser takes the 7E frame only; no stream, no on/off or rate byte.
  */
 #define CAT_SYNC0            0xA5u
 #define CAT_SPEC_SYNC0       0x7Eu
@@ -114,7 +118,7 @@ void cat_parser_init(cat_parser_t *p);
  * 0x09 SET_FREQ's can) is fine; every CRC is checked, 0x09's too. */
 bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out);
 
-/* Spectrum payload sizes: V1 hardware = 160 bytes, V2 = 80.  Set once. */
+/* The 7E frame's point count: 80 (the stock's Bluetooth frame) by default. */
 void cat_parser_set_spectrum_len(cat_parser_t *p, uint8_t n);
 
 #endif /* PMR171_CAT_PROTO_H */

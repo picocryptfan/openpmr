@@ -29,6 +29,9 @@ from dataclasses import dataclass
 
 SYNC = b"\xA5\xA5\xA5\xA5"
 SPECTRUM_SYNC = b"\x7E\x7E\x7E\x7E"
+SPECTRUM_POINTS = 512          # 0x39's reply on USB and RS-232
+SPECTRUM_USB_FRAME = 520       # A5x4, 00, 39, 512 points, CRC hi, lo
+SPECTRUM_BT_POINTS = 80        # on Bluetooth: 7Ex4 + 80 picked points
 
 
 # --------------------------------------------------------------------------- CRC
@@ -99,7 +102,7 @@ class Cmd(enum.IntEnum):
     PARAM_SYNC     = 0x2E   # 30-byte parameter block
     SIDETONE_HZ    = 0x31   # clamp(req*10, 400..2000); undoc
     LTIME          = 0x32   # 0..50; backlight/lock timeout; undoc
-    SPECTRUM_REQ   = 0x39   # start the 7E-framed spectrum stream
+    SPECTRUM_REQ   = 0x39   # one spectrum frame per request (poll it)
     CHAN_WRITE     = 0x40
     CHAN_READ      = 0x41
     CHAN_WRITE_ACK = 0x43
@@ -195,10 +198,12 @@ class Frame:
 def parse(buf: bytes) -> tuple[Frame | None, bytes]:
     """Pull the first complete A5 frame out of `buf`.
 
-    Returns (frame_or_None, remaining_buf).  7E-framed spectrum packets are
-    surfaced as Frame(cmd=0x7E, data=<payload-so-far>) once at least a full V2
-    (80) or V1 (160) payload is buffered; callers that don't want them can
-    ignore cmd 0x7E.
+    Returns (frame_or_None, remaining_buf).  The radio answers each 0x39 with
+    one spectrum frame (docs/reports/spectrum-trace.md § 3): on USB and RS-232
+    A5x4, 00, 39, 512 points, 2 bytes (ours a CRC-16/CCITT-FALSE over the 514
+    bytes from the 00, high first; the stock's are stale), surfaced as
+    Frame(cmd=0x39, data=<512 points>, crc_ok=<the CRC matched>); on Bluetooth
+    7Ex4 and 80 points, no CRC, surfaced as Frame(cmd=0x7E, data=<80 points>).
     """
     b = bytearray(buf)
     while True:
@@ -209,17 +214,25 @@ def parse(buf: bytes) -> tuple[Frame | None, bytes]:
         if ie >= 0 and (ia < 0 or ie < ia):
             # spectrum frame: 7E7E7E7E + N raw bytes, no length, no CRC
             payload = b[ie + 4:]
-            for n in (160, 80):                           # V1, then V2
-                if len(payload) >= n:
-                    fr = Frame(0x7E, bytes(payload[:n]), True,
-                               bytes(b[ie:ie + 4 + n]))
-                    del b[:ie + 4 + n]
-                    return fr, bytes(b)
+            n = SPECTRUM_BT_POINTS
+            if len(payload) >= n:
+                fr = Frame(0x7E, bytes(payload[:n]), True,
+                           bytes(b[ie:ie + 4 + n]))
+                del b[:ie + 4 + n]
+                return fr, bytes(b)
             return None, bytes(b[ie:])
         del b[:ia]
         if len(b) < 6:
             return None, bytes(b)
         ln = b[4]
+        if ln == 0 and b[5] == Cmd.SPECTRUM_REQ:          # the 520-byte spectrum
+            if len(b) < SPECTRUM_USB_FRAME:
+                return None, bytes(b)
+            raw = bytes(b[:SPECTRUM_USB_FRAME])
+            del b[:SPECTRUM_USB_FRAME]
+            crc_rx = (raw[-2] << 8) | raw[-1]
+            return Frame(0x39, raw[6:6 + SPECTRUM_POINTS],
+                         crc16_ccitt(raw[4:-2]) == crc_rx, raw), bytes(b)
         total = 5 + ln
         if len(b) < total:
             return None, bytes(b)

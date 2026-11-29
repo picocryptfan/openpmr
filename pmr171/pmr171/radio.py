@@ -43,7 +43,7 @@ class Radio:
             deadline = time.time() + timeout
             while time.time() < deadline:
                 for fr in self._dec.feed(self.t.read(0.25)):
-                    if not fr.crc_ok and fr.cmd != 0x7E:
+                    if not fr.crc_ok and fr.cmd not in (0x7E, 0x39):  # stock: stale tail
                         continue
                     if want is None or fr.cmd == want:
                         return fr
@@ -119,7 +119,7 @@ class Radio:
             got = None
             while time.time() - t0 < period:
                 for fr in self._dec.feed(self.t.read(0.1)):
-                    if fr.cmd == 0x7E:
+                    if fr.cmd in (0x7E, 0x39):
                         yield ("spectrum", fr.data)
                     elif fr.cmd == Cmd.STATUS and fr.crc_ok:
                         got = decode_status(fr.data)

@@ -67,6 +67,9 @@ void chan_init(const struct chan_backend *be);
 
 /* CAT 0x41: fill `out24` with the wire record for `idx`.  Returns 0 on OK. */
 int  chan_read_wire(uint16_t idx, uint8_t out24[24]);
+/* CAT 0x44 summary (start-trace § 5, medium): 0-1 idx BE, 6-9 RX Hz BE,
+ * 10-13 TX Hz BE, 14 RX mode; every byte it couldn't name (2-5, 15-25) 0. */
+int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
 
 /* CAT 0x40: apply a 32-byte write payload (index BE, rxMode, txMode,
  * rxFreq BE, txFreq BE, rxCTCSS, txCTCSS, name[12]). */

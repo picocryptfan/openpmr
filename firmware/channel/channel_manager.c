@@ -49,6 +49,18 @@ const chan_record_t *chan_get(uint16_t idx)
     return fetch(idx);
 }
 
+int chan_summary_wire(uint16_t idx, uint8_t out26[26])
+{
+    const chan_record_t *r = fetch(idx);
+    memset(out26, 0, 26);
+    out26[0] = (uint8_t)(idx >> 8);
+    out26[1] = (uint8_t)idx;
+    wr_be32(&out26[6], r->rx_hz);
+    wr_be32(&out26[10], r->tx_hz);
+    out26[14] = r->rx_mode;
+    return 0;
+}
+
 /* CAT 0x41 wire record (24 bytes), layout from handler 0x0805E830:
  *   [0] rxMode  [1] txMode
  *   [2..5]  rxFreq BE   [6..9] txFreq BE
