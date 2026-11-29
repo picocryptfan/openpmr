@@ -11,7 +11,7 @@ Both are private on GitHub (the user, 27 Nov 2026: "create the git repos. but pr
 
 ## A job's worktrees
 
-Each job gets its own worktree and a branch named after it, in the fork too when it changes the fork:
+Each job gets its own worktree and a branch named after it, and a fork worktree at its `uhsdr/` whenever it builds, even when it doesn't change the fork: `tools/build-uhsdr.sh` builds from the worktree's own `uhsdr/`.
 
 - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
 - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
