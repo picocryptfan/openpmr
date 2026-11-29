@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host stub of the STM32H7 HAL pieces the fork's misc/v_eprom/uhsdr_flash.c
+ * uses, for test/test_flash_store.c. The flash itself is modelled there. */
+#ifndef FLASH_HAL_STUB_H
+#define FLASH_HAL_STUB_H
+#include <stdint.h>
+#include <stdbool.h>
+#include <stddef.h>
+
+#define __IO volatile
+typedef enum { HAL_OK = 0, HAL_ERROR = 1, HAL_BUSY = 2, HAL_TIMEOUT = 3 } HAL_StatusTypeDef;
+
+#define FLASH_BANK1_BASE            0x08000000UL
+#define FLASH_BANK2_BASE            0x08100000UL
+#define FLASH_SECTOR_SIZE           0x20000UL
+#define FLASH_BANK_1                1u
+#define FLASH_BANK_2                2u
+#define FLASH_TYPEERASE_SECTORS     0u
+#define FLASH_TYPEPROGRAM_FLASHWORD 1u
+#define VOLTAGE_RANGE_3             3u
+#define FLASH_OPTCR_SWAP_BANK       0x80000000u
+
+typedef struct { uint32_t TypeErase, Banks, Sector, NbSectors, VoltageRange; } FLASH_EraseInitTypeDef;
+typedef struct { volatile uint32_t OPTCR; } stub_flash_regs_t;
+extern stub_flash_regs_t stub_flash_regs;
+#define FLASH (&stub_flash_regs)
+
+HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorError);
+HAL_StatusTypeDef HAL_FLASH_Program(uint32_t typeProgram, uint32_t flashAddress, uint64_t dataAddress);
+HAL_StatusTypeDef HAL_FLASH_Unlock(void);
+HAL_StatusTypeDef HAL_FLASH_Lock(void);
+
+#define NB_OF_VAR 0x1ff                   /* as misc/config_storage.h */
+#endif
