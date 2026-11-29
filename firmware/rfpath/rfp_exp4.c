@@ -6,17 +6,17 @@
 #define M 1000000u
 #define P(n) (1u << (n))
 #define LOW3 (RFP_EXP4_PIN7 | RFP_EXP4_BAND_LO | RFP_EXP4_BAND_HI) /* below 60 MHz */
-#define HIGH4 (RFP_EXP4_PIN7 | RFP_EXP4_BAND_LO)                   /* from 60 MHz */
+#define HIGH4 (RFP_EXP4_PIN7 | RFP_EXP4_BAND_LO | RFP_EXP4_BAND_UP) /* from 60 MHz */
 
-/* Variant A 1: code 1 is pins (hi, lo) = (0, 1), code 2 is (1, 0); pins 9, 12 take hi. */
+/* Variant A 1: code 1 is pins (hi, lo) = (0, 1), code 2 is (1, 0); pins 9, 12, 3 take hi. */
 static const rfp_exp4_row_t rows_a1[RFP_EXP4_ROWS] = {
     { 12u * M,  LOW3,  P(7) | P(10) | P(11) },      /* code 1, code 1 */
     { 30u * M,  LOW3,  P(7) | P(9) | P(10) },       /* 1 1, 0 0 */
     { 60u * M,  LOW3,  P(7) | P(11) | P(12) },      /* 0 0, 1 1 */
-    { 108u * M, HIGH4, P(7) | P(9) },               /* code 2 */
-    { 240u * M, HIGH4, P(7) | P(9) },
-    { 960u * M, HIGH4, P(7) | P(9) },
-    { 0,        HIGH4, P(7) | P(9) },
+    { 108u * M, HIGH4, P(7) | P(9) },               /* code 2, 0 0 */
+    { 240u * M, HIGH4, P(7) | P(9) | P(3) | P(2) }, /* code 2, 1 1 */
+    { 960u * M, HIGH4, P(7) | P(9) | P(2) },        /* code 2, code 1 */
+    { 0,        HIGH4, P(7) | P(9) | P(3) },        /* code 2, code 2 */
 };
 
 /* Variant A 2 or 3: codes 1 and 2 swapped. */
@@ -25,9 +25,9 @@ static const rfp_exp4_row_t rows_a23[RFP_EXP4_ROWS] = {
     { 30u * M,  LOW3,  P(7) | P(9) | P(10) },
     { 60u * M,  LOW3,  P(7) | P(11) | P(12) },
     { 108u * M, HIGH4, P(7) | P(10) },
-    { 240u * M, HIGH4, P(7) | P(10) },
-    { 960u * M, HIGH4, P(7) | P(10) },
-    { 0,        HIGH4, P(7) | P(10) },
+    { 240u * M, HIGH4, P(7) | P(10) | P(3) | P(2) },
+    { 960u * M, HIGH4, P(7) | P(10) | P(3) },
+    { 0,        HIGH4, P(7) | P(10) | P(2) },
 };
 
 /* The PMR-171 (model identities 0-7 share the step: it reads variant A only). */

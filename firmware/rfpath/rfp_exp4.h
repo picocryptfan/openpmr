@@ -4,10 +4,10 @@
  *
  * The stock picks a range by the first upper edge above the frequency (12, 30, 60, 108,
  * 240, 960 MHz; the last range from 960 MHz up) and writes a 2-bit code to pins 9-10,
- * and below 60 MHz a second to pins 12-11; codes 1 and 2 swap when variant A is 2 or 3.
- * In receive it then sets pin 7 high. Driven here: pins 7 and 9-12, nothing else.
- * Pins 15 and 8 (high in transmit) and pins 2-3 (its second code from 60 MHz up) are
- * never in the mask. Rows are keyed by variant A and the model identity, so the
+ * then a second code to pins 12-11 below 60 MHz or to pins 3-2 from 60 MHz up (each range
+ * writes only its own pair); codes 1 and 2 swap when variant A is 2 or 3. In receive it
+ * then sets pin 7 high. Driven here: pins 7, 9-10 and the range's pair, nothing else
+ * (docs/reports/exp4-range.md). Pins 15 and 8 (high in transmit) are never in the mask. Rows are keyed by variant A and the model identity, so the
  * TBR-119 and Q900 get their own rows when they are traced; an unknown pair is refused.
  */
 #ifndef RFP_EXP4_H
@@ -19,7 +19,8 @@
 #define RFP_EXP4_PIN7     (1u << 7)
 #define RFP_EXP4_BAND_LO  ((1u << 9) | (1u << 10))
 #define RFP_EXP4_BAND_HI  ((1u << 11) | (1u << 12))
-#define RFP_EXP4_RX_MASK  (RFP_EXP4_PIN7 | RFP_EXP4_BAND_LO | RFP_EXP4_BAND_HI)
+#define RFP_EXP4_BAND_UP  ((1u << 2) | (1u << 3))   /* second code from 60 MHz up */
+#define RFP_EXP4_RX_MASK  (RFP_EXP4_PIN7 | RFP_EXP4_BAND_LO | RFP_EXP4_BAND_HI | RFP_EXP4_BAND_UP)
 #define RFP_EXP4_ROWS     7
 
 typedef struct {
