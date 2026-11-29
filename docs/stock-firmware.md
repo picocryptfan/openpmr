@@ -75,21 +75,21 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | SET › FW-VERSION | firmware version, read-only | | | System Info › Firmware |
 | ABOUT › CALLSIGN | call sign shown at boot | text | | none |
 | ABOUT › MODEL, SN, HW, SW | read-only identity | | | System Info (partly) |
-| AF › SVOL | speaker volume | number | | Standard (volume is a front control) |
-| AF › HVOL | front handset volume | number | | none |
+| AF › SVOL | speaker volume, 0 to the volume limit (16 by default) in steps of 1 | number | 16 (code) | Standard (volume is a front control) |
+| AF › HVOL | front handset volume, 50-80 in steps of 2 | number | 73 (code) | none |
 | AF › MIC | mic gain (advice: 70) | number | | Standard › Mic Input Gain |
 | AF › CMP | mic compression (advice: 0; off for AM) | number | 0 advised | Standard › TX Audio Compress |
-| AF › BAS, TRB | bass, treble | number | | none |
-| RF › RFG | RF gain (advice: at most 50) | number | 50 | none (AGC gain) |
-| RF › IFG | IF gain | number | 50 | Standard › RX Codec Gain |
-| RF › AGC | AGC speed | steps | | Standard › AGC WDSP Mode |
-| RF › SQL | FM squelch | number | | none (fixed per mode) |
-| RF › AMP | preamp, stages A and B | off / A / B | | none |
+| AF › BAS, TRB | bass, treble, -20 to 20 in steps of 2 (the TX pair while transmitting) | number | 2, 0 (code) | UHSDR's bass and treble gain |
+| RF › RFG | RF gain (advice: at most 50); 0-100 in steps of 2 with A, 0-48 in steps of 1 with B; sets a gain register over SPI | number | 40 (code) | none (stock's own) |
+| RF › IFG | IF gain: the AGC threshold, -20 to 60 dB in steps of 5, shown 20 higher (0-80) | number | 40 shown (code) | Standard › AGC WDSP Threshold |
+| RF › AGC | AGC speed: I, II, III, IV, V (slowest to fastest) and OFF, wrapping | steps | III (code) | Standard › AGC WDSP Mode |
+| RF › SQL | FM squelch, 0-20 in steps of 1 | number | 12 (code) | FM squelch setting |
+| RF › AMP | two settings, A and B, switching three expander lines; B also limits RFG to 48 | A / B | A (code) | none |
 | RF long › USB / SDR | USB sound-card format | USB (WSJT-X etc.), SDR (HDSDR etc.) | | Debug › TX Audio via USB (not the same) |
 | R/X long › RIT, XIT | receive and transmit offset | value x 20 Hz | | none |
 | BW long › SPAN, REF, SPEED | spectrum width, level, speed | span as above | | Display › Spectrum Size, Scope Light, Scope 1/Speed |
 | BW short › filter | digital filter width | up to 4.8 kHz | | Filter Selection › filter items |
-| DSP › NR, NB, PEAK thresholds | noise settings | number | | Standard › DSP NR Strength, RX NB Setting |
+| DSP › NR, NB, PEAK thresholds | NR strength 1-200 in steps of 5, NB 0-15, peak 200-5000 Hz in steps of 250; the lit slider is the active tool, all grey in FM | number | NR 160, NB 0, peak 750 Hz (code) | Standard › DSP NR Strength, RX NB Setting, manual peak |
 | PA | transmit power | 5 W and 20 W ranges, fine steps | | PA Configuration › power adjust items |
 | BAND long › KEY MODE | keyer type | manual / automatic | | CW › CW Keyer Mode |
 | BAND long › KEY SPEED | keyer words per minute | number | | CW › CW Keyer Speed |
@@ -125,7 +125,7 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 
 - Filters: UHSDR's 30 widths (300 Hz to 10 kHz) and 87 filter paths, unchanged, relabelled by passband edges (for example 0 to 4.8k, or 500 to 2.3k for an SSB band-pass). SSB paths go to 10 kHz; 4.8 kHz is the manual's advice, not a limit. The three FM filters show their two-sided widths, 7.2k, 10k and 12k.
 - WFM and NFM: both are UHSDR's FM demodulator at the 48 kHz IQ rate. WFM is its 5 kHz deviation setting and NFM its 2.5 kHz one; the mode name and the audio scale follow the same flag. It is not broadcast FM: no wider rate and no stereo decoder were found.
-- AGC, NR, NB, notch: UHSDR's WDSP AGC, noise reduction, noise blanker and LMS notch are all present. The DSP panel has NR, NB and PEAK sliders and a PEAK switch. The steps and ranges the stock panels show for AGC, RFG, IFG, SQL and the sliders are not read yet.
+- AGC, NR, NB, notch: UHSDR's WDSP AGC, noise reduction, noise blanker and LMS notch are all present. The DSP panel has NR, NB and PEAK sliders and a PEAK switch. The panel ranges, steps and defaults are in the tables above (`docs/reports/rx-panels.md`): most items are UHSDR settings with a panel range or step of their own; RFG, HVOL and A/B are the stock's own.
 
 ## 4. Interfaces
 
@@ -181,7 +181,7 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 ## 8. Gaps (questions)
 
 1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM?
-2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. Partly answered (`docs/reports/rx-dsp.md`): AGC is UHSDR's WDSP AGC and SQL sits on UHSDR's squelch; the steps the stock panel shows are still open.
+2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. AGC, SQL and AMP answered (`docs/reports/rx-dsp.md`, `docs/reports/rx-panels.md`): AGC has six steps (I-V, OFF), SQL 0-20 in steps of 1, AMP two settings (A, B). TOT-TIMER and AUTO-SLEEP are still open.
 3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".)
 4. Scanning: does stock have memory or band scan at all? The manual says nothing.
 5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work?
