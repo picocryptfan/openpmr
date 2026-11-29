@@ -21,4 +21,4 @@ Job of 29 Nov 2026, branch `protect-trace-3`, docs only. Read with `tools/stock-
 - Whether a held PTT keys again: not settled (out of calls). tx-protect: a held PTT does not key again after the timer (released first); keep it until the stock is known. No warning before the unkey (medium, as protect-trace); `0x08072c02` after it, not read.
 
 ## Commits and checks
-- See below; no device, no build, no fork. Next: a short job (about 8 calls) for the PTT path past `0x08047908` (does a held PTT re-key after the TOT clears `0x240799f5`) and the screen that sets ids 45-55 and 499-509.
+- `b30d152`: this report and `docs/stock-firmware.md` § 3 (a paragraph after the TX protection table). Checks on `b30d152`: `make -s -C firmware check test` exit 0. 15 of 16 calls. No device, no build, no fork. Next: a short job (about 8 calls) for the PTT path past `0x08047908` (does a held PTT re-key after the TOT clears `0x240799f5`) and the screen that sets ids 45-55 and 499-509.
