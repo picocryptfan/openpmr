@@ -97,7 +97,21 @@ int main(void)
     CHECK(p.swr == 14.0f, "reflected above forward: SWR %f", p.swr);
     p.swr = 3.0f;
     meters_power(b, 150, 200, 100, 100, 100, &p);
-    CHECK(bridge_w(200, 0, 0) <= 0.5 && p.swr == 3.0f, "reflected above forward, under 0.5 W: kept, %f", p.swr);
+    CHECK(bridge_w(200, 0, 0) <= 0.5 && p.swr == 14.0f, "reflected above forward, under 0.5 W: SWR max, %f", p.swr);
+    p.swr = 1.0f;
+    meters_power(b, 150, 150, 100, 100, 100, &p);
+    CHECK(bridge_w(150, 0, 0) >= 0.08 && p.swr == 14.0f, "reflected equal to forward at low power: SWR max, %f", p.swr);
+    int mid = 0;   /* a count reading between 0.05 and 0.08 W: the old SWR is kept */
+    for (int i = 1; i < 4096 && !mid; i++)
+        if (bridge_w(i, 0, 0) >= 0.05 && bridge_w(i, 0, 0) < 0.08)
+            mid = i;
+    CHECK(mid != 0, "a count between 0.05 and 0.08 W");
+    p.swr = NAN;
+    meters_power(b, mid, 0, 100, 100, 100, &p);
+    CHECK(isnan(p.swr), "an invalid SWR going in, kept between 0.05 and 0.08 W: still NaN, %f", p.swr);
+    p.swr = 0.5f;
+    meters_power(b, mid, 0, 100, 100, 100, &p);
+    CHECK(isnan(p.swr), "an SWR under 1 is invalid: NaN, not 1.0, %f", p.swr);
     /* no forward */
     meters_power(b, 0, 1000, 100, 100, 100, &p);
     CHECK(p.fwd_w == 0.01f && p.swr == 1.0f && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward: %f %f %f", p.fwd_w, p.rev_w, p.swr);

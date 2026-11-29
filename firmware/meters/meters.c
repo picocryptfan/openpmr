@@ -94,14 +94,16 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                 p->rev_w = (float)r;
             float q = sqrtf(p->rev_w / p->fwd_w);
             p->swr = (1.0f + q) / (1.0f - q);
-        } else if (p->rev_w > 0.5f) {
+        } else {
+            /* reflected at or above forward: a mismatch at any power (the stock
+             * keeps the last SWR here when reflected is 0.5 W or less) */
             p->swr = b->swr_max;
         }
     }
     if (p->swr > b->swr_max)
         p->swr = b->swr_max;
-    if (!(p->swr >= 1.0f))
-        p->swr = 1.0f;
+    else if (!(p->swr >= 1.0f))
+        p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
 }
 
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
