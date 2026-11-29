@@ -43,12 +43,12 @@ Rules for the order: what a feature builds on comes first; every release is test
 11. IQ and audio over SAI2 (one stereo codec, likely pin-set, no control bus), speaker and headphone. The SAI start-up matches the stock's and a check holds it (`docs/reports/audio-sai.md`); mute and amplifier bits are open.
 12. The unit's calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in UHSDR's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`). The EEPROM is a 24xx at 0xA8 on the soft I2C bus PH7/PH8 (`docs/reports/eeprom-guard.md`). Our firmware never writes it (the writers are compiled out and a build check holds that); the stock's copy is saved over SWD (row `eeprom-cache`) before any full-firmware run, then the calibration ids are read. Sector 14 holds the stock's channels and APRS, DMR and network settings; `firmware/calib/` parses them for import. Our firmware reads the calibration once at boot and imports the 73 settings whose UHSDR meaning and range match (`docs/reports/eeprom-import.md`); the others wait on the stock's setup screens; not yet run on the radio.
 13. IQ balance: the stock calibration first, then UHSDR's automatic balancing.
-14. Noise tools: NR, NB, notch and peak, at least as good as the stock's.
-15. Filters: every stock bandwidth (to 4.8 kHz) and UHSDR's wider set; AGC.
+14. Noise tools: NR, NB, notch and peak, at least as good as the stock's. The stock's are UHSDR's own under its DSP panel (`docs/reports/rx-dsp.md`); its slider ranges are traced next (`docs/briefs/rx-panels.md`).
+15. Filters: every stock bandwidth (to 4.8 kHz) and UHSDR's wider set; AGC. The stock's filter and AGC tables are UHSDR's unchanged, renamed by passband edges, with SSB to 10 kHz (`docs/reports/rx-dsp.md`): the work is labels and defaults.
 16. Meters: S-meter, battery, PA temperature.
 17. CAT over USB-C (`firmware/cat`), channel memories (`firmware/channel`); the stock PC software works unchanged.
 18. USB audio.
-19. Coverage 100 kHz-2 GHz in every stock receive mode, WFM included. The dial, band keys and CAT now reach 100 kHz-2 GHz (`docs/reports/tune-limits.md`, 29 Nov 2026); the receive chain above HF and WFM are still to do.
+19. Coverage 100 kHz-2 GHz in every stock receive mode, WFM included. The dial, band keys and CAT now reach 100 kHz-2 GHz (`docs/reports/tune-limits.md`, 29 Nov 2026); the receive chain above HF is still to do. The stock's WFM is UHSDR's FM at 5 kHz deviation, a name and a MODE long press away (`docs/reports/rx-dsp.md`); broadcast FM is item 41.
 
 ## 0.3 transmits
 
