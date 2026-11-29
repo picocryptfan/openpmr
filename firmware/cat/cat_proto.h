@@ -103,8 +103,7 @@ void cat_parser_init(cat_parser_t *p);
 /* Feed one received byte.  Kept better than the stock (on purpose): the state
  * lives here, not per USB packet, so a frame split across packets is kept (the
  * stock's 0x0803ba64 loses it), and LEN is range-checked (the stock's isn't).
- * cat_ctx holds one parser: bytes from two interfaces must not interleave
- * (a parser per interface is for the RS-232 and Bluetooth job).  Returns true and fills *out when a complete frame
+ * cat_ctx holds one parser per interface, so two links may interleave.  Returns true and fills *out when a complete frame
  * has been assembled (out->data points into the parser buffer, valid until the
  * next call).  Frames are taken by LEN, so a payload holding 0xA5/0x7E (as
  * 0x09 SET_FREQ's can) is fine; every CRC is checked, 0x09's too. */

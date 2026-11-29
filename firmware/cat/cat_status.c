@@ -25,7 +25,7 @@ uint8_t cat_status_encode(const cat_status_t *s, uint8_t out[27])
     out[2]  = s->mode_b;
     wr_be32(&out[3],  s->freq_a);
     wr_be32(&out[7],  s->freq_b);
-    out[11] = s->on_channel ? 1 : 0;
+    out[11] = s->vfo_b ? 1 : 0;
     out[12] = s->nr_nb;
     out[13] = (uint8_t)(s->rit + 60);
     out[14] = (uint8_t)(s->xit + 60);
@@ -53,7 +53,7 @@ bool cat_status_decode(const uint8_t *d, uint8_t n, cat_status_t *s)
     s->mode_b    = d[2];
     s->freq_a    = rd_be32(&d[3]);
     s->freq_b    = rd_be32(&d[7]);
-    s->on_channel = d[11] != 0;
+    s->vfo_b = d[11] != 0;
     s->nr_nb     = d[12];
     s->rit       = (int8_t)(d[13] - 60);
     s->xit       = (int8_t)(d[14] - 60);
