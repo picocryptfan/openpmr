@@ -3,7 +3,7 @@
 Brief: `docs/briefs/spectrum-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's own analysis folder; fork read only. No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0, d1 the first data bytes (`ts+0x51a`, `+0x51b`). The CAT dispatcher is `0x08057b34` (tbh on the command `ts+0x517`, 0-0x67).
 
 ## Commits
-See § Checks for the hashes (the doc commit, then this report).
+`084136b` `docs/stock-firmware.md` (CAT 0x39, 0x44, 0x04, 0x2C sub-bullets, the MODE long press, the RADIO row); `449eaf1` this report; then this report's checks update.
 
 ## 1. WFM (high)
 - The flag is UHSDR's `FLAGS2_FM_MODE_DEVIATION_5KHZ` (bit 1 of `ts+0x1e6`; getter `0x08046d2c`, setter `0x080479d0`).
@@ -44,7 +44,7 @@ Not traced (budget). bw-cat-trace's inference stands (low): CW and SSB path 4, A
 1. Send 0x39 on USB and count 520 bytes; on USART1 count 84. 2. Long press MODE in FM on HF and on 2 m: NFM/WFM flips on both. 3. 0x04 with RADIO open returns the shown frequency. 4. 0x44 for a stored channel against the channel screen.
 
 ## Checks
-Pending.
+`make -C firmware check test` on 449eaf1: exit 0; cat, txpolicy, calib, rfpath, keys, spipll, eepromcal, bk4819, exp4, tune passed or ok with 0 failures; si5351 and flash store skipped (no fork in this worktree), as before. This job changed docs only.
 
 ## Next
 Trace the start path after a settings reset (find the settings-reset routine and what it writes to `ts+0x10e` and `ts+0xdc`), the 0x55-0x64 save (callers of `0x08049010`'s store targets in the save routines), MESSAGE (the main menu's icon-index switch) and RADIO's port H pins (`0x0806b450`'s calls to `0x0805da34`, `0x0805da88`).
