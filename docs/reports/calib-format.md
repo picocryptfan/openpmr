@@ -44,6 +44,8 @@ Channel record (from the channel-save code `0x08050df0`): +0x00 u16, 0x59 in rec
 The items are UHSDR menu entries ("Freq. Calibrate", "Voltmeter Cal.", "dBm calibrate", "… 5W PWR Adjust", "… Full PWR Adjust", "… Coupling Adj.", "RX/TX IQ Balance/Phase", "RTC Calibration"). The stock adds a setup screen (`0x08055a60`, reached from `0x08057038`) with three levels, "user setup", "agent setup" and "factory setup", each behind a code of up to six digits typed on an on-screen pad ("Password ERROR"). The level-to-items map and the key path are not traced (1).
 
 ## What the fork needs
+
+Since then, eeprom-import reads the calibration on the target (`docs/reports/eeprom-import.md`).
 - 13 (IQ), 16 (meters: 379, 178, coupling), 21 (power steps: 97-131): turn on UHSDR's serial EEPROM path for this board's bus, with the same ids, read-only until the EEPROM is backed up. Our `-DPMR171_BOARD` config store in sectors 10-11 would otherwise start from defaults. The band-index order must match the stock's before the power ids are used.
 - `firmware/calib/` is for importing channels and the APRS, DMR and network settings from sector 14, not calibration.
 

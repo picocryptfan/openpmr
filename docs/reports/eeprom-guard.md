@@ -16,7 +16,7 @@ Brief: `docs/briefs/eeprom-guard.md`. Branch `eeprom-guard` in both repositories
 - Compiled out in `misc/serial_eeprom.c`: `SerialEEPROM_24Cxx_Write`, `_WriteBulk`, the detection probe, `SerialEEPROM_Detect`, `Set_UseStateInSignature`, the `Clear_*` functions, `WriteVariable` and `UpdateVariable`. Their declarations in `serial_eeprom.h` are compiled out too, so any new caller fails to compile.
 - In `misc/config_storage.c`/`.h`: `CopyFlash2Serial`, `CopyRAMCache2Serial` and `CopyArray2Serial` are compiled out, and so is the I2C branch of `ConfigStorage_WriteVariable`. `ConfigStorage_Init` doesn't detect anything: it sets `EEPROM_SER_NONE`, and the config store stays in flash sectors 10-11 (the layout check reports the store at `0x08140000-0x0817ffff`).
 - The callers: the save path in `ui_configuration.c` sets `retval = HAL_OK` where upstream's keyer copy did (I chose to keep upstream's behaviour). In `ui_menu.c`, "Restore config" no longer copies to the EEPROM, and both "Reset Ser EEPROM" items show "n/a" without touching the bus.
-- The read paths (`ReadBulk`, `Read`, `ReadVariable`, `CopySerial2RAMCache` and `CopySerial2Array`) stay in the source for a later importer. Nothing calls them on this board, so the linker drops them.
+- The read paths (`ReadBulk`, `Read`, `ReadVariable`, `CopySerial2RAMCache` and `CopySerial2Array`) stay in the source for a later importer. (Since then, eeprom-import reads the chip through the soft bus instead: `docs/reports/eeprom-import.md`.) Nothing calls them on this board, so the linker drops them.
 - `pmr171_eeprom_guard`: an 8-byte table in `.pmr171_layout` ("EEro", followed by 0 write paths).
 - Upstream targets are unchanged: every change is inside `#ifdef PMR171_BOARD` or `#ifndef PMR171_BOARD`.
 
