@@ -33,6 +33,12 @@ Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static r
 
 ## Items
 
-- Item 1 above. Item 2: `tools/make-update.py`, test `tools/test-make-update.py`. Items 3, 4: pending.
+- Item 1 above. Item 2 (`bfec178`): `tools/make-update.py` pads with 0xFF to 32 bytes and refuses an image under 8 bytes, a stack pointer not strictly inside `0x24000000`-`0x24100000`, a reset vector that is even or outside the image, and anything past `0x08140000` (sector 9's end). Test `tools/test-make-update.py`, 11 made-up images, new, so no failing run before it.
+- Item 3: `docs/install.md`, draft, every step marked untried. Item 4: `docs/stock-firmware.md` § 6 and gap 7, `docs/hardware-reference.md` flash map and USB.
+
+## For the next review
+
+- Stock to ours by stick leaves the end of the stock app (code bytes) in sectors 10-11, where our config store lives. Our store must treat that as unformatted and erase it, not read it as settings. Not checked here (the fork is out of scope).
+- The update key: a device run (owner's OK first) should confirm which key pulls PB2 low, the screens, and that a stick left in does not reflash on a normal power-on.
 
 Next: commit the tool and test, run the test, then `tools/build-uhsdr.sh firmware-pmr171` and the tool on its `.bin`.
