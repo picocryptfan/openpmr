@@ -71,23 +71,39 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   Confidence: two anchors (the command/data call sequence, and the ST7789V command set it
   matches). The ST7789V entry also points at a 59-pair register table (`0x080df048`: 0x11,
   120 ms, 0x36 0, 0x3A 5, then ILI932x-style 16-bit registers); the start-up path skips it.
-- **Keys** (stock): six direct inputs with pull-up, in a (port, pin, index) table at
-  `0x080eb1cc` (index 0-5: PD13, PH6, PB4, PB3, PE5, PE4); no code loads its flash address,
-  so it is likely copied to RAM. PC8, PB2 and PG9 are read in one polling function
-  (`0x0806dcfc`) beside two tick counters: key or power-button candidates. Expander inputs:
-  expander 0 bits 6 and 7 and expander 3 bits 0 and 1 are set as inputs; the rest of the
-  eight expanders are outputs. No key matrix is confirmed; PC9-PC12 and PH9 are switched
-  between input and output by direct register writes (`0x0808f2a0`), purpose not traced.
-  Which manual key sits on which input is not found: none of BAND, SPLIT, AF, RF, R/X, MODE,
-  TUNE, A/B, BW, NR, DSP, PA, `.`, the D-pad, MENU or 0-9 is tied to a pin yet. Long-press
-  timing is not found (the manual gives about 0.5 s short, 2 s long, 3 s for power).
+- **Keys** (stock, job keys): a six-line matrix, PD13, PH6, PB4, PB3, PE5, PE4 (lines
+  0-5, table `0x080eb1cc`), scanned any-to-any by `0x0806dcfc`: each line in turn is made an
+  output and driven low while the other five are read as inputs with pull-ups; low means
+  pressed. Each ordered pair (driven, read) is its own key, so the keys have diodes: 28
+  keys (PE5 and PE4 driven have no key on PD13). The key table `0x080eb220` gives each pair
+  a code, a bit of a 32-bit map. Three keys have pins of their own, low when pressed: PC8
+  (code 16), PB2 (code 3) and PG9 (code 10, shared with the PE4-PB4 key). The stock follows
+  one key at a time, the lowest code: still down after 200 ticks it counts, a release before
+  1500 ticks is a short press, 1500 ticks is a long press, sent while held (tick likely 1
+  ms; the manual says about 0.5 s and 2 s). Names come from the stock's USB keyboard
+  handler, which sends the same codes (likely): RF 0, PA 1, BAND 3, BW 4, right 6, left 7,
+  AF 8, MENU 10, MODE 15, up 17, down 18; digits 0-9 are likely codes 19-28. Codes 2, 5, 9,
+  11, 12, 14, 16, 29 and 30 are SPLIT, R/X, TUNE, A/B, NR, DSP, `.`, the encoder push and
+  Power in an order not found. The hand mic's keys are read on ADC channels 7 and 10
+  against thresholds and join the same map. Our `firmware/keys/keys_map.c` holds the map
+  with a confidence per key. PC9-PC12 with PH9-PH12 are an 8-bit bus switched between
+  input and output by `0x0808f2a0` (read as one byte): not the keys.
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
   8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12). Lines 2, 8 and 10 are the PTT and paddle
-  candidates (board-chips); PD4's handler checks PD4 and a flag and calls code that also
-  sets up PD5; PB5's handler writes two state words (purpose not traced).
-- **Encoder** (stock): not counted by a timer: no timer encoder setup and no timer pins.
-  Guess: PB5 (EXTI rising) with PB4 (in the key table), the pins of OVI40's `ENC_ONE`; its
-  push switch is not found.
+  candidates (board-chips); PD4's is the encoder (below); PB5's resets a timer counter and
+  sends a command (a GPS pulse is a guess).
+- **Encoder** (stock, job keys): A on PD4 (EXTI 4, both edges), B on PD5, no timer. At
+  each A edge the handler `0x0805ea84` compares the two: equal counts +1, different -1,
+  into a 16-bit count (likely). Which way is clockwise, counts per detent and its push
+  switch (PG9 or the PE4-PB4 key, both MENU's code) are not found. PD4 is on the pin
+  map's TX-side list (as a paddle candidate), so our firmware does not read it yet.
+- **To read by SWD with keys held** (no device run yet): hold each key and read GPIOx IDR
+  with one matrix line driven low, or the stock's key map word at `0x2405d988` (bit =
+  code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
+  RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
+  bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30, and which of PG9 or PE4-PB4 the encoder push
+  is. Power: hold 3 s and see whether PC8 goes low. Turn the encoder one detent each way
+  and read the count's change and sign.
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
