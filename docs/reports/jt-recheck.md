@@ -27,9 +27,11 @@ Not switch numbers (left as they are): band indexes (data tables), the fan table
 
 ## Checks
 
-See the last commit line in Commits.
+`make -s -C firmware check test` on `9faf65a`: exit 0, 7 suites ok with 0 failures; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. 26 of 30 calls.
 
 ## Commits
+
+`4d6aced` `cases` offset and `cmp.w` fix; `9faf65a` correction lines in radio-trace, start-trace, gps-trace, findings line, this report; the next commit, this report's checks.
 
 ## Next
 
