@@ -5,7 +5,7 @@ Brief: `docs/briefs/adc-meters.md`. Stock image: the SWD backup's app (offset 0x
 ## Commits
 
 - `5ff2c65` (here): `firmware/meters/` (meters.h, meters.c), `test/test_meters.c`, Makefile.
-- `0da76b4e` (fork): `drivers/pmr171/pmr171_meters_glue.[ch]`; adc.c, the two UHSDR hooks, the full allow-list, Makefile.
+- `0da76b4e`, `05ffa8fb` (fork): `drivers/pmr171/pmr171_meters_glue.[ch]` (int returns: UHSDR's bool is an int, and the first build failed on C99's); adc.c, the two UHSDR hooks, the full allow-list, Makefile.
 - docs: `docs/pin-map.md` rows PB0, PC0, PF8, PF9; `docs/hardware-reference.md` Power and the peripheral map.
 
 ## The ADCs (stock)
@@ -49,6 +49,22 @@ Roles of ADC3 1 and 2: the sums go to UHSDR's SWR meter struct (`0x24016fc0`: fo
 - `Pmr171Meters_Read(adc, ch)` does the stock's read; `UiDriver_HandleVoltage` and `RadioManagement_UpdatePowerAndVSWR` return the glue's: pwmt.voltage (10 mV, id 178 applied), swrm forward/reflected W and dBm and SWR (sensor null and coupling from swrm). `Pmr171Meters_PaTempC()` gives the PA temperature or unknown, for settings-fork's fan rule.
 - Read only: UHSDR's low-battery power-down and SWR protection are skipped on this board; no TX-side pin is touched. ADC2 is left as it was (initialised and started, no pin).
 
+## Not followed (left out of the module)
+
+- `0x0805cb60`, applied to the SWR after the formula: not read. The TX branch that caps SWR by a per-band u16 at `0x24017014` (+4, index band + 4) and the per-band forward scale (index 0x130 + band): ids not traced, the glue passes x1. Negative bridge power: the stock's fallback value at `0x08046614` not read; ours gives 0 W and -99 dBm.
+- Defaults chosen: temperature range -40 to 125 degC (outside: unknown); sampling kept at the stock's 1.5 cycles; ADC2 left as UHSDR sets it.
+
+## What an SWD read (read-only) would settle
+
+The VOLTMETER, sensor-null and coupling values in use; SYSCFG_PMCR (whether PC3_C is split from PC3); the ADC1/ADC3 registers at run time (channel, sampling); the byte at ts+0x455 (SWR limit) and +0x1d0 (low battery).
+
+## Checks (here `c0c9f35` + report, fork `05ffa8fb`)
+
+- `make -C firmware check test`: all pass, meters 0 failures (on `5ff2c65`).
+- `firmware-pmr171`: rc 0, 39 warnings, none in the changed files (base count not measured here; older reports say 37); layout, EEPROM and full pin checks pass (42 pins, PB0 PC0 PF8 PF9 added). `firmware-pmr171-negtest`: pin check fails all 5 cases. `firmware-pmr171-boot`: 4 warnings, checks pass. `both`: 5 and 40 warnings.
+- `tools/pinmap/check.py`: did not run ("needs the OVI40 config and the reference ELF").
+- **panelsim fails: 2/5 scenes.** Its main build links ui_driver.c and radio_management.c with PMR171_BOARD and has no `Pmr171Meters_HandleVoltage` or `Pmr171Meters_UpdatePowerAndVSWR` (2 undefined). Caused by this change. Budget ran out before the fix.
+
 ## Next
 
-Builds running (log `~/Work/pmr171-ana-2/adc/build1.log`); then panelsim, pinmap, the final report.
+Give panelsim the two functions: find where `tools/panelsim/` lists its fork sources and stubs (`grep -rn "pmr171_" tools/panelsim/*.py | head`), and add stubs returning 0 (no reading) or the glue with an ADC stub; rerun `tools/panelsim/check.py` for 5/5. Then pinmap with its inputs, and the warning count against a base build of `origin/pmr171`.
