@@ -171,6 +171,12 @@ int Pmr171Meters_HandleVoltage(void)
     return changed;
 }
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
+#include "pmr171_txprotect_glue.h"
+/* the TX protection: the sim never keys, and shows no status text */
+uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
+int Pmr171TxProtect_KeyUp(void) { return 0; }
+void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
+const char *Pmr171TxProtect_Tick(void) { return NULL; }
 
 /* of AudioDriver_SetProcessingChain only the lines the UI reads back: the filter path
  * picked for the mode, and its descriptor */
