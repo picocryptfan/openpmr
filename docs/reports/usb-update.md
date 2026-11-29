@@ -41,4 +41,22 @@ Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static r
 - Stock to ours by stick leaves the end of the stock app (code bytes) in sectors 10-11, where our config store lives. Our store must treat that as unformatted and erase it, not read it as settings. Not checked here (the fork is out of scope).
 - The update key: a device run (owner's OK first) should confirm which key pulls PB2 low, the screens, and that a stick left in does not reflash on a normal power-on.
 
-Next: commit the tool and test, run the test, then `tools/build-uhsdr.sh firmware-pmr171` and the tool on its `.bin`.
+## Checks
+
+- `tools/test-make-update.py`: 11/11 on `bfec178` (tool unchanged since).
+- `tools/build-uhsdr.sh firmware-pmr171` on `c65af2f` (later commits docs only): rc 0, 0 errors, layout, eeprom, pins and SAI checks ok. `tools/make-update.py` on its `.bin`: 568,048 bytes padded by 16 to 568,064, sp `0x2407fff8`, reset `0x080202f9`, erases sectors 1-5. The `FW-NEW.bin` was deleted after.
+- On `72d699f`: `make -C firmware check test` exit 0, every suite passed (cat and channel manager, txpolicy, calib, rfpath, bk4819, exp4, lsb, battery); panelsim 5/5 scenes.
+
+## What a device run would confirm
+
+1. Which key pulls PB2 low at power-on, and that the update screen shows with no stick.
+2. A stick update of our `FW-NEW.bin`: progress, "Finished", restart once the stick is out.
+3. A normal power-on with the stick in boots the app and does not reflash.
+4. Our config store starting clean over the stock's leftover bytes in sectors 10-11.
+5. Going back with the stock's file: channels in sector 14 and calibration intact.
+
+## Commits
+
+`bfec178` tool and test; `c65af2f`, `72d699f` and the last commit: report; `Docs: stick update traced` commit: install guide and docs.
+
+Next: coordinator review and merge; then a device run of the list above, with the owner's OK and an SWD backup first.
