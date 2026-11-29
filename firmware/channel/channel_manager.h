@@ -26,9 +26,8 @@
  * DMR: when a 0x40 write payload is > 0x10 data bytes, the stock handler
  * (branch at 0x0806663A) zeroes rec[0x27..0x3A] and memcpys the extra payload
  * there — i.e. the DMR fields (chType, callId/talkgroup u32 BE, ownId/radio-id
- * u32, rxCc/txCc, slot, callFormat) start at rec offset 0x27, overlapping the
- * tail of `name` (so a DMR channel's on-screen name is effectively the first
- * 7 bytes). Exact sub-layout still TODO — see docs/11. */
+ * u32, rxCc/txCc, slot, callFormat) start at rec offset 0x27, where the name
+ * starts, so a DMR channel carries no name (chan-trace, medium). Exact sub-layout still TODO — see docs/11. */
 /* Stock fields (docs/stock-firmware.md § Channel record, chan-trace).  The
  * offsets in this struct count from the stock block, so the stock record's
  * own offset is this one minus 0x24 (rx_hz 0x3C is the record's 0x18).  In
@@ -37,18 +36,14 @@
  * demodulator mode; 0x45/0x46 RX/TX CAT modes; 0x48 flags, bit 7 split;
  * 0x4C DSP mode, 0x4D RIT/XIT on, 0x4E RIT, 0x50 XIT; 0x56 filter path;
  * 0x58 the TX tone (UHSDR's generator select) and 0x5C the RX tone (detector
- * select), against the names below; both index UHSDR's 55-tone table, 0 off;
+ * select); both index UHSDR's 55-tone table, 0 off;
  * 0x60 tone burst; 0x64-0x6E live settings (RF gain 0x64, FM squelch 0x66,
  * mic, compression, bass, treble 0x6B-0x6E); 0x6F band; 0x70-0x89 a copy of
  * the DMR defaults.  No stock power, step, TX-off or skip field. */
 typedef struct {
-    uint8_t  _pre[0x20];                 /* 0x00: reserved                   */
-    char     name[CHAN_NAME_LEN];        /* 0x20: ASCII, NUL padded (FM).     */
-                                         /*   DMR overlays rx[0x27..0x3A]:    */
-                                         /*   chType, callId u32 BE (TG),     */
-                                         /*   ownId u32, rxCc/txCc, slot,     */
-                                         /*   callFormat — see docs/11.       */
-    uint8_t  _pad0[0x3C - 0x2C];
+    uint8_t  _pre[0x27];                 /* 0x00: reserved; 0x24 number, 0x26 DMR flag */
+    char     name[CHAN_NAME_LEN];        /* 0x27 (the stock record's 0x03): ASCII, NUL padded */
+    uint8_t  _pad0[0x3C - 0x33];
     uint32_t rx_hz;                      /* 0x3C                              */
     uint32_t tx_hz;                      /* 0x40                              */
     uint8_t  _pad1[0x45 - 0x44];
@@ -57,8 +52,8 @@ typedef struct {
     uint8_t  _pad2[0x48 - 0x47];
     uint32_t flags;                      /* 0x48: bit7 = split; bit0..? dirty */
     uint8_t  _pad3[0x58 - 0x4C];
-    uint32_t rx_ctcss;                   /* 0x58: CTCSS table index           */
-    uint32_t tx_ctcss;                   /* 0x5C                              */
+    uint32_t tx_ctcss;                   /* 0x58: TX tone, UHSDR's 55-tone index, 0 off */
+    uint32_t rx_ctcss;                   /* 0x5C: RX tone, the same table               */
     uint8_t  _pad4[0x6F - 0x60];
     uint8_t  band;                       /* 0x6F: derived from rx_hz          */
     uint8_t  _pad5[CHAN_RECORD_SIZE - 0x70];

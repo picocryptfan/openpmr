@@ -4,6 +4,7 @@
 #include "cat_proto.h"
 #include <stdio.h>
 #include <string.h>
+#include <stddef.h>
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -26,14 +27,31 @@ static struct oproto_msg mem_set(uint16_t i, uint8_t fl, uint32_t rx, uint32_t t
 
 static void t_tables(void)
 {
-    CHECK(memmap_tone_dhz(0) == 0 && memmap_tone_dhz(1) == 670 && memmap_tone_dhz(9) == 885 && memmap_tone_dhz(50) == 2541);
-    CHECK(memmap_tone_dhz(51) == 0 && memmap_tone_index(0) == 0 && memmap_tone_index(1000) == 13 && memmap_tone_index(1001) == -1);
+    CHECK(memmap_tone_dhz(0) == 0 && memmap_tone_dhz(1) == 670 && memmap_tone_dhz(9) == 885 && memmap_tone_dhz(55) == 2541);
+    /* chan-trace: the stock indexes UHSDR's 55 tones, not the 50 standard ones */
+    CHECK(MEMMAP_TONES == 55 && memmap_tone_dhz(24) == 1462 && memmap_tone_dhz(25) == 1500 && memmap_tone_dhz(26) == 1514);
+    CHECK(memmap_tone_dhz(45) == 2138 && memmap_tone_dhz(47) == 2213 && memmap_tone_dhz(51) == 2371 && memmap_tone_dhz(53) == 2455);
+    CHECK(memmap_tone_dhz(56) == 0 && memmap_tone_index(0) == 0 && memmap_tone_index(1000) == 13 && memmap_tone_index(1001) == -1);
     for (uint8_t i = 1; i <= MEMMAP_TONES; i++) CHECK(memmap_tone_index(memmap_tone_dhz(i)) == i);
     for (uint8_t m = 0; m <= 7; m++) {
         uint8_t back = memmap_mode_to_op(memmap_mode_from_op(m));
         CHECK(back == m || (m == 6 && back == 7));     /* one stock digital mode */
     }
     CHECK(memmap_mode_to_op(CAT_M_WFM) == 5 && memmap_mode_to_op(CAT_M_DMR) == 5 && memmap_mode_to_op(CAT_M_PKT) == 5);
+}
+
+/* chan-trace: the name at block 0x27 (record 0x03), TX tone 0x58, RX tone 0x5C; CAT 0x40/0x41 unchanged */
+static void t_layout(void)
+{
+    CHECK(offsetof(chan_record_t, name) == 0x27 && offsetof(chan_record_t, tx_ctcss) == 0x58 && offsetof(chan_record_t, rx_ctcss) == 0x5C);
+    chan_init(&BE);
+    uint8_t w[32] = { 0, 9, CAT_M_NFM, CAT_M_NFM, 0x08, 0xBB, 0xB7, 0xC0, 0x08, 0xBB, 0xB7, 0xC0, 3, 7, 'T', 'o', 'n', 'e', 's' };
+    CHECK(chan_write_wire(9, w) == 0);
+    const uint8_t *b = (const uint8_t *)chan_get(9);
+    CHECK(b[0x5C] == 3 && b[0x58] == 7 && !memcmp(b + 0x27, "Tones", 5));
+    uint8_t out[24];
+    CHECK(chan_read_wire(9, out) == 0 && out[10] == 3 && out[11] == 7 && !memcmp(out + 12, "Tones", 5));
+    memset(&ROM[9], 0, sizeof ROM[9]); stores = 0;
 }
 
 static void t_both_ways(void)
@@ -106,7 +124,7 @@ static void t_refused(void)
 
 int main(void)
 {
-    t_tables(); t_both_ways(); t_refused();
+    t_tables(); t_layout(); t_both_ways(); t_refused();
     printf("memmap: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }
