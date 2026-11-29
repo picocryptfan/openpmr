@@ -30,7 +30,16 @@ Items 2 (VOX), 4 (the scan's power, `ts+0x128`), 5 (dimming tick, GPS_TRANS) are
 
 ## Commits and checks
 
-Report at the first commit; filled in below as the job goes.
+- `25815e5` report; `9d655db` `docs/stock-firmware.md` § 3 cells (HAM_AERA, OUT-BAND-EN, TX-EN; item 6 in part).
+- Checks on `9d655db` (docs only): `make -C firmware check test` exit 0, every suite 0 failures; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. Budget: 40 calls; items 2, 4 and 5 not reached.
+
+## Fork's change list (for the region-lock job)
+
+1. Region lists keyed by region as above (bands 0-16 per region, edges in kHz), the out-of-range bit set on retune when the frequency is in no band of the picked list; the Region Lock setting (off by default) decides whether that bit refuses TX. 2. A 30 m TX block flag with its own text, off by default. 3. Refusal texts by cause: high or low voltage, high temperature, out of band, VSWR high. 4. TX Lock's first-enable date (RTC) in the user block, a reset item, and two date rows in System Info.
+
+## What a device run would confirm
+
+1. With TX-EN on, keying outside the picked region's bands shows OUT-BAND and stays in receive (dummy load, owner's OK). 2. ALL versus ITU_R2 at 5.4 MHz and 145 MHz. 3. The System Info date rows after enabling TX-EN with the stamp reset (made-up RTC date).
 
 ## Next
 
