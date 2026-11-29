@@ -1,8 +1,6 @@
 # tune-limits: the whole receive range on the dial, TX still bounded
 
-Running record. Brief `docs/briefs/tune-limits.md`.
-
-## Commits
+Brief `docs/briefs/tune-limits.md`. ## Commits
 
 - Here: `ba19493` module and tests, `6748042` any-A lookup, Si5351 test and panelsim link, `b00a0b0` panelsim known-warning line, docs below.
 - Fork (`tune-limits`): `06917259` limits from the table, dial clamp, encoder, general coverage.
