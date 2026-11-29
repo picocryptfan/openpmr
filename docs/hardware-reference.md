@@ -38,6 +38,15 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
   RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
   SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
+- **Calibration read (ours, `firmware/eepromcal/`):** once, at boot, while our setting
+  "calibration imported" (id 435) is unset. It reads the chip at 7-bit 0x54 on the PH7/PH8
+  soft bus from address 0, 0x49A bytes in 32-byte write-then-read chunks with a two-byte
+  address, the way every chip type the stock accepts is addressed. It takes the image only
+  when byte 0 is a type the stock runs from (13, or 15-19) and byte 1 reads 0x00 (in use).
+  73 calibration ids go into our flash store, each only inside the stock's range; the rest
+  keep UHSDR's defaults. The stock's power ids keep UHSDR's band meanings: its band list
+  starts at 160 m, and its descriptors point each id at the matching slot
+  (`docs/reports/eeprom-import.md`). Nothing writes the chip.
 - **Confirmed NOT fitted on this unit:** touchscreen (an `XPT2046` driver exists in the
   stock firmware's code but the physical controller isn't populated on this board);
   cellular modem (a Quectel AT-command driver exists in code, not fitted here).
