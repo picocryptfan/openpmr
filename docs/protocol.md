@@ -75,7 +75,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | USB full speed | 12 Mbit/s bulk, at most 1.2 MB/s (19 packets of 64 bytes a millisecond), beside UAC1 audio | control and streams; audio is the USB sound card | 512 points at 30 a second: 16 KB/s |
 | LAN | 10 or 100 Mbit/s; the MCU's LwIP is the real limit | everything, audio included | audio 96 KB/s each way plus 16 KB/s of spectrum, under 250 KB/s with WebSocket headers |
 
-- The radio never waits on a link. Replies (HELLO_ACK, STATE, ACCESS, PTT_STATE, ERROR and the rest) go first and are never dropped. A stream frame goes out only when the whole frame fits in the link's free send space (the CDC transmit buffer, the UART's transmit ring, LwIP's send buffer); otherwise it is skipped, never cut or queued behind others, so the newest frame wins and a slow or stalled client costs the radio nothing. On USB, a program that stops reading fills the buffer and its streams stop until it reads again.
+- The radio never waits on a link. Replies (HELLO_ACK, STATE, ACCESS, PTT_STATE, ERROR and the rest) go first and are dropped only while the host isn't reading: on USB a full CDC buffer skips every send, PTT_STATE included, so a client that stops reading can miss that the radio unkeyed, never that it keyed. A stream frame goes out only when the whole frame fits in the link's free send space (the CDC transmit buffer, the UART's transmit ring, LwIP's send buffer); otherwise it is skipped, never cut or queued behind others, so the newest frame wins and a slow or stalled client costs the radio nothing. On USB, a program that stops reading fills the buffer and its streams stop until it reads again.
 - A client that sees gaps in frame numbers asks for a lower rate or fewer points. It sends requests one at a time, waiting for each reply (or 1 s), and on Bluetooth keeps them under 2 000 B/s.
 
 ## 6. TX safety (no setting removes any of it)
@@ -88,6 +88,13 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
    - From the first HELLO on the USB port until DTR falls (the port closes), RTS keys nothing: our apps key only with PTT frames.
    - RTS or DTR falling unkeys at once, as now, and an RTS key-up goes through the same TX check, as now.
    - A host test of this line-state rule ships with the glue.
+6. Who holds control and PTT (`firmware/opctl`, host-tested):
+   - A HELLO starts a session listen-only: access, a key-up and the prompt never carry over from the last one. So does a close and reopen of the USB port, counted from the DTR changes as they arrive, even when both come between two passes of the main loop.
+   - The prompt takes only a short press that began at least 300 ms after it was drawn; a long press, or one begun earlier, answers nothing. For 10 s after a refusal or the 60 s timeout, a CONTROL gets ACCESS listen-only, reason 2, at once, with no prompt.
+   - The operator takes control back on the radio: the radio's PTT while a link holds TX, or LEFT at any time a link has control. The radio unkeys, sends ACCESS listen-only, reason 6 (and PTT_STATE off, reason 6, when keyed) and says so on the screen. Control comes back only through a new CONTROL and a new accept.
+   - After a PTT_STATE off the client didn't ask for (reasons 1, 3 and 6 pushed by the radio), a PTT on gets PTT_STATE off with that reason and keys nothing until the client sends PTT off. A hung page's repeats can't key again.
+   - The pre-check before a key-up asks the TX check about the TX frequency, the split VFO's in split. Another source keying, or a key-up of its own still pending, gets reason 4.
+7. The frequency while keyed: STATE_SET with an RX or TX frequency while TX is on or asked for gets ERROR 7 (busy) and changes nothing. Whatever else moves the frequency in TX (the encoder, the stock CAT), the TX check is asked again, and a refusal leaves the frequency where it was and unkeys (PTT_STATE reason 1 with the check's reason).
 
 ## 7. Versioning
 - Major 1, minor 0. A minor version only adds: new types, new capability bits, new fields at the end of a payload. A receiver reads the fields it knows and ignores the rest; a client ignores types it doesn't know, the radio answers them with ERROR 1. So an older client and a newer radio talk at the client's level with nothing special, and a newer client reads the radio's minor and capability bits before it uses anything newer. A payload that ends in `rest` can't gain fields: a new type replaces it.
