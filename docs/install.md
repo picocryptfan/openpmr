@@ -27,7 +27,8 @@ If you turn the radio on with the stick in and the key not held, it starts the i
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
 | Our settings (flash sectors 10-11) | start from defaults: our first boot erases whatever is there, stock code included | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
-| Stock channels, APRS, DMR, network settings (sector 14) | kept, not used yet | kept: a stock file stays below sector 14 |
+| Our channels (flash sectors 12-13) | the stock's channels copied in from sector 14 at the first boot, once | kept: a stock file stays below sector 12; the stock doesn't read them |
+| Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
 
 The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
