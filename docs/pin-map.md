@@ -56,7 +56,7 @@ The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, 
 |---|---|
 | PC13 | power hold: set high at start-up, cleared by the power-off routine, as the stock does |
 | PI1, PI2, PI3, PD7, PI8, PD2 | display: SPI2, select, data/command, backlight |
-| PB13, PG3, PD6, PG7 | the other SPI2 selects, held high, never written low |
+| PB13, PG3, PD6, PG7 | the other SPI2 selects, held high; only the BK4819 driver lowers PB13, around its writes (full image) |
 | PB9, PB12 | green and red LEDs |
 | PA11, PA12, PB14, PB15 | USB OTG_FS and OTG_HS (internal full-speed PHY) |
 | PA6 | ADC1 battery voltage, analog |
@@ -104,7 +104,7 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PB10 | out-pp up | 0802f704 | 0806b7a2 0806b7c6 | chip select (active low) of the receive LO on SPI4, 24-bit words (board-chips, spi4-pll; driven by our firmware) | cleared before and set after each 3-byte SPI4 transmit | two | differs (OVI40: I2C2_SCL_PIN) |
 | PB11 | af-pp AF11 | 0806581c | - | Ethernet RMII TX_EN | AF11 with the other RMII pins, one setup function | one | differs (OVI40: I2C2_SDA_PIN) |
 | PB12 | out-pp down; out-pp up | 0802f6e4 0806cb8e | 0806cfa4 0806cfae | red LED, lit on TX; OVI40 RED_LED | OVI40 RED_LED; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
-| PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first | two | differs (OVI40: LCD_SCK) |
+| PB13 | out-pp down | 0802f6e4 | 0805f242 0805f29c 0805f2aa | chip select (active low) of the BK4819 transceiver on SPI2 (board-chips) | cleared and set around each 24-bit register write; the other SPI2 selects are set first. Ours: low only in `Pmr171Bk_Send`, which sends nothing while SPI2 is busy or the display (PD7) is selected (bk4819) | two | differs (OVI40: LCD_SCK) |
 | PB14 | af-pp AF12 | 08030c12 | - | USB OTG_HS D- (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PB15 | af-pp AF12 | 08030c12 | - | USB OTG_HS D+ (internal FS PHY) | clock USB1OTGHS; OVI40 main | two | same |
 | PC0 | analog | 0802f3da | - | ADC input | ADC/DAC clock | one | differs |

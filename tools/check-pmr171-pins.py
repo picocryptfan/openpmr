@@ -55,6 +55,8 @@ SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
 # neither key nor switch anything (the coordinator, 29 Nov 2026)
 ENC_A = "PD4"
 ENC_SETUP = {"Pmr171Keys_EncoderInit"}
+# A *_SEL pin its own driver lowers around each transfer: written low only there.
+SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}}
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
 ENC_CFG = "in-irq-both up"
 FULL_NO_CLOCKS = {"DAC12"}
@@ -117,7 +119,11 @@ def check(elf, allow, full=False):
             if p["set"] or p["reset"]:
                 bad.append("%s (SAI2) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
         elif name in allow and allow[name].endswith("_SEL") and p["reset"]:
-            bad.append("%s (%s, held high) written low at %s" % (name, allow[name], " ".join(p["reset"][:4])))
+            own = SEL_LOW_FUNCS.get(allow[name], set())
+            out = [s for s in p["reset"] if fn(s) not in own]
+            if out:
+                bad.append("%s (%s, held high) written low at %s%s" % (name, allow[name], " ".join(out[:4]),
+                           ", outside %s" % ", ".join(sorted(own)) if own else ""))
         elif name not in allow:
             touched = [k for k in ("cfg", "set", "reset") if p[k]]
             if touched:

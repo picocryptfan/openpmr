@@ -95,7 +95,9 @@ case $what in
                        echo "pins check FAIL: it passes the image with the touch start-up"; rc=1
                      elif ! grep -q 'FAIL: PD4 ' "$OUT/pins-negtest.txt"; then
                        echo "pins check FAIL: it misses PD4 set up as an output"; rc=1
-                     else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4, $(grep -c 'FAIL: PD4 ' "$OUT/pins-negtest.txt") on PD4"; fi
+                     elif ! grep -q 'FAIL: PB13 ' "$OUT/pins-negtest.txt"; then
+                       echo "pins check FAIL: it misses PB13 written low outside the BK4819 driver"; rc=1
+                     else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4, $(grep -c 'FAIL: PD4 ' "$OUT/pins-negtest.txt") on PD4, $(grep -c 'FAIL: PB13 ' "$OUT/pins-negtest.txt") on PB13"; fi
                    fi ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
