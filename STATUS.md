@@ -93,7 +93,7 @@ None. Lives only in this session: the `spi4-pll` agent.
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. No reading since; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
 
-- 29 Nov 2026 14:41-14:48 UTC, encoder (Opus high): 30 requests, 1.3M cache reads, 0.37M out, 73k price-weighted, ended at  context (`usage.py`).
+- 29 Nov 2026 14:41-14:48 UTC, encoder (Opus high): 30 requests, 1.3M cache reads, 32k out, 0.37M price-weighted, ended at 73k context (`usage.py`).
 - 29 Nov 2026 14:18-14:34 UTC, keys second agent (Opus high): 60 requests, 4.6M cache reads, 70k out, 0.99M price-weighted, ended at 141k context (`usage.py`).
 - 28 Nov 2026 05:21-05:26 UTC, keys (Opus high), stopped by the pause: agent-a0b7d36e9767cdf9 req    15  read     0.3M  w5m  0.03M  w1h  0.00M  in      0k  out      7k  EQ   0.11M  now   31k  claude-opus-5-5 (`usage.py`).
 - 28 Nov 2026 05:00-05:17 UTC, audio-sai (Opus high): 64 requests, 5.8M cache reads, 86k out, 1.20M price-weighted, ended at 165k context (`usage.py`).
