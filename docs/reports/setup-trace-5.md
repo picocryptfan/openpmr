@@ -18,10 +18,10 @@ Brief `docs/briefs/setup-trace-5.md`; docs only, static reading of the SWD backu
 - Keep the trip on the untrimmed SWR, as tx-cal-import does: our firmware does not drive the tuner, so the stock's state is always 0 there. When ours drives the tuner, apply the band's trim only while the tuner is switched in with a stored match, in TX. tx-cal-import's meter applies the trim in every state: it differs from the stock (the coordinator's call, not changed here).
 
 ## Docs changed
-- `docs/stock-firmware.md` tuner bullet: the state byte, the tune and recall rules, the trim gate. `docs/reports/setup-trace.md` row 45 (if present: see the commit).
+- `docs/stock-firmware.md` tuner bullet: the state byte, the tune and recall rules, the trim gate. `docs/reports/setup-trace.md` row 45: the trim applies only with the tuner switched in and matched, in TX.
 
 ## Commits and checks
-- Filled in below.
+- Docs commit `c2cade9` (after merge of master). `make -s -C firmware check test` on `c2cade9`: exit 0, oproto 0 failed; si5351 and flash store skipped (no `uhsdr/`). 15 of 16 calls. No device, build or fork.
 
 ## Next
 - The AIR list: read the 18-word layout at `0x24000430` and the reset handler's data copy; then item 4's addresses.
