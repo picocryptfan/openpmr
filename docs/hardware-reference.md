@@ -382,6 +382,20 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - Our firmware: `firmware/spipll/` builds the words; the fork tunes on each receive
   frequency change, never in transmit, at gain setting 102.
 
+## Receive tuning limits (tune-limits, static reading)
+
+- The stock keeps the dial between 100 kHz and 2 GHz, both ends included: one
+  unsigned clamp routine, called with those two bounds from every site that loads
+  the 2 GHz value. No model setting is read beside those calls. This matches the
+  manual's receive coverage.
+- The receive LO plan runs to 2400 MHz and the receive filter tables start at 0 Hz,
+  so both cover that range. 2 GHz also keeps every dial value below 2^31.
+- Our firmware: `firmware/rfpath/rfp_tune` holds the limits as a table keyed by the
+  model identity (0-7) and board variant A; every row is 100 kHz-2 GHz for now, and
+  an unset or unknown model gets the range every row covers. The fork reports them
+  as the oscillator's limits, clamps the dial to them and stops the tuning knob at
+  them. Transmit is bounded separately, by the TX policy's hardware table.
+
 ## Firmware base
 
 Fork of [UHSDR](https://github.com/df8oe/UHSDR) ("Universal Ham SDR"), upstream version
