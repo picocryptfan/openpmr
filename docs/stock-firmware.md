@@ -104,10 +104,10 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | A-CALL › KEY1-KEY4 | auto-call texts (CW and RTTY; RTTY also 5) | text | | none |
 | A-CALL › COUNT | repeats | number | | none |
 | A-CALL › DELAY | seconds between calls | seconds | | none |
-| HFSS › Frequency Hopping | enable hopping (needs GPS sync); each hop tunes the next stored channel in order (image) | on / off | | none |
-| HFSS › Hop Count | hops per second, also how many channels the hop cycles through (image, medium) | fixed 10 (manual); 0-1000 on screen, used as 1-1000 (image) | 10 | none |
-| HFSS › Encryption, Secret Key | not supported (manual); stored by the screen, no reader found (image) | on / off; number | | none |
-| HFSS › OWN ID, Target ID | in the image's screen, not the manual; no reader found | 1-255 | | none |
+| HFSS › Frequency Hopping | enable hopping (needs GPS sync); each hop tunes the next stored channel in order; a hardware timer steps the hops, and each rising edge on PB5 (the GPS pulse, a guess) restarts the pattern at the first channel, so the radios align once a second (image, `docs/reports/dmr-trace.md`) | on / off | | none |
+| HFSS › Hop Count | hops per second, also how many channels the hop cycles through; the timer is set for that rate at every count from 1 to 1000, with a finer tick above 15 (image, high) | fixed 10 (manual); 0-1000 on screen, used as 1-1000 (image) | 10 | none |
+| HFSS › Encryption, Secret Key | not supported (manual); stored and shown only: nothing in the hop step, the DMR stack, CAT or the audio path reads them (image, medium-low) | on / off; number | | none |
+| HFSS › OWN ID, Target ID | in the image's screen, not the manual; stored and shown only, no reader outside the edit code (image, medium-low) | 1-255 | | none |
 | VSWR scan › BAND, Marker, START | sweep SWR over a band | band list | | none |
 | DMR › Call type | single, group, all | | | none |
 | DMR › SLOT | time slot | 0 dual, 1, 2 | | none |
@@ -118,7 +118,9 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | DMR › RXGAIN | receive IF gain | number | 3 advised | none |
 | DMR › SQL | squelch, fixed | | | none |
 | DMR › ENCRY, SEED | not supported | | | none |
-| DMR (image) | the app starts only if the module is found at boot (input PI9 high), else "DMR NOT Detected!"; the DMR and dPMR stack has a command set of its own; its bus is not found | | | none |
+| DMR (image) | the app starts only if the module is found at boot (input PI9 high), else "DMR NOT Detected!"; the DMR and dPMR stack is a third-party DMR module SDK in the form of an AT-style command server: it answers on USART1, its input buffer is never filled, it drives only a few GPIO lines (PB9, PB12, PG6, PG7, PC7, PG10) and the radio's own settings, and no DMR baseband chip is driven on any bus (image, medium) | | | none |
+| RADIO (image) | broadcast FM receive: a frequency in MHz (93.8 shown by default) and its own volume bar; no broadcast FM chip, presets, stereo or RDS found; what tunes it is not traced | | | none |
+| MESSAGE (image) | an icon and a name in the app list only; what it opens is not traced | | | none |
 | Network (V3.7.7) | IP, gateway, auto-detect, connect status | see section 5 | DHCP | none |
 
 Not in the manual but in the strings: see Gaps and the report.
