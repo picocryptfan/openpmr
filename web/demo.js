@@ -1,0 +1,186 @@
+/* A demo radio in the page: it answers the open protocol as docs/protocol.md says, with made-up
+ * signals, so the web app runs with no radio. Every number here is invented for the demo. */
+(function (root) {
+  'use strict';
+  const O = root.Oproto || require('./oproto.js');
+  const T = O.T, Err = O.Err;
+
+  // Made up for the demo: the ranges the demo's "PA and filters" cover. TX outside them is refused.
+  const DEMO_TX_RANGES = [[1800000, 54000000], [144000000, 148000000], [420000000, 450000000]];
+  const SPAN_HZ = 48000, FLOOR_X10 = -1400, STEP_X10 = 5;
+
+  function rng(seed) { // small deterministic generator, so tests see the same noise
+    let s = seed >>> 0 || 1;
+    return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  }
+
+  class DemoRadio {
+    constructor(opts) {
+      opts = opts || {};
+      this.model = opts.model || 0;
+      this.variant = opts.variant || 0;
+      this.link = opts.link === undefined ? O.Link.USB : opts.link;
+      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM;
+      this.state = { rx_hz: 14074000, tx_hz: 14074000, mode: 7, flags: 0x20, filter_hz: 3000, power_dw: 50 };
+      this.out = null;
+      this.random = rng(opts.seed || 171);
+      this.onAsk = null; // the page shows the demo's "operator" prompt
+      this.reset();
+    }
+    reset() {
+      this.dec = new O.Decoder();
+      this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
+      this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
+      this.state.flags &= ~1;
+    }
+    connect(send) { this.reset(); this.out = send; }
+    disconnect() { this.unkey(null); this.reset(); this.out = null; } // the link dropped: unkey at once
+
+    reply(type, seq, fields) { if (this.out) this.out(O.encode(type, seq, fields)); }
+    push(type, fields) { this.pushSeq = (this.pushSeq + 1) & 0xFF; this.reply(type, this.pushSeq, fields); }
+    error(code, type, seq, detail) { this.reply(T.ERROR, seq, { code, about_type: type, about_seq: seq, detail: detail || 0 }); }
+
+    receive(bytes, now) { for (const fr of this.dec.feed(bytes, now)) this.handle(fr, now); }
+
+    handle(fr, now) {
+      const { type, seq } = fr;
+      if (type === T.ERROR) return; // nobody answers an ERROR with an ERROR
+      if (O.RADIO_TYPES.has(type)) return this.error(Err.WRONG_SIDE, type, seq);
+      if (!this.hello && type !== T.HELLO && type !== T.PING && type !== T.BYE) return this.error(Err.HELLO_FIRST, type, seq);
+      let f;
+      try { f = O.decodePayload(type, fr.payload); } catch (e) { return this.error(e.code || Err.BAD_LENGTH, type, seq); }
+      if (O.needsControl(type, f) && this.access !== O.Access.CONTROL) {
+        if (type === T.PTT) return this.reply(T.PTT_STATE, seq, { on: 0, reason: 2, txcheck: 0 });
+        return this.error(Err.LISTEN_ONLY, type, seq);
+      }
+      switch (type) {
+        case T.HELLO: {
+          const ack = { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX,
+            model: this.model, variant: this.variant, caps: this.caps, access: O.Access.LISTEN };
+          this.reply(T.HELLO_ACK, seq, ack);
+          if (f.major !== O.VERSION.major) { this.hello = false; return this.error(Err.VERSION, type, seq); }
+          this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
+          return;
+        }
+        case T.BYE: this.unkey(null); this.reset(); return;
+        case T.PING: return this.reply(T.PONG, seq, { token: f.token });
+        case T.CONTROL:
+          if (f.want) {
+            if (this.access === O.Access.CONTROL) return this.reply(T.ACCESS, seq, { access: 2, reason: 0 });
+            this.access = O.Access.WAITING;
+            this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
+            if (this.onAsk) this.onAsk(this.clientName);
+          } else {
+            this.unkey(5);
+            this.access = O.Access.LISTEN;
+            this.reply(T.ACCESS, seq, { access: 0, reason: 5 });
+          }
+          return;
+        case T.STATE_GET: return this.reply(T.STATE, seq, this.state);
+        case T.STATE_SET: {
+          const s = this.state, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+          if (f.rx_hz !== undefined) s.rx_hz = clamp(f.rx_hz, 100000, 470000000);
+          if (f.tx_hz !== undefined) s.tx_hz = clamp(f.tx_hz, 100000, 470000000);
+          else if (f.rx_hz !== undefined && !(s.flags & 2)) s.tx_hz = s.rx_hz;
+          if (f.mode !== undefined) s.mode = f.mode;
+          if (f.filter_hz !== undefined) s.filter_hz = clamp(f.filter_hz, 50, 12500);
+          if (f.power_dw !== undefined) s.power_dw = clamp(f.power_dw, 1, 200);
+          return this.reply(T.STATE, seq, s);
+        }
+        case T.SUBSCRIBE: {
+          let [rate, points] = O.streamClamp(this.link, f.stream, f.rate, f.points);
+          if (f.stream > O.Stream.SPECTRUM) rate = 0; // the demo has no decoder text and no audio
+          this.streams[f.stream] = { rate, points, next: now, sent: null };
+          return this.reply(T.SUBSCRIBED, seq, { stream: f.stream, rate, points });
+        }
+        case T.PTT:
+          if (!f.on) { this.unkey(null); return this.reply(T.PTT_STATE, seq, { on: 0, reason: 0, txcheck: 0 }); }
+          this.lastPtt = now;
+          if (this.keyed) return; // a repeat: no answer
+          if (!DEMO_TX_RANGES.some(([lo, hi]) => this.state.tx_hz >= lo && this.state.tx_hz <= hi)) {
+            return this.reply(T.PTT_STATE, seq, { on: 0, reason: 1, txcheck: 1 });
+          }
+          this.keyed = true; this.state.flags |= 1;
+          return this.reply(T.PTT_STATE, seq, { on: 1, reason: 0, txcheck: 0 });
+        default: return this.error(Err.UNKNOWN_TYPE, type, seq); // memories, log, text, audio: not in the demo
+      }
+    }
+
+    unkey(reason) {
+      if (!this.keyed) return;
+      this.keyed = false; this.state.flags &= ~1;
+      if (reason !== null) this.push(T.PTT_STATE, { on: 0, reason, txcheck: 0 });
+    }
+
+    // What the demo's operator does on the radio's screen.
+    operatorAccept() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.CONTROL; this.push(T.ACCESS, { access: 2, reason: 1 }); }
+    operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
+    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
+
+    tick(now) {
+      if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
+      for (const id of Object.keys(this.streams)) {
+        const st = this.streams[id];
+        if (!st.rate || now < st.next) continue;
+        st.next = Math.max(st.next + 1000 / st.rate, now - 1000 / st.rate);
+        if (+id === O.Stream.SPECTRUM) this.push(T.SPECTRUM, this.spectrum(now, st.points));
+        else if (+id === O.Stream.METERS) this.push(T.METERS, this.meters(now));
+        else if (+id === O.Stream.STATE) {
+          const key = JSON.stringify(this.state);
+          if (key !== st.sent) { st.sent = key; this.push(T.STATE, this.state); }
+        }
+      }
+    }
+
+    // 512 points across 48 kHz, a few made-up signals every 25 kHz, reduced as the radio does.
+    level(hz, now) {
+      const r = this.random;
+      let v = 36 + r() * 10;
+      const off = ((hz % 25000) + 25000) % 25000, slot = Math.floor(now / 15000);
+      if (Math.abs(off - 3200) < 60) v = Math.max(v, 118 + r() * 3);                           // a CW carrier
+      if (Math.abs(off - 16500) < 1300) v = Math.max(v, 70 + 18 * Math.cos((off - 16500) / 1300 * 1.5) + r() * 8); // a voice signal
+      for (let k = 0; k < 5; k++) {                                                            // FT8-like tones, new each 15 s
+        const at = 8100 + ((k * 487 + slot * 311) % 2400);
+        if (Math.abs(off - at) < 30) v = Math.max(v, 80 + ((k * 7 + slot) % 4) * 6 + r() * 4);
+      }
+      return Math.min(255, Math.round(v));
+    }
+    spectrum(now, points) {
+      const src = new Uint8Array(O.SRC_POINTS), lo = this.state.rx_hz - SPAN_HZ / 2;
+      for (let i = 0; i < O.SRC_POINTS; i++) src[i] = this.level(lo + (i + 0.5) * SPAN_HZ / O.SRC_POINTS, now);
+      const f = { frame: this.frameNo, centre_hz: this.state.rx_hz, span_hz: SPAN_HZ, floor_dbm_x10: FLOOR_X10,
+        step_x10: STEP_X10, points: O.reducePoints(src, points) };
+      this.frameNo = (this.frameNo + 1) & 0xFFFF;
+      this.lastCentre = src[O.SRC_POINTS / 2];
+      return f;
+    }
+    meters(now) {
+      const sig = this.lastCentre || this.level(this.state.rx_hz, now);
+      return { signal_dbm_x10: FLOOR_X10 + sig * STEP_X10, fwd_dw: this.keyed ? this.state.power_dw : 0,
+        swr_x100: this.keyed ? 130 : 0, battery_mv: 12100 - Math.round(this.random() * 40),
+        pa_temp_x10: this.keyed ? 340 : 285 };
+    }
+  }
+
+  // The demo behind the same interface as SerialTransport. Replies arrive a moment later, as on a link.
+  class DemoTransport {
+    constructor(opts) {
+      opts = opts || {};
+      this.radio = opts.radio || new DemoRadio();
+      this.now = opts.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+      this.auto = opts.auto !== false;
+      this.label = 'demo radio';
+    }
+    async open() {
+      this.radio.connect(b => queueMicrotask(() => { if (this.onData) this.onData(b); }));
+      if (this.auto) this.timer = setInterval(() => this.radio.tick(this.now()), 10);
+    }
+    write(bytes) { this.radio.receive(bytes, this.now()); }
+    async close() { clearInterval(this.timer); this.radio.disconnect(); }
+    pull() { clearInterval(this.timer); this.radio.disconnect(); if (this.onClose) this.onClose('lost'); } // a pulled cable
+  }
+
+  const api = { DemoRadio, DemoTransport, DEMO_TX_RANGES };
+  root.OprotoDemo = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
