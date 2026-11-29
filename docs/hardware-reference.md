@@ -138,6 +138,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     shows VID 0x5680, PID 0x5740 and its own strings; the layout and formats are UHSDR's.
     The baud rate set by the PC is stored and ignored. Our firmware takes the ids and strings
     from `firmware/usbid/`, by model (`docs/reports/usb-trace.md`, `docs/reports/usb-glue.md`).
+    In our firmware the CDC port carries both protocols, the stock CAT (A5 A5) and the open
+    protocol (C3 5A, `docs/protocol.md`), sorted per packet (`docs/reports/oproto-usb.md`).
   - USB-A host: OTG_HS on its internal full-speed PHY, PB14/PB15 (AF12).
 - **Power:** battery only. A separate 5.5×2.5 mm DC barrel jack (16.8 V, 3 A, original
   charger only) recharges the battery — neither it nor USB powers the radio directly
