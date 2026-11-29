@@ -39,7 +39,7 @@ Every `openocd` session also turns off its GDB, Tcl and telnet ports, and the ru
 
 ## Rows
 
-Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sleep`, `dump_image` and `shutdown`.
+Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sleep`, `dump_image` and `shutdown`, and each command must match its plain form whole, so no `;`, `[` or line break can carry a second command. Rows that need the radio in a state print `set:` and what to set before anything else.
 
 | Row | Reads or writes | Checks |
 |---|---|---|
@@ -48,6 +48,10 @@ Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sl
 | `stock-ram` | expander output cache `0x24000B20` (8 words), SPI4 table `0x24000CA4` (8 entries of 24 bytes), SPI2 `CR1`, `CR2`, `CFG1`, `CFG2` (`0x40003800`), the bytes `0x2405D3A0 + 0x5CF`, `+0x5A2`, `+0x5BD`, `0x2405E1EC`, `0x24016F8C` | `CFG1` decoded: clock divider and word size |
 | `eeprom-cache` | the stock's config store byte `0x2405D3A0 + 0x24E` (before and after) and its RAM copy of the serial EEPROM, `0x49A` bytes at `0x2405D994`, read twice | the store byte must read `0xAA` both times (the stock runs from the copy) and the two reads must match; else nothing is saved (exit 2 for the store byte, 3 for a change). Saves the copy as `<UTC time>-eeprom-cache.bin` next to its record (mode 600) and prints only its size, its SHA-256 and the store byte, never the values |
 | `heartbeat` | our boot-test words at `0x20000000` (10 words), read twice a second apart | magic `0x31373150`, stage (1 to 6, or failed at stage n), loop counter moving, fault record (`0xFA17FA17` with stacked PC, LR, `CFSR`, `HFSR`, `BFAR`). Exit 0 only for stage 6, counter moving, no fault |
+| `tune --label F` | per receive state: expander output cache `0x24000B20` (8 words), the SPI4 PLL object `0x2405D208` (9 words), SPI4 `CR1`-`CFG2` (`0x40013400`), settings words `0x2405D3A0 + 0x4C` (TX IF), `+0x1F8`, settings bytes `+0x1D` (gain), `+0x1F` (A/B), `+0xB3`, `+0x1E6`, `+0x5CF`, `+0x5A2`, `+0x5BD`, flags `0x2405E1EC`, `0x2405E1ED`, `0x24016F8C`, `0x2400DD04 + 0, 8, 0x14`, the A/B saved copy `0x30000FDD`. The label names the frequency and state (`7-1`, `145-fm`, `1296-b`) | expanders 3 and 4 decoded (relay number and strobe; pins 15, 7, 8 and 9-12), taking the half of each 4-byte object that isn't its address byte (a guess at the layout); SPI4 `CFG1`; no pass or fail |
+| `keys --label KEY` | the stock's key map word `0x2405D988`, `EXTI_CPUPR1`, `IDR` of GPIOB, C, D, E, G, H, I, the expander cache; all twice, 0.5 s apart. The label is the key held (`none` for nothing) | the key map's bits, named where known (keys report). Exit 3 if the two reads differ (the key wasn't held through the read) |
+| `encoder --label cw\|ccw` | `GPIOD_IDR` 1500 times back to back while the owner turns one detent; the row prints "turn now" just before | A (PD4) and B (PD5) edges, the stock's count by its rule (A equal to B at an A edge counts +1). Exit 3 if two pins changed between samples (turn slower) or no A edge was seen |
+| `audio --label rx` | SAI2 `GCR` and blocks A and B `CR1`, `CR2`, `FRCR`, `SLOTR` (never `DR`: a read pops the FIFO), DMAMUX1 channels 10 and 14, DMA2 streams 2 and 6 `CR`, `NDTR`, `PAR`, `M0AR`, the streams twice 0.1 s apart | mode, data size, frame and slots per block; each stream's direction, circular mode, `NDTR` moving, request id |
 | `verify-app` | sectors 1-9 (`0x08020000`-`0x0813FFFF`) read back, nothing written | SHA-256 of each sector against the stock backup. The first read of the backup records its hash in `runs/backup.sha256` |
 | `restore-app --write` | writes sectors 1-9 from the backup, one write per flash bank | see write rows |
 | `flash-boot-test ELF --write` | writes the ELF's loadable bytes (as one span, gaps filled with `0xFF`), only the sectors that span covers; the image must start at `0x08020000`, where the stock bootloader jumps | see write rows |
@@ -62,14 +66,32 @@ Then one session: `reset halt`, for each bank's part `flash write_image erase` a
 
 ## Order for the first session
 
-1. `probe`
-2. `gpio --label rx`, radio in RX
-3. `stock-ram`
-4. `eeprom-cache`, before any write row: it saves the only copy of the calibration we can take without code on the target
-5. `verify-app` (also records the backup's hash)
-6. Only with the owner's OK for each write: `restore-app --write` (the restore drill, roadmap 5), then `flash-boot-test build/uhsdr/fw-i40h7-pmr171-boot.elf --write`, `heartbeat`, `restore-app --write`.
+One checklist, ordered so the radio's state changes as few times as possible. Each step is one call; times are rough and include setting the radio. Write rows stay as below, each with the owner's OK. Keep a record of what each label meant.
 
-The TX and key reads from `docs/reports/pin-map.md` and `docs/reports/board-io.md` (`gpio --label tx`, `gpio --label <key>`) come after, each with its own OK.
+| # | Radio's state (set by hand) | Row | Settles | Time |
+|---|---|---|---|---|
+| 1 | On its battery, stock firmware, receive, as found | `probe` | the guards, the MCU revision | 1 min |
+| 2 | same | `stock-ram` | expander outputs, SPI4 table, SPI2 clock, variant bytes at start-up | 1 min |
+| 3 | same | `eeprom-cache` | the only copy of the calibration we can take without code on the target | 1 min |
+| 4 | same | `verify-app` | the backup's hash, the app unchanged | 3 min |
+| 5 | same | `gpio --label rx` | the TX-side pins' setup in receive (pin-map) | 1 min |
+| 6 | Receive with audio playing | `audio --label rx` | SAI2 and DMA set-up against the audio-sai table | 1 min |
+| 7 | Tune 7.1 MHz, LSB or USB | `tune --label 7-1` | exp 3 relays, exp 4 pins, PLL words, gain, TX IF, flags (HF) | 2 min |
+| 8 | Tune 70 MHz | `tune --label 70` | exp 4 at the 70 MHz edge (exp4-range) | 1 min |
+| 9 | Tune 145 MHz, SSB | `tune --label 145` | VHF state, PLL words | 1 min |
+| 10 | 145 MHz, FM | `tune --label 145-fm` | mode bytes `+0xB3`, `+0x1E6` for the wide overrides (rx-switch) | 1 min |
+| 11 | Tune 435 MHz | `tune --label 435` | UHF state, PLL words | 1 min |
+| 12 | Tune 1296 MHz, if the radio tunes it | `tune --label 1296` | exp 4 at 1296 MHz | 1 min |
+| 13 | Same frequency, setting A/B to B | `tune --label 1296-b` (or the step's frequency) | the A/B byte and its saved copy, exp 4 pins 15, 7, 8 under B; then set A back | 2 min |
+| 14 | Nothing held | `keys --label none` | the key map at rest | 1 min |
+| 15-36 | Hold one key at a time: BAND, MENU, MODE, BW, AF, RF, PA, the four D-pad keys, digits 0-9, the encoder push; never PTT | `keys --label <key>` | each key's code, the unnamed bits, which of PG9 or PE4-PB4 the push is | 1 min each |
+| 37 | Turn the encoder one detent clockwise at "turn now" | `encoder --label cw` | edges per detent, the stock's sign for clockwise | 1 min |
+| 38 | One detent anticlockwise | `encoder --label ccw` | the same the other way | 1 min |
+| 39 | Hold the power key about 3 s, last: it may turn the radio off | `keys --label power` | whether PC8 goes low | 1 min |
+
+About 40 calls and 50 to 60 minutes. Then, only with the owner's OK for each write: `restore-app --write` (the restore drill, roadmap 5), then `flash-boot-test build/uhsdr/fw-i40h7-pmr171-boot.elf --write`, `heartbeat`, `restore-app --write`.
+
+Later, in a session with a 50 ohm dummy load and the owner present (Waiting on me item 5), each with its own OK: key TX on one HF, one VHF and one UHF frequency and run `gpio --label tx-<f>`, `tune --label <f>-tx` and `audio --label tx` while keyed, then unkey (pin-map, rf-switch, board-chips, synth, full-pins).
 
 ## The calibration is not in the flash backup
 
