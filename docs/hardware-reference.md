@@ -214,7 +214,14 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   pins 9-10 from its own range table (upper edges 12, 30, 60, 108, 240, 960 MHz, the last
   range from 960 MHz up), a second code on pins 12-11 below 60 MHz and on pins 3-2 from
   60 MHz up; codes 1 and 2 swap when variant A is 2 or 3. Then pins 15, 7, 8 at 0, 1, 0
-  in receive and 1, 0, 1 in transmit (spi4-pll, bk4819; table in the bk4819 report).
+  or 1, 0, 1 by a two-value setting the stock shows as "A" and "B" (A gives 0, 1, 0), not
+  by transmit: the step's second argument is that setting, and TX passes it unchanged
+  (exp4-setting; what A and B select is not known). Our image holds A.
+- **Setting A/B** (exp4-setting, static reading): item 4 of a five-item panel turned by a
+  knob, wrap-around 0-1; with B the panel's level item runs 0-48 instead of 0-100. Saved
+  with the settings and also set by a remote command. On this unit, read it over SWD: the
+  live byte `0x2405d3bf` (0 A, 1 B) and its saved copy `0x30000fdd`, in receive and in
+  transmit.
 - **Synthesizers per range** (synth job, static reading of `0x08046fd4`; one anchor unless
   marked). The third argument is the TX state (the PTT handler passes it; the others pass
   the stored one). Receive, every frequency: the Si5351 goes to its receive state (CLK0
@@ -309,7 +316,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
-  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up (each range writes only its own pair; 3-2 are 0 0 for 60-108 MHz, 1 1 for 108-240, code 1 for 240-960, code 2 from 960, codes swapped on variant A 2 and 3; exp4-range), 7 high in receive, 8 and 15 high in transmit (TX-side) | likely |
+  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up (each range writes only its own pair; 3-2 are 0 0 for 60-108 MHz, 1 1 for 108-240, code 1 for 240-960, code 2 from 960, codes swapped on variant A 2 and 3; exp4-range), 7 high and 8, 15 low with setting A, the reverse with B (exp4-setting; TX-side in our image, refused) | likely |
   | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
   | 6 | 12, 13, 14 | with exp 5 above | - |
   | 7 | 0-9, 13 | band-pass/path bank above | two |
