@@ -35,7 +35,8 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 | PA5, PA4 | DAC1 outputs, same as OVI40, where `DAC_CH2` sets the PA bias | two |
 | PF0, PF1, PF2 | three outputs, pulled down, set up together, never written by a traced call: band or filter select bits is a guess | guess |
 | PC2, PB8, PA10, PG10 | key inputs whose interrupt branch tests the demodulator mode like UHSDR's PTT/paddle handler; PA10 and PG10 share EXTI line 10, so only one can hold it | one |
-| PD4, PB5, PI9 | other inputs with interrupts, use not traced | guess |
+| PD4 | the main encoder's A line (keys); an input can't key or switch anything, so ours sets it up as the stock does, an input with pull-up on EXTI 4, and the pin check allows nothing else (encoder) | one |
+| PB5, PI9 | other inputs with interrupts, use not traced | guess |
 | PI1-PI3, PE2, PE6 | SPI2 (BK4819, NOR flash, touch, one more device) and SPI4 (a 24-bit-word device on PB10): the selects are traced (board-chips); SPI3 and SPI6 have no handle and no transfers, so PC10-PC12 and PG12-PG14 look unused | one |
 | PA8 PA15 PC7 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH15 PI0 PI8 PI9 PI10 PI11 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
 
@@ -49,7 +50,7 @@ PA0 PA8 PC9 PC10 PC11 PC12 PD6 PF6 PF7 PF8 PF9 PG12 PG13 PG14 PH8 PH9 PH10 PH11 
 
 ## What our full image does
 
-The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, job full-pins) sets up or writes 26 pins and leaves every other pin in its reset state (analog on the H7):
+The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, job full-pins) sets up or writes 35 pins and leaves every other pin in its reset state (analog on the H7):
 
 | pins | what it does |
 |---|---|
@@ -60,8 +61,11 @@ The full firmware (`firmware-pmr171`, fork `drivers/pmr171/pmr171_full_pins.h`, 
 | PA11, PA12, PB14, PB15 | USB OTG_FS and OTG_HS (internal full-speed PHY) |
 | PA6 | ADC1 battery voltage, analog |
 | PD13, PH6, PB4, PB3, PE5, PE4, PB2, PG9 | front panel keys (job keys): the six matrix lines idle as inputs with pull-ups and are driven low one at a time only in the scan; BAND and MENU are inputs |
+| PD4, PD5 | the main tuning encoder (job encoder): inputs with pull-ups, PD4 on EXTI 4 at both edges |
+| PI4, PI5, PI6, PI7, PA0 | SAI2 to the codec (audio-sai), set up only by the SAI set-up |
+| PH7, PH8 | the expander and EEPROM bus, open drain, touched only by its bus hooks (expander-bus) |
 
-No TX-side pin is set up or driven, the DAC is never started, and the RTC output (PC13) is off. `tools/check-pmr171-pins.py --full` holds this on every `firmware-pmr171` build; a driver that needs another pin adds it to the allow-list with its row here.
+No TX-side pin is driven, and the only one set up is PD4, as the encoder's input; the DAC is never started, and the RTC output (PC13) is off. `tools/check-pmr171-pins.py --full` holds this on every `firmware-pmr171` build; a driver that needs another pin adds it to the allow-list with its row here.
 
 ## Limits
 
@@ -117,8 +121,8 @@ No TX-side pin is set up or driven, the DAC is never started, and the RTC output
 | PC13 | out-pp up | 0802f766 | 0806cd2e 0806cd44 | power hold: set high early in `main` (its 11th call), cleared by the shutdown routine (board-chips) | the same helper also drives two expander outputs | two | differs (unused) |
 | PD2 | out-pp | 0802f778 0803bede | 0803bee2 0803bef2 0803befa | display backlight; OVI40 LCD_BACKLIGHT | OVI40 LCD_BACKLIGHT; written from the display start-up path | two | same |
 | PD3 | out-pp | 0802f778 0803bf60 | - | set up as the display reset (OVI40 LCD_RESET) but never written: the panel is reset through expander 0 bit 5 | display GPIO setup; the reset routine drives the expander (board-io) | one | same |
-| PD4 | in-irq-both up | 0805ea38 | - | encoder A, EXTI 4 both edges | its handler 0x0805ea84 compares PD4 with PD5 and steps a count (keys) | one | differs (OVI40: LCD_RD) |
-| PD5 | in up | 0805ea26 | - | encoder B | read with PD4 at each PD4 edge (keys) | one | differs (OVI40: LCD_WR) |
+| PD4 | in-irq-both up | 0805ea38 | - | encoder A, EXTI 4 both edges; ours: the same, set up only in the encoder set-up, never an output (encoder) | its handler 0x0805ea84 compares PD4 with PD5 and steps a count (keys) | one | differs (OVI40: LCD_RD) |
+| PD5 | in up | 0805ea26 | - | encoder B; ours: the same, read at each PD4 edge (encoder) | read with PD4 at each PD4 edge (keys) | one | differs (OVI40: LCD_WR) |
 | PD6 | out-pp; af-pp AF6 | 0802f778 0802fed6 | - | SAI1_SD_A (codec), or an output: both set up | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PD7 | out-pp | 0802f778 | - | display chip select (active low), as OVI40 LCD_CSA | select port and pin of the SPI display entries; set low and high around each display byte (board-io) | two | differs (OVI40: LCD_CSA) |
 | PD8 | af-pp up AF7 | 080941e0 | - | USART3_TX | `__FILE__` usart.c; clock USART3 | two | differs (OVI40: LCD_D13) |

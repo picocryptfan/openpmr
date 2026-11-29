@@ -95,15 +95,17 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Encoder** (stock, job keys): A on PD4 (EXTI 4, both edges), B on PD5, no timer. At
   each A edge the handler `0x0805ea84` compares the two: equal counts +1, different -1,
   into a 16-bit count (likely). Which way is clockwise, counts per detent and its push
-  switch (PG9 or the PE4-PB4 key, both MENU's code) are not found. PD4 is on the pin
-  map's TX-side list (as a paddle candidate), so our firmware does not read it yet.
+  switch (PG9 or the PE4-PB4 key, both MENU's code) are not found. Ours (job encoder): the same
+  set-up, and at each A edge `firmware/keys` counts it; two edges per detent is a guess.
+  The count stands in for the timer UHSDR reads its dial from. PD4 stays on the pin map's
+  TX-side list, allowed only as this input.
 - **To read by SWD with keys held** (no device run yet): hold each key and read GPIOx IDR
   with one matrix line driven low, or the stock's key map word at `0x2405d988` (bit =
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30, and which of PG9 or PE4-PB4 the encoder push
   is. Power: hold 3 s and see whether PC8 goes low. Turn the encoder one detent each way
-  and read the count's change and sign.
+  and read the count's change and sign (ours assumes 2 edges, +1 clockwise).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the

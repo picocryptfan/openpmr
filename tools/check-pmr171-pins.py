@@ -19,7 +19,10 @@ The full firmware also fails if:
   - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
     switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
     allow-list as a PMR171_FULL_TX_* entry;
-  - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias).
+  - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias);
+  - PD4 (TX-side, the encoder's A line, a PMR171_FULL_ENC_A entry) is set up anywhere
+    but ENC_SETUP or as anything but an input with pull-up on its EXTI line (both
+    edges), read anywhere but ENC_READ, or written at all.
 The allow-list is the PMR171_BOOT_*_PORT / _PIN pairs (PMR171_FULL_* with --full) in
 HEADER (default: the fork's drivers/pmr171/pmr171_boot_pins.h, pmr171_full_pins.h with
 --full).  Run with ~/Work/.venv/bin/python -I.
@@ -47,6 +50,13 @@ TX_FUNCS = {"RadioManagement_SwitchTxRx"}
 # the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
 # there and nowhere else, and never written as outputs
 SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
+# the fork's drivers/pmr171/pmr171_keys_glue.c: PD4, the encoder's A line, stays on the
+# TX-side list but may be set up there as an input as the stock does, since an input can
+# neither key nor switch anything (the coordinator, 29 Nov 2026)
+ENC_A = "PD4"
+ENC_SETUP = {"Pmr171Keys_EncoderInit"}
+ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
+ENC_CFG = "in-irq-both up"
 FULL_NO_CLOCKS = {"DAC12"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
@@ -71,6 +81,19 @@ def check(elf, allow, full=False):
         return (img.symname(int(site, 16)) or site).split("+")[0].split(".")[0]
 
     for name, p in r["pins"].items():
+        if full and name == ENC_A and allow.get(name) == "ENC_A":
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - ENC_SETUP)
+            if out:
+                bad.append("%s (TX-side, encoder A) set up outside the encoder set-up: %s" % (name, ", ".join(out[:4])))
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - {ENC_CFG})
+            if modes:
+                bad.append("%s (TX-side, encoder A) set up as %s; only %s may" % (name, ", ".join(modes[:4]), ENC_CFG))
+            out = sorted({fn(s) for s in p["read"]} - ENC_READ)
+            if out:
+                bad.append("%s (TX-side, encoder A) read outside the encoder: %s" % (name, ", ".join(out[:4])))
+            if p["set"] or p["reset"]:
+                bad.append("%s (TX-side, encoder A) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+            continue
         if full and name in TX_SIDE:
             sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
             out = sorted({fn(s) for s in sites} - TX_FUNCS)
@@ -111,7 +134,7 @@ def check(elf, allow, full=False):
         elif ev["reg"] == 0x00 and ev["full"]:
             for b in range(16):
                 name = "P%s%d" % (ev["port"], b)
-                if ev["set"] >> (2 * b) & 3 != 3 and name not in allow:
+                if ev["set"] >> (2 * b) & 3 != 3 and (name not in allow or name == ENC_A):
                     bad.append("%s set up by a full MODER store at 0x%08x" % (name, ev["site"]))
         elif ev["reg"] == 0x14 and ev["full"]:
             bad.append("P%s full ODR store at 0x%08x" % (ev["port"], ev["site"]))
