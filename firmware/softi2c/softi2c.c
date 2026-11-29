@@ -8,15 +8,6 @@
  */
 #include "softi2c.h"
 
-/* Kept whole and out of line: tools/check-pmr171-eeprom.sh finds the refusal by
- * these names and walks the direct calls to them (LTO split softi2c_write in two
- * once the codec became a third caller). Changes nothing that is refused. */
-#if defined(__GNUC__)
-#define SOFTI2C_OUT_OF_LINE __attribute__((noinline))
-#else
-#define SOFTI2C_OUT_OF_LINE
-#endif
-
 static void hold(const softi2c_bus_t *b) { b->delay(b->ctx); }
 static void scl(const softi2c_bus_t *b, int v) { b->scl(b->ctx, v); }
 static void sda(const softi2c_bus_t *b, int v) { b->sda(b->ctx, v); }
@@ -128,7 +119,7 @@ static uint8_t get_byte(const softi2c_bus_t *b, int ack)
     return v;
 }
 
-softi2c_status_t SOFTI2C_OUT_OF_LINE softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
+softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
                                const uint8_t *data, size_t len)
 {
     if (softi2c_refused(addr7, 1, len))
@@ -148,7 +139,7 @@ softi2c_status_t SOFTI2C_OUT_OF_LINE softi2c_write(const softi2c_bus_t *bus, uin
     return st;
 }
 
-softi2c_status_t SOFTI2C_OUT_OF_LINE softi2c_write_read(const softi2c_bus_t *bus, uint8_t addr7,
+softi2c_status_t softi2c_write_read(const softi2c_bus_t *bus, uint8_t addr7,
                                     const uint8_t *wr, size_t wlen,
                                     uint8_t *rd, size_t rlen)
 {
