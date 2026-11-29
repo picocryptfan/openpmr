@@ -9,6 +9,7 @@
 #include "cat_dispatch.h"
 #include "cat_status.h"
 #include "channel_manager.h"
+#include "txpolicy.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -88,8 +89,10 @@ static uint8_t op_status(uint8_t out[27]) {
     return 24;
 }
 static uint8_t sent_cmd; static uint8_t sent_data[64]; static uint8_t sent_dl;
+static enum cat_iface sent_if; static int sent_count;
+static uint8_t sent_raw[CAT_MAX_FRAME]; static size_t sent_len;
 static void my_send(enum cat_iface i, const uint8_t *f, size_t n) {
-    (void)i; (void)n;
+    sent_if = i; sent_count++; sent_len = n; memcpy(sent_raw, f, n);
     sent_cmd = f[5]; sent_dl = f[4] - 3;
     memcpy(sent_data, &f[6], sent_dl);
 }
@@ -116,11 +119,185 @@ static void t_dispatch(void)
     cat_rx(&c, CAT_IF_USB, f, n);
     CHECK(g.status_calls == 1 && sent_cmd == CAT_STATUS && sent_dl == 24);
 
-    /* CMD > 0x67 is ignored */
+    /* CMD > 0x67 has no stock handler: echoed, nothing run */
     n = cat_frame_build(f, 0x77, NULL, 0);
     g.status_calls = 0;
     cat_rx(&c, CAT_IF_USB, f, n);
-    CHECK(g.status_calls == 0);
+    CHECK(g.status_calls == 0 && sent_cmd == 0x77 && sent_dl == 0);
+}
+
+/* -- stock behaviour (docs/reports/cat-trace.md, cat-fix.md): frames built here
+ *    from the traced layouts, no stock bytes -- */
+static struct { int band_calls; uint8_t band; int lvl_calls; uint8_t lvl_cmd;
+                int32_t lvl; bool tx; bool keyed; int key_calls;
+                txp_settings_t txp; uint32_t tx_hz; } k;
+static void k_band(uint8_t b)            { k.band_calls++; k.band = b; }
+static void k_level(uint8_t cmd, int32_t v) { k.lvl_calls++; k.lvl_cmd = cmd; k.lvl = v; }
+static bool k_in_tx(void)                { return k.keyed; }
+static uint32_t k_tick(void)             { return 0x01020304u; }
+static uint8_t k_status(uint8_t out[27]) { memset(out, 0, 27); out[22] = 0x85; out[23] = 0x47; return 24; }
+/* the radio side's PTT hook: every key goes through the TX policy check */
+static void k_ptt(bool tx)
+{
+    k.key_calls++;
+    k.keyed = tx ? txp_check(&k.txp, k.tx_hz, TXP_MODE_USB) == TXP_OK : false;
+}
+
+static struct cat_ctx kc;
+static uint8_t kf[CAT_MAX_FRAME];
+/* send one frame; returns the number of replies */
+static int send1(enum cat_iface i, uint8_t cmd, const uint8_t *d, size_t dl)
+{
+    size_t n = cat_frame_build(kf, cmd, d, dl);
+    int before = sent_count;
+    cat_rx(&kc, i, kf, n);
+    return sent_count - before;
+}
+static bool is_echo(void) { return sent_len == (size_t)kf[4] + 5 && memcmp(sent_raw, kf, sent_len) == 0; }
+#define D(...) (const uint8_t[]){__VA_ARGS__}, sizeof((const uint8_t[]){__VA_ARGS__})
+
+static void k_reset(void)
+{
+    static struct cat_radio_ops ops;
+    memset(&k, 0, sizeof(k));
+    memset(&ops, 0, sizeof(ops));
+    ops.set_ptt = k_ptt; ops.set_band = k_band; ops.set_level = k_level;
+    ops.in_tx = k_in_tx; ops.tick = k_tick; ops.fill_status = k_status;
+    cat_ctx_init(&kc, &ops, my_send);
+    txp_settings_default(&k.txp);
+    k.txp.tx_lock = false; k.txp.region_lock = false;
+    k.tx_hz = 14074000u;
+}
+
+static void t_echo(void)
+{
+    k_reset();
+    /* set commands echo the request whole: same length, fresh (equal) CRC */
+    CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, D(0,0xD6,0xC0,0x90, 0,0x6B,0xF9,0x28)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(0, 1)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_SPK_VOL, D(40)) == 1 && is_echo());
+    CHECK(k.lvl_calls == 1 && k.lvl_cmd == CAT_SPK_VOL && k.lvl == 30);
+    /* no-handler commands echo too, inside and above the table */
+    CHECK(send1(CAT_IF_USB, CAT_PRE, D(1)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, 0x3A, D(1, 2, 3)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, 0x68, NULL, 0) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_PING, D(0)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_QUERY_STATUSW, NULL, 0) == 1 && is_echo());
+    /* 0x69 is the stock's "nothing queued", and LEN above 0x69 queues none */
+    CHECK(send1(CAT_IF_USB, 0x69, NULL, 0) == 0);
+    uint8_t big[0x67] = {0};
+    CHECK(send1(CAT_IF_USB, 0x3A, big, sizeof big) == 0);
+    CHECK(send1(CAT_IF_USB, 0x3A, big, sizeof big - 1) == 1 && is_echo());
+    CHECK(k.key_calls == 0);
+}
+
+static void t_remap(void)
+{
+    k_reset();
+    /* 0x00 keys like 0x07 d0 0 and replies 07 00 */
+    CHECK(send1(CAT_IF_USB, CAT_CONNECT, NULL, 0) == 1);
+    CHECK(k.key_calls == 1 && k.keyed && sent_cmd == CAT_PTT && sent_dl == 1 && sent_data[0] == 0);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1);
+    CHECK(k.key_calls == 2 && !k.keyed && sent_cmd == CAT_PTT && sent_data[0] == 1);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.keyed && sent_data[0] == 0);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && !k.keyed);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(2)) == 0 && k.key_calls == 4);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, NULL, 0) == 0 && k.key_calls == 4);
+    /* 0x01: d0 1 echoes, other values nothing; never touches TX */
+    CHECK(send1(CAT_IF_USB, CAT_CONNECT_ALT, D(1)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_CONNECT_ALT, D(0)) == 0);
+    CHECK(k.key_calls == 4);
+    /* 0x02: 0 as 0x03 (echo), 1 and 2 as 0x04 (no reply), others nothing */
+    CHECK(send1(CAT_IF_USB, 0x02, D(0)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, 0x02, D(1)) == 0);
+    CHECK(send1(CAT_IF_USB, 0x02, D(2)) == 0);
+    CHECK(send1(CAT_IF_USB, 0x02, D(3)) == 0);
+    CHECK(send1(CAT_IF_USB, CAT_ENABLE, NULL, 0) == 0);
+    /* 0x05: d0 1 as 0x06 (echo), others nothing */
+    CHECK(send1(CAT_IF_USB, CAT_DISABLE, D(1)) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_DISABLE, D(0)) == 0);
+    /* 0x08: level clamped to 5..48, echo */
+    CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(3)) == 1 && is_echo() && k.lvl_cmd == CAT_KEY_SPEED && k.lvl == 5);
+    CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(60)) == 1 && k.lvl == 48);
+    CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(20)) == 1 && k.lvl == 20);
+}
+
+static void t_band(void)
+{
+    for (int m = 0; m < CAT_MODEL_COUNT; m++) {
+        CHECK(cat_band_from_wire(m, 0) == CAT_BAND_NONE);
+        CHECK(cat_band_from_wire(m, 1) == 0);
+        CHECK(cat_band_from_wire(m, 11) == 10);
+        CHECK(cat_band_from_wire(m, 12) == 12);
+        CHECK(cat_band_from_wire(m, 13) == 13);
+        CHECK(cat_band_from_wire(m, 14) == CAT_BAND_NONE);
+    }
+    CHECK(cat_band_from_wire(CAT_MODEL_COUNT, 1) == CAT_BAND_NONE);
+    k_reset();
+    CHECK(send1(CAT_IF_USB, CAT_BAND, D(1)) == 1 && is_echo() && k.band_calls == 1 && k.band == 0);
+    CHECK(send1(CAT_IF_USB, CAT_BAND, D(14)) == 1 && is_echo() && k.band_calls == 1);
+    /* ignored in TX, still echoed */
+    send1(CAT_IF_USB, CAT_PTT, D(0));
+    CHECK(k.keyed);
+    CHECK(send1(CAT_IF_USB, CAT_BAND, D(5)) == 1 && is_echo() && k.band_calls == 1);
+    send1(CAT_IF_USB, CAT_PTT, D(1));
+    CHECK(send1(CAT_IF_USB, CAT_BAND, D(5)) == 1 && k.band_calls == 2 && k.band == 4);
+}
+
+static void t_replies(void)
+{
+    k_reset();
+    /* 0x2D: 0x0B's d22, d23 */
+    CHECK(send1(CAT_IF_USB, CAT_METER, NULL, 0) == 1 && sent_cmd == CAT_METER && sent_dl == 2);
+    CHECK(sent_data[0] == 0x85 && sent_data[1] == 0x47);
+    /* 0x53, 0x66: the identity byte; 0x66 adds a 32-bit value, big-endian */
+    CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_dl == 1 && sent_data[0] == CAT_MODEL_ID_DEFAULT);
+    CHECK(send1(CAT_IF_USB, CAT_MODEL_TICK, NULL, 0) == 1 && sent_dl == 5);
+    CHECK(sent_data[0] == CAT_MODEL_ID_DEFAULT && sent_data[1] == 1 && sent_data[4] == 4);
+    /* 0x54: d0 0 reports, else sets (clamped 0-4) */
+    CHECK(send1(CAT_IF_USB, CAT_REGION, D(0, 0)) == 1 && sent_dl == 2 && sent_data[0] == 0 && sent_data[1] == 3);
+    CHECK(send1(CAT_IF_USB, CAT_REGION, D(1, 9)) == 1 && sent_data[0] == 1 && sent_data[1] == 4);
+    CHECK(send1(CAT_IF_USB, CAT_REGION, D(0, 0)) == 1 && sent_data[1] == 4);
+    /* 0x67: sets the reported byte only (clamped 0-7), echo; the board's model
+     * keeps keying the tables */
+    cat_ctx_set_model(&kc, CAT_MODEL_Q900, 2);
+    CHECK(send1(CAT_IF_USB, CAT_SET_MODEL, D(9)) == 1 && is_echo());
+    CHECK(kc.model_id == 7 && kc.board_model == CAT_MODEL_Q900);
+    CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_data[0] == 7);
+    CHECK(send1(CAT_IF_USB, CAT_SET_MODEL, D(0)) == 1 && kc.model_id == 0 && kc.board_model == CAT_MODEL_Q900);
+    CHECK(k.key_calls == 0);
+}
+
+static void t_txpolicy(void)
+{
+    k_reset();
+    k.txp.tx_lock = true;                       /* the owner's TX lock on   */
+    CHECK(send1(CAT_IF_USB, CAT_CONNECT, NULL, 0) == 1 && k.key_calls == 1 && !k.keyed);
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.key_calls == 2 && !k.keyed);
+    k.txp.tx_lock = false;
+    k.tx_hz = 1000000000u;                      /* outside the hardware bound */
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.key_calls == 3 && !k.keyed);
+    k.tx_hz = 14074000u;
+    CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.key_calls == 4 && k.keyed);
+}
+
+static void t_badcrc_port(void)
+{
+    k_reset();
+    size_t n = cat_frame_build(kf, CAT_PTT, D(0));
+    kf[n - 1] ^= 0x01;
+    int before = sent_count;
+    cat_rx(&kc, CAT_IF_USB, kf, n);
+    CHECK(sent_count == before && k.key_calls == 0);
+    n = cat_frame_build(kf, CAT_SET_FREQ, (const uint8_t[8]){0}, 8);
+    kf[n - 2] ^= 0x80;
+    cat_rx(&kc, CAT_IF_USB, kf, n);
+    CHECK(sent_count == before);
+    /* each reply goes out on its own frame's interface */
+    CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_USB);
+    CHECK(send1(CAT_IF_RS232, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_RS232);
+    CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 1 && sent_if == CAT_IF_BT && is_echo());
+    CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && sent_if == CAT_IF_USB);
 }
 
 /* -- channel manager round-trip -- */
@@ -201,6 +378,7 @@ int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
+    t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

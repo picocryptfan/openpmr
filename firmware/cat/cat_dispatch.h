@@ -2,10 +2,11 @@
  * PMR-171 open firmware — CAT command dispatch.
  * Copyright (C) 2026  PMR-171 open-firmware project
  *
- * Radio-side dispatch of parsed CAT frames.  This is the reconstruction of the
- * stock firmware's dispatcher at 0x08068380 (a `tbh` switch on the CMD byte)
- * plus the reply-assembly path via CAT_SendResponse (0x0804C144).  The command
- * -> handler table below is the one recovered in docs/10.
+ * Radio-side dispatch of parsed CAT frames, rebuilt from the stock's handler in
+ * the radio's own image (SWD backup, linked at 0x08020000): the remap by data
+ * byte 0x080945e0, the 0x00-0x67 `tbh` table 0x08057b28, its reply epilogue
+ * 0x08058b02 and the send-by-port 0x0803b948 (docs/reports/cat-trace.md,
+ * docs/reports/cat-fix.md).
  *
  * The radio backend (frequency synth, audio chain, PA, UI) is abstracted behind
  * `struct cat_radio_ops`; this layer is pure protocol.
@@ -17,7 +18,10 @@
 #include <stdbool.h>
 #include "cat_proto.h"
 
-/* The interfaces a reply can go out on (5-way selector in CAT_SendResponse). */
+/* The interfaces a reply can go out on.  Every reply goes out on the interface
+ * of the cat_rx() call that completed its frame.  The stock numbers its ports
+ * differently (0x0803b948: 0 USB, 1 USART1 Bluetooth, 2 UART7, 3 TCP,
+ * 4 USART3; docs/reports/uart-trace.md); these are ours. */
 enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET };
 
 /* --- what the protocol layer needs from the radio ------------------------- */
@@ -28,7 +32,9 @@ struct cat_radio_ops {
     void (*set_ptt)(bool tx);
     void (*select_vfo)(bool vfo_b);
     void (*set_split)(bool on);
-    void (*set_band)(uint8_t band_index);        /* 1..13; blocked while TX   */
+    /* stock band index (0 160 m ... 13 70 cm, docs/reports/cat-trace.md),
+     * after the per-model table; never called while in TX                  */
+    void (*set_band)(uint8_t band_index);
     /* levels (values already range-checked by the handler) */
     void (*set_level)(uint8_t cmd, int32_t value);
     /* memory channels (see channel_manager) */
@@ -42,17 +48,45 @@ struct cat_radio_ops {
     void (*spectrum_enable)(bool on);
     /* power */
     void (*power_off)(void);
+    /* true while transmitting; NULL: the dispatcher's own CAT key state     */
+    bool (*in_tx)(void);
+    /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
+    uint32_t (*tick)(void);
 };
+
+/* Board models, for the tables keyed by model (CLAUDE.md).  These come from
+ * the board, never from CAT. */
+enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
+                 CAT_MODEL_COUNT };
+
+/* The stock's model identity byte (+0x5a2, "variant B"): 0x53 and 0x66 report
+ * it, 0x67 sets it (clamped to 0-7).  6 is likely the PMR-171 (guess, from
+ * the brand-name order, docs/hardware-reference.md). */
+#define CAT_MODEL_ID_DEFAULT  6u
+#define CAT_BAND_NONE         0xFFu
+
+/* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the
+ * model has no such band. */
+uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
 
 struct cat_ctx {
     const struct cat_radio_ops *ops;
     cat_parser_t                parser;
     enum cat_iface              active;
+    enum cat_model              board_model;  /* from the board, not CAT       */
+    uint8_t                     model_id;     /* reported by 0x53/0x66, set by 0x67 */
+    uint8_t                     region;       /* reported and set by 0x54 only  */
+    bool                        cat_tx;       /* last CAT key request          */
     void (*send)(enum cat_iface iface, const uint8_t *frame, size_t len);
 };
 
 void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
                   void (*send)(enum cat_iface, const uint8_t *, size_t));
+
+/* The board's model and the identity byte 0x53/0x66 start from.  0x67 changes
+ * only the reported byte: filter tables, TX bound and tune limits stay keyed by
+ * the board's model. */
+void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 
 /* Feed received bytes from one interface. */
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,

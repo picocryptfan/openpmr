@@ -113,8 +113,9 @@ bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out)
 
     uint8_t cmd = p->buf[5];
     uint16_t crc_rx = (uint16_t)(p->buf[total - 2] << 8) | p->buf[total - 1];
-    bool crc_ok = (cmd == CAT_SET_FREQ) /* length-framed, CRC not checked */
-                  || cat_crc16(&p->buf[4], LEN - 1) == crc_rx;
+    /* every command's CRC is checked, 0x09 too (stock 0x080942b8 has no
+     * exception: docs/reports/cat-trace.md); a bad one is dropped unanswered */
+    bool crc_ok = cat_crc16(&p->buf[4], LEN - 1) == crc_rx;
 
     out->cmd = cmd;
     out->data = &p->buf[6];

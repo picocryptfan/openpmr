@@ -2,8 +2,11 @@
  * PMR-171 open firmware — CAT protocol core (portable, no hardware deps).
  * Copyright (C) 2026  PMR-171 open-firmware project
  *
- * Reconstructed from reverse engineering of the stock firmware
- * (dispatcher 0x08068380, CRC 0x080A5B9C, builders 0x080637E0 / 0x0805B0A4)
+ * Reconstructed from reverse engineering of the stock firmware, in the radio's
+ * own image (SWD backup, linked at 0x08020000; docs/reports/cat-trace.md):
+ * CRC 0x080942b8, USB scanner 0x0803ba64, hand-off 0x080945e0, dispatcher
+ * 0x08057b28, 0x0B builder 0x08052fb8, 0x2E builder 0x0804a8c4.  Older notes
+ * gave 0x08068380 / 0x080A5B9C, from FW-NEW.bin: unrelated code in this image.
  * and cross-checked against Guohetec's own LGPL Hamlib backend and the QRadioBLE
  * app.  See the project's docs/03, docs/06, docs/10, docs/13, docs/17.
  *
@@ -32,8 +35,8 @@
 
 /* ---- command ids (see docs/10; handlers exist for 0x00..0x69) ------------- */
 enum cat_cmd {
-    CAT_CONNECT        = 0x00,  /* replies as PTT(0)                           */
-    CAT_CONNECT_ALT    = 0x01,  /* replies as PTT(1)                           */
+    CAT_CONNECT        = 0x00,  /* keys TX like PTT d0 0, replies 07 00        */
+    CAT_CONNECT_ALT    = 0x01,  /* d0 1: echo; else nothing (no TX change)     */
     CAT_QUERY_STATUSW  = 0x03,
     CAT_ENABLE         = 0x04,
     CAT_DISABLE        = 0x05,
@@ -64,7 +67,11 @@ enum cat_cmd {
     CAT_LTIME          = 0x32,  CAT_SPECTRUM_REQ  = 0x39,
     CAT_CHAN_WRITE     = 0x40,  CAT_CHAN_READ     = 0x41,
     CAT_CHAN_WRITE_ACK = 0x43,
-    CAT_CMD_MAX        = 0x67   /* dispatcher ignores anything above this      */
+    CAT_KEY_SPEED      = 0x08,  /* 5..48 to +0x11b (guess: CW keyer speed)     */
+    CAT_MODEL_INFO     = 0x53,  CAT_REGION        = 0x54,
+    CAT_MODEL_TICK     = 0x66,  CAT_SET_MODEL     = 0x67,
+    CAT_CMD_MAX        = 0x67,  /* stock table ends here; above it echoes      */
+    CAT_CMD_NONE       = 0x69   /* stock's "nothing queued"; no reply          */
 };
 
 enum cat_mode { CAT_M_USB=0, CAT_M_LSB, CAT_M_CWR, CAT_M_CWL, CAT_M_AM,
@@ -93,10 +100,14 @@ typedef struct {
 
 void cat_parser_init(cat_parser_t *p);
 
-/* Feed one received byte.  Returns true and fills *out when a complete frame
+/* Feed one received byte.  Kept better than the stock (on purpose): the state
+ * lives here, not per USB packet, so a frame split across packets is kept (the
+ * stock's 0x0803ba64 loses it), and LEN is range-checked (the stock's isn't).
+ * cat_ctx holds one parser: bytes from two interfaces must not interleave
+ * (a parser per interface is for the RS-232 and Bluetooth job).  Returns true and fills *out when a complete frame
  * has been assembled (out->data points into the parser buffer, valid until the
- * next call).  CMD 0x09 (SET_FREQ) frames are accepted on length alone — their
- * payload can contain 0xA5/0x7E — mirroring the stock firmware. */
+ * next call).  Frames are taken by LEN, so a payload holding 0xA5/0x7E (as
+ * 0x09 SET_FREQ's can) is fine; every CRC is checked, 0x09's too. */
 bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out);
 
 /* Spectrum payload sizes: V1 hardware = 160 bytes, V2 = 80.  Set once. */

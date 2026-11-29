@@ -2,10 +2,17 @@
  * PMR-171 open firmware — CAT command dispatch (reconstruction).
  * Copyright (C) 2026  PMR-171 open-firmware project
  *
- * Reconstructs the stock dispatcher at 0x08068380 and the per-command handlers
- * documented in docs/10 / docs/13.  Value ranges and bias/inversion come from
- * the RE (docs/13) and Guohetec's Hamlib backend.  Anything still marked TODO is a
- * handler whose exact effect wasn't fully pinned from the disassembly.
+ * Rebuilt from the stock handler in the radio's own image (SWD backup, linked
+ * at 0x08020000): the remap by data byte 0x080945e0, the 0x00-0x67 table at
+ * 0x08057b28 and its epilogue 0x08058b02, whose three reply modes are kept:
+ * a built reply, no reply, or the request echoed back.  The echo here is the
+ * request with a fresh CRC and its own length (the stock sends the previous
+ * reply's length, a bug not copied).  Older comments named 0x08068380 and
+ * 0x0804C144: those are FW-NEW.bin's, unrelated code in this image.  Traces:
+ * docs/reports/cat-trace.md, docs/reports/cat-fix.md.
+ *
+ * Every key or unkey goes through ops->set_ptt only, the one TX path, which
+ * the radio side runs through the TX policy check.
  */
 #include "cat_dispatch.h"
 
@@ -25,7 +32,12 @@ static void reply_ack(struct cat_ctx *c, uint8_t cmd, uint8_t v)
     reply(c, cmd, &v, 1);
 }
 
-/* clamp helper == 0x0805DEB2 */
+/* the request frame back, fresh CRC, its own length */
+static void echo(struct cat_ctx *c, const cat_frame_t *fr)
+{
+    reply(c, fr->cmd, fr->data, fr->data_len);
+}
+
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -37,13 +49,82 @@ static uint32_t be32(const uint8_t *p)
            ((uint32_t)p[2] << 8) | p[3];
 }
 
+/* ---- 0x1D bands, keyed by board model ------------------------------------
+ * Stock 0x08058054: data 1-11 select band 0-10 (160 m ... 6 m), 12 and up
+ * select that band number, 0 wraps to 255.  Band 11 (4 m) can't be reached.
+ * Rows hold the bands the model's receive coverage has (0x080e6214 lists
+ * 160 m to 70 cm, bands 0-10, 12, 13).  The image is shared by the family and
+ * its handler doesn't read the model, so the TBR-119 and Q900 rows copy the
+ * PMR-171's until a unit of each is traced. */
+struct cat_band_row { uint8_t wire_lo, wire_hi; int8_t shift; };
+static const struct cat_band_row band_rows[CAT_MODEL_COUNT][2] = {
+    [CAT_MODEL_PMR171] = { { 1, 11, -1 }, { 12, 13, 0 } },
+    [CAT_MODEL_TBR119] = { { 1, 11, -1 }, { 12, 13, 0 } },
+    [CAT_MODEL_Q900]   = { { 1, 11, -1 }, { 12, 13, 0 } },
+};
+
+uint8_t cat_band_from_wire(enum cat_model m, uint8_t n)
+{
+    if ((unsigned)m >= CAT_MODEL_COUNT)
+        return CAT_BAND_NONE;
+    for (unsigned i = 0; i < 2; i++) {
+        const struct cat_band_row *r = &band_rows[m][i];
+        if (n >= r->wire_lo && n <= r->wire_hi)
+            return (uint8_t)(n + r->shift);
+    }
+    return CAT_BAND_NONE;
+}
+
 void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
                   void (*send)(enum cat_iface, const uint8_t *, size_t))
 {
     memset(c, 0, sizeof(*c));
     c->ops = ops;
     c->send = send;
+    c->board_model = CAT_MODEL_PMR171;
+    c->model_id = CAT_MODEL_ID_DEFAULT;
+    c->region = 3;                       /* stock setting id 34 default    */
     cat_parser_init(&c->parser);
+}
+
+void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id)
+{
+    c->board_model = board;
+    c->model_id = id;
+}
+
+static void key(struct cat_ctx *c, bool tx)
+{
+    c->cat_tx = tx;
+    if (c->ops->set_ptt)
+        c->ops->set_ptt(tx);
+}
+
+static bool in_tx(const struct cat_ctx *c)
+{
+    return c->ops->in_tx ? c->ops->in_tx() : c->cat_tx;
+}
+
+static void level(struct cat_ctx *c, uint8_t cmd, int32_t v)
+{
+    if (c->ops->set_level)
+        c->ops->set_level(cmd, v);
+}
+
+/* Stock 0x080945e0: the handler a frame runs, by CMD and data[0]; CMD_NONE
+ * for no reply.  Commands 1, 2, 5, 7, 8 are remapped before the LEN test.
+ * Handler 2 has no code (echo); handler 7 is 0x08's level setter. */
+static uint8_t remap(const cat_frame_t *fr)
+{
+    const uint8_t d0 = fr->data_len ? fr->data[0] : 0xFF;
+    switch (fr->cmd) {
+    case 0x01: return d0 == 1 ? 2 : CAT_CMD_NONE;
+    case 0x02: return d0 <= 2 ? (uint8_t)(3 + d0) : CAT_CMD_NONE;
+    case 0x05: return d0 == 1 ? 6 : CAT_CMD_NONE;
+    case 0x07: return d0 <= 1 ? d0 : CAT_CMD_NONE;
+    case 0x08: return fr->data_len ? 7 : CAT_CMD_NONE;
+    default:   return (fr->data_len + 3 > 0x69) ? CAT_CMD_NONE : fr->cmd;
+    }
 }
 
 /* one parsed command --------------------------------------------------------- */
@@ -55,105 +136,147 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
 
     if (fr->cmd == 0x7E)                       /* spectrum stream frame in */
         return;
-    if (!fr->crc_ok)
-        return;
-    if (fr->cmd > CAT_CMD_MAX)                 /* stock dispatcher ignores these */
+    if (!fr->crc_ok)                           /* stock: dropped, no reply */
         return;
 
-    switch (fr->cmd) {
+    const uint8_t h = remap(fr);
+    if (h == CAT_CMD_NONE)
+        return;
+    if (h > CAT_CMD_MAX) {                     /* 0x68, 0x6A-0xFF: echo     */
+        echo(c, fr);
+        return;
+    }
+
+    switch (h) {
 
     /* ---- session / PTT ------------------------------------------------- */
-    case CAT_CONNECT:                          /* 0x00 -> reply as PTT(0)   */
-    case CAT_CONNECT_ALT:                      /* 0x01 -> reply as PTT(1)   */
-        reply_ack(c, CAT_PTT, fr->cmd == CAT_CONNECT_ALT ? 1 : 0);
+    case 0x00:                                 /* 0x00, 0x07 d0 0: key      */
+        key(c, true);
+        reply_ack(c, CAT_PTT, 0);
         return;
-    case CAT_PING:                             /* 0x06: minimal ACK        */
-        reply(c, CAT_PING, NULL, 0);
+    case 0x01:                                 /* 0x07 d0 1: unkey          */
+        key(c, false);                         /* stock echoes instead when */
+        reply_ack(c, CAT_PTT, 1);              /* its session word is 1     */
         return;
-    case CAT_PTT:                              /* 0x07: d[0] 0=down 1=up    */
-        if (dl >= 1 && o->set_ptt) o->set_ptt(d[0] == 0);
-        reply(c, CAT_PTT, d, dl);
+    case 0x04:                                 /* 0x04, 0x02 d0 1/2: the    */
+    case 0x05:                                 /* stock replies cmd 02 only */
+        return;                                /* on a state we don't keep  */
+    case 0x07:                                 /* 0x08: clamp 5..48, echo   */
+        level(c, CAT_KEY_SPEED, clampi(d[0], 5, 48));
+        echo(c, fr);
         return;
 
     /* ---- tuning ------------------------------------------------------- */
     case CAT_SET_FREQ:                         /* 0x09: A u32 BE, B u32 BE  */
         if (dl >= 8 && o->set_freq) o->set_freq(be32(d), be32(d + 4));
-        return;                                /* stock: no reply           */
+        echo(c, fr);
+        return;
     case CAT_SET_MODE:                         /* 0x0A: A mode, B mode      */
         if (dl >= 2 && o->set_mode) o->set_mode(d[0], d[1]);
+        echo(c, fr);
         return;
     case CAT_STATUS:                           /* 0x0B: build the big reply */
         cat_push_status(c);
         return;
-    case CAT_POWER:                            /* 0x0C: 0 off / 1 on        */
-        if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();
+    case CAT_POWER:                            /* 0x0C: 0 off / 1 on; the   */
+        echo(c, fr);                           /* echo goes first, before   */
+        if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B   */
         if (dl >= 1 && o->select_vfo) o->select_vfo(d[0] == 1);
+        echo(c, fr);
         return;
     case CAT_SPLIT:                            /* 0x1C                      */
         if (dl >= 1 && o->set_split) o->set_split(d[0] != 0);
+        echo(c, fr);
         return;
-    case CAT_BAND:                             /* 0x1D: 1..13              */
-        if (dl >= 1 && o->set_band) o->set_band(d[0]);
-        return;
-
-    /* ---- level setters (range from docs/03 / docs/13) ---------------- */
-    case CAT_SPK_VOL:        if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 30));  return;
-    case CAT_HP_VOL:         if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 80));  return;
-    case CAT_MIC_GAIN:       if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 100)); return;
-    case CAT_COMPRESSION:    if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 14));  return;
-    case CAT_BASS_EQ:
-    case CAT_TREBLE_EQ:      if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 40));  return;
-    case CAT_RF_GAIN:        if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 100)); return;
-    case CAT_IF_GAIN:        if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 80));  return;
-    case CAT_SQUELCH:        if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 20));  return;
-    case CAT_AGC:            if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 5));   return;
-    case CAT_PREAMP:         if (dl) o->set_level(fr->cmd, d[0] ? 1 : 0);         return;
-    case CAT_FILTER:         if (dl) o->set_level(fr->cmd, clampi(d[0], 1, 85));  return;
-    case CAT_NR:
-    case CAT_NB:             if (dl) o->set_level(fr->cmd, d[0] ? 1 : 0);         return;
-    case CAT_NR_THRESH:      if (dl) o->set_level(fr->cmd, clampi(d[0], 1, 200)); return;
-    case CAT_NB_THRESH:      if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 15));  return;
-    case CAT_PEAK_THRESH:    if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 20));  return;
-    case CAT_ATU:            if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 2));   return;
-    case CAT_SPAN:           if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 5));   return;
-    case CAT_REF_LEVEL:      if (dl) o->set_level(fr->cmd, clampi(d[0], 1, 20));  return;
-    case CAT_SPEC_RATE:      if (dl) o->set_level(fr->cmd, clampi(d[0], 1, 30));  return;
-    case CAT_POWER_LEVEL:    if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 100)); return;
-    case CAT_RIT:            if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 120)); return;
-    case CAT_XIT:            /* 0x2A: map(d0,0..120) - 60  (docs/13)        */
-        if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 120) - 60);
-        return;
-    case CAT_HPOWER:         if (dl) o->set_level(fr->cmd, d[0] ? 1 : 0);         return;
-    case CAT_SIDETONE_HZ:    /* 0x31: clamp(d0*10, 400..2000)               */
-        if (dl) o->set_level(fr->cmd, clampi((int32_t)d[0] * 10, 400, 2000));
-        return;
-    case CAT_LTIME:          if (dl) o->set_level(fr->cmd, clampi(d[0], 0, 50));  return;
-    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
-        if (dl >= 3) o->set_level(fr->cmd,
-                                  (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
-        return;
-
-    /* ---- queries ---------------------------------------------------- */
-    case CAT_DEVICE_TYPE: {                    /* 0x27: stock replies data=0 */
-        uint8_t z = 0;
-        reply(c, CAT_DEVICE_TYPE, &z, 1);
+    case CAT_BAND: {                           /* 0x1D: ignored in TX; echo */
+        uint8_t b = dl ? cat_band_from_wire(c->board_model, d[0]) : CAT_BAND_NONE;
+        if (b != CAT_BAND_NONE && !in_tx(c) && o->set_band) o->set_band(b);
+        echo(c, fr);
         return;
     }
-    case CAT_PARAM_SYNC: {                     /* 0x2E                      */
+
+    /* ---- level setters: set, then echo ------------------------------- */
+    case CAT_SPK_VOL:        if (dl) level(c, h, clampi(d[0], 0, 30));  break;
+    case CAT_HP_VOL:         if (dl) level(c, h, clampi(d[0], 0, 80));  break;
+    case CAT_MIC_GAIN:       if (dl) level(c, h, clampi(d[0], 0, 100)); break;
+    case CAT_COMPRESSION:    if (dl) level(c, h, clampi(d[0], 0, 14));  break;
+    case CAT_BASS_EQ:
+    case CAT_TREBLE_EQ:      if (dl) level(c, h, clampi(d[0], 0, 40));  break;
+    case CAT_RF_GAIN:        if (dl) level(c, h, clampi(d[0], 0, 100)); break;
+    case CAT_IF_GAIN:        if (dl) level(c, h, clampi(d[0], 0, 80));  break;
+    case CAT_SQUELCH:        if (dl) level(c, h, clampi(d[0], 0, 20));  break;
+    case CAT_AGC:            if (dl) level(c, h, clampi(d[0], 0, 5));   break;
+    case CAT_PREAMP:         if (dl) level(c, h, d[0] ? 1 : 0);         break;
+    case CAT_FILTER:         if (dl) level(c, h, clampi(d[0], 1, 85));  break;
+    case CAT_NR:
+    case CAT_NB:             if (dl) level(c, h, d[0] ? 1 : 0);         break;
+    case CAT_NR_THRESH:      if (dl) level(c, h, clampi(d[0], 1, 200)); break;
+    case CAT_NB_THRESH:      if (dl) level(c, h, clampi(d[0], 0, 15));  break;
+    case CAT_PEAK_THRESH:    if (dl) level(c, h, clampi(d[0], 0, 20));  break;
+    case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
+    case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
+    case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
+    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 30));  break;
+    case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
+    case CAT_RIT:            if (dl) level(c, h, clampi(d[0], 0, 120)); break;
+    case CAT_XIT:            /* 0x2A: map(d0,0..120) - 60  (docs/13)        */
+        if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
+        break;
+    case CAT_HPOWER:         if (dl) level(c, h, d[0] ? 1 : 0);         break;
+    case CAT_SIDETONE_HZ:    /* 0x31: clamp(d0*10, 400..2000)               */
+        if (dl) level(c, h, clampi((int32_t)d[0] * 10, 400, 2000));
+        break;
+    case CAT_LTIME:          if (dl) level(c, h, clampi(d[0], 0, 50));  break;
+    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
+        if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
+        break;
+
+    /* ---- queries ---------------------------------------------------- */
+    case CAT_DEVICE_TYPE:                      /* 0x27: stock replies 27 00 */
+        reply_ack(c, CAT_DEVICE_TYPE, 0);
+        return;
+    case CAT_PARAM_SYNC: {                     /* 0x2E (layout: Next)       */
         uint8_t p[30];
         uint8_t n = o->fill_params ? o->fill_params(p) : 0;
         if (n) reply(c, CAT_PARAM_SYNC, p, n);
         return;
     }
-    case CAT_METER: {                          /* 0x2D  (⚠ crash-prone in stock) */
-        uint8_t m[2];
-        if (o->fill_meter && o->fill_meter(m)) reply(c, CAT_METER, m, 2);
+    case CAT_METER: {                          /* 0x2D: 0x0B's d22, d23     */
+        uint8_t m[2] = { 0, 0 };
+        uint8_t s[27];
+        if (o->fill_meter)
+            o->fill_meter(m);
+        else if (o->fill_status && o->fill_status(s) >= 24) {
+            m[0] = s[22]; m[1] = s[23];
+        }
+        reply(c, CAT_METER, m, 2);
         return;
     }
-    case CAT_SPECTRUM_REQ:                     /* 0x39                      */
+    case CAT_SPECTRUM_REQ:                     /* 0x39 (layout: Next)       */
         if (o->spectrum_enable) o->spectrum_enable(true);
+        return;
+    case CAT_MODEL_INFO:                       /* 0x53: the identity byte   */
+        reply_ack(c, CAT_MODEL_INFO, c->model_id);
+        return;
+    case CAT_REGION: {                         /* 0x54: d0 0 query, else set */
+        if (dl >= 2 && d[0] != 0)              /* region byte, clamped 0-4;  */
+            c->region = (uint8_t)clampi(d[1], 0, 4);  /* never the TX policy */
+        uint8_t r[2] = { (uint8_t)(dl && d[0] ? 1 : 0), c->region };
+        reply(c, CAT_REGION, r, 2);
+        return;
+    }
+    case CAT_MODEL_TICK: {                     /* 0x66: id, u32 BE          */
+        uint32_t t = o->tick ? o->tick() : 0;
+        uint8_t r[5] = { c->model_id, (uint8_t)(t >> 24), (uint8_t)(t >> 16),
+                         (uint8_t)(t >> 8), (uint8_t)t };
+        reply(c, CAT_MODEL_TICK, r, 5);
+        return;
+    }
+    case CAT_SET_MODEL:                        /* 0x67: the reported byte   */
+        if (dl) c->model_id = (uint8_t)clampi(d[0], 0, 7);  /* only; tables */
+        echo(c, fr);                           /* keep the board's model    */
         return;
 
     /* ---- memory channels ------------------------------------------- */
@@ -169,23 +292,25 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         }
         return;
     }
-    case CAT_CHAN_WRITE:                       /* 0x40                     */
+    case CAT_CHAN_WRITE:                       /* 0x40: write, echo         */
         if (dl >= 32 && o->chan_write)
             o->chan_write(((uint16_t)d[0] << 8) | d[1], d);
+        break;
+
+    /* Built replies whose layouts aren't traced yet: no reply for now
+     * (0x44 0x0804e0d4; 0x55-0x59, 0x60-0x64 0x08058970 / 0x08058a36). */
+    case 0x44: case 0x50:                      /* 0x50: stock sends none    */
+    case 0x55: case 0x56: case 0x57: case 0x58: case 0x59:
+    case 0x60: case 0x61: case 0x62: case 0x63: case 0x64:
         return;
 
-    case CAT_QUERY_STATUSW:                    /* 0x03: if [ts+0x64]==0 -> "connect"
-                                               *       (same path as 0x00/0x01) */
-    case CAT_ENABLE:                           /* 0x04: sub-mode on  (0x80630E0(1)) */
-    case CAT_DISABLE:                          /* 0x05: sub-mode off (0x80630E0(0)) */
-    case CAT_SPEC_MODE:                        /* 0x25: spectrum display mode     */
-    case CAT_CHAN_WRITE_ACK:                   /* 0x43: write-ack / echo          */
+    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x42, 0x43, 0x45-0x4F,
+     * 0x51, 0x52, 0x5A-0x5F, 0x65 and every other value up to 0x67, the
+     * handler-less 2 included: stock echoes. */
     default:
-        /* Stock has handlers for 0x03/04/05/25/42/44/45/49; effects only
-         * partly reconstructed (session mgmt + spectrum + channel-adjacent).
-         * 0x2B (PRE) is sent by the app but has NO stock handler. */
-        return;
+        break;
     }
+    echo(c, fr);
 }
 
 void cat_rx(struct cat_ctx *c, enum cat_iface iface,
