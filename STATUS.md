@@ -148,6 +148,7 @@ Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit
 - 29 Nov 2026 22:33-22:46 UTC, scan-memories (Opus high): 35 requests, 2.6M cache reads, 74k out, 0.78M price-weighted, ended at 129k context (`usage.py`).
 - 29 Nov 2026 22:51-23:07 UTC, cw-text (Opus high): 36 requests, 3.2M cache reads, 84k out, 0.92M price-weighted, ended at 145k context (`usage.py`).
 - 29 Nov 2026 22:51-23:08 UTC, oproto-usb (Opus high): 55 requests, 4.8M cache reads, 65k out, 0.98M price-weighted, ended at 141k context (`usage.py`).
+- 29 Nov 2026 23:14-23:19 UTC, chan-trace (Opus high): 27 requests, 1.1M cache reads, 30k out, 0.35M price-weighted, ended at 72k context (`usage.py`).
 - 29 Nov 2026 19:29-19:37 UTC, audio-out (Opus high): 36 requests, 1.7M cache reads, 30k out, 0.41M price-weighted, ended at 76k context; items 2-3 stopped on the codec-bus finding, into codec-bus (`usage.py`).
 - 29 Nov 2026 19:08-19:15 UTC, settings-trace-3 (Opus high): 40 requests, 2.0M cache reads, 37k out, 0.48M price-weighted, ended at 89k context; it built its own call-graph helpers (about 20 calls), now `tools/stock-ana.sh` reach, path and listing (`usage.py`).
 - 29 Nov 2026 19:02-19:07 UTC, settings-trace-2 (Opus high): 50 requests, 2.7M cache reads, 33k out, 0.54M price-weighted, ended at 95k context; out of calls with five of nine items done (`usage.py`).
