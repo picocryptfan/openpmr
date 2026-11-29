@@ -10,7 +10,7 @@ Goals, in the owner's words (27 Nov 2026):
 - "freedv, js8call and ft8 full functionality, aprs, and free data."
 - Done (29 Nov 2026): "This project will be 100% successful when all the ham radio protocols, features, and needs are fulfilled by this radio and a phone or laptop, without the need of any other software." The list it is measured against: `docs/coverage.md`.
 
-Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX always stays inside what the filters and PA cover, and that bound is never a setting. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT; 0.7 brings them onto the radio and into our apps.
+Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX always stays inside what the filters and PA cover, and that bound is never a setting. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT, as compatibility; 0.7 brings them onto the radio and into our web app, with no other software. Routes, budget and screens: `docs/coverage.md` (column "our route"), `docs/reports/coverage-design.md`, `docs/screen-plan.md`, `docs/link-plan.md`.
 
 | release | what it proves | items | needs from the owner |
 |---|---|---|---|
@@ -19,12 +19,12 @@ Rules for the order: what a feature builds on comes first; every release is test
 | 0.2 receives | every band the stock covers, with its noise, filter and balance tools | 10-19 | device hours |
 | 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | a 50 ohm dummy load rated 20 W or more; present for TX tests |
 | 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
-| 0.5 stock apps | each stock app kept and improved | 36-50 | |
-| 0.6 apps | Linux and Android apps over USB, Bluetooth and network | 51-56 | an Android phone or tablet to test on |
-| 0.7 digital modes | FreeDV, FT8, JS8Call, APRS, FreeDATA, in full | 57-62 | |
-| 0.8 extras | proposals, picked by the owner | 63-69 | your picks |
+| 0.5 stock apps | each stock app kept and improved | 36-50, 77 | |
+| 0.6 apps | the web app over USB and the network; Linux and Android apps for what a page can't do | 51-56, 75 | an Android phone or tablet to test on |
+| 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76 | |
+| 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
 | 1.0 public | a release others can use | 70 | your word (`LAUNCH.md`) |
-| later | | 71-74 | |
+| later | | 71-74, 83 | |
 
 ## 0.1 boots
 
@@ -61,17 +61,17 @@ Rules for the order: what a feature builds on comes first; every release is test
 25. Built-in tuner (160-4 m) with the stock's accept threshold.
 26. VSWR band scan: pick a band or set a range, sweep at low power, SWR plot with markers and the best match. Improved: saved sweeps to compare antennas, and export to the apps.
 27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control. The stock's fan: PG12 dimmed in software, on at FAN-EN-TEMP and off 1 °C below, four levels with FAN-AUTO (settings-trace); job `settings-fork`.
-28. FT8, RTTY and other data modes through USB audio and CAT, with WSJT-X, JS8Call, FreeDATA and Hamlib.
+28. Compatibility: USB audio, CAT and PTT tested with WSJT-X, JS8Call, fldigi, Pat with ardopcf, FreeDATA, Mercury and Hamlib, one test per program.
 29. Updates by USB stick through the stock bootloader (`FW-NEW.bin`).
 30. TX tests into a dummy load, scripted, with the owner present.
 
 ## 0.4 modern display
 
-31. A Linux host build of the screen code, for fast work and screenshot tests without the radio.
+31. A Linux host build of the screen code, for fast work and screenshot tests without the radio, with a scene for each view in `docs/screen-plan.md`.
 32. A screen design system: layout, fonts, colours, themes, readable outdoors.
-33. New main screen: frequency, mode, meters, a wider and faster spectrum and waterfall.
-34. A settings page holding every setting, TX lock and region select included.
-35. An app launcher in place of the stock's app list.
+33. New main screen: frequency, mode, meters, a wider and faster spectrum and waterfall. Built to `docs/screen-plan.md`.
+34. A settings page holding every setting, TX lock and region select included. Built to `docs/screen-plan.md`.
+35. An app launcher in place of the stock's app list. Built to `docs/screen-plan.md`.
 
 ## 0.5 stock apps, kept and improved
 
@@ -79,45 +79,53 @@ Rules for the order: what a feature builds on comes first; every release is test
 37. Preset messages (stock A-CALL: CW and RTTY texts, count, delay). Improved: more slots, fields for callsign, grid and time. The stock's has four texts, each with its own enable (`docs/reports/apps-trace.md`).
 38. Keyboard for CW and RTTY over USB (as stock) and over Bluetooth.
 39. GPS, compass and time (stock: UTC, position, speed, heading, altitude, attitude). Improved: grid locator, clock set from GPS, sun times, bearing and distance to a station, GPS time out to a PC. The stock's DIR app shows GPS and attitude.
+77. The SPI flash on PG3: its id, a read-only copy over SWD (waits on the owner's OK), then a file area for the logbook, recordings and backups (40, 49, 65).
 40. Audio player and recorder. Stock MUSIC plays phone music over Bluetooth. Improved: Bluetooth audio and sound files on a USB stick, played to the speaker or over TX (recorded messages, voice keyer, sounds), and recording of RX or TX audio.
 41. FM broadcast radio app: WFM with presets and station search; stereo and RDS if the processor allows. The stock has a RADIO app for broadcast FM with its own volume, tuned by a separate RDA5807-family chip on PH7/PH8, the bus the expanders and EEPROM share (8-bit address 0x20/0x21), 88.0-108.0 MHz in 100 kHz steps, volume 0-15 in the chip; no presets, stereo or RDS in the image (`docs/reports/dmr-trace.md`, `docs/reports/spectrum-trace.md`). The family does stereo, and some parts RDS, in the chip: a board photo names the part. radio-trace (29 Nov 2026): the stock saves only frequency and volume (no presets), has no mute, seek, stereo or RSSI read, and switches the chip's audio with expander bits; `broadcast-fm` carries it with seek and presets (`docs/briefs/broadcast-fm.md`).
 42. Frequency hopping (stock HFSS, GPS-synced, up to 1000 hops/s). Improved: an open, documented hop pattern from a shared key, working between our radios. The stock hops through the stored memory channels in order, Hop Count hops per second (1-1000), once a GPS-ready and a sync flag are set; nothing secret enters the pattern, and each PB5 rising edge (likely the GPS pulse) restarts the pattern; TIM4 is the hop timer (`docs/reports/dmr-trace.md`).
 43. Encryption (stock: key setting). Improved: an open, documented cipher with a shared key, working between our radios and apps. The stock's Encryption, Secret Key and OWN/Target ID settings are stored, and nothing but their screen reads them: they change nothing on air (`docs/reports/dmr-trace.md`).
 44. Q-CHAT, LoRa, ALE and Doppler tracking are in the manual but not in the V3.7.6 image, and MESSAGE is an icon (index 5 of 12) that opens nothing: the app list's switch sends it straight to its exit (`docs/reports/radio-trace.md`). Nothing to port. Each is new work if wanted; LoRa needs a radio chip the board isn't known to carry.
-45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with.
-46. Ethernet network remote over the LAN, with no cloud account (gap 6).
-47. Scanning, which the stock lacks: memory, band and priority channel. Confirmed: the stock's only sweeps are the VSWR scan and the DMR stack's own (`docs/reports/apps-trace.md`).
+45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with. A baud and throughput test of the module's UART first; SPP or BLE is chosen from it.
+46. Ethernet network remote over the LAN, with no cloud account (gap 6). It serves the web app and the protocol over HTTP and a WebSocket, so any browser can use it, iOS included.
+47. Scanning, which the stock lacks: memory, band and priority channel. Confirmed: the stock's only sweeps are the VSWR scan and the DMR stack's own (`docs/reports/apps-trace.md`). Repeater directory import from the Open Repeater list (CC0) in the web app, written to memories over the link.
 48. The rest of the stock settings with no UHSDR match (`docs/stock-firmware.md` §3); defaults and ranges from the image (gaps 1, 2, settled for the SET menu by settings-trace). Jobs `settings-fork` (lights, fan, sleep, key beep) and `settings-trace-2` (the dialogs and what's left).
 49. Settings and channel backup to a USB stick.
 50. VOX, auto-sleep and the other power settings.
 
 ## 0.6 apps
 
-51. One open, versioned protocol for control, audio, spectrum and waterfall, over USB, Bluetooth and the network, beside the stock CAT.
-52. App design: one codebase for Linux and Android; the toolkit is chosen in the design, with its reasons.
-53. Linux app: every radio feature, touch and mouse, large spectrum and waterfall.
+51. One open, versioned protocol for control, audio, spectrum and waterfall, over USB, Bluetooth and the network, beside the stock CAT. The spectrum is a push stream, its rate and points set by the client; audio on USB and in the LAN WebSocket, none on Bluetooth (`docs/link-plan.md`).
+52. App design: the web app first (75); native Linux and Android apps only for what a page can't do (QSL signing, telnet clusters, the internet tunnel, linked repeaters); iOS uses the LAN page. The native apps' toolkit is chosen in the design, with its reasons.
+75. The web app: one page on Web Serial over USB, and the same page served by the radio on the LAN (46); spectrum, waterfall, control and the digital modes' screens (`docs/link-plan.md`).
+53. Linux app: what a page can't do (52), touch and mouse.
 54. Android app: the same, over USB, Bluetooth and the network.
-55. Remote operation over the internet, self-hosted, no cloud.
+55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed.
 56. Hamlib and flrig support, so other programs control the radio. Hamlib 4.7 already has drivers for the PMR-171 (model 40001) and the Q900 (40002): frequency, mode, VFO, PTT and split at 115200; `hamlib-check` tests our CAT against it on the host.
 
 ## 0.7 digital modes
 
-57. FreeDV: UHSDR's mode checked on this radio, then the newer modes where the processor allows; in the apps too.
-58. FT8: decode and send on the radio's own screen, and in full in the apps.
-59. JS8Call: the same.
+57. FreeDV: 1600 and 700D, already in the image, checked on this radio; RADE in the web app.
+76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, FreeDV, SSTV pictures).
+58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app.
+59. JS8: its modem built on FT8's code, the chat in the web app.
 60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`).
-61. FreeDATA: full use through the apps and PCs, the radio as sound card and CAT.
-62. WSPR beacon timed by GPS.
+61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
+62. WSPR beacon timed by GPS. WSPR decode in the mode arena (76), in 16-bit.
 
 ## 0.8 extras (proposals: the owner picks)
 
 63. Satellite mode with Doppler correction from GPS time and position.
 64. An emergency profile: one press sets a chosen channel and mode, starts a position beacon, saves battery.
-65. Logbook on the radio and in the apps, with ADIF export.
-66. SSTV send and receive in the apps.
-67. Frequency and mode read out in CW or speech, for operators who can't see the screen.
+65. Logbook on the radio, kept on the SPI flash (77), with ADIF export in the web app.
+66. SSTV send and receive on the radio, pictures in the web app.
+67. Frequency and mode read out in CW or speech, for operators who can't see the screen. Speech from the browser in the web app.
 68. Screens in other languages.
 69. Antenna analyser views from the VSWR scan: impedance and bandwidth where the hardware can measure them.
+78. Small decoders on the radio: Hellschreiber, NavTex, DSC and WeFax.
+79. Modems built for the browser: fldigi's, ardopcf, Mercury, FST4 and the other WSJT modes.
+80. A Winlink mail client in the web app (after 60 and 79).
+81. Spots, DX cluster, QSL and activations (POTA, SOTA) in the web app.
+82. A contest logger in the web app.
 
 ## 1.0 public
 
@@ -125,10 +133,11 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## Later
 
-71. DMR. The stock carries a whole DMR and dPMR stack and starts it only when PI9 reads high at boot (the add-on module); the stack is a third-party module SDK that drives no DMR chip, only a few GPIOs, and sends replies on USART1 that nothing answers, so a fitted module would be a complete board of its own, or DMR doesn't work in V3.7.6; a photo of the module would tell (`docs/reports/dmr-trace.md`).
+71. DMR, with D-STAR, Fusion, P25 and NXDN in the same item. The stock carries a whole DMR and dPMR stack and starts it only when PI9 reads high at boot (the add-on module); the stack is a third-party module SDK that drives no DMR chip, only a few GPIOs, and sends replies on USART1 that nothing answers, so a fitted module would be a complete board of its own, or DMR doesn't work in V3.7.6; a photo of the module would tell (`docs/reports/dmr-trace.md`).
 72. TBR-119 and Q900 support (the user, 28 Nov 2026: flashable on both later), once a unit can be read and tested. Until then, per-model facts are kept in tables keyed by the model id and board variant (`STATUS.md` § Decisions in force).
 73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
 74. Make `uhsdr/` a submodule of this repository.
+83. M17 on the radio.
 
 ## Parked
 
