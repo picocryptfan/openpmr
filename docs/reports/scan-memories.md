@@ -1,6 +1,6 @@
 # scan-memories: scan engine, MEM mapping, the web app's Memories view
 
-Branch `scan-memories`, base 44c62b6 (master's dfecc38 adds only STATUS.md). Host only; no fork change, no build, no device. Updated 29 Nov 2026 UTC.
+Branch `scan-memories`, base 44c62b6 (master's dfecc38 adds only STATUS.md). Host only; no fork change, no build, no device. Updated 29 Nov 2026 UTC. Device steps: none.
 
 ## Commits
 - efd1d35 `firmware/scan/` engine, `firmware/memmap/` MEM mapping, `chan_write_record()` and `CHAN_FLAG_SKIP` in `firmware/channel`, `test_scan`, `test_memmap`, Makefile (`-Iscan -Imemmap`, beside rxpanel, cwpanel and packet).
@@ -42,9 +42,8 @@ Open `web/index.html`, press Demo, Read memories, ask for control and accept on 
 ## Fork glue (not done; names to check in the fork)
 Call `scan_step` from UHSDR's UI main loop every 10 ms, before the PTT path in the same tick, and apply a retune at once. Inputs: `HAL_GetTick()`; carrier = `!ads.fm_conf.squelched` in FM (read in `ui_driver.c` near line 3113), an S-meter threshold (a new setting) in SSB, CW and AM; PTT from the TX request; a scan key in the key map. Memory source: `chan_get` plus `CHAN_FLAG_SKIP`. Screen: a SCAN marker, the memory number and name, and why it stopped. MEM_GET and MEM_SET in the oproto dispatch call `memmap_get`/`memmap_set` with the model's limits, and set capability bit 6.
 
-## Checks
-See the last section, written after the run on 8c125d7.
-
+## Checks, on 8c125d7 (the docs commit after it changes no code)
+`make -C firmware check test`: cores clean, every suite passed, scan and memmap 0 failures (si5351 and flash store skipped: no `uhsdr/` in a worktree); `make hamlib` 33 of 33; pytest 28 passed; `node --test web/test/` 13 of 13; web smoke all passed.
 ## Permission refusal
 One Bash call (a heredoc writing `test_memmap.c`, a Python edit of the Makefile, then `make check test` and `make scan-size`) was refused by the built-in removal check although it held no `rm`; nothing ran. The file was then written with the Write tool and the Makefile edit split.
 
