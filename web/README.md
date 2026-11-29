@@ -3,7 +3,7 @@
 One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). There is no build step and it loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
 
 ## Open it from disk
-1. Get the `web` folder onto your computer: the five files `index.html`, `app.js`, `link.js`, `oproto.js` and `demo.js`, kept together.
+1. Get the `web` folder onto your computer: the seven files `index.html`, `app.js`, `link.js`, `oproto.js`, `memories.js`, `cw.js` and `demo.js`, kept together.
 2. Open `index.html` in desktop Chrome or Edge (version 89 or later) or desktop Firefox (151 or later): drag it into a window, or use File › Open File. The address bar shows `file:///` and the path.
 3. Click **Try the demo** to run it against the demo radio, or **Connect radio** to pick the radio's serial port.
 
@@ -18,6 +18,11 @@ The demo radio lives in the page (`demo.js`) and answers the way the protocol sa
 4. Hold **Hold to transmit** or the space bar. The demo shows 5.0 W forward power while keyed. Let go, switch tabs or click **Take control back** on the demo's screen, and transmit stops.
 
 The demo refuses to transmit outside 1.8 to 54 MHz, 144 to 148 MHz and 420 to 450 MHz. Those ranges are made up for the demo; the real radio's limits come from its filters and PA.
+
+## CW and the Koch trainer
+The CW view shows the decoder's text as it arrives. Type in the box and press **Send**, or use a message button (CQ, Report, Locator, 73); set your callsign, grid, the next serial number and the speed under **CW settings**. Sending needs control, as transmit does. The page keeps the queue and hands the radio a word at a time, so **Clear queue** stops a long send after the word the radio has. The demo radio sends the text back as its decoder would, at the speed you set.
+
+The Koch trainer needs no radio. Pick a lesson, press **Play lesson**, type what you hear and press **Grade**. At 90% the next lesson adds a character. Your settings and grades stay in this browser.
 
 ## Keys
 | key | does |
@@ -42,5 +47,5 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - Every key-up still passes the radio's own TX check. The page can't remove any of it.
 
 ## Tests
-- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json`, and a whole session against the demo radio.
+- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json`, a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
 - `timeout 120 node tools/web-smoke.js OUTDIR`: opens the page in headless Chromium, runs the demo through it and saves screenshots in OUTDIR.
