@@ -1,6 +1,6 @@
 # settings-trace-5: OUT-BAND-EN, VOX and the VSWR scan's drive
 
-Agent: pmr171-dev, Opus high. Call budget 32, hard: about 8 for OUT-BAND-EN, 9 for VOX, 7 for the scan's drive and `ts+0x128`, 1 for the doc, the last 7 for the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 19:29 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 21, 23, 26 and 50 (`docs/roadmap.md`), `docs/reports/settings-trace-4.md` § Next.
+Agent: pmr171-dev, Opus high. Call budget 38, hard: about 8 for OUT-BAND-EN, 9 for VOX, 7 for the scan's drive and `ts+0x128`, 6 for GPS_TRANS, 1 for the doc, the last 7 for the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 19:29 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 21, 23, 26 and 50 (`docs/roadmap.md`), `docs/reports/settings-trace-4.md` § Next, `docs/reports/gps-trace.md` § Next.
 
 ## Why
 
@@ -8,7 +8,7 @@ settings-trace-4 found the stock's region gate and TX-EN but not what OUT-BAND-E
 
 ## Read only
 
-- `docs/reports/settings-trace-4.md` (all of it, 46 lines: its addresses are your starting points), `docs/reports/settings-trace-3.md` § 3 and § 4 (the VSWR scan, the PA steps), `docs/reports/tx-policy.md` (our TX lock and region rule).
+- `docs/reports/settings-trace-4.md` (all of it, 46 lines: its addresses are your starting points), `docs/reports/settings-trace-3.md` § 3 and § 4 (the VSWR scan, the PA steps), `docs/reports/tx-policy.md` (our TX lock and region rule), `docs/reports/gps-trace.md` § 5 (GPS_TRANS, 2 lines).
 - Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000`, with `tools/stock-ana.sh` (STOCK_ANA_DIR as the coordinator names it; the folder is yours alone). Its header lists the call-graph queries: `reach`, `path` and `listing` (written under STOCK_ANA_DIR only). Use them; don't write your own.
 
 ## What to change
@@ -18,7 +18,8 @@ Worktree `~/Work/pmr171-wt/settings-trace-5`, branch `settings-trace-5` here; th
 1. OUT-BAND-EN: the row's step code in `0x08043ce0`, the flag it writes, and every reader: does it lift the region gate, widen it, or do nothing; its default and where it is saved.
 2. VOX: from the readers of `0x2405d23c` (`+0x70` and the audio path's users): the audio source, the threshold's units and range, the hang time, what keys TX and what drops it, saved where. Name the UHSDR setting each matches.
 3. The VSWR scan's drive: the power level it keys at (the writers of `ts+0x128`, which settings-trace-4 found looks like UHSDR's `power_level`), and whether it restores the user's level after.
-4. `docs/stock-firmware.md` § 3: fill the cells these settle, in our own words.
+4. GPS_TRANS: is `S`+0x5E2 this row's flag, or a "GPS in use" flag that hop start sets? Trace the SET screen's write for the row (`0x080919FA`, rows 0x12 and 0x13) and the reader `0x0804D20A`: the default, where it is saved, and what turning it on forwards on which port. gps-trace left a full listing at `$STOCK_ANA_DIR/gps-listing.txt` (22 MB: search it, never read it whole).
+5. `docs/stock-firmware.md` § 3: fill the cells these settle, in our own words.
 
 TX side throughout: describe only. Change and recommend nothing beyond naming the UHSDR setting each matches.
 

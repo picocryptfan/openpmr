@@ -53,8 +53,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **Confirmed NOT fitted on this unit:** touchscreen (an `XPT2046` driver exists in the
   stock firmware's code but the physical controller isn't populated on this board);
   cellular modem (a Quectel AT-command driver exists in code, not fitted here).
-- **Unconfirmed on this unit:** GPS/GNSS, compass/IMU (`MPU-9250`). Driver code for both
-  exists in the stock firmware; physical population on this specific unit not verified.
+- **Unconfirmed on this unit:** GPS/GNSS and the motion sensor (gps-trace, 29 Nov 2026).
+  Motion sensor: soft I2C on PH7/PH8 (the expander bus), 7-bit 0x68; the stock reads
+  WHO_AM_I and takes 0x71/0x73 as MPU-9250/9255 class, 0x68/0x69/0x98 as MPU-6050 class,
+  with an AK8963-class magnetometer at 0x0C-0x0F (WIA 0x48) in bypass. GPS: USART2 RX
+  PA3, UART4 TX PH13, 9600 8N1; PB5 (EXTI, rising) feeds the hop sync only, not the
+  clock. Whether either module is fitted on this unit is not verified.
 - **DMR voice:** no dedicated vocoder chip identified on the main board. Reportedly
   available as a separate add-on module (purchased alongside the radio); which UART it
   uses is not yet identified. The stock image drives no DMR baseband chip on any bus
@@ -503,8 +507,8 @@ receive filter until it is set. A unit sold as a PMR-171 is most likely index 6.
   (`-DPMR171_BOARD`) but has no board support yet.
 - DMR voice path (vocoder) not located: no baseband chip on any bus the stock drives, so
   likely the add-on module (dmr-trace).
-- GPS/compass: driver code exists upstream in the stock firmware; physical presence on
-  this unit unconfirmed.
+- GPS/compass: the stock's drivers are traced (gps-trace); whether they are fitted on
+  this unit is unconfirmed (a device run would show it).
 - Ethernet/LwIP integration, Bluetooth AT-command glue: not yet reconstructed as open
   code (stock behavior documented at a protocol level only).
 - RF-side band-filter switching and PA control: Guohetec-specific, not yet reconstructed.

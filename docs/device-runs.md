@@ -91,7 +91,9 @@ One checklist, ordered so the radio's state changes as few times as possible. Ea
 
 About 40 calls and 50 to 60 minutes. Then, only with the owner's OK for each write: `restore-app --write` (the restore drill, roadmap 5), then `flash-boot-test build/uhsdr/fw-i40h7-pmr171-boot.elf --write`, `heartbeat`, `restore-app --write`.
 
-Later, in a session with a 50 ohm dummy load and the owner present (Waiting on me item 5), each with its own OK: key TX on one HF, one VHF and one UHF frequency and run `gpio --label tx-<f>`, `tune --label <f>-tx` and `audio --label tx` while keyed, then unkey (pin-map, rf-switch, board-chips, synth, full-pins).
+At the start of the owner-present part (step 6 on), the 0x0B status reply's length over USB CAT (hamlib-check): opening the radio's serial port raises RTS for a moment, and the stock keeps RTS for PTT as UHSDR does (usb-trace), so it runs only with the owner watching the TX indicator, the port opened with RTS and DTR set low.
+
+Later, with the owner present and the radio on an antenna matched for the band (the HF one through the owner's ATU; no dummy load, 29 Nov 2026, Waiting on me item 5), each with its own OK: the owner keys PTT by hand at the lowest power on one HF, one VHF and one UHF frequency they pick, and the runner runs `gpio --label tx-<f>`, `tune --label <f>-tx` and `audio --label tx` while keyed, then unkey (pin-map, rf-switch, board-chips, synth, full-pins).
 
 ## The calibration is not in the flash backup
 
