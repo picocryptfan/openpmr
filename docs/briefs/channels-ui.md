@@ -1,6 +1,6 @@
 # channels-ui: channel mode, editing and memory scan on the radio itself
 
-Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for channel mode, 12 for storing and editing, 8 for the memory scan, the last 23 for the screen scenes, the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 22:55 UTC by the coordinator. Owner's request (29 Nov 2026): "make sure we have a channel programming built in". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 17 and 47.
+Agent: pmr171-dev, Opus high. Call budget 62, hard: about 12 for channel mode, 12 for storing and editing, 8 for the memory scan, 7 for the link glue, the last 23 for the screen scenes, the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 22:55 UTC by the coordinator. Owner's request (29 Nov 2026): "make sure we have a channel programming built in". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 17 and 47.
 
 ## Why
 
@@ -20,7 +20,8 @@ Worktree `~/Work/pmr171-wt/channels-ui`, branch `channels-ui` here, the fork at 
 1. Channel mode: long AF switches VFO and channel mode, as the stock. In channel mode the encoder and up and down step through channels in use (empty ones skipped), and a recall sets the RX and TX frequency, mode, filter, tones and power through UHSDR's own calls; TX still goes through the TX check and the filter and PA bound. The screen shows the channel number, its name, and markers for split, tone, skip and DMR. Leaving channel mode puts the VFO back as it was.
 2. Storing and editing: store the VFO (frequency, split, mode, tone) into a chosen channel, with a name entry on the encoder (the stock's RENAME, improved: letters, figures and a space, a cursor, keep or clear); edit a channel's tone, DCS, offset, power and skip from a short channel menu; clear a channel after a confirm. Each edit goes to the store at once (it debounces its own writes).
 3. Memory scan: `firmware/scan` glued as `scan-memories` § Fork glue says: a scan key (say which, from the free ones in the key map), memory scan in channel mode and band scan in VFO mode, the SCAN marker and why it stopped, PTT stops it at once. The carrier input in SSB, CW and AM is an S-meter level, a new setting: take the next free config id the coordinator gives you.
-4. `tools/panelsim` scenes for channel mode, the name entry and a scan stopped on a signal; the docs: `docs/roadmap.md` 17 and 47 and the coverage rows point to the report.
+4. The link glue for channels (protocol 1.1, `docs/reports/channels-proto.md` § fork glue; added 23:52 UTC): CHAN_INFO_GET to `memmap_chan_info` with the model's limits from the model table, CHAN_READ through `memmap_chan_range` then `memmap_chan_get` per channel then CHAN_END, CHAN_SET to `memmap_chan_set` (only with control, refused during TX), capability bit 9 set. Skip moves from the flags word to the store's extension once `chanstore-fix` gives it an accessor.
+5. `tools/panelsim` scenes for channel mode, the name entry and a scan stopped on a signal; the docs: `docs/roadmap.md` 17 and 47 and the coverage rows point to the report.
 
 ## Leave alone
 
