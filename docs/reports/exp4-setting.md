@@ -12,8 +12,15 @@ Running record. Brief: `docs/briefs/exp4-setting.md`. Stock image read with `too
 - TX: no writer is in the TX path; the tune `0x08046fd4` passes the byte unchanged at both its sites. So the stock does not change pins 15, 7, 8 for TX; they follow A/B only. Medium: the PTT handler is still not identified.
 - Our image (15 and 8 low, 7 high) matches A. Pins 15 and 8 stay refused, pin 7 stays high (brief).
 
-## Done
-(none yet)
+## Item 2: touch and keypad reads (fork)
+- `UiLcdHy28_TouchscreenDetectPress` (PG4): could not act, since `mchf_touchscreen.present` is false on `PMR171_BOARD`; a PG4 level change did nothing. High.
+- But the touch code could run: `UiLcdHy28_TouchscreenHasProcessableCoordinates` (key test screen, touch calibration, cross check) calls `UiLcdHy28_TouchscreenReadCoordinates` without checking `present`; from state NONE it goes to WAIT, and the next call runs `UiLcdHy28_TouchscreenReadData`: the SPI2 prescaler set and a 7-byte XPT2046 exchange on SPI2 (the BK4819 and flash bus), select compiled out already. High.
+- Fix (fork `d05e49c3`): both functions' bodies compiled out under `PMR171_BOARD`; callers see no coordinates (state stays NONE). The PG4 reads go with it.
+- `Keypad_Scan` PG9, PB2: the glue's own direct keys (`km_direct` in `pmr171_keys_glue.c`, inlined by LTO): PB2 code 3, PG9 code 10, as `docs/reports/keys.md` found on the board. UHSDR's own table loop is never reached (early return). No change. High.
+
+## Item 3: `km_read` case 5 (PE4)
+- Cause: `tools/pinmap/pinmap.py` marked a TBB table's bytes as data with `n * sz + 1`, one halfword too many for an even count, so the code right after `km_read`'s 6-byte table (case 5, `ldr [GPIOE,#0x10]; ubfx #4`) was taken for data. Fix: round up to whole halfwords (`9fc2662`).
+- Check: `tools/pinmap/check.py` gains `("km_read", "PE4")` (names compared without the `.lto_priv` suffix). Before the fix: `3/4 cases: FAIL` (PE4 not read); after: `4/4: pass`.
 
 ## Next
-Item 2: fork, `UiLcdHy28_TouchscreenDetectPress` (PG4) and `Keypad_Scan` (PG9, PB2).
+Item 4: docs (`docs/pin-map.md`, `docs/hardware-reference.md`), then the checks.
