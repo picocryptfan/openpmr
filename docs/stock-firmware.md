@@ -54,24 +54,26 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 
 | Menu path | What it does | Options / range | Default | UHSDR |
 |---|---|---|---|---|
-| SET › KEY-LED | keypad backlight | on / off | | none |
+| SET › KEY-LED | keypad backlight, an expander output (image) | on / off | off (code) | none |
 | SET › OUT-BAND-EN | band-edge lock: limits transmit to band data | on / off | ON (V3.7.x notes) | Ours: Configuration › Region Lock (off by default) and Region; UHSDR's TX on Out-Of-Band Freq. is gone on this board |
 | SET › TX-EN | transmit switch; factory-off until enabled | ON / OFF | OFF from factory | Ours: Configuration › TX Lock (UHSDR's saved Transmit Disable, off by default) |
-| SET › KEY-VOLUME | key click volume | number | | Configuration › Key Beep Volume |
-| SET › BACKLIGHT | LCD brightness | number | | none |
-| SET › LED_BRIGHTNESS | key light brightness | number | | none |
-| SET › HOUR, MINUTE, SECOND | set the clock | number | | none (RTC is set elsewhere in UHSDR) |
-| SET › FAN-EN-TEMP | fan switch-on temperature | number | | none |
-| SET › FAN-AUTO | automatic fan control | on / off | | none |
-| SET › VSWR-THRESHOLD | SWR protection trip point | off = no protection | | PA Configuration › VSWR Protect.threshold |
-| SET › VSWR-TUNER | SWR the tuner accepts as matched | number | | none |
-| SET › TOT-TIMER | transmit time-out | time | | none |
-| SET › AUTO-SLEEP | time before the backlight turns off | time | | Display › LCD Auto Blank |
-| SET › VOX_EN | voice trigger on USB audio | on / off | | none |
-| SET › VOX_THRESHOLD | VOX level | number | | none |
-| SET › EX_SQL | squelch in all modes | on / off | | none |
-| SET › DBM_EN | show signal in dBm | on / off | | Display › dBm display |
-| SET › GPS_TRANS | pass GPS data out to sync other clocks | on / off | | none |
+| SET › KEY-VOLUME | key click volume; 0 turns the beep off (image) | 0-20 in steps of 1 | 10 (code) | Configuration › Key Beep Volume |
+| SET › BACKLIGHT | LCD brightness: six duty levels on the backlight line (image) | 0-5, 5 brightest | 5 (code) | UHSDR's LCD dimming level |
+| SET › LED_BRIGHTNESS | key light brightness, six duty levels (image) | 0-5 | 5 (code) | none |
+| SET › HOUR, MINUTE, SECOND | set the processor's real-time clock; with GPS on and a fix, GPS time also sets it (image) | 0-23, 0-59, 0-59 | | none (RTC is set elsewhere in UHSDR) |
+| SET › FAN-EN-TEMP | fan switch-on temperature; off again 1 degree below it (image) | 30-70 in steps of 1 | 45 (code) | none |
+| SET › FAN-AUTO | fan speed follows temperature (four levels); off runs it at full speed when on (image) | on / off | on (code) | none |
+| SET › VSWR-THRESHOLD | SWR protection trip point (image: trips after 25 checks in a row over it) | OFF (1), 2-10 | OFF (code) | PA Configuration › VSWR Protect.threshold |
+| SET › VSWR-TUNER | SWR the tuner accepts as matched | 1.5-8.0 in steps of 0.1 | 3.0 (code) | none |
+| SET › TOT-TIMER | transmit time-out: unkeys at the limit (image) | 40-60 s in steps of 1, then OFF | 60 s (code) | none |
+| SET › AUTO-SLEEP | time before the backlight turns off | OFF, 10-150 s in steps of 10 | OFF saved, 80 s menu default (code) | Display › LCD Auto Blank |
+| SET › VOX_EN | voice trigger on USB audio | on / off | off (code) | none |
+| SET › VOX_THRESHOLD | VOX level | 0-100 in steps of 1 | 1 (code) | none |
+| SET › EX_SQL | squelch in all modes: outside FM, a level squelch on RF › SQL's threshold (image, medium-low) | on / off | off (code) | none |
+| SET › DBM_EN | show signal in dBm | on / off | off (code) | Display › dBm display |
+| SET › GPS_TRANS | pass GPS data out to sync other clocks: each GPS sentence is forwarded (port not traced) | on / off | off (code) | none |
+| SET › Factory Reset (image, not in the manual) | reset the settings | YES / NO | NO | none |
+| SET › HAM_AERA (image, not in the manual) | region for the band limits | ALL, ITU_R1, ITU_R2, ITU_R3, AIR | ITU_R3 (code) | Ours: Configuration › Region |
 | SET › FW-VERSION | firmware version, read-only | | | System Info › Firmware |
 | ABOUT › CALLSIGN | call sign shown at boot | text | | none |
 | ABOUT › MODEL, SN, HW, SW | read-only identity | | | System Info (partly) |
@@ -102,8 +104,8 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | SPLIT long › T-CTSS, R-CTSS | transmit, receive sub-tone | tone list | | Standard › FM Sub Tone Gen / Det |
 | SPLIT long › L-Voice, L-Time | lead-in (tone burst) rate and time | number | | Standard › FM Tone Burst |
 | A-CALL › KEY1-KEY4 | auto-call texts (CW and RTTY; RTTY also 5) | text | | none |
-| A-CALL › COUNT | repeats | number | | none |
-| A-CALL › DELAY | seconds between calls | seconds | | none |
+| A-CALL › COUNT | repeats | 1-1000 (image, medium) | 1 | none |
+| A-CALL › DELAY | seconds between calls | 1-100 (image, medium) | 5 | none |
 | HFSS › Frequency Hopping | enable hopping (needs GPS sync); each hop tunes the next stored channel in order; a hardware timer steps the hops, and each rising edge on PB5 (the GPS pulse, a guess) restarts the pattern at the first channel, so the radios align once a second (image, `docs/reports/dmr-trace.md`) | on / off | | none |
 | HFSS › Hop Count | hops per second, also how many channels the hop cycles through; the timer is set for that rate at every count from 1 to 1000, with a finer tick above 15 (image, high) | fixed 10 (manual); 0-1000 on screen, used as 1-1000 (image) | 10 | none |
 | HFSS › Encryption, Secret Key | not supported (manual); stored and shown only: nothing in the hop step, the DMR stack, CAT or the audio path reads them (image, medium-low) | on / off; number | | none |
@@ -200,9 +202,9 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 
 ## 8. Gaps (questions)
 
-1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM?
-2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. AGC, SQL and AMP answered (`docs/reports/rx-dsp.md`, `docs/reports/rx-panels.md`): AGC has six steps (I-V, OFF), SQL 0-20 in steps of 1, AMP two settings (A, B). TOT-TIMER and AUTO-SLEEP are still open.
-3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".)
+1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM? The SET menu's are answered from the image (`docs/reports/settings-trace.md`); A-CALL in part; SPLIT long and the VSWR scan are still open.
+2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. AGC, SQL and AMP answered (`docs/reports/rx-dsp.md`, `docs/reports/rx-panels.md`): AGC has six steps (I-V, OFF), SQL 0-20 in steps of 1, AMP two settings (A, B). TOT-TIMER and AUTO-SLEEP answered from the image (`docs/reports/settings-trace.md`): TOT 40-60 s, or OFF, default 60 s; AUTO-SLEEP OFF or 10-150 s in steps of 10.
+3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".) Still open: settings-trace did not reach it.
 4. Scanning: does stock have memory or band scan at all? The manual says nothing. Answered from the V3.7.6 image (`docs/reports/apps-trace.md`, medium): no memory, band or range scan; only the VSWR sweep and the DMR stack's channel scan.
 5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work? Partly answered from the V3.7.6 image (`docs/reports/apps-trace.md`): Doppler, ALE, LoRa and Q-CHAT are not in it (no icon, screen or text). APRS is APRS-IS over the cellular module, not on air. MESSAGE is an icon with no screen of its own (what it opens is not traced). Open: the DMR module's bus and chip, what starts the hop sync, and whether the FHSS key changes anything.
 6. Network: the manual calls the port "reserved" while V3.7.7 needs it; the "Code" mode is not defined; the WaveLink cloud dependency is the opposite of our aims. Is there a LAN-only path?
