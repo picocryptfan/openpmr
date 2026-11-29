@@ -309,7 +309,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 3 | 2, 3 | bit 2 high from 70 MHz (variant A 1) or above 74 MHz: HF / VHF-UHF path or antenna (guess); bit 3 high when the frequency set calls with 3, low from `0x080462a0`. Confirm by SWD | one |
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
-  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up, 7 high in receive, 8 and 15 high in transmit (TX-side) | likely |
+  | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up (each range writes only its own pair; 3-2 are 0 0 for 60-108 MHz, 1 1 for 108-240, code 1 for 240-960, code 2 from 960, codes swapped on variant A 2 and 3; exp4-range), 7 high in receive, 8 and 15 high in transmit (TX-side) | likely |
   | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
   | 6 | 12, 13, 14 | with exp 5 above | - |
   | 7 | 0-9, 13 | band-pass/path bank above | two |
