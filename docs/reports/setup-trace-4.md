@@ -24,7 +24,7 @@ Brief `docs/briefs/setup-trace-4.md`; docs only, static reading of the SWD backu
 ## 4. Not done (budget): `0x080427d6`, `0x0805ce0e`, `0x080731b8`, the consumer of `0x0807ee40`, the writer of `0x2405d2d0`.
 
 ## Commits and checks
-- Docs commit: this report, `docs/stock-firmware.md` (trims bullet, new band index bullet), `docs/reports/setup-trace.md` rows 45-55 and 499-509, in place. Check: pending.
+- Docs commit: this report, `docs/stock-firmware.md` (trims bullet, new band index bullet), `docs/reports/setup-trace.md` rows 45-55 and 499-509, in place. `make -s -C firmware check test` on `0e40406`: exit 0, txprotect 0 failed; si5351 and flash store skipped (no `uhsdr/`). 15 of 16 calls; item 4 not reached. No device, build or fork.
 
 ## Next
 - Read what `ts+0x143` is, the AIR table, and the item 4 addresses.
