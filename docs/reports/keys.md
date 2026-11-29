@@ -5,7 +5,7 @@ Second job (the first was paused); stock traced in the SWD dump. Mic keys (ADC 7
 ## Commits
 
 - `pmr171-open-source` `keys`: `66aff20` firmware/keys and its tests; `cbe8766` docs
-  (hardware-reference, pin-map); reports `c97550e` and the last one on the branch.
+  (hardware-reference, pin-map); reports `c97550e` and later.
 - `pmr171-uhsdr` `keys`: `9136a8b1` keys glue, pins, keypad hooks; `7749993b` BSRRH fix.
 
 ## Stock facts (from the image; no device read)
@@ -33,7 +33,6 @@ Second job (the first was paused); stock traced in the SWD dump. Mic keys (ADC 7
   (`0x0805ea84`) compares PD4 with PD5: equal +1, differ -1, into a 16-bit count. Which
   way is clockwise and counts per detent: unknown. Not PB5: EXTI 5's branch resets a
   timer counter and sends a command (`0x0803aff8`, `0x0803b488`): a GPS pulse is a guess.
-- Power button: not settled (PC8 code 16 is the candidate; PG9's toggle is another).
 
 ## Done
 
@@ -52,7 +51,6 @@ Second job (the first was paused); stock traced in the SWD dump. Mic keys (ADC 7
   brief bars TX-side pins), PC8 / the power button (not settled), the mic keys.
 - Item 4: `docs/hardware-reference.md` (Keys, Interrupt inputs, Encoder, the SWD list)
   and `docs/pin-map.md` (rows PD13 PH6 PB4 PB3 PE5 PE4 PB2 PG9 PC8 PD4 PD5 PB5).
-
 ## Defaults chosen
 
 Debounce 20 ms; long 1500 ms (the stock's count, tick taken as 1 ms); the stock's 200-tick
@@ -76,7 +74,6 @@ panelsim 5/5 scenes; pinmap 84/85 (98.8%) pass. No dependencies, no permission c
   (the SAI and expander bus pins were never added there). board-io's key rows are
   superseded by this report.
 - Device steps: none run. The SWD list is in hardware-reference ("To read by SWD").
-
 ## Next
 
 Coordinator: decide PD4's TX-side entry; then an SWD read with keys held (owner's OK and
