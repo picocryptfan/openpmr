@@ -101,16 +101,16 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | BAND long › TRAINING | practice mode, no transmit | on / off | | none |
 | BAND long › DECODE | CW / RTTY decoder display | on / off | | CW › CW decoder enable |
 | BAND long › THRESHOLD | decoder threshold | number | | CW › Signal threshold |
-| SPLIT long › T-CTSS, R-CTSS | transmit, receive sub-tone | tone list | | Standard › FM Sub Tone Gen / Det |
-| SPLIT long › L-Voice, L-Time | lead-in (tone burst) rate and time | number | | Standard › FM Tone Burst |
-| A-CALL › KEY1-KEY4 | auto-call texts (CW and RTTY; RTTY also 5) | text | | none |
-| A-CALL › COUNT | repeats | 1-1000 (image, medium) | 1 | none |
-| A-CALL › DELAY | seconds between calls | 1-100 (image, medium) | 5 | none |
+| SPLIT long › T-CTSS, R-CTSS | transmit, receive sub-tone | OFF or 67.0-254.1 Hz, index 0-56, one tone per detent (code) | OFF | Standard › FM Sub Tone Gen / Det: same fields, ids 302 and 307, same table |
+| SPLIT long › L-Voice, L-Time | lead-in (tone burst) tone and length | L-Voice OFF, 1750, 2135 Hz; L-Time 50-300 shown as ms, counted in 10 ms ticks, saved clamp 200 (code, medium) | OFF; 100 (1 s) | L-Voice: Standard › FM Tone Burst (id 303); L-Time: none, UHSDR's fixed 1 s |
+| A-CALL › KEY1-KEY4 | auto-call texts, sent in CW or RTTY | text, 100-byte slots, set by an outside command and shown in the dialog (code, medium) | "INPUT" shown when empty | none |
+| A-CALL › COUNT | repeats | 1-1000 in the box, 1-999 by the encoder, saved 0-99 (code, medium) | 1 | none |
+| A-CALL › DELAY | seconds between calls | 1-100 in the box, 1-60 by the encoder and saved (code, medium) | 5 shown, 3 saved | none |
 | HFSS › Frequency Hopping | enable hopping (needs GPS sync); each hop tunes the next stored channel in order; a hardware timer steps the hops, and each rising edge on PB5 (the GPS pulse, a guess) restarts the pattern at the first channel, so the radios align once a second (image, `docs/reports/dmr-trace.md`) | on / off | | none |
 | HFSS › Hop Count | hops per second, also how many channels the hop cycles through; the timer is set for that rate at every count from 1 to 1000, with a finer tick above 15 (image, high) | fixed 10 (manual); 0-1000 on screen, used as 1-1000 (image) | 10 | none |
 | HFSS › Encryption, Secret Key | not supported (manual); stored and shown only: nothing in the hop step, the DMR stack, CAT or the audio path reads them (image, medium-low) | on / off; number | | none |
 | HFSS › OWN ID, Target ID | in the image's screen, not the manual; stored and shown only, no reader outside the edit code (image, medium-low) | 1-255 | | none |
-| VSWR scan › BAND, Marker, START | sweep SWR over a band | band list | | none |
+| VSWR scan › BAND, Marker, START | sweep SWR over a band, drawn as a VSWR / FREQ graph with the marker's frequency and SWR | the region's band list | | none (step, power and dwell not traced) |
 | DMR › Call type | single, group, all | | | none |
 | DMR › SLOT | time slot | 0 dual, 1, 2 | | none |
 | DMR › TX_CC, RX_CC | colour codes | number | | none |
