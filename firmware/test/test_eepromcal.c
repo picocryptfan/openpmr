@@ -168,6 +168,150 @@ static void test_band_map(void)
     CHECK(v[index_of(131)].id == 131 && v[index_of(131)].raw == 44);
 }
 
+
+static void put_groups(uint16_t fwd0, uint16_t swr0, uint16_t bias0)
+{
+    for (unsigned k = 0; k < EEPROMCAL_FWD_SLOTS; k++)
+        put(eepromcal_fwd_ids[k], fwd0 + k);
+    for (unsigned k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        put(eepromcal_swr_ids[k], swr0 + k);
+    for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
+        put(eepromcal_bias_ids[k], bias0 + k);
+}
+
+static void test_bands(void)
+{
+    eepromcal_bands_t b;
+    unsigned flagged = 99;
+    make_image(15);
+    put_groups(20, 60, 30); /* made-up values, a different one per slot */
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) == EEPROMCAL_OK && flagged == 0);
+    for (unsigned k = 0; k < EEPROMCAL_FWD_SLOTS; k++)
+        CHECK(b.fwd[k] == 20 + k && eepromcal_fwd_trim(&b, (uint8_t)k) == 20 + k);
+    for (unsigned k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        CHECK(b.swr[k] == 60 + k && eepromcal_swr_trim(&b, (uint8_t)k) == 60 + k);
+    for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
+        CHECK(b.bias[k] == 30 + k);
+    /* slot order: index 11 is id 527 (forward) and 496 (SWR) */
+    CHECK(eepromcal_fwd_ids[10] == 509 && eepromcal_fwd_ids[11] == 527 && eepromcal_swr_ids[11] == 496);
+    /* no slot: x1 */
+    CHECK(eepromcal_fwd_trim(&b, 16) == 100 && eepromcal_fwd_trim(&b, EEPROMCAL_NO_BAND) == 100);
+    CHECK(eepromcal_swr_trim(&b, 14) == 100 && eepromcal_swr_trim(&b, 16) == 100);
+    /* range ends, and one past */
+    put(eepromcal_fwd_ids[0], 0), put(eepromcal_fwd_ids[1], 200), put(eepromcal_fwd_ids[2], 201);
+    put(eepromcal_swr_ids[0], 0), put(eepromcal_swr_ids[1], 200), put(eepromcal_swr_ids[2], 201);
+    put(eepromcal_bias_ids[0], 0), put(eepromcal_bias_ids[1], 100), put(eepromcal_bias_ids[2], 101);
+    put(eepromcal_bias_ids[3], 0xFFFF);
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) == EEPROMCAL_OK && flagged == 4);
+    CHECK(b.fwd[0] == 0 && b.fwd[1] == 200 && b.fwd[2] == 100);
+    CHECK(b.swr[0] == 0 && b.swr[1] == 200 && b.swr[2] == 100);
+    CHECK(b.bias[0] == 0 && b.bias[1] == 100 && b.bias[2] == EEPROMCAL_BIAS_UNSET
+          && b.bias[3] == EEPROMCAL_BIAS_UNSET);
+    /* ids 563-578 are not read: changing them changes nothing */
+    eepromcal_bands_t c;
+    for (uint16_t id = 563; id <= 578; id++)
+        put(id, 0x1234);
+    CHECK(eepromcal_extract_bands(img, sizeof img, &c, &flagged) == EEPROMCAL_OK && flagged == 4
+          && memcmp(&b, &c, sizeof b) == 0);
+    /* an image that fails the check: every default, all flagged */
+    img[1] = 0xFF;
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) == EEPROMCAL_NOT_IN_USE
+          && flagged == EEPROMCAL_BAND_IDS);
+    for (unsigned k = 0; k < EEPROMCAL_FWD_SLOTS; k++)
+        CHECK(b.fwd[k] == 100 && b.bias[k] == EEPROMCAL_BIAS_UNSET);
+    for (unsigned k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        CHECK(b.swr[k] == 100);
+    CHECK(eepromcal_extract_bands(img, 10, &b, &flagged) == EEPROMCAL_SHORT && flagged == EEPROMCAL_BAND_IDS);
+    CHECK(eepromcal_extract_bands(img, sizeof img, NULL, &flagged) == EEPROMCAL_BADARG);
+}
+
+#define P6 EEPROMCAL_MODEL_PMR171
+static void test_band_index(void)
+{
+    /* ALL: a frequency inside each index, then each edge */
+    static const uint32_t inside[17] = { 1900000, 3700000, 5360000, 7100000, 10120000, 14200000,
+        18100000, 21200000, 24940000, 28500000, 50100000, 100000000, 145000000, 435000000,
+        250000000, 350000000, 475000 };
+    for (uint8_t k = 0; k < 17; k++)
+        CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, inside[k]) == k);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 1000000) == 0);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 3499999) == 0);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 3500000) == 1);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 229999999) == 12);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 230000000) == 14);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 520000000) == 13);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 520000001) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 999999) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 472000) == 16);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ALL, 479001) == EEPROMCAL_NO_BAND);
+    /* ITU lists: edges inclusive, the regional 160 m, 80 m and 40 m edges */
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 1809999) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 1810000) == 0);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU2, 1800000) == 0);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 3800000) == 1);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 3800001) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU2, 4000000) == 1);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU3, 3900000) == 1);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU2, 7300000) == 3);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU3, 7300000) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 28000000) == 9); /* first match */
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 27000000) == 11);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU2, 72000000) == 14);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 136000) == 15);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 435000000) == 13);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 15000000) == EEPROMCAL_NO_BAND);
+    /* other models (not traced) and a bad plan: no band, so x1 and no TX level */
+    CHECK(eepromcal_band_index(5, 0, EEPROMCAL_PLAN_ALL, 7100000) == EEPROMCAL_NO_BAND);
+    CHECK(eepromcal_band_index(P6, 3, EEPROMCAL_PLAN_ALL, 7100000) == 3); /* any variant */
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_COUNT, 7100000) == EEPROMCAL_NO_BAND);
+    eepromcal_bands_t b;
+    eepromcal_bands_default(&b);
+    b.fwd[3] = 50;
+    uint8_t i = eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 15000000);
+    CHECK(eepromcal_fwd_trim(&b, i) == 100 && eepromcal_swr_trim(&b, i) == 100);
+    CHECK(eepromcal_fwd_trim(&b, eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 7100000)) == 50);
+}
+
+static int near(float a, float b) { return a - b < 1e-4f && b - a < 1e-4f; }
+
+static void test_swr_trim(void)
+{
+    /* the stock lowers only: 50 halves, 100 and 200 leave it */
+    CHECK(near(eepromcal_swr_trimmed(3.0f, 50, 5), 1.5f));
+    CHECK(near(eepromcal_swr_trimmed(3.0f, 100, 5), 3.0f));
+    CHECK(near(eepromcal_swr_trimmed(3.0f, 200, 5), 3.0f));
+    CHECK(near(eepromcal_swr_trimmed(1.6f, 50, 5), 1.0f));        /* never below 1 */
+    CHECK(near(eepromcal_swr_trimmed(10.0f, 50, 5), 10.0f));      /* above 8: index 0-1 only */
+    CHECK(near(eepromcal_swr_trimmed(10.0f, 50, 1), 5.0f));
+    CHECK(near(eepromcal_swr_trimmed(8.0f, 50, 5), 4.0f));
+    CHECK(near(eepromcal_swr_trimmed(3.0f, 0, 5), 1.0f));
+    float n = eepromcal_swr_trimmed(0.0f / 0.0f, 50, 5);
+    CHECK(n != n);                                                /* NaN goes on as NaN */
+}
+
+static void test_bias(void)
+{
+    eepromcal_bands_t b;
+    eepromcal_bands_default(&b);
+    uint8_t ch = 9, v = 9;
+    CHECK(!eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 3, &ch, &v) && ch == 9); /* unset */
+    for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
+        b.bias[k] = (uint8_t)(10 + k);
+    b.bias[13] = 100;
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 3, &ch, &v) && ch == 1 && v == 26);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 10, &ch, &v) && ch == 1 && v == 40);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 11, &ch, &v) && ch == 2 && v == 42);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 13, &ch, &v) && ch == 2 && v == 200);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 15, &ch, &v) && ch == 2 && v == 50);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ITU1, &b, 11, &ch, &v) && ch == 1 && v == 42);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ITU2, &b, 12, &ch, &v) && ch == 2 && v == 44);
+    CHECK(eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ITU3, &b, 14, &ch, &v) && ch == 1 && v == 48);
+    CHECK(!eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, 16, &ch, &v));            /* no slot */
+    CHECK(!eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_ALL, &b, EEPROMCAL_NO_BAND, &ch, &v));
+    CHECK(!eepromcal_bias_dac(5, 0, EEPROMCAL_PLAN_ALL, &b, 3, &ch, &v));              /* other model */
+    CHECK(!eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_COUNT, &b, 3, &ch, &v));
+}
+
 int main(void)
 {
     test_good();
@@ -175,6 +319,10 @@ int main(void)
     test_out_of_range();
     test_short_read();
     test_band_map();
+    test_bands();
+    test_band_index();
+    test_swr_trim();
+    test_bias();
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
