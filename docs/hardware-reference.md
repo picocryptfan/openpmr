@@ -434,6 +434,16 @@ emulation (pages at sectors 14 and 15) is still linked but never selected. The `
 u16 followed by two pad bytes, and the type word carries `0x10000000` on calibration
 entries (`docs/reports/calib-format.md`).
 
+Our firmware never writes the serial EEPROM, so its own settings go in UHSDR's flash
+emulation, moved to sectors 10 and 11 (one page each, 128 KB) and rewritten for the H7
+(`docs/reports/store-h7.md`). The H7 programs flash 32 bytes at a time, with ECC per
+32-byte word, and a word can't be programmed again before its sector is erased; so every
+word is programmed once, whole and aligned. Word 0 of a page marks it as filling, word 1
+as valid, and each word after that holds one setting (id, value and a check): 4,094 slots
+for 511 ids. A page whose marks are not exactly these, such as stock code left there,
+is erased at boot. When a page fills, the settings move to the other page; a power cut at
+any point of the move leaves one whole copy, which the next boot finishes.
+
 ## TX-lock mechanism — the restriction to not carry forward
 
 One bit (bit 2) of a byte in the firmware's global radio-state struct gates transmission.
