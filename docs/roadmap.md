@@ -17,11 +17,11 @@ Rules for the order: what a feature builds on comes first; every release is test
 | done | UHSDR H7 builds; CAT and channel modules; stock features listed; flash layout and guard | `docs/reports/` | |
 | 0.1 boots | our firmware runs on the radio, shows its screen, reads its keys; stock restore proven | 1-9 | device hours; OK for each flash write; board photos |
 | 0.2 receives | every band the stock covers, with its noise, filter and balance tools | 10-19 | device hours |
-| 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | a 50 ohm dummy load rated 20 W or more; present for TX tests |
+| 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | present for TX tests (no dummy load, the user, 29 Nov 2026: our filter relays are checked against the stock's over SWD first) |
 | 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
 | 0.5 stock apps | each stock app kept and improved | 36-50, 77 | |
 | 0.6 apps | the web app over USB and the network; Linux and Android apps for what a page can't do | 51-56, 75 | an Android phone or tablet to test on |
-| 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76 | |
+| 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76, 84 | |
 | 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
 | 1.0 public | a release others can use | 70 | your word (`LAUNCH.md`) |
 | later | | 71-74, 83 | |
@@ -58,7 +58,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT. The stock's TOT-TIMER is 40-60 s or off, default 60 s, and unkeys at the limit (`docs/reports/settings-trace.md`).
 23. Built, not yet on a device (`docs/reports/tx-policy.md`): Configuration › TX Lock and Region Lock, both off by default, saved; the check order is the hardware bound, then TX lock, then region lock.
 24. Built, not yet on a device: Configuration › Region (none by default), band plans for ITU Regions 1-3, Canada and the US, used by the region lock. Showing the plan on screen is release 0.4.
-25. Built-in tuner (160-4 m) with the stock's accept threshold.
+25. Built-in tuner (160-4 m) with the stock's accept threshold (VSWR-TUNER), and a tune started on its own when the SWR goes over a setting (the user, 29 Nov 2026: the stock "lets you adjust when the tuner triggers automatically based on swr"; whether its VSWR-TUNER also does that is still to trace).
 26. VSWR band scan: pick a band or set a range, sweep at low power, SWR plot with markers and the best match. Improved: saved sweeps to compare antennas, and export to the apps.
 27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control. The stock's fan: PG12 dimmed in software, on at FAN-EN-TEMP and off 1 °C below, four levels with FAN-AUTO (settings-trace); job `settings-fork`.
 28. Compatibility: USB audio, CAT and PTT tested with WSJT-X, JS8Call, fldigi, Pat with ardopcf, FreeDATA, Mercury and Hamlib, one test per program.
@@ -99,7 +99,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 75. The web app: one page on Web Serial over USB, and the same page served by the radio on the LAN (46); spectrum, waterfall, control and the digital modes' screens (`docs/link-plan.md`).
 53. Linux app: what a page can't do (52), touch and mouse.
 54. Android app: the same, over USB, Bluetooth and the network.
-55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed.
+55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed. A pairing mode (the user, 29 Nov 2026): one OK on the radio pairs a device, a paired device reconnects from anywhere with no new OK, and the radio lists paired devices and revokes them. Tailscale can't run on the radio (its chip has no OS), but on an always-on home PC or Pi it reaches the radio's LAN page with nothing more from us.
 56. Hamlib and flrig support, so other programs control the radio. Hamlib 4.7 already has drivers for the PMR-171 (model 40001) and the Q900 (40002): frequency, mode, VFO, PTT and split at 115200; `hamlib-check` tests our CAT against it on the host.
 
 ## 0.7 digital modes
@@ -107,7 +107,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 57. FreeDV: 1600 and 700D, already in the image, checked on this radio; RADE in the web app.
 76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, FreeDV, SSTV pictures).
 58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app.
-59. JS8: its modem built on FT8's code, the chat in the web app.
+59. JS8: its modem built on FT8's code; on the radio alone too (the user, 29 Nov 2026: band activity, heartbeats and directed messages on the screen, typed with T9, 84), the full chat in the web app.
 60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`). The modem, AX.25, KISS and APRS cores are written and host-tested; the fork glue is next (`docs/reports/aprs-modem.md`).
 61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
 62. WSPR beacon timed by GPS. WSPR decode in the mode arena (76), in 16-bit.
@@ -138,6 +138,8 @@ Rules for the order: what a feature builds on comes first; every release is test
 73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
 74. Make `uhsdr/` a submodule of this repository.
 83. M17 on the radio.
+84. Predictive text (T9) on the panel's and the hand mic's keypads, with a radio word list and phrase keys, for CW, FT8, JS8, APRS and names (the user, 29 Nov 2026; `docs/briefs/t9-text.md`).
+85. Flight and boat tracking, at a later date (the user, 29 Nov 2026): boats by AIS, aircraft by airband ACARS, or both from the internet in the web app (`docs/coverage.md`, internet apps).
 
 ## Parked
 
