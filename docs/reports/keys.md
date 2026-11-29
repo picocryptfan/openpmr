@@ -5,8 +5,9 @@ the SWD dump from `0x20000`, linked at `0x08020000`, with `ana.py` through a wra
 
 ## Commits
 
-- `pmr171-open-source` `keys`: see the Done list below.
-- `pmr171-uhsdr` `keys`: see the Done list below.
+- `pmr171-open-source` `keys`: `66aff20` firmware/keys and its tests; `cbe8766` docs
+  (hardware-reference, pin-map); reports `c97550e` and the last one on the branch.
+- `pmr171-uhsdr` `keys`: `9136a8b1` keys glue, pins, keypad hooks; `7749993b` BSRRH fix.
 
 ## Stock facts (from the image; no device read)
 
@@ -39,11 +40,47 @@ the SWD dump from `0x20000`, linked at `0x08020000`, with `ana.py` through a wra
 
 ## Done
 
-- `firmware/keys/` (keys.c, keys_map.c, keys.h) and `test/test_keys.c`: matrix scan over
-  pin hooks with the ghost rule, debounce, short and long press, A-edge quadrature
-  decoder. Commit: (below).
+- Item 1: the facts above. Item 2: `firmware/keys/` (keys.c, keys_map.c, keys.h),
+  `test/test_keys.c` (map, scan of all 28 keys, no-key pair, ghost drop, direct keys,
+  chatter, short, bounce while held, long once, lowest code; encoder slow with bounce,
+  fast 2000 detents, missed edge, both ways). First failing run: the encoder tests
+  failed 7 checks on a wrong test model of the encoder; the model was rewritten.
+- Item 3 (fork, `PMR171_BOARD`): `Keypad_KeypadInit` and `Keypad_Scan` go through
+  `drivers/pmr171/pmr171_keys_glue.c`: the six lines idle as inputs with pull-ups and are
+  driven low only in the scan hooks (constant ports and pins); PB2 and PG9 inputs.
+  Debounced codes map to UHSDR buttons: MENU F1, BAND BNDP, MODE G1, BW G4, left STEPM,
+  right STEPP; the rest unmapped. Allow-list gains PD13, PH6, PB4, PB3, PE5, PE4, PB2, PG9.
+  First failing build: `BSRR` does not exist in this CMSIS (`BSRRH`), fixed in `7749993b`.
+- Not wired: the encoder (PD4 is on `TX_SIDE` in `tools/check-pmr171-pins.py`, and the
+  brief bars TX-side pins), PC8 / the power button (not settled), the mic keys.
+- Item 4: `docs/hardware-reference.md` (Keys, Interrupt inputs, Encoder, the SWD list)
+  and `docs/pin-map.md` (rows PD13 PH6 PB4 PB3 PE5 PE4 PB2 PG9 PC8 PD4 PD5 PB5).
+
+## Defaults chosen
+
+Debounce 20 ms; long 1500 ms (the stock's count, tick taken as 1 ms); the stock's 200-tick
+minimum press is replaced by the debounce; idle lines are inputs (the stock idles them as
+outputs); one key followed at a time, the lowest code, as the stock; the decoder counts
+each A edge (2 per detent, sign +1 until a device read says otherwise).
+
+## Checks (fork `7749993b`, main `cbe8766`)
+
+`make -C firmware check test`: all suites pass, keys 0 failures. `both`: bootloader 5,
+firmware 40 warnings (run on fork `9136a8b1`; `7749993b` touches only a `PMR171_BOARD`
+file). `firmware-pmr171`: 37 warnings, layout, EEPROM and pins ok (33 pins).
+`firmware-pmr171-negtest`: 37, fails its pin check as it should (PA9/PG4). Boot: 4.
+panelsim 5/5 scenes; pinmap 84/85 (98.8%) pass. No dependencies, no permission changes.
+
+## For the coordinator
+
+- PD4 (encoder A) and PB5 (not a paddle by this trace) are on the TX-side list. Taking
+  PD4 off it lets a short job wire `keys_quad` on EXTI 4 (both edges) reading PD5.
+- Docs now out of date: pin-map's full-image count says 26 pins; the check counts 33
+  (the SAI and expander bus pins were never added there). board-io's key rows are
+  superseded by this report.
+- Device steps: none run. The SWD list is in hardware-reference ("To read by SWD").
 
 ## Next
 
-Fork wiring under `PMR171_BOARD` (keys glue, `pmr171_full_pins.h` gains PD13, PH6, PB4,
-PB3, PE5, PE4, PB2, PG9), then docs, then the checks.
+Coordinator: decide PD4's TX-side entry; then an SWD read with keys held (owner's OK and
+device hours first) to name codes 2, 5, 9, 11, 12, 14, 16, 29, 30 and the encoder's sign.
