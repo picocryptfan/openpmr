@@ -5,7 +5,7 @@ Job of 29 Nov 2026, brief `docs/briefs/store-h7.md`. Branch `store-h7` in both r
 ## Commits
 
 - Fork `store-h7`: fbdab9bf the PMR-171 store (under `PMR171_BOARD`; the plain build keeps upstream's code).
-- Here `store-h7`: 6d441f8 the host harness; docs and this report in commits of their own.
+- Here `store-h7`: 6d441f8 the host harness; d2b6f76 the docs (`hardware-reference.md` config store, `install.md` § What each way keeps); this report in commits of its own.
 
 ## The coordinator's claims
 
@@ -35,7 +35,7 @@ Stub HAL in `firmware/test/flash_stub/`; sectors 10-13 mapped at 0x08140000. Cas
 
 ## Checks
 
-Not run yet.
+On 6d441f8 (fork fbdab9bf): `make -C firmware check test` passes (flash store 10/10), exit 0; `tools/pinmap/check.py` passes (84/85, IDR 4/4).
 
 ## A device run would confirm (read-only first)
 
@@ -45,4 +45,4 @@ Not run yet.
 
 ## Next
 
-Run the checks on these commits, then the docs (hardware-reference.md config store, install.md § What each way keeps).
+Builds running (pid 2141248, log `~/Work/pmr171-wt/store-h7-job/builds-1.log`): both, firmware-pmr171, -boot, -negtest; then the checks line.
