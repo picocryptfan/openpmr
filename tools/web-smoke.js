@@ -61,6 +61,9 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
+  await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
+  for (let i = 0; i < 20 && !/^CQ/.test(await text('#cw-rx')); i++) await wait(200); // about 0.9 s at 20 wpm, longer on a busy machine
+  check('CW sent goes to the demo keyer and its text comes back', /^CQ/.test(await text('#cw-rx')), [await text('#cw-rx'), await text('#cw-why')]);
   const box = await js("JSON.stringify(document.getElementById('ptt').getBoundingClientRect())").then(JSON.parse);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await wait(1600);

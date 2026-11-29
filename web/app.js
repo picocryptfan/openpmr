@@ -65,6 +65,7 @@
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); })
       .on('access', showAccess)
       .on('ptt', showPtt)
+      .on('text', cwText)
       .on('close', ({ why }) => closed(why));
     say('Connecting to the ' + transport.label + '...');
     try {
@@ -74,6 +75,8 @@
       if (session.has(O.Cap.STATE)) await session.subscribe(O.Stream.STATE, 10, 0);
       if (session.has(O.Cap.METERS)) await session.subscribe(O.Stream.METERS, 5, 0);
       if (session.has(O.Cap.SPECTRUM)) await subscribeSpectrum();
+      if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
+      cwSpeed();
       say('Connected to the ' + transport.label + ', protocol ' + ack.major + '.' + ack.minor + '.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
@@ -95,6 +98,7 @@
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
     ui.access.hidden = ui.operator.hidden = true;
+    cwStop();
     session = null; demo = null;
     enableControls();
     say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
@@ -115,7 +119,7 @@
       ? 'Waiting for the radio to accept. Answer on the demo radio’s screen below.'
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
     if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
-    if (access !== O.Access.CONTROL) releasePtt();
+    if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     showOperator();
     enableControls();
   }
@@ -137,6 +141,7 @@
     const on = control();
     for (const el of [ui.freq, ui.mode, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    cwEnable();
   }
   function showState() {
     if (!state) return;
@@ -331,7 +336,7 @@
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = e.target.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT') return;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
     if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
     if (k === 'Escape') { releasePtt(); return; }
@@ -420,4 +425,111 @@
     for (const r of bad) { const li = document.createElement('li'); li.textContent = 'Line ' + r.line + ': ' + r.error; ui['mem-errors'].append(li); }
     memSay('Imported ' + (rows.length - bad.length) + ' of ' + rows.length + ' rows' + (bad.length ? '; the rows that failed are listed with the reason.' : '.'));
   });
+  // --- CW and the Koch trainer --------------------------------------------------------------------------
+  const Cw = window.OprotoCw, CW_KEY = 'pmr171-cw';
+  const cwDefaults = { call: '', grid: '', nr: 1, wpm: 20, eff: 0, tone: 600, koch: { lesson: 1, history: [] } };
+  const cwLoad = () => { try { return Object.assign({}, cwDefaults, JSON.parse(localStorage.getItem(CW_KEY) || '{}')); } catch (e) { return Object.assign({}, cwDefaults); } };
+  const cwSave = () => { try { localStorage.setItem(CW_KEY, JSON.stringify(cwSet)); } catch (e) { /* storage off: kept for this visit */ } };
+  const cwSay = t => { $('cw-why').textContent = t; };
+  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false));
+  let cwTimer = null, cwAudio = null, kochSent = '', kochPlaying = null;
+  function cwSpeed() { cwSender.setSpeed(cwSet.wpm, cwSet.eff); if (demo) { demo.cwWpm = cwSet.wpm; demo.cwEff = cwSet.eff; } }
+  function cwEnable() {
+    const on = control() && session.has(O.Cap.TEXT_SEND);
+    $('cw-send').disabled = !on;
+    for (const b of $('cw-presets').children) b.disabled = !on;
+  }
+  function cwShowQueue() {
+    const now = performance.now();
+    $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
+    $('cw-clear').disabled = !cwSender.queued;
+  }
+  function cwStop() { cwSender.clear(); cwShowQueue(); }
+  function cwText(f) {
+    if (f.source !== 1) return;
+    const el = $('cw-rx');
+    el.textContent = (el.textContent + f.text + (f.flags & 1 ? '\n' : '')).slice(-2000);
+    el.scrollTop = el.scrollHeight;
+  }
+  function cwQueue(text) {
+    if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
+    if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
+    if (!cwSender.add(text)) return false;
+    cwSender.tick(performance.now());
+    if (!cwTimer) cwTimer = setInterval(() => {
+      const now = performance.now();
+      cwSender.tick(now); cwShowQueue();
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+    }, 50);
+    cwShowQueue();
+    return true;
+  }
+  for (const [k, id] of [['call', 'cw-call'], ['grid', 'cw-grid'], ['nr', 'cw-nr'], ['wpm', 'cw-wpm'], ['eff', 'cw-eff'], ['tone', 'cw-tone']]) {
+    const el = $(id);
+    el.value = cwSet[k];
+    el.addEventListener('change', () => {
+      cwSet[k] = el.type === 'number' ? Math.max(+el.min, Math.min(+el.max, Math.round(+el.value) || +el.min))
+        : (k === 'call' ? el.value.trim().toUpperCase() : el.value.trim());
+      el.value = cwSet[k];
+      cwSpeed(); cwSave();
+    });
+  }
+  $('cw-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const t = $('cw-text').value;
+    if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
+  });
+  $('cw-clear').addEventListener('click', () => {
+    const n = cwSender.clear();
+    cwShowQueue();
+    cwSay(n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+  });
+  for (const p of Cw.PRESETS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = p.name; b.title = p.text; b.disabled = true;
+    b.addEventListener('click', () => {
+      const r = Cw.expand(p.text, { call: cwSet.call, grid: cwSet.grid, utcMin: Cw.utcMin(new Date()), serial: cwSet.nr });
+      if (r.missing.length) { cwSay('Set your ' + r.missing.join(' and ') + ' in CW settings first.'); return; }
+      if (!cwQueue(r.text)) return;
+      if (r.usedNr) { cwSet.nr = Math.min(9999, cwSet.nr + 1); $('cw-nr').value = cwSet.nr; cwSave(); }
+      cwSay('Queued: ' + r.text);
+    });
+    $('cw-presets').append(b);
+  }
+  const kl = $('koch-lesson');
+  for (let n = 1; n <= Cw.LESSONS; n++) kl.add(new Option(n === 1 ? '1: K M' : n + ': adds ' + Cw.KOCH[n], n));
+  kl.value = cwSet.koch.lesson;
+  function kochShow() {
+    const last = cwSet.koch.history.filter(x => x.lesson === +kl.value).slice(-3).map(x => x.pct + '%');
+    $('koch-progress').textContent = 'You are on lesson ' + cwSet.koch.lesson + '. '
+      + (last.length ? 'Last grades on lesson ' + kl.value + ': ' + last.join(', ') + '.' : 'No grades on lesson ' + kl.value + ' yet.');
+  }
+  kl.addEventListener('change', () => { cwSet.koch.lesson = +kl.value; cwSave(); kochShow(); });
+  $('koch-play').addEventListener('click', () => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { $('koch-result').textContent = 'This browser has no Web Audio, so the trainer can’t play.'; return; }
+    kochSent = Cw.lesson(+kl.value, (Math.random() * 4294967296) >>> 0, 5, 10);
+    $('koch-copy').value = '';
+    cwAudio = cwAudio || new AC();
+    if (kochPlaying) kochPlaying.stop();
+    kochPlaying = Cw.play(cwAudio, kochSent, Cw.times(cwSet.wpm, cwSet.eff), cwSet.tone);
+    $('koch-result').textContent = 'Playing 10 groups of 5 at ' + cwSet.wpm + ' wpm' + (cwSet.eff && cwSet.eff < cwSet.wpm ? ', spaced to ' + cwSet.eff : '')
+      + ', about ' + Math.round(kochPlaying.ms / 1000) + ' s. Type what you hear.';
+    $('koch-grade').disabled = false;
+    $('koch-copy').focus();
+  });
+  $('koch-grade').addEventListener('click', () => {
+    if (kochPlaying) kochPlaying.stop();
+    const g = Cw.grade(kochSent, $('koch-copy').value), n = +kl.value, was = cwSet.koch.lesson;
+    const per = Object.entries(g.per).sort((a, b) => Cw.KOCH.indexOf(a[0]) - Cw.KOCH.indexOf(b[0]))
+      .map(([c, [k, ok]]) => c + ' ' + Math.round(ok * 100 / k) + '%').join(', ');
+    cwSet.koch = Cw.record(cwSet.koch, n, g.pct, Date.now()); cwSave();
+    let msg = g.pct + '%: ' + g.right + ' right of ' + g.sent + (g.extra ? ', ' + g.extra + ' extra' : '') + '. ' + per + '. Sent: ' + kochSent + '.';
+    if (cwSet.koch.lesson > was) { msg += ' Lesson ' + cwSet.koch.lesson + ' next: it adds ' + Cw.KOCH[cwSet.koch.lesson] + '.'; kl.value = cwSet.koch.lesson; }
+    $('koch-result').textContent = msg;
+    $('koch-grade').disabled = true;
+    kochShow();
+  });
+  kochShow();
+  cwEnable();
 })();
