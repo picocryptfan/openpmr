@@ -1,6 +1,6 @@
 # oproto-fix: the review's fixes to the link's PTT path, its state machine as a host-tested module, the filter set and the spectrum's scale
 
-Agent: pmr171-dev, Opus high. Call budget 60, hard: about 8 for findings 1 and 2, 16 for the state machine as a module with its tests, 6 for the glue notes, 6 for the filter set, 4 for the spectrum's scale, the last 20 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:30 UTC by the coordinator. Owner's rules: each TX key-up needs the owner there and their OK; TX stays inside what the filters and PA cover, and that bound is not a setting (`CLAUDE.md`). Owner's decision (29 Nov 2026 23:26 UTC): RTS PTT stays UHSDR's own menu item, off by default. Roadmap 51, 75.
+Agent: pmr171-dev, Opus high. Call budget 60, hard: about 8 for findings 1 and 2, 16 for the state machine as a module with its tests, 6 for the glue notes, 6 for the filter set, 4 for the spectrum's scale, the last 20 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:29 UTC by the coordinator. Owner's rules: each TX key-up needs the owner there and their OK; TX stays inside what the filters and PA cover, and that bound is not a setting (`CLAUDE.md`). Owner's decision (29 Nov 2026 23:26 UTC): RTS PTT stays UHSDR's own menu item, off by default. Roadmap 51, 75.
 
 ## Why
 
