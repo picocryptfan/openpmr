@@ -76,18 +76,32 @@ elif cmd == 'cases':
         h1, h2 = struct.unpack_from('<HH', img, o)
         if h1 != 0xe8df or h2 & 0xffe0 != 0xf000:
             print(f'{a:#010x}: not a tbb/tbh [pc, rm]'); continue
-        is_h, rm, tbl, bound = bool(h2 & 0x10), h2 & 0xf, a + 4, None
-        for back in range(2, 14, 2):                 # cmp rm, #imm8 (16-bit form) a few halfwords before
+        is_h, rm, tbl, bound, at, note = bool(h2 & 0x10), h2 & 0xf, a + 4, None, None, ''
+        for back in range(2, 16, 2):                 # cmp rm, #imm8 (16-bit form, or cmp.w with a plain imm8)
             w = struct.unpack_from('<H', img, o - back)[0]
+            w0, w1 = struct.unpack_from('<HH', img, o - back - 2)
             if rm < 8 and w & 0xff00 == 0x2800 | rm << 8:
-                bound = w & 0xff; break
+                bound, at = w & 0xff, o - back; break
+            if w0 == 0xf1b0 | rm and w1 & 0xff00 == 0x0f00:
+                bound, at = w1 & 0xff, o - back - 2; break
+        if at is not None:                           # an offset put on the index just before the cmp
+            w = struct.unpack_from('<H', img, at - 2)[0]
+            w0, w1 = struct.unpack_from('<HH', img, at - 4)
+            if rm < 8 and w & 0xff00 == 0x3800 | rm << 8:                      # subs rm, #k
+                note = f' (index is r{rm} - {w & 0xff}: case n is r{rm} = n+{w & 0xff})'
+            elif rm < 8 and w & 0xfe07 == 0x1e00 | rm:                          # subs rm, rn, #k
+                note = f' (index is r{(w >> 3) & 7} - {(w >> 6) & 7}: case n is r{(w >> 3) & 7} = n+{(w >> 6) & 7})'
+            elif rm < 8 and w & 0xff00 == 0x3000 | rm << 8:                    # adds rm, #k
+                note = f' (index is r{rm} + {w & 0xff}: case n is r{rm} = n-{w & 0xff})'
+            elif (w0, w1) in ((0xf1a0 | rm, rm << 8 | 1), (0xf100 | rm, 0x30ff | rm << 8)):  # sub.w or add.w #-1
+                note = f' (index is r{rm} - 1: case n is r{rm} = n+1)'
         out, va, end = [], tbl, tbl + (0x400 if is_h else 0x200)
         while va < end and (bound is None or len(out) <= bound):
             e = struct.unpack_from('<H', img, va - base)[0] if is_h else img[va - base]
             t = tbl + 2 * e
             if not base <= t < base + len(img): break
             out.append(t); end = min(end, min(out)); va += 2 if is_h else 1
-        b = f'cmp #{bound}: cases 0-{bound}, higher ones take the default' if bound is not None else 'no 16-bit cmp found'
+        b = f'cmp #{bound}: cases 0-{bound}, higher ones take the default{note}' if bound is not None else 'no 16-bit cmp found'
         print(f'{a:#010x}: {"tbh" if is_h else "tbb"} r{rm}, {b}, {len(out)} entries in table order')
         for i, t in enumerate(out):
             print(f'  case {i}: {t:#010x}')
