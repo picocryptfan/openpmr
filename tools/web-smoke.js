@@ -56,6 +56,9 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await shot('waiting-light.png');
   await js("document.getElementById('op-accept').click()"); await wait(200);
   check('control shown', /You have control/.test(await text('#access-text')), await text('#access-text'));
+  await js("document.getElementById('mem-read').click()"); await wait(1500);
+  check('memories read into the table', (await js("document.querySelectorAll('#mem-table tbody tr').length")) === 5, await text('#mem-why'));
+  await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   const box = await js("JSON.stringify(document.getElementById('ptt').getBoundingClientRect())").then(JSON.parse);

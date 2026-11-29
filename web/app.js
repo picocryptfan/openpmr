@@ -7,7 +7,8 @@
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
-    'lo', 'span', 'hi', 'ptt', 'ptt-why']) ui[id] = $(id);
+    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'mem-read', 'mem-export', 'mem-import', 'mem-why', 'mem-form', 'mem-errors', 'mem-table',
+    'mf-index', 'mf-name', 'mf-rx', 'mf-tx', 'mf-mode', 'mf-tone', 'mf-skip', 'mf-cancel']) ui[id] = $(id);
 
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
@@ -76,6 +77,7 @@
       say('Connected to the ' + transport.label + ', protocol ' + ack.major + '.' + ack.minor + '.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
+      ui['mem-read'].disabled = ui['mem-import'].disabled = !session.has(O.Cap.MEMORIES);
     } catch (e) {
       if (session) await session.close().catch(() => {});
       say(e.message + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
@@ -350,4 +352,72 @@
     }
   });
   document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
+
+  // --- memories -------------------------------------------------------------------------------------------
+  const M = window.OprotoMem;
+  let mems = [];
+  for (let m = 0; m < O.MODES.length; m++) ui['mf-mode'].add(new Option(O.MODES[m], m));
+  ui['mf-tone'].add(new Option('none', 0));
+  for (const t of M.TONES) ui['mf-tone'].add(new Option((t / 10).toFixed(1), t));
+  const memSay = text => { ui['mem-why'].textContent = text; };
+  function showMems() {
+    const body = ui['mem-table'].tBodies[0];
+    body.textContent = '';
+    for (const m of mems) {
+      if (!(m.flags & 1)) continue;
+      const tr = body.insertRow();
+      const cells = [m.index, m.name, M.mhz(m.rx_hz), m.tx_hz === m.rx_hz ? '' : M.mhz(m.tx_hz), O.MODES[m.mode],
+        m.tone_dhz ? (m.tone_dhz / 10).toFixed(1) : '', m.flags & 2 ? 'skip' : ''];
+      cells.forEach((v, k) => { const td = tr.insertCell(); td.textContent = v; if (k === 2 || k === 3) td.className = 'hz'; });
+      const b = document.createElement('button'); b.textContent = 'Edit'; b.addEventListener('click', () => editMem(m));
+      tr.insertCell().append(b);
+    }
+    ui['mem-table'].hidden = false;
+    ui['mem-export'].disabled = !mems.length;
+  }
+  function editMem(m) {
+    ui['mf-index'].value = m.index; ui['mf-name'].value = m.name; ui['mf-rx'].value = M.mhz(m.rx_hz); ui['mf-tx'].value = M.mhz(m.tx_hz);
+    ui['mf-mode'].value = m.mode; ui['mf-tone'].value = m.tone_dhz; ui['mf-skip'].checked = !!(m.flags & 2);
+    ui['mem-form'].hidden = false; ui['mf-name'].focus();
+  }
+  function stored(m) { mems[m.index] = m; showMems(); }
+  ui['mem-read'].addEventListener('click', async () => {
+    ui['mem-read'].disabled = true;
+    try {
+      mems = await M.readAll(session, i => { if (i % 50 === 0) memSay('Reading memory ' + i + '...'); });
+      showMems();
+      memSay('Read ' + mems.length + ' memories, ' + mems.filter(m => m.flags & 1).length + ' in use.');
+    } catch (e) { memSay('Could not read the memories: ' + e.message); }
+    ui['mem-read'].disabled = false;
+  });
+  ui['mf-cancel'].addEventListener('click', () => { ui['mem-form'].hidden = true; });
+  ui['mem-form'].addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!control()) { memSay('Ask for control first: writing a memory changes the radio.'); return; }
+    const rx = M.hzOf(ui['mf-rx'].value), tx = ui['mf-tx'].value.trim() === '' ? rx : M.hzOf(ui['mf-tx'].value);
+    if (!(rx > 0) || !(tx > 0)) { memSay('Type the frequencies in MHz, such as 146.52.'); return; }
+    const m = { index: +ui['mf-index'].value, flags: 1 | (ui['mf-skip'].checked ? 2 : 0), rx_hz: rx, tx_hz: tx,
+      mode: +ui['mf-mode'].value, tone_dhz: +ui['mf-tone'].value, name: ui['mf-name'].value };
+    try { stored(await M.write(session, m)); ui['mem-form'].hidden = true; memSay('Memory ' + m.index + ' saved.'); }
+    catch (err) { memSay(M.refusal(err)); }
+  });
+  ui['mem-export'].addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([M.exportCsv(mems)], { type: 'text/csv' }));
+    a.download = 'memories.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  ui['mem-import'].addEventListener('change', async () => {
+    const file = ui['mem-import'].files[0];
+    ui['mem-import'].value = '';
+    if (!file) return;
+    if (!control()) { memSay('Ask for control first: importing writes memories to the radio.'); return; }
+    const rows = await M.importRows(session, M.parseCsv(await file.text()));
+    for (const r of rows) if (r.stored) mems[r.stored.index] = r.stored;
+    showMems();
+    const bad = rows.filter(r => r.error);
+    ui['mem-errors'].textContent = '';
+    for (const r of bad) { const li = document.createElement('li'); li.textContent = 'Line ' + r.line + ': ' + r.error; ui['mem-errors'].append(li); }
+    memSay('Imported ' + (rows.length - bad.length) + ' of ' + rows.length + ' rows' + (bad.length ? '; the rows that failed are listed with the reason.' : '.'));
+  });
 })();

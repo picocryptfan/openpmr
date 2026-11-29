@@ -55,6 +55,7 @@ typedef struct {
 _Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
 
 #define CHAN_FLAG_SPLIT  0x80u
+#define CHAN_FLAG_SKIP   0x40000000u  /* ours: skipped in memory scans (a stock bit is not known) */
 
 /* Persistence hook: the firmware supplies real flash read/write here. */
 struct chan_backend {
@@ -75,6 +76,9 @@ int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
  * rxFreq BE, txFreq BE, rxCTCSS, txCTCSS, name[12]). */
 int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
 
+/* Store a whole record (the open protocol's MEM_SET): split and band recomputed.
+ * Returns 0, or -1 for an index out of range (refused, never clamped). */
+int  chan_write_record(uint16_t idx, const chan_record_t *rec);
 /* Direct access for the UI. */
 const chan_record_t *chan_get(uint16_t idx);
 

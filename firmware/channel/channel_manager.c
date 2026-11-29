@@ -107,3 +107,21 @@ int chan_write_wire(uint16_t idx, const uint8_t p[32])
         s_be.store(idx, r);
     return 0;
 }
+
+int chan_write_record(uint16_t idx, const chan_record_t *rec)
+{
+    if (idx >= CHAN_COUNT)
+        return -1;
+    chan_record_t *r = fetch(idx);
+    if (r != rec)
+        *r = *rec;
+    if (r->rx_hz != r->tx_hz)
+        r->flags |= CHAN_FLAG_SPLIT;
+    else
+        r->flags &= ~CHAN_FLAG_SPLIT;
+    if (s_be.band_from_hz)
+        r->band = s_be.band_from_hz(r->rx_hz);
+    if (s_be.store)
+        s_be.store(idx, r);
+    return 0;
+}

@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irxpanel -Ipacket -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irxpanel -Ipacket -Iscan -Imemmap -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -26,6 +26,8 @@ USBID    = usbid/usb_ident.c
 MTR      = meters/meters.c
 TXPR     = txprotect/txprotect.c
 OPR      = oproto/oproto.c
+SCN      = scan/scan.c
+MMP      = memmap/memmap.c
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
 COD      = codec/wm8731.c codec/codec_bus.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
@@ -35,8 +37,8 @@ SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
 
-.PHONY: test check clean hamlib packet-table packet-size
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rxpanel build/test_cwpanel build/test_packet $(SI5351_T) $(FLASH_T)
+.PHONY: test check clean hamlib packet-table packet-size scan-size
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap $(SI5351_T) $(FLASH_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
@@ -56,11 +58,13 @@ test: build/test_cat build/test_txpolicy build/test_calib build/test_expander bu
 	./build/test_rxpanel
 	./build/test_cwpanel
 	timeout 300 ./build/test_packet
+	timeout 60 ./build/test_scan
+	timeout 60 ./build/test_memmap
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RXP) $(PKT)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RXP) $(PKT) $(SCN) $(MMP)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -143,4 +147,14 @@ clean:
 build/test_rxpanel: $(RXP) test/test_rxpanel.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_cwpanel: $(RXP) test/test_cwpanel.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+# the scan engine and the memory mapping on the M7 at -Os, and the engine's state
+scan-size: | build
+	printf '#include "scan.h"\nstruct scan sc_state;\n' > build/sc_ram.c
+	for f in $(SCN) $(MMP) build/sc_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
+	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Iscan -Imemmap -Ichannel -Ioproto -Icat -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
+	arm-none-eabi-size -t build/scan.arm.o build/memmap.arm.o build/sc_ram.arm.o
+build/test_scan: $(SCN) test/test_scan.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+build/test_memmap: $(MMP) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@

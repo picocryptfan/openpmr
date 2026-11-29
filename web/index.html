@@ -79,6 +79,13 @@ summary { cursor: pointer; font-weight: 600; }
 table.keys { border-collapse: collapse; margin-top: var(--s2); }
 .keys td { padding: var(--s1) var(--s4) var(--s1) 0; vertical-align: top; }
 kbd { font: 0.9rem var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 var(--s1); background: var(--panel); }
+table.mems { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-variant-numeric: tabular-nums; }
+table.mems th, table.mems td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+table.mems td.hz { font-family: var(--mono); }
+#mem-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; margin-top: var(--s3); }
+#mem-form label { display: flex; flex-direction: column; gap: var(--s1); font-size: 0.9rem; color: var(--muted); }
+#mem-form input, #mem-form select { color: var(--ink); }
+#mem-errors li { color: var(--tx); }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
@@ -157,6 +164,32 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
   <p id="ptt-why" role="status" aria-live="polite"></p>
 </div>
 
+<section id="memories" aria-label="Memories">
+  <h2>Memories</h2>
+  <div class="row">
+    <button id="mem-read" disabled>Read memories</button>
+    <button id="mem-export" disabled>Export CSV</button>
+    <label class="button-like">Import CSV <input id="mem-import" type="file" accept=".csv,text/csv" disabled></label>
+  </div>
+  <p id="mem-why" role="status" aria-live="polite">Memories show here once you read them. Writing needs control.</p>
+  <form id="mem-form" hidden>
+    <label>No. <input id="mf-index" readonly size="4"></label>
+    <label>Name <input id="mf-name" maxlength="16" size="12"></label>
+    <label>RX MHz <input id="mf-rx" inputmode="decimal" size="11"></label>
+    <label>TX MHz <input id="mf-tx" inputmode="decimal" size="11"></label>
+    <label>Mode <select id="mf-mode"></select></label>
+    <label>Tone Hz <select id="mf-tone"></select></label>
+    <label>Skip <input id="mf-skip" type="checkbox"></label>
+    <button id="mf-save" class="main" type="submit">Save to radio</button>
+    <button id="mf-cancel" type="button">Cancel</button>
+  </form>
+  <ul id="mem-errors"></ul>
+  <table class="mems" id="mem-table" hidden>
+    <thead><tr><th>No.</th><th>Name</th><th>RX MHz</th><th>TX MHz</th><th>Mode</th><th>Tone</th><th>Skip</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
 <details>
   <summary>Keys</summary>
   <table class="keys">
@@ -177,6 +210,7 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
 </main>
 <script src="oproto.js"></script>
 <script src="link.js"></script>
+<script src="memories.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 </body>
