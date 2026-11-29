@@ -4,9 +4,9 @@ Running record. Brief: `docs/briefs/swd-reads.md`. Branch `swd-reads` from `mast
 
 ## Commits
 
-- rows and tests (`tools/swd/run.py`, `tools/swd/test_run.py`): see the hash list at the end
-- `docs/device-runs.md`: the four rows, the plain-form check, the first session's checklist
-- this report
+- `6e76a24` rows and tests (`tools/swd/run.py`, `tools/swd/test_run.py`)
+- `0064725` `docs/device-runs.md`: the four rows, the plain-form check, the first session's checklist
+- this report (docs only)
 
 ## Reads asked for (merged; RX unless marked)
 
@@ -42,10 +42,12 @@ Defaults chosen: settings block taken as `0x2405d3a0` (the base `stock-ram` alre
 
 `docs/device-runs.md` § Order for the first session: 39 steps, about 40 calls and 50 to 60 minutes, in state order: as found (probe, stock-ram, eeprom-cache, verify-app, gpio rx), audio, five frequencies plus FM and B, keys one at a time, encoder both ways, power key last (it may turn the radio off). Write rows unchanged, each with the owner's OK; the TX reads listed for the dummy-load session.
 
-## Checks
+## Checks (on `8a77002`)
 
-Pending on the final commit.
+- `pytest -q tools/swd/test_run.py`: 47 passed (37 before; new: 4 rows in the dry-run and never-halt lists, 5 label checks, decodes of `tune`, `keys`, `encoder`, `audio`, the refusal test).
+- `--dry-run`, exit 0: `probe`, `gpio`, `stock-ram`, `eeprom-cache`, `heartbeat`, `verify-app`, `tune`, `keys`, `encoder`, `audio`. `restore-app --dry-run` exits 2 on this PC: its guard wants the backup hash `verify-app` records (unchanged, as before this job; the tests' rig covers write-row dry runs).
+- `make -C firmware check test`: exit 0, all suites passed.
 
 ## Next
 
-Run the checks on the final commit and fill them in; then the coordinator merges `swd-reads`.
+Nothing left here. The coordinator merges `swd-reads`. Later: trace the stock's encoder count address in `0x0805ea84` and add it to `encoder`; the TX rows' labels for the dummy-load session.
