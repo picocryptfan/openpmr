@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (28 Nov 2026)
 
-My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant when the timer is up", after "pause for 45m. then continue." (03:17 UTC; the session waited until 04:02 UTC). Before it, about 03:14 UTC, "continue doing everything you can. dont stop until you have exhausted all work you can do by yoursel[f]", after four board photos. Before it, about 23:08 UTC 27 Nov 2026, "continue your work. and document our roadmap so we dont lose it" (the roadmap is `docs/roadmap.md`, pushed). Before it, 23:07 UTC "ran out of usage", and 19:25 UTC the feature list in `docs/roadmap.md` § Goals, ending "for now you work non stop one agent at a time."
+My last message: about 14:17 UTC 29 Nov 2026, "ok you are project number 1. continue", after "forget that, just pause your work for now" (05:23 UTC 28 Nov 2026).
 
 - State: `master` has handoff steps 1-2, `bsp-flash` (flash layout and guard, fork `pmr171` `7f463a88`), `pin-map` (`accbeb6`), the roadmap (`2cbd7a2`) and `board-chips` (`0a50b97`) `board-io` (`9f3b976`) `rf-switch` (`7451b5c`) `first-boot` (`d9329e1`, fork `pmr171` `7c2a3deb`) `swd-runner` (`0eb395c`) `tx-policy` (`fa4c791`, fork `pmr171` `5c00ac49`) `panel-ui` (`883d28e`, fork `pmr171` `af79e11e`) `calib-format` (`24793d9`) `eeprom-guard` (`b92c298`, fork `pmr171` `b09cc94b`) `main-screen` (`509894a`, fork `pmr171` `6e91d40d`) and `full-pins` (`87750d0`, fork `pmr171` `bf604948`) `expander-bus` (`3e924ec`, fork `pmr171` `690da9ff`) `rx-switch` (`a942e5f`, fork `pmr171` `be4d2bb3`) `synth` with synth-match (`809e9d6`, fork `pmr171` `a18d994b`) `audio-sai` (`c0bf955`, fork `pmr171` `348e1fab`). Both repositories private and pushed.
 - Pin map: `docs/pin-map.md`, 97 pins from the stock image; the TX-side pins wait on an SWD check. The stock bootloader checks only the app's initial stack pointer; our image passes.
@@ -48,8 +48,8 @@ My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant w
 - Receive filters (`docs/reports/rx-switch.md`): `firmware/rfpath/` picks the low-pass relays (10 ms coil pulses, unchanged settings not re-pulsed), the band-pass/path pattern and exp 3 bits 2-3 per frequency, only through `expander_set` on expanders 3 and 7. The stock picks its tables by the model id (63, "variant B", likely 6 for a PMR-171) and a value read from expander 6 at start-up ("variant A", 2 on this board, one anchor); the region setting (34) picks overrides. In the fork: "RX Filter Model", unset by default, so no filter switches until it's set.
 - Synthesizers (`docs/reports/synth.md`, `synth-match.md`): the Si5351 is on the PH7/PH8 bus at 7-bit 0x60 with a 26 MHz crystal, and is not the receive LO: the SPI4 PLL tunes receive on every range (its table and IF not traced). Our image starts it in the stock's receive state (CLK0 26 MHz, CLK1 22 MHz, likely the BK4819's and the PLL's references; CLK2 off) from `firmware/si5351/` (integer math), and a frequency change writes nothing to it. CLK2 is 4 x the TX IF (Hz, 45-200 MHz, default likely 45 MHz) in transmit only; the stock's plan puts the PLL above the chip's 900 MHz rating for an IF above 150 MHz, for the TX keying job to decide. 0x22 on the bus is an RDA5807-class FM receiver.
 - Audio (`docs/reports/audio-sai.md`): the stock uses SAI2 only, 48 kHz: block A master transmit (MCLK 12.288 MHz), block B slave receive synchronous to A, 32-bit I2S, two slots; IQ and audio share the one stream (`CODEC_NUM 1`). One stereo codec, likely in pin-set mode: no control bus. Our image's SAI start-up matches, and `tools/saicheck` (run by `firmware-pmr171`) holds it. Mute and amplifier bits not traced.
-- Paused by the owner at 05:23 UTC 28 Nov 2026: start nothing until they say go. `keys` stopped at call 13 with only its report pushed (`8bc21ee`; the fork's `keys` has no commits): restart it from the brief and its report's Next line (trace the SWD dump, not `vendor/.../FW-NEW.bin`, which differs).
-- Was running: `keys` (`docs/briefs/keys.md`, roadmap 8), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/keys` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart it from there.
+- Paused by the owner 05:23 UTC 28 Nov to 14:17 UTC 29 Nov 2026. `keys` stopped then at call 13 with only its report pushed (`8bc21ee`); a fresh agent carries on from it.
+- Running: `keys`, second agent (`docs/briefs/keys.md`, roadmap 8, from `docs/reports/keys.md`'s Next line; trace the SWD dump, not `vendor/.../FW-NEW.bin`, which differs), pmr171-dev, Opus high, worktree `~/Work/pmr171-wt/keys` with the fork at its `uhsdr/`. If its report never lands: check both branches against the brief's Done when and restart it from there.
 - Next, no device, back to back: `spi4-pll` (10, brief written: the receive LO), `eeprom-import` (12, brief written: calibration read once, never written), the BK4819 driver (10), and UHSDR's tuning limits (1.8-72.5 MHz today) widened to the board's bands. TX bound table (20) waits on the PA limits. Device items (4, 5) wait on Waiting on me 1.
 - Open: none.
 
@@ -73,6 +73,7 @@ My last message: about 03:20 UTC 28 Nov 2026, "just keep working till you cant w
 - 27 Nov 2026, the user: "opensource firmware working with tx lock and unlock in the settings page, and a region select." Region select is roadmap item 24.
 - 27 Nov 2026, the user: the feature list in `docs/roadmap.md` § Goals. Encryption and frequency hopping "are features we will keep and improve on"; "i dont want a lecture about legalities" (`CLAUDE.md`).
 - 27 Nov 2026, the user: "add these features to the roadmap ... in the order you think is best." `docs/roadmap.md` is the numbered list, merged.
+- 29 Nov 2026, the user: "ok you are project number 1. continue". Rank 1 in `PRIORITIES.md`: agents as needed once a `/usage` reading says Allowed; until then one at a time (`RESOURCES.md` §2).
 - 27 Nov 2026, the user: "for now you work non stop one agent at a time." Jobs run back to back, one agent at a time; this also answers the rank question.
 
 ## Parked
@@ -89,7 +90,7 @@ None. Lives only in this session: the `keys` agent.
 
 ## Usage
 
-Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed; rank 3 keeps it to one agent at a time. No reading since; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. No reading since; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
 
 - 28 Nov 2026 05:21-05:26 UTC, keys (Opus high), stopped by the pause: agent-a0b7d36e9767cdf9 req    15  read     0.3M  w5m  0.03M  w1h  0.00M  in      0k  out      7k  EQ   0.11M  now   31k  claude-opus-5-5 (`usage.py`).
 - 28 Nov 2026 05:00-05:17 UTC, audio-sai (Opus high): 64 requests, 5.8M cache reads, 86k out, 1.20M price-weighted, ended at 165k context (`usage.py`).
