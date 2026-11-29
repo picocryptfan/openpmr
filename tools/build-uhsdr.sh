@@ -88,12 +88,14 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi ;;
-  firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back: the pin check must fail it
+  firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
                    if [ "$rc" -eq 0 ]; then
                      if "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171-negtest.elf" > "$OUT/pins-negtest.txt"; then
                        echo "pins check FAIL: it passes the image with the touch start-up"; rc=1
-                     else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4"; fi
+                     elif ! grep -q 'FAIL: PD4 ' "$OUT/pins-negtest.txt"; then
+                       echo "pins check FAIL: it misses PD4 set up as an output"; rc=1
+                     else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4, $(grep -c 'FAIL: PD4 ' "$OUT/pins-negtest.txt") on PD4"; fi
                    fi ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
