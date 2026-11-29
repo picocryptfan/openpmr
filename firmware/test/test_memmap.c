@@ -122,9 +122,102 @@ static void t_refused(void)
     CHECK(chan_write_record(CHAN_COUNT, &r) == -1 && stores == st0);   /* never clamped onto 999 */
 }
 
+static const struct memmap_chan_limits CL = { 2, { { 1800000, 54000000 }, { 136000000, 470000000 } } };  /* made up */
+
+static struct oproto_chan got(const struct oproto_msg *a)
+{
+    struct oproto_chan c;
+    CHECK(a->type == OP_CHAN && oproto_chan_parse(a->u.chan.tags, a->u.chan.len, false, &c) == OPE_OK);
+    return c;
+}
+
+static int chan_set(uint16_t idx, const struct oproto_chan *c, struct oproto_msg *a, uint8_t *buf)
+{
+    static uint8_t tags[512];
+    int n = oproto_chan_tags(c, tags, sizeof tags);
+    CHECK(n >= 0);
+    struct oproto_msg s = { .type = OP_CHAN_SET };
+    s.u.chan.index = idx; s.u.chan.len = (uint16_t)n; s.u.chan.tags = tags;
+    return memmap_chan_set(&s, &CL, buf, 1022, a);
+}
+
+static void t_chan(void)
+{
+    memset(ROM, 0, sizeof ROM); stores = 0;
+    chan_record_t *r = &ROM[20];
+    r->rx_hz = 146940000; r->tx_hz = 146340000; r->rx_mode = r->tx_mode = CAT_M_NFM;
+    r->tx_ctcss = 9; r->rx_ctcss = 25; memcpy(r->name, "Repeater", 8); r->flags = CHAN_FLAG_SKIP | CHAN_FLAG_SPLIT | 0x0100;
+    r->_pre[0] = 0x11; r->_pad3[0] = 0x33; r->_pad5[1] = 0x44; r->band = 2;
+    chan_init(&BE);
+    uint8_t buf[1024], buf2[1024];
+    struct oproto_msg a, b;
+    /* read: every field, offset derived, raw with the named bytes zeroed */
+    CHECK(memmap_chan_get(20, buf, 1022, &a) == OPE_OK && a.u.chan.index == 20);
+    struct oproto_chan c = got(&a);
+    CHECK(c.rx_hz == 146940000 && c.tx_hz == 146340000 && c.offset_hz == -600000 && c.mode == 5);
+    CHECK(c.tx_tone == 885 && c.rx_tone == 1500 && c.name_len == 8 && !memcmp(c.name, "Repeater", 8) && c.flags == OPROTO_CF_SKIP);
+    CHECK(c.raw_len == CHAN_RECORD_SIZE && c.raw[0] == 0x11 && c.raw[0x27] == 0 && c.raw[0x3C] == 0 && c.raw[0x49] == 0x01);
+    CHECK(!(c.have & OPROTO_TAG_BIT(OPT_POWER)) && !(c.have & OPROTO_TAG_BIT(OPT_DMR_OWN)));
+    /* a small client: raw left out */
+    CHECK(memmap_chan_get(20, buf2, 62, &b) == OPE_OK && !(got(&b).have & OPROTO_TAG_BIT(OPT_RAW)) && b.u.chan.len <= 62);
+    /* full round trip: every tag of 20 onto empty 21 gives back the same record */
+    CHECK(chan_set(21, &c, &b, buf2) == OPE_OK && stores == 1);
+    CHECK(!memcmp(&ROM[21], &ROM[20], sizeof ROM[20]));
+    /* fields not sent are kept */
+    struct oproto_chan n = { .have = OPROTO_TAG_BIT(OPT_NAME), .name_len = 3, .name = (const uint8_t *)"New" };
+    CHECK(chan_set(21, &n, &b, buf2) == OPE_OK && !memcmp(ROM[21].name, "New\0", 4) && ROM[21].rx_hz == 146940000 && ROM[21].tx_ctcss == 9);
+    CHECK(ROM[21]._pad3[0] == 0x33 && (ROM[21].flags & CHAN_FLAG_SKIP));
+    /* offset alone moves TX; a new channel from RX alone is simplex FM */
+    struct oproto_chan o = { .have = OPROTO_TAG_BIT(OPT_OFFSET_HZ), .offset_hz = 600000 };
+    CHECK(chan_set(21, &o, &b, buf2) == OPE_OK && ROM[21].tx_hz == 147540000 && got(&b).offset_hz == 600000);
+    struct oproto_chan f = { .have = OPROTO_TAG_BIT(OPT_RX_HZ), .rx_hz = 7074000 };
+    CHECK(chan_set(30, &f, &b, buf2) == OPE_OK && ROM[30].tx_hz == 7074000 && ROM[30].rx_mode == CAT_M_NFM);
+    /* refused whole, nothing written */
+    int before = stores;
+    chan_record_t keep = ROM[21];
+    struct oproto_chan bad[] = {
+        { .have = OPROTO_TAG_BIT(OPT_TX_TONE) | OPROTO_TAG_BIT(OPT_NAME), .tx_tone = 1234, .name_len = 1, .name = (const uint8_t *)"X" },
+        { .have = OPROTO_TAG_BIT(OPT_RX_HZ), .rx_hz = 60000000 },
+        { .have = OPROTO_TAG_BIT(OPT_TX_HZ) | OPROTO_TAG_BIT(OPT_OFFSET_HZ), .tx_hz = 146940000, .offset_hz = 5 },
+        { .have = OPROTO_TAG_BIT(OPT_NAME), .name_len = 13, .name = (const uint8_t *)"Thirteen char" },
+        { .have = OPROTO_TAG_BIT(OPT_RAW), .raw_len = 3, .raw = (const uint8_t *)"abc" },
+        { .have = OPROTO_TAG_BIT(OPT_DMR_OWN), .dmr_own = 1 },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(chan_set(21, &bad[i], &b, buf2) == OPE_BAD_VALUE);
+    struct oproto_chan e = { .have = OPROTO_TAG_BIT(OPT_TX_TONE), .tx_tone = 885 };
+    CHECK(chan_set(31, &e, &b, buf2) == OPE_BAD_VALUE);      /* empty, no RX */
+    CHECK(stores == before && !memcmp(&ROM[21], &keep, sizeof keep));
+    /* DMR: ids, colour code, slot and call type over the name area; a name refused */
+    struct oproto_chan d = { .have = OPROTO_TAG_BIT(OPT_MODE) | OPROTO_TAG_BIT(OPT_DMR_OWN) | OPROTO_TAG_BIT(OPT_DMR_CALL) |
+        OPROTO_TAG_BIT(OPT_DMR_CC) | OPROTO_TAG_BIT(OPT_DMR_SLOT) | OPROTO_TAG_BIT(OPT_DMR_TYPE),
+        .mode = 9, .dmr_own = 1234567, .dmr_call = 91, .dmr_cc = 1, .dmr_slot = 2, .dmr_type = 1 };
+    CHECK(chan_set(21, &d, &b, buf2) == OPE_OK);
+    c = got(&b);
+    CHECK(c.mode == 9 && c.dmr_own == 1234567 && c.dmr_call == 91 && c.dmr_cc == 1 && c.dmr_slot == 2 && c.dmr_type == 1);
+    CHECK(!(c.have & OPROTO_TAG_BIT(OPT_NAME)) && ROM[21].rx_mode == CAT_M_DMR);
+    CHECK(chan_set(21, &n, &b, buf2) == OPE_BAD_VALUE);
+    /* RX 0 clears */
+    struct oproto_chan z = { .have = OPROTO_TAG_BIT(OPT_RX_HZ) };
+    CHECK(chan_set(21, &z, &b, buf2) == OPE_OK && ROM[21].rx_hz == 0 && ROM[21]._pad3[0] == 0 && got(&b).have == OPROTO_TAG_BIT(OPT_RX_HZ));
+    CHECK(memmap_chan_get(CHAN_COUNT, buf, 1022, &a) == OPE_BAD_VALUE);
+    /* info and range */
+    struct oproto_chan_info ci;
+    memmap_chan_info(&CL, &ci);
+    CHECK(ci.count == CHAN_COUNT && ci.name_len == 12 && ci.raw_len == CHAN_RECORD_SIZE && ci.n_ranges == 2 && ci.tones[6] == 0x7F);
+    CHECK((ci.fields & OPROTO_TAG_BIT(OPT_RAW)) && !(ci.fields & OPROTO_TAG_BIT(OPT_RX_DCS)) && !ci.dcs[0] && !ci.n_power);
+    uint16_t end;
+    CHECK(memmap_chan_range(998, 5, &end) == OPE_OK && end == 1000 && memmap_chan_range(0, 1000, &end) == OPE_OK && end == 1000);
+    CHECK(memmap_chan_range(1000, 1, &end) == OPE_BAD_VALUE && memmap_chan_range(0, 0, &end) == OPE_BAD_VALUE);
+    for (uint8_t m = 0; m <= OPROTO_CHAN_MODE_MAX; m++) {
+        uint8_t back = memmap_chan_mode_to_op(memmap_chan_mode_from_op(m));
+        CHECK(back == m || (m == 6 && back == 7));
+    }
+    memset(ROM, 0, sizeof ROM); stores = 0;
+}
+
 int main(void)
 {
-    t_tables(); t_layout(); t_both_ways(); t_refused();
+    t_tables(); t_layout(); t_chan(); t_both_ways(); t_refused();
     printf("memmap: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }
