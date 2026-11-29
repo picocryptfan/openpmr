@@ -65,3 +65,5 @@ One line per job, each pointing to its report; read the line a task needs. Moved
 - Web app built (`docs/reports/web-app.md`): `web/` on Web Serial with a demo radio, no libraries, opens from disk; tested in Node on the shared vectors and in headless Chromium.
 - The stock's SWR trim gate traced (`docs/reports/setup-trace-5.md`): `ts+0x143` is the tuner state; the trim applies only in TX with the tuner matched, so our trip and meter stay untrimmed until we drive the tuner.
 - Receive settings built (`docs/reports/rx-config.md`): RF gain on the SPI4 gain word, A/B and HVOL saved (ids 486-488); A/B moves no expander pin until a device run shows what pins 15 and 8 do.
+- CW settings and CW CAT built (`docs/reports/cw-cat.md`): the CW panel on UHSDR's keyer and decoder, the CW CAT clamps and order, the calibration commands RAM only and clamped.
+- Packet modem built (`docs/reports/aprs-modem.md`): our own Bell 202 and 103 modem, AX.25, KISS and APRS in `firmware/packet`, 500 of 500 frames clean, 6.7 KB of code; the glue taps UHSDR's 48 kHz FM audio.
