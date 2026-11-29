@@ -39,7 +39,7 @@
 /* Header byte 14: how the record bytes are laid out. 1 = the stock record as it
  * sits in sector 14 (stock-firmware.md, Channel record). A new layout gets a new
  * number, and a sector with another number is not read. */
-#define CHANSTORE_REC_LAYOUT   1u
+#define CHANSTORE_REC_LAYOUT   2u     /* 2: channel_manager.h's name at 0x27, TX tone 0x58, RX tone 0x5C */
 
 /* Keyed by model id (the board's model, not the rfpath identity byte). */
 enum { CHANSTORE_MODEL_PMR171 = 1 };
