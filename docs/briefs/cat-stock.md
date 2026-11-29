@@ -2,6 +2,8 @@
 
 Agent: pmr171-dev, Opus high. Call budget 70, hard: keep the last 10 for the checks and the report. Written 29 Nov 2026 14:21 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap item 17 (`docs/roadmap.md`), release 0.2 (receive).
 
+Split 29 Nov 2026 by size: item 1 (receive path, command table, bands) and the CAT table of item 4 run as `docs/briefs/cat-trace.md`; items 2-3 follow as a fix job built from its report; channels and USB as later trace jobs.
+
 ## Why
 
 The goal says the stock PC software works unchanged over USB-C. `firmware/cat` speaks the stock's framed protocol (A5 A5 A5 A5, length, command, data, CRC), but it was rebuilt from the app side, not from the radio's own handler, and cat-glue left gaps: the band numbers 1..13, the 0x2E parameter block, the 0x2D meter, 0x39 spectrum and 0x27 device type replies, most levels, and where the stock keeps channels. This job reads the radio's own handler and closes what it can without a device.
