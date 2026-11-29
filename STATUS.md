@@ -60,7 +60,6 @@ My last message: about 20:56 UTC 29 Nov 2026, the X6200 deep dive (its protocols
    - Remote use later (roadmap 55): ask on the radio for every connection, or later allow a remembered client you can revoke? I recommend asking every time until 55 is designed; if you say nothing, every connection asks.
    - At the desk on USB: the accept prompt shows each time the web app connects. I recommend keeping it; if you say nothing, it stays.
    - PTT on the serial port's RTS line: kept behind the new rule (opening the port never keys), or also a setting, off by default? I recommend the rule alone; if you say nothing, no setting.
-11. Your call: may open-source libraries come in unchanged as git submodules, with their licences kept (ft8_lib for FT8 and FT4, MIT; vp-digi for APRS, GPL-3.0; both fit GPLv3)? Today's rule is no other project's source in our repositories. I recommend yes for libraries, built from their source by us, never prebuilt binaries (`docs/reports/coverage-checks.md` suggests wfweb's prebuilt WebAssembly modules: not taken). If you say nothing, no library comes in, and FT8 and APRS wait or are written from scratch.
 
 12. Try the web app's demo when you like: in desktop Chrome or Edge open `file:///home/user/Work/pmr171-open-source/web/index.html`, click Try the demo, then Ask for control, then Allow on the demo radio's screen; tune, hold PTT. Tell me what's wrong or missing. Don't use Connect radio yet (it needs `oproto-usb` on the radio).
 ## Decisions in force
@@ -79,6 +78,7 @@ My last message: about 20:56 UTC 29 Nov 2026, the X6200 deep dive (its protocols
 - 27 Nov 2026, the user: "for now you work non stop one agent at a time." Jobs run back to back, one agent at a time; this also answers the rank question.
 - 29 Nov 2026, the user: "when its setup you can use it 24/7." Device runs at any hour once the owner says the radio is set up; flash writes and each TX key-up still need an OK in the thread (`CLAUDE.md`).
 - 29 Nov 2026, the user: "i dont have a dummy load. so i will put it on a resonant antenna with atu". TX reads run on the owner's antenna with the owner present (Waiting on me 5, `docs/device-runs.md`).
+- 29 Nov 2026, the user: "yes" to libraries as submodules. Open-source libraries may come in unchanged as git submodules, licences kept (ft8_lib, MIT, for FT8 and FT4; vp-digi is no longer needed, our `firmware/packet` covers APRS), pinned to a release commit, built from their source by us; never prebuilt binaries, and no other project's code copied into our files.
 
 ## Parked
 
