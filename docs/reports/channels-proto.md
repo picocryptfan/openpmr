@@ -34,7 +34,7 @@ Brief `docs/briefs/channels-proto.md`, branch `channels-proto`, Opus high, 55 ca
 - Nothing new on the page yet: the demo answers the channel messages, seen through `node --test web/test/`.
 
 ## Final checks
-- See the last section's commit; filled at the end.
+- On `317e6a5`: `make -C firmware check test` exit 0, 0 failures; hamlib 33 of 33 (6 answers differ from the radio, as before); pytest 32 passed; node 25 passed, 0 failed; web smoke all passed (no channels check yet).
 
 ## Next
 - Wire the Channels view: replace the memories section of `web/index.html` and `web/app.js` (ids `mem-*`, `mf-*`) with a table over `OprotoChan.readAll`, in-place edit, bulk set, move, insert, copy, clear, sort, filter, CSV and CHIRP buttons, backup and restore with its plan; add a channels check to `tools/web-smoke.js` beside line 60, blurring focus after its clicks.
