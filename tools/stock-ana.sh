@@ -2,17 +2,34 @@
 # stock-ana.sh CMDS...: runs ~/Work/pmr171-re/tools/ana.py (its header lists the commands: func, around, callers,
 # callees, xref, const, jt, str, who; ';'-joined or one per argument) on the stock app from the SWD backup: the
 # flash dump from offset 0x20000, linked at 0x08020000. Not on vendor/.../FW-NEW.bin, which differs from the radio.
-# ana.py reads vendor/PMR-171/FW-NEW.bin and work/fw_cache.pkl under its working folder, so the app copy and the
-# cache live in $STOCK_ANA_DIR (default ~/Work/pmr171-ana), outside every repository: never commit or quote them.
-# The first run builds the cache (about 25 s). One job at a time per folder: a second job sets its own STOCK_ANA_DIR.
+# STOCK_ANA_PART=boot reads the bootloader instead: the dump's first 128 KB (sector 0), linked at 0x08000000.
+# ana.py reads vendor/PMR-171/FW-NEW.bin and work/fw_cache.pkl under its working folder, so the image copy and the
+# cache live in $STOCK_ANA_DIR (default ~/Work/pmr171-ana, or ~/Work/pmr171-ana-boot for the bootloader), outside
+# every repository: never commit or quote them. The first run builds the cache (about 25 s for the app). One job
+# at a time per folder: a second job sets its own STOCK_ANA_DIR.
 set -euo pipefail
-D=${STOCK_ANA_DIR:-$HOME/Work/pmr171-ana}
+part=${STOCK_ANA_PART:-app}
+case "$part" in
+  app)  D=${STOCK_ANA_DIR:-$HOME/Work/pmr171-ana};      dd_args=(skip=32);  base=0x08020000 ;;
+  boot) D=${STOCK_ANA_DIR:-$HOME/Work/pmr171-ana-boot}; dd_args=(count=32); base=0x08000000 ;;
+  *) echo "STOCK_ANA_PART is app or boot" >&2; exit 2 ;;
+esac
 dump=$(ls "$HOME"/Work/pmr171-re/swd/dump-*/flash_2M.bin | head -1)
 mkdir -p "$D/vendor/PMR-171" "$D/work"
-app="$D/vendor/PMR-171/FW-NEW.bin"
-if [ ! -s "$app" ] || [ "$dump" -nt "$app" ]; then
-  dd if="$dump" of="$app" bs=4096 skip=32 status=none
+img="$D/vendor/PMR-171/FW-NEW.bin"
+if [ ! -s "$img" ] || [ "$dump" -nt "$img" ]; then
+  dd if="$dump" of="$img" bs=4096 "${dd_args[@]}" status=none
   rm -f "$D/work/fw_cache.pkl"
 fi
 cd "$D"
-exec "$HOME/Work/.venv/bin/python" -I "$HOME/Work/pmr171-re/tools/ana.py" "$@"
+tools="$HOME/Work/pmr171-re/tools"
+exec "$HOME/Work/.venv/bin/python" -I -c '
+import sys, runpy
+tools, base = sys.argv[1], int(sys.argv[2], 16)
+sys.path.insert(0, tools)
+import fw_disasm as FD
+FD.BASE = base
+FD.FW.__init__.__defaults__ = (FD.IMG, base)
+sys.argv = [tools + "/ana.py"] + sys.argv[3:]
+runpy.run_path(tools + "/ana.py", run_name="__main__")
+' "$tools" "$base" "$@"
