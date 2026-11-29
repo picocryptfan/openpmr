@@ -19,6 +19,6 @@ Job of 29 Nov 2026, branch `protect-trace-4`, docs only. Read with `tools/stock-
 - Also: a non-zero byte at `0x24017014` stops the TX timer counting (high for the test, unknown what sets it).
 
 ## Commits and checks
-- See the commit list on the branch; `make -s -C firmware check test` result in the next line.
+- `514a497`: this report. The next commit: `docs/stock-firmware.md` § 3, a paragraph after protect-trace-3's. Docs only, so the check below holds for both.
 - Checks: `make -s -C firmware check test` on base `36afd45` plus these docs (docs only): exit 0. 9 of 10 calls. No device, no build, no fork.
 - Next: read `0x080460e0`'s callers for the PTT press (release needed or not), `0x0805798c`/`0x08073b14` for a warning, and the setup screen that writes ids 45-55/499-509 (search the descriptor table's users near `0x080e71e4`).
