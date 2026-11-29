@@ -49,7 +49,7 @@ Defaults chosen: none in code. Dependencies added: none. Permission changes: non
 
 ## Checks
 
-`make -C firmware check test`: see the commit line below.
+`make -C firmware check test` on 440bc67 (docs only after it): exit 0; calib, keys, spipll, eepromcal and tune ok with 0 failures; si5351 skipped (no fork in this worktree), as before.
 
 ## Next
 
