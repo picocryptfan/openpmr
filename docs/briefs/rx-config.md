@@ -20,7 +20,7 @@ Worktree `~/Work/pmr171-wt/rx-config`, branch `rx-config` here, the fork at its 
 2. Fork, the glue's `set_level`: each level from item 1 reaches the UHSDR field rx-panels names, applied the way UHSDR's own menu applies it (AGC with `switch_mode`, NR and NB through their DSP set-up). UHSDR's menus keep their own ranges. CAT 0x0F, 0x10, 0x23 and 0x24 stay as now (TX-side or not traced): name them in the report.
 3. Fork, three new saved settings as new config value ids at the end of the list (no existing id or default changes): RFG (default 40, the stock's code default) sent as the gain word `firmware/spipll` builds, through the PLL glue, whenever it changes and at start-up in place of the fixed word sent now, never while `txrx_mode` is TX (applied on the return to receive); A/B saved, default A, through exp4-setting's step, changing RFG's range; HVOL (50-80 step 2, default 73) stored and reported, driving nothing, the code saying its target is untraced.
 4. Fork, the glue's other hooks from cat-fix § Next: `set_band` maps the stock band index to UHSDR's band (refused in TX as now), `in_tx` from `txrx_mode`, `tick` from the HAL tick, and `cat_ctx_set_model` from the board's model id at start-up.
-5. Fork, labels and the BW key: FM named NFM or WFM from `FLAGS2_FM_MODE_DEVIATION_5KHZ`, MODE long press toggling it in FM (within the WFM rule bw-cat-trace found); FM filter widths shown two-sided (7.2k, 10k, 12k) by a label table beside `FilterPathInfo`, no DSP change; each mode's starting filter path and the BW key's cycle from bw-cat-trace's table, SSB keeping UHSDR's paths to 10 kHz; the AM mask stays UHSDR's (AM and SAM).
+5. Fork, labels and the BW key: FM named NFM or WFM from `FLAGS2_FM_MODE_DEVIATION_5KHZ`, MODE long press toggling it in FM; FM filter widths shown two-sided (7.2k, 10k, 12k) by a label table beside `FilterPathInfo`, no DSP change; the BW key and RIT/XIT as in § bw-cat-trace's list below, SSB keeping UHSDR's paths to 10 kHz; the AM mask stays UHSDR's (AM and SAM).
 6. `docs/hardware-reference.md`: the RFG gain word as our firmware sends it, in one line.
 
 ## Leave alone
@@ -42,7 +42,11 @@ All checks pass on the final commits. Report at `docs/reports/rx-config.md` (at 
 
 ## bw-cat-trace's list for rx-config
 
-(The coordinator adds it here when bw-cat-trace merges.)
+From `docs/reports/bw-cat-trace.md` § 5a, items 1 and 5 (its items 2-4, the CW panel, go to a later CAT job with its § 5b):
+
+- BW key: step with `PATH_ALL_APPLICABLE` up and down (UHSDR's encoder call), wrapping, and keep the result as the mode's last used path, per mode and not per band; FM keeps its slots 1-3. Test: in SSB, 62 steps up return to the start path.
+- RIT and XIT: CAT 0x29 and 0x2A, value d0 - 60, on UHSDR's RIT and XIT values, on while nonzero. Test: CAT 0x29 with d0 70 gives +10 and RIT on.
+- Not traced: the start path after a reset (keep UHSDR's) and whether WFM is limited by band (offer it at every frequency we receive; a later trace may narrow it).
 
 ## After
 
