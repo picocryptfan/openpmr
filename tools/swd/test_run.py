@@ -1,12 +1,14 @@
 """Tests for tools/swd/run.py against the stand-in openocd: no probe, no device."""
 
 import hashlib
+import importlib.util
 import json
 import os
 import shlex
 import struct
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -104,7 +106,14 @@ def dry(p, prefix):
 
 GUARDS = ["init", "mdw 0xe000ed00", "mdw 0x5c001000", "mdw 0x5200201c", "shutdown"]
 READ_ROWS = [("probe", []), ("gpio", ["--label", "rx"]), ("stock-ram", []), ("eeprom-cache", []),
-             ("heartbeat", []), ("verify-app", [])]
+             ("heartbeat", []), ("verify-app", []), ("tune", ["--label", "145"]),
+             ("keys", ["--label", "band"]), ("encoder", ["--label", "cw"]),
+             ("audio", ["--label", "rx"])]
+PD_IDR = "mdw 0x58020c10"
+KEY_READ = (["mdw 0x2405d988", "mdw 0x58000088"]
+            + ["mdw 0x%08x" % (0x58020010 + 0x400 * i) for i in (1, 2, 3, 4, 6, 7, 8)]
+            + ["mdw 0x24000b20 8"])
+DMA_READ = ["mdw 0x40020440 4", "mdw 0x400204a0 4"]
 
 
 # Command lists
@@ -126,6 +135,17 @@ def test_dry_run_read_rows(rig):
                       "shutdown"],
         "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
                        "shutdown"],
+        "tune": ["init", "mdw 0x24000b20 8", "mdw 0x2405d208 9", "mdw 0x40013400 4",
+                 "mdw 0x2405d3ec", "mdw 0x2405d598", "mdb 0x2405d3bd 1", "mdb 0x2405d3bf 1",
+                 "mdb 0x2405d453 1", "mdb 0x2405d586 1", "mdb 0x2405d96f 1",
+                 "mdb 0x2405d942 1", "mdb 0x2405d95d 1", "mdb 0x2405e1ec 1",
+                 "mdb 0x2405e1ed 1", "mdb 0x24016f8c 1", "mdb 0x2400dd04 1",
+                 "mdb 0x2400dd0c 1", "mdb 0x2400dd18 1", "mdb 0x30000fdd 1", "shutdown"],
+        "keys": ["init"] + KEY_READ + ["sleep 500"] + KEY_READ + ["shutdown"],
+        "encoder": ["init"] + [PD_IDR] * 1500 + ["shutdown"],
+        "audio": (["init", "mdw 0x40015c00", "mdw 0x40015c04 4", "mdw 0x40015c24 4",
+                   "mdw 0x40020828", "mdw 0x40020838"] + DMA_READ + ["sleep 100"] + DMA_READ
+                  + ["shutdown"]),
     }
     for row, extra in READ_ROWS:
         p = rig.run(row, *extra, "--dry-run")
@@ -456,3 +476,100 @@ def test_eeprom_cache_changed_between_reads(rig):
     p = rig.run("eeprom-cache")
     assert p.returncode == 3 and "changed between its two reads; nothing saved" in p.stdout
     assert not list(rig.runs.glob("*.bin"))
+
+
+# Receive-state rows (swd-reads)
+
+def load_run():
+    spec = importlib.util.spec_from_file_location("swd_run", RUN)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+BAD = ["halt", "reset halt", "reset run", "resume", "step", "mww 0x24000b20 0",
+       "mwb 0x24000b20 0", "mwh 0x24000b20 0", "load_image {x.bin} 0x24000000",
+       "flash write_image erase {x.bin} 0x08020000 bin", "verify_image {x.bin}",
+       "mdw 0x24000b20; halt", "mdw 0x24000b20 [mww 0x24000b20 0]", "mdw 0x24000b20 1\nhalt",
+       "mdb 0x2405d3bf 1;reset halt", "sleep 10; reset", "echo {a}; halt", "echo [halt]",
+       "dump_image {x.bin} 0x24000000 0x10; halt", "mdw $a", "init; halt"]
+
+
+def test_new_rows_refuse_writes_and_halts():
+    run = load_run()
+    for row in ("tune", "keys", "encoder", "audio", "gpio", "stock-ram", "heartbeat"):
+        label = {"encoder": "cw"}.get(row, "rx")
+        args = types.SimpleNamespace(row=row, label=label, write=False, elf=None, backup=None)
+        cmds, _ = run.prepare(args, "<tmp>", True)
+        run.check_ops(row, cmds)                   # the row's own commands pass
+        for c in BAD:
+            with pytest.raises(run.Refused):
+                run.check_ops(row, cmds[:-1] + [c, "shutdown"])
+
+
+@pytest.mark.parametrize("args,reason", [
+    (["tune"], "tune needs --label"), (["keys"], "keys needs --label"),
+    (["audio"], "audio needs --label"), (["encoder", "--label", "up"], "cw or --label ccw"),
+    (["tune", "--label", "7.1"], "label must be lower-case")])
+def test_new_rows_label_checks(rig, args, reason):
+    p = rig.run(*args)
+    assert p.returncode == 2 and reason in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_tune_decode(rig):
+    rig.mem["words"].update({"0x24000b2c": 0x0C000446, "0x24000b30": 0x81480048,
+                             "0x2405d20c": 0x00A1B2C3, "0x2405d228": 0x01000000,
+                             "0x40013408": 0x10070007, "0x2405d3ec": 45000000})
+    rig.mem["bytes"].update({"0x2405d3bf": 1, "0x30000fdd": 1, "0x2405d96f": 2})
+    p = rig.run("tune", "--label", "145-b")
+    assert p.returncode == 0, p.stdout
+    assert p.stdout.startswith("set: stock firmware in receive, tuned")
+    assert "tune 145-b: expanders 0-7: 00000000 00000000 00000000 0c000446 81480048" in p.stdout
+    assert "exp 3 (hi): bit 2 0, bit 3 0, bit 10 1, strobe 11 1, relay 0" in p.stdout
+    assert "exp 4 (hi): pins 15 7 8 = 1 0 1, pins 9-12 = 0x0" in p.stdout
+    assert "SPI4 obj +04-+1c: 00a1b2c3 00000000" in p.stdout
+    assert "+20 00, +23 01; SPI4 CR1 00000000 CFG1 10070007 (clock /4, 8-bit)" in p.stdout
+    assert "A/B 01" in p.stdout and "var A 02" in p.stdout
+    assert "A/B saved copy 01; TX IF 45000000 Hz" in p.stdout
+    assert any(n.endswith("-tune-145-b.txt") for n in rig.records())
+
+
+def test_keys_decode_and_unsteady(rig):
+    rig.mem["words"].update({"0x2405d988": 1 << 3 | 1 << 21 | 1 << 9, "0x58020410": 0xFFFB})
+    p = rig.run("keys", "--label", "band")
+    assert p.returncode == 0, p.stdout
+    assert "key map 00200208 then 00200208: bits 3 band, 9 (unnamed), 21 digit 2" in p.stdout
+    assert "IDR PB fffb PC 0000" in p.stdout
+    rig.mem["words"]["0x2405d988"] = [0, 1 << 10]
+    p = rig.run("keys", "--label", "menu")
+    assert p.returncode == 3 and "FAIL: the reads 0.5 s apart differ" in p.stdout, p.stdout
+
+
+def test_encoder_decode(rig):
+    turn = [0x30] * 40 + [0x10] * 30 + [0x00] * 30 + [0x20] * 30 + [0x30]
+    rig.mem["words"]["0x58020c10"] = turn
+    p = rig.run("encoder", "--label", "cw")
+    assert p.returncode == 0, p.stdout
+    assert "turn now: one detent cw" in p.stdout
+    assert "1500 samples, A (PD4) 11 first, 11 last" in p.stdout
+    assert "A edges 2, B edges 2, the stock's count +2, skipped states 0" in p.stdout
+    rig.mem["words"]["0x58020c10"] = [0x30] * 10 + [0x00]
+    p = rig.run("encoder", "--label", "ccw")
+    assert p.returncode == 3 and "states skipped between samples" in p.stdout, p.stdout
+    rig.mem["words"]["0x58020c10"] = 0x30
+    p = rig.run("encoder", "--label", "ccw")
+    assert p.returncode == 3 and "no A edge seen" in p.stdout, p.stdout
+
+
+def test_audio_decode(rig):
+    rig.mem["words"].update({"0x40015c04": 0x00030081, "0x40015c0c": 0x3F,
+                             "0x40015c10": 0x00030100, "0x40020828": 89,
+                             "0x40020440": 0x501, "0x40020444": [256, 200],
+                             "0x40020448": 0x40015C20})
+    p = rig.run("audio", "--label", "rx")
+    assert p.returncode == 0, p.stdout
+    assert ("SAI2 A CR1 00030081 CR2 00000000 FRCR 0000003f SLOTR 00030100: master rx, "
+            "16-bit, on, DMA, frame 64, 2 slots, enabled 0003") in p.stdout
+    assert ("DMA2 S2 CR 00000501 (on, p2m, circular) NDTR 256 then 200, PAR 40015c20 "
+            "M0AR 00000000, request 89 SAI2_A") in p.stdout

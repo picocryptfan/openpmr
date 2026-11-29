@@ -66,7 +66,42 @@ STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
 STORE_BYTE, STORE_EXPECT = 0x2405D3A0 + 0x24E, 0xAA
 EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
 
-READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app")
+# receive-state reads the reports ask for (swd-reads report has the table)
+SETTINGS = 0x2405D3A0                         # the stock's settings block
+TUNE_BYTES = [(0x1D, "gain"), (0x1F, "A/B"), (0xB3, "mode"), (0x1E6, "+1e6"),
+              (0x5CF, "var A"), (0x5A2, "var B"), (0x5BD, "+5bd")]
+TUNE_WORDS = [(0x4C, "TX IF"), (0x1F8, "mode offset")]
+PLL_OBJ, PLL_WORDS = 0x2405D208, 9            # words +0x04-+0x1c, bytes +0x20, +0x23
+FLAG_BYTES = [0x2405E1EC, 0x2405E1ED, 0x24016F8C, 0x2400DD04, 0x2400DD0C, 0x2400DD18]
+AB_SAVED = 0x30000FDD                         # the A/B setting's saved copy
+SPI4_REGS = 0x40013400                        # CR1, CR2, CFG1, CFG2
+KEYMAP = 0x2405D988                           # the stock's key map word, bit = key code
+KEY_PORTS = "BCDEGHI"
+KEY_NAMES = dict([(0, "rf"), (1, "pa"), (3, "band"), (4, "bw"), (6, "pad"), (7, "pad"),
+                  (8, "af"), (10, "menu"), (15, "mode"), (17, "pad"), (18, "pad")]
+                 + [(19 + d, "digit %d" % d) for d in range(10)])
+ENC_SAMPLES = 1500                            # back-to-back reads of GPIOD IDR
+SAI2, SAI_BLOCKS = 0x40015C00, (("A", 0x04), ("B", 0x24))   # CR1 CR2 FRCR SLOTR, no DR
+DMA2_STREAMS = ((2, 0x40020440), (6, 0x400204A0))           # CR NDTR PAR M0AR
+DMAMUX1_CH = ((2, 0x40020828), (6, 0x40020838))             # DMA2 streams are channels 8-15
+DMAMUX_IDS = {87: "SAI1_A", 88: "SAI1_B", 89: "SAI2_A", 90: "SAI2_B"}
+# what the owner sets on the radio before each row (printed first, kept in the record)
+SET = {
+    "tune": "stock firmware in receive, tuned to the label's frequency (7-1, 70, 145, 435, "
+            "1296; add -b with the A/B setting on B)",
+    "keys": "hold the key the label names (none: nothing held) through the read, 2 s",
+    "encoder": "turn the encoder one detent the label's way (cw or ccw) as soon as this "
+               "shows; sampling lasts about 2 s",
+    "audio": "stock firmware in receive with audio playing (label rx; tx only in the "
+             "dummy-load session)",
+}
+READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep [0-9]{1,5}"
+                        r"|echo \{[^{}\[\]$;\\\n\r]*\}"
+                        r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
+
+READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
+             "tune", "keys", "encoder", "audio")
+LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
 FLASH_ROWS = ("verify-app",) + WRITE_ROWS     # need RDP level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
@@ -352,6 +387,8 @@ def check_ops(row, cmds):
     for c in cmds:
         if not c.startswith(ops):
             raise Refused("internal: %r is not allowed in row %s" % (c, row))
+        if row in READ_ROWS and not READ_FORMS.fullmatch(c):
+            raise Refused("internal: %r is not a plain read in row %s" % (c, row))
         m = re.match(r"flash write_image erase \{(.+)\} (0x[0-9a-f]+) bin$", c)
         if c.startswith("flash write_image"):
             if not m:
@@ -371,6 +408,10 @@ def prepare(args, tmp, dry_run):
         raise Refused("only flash-boot-test takes a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
+    if row in LABEL_ROWS and row != "gpio" and not args.label:
+        raise Refused("%s needs --label (%s)" % (row, SET[row]))
+    if row == "encoder" and args.label not in ("cw", "ccw"):
+        raise Refused("encoder needs --label cw or --label ccw")
     if args.label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.label):
         raise Refused("label must be lower-case letters, digits and dashes")
 
@@ -393,6 +434,26 @@ def prepare(args, tmp, dry_run):
                 + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), EEPROM_CACHE, EEPROM_CACHE_SIZE)
                    for d in ctx["dumps"]]
                 + [rd, "shutdown"]), ctx
+    if row == "tune":
+        return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
+                 "mdw 0x%08x %d" % (PLL_OBJ, PLL_WORDS), "mdw 0x%08x 4" % SPI4_REGS]
+                + ["mdw 0x%08x" % (SETTINGS + o) for o, _ in TUNE_WORDS]
+                + ["mdb 0x%08x 1" % (SETTINGS + o) for o, _ in TUNE_BYTES]
+                + ["mdb 0x%08x 1" % a for a in FLAG_BYTES + [AB_SAVED]] + ["shutdown"]), ctx
+    if row == "keys":
+        rd = (["mdw 0x%08x" % KEYMAP, "mdw 0x%08x" % EXTI_CPUPR1]
+              + ["mdw 0x%08x" % (GPIO_BASE + 0x400 * PORTS.index(p) + 0x10) for p in KEY_PORTS]
+              + ["mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS)])
+        return ["init"] + rd + ["sleep 500"] + rd + ["shutdown"], ctx
+    if row == "encoder":
+        rd = "mdw 0x%08x" % (GPIO_BASE + 0x400 * PORTS.index("D") + 0x10)
+        return ["init"] + [rd] * ENC_SAMPLES + ["shutdown"], ctx
+    if row == "audio":
+        rd = (["mdw 0x%08x 4" % a for _, a in DMA2_STREAMS])
+        return (["init", "mdw 0x%08x" % SAI2]
+                + ["mdw 0x%08x 4" % (SAI2 + o) for _, o in SAI_BLOCKS]
+                + ["mdw 0x%08x" % a for _, a in DMAMUX1_CH]
+                + rd + ["sleep 100"] + rd + ["shutdown"]), ctx
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
@@ -461,6 +522,119 @@ def decode_stock(reads, rec):
         b = byte_at(reads, a)
         bs.append("%08x=%s" % (a, "??" if b is None else "%02x" % b))
     s.append("bytes: " + " ".join(bs))
+    rec.add(*s)
+    return 0, s
+
+
+def exp_out(w, n):
+    """An expander object's output half: the half that isn't its address byte (a guess)."""
+    if w & 0xFF == 0x40 + 2 * n:
+        return w >> 16, "hi"
+    if w >> 16 & 0xFF == 0x40 + 2 * n:
+        return w & 0xFFFF, "lo"
+    return w & 0xFFFF, "lo?"
+
+
+def decode_tune(reads, rec, label):
+    exp = words_at(reads, EXP_CACHE, EXP_WORDS)
+    obj = words_at(reads, PLL_OBJ, PLL_WORDS)
+    spi = words_at(reads, SPI4_REGS, 4)
+    tw = [words_at(reads, SETTINGS + o, 1) for o, _ in TUNE_WORDS]
+    if exp is None or obj is None or spi is None or None in tw:
+        raise RunError("tune reads missing from openocd output")
+    b = lambda a: "??" if byte_at(reads, a) is None else "%02x" % byte_at(reads, a)
+    o3, h3 = exp_out(exp[3], 3)
+    o4, h4 = exp_out(exp[4], 4)
+    bit = lambda v, n: v >> n & 1
+    s = ["tune %s: expanders 0-7: %s" % (label, " ".join("%08x" % w for w in exp)),
+         "exp 3 (%s): bit 2 %d, bit 3 %d, bit 10 %d, strobe 11 %d, relay %d"
+         % (h3, bit(o3, 2), bit(o3, 3), bit(o3, 10), bit(o3, 11), o3 >> 12 & 0xF),
+         "exp 4 (%s): pins 15 7 8 = %d %d %d, pins 9-12 = 0x%x"
+         % (h4, bit(o4, 15), bit(o4, 7), bit(o4, 8), o4 >> 9 & 0xF),
+         "SPI4 obj +04-+1c: %s" % " ".join("%08x" % w for w in obj[1:8]),
+         "SPI4 obj +20 %02x, +23 %02x; SPI4 CR1 %08x CFG1 %08x (clock /%d, %d-bit)"
+         % (obj[8] & 0xFF, obj[8] >> 24, spi[0], spi[2], 2 ** ((spi[2] >> 28 & 7) + 1),
+            (spi[2] & 0x1F) + 1),
+         "settings: " + ", ".join("%s %s" % (n, b(SETTINGS + o)) for o, n in TUNE_BYTES),
+         "A/B saved copy %s; TX IF %d Hz; mode offset %08x" % (b(AB_SAVED), tw[0][0], tw[1][0]),
+         "flags: " + " ".join("%08x=%s" % (a, b(a)) for a in FLAG_BYTES)]
+    rec.add(*s)
+    return 0, s
+
+
+def decode_keys(reads, rec, label):
+    km = [words_at(reads, KEYMAP, 1, i) for i in (0, 1)]
+    pr = [words_at(reads, EXTI_CPUPR1, 1, i) for i in (0, 1)]
+    idr = [[words_at(reads, GPIO_BASE + 0x400 * PORTS.index(p) + 0x10, 1, i) for p in KEY_PORTS]
+           for i in (0, 1)]
+    exp = [words_at(reads, EXP_CACHE, EXP_WORDS, i) for i in (0, 1)]
+    if None in km + pr + exp or None in idr[0] + idr[1]:
+        raise RunError("keys reads missing from openocd output")
+    bits = [n for n in range(32) if km[0][0] >> n & 1]
+    named = ", ".join("%d %s" % (n, KEY_NAMES.get(n, "(unnamed)")) for n in bits) or "none"
+    s = ["keys %s: key map %08x then %08x: bits %s" % (label, km[0][0], km[1][0], named),
+         "EXTI CPUPR1 %08x then %08x" % (pr[0][0], pr[1][0]),
+         "IDR " + " ".join("P%s %04x" % (p, v[0] & 0xFFFF) for p, v in zip(KEY_PORTS, idr[0])),
+         "exp 0 %08x, exp 3 %08x (the stock's copies)" % (exp[0][0], exp[0][3])]
+    steady = km[0] == km[1] and idr[0] == idr[1]
+    if not steady:
+        s.append("FAIL: the reads 0.5 s apart differ: hold the key through the read")
+    rec.add(*s)
+    return (0 if steady else 3), s
+
+
+def decode_encoder(reads, rec, label):
+    a = GPIO_BASE + 0x400 * PORTS.index("D") + 0x10
+    smp = [(v[0] >> 4 & 1, v[0] >> 5 & 1) for ad, w, v in reads if ad == a and w == 4]
+    if len(smp) != ENC_SAMPLES:
+        raise RunError("encoder: %d of %d samples in openocd output" % (len(smp), ENC_SAMPLES))
+    a_edges = b_edges = skipped = count = 0
+    for (pa, pb), (na, nb) in zip(smp, smp[1:]):
+        if pa != na and pb != nb:
+            skipped += 1
+        elif pa != na:
+            a_edges += 1
+            count += 1 if na == nb else -1    # the stock's rule at each A edge
+        elif pb != nb:
+            b_edges += 1
+    s = ["encoder %s: %d samples, A (PD4) %d%d first, %d%d last (A B)"
+         % (label, len(smp), smp[0][0], smp[0][1], smp[-1][0], smp[-1][1]),
+         "A edges %d, B edges %d, the stock's count %+d, skipped states %d"
+         % (a_edges, b_edges, count, skipped)]
+    ok = skipped == 0 and a_edges > 0
+    if not ok:
+        s.append("FAIL: %s: run it again, turning slower" % (
+            "states skipped between samples" if skipped else "no A edge seen"))
+    rec.add(*s, "samples (A B): " + " ".join("%d%d" % x for x in smp))
+    return (0 if ok else 3), s
+
+
+SAI_DS = {2: 8, 3: 10, 4: 16, 5: 20, 6: 24, 7: 32}
+SAI_MODE = ("master tx", "master rx", "slave tx", "slave rx")
+
+
+def decode_audio(reads, rec, label):
+    gcr = words_at(reads, SAI2, 1)
+    blk = [words_at(reads, SAI2 + o, 4) for _, o in SAI_BLOCKS]
+    mux = [words_at(reads, a, 1) for _, a in DMAMUX1_CH]
+    st = [[words_at(reads, a, 4, i) for _, a in DMA2_STREAMS] for i in (0, 1)]
+    if None in [gcr] + blk + mux + st[0] + st[1]:
+        raise RunError("audio reads missing from openocd output")
+    s = ["audio %s: SAI2 GCR %08x" % (label, gcr[0])]
+    for (n, _), (cr1, cr2, frcr, slotr) in zip(SAI_BLOCKS, blk):
+        s.append("SAI2 %s CR1 %08x CR2 %08x FRCR %08x SLOTR %08x: %s, %s-bit, %s%s, "
+                 "frame %d, %d slots, enabled %04x"
+                 % (n, cr1, cr2, frcr, slotr, SAI_MODE[cr1 & 3], SAI_DS.get(cr1 >> 5 & 7, "?"),
+                    "on" if cr1 >> 16 & 1 else "off", ", DMA" if cr1 >> 17 & 1 else "",
+                    (frcr & 0xFF) + 1, (slotr >> 8 & 0xF) + 1, slotr >> 16))
+    for i, ((n, _), (cr, ndtr, par, m0ar)) in enumerate(zip(DMA2_STREAMS, st[0])):
+        req = mux[i][0] & 0xFF
+        s.append("DMA2 S%d CR %08x (%s, %s, %s%s) NDTR %d then %d, PAR %08x M0AR %08x, "
+                 "request %d %s"
+                 % (n, cr, "on" if cr & 1 else "off", ("p2m", "m2p", "m2m", "?")[cr >> 6 & 3],
+                    "circular" if cr >> 8 & 1 else "normal", ", double" if cr >> 18 & 1 else "",
+                    ndtr & 0xFFFF, st[1][i][1] & 0xFFFF, par, m0ar, req,
+                    DMAMUX_IDS.get(req, "")))
     rec.add(*s)
     return 0, s
 
@@ -588,6 +762,10 @@ def main(argv=None):
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="pmr171-swd-")
     summary, code = [], 0
+    cap = SUMMARY_MAX - (2 if args.row in SET else 1)
+    if args.row in SET:
+        print("set: " + SET[args.row], flush=True)
+        rec.add("set: " + SET[args.row])
     try:
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
@@ -606,6 +784,8 @@ def main(argv=None):
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
             check_ops(args.row, cmds)
+            if args.row == "encoder":
+                print("turn now: one detent %s" % args.label, flush=True)
             rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec, args.row)
             if args.row in WRITE_ROWS:
                 code, s = decode_write(args.row, ctx, rc, out, rec)
@@ -619,6 +799,10 @@ def main(argv=None):
                 code, s = decode_eeprom(parse_reads(out), ctx, rec)
             elif args.row == "heartbeat":
                 code, s = decode_heartbeat(parse_reads(out), rec)
+            elif args.row in ("tune", "keys", "encoder", "audio"):
+                dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
+                       "audio": decode_audio}[args.row]
+                code, s = dec(parse_reads(out), rec, args.label)
             else:
                 code, s = decode_verify(ctx, rec)
             summary += s
@@ -631,8 +815,9 @@ def main(argv=None):
     finally:
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
-    if len(summary) > SUMMARY_MAX - 1:
-        summary = summary[:SUMMARY_MAX - 2] + ["... (more in the record)"]
+    lim = cap - (1 if args.row == "encoder" else 0)    # the "turn now" line
+    if len(summary) > lim:
+        summary = summary[:lim - 1] + ["... (more in the record)"]
     rec.write(summary)
     summary.append("record: %s" % rec.path)
     print("\n".join(summary))
