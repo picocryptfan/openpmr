@@ -17,10 +17,10 @@ Brief: `docs/briefs/setup-trace.md`. Static reading of the SWD backup's app (lin
 |---|---|---|---|---|---|---|
 | 45-55, 496-498 | 100, 0-200, 14 u16 | struct `0x24017014` `+0x0c` | not found | unknown | leave out: unknown, and 45-55 are band memories in UHSDR | low |
 | 499-509, 527-531 | 40, 0-200, 16 u16 | `+0x264`, one per band slot | per-band row, first column; others not found | unknown, per band | leave out | low |
-| 510-520, 524-526 | 50 (510-519) or 100, 0-250, 14 u16 | `+0x286` | not found (no fixed-offset load) | unknown | leave out | low |
-| 521-523, 532-544 | 7, 0-7, 16 u8 | `+0x2a8` | per-band row | unknown, a 0-7 step per band | leave out | low |
-| 547-562 | 70, 0-100, 16 u8 | `+0x2b9` | row, and `0x08045590`: the current band's value doubled, capped at 250 | unknown; a per-band level 0-250 | leave out | medium (reader), low (meaning) |
-| 563-578 | 7, 0-7, 16 u8 | `+0x2ca` | row, and `0x0807ee40`: band from the frequency, value times a 16-bit field (`+0x2e0`) / 100 | unknown | leave out | medium (reader), low (meaning) |
+| 510-520, 524-526 | 50 (510-519) or 100, 0-250, 14 u16 | `+0x286`, slot k at `+0x286+2k`: 510-519 slots 0-9, 520 10, 524 11, 525 14, 526 15 (high, descriptors) | setup-trace-2: per-band row and editor only (they show slots 14 and 15); no other reader by offset, index or literal search | unknown | leave out | low |
+| 521-523, 532-544 | 7, 0-7, 16 u8 | `+0x2a8`, slot k at `+0x2a8+k`: 521-523 slots 0-2, 532-544 slots 3-15 (high) | setup-trace-2: per-band row and editor only; no other reader found | unknown, a 0-7 step per band | leave out | low |
+| 547-562 | 70, 0-100, 16 u8 | `+0x2b9`, slot k at `+0x2b9+k` | row; at key-up the keying path (`0x0804773e`) calls `0x08045590` and `0x08045f54`: the value of band `ts+0xab` doubled (doubled again for stock band index 3 or lower), capped at 250, written to DAC1 channel 2, 8-bit (`0x0806cf58`), under mode tests not read | per-band TX level on the DAC's second channel (drive or bias reference: not traced) | carry for TX, stock-only id (no plain UHSDR match) | high (reader), medium-high (DAC channel), medium (band index), low (meaning) |
+| 563-578 | 7, 0-7, 16 u8 | `+0x2ca` | row, and `0x0807ee40`: the stock's frequency-to-band index (`0x0804591c`), value times `+0x2e0` (no descriptor) / 100, passed to `0x0804d6d2` with 0 and 7 (not read) | unknown, a 0-7 step per band | leave out | high (band index), low (meaning) |
 | 56-58, 545, 582, 586-588 | 85, 1-250, u8 | `0x24016fee`-`0x24016ffb` | per-band row reads a byte per band at `0x24016fec`+band | unknown, per band | leave out | low |
 | 59 | 35, 33-38 | store struct `+0x27` | not traced | unknown | leave out (band memory in UHSDR) | low |
 | 478, 479 | 20, 0-30 and 20, 0-50 | `+0x24`, `+0x25` | not traced | unknown | leave out | low |
@@ -30,7 +30,7 @@ Brief: `docs/briefs/setup-trace.md`. Static reading of the SWD backup's app (lin
 
 Not calibration-flagged and out of scope: 579-581, 583-585.
 
-TX-side: none of these is shown to be TX-side yet. 547-562 (a per-band level up to 250) and 499-531 (per-band rows next to the power ids) are the likeliest; treat them as TX-side until traced.
+TX-side (setup-trace-2): 547-562 is, written to the DAC's second channel at key-up; 499-531 are the forward trims (protect-trace-3). 510-526 and 521-544 have no reader outside the setup screen: unknown.
 
 ## Import entries the next fork job adds
 - None. No id here has a known meaning and a known reader, so none is carried or mapped yet. The 73 imported ids stay as they are.
