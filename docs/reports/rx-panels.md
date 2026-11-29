@@ -49,7 +49,7 @@ The BW key's default path per mode and its cycle, and whether WFM is limited by 
 
 ## Checks
 
-See the last commit; `make -C firmware check test` result is filled in at the end.
+`make -C firmware check test` on be0069a: exit 0; calib, keys, spipll, eepromcal and tune ok with 0 failures; si5351 skipped (no fork in this worktree), as before. Commits: 04c2f2b (report), be0069a (stock-firmware.md: panel rows in § 3, receive DSP note, gap 2), then this report update.
 
 ## Next
 
