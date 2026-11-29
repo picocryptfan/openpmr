@@ -23,6 +23,6 @@ Not done: out of calls. Still open from protect-trace: the ids of the per-band w
 Not done: out of calls. Still open: whether a held PTT keys again, and whether a warning comes first (protect-trace found none, medium).
 
 ## Commits and checks
-- See the last commit line below.
+- `a2219aa`: this report and `docs/stock-firmware.md` § 3 (the VSWR-THRESHOLD cell). Checks on `a2219aa`: `make -s -C firmware check test` exit 0, every suite 0 failures; si5351 and flash store skipped (no `uhsdr/` in the worktree), as on the base. 16 of 18 calls. No device, no build, no fork.
 
 Next: a short trace job (about 12 calls) for items 3 and 4, and for the stock's SWR averaging (`swrm+0x24`) to make item 2 one number.
