@@ -4,6 +4,11 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, Err = O.Err;
+  const TONES = (root.OprotoMem || require('./memories.js')).TONES;
+  // Made up for the demo: 100 memories and 12-character names (as the PMR-171's record holds).
+  const DEMO_MEMS = 100, DEMO_NAME_MAX = 12;
+  const DEMO_SEED = [[146520000, 146520000, 5, 0, 'Simplex', 0], [147060000, 147660000, 5, 1000, 'Demo rptr', 0],
+    [14074000, 14074000, 7, 0, 'FT8 20m', 0], [7030000, 7030000, 2, 0, 'CW 40m', 0], [446000000, 446000000, 5, 0, 'UHF call', 2]];
 
   // Made up for the demo: the ranges the demo's "PA and filters" cover. TX outside them is refused.
   const DEMO_TX_RANGES = [[1800000, 54000000], [144000000, 148000000], [420000000, 450000000]];
@@ -20,7 +25,10 @@
       this.model = opts.model || 0;
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM;
+      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES;
+    this.mems = [];
+    for (let i = 0; i < DEMO_MEMS; i++) this.mems.push({ index: i, flags: 0, rx_hz: 0, tx_hz: 0, mode: 0, tone_dhz: 0, name: '' });
+    DEMO_SEED.forEach(([rx_hz, tx_hz, mode, tone_dhz, name, skip], i) => { this.mems[i] = { index: i, flags: 1 | skip, rx_hz, tx_hz, mode, tone_dhz, name }; });
       this.state = { rx_hz: 14074000, tx_hz: 14074000, mode: 7, flags: 0x20, filter_hz: 3000, power_dw: 50 };
       this.out = null;
       this.random = rng(opts.seed || 171);
@@ -102,7 +110,21 @@
           }
           this.keyed = true; this.state.flags |= 1;
           return this.reply(T.PTT_STATE, seq, { on: 1, reason: 0, txcheck: 0 });
-        default: return this.error(Err.UNKNOWN_TYPE, type, seq); // memories, log, text, audio: not in the demo
+        case T.MEM_GET:
+          if (f.index >= DEMO_MEMS) return this.error(Err.BAD_VALUE, type, seq);
+          return this.reply(T.MEM, seq, this.mems[f.index]);
+        case T.MEM_SET: { // checked as the firmware's MEM mapping does: refused whole, or stored
+          const ok = hz => hz >= 100000 && hz <= 470000000;
+          if (f.index >= DEMO_MEMS || (f.flags & ~3)) return this.error(Err.BAD_VALUE, type, seq);
+          if (!(f.flags & 1)) { this.mems[f.index] = { index: f.index, flags: 0, rx_hz: 0, tx_hz: 0, mode: this.mems[f.index].mode, tone_dhz: 0, name: '' }; }
+          else {
+            if (!ok(f.rx_hz) || !ok(f.tx_hz) || (f.tone_dhz && !TONES.includes(f.tone_dhz)) || f.name.length > DEMO_NAME_MAX
+              || /[^\x20-\x7e]/.test(f.name)) return this.error(Err.BAD_VALUE, type, seq);
+            this.mems[f.index] = { index: f.index, flags: f.flags, rx_hz: f.rx_hz, tx_hz: f.tx_hz, mode: f.mode, tone_dhz: f.tone_dhz, name: f.name };
+          }
+          return this.reply(T.MEM, seq, this.mems[f.index]);
+        }
+        default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, text, audio: not in the demo
       }
     }
 
