@@ -43,14 +43,14 @@ Short press is about 0.5 s, long press about 2 s (p. 5). Panel: VHF/UHF antenna 
 - VFO: A and B, split with receive on the top line and transmit below (p. 12), RIT and XIT, a transmit frequency that can change while sending (Dec 2023 note).
 - Repeaters (p. 21-22): split plus T-CTSS / R-CTSS tones.
 - Channels (p. 22-23): long AF opens channel mode; long left/right makes the channel number red, MENU turns it green, up/down picks a channel; saving prompts for a name (RENAME). PC programming software reads and writes channels over the serial port (frequency in Hz, full digits, file save and open). Channels: 100, raised to 1000 in Nov 2024.
-- Scanning: no frequency or memory scan is described. There is a VSWR sweep (menu 8) and a spectrum display. Doppler tracking is listed as a feature (p. 3) without any operating text.
+- Scanning: no frequency or memory scan is described, and none was found in the V3.7.6 image: its only scan texts are the VSWR sweep (menu 8) and the DMR stack's own channel-scan command (`docs/reports/apps-trace.md`, medium). There is a spectrum display. Doppler tracking is listed as a feature (p. 3) without any operating text, and the image has no trace of it.
 - Tuner: built-in automatic 160-4 m (p. 3, 14). Press Power for the SWR meter, long TUNE to tune; T turns green on success, grey on failure.
 - Spectrum and waterfall (p. 14-15, 19): SPAN 1.5, 3, 6, 12, 24, 48 kHz; REF level; SPEED. Digital filter up to 4.8 kHz.
 - Noise: NR or NB (not both), PEAK; manual advises NR with the filter at 4.8 kHz.
 
 ## 3. Menu settings
 
-Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CALL, 3 GPS/compass, 4 Q-CHAT, 5 HFSS, 6 MESSAGE (reserved), 7 MUSIC, 8 VSWR scan, 9 APRS (reserved), 10 SET, 11 ABOUT. "Default" is blank where the manual gives none.
+Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CALL, 3 GPS/compass, 4 Q-CHAT, 5 HFSS, 6 MESSAGE (reserved), 7 MUSIC, 8 VSWR scan, 9 APRS (reserved), 10 SET, 11 ABOUT. The V3.7.6 image's icon list differs: DMR, A-CALL, DIR (GPS and attitude), NETWORK, FHSS, MESSAGE, MUSIC (Bluetooth), VSWR, APRS, RADIO (broadcast FM), SET, ABOUT (`docs/reports/apps-trace.md`). "Default" is blank where the manual gives none.
 
 | Menu path | What it does | Options / range | Default | UHSDR |
 |---|---|---|---|---|
@@ -104,9 +104,10 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | A-CALL › KEY1-KEY4 | auto-call texts (CW and RTTY; RTTY also 5) | text | | none |
 | A-CALL › COUNT | repeats | number | | none |
 | A-CALL › DELAY | seconds between calls | seconds | | none |
-| HFSS › Frequency Hopping | enable hopping (needs GPS sync) | on / off | | none |
-| HFSS › Hop Count | hops per second | fixed 10 (manual); 1-1000 (Nov 2024 notes) | 10 | none |
-| HFSS › Encryption, Secret Key | not supported | | | none |
+| HFSS › Frequency Hopping | enable hopping (needs GPS sync); each hop tunes the next stored channel in order (image) | on / off | | none |
+| HFSS › Hop Count | hops per second, also how many channels the hop cycles through (image, medium) | fixed 10 (manual); 0-1000 on screen, used as 1-1000 (image) | 10 | none |
+| HFSS › Encryption, Secret Key | not supported (manual); stored by the screen, no reader found (image) | on / off; number | | none |
+| HFSS › OWN ID, Target ID | in the image's screen, not the manual; no reader found | 1-255 | | none |
 | VSWR scan › BAND, Marker, START | sweep SWR over a band | band list | | none |
 | DMR › Call type | single, group, all | | | none |
 | DMR › SLOT | time slot | 0 dual, 1, 2 | | none |
@@ -117,6 +118,7 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 | DMR › RXGAIN | receive IF gain | number | 3 advised | none |
 | DMR › SQL | squelch, fixed | | | none |
 | DMR › ENCRY, SEED | not supported | | | none |
+| DMR (image) | the app starts only if the module is found at boot (input PI9 high), else "DMR NOT Detected!"; the DMR and dPMR stack has a command set of its own; its bus is not found | | | none |
 | Network (V3.7.7) | IP, gateway, auto-detect, connect status | see section 5 | DHCP | none |
 
 Not in the manual but in the strings: see Gaps and the report.
@@ -191,8 +193,8 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM?
 2. TOT-TIMER, AUTO-SLEEP, AGC, SQL, AMP units and steps are not given. AGC, SQL and AMP answered (`docs/reports/rx-dsp.md`, `docs/reports/rx-panels.md`): AGC has six steps (I-V, OFF), SQL 0-20 in steps of 1, AMP two settings (A, B). TOT-TIMER and AUTO-SLEEP are still open.
 3. Power levels: what are the real steps between 5 W and 20 W, and per-band limits? (PA long press names "5 W and 20 W segments".)
-4. Scanning: does stock have memory or band scan at all? The manual says nothing.
-5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work?
+4. Scanning: does stock have memory or band scan at all? The manual says nothing. Answered from the V3.7.6 image (`docs/reports/apps-trace.md`, medium): no memory, band or range scan; only the VSWR sweep and the DMR stack's channel scan.
+5. Doppler tracking, ALE, LoRa, Q-CHAT, APRS and MESSAGE: listed, never described. Which work? Partly answered from the V3.7.6 image (`docs/reports/apps-trace.md`): Doppler, ALE, LoRa and Q-CHAT are not in it (no icon, screen or text). APRS is APRS-IS over the cellular module, not on air. MESSAGE is an icon with no screen of its own (what it opens is not traced). Open: the DMR module's bus and chip, what starts the hop sync, and whether the FHSS key changes anything.
 6. Network: the manual calls the port "reserved" while V3.7.7 needs it; the "Code" mode is not defined; the WaveLink cloud dependency is the opposite of our aims. Is there a LAN-only path?
 7. Bootloader image check: only the file name and 8 GB limit are known. Does it check a CRC, a header or a version before jumping to the app? Answered by static reading of the V3.7.6 bootloader (`docs/reports/pin-map.md`): no. Before jumping to `0x08020000` it checks only that the app's first word, the initial stack pointer, lies in `0x24000000`-`0x24100000` (check at `0x0800268c`, called from `0x08002b3c` and again inside the jump at `0x08002af4`). No CRC, length, header or magic word over the app, and the CRC unit is never touched. A RAM word at `0x38000000` holding `0x99` sends it to the chip's ROM bootloader (`0x1FF09800`, at `0x080031a4`); a USB update file is refused above `0x1E0000` bytes (`0x08002a80`). Traced in full (`docs/reports/usb-update.md`): no check on the file but its size; erase by size from sector 1; PB2 held at power-on is the only way in.
 8. Calibration screens: where are they, and what keys open them? Partly answered from the V3.7.6 image (`docs/reports/calib-format.md`): the calibration items sit in UHSDR's menu, and the stock adds a setup screen with three levels, "user setup", "agent setup" and "factory setup", each behind a code of up to six digits typed on an on-screen pad. Which level shows which items, and the keys that reach the setup screen, are not traced yet.
