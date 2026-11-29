@@ -54,12 +54,12 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 20. The TX bound table: what the filters and PA actually cover. Built as a fixed table in `firmware/txpolicy/` with provisional rows 1.8-54, 144-148, 300-400 and 420-450 MHz (`docs/reports/tx-policy.md`); the PA limits need an SWD read or board photos to firm them up.
 21. PTT from mic, key, CAT and VOX; TX/RX switching; PA enable and bias; the real power steps (gap 3). With it: power outside UHSDR's own band table (UHSDR caps it at 5 mW; on this board the hardware bound decides), and the CW offset added in the TX check.
-22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT.
+22. SWR protection with the stock's threshold setting, plus PA temperature, low battery and TOT. The stock's TOT-TIMER is 40-60 s or off, default 60 s, and unkeys at the limit (`docs/reports/settings-trace.md`).
 23. Built, not yet on a device (`docs/reports/tx-policy.md`): Configuration › TX Lock and Region Lock, both off by default, saved; the check order is the hardware bound, then TX lock, then region lock.
 24. Built, not yet on a device: Configuration › Region (none by default), band plans for ITU Regions 1-3, Canada and the US, used by the region lock. Showing the plan on screen is release 0.4.
 25. Built-in tuner (160-4 m) with the stock's accept threshold.
 26. VSWR band scan: pick a band or set a range, sweep at low power, SWR plot with markers and the best match. Improved: saved sweeps to compare antennas, and export to the apps.
-27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control.
+27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control. The stock's fan: PG12 dimmed in software, on at FAN-EN-TEMP and off 1 °C below, four levels with FAN-AUTO (settings-trace); job `settings-fork`.
 28. FT8, RTTY and other data modes through USB audio and CAT, with WSJT-X, JS8Call, FreeDATA and Hamlib.
 29. Updates by USB stick through the stock bootloader (`FW-NEW.bin`).
 30. TX tests into a dummy load, scripted, with the owner present.
@@ -86,7 +86,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with.
 46. Ethernet network remote over the LAN, with no cloud account (gap 6).
 47. Scanning, which the stock lacks: memory, band and priority channel. Confirmed: the stock's only sweeps are the VSWR scan and the DMR stack's own (`docs/reports/apps-trace.md`).
-48. The rest of the stock settings with no UHSDR match (`docs/stock-firmware.md` §3); defaults and ranges from the image (gaps 1, 2).
+48. The rest of the stock settings with no UHSDR match (`docs/stock-firmware.md` §3); defaults and ranges from the image (gaps 1, 2, settled for the SET menu by settings-trace). Jobs `settings-fork` (lights, fan, sleep, key beep) and `settings-trace-2` (the dialogs and what's left).
 49. Settings and channel backup to a USB stick.
 50. VOX, auto-sleep and the other power settings.
 
