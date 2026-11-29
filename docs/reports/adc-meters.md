@@ -4,7 +4,9 @@ Brief: `docs/briefs/adc-meters.md`. Stock image: the SWD backup's app (offset 0x
 
 ## Commits
 
-(none yet)
+- `5ff2c65` (here): `firmware/meters/` (meters.h, meters.c), `test/test_meters.c`, Makefile.
+- `0da76b4e` (fork): `drivers/pmr171/pmr171_meters_glue.[ch]`; adc.c, the two UHSDR hooks, the full allow-list, Makefile.
+- docs: `docs/pin-map.md` rows PB0, PC0, PF8, PF9; `docs/hardware-reference.md` Power and the peripheral map.
 
 ## The ADCs (stock)
 
@@ -41,6 +43,12 @@ Roles of ADC3 1 and 2: the sums go to UHSDR's SWR meter struct (`0x24016fc0`: fo
 - PA temperature: above 70 degC sets ts+0x1ce bit 2; at or below 64 clears it (high); what bit 2 stops is not traced. The fan rule takes the same temperature (`0x0806d6b8`, settings-trace).
 - High SWR in TX: when the SWR protection setting (byte ts+0x455) is above 1 and SWR exceeds it for 25 meter cycles in a row, the stock calls `0x08045578`, `0x08045582`, `0x0806d1a0(0)`, sets the high-SWR flag (+0x3d) and redraws (high for the count, medium for the calls: UHSDR's PA bias off and power to minimum).
 
+## What the fork reads now (PMR171_BOARD only)
+
+- adc.c: ADC1 and ADC3 not continuous (as the stock), ADC3's init channel 1; MSP sets PB0 (ADC1) and PF8, PF9, PC0 (ADC3) analog; the full allow-list gains those four, analog only.
+- `Pmr171Meters_Read(adc, ch)` does the stock's read; `UiDriver_HandleVoltage` and `RadioManagement_UpdatePowerAndVSWR` return the glue's: pwmt.voltage (10 mV, id 178 applied), swrm forward/reflected W and dBm and SWR (sensor null and coupling from swrm). `Pmr171Meters_PaTempC()` gives the PA temperature or unknown, for settings-fork's fan rule.
+- Read only: UHSDR's low-battery power-down and SWR protection are skipped on this board; no TX-side pin is touched. ADC2 is left as it was (initialised and started, no pin).
+
 ## Next
 
-Write `firmware/meters/` and its tests.
+Builds running (log `~/Work/pmr171-ana-2/adc/build1.log`); then panelsim, pinmap, the final report.
