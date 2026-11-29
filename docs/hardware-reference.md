@@ -190,6 +190,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   amplifier bits: not traced (unknown). The stock image still holds UHSDR's OVI40 SAI1 pin
   and DMA set-up (PD6, PF6-PF9, DMA2 streams 0 and 1), but no SAI1 handle is ever set up,
   so it never runs (two).
+  Our firmware (codec-bus): UHSDR's mcHF WM8731 driver, each write two bytes to 7-bit 0x1A
+  through the expander glue's softi2c handle (firmware/codec), so the EEPROM rule covers it;
+  start-up reset, line in 0x1F, path 0x12, DAC unmuted, power 0x62, I2S 32-bit slave 0x0E,
+  256 fs 48 kHz, active; register 2 the speaker volume, 3 the handset (line out, muted in TX
+  by UHSDR's rule); no register reads, a shadow instead; a missing ACK counted, no retry.
 - **Power** (stock): PC13 is the power hold, set high early in `main` and cleared by the
   shutdown routine, with two expander outputs switched beside it. Battery voltage is ADC1
   input 3 on PA6, as UHSDR's supply sense, through a 21:1 divider on a 2.5 V reference (full
