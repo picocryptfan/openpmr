@@ -51,13 +51,11 @@ OUT-BAND-EN (flags2 bit 4, id 298) and TX-EN (`ts+0x1e1` bit 0, id 169 = UHSDR's
 
 - VSWR-THRESHOLD: UHSDR's check; over the threshold (float SWR at `0x24016fc0+0x20`) 25 times running, it trips (`0x080469a8`).
 - VSWR-TUNER: SWR × 100 the tuner accepts; read by the tuner code at `0x0805d6d2` (not traced).
-- TOT-TIMER: seconds; counted in the once-a-second clock update (`0x080578f4` from `0x08059dd4`); past the limit while transmitting it unkeys (`0x08094370`, cat-trace) (medium on the unit).
-- VOX_EN, VOX_THRESHOLD: source and hang time not traced. PA power steps (gap 3): not traced.
+- TOT-TIMER: seconds; counted in the once-a-second clock update (`0x080578f4` from `0x08059dd4`); past the limit while transmitting it unkeys (`0x08094370`, cat-trace) (medium on the unit). VOX_EN, VOX_THRESHOLD: source and hang time not traced. PA power steps (gap 3): not traced.
 
 ## A-CALL, SPLIT long, VSWR scan (partly)
 
-- A-CALL dialog (`0x08092154`): KEY1-KEY4 texts; COUNT a spinbox 1-1000, start 1; DELAY 1-100, start 5 (emWin spinbox calls guessed by shape, medium). Text lengths, saving and what it sends: not traced.
-- SPLIT long (the FM_SET dialog: T-CTSS, R-CTSS, L-Voice, L-Time) and VSWR scan (BAND, Marker, START, dialog array `0x080ec5f0`): not traced.
+- A-CALL dialog (`0x08092154`): KEY1-KEY4 texts; COUNT a spinbox 1-1000, start 1; DELAY 1-100, start 5 (emWin spinbox calls guessed by shape, medium). Text lengths, saving and what it sends: not traced. SPLIT long (the FM_SET dialog: T-CTSS, R-CTSS, L-Voice, L-Time) and VSWR scan (BAND, Marker, START, dialog array `0x080ec5f0`): not traced.
 
 ## What a device run would confirm
 
