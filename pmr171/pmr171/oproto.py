@@ -236,7 +236,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK,
-                 T.FT8_STATION, T.FT8_SEND}   # and PTT on
+                 T.FT8_STATION, T.FT8_SEND, T.PACKET}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns

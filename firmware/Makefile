@@ -53,6 +53,7 @@ FTL_CFLAGS = -std=gnu11 -O2 -I$(FTL_DIR)
 FTL      = $(addprefix $(FTL_DIR)/,ft8/constants.c ft8/crc.c ft8/decode.c ft8/encode.c ft8/ldpc.c ft8/message.c ft8/text.c fft/kiss_fft.c fft/kiss_fftr.c)
 FTL_OBJ  = $(patsubst $(FTL_DIR)/%.c,build/ftl/%.o,$(FTL))
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
+BCN      = packet/beacon.c packet/aprs.c packet/ax25.c
 NTX      = fsk/fsk.c navtex/navtex.c
 DSCM     = fsk/fsk.c packet/afsk.c dsc/dsc.c
 HELL     = hell/hell.c
@@ -75,9 +76,13 @@ TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 # the fork's VOX glue (uhsdr/, gitignored), built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
+# the fork's APRS send glue, built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
+APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
+APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
+APRSG_LIB = $(BCN) packet/afsk.c
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -108,6 +113,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_rxpanel
 	./build/test_cwpanel
 	timeout 300 ./build/test_packet
+	timeout 60 ./build/test_beacon
 	timeout 300 ./build/test_navtex
 	timeout 300 ./build/test_dsc
 	timeout 300 ./build/test_decrx
@@ -133,6 +139,8 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue,@echo "vox glue: skipped, no $(VOXG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
+	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
+	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX) $(BTM) $(FMC) $(LGT) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c
@@ -252,6 +260,8 @@ build/test_decrx: $(DECRX) $(OPR) hell/font.inc test/test_decrx.c | build
 	$(CC) $(CFLAGS) $(DECRX) $(OPR) test/test_decrx.c -o $@ -lm
 build/test_packet: $(PKT) test/test_packet.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
+	$(CC) $(CFLAGS) $(BCN) test/test_beacon.c -o $@
 # NavTex characters and DSC calls right against SNR (a minute or two)
 decoders-table: build/test_navtex build/test_dsc
 	timeout 900 ./build/test_navtex --table
@@ -347,6 +357,12 @@ build/test_vox_glue: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VO
 build/test_vox_glue_rx: test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
+build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+	cp $(APRSG_SRC) build/aprsg_src.c
+	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
+	cp $(APRSG_SRC) build/aprsg_src_rx.c
+	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
 t9-table:
