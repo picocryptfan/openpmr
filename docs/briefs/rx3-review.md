@@ -8,7 +8,7 @@ The first run of the receive-only image (`docs/reports/rx-power-run.md`) left a 
 
 ## Read
 
-`docs/reports/rx-power-run.md`, `docs/reports/rx-screen.md`, `docs/reports/rx2-review.md` (the last review, its style), `docs/reports/audio-ear.md`, `docs/reports/power-trace.md`. The image is built from `pmr171` after `rx-screen`, `audio-ear` (`docs/reports/audio-ear.md`) and `power-fix` are merged: read what changed since the last flashed image, in `uhsdr/` `git diff 5580785f..pmr171` and here `git diff a841d61..master`, the parts the receive image builds (`split-fixes`, `rx-screen`, `audio-ear`), and the code they reach. `docs/hardware-reference.md` (expanders, power). The built ELF in the `rx-screen` worktree's `build/uhsdr/` only after `pgrep -f 'bash.*build-uhsdr'` shows nothing.
+`docs/reports/rx-power-run.md`, `docs/reports/rx-screen.md`, `docs/reports/rx2-review.md` (the last review, its style), `docs/reports/audio-ear.md`, `docs/reports/power-trace.md`. The image is built from `pmr171` after `rx-screen`, `audio-ear` (`docs/reports/audio-ear.md`) and `power-fix` are merged: read what changed since the last flashed image, in `uhsdr/` `git diff 5580785f..pmr171` and here `git diff a841d61..master`, the parts the receive image builds (`split-fixes`, `rx-screen`, `audio-ear`, `power-fix`), and the code they reach. `docs/hardware-reference.md` (expanders, power). The image to be flashed: `~/Work/pmr171-open-source/build/flash/rx-bfad48b8.elf` (fork `bfad48b8`; read it with `arm-none-eabi-objdump` or `nm`, never write it).
 
 ## Questions, each answered yes or no with the evidence
 
