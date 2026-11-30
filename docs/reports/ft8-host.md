@@ -1,7 +1,6 @@
 # ft8-host: FT8 and FT4 on ft8_lib, the mode arena and the slot engine
 
 Brief `docs/briefs/ft8-host.md`, branch `ft8-host` from master 1a465c1. Host only: no fork, no device, no `tools/build-uhsdr.sh`.
-
 Commits: 8535f38 ft8_lib submodule; 315ef03 mode arena; 0014204 FT8/FT4 module and tests; 691c0aa `ft8-size`; f0aec67 roadmap 58, 76 and coverage FT8, FT4 point here; report commits fcef3b2, 998d80d, 73fea84 and this one.
 
 ## Submodule
@@ -42,13 +41,10 @@ No false decodes. Half decoded at about -19 dB (FT8) and -14.5 dB (FT4), a few d
 - `fx_poll` and `fx_decode` from the main loop, never the audio interrupt; the clock offset through `fx_set_offset`.
 - TX: at `FX_EV_SLOT` with `fx_seq_tx` true, `fx_tx_prepare`, then `fx_tx_fill` per audio block into the TX path; keying only through the TX check (policy, SWR trip).
 - The screen: the decode list (call, grid, report, SNR, offset, slot); picking a CQ calls `fx_seq_answer`.
-
-## What the protocol needs for the web app's FT8 view
-
-A decode-list message per slot (slot, mode, then per line SNR, dt, Hz, kind, text); commands: CQ (parity), answer a listed line, stop, the TX offset, the clock offset; the sequencer's state and its next text.
+- The protocol, for the web app's FT8 view: a decode-list message per slot (slot, mode, then per line SNR, dt, Hz, kind, text); commands: CQ (parity), answer a listed line, stop, the TX offset, the clock offset; the sequencer's state and its next text.
 
 ## Checks
 
-CHECKS
+All on 22b9a72 (code as 691c0aa): `make -C firmware check test` exit 0, every suite passing, new suites arena and ft8 (fork suites skipped, no `uhsdr/`); `make -C firmware hamlib` 33 of 33; pytest in `pmr171/` 32 passed; `node --test web/test/` 30 of 30. A fresh clone of 691c0aa with `git submodule update --init` (tag 2.0) passed `make -C firmware test`; the clone is deleted.
 
 Next: the coordinator merges `ft8-host`; the glue in the building lane, the FT8 view in the trace lane. Then the decode's time on the M7 (fewer candidates if slow), sensitivity (a subtraction pass), the SNR estimate near the threshold.
