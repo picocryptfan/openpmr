@@ -25,6 +25,7 @@ Datasheet reset values with our fields: 04h 0x0200 (soft mute, 75 us de-emphasis
 - `make -C firmware check test`: exit 0, test_fmchip 0 failures, nothing skipped (on `205d79d`; later commits here are docs).
 - `tools/build-uhsdr.sh both`: bootloader 5 warnings, firmware 38 (unchanged). `firmware-pmr171`: 37 warnings, none in a file this job touched; layout, EEPROM and full pin checks ok (merge base not rebuilt: budget). `firmware-pmr171-negtest`: pin check fails, 5 problems. `firmware-pmr171-boot`: 4 warnings, pins ok.
 - After the builds: == pinmap; pinmap check: 84/85 OVI40 pins matched (98.8%), needed 98.0%: pass; pinmap IDR reads: 4/4 cases in fw-i40h7-pmr171.elf: pass; == pytest; 32 passed in 2.32s; == hamlib; hamlib exit 0; make: Leaving directory '/home/user/Work/pmr171-wt/broadcast-fm/firmware'; == panelsim
+- panelsim: battery against main: differs in volt, want volt: ok panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from
 - First fork build failed: `<stdbool.h>` in the glue header redefined UHSDR's own `bool` (fixed in `38b5c553`).
 
 ## Device run would confirm
