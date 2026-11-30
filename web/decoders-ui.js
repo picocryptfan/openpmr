@@ -1,4 +1,4 @@
-/* The NavTex, DSC and Hell view: the DECODER setting (config id 540, through SET_GET and SET_VALUE) and the DECODE
+/* The NavTex, DSC and Hell view: the DECODER setting (found by label, through SET_GET and SET_VALUE) and the DECODE
  * records, newest at the top: NavTex messages with their header and characters lost, DSC calls by field, Hell as a
  * line of its columns. Shown when the radio has the settings cap and the DECODER item. Receive only. */
 (function () {
@@ -91,7 +91,7 @@
       session = s; value = null;
       $('dec').hidden = true;
       s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
-        .on('setting', f => { if (f.item === D.DECODER_ITEM) showValue(f); });
+        .on('setting', f => { if (f.item === s.decoderItem) showValue(f); });
       if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
         if (st && st.grid && session === s) { $('dec-grid').value = st.grid; drawStations(); }
       });

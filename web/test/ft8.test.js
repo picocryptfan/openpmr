@@ -117,20 +117,27 @@ test('FT8 against the demo radio: mode, clock and decodes', async () => {
   await s.close();
 });
 
-test('the station at connect: the FT8 STATION setting, the page field only when the read fails', async () => {
-  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'VE9ZZZ FN65' }), { call: 'VE9ZZZ', grid: 'FN65' });
-  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'VE9ZZZ' }), { call: 'VE9ZZZ', grid: '' });
-  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'NONE' }), { call: '', grid: '' });
-  assert.equal(F.stationFromSetting({ item: 539, text: 'ON' }), null);
-  assert.equal(F.stationFromSetting({ item: 540, text: 'VE9ZZZ FN65' }), null);
+test('the station at connect: found by label, the page field only when the read fails', async () => {
+  const menu = [{ item: 0x8001, kind: 0, label: 'FT8 STATION' }, { item: 270, kind: 3, label: 'FT8 TX WDOG' },
+                { item: 271, kind: 4, label: 'FT8 STATION' }, { item: 272, kind: 1, label: 'DECODER' }];
+  assert.deepEqual(F.stationFromSetting({ item: 271, text: 'VE9ZZZ FN65' }, 271), { call: 'VE9ZZZ', grid: 'FN65' });
+  assert.deepEqual(F.stationFromSetting({ item: 271, text: 'VE9ZZZ' }, 271), { call: 'VE9ZZZ', grid: '' });
+  assert.deepEqual(F.stationFromSetting({ item: 271, text: 'NONE' }, 271), { call: '', grid: '' });
+  assert.equal(F.stationFromSetting({ item: 271, text: 'ON' }, 271), null);
+  assert.equal(F.stationFromSetting({ item: 272, text: 'VE9ZZZ FN65' }, 271), null);
   let asked = 0;
-  const fake = (caps, reply) => ({ has: c => !!(caps & c), request: async (t, f) => {
-    asked++; assert.equal(t, O.T.SET_GET); assert.equal(f.item, F.STATION_ITEM); return reply(); } });
-  const s = fake(O.Cap.SETTINGS, () => ({ item: 539, text: 'VE9ZZZ FN65' }));
+  const fake = (caps, items, reply) => ({ has: c => !!(caps & c), request: async (t, f) => {
+    asked++;
+    if (t === O.T.MENU_READ) return { items };
+    assert.equal(t, O.T.SET_GET); assert.equal(f.item, 271, 'the item, not the group of the same label'); return reply(); } });
+  const s = fake(O.Cap.SETTINGS, menu, () => ({ item: 271, text: 'VE9ZZZ FN65' }));
   assert.deepEqual(await F.readStation(s), { call: 'VE9ZZZ', grid: 'FN65' });
   await F.readStation(s);
-  assert.equal(asked, 1);
-  assert.equal(await F.readStation(fake(O.Cap.SETTINGS, () => { throw new Error('no reply'); })), null);
-  assert.equal(await F.readStation(fake(0, () => ({}))), null);
-  assert.equal(asked, 2);
+  assert.equal(asked, 2, 'one menu read and one value, once a session');
+  assert.equal(await O.menuItem(s, 'decoder'), 272);
+  assert.equal(asked, 2, 'the menu read is shared');
+  assert.equal(await F.readStation(fake(O.Cap.SETTINGS, menu, () => { throw new Error('no reply'); })), null);
+  assert.equal(await F.readStation(fake(O.Cap.SETTINGS, [], () => ({}))), null);
+  assert.equal(await F.readStation(fake(0, menu, () => ({}))), null);
+  assert.equal(asked, 5);
 });

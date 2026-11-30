@@ -534,7 +534,19 @@
   function toHex(b) { return Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); }
   function fromHex(s) { const out = new Uint8Array(s.length / 2); for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16); return out; }
 
-  const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  // A menu item's id on the link is the fork's menu number, which moves as entries are added, so a page finds an
+  // item by its label: one MENU_READ per session, shared; null when the radio has no such item or the read fails.
+  function menuItems(s) {
+    if (!s.menuRead) s.menuRead = s.request(0x80, { first: 0, count: 0xFFFF }, [0x82], 0x81).then(g => (g && g.items) || [], () => []);
+    return s.menuRead;
+  }
+  async function menuItem(s, label) {
+    const want = String(label).trim().toUpperCase();
+    const i = (await menuItems(s)).find(m => m.kind !== 0 && String(m.label || '').trim().toUpperCase() === want);
+    return i ? i.item : null;
+  }
+
+  const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
