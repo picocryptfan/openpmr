@@ -52,7 +52,7 @@ static void test_half(void)
     CHECK(g < 0.01f, "10.5 kHz (folds to 1.5 kHz) under -40 dB: %f", g);
     CHECK(decrx_rate_ok(DECRX_NAVTEX, 12000) == 1 && decrx_rate_ok(DECRX_HELL, 24000) == 2 && decrx_rate_ok(DECRX_DSC_HF, 48000) == 3
           && decrx_rate_ok(DECRX_DSC_VHF, 48000) == 1 && !decrx_rate_ok(DECRX_DSC_VHF, 12000) && !decrx_rate_ok(DECRX_NAVTEX, 16000)
-          && !decrx_rate_ok(DECRX_OFF, 12000) && !decrx_rate_ok(5, 12000), "rates");
+          && !decrx_rate_ok(DECRX_OFF, 12000) && !decrx_rate_ok(DECRX_MODE_MAX + 1u, 12000), "rates");
 }
 
 static void test_records(void)
@@ -123,8 +123,71 @@ static void test_hell_e2e(void)
     printf("hell: %u columns, %u lit pixels, %u records\n", cols, lit, recs);
 }
 
+/* APRS: AFSK 1200 rendered at 48 kHz, de-emphasised as FM audio is, through the ring and the two half-band
+ * stages the FM tap's glue uses; the frame comes back as a PACKET record and one screen line */
+static char aprs_scr[256];
+static size_t aprs_n;
+static void aprs_text(void *u, char c) { (void)u; if (aprs_n + 1u < sizeof aprs_scr) aprs_scr[aprs_n++] = c; }
+static void t_aprs(void)
+{
+    static struct decrx d;
+    static struct decrx_ring ring;
+    static struct ax25_frame f;
+    static struct afsk_mod m;
+    static uint8_t lv[(HDLC_TX_BITS(AX25_FRAME_MAX, 40, 4) + 7u) / 8u];
+    static float blk[480], out[256];
+    CHECK(decrx_rate_ok(DECRX_APRS, 48000) == 3 && decrx_rate_ok(DECRX_APRS, 12000) == 1 && !decrx_rate_ok(DECRX_APRS, 44100), "aprs rates");
+    CHECK(decrx_open(&d, DECRX_APRS, 48000, aprs_text, NULL), "aprs open");
+    const char *info = "!4903.50N/07201.75W-Test 001234";
+    CHECK(ax25_ui(&f, "APZ171", "N0CALL-9", "WIDE1-1,WIDE2-1", (const uint8_t *)info, strlen(info)), "aprs ui");
+    uint8_t fb[AX25_FRAME_MAX];
+    const size_t n = ax25_encode(&f, fb, sizeof fb);
+    const size_t nb = hdlc_tx_build(fb, n, 40, 4, lv, sizeof lv * 8u);
+    struct afsk_cfg c;
+    afsk_cfg_bell202(&c, 48000.0f);
+    afsk_mod_init(&m, &c, 0.5f);
+    afsk_mod_twist(&m, 1.0f, 0.5f);
+    decrx_ring_init(&ring);
+    aprs_n = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        afsk_mod_start(&m, lv, nb);
+        size_t k;
+        int quiet = 0;
+        while ((k = afsk_mod_render(&m, blk, 480)) > 0 || quiet++ < 20) {
+            if (!k) { memset(blk, 0, sizeof blk); k = 480; }
+            CHECK(decrx_ring_push(&ring, blk, (uint32_t)k), "aprs ring room");
+            uint32_t got;
+            while ((got = decrx_ring_pop(&ring, out, 256u)) > 0) decrx_feed(&d, out, got);
+        }
+    }
+    int frames = 0;
+    for (const struct decrx_rec *r; (r = decrx_peek(&d)) != NULL; decrx_pop(&d)) {
+        CHECK(r->decoder == DECRX_DEC_PACKET && r->kind == 0 && r->len == 2u + n && r->b[0] == 0 && r->b[1] == 0 && memcmp(r->b + 2, fb, n) == 0, "aprs record");
+        struct oproto_msg mm = { .type = OP_PACKET }, back;
+        mm.u.packet.len = (uint16_t)(r->len - 2u); mm.u.packet.frame = r->b + 2;
+        uint8_t p[OPROTO_PAYLOAD_MAX];
+        const int pl = oproto_msg_encode(&mm, p, sizeof p);
+        CHECK(pl == (int)r->len && oproto_msg_decode(OP_PACKET, p, (size_t)pl, &back) == OPE_OK && back.u.packet.len == n, "aprs PACKET both ways");
+        frames++;
+    }
+    CHECK(frames == 2, "aprs: %d frames of 2", frames);
+    const char *want = "N0CALL-9>APZ171,WIDE1-1,WIDE2-1:!4903.50N/07201.75W-Test 001234\n";
+    CHECK(aprs_n == 2u * strlen(want) && memcmp(aprs_scr, want, strlen(want)) == 0 && memcmp(aprs_scr + strlen(want), want, strlen(want)) == 0, "aprs screen: %.*s", (int)aprs_n, aprs_scr);
+    /* cut to fit; unprintable bytes as dots */
+    uint8_t longinfo[100];
+    memset(longinfo, 'x', sizeof longinfo); longinfo[30] = 0x01;
+    CHECK(ax25_ui(&f, "APZ171", "N0CALL", NULL, longinfo, sizeof longinfo), "aprs long ui");
+    char line[DECRX_APRS_LINE + 1u];
+    CHECK(decrx_aprs_line(&f, line, sizeof line) == DECRX_APRS_LINE && strlen(line) == DECRX_APRS_LINE && strncmp(line, "N0CALL>APZ171:xx", 16) == 0 && line[14 + 30] == '.', "aprs line cut: %s", line);
+    /* PACKET's checks: port, flags, length */
+    CHECK(oproto_packet_check(0, 0, OPROTO_PACKET_MIN) == OPE_OK && oproto_packet_check(0, 1, OPROTO_PACKET_MAX) == OPE_OK, "packet ok");
+    CHECK(oproto_packet_check(1, 0, 20) == OPE_BAD_VALUE && oproto_packet_check(0, 2, 20) == OPE_BAD_VALUE, "packet port, flags");
+    CHECK(oproto_packet_check(0, 0, 14) == OPE_BAD_LENGTH && oproto_packet_check(0, 0, 329) == OPE_BAD_LENGTH, "packet length");
+}
+
 int main(void)
 {
+    t_aprs();
     test_ring();
     test_half();
     test_records();

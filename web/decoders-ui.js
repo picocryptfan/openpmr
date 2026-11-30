@@ -39,7 +39,10 @@
         for (const [k, v] of D.dscFields(r)) dl.append(el('dt', '', k), el('dd', '', v));
         d.append(el('h3', '', 'DSC call'), el('pre', '', r.line), dl);
       } else if (r.type === 'dsctext') d.append(el('pre', '', 'DSC: ' + r.text));
-      else d.append(el('h3', '', 'Hell'), hell(r));
+      else if (r.type === 'packet') {
+        const t = new Date(r.time).toLocaleTimeString(), where = r.lat === undefined ? '' : ' · ' + r.lat.toFixed(4) + ', ' + r.lon.toFixed(4);
+        d.append(el('h3', '', t + ' · ' + r.from + ' to ' + r.to + (r.path ? ' via ' + r.path : '') + where), el('pre', '', r.info));
+      } else d.append(el('h3', '', 'Hell'), hell(r));
       list.append(d);
     }
     if (!recs.list.length) list.append(el('p', '', 'Nothing decoded yet.'));
@@ -57,7 +60,7 @@
       if (views.connected) views.connected(s);
       session = s; value = null;
       $('dec').hidden = true;
-      s.on('decode', f => { recs.add(f); draw(); }).on('access', enable)
+      s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { recs.addPacket(f); draw(); }).on('access', enable)
         .on('setting', f => { if (f.item === D.DECODER_ITEM) showValue(f); });
       if (!s.has(O.Cap.SETTINGS)) return;
       try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); say('The decoder needs control to change; the list needs none.'); }

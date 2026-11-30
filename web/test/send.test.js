@@ -136,3 +136,16 @@ test('against the demo radio: the DECODER setting and its records', async () => 
   assert.equal(recs.list[0].type, 'dsc'); assert.equal(recs.list[0].vhf, 1); assert.equal(recs.list[0].from, '1111111110');
   await s.close();
 });
+
+test('against the demo radio: APRS pushes made-up packets', async () => {
+  const { radio, s, run } = await demo();
+  s.askControl(); await flush(); radio.operatorAccept(); await flush();
+  assert.ok(s.has(O.Cap.PACKET));
+  const recs = new D.Records();
+  s.on('packet', f => recs.addPacket(f));
+  assert.equal((await D.setDecoder(s, 5)).text, 'APRS');
+  await run(45000);
+  assert.ok(recs.list.length >= 2, recs.list.length + ' packets');
+  assert.ok(recs.list.every(p => p.from === 'X1DEMO-9' && p.to === 'APZ171' && p.lat !== undefined));
+  await s.close();
+});

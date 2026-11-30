@@ -33,7 +33,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [540, 1, 1, ON, 'Decoder', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell']],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [540, 1, 1, ON, 'Decoder', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
@@ -54,7 +54,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX;
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET;
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -295,7 +295,7 @@
       const key = JSON.stringify([tx.run, tx.step, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
       if (key !== this.txSent) { this.txSent = key; this.push(T.FT8_TX, this.txState()); }
     }
-    // DECODER (config id 540) on: a made-up NavTex message, DSC call or Hell columns every 20 s.
+    // DECODER (config id 540) on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
     decTick(now) {
       const m = this.menu.find(x => x.item === 540);
       if (!m.value || !this.hello || !this.out) { this.decAt = now + 3000; return; }
@@ -303,6 +303,12 @@
       this.decAt = now + 20000; this.decN = (this.decN + 1) % 100;
       const bytes = t => Array.from(t, c => c.charCodeAt(0)), raw = a => Uint8Array.from(a);
       const dec = (decoder, kind, r) => this.push(T.DECODE, { decoder, kind, raw: raw(r) });
+      if (m.value === 5) { // a made-up station (X1 is no country's prefix), plain and compressed positions in turn
+        const D = globalThis.OprotoDecoders || require('./decoders.js');
+        const info = this.decN % 2 ? '=/5L!!<*e7>7P[Demo radio, made-up station ' + this.decN : '!4438.93N/06334.52W-Demo radio, made-up station ' + this.decN;
+        this.push(T.PACKET, { port: 0, flags: 0, raw: D.ax25Ui('APZ171', 'X1DEMO-9', ['WIDE1-1', 'WIDE2-1'], info) });
+        return;
+      }
       if (m.value === 1) {
         const text = 'DEMO RADIO NAVTEX ' + this.decN + '. MADE-UP TEST MESSAGE, NOT A REAL WARNING. NNNN';
         dec(1, 1, [0x58, 0x5A, this.decN]); // X, Z: a station and subject that read as made up

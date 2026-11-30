@@ -112,6 +112,25 @@ SPECS = [
     ("decode_hell", T.DECODE, 0, {"decoder": 3, "kind": 4, "raw": struct.pack("<I", 70000) + bytes(range(0, 28 * 9, 9))}),
 ]
 
+
+
+def _ax25(dest, src, digis, info, h=0):
+    """A UI frame without its FCS; the first h digipeaters marked as used."""
+    calls = [dest, src] + digis
+    out = b""
+    for i, c in enumerate(calls):
+        call, _, ssid = c.partition("-")
+        out += bytes(ord(x) << 1 for x in call.ljust(6))
+        out += bytes((0x60 | int(ssid or 0) << 1 | (0x80 if i == 0 or (i >= 2 and i - 2 < h) else 0) | (i == len(calls) - 1),))
+    return out + b"\x03\xf0" + info
+
+
+_PKT = _ax25("APZ171", "N0CALL-9", ["WIDE1-1", "WIDE2-1"], b"!4903.50N/07201.75W-Test 001234")
+SPECS += [
+    ("packet_aprs", T.PACKET, 0, {"port": 0, "flags": 0, "raw": _PKT}),
+    ("packet_compressed", T.PACKET, 0, {"port": 0, "flags": 0, "raw": _ax25("APZ171", "N0CALL-7", ["N0DIGI-1", "WIDE2-1"], b"=/5L!!<*e7>7P[made-up", h=1)}),
+]
+
 _PING = encode(T.PING, 3, {"token": 1})
 BAD = [
     ("bad_crc", _PING[:-1] + bytes((_PING[-1] ^ 1,))),
@@ -158,6 +177,10 @@ BAD_PAYLOAD = [
     ("decode_start_short", "bad_length", T.DECODE, b"\x01\x01KA"),
     ("decode_dsc_info", "bad_length", T.DECODE, b"\x02\x03" + bytes.fromhex("18444953545245535320323332303030313233302046495245707000007f646d000000000000000000000032333230303031323330303531323334353637383132333400")[:-1] + b"\x01"),
     ("decode_hell_part", "bad_length", T.DECODE, b"\x03\x04" + bytes(4 + 13)),
+    ("packet_short", "bad_length", T.PACKET, b"\x00\x00" + _PKT[:14]),
+    ("packet_long", "bad_length", T.PACKET, b"\x00\x00" + _PKT + bytes(329 - len(_PKT))),
+    ("packet_port", "bad_value", T.PACKET, b"\x01\x00" + _PKT),
+    ("packet_flags", "bad_value", T.PACKET, b"\x00\x02" + _PKT),
 ]
 
 

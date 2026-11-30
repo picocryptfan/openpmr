@@ -36,6 +36,9 @@ CHAN_RANGES = 4
 CHAN_POWERS = 8
 CAP_CHANNELS = 1 << 9
 CAP_FT8 = 1 << 13
+CAP_PACKET = 1 << 15                              # PACKET (0x98): AX.25 frames heard
+PACKET_MIN = 15                                   # two addresses and the control byte
+PACKET_MAX = 328                                  # 10 addresses, control, PID, 256 info
 CAP_FT8_TX = 1 << 14                              # FT8_STATION, FT8_SEND, FT8_TX (1.3)
 FT8_STATION_MAX = 17                              # a callsign of up to 11, a space, a grid of 4
 FT8_LINE_HEAD = 7
@@ -127,6 +130,7 @@ class T(enum.IntEnum):
     FT8_STATION = 0x95
     FT8_SEND = 0x96
     FT8_TX = 0x97
+    PACKET = 0x98
 
 
 class Err(enum.IntEnum):
@@ -230,6 +234,14 @@ DECODE_DSC_FIELDS = 43                           # after a call's line: 8 bytes,
 DECODE_HELL_ROWS = 14
 
 
+def _packet_check(port: int, flags: int, n: int) -> None:
+    """PACKET's port, flags and frame length, in the radio's order (firmware/oproto oproto_packet_check)."""
+    if port != 0 or flags & ~1:
+        raise OprotoError(Err.BAD_VALUE, f"PACKET port {port} flags {flags}")
+    if not PACKET_MIN <= n <= PACKET_MAX:
+        raise OprotoError(Err.BAD_LENGTH, f"PACKET frame: {n} bytes")
+
+
 def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
     """DECODE's decoder, kind and rest, with the radio's checks in its order (firmware/oproto oproto_decode_check)."""
     if kind not in DECODE_KINDS.get(decoder, ()):
@@ -260,6 +272,10 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         return _info_encode(fields)
     if mtype == T.FT8_LIST:
         return _ft8_list_encode(fields)
+    if mtype == T.PACKET:
+        raw = bytes(fields.get("raw", b""))
+        _packet_check(fields.get("port", 0), fields.get("flags", 0), len(raw))
+        return bytes((fields.get("port", 0), fields.get("flags", 0))) + raw
     if mtype == T.DECODE:
         raw = bytes(fields.get("raw", b""))
         _decode_check(fields["decoder"], fields["kind"], raw)
@@ -305,6 +321,11 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         return _info_decode(p)
     if mtype == T.FT8_LIST:
         return _ft8_list_decode(p)
+    if mtype == T.PACKET:
+        if len(p) < 2:
+            raise OprotoError(Err.BAD_LENGTH, f"PACKET: {len(p)} bytes, needs 2")
+        _packet_check(p[0], p[1], len(p) - 2)
+        return {"port": p[0], "flags": p[1], "raw": p[2:]}
     if mtype == T.DECODE:
         if len(p) < 2:
             raise OprotoError(Err.BAD_LENGTH, f"DECODE: {len(p)} bytes, needs 2")
