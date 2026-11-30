@@ -29,6 +29,31 @@ static void ticks(struct radio *r, int n, unsigned pk, uint8_t level)
     while (n--) tick(r, pk, level);
 }
 
+/* A stuck source after the lockout: gaps of 10 ms, 1 s and 10 s, as silence and
+ * as a stopped stream, with loud audio between: never keys again. */
+static void stuck(struct radio *r, int keys, const char *what)
+{
+    static const int gap[3] = { 1, 100, 1000 };
+    for (int g = 0; g < 3; g++) {
+        ticks(r, gap[g], 10, 0);
+        ticks(r, 200, 10, 100);
+        ticks(r, gap[g], 0, 0);
+        ticks(r, 200, 10, 100);
+    }
+    CHECK(r->keys == keys && !r->in.tx_on && vox_locked(&r->v), "%s: locked through the gaps (%d keys)", what, r->keys);
+}
+
+/* The operator turns VOX off and on again: keys normally. */
+static void off_on(struct radio *r, int keys, const char *what)
+{
+    r->in.enable = 0;
+    tick(r, 10, 100);
+    CHECK(!vox_locked(&r->v) && r->keys == keys - 1, "%s: VOX off clears the lock", what);
+    r->in.enable = 1;
+    ticks(r, 5, 10, 100);
+    CHECK(r->keys == keys && r->in.tx_on && !vox_locked(&r->v), "%s: off and on again keys", what);
+}
+
 int main(void)
 {
     struct radio r;
@@ -96,16 +121,26 @@ int main(void)
     ticks(&r, 200, 10, 100);
     CHECK(r.keys == 1 && !r.in.tx_on, "refused: asked once, not retried (%d)", r.keys);
     CHECK(r.v.keyed == 0, "refused: request cleared");
-    ticks(&r, 10, 10, 0);
     r.refuse = 0;
-    ticks(&r, 10, 10, 100);
-    CHECK(r.keys == 2 && r.in.tx_on, "after the level fell: may key again");
+    stuck(&r, 1, "refused");                     /* the level falling no longer unlocks it */
+    off_on(&r, 2, "refused");
 
     reset(&r);                                   /* a trip or the TX timer ends TX */
     ticks(&r, 5, 10, 100);
     r.in.tx_on = 0;
     ticks(&r, 100, 10, 100);
     CHECK(r.keys == 1 && !r.in.tx_on && r.v.keyed == 0, "trip: cleared, no re-key while audio stays");
+    stuck(&r, 1, "trip");
+    off_on(&r, 2, "trip");
+
+    reset(&r);                                   /* a stuck source keyed into the TX timer */
+    ticks(&r, 5, 10, 100);
+    ticks(&r, 3000, 10, 100);                    /* 30 s keyed, then the TOT ends TX */
+    r.in.tx_on = 0;
+    stuck(&r, 1, "TOT");
+    off_on(&r, 2, "TOT");
+    ticks(&r, 60, 10, 0);
+    CHECK(!r.in.tx_on && r.unkeys == 1 && !vox_locked(&r.v), "TOT: own release after off and on does not lock");
 
     reset(&r);                                   /* PTT or CAT already transmitting */
     r.in.tx_on = 1;

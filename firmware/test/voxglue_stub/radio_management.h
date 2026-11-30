@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host stub of UHSDR's radio_management.h for test_vox_glue.
+ */
+#ifndef VOXGLUE_STUB_RM_H
+#define VOXGLUE_STUB_RM_H
+#include "uhsdr_board.h"
+typedef struct BandInfo { uint32_t tune; uint32_t size; } BandInfo;
+bool RadioManagement_IsTxDisabled(void);
+void RadioManagement_Request_TxOn(void);
+void RadioManagement_Request_TxOff(void);
+const BandInfo *RadioManagement_GetBand(uint32_t hz);
+bool RadioManagement_IsGenericBand(const BandInfo *b);
+#endif
