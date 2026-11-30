@@ -15,7 +15,7 @@ This file rides on every call of every session and agent: keep it under about 60
 
 - Two private repositories (the user, 27 Nov 2026): this one, `picocryptfan/pmr171-open-source` (`master`), and the UHSDR fork `picocryptfan/pmr171-uhsdr` (`pmr171`) at `uhsdr/`, gitignored here. Making either public, a release or a tag needs my word (CORE §5.4, `LAUNCH.md`). The fork is GPLv3: any binary given to anyone else comes with its source.
 - Never commit anything under `vendor/` or `swd/`, here or in `~/Work/pmr171-re`: stock firmware, manuals and SWD dumps are proprietary, and the dumps hold this unit's calibration. The stock flash backup is `~/Work/pmr171-re/swd/dump-*/flash_2M.bin`, local only (handoff, 27 Nov 2026). Docs describe the stock firmware in our own words, with no copied passages or images.
-- Push each commit when it's made. Force-pushes, history rewrites and branch deletes: hand me the exact command; the permission check refuses them.
+- Push each commit when it's made. Force-pushes, history rewrites, remote branch deletes and deletes of anything holding work: hand me the exact command; the permission check refuses them. Junk goes without asking (CORE §3.1).
 - Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (the user, 27 Nov 2026).
 - Docs: `docs/hardware-reference.md` (the hardware), `docs/stock-firmware.md` (what the stock firmware does), `docs/briefs/`, `docs/reports/`.
 - Agents: the lean type `.claude/agents/pmr171-dev.md`, each job in its own worktree and branch, in the fork too when it changes it. Rank 1 (the user, 29 Nov 2026): agents as `RESOURCES.md` §2 allows, one at a time while the limits are unknown.
