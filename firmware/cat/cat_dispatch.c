@@ -308,8 +308,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         return;
     }
     case CAT_CHAN_WRITE:                       /* 0x40: write, echo         */
-        if (dl >= 32 && o->chan_write)
-            o->chan_write(((uint16_t)d[0] << 8) | d[1], d);
+        /* a refused write gets no reply, as the stock answers a bad frame (cat-trace) */
+        if (dl >= 32 && o->chan_write && o->chan_write(((uint16_t)d[0] << 8) | d[1], d) != 0)
+            return;
         break;
 
     /* 0x55-0x59, 0x60-0x64 (0x08058970, 0x08058a36): d0 0 gets, else sets d1
