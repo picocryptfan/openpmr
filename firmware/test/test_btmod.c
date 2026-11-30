@@ -22,7 +22,9 @@ static void f_ptt(void *u, int on) { (void)u; ptt_on = on; ptt_calls++; }
 /* fakes of the two decoders: our frame is 8 bytes, an A5 frame 6 */
 static int f_op(void *u, uint8_t b) { (void)u; op_got[op_n++ & 63] = b; return ++op_in < 8 ? 1 : (op_in = 0); }
 static int f_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 6 ? 1 : (cat_in = 0); }
-static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL };
+static int tx_refuse;          /* the radio refuses the key-up, or TX ends */
+static int f_intx(void *u) { (void)u; return ptt_on && !tx_refuse; }
+static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL, f_intx };
 
 static bt_t bt; static uint32_t now;
 static void reset(uint8_t model)
@@ -33,6 +35,14 @@ static void reset(uint8_t model)
 }
 static void reply(const char *s) { bt_rx(&bt, (const uint8_t *)s, (uint32_t)strlen(s), now); bt_poll(&bt, now); }
 static void wait_ms(uint32_t ms) { now += ms; bt_poll(&bt, now); }
+#ifndef PMR171_RX_ONLY
+static void allow(void)        /* a press asks; the owner allows on the drawn prompt */
+{
+    static const uint8_t p[] = { 0x04, 0x00, 0x00 };
+    bt_rx(&bt, p, 3, now); bt_mic_shown(&bt, now);
+    now += BT_MIC_GUARD_MS; bt_mic_answer(&bt, 1, now, 0, now);
+}
+#endif
 static void expect(const char *const *want, int n, const char *what)
 {
     CHECK(nsent == n, "%s: %d commands, want %d", what, nsent, n);
@@ -125,11 +135,31 @@ int main(void)
         CHECK(bt.link == 1 && ptt_calls == 0, "the module's line, no key from bytes inside a frame");
     }
 
-    /* mic PTT */
+    /* mic PTT: the owner's accept first (link-fixes A) */
     {
         static const uint8_t press[] = { 0x04, 0x00, 0x00 }, release[] = { 0x04, 0x00, 0x01 };
+#ifdef PMR171_RX_ONLY
+        (void)release;
         bt_rx(&bt, press, 3, now);
-        CHECK(ptt_on == 1 && ptt_calls == 1, "press keys");
+        CHECK(ptt_calls == 0 && !bt_mic_asking(&bt), "receive-only: a press neither asks nor keys");
+        bt.mic_ok = BT_MIC_ALLOWED; bt_rx(&bt, press, 3, now);
+        CHECK(ptt_calls == 0 && bt.keyed == 0, "receive-only: no key-up even when allowed");
+#else
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_calls == 0 && bt_mic_asking(&bt), "the first press asks and keys nothing");
+        CHECK(bt_mic_answer(&bt, 1, now, 0, now) == 1 && bt_mic_asking(&bt), "a key before the drawing answers nothing");
+        bt_mic_shown(&bt, now);
+        CHECK(bt_mic_answer(&bt, 1, now + BT_MIC_GUARD_MS - 1, 0, now + BT_MIC_GUARD_MS) == 1 && bt_mic_asking(&bt),
+              "a press begun inside the guard answers nothing");
+        CHECK(bt_mic_answer(&bt, 1, now + BT_MIC_GUARD_MS, 1, now + BT_MIC_GUARD_MS) == 1 && bt_mic_asking(&bt),
+              "a held key answers nothing");
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_calls == 0, "presses while asked key nothing");
+        wait_ms(BT_MIC_GUARD_MS);
+        CHECK(bt_mic_answer(&bt, 1, now, 0, now) == 1 && !bt_mic_asking(&bt) && ptt_calls == 0, "allowing keys nothing");
+        CHECK(bt_mic_answer(&bt, 0, now, 0, now) == 0, "no prompt: the key is not spent");
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 1 && ptt_calls == 1, "a press after the accept keys");
         bt_rx(&bt, release, 3, now);
         CHECK(ptt_on == 0 && ptt_calls == 2, "release unkeys");
         check_result = 1;
@@ -140,12 +170,43 @@ int main(void)
         CHECK(ptt_on == 1, "keyed inside the time-out");
         wait_ms(1);
         CHECK(ptt_on == 0, "no release within the time-out unkeys");
+        /* E: a refused key-up, or TX ended, clears the mic PTT */
+        tx_refuse = 1; bt_rx(&bt, press, 3, now); wait_ms(BT_TX_WAIT_MS - 1);
+        CHECK(bt.keyed == 1, "waits for TX");
+        wait_ms(1);
+        CHECK(bt.keyed == 0 && ptt_on == 0, "a key-up not seen in TX clears the mic PTT");
+        tx_refuse = 0; bt_rx(&bt, press, 3, now); wait_ms(10);
+        CHECK(bt.keyed == 1 && bt.saw_tx == 1, "in TX");
+        tx_refuse = 1; wait_ms(1); tx_refuse = 0;
+        CHECK(bt.keyed == 0 && ptt_on == 0, "TX ended by a protection clears the mic PTT");
+        /* B: each sign of a gone link unkeys, and the next press asks again */
         bt_rx(&bt, press, 3, now); reply("DISCONNECTED\r\n");
-        CHECK(ptt_on == 0 && bt.link == 0, "the link line drop unkeys");
-        bt_rx(&bt, press, 3, now); bt_link_lost(&bt);
-        CHECK(ptt_on == 0, "the glue's link drop unkeys");
-        bt_rx(&bt, press, 2, now); wait_ms(BT_MIC_IDLE_MS); bt_rx(&bt, press + 2, 1, now);
+        CHECK(ptt_on == 0 && bt.link == 0 && bt.mic_ok == BT_MIC_ASK, "the DISCONNECT line unkeys");
+        reply("CONNECTED\r\n"); allow(); bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 1, "allowed again after the reconnection");
+        reply("CONNECTED\r\n");
+        CHECK(ptt_on == 0 && bt.mic_ok == BT_MIC_ASK, "a new connection unkeys and resets the accept");
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 0 && bt_mic_asking(&bt), "reset on reconnect: the press asks");
+        reply("CONNECTED\r\n");
+        CHECK(!bt_mic_asking(&bt), "a new connection takes the prompt down");
+        bt_rx(&bt, press, 3, now); bt_mic_shown(&bt, now); now += BT_MIC_GUARD_MS;
+        CHECK(bt_mic_answer(&bt, 0, now, 0, now) == 1 && !bt_mic_asking(&bt), "refused");
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 0 && !bt_mic_asking(&bt), "a press inside the refusal window asks nothing");
+        wait_ms(BT_MIC_REFUSE_MS); bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 0 && bt_mic_asking(&bt), "after the window a press asks again");
+        wait_ms(BT_MIC_PROMPT_MS - 1);
+        CHECK(bt_mic_asking(&bt), "the prompt waits 60 s");
+        wait_ms(1);
+        CHECK(!bt_mic_asking(&bt) && ptt_on == 0, "an unanswered prompt refuses");
+        wait_ms(BT_MIC_REFUSE_MS); allow(); bt_rx(&bt, press, 3, now); bt_link_lost(&bt);
+        CHECK(ptt_on == 0 && bt.mic_ok == BT_MIC_ASK, "the glue's link drop (line errors) unkeys");
+        allow(); bt_rx(&bt, press, 3, now); bt_mic_drop(&bt);
+        CHECK(ptt_on == 0 && bt.mic_ok == BT_MIC_ASK, "our port's 5 s silence close unkeys");
+        allow(); bt_rx(&bt, press, 2, now); wait_ms(BT_MIC_IDLE_MS); bt_rx(&bt, press + 2, 1, now);
         CHECK(ptt_on == 0, "a split frame left idle is dropped");
+#endif
     }
 
     /* MUSIC on family B */

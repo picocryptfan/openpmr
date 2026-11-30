@@ -222,7 +222,9 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     start(b);
     accept(b + 100);
     keyup(b + 1000);
+    CHECK(opctl_in_control(&C), "in control: a SET_VALUE goes on");
     CHECK(!key(OPCTL_KEY_PTT, b + 1100, false, b + 1100), "the radio's PTT was spent");
+    CHECK(!opctl_in_control(&C), "a take-back: a SET_VALUE in progress is cancelled");
     CHECK(!txreq && C.access == OPA_LISTEN && S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_TAKEN_BACK
           && S.ptt_reason == OPP_OPERATOR, "the radio's PTT did not take control back");
     R.tx = false;

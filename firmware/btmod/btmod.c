@@ -134,10 +134,46 @@ static void unkey(bt_t *b)
     }
 }
 
+static void mic_refuse(bt_t *b, uint32_t now)
+{
+    b->mic_ok = BT_MIC_ASK;
+    b->refused = 1;
+    b->t_refused = now;
+}
+
+void bt_mic_drop(bt_t *b)
+{
+    unkey(b);
+    b->mic_ok = BT_MIC_ASK;    /* the next press asks again */
+}
+
 void bt_link_lost(bt_t *b)
 {
     b->link = 0;
-    unkey(b);
+    bt_mic_drop(b);
+}
+
+int bt_mic_asking(const bt_t *b) { return b->mic_ok == BT_MIC_ASKED; }
+
+void bt_mic_shown(bt_t *b, uint32_t now)
+{
+    if (b->mic_ok == BT_MIC_ASKED && !b->shown) {
+        b->shown = 1;
+        b->t_shown = now;
+    }
+}
+
+int bt_mic_answer(bt_t *b, int allow, uint32_t press_ms, int hold, uint32_t now)
+{
+    if (b->mic_ok != BT_MIC_ASKED)
+        return 0;
+    if (!b->shown || hold || (int32_t)(press_ms - b->t_shown) < (int32_t)BT_MIC_GUARD_MS)
+        return 1;              /* spent, answers nothing: pressed before it was seen */
+    if (allow)
+        b->mic_ok = BT_MIC_ALLOWED;
+    else
+        mic_refuse(b, now);
+    return 1;
 }
 
 /* ---- the probe and the set-up ---------------------------------------------- */
@@ -236,6 +272,15 @@ void bt_poll(bt_t *b, uint32_t now)
 {
     if (b->keyed && now - b->t_key >= b->tot_ms)
         unkey(b);              /* no release within the time-out */
+    if (b->keyed) {            /* a key-up refused (TX Lock, a protection) or TX ended */
+        const int tx = b->ops->in_tx ? b->ops->in_tx(b->ops->u) : 0;
+        if (tx)
+            b->saw_tx = 1;
+        else if (b->saw_tx || now - b->t_key >= BT_TX_WAIT_MS)
+            unkey(b);
+    }
+    if (b->mic_ok == BT_MIC_ASKED && now - b->t_ask >= BT_MIC_PROMPT_MS)
+        mic_refuse(b, now);    /* unanswered */
     if (b->split == SP_MIC && now - b->t_mic >= BT_MIC_IDLE_MS)
         b->split = SP_IDLE;
     else if ((b->split == SP_OPROTO || b->split == SP_CAT) && now - b->t_mic >= FRAME_IDLE_MS)
@@ -291,8 +336,10 @@ static void line_done(bt_t *b)
     b->split = SP_IDLE;
     if (strstr(b->line, "DISCONNECT"))   /* the module's link lines (guess for B's) */
         bt_link_lost(b);
-    else if (strstr(b->line, "CONNECT"))
+    else if (strstr(b->line, "CONNECT")) {
+        bt_mic_drop(b);        /* a new connection: a new sender, asked again */
         b->link = 1;
+    }
     if (b->sub & WAITING) {
         b->got = 1;
         if (b->want[0] && strstr(b->line, b->want))
@@ -304,11 +351,22 @@ static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 {
     /* 04 00 00 press, 04 00 01 release (bt-modes, uart-trace: medium) */
     if (v == 0 && !b->keyed) {
-        if (b->ops->tx_check(b->ops->u) == 0) {
+#ifdef PMR171_RX_ONLY
+        (void)now;             /* the receive-only image: no prompt, no key-up */
+#else
+        if (b->ops->tx_check(b->ops->u) != 0)
+            return;            /* TX Lock or the TX range: nothing to ask */
+        if (b->mic_ok == BT_MIC_ALLOWED) {
             b->keyed = 1;
+            b->saw_tx = 0;
             b->t_key = now;
             b->ops->ptt(b->ops->u, 1);
+        } else if (b->mic_ok == BT_MIC_ASK && !(b->refused && now - b->t_refused < BT_MIC_REFUSE_MS)) {
+            b->mic_ok = BT_MIC_ASKED;   /* the glue draws the prompt; nothing keys */
+            b->refused = b->shown = 0;
+            b->t_ask = now;
         }
+#endif
     } else if (v == 1) {
         unkey(b);
     }
