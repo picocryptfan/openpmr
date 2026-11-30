@@ -11,8 +11,16 @@ Brief `docs/briefs/store-grow.md`. Written 30 Nov 2026 by the store-grow agent.
 - Transfer time (estimate, not measured on the radio): each id does two backward scans (new page, then old page, up to 4094 slots), so about 1023 x (4094 + 1023) = 5.2M flash-word reads at worst, about twice the 2.4M at 511; my guess is under half a second at 480 MHz, plus up to 1025 flash-word programs and one 128 KB sector erase (the erase is the same as before). No watchdog is started by our firmware (no IWDG driver compiled in).
 
 ## Items
-1. **1023 ids** (fork `107bb24e`): `NB_OF_VAR` 0x3ff under `PMR171_BOARD`, 0x1ff on every other board (their 16-bit F4/F7 format is untouched). `#error` now `MAX_VAR_ADDR >= NB_OF_VAR`. Host tests (`7c24988`): the stub now takes `NB_OF_VAR` from the fork's `config_storage.h` (it had its own copy), so every old case runs at 1023 ids; new cases: ids 512-523, 700, 1000 and 1022 write, read back and survive transfers both ways; a store built by hand in the old format with ids 1-494 (and newer copies of every 7th) boots with nothing written or erased, reads back unchanged, and keeps its values through a transfer; a full transfer of 1023 ids programs exactly 1025 flash words and leaves 1025 of 4096 slots used. Before the change the high-id and full-transfer cases fail (`NB_OF_VAR == 0x3ff`; ids past 510 are not copied).
+1. **1023 ids** (fork `107bb24e`): `NB_OF_VAR` 0x3ff under `PMR171_BOARD`, 0x1ff on every other board (their 16-bit F4/F7 format is untouched). `#error` now `MAX_VAR_ADDR >= NB_OF_VAR`. Host tests (`7c24988`): the stub now takes `NB_OF_VAR` from the fork's `config_storage.h` (it had its own copy), so every old case runs at 1023 ids; new cases: ids 512-523, 700, 1000 and 1022 write, read back and survive transfers both ways; a store built by hand in the old format with ids 1-494 (and newer copies of every 7th) boots with nothing written or erased, reads back unchanged, and keeps its values through a transfer; a full transfer of 1023 ids programs exactly 1025 flash words and leaves 1025 of 4096 slots used. Not run against the old code; by reading, at 0x1ff the new cases stop at their first check (`NB_OF_VAR == 0x3ff`).
 2. **Broadcast FM saved** (fork `107bb24e`): the `<= MAX_VAR_ADDR` guard is gone, ids 513-522 and their rows unchanged, `EEPROM_FIRST_UNUSED` 523. On/off is still not a row (start-up off). Build check: a new `#error` in `ui_configuration.c` fails any PMR-171 build where 513-522 are not below `EEPROM_FIRST_UNUSED`, so the rows can't drop out silently again; the host test writes and reads back 513-515, 518 and 522 across transfers.
 
 ## Warnings and costs
 - The two power-loss cases now cut each of 1027 steps (was 515) and take about 100 s each on this machine (the whole flash store suite 3.5 min, was under a minute): their time limit is 600 s, every other case keeps 60 s.
+
+## A device run would confirm
+1. Boot on the current store (ids up to 494): every setting as before, nothing reset to defaults.
+2. Set FM frequency, volume and a preset, power off and on: they come back, FM starts off.
+3. Enough setting changes to force a transfer (about 3070 writes): settings kept, and the transfer's time (my estimate above is a guess).
+
+## Next
+The coordinator merges both `store-grow` branches; then the Opus xhigh read of `broadcast-fm` with `store-grow` named in the brief.
