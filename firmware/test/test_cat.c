@@ -311,8 +311,10 @@ static int be_refuse;
 static int be_store(uint16_t i, const chan_record_t *r) { (void)i; if (be_refuse) return -1; store_cell = *r; return 0; }
 static uint8_t be_band(uint32_t hz) { return hz > 30000000u ? 12 : 6; }
 
-/* 0x40 into a store that refuses: the stored record stays and 0x41 reads it back
- * (no stock refusal is known, so 0x40's answer is left as it is). */
+static int op_chan_write(uint16_t i, const uint8_t r[32]) { return chan_write_wire(i, r); }
+
+/* 0x40 into a store that refuses: the stored record stays and 0x41 reads it back;
+ * the refused 0x40 gets no reply, as the stock answers a bad frame (cat-trace). */
 static void t_channel_refused(void)
 {
     memset(&store_cell, 0, sizeof store_cell);
@@ -328,7 +330,14 @@ static void t_channel_refused(void)
     be_refuse = 1;
     CHECK(chan_write_wire(42, w) == CHAN_NOT_STORED && !memcmp(&store_cell, &was, sizeof was));
     CHECK(chan_read_wire(42, after) == 0 && !memcmp(before, after, sizeof after));
+    k_reset();
+    static struct cat_radio_ops cops;
+    cops = *kc.ops; cops.chan_write = op_chan_write;
+    kc.ops = &cops;
+    const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
     be_refuse = 0;
+    CHECK(refused_replies == 0);
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
 }
 
 static void t_channel(void)
