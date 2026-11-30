@@ -26,6 +26,8 @@ Short press is about 0.5 s, long press about 2 s (p. 5). Panel: VHF/UHF antenna 
 | MENU | confirm | application menu / back |
 | 0-9 | frequency entry; text entry in input screens | 1-4 (RTTY 1-5): send auto-call text |
 
+Single-key actions that transmit or may (hold-trace, 30 Nov 2026; key tests tap, never hold these): `.` long, a 5 W CW carrier (manual); 1-4 long, auto-call text (manual); TUNE long, a tune carrier (medium); USB keyboard TAB in RTTY and ALT+F1-F5. Suspect: 3 and 5 long start a timed sequence that runs on every screen until the same press stops it (4 and 6 long step or stop it), traced to the handlers but not to a TX call; 1, 2, 7-9 and code 29 long not traced. In-app: the VSWR scan START and A-CALL send (`docs/reports/hold-trace.md`).
+
 - Digital hand microphone (p. 6): A, B, C, D, P1-P4, UP, DWN, `*`, `#` repeat BAND, MODE, AF, RF, BW, MENU, left, right, up, down, TUNE and NR/spectrum.
 - Encoder (p. 7): turn = left/right or down/up; short press selects a menu item; long press enters or leaves the menu.
 - Main screen (p. 7): digital filter, waterfall, spectrum, VFO A/B, mode, SWR/AUD/ALC meter, S-meter (power when sending), secondary and main frequency, voltage, power level H/L, tuner state, compass, LoRa, GPS and Bluetooth icons, time, filter and spectrum widths, NR/NB, RIT/XIT.
