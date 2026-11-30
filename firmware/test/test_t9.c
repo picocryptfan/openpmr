@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host tests for t9: key runs to words in rank order, next match, multi-tap and its
- * timeout, learned words, phrase keys, the alphabets and FT8's limit, the word list. */
+ * timeout, learned words, phrase keys, the alphabets and FT8's limit, the word lists, the
+ * ranking in each mode and the space key. */
 #include "t9.h"
 #include <stdio.h>
 #include <string.h>
@@ -31,28 +32,101 @@ static void word_list(void)
         n++;
         p = q + 1;
     }
-    CHECK(n > 400);
+    CHECK(n > 200);
     CHECK(t9_words_size + 1 < 16384);
     for (unsigned i = 0; i < t9_phrase_count; i++) CHECK(t9_in_list(t9_phrases[i].name));
-    printf("t9: %u words, %zu bytes, %u phrases\n", n, t9_words_size + 1, t9_phrase_count);
+    printf("t9: %u radio words, %zu bytes, %u phrases\n", n, t9_words_size + 1, t9_phrase_count);
+    /* English: the count, and each radio word placed once, at a word start, in order */
+    CHECK(t9_en_count >= 5000 && t9_en_count <= 10000);
+    CHECK(t9_merge_count == n);
+    for (unsigned j = 0; j < t9_merge_count; j++) {
+        unsigned off = t9_merge[j].off;
+        CHECK(off < t9_words_size && (off == 0 || t9_words[off - 1] == ' ') && t9_merge[j].pos <= t9_en_count);
+        CHECK(j == 0 || t9_merge[j - 1].pos <= t9_merge[j].pos);
+        for (unsigned i = 0; i < j; i++) CHECK(t9_merge[i].off != off);
+    }
+    const char *in[] = { "GOOD", "HOME", "WEATHER", "ANTENNA", "SIGNAL", "STATION", "MORNING", "A", "I" };
+    for (unsigned i = 0; i < sizeof in / sizeof in[0]; i++) CHECK(t9_in_list(in[i]));
+    CHECK(!t9_in_list("ZZQ") && !t9_in_list("good"));
+    printf("t9: %u English words\n", t9_en_count);
+}
+
+/* The first word in each mode: CW, FT8 and RTTY radio words first, the others merged. */
+static void modes(void)
+{
+    static t9_t t;
+    const struct { t9_alpha_t a; const char *k, *w; } M[] = {
+        { T9_ALPHA_ANY, "4663", "GOOD" }, { T9_ALPHA_ANY, "843", "THE" }, { T9_ALPHA_ANY, "46", "IN" },
+        { T9_ALPHA_ANY, "27", "AS" }, { T9_ALPHA_ANY, "9675", "WORK" }, { T9_ALPHA_ANY, "8447", "THIS" },
+        { T9_ALPHA_CW, "46", "GM" }, { T9_ALPHA_CW, "869", "TNX" }, { T9_ALPHA_CW, "27", "CQ" },
+        { T9_ALPHA_CW, "4663", "GOOD" }, { T9_ALPHA_CW, "843", "THE" },
+        { T9_ALPHA_FT8, "27", "CQ" }, { T9_ALPHA_FT8, "46", "GM" }, { T9_ALPHA_RTTY, "46", "GM" },
+        { T9_ALPHA_JS8, "4663", "GOOD" }, { T9_ALPHA_JS8, "46", "IN" },
+        { T9_ALPHA_APRS, "4663", "GOOD" }, { T9_ALPHA_APRS, "8447", "THIS" },
+    };
+    for (unsigned i = 0; i < sizeof M / sizeof M[0]; i++) {
+        t9_init(&t, M[i].a);
+        keys(&t, M[i].k, 0);
+        if (strcmp(t9_pending(&t), M[i].w)) { printf("FAIL mode %d %s gave %s, not %s\n", (int)M[i].a, M[i].k, t9_pending(&t), M[i].w); fails++; }
+    }
+    /* merged: NEXT reaches every match, HOME among them, and comes back to GOOD */
+    t9_init(&t, T9_ALPHA_ANY);
+    keys(&t, "4663", 0);
+    unsigned nm = t.nmatch, home = 0;
+    CHECK(nm >= 2);
+    for (unsigned i = 0; i < nm; i++) { home += !strcmp(t9_pending(&t), "HOME"); CHECK(t9_key(&t, T9_KNEXT, 0)); }
+    CHECK(home == 1 && !strcmp(t9_pending(&t), "GOOD"));
+    /* the space: predictive (0 and T9_KSPACE), multi-tap, digits (T9_KSPACE and NEXT) */
+    t9_init(&t, T9_ALPHA_ANY);
+    keys(&t, "4663", 0);
+    CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "GOOD ") && !strcmp(t9_pending(&t), ""));
+    keys(&t, "46630", 0);
+    CHECK(!strcmp(t9_text(&t), "GOOD GOOD ") && t.nlearned == 0);      /* list words aren't learned */
+    CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "GOOD GOOD  "));
+    t9_init(&t, T9_ALPHA_ANY);
+    CHECK(t9_key(&t, T9_KMODE, 0) && t.mode == T9_MULTITAP);
+    keys(&t, "9999", 0); t9_key(&t, T9_KNEXT, 0);
+    keys(&t, "9999", 0); t9_key(&t, T9_KNEXT, 0);
+    keys(&t, "77", 0);                                                 /* Q pending */
+    CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "ZZQ ") && t.nlearned == 1 && !strcmp(t.learned[0].w, "ZZQ"));
+    CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "ZZQ  "));
+    CHECK(t9_key(&t, T9_KMODE, 0) && t.mode == T9_DIGITS);
+    keys(&t, "730", 0);
+    CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "ZZQ  730 "));
+    keys(&t, "88", 0);
+    CHECK(t9_key(&t, T9_KNEXT, 0) && !strcmp(t9_text(&t), "ZZQ  730 88 "));
+    /* a learned word still comes first, in a merged mode and a radio-first one */
+    t9_init(&t, T9_ALPHA_JS8);
+    CHECK(t9_learn(&t, "HMOD"));
+    keys(&t, "4663", 0);
+    CHECK(!strcmp(t9_pending(&t), "HMOD"));
+    t9_init(&t, T9_ALPHA_CW);
+    CHECK(t9_learn(&t, "INOD"));
+    keys(&t, "4663", 0);
+    CHECK(!strcmp(t9_pending(&t), "INOD"));
+    /* the limit holds for a space: FT8's 13 */
+    t9_init(&t, T9_ALPHA_FT8);
+    for (unsigned i = 0; i < 13; i++) CHECK(t9_key(&t, T9_KSPACE, 0));
+    CHECK(!t9_key(&t, T9_KSPACE, 0) && t9_left(&t) == 0);
 }
 
 int main(void)
 {
     static t9_t t;
     word_list();
+    modes();
 
     /* key runs to words, radio words first */
     struct { const char *k, *w; } R[] = { {"869", "TNX"}, {"33", "DE"}, {"27", "CQ"}, {"46", "GM"},
-        {"73", "73"}, {"778", "RST"}, {"773", "PSE"}, {"1", "."}, {"5", "K"}, {"7", "R"}, {"843", "THE"}, {"84", "TH"}, {"8436", "THEM"} };
+        {"73", "73"}, {"778", "RST"}, {"773", "PSE"}, {"1", "."}, {"5", "K"}, {"7", "R"}, {"843", "THE"}, {"753", "SKE"}, {"8436", "THEM"} };
     for (unsigned i = 0; i < sizeof R / sizeof R[0]; i++) {
-        t9_init(&t, T9_ALPHA_ANY);
+        t9_init(&t, T9_ALPHA_CW);  /* radio words first; free text merges (modes()) */
         keys(&t, R[i].k, 0);
         if (strcmp(t9_pending(&t), R[i].w)) { printf("FAIL %s gave %s, not %s\n", R[i].k, t9_pending(&t), R[i].w); fails++; }
     }
 
     /* next match cycles through all and back; accept and space */
-    t9_init(&t, T9_ALPHA_ANY);
+    t9_init(&t, T9_ALPHA_CW);
     keys(&t, "46", 0);
     CHECK(t.nmatch >= 3);
     char seen[8][T9_WORD_MAX + 1];
@@ -70,7 +144,7 @@ int main(void)
     CHECK(!t9_key(&t, T9_KNEXT, 0));
 
     /* a key with no match is refused; delete drops back to a run with a match */
-    t9_init(&t, T9_ALPHA_ANY);
+    t9_init(&t, T9_ALPHA_CW);
     keys(&t, "869", 0);
     CHECK(!t9_key(&t, 9, 0));  /* no word starts T9 keys 8699 */
     CHECK(!strcmp(t9_pending(&t), "TNX") && t.nseq == 3);
@@ -146,6 +220,7 @@ int main(void)
     CHECK(!t9_key(&t, T9_KPHRASE, 0));          /* over FT8's 13 */
     t9_init(&t, T9_ALPHA_ANY); t.fields = &f;
     keys(&t, "869", 0);
+    for (unsigned i = 0; i < 8 && strcmp(t9_pending(&t), "TNX"); i++) t9_key(&t, T9_KNEXT, 0); /* merged: TNX may not lead */
     CHECK(t9_key(&t, T9_KPHRASE, 0) && !strcmp(t9_text(&t), "TNX FER QSO 73 DE VE9ZZZ <SK>"));
     keys(&t, "44", 0);
     CHECK(!t9_key(&t, T9_KPHRASE, 0));          /* no phrase named HI */

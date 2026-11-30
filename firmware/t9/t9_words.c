@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * t9's word list and phrases, written for this project. Words are upper case, one space
- * apart, in rank order: for the same keys the earlier word is offered first, so the radio
- * words come before the English ones. To add one, put it where it should rank; every
- * character must be on keys 1-9 (0 is space), so a word with the digit 0 can't be typed
- * predictively and stays out. Prosigns are <AR> and the rest: key 1, the letters, key 1.
- * test_t9 checks there are no repeats and that every word can be typed. */
+ * t9's radio words and phrases, written for this project. Words are upper case, one space
+ * apart, in rank order: for the same keys the earlier word is offered first. The English
+ * words (wordfreq's, CC BY-SA 4.0) are in t9_english.c, which tools/t9/gen_table.py builds
+ * from tools/t9/english.txt and this list: rerun it after a change here (make test checks).
+ * CW, FT8 and RTTY offer these words first, then the English ones; JS8, APRS and free text
+ * merge the two (gen_table.py says how). Every character must be on keys 1-9 (0 is space),
+ * so a word with the digit 0 can't be typed predictively and stays out. Prosigns are <AR>
+ * and the rest: key 1, the letters, key 1. test_t9 checks there are no repeats and that
+ * every word can be typed. */
 #include "t9.h"
 
 const char t9_words[] =
-    /* radio words first: they win over English words on the same keys */
+    /* radio words, in rank order */
     "CQ DE TNX 73 FB OM RST QTH WX ANT PWR HR UR ES GM GN GA GE TU 88 K R KN BK PSE "
     "QSO QSL QRZ QRM QRN QSB QSY QRP QRO QRT QRL QRS QRQ QRV QRX QSK QSP QST QTC QTR QRG "
     "QRA QRU QRK QSA QSD QRH QRI QSG QSM QSZ QTX "
@@ -23,32 +26,9 @@ const char t9_words[] =
     "POTA SOTA IOTA WWFF DXCC GRID LOCATOR CONTEST NET HAM HAMS "
     /* key 1 alone */
     ". ? , / - = + ' ! : @ "
-    /* English */
-    "IS IN TO OF IT ON AT BE AS BY OR AN IF SO DO GO WE ME MY HE HIS HER "
-    "SHE THEY THEM OUR US THIS THAT WITH FROM HAVE HAS HAD NOT BUT ALL CAN WILL WAS WERE BEEN "
-    "WOULD COULD SHOULD MAY MIGHT MUST JUST ONLY ALSO VERY MUCH MORE MOST SOME ANY MANY FEW "
-    "EACH EVERY OTHER SAME NEW OLD GOOD BAD BEST BETTER NICE FINE GREAT LONG SHORT HIGH LOW "
-    "BIG SMALL HOT COLD WARM RAIN SNOW SUN SUNNY CLOUDY WIND WINDY FOG STORM DRY WET NAME HERE "
-    "THERE WHAT WHEN WHERE HOW WHO WHY WHICH YES NO OK HELLO HI THANKS THANK PLEASE SORRY "
-    "CALL CALLS CALLING CALLED BACK TIME TODAY TONIGHT TOMORROW YESTERDAY MORNING AFTERNOON "
-    "EVENING NIGHT DAY DAYS WEEK MONTH YEAR HOUR HOURS MINUTE MINUTES NOW SOON LATER AGAIN "
-    "STILL BEFORE AFTER UNTIL WHILE HOME WORK JOB RADIO STATION SIGNAL SIGNALS STRONG WEAK "
-    "LOUD CLEAR COPY COPIED NOISE OPEN CLOSED UP DOWN LEFT RIGHT FREQ FREQUENCY POWER WATTS "
-    "WATT ANTENNA TUNER BATTERY SOLAR CABLE COAX MAST TOWER ROOF GROUND SETUP MOBILE PORTABLE "
-    "BASE CAR TRUCK BOAT PARK SUMMIT HILL LAKE RIVER CITY TOWN COUNTRY STATE PROVINCE NORTH "
-    "SOUTH EAST WEST NEAR FAR AWAY KM MILES REPORT CLUB MEETING LISTEN LISTENING HEAR HEARD "
-    "SEND SENT SENDING RECEIVE GET GOT GIVE TAKE MAKE MADE SEE SAW LOOK KNOW THINK WANT NEED "
-    "HELP TRY USE USING WORKING WORKED TALK TALKING SAY SAID TELL ASK MEET GOING COME COMING "
-    "LEAVE STAY WAIT STOP START END FIRST LAST NEXT ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT "
-    "NINE TEN HUNDRED THOUSAND HALF LITTLE LOT BIT ABOUT AROUND OVER UNDER INTO OUT OFF "
-    "THROUGH BETWEEN WITHOUT DURING SINCE LIKE THAN THEN BECAUSE WELL REALLY SURE MAYBE "
-    "ALWAYS NEVER OFTEN EMERGENCY SAFE ROGER WILCO AFFIRMATIVE NEGATIVE BREAK MAYDAY TEST "
-    "TESTING CHECK SOUND AUDIO MIC KEY KEYER PADDLE BUG STRAIGHT SPEED WPM FAST SLOW SKIP "
-    "PROPAGATION CONDITIONS FLAT SPOT SPOTTED LOG LOGGED CARD CARDS EMAIL WEB MESSAGE TEXT "
-    "MAP WEATHER TEMP DEGREES FAMILY WIFE HUSBAND SON DAUGHTER FRIEND FRIENDS SCHOOL RETIRED "
-    "YEARS AGE LICENSE OPERATOR HOPE ENJOY FUN HAPPY LUCK GOODBYE BYE CHEERS PLEASURE CONTACT "
-    "CONFIRM CONFIRMED EXCHANGE SERIAL NUMBER ZONE SECTION "
-    /* single letters and digits, last */
+    /* radio words that aren't among the commonest English ones */
+    "AFFIRMATIVE COAX FREQ KEYER LOGGED MAST MAYDAY PADDLE PROPAGATION TEMP TUNER CLOUDY "
+    /* every letter and digit alone, so a key always gives something */
     "A B C D E F G H I J L M N O P Q S T U V W X Y Z 1 2 3 4 5 6 7 8 9";
 const size_t t9_words_size = sizeof t9_words - 1;
 

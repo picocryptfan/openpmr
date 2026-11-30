@@ -65,6 +65,41 @@ static bool match(const t9_t *t, const char *w, size_t n, bool exact)
 
 /* Matches for the pending keys, learned words first: the count (up to 255), the pick-th into out.
  * With no word of that length, the start of the first longer one (a stem), as one match. */
+bool t9_radio_first(t9_alpha_t alpha)
+{
+    return alpha == T9_ALPHA_CW || alpha == T9_ALPHA_FT8 || alpha == T9_ALPHA_RTTY;
+}
+
+/* The English word at bit *bit of t9_en, upper case, into w; its length. Moves *bit on. */
+static size_t en_word(unsigned *bit, char *w)
+{
+    size_t n = 0;
+    for (;;) {
+        unsigned b = *bit;
+        unsigned c = ((unsigned)t9_en[b >> 3] | (unsigned)t9_en[(b >> 3) + 1] << 8) >> (b & 7) & 31u;
+        *bit = b + 5;
+        if (!c) break;
+        if (n < T9_WORD_MAX) w[n++] = (char)('A' + c - 1);
+    }
+    w[n] = '\0';
+    return n;
+}
+
+static size_t radio_len(unsigned off)
+{
+    const char *p = t9_words + off, *q = memchr(p, ' ', t9_words_size - off);
+    return q ? (size_t)(q - p) : t9_words_size - off;
+}
+
+/* One candidate: true when the search is done (a stem found, or 255 matches). */
+static bool take(const t9_t *t, const char *w, size_t len, unsigned pick, char *out, bool exact, unsigned *n)
+{
+    if (len > T9_WORD_MAX || !match(t, w, len, exact)) return false;
+    if (!exact) { if (out) { memcpy(out, w, t->nseq); out[t->nseq] = '\0'; } *n = 1; return true; }
+    if (out && *n == pick) { memcpy(out, w, len); out[len] = '\0'; }
+    return ++*n == 255;
+}
+
 static unsigned find_pass(const t9_t *t, unsigned pick, char *out, bool exact)
 {
     unsigned n = 0;
@@ -76,17 +111,23 @@ static unsigned find_pass(const t9_t *t, unsigned pick, char *out, bool exact)
             if (++n == 255) return n;
         }
     }
-    const char *p = t9_words, *end = t9_words + t9_words_size;
-    while (p < end) {
-        const char *q = memchr(p, ' ', (size_t)(end - p));
-        if (!q) q = end;
-        size_t len = (size_t)(q - p);
-        if (len <= T9_WORD_MAX && match(t, p, len, exact)) {
-            if (!exact) { if (out) { memcpy(out, p, t->nseq); out[t->nseq] = '\0'; } return 1; }
-            if (out && n == pick) { memcpy(out, p, len); out[len] = '\0'; }
-            if (++n == 255) return n;
+    char w[T9_WORD_MAX + 1];
+    unsigned bit = 0, j = 0;
+    if (t9_radio_first(t->alpha)) {  /* the radio list in order, then English */
+        for (unsigned off = 0; off < t9_words_size; off += (unsigned)radio_len(off) + 1u)
+            if (take(t, t9_words + off, radio_len(off), pick, out, exact, &n)) return n;
+        for (unsigned e = 0; e < t9_en_count; e++) {
+            size_t len = en_word(&bit, w);
+            if (take(t, w, len, pick, out, exact, &n)) return n;
         }
-        p = q + 1;
+        return n;
+    }
+    for (unsigned e = 0; e <= t9_en_count; e++) {  /* merged: radio words at their places */
+        for (; j < t9_merge_count && (e == t9_en_count || t9_merge[j].pos <= e); j++)
+            if (take(t, t9_words + t9_merge[j].off, radio_len(t9_merge[j].off), pick, out, exact, &n)) return n;
+        if (e == t9_en_count) break;
+        size_t len = en_word(&bit, w);
+        if (take(t, w, len, pick, out, exact, &n)) return n;
     }
     return n;
 }
@@ -107,6 +148,10 @@ bool t9_in_list(const char *w)
         if ((size_t)(q - p) == n && !memcmp(p, w, n)) return true;
         p = q + 1;
     }
+    char e[T9_WORD_MAX + 1];
+    unsigned bit = 0;
+    for (unsigned i = 0; i < t9_en_count; i++)
+        if (en_word(&bit, e) == n && !memcmp(e, w, n)) return true;
     return false;
 }
 
@@ -202,6 +247,17 @@ const char *t9_text(const t9_t *t) { return t->text; }
 const char *t9_pending(const t9_t *t) { return t->cand; }
 int t9_left(const t9_t *t) { return (int)lim(t) - (int)used(t); }
 
+/* A space in any mode: what's pending goes in first, learned as at 0. */
+static bool space(t9_t *t)
+{
+    bool had = false;
+    if (t->mode == T9_PREDICT) { had = t->nseq > 0; accept_pred(t); }
+    if (t->mode == T9_MULTITAP) { had = t->mt_key >= 0 || t->mt_start >= 0; close_letter(t); end_word(t); }
+    if (used(t) + 1 > lim(t)) return had;
+    put(t, " ");
+    return true;
+}
+
 static bool phrase(t9_t *t)
 {
     if (t->mode != T9_PREDICT || !t->nseq || !t->fields) return false;
@@ -233,13 +289,7 @@ static bool digit_key(t9_t *t, int key, uint32_t now_ms)
         return true;
     }
     if (t->mode == T9_PREDICT) {
-        if (key == 0) {
-            bool had = t->nseq > 0;
-            accept_pred(t);
-            if (used(t) + 1 > lim(t)) return had;
-            put(t, " ");
-            return true;
-        }
+        if (key == 0) return space(t);
         if (t->nseq >= T9_WORD_MAX || used(t) - strlen(t->cand) + t->nseq + 1 > lim(t)) return false;
         t->seq[t->nseq++] = (uint8_t)key;
         char buf[T9_WORD_MAX + 1];
@@ -285,6 +335,7 @@ bool t9_key(t9_t *t, int key, uint32_t now_ms)
             return true;
         }
         if (t->mode == T9_MULTITAP && t->mt_key >= 0) { close_letter(t); return true; }
+        if (t->mode == T9_DIGITS) return space(t);  /* digits: NEXT is a space, 0 a digit */
         return false;
     case T9_KACCEPT:
         if (t->mode == T9_PREDICT && t->nseq) { accept_pred(t); return true; }
@@ -312,6 +363,8 @@ bool t9_key(t9_t *t, int key, uint32_t now_ms)
         return true;
     case T9_KPHRASE:
         return phrase(t);
+    case T9_KSPACE:
+        return space(t);
     default:
         return false;
     }

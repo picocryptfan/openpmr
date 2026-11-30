@@ -2,7 +2,8 @@
  * t9: predictive text on a phone keypad (the panel's and the hand mic's), portable C11,
  * no allocation, no hardware deps.
  *
- * Keys 2-9 carry the phone letter groups, 0 is space, 1 punctuation. Three modes:
+ * Keys 2-9 carry the phone letter groups, 0 is space, 1 punctuation. T9_KSPACE is a space in
+ * every mode, digits included, where NEXT is one too (0 is a digit there). Three modes:
  * predictive (a key per letter, the word list ranks the matches; with no word of that
  * length, the start of the first longer one), multi-tap (for calls
  * and words not in the list; a word typed this way is learned) and digits. A target
@@ -28,7 +29,7 @@ typedef enum {
     T9_ALPHA_COUNT
 } t9_alpha_t;
 /* Keys: 0-9 are the digits; the glue maps the rest to keys of either keypad. */
-enum { T9_KNEXT = 10, T9_KACCEPT, T9_KDEL, T9_KMODE, T9_KPHRASE };
+enum { T9_KNEXT = 10, T9_KACCEPT, T9_KDEL, T9_KMODE, T9_KPHRASE, T9_KSPACE };
 
 typedef struct { char w[T9_WORD_MAX + 1]; uint8_t uses; } t9_learned_t;
 typedef struct { const char *call, *grid, *rst, *name; } t9_fields_t;
@@ -51,9 +52,16 @@ typedef struct {
     const t9_fields_t *fields;
 } t9_t;
 
-/* The word list, in rank order (t9_words.c), and the phrases. */
+/* The radio words, in rank order (t9_words.c), and the phrases. */
 extern const char t9_words[];
 extern const size_t t9_words_size;
+/* The English words, packed in frequency order, and where the radio words go among them in
+ * the merged modes (t9_english.c, built by tools/t9/gen_table.py). */
+typedef struct { uint16_t pos, off; } t9_merge_t;  /* before English word pos; off into t9_words */
+extern const uint8_t t9_en[];
+extern const unsigned t9_en_count;
+extern const t9_merge_t t9_merge[];
+extern const unsigned t9_merge_count;
 extern const t9_phrase_t t9_phrases[];
 extern const unsigned t9_phrase_count;
 
@@ -69,6 +77,7 @@ int t9_left(const t9_t *t);                          /* characters left under th
 /* Pure helpers. */
 bool t9_mt_expired(uint32_t at_ms, uint32_t now_ms, uint16_t timeout_ms);
 bool t9_allowed(t9_alpha_t alpha, char c);
+bool t9_radio_first(t9_alpha_t alpha);              /* CW, FT8, RTTY: radio words, then English */
 unsigned t9_limit(t9_alpha_t alpha);                 /* FT8 13, APRS 67, else T9_TEXT_MAX */
 int t9_key_of(char c);                               /* 0-9, -1 for none */
 bool t9_in_list(const char *w);
