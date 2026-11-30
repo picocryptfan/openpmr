@@ -157,10 +157,17 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   sends a command: it restarts the frequency-hopping pattern (dmr-trace; a GPS
   one-pulse-per-second input is a guess). TIM4 is the hop timer, its update rate the hop
   count per second (1-1000); TIM3 is the system tick.
-- **Encoder** (stock, job keys): A on PD4 (EXTI 4, both edges), B on PD5, no timer. At
-  each A edge the handler `0x0805ea84` compares the two: equal counts +1, different -1,
-  into a 16-bit count (likely). Which way is clockwise and counts per detent are not
-  found. Its push switch is PG9, sending MENU's code 10 (read 30 Nov 2026: `watch --set
+- **Encoder** (stock, job keys; read 30 Nov 2026, job encoder-2): A on PD4 (EXTI 4, both
+  edges), B on PD5, no timer. Each detent is one whole cycle of four states from the rest
+  state A=1 B=1, 60-150 ms a detent by hand. One way A falls first (11, 01, 00, 10, 11, as
+  AB), the other way B does; the brief calls A-first clockwise, and which way the owner
+  turned in the record is not written down. At each A edge the stock's handler
+  `0x0805ea84` compares the two: equal counts +1, different -1 (likely), so +2 a detent,
+  B-first up. Ours (`firmware/keys` `keys_quad_feed`) is a full-state decoder fed by a
+  1 kHz poll from SysTick: only single-bit steps move it, a two-bit jump is ignored, and
+  it gives one step on reaching rest after the whole cycle one way, so bounce cancels and
+  a turn back before rest gives nothing. The glue counts B-first up, as the stock does.
+  Its push switch is PG9, sending MENU's code 10 (read 30 Nov 2026: `watch --set
   keys`, a tap set bit 10 with PG9 low; a MENU hold set bit 10 with no PG9 change). Ours (job encoder): the same
   set-up, and at each A edge `firmware/keys` counts it; two edges per detent is a guess.
   The count stands in for the timer UHSDR reads its dial from. PD4 stays on the pin map's
