@@ -137,6 +137,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 .dec-rec dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
 .dec-hell { overflow-x: auto; } .dec-hell canvas { image-rendering: pixelated; height: 42px; background: #fff; }
 .dec-list { max-height: 32rem; overflow-y: auto; }
+.dec-stations { max-height: 20rem; overflow: auto; } .dec-stations table { border-collapse: collapse; font-size: .9rem; } .dec-stations td, .dec-stations th { text-align: left; padding: 0 var(--s2) 0 0; vertical-align: top; }
 @media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
 </style>
 </head>
@@ -364,6 +365,13 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </div>
   <p id="dec-why" role="status" aria-live="polite"></p>
   <div class="dec-list" id="dec-list"></div>
+  <h3>APRS stations heard</h3>
+  <div class="row">
+    <label>Your grid <input id="dec-grid" size="8" maxlength="8" placeholder="FN74" autocomplete="off" aria-describedby="dec-grid-why"></label>
+    <button id="dec-st-clear">Clear stations</button>
+  </div>
+  <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
+  <div class="dec-stations" id="dec-stations"></div>
 </section>
 <section id="settings" aria-label="Settings">
   <h2>Settings</h2>

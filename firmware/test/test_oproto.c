@@ -349,6 +349,57 @@ static void t_link(void)
     CHECK(!oproto_ka_expired(&k, 100000), "unkeyed expired");
 }
 
+/* a record bigger than the client's max payload is dropped and counted; the next one goes */
+static void t_too_big(void)
+{
+    struct oproto_link l;
+    struct oproto_msg m;
+    memset(&A, 0, sizeof A);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu, &H, &A);
+    static const uint8_t nm[] = "tiny";
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 64; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    client(&l, &m, 1, 0);
+    sent_frames();
+    CHECK(l.hello && l.client_max == 64 && l.too_big == 0, "64-byte client");
+
+    /* the decoders' queue as the glue serves it: a 200-byte frame, then a 20-byte one */
+    static uint8_t big[200], small[20];
+    for (int i = 0; i < 200; i++) big[i] = (uint8_t)(0x40 + i % 26);
+    for (int i = 0; i < 20; i++) small[i] = (uint8_t)(0x60 + i);
+    struct oproto_msg q[2];
+    memset(q, 0, sizeof q);
+    q[0].type = q[1].type = OP_PACKET;
+    q[0].u.packet.len = sizeof big; q[0].u.packet.frame = big;
+    q[1].u.packet.len = sizeof small; q[1].u.packet.frame = small;
+    int head = 0, served = 0;
+    for (int pass = 0; pass < 4 && head < 2; pass++) {   /* one record a pass; popped when sent or too big */
+        int r = oproto_link_offer(&l, &q[head], -1);
+        if (r != OPL_NOT_SENT) head++;
+        served++;
+    }
+    sent_frames();
+    CHECK(head == 2 && served == 2, "queue moved on: head %d after %d passes", head, served);
+    CHECK(l.too_big == 1, "drop count %u", (unsigned)l.too_big);
+    CHECK(S.n == 1 && S.type[0] == OP_PACKET && S.len[0] == 2u + sizeof small && memcmp(S.pay[0] + 2, small, sizeof small) == 0,
+          "the short one: %d frames", S.n);
+
+    /* send says not sent for the big one, and counts it again */
+    CHECK(!oproto_link_send(&l, &q[0], -1) && l.too_big == 2, "send of the big one");
+    sent_frames();
+    CHECK(S.n == 0, "nothing on the wire");
+    /* a message the encoder refuses is not a too-big one */
+    struct oproto_msg bad;
+    memset(&bad, 0, sizeof bad); bad.type = OP_HELLO; bad.u.hello.name_len = OPROTO_NAME_MAX + 1; bad.u.hello.name = big;
+    CHECK(oproto_link_offer(&l, &bad, -1) == OPL_NOT_SENT && l.too_big == 2, "refused: not sent, not counted");
+    /* a client that takes 1024 gets the big one */
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 1024; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    client(&l, &m, 2, 0);
+    sent_frames();
+    CHECK(oproto_link_offer(&l, &q[0], -1) == OPL_SENT, "1024-byte client");
+    sent_frames();
+    CHECK(S.n == 1 && S.len[0] == 2u + sizeof big, "big frame sent whole");
+}
+
 static void t_reduce(void)
 {
     uint8_t in[512], out[512];
@@ -469,6 +520,7 @@ int main(void)
     t_ft8();
     t_decoder();
     t_link();
+    t_too_big();
     t_reduce();
     t_vectors();
     printf("oproto: %d failed\n", fails);

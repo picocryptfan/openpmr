@@ -285,6 +285,7 @@ struct oproto_link {
     uint8_t kind, model, variant, access, hello, client_minor, push_seq;
     uint32_t caps;
     uint16_t client_max;
+    uint32_t too_big;                   /* messages dropped: bigger than this client's max payload */
     uint32_t now_ms;
     struct oproto_ka ka;
     uint8_t out[OPROTO_FRAME_MAX];
@@ -298,6 +299,10 @@ bool oproto_link_wants(const struct oproto_link *l, const uint8_t *p, size_t n, 
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms);
 /* Sends m: as the reply to seq, or as a push (seq < 0) with the link's own count. */
 bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq);
+/* As oproto_link_send, and tells a message too big for the client's max payload (counted in too_big)
+ * from one that failed otherwise: a queue drops the first and goes on to the next. */
+enum { OPL_NOT_SENT = 0, OPL_SENT = 1, OPL_TOO_BIG = 2 };
+int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq);
 void oproto_link_set_access(struct oproto_link *l, uint8_t access, uint8_t reason);
 /* The app's answer to a PTT on: keyed or not, with PTT_STATE back to the client. */
 void oproto_link_ptt_result(struct oproto_link *l, int seq, bool on, uint8_t reason, uint8_t txcheck, uint32_t now_ms);
