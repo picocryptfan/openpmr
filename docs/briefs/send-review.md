@@ -1,35 +1,33 @@
-# send-review: can FT8 and FT4 sending key TX wrongly, run on, or starve the protections
+# send-review: can a KISS frame or a fixed APRS send key TX past the rules
 
-Agent: pmr171-dev, Opus xhigh (a review of a path that keys TX with no hand on the radio, before an image with it is flashed). Call budget 32, hard: about 24 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 11:31 UTC by the coordinator. Read only, both repositories.
+Agent: pmr171-dev, Opus xhigh (a review of paths that key TX from a phone or laptop program with no hand on the radio). Call budget 32, hard: about 24 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 15:55 UTC by the coordinator. Read only, both repositories.
 
 ## Why
 
-`ft8-tx` (`docs/reports/ft8-tx.md`) lets a phone or laptop make the radio call CQ, answer and send on FT8 and FT4, and `decoders-glue` (`docs/reports/decoders-glue.md`) adds NavTex, DSC and Hell receive in the same main loop. The radio must never key past the rules in `docs/reports/tx-policy.md`, must stop sending when told or when nobody is there, and the SWR trip, TOT and PTT handler must still run every 10 ms.
+`docs/reports/aprs-review.md` found four things to fix in `aprs-tx`; `aprs-tx-fix` (`docs/reports/aprs-tx-fix.md`) fixed 1-4 and left 5, 7 and 9 open. `kiss-tnc` (`docs/reports/kiss-tnc.md`) then let any program that speaks KISS over USB or Bluetooth send a frame on the air through the same entry. The owner's rules: TX unlocked by default, but every key-up passes the TX check (`docs/reports/tx-policy.md`) and every protection holds in every TX range setting.
 
 ## Read
 
-- Both reports, and what the merges brought in: here `git diff bb520d6^1 bb520d6` (ft8-tx) and `git diff 18917ef^1 18917ef` (decoders-glue); in `uhsdr/` the same for `df5d8e93` and `489cf871`.
-- Whatever code those reach: `firmware/ft8/fx_run.[ch]`, `firmware/decrx/`, `firmware/oproto/`, the fork's FT8 and decoder glue, the TX entry and `pmr171_txpolicy_glue.c`, UHSDR's audio TX path the send uses. Open by function.
-- The ELFs from the coordinator's merge check in `build/uhsdr/` (`fw-i40h7-pmr171.elf`, `fw-i40h7-pmr171-rx.elf`), with `arm-none-eabi-nm` and `objdump`, to confirm what's linked. No builds of your own.
+- The three reports above, `docs/protocol.md` § links and § control.
+- Fork: `git diff 3ef643bc 8ce6ad63` (the fixes) and `git diff 8ce6ad63 4b9dbcbc` (kiss-tnc) in `uhsdr/`, and the code they reach. Main: `git diff 742e652 571e0e0` (kiss-tnc), and the fixes' commits `482034e` and `4c716bd`.
 
 ## Questions, each answered yes or no with the evidence
 
-1. **The TX check:** does every key-up the send path asks for go through the same entry and checks as CAT TX (hardware bound, TX lock, region, the TX range)? Can it key in any mode but USB with USB audio, or on a frequency the check refuses?
-2. **Stopping:** does sending stop on Stop, on the watchdog (1-30 min after the operator's last command), on a link drop, on a protection trip, at the TOT, and on a refused key-up, with no retry loop? Can the auto-sequence run on by itself (answer forever, re-call CQ without a command)?
-3. **Control:** do FT8_STATION and FT8_SEND need control and the accept prompt? With no callsign, does nothing send?
-4. **Timing and load:** can tone generation, the FT8 slices or the decoders' drain (up to 1024 samples a pass) delay the 10 ms SWR trip, TOT or PTT handler? Is anything fed or computed during TX that shouldn't be? Name the longest pass you can find.
-5. **Audio:** can the send path put out audio at the wrong level or past the slot (late start limits 1500 ms FT8, 750 ms FT4)? Does TX audio stop before the key-up is released?
-6. **Receive-only image:** with `-DPMR171_RX_ONLY`, are there no send symbols (`fx_tx_`) and is every send refused with code 14?
-7. **Memory:** do the decoders' ring (about 32 KiB) and the FT8 arena (0x30008000-0x30047FFF) overlap anything, DMA buffers included?
+1. **Fixes:** are findings 1-4 fixed as the fix report says? Do 5, 7 and 9 keep the severity given?
+2. **Key-up:** does every KISS data frame key only through the TX request and TX check, only with KISS TNC on (id 548, default off), only on FM, bound in time? Is it refused, or not linked, with `-DPMR171_RX_ONLY`? While another port's link holds control, or another send (FT8, a beacon) is keyed, is it refused?
+3. **Ending:** does a KISS send end at once on PTT off from any link, a trip, the TOT, a frequency or mode change, KISS TNC turned off, and the port dropping? Is the TX audio source put back every time?
+4. **The split:** can a CAT program's bytes become a KISS frame, or a KISS payload (holding `A5` or `C3 5A`) reach the A5 CAT or our decoder as a command, for example one that keys TX? Are frame length, escapes (`FESC`, `TFEND`, `TFESC`) and per-port buffers bounded, with overflow dropped and counted?
+5. **Channel access:** can KISS commands (TX delay, persistence, slot time, TX tail) make the radio key longer than the 4 s frame bound or hold the channel? Is the 500 ms cap on TX delay enforced everywhere it's read?
+6. **Air to KISS:** can frames from the air flood a port, overflow a buffer, reach a port that never sent KISS, or make the radio transmit?
 
 ## Report
 
-`docs/reports/send-review.md`, at most 50 lines. Each finding has a severity: blocks a flash of an image with it, fix before release, or note, and its evidence (file and line, or an address in the ELF). End with a one-line verdict.
+`docs/reports/send-review.md`, at most 50 lines. Each finding has a severity: blocks a flash of an image with it, fix before release, or note, with its evidence (file and line). End with a one-line verdict.
 
 ## Leave alone
 
-No code changes, no device calls, no builds. `send-web` works in `web/` meanwhile.
+No code changes, no device calls, no builds.
 
 ## Done when
 
-The report is pushed on branch `send-review` (worktree `~/Work/pmr171-wt/send-review` from local `master` `31afca7` or later; the fork, read only, at its `uhsdr/`). Hand back at most 8 lines.
+The report is pushed on branch `send-review` (worktree `~/Work/pmr171-wt/send-review` from `kiss-tnc` at `571e0e0`, fork detached at `4b9dbcbc` in its `uhsdr/`). Hand back at most 8 lines.
