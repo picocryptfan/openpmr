@@ -9,7 +9,7 @@ The first device run of our receive image (`docs/reports/rx-power-run.md`, findi
 ## Read only
 
 - `docs/reports/rx-power-run.md`; `git show origin/rx-screen:docs/reports/rx-screen.md`; `git show origin/rx-screen:docs/hardware-reference.md` (search `**Power** (stock)`, the expander table rows for exp 0 and exp 2, and the start-up paragraph near "power-on step"); `docs/reports/expander-bus.md`.
-- Ours, for item 3: in `uhsdr/`, `git show origin/rx-screen:mchf-eclipse/drivers/<file>` for `uhsdr_board.c` (`Board_Powerdown`, `Board_InitMinimal`), `pmr171/pmr171_expander_glue.c` and `pmr171/pmr171_power_glue.h`.
+- Ours, for item 3: in `uhsdr/`, `git show origin/rx-screen:mchf-eclipse/<file>` for `hardware/uhsdr_board.c` (`Board_Powerdown`, `Board_InitMinimal`), `drivers/pmr171/pmr171_expander_glue.c` and `drivers/pmr171/pmr171_power_glue.h`.
 - Stock image: `~/Work/pmr171-re/swd/dump-*/flash_2M.bin` from offset `0x20000`, linked at `0x08020000`, with `tools/stock-ana.sh` (STOCK_ANA_DIR=~/Work/pmr171-ana-power; the folder is yours alone).
 
 ## What to find
