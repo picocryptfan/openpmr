@@ -12,6 +12,9 @@ STANDIN_MEM      JSON {"words": {"0x...": int or [int, ...]}, "bytes": {...}};
                  a list gives one value per read, the last one repeating
 STANDIN_FLASH    a 2 MiB file standing in for the flash
 STANDIN_BAD_WRITE  set to 1 to corrupt the first byte of each flash write
+STANDIN_WROTE    zero, short or none: a flash write leaves the flash as it was (zero, none)
+                 or writes it whole (short), and prints "wrote 0 bytes", half the count,
+                 or no "wrote" line (the bank 2 writes before DUAL_BANK)
 STANDIN_FAIL_AT  a command prefix: the first command starting with it fails
 STANDIN_STEP_FAULT  set to 1: a step locks up (pc 0xeffffffe)
 STANDIN_MEM "poll": {"store": [int, ...], "copies": [hex, ...], "fail_after": int} for
@@ -256,13 +259,19 @@ def main():
             if off < 0 or last > 15 or any(s in NEVER for s in range(first, last + 1)):
                 say("Error: stand-in: sectors %d-%d include one never to be erased" % (first, last))
                 return 1
+            wrote = os.environ.get("STANDIN_WROTE")
+            if wrote in ("zero", "none"):
+                if wrote == "zero":
+                    say("wrote 0 bytes from file %s in 0.001s (0.000 KiB/s)" % m.group(1))
+                continue
             flash[first * SECTOR:(last + 1) * SECTOR] = b"\xff" * ((last - first + 1) * SECTOR)
             if os.environ.get("STANDIN_BAD_WRITE") == "1":
                 data = bytes([data[0] ^ 0xFF]) + data[1:]
             flash[off:off + len(data)] = data
             save()
             say("auto erase enabled")   # the real openocd: just before each "wrote" line
-            say("wrote %d bytes from file %s" % (len(data), m.group(1)))
+            n = len(data) // 2 if wrote == "short" else len(data)
+            say("wrote %d bytes from file %s in 1.000s (1.000 KiB/s)" % (n, m.group(1)))
         elif parts[0] == "verify_image":
             m = re.match(r"verify_image \{(.+)\} (0x[0-9a-f]+) bin$", c)
             data = open(m.group(1), "rb").read()
