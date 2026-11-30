@@ -151,6 +151,13 @@ static void test_band_map(void)
     }
     CHECK(eepromcal_uhsdr_id(114) == 0 && eepromcal_uhsdr_id(132) == 0);
     CHECK(eepromcal_uhsdr_id(0) == 0 && eepromcal_uhsdr_id(589) == 0 && eepromcal_uhsdr_id(75) == 75);
+    /* the stock reused upstream ids 34, 39, 44, 68 and 69 for HAM_AERA, TOT-TIMER,
+     * FAN-EN-TEMP, KEY-LED and BACKLIGHT (settings-trace): ours keeps UHSDR's meanings,
+     * so the import takes none of them */
+    for (size_t i = 0; i < EEPROMCAL_COUNT; i++) {
+        uint16_t sid = eepromcal_table[i].stock_id;
+        CHECK(sid != 34 && sid != 39 && sid != 44 && sid != 68 && sid != 69);
+    }
     unsigned seen[600] = { 0 }, power = 0;
     for (unsigned i = 0; i < EEPROMCAL_COUNT; i++) {
         uint16_t id = eepromcal_uhsdr_id(eepromcal_table[i].stock_id);
