@@ -125,6 +125,18 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #ft8-table td.utc, #ft8-table td.num { white-space: nowrap; font-family: var(--mono); }
 #ft8-table td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; }
 #ft8-table tr.cq td.msg { font-weight: 700; }
+#ft8-table .ans { display: none; } #ft8-table.can-send .ans { display: table-cell; }
+#ft8-send input#ft8-text { flex: 1 1 14rem; font-family: var(--mono); }
+#ft8-send input { text-transform: uppercase; }
+#ft8-stop { width: 100%; min-height: 64px; font-size: 1.15rem; font-weight: 650; position: sticky; bottom: var(--s2); z-index: 1; margin: var(--s3) 0; }
+#ft8-stop.on { background: var(--tx); color: var(--tx-ink); border-color: var(--tx); }
+.dec-rec { border-top: 1px solid var(--line); padding: var(--s2) 0; }
+.dec-rec h3 { font-size: 1rem; margin: 0 0 var(--s1); }
+.dec-rec pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); margin: 0; }
+.dec-rec dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: var(--s1) 0 0; }
+.dec-rec dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.dec-hell { overflow-x: auto; } .dec-hell canvas { image-rendering: pixelated; height: 42px; background: #fff; }
+.dec-list { max-height: 32rem; overflow-y: auto; }
 @media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
 </style>
 </head>
@@ -310,8 +322,38 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="ft8-why" role="status" aria-live="polite"></p>
   <p id="ft8-state"></p>
   <div class="ft8-list">
-    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th></tr></thead></table>
+    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th><th class="ans"></th></tr></thead></table>
   </div>
+  <div id="ft8-send" hidden>
+    <h3>Send</h3>
+    <div class="row">
+      <label>Callsign <input id="ft8-call" size="11" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <label>Grid <input id="ft8-grid" size="4" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <button id="ft8-station-set" disabled>Save station</button>
+    </div>
+    <p id="ft8-station"></p>
+    <div class="row">
+      <label>Slots <select id="ft8-parity"><option value="0">Even, from :00</option><option value="1">Odd</option></select></label>
+      <label>Audio offset <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5"> Hz</label>
+    </div>
+    <div class="row">
+      <button id="ft8-cq" class="main" disabled>Call CQ</button>
+      <input id="ft8-text" maxlength="35" placeholder="One message, as X1DEMO X2TEST RR73" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="One message">
+      <button id="ft8-once" disabled>Send once</button>
+    </div>
+    <p>Answer a CQ or a call with the button on its row. Standard and nonstandard messages only: free text can't be sent.</p>
+    <p id="ft8-tx" role="status" aria-live="polite"></p>
+    <button id="ft8-stop" disabled>Stop sending</button>
+  </div>
+</section>
+<section id="dec" aria-label="NavTex, DSC and Hell" hidden>
+  <h2>NavTex, DSC and Hell</h2>
+  <div class="row">
+    <label>Decoder <select id="dec-mode" disabled><option value="0">Off</option><option value="1">NavTex</option><option value="2">DSC HF</option><option value="3">DSC VHF</option><option value="4">Hell</option></select></label>
+    <button id="dec-clear">Clear list</button>
+  </div>
+  <p id="dec-why" role="status" aria-live="polite"></p>
+  <div class="dec-list" id="dec-list"></div>
 </section>
 <section id="settings" aria-label="Settings">
   <h2>Settings</h2>
@@ -345,9 +387,11 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="settings.js"></script>
 <script src="cw.js"></script>
 <script src="ft8.js"></script>
+<script src="decoders.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
 <script src="ft8-ui.js"></script>
+<script src="decoders-ui.js"></script>
 </body>
 </html>

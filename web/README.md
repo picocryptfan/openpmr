@@ -26,7 +26,13 @@ The Koch trainer needs no radio. Pick a lesson, press **Play lesson**, type what
 
 ## FT8 and FT4
 
-The FT8 panel shows when the radio decodes FT8 and FT4 (protocol 1.2, the FT8 cap). Pick FT8 or FT4 to start the radio's decoder, and set its slot clock from this device's clock, which should be right to within a second. Each slot's decodes (UTC, SNR, DT, audio offset, message) show at the end of the slot, newest at the top; CQ calls are in bold. It only receives for now: replying and calling CQ come later. The demo radio makes up a few decodes each slot, with callsigns like X1DEMO that no country issues.
+The FT8 panel shows when the radio decodes FT8 and FT4 (protocol 1.2, the FT8 cap). Pick FT8 or FT4 to start the radio's decoder, and set its slot clock from this device's clock, which should be right to within a second. Each slot's decodes (UTC, SNR, DT, audio offset, message) show at the end of the slot, newest at the top; CQ calls are in bold. The demo radio makes up a few decodes each slot, with callsigns like X1DEMO that no country issues.
+
+With FT8 sending on the radio (cap bit 14) a send panel shows under the list. Save the station (callsign and grid; the radio reads it back), pick even or odd slots and the audio offset, then Call CQ, Answer on a CQ or call row, or Send once (standard and nonstandard messages only; free text can't be sent). Each send is one tap and the page never sends on its own. A line shows the run, the step, the watchdog's time left and why the last one stopped; the large Stop sending button stays in reach while the panel scrolls. A refusal shows the radio's reason, as "receive-only image" from firmware with no TX. The demo radio walks a made-up QSO with X7DEMO.
+
+## NavTex, DSC and Hell
+
+When the radio has the DECODER setting (config id 540), this view picks the decoder (off, NavTex, DSC HF, DSC VHF, Hell; it needs control) and lists what comes in, newest first: NavTex messages with their header and the characters lost, DSC calls by field (format, category, from, to, position, time), Hell as a strip of its columns. The demo radio sends a made-up record every 20 seconds once a decoder is on.
 
 ## Keys
 | key | does |
@@ -51,5 +57,5 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - Every key-up still passes the radio's own TX check. The page can't remove any of it.
 
 ## Tests
-- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` and FT8's payloads from `firmware/oproto`, a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
+- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` FT8's payloads from `firmware/oproto`, sending and the decoders (`send.test.js`), a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
 - `timeout 120 node tools/web-smoke.js OUTDIR`: opens the page in headless Chromium, runs the demo through it and saves screenshots in OUTDIR (`build/web-smoke` when none is given).

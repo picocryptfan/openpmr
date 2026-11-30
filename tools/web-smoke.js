@@ -72,7 +72,7 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await js("document.getElementById('set-read').click()");
   for (let i = 0; i < 25 && (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) < 27; i++) await wait(200);
-  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 27, await text('#set-why'));
+  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 28, await text('#set-why'));
   await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await wait(300);
   check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
   await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await wait(300);
