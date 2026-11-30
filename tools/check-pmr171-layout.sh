@@ -60,6 +60,19 @@ isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
 
 # 3. config store and guard window in sectors 10-13 (or, with --no-flash-writes, no writer)
+# the mode arena (0x30008000-0x30047fff: SRAM1 from 32k, SRAM2, SRAM3) holds pmr171_fx_arena alone
+AR_LO=$((0x30008000)) AR_HI=$((0x30048000)) ar=""
+while read -r a _ s; do
+  [ ${#a} -eq 8 ] || continue
+  v=$((0x$a)); [ $v -ge $AR_LO ] && [ $v -lt $AR_HI ] || continue
+  case $s in pmr171_fx_arena|_sfxarena|_efxarena) ;; *) ar="$ar$s " ;; esac
+done < <($NM "$elf")
+[ -z "$ar" ] || bad "statics in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
+while read -r _ sn sz vma _; do
+  [ "$sn" = .fxarena ] && continue
+  lo=$((0x$vma)) hi=$((0x$vma + 0x$sz)); [ $((0x$sz)) -gt 0 ] && [ $lo -lt $AR_HI ] && [ $hi -gt $AR_LO ] && ar="$ar$sn "
+done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
+[ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
 if [ $noflash -eq 1 ]; then
   w=$($NM "$elf" | awk '$3 ~ /^(pmr171_flash_layout|Flash_Erase|Flash_Program|HAL_FLASH_Program|HAL_FLASHEx_Erase)$/ { print $3 }' | sort -u | tr '\n' ' ')
   [ -z "$w" ] || bad "flash writer in an image built without one: $w"
