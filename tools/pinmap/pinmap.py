@@ -595,11 +595,12 @@ class Image:
         self.events.append(ev)
 
     def on_idr(self, ins, f, ad, reg):
-        """A direct IDR read: its pin from the next use of the loaded register (UBFX,
+        """A direct IDR read: its pins from the uses of the loaded register (UBFX,
         TST/AND with a constant, or LSLS to the sign bit), looked for in the next 12
         instructions on the fall-through path, up to an unconditional branch or a write
-        to the register; a read whose pin it cannot tell is not recorded."""
-        a, pin = ins.address + ins.size, None
+        to the register. Every use counts, so one read of two pins (two UBFX) gives both;
+        a read whose pin it cannot tell is not recorded."""
+        a, pin = ins.address + ins.size, 0
         for _ in range(12):
             i = self.ins.get(a)
             if i is None or i.id in (I.BX, I.BL, I.BLX, I.POP) or \
@@ -610,15 +611,16 @@ class Image:
             imms = [o.imm & M for o in ops if o.type == A.ARM_OP_IMM]
             if reg in regs[1:] or (i.id == I.TST and regs[:1] == [reg]):
                 if i.id == I.UBFX and len(imms) == 2:
-                    pin = ((1 << imms[1]) - 1) << imms[0]
+                    pin |= ((1 << imms[1]) - 1) << imms[0]
                 elif i.id in (I.TST, I.AND) and imms:
-                    pin = imms[0]
+                    pin |= imms[0]
                 elif i.id == I.LSL and imms:
-                    pin = 1 << (31 - imms[0])
+                    pin |= 1 << (31 - imms[0])
                 elif i.id == I.LSL and len(ops) == 2 and ops[1].shift.type == A.ARM_SFT_LSL:
-                    pin = 1 << (31 - ops[1].shift.value)
-                break
-            if regs[:1] == [reg]:
+                    pin |= 1 << (31 - ops[1].shift.value)
+                else:
+                    break
+            if regs[:1] == [reg] and i.id != I.TST:
                 break
             a += i.size
         if pin and pin < 1 << 16:
