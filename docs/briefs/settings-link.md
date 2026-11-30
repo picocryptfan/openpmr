@@ -1,6 +1,6 @@
 # settings-link: every menu setting and every key from the link, on the radio, and CAT 0x54's region
 
-Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for the menu read and the setting path, 6 for the pushes, 6 for the keys, 4 for 0x54 and the filter-model default, the last 27 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:00 UTC by the coordinator. Owner's word (29 Nov 2026): "i want to be able to completely control the radio and settings 100% from either a phone or laptop's extension application". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 51-54.
+Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for the menu read and the setting path, 6 for the pushes, 6 for the keys, 4 for 0x54 and the filter-model default, the last 27 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:00 UTC by the coordinator, updated 30 Nov 2026 06:20 UTC (item 6, the bases). Owner's word (29 Nov 2026): "i want to be able to completely control the radio and settings 100% from either a phone or laptop's extension application". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 51-54.
 
 ## Why
 
@@ -14,17 +14,18 @@ Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for the menu read a
 
 ## What to change
 
-Worktree `~/Work/pmr171-wt/settings-link`, branch `settings-link` here, the fork at its `uhsdr/` on branch `settings-link` from `origin/pmr171` (the coordinator makes both and sets the commit identity). Fork changes under `PMR171_BOARD`.
+Worktree `~/Work/pmr171-wt/settings-link`, branch `settings-link` here from local `master` (`3331ba8` or later: rx-boot, js8-host and bt-fw merged), the fork at its `uhsdr/` on branch `settings-link` from local `pmr171` (`453eb17f` or later) (the coordinator makes both and sets the commit identity). Fork changes under `PMR171_BOARD`.
 
 1. The menu read walks UHSDR's menu tree, ours included, so every item the radio's menu shows is listed; a setting read gives the value text the menu shows; a change goes through the menu's own handler (its steps, checks and side effects), saved as the menu saves; items that are TX-related need control and stay behind the TX check. Host tests for any pure part (the walk's encoding, the step rules).
 2. Pushes: a change made on the radio, by a key or the menu, is sent to clients that asked, without blocking the main loop.
 3. Keys: the key message presses, holds and releases keys through the same path as the panel's own keys, only with control, and a dropped link releases a held key at once.
 4. CAT 0x54 sets the region setting the menu has (the owner's yes), so PC software can change it; with region lock off (the default) it changes nothing TX can do, and the filter and PA bound stays whatever the region. The receive filter model's default comes from the model table, 6 for the PMR-171 (the owner's word), so a fresh unit switches its receive filters with no menu visit.
-5. `docs/stock-firmware.md` 0x54's line and `docs/hardware-reference.md` § RX Filter Model each get one line.
+5. Bluetooth (`docs/reports/bt-fw.md` § Next): the module family (`Pmr171Bt_Family()`) as a read-only setting, and bt-fw's three settings (ids 492-494) in the menu walk like any other. If calls remain: our protocol over USART1 too, so the glue's `feed_oproto` decodes `C3` frames as USB's do, with the same accept prompt and control rules.
+6. `docs/stock-firmware.md` 0x54's line and `docs/hardware-reference.md` § RX Filter Model each get one line.
 
 ## Leave alone
 
-No device, no `openocd`, no flashing. `firmware/txpolicy`'s bound and the TX check; the protocol's layouts (as `settings-proto` left them). The config store code, sectors 0, 14 and 15 and the serial EEPROM. Commit nothing from `vendor/` or `swd/`, no stock disassembly or byte dumps, no values from this unit.
+No device, no `openocd`, no flashing. The receive-only image (`-DPMR171_RX_ONLY`) keeps refusing every TX request, keys from the link included. `firmware/txpolicy`'s bound and the TX check; the protocol's layouts (as `settings-proto` left them). The config store code, sectors 0, 14 and 15 and the serial EEPROM. Commit nothing from `vendor/` or `swd/`, no stock disassembly or byte dumps, no values from this unit.
 
 ## Checks
 
