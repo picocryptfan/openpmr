@@ -16,7 +16,9 @@ Briefs `docs/briefs/gps.md`, then `docs/briefs/gps-2.md` for the fork side. Bran
 - `$PCAS03` once at 1 s, not five times as the stock (the brief says once); a module that misses it keeps its own sentence set, and GGA alone still gives fix, grid and time.
 
 ## Checks
-- Pending: see the last commit of this file.
+- Here aa36e86 (code; report commits after it): `make -C firmware check test` FAIL 0, no make error (first run cut off by its 280 s timeout while a build ran, rerun alone); `make -C firmware hamlib` rc 0; pytest 33 passed; `node --test web/test/` 48 pass, 0 fail (44 + 4 GPS).
+- Fork 6a7874bf: `firmware-pmr171` rc 0, warnings 45 (baseline 37); `firmware-pmr171-rx` rc 0, warnings 44. Layout, EEPROM, saicheck and pin checks pass in both (49 pins, PA3 and PH13 on the allow-list). The 8 extra warnings are not yet named: the build log was not found in the calls left; whether they are this job's or the base's is open.
+- Fork 090b4841 failed to build: `<stdbool.h>` through `gps.h` made `bool` `_Bool` in `ui_menu.c`, where UHSDR's `bool` is `int` (`hardware/uhsdr_types.h:39`); 6a7874bf keeps `gps.h` out of the glue header.
 
 ## Device run would confirm
 1. A `$G`/`$B` line on PA3 after `$PCAS03` on PH13, and that the module takes the 18-field form. 2. GPS FIX against a known place; the FT8 grid follows it. 3. Whether the RTC runs (`ts.rtc_present`) and the clock is set within 2 s. 4. The web panel's fields on a real fix.
@@ -25,5 +27,6 @@ Briefs `docs/briefs/gps.md`, then `docs/briefs/gps-2.md` for the fork side. Bran
 - `web/README.md` does not list `gps.js` and `gps-ui.js`; `docs/coverage.md` row for GPS, if any.
 
 ## Next
+- Name the 8 warnings over the baseline: build `firmware-pmr171` on fork `ab611ebb` and on `6a7874bf`, diff the warning lines; fix this job's.
 - Feed the GPS UTC into the FT8 clock (`Pmr171Ft8_State`'s clock source) when the link gives none, and show `Pmr171Gps_UtcMs()` where the RTC line is when there is no RTC.
 - Later: the compass on the soft I2C, the PB5 pulse, the hop sync.
