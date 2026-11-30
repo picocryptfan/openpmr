@@ -99,6 +99,11 @@ SPECS = [
                                  "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"},
                                            {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}),
     ("ft8_list_empty", T.FT8_LIST, 0, {"slot": 0, "mode": 2, "flags": 0, "lines": []}),
+    ("decode_navtex_text", T.DECODE, 0, {"decoder": 1, "kind": 0, "raw": b"GALE WARNING*\n"}),
+    ("decode_navtex_start", T.DECODE, 0, {"decoder": 1, "kind": 1, "raw": bytes((ord("K"), ord("A"), 42))}),
+    ("decode_navtex_end", T.DECODE, 0, {"decoder": 1, "kind": 2, "raw": struct.pack("<BHH", 1, 312, 2)}),
+    ("decode_dsc_call", T.DECODE, 0, {"decoder": 2, "kind": 3, "raw": bytes.fromhex("18444953545245535320323332303030313233302046495245707000007f646d000000000000000000000032333230303031323330303531323334353637383132333400")}),
+    ("decode_hell", T.DECODE, 0, {"decoder": 3, "kind": 4, "raw": struct.pack("<I", 70000) + bytes(range(0, 28 * 9, 9))}),
 ]
 
 _PING = encode(T.PING, 3, {"token": 1})
@@ -136,6 +141,12 @@ BAD_PAYLOAD = [
     ("ft8_list_line", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 4) + b"abc"),
     ("ft8_list_text_max", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 36) + b"x" * 36),
     ("ft8_list_past_lines", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 0) + b"\x00"),
+    ("decode_short", "bad_length", T.DECODE, b"\x01"),
+    ("decode_decoder", "bad_value", T.DECODE, b"\x04\x00abc"),
+    ("decode_kind", "bad_value", T.DECODE, b"\x03\x00abc"),
+    ("decode_start_short", "bad_length", T.DECODE, b"\x01\x01KA"),
+    ("decode_dsc_info", "bad_length", T.DECODE, b"\x02\x03" + bytes.fromhex("18444953545245535320323332303030313233302046495245707000007f646d000000000000000000000032333230303031323330303531323334353637383132333400")[:-1] + b"\x01"),
+    ("decode_hell_part", "bad_length", T.DECODE, b"\x03\x04" + bytes(4 + 13)),
 ]
 
 

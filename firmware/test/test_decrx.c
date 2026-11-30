@@ -1,0 +1,134 @@
+/* decrx: the ring, the half-band stages, the records, and Feld Hell end to end at 24 kHz */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "decrx.h"
+#include "oproto.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static struct decrx_ring R;
+static struct decrx D;
+static char scr[512];
+static size_t nscr;
+static void text(void *u, char c) { (void)u; if (nscr < sizeof scr - 1) scr[nscr++] = c; }
+
+static void test_ring(void)
+{
+    static float x[3000], y[8192];
+    for (int i = 0; i < 3000; i++) x[i] = (float)i;
+    decrx_ring_init(&R);
+    CHECK(decrx_ring_push(&R, x, 3000) && decrx_ring_push(&R, x, 3000), "two blocks fit");
+    CHECK(!decrx_ring_push(&R, x, 3000) && R.overruns == 1, "the third is dropped whole: %u", (unsigned)R.overruns);
+    CHECK(decrx_ring_pop(&R, y, 4000) == 4000 && y[2999] == 2999.0f && y[3000] == 0.0f && y[3999] == 999.0f, "pop in order");
+    CHECK(decrx_ring_push(&R, x, 3000), "room again after a pop, across the wrap");
+    CHECK(decrx_ring_pop(&R, y, 8192) == 5000 && y[1999] == 2999.0f && y[2000] == 0.0f && y[4999] == 2999.0f, "the rest");
+    CHECK(decrx_ring_pop(&R, y, 10) == 0, "empty");
+}
+
+static float tone_out(float hz, float fs, int stages)
+{
+    static float x[4800], a[2400], b[1200];
+    struct decrx_half h[2] = { 0 };
+    for (int i = 0; i < 4800; i++) x[i] = hz > 0.0f ? sinf(6.2831853f * hz * (float)i / fs) : 1.0f;
+    size_t n = decrx_half_run(&h[0], x, 4800, a);
+    const float *y = a;
+    if (stages == 2) { n = decrx_half_run(&h[1], a, n, b); y = b; }
+    double ms = 0.0, mean = 0.0;   /* the amplitude from the RMS over the second half: whole cycles of each tone here */
+    for (size_t i = n / 2; i < n; i++) { ms += (double)y[i] * y[i]; mean += y[i]; }
+    return hz > 0.0f ? (float)sqrt(2.0 * ms / (double)(n - n / 2)) : (float)(mean / (double)(n - n / 2));
+}
+
+static void test_half(void)
+{
+    float g = tone_out(0.0f, 24000.0f, 1);
+    CHECK(fabsf(g - 1.0f) < 1e-3f, "DC gain %f", g);
+    g = tone_out(1000.0f, 24000.0f, 1);
+    CHECK(fabsf(g - 1.0f) < 0.01f, "1 kHz at 24 kHz passes: %f", g);
+    g = tone_out(2000.0f, 48000.0f, 2);
+    CHECK(fabsf(g - 1.0f) < 0.01f, "2 kHz at 48 kHz passes two stages: %f", g);
+    g = tone_out(10500.0f, 24000.0f, 1);
+    CHECK(g < 0.01f, "10.5 kHz (folds to 1.5 kHz) under -40 dB: %f", g);
+    CHECK(decrx_rate_ok(DECRX_NAVTEX, 12000) == 1 && decrx_rate_ok(DECRX_HELL, 24000) == 2 && decrx_rate_ok(DECRX_DSC_HF, 48000) == 3
+          && decrx_rate_ok(DECRX_DSC_VHF, 48000) == 1 && !decrx_rate_ok(DECRX_DSC_VHF, 12000) && !decrx_rate_ok(DECRX_NAVTEX, 16000)
+          && !decrx_rate_ok(DECRX_OFF, 12000) && !decrx_rate_ok(5, 12000), "rates");
+}
+
+static void test_records(void)
+{
+    CHECK(decrx_open(&D, DECRX_NAVTEX, 12000, text, NULL), "open NavTex");
+    nscr = 0;
+    struct navtex_msg m = { .station = 'K', .subject = 'A', .number = 42 };
+    decrx_navtex_ev(&D, NAVTEX_MSG_START, 0, &m);
+    for (const char *s = "GALE*\n"; *s; s++) decrx_navtex_ev(&D, NAVTEX_CHAR, *s, NULL);
+    for (int i = 0; i < 70; i++) decrx_navtex_ev(&D, NAVTEX_CHAR, 'x', NULL);
+    m.complete = true; m.chars = 76; m.errors = 1;
+    decrx_navtex_ev(&D, NAVTEX_MSG_END, 0, &m);
+    const struct decrx_rec *r;
+    static const uint8_t lens[5] = { 3, 6, DECRX_TEXT_MAX, 6, 5 };
+    for (int i = 0; i < 5; i++) {
+        r = decrx_peek(&D);
+        CHECK(r && r->len == lens[i] && r->decoder == DECRX_DEC_NAVTEX, "NavTex record %d: %u", i, r ? r->len : 0u);
+        if (r) CHECK(oproto_decode_check(r->decoder, r->kind, r->b, r->len) == OPE_OK, "record %d checks", i);
+        if (i == 0 && r) CHECK(r->kind == DECRX_K_MSG_START && r->b[0] == 'K' && r->b[2] == 42, "start");
+        if (i == 1 && r) CHECK(r->kind == DECRX_K_TEXT && !memcmp(r->b, "GALE*\n", 6), "text");
+        if (i == 4 && r) CHECK(r->kind == DECRX_K_MSG_END && r->b[0] == 1 && r->b[1] == 76 && r->b[3] == 1, "end");
+        decrx_pop(&D);
+    }
+    CHECK(!decrx_peek(&D) && nscr == 76 && !memcmp(scr, "GALE*\n", 6), "screen: %u", (unsigned)nscr);
+    for (int i = 0; i < 12; i++) decrx_navtex_ev(&D, NAVTEX_MSG_END, 0, &m);
+    CHECK(D.qlost == 4, "a full queue drops and counts: %u", (unsigned)D.qlost);
+    while (decrx_peek(&D)) decrx_pop(&D);
+
+    CHECK(decrx_open(&D, DECRX_DSC_HF, 24000, text, NULL), "open DSC HF");
+    nscr = 0;
+    struct dsc_call c = { .fmt = DSC_DISTRESS, .category = DSC_CAT_DISTRESS, .eos = DSC_EOS, .nature = 100, .subseq = 109,
+                          .from = "2320001230", .pos = "0512345678", .utc = "1234", .info = { 1, 2 }, .ninfo = 2 };
+    decrx_dsc_call(&D, &c);
+    r = decrx_peek(&D);
+    CHECK(r && r->kind == DECRX_K_DSC_CALL && r->len == 1u + r->b[0] + DECRX_DSC_FIELDS + 2u
+          && oproto_decode_check(r->decoder, r->kind, r->b, r->len) == OPE_OK, "DSC call record");
+    if (r) CHECK(!memcmp(r->b + 1 + r->b[0] + 18, "2320001230", 10) && r->b[1 + r->b[0]] == DSC_DISTRESS, "DSC fields");
+    CHECK(r && nscr == r->b[0] + 2u && scr[0] == '\n', "DSC line on the screen");
+}
+
+static void test_hell_e2e(void)
+{
+    static float a[24000 * 3];
+    struct hell_tx tx;
+    hell_tx_init(&tx, 24000.0f, 1000.0f, 1.0f, 1.0f);
+    hell_tx_start(&tx, "HI HI");
+    const size_t n = hell_tx_render(&tx, a, sizeof a / sizeof a[0]);
+    CHECK(decrx_open(&D, DECRX_HELL, 24000, NULL, NULL), "open Hell at 24 kHz");
+    decrx_ring_init(&R);
+    float blk[256];
+    uint32_t got, cols = 0, next = 0, recs = 0, lit = 0;
+    for (size_t i = 0; i < n; i += 192) {
+        const uint32_t k = (uint32_t)(n - i < 192 ? n - i : 192);
+        decrx_ring_push(&R, a + i, k);
+        while ((got = decrx_ring_pop(&R, blk, 256)) > 0) decrx_feed(&D, blk, got);
+    }
+    decrx_flush(&D);
+    const struct decrx_rec *r;
+    while ((r = decrx_peek(&D)) != NULL) {
+        const uint32_t first = r->b[0] | (uint32_t)r->b[1] << 8 | (uint32_t)r->b[2] << 16 | (uint32_t)r->b[3] << 24;
+        CHECK(oproto_decode_check(r->decoder, r->kind, r->b, r->len) == OPE_OK && (recs == 0 || first == next), "Hell record %u", recs);
+        const uint32_t k = (r->len - 4u) / HELL_ROWS;
+        for (uint32_t i = 4; i < r->len; i++) lit += r->b[i] > 128;
+        next = first + k; cols += k; recs++;
+        decrx_pop(&D);
+    }
+    CHECK(cols >= 5u * 7u && lit > 40u, "HI HI's columns: %u columns, %u lit, %u records", cols, lit, recs);
+    printf("hell: %u columns, %u lit pixels, %u records\n", cols, lit, recs);
+}
+
+int main(void)
+{
+    test_ring();
+    test_half();
+    test_records();
+    test_hell_e2e();
+    printf("test_decrx: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
+    return fails ? 1 : 0;
+}

@@ -15,7 +15,7 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const ok = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(ok.length, 56);
+  assert.equal(ok.length, 61);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -39,7 +39,7 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const bad = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(bad.length, 25);
+  assert.equal(bad.length, 31);
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);
