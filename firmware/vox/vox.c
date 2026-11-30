@@ -23,6 +23,11 @@ uint8_t vox_level(const struct vox *v)
     return v->count ? (uint8_t)(v->sum / v->count) : 0u;
 }
 
+uint8_t vox_locked(const struct vox *v)
+{
+    return v->locked;
+}
+
 static void put(struct vox *v, uint8_t level)
 {
     if (level > 100u) level = 100u;
@@ -60,7 +65,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
             v->keyed = 0; v->locked = 0; v->hang = 0;
             return in->tx_on || in->pending ? VOX_UNKEY : VOX_NONE;
         }
-        if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, don't retry */
+        if (!in->tx_on && !in->pending) {  /* refused, tripped, timed out: drop, lock until VOX off */
             v->keyed = 0; v->locked = 1; v->hang = 0;
             return VOX_NONE;
         }
@@ -73,7 +78,7 @@ enum vox_act vox_tick(struct vox *v, const struct vox_in *in, unsigned packets, 
         return VOX_NONE;
     }
     if (v->locked) {
-        if (!over) v->locked = 0;
+        if (!in->enable) v->locked = 0;    /* only the operator's off clears it */
         return VOX_NONE;
     }
     if (over && !in->tx_on && !in->pending) {  /* never takes over another path's TX */
