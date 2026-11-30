@@ -1,6 +1,6 @@
 # aprs-review: can an APRS beacon or a link-sent packet key TX past the rules
 
-Agent: pmr171-dev, Opus xhigh (a review of a path that keys TX with no hand on the radio, before an image with it is flashed). Call budget 28, hard: about 20 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 14:30 UTC by the coordinator. Read only, both repositories.
+Agent: pmr171-dev, Opus xhigh (a review of a path that keys TX with no hand on the radio, before an image with it is flashed). Call budget 28, hard: about 20 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 14:21 UTC by the coordinator. Read only, both repositories.
 
 ## Why
 

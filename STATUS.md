@@ -58,6 +58,8 @@ My last message: about 05:28 UTC 30 Nov 2026: "no i closed the bt connection. ra
 
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
 - 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
+- 30 Nov 2026 14:18-14:20 UTC, web-drops (Opus high): 11 requests, 0.3M cache reads, 9k out, 0.10M price-weighted, ended at 34k context (`usage.py`).
+- 30 Nov 2026 13:58-14:19 UTC, aprs-tx (Opus high): 50 requests, 4.3M cache reads, 74k out, 0.96M price-weighted, ended at 138k context, out of calls before its fork builds passed (a build fix untested; its checks script left running, stopped by me) (`usage.py`).
 - 30 Nov 2026 13:58-14:15 UTC, stop-fixes (Opus high): 30 requests, 1.3M cache reads, 26k out, 0.33M price-weighted, ended at 66k context (`usage.py`).
 - 30 Nov 2026 13:39-13:54 UTC, gps-clock (Opus high): 38 requests, 1.8M cache reads, 28k out, 0.40M price-weighted, ended at 69k context (`usage.py`).
 - 30 Nov 2026 13:39-13:47 UTC, fixes-review (Opus xhigh): 22 requests, 1.3M cache reads, 49k out, 0.50M price-weighted, ended at 102k context (`usage.py`).
