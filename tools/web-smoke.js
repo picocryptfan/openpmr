@@ -56,8 +56,19 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await shot('waiting-light.png');
   await js("document.getElementById('op-accept').click()"); await wait(200);
   check('control shown', /You have control/.test(await text('#access-text')), await text('#access-text'));
-  await js("document.getElementById('mem-read').click()"); await wait(1500);
-  check('memories read into the table', (await js("document.querySelectorAll('#mem-table tbody tr').length")) === 5, await text('#mem-why'));
+  await js("document.getElementById('ch-read').click()"); await wait(1500);
+  const row = (i, k) => `document.querySelector('#ch-table tr[data-i="${i}"]${k ? ' [data-k=' + k + ']' : ''}')`;
+  check('channels read into the table', (await js("document.querySelectorAll('#ch-table tbody tr.used').length")) === 5, await text('#ch-why'));
+  await js(`{ const e = ${row(0, 'name')}; e.value = 'Smoke'; e.dispatchEvent(new Event('change', { bubbles: true })); }`);
+  check('an edit shows in the table', await js(`${row(0)}.classList.contains('changed') && document.getElementById('ch-write').textContent === 'Write 1 change'`), await text('#ch-why'));
+  const name1 = await js(`${row(1, 'name')}.value`);
+  await js(`${row(1, 'sel')}.click(); document.getElementById('ch-down').click()`); await wait(100);
+  check('a move shows in the table', name1 !== '' && (await js(`${row(2, 'name')}.value`)) === name1 && await js(`${row(2)}.classList.contains('changed')`), [name1, await text('#ch-why')]);
+  await js("document.getElementById('ch-write').click()"); await wait(100);
+  check('the plan shows before anything is written', !(await js("document.getElementById('ch-plan').hidden")), await text('#ch-plan-text'));
+  await js("document.getElementById('ch-plan-go').click()"); await wait(800);
+  check('the plan writes the changes', /^Wrote 3 channels\./.test(await text('#ch-why')) && (await js("document.querySelectorAll('#ch-table tbody tr.changed').length")) === 0, await text('#ch-why'));
+  check('no console errors after the channels', problems.length === 0, problems);
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
