@@ -49,7 +49,7 @@
   const PTT_REASONS = ['as asked', 'refused by the TX check', 'listen-only', 'the keep-alive lapsed',
     'another source is keying', 'the link closed', 'the operator unkeyed'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
-    'busy', 'not for this side', 'TX refused'];
+    'busy', 'not for this side', 'TX refused', 'not stored'];
 
   class OprotoError extends Error {
     constructor(code, what) { super(what); this.code = code; this.name = 'OprotoError'; }
