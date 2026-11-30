@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Ift8 -I$(FTL_DIR) -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -34,6 +34,13 @@ CWT      = cwtext/cwtext.c cwtext/ita2.c
 T9       = t9/t9.c t9/t9_words.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c
 ARN      = arena/arena.c
+FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c
+# ft8_lib (submodule, MIT): built from source, its own warnings not ours to fix
+FTL_DIR  = third_party/ft8_lib
+# gnu11: its message.c calls stpcpy (POSIX), hidden by plain c11
+FTL_CFLAGS = -std=gnu11 -O2 -I$(FTL_DIR)
+FTL      = $(addprefix $(FTL_DIR)/,ft8/constants.c ft8/crc.c ft8/decode.c ft8/encode.c ft8/ldpc.c ft8/message.c ft8/text.c fft/kiss_fft.c fft/kiss_fftr.c)
+FTL_OBJ  = $(patsubst $(FTL_DIR)/%.c,build/ftl/%.o,$(FTL))
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
 COD      = codec/wm8731.c codec/codec_bus.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
@@ -51,8 +58,8 @@ GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 TXPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txpolicy_glue.c
 TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 
-.PHONY: test check clean hamlib packet-table packet-size scan-size cwtext-size t9-size
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_arena $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T)
+.PHONY: test check clean hamlib ft8-table ft8-size packet-table packet-size scan-size cwtext-size t9-size
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_arena build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -81,6 +88,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_t9
 	timeout 120 ./build/test_chanstore
 	timeout 30 ./build/test_arena
+	timeout 300 ./build/test_ft8
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
@@ -88,7 +96,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN)
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX)
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -142,6 +150,14 @@ build/test_opctl: $(OPC) $(OPR) test/test_opctl.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_arena: $(ARN) test/test_arena.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/ftl/%.o: $(FTL_DIR)/%.c | build
+	@mkdir -p $(dir $@)
+	$(CC) $(FTL_CFLAGS) -c $< -o $@
+build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+# the decode table, ten slots of six signals a cell (a minute or two)
+ft8-table: build/test_ft8
+	timeout 900 ./build/test_ft8 --table
 build/test_packet: $(PKT) test/test_packet.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 # the modem's decode table, 500 frames a cell (a few minutes)
