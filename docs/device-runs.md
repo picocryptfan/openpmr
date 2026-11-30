@@ -184,11 +184,11 @@ From `docs/reports/panel-fix.md` (branch `panel-fix`). For the coordinator with 
 
 ## Plan: the boot test's pins, and what the full image sends the panel (panel-diag)
 
-From `docs/reports/panel-diag.md` (branch `panel-diag` in both repositories). For the coordinator with the owner at the radio, each flash after the owner's OK in the thread; about 20 minutes. Images in `build/flash/`: the boot test `boot-924b1ba2.elf` (lit the panel before), and `rx-<fork sha>-diag.elf`, the receive-only image with the panel command log, the panel read-back after its start-up, and a second start-up with the boot test's screen at about 5 s. The runner is `panel-diag`'s `tools/swd` (`diag` also reads `pmr171_lcdlog`; the 48-command log is in the run's record past the summary's cap). Never press PTT. Any failure from step 2 on goes straight to step 5.
+From `docs/reports/panel-diag.md` (branch `panel-diag` in both repositories). For the coordinator with the owner at the radio, each flash after the owner's OK in the thread; about 20 minutes. Images in `build/flash/`: the boot test `boot-924b1ba2.elf` (lit the panel before), and `rx-27113dfe-diag.elf`, the receive-only image with the panel command log, the panel read-back after its start-up, and a second start-up with the boot test's screen at about 5 s. The runner is `panel-diag`'s `tools/swd` (`diag` also reads `pmr171_lcdlog`; the 48-command log is in the run's record past the summary's cap). Never press PTT. Any failure from step 2 on goes straight to step 5.
 
 1. The radio on and awake, on the stock: `eeprom-cache` (read only; note its SHA-256), then `verify-app` and `verify-store`; when `verify-store` names only sector 14, `save-store`, then `verify-store` again, which must match.
 2. `flash-boot-test boot-924b1ba2.elf --write`. The owner says what the screen shows. Then `gpio --label boot-lit`, and `heartbeat` (the boot test has no `pmr171_diag`, so `diag` refuses it; the heartbeat row reads its counter).
-3. `flash-boot-test rx-<fork sha>-diag.elf --write`. The owner says what the screen shows before and after about 5 s. `diag` with the same ELF at about 20 s, then `gpio --label rx-diag`.
+3. `flash-boot-test rx-27113dfe-diag.elf --write`. The owner says what the screen shows before and after about 5 s. `diag` with the same ELF at about 20 s, then `gpio --label rx-diag`.
 4. Only if the owner wants a second look: `diag` again, to see the counts move.
 5. `restore-all --write` (if it fails, `restore-app --write` then `restore-store --write`), then `verify-app` and `verify-store`: all sectors match the backup. Then `eeprom-cache` again: its SHA-256 must match step 1's. Different: the coordinator compares the two saved `.bin` files by offset (offsets only, no values in any committed file).
 
