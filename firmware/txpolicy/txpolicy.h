@@ -41,6 +41,7 @@ typedef enum {
     TXP_REFUSED_FILTER_MISMATCH,/* a tied entry, not the one the row is from    */
     TXP_REFUSED_LPF_MISMATCH,   /* low-pass setting not the row's               */
     TXP_REFUSED_DMR_PATH,       /* DMR: the module's TX path is not traced      */
+    TXP_REFUSED_RX_ONLY,        /* the receive-only image (PMR171_RX_ONLY)      */
     TXP_RESULT_COUNT
 } txp_result_t;
 

@@ -152,6 +152,7 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_FILTER_MISMATCH] = "Filter mismatch",
         [TXP_REFUSED_LPF_MISMATCH]    = "LPF mismatch",
         [TXP_REFUSED_DMR_PATH]        = "DMR TX untraced",
+        [TXP_REFUSED_RX_ONLY]         = "RX-only image",
     };
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";
 }

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout): first the flash guard's host test, then the build,
 # then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
 # check's negative tests (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one,
 # and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
+# firmware-pmr171-rx: the same with -DPMR171_RX_ONLY (every TX request refused), the same
+# checks but the saicheck, and the pin check with --rx (no TX-side pin touched anywhere).
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -98,8 +100,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -133,6 +135,12 @@ case $what in
                        echo "pins check FAIL: it misses PB13 written low in a function reached only through a pointer"; rc=1
                      else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4, $(grep -c 'FAIL: PD4 ' "$OUT/pins-negtest.txt") on PD4, $(grep -c 'FAIL: PB13 ' "$OUT/pins-negtest.txt") on PB13"; fi
                    fi ;;
+  firmware-pmr171-rx)  # the full image, receive only (-DPMR171_RX_ONLY): every TX request refused
+                   guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_RX_ONLY" firmware-pmr171-rx &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-rx.elf" || rc=1 ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-boot.elf" --no-flash-writes &&
