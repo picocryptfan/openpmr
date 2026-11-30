@@ -89,6 +89,10 @@ void rfp_init(rfp_state_t *s, expander_t *ex, void (*wait_ms)(void *ctx, unsigne
  * as in the stock; after RFP_LPF_UNKNOWN the next change always pulses. */
 rfp_status_t rfp_apply(rfp_state_t *s, const rfp_target_t *t);
 
+/* Whether rfp_apply(s, t) would move a relay or a path bit: 0 when t is what the
+ * hardware already holds. Pure; a low-pass state not known counts as a move. The TX
+ * relay rule asks this before a frequency move while keyed. */
+int rfp_would_change(const rfp_state_t *s, const rfp_target_t *t);
 /* The low-pass setting the relays hold: 0-7, or RFP_LPF_UNKNOWN. */
 uint8_t rfp_lpf_setting(const rfp_state_t *s);
 

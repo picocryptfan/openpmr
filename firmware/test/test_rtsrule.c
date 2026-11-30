@@ -16,6 +16,18 @@ int main(void)
     CHECK(!rtsrule_lines(&r, true, true, 5000), "RTS held from the opening keyed");
     CHECK(rtsrule_open(&r), "open not seen");
 
+    /* a session with no frame for RTSRULE_IDLE_MS is idle: closed as DTR falling (HUPCL off) */
+    rtsrule_init(&r);
+    CHECK(!rtsrule_idle(&r, 0, 100000), "idle without a HELLO");
+    (void)rtsrule_lines(&r, true, false, 100);
+    rtsrule_hello(&r);
+    CHECK(!rtsrule_idle(&r, 1000, 1000 + RTSRULE_IDLE_MS - 1), "idle at 4999 ms");
+    CHECK(rtsrule_idle(&r, 1000, 1000 + RTSRULE_IDLE_MS), "not idle at 5000 ms");
+    CHECK(!rtsrule_idle(&r, 0xFFFFF000u, 0xFFFFF000u + RTSRULE_IDLE_MS - 1), "idle early across the tick wrap");
+    CHECK(rtsrule_idle(&r, 0xFFFFF000u, 0xFFFFF000u + RTSRULE_IDLE_MS), "not idle across the tick wrap");
+    rtsrule_close(&r);
+    CHECK(!rtsrule_idle(&r, 1000, 100000), "idle after the close");
+
     /* an opening in two requests (DTR, then RTS soon after): still no key */
     rtsrule_init(&r);
     CHECK(!rtsrule_lines(&r, true, false, 100), "DTR alone keyed");

@@ -220,6 +220,36 @@ static void test_unknown(void)
     CHECK(rfp_variant_a_from_inputs(0x0080, &a) == RFP_OK && a == 1);
 }
 
+/* The TX relay rule: across every edge of the tables, rfp_would_change says what
+ * rfp_apply then does; a low-pass edge is always a move, a repeat never is. */
+static void test_would_change(void)
+{
+    static const uint32_t extra[] = { 70000, 74000 };
+    long moves = 0;
+    for (int a = 1; a <= 3; a++)
+        for (int b = 0; b <= 7; b++) {
+            const rfp_variant_t v = { (uint8_t)a, (uint8_t)b, 0 };   /* region and flags as the glue */
+            const uint32_t *lp = a > 1 ? lp_hi : lp_lo;
+            const unsigned nlp = a > 1 ? 8 : 7;
+            for (unsigned i = 0; i < nlp + 13 + 2; i++) {
+                const uint32_t e = (i < nlp ? lp[i] : i < nlp + 13 ? bp_edge[i - nlp] : extra[i - nlp - 13]) * 1000u;
+                rfp_target_t below, at;
+                start(-1);
+                CHECK(rfp_target(e - 1, &v, 0, &below) == RFP_OK && rfp_target(e, &v, 0, &at) == RFP_OK);
+                CHECK(rfp_would_change(&st, &below));            /* nothing pulsed yet: a move */
+                CHECK(rfp_apply(&st, &below) == RFP_OK && !rfp_would_change(&st, &below));
+                const int w = rfp_would_change(&st, &at);
+                if (lp_expect(e - 1, a) != lp_expect(e, a) && lp_expect(e, a) != RFP_LPF_LEAVE)
+                    CHECK(w);
+                CHECK(rfp_apply(&st, &at) == RFP_OK && w == st.changed);
+                CHECK(!rfp_would_change(&st, &at));
+                moves += w;
+            }
+        }
+    CHECK(moves > 0 && rfp_would_change(NULL, NULL));
+    printf("would_change: 24 variants x every edge, %ld moves\n", moves);
+}
+
 static void test_sweep(void)
 {
     long changes = 0, refused = 0;
@@ -232,8 +262,10 @@ static void test_sweep(void)
                     for (uint32_t k = 100; k <= 1000000; k += 50) {
                         rfp_target_t t;
                         CHECK(rfp_target(k * 1000u, &v, f, &t) == RFP_OK);
+                        const int w = rfp_would_change(&st, &t);
                         rfp_status_t s = rfp_apply(&st, &t);
                         if (s != RFP_OK) refused++;
+                        CHECK(w == st.changed);
                         changes += st.changed;
                     }
                     for (uint32_t k = 1000000; k >= 100; k -= 50) {
@@ -254,6 +286,7 @@ int main(void)
     test_tables();
     test_coils();
     test_unknown();
+    test_would_change();
     test_sweep();
     if (failures) { printf("test_rfpath: %d failures\n", failures); return 1; }
     printf("test_rfpath: all passed\n");
