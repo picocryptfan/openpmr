@@ -37,21 +37,33 @@
     KEY: 0x32, KEY_DONE: 0x33, TEXT_STATE: 0x52, TEXT_STATE_GET: 0x53,
     MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
     FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
+    DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
   const Err = { UNKNOWN_TYPE: 1, BAD_LENGTH: 2, BAD_VALUE: 3, LISTEN_ONLY: 4, HELLO_FIRST: 5,
-    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9 };
+    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14 };
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
   const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop'];
   const FT8_KINDS = ['other', 'CQ', 'call', 'grid', 'report', 'R report', 'RRR', 'RR73', '73'];
+  // FT8 and FT4 sending (cap bit 14): FT8_SEND's actions, FT8_TX's run, step and stop (firmware/ft8/fx_run.h), by number
+  const FT8_STATION_MAX = 17, Ft8Send = { STOP: 0, CQ: 1, ANSWER: 2, TEXT: 3 };
+  const FT8_RUNS = ['idle', 'waiting for its slot', 'key-up asked', 'sending'];
+  const FT8_STEPS = ['idle', 'CQ', 'grid', 'report', 'R-report', 'RR73', '73', 'done', 'gave up', 'stopped'];
+  const FT8_STOPS = ['none', 'stopped from the link', 'TX refused', 'TX ended by a trip, the TX timer or something else',
+    "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed'];
+  // DECODE (0x94): decoders and kinds; what's left of the payload by kind (docs/protocol.md)
+  const Dec = { NAVTEX: 1, DSC: 2, HELL: 3 }, DecKind = { TEXT: 0, MSG_START: 1, MSG_END: 2, DSC_CALL: 3, HELL_COLS: 4 };
+  const DEC_DSC_FIELDS = 43, DEC_DSC_INFO = 12, DEC_HELL_ROWS = 14;
+  // the kinds each decoder sends, a bit each: NavTex text, start, end; DSC text, call; Hell columns
+  const DEC_KINDS = [0, 0x07, 0x09, 0x10];
   // settings, keys and the text queue (1.1, settings-proto)
   const LABEL_MAX = 32;
   const MENU_KINDS = ['group', 'list', 'number', 'on/off', 'info', 'action'];
@@ -70,7 +82,7 @@
     'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',
     'low-pass mismatch', 'DMR TX path not traced', 'receive-only image'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
-    'busy', 'not for this side', 'TX refused', 'not stored'];
+    'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX'];
 
   class OprotoError extends Error {
     constructor(code, what) { super(what); this.code = code; this.name = 'OprotoError'; }
@@ -137,15 +149,19 @@
     [T.FT8_CTL]: ['B', ['mode']],
     [T.FT8_STATE]: ['BBI', ['mode', 'clock', 'utc_ms']], // and a trailing u32 slice_cycles when the radio sends it
     [T.FT8_CLOCK]: ['I', ['utc_ms']],
+    [T.DECODE]: ['BB', ['decoder', 'kind'], ['raw', 'rest', null, false]],
+    [T.FT8_STATION]: ['', [], ['station', 'rest', FT8_STATION_MAX, true]],
+    [T.FT8_SEND]: ['BBH', ['action', 'parity', 'hz'], ['text', 'rest', FT8_TEXT_MAX, true]],
+    [T.FT8_TX]: ['BBBBHH', ['run', 'step', 'stop', 'parity', 'hz', 'wd_s'], ['text', 'rest', FT8_TEXT_MAX, true]],
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK]); // and PTT on
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND]); // and PTT on
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
-    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE]);
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX]);
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -324,7 +340,7 @@
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
-      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
+      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
@@ -362,7 +378,10 @@
     if (tail) {
       const [tname, kind, most, asText] = tail;
       let data;
-      if (kind === 'rest') data = p.subarray(size);
+      if (kind === 'rest') {
+        data = p.subarray(size);
+        if (most !== null && data.length > most) throw new OprotoError(Err.BAD_VALUE, tname + ': ' + data.length + ' bytes, at most ' + most);
+      }
       else {
         if (n > most) throw new OprotoError(Err.BAD_VALUE, tname + ': ' + n + ', at most ' + most);
         if (size + n > p.length) throw new OprotoError(Err.BAD_LENGTH, tname + ': ' + n + ' bytes, ' + (p.length - size) + ' there');
@@ -371,11 +390,31 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
+    if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
       if (p.length !== size && p.length !== size + 4) throw new OprotoError(Err.BAD_LENGTH, 'FT8_STATE: ' + p.length + ' bytes, ' + size + ' or ' + (size + 4));
       if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);
     }
     return out;
+  }
+
+  // DECODE's decoder, kind and the rest's length agree, or an OprotoError (as firmware/oproto oproto_decode_check)
+  function decodeCheck(decoder, kind, r) {
+    const bad = m => { throw new OprotoError(Err.BAD_LENGTH, 'DECODE: ' + m); };
+    if (!(decoder >= Dec.NAVTEX && decoder <= Dec.HELL) || kind > 7 || !(DEC_KINDS[decoder] & (1 << kind)))
+      throw new OprotoError(Err.BAD_VALUE, 'DECODE: decoder ' + decoder + ', kind ' + kind);
+    if (kind === DecKind.MSG_START && r.length !== 3) bad('start of ' + r.length + ' bytes, needs 3');
+    if (kind === DecKind.MSG_END) {
+      if (r.length !== 5) bad('end of ' + r.length + ' bytes, needs 5');
+      if (r[0] > 1) throw new OprotoError(Err.BAD_VALUE, 'DECODE: complete ' + r[0]);
+    }
+    if (kind === DecKind.DSC_CALL) {
+      if (r.length < 1 || r.length < 1 + r[0] + DEC_DSC_FIELDS) bad('DSC call cut short');
+      const ni = r[r[0] + DEC_DSC_FIELDS];
+      if (ni > DEC_DSC_INFO) throw new OprotoError(Err.BAD_VALUE, 'DECODE: ' + ni + ' info');
+      if (r.length !== 1 + r[0] + DEC_DSC_FIELDS + ni) bad('DSC call of ' + r.length + ' bytes');
+    }
+    if (kind === DecKind.HELL_COLS && !(r.length >= 4 + DEC_HELL_ROWS && (r.length - 4) % DEC_HELL_ROWS === 0)) bad('Hell columns of ' + r.length + ' bytes');
   }
 
   function frame(type, seq, payload) {
@@ -477,7 +516,8 @@
 
   const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
-    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
+    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
+    Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM };
