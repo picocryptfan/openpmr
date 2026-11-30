@@ -1,0 +1,302 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host test of the link's access, prompt and PTT (opctl.h), through a real link
+ * (oproto.h): the cases of docs/reports/oproto-review.md's host test plan. */
+#include <stdio.h>
+#include <string.h>
+#include "opctl.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static struct opctl C;
+static struct oproto_link L;
+static struct opctl_radio R;
+static bool txreq;                      /* the glue's Request_TxOn / _TxOff */
+static int tx_on_count;
+static uint8_t policy_code, protect_code;
+static uint32_t policy_hz;
+
+/* what the radio sent: the last ACCESS and PTT_STATE, and HELLO_ACK's access */
+static struct { int access, access_reason, ptt_on, ptt_reason, txcheck, ack_access, error; int n_ptt; } S;
+static struct oproto_dec D;
+
+static void apply(uint8_t tx)
+{
+    if (tx == OPCTL_TX_ON) { txreq = true; tx_on_count++; }
+    if (tx == OPCTL_TX_OFF) txreq = false;
+}
+static void got(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t n)
+{
+    (void)ctx; (void)seq;
+    struct oproto_msg m;
+    if (oproto_msg_decode(type, p, n, &m) != OPE_OK) return;
+    if (type == OP_ACCESS) { S.access = m.u.access.access; S.access_reason = m.u.access.reason; }
+    if (type == OP_PTT_STATE) { S.ptt_on = m.u.ptt_state.on; S.ptt_reason = m.u.ptt_state.reason; S.txcheck = m.u.ptt_state.txcheck; S.n_ptt++; }
+    if (type == OP_HELLO_ACK) S.ack_access = m.u.hello_ack.access;
+    if (type == OP_ERROR) S.error = m.u.error.code;
+}
+static void h_send(void *ctx, const uint8_t *f, size_t n)
+{
+    (void)ctx;
+    for (size_t i = 0; i < n; i++) oproto_dec_feed(&D, f[i], 0, got, NULL);
+}
+static uint32_t T;
+static void h_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
+    (void)ctx;
+    apply(opctl_msg(&C, l, seq, m, &R, T));
+}
+static void h_drop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; apply(opctl_drop(&C, reason)); }
+static const struct oproto_handlers H = { h_send, h_msg, h_drop };
+static uint8_t f_policy(void *ctx, uint32_t hz) { (void)ctx; policy_hz = hz; return policy_code; }
+static uint8_t f_protect(void *ctx) { (void)ctx; return protect_code; }
+
+static void send(uint8_t type, int arg, uint32_t t)
+{
+    struct oproto_msg m;
+    uint8_t f[OPROTO_FRAME_MAX];
+    memset(&m, 0, sizeof m);
+    m.type = type;
+    if (type == OP_HELLO) { m.u.hello.major = OPROTO_MAJOR; m.u.hello.minor = OPROTO_MINOR; m.u.hello.max_payload = 512; }
+    if (type == OP_CONTROL) m.u.control.want = (uint8_t)arg;
+    if (type == OP_PTT) m.u.ptt.on = (uint8_t)arg;
+    T = t;
+    S.error = 0;
+    const size_t n = oproto_frame_msg(&m, 1, f, sizeof f);
+    oproto_link_rx(&L, f, n, t);
+}
+static void poll(uint32_t t) { T = t; apply(opctl_poll(&C, &L, &R, t)); }
+static bool key(uint8_t k, uint32_t press, bool hold, uint32_t t)
+{
+    bool used;
+    apply(opctl_key(&C, &L, k, press, hold, t, &used));
+    return used;
+}
+static void start(uint32_t t)
+{
+    opctl_init(&C);
+    oproto_link_init(&L, OPL_USB, 1, 0, 0x4F, &H, NULL);
+    oproto_dec_init(&D);
+    memset(&R, 0, sizeof R);
+    R.rx_hz = 14200000; R.tx_hz = 14300000; R.policy = f_policy; R.protect = f_protect;
+    txreq = false; tx_on_count = 0; policy_code = protect_code = 0;
+    memset(&S, 0, sizeof S); S.access = S.ack_access = -1;
+    send(OP_HELLO, 0, t);
+}
+/* a client in control: CONTROL, the prompt drawn, RIGHT pressed later */
+static void accept(uint32_t t)
+{
+    send(OP_CONTROL, 1, t);
+    opctl_shown(&C, t);
+    key(OPCTL_KEY_ALLOW, t + 400, false, t + 500);
+}
+/* a key-up the radio carries out */
+static void keyup(uint32_t t)
+{
+    send(OP_PTT, 1, t);
+    R.tx = txreq;
+    poll(t + 10);
+}
+
+static void run(uint32_t b)             /* every case, from base time b (the wrap at the end) */
+{
+    /* PTT before the accept: reason 2, nothing keyed */
+    start(b);
+    send(OP_PTT, 1, b + 10);
+    CHECK(!txreq && S.ptt_reason == OPP_LISTEN_ONLY, "PTT before the accept keyed");
+
+    /* the prompt: keys before it's drawn, pressed before it, within 300 ms, or held answer nothing */
+    start(b);
+    send(OP_CONTROL, 1, b + 100);
+    CHECK(S.access == OPA_WAITING && C.prompt == OPCTL_PROMPT_ASKED, "no prompt");
+    CHECK(!key(OPCTL_KEY_ALLOW, b + 90, false, b + 120), "a key before the prompt was drawn was spent");
+    opctl_shown(&C, b + 150);
+    CHECK(key(OPCTL_KEY_ALLOW, b + 90, false, b + 600) && C.access == OPA_WAITING, "a press begun before the prompt accepted");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 150 + OPCTL_KEY_GUARD_MS - 1, false, b + 700) && C.access == OPA_WAITING, "a press 299 ms after the prompt accepted");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 800, true, b + 2000) && C.access == OPA_WAITING, "a long press accepted");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 150 + OPCTL_KEY_GUARD_MS, false, b + 2100) && C.access == OPA_CONTROL
+          && S.access == OPA_CONTROL && S.access_reason == OPCTL_AR_ACCEPTED, "a short press 300 ms after did not accept");
+
+    /* refused: PTT gets reason 2; CONTROL again within 10 s is refused at once, after it prompts */
+    start(b);
+    send(OP_CONTROL, 1, b + 100);
+    opctl_shown(&C, b + 100);
+    CHECK(key(OPCTL_KEY_REFUSE, b + 500, false, b + 600) && S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "LEFT did not refuse");
+    send(OP_PTT, 1, b + 700);
+    CHECK(!txreq && S.ptt_reason == OPP_LISTEN_ONLY, "PTT after a refusal");
+    send(OP_CONTROL, 1, b + 600 + OPCTL_REFUSE_MS - 1);
+    CHECK(C.prompt == OPCTL_PROMPT_NONE && S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "a refused client brought the prompt back");
+    send(OP_HELLO, 0, b + 800);
+    send(OP_CONTROL, 1, b + 900);
+    CHECK(C.prompt == OPCTL_PROMPT_NONE, "a new HELLO cleared the refusal");
+    send(OP_CONTROL, 1, b + 600 + OPCTL_REFUSE_MS);
+    CHECK(C.prompt == OPCTL_PROMPT_ASKED && S.access == OPA_WAITING, "no prompt 10 s after a refusal");
+
+    /* the 60 s timeout refuses */
+    start(b);
+    send(OP_CONTROL, 1, b + 100);
+    poll(b + 100 + OPCTL_PROMPT_MS - 1);
+    CHECK(C.prompt == OPCTL_PROMPT_ASKED, "the prompt ended at 59.999 s");
+    poll(b + 100 + OPCTL_PROMPT_MS);
+    CHECK(C.prompt == OPCTL_PROMPT_NONE && S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "no refusal at 60 s");
+
+    /* a second HELLO: listen-only, the key-up dropped, the prompt gone (3a) */
+    start(b);
+    accept(b + 100);
+    keyup(b + 1000);
+    CHECK(txreq && C.ptt, "no key-up");
+    send(OP_HELLO, 0, b + 1100);
+    CHECK(!txreq && !C.ptt && C.access == OPA_LISTEN && L.access == OPA_LISTEN && S.ack_access == OPA_LISTEN, "a second HELLO kept control");
+    send(OP_PTT, 1, b + 1200);
+    CHECK(!txreq && S.ptt_reason == OPP_LISTEN_ONLY, "PTT after a second HELLO keyed");
+    start(b);
+    send(OP_CONTROL, 1, b + 100);
+    send(OP_HELLO, 0, b + 200);
+    CHECK(C.prompt == OPCTL_PROMPT_NONE, "a second HELLO left the prompt up");
+
+    /* a close and reopen between two polls is a close (3b) */
+    start(b);
+    C.lines = 1;
+    accept(b + 100);
+    keyup(b + 1000);
+    apply(opctl_lines(&C, &L, 1));
+    CHECK(txreq, "no line change closed the link");
+    apply(opctl_lines(&C, &L, 3));      /* DTR fell and rose again */
+    CHECK(!txreq && C.access == OPA_LISTEN && !L.hello, "a close and reopen kept the session");
+    send(OP_STATE_GET, 0, b + 1100);
+    CHECK(S.error == OPE_HELLO_FIRST, "no HELLO needed after a reopen");
+
+    /* a key-up seen in TX by 499 ms holds; none by 500 ms is the TX check's refusal */
+    start(b);
+    accept(b + 100);
+    send(OP_PTT, 1, b + 1000);
+    CHECK(txreq && S.ptt_on == 1, "PTT on did not key");
+    poll(b + 1000 + OPCTL_TX_WAIT_MS - 1);
+    CHECK(txreq, "dropped at 499 ms");
+    poll(b + 1000 + OPCTL_TX_WAIT_MS);
+    CHECK(!txreq && S.ptt_on == 0 && S.ptt_reason == OPP_TX_CHECK, "no reason 1 at 500 ms");
+    start(b);
+    accept(b + 100);
+    send(OP_PTT, 1, b + 1000);
+    R.tx = true;
+    poll(b + 1000 + OPCTL_TX_WAIT_MS - 1);
+    poll(b + 1000 + OPCTL_TX_WAIT_MS + 100);
+    CHECK(txreq && C.saw_tx, "TX seen at 499 ms dropped");
+
+    /* repeats at 999 and 1000 ms: the keep-alive; a repeat after the lapse keys nothing until PTT off (5) */
+    start(b);
+    accept(b + 100);
+    keyup(b + 1000);
+    send(OP_PTT, 1, b + 1200);
+    poll(b + 1200 + OPROTO_PTT_TIMEOUT_MS - 1);
+    CHECK(txreq, "dropped 999 ms after a repeat");
+    poll(b + 1200 + OPROTO_PTT_TIMEOUT_MS);
+    CHECK(!txreq && S.ptt_reason == OPP_LAPSED, "no lapse 1000 ms after a repeat");
+    R.tx = false;
+    int ons = tx_on_count;
+    send(OP_PTT, 1, b + 2300);
+    send(OP_PTT, 1, b + 2550);
+    CHECK(tx_on_count == ons && !txreq && S.ptt_reason == OPP_LAPSED, "a repeat after a lapse keyed");
+    send(OP_PTT, 0, b + 2600);
+    send(OP_PTT, 1, b + 2700);
+    CHECK(txreq && tx_on_count == ons + 1, "PTT off then on did not key");
+
+    /* a repeat after a drop, with the protection's latch on and off */
+    for (int latch = 0; latch < 2; latch++) {
+        start(b);
+        accept(b + 100);
+        keyup(b + 1000);
+        R.tx = false;                   /* a trip: TX ended while held */
+        poll(b + 1100);
+        CHECK(!txreq && S.ptt_reason == OPP_OPERATOR, "a trip while held: no reason 6");
+        protect_code = latch ? 3 : 0;
+        ons = tx_on_count;
+        send(OP_PTT, 1, b + 1200);
+        CHECK(tx_on_count == ons, "a repeat after a trip keyed (latch %d)", latch);
+        send(OP_PTT, 0, b + 1300);
+        send(OP_PTT, 1, b + 1400);
+        CHECK(latch ? (!txreq && S.ptt_reason == OPP_TX_CHECK && S.txcheck == 3) : txreq, "a new key-up after a trip (latch %d)", latch);
+    }
+
+    /* the operator's stop: the radio's PTT while keyed, LEFT while in control (2) */
+    start(b);
+    accept(b + 100);
+    keyup(b + 1000);
+    CHECK(!key(OPCTL_KEY_PTT, b + 1100, false, b + 1100), "the radio's PTT was spent");
+    CHECK(!txreq && C.access == OPA_LISTEN && S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_TAKEN_BACK
+          && S.ptt_reason == OPP_OPERATOR, "the radio's PTT did not take control back");
+    R.tx = false;
+    send(OP_PTT, 1, b + 1200);
+    CHECK(!txreq && S.ptt_reason == OPP_LISTEN_ONLY, "a repeat after the operator's stop keyed");
+    accept(b + 2000);
+    send(OP_PTT, 1, b + 3000);
+    CHECK(!txreq, "a hung page keyed again after a new accept");
+    send(OP_PTT, 0, b + 3100);
+    send(OP_PTT, 1, b + 3200);
+    CHECK(txreq, "a new accept and PTT off then on did not key");
+    start(b);
+    accept(b + 100);
+    CHECK(key(OPCTL_KEY_REFUSE, b + 1000, false, b + 1100) && C.access == OPA_LISTEN && S.access_reason == OPCTL_AR_TAKEN_BACK, "LEFT in control did not take it back");
+    CHECK(!key(OPCTL_KEY_REFUSE, b + 1200, false, b + 1300), "LEFT spent while listen-only");
+    CHECK(!key(OPCTL_KEY_PTT, b + 1200, false, b + 1300), "the radio's PTT spent while not keyed");
+    start(b);
+    accept(b + 100);
+    CHECK(!key(OPCTL_KEY_ALLOW, b + 1000, false, b + 1100) && C.access == OPA_CONTROL, "RIGHT in control was spent");
+
+    /* another source keying; a key-up still pending */
+    start(b);
+    accept(b + 100);
+    R.tx = true;
+    send(OP_PTT, 1, b + 1000);
+    CHECK(!txreq && S.ptt_reason == OPP_OTHER_SOURCE, "keyed over another source");
+    R.tx = false; R.tx_req = true;
+    send(OP_PTT, 1, b + 1100);
+    CHECK(!txreq && S.ptt_reason == OPP_OTHER_SOURCE, "keyed over a pending key-up");
+
+    /* the pre-check: the TX frequency in split (8), the RX one without; a refusal's reason */
+    start(b);
+    accept(b + 100);
+    R.split = true;
+    policy_code = 2;
+    send(OP_PTT, 1, b + 1000);
+    CHECK(policy_hz == R.tx_hz && !txreq && S.ptt_reason == OPP_TX_CHECK && S.txcheck == 2, "split: not the TX frequency");
+    R.split = false;
+    send(OP_PTT, 1, b + 1100);
+    CHECK(policy_hz == R.rx_hz, "no split: not the RX frequency");
+    policy_code = 0; R.tx_disabled = true;
+    send(OP_PTT, 1, b + 1200);
+    CHECK(!txreq && S.txcheck == 0xFF, "TX disabled keyed");
+
+    /* a frequency set while keyed: refused; TX moved out of the bound ends the key-up (1) */
+    start(b);
+    accept(b + 100);
+    CHECK(opctl_may_retune(&C, &R), "no retune in RX");
+    keyup(b + 1000);
+    CHECK(!opctl_may_retune(&C, &R), "retune while keyed");
+    apply(opctl_refused(&C, &L, 4, b + 1100));
+    CHECK(!txreq && S.ptt_reason == OPP_TX_CHECK && S.txcheck == 4, "no reason 1 when TX left the bound");
+    ons = tx_on_count;
+    send(OP_PTT, 1, b + 1200);
+    CHECK(tx_on_count == ons, "a repeat after the bound's refusal keyed");
+    R.tx = false;
+    R.tx_req = true;
+    CHECK(!opctl_may_retune(&C, &R), "retune with a key-up pending");
+
+    /* BYE and the client's own PTT off */
+    start(b);
+    accept(b + 100);
+    keyup(b + 1000);
+    send(OP_PTT, 0, b + 1100);
+    CHECK(!txreq && S.ptt_reason == OPP_OK, "PTT off");
+    keyup(b + 1200);
+    send(OP_BYE, 0, b + 1300);
+    CHECK(!txreq && C.access == OPA_LISTEN, "BYE kept the key-up");
+}
+
+int main(void)
+{
+    run(1000);
+    run(0xFFFFFFFFu - 1500u);           /* the tick wraps inside every case */
+    printf("opctl: %s\n", fails ? "FAILED" : "ok");
+    return fails != 0;
+}

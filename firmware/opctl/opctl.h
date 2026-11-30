@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The open protocol's access, accept prompt and PTT on one link (docs/protocol.md
+ * 2 and 6), as a state machine the glue feeds: link messages, the radio's state,
+ * key presses, the port's openings and the time.  It answers through the link it
+ * is given (ACCESS, PTT_STATE) and returns what TX should do; the glue makes the
+ * request (RadioManagement_Request_TxOn or _TxOff), so every key-up still meets
+ * the TX check in RadioManagement_SwitchTxRx.  Portable C11, no allocation. */
+#ifndef OPCTL_H
+#define OPCTL_H
+#include <stdbool.h>
+#include <stdint.h>
+#include "oproto.h"
+
+#define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
+#define OPCTL_PROMPT_MS    60000u  /* an unanswered prompt refuses */
+#define OPCTL_KEY_GUARD_MS 300u    /* a press must begin this long after the prompt was drawn */
+#define OPCTL_REFUSE_MS    10000u  /* after a refusal, CONTROL is refused at once for this long */
+
+enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };
+enum opctl_key { OPCTL_KEY_ALLOW = 1, OPCTL_KEY_REFUSE = 2, OPCTL_KEY_PTT = 3 };   /* RIGHT, LEFT, the radio's PTT */
+enum opctl_prompt { OPCTL_PROMPT_NONE = 0, OPCTL_PROMPT_ASKED = 1, OPCTL_PROMPT_SHOWN = 2 };
+/* ACCESS reasons (docs/protocol.md 3) */
+enum { OPCTL_AR_ACCEPTED = 1, OPCTL_AR_REFUSED = 2, OPCTL_AR_GIVEN_BACK = 5, OPCTL_AR_TAKEN_BACK = 6 };
+
+struct opctl {
+    uint8_t  access;          /* OPA_*, as the link's own */
+    uint8_t  prompt;          /* OPCTL_PROMPT_* */
+    bool     ptt, saw_tx;     /* the link's key request, and TX seen since */
+    bool     need_off;        /* an off the client didn't ask for: PTT on ignored until PTT off */
+    bool     refused;
+    uint8_t  drop_reason;     /* the PTT_STATE reason of that off */
+    uint32_t ptt_ms, prompt_ms, shown_ms, refused_ms;
+    uint32_t lines;           /* the port's line changes, as last seen */
+};
+
+/* The radio as the glue reads it at the call. */
+struct opctl_radio {
+    bool tx;                  /* in TX */
+    bool tx_req;              /* a key-up asked for, not yet done (ts.ptt_req) */
+    bool tx_disabled;
+    bool split;
+    uint32_t rx_hz, tx_hz;
+    uint8_t (*policy)(void *ctx, uint32_t hz);   /* the TX policy: 0 allowed, else its reason */
+    uint8_t (*protect)(void *ctx);               /* the TX protection's key-up check: 0 allowed */
+    void *ctx;
+};
+
+void    opctl_init(struct opctl *c);
+/* HELLO, BYE, CONTROL and PTT, after the link's gates; other types return OPCTL_TX_KEEP. */
+uint8_t opctl_msg(struct opctl *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m,
+                  const struct opctl_radio *r, uint32_t now);
+/* The link dropped its PTT (the handlers' on_ptt_drop). */
+uint8_t opctl_drop(struct opctl *c, uint8_t reason);
+/* The count of DTR changes the line-state requests made; any change closes the link.
+ * Call it before the received bytes are handed to the link. */
+uint8_t opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count);
+/* Once a main-loop pass: the keep-alive, a key-up the TX check refused or TX ended, the prompt's timeout. */
+uint8_t opctl_poll(struct opctl *c, struct oproto_link *l, const struct opctl_radio *r, uint32_t now);
+/* The prompt is on the screen (its first drawing). */
+void    opctl_shown(struct opctl *c, uint32_t now);
+/* A key: when its press began, and whether it was held.  *used: the key is spent here. */
+uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t press_ms, bool hold,
+                  uint32_t now, bool *used);
+/* TX was ended by the TX check after the key-up (the frequency moved out of the bound). */
+uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, uint32_t now);
+/* Whether the RX and TX frequencies may change now: not while keyed or asked to key. */
+bool    opctl_may_retune(const struct opctl *c, const struct opctl_radio *r);
+#endif

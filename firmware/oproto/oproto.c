@@ -650,7 +650,9 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         return;
     }
     switch (type) {
-    case OP_HELLO:
+    case OP_HELLO:                  /* a new session: nothing carries over from the last one */
+        link_drop_ptt(l, OPP_LINK_CLOSED, false);
+        l->access = OPA_LISTEN;
         l->hello = 1;
         l->client_minor = m.u.hello.minor;
         l->client_max = m.u.hello.max_payload > OPROTO_PAYLOAD_MAX ? OPROTO_PAYLOAD_MAX : m.u.hello.max_payload;
