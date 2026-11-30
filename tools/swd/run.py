@@ -665,7 +665,7 @@ def decode_diag(reads, ctx, rec):
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2)
 
 
-SPI123SEL = ("pll1_q", "pll2_p", "pll3_p", "I2S_CKIN", "per_ck", "5?", "6?", "7?")
+SPI2_KERNEL_CLOCK = ("pll1_q", "pll2_p", "pll3_p", "I2S_CKIN", "per_ck", "5?", "6?", "7?")
 
 
 def screen_lines(w1, w2):
@@ -681,7 +681,7 @@ def screen_lines(w1, w2):
         "SPI2 failures %d, last status %d, error code 0x%02x" % (err & 0xFFFF, err >> 16 & 0xFF, err >> 24),
         "SPI2 0x%08x: prescaler /%d, %d-bit, mode %d, master %d, soft select %d, kernel clock %s"
         % (sp, 2 << (sp >> 28 & 7), (sp & 0x1F) + 1, (sp >> 25 & 1) * 2 + (sp >> 24 & 1), sp >> 22 & 1,
-           sp >> 26 & 1, SPI123SEL[sp >> 8 & 7])]
+           sp >> 26 & 1, SPI2_KERNEL_CLOCK[sp >> 8 & 7])]
 
 
 def check_ops(row, cmds):
