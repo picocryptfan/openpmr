@@ -10,7 +10,7 @@ Job of 30 Nov 2026 02:25 UTC, Opus high, branch `save-trigger` from `f778aca`. R
 - B: power-off routine `0x0805624c(arg)`: draws "POWER OFF"; with arg 1 it runs A then the save again directly (`0x080562c8`); with arg 0 it shows an error text and skips both. Then `0x0806d21c(2)` and a 1000 ms delay (`0x080203b4`), and returns. Callers:
   - B1 `0x0805636a` in `0x08056348`, a key handler reached only through two pointer tables (`0x080e8868`, `0x080e8a3c`): if a key-state check (`0x0804b9e4(3)`) is clear and `+0xaf` is 0, it calls B with arg 1. This is the power key's off action (high: it is the only owner path into B).
   - B2 `0x08056858` in `0x08056728` (called from `0x08059cf2`): an automatic shutdown on a value at `0x24033ffc` (guess: low battery). Not an owner action; not to be used.
-- No CAT, USB or timer path reaches the save in the listing (none of the three functions is called from the CAT dispatch or a timer table).
+- No pointer table holds the save, \`0x08051048\`, \`0x08051090\` or \`0x0805624c\`, so no CAT or timer table calls them directly; what reaches \`0x0805959e\` and \`0x08059cf2\` is not traced, so a CAT or timer path above them is not ruled out.
 
 ## 2. Does the radio keep running after the save
 - A1: yes, the handler carries on (high).
