@@ -57,6 +57,7 @@ typedef struct {
     uint16_t output[EXPANDER_COUNT]; /* shadow of each output register */
     uint8_t started;                 /* bit n: expander n took its whole start-up */
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
+    uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
@@ -78,5 +79,9 @@ expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int
 expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins);
 uint16_t expander_output(const expander_t *ex, unsigned n);
 expander_status_t expander_fm_audio(expander_t *ex, int on);
+/* The hold's owner: as expander_set, and only this call may move the FM bits while
+ * the hold is on. expander_set refuses them then (EXP_REFUSED_TX, counted in
+ * fm_refused), so the close always finds FM's own bits and the hold releases. */
+expander_status_t expander_fm_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
 
 #endif

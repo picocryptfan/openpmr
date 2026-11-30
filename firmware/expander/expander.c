@@ -66,7 +66,7 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
     return failed;
 }
 
-expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t value, int owner)
 {
     if (!ex || !ex->bus || n >= EXPANDER_COUNT)
         return EXP_BADARG;
@@ -77,6 +77,10 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     const uint16_t band = (uint16_t)(next & expander_rx_band[n]);
     const uint16_t fm = ex->fm_audio ? expander_fm_audio_bits[n] : 0u;
     const uint16_t fm_off = (uint16_t)((next ^ e->output) & fm);
+    if (!owner && ((next ^ ex->output[n]) & fm)) {
+        ex->fm_refused++;
+        return EXP_REFUSED_TX; /* the held bits are FM's alone */
+    }
     if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n] & ~fm)
         return EXP_REFUSED_TX;
     if (fm_off & (fm_off - 1u))
@@ -87,6 +91,16 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
         return EXP_IO;
     ex->output[n] = next;
     return EXP_OK;
+}
+
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    return put(ex, n, mask, value, 0);
+}
+
+expander_status_t expander_fm_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    return put(ex, n, mask, value, 1);
 }
 
 expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on)
