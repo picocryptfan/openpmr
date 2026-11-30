@@ -184,6 +184,7 @@ def test_dry_run_write_rows(rig):
 def test_read_rows_never_halt_or_write(rig):
     rig.flash.write_bytes(pattern(0))
     rig.mem["bytes"]["0x2405d5ee"] = 0xAA
+    cache_bytes(rig, 0)                              # a header the stock's copy writes
     for row, extra in READ_ROWS:
         p = rig.run(row, *extra)
         assert p.returncode in (0, 3), p.stdout
