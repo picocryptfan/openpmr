@@ -213,6 +213,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   chosen by a board variant byte; both low is the receiver); closing reverses them and powers the
   chip down. Guess: bit 14 enables the receiver's audio, bit 10 the FM chip's. The SAI stream is
   never muted. Expander 5's low nibble takes a code on every RX, TX or RADIO change.
+- **Broadcast FM, ours** (`firmware/fmchip`, `docs/reports/broadcast-fm.md`): random access at 7-bit 0x11 only, the id (00h, 0x58 in the high byte) read first, soft reset, then 02h 0xC001, 04h 0x0200, 05h 0x8880 plus the volume; band 87.5-108 MHz at 100 kHz, tune and seek ended on STC polled from the main loop; 02h = 0 on close. Expander 5's low nibble is left at its receive value.
 - **Clocks** (stock, `tools/boardchips/boardchips.py`): HSE 16 MHz, bypass (an external oscillator,
   not a crystal), the same `HSE_VALUE` as OVI40. PLL1 M8 N400 P2 Q2 R2: SYSCLK 400 MHz, HCLK
   200 MHz, all APB buses 100 MHz, flash latency 3 (OVI40 2). PLL2 M10 N192 P25 Q100 R2: P 12.288
