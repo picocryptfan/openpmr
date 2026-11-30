@@ -30,7 +30,10 @@ static void check_tx(void)
         const dev_t_ *d = &devs[n];
         const expander_init_t *e = &expander_startup[n];
         uint16_t driven = (uint16_t)~r16(d, 6);
-        if ((r16(d, 2) ^ e->output) & driven & e->tx_side)
+        const uint16_t band = (uint16_t)(r16(d, 2) & driven & expander_rx_band[n]);
+        if ((r16(d, 2) ^ e->output) & driven & e->tx_side & ~expander_rx_band[n])
+            glitches++;
+        if (band & (band - 1u))  /* two receive-band selects high at once */
             glitches++;
     }
 }

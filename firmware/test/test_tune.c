@@ -74,7 +74,7 @@ static void tx_sweep(void)
         }
     }
     /* named points the old limits never reached */
-    const uint32_t out[] = { LO, 1799999u, 72500001u, 136000000u, 1296000000u, HI };
+    const uint32_t out[] = { LO, 1799999u, 72500001u, 117000000u, 1296000000u, HI }; /* 136 MHz joined 118-174 (tx-bound-2) */
     for (unsigned i = 0; i < sizeof out / sizeof out[0]; i++)
         for (unsigned m = 0; m < TXP_MODE_COUNT; m++)
             CHECK(txp_check(&s, out[i], (txp_mode_t)m) == TXP_REFUSED_HW_BOUND, "%u mode %u", (unsigned)out[i], m);

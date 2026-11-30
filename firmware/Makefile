@@ -47,9 +47,10 @@ FAULT_T = $(if $(wildcard $(FAULT_SRC)),build/test_fault)
 GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 
 .PHONY: test check clean hamlib packet-table packet-size scan-size cwtext-size
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_chanstore $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T)
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_chanstore $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T)
 	./build/test_cat
 	./build/test_txpolicy
+	./build/test_txpath
 	./build/test_calib
 	./build/test_expander
 	./build/test_rfpath
@@ -86,6 +87,9 @@ build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_txpolicy: $(TXP) test/test_txpolicy.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_calib: $(CAL) test/test_calib.c | build

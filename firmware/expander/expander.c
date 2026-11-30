@@ -20,6 +20,9 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
     { 0x27, 0x0003, 0x0000, 0x0000, 0x0000 }, /* 7 U29: band-pass/path bank */
 };
 
+/* See expander.h: expander 2 bits 3 and 4 follow the band in receive. */
+const uint16_t expander_rx_band[EXPANDER_COUNT] = { [2] = 0x0018 };
+
 static softi2c_status_t write_reg(const softi2c_bus_t *bus, uint8_t addr7,
                                   uint8_t reg, uint16_t v)
 {
@@ -55,8 +58,11 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
         return EXP_NOT_STARTED;
     const expander_init_t *e = &expander_startup[n];
     uint16_t next = (uint16_t)((ex->output[n] & ~mask) | (value & mask));
-    if ((next ^ e->output) & e->tx_side)
+    const uint16_t band = (uint16_t)(next & expander_rx_band[n]);
+    if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n])
         return EXP_REFUSED_TX;
+    if (band & (band - 1u))
+        return EXP_REFUSED_TX; /* two band selects high at once: never seen */
     if (write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, next) != SOFTI2C_OK)
         return EXP_IO;
     ex->output[n] = next;

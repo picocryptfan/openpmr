@@ -2,15 +2,20 @@
  * PMR-171 open firmware: TX policy (portable C11, no hardware).
  * Copyright (C) 2026  PMR-171 open-firmware project
  *
- * One check, txp_check(settings, frequency, mode): allowed, or refused with
- * its reason.  The order is fixed:
- *   1. the hardware bound (always; a const table, no setter),
- *   2. TX lock (a setting, off by default),
- *   3. region lock (a setting, off by default) against the selected region's
- *      amateur allocations.
- * The whole occupied span of the signal (frequency plus the mode's width on
- * each side) must sit inside one row of the bound and, with region lock on,
- * inside one allocation of the region.
+ * The key-up check, txp_check_tx(settings, frequency, mode, selection, &pa):
+ * allowed, with the PA to key, or refused with its reason.  The order is fixed:
+ *   1. the TX range (a setting, Filters by default): Filters and Regional need
+ *      the span inside one row of the hardware bound (a const table, no
+ *      setter); Wide open needs it inside TXP_WIDE_LO-TXP_WIDE_HI;
+ *   2. the filters: in Filters and Regional, the band-pass entry and low-pass
+ *      setting the switch selects for the frequency must be the ones the row
+ *      was derived from (txp_hw_path); Wide open takes what the switch picks;
+ *   3. TX lock (a setting, off by default);
+ *   4. Regional only: inside one allocation of the selected region.
+ * The span is the frequency plus the mode's width on each side.  The PA comes
+ * from the row (Wide open: the stock's ALL table, HF below 74 MHz), never
+ * from a separate frequency compare.  txp_check() is steps 1, 3 and 4 alone,
+ * for displays and moves; a key-up uses txp_check_tx().
  */
 #ifndef PMR171_TXPOLICY_H
 #define PMR171_TXPOLICY_H
@@ -29,6 +34,13 @@ typedef enum {
     TXP_REFUSED_REGION_BAND,    /* outside the selected region's allocations    */
     TXP_REFUSED_BAD_MODE,       /* mode value out of range                      */
     TXP_REFUSED_BAD_REGION,     /* setter: region value out of range            */
+    TXP_REFUSED_WIDE,           /* Wide open: outside TXP_WIDE_LO-TXP_WIDE_HI   */
+    TXP_REFUSED_BAD_RANGE,      /* TX range value out of range                  */
+    TXP_REFUSED_FILTER_UNKNOWN, /* no filter selection (board variant unknown)  */
+    TXP_REFUSED_FILTER_UNTIED,  /* band-pass entry no filter label is tied to   */
+    TXP_REFUSED_FILTER_MISMATCH,/* a tied entry, not the one the row is from    */
+    TXP_REFUSED_LPF_MISMATCH,   /* low-pass setting not the row's               */
+    TXP_REFUSED_DMR_PATH,       /* DMR: the module's TX path is not traced      */
     TXP_RESULT_COUNT
 } txp_result_t;
 
@@ -52,11 +64,49 @@ typedef enum {
     TXP_REGION_COUNT
 } txp_region_t;
 
+/* TX range (the owner, 30 Nov 2026): "regional, what's covered by the
+ * filters, and wide open".  Filters is the default. */
+typedef enum {
+    TXP_RANGE_FILTERS = 0,      /* the hardware bound alone                     */
+    TXP_RANGE_REGIONAL,         /* the region's allocations inside the bound    */
+    TXP_RANGE_WIDE,             /* TXP_WIDE_LO-TXP_WIDE_HI, no filter refusals  */
+    TXP_RANGE_COUNT
+} txp_range_choice_t;
+
+/* Wide open: build-time constants, so a test image can raise them. */
+#ifndef TXP_WIDE_LO
+#define TXP_WIDE_LO 1000000u
+#endif
+#ifndef TXP_WIDE_HI
+#define TXP_WIDE_HI 520000000u
+#endif
+/* The stock's ALL PA table: HF below this, VHF/UHF from it (tx-bound, PA). */
+#define TXP_PA_VU_FROM_HZ 74000000u
+
+typedef enum { TXP_PA_HF = 0, TXP_PA_VU = 1, TXP_PA_NONE = 0xFF } txp_pa_t;
+
 typedef struct {
     _Bool    tx_lock;
-    _Bool    region_lock;
+    uint8_t tx_range;           /* txp_range_choice_t */
     uint8_t region;             /* txp_region_t */
 } txp_settings_t;
+
+/* What the filter switch selects for a frequency (firmware/rfpath's target):
+ * band-pass entry 0-12, low-pass setting 0-7 or TXP_LPF_NONE above 108 MHz,
+ * where the relays are left alone and are not in the TX path. */
+#define TXP_BPF_ENTRIES 13u
+#define TXP_LPF_NONE    0xFFu
+typedef struct { uint8_t bpf_entry; uint8_t lpf; } txp_sel_t;
+
+/* Band-pass entries tied to a filter label (tx-bound, How the stock picks the
+ * TX filters): 0-8 and 11.  9 (219-230), 10 (230-330), 12 (480-700) are not. */
+#define TXP_BPF_TIED 0x09FFu
+
+/* Per row of txp_hw_bound, same order: the entries it was derived from (bit
+ * e for entry e), its low-pass settings (bit k for setting k; 0: the relays
+ * are not in the path, the selection must be TXP_LPF_NONE) and its PA. */
+typedef struct { uint16_t bpf; uint8_t lpf; uint8_t pa; } txp_path_t;
+extern const txp_path_t  txp_hw_path[];
 
 /* A frequency range in Hz, both ends inclusive. */
 typedef struct {
@@ -87,21 +137,31 @@ void         txp_settings_default(txp_settings_t *s);
 /* Setters: TXP_OK when applied; otherwise the settings are left unchanged and
  * the result names why (txp_reason gives text the menu can show). */
 txp_result_t txp_set_tx_lock(txp_settings_t *s, _Bool on);
+txp_result_t txp_set_tx_range(txp_settings_t *s, uint8_t range);
+/* The old region lock: on is Regional, off is Filters. */
 txp_result_t txp_set_region_lock(txp_settings_t *s, _Bool on);
 txp_result_t txp_set_region(txp_settings_t *s, uint8_t region);
 
 txp_result_t txp_check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mode);
+/* The key-up check.  sel NULL is an unknown selection (refused).  *pa, when
+ * pa isn't NULL, is the PA to key, or TXP_PA_NONE on a refusal. */
+txp_result_t txp_check_tx(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mode,
+                          const txp_sel_t *sel, uint8_t *pa);
 
 /* True when [lo, hi] sits inside one row of the table. */
 _Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);
 
 const char  *txp_reason(txp_result_t r);
 const char  *txp_region_name(uint8_t region);
+const char  *txp_range_name(uint8_t range);
 
-/* DMR module TX: a separate RF source (its own BK4819, output at P3), keyed
- * only inside txp_dmr_bound, each row also inside txp_hw_bound, whatever the
- * module could tune to.  The span is the FM one; then txp_check() in FM. */
-extern const txp_range_t txp_dmr_bound[];
+/* DMR module TX: a separate RF source (its own BK4819, output at P3).  It
+ * gets every row of the hardware bound on the path its output takes, as any
+ * other mode there.  That path isn't traced, so txp_dmr_bound is empty and
+ * txp_check_dmr() refuses every frequency (TXP_REFUSED_DMR_PATH) in every TX
+ * range; the DMR job fills the rows in once a device step shows the path.
+ * Then: the FM span inside a row, and txp_check() in FM. */
+extern const txp_range_t *const txp_dmr_bound;
 extern const size_t      txp_dmr_bound_count;
 txp_result_t txp_check_dmr(const txp_settings_t *s, uint32_t hz);
 

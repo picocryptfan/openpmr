@@ -11,6 +11,14 @@
  * moves on key and unkey. Their start-up output is their receive level, and
  * expander_set refuses any change that would move one off it. There is no other
  * writer: TX keying adds its own path later.
+ *
+ * Except expander_rx_band[n]: TX-side bits the stock moves with the band while
+ * receiving (the per-band tune records, 7.1, 70, 145, 435 and 1296 MHz): only
+ * expander 2 bits 3 (high at 7.1-145 MHz) and 4 (high at 435-1296 MHz). They may
+ * move in receive, at most one of them high at a time, as the records show. The
+ * other TX-side bits the records find off start-up (expander 1 bits 2 and 7,
+ * expanders 5 and 6 bit 14) hold one level on every band read, so band switching
+ * doesn't need them and they stay locked.
  */
 #ifndef EXPANDER_H
 #define EXPANDER_H
@@ -34,6 +42,7 @@ typedef struct {
 
 /* The stock's start-up state, expanders 0-7 (docs/hardware-reference.md). */
 extern const expander_init_t expander_startup[EXPANDER_COUNT];
+extern const uint16_t expander_rx_band[EXPANDER_COUNT];
 
 typedef enum {
     EXP_OK = 0,
