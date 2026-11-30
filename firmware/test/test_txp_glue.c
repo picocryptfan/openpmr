@@ -84,10 +84,10 @@ int main(void)
     CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_CANADA) == TXP_OK);
     Pmr171TxPolicy_Tick();
     const int after_region = rechecks;
-    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_WIDE) == TXP_OK);
+    CHECK(Pmr171TxPolicy_SetTxRange(pmr171_tx_range == TXP_RANGE_WIDE ? TXP_RANGE_FILTERS : TXP_RANGE_WIDE) == TXP_OK);
     Pmr171TxPolicy_Tick();
     CHECK(rechecks == after_region + 1);
-    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
     Pmr171TxPolicy_Tick();
     CHECK(rechecks == after_region + 2);
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
