@@ -20,6 +20,10 @@ what=${1:-both}
 [ -d "$SRC" ] || { echo "missing $SRC: git clone --filter=blob:none https://github.com/df8oe/UHSDR uhsdr"; exit 2; }
 command -v arm-none-eabi-gcc >/dev/null || { echo "arm-none-eabi-gcc not found"; exit 2; }
 mkdir -p "$OUT"
+# One build at a time on this machine, from any worktree, held for the whole run (30 Nov 2026:
+# two builds in one tree deleted each other's objects mid-link). The busy check below only paces.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock"
+flock -w 1500 9 || { echo "gave up: another build held the lock for 25 min"; exit 3; }
 # One heavy build at a time on this machine, which other projects share: wait while the
 # machine is busy (half the CPU time or more in use over 2 s, or under 4 GB available) or
 # another build of this project runs, capped at 20 minutes; then build at low priority.
