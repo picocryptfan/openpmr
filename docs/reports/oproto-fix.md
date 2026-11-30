@@ -32,7 +32,7 @@ Job of 29-30 Nov 2026 (brief `docs/briefs/oproto-fix.md`), branch `oproto-fix` h
 
 ## Device steps (owner there)
 1. Confirm LEFT and RIGHT in the key map (SWD read with the keys held) before any accept test.
-2. Link key-up into a dummy load, drag the waterfall: ERROR 7, TX doesn't move. Then turn the encoder past the band edge: TX ends, PTT_STATE 1.
+2. Region lock on, two 1 kHz steps inside a band's top edge, link key-up into a dummy load, turn the encoder up past it: TX ends, PTT_STATE 1 with the policy's reason, no relay click on the way, the display back where TX was. Not with region lock off: the next edge is the hardware one, past filter boundaries (`oproto-fix-review.md` step 3, `tx-move-fix.md`).
 3. Link key-up with TOT-TIMER OFF: the radio's PTT, then (new accept) LEFT, ends it; the notice shows; the page's repeats key nothing; note whether holding PTT keys the radio itself.
 4. Filter set: STATE_SET 500 Hz in CW and 2.4 kHz in USB: the filter box shows the nearest path, STATE its width.
 5. Scale: one carrier at two dB/div settings: its level above the floor reads the same in dB from SPECTRUM.
