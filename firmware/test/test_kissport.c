@@ -83,7 +83,7 @@ int main(void)
     CHECK(K.set_new && K.seen.txdelay == 30 && K.seen.slottime == 0 && kiss_n == 4, "TX delay and slot time seen");
     struct kiss_settings in = { .txdelay = 255, .persist = 7, .slottime = 0, .txtail = 99, .duplex = 1 }, out;
     kiss_access_clamp(&in, &out);
-    CHECK(out.txdelay == 100 && out.persist == 7 && out.slottime == 1 && out.txtail == 20 && out.duplex == 0, "bounds: high");
+    CHECK(out.txdelay == 50 && out.persist == 7 && out.slottime == 1 && out.txtail == 10 && out.duplex == 0, "bounds: high");
     in.txdelay = 0; in.slottime = 200; in.txtail = 0;
     kiss_access_clamp(&in, &out);
     CHECK(out.txdelay == 10 && out.slottime == 50 && out.txtail == 0, "bounds: low");

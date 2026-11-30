@@ -75,7 +75,7 @@ static int b_op(void *u, uint8_t b)
     return oproto_dec_busy(&B.l.dec, T);
 }
 static int b_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 5 ? 1 : (cat_in = 0); }
-static const bt_ops_t BOPS = { b_send, b_baud, b_route, b_check, b_ptt, b_op, b_cat, NULL, NULL };
+static const bt_ops_t BOPS = { b_send, b_baud, b_route, b_check, b_ptt, b_op, b_cat, NULL, NULL, NULL };   /* no KISS here: test_btmod has it */
 static bt_t bt;
 
 static size_t frame(uint8_t type, int arg, uint8_t seq, uint8_t *f)

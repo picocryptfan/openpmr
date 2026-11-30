@@ -63,9 +63,9 @@ static uint8_t clamp(uint8_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo : v
 
 void kiss_access_clamp(const struct kiss_settings *in, struct kiss_settings *out)
 {
-    out->txdelay = clamp(in->txdelay, 10, 100);
+    out->txdelay = clamp(in->txdelay, 10, 50);
     out->persist = in->persist;
     out->slottime = clamp(in->slottime, 1, 50);
-    out->txtail = clamp(in->txtail, 0, 20);
+    out->txtail = clamp(in->txtail, 0, 10);
     out->duplex = 0;
 }

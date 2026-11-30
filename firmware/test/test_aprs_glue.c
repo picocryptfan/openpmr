@@ -99,6 +99,11 @@ int main(void)
     pass(120000);
     CHECK(requests == 0 && pushes == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX,
           "rx-only: no send code, never asks for TX (%d)", requests);
+    pmr171_kiss_tnc = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == OPE_TX_REFUSED && Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_TX_REFUSED,
+          "rx-only: every KISS send refused");
+    pass(2000);
+    CHECK(requests == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX, "rx-only: no TX after KISS frames");
 #else
     CHECK(requests == 1, "the first beacon within 30 s (%d)", requests);
     pass(1500);
@@ -233,6 +238,47 @@ int main(void)
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_REFUSED && refusals == 1 && refused_port == 2 && refused_seq == 5,
           "refused later: ERROR on port 2 about seq 5 (%d)", refusals);
     ts.tx_disable = 0;
+
+    /* KISS: off by default and refused; on, it waits for a clear channel, then the same TX request */
+    pmr171_aprs_int = 0;
+    pass(20);
+    CHECK(pmr171_kiss_tnc == 0 && Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == OPE_TX_REFUSED, "kiss: off by default, refused");
+    pmr171_kiss_tnc = 1;
+    busy = 1;
+    const int r5 = requests;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "kiss: queued");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_BUSY, "kiss: one at a time");
+    CHECK(Pmr171Aprs_SendKiss(0, want, 10) == OPE_BAD_VALUE, "kiss: not AX.25 refused");
+    pass(3000);
+    CHECK(requests == r5 && !Pmr171Aprs_Holding(), "kiss: a busy channel holds it");
+    busy = 0;
+    fresh();
+    CHECK(until_keyed(3000) && requests == r5 + 1, "kiss: keyed once the channel is clear");
+    pass(1500);
+    CHECK(heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE && !Pmr171Aprs_Holding(),
+          "kiss: the frame on the air (stop %u)", last_stop);
+    /* KISS's TX delay and tail: held to bounds; a frame with the longest still fits and decodes */
+    struct kiss_settings ks = { .txdelay = 255, .persist = 255, .slottime = 0, .txtail = 255, .duplex = 1 };
+    Pmr171Aprs_KissAccess(&ks);
+    CHECK(acc_pre == APRS_PRE_MAX && acc_tail == APRS_TAIL_MAX && acc.duplex == 0 && acc.slottime == 1,
+          "kiss: access bounds (%u %u)", acc_pre, acc_tail);
+    pass(20);
+    fresh();
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "kiss: p = 1 keys at the first slot");
+    pass(2500);
+    CHECK(heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE, "kiss: the longest TX delay decodes");
+    /* held past 10 s by a busy channel: dropped; KISS TNC turned off ends a send */
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "kiss: queued while busy");
+    pass(10100);
+    busy = 0;
+    const int r6 = requests;
+    pass(1000);
+    CHECK(requests == r6 && kiss_drops == 1, "kiss: dropped after 10 s (%u)", (unsigned)kiss_drops);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "kiss: keyed");
+    pmr171_kiss_tnc = 0;
+    pass(10);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_OFF, "kiss: turned off ends it (stop %u)", last_stop);
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

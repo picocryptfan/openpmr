@@ -30,8 +30,8 @@ bool kiss_port_busy(const struct kiss_port *k, uint32_t now_ms);
 bool kiss_port_wants(const struct kiss_port *k, const uint8_t *p, size_t n, uint32_t now_ms);
 /* The port closed: a partial frame dropped, no longer heard. */
 void kiss_port_close(struct kiss_port *k);
-/* The channel access held to sane bounds: TX delay 100 ms to 1 s, slot time 10 to 500 ms,
- * TX tail up to 200 ms, half duplex always (the radio can't listen while it sends). */
+/* The channel access held to sane bounds: TX delay 100 to 500 ms, slot time 10 to 500 ms,
+ * TX tail up to 100 ms (the longest frame ends inside 4 s, under the Bluetooth link's 5 s idle), half duplex always (the radio can't listen while it sends). */
 void kiss_access_clamp(const struct kiss_settings *in, struct kiss_settings *out);
 
 #endif
