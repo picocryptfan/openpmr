@@ -1075,8 +1075,9 @@ KMAP, PB_IDR, PD, BT_AUDIO, BT_BUF = "0x2405d988", "0x58020410", "0x58020c10", "
 MAC = re.compile(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 
 
-def watch(rig, wset, words, *extra, fail_ms=-1, toggle=None):
-    rig.mem["watch"] = {"words": words, "fail_ms": fail_ms, "toggle": toggle or {}}
+def watch(rig, wset, words, *extra, fail_ms=-1, fail_n=-1, toggle=None):
+    rig.mem["watch"] = {"words": words, "fail_ms": fail_ms, "fail_n": fail_n,
+                        "toggle": toggle or {}}
     p = rig.run("watch", "--set", wset, *extra)
     recs = rig.records()
     text = (rig.runs / recs[-1]).read_text() if recs else ""
@@ -1207,9 +1208,21 @@ def test_watch_noisy_bits_keep_the_record_whole(rig):
 
 
 @need_jimsh
+def test_watch_a_failed_read_is_tried_again(rig):
+    p, text = watch(rig, "keys", {KMAP: [[0, 0], [7000, 8], [7500, 0], [12000, 4], [12500, 0]]},
+                    "--cap", "20", fail_ms=9000, fail_n=3)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "3 reads failed once and were tried again (the link held), first at +4.0" in p.stdout
+    assert "1 +2.0 0.5s map.3 band" in p.stdout and "2 +7.0 0.5s map.2" in p.stdout, p.stdout
+    retries = [ln for ln in text.splitlines() if ln.startswith("wr-retry ")]
+    assert "the link dropped" not in p.stdout and len(retries) == 3, retries
+
+
+@need_jimsh
 def test_watch_link_drop_keeps_the_log(rig):
     p, text = watch(rig, "keys", {KMAP: [[0, 0], [7000, 8], [7500, 0]]}, "--cap", "20",
                     fail_ms=9000)
     assert p.returncode == 3, p.stdout + p.stderr
-    assert "1 +2.0 0.5s map.3 band" in p.stdout and "the link dropped at +4.0" in p.stdout
+    assert "1 +2.0 0.5s map.3 band" in p.stdout and "the link dropped at +4.1" in p.stdout
+    assert "4 reads failed once and were tried again" in p.stdout     # then the fifth ends it
     assert "unable to read memory" in text and "event 1:" in text

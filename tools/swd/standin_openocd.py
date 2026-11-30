@@ -63,12 +63,14 @@ proc dump_image {f a n} {global _di _t; _dead; incr _t 5; puts "@dump $f $_di"; 
 """
 
 
-WATCH_STUBS = """set _t 1796000000000; set _t0 $_t; set _faild %d; set _ms %d
+WATCH_STUBS = """set _t 1796000000000; set _t0 $_t; set _faild %d; set _failn %d; set _failc 0; set _ms %d
 array set _w {%s}; array set _p {%s}
 proc clock {args} {global _t; return $_t}
 proc echo {s} {puts $s}
-proc read_memory {a w n} {global _w _p _t _t0 _faild _ms; incr _t $_ms
-  if {$_faild >= 0 && $_t - $_t0 >= $_faild} {error "unable to read memory at $a"}
+proc sleep {ms} {global _t; incr _t $ms}
+proc read_memory {a w n} {global _w _p _t _t0 _faild _failn _failc _ms; incr _t $_ms
+  if {$_faild >= 0 && $_t - $_t0 >= $_faild && ($_failn < 0 || $_failc < $_failn)} {
+    incr _failc; error "unable to read memory at $a"}
   set k [format 0x%%08x $a]; set v 0
   if {[info exists _w($k)]} {foreach {tt vv} $_w($k) {if {$_t - $_t0 >= $tt} {set v $vv}}}
   if {[info exists _p($k)]} {set per [lindex $_p($k) 0]
@@ -89,7 +91,7 @@ def watch(c, mem):
             for t, v in steps)))
     tog = " ".join("0x%08x {%d %d}" % (int(a, 16), per, m)
                    for a, (per, m) in p.get("toggle", {}).items())
-    stubs = WATCH_STUBS % (p.get("fail_ms", -1), p.get("ms", 1), " ".join(sched), tog)
+    stubs = WATCH_STUBS % (p.get("fail_ms", -1), p.get("fail_n", -1), p.get("ms", 1), " ".join(sched), tog)
     with tempfile.NamedTemporaryFile("w", suffix=".tcl", delete=False) as f:
         f.write(stubs + c + "\n")
     try:

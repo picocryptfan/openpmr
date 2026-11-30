@@ -160,6 +160,7 @@ SET = {
 # --stuck-s moves to the baseline. The record keeps passes that differ in bits that aren't
 # noisy, plus one a second.
 WATCH_CAP, WATCH_SETTLE, WATCH_TICK_MS = 120, 5, 250
+WATCH_RETRY, WATCH_RETRY_MS = 5, 20      # a failed read is tried again this often, this far apart
 WATCH_MIN_MS, WATCH_STUCK_S, WATCH_LOG_MS = 100, 5, 1000
 WATCH_GAP_MS = {"keys": 300, "encoder": 700, "bt": 300}   # closer activity is one event
 BT_BUF, BT_BUF_LEN = 0x30007420, 64                        # USART1's receive buffer
@@ -188,22 +189,24 @@ def watch_tmpl(s):
     if s == "bt":
         rd += " [read_memory 0x%08x 8 %d]" % (BT_BUF, BT_BUF_LEN)
     return (
-        "set w @D@; set t0 [clock milliseconds]; set last {}; set n 0; set go 0; set hb $t0; "
+        "set w @D@; set t0 [clock milliseconds]; set last {}; set n 0; set go 0; set hb $t0; set f 0; "
         "echo \"wr-start $t0\"; "
         "while {[clock milliseconds] - $t0 < @CAP@} {"
-        " if {[catch {set v [concat %s]} e]} {echo \"wr-fail [clock milliseconds] $e\"; break};"
+        " if {[catch {set v [concat %s]} e]} {incr f; if {$f < %d} {"
+        "echo \"wr-retry [clock milliseconds] $e\"; sleep %d; continue};"
+        " echo \"wr-fail [clock milliseconds] $e\"; break}; set f 0;"
         " incr n; set t [clock milliseconds];"
         " if {$v ne $last} {echo \"wr-pass $t $n $v\"; set last $v};"
         " if {!$go && $t - $t0 >= @SETTLE@} {set go 1; echo \"wr-go $t $n\"};"
         " if {$t - $hb >= %d} {set hb $t; echo \"wr-tick $t $n\";"
         " if {[catch {file exists \"$w/stop\"} x] == 0 && $x} {break}}};"
-        " echo \"wr-end [clock milliseconds] $n\"") % (rd, WATCH_TICK_MS)
+        " echo \"wr-end [clock milliseconds] $n\"") % (rd, WATCH_RETRY, WATCH_RETRY_MS, WATCH_TICK_MS)
 
 
 WATCH_FORMS = {s: re.compile(re.escape(watch_tmpl(s)).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
                              .replace("@CAP@", "[0-9]{1,6}").replace("@SETTLE@", "[0-9]{1,6}"))
                for s in WATCH_WORDS}
-WATCH_LINE = re.compile(r"^wr-(start|pass|go|tick|fail|end) ([0-9]+)(?: (.*))?$")
+WATCH_LINE = re.compile(r"^wr-(start|pass|go|tick|retry|fail|end) ([0-9]+)(?: (.*))?$")
 
 READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep [0-9]{1,5}"
                         r"|echo \{[^{}\[\]$;\\\n\r]*\}"
@@ -1163,7 +1166,7 @@ class Watch:
         self.t0 = self.go = self.end = self.fail = self.last = None
         self.n, self.passes, self.events, self.cur = 0, 0, [], None
         self.start_tok, self.tok, self.btok, self.held, self.bheld = [], [], [], 0, 0
-        self.stopped = False
+        self.stopped, self.retries = False, []
 
     def feed(self, kind, t, rest):
         """One loop line; returns it as the record keeps it (no buffer bytes)."""
@@ -1172,6 +1175,8 @@ class Watch:
             self.t0 = t
         elif kind == "go":
             self.go = t
+        elif kind == "retry":
+            self.retries.append(t)
         elif kind == "fail":
             self.fail = (t, rest[:80])
         elif kind in ("tick", "end"):
@@ -1363,6 +1368,9 @@ def watch_summary(w, ctx, rec):
             rec.add("moved to the baseline at %s: %s" % (ms_utc(t), w.bit(i, k)))
     if any(w.loose):
         s.append("changed outside events, not counted: %s" % w.names(w.loose, 8))
+    if w.retries:
+        s.append("%d reads failed once and were tried again (the link held), first at +%.1f s"
+                 % (len(w.retries), rel(w.retries[0])))
     if w.left:
         s.append("%d passes left out of the record (they differed only in noisy bits; one a "
                  "second is kept)" % w.left)
