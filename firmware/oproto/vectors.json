@@ -50,6 +50,11 @@
 {"name": "setting", "expect": "ok", "type": 132, "seq": 24, "frame": "c35a160084180c0001f4ffffffecffffff0a000000062d3132206442eb5f", "fields": {"item": 12, "flags": 1, "value": -12, "min": -20, "max": 10, "text": "-12 dB"}},
 {"name": "set_step", "expect": "ok", "type": 133, "seq": 25, "frame": "c35a030085190c00feabbb", "fields": {"item": 12, "steps": -2}},
 {"name": "set_value", "expect": "ok", "type": 134, "seq": 26, "frame": "c35a0600861a0c00050000005f9c", "fields": {"item": 12, "value": 5}},
+{"name": "ft8_ctl", "expect": "ok", "type": 145, "seq": 27, "frame": "c35a0100911b01fc3b", "fields": {"mode": 1}},
+{"name": "ft8_clock", "expect": "ok", "type": 147, "seq": 28, "frame": "c35a0400931cff5b26051fa8", "fields": {"utc_ms": 86399999}},
+{"name": "ft8_state", "expect": "ok", "type": 146, "seq": 28, "frame": "c35a0a00921c0202c8af0000007c92004c18", "fields": {"mode": 2, "clock": 2, "utc_ms": 45000, "slice_cycles": 9600000}},
+{"name": "ft8_list", "expect": "ok", "type": 144, "seq": 0, "frame": "c35a310090007f16010102f2f4ffd204010e43512056453141424320464e3734051e00540b05104b3141424320573958595a20522d3039dd7a", "fields": {"slot": 5759, "mode": 1, "flags": 1, "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"}, {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}},
+{"name": "ft8_list_empty", "expect": "ok", "type": 144, "seq": 0, "frame": "c35a0500900000000200005c9d", "fields": {"slot": 0, "mode": 2, "flags": 0, "lines": []}},
 {"name": "bad_crc", "expect": "bad_crc", "frame": "c35a040004030100000094a1"},
 {"name": "too_long", "expect": "too_long", "frame": "c35a01040000000000000000"},
 {"name": "truncated", "expect": "truncated", "frame": "c35a040004030100000094"},
@@ -70,5 +75,13 @@
 {"name": "set_value_short", "expect": "bad_length", "type": 134, "seq": 30, "frame": "c35a0300861e0100057118"},
 {"name": "key_action", "expect": "bad_value", "type": 50, "seq": 30, "frame": "c35a0300321e1004007b57"},
 {"name": "key_turn_zero", "expect": "bad_value", "type": 50, "seq": 30, "frame": "c35a0300321e200300490b"},
-{"name": "text_state_get_target", "expect": "bad_value", "type": 83, "seq": 30, "frame": "c35a0100531e043bdc"}
+{"name": "text_state_get_target", "expect": "bad_value", "type": 83, "seq": 30, "frame": "c35a0100531e043bdc"},
+{"name": "ft8_ctl_mode", "expect": "bad_value", "type": 145, "seq": 30, "frame": "c35a0100911e034be4"},
+{"name": "ft8_clock_day", "expect": "bad_value", "type": 147, "seq": 30, "frame": "c35a0400931e005c2605af22"},
+{"name": "ft8_state_half_count", "expect": "bad_length", "type": 146, "seq": 30, "frame": "c35a0800921e0100c8af000007005b33"},
+{"name": "ft8_list_mode", "expect": "bad_value", "type": 144, "seq": 30, "frame": "c35a0500901e01000001007bf0"},
+{"name": "ft8_list_short", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0400901e01000101a16e"},
+{"name": "ft8_list_line", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0f00901e010001010100000000000004616263f962"},
+{"name": "ft8_list_text_max", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a3000901e0100010101000000000000247878787878787878787878787878787878787878787878787878787878787878787878785ddc"},
+{"name": "ft8_list_past_lines", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0600901e0100010100006453"}
 ]}
