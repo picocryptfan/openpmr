@@ -11,9 +11,12 @@ Brief `docs/briefs/send-hold.md`, 30 Nov 2026. Base here `5d43fcb` (branch `send
 2. **The unkey order.** Fork `dfb4816f`, `pmr171_ft8_glue.c` `send_tick`: at FXR_UNKEY `tx_audio` goes to 1 (the hook writes zeros) instead of 0, and `tx_buf` to NULL. It goes to 0 only when `fx_run_audio_free()` (here `d455cda`) says so: no send keyed, no unkey waiting, and TX is off, or another key or a PTT request holds TX (so a panel PTT, CAT or the link's PTT taking over gets its own audio, not our silence). `ft8_close` sets 1 rather than 0 when the send's audio was on, so a mode change while keyed is silent too; the hook at 1 doesn't touch the arena. Host test `t_hold`: not freed while an unkey waits or TX is still on, freed once TX is off, freed at once for another key.
 3. **Receive-only image.** `Pmr171Ft8_Holding()` is a macro for `0` under `-DPMR171_RX_ONLY` (`pmr171_ft8_glue.h`); the function is in the glue's send block. `nm`: see Checks.
 
-## Checks
+## Checks (here `d455cda` code, fork `dfb4816f`)
 
-Pending.
+- `make -C firmware check test`: exit 0, no FAIL; `test_fxrun` 117 checks, 0 failed. `make -C firmware hamlib`: 33 passed, 0 failed (6 answers differ from the radio, as before). `pytest -q` in `pmr171/`: 33 passed. `tools/panelsim/check.py`: 0 warnings, 0 new fork warnings, 5/5 scenes.
+- `tools/build-uhsdr.sh`, one at a time: `firmware-pmr171` rc 0, 38 warnings; `firmware-pmr171-rx` rc 0, 37; `firmware-pmr171-negtest` rc 0, 38. Layout, EEPROM, pins, flash guard (59/59), saicheck and the negative tests pass.
+- Warnings: none new. The merge check's own logs in the main checkout's `build/uhsdr/` (07:34 local) have the same counts, 38/37/38, and the same list. The 38th, in both full images, is there before this change: `-Wlto-type-mismatch` on `Pmr171Vox_Holding` (`pmr171_vox_glue.h:17`, "return value type mismatch" with `pmr171_vox_glue.c:62`): some unit sees `bool` as another type. Not fixed here (out of scope); worth a look, as the PTT handler reads that return value. `Pmr171Ft8_Holding` raises no such warning.
+- `nm fw-i40h7-pmr171-rx.elf`: no `fx_tx_`, `fx_run_`, `Pmr171Ft8_Holding` or `send_tick` symbol (0 matches). The full image has the send (`RUN.lto_priv`, `fx_tx_`: 1 match; LTO folds most of it).
 
 ## Device run (not done; with the owner at the radio, into a dummy load)
 
@@ -23,4 +26,4 @@ Pending.
 
 ## Next
 
-Checks and builds.
+The coordinator merges both branches; then the Opus xhigh read of the hold, before any image with sending is flashed; then the device steps above with the owner there.
