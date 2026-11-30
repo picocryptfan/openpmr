@@ -371,7 +371,10 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
-    if (type === T.FT8_STATE && p.length >= size + 4) out.slice_cycles = dv.getUint32(size, true); // absent from radios before ft8-fixes
+    if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
+      if (p.length !== size && p.length !== size + 4) throw new OprotoError(Err.BAD_LENGTH, 'FT8_STATE: ' + p.length + ' bytes, ' + size + ' or ' + (size + 4));
+      if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);
+    }
     return out;
   }
 
