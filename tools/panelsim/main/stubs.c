@@ -221,3 +221,8 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
     *lpf = 0;
     return 0;
 }
+
+/* The speaker volume (audio-ear): unity sample gain, and no amp to set. */
+float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
+#include "pmr171_expander_glue.h"
+void Pmr171Expander_SpeakerAmp(void) { }
