@@ -23,3 +23,4 @@ A session at the radio with the owner, 30 Nov 2026 from about 15:35 UTC, on the 
 9. **NR (NR_SD sweep), weak voice:** "Nr max has the least background noise but the voices sound far away and echoy." That matches the earlier "underwater everywhere". For ours: a spectral NR (roadmap 14) judged on whether it lowers hiss without the far-away echo sound.
    NR to leave on: "6-8 steps back from max nb sounds best", meaning NR ("Sorry I'm on noise reduction not nb"); the NR_SD step size is not traced. "With svol at 15 you don't hear the watery noise but the voices are a little weak": the watery sound is heard at higher volume. For ours: NR artefacts must stay inaudible at full volume, not only at low volume.
 10. **NB:** "No clicks" on the band at the time, so NB was not tested; it needs impulse noise (power lines, lightning, an appliance) or the recorded-noise test in roadmap 14.
+11. **PEAK on CW:** skipped by the owner ("Skip for now"); still to do, with the notch.
