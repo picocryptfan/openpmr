@@ -73,6 +73,8 @@ void opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n)
     c->n_ports = n;
 }
 
+bool opctl_in_control(const struct opctl *c) { return c->access == OPA_CONTROL; }
+
 bool opctl_engaged(const struct opctl *c)
 {
     return c->access != OPA_LISTEN || c->prompt != OPCTL_PROMPT_NONE || c->ptt;

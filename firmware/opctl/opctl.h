@@ -53,6 +53,9 @@ void    opctl_init(struct opctl *c);
 void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n);
 /* Whether this port holds control, waits on the prompt or keys. */
 bool    opctl_engaged(const struct opctl *c);
+/* Whether this port holds control now: a SET_VALUE or SET_STEP in progress goes on only
+ * while it does (a take-back cancels it, link-fixes D). */
+bool    opctl_in_control(const struct opctl *c);
 /* HELLO, BYE, CONTROL and PTT, after the link's gates; other types return OPCTL_TX_KEEP. */
 uint8_t opctl_msg(struct opctl *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m,
                   const struct opctl_radio *r, uint32_t now);

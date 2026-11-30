@@ -92,9 +92,50 @@ static void test_flood(void)
     CHECK(mw_pass_steps(false) == MW_PASS_STEPS && MW_PASS_STEPS < MW_SET_MAX);
 }
 
+/* SET_STEP frames of 127 steps during TX (link-fixes C): each pass under the cap, the SWR
+ * trip's tick (the main loop's, after the pass) never skipped, every step run. */
+static void test_steps(void)
+{
+    enum { FRAMES = 8 };
+    struct mw_set s = { 0 };
+    int32_t v = 0;
+    unsigned sent = 0, replies = 0, passes = 0, ticks = 0, worst = 0, first_passes = 0;
+    while (replies < FRAMES && passes < 1000u) {
+        unsigned left = mw_pass_steps(true), steps = 0;
+        passes++;
+        for (;;) {
+            if (s.on) {
+                for (int d; left && (d = mw_set_next(&s, v)) != 0; left--, steps++)
+                    v += d;
+                if (s.on)
+                    break;
+                if (++replies == 1)
+                    first_passes = passes;
+                continue;
+            }
+            if (sent == FRAMES)
+                break;
+            mw_step_start(&s, sent++ % 2 ? -127 : 127);
+        }
+        ticks++;                                /* Pmr171TxProtect_Tick after the pass */
+        if (steps > worst) worst = steps;
+    }
+    CHECK(replies == FRAMES && v == 0 && worst <= MW_PASS_STEPS_TX && ticks == passes);
+    CHECK(first_passes == (127 + MW_PASS_STEPS_TX - 1) / MW_PASS_STEPS_TX);   /* one frame: 8 passes */
+    CHECK(passes >= FRAMES * 127 / MW_PASS_STEPS_TX);
+    mw_step_start(&s, 0);
+    CHECK(!s.on && mw_set_next(&s, 0) == 0);
+    mw_step_start(&s, -3);
+    CHECK(mw_set_next(&s, 0) == -1 && mw_set_next(&s, 0) == -1 && mw_set_next(&s, 0) == -1
+          && mw_set_next(&s, 0) == 0 && !s.on);
+    mw_set_start(&s, 0, 2);
+    CHECK(!s.steps && mw_set_next(&s, 0) == 1);   /* a SET_VALUE after a SET_STEP: by value again */
+}
+
 int main(void)
 {
     test_flood();
+    test_steps();
     test_lists();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
     static const uint16_t want_par[] = { 0, 0xC001, 0xC001, 0, 0xC002, 0xC002, 0xC001, 0xC001, 0xC002, 0 };

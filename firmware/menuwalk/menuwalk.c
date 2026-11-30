@@ -100,10 +100,31 @@ void mw_set_start(struct mw_set *s, int32_t now, int32_t target)
     s->n = 0;
     s->before = now;
     s->target = target;
+    s->steps = false;
+    s->left = 0;
+}
+
+void mw_step_start(struct mw_set *s, int steps)
+{
+    s->on = steps != 0;
+    s->first = steps > 0 ? 1 : -1;
+    s->n = 0;
+    s->before = s->target = 0;
+    s->steps = true;
+    s->left = (unsigned)(steps > 0 ? steps : -steps);
 }
 
 int mw_set_next(struct mw_set *s, int32_t now)
 {
+    if (s->steps) {
+        if (!s->on || !s->left) {
+            s->on = false;
+            return 0;
+        }
+        s->left--;
+        s->n++;
+        return s->first;
+    }
     const int d = s->on ? mw_toward(s->before, now, s->target, s->first, s->n) : 0;
     if (!d) {
         s->on = false;

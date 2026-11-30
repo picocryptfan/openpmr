@@ -45,8 +45,11 @@ int mw_check_value(bool has_value, int32_t v, int32_t lo, int32_t hi);
 /* SET_VALUE by the handler's steps: the next step's sign, 0 when there, stuck or past it. */
 int mw_toward(int32_t before, int32_t now, int32_t target, int first_dir, unsigned n);
 /* SET_VALUE over passes: mw_toward's state kept between them. */
-struct mw_set { bool on; int first; unsigned n; int32_t before, target; };
+struct mw_set { bool on; int first; unsigned n; int32_t before, target; bool steps; unsigned left; };
 void mw_set_start(struct mw_set *s, int32_t now, int32_t target);
+/* SET_STEP over passes (link-fixes C): |steps| encoder steps in its direction, each one
+ * counted against the pass's cap as SET_VALUE's; mw_set_next gives them out. */
+void mw_step_start(struct mw_set *s, int steps);
 /* the next step's sign; 0 and s->on false when there, stuck or past it */
 int mw_set_next(struct mw_set *s, int32_t now);
 unsigned mw_pass_steps(bool tx_busy);
