@@ -36,6 +36,8 @@ int  env_in_control(int port) { return port == 2 && in_ctl; }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
 bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
+static int refusals, refused_port = -1, refused_seq = -1;
+void env_refused(int port, uint8_t seq) { refusals++; refused_port = port; refused_seq = seq; }
 
 /* the main loop's PTT handler, then the glue's tick; then 10 ms of TX audio, demodulated */
 static struct afsk_demod D;
@@ -93,7 +95,7 @@ int main(void)
     CHECK(requests == 0, "nothing in the first 3 s");
     pass(28000);
 #ifdef PMR171_RX_ONLY
-    (void)want; (void)wn; (void)no_audio;
+    (void)want; (void)wn; (void)no_audio; (void)refusals; (void)refused_port; (void)refused_seq;
     pass(120000);
     CHECK(requests == 0 && pushes == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX,
           "rx-only: no send code, never asks for TX (%d)", requests);
@@ -159,22 +161,22 @@ int main(void)
     /* the link: FM only, needs its control; the record at the end; a stop ends it */
     pmr171_aprs_int = 0; pass(10);
     ts.dmod_mode = DEMOD_AM;
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_TX_REFUSED, "link: not FM refused");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_TX_REFUSED, "link: not FM refused");
     ts.dmod_mode = DEMOD_FM;
-    CHECK(Pmr171Aprs_SendFrame(2, want, 10) == OPE_BAD_VALUE, "link: short refused");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, 10) == OPE_BAD_VALUE, "link: short refused");
     const int p0 = pushes;
     fresh();
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0, "link: accepted");
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_BUSY, "link: a second while sending busy");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0, "link: accepted");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_BUSY, "link: a second while sending busy");
     pass(1500);
     CHECK(pushes == p0 + 1 && heard_n == wn && last_stop == APRS_S_DONE, "link: sent and pushed");
     pass(20);
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0, "link: again");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0, "link: again");
     pass(100);
     in_ctl = 0; pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_LINK, "link: control lost ends it");
     in_ctl = 1; pass(20);
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0, "link: again");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0, "link: again");
     pass(100);
     Pmr171Aprs_Stop(); pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_STOP && ts.txrx_mode == TRX_MODE_RX, "link: the stop ends it");
@@ -186,7 +188,7 @@ int main(void)
     pass(20);
     no_audio = 1;
     const int o2 = offs, p1 = pushes;
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "no audio: keyed");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0 && until_keyed(100), "no audio: keyed");
     const uint32_t k0 = now_ms;
     pass((int)send_ms - 100);
     CHECK(Pmr171Aprs_Holding(), "no audio: held until the bound");
@@ -199,12 +201,12 @@ int main(void)
     /* the TX audio not through the FM branch (USB IQ): refused, and ends a send */
     fm_path = 0;
     const int r3 = requests;
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_TX_REFUSED && requests == r3, "DIGIQ: link refused");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_TX_REFUSED && requests == r3, "DIGIQ: link refused");
     pmr171_aprs_int = 1; pass(130000);
     CHECK(requests == r3, "DIGIQ: no beacon");
     pmr171_aprs_int = 0; pass(10);
     fm_path = 1;
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "path: keyed");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0 && until_keyed(100), "path: keyed");
     fm_path = 0; pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_PATH && ts.txrx_mode == TRX_MODE_RX, "DIGIQ mid-send ends it");
     fm_path = 1; pass(20);
@@ -212,15 +214,25 @@ int main(void)
     /* no control on the port (a held frame replayed after control went): refused, no request */
     in_ctl = 0;
     const int r4 = requests;
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_LISTEN_ONLY && requests == r4 && !Pmr171Aprs_Holding(),
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_LISTEN_ONLY && requests == r4 && !Pmr171Aprs_Holding(),
           "link: no control, refused");
     in_ctl = 1;
 
     /* a frequency change while keyed ends it */
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "freq: keyed");
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0 && until_keyed(100), "freq: keyed");
     pass(100);
     freq += 25000u; pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_FREQ && ts.txrx_mode == TRX_MODE_RX, "a frequency change ends it");
+    CHECK(refusals == 0, "no ERROR for a send that keyed");
+
+    /* a link's key-up refused after the accepted reply: ERROR about its seq on its port */
+    pass(20);
+    ts.tx_disable = 1;
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0, "refused later: accepted");
+    pass(1100);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_REFUSED && refusals == 1 && refused_port == 2 && refused_seq == 5,
+          "refused later: ERROR on port 2 about seq 5 (%d)", refusals);
+    ts.tx_disable = 0;
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
