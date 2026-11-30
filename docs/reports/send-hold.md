@@ -18,11 +18,15 @@ Brief `docs/briefs/send-hold.md`, 30 Nov 2026. Base here `5d43fcb` (branch `send
 - Warnings: none new. The merge check's own logs in the main checkout's `build/uhsdr/` (07:34 local) have the same counts, 38/37/38, and the same list. The 38th, in both full images, is there before this change: `-Wlto-type-mismatch` on `Pmr171Vox_Holding` (`pmr171_vox_glue.h:17`, "return value type mismatch" with `pmr171_vox_glue.c:62`): some unit sees `bool` as another type. Not fixed here (out of scope); worth a look, as the PTT handler reads that return value. `Pmr171Ft8_Holding` raises no such warning.
 - `nm fw-i40h7-pmr171-rx.elf`: no `fx_tx_`, `fx_run_`, `Pmr171Ft8_Holding` or `send_tick` symbol (0 matches). The full image has the send (`RUN.lto_priv`, `fx_tx_`: 1 match; LTO folds most of it).
 
-## Device run (not done; with the owner at the radio, into a dummy load)
+## Device run (not done; with the owner at the radio, on the owner's antenna through the ATU)
 
-1. FT8, USB, source DIG, a callsign set, CQ from the link: TX comes on in the slot, holds for the whole send (about 12.6 s), unkeys at its end, and keys again in the next slot of its parity. FT8_TX shows no stop 3.
-2. During a send, Stop from the link: TX goes off within a pass or two; no PC audio on the air (play a tone from the PC meanwhile).
-3. FT4: the same as 1 with a 7.5 s slot.
+Rewritten after `hold-review` (`docs/reports/hold-review.md` finding 1). Before any step: VOX off, no CAT program keyed, the ATU tuned for the band, the lowest power, the FT8 watchdog (id 524) at 1 min. Each key-up needs the owner there and their OK for it.
+
+1. No key-up: FT8_SEND with TX lock on, then with the source not DIG. Expect stop 2 and code 9, and no RF.
+2. With the owner's OK: one FT8 text send (a text send goes idle after one send). TX holds about 12.6 s and unkeys, with stop 8.
+3. With the owner's OK: during a send, Stop from the link with a tone playing from the PC. TX goes off within a pass or two, with no tone on the air.
+4. With the owner's OK: FT4, as in step 2, with a 7.5 s slot.
+5. Last, and only with the owner's OK for each slot: a CQ, which keys every slot of its parity until Stop or the watchdog. Stop it after two slots.
 
 ## Next
 
