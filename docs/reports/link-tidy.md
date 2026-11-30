@@ -17,7 +17,9 @@ Brief `docs/briefs/link-tidy.md`; Opus high, budget 40 calls. No device calls. R
 - Untested on the radio: the menu's exact FT8 STATION text ("CALL GRID" is assumed from `ft8-tx.md`). If it differs, the read gives null and the page fields stay.
 
 ## Checks
-- (filled in on the final commit)
+- On `ce58e59`, fork `31519d48` (unchanged): `make -C firmware check test` rc 0, 0 FAIL lines, `oproto vectors: 71 good, 47 bad`; hamlib 33 of 33; pytest 34 passed (33 before, plus `test_one_version`); web 56 pass, 0 fail; `build-uhsdr.sh firmware-pmr171` rc 0, 37 warnings (the baseline), 0 errors, the flash guard, saicheck and EEPROM checks pass.
+- `make -C firmware hamlib`, run in this worktree, ended with make leaving `~/Work/pmr171-open-source/firmware`, so it may have built the simulator from the main checkout. Its 33 CAT tests don't touch oproto.
 
 ## Next
-- Run `tools/build-uhsdr.sh firmware-pmr171` after the wait line, then the final checks, then fill in Checks.
+- Merge both branches (the fork's `link-tidy` has no commits of its own). Then show the drop counts in the web app (link.js could keep the last PONG's counts), and check the FT8 STATION text on the radio.
+- Find out why `make hamlib` leaves the main checkout's `firmware` folder from a worktree.
