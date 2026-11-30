@@ -280,6 +280,15 @@ int main(void)
     Pmr171Aprs_KissAccess(&ks);
     CHECK(acc_pre == APRS_PRE_MAX && acc_tail == APRS_TAIL_MAX && acc.duplex == 0 && acc.slottime == 1,
           "kiss: access bounds (%u %u)", acc_pre, acc_tail);
+    /* split-fixes, send-review-2 note 5: KISS's access is its own, and set only with KISS TNC on */
+    CHECK(pre_of(W_BEACON) == APRS_PRE && tail_of(W_BEACON) == APRS_TAIL && pre_of(W_LINK) == APRS_PRE
+          && tail_of(W_LINK) == APRS_TAIL && pre_of(W_KISS) == APRS_PRE_MAX && tail_of(W_KISS) == APRS_TAIL_MAX,
+          "kiss: beacons and link sends keep the default TX delay and tail");
+    pmr171_kiss_tnc = 0;
+    struct kiss_settings ks0 = { .txdelay = 10, .persist = 63, .slottime = 10, .txtail = 0, .duplex = 0 };
+    Pmr171Aprs_KissAccess(&ks0);
+    CHECK(acc_pre == APRS_PRE_MAX && acc_tail == APRS_TAIL_MAX && acc.slottime == 1, "kiss: TNC off, commands change nothing");
+    pmr171_kiss_tnc = 1;
     pass(20);
     fresh();
     CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "kiss: p = 1 keys at the first slot");

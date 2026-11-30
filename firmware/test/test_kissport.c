@@ -124,6 +124,15 @@ int main(void)
     ring(gap2, 2 * kn - 4, t += 10);
     CHECK(kiss_n == 7 && kiss_len == sizeof ax && memcmp(kiss_got, ax, sizeof ax) == 0 && K.cut_drops == 2,
           "a gap across two frames: only the whole one after it (%d)", kiss_n);
+    /* note 7: an FT-817 EEPROM read or write whose address starts C0 is the CAT's */
+    {
+        struct kiss_port k; kiss_port_init(&k);
+        static const uint8_t rd[] = { 0xC0, 0x01, 0, 0, 0xBB }, wr[] = { 0xC0, 0x01, 0x12, 0x34, 0xBC };
+        static const uint8_t kf[] = { 0xC0, 0x00, 0x41, 0x42, 0xC0 }, k5[] = { 0xC0, 0x00, 0x41, 0x42, 0x43 };
+        CHECK(!kiss_port_wants(&k, rd, 5, 0) && !kiss_port_wants(&k, wr, 5, 0), "C0 xx xx xx BB/BC: the CAT's");
+        CHECK(kiss_port_wants(&k, kf, 5, 0) && kiss_port_wants(&k, k5, 5, 0) && kiss_port_wants(&k, rd, 4, 0),
+              "other C0 packets: KISS's");
+    }
     printf("test_kissport: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
