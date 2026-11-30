@@ -86,6 +86,11 @@ table.mems td.hz { font-family: var(--mono); }
 .ch-tools { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); }
 .ch-tools label { display: inline-flex; gap: var(--s1); align-items: center; font-size: 0.9rem; color: var(--muted); }
 .ch-tools input, .ch-tools select, table.chans input, table.chans select { color: var(--ink); font: inherit; }
+table.chans input:not([type=checkbox]), table.chans select { min-height: 32px; padding: 2px var(--s1); }
+#channels .button-like { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3); min-height: 40px; cursor: pointer; }
+#channels .button-like:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+#channels .button-like:focus-within { outline: 2px solid var(--accent); }
+#channels .button-like input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .ch-gap { margin-left: var(--s3); color: var(--muted); font-size: 0.9rem; }
 .ch-wrap { overflow: auto; max-height: 40rem; }
 table.chans td { padding: 2px var(--s1); }
