@@ -41,5 +41,15 @@ Device checks (read-only runner reads, no TX, no serial port opened, owner's pho
 4. With MUSIC open and then closed, read `0x24000B20` (word 0, bits 8 and 14), `0x24000B28` (bits 11-13) and `S`+0x64 bit 6.
 5. Read `S`+0x5A2 (expect 6 for PMR-171, medium).
 
+## Device checks, 30 Nov 2026 (`watch --set bt`, record `20261130T050458Z-watch-bt`)
+1. The set-up byte read 1 for the whole run: the module is set up (high).
+2. Not run. Our firmware's own probe names the family and reports it (list item 1), so the stock's boot buffer isn't needed.
+3. About 30 s in, as the owner tapped the headset entry, the module sent a `CONNECTED` line. Two `BLE` lines followed during the code entry and scanner steps, and the filter withheld two more words. The code entry refused both 1234 and 0000 (the owner).
+4. MUSIC makes the radio an A2DP speaker for the phone (the owner). Opening it set `S`+0x64 bit 6 and changed four expander bits. Word `0x24000B20`: bit 24 set, bit 30 cleared. Word `0x24000B28`: bits 27 and 28 cleared. These are the predicted bits 8, 14, 11 and 12, plus 16, so the prediction named the right bits in the other half of each word (medium). They hadn't changed back 5 minutes later, after the owner closed MUSIC.
+5. The model index read as the PMR-171's (high).
+
 ## Next
-Run checks 1-5 with the owner. Then trace `S`+0x454 and `0x08058DE4`, and find the PIN command for the family the checks name.
+- Whether closing MUSIC should give the speaker back (asked of the owner).
+- For the code entry: the PIN command of this unit's family, or our app on the code-less BLE link.
+- Our firmware's set-up per the list above, with MUSIC's switch from check 4.
+- Then trace `S`+0x454 and `0x08058DE4`.
