@@ -40,26 +40,26 @@ int main(void)
     /* the hysteresis, rising: off to 44, on at 45; falling: on down to 44, off at 43 */
     struct lights_fan f;
     lights_fan_init(&f);
-    CHECK(lights_fan_step(&f, 25, 45, true) == LIGHTS_FAN_OFF, "on at 25");
-    CHECK(lights_fan_step(&f, 44, 45, true) == LIGHTS_FAN_OFF, "on at 44 rising");
-    CHECK(lights_fan_step(&f, 45, 45, true) == 1, "not level 1 at 45");
-    CHECK(lights_fan_step(&f, 44, 45, true) == 1, "off at 44 falling");
-    CHECK(lights_fan_step(&f, 43, 45, true) == LIGHTS_FAN_OFF, "still on at 43");
-    CHECK(lights_fan_step(&f, 44, 45, true) == LIGHTS_FAN_OFF, "on at 44 rising again");
+    CHECK(lights_fan_step(&f, 25, 45, 1) == LIGHTS_FAN_OFF, "on at 25");
+    CHECK(lights_fan_step(&f, 44, 45, 1) == LIGHTS_FAN_OFF, "on at 44 rising");
+    CHECK(lights_fan_step(&f, 45, 45, 1) == 1, "not level 1 at 45");
+    CHECK(lights_fan_step(&f, 44, 45, 1) == 1, "off at 44 falling");
+    CHECK(lights_fan_step(&f, 43, 45, 1) == LIGHTS_FAN_OFF, "still on at 43");
+    CHECK(lights_fan_step(&f, 44, 45, 1) == LIGHTS_FAN_OFF, "on at 44 rising again");
     /* FAN-AUTO off: full whenever on */
     CHECK(lights_fan_step(&f, 45, 45, false) == LIGHTS_FAN_FULL, "not full with FAN-AUTO off");
-    CHECK(lights_fan_step(&f, 75, 45, true) == LIGHTS_FAN_FULL, "not full at 75");
+    CHECK(lights_fan_step(&f, 75, 45, 1) == LIGHTS_FAN_FULL, "not full at 75");
     /* the lowest threshold: on at 30 (level 0), held at 29 */
     lights_fan_init(&f);
-    CHECK(lights_fan_step(&f, 30, 30, true) == 0, "not level 0 at 30");
-    CHECK(lights_fan_step(&f, 29, 30, true) == 0, "off at 29");
-    CHECK(lights_fan_step(&f, 28, 30, true) == LIGHTS_FAN_OFF, "on at 28");
+    CHECK(lights_fan_step(&f, 30, 30, 1) == 0, "not level 0 at 30");
+    CHECK(lights_fan_step(&f, 29, 30, 1) == 0, "off at 29");
+    CHECK(lights_fan_step(&f, 28, 30, 1) == LIGHTS_FAN_OFF, "on at 28");
 
     /* unknown temperature: the fan runs full, from off, auto or not */
     lights_fan_init(&f);
-    CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 70, true) == LIGHTS_FAN_FULL, "unknown, auto: not full");
+    CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 70, 1) == LIGHTS_FAN_FULL, "unknown, auto: not full");
     CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 30, false) == LIGHTS_FAN_FULL, "unknown: not full");
-    CHECK(lights_fan_step(&f, 69, 70, true) == 3, "on from unknown: not held at 69");
+    CHECK(lights_fan_step(&f, 69, 70, 1) == 3, "on from unknown: not held at 69");
 
     /* the board table: the PMR-171's pins for every model and variant for now */
     const struct lights_board *b = lights_board(6, 1);
