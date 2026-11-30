@@ -262,7 +262,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the polling function above. The manual's hold time is 3 s. Off is the MCU without power:
   the ST-Link does not power it, and SWD gets no answer from a radio the stock turned off
   (the owner, 30 Nov 2026). Ours driving PC13 low left the rail on (SWD answered 60 s after
-  the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it.
+  the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it. The
+  stock's cut (`docs/reports/power-trace.md`, high): after the message, the settings save
+  and a 1 s wait, interrupts off, the clock back on HSI, exp 0 bit 3 low, PB9 and PD2 low,
+  exp 2 bit 5 high and bit 6 low, PC13 low last, then a spin; ours follows that order
+  (fork `power-fix`), with the expander step before interrupts go off.
 - **Peripheral map** (STM32H743 IRQ/peripheral assignments, from the stock firmware):
 
   | peripheral | use |
