@@ -120,6 +120,12 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #set-tree tr.dim { opacity: 0.65; }
 #set-tree input.num { width: 6rem; }
 .tx-mark { font-weight: 700; }
+.ft8-list { max-height: 24rem; overflow-y: auto; }
+#ft8-table td.num, #ft8-table th.num { text-align: right; }
+#ft8-table td.utc, #ft8-table td.num { white-space: nowrap; font-family: var(--mono); }
+#ft8-table td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; }
+#ft8-table tr.cq td.msg { font-weight: 700; }
+@media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
 </style>
 </head>
 <body>
@@ -294,6 +300,19 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <footer>
   <p>Transmit stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
+<section id="ft8" aria-label="FT8 and FT4" hidden>
+  <h2>FT8 and FT4</h2>
+  <div class="row">
+    <label>Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
+    <button id="ft8-clock" disabled>Set clock from this device</button>
+    <button id="ft8-clear">Clear list</button>
+  </div>
+  <p id="ft8-why" role="status" aria-live="polite"></p>
+  <p id="ft8-state"></p>
+  <div class="ft8-list">
+    <table class="mems" id="ft8-table"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Message</th></tr></thead></table>
+  </div>
+</section>
 <section id="settings" aria-label="Settings">
   <h2>Settings</h2>
   <div class="row">
@@ -325,8 +344,10 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="channels.js"></script>
 <script src="settings.js"></script>
 <script src="cw.js"></script>
+<script src="ft8.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
+<script src="ft8-ui.js"></script>
 </body>
 </html>

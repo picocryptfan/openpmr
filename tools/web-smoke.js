@@ -77,6 +77,12 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
   await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await wait(300);
   check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));
+  check('the FT8 panel shows for the demo radio', (await js("document.getElementById('ft8').hidden")) === false, await js("typeof window.OprotoFt8 + ' ' + Object.keys(window.pmrViews || {}) + ' ' + String(window.pmrViews && window.pmrViews.connected).slice(0, 80)"));
+  await js("const m = document.getElementById('ft8-mode'); m.value = '2'; m.dispatchEvent(new Event('change'))"); await wait(300);
+  await js("document.getElementById('ft8-clock').click(); document.activeElement.blur()"); await wait(300);
+  const ft8Rows = () => js("document.querySelectorAll('#ft8-table tbody tr').length");
+  for (let i = 0; i < 50 && (await ft8Rows()) < 3; i++) await wait(200); // one FT4 slot: up to 7.5 s
+  check('FT4 decodes from the demo show in the FT8 panel', (await ft8Rows()) >= 3, [await text('#ft8-why'), await text('#ft8-state')]);
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
