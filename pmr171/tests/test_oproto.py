@@ -134,6 +134,7 @@ _PKT = _ax25("APZ171", "N0CALL-9", ["WIDE1-1", "WIDE2-1"], b"!4903.50N/07201.75W
 SPECS += [
     ("packet_aprs", T.PACKET, 0, {"port": 0, "flags": 0, "raw": _PKT}),
     ("packet_compressed", T.PACKET, 0, {"port": 0, "flags": 0, "raw": _ax25("APZ171", "N0CALL-7", ["N0DIGI-1", "WIDE2-1"], b"=/5L!!<*e7>7P[made-up", h=1)}),
+    ("packet_send", T.PACKET, 31, {"port": 0, "flags": 1, "raw": bytes.fromhex("82a0b4626e62e09c608682989872ae92888a624062ae92888a64406303f0") + b"!4530.00N/07315.00W>"}),
 ]
 
 _PING = encode(T.PING, 3, {"token": 1})

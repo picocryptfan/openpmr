@@ -680,9 +680,9 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
-    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_PACKET: case OP_GPS:
+    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS:
         return 2;
-    case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
+    case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET:
         return 3;
     default:
         return 0;
@@ -694,7 +694,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     switch (m->type) {
     case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
     case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
-    case OP_FT8_STATION:
+    case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
         return true;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:

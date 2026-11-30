@@ -269,7 +269,10 @@ static void t_link(void)
     CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
     /* every radio-to-link type sent to the radio gets 8, not 1, FT8_TX among them */
     static const uint8_t radio_side[] = { OP_HELLO_ACK, OP_STATE, OP_SPECTRUM, OP_SETTING, OP_FT8_LIST, OP_FT8_STATE,
-                                          OP_DECODE, OP_FT8_TX, OP_PACKET, OP_GPS };
+                                          OP_DECODE, OP_FT8_TX, OP_GPS };
+    /* PACKET goes both ways since aprs-tx: from a client it asks the radio to send the frame, in control */
+    memset(&m, 0, sizeof m); m.type = OP_PACKET; m.u.packet.flags = OPROTO_PACKET_OWN;
+    CHECK(oproto_type_from(OP_PACKET) == 3u && oproto_needs_control(&m), "PACKET both ways, control to send");
     for (size_t k = 0; k < sizeof radio_side; k++) {
         n = 0;
         f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 0; f[n++] = 0; f[n++] = radio_side[k]; f[n++] = 50;
