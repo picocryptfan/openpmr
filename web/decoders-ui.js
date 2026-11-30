@@ -92,6 +92,9 @@
       $('dec').hidden = true;
       s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
         .on('setting', f => { if (f.item === D.DECODER_ITEM) showValue(f); });
+      if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
+        if (st && st.grid && session === s) { $('dec-grid').value = st.grid; drawStations(); }
+      });
       if (!s.has(O.Cap.SETTINGS)) return;
       try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); drawStations(); say('The decoder needs control to change; the list needs none.'); }
       catch (e) { /* no DECODER on this radio */ }

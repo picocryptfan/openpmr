@@ -91,7 +91,28 @@
     clear() { this.slots = []; }
   }
 
-  const api = { setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+  // The station the radio stores (ids 525-532), read as its FT8 STATION setting. Item 539 is
+  // CONFIG_PMR171_FT8_STATION, the item before the decoder's 540. { call, grid }; NONE reads as empty; null when the
+  // reply isn't that item or its text isn't a station, so a page keeps its own field.
+  const STATION_ITEM = 539;
+  function stationFromSetting(s) {
+    if (!s || s.item !== STATION_ITEM) return null;
+    const t = (s.text || '').trim().toUpperCase();
+    if (!t || t === 'NONE') return { call: '', grid: '' };
+    const st = parseStation(t);
+    return checkCall(st.call) && (!st.grid || checkGrid(st.grid)) ? st : null;
+  }
+  // Read once a session, after HELLO; null when the radio has no settings cap or the read fails.
+  function readStation(s) {
+    if (!s.stationRead) {
+      s.stationRead = s.has(O.Cap.SETTINGS)
+        ? s.request(T.SET_GET, { item: STATION_ITEM }, [T.SETTING]).then(stationFromSetting, () => null)
+        : Promise.resolve(null);
+    }
+    return s.stationRead;
+  }
+
+  const api = { STATION_ITEM, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

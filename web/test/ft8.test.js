@@ -116,3 +116,21 @@ test('FT8 against the demo radio: mode, clock and decodes', async () => {
   assert.equal(lists.length, n, 'nothing while off');
   await s.close();
 });
+
+test('the station at connect: the FT8 STATION setting, the page field only when the read fails', async () => {
+  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'VE9ZZZ FN65' }), { call: 'VE9ZZZ', grid: 'FN65' });
+  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'VE9ZZZ' }), { call: 'VE9ZZZ', grid: '' });
+  assert.deepEqual(F.stationFromSetting({ item: 539, text: 'NONE' }), { call: '', grid: '' });
+  assert.equal(F.stationFromSetting({ item: 539, text: 'ON' }), null);
+  assert.equal(F.stationFromSetting({ item: 540, text: 'VE9ZZZ FN65' }), null);
+  let asked = 0;
+  const fake = (caps, reply) => ({ has: c => !!(caps & c), request: async (t, f) => {
+    asked++; assert.equal(t, O.T.SET_GET); assert.equal(f.item, F.STATION_ITEM); return reply(); } });
+  const s = fake(O.Cap.SETTINGS, () => ({ item: 539, text: 'VE9ZZZ FN65' }));
+  assert.deepEqual(await F.readStation(s), { call: 'VE9ZZZ', grid: 'FN65' });
+  await F.readStation(s);
+  assert.equal(asked, 1);
+  assert.equal(await F.readStation(fake(O.Cap.SETTINGS, () => { throw new Error('no reply'); })), null);
+  assert.equal(await F.readStation(fake(0, () => ({}))), null);
+  assert.equal(asked, 2);
+});
