@@ -209,3 +209,14 @@ void UiMenu_MapColors(uint32_t color, char* options, volatile uint32_t* clr_ptr)
     if (options != NULL) { strcpy(options, cnv->name); }
     *clr_ptr = cnv->value;
 }
+
+/* pmr171_rfpath_glue.c pulls in the expanders, so the TX check's filter
+ * selection is a stub here: always unknown, which the check refuses. */
+#include "pmr171_rfpath_glue.h"
+int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
+{
+    (void)hz;
+    *bpf_entry = 0;
+    *lpf = 0;
+    return 0;
+}

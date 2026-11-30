@@ -118,7 +118,7 @@ int main(int argc, char **argv)
 
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
     txp_settings_default(&r.txp);
-    r.txp.tx_lock = false; r.txp.region_lock = false;   /* the shipped default */
+    r.txp.tx_lock = false; r.txp.tx_range = TXP_RANGE_FILTERS;   /* the shipped default */
 
     static struct cat_radio_ops ops;
     ops.set_freq = op_freq; ops.set_mode = op_mode; ops.set_ptt = op_ptt;
