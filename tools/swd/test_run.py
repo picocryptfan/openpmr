@@ -1066,3 +1066,105 @@ def test_core_state_sends_only_its_list():
                  [c for c in run.core_cmds() if c != "resume"]):
         with pytest.raises(run.Refused):
             run.check_ops("core-state", cmds)
+
+
+# watch: a set of words polled while the owner acts; events in order, noisy bits left out
+
+KMAP, PB_IDR, PD, BT_AUDIO, BT_BUF = "0x2405d988", "0x58020410", "0x58020c10", "0x2405d404", \
+    "0x30007420"
+MAC = re.compile(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
+
+
+def watch(rig, wset, words, *extra, fail_ms=-1):
+    rig.mem["watch"] = {"words": words, "fail_ms": fail_ms}
+    p = rig.run("watch", "--set", wset, *extra)
+    recs = rig.records()
+    text = (rig.runs / recs[-1]).read_text() if recs else ""
+    return p, text
+
+
+@need_jimsh
+def test_watch_keys_two_holds_and_noisy_bit(rig):
+    words = {KMAP: [[0, 0], [7000, 8], [9000, 0], [11000, 16], [13000, 0]],
+             PB_IDR: [[0, 0x10], [1000, 0x11], [2000, 0x10], [8000, 0x11], [8500, 0x10]]}
+    p, text = watch(rig, "keys", words, "--cap", "20")
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = p.stdout
+    assert "noisy in the baseline, left out: PB0" in out and "act now" in out, out
+    assert "1 +2.0 2.0s map.3 band" in out and "2 +6.0 2.0s map.4 bw" in out, out
+    assert out.index("map.3 band") < out.index("map.4 bw") and "ran to the cap" in out
+    assert "PB0" not in out.split("left out:")[1].split("\n", 1)[1], out
+    assert "event 2:" in text and "wr-pass" in text
+    assert all("halt" not in c and "reset" not in c for call in rig.calls() for c in call)
+    p, _ = watch(rig, "keys", words, "--cap", "20", "--events", "1")
+    assert p.returncode == 0 and "stopped after 1 events" in p.stdout, p.stdout
+    assert "map.3 band" in p.stdout and "map.4" not in p.stdout, p.stdout
+
+
+@need_jimsh
+def test_watch_encoder_counts(rig):
+    cw, ccw = [0x20, 0x00, 0x10, 0x30] * 2, [0x10, 0x00, 0x20, 0x30] * 2
+    steps = ([[0, 0x30]] + [[7000 + 20 * i, v] for i, v in enumerate(cw)]
+             + [[10000 + 20 * i, v] for i, v in enumerate(ccw)])
+    p, text = watch(rig, "encoder", {PD: steps}, "--cap", "15")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "PD4, PD5 count -4" in p.stdout and "PD4, PD5 count +4" in p.stdout, p.stdout
+    assert p.stdout.index("count -4") < p.stdout.index("count +4")
+    assert "3 +" not in p.stdout and "event 2:" in text
+
+
+@need_jimsh
+def test_watch_bt_words_never_names_or_addresses(rig):
+    buf = b"\r\nQV\r\n+NAMA:JOHN\r\nAA:BB:CC:DD:EE:FF\r\nCONNECTED\r\nZEBRA\r\nACCDEF\r\n"
+    buf = buf + bytes(64 - len(buf))
+    words = {BT_BUF: [[0, [0] * 64], [7000, list(buf)]], BT_AUDIO: [[0, 0], [8000, 0x40],
+                                                                     [9000, 0]]}
+    p, text = watch(rig, "bt", words, "--cap", "12")
+    assert p.returncode == 0, p.stdout + p.stderr
+    for w in ("QV", "NAMA", "CONNECTED", "ZEBRA", "bt-audio"):
+        assert w in p.stdout, p.stdout
+    for t in (p.stdout, text):
+        assert "JOHN" not in t and "ACCDEF" not in t and not MAC.search(t), t[-2000:]
+        assert not re.search(r"\b(AA|BB|FF)\b", t)
+    assert "(buffer withheld)" in text and "0x4a 0x4f" not in text.lower()
+    assert "8 other words withheld" in p.stdout, p.stdout
+    raw = list(rig.runs.glob("*-bt-raw.bin"))
+    assert len(raw) == 1 and raw[0].stat().st_mode & 0o777 == 0o600
+    assert buf in raw[0].read_bytes()
+
+
+def test_watch_check_ops_refuses_halts():
+    run = load_run()
+    for wset in ("keys", "encoder", "bt"):
+        args = types.SimpleNamespace(row="watch", wset=wset, cap=None, power_off=False,
+                                     settle=None, events=None, label=None, write=False,
+                                     elf=None, backup=None)
+        cmds, _ = run.prepare(args, "/tmp/x", True)
+        run.check_ops("watch", cmds)
+        for c in BAD + [cmds[1].replace("read_memory", "halt; read_memory", 1),
+                        cmds[1] + "; halt", cmds[1].replace("120000", "[halt]")]:
+            with pytest.raises(run.Refused):
+                run.check_ops("watch", cmds[:-1] + [c, "shutdown"])
+
+
+@need_jimsh
+def test_watch_cap_and_no_event(rig):
+    p, text = watch(rig, "keys", {}, "--cap", "3", "--settle", "1")
+    assert p.returncode == 4 and "no event seen in 2 s" in p.stdout, p.stdout
+    assert "passes in 3.0 s" in p.stdout and "< 3000}" in rig.calls()[-1][1]
+    for extra, line in ((["--cap", "601"], "--cap must be 1-600"),
+                        (["--cap", "3", "--settle", "3"], "--settle must be"),
+                        (["--events", "0"], "--events must be 1-99")):
+        p, _ = watch(rig, "keys", {}, *extra)
+        assert p.returncode == 2 and line in p.stdout, p.stdout
+    p = rig.run("keys", "--label", "none", "--set", "keys")
+    assert p.returncode == 2 and "only watch takes" in p.stdout, p.stdout
+
+
+@need_jimsh
+def test_watch_link_drop_keeps_the_log(rig):
+    p, text = watch(rig, "keys", {KMAP: [[0, 0], [7000, 8], [7500, 0]]}, "--cap", "20",
+                    fail_ms=9000)
+    assert p.returncode == 3, p.stdout + p.stderr
+    assert "1 +2.0 0.5s map.3 band" in p.stdout and "the link dropped at +4.0" in p.stdout
+    assert "unable to read memory" in text and "event 1:" in text
