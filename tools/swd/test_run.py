@@ -1666,6 +1666,15 @@ def test_diag_decodes_two_reads(rig):
         assert line in p.stdout, (line, p.stdout)
 
 
+def test_diag_counter_down_is_a_restart(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig, w2=[90000, 300])
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "dim_ticks 90000 -> 300: went down: the image restarted between the reads" in p.stdout, p.stdout
+    assert "4294" not in p.stdout, p.stdout
+
+
 def test_diag_stopped_and_no_magic(rig):
     elf = diag_rig(rig)
     diag_mem(rig, w2=7, w1=0)

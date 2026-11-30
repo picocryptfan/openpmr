@@ -650,7 +650,8 @@ def decode_diag(reads, ctx, rec):
     return 0, [
         "diag: magic ok at 0x%08x" % a,
         "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
-        "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "moving, %d in 1 s (about 1500 expected)" % d
+        "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "went down: the image restarted between the reads"
+                                    if d >= 0x80000000 else "moving, %d in 1 s (about 1500 expected)" % d
                                     if d else "not moving: the audio interrupt is not running"),
         "backlight 0x%08x: level %d, blanked %d, PD2 %s, PD2 mode %s"
         % (bl, bl & 0xFF, bl >> 8 & 1, "high" if bl >> 16 & 1 else "low",

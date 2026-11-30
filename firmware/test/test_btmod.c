@@ -195,6 +195,35 @@ int main(void)
         CHECK(bt.keyed == 1 && bt.saw_tx == 1, "in TX");
         tx_refuse = 1; wait_ms(1); tx_refuse = 0;
         CHECK(bt.keyed == 0 && ptt_on == 0, "TX ended by a protection clears the mic PTT");
+        /* split-fixes, send-review-2 note 8: a release inside a KISS, our or an A5 frame still unkeys;
+         * a press inside one keys nothing (data can hold the same bytes) */
+        {
+            static const uint8_t k_open[] = { 0xC0, 0x00, 0x82 }, k_close[] = { 0xC0 };
+            static const uint8_t o_open[] = { 0xC3, 0x5A }, o_close[] = { 0, 0, 0 };
+            static const uint8_t c_open[] = { 0xA5, 0xA5 }, c_close[] = { 0 };
+            const uint8_t *opens[] = { k_open, o_open, c_open }, *closes[] = { k_close, o_close, c_close };
+            const uint32_t on[] = { 3, 2, 2 }, cn[] = { 1, 3, 1 };
+            const char *names[] = { "KISS", "ours", "A5" };
+            for (int i = 0; i < 3; i++) {
+                bt_rx(&bt, press, 3, now); wait_ms(10);
+                CHECK(bt.keyed == 1 && ptt_on == 1, "%s: keyed", names[i]);
+                bt_rx(&bt, opens[i], on[i], now); wait_ms(10);
+                CHECK(bt.split != 0, "%s: the frame is open", names[i]);
+                bt_rx(&bt, release, 3, now);
+                CHECK(bt.keyed == 0 && ptt_on == 0, "%s: a release inside the frame unkeys", names[i]);
+                bt_rx(&bt, closes[i], cn[i], now); wait_ms(10);
+                CHECK(bt.split == 0, "%s: the frame closed", names[i]);
+            }
+            const int calls = ptt_calls, kf = kiss_frames;
+            bt_rx(&bt, k_open, 3, now); bt_rx(&bt, press, 3, now); bt_rx(&bt, k_close, 1, now); wait_ms(10);
+            CHECK(ptt_calls == calls && bt.keyed == 0 && kiss_frames == kf + 1, "a press inside a KISS frame keys nothing");
+            bt_rx(&bt, press, 3, now); wait_ms(10);
+            bt_rx(&bt, k_open, 3, now); bt_rx(&bt, (const uint8_t[]){ 0x04, 0x00 }, 2, now); wait_ms(BT_MIC_IDLE_MS);
+            bt_rx(&bt, (const uint8_t[]){ 0x01 }, 1, now);
+            CHECK(bt.keyed == 1, "a release split by a gap is no release");
+            bt_rx(&bt, release, 3, now); bt_rx(&bt, k_close, 1, now);
+            CHECK(bt.keyed == 0 && bt.split == 0, "unkeyed, the frame closed");
+        }
         /* B: each sign of a gone link unkeys, and the next press asks again */
         bt_rx(&bt, press, 3, now); reply("DISCONNECTED\r\n");
         CHECK(ptt_on == 0 && bt.link == 0 && bt.mic_ok == BT_MIC_ASK, "the DISCONNECT line unkeys");

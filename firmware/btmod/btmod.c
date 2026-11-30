@@ -395,10 +395,29 @@ static void idle_byte(bt_t *b, uint8_t c)
     }                          /* CR, LF and noise between frames: dropped */
 }
 
+/* send-review-2 note 8: a release is looked for in every byte, so no KISS, A5 or our frame can hide
+ * it and leave TX keyed. Data holding the same bytes can only unkey a mic key-up, never key. A press
+ * is acted on only outside other frames, where data can't fake one. */
+static void rel_scan(bt_t *b, uint8_t c)
+{
+    if (c == 0x04u)
+        b->rel_n = 1;
+    else if (b->rel_n == 1 && c == 0x00u)
+        b->rel_n = 2;
+    else {
+        if (b->rel_n == 2 && c == 0x01u)
+            unkey(b);
+        b->rel_n = 0;
+    }
+}
+
 void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
 {
+    if (n && now - b->t_mic >= BT_MIC_IDLE_MS)
+        b->rel_n = 0;          /* a mic frame comes whole: no match across a gap */
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t c = buf[i];
+        rel_scan(b, c);
         switch (b->split) {
         case SP_OPROTO:
             if (!b->ops->feed_oproto(b->ops->u, c))

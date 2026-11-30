@@ -11,9 +11,11 @@ void kiss_port_init(struct kiss_port *k)
     k->seen = k->dec.set;
 }
 
+static bool held(const struct kiss_port *k) { return k->dec.len || k->dec.esc || k->dec.bad; }
+
 static void cut(struct kiss_port *k)
 {
-    if (k->dec.len || k->dec.esc || k->dec.bad) k->idle_drops++;
+    if (held(k)) k->idle_drops++;
     k->dec.len = 0; k->dec.esc = false; k->dec.bad = false;
     k->in = false;
 }
@@ -48,9 +50,15 @@ bool kiss_port_busy(const struct kiss_port *k, uint32_t now_ms)
     return k->in && (uint32_t)(now_ms - k->last_ms) < KISS_PORT_IDLE_MS;
 }
 
+/* send-review-2 note 7: the FT-817 EEPROM read (BB) and write (BC) take an address's high byte as
+ * their first parameter, and UHSDR reads its settings at 0x8000 up, so a CAT packet can start C0. */
+static bool cat_shaped(const uint8_t *p, size_t n) { return n == 5 && (p[4] == 0xBBu || p[4] == 0xBCu); }
+
 bool kiss_port_wants(const struct kiss_port *k, const uint8_t *p, size_t n, uint32_t now_ms)
 {
-    return kiss_port_busy(k, now_ms) || (n > 0 && p[0] == KISS_FEND);
+    if (kiss_port_busy(k, now_ms))
+        return true;
+    return n > 0 && p[0] == KISS_FEND && !cat_shaped(p, n);
 }
 
 void kiss_port_close(struct kiss_port *k)
@@ -62,7 +70,7 @@ void kiss_port_close(struct kiss_port *k)
 void kiss_port_cut(struct kiss_port *k)
 {
     if (!k->in) return;
-    if (k->dec.len || k->dec.esc || k->dec.bad) k->cut_drops++;   /* a FEND alone held nothing */
+    if (held(k)) k->cut_drops++;   /* a FEND alone held nothing */
     k->dec.len = 0; k->dec.esc = false; k->dec.bad = false;
     k->in = false;
 }
