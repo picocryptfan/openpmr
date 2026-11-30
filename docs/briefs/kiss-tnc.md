@@ -6,6 +6,8 @@ Agent: pmr171-dev, Opus high (a path that keys TX from a program on a phone or l
 
 Roadmap 60 and the coverage row "AX.25, KISS TNC": phone and laptop APRS and packet programs (APRSdroid, Xastir, YAAC, Winlink clients) talk KISS over a serial port or Bluetooth SPP. With the radio as a KISS TNC, they need no other modem or software. `firmware/packet/kiss.[ch]` is written and host-tested (`docs/reports/aprs-modem.md`); `aprs-tx` gave the radio a send path for a frame from a link through the TX check (`docs/reports/aprs-tx.md`).
 
+Updated 15:15 UTC 30 Nov 2026: the base is `aprs-tx` after `aprs-tx-fix` (main `742e652`, fork `8ce6ad63`): the link-sent send is refused unless the audio goes through the FM branch, is time-bound (frame time plus 500 ms), ends on a frequency change, and is not built into the receive-only image. A KISS send takes that same entry; read `docs/reports/aprs-tx-fix.md` and `docs/reports/aprs-review.md` (findings 5, 7 and 9 stay open, not this job's). Config id for KISS TNC: 548, `EEPROM_FIRST_UNUSED` 549.
+
 ## Read only
 
 - `docs/reports/aprs-tx.md`, `docs/reports/aprs-rx.md`, `docs/reports/bt-link.md` and `docs/reports/oproto-usb.md` (how USB and USART1 bytes are split between A5 CAT and our frames, sync `C3 5A`), `docs/protocol.md` § links and § control.
