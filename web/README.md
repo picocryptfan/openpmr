@@ -3,7 +3,7 @@
 One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). There is no build step and it loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
 
 ## Open it from disk
-1. Get the `web` folder onto your computer: the seven files `index.html`, `app.js`, `link.js`, `oproto.js`, `memories.js`, `cw.js` and `demo.js`, kept together.
+1. Get the `web` folder onto your computer: `index.html` and every `.js` file in it (Files, below), kept together.
 2. Open `index.html` in desktop Chrome or Edge (version 89 or later) or desktop Firefox (151 or later): drag it into a window, or use File › Open File. The address bar shows `file:///` and the path.
 3. Click **Try the demo** to run it against the demo radio, or **Connect radio** to pick the radio's serial port.
 
@@ -55,6 +55,24 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - The page lowers RTS the moment the port opens and never raises it, so opening the port can't key the radio. Only PTT frames key it.
 - While you hold transmit, the page repeats PTT every 250 ms from a background worker. If the repeats stop (a crashed tab, a pulled cable, a phone out of range), the radio unkeys within a second.
 - Every key-up still passes the radio's own TX check. The page can't remove any of it.
+
+## Files
+- `index.html`: the page.
+- `oproto.js`: the protocol's codec: frames, payloads and the error and capability names, on the shared vectors.
+- `link.js`: the session over a transport: HELLO, requests and their replies, PING, pushes as events.
+- `demo.js`: the demo radio in the page, with made-up signals.
+- `app.js`: the page's main code: connect, state, spectrum, PTT, memories, channels and CW.
+- `memories.js`: memories: reading, editing, CSV in our columns and CHIRP's.
+- `channels.js`: channels: range reads, edits in a working copy, bulk edits, sort, filter and the backup file.
+- `settings.js`: the Settings and Panel views' logic: the radio's menu, steps and sets, search, backup, keys.
+- `settings-ui.js`: the Settings and Front panel views on the page.
+- `cw.js`: CW: macros, the Koch trainer's lessons and grading, the send queue.
+- `ft8.js`: FT8 and FT4: the slot clock, the decode list, the station (read from the radio at connect) and sending.
+- `ft8-ui.js`: the FT8 and FT4 panel.
+- `decoders.js`: NavTex, DSC, Hell and APRS records, the APRS station list, grids and distances.
+- `decoders-ui.js`: the decoders panel and the APRS station list; its grid comes from the radio's station.
+- `gps.js`: the GPS summary, the position kept apart.
+- `gps-ui.js`: the GPS section.
 
 ## Tests
 - `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` FT8's payloads from `firmware/oproto`, sending and the decoders (`send.test.js`), a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
