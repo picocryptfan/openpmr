@@ -152,7 +152,7 @@ bool fx_run_keyed(const struct fx_run *r)
 
 bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in)
 {
-    return !fx_run_keyed(r) && !r->unkey && (!in->tx_on || in->other || in->pending);
+    return !fx_run_keyed(r) && !r->unkey && (!in->tx_on || in->other_tx || in->pending);
 }
 
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms)

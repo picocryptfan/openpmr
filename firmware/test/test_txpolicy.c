@@ -313,8 +313,23 @@ static void t_tx_range(void)
     CHECK(txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_REFUSED_BAD_RANGE);
 }
 
+/* a TX setting changed: what the glue's tick compares before it asks the check again while keyed */
+static void t_settings_same(void)
+{
+    txp_settings_t a, b;
+    txp_settings_default(&a); b = a;
+    CHECK(txp_settings_same(&a, &b));
+    b.tx_lock = !a.tx_lock;
+    CHECK(!txp_settings_same(&a, &b));
+    b = a; b.tx_range = (uint8_t)(a.tx_range == TXP_RANGE_FILTERS ? TXP_RANGE_REGIONAL : TXP_RANGE_FILTERS);
+    CHECK(!txp_settings_same(&a, &b));
+    b = a; b.region = (uint8_t)(a.region + 1u);
+    CHECK(!txp_settings_same(&a, &b));
+}
+
 int main(void)
 {
+    t_settings_same();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }

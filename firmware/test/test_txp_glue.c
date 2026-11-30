@@ -10,6 +10,8 @@
 
 struct stub_ts ts;
 static int fails, variant_known = 1;
+static int rechecks;
+void RadioManagement_Pmr171TxRecheck(void) { rechecks++; }
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
 
 /* The switch glue, over our real tables, for this unit's variant. */
@@ -66,6 +68,28 @@ int main(void)
         CHECK(Pmr171TxPolicy_DmrPtt(145000000u) == TXP_REFUSED_DMR_PATH);
         CHECK(Pmr171TxPolicy_DmrPtt(435000000u) == TXP_REFUSED_DMR_PATH);
     }
+    /* The tick: TX lock, the TX range or the region changed asks the check again; nothing else does. */
+    Pmr171TxPolicy_Tick();
+    rechecks = 0;
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == 0);
+    ts.tx_disable = TX_DISABLE_ALWAYS;
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == 1);
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == 1);
+    ts.tx_disable = 0;
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == 2);
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_CANADA) == TXP_OK);
+    Pmr171TxPolicy_Tick();
+    const int after_region = rechecks;
+    CHECK(Pmr171TxPolicy_SetTxRange(pmr171_tx_range == TXP_RANGE_WIDE ? TXP_RANGE_FILTERS : TXP_RANGE_WIDE) == TXP_OK);
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == after_region + 1);
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
+    Pmr171TxPolicy_Tick();
+    CHECK(rechecks == after_region + 2);
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("txp glue: all passed\n");
     return 0;
