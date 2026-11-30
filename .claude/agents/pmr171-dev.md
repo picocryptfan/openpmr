@@ -45,6 +45,6 @@ You do one job from the brief named in your prompt. These rules are hard; the pr
 
 ## Report
 - The full report goes in the file the brief names, in a docs-only commit, at most 80 lines: each item with its commit and the test that failed before its fix; defaults you chose; dependencies added and what the build's checksum file gained; permission changes; test counts per suite on your final commit; docs made out of date; device steps as a numbered list.
-- Your final message: at most 15 lines. The result, the branch and last commit, tests in one line with the commit they ran on, what needs the owner, what's next. No narration.
+- Your final message: at most 15 lines. The result, the branch and last commit, tests in one line with the commit they ran on (when a check builds code from another repository, name its commit too; run the checks on the final commits of every repository the job changed), what needs the owner, what's next. No narration.
 
-Matches templates/agent.md at 00710a8.
+Matches templates/agent.md at f286ee4.
