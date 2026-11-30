@@ -454,9 +454,11 @@ static void t_ft8(void)
     n = oproto_msg_encode(&m, buf, sizeof buf);
     CHECK(n == 4 && oproto_msg_decode(OP_FT8_CLOCK, buf, 4, &d) == OPE_OK && d.u.ft8.utc_ms == OPROTO_FT8_DAY_MS - 1u && oproto_needs_control(&d), "ft8 clock");
     buf[3] = 0xFF; CHECK(oproto_msg_decode(OP_FT8_CLOCK, buf, 4, &d) == OPE_BAD_VALUE, "ft8 clock past a day");
-    m = (struct oproto_msg){ .type = OP_FT8_STATE }; m.u.ft8.mode = 1; m.u.ft8.clock = OPROTO_FT8_CLOCK_LINK; m.u.ft8.utc_ms = 45000;
+    m = (struct oproto_msg){ .type = OP_FT8_STATE }; m.u.ft8.mode = 1; m.u.ft8.clock = OPROTO_FT8_CLOCK_LINK; m.u.ft8.utc_ms = 45000; m.u.ft8.slice_cycles = 9600000u;
     n = oproto_msg_encode(&m, buf, sizeof buf);
-    CHECK(n == 6 && oproto_msg_decode(OP_FT8_STATE, buf, 6, &d) == OPE_OK && d.u.ft8.clock == 2 && d.u.ft8.utc_ms == 45000 && !oproto_needs_control(&d), "ft8 state");
+    CHECK(n == 10 && oproto_msg_decode(OP_FT8_STATE, buf, 10, &d) == OPE_OK && d.u.ft8.clock == 2 && d.u.ft8.utc_ms == 45000 && d.u.ft8.slice_cycles == 9600000u && !oproto_needs_control(&d), "ft8 state");
+    CHECK(oproto_msg_decode(OP_FT8_STATE, buf, 6, &d) == OPE_OK && d.u.ft8.utc_ms == 45000 && d.u.ft8.slice_cycles == 0, "ft8 state without the slice count");
+    CHECK(oproto_msg_decode(OP_FT8_STATE, buf, 8, &d) == OPE_BAD_LENGTH, "ft8 state with half a slice count");
     CHECK(oproto_type_from(OP_FT8_LIST) == 2 && oproto_type_from(OP_FT8_STATE) == 2 && oproto_type_from(OP_FT8_CTL) == 1
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }

@@ -20,6 +20,7 @@ enum fx_mode { FX_FT8 = 0, FX_FT4 = 1 };
 #define FX_EXTRA_LEN   20
 #define FX_TEXT_LEN    36
 #define FX_LATE_MS     1500    /* a slot whose audio starts later than this isn't decoded */
+#define FX_SEARCH_ROWS 4       /* candidate-search rows a slice: 30 slices of 120 (test_ft8 test_search) */
 
 /* the slot engine's clock: UTC = local + offset. Slots start at
  * slot * period; FT8 15 s (:00 :15 :30 :45), FT4 7.5 s; even parity at :00. */
@@ -53,6 +54,7 @@ struct fx_cfg {
     uint16_t max_candidates;
     uint8_t  ldpc_iters;
     uint8_t  min_score;
+    uint16_t search_rows;    /* candidate-search rows a slice (FX_SEARCH_ROWS; FT8 has 120, FT4 120) */
 };
 void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate);
 
@@ -83,6 +85,9 @@ enum { FX_EV_SLOT = 1, FX_EV_DECODE = 2 };
 /* from the main loop: FX_EV_SLOT when a new slot has begun (*slot is it; a
  * send goes now), FX_EV_DECODE when a slot's audio is in and waiting */
 int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot);
+/* TX on or a key-up pending at t_ms (the local clock): the slot being filled and the rest of the
+ * slot t_ms falls in are dropped, never decoded late; a slot already waiting for its decode stays */
+void fx_cut(struct fx *e, int64_t t_ms);
 /* decodes the waiting slot into the list; the spectrogram is free again
  * once it returns. The count, or -1 with nothing waiting */
 int fx_decode(struct fx *e);
@@ -100,6 +105,6 @@ const struct fx_decode *fx_list(const struct fx *e, int *n);
 /* the send buffer in the arena, for the glue */
 struct fx_tx *fx_txbuf(struct fx *e);
 
-struct fx_stats { uint32_t slots, decoded_slots, late_slots, lost_subblocks, resyncs; size_t arena_used; };
+struct fx_stats { uint32_t slots, decoded_slots, late_slots, lost_subblocks, resyncs, cut_slots; size_t arena_used; };
 void fx_stats(const struct fx *e, struct fx_stats *s);
 #endif

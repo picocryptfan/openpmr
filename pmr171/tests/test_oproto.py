@@ -13,7 +13,7 @@ import pytest
 from pmr171 import build, Cmd
 from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, decode_payload, encode,
                            encode_payload, frame, needs_control, ptt_lapsed, ptt_repeat_due, reduce_points,
-                           stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags)
+                           stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
 BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs")
@@ -91,6 +91,14 @@ SPECS = [
     ("setting", T.SETTING, 24, {"item": 12, "flags": 1, "value": -12, "min": -20, "max": 10, "text": "-12 dB"}),
     ("set_step", T.SET_STEP, 25, {"item": 12, "steps": -2}),
     ("set_value", T.SET_VALUE, 26, {"item": 12, "value": 5}),
+    # 1.2, ft8-rx
+    ("ft8_ctl", T.FT8_CTL, 27, {"mode": 1}),
+    ("ft8_clock", T.FT8_CLOCK, 28, {"utc_ms": FT8_DAY_MS - 1}),
+    ("ft8_state", T.FT8_STATE, 28, {"mode": 2, "clock": 2, "utc_ms": 45000, "slice_cycles": 9600000}),
+    ("ft8_list", T.FT8_LIST, 0, {"slot": 5759, "mode": 1, "flags": FT8_LAST,
+                                 "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"},
+                                           {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}),
+    ("ft8_list_empty", T.FT8_LIST, 0, {"slot": 0, "mode": 2, "flags": 0, "lines": []}),
 ]
 
 _PING = encode(T.PING, 3, {"token": 1})
@@ -120,6 +128,14 @@ BAD_PAYLOAD = [
     ("key_action", "bad_value", T.KEY, bytes((0x10, 4, 0))),
     ("key_turn_zero", "bad_value", T.KEY, bytes((0x20, 3, 0))),
     ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((4,))),
+    ("ft8_ctl_mode", "bad_value", T.FT8_CTL, bytes((3,))),
+    ("ft8_clock_day", "bad_value", T.FT8_CLOCK, struct.pack("<I", FT8_DAY_MS)),
+    ("ft8_state_half_count", "bad_length", T.FT8_STATE, struct.pack("<BBIH", 1, 0, 45000, 7)),
+    ("ft8_list_mode", "bad_value", T.FT8_LIST, struct.pack("<HBBB", 1, 0, 1, 0)),
+    ("ft8_list_short", "bad_length", T.FT8_LIST, struct.pack("<HBB", 1, 1, 1)),
+    ("ft8_list_line", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 4) + b"abc"),
+    ("ft8_list_text_max", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 36) + b"x" * 36),
+    ("ft8_list_past_lines", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 0) + b"\x00"),
 ]
 
 
@@ -176,6 +192,10 @@ def test_bad_payload_vectors_refused():
         with pytest.raises(OprotoError) as e:
             decode_payload(v["type"], got[0][2])
         assert e.value.code == {"bad_length": Err.BAD_LENGTH, "bad_value": Err.BAD_VALUE}[v["expect"]], v["name"]
+
+
+def test_ft8_state_from_an_older_radio():
+    assert decode_payload(T.FT8_STATE, struct.pack("<BBI", 1, 1, 45000)) == {"mode": 1, "clock": 1, "utc_ms": 45000}
 
 
 def test_chan_tags_keep_unknown_and_order():

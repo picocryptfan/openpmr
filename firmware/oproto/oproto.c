@@ -212,7 +212,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.ft8.mode);
         break;
     case OP_FT8_STATE:
-        w8(&w, m->u.ft8.mode); w8(&w, m->u.ft8.clock); w32(&w, m->u.ft8.utc_ms);
+        w8(&w, m->u.ft8.mode); w8(&w, m->u.ft8.clock); w32(&w, m->u.ft8.utc_ms); w32(&w, m->u.ft8.slice_cycles);
         break;
     case OP_FT8_CLOCK:
         w32(&w, m->u.ft8.utc_ms);
@@ -439,6 +439,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     case OP_FT8_STATE:
         m->u.ft8.mode = r8(&r); m->u.ft8.clock = r8(&r); m->u.ft8.utc_ms = r32(&r);
+        m->u.ft8.slice_cycles = 0;
+        if (!r.bad && r.i < r.n) m->u.ft8.slice_cycles = r32(&r);   /* a radio before ft8-fixes sends 6 bytes */
         break;
     case OP_FT8_CLOCK:
         m->u.ft8.utc_ms = r32(&r);

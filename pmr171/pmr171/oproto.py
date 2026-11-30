@@ -35,6 +35,11 @@ CHAN_NAME_MAX = 32
 CHAN_RANGES = 4
 CHAN_POWERS = 8
 CAP_CHANNELS = 1 << 9
+CAP_FT8 = 1 << 13
+FT8_LINE_HEAD = 7
+FT8_TEXT_MAX = 35
+FT8_DAY_MS = 86400000
+FT8_LAST = 0x01                                  # FT8_LIST flags: the slot's last part
 # settings, keys and the text queue (1.1, settings-proto)
 CAP_SETTINGS, CAP_KEYS, CAP_TEXT_STATE = 1 << 10, 1 << 11, 1 << 12
 LABEL_MAX = 32
@@ -112,6 +117,10 @@ class T(enum.IntEnum):
     SETTING = 0x84
     SET_STEP = 0x85
     SET_VALUE = 0x86
+    FT8_LIST = 0x90
+    FT8_CTL = 0x91
+    FT8_STATE = 0x92
+    FT8_CLOCK = 0x93
 
 
 class Err(enum.IntEnum):
@@ -192,6 +201,9 @@ _LAYOUT = {
     T.SETTING: ("HBiiiB", ("item", "flags", "value", "min", "max", "_n"), ("text", "n8", LABEL_MAX, True)),
     T.SET_STEP: ("Hb", ("item", "steps"), None),
     T.SET_VALUE: ("Hi", ("item", "value"), None),
+    T.FT8_CTL: ("B", ("mode",), None),
+    T.FT8_STATE: ("BBI", ("mode", "clock", "utc_ms"), None),   # then u32 slice_cycles (from ft8-fixes)
+    T.FT8_CLOCK: ("I", ("utc_ms",), None),
 }
 
 # STATE_SET: mask bit, field, format
@@ -199,7 +211,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-                 T.SET_STEP, T.SET_VALUE, T.KEY}   # and PTT on
+                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK}   # and PTT on
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
@@ -209,6 +221,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         return struct.pack("<H", fields.get("index", 0)) + chan_tags(fields)
     if mtype == T.CHAN_INFO:
         return _info_encode(fields)
+    if mtype == T.FT8_LIST:
+        return _ft8_list_encode(fields)
     if mtype == T.STATE_SET:
         mask, out = 0, b""
         for bit, name, fmt in _SET_FIELDS:
@@ -228,6 +242,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
     out = struct.pack("<" + fmt, *vals) + data
     if mtype == T.SPECTRUM and fields.get("scale"):
         out += bytes((fields["scale"],))
+    if mtype == T.FT8_STATE:
+        out += struct.pack("<I", fields.get("slice_cycles", 0))
     if len(out) > PAYLOAD_MAX:
         raise OprotoError(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
     return out
@@ -246,6 +262,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         return {"index": struct.unpack_from("<H", p)[0], **chan_parse(p[2:], mtype == T.CHAN_SET)}
     if mtype == T.CHAN_INFO:
         return _info_decode(p)
+    if mtype == T.FT8_LIST:
+        return _ft8_list_decode(p)
     if mtype == T.STATE_SET:
         if not p:
             raise OprotoError(Err.BAD_LENGTH, "STATE_SET: empty")
@@ -283,6 +301,10 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         out[tname] = data.decode("utf-8", "replace") if as_text else data
         if mtype == T.SPECTRUM and len(p) > size + len(data):
             out["scale"] = p[size + len(data)]
+    if mtype == T.FT8_STATE and len(p) > size:          # absent from a radio before ft8-fixes
+        if len(p) < size + 4:
+            raise OprotoError(Err.BAD_LENGTH, f"FT8_STATE: {len(p)} bytes")
+        out["slice_cycles"] = struct.unpack_from("<I", p, size)[0]
     return out
 
 
@@ -300,9 +322,44 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
            or (mtype == T.SET_STEP and f["steps"] == 0)
            or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
-           or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3))
+           or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3)
+           or (mtype == T.FT8_CTL and f["mode"] > 2)
+           or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
+
+
+def _ft8_list_encode(f: dict) -> bytes:
+    """FT8_LIST: u16 slot, u8 mode, u8 flags, u8 n, then n lines (s8 snr, s16 dt_cs, u16 hz, u8 kind, u8 m, text[m]);
+    text over 35 bytes is cut, as the radio cuts it."""
+    lines = f.get("lines", [])
+    out = struct.pack("<HBBB", f.get("slot", 0), f.get("mode", 0), f.get("flags", 0), len(lines))
+    for ln in lines:
+        text = ln.get("text", "").encode("utf-8")[:FT8_TEXT_MAX]
+        out += struct.pack("<bhHBB", ln.get("snr", 0), ln.get("dt_cs", 0), ln.get("hz", 0), ln.get("kind", 0), len(text)) + text
+    if len(out) > PAYLOAD_MAX:
+        raise OprotoError(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
+    return out
+
+
+def _ft8_list_decode(p: bytes) -> dict:
+    """FT8_LIST, with the radio's checks in its order: the fixed part, the mode, then each line."""
+    if len(p) < 5:
+        raise OprotoError(Err.BAD_LENGTH, f"FT8_LIST: {len(p)} bytes, needs 5")
+    slot, mode, flags, n = struct.unpack_from("<HBBB", p)
+    if not 1 <= mode <= 2:
+        raise OprotoError(Err.BAD_VALUE, f"FT8_LIST mode {mode}")
+    at, lines = 5, []
+    for _ in range(n):
+        if len(p) - at < FT8_LINE_HEAD or p[at + 6] > FT8_TEXT_MAX or len(p) - at < FT8_LINE_HEAD + p[at + 6]:
+            raise OprotoError(Err.BAD_LENGTH, f"FT8_LIST: line {len(lines)}")
+        snr, dt, hz, kind, m = struct.unpack_from("<bhHBB", p, at)
+        lines.append({"snr": snr, "dt_cs": dt, "hz": hz, "kind": kind,
+                      "text": p[at + FT8_LINE_HEAD:at + FT8_LINE_HEAD + m].decode("utf-8", "replace")})
+        at += FT8_LINE_HEAD + m
+    if at != len(p):
+        raise OprotoError(Err.BAD_LENGTH, f"FT8_LIST: {len(p) - at} bytes past the lines")
+    return {"slot": slot, "mode": mode, "flags": flags, "lines": lines}
 
 
 def chan_tags(fields: dict) -> bytes:

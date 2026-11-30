@@ -7,6 +7,7 @@
  * --table prints the decode table (a minute or two). */
 #include "fx.h"
 #include "fx_seq.h"
+#include "fx_search.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -249,6 +250,66 @@ static void test_seq(void)
 /* the sliced decode gives the whole one's list; the time of the longest slice */
 #define FX_SLICE_TEST 4
 static double ms_since(clock_t t0) { return 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC; }
+/* the sliced search finds what ftx_find_candidates finds, in the same order, for any row count */
+static void test_search(void)
+{
+    static uint8_t mag[93 * 4 * 448];
+    static ftx_candidate_t whole[140], part[140];
+    for (int proto = 0; proto < 2; proto++) {
+        for (size_t i = 0; i < sizeof mag; i++) mag[i] = (uint8_t)(urand() * (proto ? 60.0 : 256.0));
+        ftx_waterfall_t wf = { .max_blocks = 93, .num_blocks = proto ? 80 : 93, .num_bins = 448, .time_osr = 2, .freq_osr = 2,
+                               .mag = mag, .block_stride = 4 * 448,
+                               .protocol = proto ? FTX_PROTOCOL_FT4 : FTX_PROTOCOL_FT8 };
+        for (int min = 0; min <= 10; min += 10) {
+            const int nw = ftx_find_candidates(&wf, 140, whole, min);
+            const int rows[] = { 1, 7, FX_SEARCH_ROWS, 1000 };
+            for (int k = 0; k < 4; k++) {
+                struct fx_search s;
+                fx_search_init(&s);
+                int r, calls = 0;
+                while ((r = fx_search_step(&s, &wf, 140, part, min, rows[k])) < 0 && calls < 1000) calls++;
+                CHECK(r == nw && memcmp(part, whole, sizeof whole[0] * (size_t)(nw > 0 ? nw : 0)) == 0);
+                CHECK(calls + 1 == (120 + rows[k] - 1) / rows[k]);
+            }
+            if (min == 0) CHECK(nw == 140);
+        }
+    }
+}
+
+/* TX cuts a slot: what is left of it is dropped, the next slot decodes */
+static void feed_part(struct fx *e, uint32_t from, uint32_t to, int64_t t0)
+{
+    for (uint32_t i = from; i < to; i += 960) fx_feed(e, buf + i, (to - i) < 960 ? to - i : 960, t0 + (int64_t)i / 12);
+}
+
+static void test_cut(void)
+{
+    struct fx_cfg cfg;
+    fx_cfg_default(&cfg, FX_FT8, 12000);
+    enum arena_rc rc;
+    struct fx *e = fx_open(&A, &cfg, &rc);
+    CHECK(e != NULL);
+    if (!e) return;
+    float hz[1] = { 1200.0f }; int lead[1] = { 500 };
+    uint32_t len = make_slot(FX_FT8, 12000, MSG, hz, lead, 1, -10);
+    feed_part(e, 0, len, 4000 * 15000);
+    CHECK(fx_poll(e, 4000 * 15000 + 14999, NULL) & FX_EV_DECODE);
+    CHECK(fx_decode(e) >= 1);
+    feed_part(e, 0, len / 3, 4001 * 15000);
+    fx_cut(e, 4001 * 15000 + 5000);                 /* key-up a third in */
+    fx_cut(e, 4001 * 15000 + 5100);                 /* each pass while TX is on */
+    feed_part(e, len / 3, len, 4001 * 15000);       /* audio again before the slot ends: still dropped */
+    CHECK(!(fx_poll(e, 4001 * 15000 + 14999, NULL) & FX_EV_DECODE));
+    feed_part(e, 0, len, 4002 * 15000);
+    CHECK(fx_poll(e, 4002 * 15000 + 14999, NULL) & FX_EV_DECODE);
+    CHECK(fx_decode(e) >= 1 && fx_list_slot(e) == 4002);
+    struct fx_stats st;
+    fx_stats(e, &st);
+    CHECK(st.cut_slots == 1 && st.decoded_slots == 2);
+    printf("tx cut: %u slot cut, %u decoded\n", st.cut_slots, st.decoded_slots);
+    CHECK(fx_close(e) == ARENA_OK);
+}
+
 static void test_sliced(void)
 {
     struct fx_cfg cfg;
@@ -262,7 +323,7 @@ static void test_sliced(void)
     uint32_t len = make_slot(FX_FT8, 12000, MSG, hz, lead, 6, -14);
     static struct fx_decode whole[FX_MAX_DECODES];
     int nw = -1, ns = -1, steps = 0;
-    double t_whole = 0, t_find = 0, t_max = 0;
+    double t_whole = 0, t_find = 0, t_search = 0, t_max = 0;
     /* three slots of the same audio: the first warms the frame up, so the next two start alike */
     for (int pass = 0; pass < 3; pass++) {
         int64_t slot = 2000 + pass;
@@ -278,11 +339,12 @@ static void test_sliced(void)
             continue;
         }
         int r;
+        const int search_steps = (120 + FX_SEARCH_ROWS - 1) / FX_SEARCH_ROWS;
         do {
             clock_t s0 = clock();
             r = fx_decode_step(e, FX_SLICE_TEST);
             double t = ms_since(s0);
-            if (steps == 0) t_find = t; else if (t > t_max) t_max = t;
+            if (steps < search_steps) { t_find += t; if (t > t_search) t_search = t; } else if (t > t_max) t_max = t;
             steps++;
         } while (r == FX_DECODE_MORE && steps < 10000);
         ns = r;
@@ -293,8 +355,9 @@ static void test_sliced(void)
         CHECK(!strcmp(l[i].text, whole[i].text) && l[i].hz == whole[i].hz && l[i].dt_cs == whole[i].dt_cs
               && l[i].snr == whole[i].snr && l[i].slot == whole[i].slot + 1);
     CHECK(fx_decode_step(e, FX_SLICE_TEST) == -1);     /* nothing waits */
-    printf("sliced decode: %d decodes, %d slices of up to %d of %u candidates; host: whole %.1f ms, the search %.1f ms, the longest slice after it %.2f ms\n",
-           ns, steps, FX_SLICE_TEST, cfg.max_candidates, t_whole, t_find, t_max);
+    printf("sliced decode: %d decodes, %d slices of up to %d of %u candidates; host: whole %.1f ms, the search %.1f ms in %d slices of %d rows, the longest %.2f ms; the longest slice after it %.2f ms\n",
+           ns, steps, FX_SLICE_TEST, cfg.max_candidates, t_whole, t_find, (120 + FX_SEARCH_ROWS - 1) / FX_SEARCH_ROWS,
+           FX_SEARCH_ROWS, t_search, t_max);
     CHECK(fx_close(e) == ARENA_OK);
 }
 
@@ -304,6 +367,8 @@ int main(int argc, char **argv)
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
     test_clock();
     test_seq();
+    test_search();
+    test_cut();
     test_sliced();
     /* the decoder: a quick pass here, the full table with --table */
     for (int m = 0; m < 2; m++) {
