@@ -54,7 +54,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE;
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8;
       this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit]) => ({ item, parent, kind, flags, label,
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
         min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
@@ -68,6 +68,7 @@
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
+      this.ft8 = { mode: 0, clock: 0, base: 0, last: null }; // FT8 or FT4 decoding: its slot clock is now + base
       this.reset();
     }
     // A channel as CHAN: MEM's fields and the ones only the channel messages carry (kept by the demo alone).
@@ -86,6 +87,7 @@
       this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
+      this.ft8Linked = false; if (this.ft8) this.ft8.last = null; // FT8_LIST goes to a link once it sent FT8_CTL or FT8_CLOCK
       this.state.flags &= ~1;
     }
     connect(send) { this.reset(); this.out = send; }
@@ -230,8 +232,43 @@
           if (f.key === O.KEYS.MODE && f.action === 0) { this.state.mode = (this.state.mode + 1) % 8; this.stateChanged(); }
           return this.reply(T.KEY_DONE, seq, { key: f.key, action: f.action });
         }
+        case T.FT8_CTL:
+          if (f.mode !== this.ft8.mode) this.ft8.last = null;
+          this.ft8.mode = f.mode; this.ft8Linked = true;
+          return this.reply(T.FT8_STATE, seq, this.ft8State(now));
+        case T.FT8_CLOCK:
+          this.ft8.base = f.utc_ms - Math.floor(now); this.ft8.clock = 2; this.ft8.last = null; this.ft8Linked = true;
+          return this.reply(T.FT8_STATE, seq, this.ft8State(now));
         default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, audio: not in the demo
       }
+    }
+
+    // FT8 and FT4: the slot clock counts from 0 at power-on until a link sets it, as the radio's own count does.
+    ft8Utc(now) { const d = 86400000; return ((Math.floor(now) + this.ft8.base) % d + d) % d; }
+    ft8State(now) { return { mode: this.ft8.mode, clock: this.ft8.clock, utc_ms: this.ft8Utc(now), slice_cycles: 0 }; }
+    // At each slot's end, a few made-up decodes for it, in two parts as a radio sends a long list.
+    ft8Tick(now) {
+      if (!this.ft8.mode || !this.ft8Linked || !this.out) return;
+      const slot = Math.floor(this.ft8Utc(now) / (this.ft8.mode === 2 ? 7500 : 15000));
+      if (this.ft8.last === null) this.ft8.last = slot;
+      if (slot === this.ft8.last) return;
+      const done = this.ft8.last, lines = this.ft8Lines(), cut = Math.min(2, lines.length);
+      this.ft8.last = slot;
+      this.push(T.FT8_LIST, { slot: done, mode: this.ft8.mode, flags: 0, lines: lines.slice(0, cut) });
+      this.push(T.FT8_LIST, { slot: done, mode: this.ft8.mode, flags: O.FT8_LAST, lines: lines.slice(cut) });
+    }
+    // Callsigns with an X and a digit, as no country issues; grids made up too. Kinds as firmware/ft8 enum fx_kind.
+    ft8Lines() {
+      const r = this.random, pick = a => a[Math.floor(r() * a.length)], n = 3 + Math.floor(r() * 3), out = [];
+      const calls = ['X1DEMO', 'X2TEST', 'X3FAKE', 'X4DEMO', 'X5TEST', 'X6FAKE'], grids = ['FN74', 'EM12', 'JO22', 'QF56'];
+      for (let i = 0; i < n; i++) {
+        const a = pick(calls), b = pick(calls.filter(c => c !== a)), rep = -24 + Math.floor(r() * 30);
+        const [text, kind] = pick([['CQ ' + a + ' ' + pick(grids), 1], [a + ' ' + b + ' ' + pick(grids), 3],
+          [a + ' ' + b + ' ' + (rep < 0 ? '-' : '+') + String(Math.abs(rep)).padStart(2, '0'), 4],
+          [a + ' ' + b + ' R' + (rep < 0 ? '-' : '+') + String(Math.abs(rep)).padStart(2, '0'), 5], [a + ' ' + b + ' RR73', 7], [a + ' ' + b + ' 73', 8]]);
+        out.push({ snr: -24 + Math.floor(r() * 35), dt_cs: -20 + Math.floor(r() * 50), hz: 300 + Math.floor(r() * 240) * 10, kind, text });
+      }
+      return out;
     }
 
     // The demo's keyer: one letter (or a whole <prosign>) at a time at cwWpm, echoed as the decoder's text.
@@ -273,6 +310,7 @@
     tick(now) {
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
+      this.ft8Tick(now);
       for (const id of Object.keys(this.streams)) {
         const st = this.streams[id];
         if (!st.rate || now < st.next) continue;
