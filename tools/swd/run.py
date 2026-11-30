@@ -588,7 +588,7 @@ def write_cmds(chunks):
     return cmds + ["reset run", "shutdown"]
 
 
-DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 8, 0x44494147   # the fork's pmr171_power_glue.h
+DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 14, 0x44494147   # the fork's pmr171_power_glue.h
 # RCC_RSR bits by name, from the fork's CMSIS header stm32h743xx.h (RCC_RSR_*_Pos); RM0433 names
 RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (22, "PINRSTF"),
             (23, "PORRSTF"), (24, "SFTRSTF"), (26, "IWDG1RSTF"), (28, "WWDG1RSTF"),
@@ -662,7 +662,26 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)]
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2)
+
+
+SPI2_KERNEL_CLOCK = ("pll1_q", "pll2_p", "pll3_p", "I2S_CKIN", "per_ck", "5?", "6?", "7?")
+
+
+def screen_lines(w1, w2):
+    """rx-screen's words 8-13: the panel reset through expander 0, the panel traffic, SPI2."""
+    ex, pr, sp, err = w2[8], w2[9], w2[13], w2[12]
+    return [
+        "expanders 0x%08x: failed mask 0x%02x, started 0x%02x, exp 0 output 0x%04x (bit 5, the panel reset, %s)"
+        % (ex, ex & 0xFF, ex >> 8 & 0xFF, ex >> 16, "high" if ex >> 21 & 1 else "low"),
+        "panel reset 0x%08x: %s, writes %d %d %d (0 ok, 1 bus error, 3 not started), I2C stalls %d"
+        % (pr, "done" if pr >> 12 & 1 else "not run", pr & 15, pr >> 4 & 15, pr >> 8 & 15, pr >> 16),
+        "panel commands %d -> %d, last 0x%02x" % (w1[10] >> 8, w2[10] >> 8, w2[10] & 0xFF),
+        "panel bytes %d -> %d" % (w1[11], w2[11]),
+        "SPI2 failures %d, last status %d, error code 0x%02x" % (err & 0xFFFF, err >> 16 & 0xFF, err >> 24),
+        "SPI2 0x%08x: prescaler /%d, %d-bit, mode %d, master %d, soft select %d, kernel clock %s"
+        % (sp, 2 << (sp >> 28 & 7), (sp & 0x1F) + 1, (sp >> 25 & 1) * 2 + (sp >> 24 & 1), sp >> 22 & 1,
+           sp >> 26 & 1, SPI2_KERNEL_CLOCK[sp >> 8 & 7])]
 
 
 def check_ops(row, cmds):
@@ -1955,7 +1974,8 @@ def landed(ctx, out):
     bad = []
     for addr, data, path, _ in ctx["chunks"]:
         n = got.get(path, [None]).pop(0) if got.get(path) else None
-        if n != len(data):
+        # openocd counts the last 32-byte flash word whole: that size, or the exact one
+        if n not in (len(data), -(-len(data) // 32) * 32):
             bad.append("sectors %s (0x%08x +0x%x): %s"
                        % (",".join(map(str, sectors(addr, len(data)))), addr, len(data),
                           "no \"wrote\" line" if n is None else "openocd wrote %d bytes" % n))

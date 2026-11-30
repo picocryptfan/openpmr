@@ -214,6 +214,9 @@ void UiMenu_MapColors(uint32_t color, char* options, volatile uint32_t* clr_ptr)
 /* pmr171_rfpath_glue.c pulls in the expanders, so the TX check's filter
  * selection is a stub here: always unknown, which the check refuses. */
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_power_glue.h" /* after the UHSDR headers */
+
+volatile pmr171_diag_t pmr171_diag; /* the fork's counters (rx-screen) land here */
 int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 {
     (void)hz;

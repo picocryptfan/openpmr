@@ -20,6 +20,10 @@
 #include "ui_lcd_hy28_fonts.h"
 #include "ui_lcd_st7789.h"
 #include "pmr171_boot_pins.h"
+#include "pmr171_power_glue.h"
+
+volatile pmr171_diag_t pmr171_diag; /* the fork's counters (rx-screen) land here */
+RCC_TypeDef sim_rcc;
 #include "pmr171_boot_screen.h"
 
 

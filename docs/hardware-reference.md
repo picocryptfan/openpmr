@@ -259,7 +259,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (PF8) and 10 (PC0) are the hand mic's keys. Every read is one software-started 12-bit
   conversion, 1.5-cycle sampling, no DMA. The power
   button's path to PC13 is not traced; guess: PC8 (OVI40 `POWER_DOWN`, here an input) in
-  the polling function above. The manual's hold time is 3 s.
+  the polling function above. The manual's hold time is 3 s. Off is the MCU without power:
+  the ST-Link does not power it, and SWD gets no answer from a radio the stock turned off
+  (the owner, 30 Nov 2026). Ours driving PC13 low left the rail on (SWD answered 60 s after
+  the release, `docs/reports/rx-power-run.md` B), so PC13 alone does not cut it.
 - **Peripheral map** (STM32H743 IRQ/peripheral assignments, from the stock firmware):
 
   | peripheral | use |

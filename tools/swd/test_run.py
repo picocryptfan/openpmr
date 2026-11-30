@@ -1634,7 +1634,7 @@ def test_restore_all_needs_write_and_names_itself(rig):
 DIAG = 0x2400219C
 
 
-def diag_rig(rig, line="2400219c 00000020 B pmr171_diag"):
+def diag_rig(rig, line="2400219c 00000038 B pmr171_diag"):
     nm = rig.bindir / "arm-none-eabi-nm"
     nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\necho %s\n" % shlex.quote(line))
     nm.chmod(0o755)
@@ -1643,7 +1643,8 @@ def diag_rig(rig, line="2400219c 00000020 B pmr171_diag"):
 
 def diag_mem(rig, **w):
     words = [0x44494147, (1 << 22) | (1 << 21) | (1 << 26), [1000, 2500], 0x01010000,
-             0x77890002, [0x00000000, 0x012C0101], [10, 110], 0x00030001]
+             0x77890002, [0x00000000, 0x012C0101], [10, 110], 0x00030001,
+             0x0020FF00, 0x00001000, [0x0000142C, 0x0000202C], [153600, 307200], 0, 0x24400207]
     for k, v in w.items():
         words[int(k[1:])] = v
     rig.mem["words"].update({"0x%08x" % (DIAG + 4 * i): v for i, v in enumerate(words)})
@@ -1654,7 +1655,7 @@ def test_diag_decodes_two_reads(rig):
     diag_mem(rig)
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    rd = "mdw 0x2400219c 8"
+    rd = "mdw 0x2400219c 14"
     assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
     for line in ("diag: magic ok at 0x2400219c",
                  "reset cause RCC_RSR 0x04600000 at main: BORRSTF, PINRSTF, IWDG1RSTF",
@@ -1662,7 +1663,13 @@ def test_diag_decodes_two_reads(rig):
                  "backlight 0x01010000: level 0, blanked 0, PD2 high, PD2 mode output",
                  "display 0x77890002: type 2, device code 0x7789 (ST7789V)",
                  "power key: pressed 0 -> 1, seen released 0 -> 1, held 0 -> 3000 ms; polls 10 -> 110",
-                 "leds 0x00030001: green PB9 1, key light setting 0, LED level 3"):
+                 "leds 0x00030001: green PB9 1, key light setting 0, LED level 3",
+                 "expanders 0x0020ff00: failed mask 0x00, started 0xff, exp 0 output 0x0020 (bit 5, the panel reset, high)",
+                 "panel reset 0x00001000: done, writes 0 0 0 (0 ok, 1 bus error, 3 not started), I2C stalls 0",
+                 "panel commands 20 -> 32, last 0x2c",
+                 "panel bytes 153600 -> 307200",
+                 "SPI2 failures 0, last status 0, error code 0x00",
+                 "SPI2 0x24400207: prescaler /8, 8-bit, mode 0, master 1, soft select 1, kernel clock pll3_p"):
         assert line in p.stdout, (line, p.stdout)
 
 
@@ -1687,8 +1694,8 @@ def test_diag_stopped_and_no_magic(rig):
 
 
 @pytest.mark.parametrize("line,why", [
-    ("2400219c 00000020 B other_sym", "has no pmr171_diag symbol"),
-    ("08020000 00000020 T pmr171_diag", "is not word-aligned RAM"),
+    ("2400219c 00000038 B other_sym", "has no pmr171_diag symbol"),
+    ("08020000 00000038 T pmr171_diag", "is not word-aligned RAM"),
     ("2400219c 00000010 B pmr171_diag", "pmr171_diag is 16 bytes")])
 def test_diag_refused_without_the_symbol(rig, line, why):
     elf = diag_rig(rig, line)
@@ -1713,3 +1720,31 @@ RX_ELF = os.path.expanduser("~/Work/pmr171-wt/rx-power/build/uhsdr/fw-i40h7-pmr1
                     reason="the rx-power ELF or the toolchain's nm is not here")
 def test_diag_symbol_in_the_rx_power_elf():
     assert load_run().diag_symbol(RX_ELF) == DIAG
+
+
+def test_diag_panel_reset_failed(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig, w8=0x00000101, w9=0x00031333, w12=0x0103002A, w13=0x27000207)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    for line in ("expanders 0x00000101: failed mask 0x01, started 0x01, exp 0 output 0x0000 (bit 5, the panel reset, low)",
+                 "panel reset 0x00031333: done, writes 3 3 3 (0 ok, 1 bus error, 3 not started), I2C stalls 3",
+                 "SPI2 failures 42, last status 3, error code 0x01",
+                 "SPI2 0x27000207: prescaler /8, 8-bit, mode 3, master 0, soft select 1, kernel clock pll3_p"):
+        assert line in p.stdout, (line, p.stdout)
+
+
+@pytest.mark.parametrize("n, ok", [(694892, True), (694912, True), (694913, False), (694880, False),
+                                   (694944, False), (0, False)])
+def test_landed_takes_the_count_rounded_to_32_bytes(n, ok):
+    run = load_run()
+    ctx = {"chunks": [(0x08020000, b"\xff" * 694892, "/x/app.bin", None)]}
+    bad = run.landed(ctx, "wrote %d bytes from file /x/app.bin in 9.1s (74.5 KiB/s)\n" % n)
+    assert (bad == []) == ok, bad
+
+
+def test_landed_exact_multiple_of_32_takes_only_itself():
+    run = load_run()
+    ctx = {"chunks": [(0x08020000, b"\xff" * 64, "/x/a.bin", None)]}
+    assert run.landed(ctx, "wrote 64 bytes from file /x/a.bin\n") == []
+    assert run.landed(ctx, "wrote 96 bytes from file /x/a.bin\n") != []
