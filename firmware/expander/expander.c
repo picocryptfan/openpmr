@@ -10,7 +10,9 @@
  * part numbers the stock prints when one doesn't answer. */
 const expander_init_t expander_startup[EXPANDER_COUNT] = {
     /* addr  output  polarity config  tx_side */
-    { 0x20, 0x0000, 0x0000, 0x00C0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset */
+    { 0x20, 0x0000, 0x0000, 0x00E0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset, left an input
+                                                 * so it floats to its pull-up, as in the boot test that
+                                                 * lit the panel (panel-fix image B) */
     { 0x21, 0x0002, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 set on key */
     { 0x22, 0x2040, 0x0000, 0x0000, 0x001E }, /* 2 U8: bits 1-4 VHF/UHF TX select */
     { 0x23, 0x0000, 0x0000, 0x0003, 0x0000 }, /* 3 U19: bits 0, 1 in; low-pass relays */

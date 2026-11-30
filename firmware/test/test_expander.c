@@ -90,6 +90,11 @@ static void test_startup(void)
     devs[0].ext = 0x0040; /* bit 6 high, bit 7 low */
     uint16_t pins = 0;
     CHECK(expander_read_inputs(&ex, 0, &pins) == EXP_OK && (pins & 0xC0) == 0x40);
+    /* panel-fix B: exp 0 bit 5, the panel reset, stays an input; its writes reach only the
+     * output register, so the pin floats to its pull-up and the panel is never held in reset */
+    CHECK(expander_startup[0].config == 0x00E0 && r16(&devs[0], 6) == 0x00E0);
+    CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_OK && r16(&devs[0], 6) == 0x00E0);
+    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && expander_output(&ex, 0) == 0x0020);
 }
 
 static void test_tx_refused(void)

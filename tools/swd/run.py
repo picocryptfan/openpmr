@@ -588,7 +588,7 @@ def write_cmds(chunks):
     return cmds + ["reset run", "shutdown"]
 
 
-DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 14, 0x44494147   # the fork's pmr171_power_glue.h
+DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's pmr171_power_glue.h
 # RCC_RSR bits by name, from the fork's CMSIS header stm32h743xx.h (RCC_RSR_*_Pos); RM0433 names
 RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (22, "PINRSTF"),
             (23, "PORRSTF"), (24, "SFTRSTF"), (26, "IWDG1RSTF"), (28, "WWDG1RSTF"),
@@ -669,8 +669,9 @@ SPI2_KERNEL_CLOCK = ("pll1_q", "pll2_p", "pll3_p", "I2S_CKIN", "per_ck", "5?", "
 
 
 def screen_lines(w1, w2):
-    """rx-screen's words 8-13: the panel reset through expander 0, the panel traffic, SPI2."""
-    ex, pr, sp, err = w2[8], w2[9], w2[13], w2[12]
+    """rx-screen's words 8-13 and panel-fix's 14-15: the panel reset through expander 0, the
+    reset line's level read back, the panel traffic, SPI2."""
+    ex, pr, sp, err, ein, cfg2 = w2[8], w2[9], w2[13], w2[12], w2[14], w2[15]
     return [
         "expanders 0x%08x: failed mask 0x%02x, started 0x%02x, exp 0 output 0x%04x (bit 5, the panel reset, %s)"
         % (ex, ex & 0xFF, ex >> 8 & 0xFF, ex >> 16, "high" if ex >> 21 & 1 else "low"),
@@ -681,7 +682,11 @@ def screen_lines(w1, w2):
         "SPI2 failures %d, last status %d, error code 0x%02x" % (err & 0xFFFF, err >> 16 & 0xFF, err >> 24),
         "SPI2 0x%08x: prescaler /%d, %d-bit, mode %d, master %d, soft select %d, kernel clock %s"
         % (sp, 2 << (sp >> 28 & 7), (sp & 0x1F) + 1, (sp >> 25 & 1) * 2 + (sp >> 24 & 1), sp >> 22 & 1,
-           sp >> 26 & 1, SPI2_KERNEL_CLOCK[sp >> 8 & 7])]
+           sp >> 26 & 1, SPI2_KERNEL_CLOCK[sp >> 8 & 7]),
+        "exp 0 inputs 0x%04x after the panel reset, read status %d (0 ok): bit 5, the panel reset, reads %s"
+        % (ein & 0xFFFF, ein >> 16 & 0xFF, "high" if ein >> 5 & 1 else "low")
+        if ein >> 24 & 1 else "exp 0 inputs: not read (the panel reset did not run)",
+        "SPI2 CFG2 0x%08x after the start-up: %s" % (cfg2, spi2_cfg2_text(cfg2))]
 
 
 def check_ops(row, cmds):
@@ -772,7 +777,7 @@ def prepare(args, tmp, dry_run):
     if row == "gpio":
         return (["init", "mdw 0x%08x" % RCC_AHB4ENR, "mdw 0x%08x" % EXTI_CPUPR1]
                 + ["mdw 0x%08x 10" % (GPIO_BASE + 0x400 * i) for i in range(len(PORTS))]
-                + ["shutdown"]), ctx
+                + ["mdw 0x%08x 4" % SPI2_REGS, "shutdown"]), ctx
     if row == "stock-ram":
         return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
                  "mdw 0x%08x %d" % (SPI4_TABLE, SPI4_ENTRIES * 6),
@@ -922,7 +927,24 @@ def decode_gpio(reads, rec, label):
             af = ((afrl if pin < 8 else afrh) >> (4 * (pin % 8))) & 0xF
             rec.add("P%s%d: %s af%d odr %d idr %d" % (p, pin, MODES[moder >> (2 * pin) & 3],
                                                      af, odr >> pin & 1, idr >> pin & 1))
+    spi = words_at(reads, SPI2_REGS, 4)
+    if spi is None:
+        raise RunError("SPI2 reads missing from openocd output")
+    line = spi2_regs_line(spi[0], spi[2], spi[3])
+    s.append(line)
+    rec.add(line)
     return 0, s
+
+
+def spi2_cfg2_text(c):
+    """CFG2's fields that decide what the panel sees: AFCNTR 1 keeps SCK and MOSI driven."""
+    return "AFCNTR %d, SSM %d, MASTER %d, mode %d" % (c >> 31 & 1, c >> 26 & 1, c >> 22 & 1,
+                                                     (c >> 25 & 1) * 2 + (c >> 24 & 1))
+
+
+def spi2_regs_line(cr1, cfg1, cfg2):
+    return ("SPI2 CR1 %08x CFG1 %08x CFG2 %08x: SPE %d, %s, MBR /%d"
+            % (cr1, cfg1, cfg2, cr1 & 1, spi2_cfg2_text(cfg2), 2 << (cfg1 >> 28 & 7)))
 
 
 def decode_stock(reads, rec):

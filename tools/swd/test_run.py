@@ -126,7 +126,7 @@ def test_dry_run_read_rows(rig):
         "probe": ["(guards only)"],
         "gpio": (["init", "mdw 0x580244e0", "mdw 0x58000088"]
                  + ["mdw 0x%08x 10" % (0x58020000 + 0x400 * i) for i in range(11)]
-                 + ["shutdown"]),
+                 + ["mdw 0x40003800 4", "shutdown"]),
         "stock-ram": ["init", "mdw 0x24000b20 8", "mdw 0x24000ca4 48", "mdw 0x40003800 4",
                       "mdb 0x2405d96f 1", "mdb 0x2405d942 1", "mdb 0x2405d95d 1",
                       "mdb 0x2405e1ec 1", "mdb 0x24016f8c 1", "shutdown"],
@@ -608,7 +608,8 @@ def test_gpio_label_and_decode(rig):
     assert "needs --label" in rig.run("gpio").stdout
     assert "label must be" in rig.run("gpio", "--label", "R X").stdout
     rig.mem["words"].update({"0x580244e0": 0x1FF, "0x58020400": 0xFFFFFFF7,
-                             "0x58020414": 0x1202, "0x58020410": 0x1003})
+                             "0x58020414": 0x1202, "0x58020410": 0x1003,
+                             "0x40003800": 0x1, "0x40003808": 0x30070007, "0x4000380c": 0x84400000})
     p = rig.run("gpio", "--label", "tx")
     assert p.returncode == 0, p.stdout
     assert "PB fffffff7 00000000 00000000 1202 1003" in p.stdout
@@ -617,6 +618,8 @@ def test_gpio_label_and_decode(rig):
     assert len(rec) == 1
     text = (rig.runs / rec[0]).read_text()
     assert "PB1: out af0 odr 1 idr 1" in text and "PB12: analog af0 odr 1 idr 1" in text
+    spi = "SPI2 CR1 00000001 CFG1 30070007 CFG2 84400000: SPE 1, AFCNTR 1, SSM 1, MASTER 1, mode 0, MBR /16"
+    assert spi in p.stdout and spi in text, p.stdout
 
 
 def test_stock_ram_decode(rig):
@@ -1634,7 +1637,7 @@ def test_restore_all_needs_write_and_names_itself(rig):
 DIAG = 0x2400219C
 
 
-def diag_rig(rig, line="2400219c 00000038 B pmr171_diag"):
+def diag_rig(rig, line="2400219c 00000040 B pmr171_diag"):
     nm = rig.bindir / "arm-none-eabi-nm"
     nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\necho %s\n" % shlex.quote(line))
     nm.chmod(0o755)
@@ -1644,7 +1647,8 @@ def diag_rig(rig, line="2400219c 00000038 B pmr171_diag"):
 def diag_mem(rig, **w):
     words = [0x44494147, (1 << 22) | (1 << 21) | (1 << 26), [1000, 2500], 0x01010000,
              0x77890002, [0x00000000, 0x012C0101], [10, 110], 0x00030001,
-             0x0020FF00, 0x00001000, [0x0000142C, 0x0000202C], [153600, 307200], 0, 0x24400207]
+             0x0020FF00, 0x00001000, [0x0000142C, 0x0000202C], [153600, 307200], 0, 0x24400207,
+             0x010000E0, 0x84400000]
     for k, v in w.items():
         words[int(k[1:])] = v
     rig.mem["words"].update({"0x%08x" % (DIAG + 4 * i): v for i, v in enumerate(words)})
@@ -1655,7 +1659,7 @@ def test_diag_decodes_two_reads(rig):
     diag_mem(rig)
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    rd = "mdw 0x2400219c 14"
+    rd = "mdw 0x2400219c 16"
     assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
     for line in ("diag: magic ok at 0x2400219c",
                  "reset cause RCC_RSR 0x04600000 at main: BORRSTF, PINRSTF, IWDG1RSTF",
@@ -1669,7 +1673,9 @@ def test_diag_decodes_two_reads(rig):
                  "panel commands 20 -> 32, last 0x2c",
                  "panel bytes 153600 -> 307200",
                  "SPI2 failures 0, last status 0, error code 0x00",
-                 "SPI2 0x24400207: prescaler /8, 8-bit, mode 0, master 1, soft select 1, kernel clock pll3_p"):
+                 "SPI2 0x24400207: prescaler /8, 8-bit, mode 0, master 1, soft select 1, kernel clock pll3_p",
+                 "exp 0 inputs 0x00e0 after the panel reset, read status 0 (0 ok): bit 5, the panel reset, reads high",
+                 "SPI2 CFG2 0x84400000 after the start-up: AFCNTR 1, SSM 1, MASTER 1, mode 0"):
         assert line in p.stdout, (line, p.stdout)
 
 
@@ -1695,7 +1701,7 @@ def test_diag_stopped_and_no_magic(rig):
 
 @pytest.mark.parametrize("line,why", [
     ("2400219c 00000038 B other_sym", "has no pmr171_diag symbol"),
-    ("08020000 00000038 T pmr171_diag", "is not word-aligned RAM"),
+    ("08020000 00000040 T pmr171_diag", "is not word-aligned RAM"),
     ("2400219c 00000010 B pmr171_diag", "pmr171_diag is 16 bytes")])
 def test_diag_refused_without_the_symbol(rig, line, why):
     elf = diag_rig(rig, line)
@@ -1713,24 +1719,26 @@ def test_diag_needs_an_elf(rig):
     assert rig.calls() == []
 
 
-RX_ELF = os.path.expanduser("~/Work/pmr171-wt/rx-power/build/uhsdr/fw-i40h7-pmr171-rx.elf")
+RX_ELF = os.path.expanduser("~/Work/pmr171-open-source/build/flash/rx-aafc5dc6.elf")  # panel-fix A: 16 diag words
 
 
 @pytest.mark.skipif(not (os.path.exists(RX_ELF) and shutil.which("arm-none-eabi-nm")),
                     reason="the rx-power ELF or the toolchain's nm is not here")
-def test_diag_symbol_in_the_rx_power_elf():
+def test_diag_symbol_in_the_panel_fix_elf():
     assert load_run().diag_symbol(RX_ELF) == DIAG
 
 
 def test_diag_panel_reset_failed(rig):
     elf = diag_rig(rig)
-    diag_mem(rig, w8=0x00000101, w9=0x00031333, w12=0x0103002A, w13=0x27000207)
+    diag_mem(rig, w8=0x00000101, w9=0x00031333, w12=0x0103002A, w13=0x27000207, w14=0, w15=0x04400000)
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     for line in ("expanders 0x00000101: failed mask 0x01, started 0x01, exp 0 output 0x0000 (bit 5, the panel reset, low)",
                  "panel reset 0x00031333: done, writes 3 3 3 (0 ok, 1 bus error, 3 not started), I2C stalls 3",
                  "SPI2 failures 42, last status 3, error code 0x01",
-                 "SPI2 0x27000207: prescaler /8, 8-bit, mode 3, master 0, soft select 1, kernel clock pll3_p"):
+                 "SPI2 0x27000207: prescaler /8, 8-bit, mode 3, master 0, soft select 1, kernel clock pll3_p",
+                 "exp 0 inputs: not read (the panel reset did not run)",
+                 "SPI2 CFG2 0x04400000 after the start-up: AFCNTR 0, SSM 1, MASTER 1, mode 0"):
         assert line in p.stdout, (line, p.stdout)
 
 
