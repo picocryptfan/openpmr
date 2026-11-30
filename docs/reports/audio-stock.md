@@ -1,0 +1,12 @@
+# audio-stock: the stock's receive audio by ear, the baseline ours must beat
+
+A session at the radio with the owner, 30 Nov 2026 from about 15:35 UTC, on the stock firmware. Each line is what the owner heard, in their words where given. Controls and ranges: `docs/reports/rx-panels.md`.
+
+## Settings found at the start
+
+- RF panel: RFG 50 (default 40), IFG 40 (shown as the AGC threshold + 20, so 20, the default), SQL 1, AGC OFF (default III), AMP A.
+- AF panel: SVOL 30, the maximum (default 16), BAS 2, TRB 0 (the defaults).
+- Earlier (15:0x-15:2x): NB and NR had been changed since the night before and FT8 heard few stations until they were set back; NB "seems to do nothing"; NR "sounds underwater everywhere"; PEAK unclear.
+- AGC off with the volume at maximum: every station's loudness follows its strength, so weak ones need the full volume and strong ones blast. For the tests the baseline is AGC III and the volume at a comfortable level.
+
+## Tests
