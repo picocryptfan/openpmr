@@ -1,6 +1,6 @@
 # rx2-review: is the second receive-only image safe to flash
 
-Agent: pmr171-dev, Opus xhigh (a review before a flash). Call budget 34, hard: about 26 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 15:55 UTC by the coordinator. Read only, both repositories.
+Agent: pmr171-dev, Opus xhigh (a review before a flash). Call budget 34, hard: about 26 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 15:48 UTC by the coordinator. Read only, both repositories.
 
 ## Why
 

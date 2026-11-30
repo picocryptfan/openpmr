@@ -1,6 +1,6 @@
 # send-review: can a KISS frame or a fixed APRS send key TX past the rules
 
-Agent: pmr171-dev, Opus xhigh (a review of paths that key TX from a phone or laptop program with no hand on the radio). Call budget 32, hard: about 24 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 15:55 UTC by the coordinator. Read only, both repositories.
+Agent: pmr171-dev, Opus xhigh (a review of paths that key TX from a phone or laptop program with no hand on the radio). Call budget 32, hard: about 24 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 15:48 UTC by the coordinator. Read only, both repositories.
 
 ## Why
 
