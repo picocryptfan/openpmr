@@ -54,7 +54,7 @@
   function navtexHeader(m) { return m.b1 + m.b2 + (m.number < 0 ? '**' : String(m.number).padStart(2, '0')); }
 
   // The records, newest first: NavTex messages (header, text, characters lost), DSC calls, DSC text, and the Hell line.
-  // PACKET (0x98): an AX.25 frame's addresses, path and info; an APRS position, plain or compressed (not Mic-E yet)
+  // PACKET (0x98): an AX.25 frame's addresses, path and info; an APRS position, plain, compressed or Mic-E
   const printable = b => Array.from(b, c => (c >= 0x20 && c < 0x7F ? String.fromCharCode(c) : '.')).join('');
   function ax25Addr(b, i) {
     let call = '';
@@ -93,6 +93,62 @@
     }
     return null;
   }
+  // Mic-E (APRS 1.0.1 chapter 10): latitude, message bits, N/S, the longitude offset and E/W from the destination's
+  // six characters; longitude, speed (knots), course and the symbol from the info field's bytes (not its printable copy)
+  const MICE_STD = ['Emergency', 'Priority', 'Special', 'Committed', 'Returning', 'In Service', 'En Route', 'Off Duty'];
+  const MICE_CUSTOM = ['Emergency', 'Custom-6', 'Custom-5', 'Custom-4', 'Custom-3', 'Custom-2', 'Custom-1', 'Custom-0'];
+  // the common radios: the comment's first character, then its last one or two (aprs.org's Mic-E types list)
+  const MICE_RADIOS = [['>', '=', 'Kenwood TH-D72'], ['>', '^', 'Kenwood TH-D74'], ['>', '&', 'Kenwood TH-D75'], ['>', '', 'Kenwood TH-D7A'],
+    [']', '=', 'Kenwood TM-D710'], [']', '', 'Kenwood TM-D700'], ['`', '_ ', 'Yaesu VX-8'], ['`', '_"', 'Yaesu FTM-350'],
+    ['`', '_#', 'Yaesu VX-8G'], ['`', '_$', 'Yaesu FT1D'], ['`', '_%', 'Yaesu FTM-400DR'], ['`', '_)', 'Yaesu FTM-100D'],
+    ['`', '_(', 'Yaesu FT2D'], ['`', '_0', 'Yaesu FT3D'], ['`', '_1', 'Yaesu FTM-300D'], ["'", '|3', 'Byonics TinyTrack3'], ["'", '|4', 'Byonics TinyTrack4']];
+  function micE(dest, info) {
+    if (!dest || dest.length !== 6 || !info || info.length < 9 || (info[0] !== 0x60 && info[0] !== 0x27)) return null;
+    const digits = [], bits = [];
+    let amb = 0;
+    for (let k = 0; k < 6; k++) {
+      const c = dest[k];
+      if (c >= '0' && c <= '9') { digits.push(+c); bits.push(0); }
+      else if (k < 3 && c >= 'A' && c <= 'J') { digits.push(c.charCodeAt(0) - 65); bits.push(2); }
+      else if (k < 3 && c === 'K') { digits.push(0); bits.push(2); amb++; }
+      else if (c === 'L') { digits.push(0); bits.push(0); amb++; }
+      else if (c >= 'P' && c <= 'Y') { digits.push(c.charCodeAt(0) - 80); bits.push(1); }
+      else if (c === 'Z') { digits.push(0); bits.push(1); amb++; }
+      else return null;
+    }
+    const north = bits[3] === 1, plus100 = bits[4] === 1, west = bits[5] === 1;
+    const latM = digits[2] * 10 + digits[3] + (digits[4] * 10 + digits[5]) / 100;
+    if (digits[0] * 10 + digits[1] > 89 || latM >= 60) return null;
+    let lat = digits[0] * 10 + digits[1] + latM / 60;
+    const a = bits.slice(0, 3), n = a.reduce((v, b) => v * 2 + (b ? 1 : 0), 0);
+    const msg = a.some(b => b === 1) && a.some(b => b === 2) ? 'Unknown' : a.some(b => b === 2) ? MICE_CUSTOM[n] : MICE_STD[n];
+    let d = info[1] - 28 + (plus100 ? 100 : 0);
+    if (d >= 180 && d <= 189) d -= 80; else if (d >= 190 && d <= 199) d -= 190;
+    let m = info[2] - 28; if (m >= 60) m -= 60;
+    let h = info[3] - 28;
+    if (d < 0 || d > 179 || m < 0 || m > 59 || h < 0 || h > 99) return null;
+    if (amb >= 1) h -= h % 10;                     // the same ambiguity as the latitude's
+    if (amb >= 2) h = 0;
+    if (amb >= 3) m -= m % 10;
+    if (amb >= 4) m = 0;
+    let lon = d + (m + h / 100) / 60;
+    const sp = info[4] - 28, dc = info[5] - 28, se = info[6] - 28;
+    let speed = sp * 10 + Math.floor(dc / 10), course = (dc % 10) * 100 + se;
+    if (speed >= 800) speed -= 800;
+    if (course >= 400) course -= 400;
+    const out = { lat: north ? lat : -lat, lon: west ? -lon : lon, ambiguity: amb, msg, current: info[0] === 0x60,
+      speed, course, symbol: String.fromCharCode(info[8], info[7]) };
+    let text = printable(info.subarray(9));
+    const r = MICE_RADIOS.find(([p, suf]) => text[0] === p && text.length > suf.length && text.endsWith(suf));
+    if (r) { out.radio = r[2]; text = text.slice(1, text.length - r[1].length); }
+    const alt = /^(.{3})\}/.exec(text);
+    if (alt) {
+      const v = [...alt[1]].reduce((x, c) => x * 91 + c.charCodeAt(0) - 33, 0);
+      if (alt[1].split('').every(c => c.charCodeAt(0) >= 33 && c.charCodeAt(0) <= 123)) { out.alt = v - 10000; text = text.slice(4); }
+    }
+    out.comment = text;
+    return out;
+  }
   function packet(f, now) {
     const b = f.raw, addrs = [];
     let i = 0;
@@ -102,9 +158,62 @@
     const ctl = b[i], pid = (ctl & 1) === 0 || (ctl & 0xEF) === 0x03; // I and UI frames carry a PID
     Object.assign(out, { from: addrs[1].call, to: addrs[0].call, path: addrs.slice(2).map(a => a.call + (a.bit7 ? '*' : '')).join(','),
       info: printable(b.subarray(i + 1 + (pid ? 1 : 0))) });
+    const mic = micE(addrs[0].call.split('-')[0], b.subarray(i + 1 + (pid ? 1 : 0)));
+    if (mic) { out.micE = mic; out.lat = mic.lat; out.lon = mic.lon; out.comment = mic.comment; return out; }
     const pos = aprsPosition(out.info);
     if (pos) { out.lat = pos.lat; out.lon = pos.lon; }
+    out.comment = aprsComment(out.info);
     return out;
+  }
+  // what follows a position (its symbol code), or the status text; '' for anything else
+  function aprsComment(t) {
+    if (t[0] === '>') return t.slice(1);
+    const at = '!='.includes(t[0]) ? 1 : '/@'.includes(t[0]) ? 8 : -1;
+    if (at < 0) return '';
+    const p = t.slice(at);
+    if (/^\d{2}[\d ]{2}\.[\d ]{2}[NS].\d{3}[\d ]{2}\.[\d ]{2}[EW]./.test(p)) return p.slice(19);
+    return /^[\/\\A-Za-j]/.test(p) && p.length >= 13 ? p.slice(13) : '';
+  }
+
+  // A Maidenhead grid (4, 6 or 8 characters) to the middle of its square; null when it isn't one
+  function gridLatLon(g) {
+    g = (g || '').trim().toUpperCase();
+    if (!/^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2})?)?$/.test(g)) return null;
+    let lon = (g.charCodeAt(0) - 65) * 20 - 180 + +g[2] * 2, lat = (g.charCodeAt(1) - 65) * 10 - 90 + +g[3];
+    let w = 2, h = 1;
+    if (g.length >= 6) { w = 5 / 60; h = 2.5 / 60; lon += (g.charCodeAt(4) - 65) * w; lat += (g.charCodeAt(5) - 65) * h; }
+    if (g.length === 8) { w /= 10; h /= 10; lon += +g[6] * w; lat += +g[7] * h; }
+    return { lat: lat + h / 2, lon: lon + w / 2 };
+  }
+  // great-circle distance (km) and initial bearing (degrees from true north) from a to b
+  function distBearing(a, b) {
+    const r = x => x * Math.PI / 180, la1 = r(a.lat), la2 = r(b.lat), dl = r(b.lon - a.lon);
+    const h = Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dl / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+    const y = Math.sin(dl) * Math.cos(la2), x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl);
+    return { km, deg: (Math.atan2(y, x) * 180 / Math.PI + 360) % 360 };
+  }
+  // Who's been heard: one row per callsign-SSID, newest first
+  class Stations {
+    constructor(opts) { opts = opts || {}; this.keep = opts.keep || 200; this.map = new Map(); }
+    add(p) {
+      if (!p || p.type !== 'packet' || p.from === '?') return null;
+      let s = this.map.get(p.from);
+      if (!s) { s = { call: p.from, count: 0 }; this.map.set(p.from, s); }
+      s.count++; s.last = p.time; s.path = p.path; s.to = p.to;
+      if (p.lat !== undefined) { s.lat = p.lat; s.lon = p.lon; }
+      if (p.comment) s.comment = p.comment;
+      if (p.micE) { s.symbol = p.micE.symbol; if (p.micE.radio) s.radio = p.micE.radio; }
+      if (this.map.size > this.keep) this.map.delete(this.list()[this.map.size - 1].call);
+      return s;
+    }
+    // rows by last heard; with a grid, each placed station gains km and deg from it
+    list(grid) {
+      const home = grid ? gridLatLon(grid) : null;
+      return [...this.map.values()].sort((a, b) => b.last - a.last).map(s =>
+        home && s.lat !== undefined ? Object.assign({}, s, distBearing(home, s)) : s);
+    }
+    clear() { this.map.clear(); }
   }
 
   class Records {
@@ -134,7 +243,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_ITEM, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet };
+  const api = { DECODER_ITEM, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
