@@ -10,3 +10,4 @@ A session at the radio with the owner, 30 Nov 2026 from about 15:35 UTC, on the 
 - AGC off with the volume at maximum: every station's loudness follows its strength, so weak ones need the full volume and strong ones blast. For the tests the baseline is AGC III and the volume at a comfortable level.
 
 ## Tests
+1. **Filter width (BW), SSB voice:** "800_3.1 seems the nicest"; just below it "it begins to sound muffled like underwater". 800_3.7 also liked, "but it brings in band noise"; "any higher it just gets louder with noise". For ours: the narrower filters must not sound muffled or watery (filter shape and ringing to check), and a width between 3.1 and 3.7 kHz is worth having.
