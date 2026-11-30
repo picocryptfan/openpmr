@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Include order of every PMR-171 file in an image: no UHSDR header after <stdbool.h>.
+"""Include order of every PMR-171 file in an image: no UHSDR header that uses bool after <stdbool.h>.
 
 UHSDR's bool is int; <stdbool.h> makes it a 1-byte _Bool for what follows, so a
 UHSDR header with bool in a struct read after it gets another layout than the
-rest of the image. uhsdr_types.h stops only the case where <stdbool.h> comes
+rest of the image (a prototype's bool argument too, so any use counts). uhsdr_types.h stops only the case where <stdbool.h> comes
 before it; this checks the whole order, from gcc -H, per file.
 
 usage: check-boolorder.py SRC OUT -- make args...   (the image's make, run with -B -n)
@@ -28,6 +28,10 @@ def syntax_cmd(a, srcf, new_src=None):
         keep.append(new_src if new_src and x == srcf else x)
     return keep + ["-fsyntax-only", "-H"]
 
+def uses_bool(path):
+    with open(path, errors="replace") as f:
+        return re.search(r"\bbool\b", f.read()) is not None
+
 def late_headers(src, cmd):
     r = subprocess.run(cmd, cwd=src, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
     if r.returncode: return None, r.stderr.strip().splitlines()[-1:]
@@ -37,7 +41,8 @@ def late_headers(src, cmd):
         if not m: continue
         p = os.path.realpath(os.path.join(src, m.group(1)))
         if os.path.basename(p) == "stdbool.h": seen = True
-        elif seen and p.startswith(os.path.realpath(src) + "/") and not p.startswith(own + "/") and p not in late:
+        elif seen and p.startswith(os.path.realpath(src) + "/") and not p.startswith(own + "/") and p not in late \
+                and uses_bool(p):
             late.append(p)
     return late, []
 
