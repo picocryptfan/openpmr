@@ -82,13 +82,15 @@ kbd { font: 0.9rem var(--mono); border: 1px solid var(--line); border-bottom-wid
 table.mems { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-variant-numeric: tabular-nums; }
 table.mems th, table.mems td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 table.mems td.hz { font-family: var(--mono); }
+.log-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; }
+.log-form p { flex-basis: 100%; margin: 0; }
 #channels [hidden] { display: none !important; }
 .ch-tools { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); }
 .ch-tools label { display: inline-flex; gap: var(--s1); align-items: center; font-size: 0.9rem; color: var(--muted); }
 .ch-tools input, .ch-tools select, table.chans input, table.chans select { color: var(--ink); font: inherit; }
 table.chans input:not([type=checkbox]), table.chans select { min-height: 32px; padding: 2px var(--s1); }
-#channels .button-like, #settings .button-like { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3); min-height: 40px; cursor: pointer; }
-#channels .button-like:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+#channels .button-like, #settings .button-like, #log .button-like { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3); min-height: 40px; cursor: pointer; }
+#channels .button-like:has(input:disabled), #log .button-like:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
 #channels .button-like:focus-within { outline: 2px solid var(--accent); }
 #channels .button-like input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .ch-gap { margin-left: var(--s3); color: var(--muted); font-size: 0.9rem; }
@@ -373,6 +375,49 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
   <div class="dec-stations" id="dec-stations"></div>
 </section>
+<section id="log" aria-label="Log">
+  <h2>Log</h2>
+  <p id="log-warn" class="notice" hidden></p>
+  <div class="row">
+    <button id="log-new" class="main" disabled>New QSO</button>
+    <button id="log-export" disabled>Export ADIF</button>
+    <label class="button-like">Import ADIF <input id="log-import" type="file" accept=".adi,.adif,text/plain" disabled></label>
+  </div>
+  <p id="log-why" role="status" aria-live="polite">The log stays in this browser and is never sent anywhere. FT8 and FT4 contacts the radio sends are logged by themselves.</p>
+  <div id="log-plan" hidden>
+    <p id="log-plan-text"></p>
+    <ul id="log-plan-list"></ul>
+    <button id="log-plan-go" class="main">Go</button>
+    <button id="log-plan-cancel">Cancel</button>
+  </div>
+  <form id="log-form" class="log-form" hidden>
+    <p id="log-form-title"></p>
+    <label>Call <input id="log-call" size="10" autocomplete="off" required></label>
+    <label>Date UTC <input id="log-date" type="date" required></label>
+    <label>On UTC <input id="log-on" type="time" step="1" required></label>
+    <label>Off UTC <input id="log-off" type="time" step="1"></label>
+    <label>MHz <input id="log-mhz" inputmode="decimal" size="10"></label>
+    <label>Mode <input id="log-mode" size="6" list="log-modes" required></label>
+    <label>Sent <input id="log-sent" size="4"></label>
+    <label>Received <input id="log-rcvd" size="4"></label>
+    <label>Grid <input id="log-grid" size="6"></label>
+    <label>Name <input id="log-name" size="12"></label>
+    <label>Comment <input id="log-comment" size="24"></label>
+    <label>My call <input id="log-scall" size="10"></label>
+    <label>My grid <input id="log-sgrid" size="6"></label>
+    <button class="main">Save</button>
+    <button type="button" id="log-cancel">Cancel</button>
+  </form>
+  <datalist id="log-modes"><option>SSB</option><option>CW</option><option>FM</option><option>AM</option><option>FT8</option><option>FT4</option><option>RTTY</option><option>PSK31</option><option>JS8</option><option>DMR</option></datalist>
+  <p id="log-count"></p>
+  <div class="ch-wrap">
+    <table class="mems" id="log-table" hidden>
+      <thead><tr><th>UTC</th><th>Call</th><th>Band</th><th>MHz</th><th>Mode</th><th>Sent</th><th>Received</th><th>Grid</th><th>Name</th><th><span class="hide">Edit or delete</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
 <section id="settings" aria-label="Settings">
   <h2>Settings</h2>
   <div class="row">
@@ -407,11 +452,13 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="ft8.js"></script>
 <script src="decoders.js"></script>
 <script src="gps.js"></script>
+<script src="log.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="decoders-ui.js"></script>
 <script src="gps-ui.js"></script>
+<script src="log-ui.js"></script>
 </body>
 </html>

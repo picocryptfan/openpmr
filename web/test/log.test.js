@@ -138,3 +138,35 @@ test('the store falls back to memory with a warning when IndexedDB is missing or
   const refused = await L.openStore({ open() { throw new Error('denied'); } });
   assert.match(refused.warning, /denied/);
 });
+
+// The page's wiring (log-ui.js) against the demo radio: a CQ run and an answer, each logged once.
+test('FT8 runs against the demo radio are logged once each, as log-ui.js wires them', async () => {
+  const O = require('../oproto.js'), F = require('../ft8.js'), { Session } = require('../link.js'), { DemoRadio, DemoTransport } = require('../demo.js');
+  const flush = () => new Promise(r => setImmediate(r));
+  const clock = { t: Date.UTC(2026, 10, 30, 12, 0, 1) };
+  const radio = new DemoRadio();
+  const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
+  const run = async ms => { for (let i = 0; i < ms / 10; i++) { clock.t += 10; radio.tick(clock.t); } await flush(); };
+  await s.open();
+  await s.getState(); // as app.js does at connect: the session keeps it, and log-ui.js reads the dial from it
+  assert.ok(s.state && s.state.rx_hz > 0);
+  s.askControl(); await flush(); radio.operatorAccept(); await flush();
+  const k = new L.Ft8Tracker(), logged = [];
+  let mode = 1;
+  s.on('ft8state', st => { if (st.mode) mode = st.mode; })
+    .on('ft8list', l => { for (const x of l.lines || []) k.heard(x.text, clock.t); })
+    .on('ft8tx', t => { const r = k.sent(t, { dial_hz: s.state ? s.state.rx_hz : 0, mode }, clock.t); if (r) logged.push(r); });
+  await F.setStation(s, 'X1DEMO', 'FN74'); await F.setMode(s, 1); await F.setClock(s, clock.t);
+  await F.send(s, O.Ft8Send.CQ, 0, 1500);
+  await run(180000);
+  assert.equal(logged.length, 1, 'CQ run: one QSO');
+  const dial = s.state.rx_hz;
+  assert.deepEqual([logged[0].call, logged[0].mode, logged[0].submode, logged[0].rst_sent, logged[0].station_call, logged[0].my_grid, logged[0].freq_hz],
+    ['X7DEMO', 'FT8', '', '-07', 'X1DEMO', 'FN74', dial + 1500]);
+  assert.equal(L.check(logged[0]), '');
+  await F.send(s, O.Ft8Send.ANSWER, 1, 1200, 'CQ X2TEST JO22'); // the demo's X2TEST calls from JO22
+  await run(180000);
+  assert.equal(logged.length, 2, 'answer: one more QSO, not one per 73');
+  assert.deepEqual([logged[1].call, logged[1].grid, logged[1].rst_sent, logged[1].freq_hz], ['X2TEST', 'JO22', '-12', dial + 1200]);
+  await s.close();
+});
