@@ -23,7 +23,7 @@ Agent: pmr171-dev, Opus high (TX safety). Call budget 55, hard: about 12 for rea
 
 ## Leave alone
 
-No widening (the owner's call is pending: `STATUS.md` Waiting item 14). No device runs. No change to the row ends.
+Widening only as the owner decided on 30 Nov 2026 ("Figure it out", on the coordinator's recommendation; `STATUS.md` Decisions): 330-480 MHz as one row (adding 400-420 and 450-480) and 118-174 MHz in place of 144-148, each through items 1-3's filter and PA checks with a host test at its edges; 54-70 MHz stays out until the TX-drive job sets its power there. No other change to the row ends. No device runs.
 
 ## Checks
 
