@@ -1,6 +1,6 @@
 # bt-link: our protocol and the Bluetooth settings over the radio's Bluetooth link
 
-Agent: pmr171-dev, Opus high (control and key paths from a second link). Call budget 45, hard: about 8 for reading, 22 for code and tests, 6 for builds, the last 9 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 06:50 UTC by the coordinator. Building lane, both repositories.
+Agent: pmr171-dev, Opus high (control and key paths from a second link). Call budget 45, hard: about 8 for reading, 22 for code and tests, 6 for builds, the last 9 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 06:43 UTC by the coordinator. Building lane, both repositories.
 
 ## Why
 

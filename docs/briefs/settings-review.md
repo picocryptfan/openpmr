@@ -1,6 +1,6 @@
 # settings-review: can the link key TX, change a TX setting without control, or write what it mustn't
 
-Agent: pmr171-dev, Opus xhigh (a review of key and TX-setting paths before an image with them is flashed). Call budget 30, hard: about 22 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 06:45 UTC by the coordinator. Read only, both repositories.
+Agent: pmr171-dev, Opus xhigh (a review of key and TX-setting paths before an image with them is flashed). Call budget 30, hard: about 22 for reading and small probes, the last 8 for the report. Written 30 Nov 2026 06:42 UTC by the coordinator. Read only, both repositories.
 
 ## Why
 
