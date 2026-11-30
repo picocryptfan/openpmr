@@ -1,0 +1,20 @@
+#!/bin/bash
+# Checks on the first-boot merge result; summary only.
+cd ~/Work/pmr171-open-source
+for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
+  out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; echo "build $t rc=$rc: $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-200)"
+done
+py=~/Work/.venv/bin/python
+elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
+$py -I tools/check-pmr171-pins.py "$elf" >/dev/null 2>&1; echo "pin check on $elf rc=$? (want 0)"
+$py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
+$py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
+for c in tools/panelsim/check.py tools/rfswitch/check.py tools/boardio/check.py tools/boardchips/check.py tools/pinmap/check.py; do $py -I $c >/dev/null 2>&1; echo "$c rc=$?"; done
+python3 -I -m pytest -q tools/swd >/dev/null 2>&1; echo "swd tests rc=$?"
+make -s -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"
+timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"
+(cd pmr171 && ~/Work/.venv/bin/python -m pytest -q >/dev/null 2>&1); echo "pmr171 tests rc=$?"
+timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"
+echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
+echo "uhsdr dirty after: $(git -C uhsdr status --short | wc -l)"
+echo DONE
