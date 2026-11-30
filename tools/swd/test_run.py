@@ -424,7 +424,7 @@ def test_stock_ram_decode(rig):
 
 
 def test_wrong_file_arguments(rig):
-    assert "only flash-boot-test takes a file" in rig.run("probe", "x.elf").stdout
+    assert "only flash-boot-test and core-state take a file" in rig.run("probe", "x.elf").stdout
     assert "needs an ELF file" in rig.run("flash-boot-test", "--write").stdout
 
 
@@ -683,7 +683,7 @@ def test_verify_store_refusals_and_read_error(rig):
     assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
     del rig.env["STANDIN_FAIL_AT"]
     p = rig.run("verify-store", "--reset")
-    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore take --reset" in p.stdout
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state take --reset" in p.stdout
     rig.mem["words"][OPTSR] = 0x0BC6BBF0
     rig.log.unlink()
     p = rig.run("verify-store")
@@ -694,7 +694,7 @@ def test_verify_store_refusals_and_read_error(rig):
 @pytest.mark.parametrize("row", RESET_ROWS)
 def test_reset_rows_refusals(rig, row):
     for args, why in (([], "it needs --reset"), (["--reset", "--write"], "not --write"),
-                      (["--reset", "x.elf"], "only flash-boot-test takes a file")):
+                      (["--reset", "x.elf"], "only flash-boot-test and core-state take a file")):
         p = rig.run(row, *args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
@@ -982,3 +982,87 @@ def test_save_poll_options_and_halts(rig, tmp_path):
     p = rig.run("eeprom-cache", "--power-off")
     assert p.returncode == 2 and "only save-poll takes" in p.stdout
     assert not rig.calls()
+
+
+# first-boot-2: the SPI2 and panel failure codes, and core-state
+
+def test_heartbeat_spi2_and_panel_failures(rig):
+    hb(rig, **{"0x20000004": 0xEE040202})
+    p = rig.run("heartbeat")
+    assert p.returncode == 3 and "failed at stage 4 (SPI2): SPI2 SR 0x0202 (TXP+MODF)" in p.stdout
+    hb(rig, **{"0x20000004": 0xEE050002})
+    p = rig.run("heartbeat")
+    assert p.returncode == 3 and "failed at stage 5 (panel): SPI2 SR 0x0002 (TXP)" in p.stdout
+    hb(rig, **{"0x20000004": 0xEE000004})
+    assert "failed at stage 4 (SPI2)" in rig.run("heartbeat").stdout
+
+
+def make_sym_elf(path, syms):
+    """An ARM ELF with only a symbol table: syms (name, value, size, type)."""
+    strtab, entries = b"\0", b"\0" * 16
+    for name, value, size, typ in syms:
+        entries += struct.pack("<IIIBBH", len(strtab), value, size, 0x10 | typ, 0, 1)
+        strtab += name.encode() + b"\0"
+    sym_off = 52
+    str_off = sym_off + len(entries)
+    sh_off = str_off + len(strtab)
+    sh = (b"\0" * 40 + struct.pack("<10I", 0, 2, 0, 0, sym_off, len(entries), 2, 1, 4, 16)
+          + struct.pack("<10I", 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0))
+    hdr = (b"\x7fELF\x01\x01\x01" + b"\0" * 9
+           + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x08020001, 0, sh_off, 0,
+                         52, 32, 0, 40, 3, 0))
+    path.write_bytes(hdr + entries + strtab + sh)
+    return path
+
+
+CORE_READS = ["mdw 0xe000e010 3", "mdw 0xe000ed04", "mdw 0xe000ed08", "mdw 0x40003800 6",
+              "mdw 0x58024400", "mdw 0x580244e8", "mdw 0x58024450", "mdw 0x20000000 10",
+              "halt", "reg pc", "reg lr", "reg xPSR", "reg primask", "resume", "shutdown"]
+
+
+def test_core_state_without_elf(rig):
+    p = rig.run("core-state")
+    assert p.returncode == 2 and "it needs --reset" in p.stdout and rig.calls() == []
+    hb(rig, **{"0x20000004": 4})
+    rig.mem["words"].update({"0x40003800": 0x1000, "0x4000380c": 0x84000000,
+                             "0x40003814": 0x202, "0x58024450": 0x2041,
+                             "0x58024400": 0x02025025, "0x580244e8": 1 << 14})
+    p = rig.run("core-state", "--reset")
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1] == ["init"] + CORE_READS
+    assert "uwTick skipped (no ELF)" in p.stdout
+    assert "SPI2: SPE 0, MASTER 0, SSM 1, SSI 1; SR TXP+MODF" in p.stdout
+    assert "SPI123SEL 2 pll3_p" in p.stdout and "SPI2EN 1" in p.stdout
+    assert "HSI ready /1, HSE ready, PLL1 ready, PLL2 off, PLL3 off" in p.stdout
+    assert "heartbeat: magic ok, stage 4 SPI2" in p.stdout
+    assert "pc 0x08000000 (no ELF" in p.stdout and "core-state: read, core resumed" in p.stdout
+
+
+def test_core_state_with_elf(rig, tmp_path):
+    elf = make_sym_elf(tmp_path / "boot.elf", [("uwTick", 0x20000100, 4, 1),
+                                               ("spi2_byte", 0x07FFFFF1, 0x40, 2),
+                                               ("main", 0x08001001, 0x80, 2)])
+    hb(rig)
+    rig.mem["words"]["0x20000100"] = 45123
+    p = rig.run("core-state", str(elf), "--reset")
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1] == ["init", "mdw 0x20000100"] + CORE_READS
+    assert "uwTick 45123 ms" in p.stdout and "pc 0x08000000 in spi2_byte, " in p.stdout
+    nosym = make_sym_elf(tmp_path / "nosym.elf", [("main", 0x08001001, 0x80, 2)])
+    p = rig.run("core-state", str(nosym), "--reset")
+    assert "uwTick skipped (not in the ELF)" in p.stdout and "in no function" in p.stdout
+    p = rig.run("core-state", str(rig.backup), "--reset")
+    assert p.returncode == 2 and "is not a 32-bit little-endian ARM ELF" in p.stdout
+
+
+def test_core_state_sends_only_its_list():
+    run = load_run()
+    run.check_ops("core-state", run.core_cmds())
+    run.check_ops("core-state", run.core_cmds(0x24000010))
+    for cmds in (run.core_cmds(0x08020000), run.core_cmds(0x20000002),
+                 run.core_cmds() + ["mww 0x40003800 0"],
+                 run.core_cmds()[:-3] + ["reg pc 0x08000000", "resume", "shutdown"],
+                 ["init", "mww 0x20000000 0"] + run.core_cmds()[1:],
+                 [c for c in run.core_cmds() if c != "resume"]):
+        with pytest.raises(run.Refused):
+            run.check_ops("core-state", cmds)

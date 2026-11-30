@@ -4,13 +4,16 @@
 One row per call: python3 -I tools/swd/run.py <row> [options]. The guards run
 first, in their own openocd session; then the row runs in a second one. Read
 rows never halt the core. Write rows need --write and touch only flash sectors
-1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore) need --reset: they halt and
+1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore, core-state) need --reset: they halt and
 restart the core and write only the RAM and core and peripheral registers that
 chanstore-reread's device checks 3-5 name, never flash, option bytes or the EEPROM. A summary of at most 20 lines goes to stdout, the full record to
 ~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
 (<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
 the header's type.
+core-state reads the core, SysTick, SPI2, three RCC registers and the heartbeat, then
+halts only to read pc, lr, xPSR and primask, and resumes; given the image's ELF it reads
+uwTick at its symbol and names the PC's function and line.
 
 Exit codes: 0 done and checked, 1 openocd or run error, 2 refused (a guard or
 an argument), 3 the row ran and a check failed.
@@ -156,7 +159,7 @@ READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
 FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
-RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")     # need --reset and level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ")
@@ -208,6 +211,26 @@ RESET_ALLOWED = {
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
     "fault-ignore": set(FAULT_CMDS),
 }
+SYSTICK, ICSR, VTOR, SPI2_BASE = 0xE000E010, 0xE000ED04, 0xE000ED08, 0x40003800
+RCC_CR, RCC_APB1LENR, RCC_D2CCIP1R = 0x58024400, 0x580244E8, 0x58024450
+CORE_REGS = ("pc", "lr", "xPSR", "primask")
+RAM_SPANS = ((0x20000000, 0x20020000), (0x24000000, 0x24080000), (0x30000000, 0x30048000),
+             (0x38000000, 0x38010000))
+SPI_SR_BITS = ((0, "RXP"), (1, "TXP"), (2, "DXP"), (3, "EOT"), (4, "TXTF"), (5, "UDR"),
+               (6, "OVR"), (7, "CRCE"), (8, "TIFRE"), (9, "MODF"), (10, "TSERF"),
+               (11, "SUSP"), (12, "TXC"), (15, "RXWNE"))
+SPI123SEL = {0: "pll1_q", 1: "pll2_p", 2: "pll3_p", 3: "I2S_CKIN", 4: "per_ck"}
+
+
+def core_cmds(tick=None):
+    """core-state: reads only, then a halt for the core registers and a resume."""
+    return (["init"] + (["mdw 0x%08x" % tick] if tick is not None else [])
+            + ["mdw 0x%08x 3" % SYSTICK, "mdw 0x%08x" % ICSR, "mdw 0x%08x" % VTOR,
+               "mdw 0x%08x 6" % SPI2_BASE, "mdw 0x%08x" % RCC_CR, "mdw 0x%08x" % RCC_APB1LENR,
+               "mdw 0x%08x" % RCC_D2CCIP1R, "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "halt"]
+            + ["reg %s" % r for r in CORE_REGS] + ["resume", "shutdown"])
+
+
 BP_FORM = re.compile(r"(?:bp (0x[0-9a-f]{8}) 2 hw|rbp (0x[0-9a-f]{8}))")
 
 
@@ -478,6 +501,16 @@ def write_cmds(chunks):
 
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
+    if row == "core-state":
+        tick = None
+        if len(cmds) == len(core_cmds()) + 1:
+            m = re.fullmatch(r"mdw (0x[0-9a-f]{8})", cmds[1])
+            tick = int(m.group(1), 16) if m else -1
+            if tick % 4 or not any(lo <= tick < hi for lo, hi in RAM_SPANS):
+                raise Refused("internal: %r is not a RAM read in row core-state" % cmds[1])
+        if cmds != core_cmds(tick):
+            raise Refused("internal: the commands are not row core-state's list")
+        return
     if row == "save-poll":
         for c in cmds:
             if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
@@ -519,8 +552,8 @@ def prepare(args, tmp, dry_run):
     if row == "flash-boot-test":
         if not args.elf:
             raise Refused("flash-boot-test needs an ELF file")
-    elif args.elf:
-        raise Refused("only flash-boot-test takes a file")
+    elif args.elf and row != "core-state":
+        raise Refused("only flash-boot-test and core-state take a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
     if row in LABEL_ROWS and row != "gpio" and not args.label:
@@ -593,6 +626,11 @@ def prepare(args, tmp, dry_run):
         return iwdg_cmds(False), ctx
     if row == "fault-ignore":
         return list(FAULT_CMDS), ctx
+    if row == "core-state":
+        ctx["syms"] = elf_symbols(args.elf) if args.elf else None
+        ctx["tick"] = ctx["syms"].get("uwTick", (None,))[0] if ctx["syms"] else None
+        ctx["elf"] = args.elf
+        return core_cmds(ctx["tick"]), ctx
 
     if row == "save-store":
         ctx["stamp"] = utc("%Y%m%dT%H%M%SZ")
@@ -788,9 +826,17 @@ def decode_audio(reads, rec, label):
     return 0, s
 
 
+def sr_text(sr):
+    return "+".join(n for b, n in SPI_SR_BITS if sr >> b & 1) or "none"
+
+
 def stage_text(st):
     if st in STAGES:
         return "stage %d %s" % (st, STAGES[st])
+    if st & 0xFFFF0000 in (0xEE040000, 0xEE050000):
+        n, sr = st >> 16 & 0xFF, st & 0xFFFF
+        return ("failed at stage %d (%s): SPI2 SR 0x%04x (%s)"
+                % (n, "SPI2" if n == 4 else "panel", sr, sr_text(sr)))
     if st & 0xFFFFFF00 == 0xEE000000:
         return "failed at stage %d (%s)" % (st & 0xFF, STAGES.get(st & 0xFF, "?"))
     return "stage unknown 0x%08x" % st
@@ -1173,6 +1219,98 @@ def run_fault(rec):
                       "flag decides alone")]
 
 
+def elf_symbols(path):
+    """{name: (value, size, type)} from a 32-bit ARM ELF's symbol table ({} with none)."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        raise Refused("can't read %s: %s" % (path, e.strerror))
+    if (data[:4] != b"\x7fELF" or len(data) < 52 or data[4] != 1 or data[5] != 1
+            or struct.unpack_from("<H", data, 18)[0] != 40):
+        raise Refused("%s is not a 32-bit little-endian ARM ELF" % path)
+    shoff = struct.unpack_from("<I", data, 32)[0]
+    shentsize, shnum = struct.unpack_from("<HH", data, 46)
+    secs = []
+    for i in range(shnum if shoff else 0):
+        if shoff + (i + 1) * shentsize > len(data):
+            raise Refused("%s: section table out of the file" % path)
+        secs.append(struct.unpack_from("<10I", data, shoff + i * shentsize))
+    syms = {}
+    for sh in secs:
+        if sh[1] != 2 or sh[6] >= len(secs):            # SHT_SYMTAB, its string table
+            continue
+        st = secs[sh[6]]
+        strs = data[st[4]:st[4] + st[5]]
+        for o in range(sh[4], sh[4] + sh[5] - 15, 16):
+            name, value, size, info = struct.unpack_from("<IIIB", data, o)
+            end = strs.find(b"\0", name)
+            nm = strs[name:end if end >= 0 else None].decode("ascii", "replace")
+            if nm:
+                syms[nm] = (value, size, info & 0xF)
+    return syms
+
+
+def pc_place(pc, ctx):
+    """The PC's function, from the symbols, and its line, from addr2line if installed."""
+    if not ctx.get("syms"):
+        return "pc 0x%08x (no ELF: no function or line)" % pc
+    fn = [n for n, (v, sz, t) in ctx["syms"].items()
+          if t == 2 and (v & ~1) <= pc < (v & ~1) + max(sz, 1)]
+    where = fn[0] if fn else "no function"
+    tool = shutil.which("arm-none-eabi-addr2line")
+    line = "line: addr2line not found"
+    if tool:
+        try:
+            p = subprocess.run([tool, "-e", ctx["elf"], "0x%08x" % pc], capture_output=True,
+                               text=True, stdin=subprocess.DEVNULL, timeout=20)
+            out = p.stdout.strip().splitlines()
+            line = out[0].split("mchf-eclipse/")[-1] if out else "line: none"
+        except (OSError, subprocess.TimeoutExpired):
+            line = "line: addr2line failed"
+    return "pc 0x%08x in %s, %s" % (pc, where, line)
+
+
+def run_core(rec, cmds, ctx):
+    out = reset_pass("core-state", cmds, rec, "pass 1", "halted")
+    reads = parse_reads(out)
+    regs = {r: reg_value(out, r) for r in CORE_REGS}
+    one = {a: words_at(reads, a, 1) for a in (ICSR, VTOR, RCC_CR, RCC_APB1LENR, RCC_D2CCIP1R)}
+    st, spi = words_at(reads, SYSTICK, 3), words_at(reads, SPI2_BASE, 6)
+    hb = words_at(reads, HB_ADDR, HB_WORDS)
+    tick = words_at(reads, ctx["tick"], 1) if ctx.get("tick") is not None else None
+    if (None in regs.values() or None in one.values() or None in (st, spi, hb)
+            or (ctx.get("tick") is not None and tick is None)):
+        raise RunError("core-state reads missing in openocd output")
+    icsr, cr, d2 = one[ICSR], one[RCC_CR][0], one[RCC_D2CCIP1R][0]
+    sel = d2 >> 12 & 7
+    s = ["uwTick %s" % ("%d ms" % tick[0] if tick else
+                        "skipped (%s)" % ("no ELF" if not ctx.get("syms") else "not in the ELF")),
+         "SysTick CTRL 0x%08x LOAD 0x%08x VAL 0x%08x (%s)"
+         % (st[0], st[1], st[2], "counting" if st[0] & 1 else "off"),
+         "ICSR 0x%08x (%s), VTOR 0x%08x"
+         % (icsr[0], "exception %d" % (icsr[0] & 0x1FF) if icsr[0] & 0x1FF else "thread mode",
+            one[VTOR][0]),
+         "SPI2 CR1 0x%08x CR2 0x%08x CFG1 0x%08x CFG2 0x%08x IER 0x%08x SR 0x%08x" % tuple(spi),
+         "SPI2: SPE %d, MASTER %d, SSM %d, SSI %d; SR %s"
+         % (spi[0] & 1, spi[3] >> 22 & 1, spi[3] >> 26 & 1, spi[0] >> 12 & 1, sr_text(spi[5])),
+         "RCC_CR 0x%08x: HSI %s /%d, HSE %s, PLL1 %s, PLL2 %s, PLL3 %s"
+         % (cr, "ready" if cr >> 2 & 1 else "off", 1 << (cr >> 3 & 3),
+            *("ready" if cr >> b & 1 else "off" for b in (17, 25, 27, 29))),
+         "RCC_APB1LENR 0x%08x (SPI2EN %d), RCC_D2CCIP1R 0x%08x (SPI123SEL %d %s)"
+         % (one[RCC_APB1LENR][0], one[RCC_APB1LENR][0] >> 14 & 1, d2, sel,
+            SPI123SEL.get(sel, "reserved")),
+         ("heartbeat: magic ok, %s, loops %d, tick %d ms" % (stage_text(hb[1]), hb[2], hb[3])
+          if hb[0] == HB_MAGIC else "heartbeat: no magic (0x%08x)" % hb[0]),
+         "halted: pc 0x%08x lr 0x%08x xPSR 0x%08x primask %d"
+         % (regs["pc"], regs["lr"], regs["xPSR"], regs["primask"]),
+         pc_place(regs["pc"], ctx),
+         "core-state: read, core resumed"]
+    rec.add(*s)
+    return 0, s
+
+
 RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
 
 
@@ -1199,11 +1337,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS)
-    ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write")
+    ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; core-state: "
+                    "the running image's ELF, for uwTick and the PC's function and line")
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
     ap.add_argument("--write", action="store_true", help="allow a write row to write")
     ap.add_argument("--reset", action="store_true",
-                    help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore) to halt "
+                    help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore, "
+                         "core-state) to halt "
                          "and restart the radio")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the openocd commands and send nothing")
@@ -1257,7 +1397,9 @@ def main(argv=None):
             pids = other_openocd()
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
-            if args.row in RESET_ROWS:
+            if args.row == "core-state":
+                code, s = run_core(rec, cmds, ctx)
+            elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
             else:
                 check_ops(args.row, cmds)
