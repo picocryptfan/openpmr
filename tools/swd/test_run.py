@@ -163,7 +163,7 @@ def test_dry_run_write_rows(rig):
     p = rig.run("restore-app", "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row restore-app: ") == [
-        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "init", "reset halt",
         "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
@@ -173,11 +173,12 @@ def test_dry_run_write_rows(rig):
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
         "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
         "reset run", "shutdown"]
+    assert dry(p, "reads before the write: ") == WRITE_READS
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 10836), (0x20000000, 40)])
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
-        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "init", "reset halt",
         "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
@@ -339,7 +340,8 @@ def test_restore_app(rig):
     got, bk = rig.flash.read_bytes(), pattern(0)
     for n in range(16):
         assert sector(got, n) == (sector(bk, n) if 1 <= n <= 9 else sector(bytes(dev), n)), n
-    cmds = rig.calls()[1]
+    assert rig.calls()[1] == WRITE_READS
+    cmds = rig.calls()[2]
     assert cmds[:2] == ["init", "reset halt"] and cmds[-2:] == ["reset run", "shutdown"]
 
 
@@ -367,11 +369,12 @@ def test_flash_boot_test(rig):
     for n in range(16):
         if n != 1:
             assert sector(got, n) == sector(before, n), n
-    writes = [c for c in rig.calls()[1] if c.startswith("flash write_image")]
+    writes = [c for c in rig.calls()[2] if c.startswith("flash write_image")]
     assert len(writes) == 1
 
 
 KICK = "mww 0x58004800 0x0000aaaa"
+WRITE_READS = ["init", "mdw 0x20000000 11", "mdw 0x2001ff00 4", "mdw 0x580244d0", "shutdown"]
 
 
 def write_args(rig, row):
@@ -386,9 +389,11 @@ def test_write_rows_read_refresh_then_program(rig, row):
     record_hash(rig)
     p = rig.run(*write_args(rig, row))
     assert p.returncode == 0, p.stdout
-    cmds = rig.calls()[1]
+    assert rig.calls()[1] == WRITE_READS
+    cmds = rig.calls()[2]
     writes = [i for i, c in enumerate(cmds) if c.startswith("flash write_image")]
-    assert cmds[:4] == ["init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4"]
+    assert cmds[:3] == ["init", "reset halt", KICK] and not [c for c in cmds if c.startswith("md")]
+    assert "RCC_RSR 0x00000000: IWDG1RSTF clear" in p.stdout
     assert writes and all(cmds[i - 1] == KICK for i in writes)
     assert cmds.count(KICK) == len(writes)
     assert not [c for c in cmds if c.startswith("mww") and c != KICK]
@@ -417,6 +422,69 @@ def test_write_row_failure_after_fault(rig):
     p = rig.run("restore-app", "--write")
     assert p.returncode == 3 and "run restore-app --write" in p.stdout
     assert p.stdout.splitlines()[-2].startswith("power the radio off and on now"), p.stdout  # then the record line
+
+
+def test_write_runs_after_a_failed_read_session(rig):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = "mdw 0x20000000"
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 0, p.stdout
+    assert ("the read session before the write failed (Error: stand-in failure at "
+            "mdw 0x20000000 11); going on to the write") in p.stdout, p.stdout
+    assert "restore-app: stock app restored and verified" in p.stdout
+    assert len(rig.calls()) == 3 and rig.calls()[1] == WRITE_READS
+    assert sector(rig.flash.read_bytes(), 1) == sector(pattern(0), 1)
+
+
+@pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
+def test_write_rows_stop_after_a_watchdog_reset(rig, row):
+    record_hash(rig)
+    rig.mem["words"][RSR] = 0x04000000
+    before = rig.flash.read_bytes()
+    p = rig.run(*write_args(rig, row))
+    assert p.returncode == 3, p.stdout
+    assert ("%s: RCC_RSR shows a watchdog reset (IWDG1RSTF) since power-on: nothing written; "
+            "power the radio off and on, then run %s again"
+            % (row, "flash-boot-test ELF --write" if row == "flash-boot-test"
+               else row + " --write")) in p.stdout, p.stdout
+    assert len(rig.calls()) == 2 and rig.flash.read_bytes() == before
+
+
+def test_write_runs_when_rsr_unknown(rig):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = "mdw 0x580244d0"
+    p = rig.run("restore-store", "--write")
+    assert p.returncode == 0, p.stdout
+    assert "RCC_RSR not read: whether the IWDG reset the radio since power-on is unknown; " \
+        "going on" in p.stdout, p.stdout
+    assert "before the write: DTCM 0x2001ff00: " in p.stdout and len(rig.calls()) == 3
+
+
+@pytest.mark.parametrize("row,fail,line", [
+    ("restore-store", "reset halt", "no erase begun, nothing written: the core may be left "
+     "halted; run restore-store --write again"),
+    ("flash-boot-test", "mww 0x58004800", "no erase begun, nothing written: the core may be "
+     "left halted; run flash-boot-test ELF --write again"),
+    ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
+     "may be left halted with a part-written image; run restore-store --write"),
+    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7 began: the core "
+     "may be left halted with a part-written image; run restore-app --write"),
+    ("flash-boot-test", "dump_image", "an erase or write of sectors 1 began: the core may be "
+     "left halted with a part-written image; run restore-app --write")])
+def test_write_failure_names_the_next_row(rig, row, fail, line):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = fail
+    p = rig.run(*write_args(rig, row))
+    assert p.returncode == 3 and line in p.stdout, p.stdout
+    assert "restore-app" not in p.stdout or row != "restore-store", p.stdout
+
+
+def test_write_failure_across_both_regions():
+    run = load_run()
+    ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # sectors 9 and 10
+    line = run.next_after_failure("flash-boot-test", ctx, "auto erase enabled\nError: x\n")
+    assert line.endswith("run restore-app --write then restore-store --write"), line
+    assert "no erase begun" in run.next_after_failure("restore-app", ctx, "Error: x\n")
 
 
 def test_write_rows_send_only_the_refresh():
@@ -665,9 +733,10 @@ OPTSR, VEC, RSR, SEC = "0x5200201c", "0x08020004", "0x580244d0", 0x20000
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")
 NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verify_image",
          "0x52002", "reset halt")
-WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x580244D0, 0x58004800, 0xE000ED0C,
+WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x2001FF0C, 0x580244D0, 0x58004800, 0xE000ED0C,
             0x24070000, 0x24070002, 0xE000ED14}
-DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe"]
+DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe",
+          "mww 0x2001ff0c 0x5aa5c33c"]
 DTCM_1 = (["init", "mdw 0x08020004", "halt", "mdw 0x2001ff0c"] + DTCM_W
           + ["reset run", "sleep 3000", "halt", "mdw 0x2001ff00 4", "resume", "shutdown"])
 DTCM_2 = (["init", "halt", "mdw 0x2001ff0c", "bp 0x080202d8 2 hw"] + DTCM_W
@@ -813,12 +882,19 @@ def test_dtcm_reset_reads_mark_word(rig):
     rig.mem["words"][VEC] = 0x080202D9
     rig.mem["words"]["0x2001ff0c"] = 0x31474457
     p = rig.run("dtcm-reset", "--reset")
-    assert "0x2001ff0c (the fault path's mark word): 0x31474457 before, 0x31474457 after: kept" \
+    assert ("0x2001ff0c (the fault path's mark word) before the test: 0x31474457, the mark "
+            "WDG1, now overwritten") in p.stdout, p.stdout
+    assert "464c5431 00000001 fffffffe 5aa5c33c (wrote 464c5431 00000001 fffffffe 5aa5c33c)" \
         in p.stdout, p.stdout
     rig.mem["on"] = {"reset": {"0x2001ff0c": 0}}
     p = rig.run("dtcm-reset", "--reset")
-    assert p.returncode == 0, p.stdout          # the verdict is still the three record words
-    assert "0x31474457 before, 0x00000000 after: CHANGED" in p.stdout, p.stdout
+    assert p.returncode == 0, p.stdout          # the fourth word decides pass 1 too
+    assert "DTCM kept over a reset" not in p.stdout and "kept up to the app's entry" in p.stdout
+
+
+def test_dtcm_test_word_is_never_the_mark():
+    run = load_run()
+    assert len(run.DTCM_VALS) == 4 and run.WDG_MARK not in run.DTCM_VALS
 
 
 def test_iwdg_reset_reads_csr(rig):
@@ -1371,7 +1447,7 @@ def test_restore_store_and_full_image_rows(rig):
     p = rig.run("restore-store", "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row restore-store: ") == [
-        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "init", "reset halt",
         "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08140000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08140000 bin",
@@ -1382,7 +1458,7 @@ def test_restore_store_and_full_image_rows(rig):
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
-        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "init", "reset halt",
         "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",

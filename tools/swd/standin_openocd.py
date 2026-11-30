@@ -247,6 +247,7 @@ def main():
         elif parts[0] == "rbp":
             bps.discard(int(parts[1], 16))
         elif c.startswith("flash write_image erase "):
+            say("auto erase enabled")            # openocd prints it before any erase
             m = re.match(r"flash write_image erase \{(.+)\} (0x[0-9a-f]+) bin$", c)
             data = open(m.group(1), "rb").read()
             a = int(m.group(2), 16)
