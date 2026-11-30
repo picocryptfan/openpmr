@@ -240,3 +240,13 @@ t9-size: | build
 	for f in $(T9) build/t9_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -It9 -Icwtext -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t build/t9.arm.o build/t9_words.arm.o build/t9_ram.arm.o
+
+# ours and ft8_lib's code on the M7 at -Os, apart, and the deepest stacks
+M7 = arm-none-eabi-gcc -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard -ffunction-sections -fdata-sections -fstack-usage
+ft8-size: | build
+	@mkdir -p build/m7
+	for f in $(FX) $(ARN); do $(M7) -std=c11 -Wall -Wextra -Werror -Iarena -Ift8 -I$(FTL_DIR) -c $$f -o build/m7/$$(basename $$f .c).o || exit 1; done
+	for f in $(FTL); do $(M7) -std=gnu11 -I$(FTL_DIR) -c $$f -o build/m7/ftl_$$(basename $$f .c).o || exit 1; done
+	arm-none-eabi-size -t $(addprefix build/m7/,$(addsuffix .o,$(basename $(notdir $(FX) $(ARN))))) | tail -1
+	arm-none-eabi-size -t build/m7/ftl_*.o | tail -1
+	@cat build/m7/*.su | sort -k2 -n -r | head -5
