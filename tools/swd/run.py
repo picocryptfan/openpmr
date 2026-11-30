@@ -7,7 +7,8 @@ rows never halt the core. Write rows need --write and touch only flash sectors
 1-13. A summary of at most 20 lines goes to stdout, the full record to
 ~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
-(<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256 and the store byte.
+(<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
+the header's type.
 
 Exit codes: 0 done and checked, 1 openocd or run error, 2 refused (a guard or
 an argument), 3 the row ran and a check failed.
@@ -61,9 +62,16 @@ SPI4_TABLE, SPI4_ENTRIES = 0x24000CA4, 8      # 24-byte entries, 6 words each
 SPI2_REGS = 0x40003800                        # CR1, CR2, CFG1, CFG2
 STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
                0x2405E1EC, 0x24016F8C]
-# the stock's config store (UHSDR's, on its serial EEPROM): the store byte reads 0xAA
-# while it runs from its RAM copy of the chip's first 0x49A bytes (calib-format report)
-STORE_BYTE, STORE_EXPECT = 0x2405D3A0 + 0x24E, 0xAA
+# the stock's config store (UHSDR's, on its serial EEPROM; eeprom-guard-2 report). The
+# store byte is 0x00 while settings go straight to the chip (the steady state after boot,
+# 0x0806e1a0) and 0xAA while a save (0x0804a440) works in the RAM copy of the chip's first
+# 0x49A bytes; 0x05 is an error, 0xFF the flash store. The copy (0x0806e200) is made only
+# at a save, from the 0x00 state, and sets byte 0 to the EEPROM type and byte 1 to 0x00.
+STORE_BYTE = 0x2405D3A0 + 0x24E
+STORE_OK = {0x00: "settings go to the chip", 0xAA: "a save is using the copy"}
+STORE_BAD = {0x05: "the store's error state", 0xFF: "the flash store, no EEPROM in use"}
+# the types the probe table at 0x080eb2a4 marks usable: the only ones that reach 0x00
+EEPROM_TYPES, HEADER_STORE = (13, 15, 16, 17, 18, 19), 0x00
 EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
 
 # receive-state reads the reports ask for (swd-reads report has the table)
@@ -681,18 +689,37 @@ def read_file(path):
 
 
 def decode_eeprom(reads, ctx, rec):
-    """Save the cache only if the store byte reads 0xAA both times and both reads agree."""
+    """Save the cache only if the store byte reads 0x00 or 0xAA, the same both times, the
+    two reads agree, and the header is one the stock's copy writes."""
     store = [v[0] for a, w, v in reads if a == STORE_BYTE and w == 1]
     dumps = [read_file(d) for d in ctx["dumps"]]
     if len(store) != 2 or any(d is None or len(d) != EEPROM_CACHE_SIZE for d in dumps):
         raise RunError("eeprom-cache reads missing or short in openocd output")
     s = ["store byte (0x%08x): %02x before, %02x after" % (STORE_BYTE, store[0], store[1])]
     rec.add(*s)
-    if store != [STORE_EXPECT, STORE_EXPECT]:
-        return 2, s + ["refused: the store byte isn't 0x%02x, so the cache isn't the stock's "
-                       "EEPROM copy; nothing saved" % STORE_EXPECT]
+    if store[0] != store[1]:
+        return 2, s + ["refused: the store byte changed between its reads; nothing saved"]
+    if store[0] not in STORE_OK:
+        why = STORE_BAD.get(store[0], "not a state the stock sets")
+        return 2, s + ["refused: the store byte is %s, so the cache isn't the stock's EEPROM "
+                       "copy; nothing saved" % why]
+    s.append("store state: %s" % STORE_OK[store[0]])
+    rec.add(s[-1])
     if dumps[0] != dumps[1]:
         return 3, s + ["the cache changed between its two reads; nothing saved"]
+    kind, at_copy = dumps[0][0], dumps[0][1]
+    if kind not in EEPROM_TYPES:
+        s.append("refused: the cache header's type isn't a usable EEPROM type, so the stock "
+                 "hasn't copied the chip since boot; nothing saved")
+        rec.add(s[-1])
+        return 2, s
+    s.append("cache header type: %d" % kind)
+    rec.add(s[-1])
+    if at_copy != HEADER_STORE:
+        s.append("refused: the cache header's store byte isn't 0x%02x; nothing saved"
+                 % HEADER_STORE)
+        rec.add(s[-1])
+        return 2, s
     path = rec.path[:-len(".txt")] + ".bin"
     os.makedirs(rec.dir, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -701,7 +728,7 @@ def decode_eeprom(reads, ctx, rec):
     h = hashlib.sha256(dumps[0]).hexdigest()
     s += ["eeprom-cache: %d bytes from 0x%08x, sha256 %s" % (len(dumps[0]), EEPROM_CACHE, h),
           "saved: %s" % path]
-    rec.add(*s[1:])
+    rec.add(*s[-2:])
     return 0, s
 
 
