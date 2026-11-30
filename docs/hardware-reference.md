@@ -477,6 +477,7 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
 - Transports: USB-C (CDC-ACM serial), RS-232 (ACC connector), Bluetooth SPP (same byte
   stream), BLE (separate UUID-based framing, same protocol), network (TCP 8081, same
   frames).
+- Bluetooth from a phone (the owner, 30 Nov 2026): a scan shows two entries, one that looks like a headset and one that asks for a pairing code. That fits uart-trace's reading of a dual-mode module: a classic device (its audio path and SPP) and a BLE device (service FFF0). Which entry is which, their names and the code are not yet known; the stock sends no PIN command, so the code is the module's own default (a guess).
 - Full command dispatch table and builder logic: `firmware/cat/cat_dispatch.{c,h}`.
 
 ## Serial ports (uart-trace, static reading)
