@@ -17,6 +17,10 @@ Brief `docs/briefs/store-grow.md`. Written 30 Nov 2026 by the store-grow agent.
 ## Warnings and costs
 - The two power-loss cases now cut each of 1027 steps (was 515) and take about 100 s each on this machine (the whole flash store suite 3.5 min, was under a minute): their time limit is 600 s, every other case keeps 60 s.
 
+## Checks (main `7c24988`, fork `107bb24e`)
+- `make -C firmware check test`: exit 0, flash store 17/17 (14 before, 3 new); `make -C firmware hamlib`: exit 0.
+- `firmware-pmr171`, `-rx`, `-negtest`: rc 0, 37 warnings each, as at the base; `both`: 5 and 38, as at the base. Layout, EEPROM and pin checks pass; flash guard 59 checks, 0 failed.
+
 ## A device run would confirm
 1. Boot on the current store (ids up to 494): every setting as before, nothing reset to defaults.
 2. Set FM frequency, volume and a preset, power off and on: they come back, FM starts off.
