@@ -22,7 +22,9 @@ Types 0x95 FT8_STATION (both ways), 0x96 FT8_SEND (client), 0x97 FT8_TX (radio);
 
 - `test_fxrun` 57 checks, 0 failed (`1340e05`). `test_oproto` 61 good, 34 bad, 0 failed; `pytest -q` in `pmr171/` 33 passed (`893aedd`).
 - `node --test web/test/`: 35 pass, 2 fail (`893aedd`): "every good vector both ways" and "every bad channel payload is refused", `OprotoError: type 149`: the web codec doesn't know 0x95-0x97. The brief allows only the counts in `web/`; `ft8-tx-web` adds the types. Expected until then.
-- Pending: `make -C firmware check test`, hamlib, panelsim, the three fork builds.
+- `make -C firmware check test`: exit 0, every suite ok, `test_vox_glue_rx` ok; `make -C firmware hamlib`: exit 0 (here `e414d1c`, fork `0413ab60`).
+- `tools/panelsim/check.py`: exit 1, 0 warnings, 2 of 5 scenes pass (`e414d1c`, fork `0413ab60`). Not looked into: the two new SET menu items (FT8 TX WD, FT8 STATION) may move the menu scenes, or the base fails the same; not checked on the base. Its lines: main build failed: compile ui_driver.c:
+- Not run: the three fork builds (`firmware-pmr171`, `-rx`, `-negtest`): the call budget ran out while the merge check held the build lock. The fork's glue changes are compiled by no build yet.
 
 ## Device run (owner at the radio, dummy load first)
 
@@ -34,6 +36,7 @@ Types 0x95 FT8_STATION (both ways), 0x96 FT8_SEND (client), 0x97 FT8_TX (radio);
 
 ## Next
 
+- First: the panelsim failure above, then the three builds one at a time through `tools/build-uhsdr.sh` (warnings 37; layout, EEPROM and pin checks; `ft8_lib` clean), then `nm` of the rx image for `fx_tx_`.
 - Run the checks above and the three builds; confirm 0 `fx_tx_` symbols in the rx image (`nm`).
 - A host glue test for the rx refusal (as `test_vox_glue_rx`).
 - Free text (13 characters) packer; the report sent in an answer is +00 (the link's line carries the SNR, FT8_SEND doesn't).
