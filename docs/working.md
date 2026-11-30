@@ -26,6 +26,8 @@ Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their bran
 
 The coordinator merges job branches with merge commits (CORE §3.4), into `pmr171` in the fork and `master` here, runs the merge checks once on the result, pushes the fork first, then `master`, and checks the authors after (`git log --format='%an %ae'`).
 
+A brief's Checks for a job that changes fork code come from `tools/merge-check.sh`: besides the builds and tests, `tools/panelsim/check.py` (it links `ui_driver.c` and other fork files against `tools/panelsim/main/stubs.c`, so a new call needs a stub there) and the other `tools/*/check.py` it runs.
+
 ## Tracing the stock image
 
 `tools/stock-ana.sh CMDS` runs `~/Work/pmr171-re/tools/ana.py` on the SWD backup's app (the flash dump from offset `0x20000`), never on `vendor/.../FW-NEW.bin`, which differs from the radio. The app copy and its cache stay in `~/Work/pmr171-ana`, outside every repository. `STOCK_ANA_PART=boot` reads the bootloader (sector 0, linked at `0x08000000`) from `~/Work/pmr171-ana-boot`.
