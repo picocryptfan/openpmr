@@ -58,7 +58,9 @@ IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31    # in FLASH_OPTSR_CUR; write and reset row
 
 # reset rows: chanstore-reread's device checks 3 (DTCM over a reset), 4 (a system reset
 # stops the IWDG) and 5 (BFHFNMIGN ignores a bus fault at FAULTMASK, CFSR records it)
-DTCM_REC, DTCM_VALS = 0x2001FF00, (0x464C5431, 0x00000001, 0xFFFFFFFE)
+# the fourth word is a test value at the mark's address, never WDG_MARK ("WDG1"): write rows
+# would then say power off, and a normal boot would stretch a stopped IWDG
+DTCM_REC, DTCM_VALS = 0x2001FF00, (0x464C5431, 0x00000001, 0xFFFFFFFE, 0x5AA5C33C)
 APP_VECTOR = APP_LO + 4                # the stock app's reset vector
 RCC_RSR, RMVF, SFTRSTF, IWDG1RSTF = 0x580244D0, 1 << 16, 1 << 24, 1 << 26
 IWDG1_KR, AIRCR, SYSRESET = 0x58004800, 0xE000ED0C, 0x05FA0004
@@ -242,6 +244,10 @@ OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-f", "target/stm32h7x.cfg",
                "-c", "telnet_port disabled"]
 GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
               "mdw 0x%08x" % OPTSR_CUR, "shutdown"]
+# a write row's first session: the heartbeat, fault record and DTCM words (the loader's work
+# area at 0x20000000 overwrites the first two) and RCC_RSR, before the write session
+WRITE_READS = ["init", "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 4" % DTCM_REC,
+               "mdw 0x%08x" % RCC_RSR, "shutdown"]
 SUMMARY_MAX = 20
 DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
 DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
@@ -438,8 +444,11 @@ def openocd(cmds, timeout, rec, title):
                            stderr=subprocess.STDOUT, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
-        rec.session(title, argv, "timeout", out if isinstance(out, str) else out.decode())
-        raise RunError("openocd took longer than %d s and was stopped" % timeout)
+        out = out if isinstance(out, str) else out.decode()
+        rec.session(title, argv, "timeout", out)
+        err = RunError("openocd took longer than %d s and was stopped" % timeout)
+        err.out = out
+        raise err
     rec.session(title, argv, p.returncode, p.stdout)
     return p.returncode, p.stdout
 
@@ -563,11 +572,10 @@ def load_backup(args, need_record, dry_run):
 
 
 def write_cmds(chunks):
-    """chunks: (addr, data, file, readback file). Halt; read the heartbeat, fault record and
-    DTCM words (the loader's work area at 0x20000000 overwrites the first two); then for each
-    chunk refresh the IWDG (a fault may have left it running, and it counts while the loader
-    runs), write and verify; read back, run."""
-    cmds = ["init", "reset halt", "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 4" % DTCM_REC]
+    """chunks: (addr, data, file, readback file). Halt; then for each chunk refresh the IWDG
+    (a fault may have left it running, and it counts while the loader runs), write and verify;
+    read back, run. The reads come first, in a session of their own (WRITE_READS)."""
+    cmds = ["init", "reset halt"]
     for addr, data, path, _ in chunks:
         check_bound(addr, len(data))
         cmds += [IWDG_KICK, "flash write_image erase %s 0x%08x bin" % (tcl_path(path), addr),
@@ -579,6 +587,10 @@ def write_cmds(chunks):
 
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
+    if row == "write-reads":
+        if cmds != WRITE_READS:
+            raise Refused("internal: the commands are not the write rows' read session")
+        return
     if row == "core-state":
         tick = None
         if len(cmds) == len(core_cmds()) + 1:
@@ -1600,9 +1612,10 @@ def hexes(ws):
     return " ".join("%08x" % w for w in ws)
 
 
-def mark_line(before, after):
-    return ("0x%08x (the fault path's mark word): 0x%08x before, 0x%08x after: %s"
-            % (DTCM_REC + 12, before, after, "kept" if before == after else "CHANGED"))
+def mark_line(before):
+    return ("0x%08x (the fault path's mark word) before the test: 0x%08x, %s"
+            % (DTCM_REC + 12, before, "the mark WDG1, now overwritten" if before == WDG_MARK
+               else "no mark"))
 
 
 def run_dtcm(rec):
@@ -1613,8 +1626,7 @@ def run_dtcm(rec):
     if vec is None or got is None or pre is None:
         raise RunError("dtcm-reset pass 1 reads missing in openocd output")
     s = ["pass 1: 0x%08x after a reset and 3 s of the stock: %s (wrote %s)"
-         % (DTCM_REC, hexes(got[:3]), hexes(want)), mark_line(pre[0], got[3])]
-    got = got[:3]
+         % (DTCM_REC, hexes(got), hexes(want)), mark_line(pre[0])]
     if got == want:
         rec.add(*s)
         return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
@@ -1633,8 +1645,7 @@ def run_dtcm(rec):
     if got2 is None or pc is None or pre2 is None:
         raise RunError("dtcm-reset pass 2 reads missing in openocd output")
     s += ["pass 2, breakpoint at the app's reset vector 0x%08x: pc 0x%08x, %s"
-          % (bp, pc, hexes(got2[:3])), mark_line(pre2[0], got2[3])]
-    got2 = got2[:3]
+          % (bp, pc, hexes(got2))]
     rec.add(*s)
     if pc != bp:
         return 3, s + ["dtcm-reset: the core didn't stop at the app's reset vector; "
@@ -1790,36 +1801,83 @@ def run_core(rec, cmds, ctx):
 RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
 
 
-def write_before(out, rec):
-    """The heartbeat, fault record and DTCM words read before the write, saved in the run's
-    record; and whether the fault path's watchdog mark is set."""
+def write_before(rec):
+    """The read session before the write: the heartbeat, fault record and DTCM words, saved in
+    the run's record, and RCC_RSR. Its failure only adds a line. Returns the lines, whether the
+    fault path's watchdog mark is set, and whether IWDG1RSTF is set (None: not read)."""
+    check_ops("write-reads", WRITE_READS)
+    try:
+        rc, out = openocd(WRITE_READS, 60, rec, "reads before the write")
+        err = first_error(out)
+    except RunError as e:
+        rc, out, err = "failed", getattr(e, "out", ""), str(e)
     reads = parse_reads(out)
     hb, dt = words_at(reads, HB_ADDR, HB_WORDS), words_at(reads, DTCM_REC, 4)
+    rsr = words_at(reads, RCC_RSR, 1)
+    s = (["the read session before the write failed (%s); going on to the write" % err]
+         if rc != 0 else [])
     if hb is None or dt is None:
-        s = ["reads before the write missing in openocd output"]
-        rec.add(*s)
-        return s, False
-    s = ["before the write: heartbeat and fault record 0x%08x: %s" % (HB_ADDR, hexes(hb)),
-         "before the write: DTCM 0x%08x: %s" % (DTCM_REC, hexes(dt))]
-    mark = dt[3] == WDG_MARK
+        s.append("heartbeat and DTCM reads before the write missing in openocd output")
+    else:
+        s += ["before the write: heartbeat and fault record 0x%08x: %s" % (HB_ADDR, hexes(hb)),
+              "before the write: DTCM 0x%08x: %s" % (DTCM_REC, hexes(dt))]
+    mark = dt is not None and dt[3] == WDG_MARK
     if mark:
         s.append("watchdog mark WDG1 set: a fault started the IWDG; refreshed before each "
                  "program step")
+    wdg = None if rsr is None else bool(rsr[0] & IWDG1RSTF)
+    if rsr is None:
+        s.append("RCC_RSR not read: whether the IWDG reset the radio since power-on is "
+                 "unknown; going on")
+    elif not wdg:
+        s.append("RCC_RSR 0x%08x: IWDG1RSTF clear" % rsr[0])
     rec.add(*s)
-    return s, mark
+    return s, mark, wdg
 
 
 POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps running, "
                "and the image now in flash may not refresh it")
 
 
-def decode_write(row, ctx, rc, out, rec):
-    s, mark = write_before(out, rec)
+def again(row):
+    return "flash-boot-test ELF --write" if row == "flash-boot-test" else row + " --write"
+
+
+def next_after_failure(row, ctx, out):
+    """What a failed write session may have started. openocd prints "wrote N bytes" only after
+    a part is written, and nothing before its erase, so with none confirmed any of the row's
+    parts may be half-erased; after n, the parts up to the next one (openocd stops at the
+    first failure). The restores in the plan's order: the stores first."""
+    n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
+    chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
+    secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
+    todo = ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
+            + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
+            else "an erase or write of sectors %s began")
+    return ((what + ": the core may be left halted with a part-written image; run %s")
+            % (",".join(map(str, secs)), " then ".join(todo)))
+
+
+def run_write(row, cmds, ctx, rec):
+    check_ops(row, cmds)
+    s, mark, wdg = write_before(rec)
     tail = [POWER_CYCLE] if mark else []
+    if wdg:
+        rec.add("IWDG1RSTF set: nothing written")
+        return 3, s + ["%s: RCC_RSR shows a watchdog reset (IWDG1RSTF) since power-on: nothing "
+                       "written; power the radio off and on, then run %s again"
+                       % (row, again(row))]
+    try:
+        rc, out = openocd(cmds, 600, rec, row)
+        err = first_error(out)
+    except RunError as e:
+        if not hasattr(e, "out"):
+            raise
+        rc, out, err = "timeout", e.out, str(e)
     if rc != 0:
-        return 3, s + ["%s: openocd failed: %s" % (row, first_error(out)),
-                       "the core may be left halted with a part-written image: "
-                       "run restore-app --write"] + tail
+        return 3, s + ["%s: openocd failed: %s" % (row, err),
+                       next_after_failure(row, ctx, out)] + tail
     for addr, data, _, rb in ctx["chunks"]:
         got = read_file(rb)
         ok = got == data
@@ -1898,6 +1956,8 @@ def main(argv=None):
             print("dry run, nothing sent")
             print("openocd " + " ".join(OPENOCD_CFG))
             print("guards: " + "; ".join(GUARD_CMDS))
+            if args.row in WRITE_ROWS:
+                print("reads before the write: " + "; ".join(WRITE_READS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
             if args.row == "iwdg-reset":
                 print("pass 2 (if pass 1 passes): " + "; ".join(iwdg_cmds(True)))
@@ -1926,6 +1986,8 @@ def main(argv=None):
             elif args.row == "watch":
                 check_ops(args.row, cmds)
                 code, s = run_watch(cmds, ctx, rec)
+            elif args.row in WRITE_ROWS:
+                code, s = run_write(args.row, cmds, ctx, rec)
             else:
                 check_ops(args.row, cmds)
                 if args.row == "encoder":
@@ -1934,12 +1996,9 @@ def main(argv=None):
                     rc, out, shown = openocd_poll(cmds, ctx["cap"] + 60, rec, args.row,
                                                   PRESS[ctx["power_off"]])
                 else:
-                    rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec,
-                                      args.row)
+                    rc, out = openocd(cmds, 180, rec, args.row)
                 if args.row == "save-poll":
                     code, s = decode_poll(out, ctx, rec)
-                elif args.row in WRITE_ROWS:
-                    code, s = decode_write(args.row, ctx, rc, out, rec)
                 elif rc != 0:
                     raise RunError("openocd failed: %s" % first_error(out))
                 elif args.row == "gpio":
