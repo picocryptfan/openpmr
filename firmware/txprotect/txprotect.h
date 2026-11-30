@@ -20,7 +20,7 @@
 
 #define TXPR_ANY_VARIANT  0u
 #define TXPR_PMR171       6u     /* the stock's model identity of the PMR-171 (rfp_tune.c) */
-#define TXPR_SWR_OFF      1u     /* VSWR-THRESHOLD 1: off (the stock's and UHSDR's coding) */
+#define TXPR_SWR_MIN      2u     /* VSWR-THRESHOLD's lowest: the stock's and UHSDR's 1 (off) is never offered or taken */
 #define TXPR_SWR_MAX      10u
 #define TXPR_TOT_MIN      40u    /* TOT-TIMER, seconds */
 #define TXPR_TOT_MAX      60u

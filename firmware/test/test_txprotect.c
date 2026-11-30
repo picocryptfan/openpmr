@@ -93,8 +93,7 @@ static void test_swr(void)
     CHECK(tick() == TXPR_OK, "500 ms quiet: latch cleared");
     key(); swr(3.5f, 24); CHECK(!out.unkey, "count starts afresh at key-up");
 
-    fresh(); tick(); key(); in.swr_threshold = TXPR_SWR_OFF;
-    swr(14.0f, 100); CHECK(!out.unkey, "threshold OFF: no trip");
+    fresh(); tick(); key();
     in.swr_threshold = 10; swr(10.0f, 100); CHECK(!out.unkey, "10 at threshold 10: no trip");
     swr(NAN, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "unknown SWR counts as over");
 
@@ -186,15 +185,18 @@ static void test_watchdogs(void)
     tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR, "250 ms: PA off, unkey");
     fresh(); swr_auto = 0; tick(); key(); ticks(20); swr(1.5f, 1); ticks(24);
     CHECK(!out.unkey, "a result restarts the SWR watchdog");
-    fresh(); swr_auto = 0; in.swr_threshold = TXPR_SWR_OFF; tick(); key(); ticks(100);
-    CHECK(!out.unkey, "threshold off: no SWR watchdog");
+    fresh(); in.swr_threshold = 1; CHECK(tick() == TXPR_BAD_SETTING, "threshold 1 refused: never off");
+    fresh(); swr_auto = 0; in.swr_threshold = 2; tick(); key(); ticks(25);
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "threshold 2, the lowest: the SWR watchdog holds");
+    fresh(); tick(); key(); in.swr_threshold = 2; swr(2.5f, 25);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "threshold 2: 2.5 trips");
     fresh(); swr_auto = 0; in.swr_scan = 1; tick(); key(); ticks(100);
     CHECK(!out.unkey, "VSWR scan: no SWR watchdog");
 
-    fresh(); in.swr_threshold = TXPR_SWR_OFF; tick(); key(); tick();
+    fresh(); in.swr_scan = 1; tick(); key(); tick();   /* no SWR watchdog in the scan */
     in.dt_ms = 59980; tick(); CHECK(!out.unkey, "a 59.98 s stall: 59.99 s keyed");
     in.dt_ms = 10; tick(); CHECK(out.unkey && out.tripped == TXPR_TOT, "counted in full: 60 s trips");
-    fresh(); in.swr_threshold = TXPR_SWR_OFF; tick(); key(); tick();
+    fresh(); in.swr_scan = 1; tick(); key(); tick();   /* no SWR watchdog in the scan */
     in.dt_ms = 1500; tick(); in.dt_ms = 10; ticks(5848); CHECK(!out.unkey, "1.5 s stall + 58.49 s: keyed");
     tick(); CHECK(out.unkey && out.tripped == TXPR_TOT, "1.5 s stall counted in full");
 }
@@ -218,7 +220,10 @@ static void test_swr_step(void)
 {
     uint8_t t = 1, d = 0;
     CHECK(txpr_swr_step(&t, &d) == 1 && t == TXPR_SWR_DEFAULT && d == 1, "old store, OFF: 3 once");
-    t = 1; CHECK(txpr_swr_step(&t, &d) == 0 && t == 1, "OFF set after the step stays");
+    t = 1; CHECK(txpr_swr_step(&t, &d) == 1 && t == TXPR_SWR_DEFAULT, "1 after the step: 3, every load");
+    t = 0; CHECK(txpr_swr_step(&t, &d) == 1 && t == TXPR_SWR_DEFAULT, "0: 3");
+    t = 11; CHECK(txpr_swr_step(&t, &d) == 1 && t == TXPR_SWR_DEFAULT, "11: 3");
+    t = 2; CHECK(txpr_swr_step(&t, &d) == 0 && t == 2, "2, the lowest, stays");
     t = 3; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 3 && d == 1, "fresh store: 3 kept, marked done");
     t = 5; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 5, "a set threshold stays");
 }

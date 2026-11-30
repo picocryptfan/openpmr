@@ -93,6 +93,31 @@ int mw_toward(int32_t before, int32_t now, int32_t target, int first_dir, unsign
     return first_dir && dir != first_dir ? 0 : dir;   /* stepped past: off the item's grid */
 }
 
+void mw_set_start(struct mw_set *s, int32_t now, int32_t target)
+{
+    s->on = true;
+    s->first = 0;
+    s->n = 0;
+    s->before = now;
+    s->target = target;
+}
+
+int mw_set_next(struct mw_set *s, int32_t now)
+{
+    const int d = s->on ? mw_toward(s->before, now, s->target, s->first, s->n) : 0;
+    if (!d) {
+        s->on = false;
+        return 0;
+    }
+    if (!s->first)
+        s->first = d;
+    s->before = now;
+    s->n++;
+    return d;
+}
+
+unsigned mw_pass_steps(bool tx_busy) { return tx_busy ? MW_PASS_STEPS_TX : MW_PASS_STEPS; }
+
 uint16_t mw_hash(const char *text, int32_t v)
 {
     uint32_t h = 2166136261u;

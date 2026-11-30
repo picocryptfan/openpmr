@@ -20,8 +20,82 @@ static bool get(void *ctx, uint16_t g, uint16_t i, struct mw_desc *d)
     return true;
 }
 
+/* The fork's refused lists hold the items this firmware refuses during TX and the actions it never runs. */
+static int list_has(const char *src, const char *list, const char *name)
+{
+    const char *a = strstr(src, list), *b = a ? strstr(a, "};") : NULL;
+    if (!a || !b) return 0;
+    const size_t n = strlen(name);
+    for (const char *p = a; (p = strstr(p, name)) && p < b; p += n)
+        if ((p[n] == ',' || p[n] == ' ' || p[n] == '\n') && (p[-1] == ' ' || p[-1] == ','))
+            return 1;
+    return 0;
+}
+
+static void test_lists(void)
+{
+    static char src[65536];
+    FILE *f = fopen("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_menu_glue.c", "r");
+    if (!f) { printf("menuwalk lists: skipped, no fork\n"); return; }
+    src[fread(src, 1, sizeof src - 1, f)] = 0;
+    fclose(f);
+    static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE", "CONFIG_PMR171_RFPATH_MODEL", "MENU_SIDETONE_FREQUENCY",
+        "MENU_CW_OFFSET_MODE", "MENU_CW_AUTO_MODE_SELECT", "MENU_FM_DEV_MODE", "MENU_FM_GEN_SUBAUDIBLE_TONE",
+        "MENU_FM_TONE_BURST_MODE", "MENU_DIGITAL_MODE_SELECT", "CONFIG_VSWR_PROTECTION_THRESHOLD" };
+    static const char *const act[] = { "CONFIG_RTC_START", "MENU_DEBUG_CLONEOUT", "MENU_DEBUG_CLONEIN", "MENU_RESTORE_CONFIG" };
+    for (unsigned i = 0; i < sizeof tx / sizeof *tx; i++) {
+        if (!list_has(src, "tx_ids[] = {", tx[i])) printf("not in tx_ids: %s\n", tx[i]);
+        CHECK(list_has(src, "tx_ids[] = {", tx[i]));
+    }
+    for (unsigned i = 0; i < sizeof act / sizeof *act; i++) {
+        if (!list_has(src, "action_ids[] = {", act[i])) printf("not in action_ids: %s\n", act[i]);
+        CHECK(list_has(src, "action_ids[] = {", act[i]));
+    }
+    CHECK(mw_can_change(MW_K_NUMBER, 0x03u, true) == MW_ERR_BUSY);   /* a tx_ids item (flag 2) during TX */
+    CHECK(mw_can_change(MW_K_LIST, 0x03u, true) == MW_ERR_BUSY);
+    CHECK(mw_can_change(MW_K_NUMBER, 0x03u, false) == 0);
+    CHECK(mw_can_change(MW_K_ACTION, 0x01u, false) == MW_ERR_BAD);   /* an action_ids item: never run */
+}
+
+/* A flood of SET_VALUEs during TX, as the glue's passes run them: each pass under the caps,
+ * every set done and replied, none dropped. */
+static void test_flood(void)
+{
+    enum { SETS = 40, SPAN = 300 };
+    struct mw_set s = { 0 };
+    int32_t v = 0;
+    unsigned sent = 0, replies = 0, passes = 0, worst_steps = 0, worst_frames = 0, total = 0;
+    while (replies < SETS && passes < 100000u) {
+        unsigned left = mw_pass_steps(true), steps = 0, frames = 0;
+        passes++;
+        for (;;) {
+            if (s.on) {
+                for (int d; left && (d = mw_set_next(&s, v)) != 0; left--, steps++)
+                    v += d;
+                if (s.on)
+                    break;                      /* on next pass; the frames behind it wait */
+                replies++;
+                continue;
+            }
+            if (sent == SETS || frames == MW_PASS_FRAMES)
+                break;
+            frames++;
+            mw_set_start(&s, v, sent++ % 2 ? 0 : SPAN);
+        }
+        total += steps;
+        if (steps > worst_steps) worst_steps = steps;
+        if (frames > worst_frames) worst_frames = frames;
+    }
+    CHECK(replies == SETS && total == SETS * SPAN && v == 0);
+    CHECK(worst_steps <= MW_PASS_STEPS_TX && worst_frames <= MW_PASS_FRAMES);
+    CHECK(passes >= SETS * SPAN / MW_PASS_STEPS_TX);   /* spread over passes */
+    CHECK(mw_pass_steps(false) == MW_PASS_STEPS && MW_PASS_STEPS < MW_SET_MAX);
+}
+
 int main(void)
 {
+    test_flood();
+    test_lists();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
     static const uint16_t want_par[] = { 0, 0xC001, 0xC001, 0, 0xC002, 0xC002, 0xC001, 0xC001, 0xC002, 0 };
     struct mw_iter it;
