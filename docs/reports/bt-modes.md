@@ -45,11 +45,11 @@ Device checks (read-only runner reads, no TX, no serial port opened, owner's pho
 1. The set-up byte read 1 for the whole run: the module is set up (high).
 2. Not run. Our firmware's own probe names the family and reports it (list item 1), so the stock's boot buffer isn't needed.
 3. About 30 s in, as the owner tapped the headset entry, the module sent a `CONNECTED` line. Two `BLE` lines followed during the code entry and scanner steps, and the filter withheld two more words. The code entry refused both 1234 and 0000 (the owner).
-4. MUSIC makes the radio an A2DP speaker for the phone (the owner). Opening it set `S`+0x64 bit 6 and changed four expander bits. Word `0x24000B20`: bit 24 set, bit 30 cleared. Word `0x24000B28`: bits 27 and 28 cleared. These are the predicted bits 8, 14, 11 and 12, plus 16, so the prediction named the right bits in the other half of each word (medium). They hadn't changed back 5 minutes later, after the owner closed MUSIC.
+4. MUSIC makes the radio an A2DP speaker for the phone (the owner). Opening it set `S`+0x64 bit 6 and changed four expander bits. Word `0x24000B20`: bit 24 set, bit 30 cleared. Word `0x24000B28`: bits 27 and 28 cleared. These are the predicted bits 8, 14, 11 and 12, plus 16, so the prediction named the right bits in the other half of each word (medium). They hadn't changed back 5 minutes later. The owner: closing MUSIC stopped the music and the speaker worked normally again, but the phone still showed the radio connected and playing until they disconnected it on the phone. So the stock leaves the module's audio link up (medium).
 5. The model index read as the PMR-171's (high).
 
 ## Next
-- Whether closing MUSIC should give the speaker back (asked of the owner).
+- When MUSIC closes, our firmware sends the family's pause or disconnect command, so the phone stops too (an improvement on the stock).
 - For the code entry: the PIN command of this unit's family, or our app on the code-less BLE link.
 - Our firmware's set-up per the list above, with MUSIC's switch from check 4.
 - Then trace `S`+0x454 and `0x08058DE4`.
