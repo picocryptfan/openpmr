@@ -16,9 +16,12 @@ Brief `docs/briefs/fm-fixes.md`, from `docs/reports/fm-review.md` § Findings. B
 - If an expander on the MUSIC route never started (exp 0 or 2), MUSIC's close can't finish and an FM open stays pending; FM's own lines are on exp 0 too, so FM would not work there either.
 - A pending FM open shows OFF in the menu until the next poll opens it.
 
-## Checks
+## Checks (here `5270916`, fork `eaffddfe`; later commits here are docs only)
 
-PENDING
+- `make -C firmware check test`: exit 0, all suites passed (`test_fmchip` 0 failures, `test_btmod` 0 failed, `test_expander` all pass).
+- `make -C firmware hamlib`: 33 passed, 0 failed (6 answers differ from the radio, as the tool prints).
+- Web tests: 31 of 31 pass.
+- `tools/build-uhsdr.sh`: `firmware-pmr171` rc 0, warnings 37; `firmware-pmr171-rx` rc 0, warnings 37; `firmware-pmr171-negtest` rc 0, warnings 37. Layout, EEPROM and pin checks ok on the first two; saicheck pass.
 
 ## Device run would confirm
 
