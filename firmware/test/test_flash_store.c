@@ -303,7 +303,7 @@ static void power_loss(int tornmode)
         put(5, 0x1111);                         /* still writable */
         read_all();
         if (fails) return;
-        CHECK(cutat < 5000);                    /* a transfer is about 515 steps */
+        CHECK(cutat < 5000);                    /* a transfer is about 1027 steps */
     }
     CHECK(steps > NB_OF_VAR);                   /* every step of the transfer was cut once */
     CHECK(refused == 0);
@@ -383,6 +383,94 @@ static void case_unreadable_tail(void)
     CHECK(refused == 0);
 }
 
+
+/* writes until the valid page's last slot is taken: the next write starts a transfer */
+static void fill_page(void)
+{
+    for (uint32_t n = 0; pmr171_next_free_slot((uint8_t)pmr171_valid_page()) < PMR171_SLOTS && n < 5000 && !fails; n++)
+    {
+        put((uint16_t)(n % 5), (uint16_t)n);
+    }
+    CHECK(pmr171_next_free_slot((uint8_t)pmr171_valid_page()) == PMR171_SLOTS);
+}
+
+/* ids above the old limit (0x1ff): broadcast FM's 513-522, others' and the top one */
+static void case_high_ids(void)
+{
+    static const uint16_t ids[] = { 512, 513, 514, 515, 518, 522, 523, 700, 1000, NB_OF_VAR - 1 };
+    CHECK(NB_OF_VAR == 0x3ff);
+    CHECK(Flash_GetVirtAddrForId(NB_OF_VAR - 1) == 0xADFFu);    /* the top id: no wrap, far below 0xFFFF */
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++) put(ids[i], (uint16_t)(0xC000u + ids[i]));
+    read_all();
+    for (int round = 0; round < 2 && !fails; round++)   /* page 0 to 1, then back */
+    {
+        long before = erases[10] + erases[11];
+        fill_page();
+        put(514, (uint16_t)(7 + round));
+        CHECK(erases[10] + erases[11] == before + 1);
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+    }
+    CHECK(refused == 0);
+}
+
+/* a store the old firmware wrote (ids 1-494, the format of docs/reports/store-h7.md, built by hand
+ * here) boots unchanged: nothing written, every value read back, then a transfer keeps them */
+static void old_slot(uint32_t slot, uint16_t id, uint16_t v)
+{
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = (uint32_t)(0xAA01u + id) << 16 | v;
+    w[1] = ~w[0];
+    memcpy(flash + slot * FW, w, FW);
+    programmed[slot] = 1;
+    model[id] = v; has[id] = true;
+}
+static void case_old_store(void)
+{
+    static uint8_t snap[WIN_SIZE];
+    flash_blank();
+    memcpy(flash, pmr171_mark_receive, FW); programmed[0] = 1;
+    memcpy(flash + FW, pmr171_mark_valid, FW); programmed[1] = 1;
+    uint32_t slot = PMR171_SLOT_FIRST;
+    for (uint16_t id = 1; id <= 494; id++) old_slot(slot++, id, (uint16_t)(id * 5u + 2u));
+    for (uint16_t id = 7; id <= 494; id += 7) old_slot(slot++, id, (uint16_t)(0x8000u | id));   /* newer copies */
+    memcpy(snap, flash, WIN_SIZE);
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(memcmp(snap, flash, WIN_SIZE) == 0);  /* the boot writes nothing */
+    CHECK(programs == 0 && erases[10] + erases[11] == 0);
+    read_all();                                 /* 1-494 as written, 0 and 495-1022 absent */
+    fill_page();
+    put(3, 0x0303);                             /* the transfer */
+    CHECK(erases[10] == 1);
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    CHECK(refused == 0);
+}
+
+/* every id written, then a full transfer: one record each, plus the two marks */
+static void case_full_transfer(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 7u + 3u));
+    fill_page();
+    long before = programs, erased = erases[10] + erases[11];
+    uint8_t from = (uint8_t)pmr171_valid_page();
+    put(100, 0x1001);
+    uint8_t to = (uint8_t)pmr171_valid_page();
+    CHECK(to != from && erases[10] + erases[11] == erased + 1);
+    CHECK(programs - before == NB_OF_VAR + 2);  /* 1023 records and the receive and valid marks */
+    CHECK(pmr171_next_free_slot(to) == PMR171_SLOT_FIRST + NB_OF_VAR);  /* 1025 of 4096 slots */
+    CHECK(pmr171_next_free_slot(to) * 3 < PMR171_SLOTS);                /* about 3070 left for writes */
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    CHECK(refused == 0);
+}
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "unreadable word: page 10's marks at boot", case_unreadable_marks },
@@ -394,6 +482,9 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "stock leftovers, 0xFFFF over data", case_stock_ffff },
     { "every variable written and read back", case_every_variable },
     { "page transfer, both ways", case_transfer },
+    { "ids above 511 survive transfers both ways", case_high_ids },
+    { "a store with ids 1-494 boots unchanged", case_old_store },
+    { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
@@ -417,7 +508,9 @@ int main(void)
         pid_t pid = fork();
         if (pid == 0)
         {
-            alarm(60); /* a case that loops fails by SIGALRM, never hangs make */
+            /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
+             * transfer's 1027 steps, with a boot and two full reads after each */
+            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn ? 600 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
