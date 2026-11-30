@@ -1,6 +1,6 @@
 # rx-screen: the black screen and the power-off, from the first run of the receive image
 
-Agent: pmr171-dev, Opus high (start-up and power code that runs on the radio). Call budget 45, hard: about 10 for reading, 20 for code and tests, 6 for builds, the last 9 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 17:45 UTC by the coordinator. Building lane, both repositories.
+Agent: pmr171-dev, Opus high (start-up and power code that runs on the radio). Call budget 45, hard: about 10 for reading, 20 for code and tests, 6 for builds, the last 9 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 17:41 UTC by the coordinator. Building lane, both repositories.
 
 ## Why
 
