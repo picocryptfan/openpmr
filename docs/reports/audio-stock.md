@@ -11,3 +11,4 @@ A session at the radio with the owner, 30 Nov 2026 from about 15:35 UTC, on the 
 
 ## Tests
 1. **Filter width (BW), SSB voice:** "800_3.1 seems the nicest"; just below it "it begins to sound muffled like underwater". 800_3.7 also liked, "but it brings in band noise"; "any higher it just gets louder with noise". For ours: the narrower filters must not sound muffled or watery (filter shape and ringing to check), and a width between 3.1 and 3.7 kHz is worth having.
+2. **AGC, SSB voice at 800_3.1:** "AGC 3 definitely made things louder" than OFF. Modes I-V compared one by one, pumping between words and thumps on a strong start: see below.
