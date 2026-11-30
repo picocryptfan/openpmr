@@ -1,6 +1,6 @@
 # settings-link: every menu setting and every key from the link, on the radio, and CAT 0x54's region
 
-Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for the menu read and the setting path, 6 for the pushes, 6 for the keys, 4 for 0x54 and the filter-model default, the last 27 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:00 UTC by the coordinator, updated 30 Nov 2026 06:20 UTC (item 6, the bases). Owner's word (29 Nov 2026): "i want to be able to completely control the radio and settings 100% from either a phone or laptop's extension application". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 51-54.
+Agent: pmr171-dev, Opus high. Call budget 55, hard: about 12 for the menu read and the setting path, 6 for the pushes, 6 for the keys, 4 for 0x54 and the filter-model default, the last 27 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 23:00 UTC by the coordinator, updated 30 Nov 2026 06:11 UTC (item 6, the bases). Owner's word (29 Nov 2026): "i want to be able to completely control the radio and settings 100% from either a phone or laptop's extension application". Owner's decisions: `STATUS.md` § Decisions in force. Roadmap 51-54.
 
 ## Why
 
