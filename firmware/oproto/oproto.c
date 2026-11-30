@@ -125,6 +125,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.spectrum.frame); w32(&w, m->u.spectrum.centre_hz); w32(&w, m->u.spectrum.span_hz);
         w16(&w, (uint16_t)m->u.spectrum.floor_dbm_x10); w8(&w, m->u.spectrum.step_x10);
         w16(&w, m->u.spectrum.count); wbytes(&w, m->u.spectrum.points, m->u.spectrum.count);
+        if (m->u.spectrum.scale) w8(&w, m->u.spectrum.scale);
         break;
     case OP_TEXT: case OP_TEXT_SEND:
         w8(&w, m->u.text.source); w8(&w, m->u.text.flags); wbytes(&w, m->u.text.text, m->u.text.len);
@@ -169,6 +170,46 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         break;
     case OP_LOG_ADD:
         wbytes(&w, m->u.log_rec.adif, m->u.log_rec.len);
+        break;
+    case OP_MENU_READ:
+        w16(&w, m->u.menu_read.first); w16(&w, m->u.menu_read.count);
+        break;
+    case OP_MENU_ITEM:
+        if (m->u.menu_item.label_len > OPROTO_LABEL_MAX) return -1;
+        w16(&w, m->u.menu_item.item); w16(&w, m->u.menu_item.parent); w8(&w, m->u.menu_item.kind);
+        w8(&w, m->u.menu_item.flags); w8(&w, m->u.menu_item.label_len);
+        wbytes(&w, m->u.menu_item.label, m->u.menu_item.label_len);
+        break;
+    case OP_MENU_END:
+        w16(&w, m->u.menu_end.next);
+        break;
+    case OP_SET_GET:
+        w16(&w, m->u.set_get.item);
+        break;
+    case OP_SETTING:
+        if (m->u.setting.text_len > OPROTO_LABEL_MAX) return -1;
+        w16(&w, m->u.setting.item); w8(&w, m->u.setting.flags); w32(&w, (uint32_t)m->u.setting.value);
+        w32(&w, (uint32_t)m->u.setting.min); w32(&w, (uint32_t)m->u.setting.max); w8(&w, m->u.setting.text_len);
+        wbytes(&w, m->u.setting.text, m->u.setting.text_len);
+        break;
+    case OP_SET_STEP:
+        w16(&w, m->u.set_step.item); w8(&w, (uint8_t)m->u.set_step.steps);
+        break;
+    case OP_SET_VALUE:
+        w16(&w, m->u.set_value.item); w32(&w, (uint32_t)m->u.set_value.value);
+        break;
+    case OP_KEY:
+        w8(&w, m->u.key.key); w8(&w, m->u.key.action); w8(&w, (uint8_t)m->u.key.steps);
+        break;
+    case OP_KEY_DONE:
+        w8(&w, m->u.key.key); w8(&w, m->u.key.action);
+        break;
+    case OP_TEXT_STATE:
+        w8(&w, m->u.text_state.target); w8(&w, m->u.text_state.wpm); w16(&w, m->u.text_state.queued);
+        w16(&w, m->u.text_state.room);
+        break;
+    case OP_TEXT_STATE_GET:
+        w8(&w, m->u.text_state.target);
         break;
     case OP_AUDIO:
         w16(&w, m->u.audio.counter); w8(&w, m->u.audio.format); wbytes(&w, m->u.audio.samples, m->u.audio.len);
@@ -257,6 +298,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         FIXED_OK();
         if (m->u.spectrum.count > OPROTO_SRC_POINTS) return OPE_BAD_VALUE;
         m->u.spectrum.points = rbytes(&r, m->u.spectrum.count);
+        if (!r.bad && r.i < r.n) m->u.spectrum.scale = r8(&r);
         break;
     case OP_TEXT: case OP_TEXT_SEND:
         m->u.text.source = r8(&r); m->u.text.flags = r8(&r);
@@ -320,6 +362,56 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     case OP_LOG_ADD:
         m->u.log_rec.adif = rrest(&r, &m->u.log_rec.len);
+        break;
+    case OP_MENU_READ:
+        m->u.menu_read.first = r16(&r); m->u.menu_read.count = r16(&r);
+        FIXED_OK();
+        if (m->u.menu_read.count == 0) return OPE_BAD_VALUE;
+        break;
+    case OP_MENU_ITEM:
+        m->u.menu_item.item = r16(&r); m->u.menu_item.parent = r16(&r); m->u.menu_item.kind = r8(&r);
+        m->u.menu_item.flags = r8(&r); m->u.menu_item.label_len = r8(&r);
+        FIXED_OK();
+        if (m->u.menu_item.label_len > OPROTO_LABEL_MAX || m->u.menu_item.kind > OPROTO_MENU_KIND_MAX) return OPE_BAD_VALUE;
+        m->u.menu_item.label = rbytes(&r, m->u.menu_item.label_len);
+        break;
+    case OP_MENU_END:
+        m->u.menu_end.next = r16(&r);
+        break;
+    case OP_SET_GET:
+        m->u.set_get.item = r16(&r);
+        break;
+    case OP_SETTING:
+        m->u.setting.item = r16(&r); m->u.setting.flags = r8(&r); m->u.setting.value = (int32_t)r32(&r);
+        m->u.setting.min = (int32_t)r32(&r); m->u.setting.max = (int32_t)r32(&r); m->u.setting.text_len = r8(&r);
+        FIXED_OK();
+        if (m->u.setting.text_len > OPROTO_LABEL_MAX) return OPE_BAD_VALUE;
+        m->u.setting.text = rbytes(&r, m->u.setting.text_len);
+        break;
+    case OP_SET_STEP:
+        m->u.set_step.item = r16(&r); m->u.set_step.steps = (int8_t)r8(&r);
+        FIXED_OK();
+        if (m->u.set_step.steps == 0) return OPE_BAD_VALUE;
+        break;
+    case OP_SET_VALUE:
+        m->u.set_value.item = r16(&r); m->u.set_value.value = (int32_t)r32(&r);
+        break;
+    case OP_KEY:
+        m->u.key.key = r8(&r); m->u.key.action = r8(&r); m->u.key.steps = (int8_t)r8(&r);
+        FIXED_OK();
+        if (m->u.key.action > OPKA_TURN || (m->u.key.action == OPKA_TURN && m->u.key.steps == 0)) return OPE_BAD_VALUE;
+        break;
+    case OP_KEY_DONE:
+        m->u.key.key = r8(&r); m->u.key.action = r8(&r);
+        break;
+    case OP_TEXT_STATE:
+        m->u.text_state.target = r8(&r); m->u.text_state.wpm = r8(&r); m->u.text_state.queued = r16(&r);
+        m->u.text_state.room = r16(&r);
+        break;
+    case OP_TEXT_STATE_GET:
+        m->u.text_state.target = r8(&r);
+        FIXED_OK();
+        if (m->u.text_state.target < 1 || m->u.text_state.target > 3) return OPE_BAD_VALUE;
         break;
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
@@ -456,10 +548,12 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_HELLO: case OP_BYE: case OP_CONTROL: case OP_STATE_GET: case OP_STATE_SET: case OP_SUBSCRIBE:
     case OP_PTT: case OP_TEXT_SEND: case OP_MEM_GET: case OP_MEM_SET: case OP_LOG_GET: case OP_LOG_ADD:
     case OP_CHAN_INFO_GET: case OP_CHAN_READ: case OP_CHAN_SET:
+    case OP_MENU_READ: case OP_SET_GET: case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_TEXT_STATE_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
+    case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
         return 3;
@@ -472,6 +566,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
 {
     switch (m->type) {
     case OP_STATE_SET: case OP_TEXT_SEND: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
+    case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY:
         return true;
     case OP_PTT:
         return m->u.ptt.on != 0;
