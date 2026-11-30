@@ -82,10 +82,19 @@ kbd { font: 0.9rem var(--mono); border: 1px solid var(--line); border-bottom-wid
 table.mems { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-variant-numeric: tabular-nums; }
 table.mems th, table.mems td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 table.mems td.hz { font-family: var(--mono); }
-#mem-form { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; margin-top: var(--s3); }
-#mem-form label { display: flex; flex-direction: column; gap: var(--s1); font-size: 0.9rem; color: var(--muted); }
-#mem-form input, #mem-form select { color: var(--ink); }
-#mem-errors li { color: var(--tx); }
+#channels [hidden] { display: none !important; }
+.ch-tools { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); }
+.ch-tools label { display: inline-flex; gap: var(--s1); align-items: center; font-size: 0.9rem; color: var(--muted); }
+.ch-tools input, .ch-tools select, table.chans input, table.chans select { color: var(--ink); font: inherit; }
+.ch-gap { margin-left: var(--s3); color: var(--muted); font-size: 0.9rem; }
+.ch-wrap { overflow: auto; max-height: 40rem; }
+table.chans td { padding: 2px var(--s1); }
+table.chans tr.free input:not([type=checkbox]), table.chans tr.free select { opacity: 0.65; }
+table.chans tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+#ch-plan { border: 1px solid var(--line); padding: var(--s2) var(--s3); margin-top: var(--s2); }
+#ch-plan ul { max-height: 16rem; overflow: auto; }
+.hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#ch-errors li { color: var(--tx); }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
 .cw-rx { font: 1rem/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3);
@@ -213,30 +222,48 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="koch-progress" class="hint"></p>
 </section>
 
-<section id="memories" aria-label="Memories">
-  <h2>Memories</h2>
+<section id="channels" aria-label="Channels">
+  <h2>Channels</h2>
   <div class="row">
-    <button id="mem-read" disabled>Read memories</button>
-    <button id="mem-export" disabled>Export CSV</button>
-    <label class="button-like">Import CSV <input id="mem-import" type="file" accept=".csv,text/csv" disabled></label>
+    <button id="ch-read" disabled>Read channels</button>
+    <button id="ch-write" class="main" disabled>Write changes</button>
+    <button id="ch-export" disabled>Export CSV</button>
+    <button id="ch-chirp" disabled>Export for CHIRP</button>
+    <label class="button-like">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
+    <button id="ch-backup" disabled>Back up</button>
+    <label class="button-like">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
-  <p id="mem-why" role="status" aria-live="polite">Memories show here once you read them. Writing needs control.</p>
-  <form id="mem-form" hidden>
-    <label>No. <input id="mf-index" readonly size="4"></label>
-    <label>Name <input id="mf-name" maxlength="16" size="12"></label>
-    <label>RX MHz <input id="mf-rx" inputmode="decimal" size="11"></label>
-    <label>TX MHz <input id="mf-tx" inputmode="decimal" size="11"></label>
-    <label>Mode <select id="mf-mode"></select></label>
-    <label>Tone Hz <select id="mf-tone"></select></label>
-    <label>Skip <input id="mf-skip" type="checkbox"></label>
-    <button id="mf-save" class="main" type="submit">Save to radio</button>
-    <button id="mf-cancel" type="button">Cancel</button>
-  </form>
-  <ul id="mem-errors"></ul>
-  <table class="mems" id="mem-table" hidden>
-    <thead><tr><th>No.</th><th>Name</th><th>RX MHz</th><th>TX MHz</th><th>Mode</th><th>Tone</th><th>Skip</th><th></th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <p id="ch-why" role="status" aria-live="polite">Channels show here once you read them. Writing needs control.</p>
+  <div id="ch-plan" hidden>
+    <p id="ch-plan-text"></p>
+    <ul id="ch-plan-list"></ul>
+    <button id="ch-plan-go" class="main">Write to the radio</button>
+    <button id="ch-plan-cancel">Cancel</button>
+  </div>
+  <ul id="ch-errors"></ul>
+  <div id="ch-tools" class="ch-tools" hidden>
+    <label>Show <select id="ch-show"><option value="">all</option><option value="used">in use</option></select></label>
+    <label>Band <select id="ch-band"><option value="">any</option><option>HF</option><option>6 m</option><option>2 m</option><option>70 cm</option><option>other</option></select></label>
+    <label>Mode <select id="ch-fmode"></select></label>
+    <label>Sort by <select id="ch-sort"><option value="index">number</option><option value="name">name</option><option value="rx_hz">RX frequency</option><option value="band">band</option><option value="mode">mode</option></select></label>
+    <span class="ch-gap">Selected:</span>
+    <button id="ch-up" disabled>Move up</button>
+    <button id="ch-down" disabled>Move down</button>
+    <button id="ch-insert" disabled>Insert empty</button>
+    <button id="ch-copy" disabled>Copy to</button>
+    <label><span class="hide">Copy to number</span><input id="ch-to" inputmode="numeric" size="4"></label>
+    <button id="ch-clear" disabled>Clear</button>
+    <label>Set <select id="ch-bulk-k"><option value="tx_tone">TX tone Hz</option><option value="rx_tone">RX tone Hz</option><option value="power">power W</option><option value="mode">mode</option><option value="step">step kHz</option><option value="skip">skip, yes or no</option><option value="txoff">TX off, yes or no</option></select></label>
+    <label><span class="hide">Value</span><input id="ch-bulk-v" size="6"></label>
+    <button id="ch-bulk" disabled>Set on selected</button>
+  </div>
+  <datalist id="ch-tones"></datalist>
+  <div class="ch-wrap">
+    <table class="mems chans" id="ch-table" hidden>
+      <thead><tr><th><span class="hide">Select</span></th><th>No.</th><th>Name</th><th>RX MHz</th><th>TX MHz</th><th>Mode</th><th>TX tone</th><th>RX tone</th><th>TX DCS</th><th>RX DCS</th><th>Power</th><th>Skip</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </section>
 
 <details>
@@ -260,6 +287,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="oproto.js"></script>
 <script src="link.js"></script>
 <script src="memories.js"></script>
+<script src="channels.js"></script>
 <script src="cw.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>

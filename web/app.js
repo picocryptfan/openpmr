@@ -7,8 +7,7 @@
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
-    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'mem-read', 'mem-export', 'mem-import', 'mem-why', 'mem-form', 'mem-errors', 'mem-table',
-    'mf-index', 'mf-name', 'mf-rx', 'mf-tx', 'mf-mode', 'mf-tone', 'mf-skip', 'mf-cancel']) ui[id] = $(id);
+    'lo', 'span', 'hi', 'ptt', 'ptt-why']) ui[id] = $(id);
 
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
@@ -80,7 +79,7 @@
       say('Connected to the ' + transport.label + ', protocol ' + ack.major + '.' + ack.minor + '.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
-      ui['mem-read'].disabled = ui['mem-import'].disabled = !session.has(O.Cap.MEMORIES);
+      chLink(ack);
     } catch (e) {
       if (session) await session.close().catch(() => {});
       say(e.message + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
@@ -97,6 +96,7 @@
     ui['ptt-why'].textContent = '';
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
+    chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
     session = null; demo = null;
@@ -358,72 +358,256 @@
   });
   document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
 
-  // --- memories -------------------------------------------------------------------------------------------
-  const M = window.OprotoMem;
-  let mems = [];
-  for (let m = 0; m < O.MODES.length; m++) ui['mf-mode'].add(new Option(O.MODES[m], m));
-  ui['mf-tone'].add(new Option('none', 0));
-  for (const t of M.TONES) ui['mf-tone'].add(new Option((t / 10).toFixed(1), t));
-  const memSay = text => { ui['mem-why'].textContent = text; };
-  function showMems() {
-    const body = ui['mem-table'].tBodies[0];
-    body.textContent = '';
-    for (const m of mems) {
-      if (!(m.flags & 1)) continue;
-      const tr = body.insertRow();
-      const cells = [m.index, m.name, M.mhz(m.rx_hz), m.tx_hz === m.rx_hz ? '' : M.mhz(m.tx_hz), O.MODES[m.mode],
-        m.tone_dhz ? (m.tone_dhz / 10).toFixed(1) : '', m.flags & 2 ? 'skip' : ''];
-      cells.forEach((v, k) => { const td = tr.insertCell(); td.textContent = v; if (k === 2 || k === 3) td.className = 'hz'; });
-      const b = document.createElement('button'); b.textContent = 'Edit'; b.addEventListener('click', () => editMem(m));
-      tr.insertCell().append(b);
+  // --- channels: protocol 1.1 (CHAN_*), or MEM on a 1.0 radio for a CSV export ------------------------------
+  const M = window.OprotoMem, C = window.OprotoChan;
+  const ch = {};
+  for (const id of ['read', 'write', 'export', 'chirp', 'import', 'backup', 'restore', 'tools', 'show', 'band', 'fmode', 'sort',
+    'bulk-k', 'bulk-v', 'bulk', 'up', 'down', 'insert', 'copy', 'to', 'clear', 'why', 'errors', 'plan', 'plan-text', 'plan-list',
+    'plan-go', 'plan-cancel', 'table', 'tones']) ch[id] = $('ch-' + id);
+  let chStored = [], chWork = [], chProto = null, chInfo = null, chRadio = null, chPending = null;
+  const chSel = new Set();
+  const HEAD = { name: 'Name', rx_hz: 'RX MHz', tx_hz: 'TX MHz', mode: 'Mode', tx_tone: 'TX tone', rx_tone: 'RX tone', tx_dcs: 'TX DCS',
+    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip' };
+  const chSay = t => { ch.why.textContent = t; };
+  const full = () => chProto === '1.1';
+  const clone = c => Object.assign({}, c);
+  const toneText = t => t ? (t / 10).toFixed(1) : '';
+  function toneIn(t) { t = String(t).trim(); if (!t || t === '0') return 0; const v = Math.round(Number(t) * 10); return O.TONES.includes(v) ? v : NaN; }
+  const label = c => C.inUse(c) ? (c.name ? c.name + ', ' : '') + M.mhz(c.rx_hz) + ' MHz ' + O.CHAN_MODES[c.mode || 0] : 'empty';
+  for (const t of O.TONES) ch.tones.append(new Option((t / 10).toFixed(1)));
+  ch.fmode.add(new Option('any', ''));
+  O.CHAN_MODES.forEach((m, i) => ch.fmode.add(new Option(m, i)));
+  function chErrors(lines) {
+    ch.errors.textContent = '';
+    for (const t of lines) { const li = document.createElement('li'); li.textContent = t; ch.errors.append(li); }
+  }
+  function shown(c, k) {
+    const used = C.inUse(c);
+    if (k === 'name') return c.name || '';
+    if (k === 'rx_hz') return used ? M.mhz(c.rx_hz) : '';
+    if (k === 'tx_hz') return used && c.tx_hz && c.tx_hz !== c.rx_hz ? M.mhz(c.tx_hz) : '';
+    if (k === 'tx_tone' || k === 'rx_tone') return toneText(c[k]);
+    return C.dcs(c[k]);
+  }
+  function field(el, k, i) { el.dataset.k = k; el.disabled = !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
+  function rowOf(c, changed) {
+    const tr = document.createElement('tr'), i = c.index;
+    tr.dataset.i = i;
+    tr.className = (C.inUse(c) ? 'used' : 'free') + (changed ? ' changed' : '');
+    const sel = document.createElement('input');
+    sel.type = 'checkbox'; sel.dataset.k = 'sel'; sel.checked = chSel.has(i); sel.setAttribute('aria-label', 'Select channel ' + i);
+    tr.insertCell().append(sel);
+    tr.insertCell().textContent = i;
+    for (const [k, size, list] of [['name', 10], ['rx_hz', 10], ['tx_hz', 10], ['mode'], ['tx_tone', 5, 'ch-tones'], ['rx_tone', 5, 'ch-tones'],
+      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip']]) {
+      let el;
+      if (k === 'mode' || k === 'power') {
+        el = document.createElement('select');
+        if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
+        else { el.add(new Option('', '')); (chInfo ? chInfo.power_dw : []).forEach((p, n) => el.add(new Option(p / 10 + ' W', n))); }
+        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : c.power === undefined ? '' : c.power;
+      } else if (k === 'skip') {
+        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
+      } else {
+        el = document.createElement('input'); el.value = shown(c, k); el.size = size;
+        if (list) el.setAttribute('list', list);
+        if (k === 'name' && chInfo) el.maxLength = chInfo.name_len;
+        if (k.endsWith('hz') || k.endsWith('tone')) el.inputMode = 'decimal';
+      }
+      const td = tr.insertCell(); td.append(field(el, k, i));
+      if (k.endsWith('hz')) td.className = 'hz';
     }
-    ui['mem-table'].hidden = false;
-    ui['mem-export'].disabled = !mems.length;
+    return tr;
   }
-  function editMem(m) {
-    ui['mf-index'].value = m.index; ui['mf-name'].value = m.name; ui['mf-rx'].value = M.mhz(m.rx_hz); ui['mf-tx'].value = M.mhz(m.tx_hz);
-    ui['mf-mode'].value = m.mode; ui['mf-tone'].value = m.tone_dhz; ui['mf-skip'].checked = !!(m.flags & 2);
-    ui['mem-form'].hidden = false; ui['mf-name'].focus();
+  function chState() {
+    const n = C.changed(chStored, chWork).length, edit = full() && chWork.length > 0, used = chWork.some(C.inUse);
+    ch.write.disabled = !full() || !n;
+    ch.write.textContent = n ? 'Write ' + n + ' change' + (n === 1 ? '' : 's') : 'Write changes';
+    for (const b of [ch.bulk, ch.up, ch.down, ch.insert, ch.copy, ch.clear]) b.disabled = !edit || !chSel.size;
+    ch.export.disabled = !used;
+    ch.chirp.disabled = ch.backup.disabled = !edit || !used;
+    ch.import.disabled = ch.restore.disabled = !edit;
   }
-  function stored(m) { mems[m.index] = m; showMems(); }
-  ui['mem-read'].addEventListener('click', async () => {
-    ui['mem-read'].disabled = true;
+  function chShow() {
+    const body = ch.table.tBodies[0], diff = new Set(C.changed(chStored, chWork).map(c => c.index));
+    const by = { inUse: ch.show.value === 'used', band: ch.band.value, mode: ch.fmode.value };
+    body.textContent = '';
+    for (const c of C.sortBy(C.filter(chWork, by), ch.sort.value)) body.append(rowOf(c, diff.has(c.index)));
+    ch.table.hidden = ch.tools.hidden = false;
+    chState();
+  }
+  function chLink(ack) {
+    if (!ack) { ch.read.disabled = true; return; }
+    chRadio = { model: ack.model, variant: ack.variant };
+    const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
+    ch.read.disabled = !chans && !mems;
+    chSay(chans ? 'Read the channels to see and edit them here. Writing to the radio needs control.'
+      : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
+        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
+  }
+  ch.read.addEventListener('click', async () => {
+    ch.read.disabled = true;
+    chSay('Reading the channels...');
     try {
-      mems = await M.readAll(session, i => { if (i % 50 === 0) memSay('Reading memory ' + i + '...'); });
-      showMems();
-      memSay('Read ' + mems.length + ' memories, ' + mems.filter(m => m.flags & 1).length + ' in use.');
-    } catch (e) { memSay('Could not read the memories: ' + e.message); }
-    ui['mem-read'].disabled = false;
+      const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
+      chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
+      chShow();
+      const used = chWork.filter(C.inUse).length;
+      chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
+        : 'Read ' + chWork.length + ' memories, ' + used + ' in use. This radio’s firmware has no channel messages (protocol 1.1, capability bit 9), so this page can only export them as CSV.');
+    } catch (e) { chSay('Could not read the channels: ' + e.message); }
+    ch.read.disabled = !(session && session.connected);
   });
-  ui['mf-cancel'].addEventListener('click', () => { ui['mem-form'].hidden = true; });
-  ui['mem-form'].addEventListener('submit', async e => {
-    e.preventDefault();
-    if (!control()) { memSay('Ask for control first: writing a memory changes the radio.'); return; }
-    const rx = M.hzOf(ui['mf-rx'].value), tx = ui['mf-tx'].value.trim() === '' ? rx : M.hzOf(ui['mf-tx'].value);
-    if (!(rx > 0) || !(tx > 0)) { memSay('Type the frequencies in MHz, such as 146.52.'); return; }
-    const m = { index: +ui['mf-index'].value, flags: 1 | (ui['mf-skip'].checked ? 2 : 0), rx_hz: rx, tx_hz: tx,
-      mode: +ui['mf-mode'].value, tone_dhz: +ui['mf-tone'].value, name: ui['mf-name'].value };
-    try { stored(await M.write(session, m)); ui['mem-form'].hidden = true; memSay('Memory ' + m.index + ' saved.'); }
-    catch (err) { memSay(M.refusal(err)); }
+  ch.table.tBodies[0].addEventListener('change', e => {
+    const el = e.target, tr = el.closest('tr'), i = +tr.dataset.i, k = el.dataset.k;
+    if (k === 'sel') { if (el.checked) chSel.add(i); else chSel.delete(i); chState(); return; }
+    const c = clone(chWork[i]), v = el.value.trim();
+    let bad = '';
+    if (k === 'name') {
+      if (/[^\x20-\x7e]/.test(el.value)) bad = 'the name takes plain ASCII characters only.'; else c.name = el.value;
+    } else if (k === 'rx_hz') {
+      const hz = v === '' ? 0 : M.hzOf(v);
+      if (v !== '' && !(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.';
+      else if (!hz) { c.rx_hz = 0; } else {
+        if (!C.inUse(c) || !c.tx_hz || c.tx_hz === c.rx_hz) c.tx_hz = hz;
+        if (c.mode === undefined) c.mode = +tr.querySelector('[data-k=mode]').value;
+        c.rx_hz = hz;
+      }
+    } else if (k === 'tx_hz') {
+      const hz = v === '' ? c.rx_hz : M.hzOf(v);
+      if (!(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.'; else c.tx_hz = hz;
+    } else if (k === 'mode') c.mode = +el.value;
+    else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
+    else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
+    else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
+    else { const d = C.dcsOf(v); if (Number.isNaN(d)) bad = 'that is not one of the 104 standard DCS codes, such as D023N.'; else c[k] = d; }
+    if (bad) { chSay('Channel ' + i + ': ' + bad); if (el.type !== 'checkbox' && el.tagName === 'INPUT') el.value = shown(chWork[i], k); return; }
+    chWork[i] = c;
+    const changed = C.changed(chStored, chWork).some(x => x.index === i);
+    tr.className = (C.inUse(c) ? 'used' : 'free') + (changed ? ' changed' : '');
+    chState();
+    chSay(changed ? 'Channel ' + i + ' changed. Write changes sends it to the radio.' : 'Channel ' + i + ' is back to what the radio holds.');
   });
-  ui['mem-export'].addEventListener('click', () => {
+  for (const id of ['show', 'band', 'fmode', 'sort']) ch[id].addEventListener('change', () => { if (chWork.length) chShow(); });
+  const picked = () => [...chSel].sort((a, b) => a - b);
+  function one() { if (chSel.size === 1) return picked()[0]; chSay('Select one channel for this.'); return -1; }
+  for (const [b, d] of [[ch.up, -1], [ch.down, 1]]) b.addEventListener('click', () => {
+    const i = one(), to = i + d;
+    if (i < 0 || to < 0 || to >= chWork.length) return;
+    C.move(chWork, i, to); chSel.clear(); chSel.add(to); chShow();
+    chSay('Channel ' + i + ' moved to ' + to + '.');
+  });
+  ch.insert.addEventListener('click', () => {
+    const at = picked()[0];
+    try { C.insert(chWork, at); } catch (e) { chSay(e.message); return; }
+    chSel.clear(); chShow(); chSay('An empty channel is in at ' + at + '; the ones after it moved down one.');
+  });
+  ch.copy.addEventListener('click', () => {
+    const from = one(), to = Number(ch.to.value);
+    if (from < 0) return;
+    if (!Number.isInteger(to) || to < 0 || to >= chWork.length || ch.to.value.trim() === '') { chSay('Type the number to copy to, 0 to ' + (chWork.length - 1) + '.'); return; }
+    C.copy(chWork, from, to); chShow(); chSay('Channel ' + from + ' copied to ' + to + '.');
+  });
+  ch.clear.addEventListener('click', () => {
+    const list = picked();
+    for (const i of list) C.clear(chWork, i);
+    chSel.clear(); chShow(); chSay('Cleared ' + list.length + ' channel' + (list.length === 1 ? '' : 's') + ' in the table.');
+  });
+  ch.bulk.addEventListener('click', () => {
+    const k = ch['bulk-k'].value, v = ch['bulk-v'].value.trim(), list = picked().filter(i => C.inUse(chWork[i]));
+    let f = null;
+    if (k === 'skip' || k === 'txoff') {
+      const bit = k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF, on = /^(yes|y|on|1)$/i.test(v);
+      if (!on && !/^(no|n|off|0)$/i.test(v)) { chSay('Type yes or no.'); return; }
+      for (const i of list) chWork[i] = Object.assign(clone(chWork[i]), { flags: ((chWork[i].flags || 0) & ~bit) | (on ? bit : 0) });
+    } else if (k.endsWith('tone')) {
+      const t = toneIn(v);
+      if (Number.isNaN(t)) { chSay('That tone is not in the radio’s 55-tone table; type it in Hz, such as 100.0, or 0 for none.'); return; }
+      f = { [k]: t };
+    } else if (k === 'mode') {
+      const m = O.CHAN_MODES.findIndex(x => x.toLowerCase() === v.toLowerCase());
+      if (m < 0) { chSay('Type one of the modes: ' + O.CHAN_MODES.join(', ') + '.'); return; }
+      f = { mode: m };
+    } else if (k === 'step') {
+      const s = Math.round(Number(v) * 1000);
+      if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
+      f = { step_hz: s };
+    } else {
+      const w = parseFloat(v) * 10, p = chInfo ? chInfo.power_dw : [];
+      if (!(w > 0) || !p.length) { chSay('Type the power in watts, such as 5; the nearest of the radio’s levels is used.'); return; }
+      f = { power: p.reduce((best, x, n) => (Math.abs(x - w) < Math.abs(p[best] - w) ? n : best), 0) };
+    }
+    if (f) for (const i of list) chWork[i] = clone(chWork[i]);
+    if (f) C.bulkSet(chWork, list, f);
+    chShow(); chSay('Set on ' + list.length + ' channel' + (list.length === 1 ? '' : 's') + ' in use; empty ones were left alone.');
+  });
+  function showPlan(text, lines, go) {
+    ch['plan-text'].textContent = text;
+    ch['plan-list'].textContent = '';
+    for (const t of lines) { const li = document.createElement('li'); li.textContent = t; ch['plan-list'].append(li); }
+    chPending = go; ch.plan.hidden = false;
+  }
+  async function chWrite() {
+    chSay('Writing...');
+    const out = await C.writeChanged(session, chStored, chWork, chProto);
+    for (const b of out.stored) chWork[b.index] = clone(b);
+    chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
+    chShow();
+    chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
+  }
+  ch.write.addEventListener('click', () => {
+    const list = C.changed(chStored, chWork);
+    showPlan('Writing sends these ' + list.length + ' channels to the radio:',
+      list.map(c => 'Channel ' + c.index + ': ' + label(chStored[c.index]) + ' becomes ' + label(c)), chWrite);
+  });
+  ch['plan-go'].addEventListener('click', async () => {
+    if (!control()) { chSay('Ask for control first: writing channels changes the radio.'); return; }
+    const go = chPending;
+    ch.plan.hidden = true; chPending = null;
+    if (go) await go();
+  });
+  ch['plan-cancel'].addEventListener('click', () => { ch.plan.hidden = true; chPending = null; chSay('Nothing was written.'); });
+  function save(name, text, type) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([M.exportCsv(mems)], { type: 'text/csv' }));
-    a.download = 'memories.csv'; a.click();
+    a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  ch.export.addEventListener('click', () => save('channels.csv', C.exportCsv(chWork), 'text/csv'));
+  ch.chirp.addEventListener('click', () => {
+    const r = C.exportChirp(chWork, chInfo);
+    save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
+    chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
-  ui['mem-import'].addEventListener('change', async () => {
-    const file = ui['mem-import'].files[0];
-    ui['mem-import'].value = '';
+  ch.backup.addEventListener('click', () => {
+    save('channels-backup.json', C.backup(chStored, chRadio), 'application/json');
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  });
+  ch.import.addEventListener('change', async () => {
+    const file = ch.import.files[0];
+    ch.import.value = '';
     if (!file) return;
-    if (!control()) { memSay('Ask for control first: importing writes memories to the radio.'); return; }
-    const rows = await M.importRows(session, M.parseCsv(await file.text()));
-    for (const r of rows) if (r.stored) mems[r.stored.index] = r.stored;
-    showMems();
-    const bad = rows.filter(r => r.error);
-    ui['mem-errors'].textContent = '';
-    for (const r of bad) { const li = document.createElement('li'); li.textContent = 'Line ' + r.line + ': ' + r.error; ui['mem-errors'].append(li); }
-    memSay('Imported ' + (rows.length - bad.length) + ' of ' + rows.length + ' rows' + (bad.length ? '; the rows that failed are listed with the reason.' : '.'));
+    const rows = C.parseCsv(await file.text(), chInfo), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
+    for (const r of good) chWork[r.chan.index] = r.chan;
+    chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
+    chShow();
+    chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')
+      + '. Nothing goes to the radio until you write the changes.');
+  });
+  ch.restore.addEventListener('change', async () => {
+    const file = ch.restore.files[0];
+    ch.restore.value = '';
+    if (!file) return;
+    let plan;
+    try { plan = C.restorePlan(await file.text(), chStored, chRadio); } catch (e) { chSay(e.message); return; }
+    if (!plan.length) { chSay('The radio already holds what this backup holds: nothing to write.'); return; }
+    showPlan('Restoring this backup writes these ' + plan.length + ' channels; edits in the table not yet written are dropped:',
+      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + label(p.before) + ' becomes ' + label(p.after)), async () => {
+        chWork = chStored.map(clone);
+        for (const p of plan) chWork[p.index] = Object.assign(clone(p.after), { index: p.index });
+        await chWrite();
+      });
+    chSay('Check the list, then write it or cancel.');
   });
   // --- CW and the Koch trainer --------------------------------------------------------------------------
   const Cw = window.OprotoCw, CW_KEY = 'pmr171-cw';
