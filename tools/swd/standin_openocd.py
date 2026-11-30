@@ -14,6 +14,11 @@ STANDIN_FLASH    a 2 MiB file standing in for the flash
 STANDIN_BAD_WRITE  set to 1 to corrupt the first byte of each flash write
 STANDIN_FAIL_AT  a command prefix: the first command starting with it fails
 STANDIN_STEP_FAULT  set to 1: a step locks up (pc 0xeffffffe)
+STANDIN_MEM "poll": {"store": [int, ...], "copies": [hex, ...], "fail_after": int} for
+                 save-poll's loop, run in jimsh (OpenOCD's Tcl) with read_memory,
+                 dump_image, echo, sleep and clock stubbed: one store byte per read and one
+                 copy per dump (the last of each repeating; the header read gives the next
+                 dump's first two bytes), every read failing once fail_after dumps are done
 STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...": int}},
                  words set by reset run (at_entry: with a breakpoint set, which pc then
                  holds), by a step, and by a system reset through AIRCR (aircr_kr: after
@@ -23,7 +28,9 @@ STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 FLASH_BASE, SECTOR = 0x08000000, 0x20000
 NEVER = (0, 14, 15)
@@ -33,6 +40,48 @@ PORT_CMDS = ("gdb_port disabled", "tcl_port disabled", "telnet_port disabled")
 
 def say(text):
     print(text, file=sys.stderr)
+
+
+POLL_STUBS = """set _t 1796000000000; set _si 0; set _di 0
+set _store {%s}; set _heads {%s}; set _faild %d
+proc clock {args} {global _t; return $_t}
+proc sleep {ms} {global _t; incr _t $ms}
+proc echo {s} {puts $s}
+proc _at {l i} {if {$i >= [llength $l]} {set i [expr {[llength $l] - 1}]}; return [lindex $l $i]}
+proc _dead {} {global _di _faild
+  if {$_faild >= 0 && $_di >= $_faild} {error "unable to connect to the target"}}
+proc read_memory {a w n} {global _store _si _heads _di _t; _dead; incr _t
+  if {$n == 1} {set v [_at $_store $_si]; incr _si; return [format 0x%%02x $v]}
+  set h [_at $_heads $_di]; return [format "0x%%02x 0x%%02x" [lindex $h 0] [lindex $h 1]]}
+proc dump_image {f a n} {global _di _t; _dead; incr _t 5; puts "@dump $f $_di"; incr _di}
+"""
+
+
+def poll(c, mem):
+    """save-poll's loop: the real Tcl, run by jimsh against the stubs above."""
+    p = mem.get("poll", {})
+    copies = [bytes.fromhex(h) for h in p.get("copies", ["0000"])]
+    stubs = POLL_STUBS % (" ".join(str(v) for v in p.get("store", [0])),
+                          " ".join("{%d %d}" % (d[0], d[1]) for d in copies),
+                          p.get("fail_after", -1))
+    with tempfile.NamedTemporaryFile("w", suffix=".tcl", delete=False) as f:
+        f.write(stubs + c + "\n")
+    try:
+        r = subprocess.run(["jimsh", f.name], capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+    finally:
+        os.unlink(f.name)
+    for line in r.stdout.splitlines():
+        if line.startswith("@dump "):
+            _, path, i = line.split(" ")
+            with open(path, "wb") as fh:
+                fh.write(copies[min(int(i), len(copies) - 1)])
+        else:
+            say(line)
+    if r.returncode:
+        say("Error: jimsh: %s" % r.stderr.strip()[:200])
+        return 1
+    return 0
 
 
 def main():
@@ -105,6 +154,9 @@ def main():
         elif parts[0] == "mdb":
             a = int(parts[1], 16)
             say("0x%08x: %02x " % (a, byte(a)))
+        elif c.startswith("set d {"):
+            if poll(c, mem):
+                return 1
         elif parts[0] in ("sleep", "echo"):
             continue
         elif c in ("reset halt", "reset run"):

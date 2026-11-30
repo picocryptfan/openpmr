@@ -863,3 +863,122 @@ def test_verify_store_matches_saved_copy(rig):
     rig.flash.write_bytes(bytes(dev))
     p = rig.run("verify-store", "--store-dir", sd)
     assert p.returncode == 3 and "sectors 12 differ" in p.stdout
+
+
+# save-poll: the stock's settings save caught, its RAM copy of the EEPROM kept
+
+need_jimsh = pytest.mark.skipif(not __import__("shutil").which("jimsh"),
+                                reason="the poll loop runs in jimsh, OpenOCD's Tcl")
+
+
+def copy_bytes(seed, header=(15, 0x00)):
+    return bytes(header) + bytes((seed + 7 * i) & 0xFF for i in range(2, 0x49A))
+
+
+def poll(rig, store, copies, fail_after=-1, *extra):
+    rig.mem["poll"] = {"store": store, "copies": [c.hex() for c in copies],
+                       "fail_after": fail_after}
+    sd = rig.tmp / "stores"
+    p = rig.run("save-poll", "--store-dir", str(sd), "--cap", "2", *extra)
+    return p, sorted(sd.glob("calib-*/eeprom-cache.bin")) if sd.exists() else []
+
+
+@need_jimsh
+def test_save_poll_saved(rig):
+    want = copy_bytes(0x3C)
+    p, bins = poll(rig, [0, 0, 0xAA, 0xAA, 0, 0], [want])
+    assert p.returncode == 0, p.stdout + p.stderr
+    h = hashlib.sha256(want).hexdigest()
+    assert len(bins) == 1 and bins[0].read_bytes() == want
+    assert oct(bins[0].stat().st_mode & 0o777) == "0o600"
+    assert (bins[0].parent / "eeprom-cache.bin.sha256").read_text() == "%s  eeprom-cache.bin\n" % h
+    out = p.stdout.splitlines()
+    assert "press now: long-press MENU, then long-press MENU again" in out
+    for line in ("saved: %s" % bins[0], "sha256 %s" % h[:16], "header type 15",
+                 "store byte 0x00 (settings go to the chip)"):
+        assert line in out, p.stdout
+    rec = (rig.runs / rig.records()[0]).read_text()
+    for text in (p.stdout, rec):
+        assert want[2:10].hex() not in text.replace(" ", "")
+    assert "store byte aa, header type 15" in rec and "pair 1: the two reads match" in rec
+    calls = rig.calls()
+    assert len(calls) == 2 and calls[1][0] == "init" and calls[1][2] == "shutdown"
+    assert not any(f in calls[1][1] for f in FORBIDDEN)
+
+
+@need_jimsh
+@pytest.mark.parametrize("store,code,line", [
+    ([0], 4, "no save seen within 2 s"),
+    ([0, 0xAA], 4, "reached 0xaa but didn't return to 0x00 within 2 s"),
+    ([0, 0x05], 2, "refused: the store byte read 0x05, the store's error state"),
+    ([0, 0xAA, 0x10], 2, "refused: the store byte read 0x10, not a state the stock sets"),
+    ([0, 0xAA, 0, 0xAA], 3, "the store byte read 0xaa after the two reads"),
+])
+def test_save_poll_refusals(rig, store, code, line):
+    p, bins = poll(rig, store, [copy_bytes(1)])
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+@pytest.mark.parametrize("header", [(0, 0), (14, 0), (15, 0xAA)])
+def test_save_poll_header_refused(rig, header):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(2, header)])
+    assert p.returncode == 2 and "refused: the copy's header isn't one" in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_reads_differ(rig):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(3), copy_bytes(4)])
+    assert p.returncode == 3 and "the two reads of the copy differ" in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_power_off_keeps_last_pair(rig):
+    a, b, c = copy_bytes(5), copy_bytes(6), copy_bytes(7)
+    # pair 1 (a), a second save, pair 2 (b), then the target goes away in pair 3
+    p, bins = poll(rig, [0, 0xAA, 0, 0, 0xAA, 0, 0], [a, a, b, b, c], 5, "--power-off")
+    assert p.returncode == 0, p.stdout
+    assert "power off now: press the power key as usual" in p.stdout
+    assert len(bins) == 1 and bins[0].read_bytes() == b
+    rec = (rig.runs / rig.records()[0]).read_text()
+    assert "read failed: unable to connect to the target" in rec
+
+
+@need_jimsh
+@pytest.mark.parametrize("copies,fail_after", [((5, 6, 7, 8), 4), ((5, 6), 1)])
+def test_save_poll_power_off_no_pair(rig, copies, fail_after):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(x) for x in copies], fail_after, "--power-off")
+    assert p.returncode == 5, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_target_lost_before_save(rig):
+    p, bins = poll(rig, [0], [copy_bytes(1)], 0)
+    assert p.returncode == 1 and "lost the target before a save was seen" in p.stdout, p.stdout
+
+
+def test_save_poll_options_and_halts(rig, tmp_path):
+    run = load_run()
+    args = types.SimpleNamespace(row="save-poll", label=None, write=False, elf=None,
+                                 backup=None, store_dir=str(tmp_path), cap=None,
+                                 power_off=True)
+    cmds, ctx = run.prepare(args, "<tmp>", True)
+    assert ctx["cap"] == 120 and "< 120000}" in cmds[1] and "$n >= 100}" in cmds[1]
+    run.check_ops("save-poll", cmds)
+    loop = cmds[1]
+    for bad in BAD + [loop.replace("incr n;", "incr n; halt;"),
+                      loop.replace("8 1]", "8 1]; reset halt"), loop + "; halt",
+                      loop.replace("{<tmp>}", "{<tmp>} ; halt")]:
+        with pytest.raises(run.Refused):
+            run.check_ops("save-poll", ["init", bad, "shutdown"])
+    for extra, reason in ((["--cap", "0"], "--cap must be 1-600 s"),
+                          (["--cap", "601"], "--cap must be 1-600 s")):
+        p = rig.run("save-poll", "--store-dir", str(tmp_path), *extra)
+        assert p.returncode == 2 and reason in p.stdout, p.stdout
+    p = rig.run("eeprom-cache", "--power-off")
+    assert p.returncode == 2 and "only save-poll takes" in p.stdout
+    assert not rig.calls()

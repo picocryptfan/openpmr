@@ -26,6 +26,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
@@ -86,6 +88,33 @@ STORE_BAD = {0x05: "the store's error state", 0xFF: "the flash store, no EEPROM 
 # the types the probe table at 0x080eb2a4 marks usable: the only ones that reach 0x00
 EEPROM_TYPES, HEADER_STORE = (13, 15, 16, 17, 18, 19), 0x00
 EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
+# save-poll: one openocd session polls the store byte and the copy's header on the running
+# core (read_memory, no halt) until a save is seen (0xAA, then 0x00), then reads the copy
+# twice, the store byte after (it must still be 0x00). With --power-off it keeps taking
+# pairs until the target goes away or POLL_PAIRS are taken. The loop is checked against
+# this text with only the folder, the cap and the pair count free (check_ops).
+POLL_MS, POLL_PAIRS, POLL_CAP = 20, 100, 120
+POLL_TMPL = (
+    "set d @D@; set t0 [clock milliseconds]; set seen 0; set n 0; "
+    "while {[clock milliseconds] - $t0 < @CAP@} {"
+    " if {[catch {set s [read_memory 0x%(sb)08x 8 1]; set h [read_memory 0x%(c)08x 8 2]} e]}"
+    " {echo \"sp-fail [clock milliseconds] $e\"; break};"
+    " echo \"sp-poll [clock milliseconds] $s $h\";"
+    " if {$s != 0 && $s != 170} {break};"
+    " if {$s == 170} {set seen 1};"
+    " if {$seen && $s == 0} {incr n;"
+    " if {[catch {dump_image \"$d/poll-$n-a.bin\" 0x%(c)08x 0x%(n)x;"
+    " dump_image \"$d/poll-$n-b.bin\" 0x%(c)08x 0x%(n)x;"
+    " set s2 [read_memory 0x%(sb)08x 8 1]} e]} {echo \"sp-fail [clock milliseconds] $e\"; break};"
+    " echo \"sp-pair [clock milliseconds] $n $s2\";"
+    " if {$n >= @PAIRS@} {break}};"
+    " sleep %(ms)d}; echo \"sp-end [clock milliseconds]\""
+) % {"sb": STORE_BYTE, "c": EEPROM_CACHE, "n": EEPROM_CACHE_SIZE, "ms": POLL_MS}
+POLL_FORM = re.compile(re.escape(POLL_TMPL).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
+                       .replace("@CAP@", "[0-9]{1,6}").replace("@PAIRS@", "[0-9]{1,3}"))
+POLL_LINE = re.compile(r"^sp-(poll|pair|fail|end) ([0-9]+)(?: (.*))?$")
+PRESS = {False: "press now: long-press MENU, then long-press MENU again",
+         True: "power off now: press the power key as usual"}
 
 # receive-state reads the reports ask for (swd-reads report has the table)
 SETTINGS = 0x2405D3A0                         # the stock's settings block
@@ -113,6 +142,8 @@ SET = {
     "keys": "hold the key the label names (none: nothing held) through the read, 2 s",
     "encoder": "turn the encoder one detent the label's way (cw or ccw) as soon as this "
                "shows; sampling lasts about 2 s",
+    "save-poll": "stock firmware running, settings as they are, probe on P6; touch nothing "
+                 "until the press line shows",
     "audio": "stock firmware in receive with audio playing (label rx; tx only in the "
              "dummy-load session)",
 }
@@ -121,7 +152,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
                         r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
-             "tune", "keys", "encoder", "audio", "verify-store", "save-store")
+             "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
 FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
@@ -447,6 +478,11 @@ def write_cmds(chunks):
 
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
+    if row == "save-poll":
+        for c in cmds:
+            if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
+                raise Refused("internal: %r is not the poll loop in row %s" % (c[:80], row))
+        return
     if row in RESET_ROWS:
         for c in cmds:
             if c in RESET_ALLOWED[row]:
@@ -491,6 +527,9 @@ def prepare(args, tmp, dry_run):
         raise Refused("%s needs --label (%s)" % (row, SET[row]))
     if row == "encoder" and args.label not in ("cw", "ccw"):
         raise Refused("encoder needs --label cw or --label ccw")
+    cap, power_off = getattr(args, "cap", None), getattr(args, "power_off", False)
+    if row != "save-poll" and (cap is not None or power_off):
+        raise Refused("only save-poll takes --cap and --power-off")
     if args.label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.label):
         raise Refused("label must be lower-case letters, digits and dashes")
 
@@ -513,6 +552,18 @@ def prepare(args, tmp, dry_run):
                 + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), EEPROM_CACHE, EEPROM_CACHE_SIZE)
                    for d in ctx["dumps"]]
                 + [rd, "shutdown"]), ctx
+    if row == "save-poll":
+        cap = POLL_CAP if cap is None else cap
+        if not 1 <= cap <= 600:
+            raise Refused("--cap must be 1-600 s")
+        stamp = utc("%Y%m%dT%H%M%SZ")
+        ctx.update(cap=cap, power_off=power_off, tmp=tmp,
+                   folder=os.path.join(args.store_dir, "calib-" + stamp))
+        if os.path.exists(ctx["folder"]):
+            raise Refused("%s exists: not overwriting it" % ctx["folder"])
+        loop = (POLL_TMPL.replace("@D@", tcl_path(tmp)).replace("@CAP@", str(cap * 1000))
+                .replace("@PAIRS@", str(POLL_PAIRS if power_off else 1)))
+        return ["init", loop, "shutdown"], ctx
     if row == "tune":
         return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
                  "mdw 0x%08x %d" % (PLL_OBJ, PLL_WORDS), "mdw 0x%08x 4" % SPI4_REGS]
@@ -822,6 +873,127 @@ def decode_eeprom(reads, ctx, rec):
     return 0, s
 
 
+def ms_utc(ms):
+    t = datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc)
+    return t.strftime("%H:%M:%S.") + "%03d UTC" % (ms % 1000)
+
+
+def openocd_poll(cmds, timeout, rec, title, press):
+    """openocd with its output read as it comes: the press line shows at the first poll."""
+    exe = shutil.which("openocd")
+    if not exe:
+        raise RunError("openocd not found on PATH")
+    argv = [exe] + OPENOCD_CFG
+    for c in cmds:
+        argv += ["-c", c]
+    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    killed = []
+    timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
+    timer.start()
+    lines, shown = [], False
+    try:
+        for line in p.stdout:
+            lines.append(line)
+            if not shown and line.startswith("sp-poll "):
+                print(press, flush=True)
+                shown = True
+        rc = p.wait()
+    finally:
+        timer.cancel()
+    out = "".join(lines)
+    rec.session(title, argv, "timeout" if killed else rc, out)
+    if killed:
+        raise RunError("openocd took longer than %d s and was stopped" % timeout)
+    return rc, out, shown
+
+
+def decode_poll(out, ctx, rec):
+    """A save is the store byte at 0xAA, then 0x00; the copy is kept from a pair of reads
+    taken after it that match, with the store byte still 0x00 after them."""
+    polls, pairs, fail, end = [], [], None, None
+    for line in out.splitlines():
+        m = POLL_LINE.match(line.strip())
+        if not m:
+            continue
+        kind, t, rest = m.group(1), int(m.group(2)), (m.group(3) or "").split()
+        try:
+            if kind == "poll":
+                polls.append((t, int(rest[0], 0), int(rest[1], 0)))
+            elif kind == "pair":
+                pairs.append((t, int(rest[0]), int(rest[1], 0)))
+            elif kind == "fail" and fail is None:
+                fail = (t, " ".join(rest)[:80])
+            elif kind == "end":
+                end = t
+        except (IndexError, ValueError):
+            raise RunError("can't read the poll line %r" % line.strip()[:80])
+    if end is None:
+        raise RunError("the poll loop didn't finish: %s" % first_error(out))
+    prev = None
+    for t, s, kind in polls:
+        if s != prev:
+            rec.add("%s store byte %02x, header type %d" % (ms_utc(t), s, kind))
+            prev = s
+    if polls:
+        rec.add("%d polls, %s to %s" % (len(polls), ms_utc(polls[0][0]), ms_utc(polls[-1][0])))
+    if fail:
+        rec.add("%s read failed: %s" % (ms_utc(fail[0]), fail[1]))
+    po, cap = ctx["power_off"], ctx["cap"]
+    for _, s, _ in polls:
+        if s not in STORE_OK:
+            return 2, ["refused: the store byte read 0x%02x, %s; nothing saved"
+                       % (s, STORE_BAD.get(s, "not a state the stock sets"))]
+    if not any(s == 0xAA for _, s, _ in polls):
+        if fail:
+            raise RunError("lost the target before a save was seen: %s" % fail[1])
+        return 4, ["no save seen within %d s (the store byte stayed 0x00); nothing saved" % cap]
+    if not pairs:
+        if fail and po:
+            return 5, ["the target went away before the copy was read after the save; "
+                       "nothing saved"]
+        if fail:
+            raise RunError("lost the target after the save, before the copy was read: %s"
+                           % fail[1])
+        return 4, ["the store byte reached 0xaa but didn't return to 0x00 within %d s; "
+                   "nothing saved" % cap]
+    good, why = None, ""
+    for t, n, s2 in pairs:
+        a, b = (read_file(os.path.join(ctx["tmp"], "poll-%d-%s.bin" % (n, x))) for x in "ab")
+        if s2 != 0x00:
+            why = "the store byte read 0x%02x after the two reads" % s2
+        elif a is None or b is None or EEPROM_CACHE_SIZE != len(a) or len(a) != len(b):
+            why = "a read of the copy is missing or short"
+        elif a != b:
+            why = "the two reads of the copy differ"
+        else:
+            why, good = "", a
+        rec.add("%s pair %d: %s" % (ms_utc(t), n, why or "the two reads match"))
+    if good is None:
+        if po:
+            return 5, ["no matching pair of reads after the save (last: %s); nothing saved"
+                       % why]
+        return 3, ["%s; nothing saved" % why]
+    kind = good[0]
+    if kind not in EEPROM_TYPES or good[1] != HEADER_STORE:
+        return 2, ["refused: the copy's header isn't one the stock's copy writes (type %d); "
+                   "nothing saved" % kind]
+    h = hashlib.sha256(good).hexdigest()
+    try:
+        os.makedirs(ctx["folder"])
+        p = os.path.join(ctx["folder"], "eeprom-cache.bin")
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(good)
+        with open(p + ".sha256", "w") as f:
+            f.write("%s  eeprom-cache.bin\n" % h)
+    except OSError as e:
+        raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
+    rec.add("saved %s sha256 %s" % (p, h[:16]))
+    return 0, ["saved: %s" % p, "sha256 %s" % h[:16],
+               "store byte 0x00 (%s)" % STORE_OK[0x00], "header type %d" % kind]
+
+
 def decode_verify(ctx, rec):
     got = read_file(ctx["dump"])
     want = ctx["backup"][APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
@@ -1037,7 +1209,12 @@ def main(argv=None):
                     help="print the openocd commands and send nothing")
     ap.add_argument("--backup", help="the stock flash backup (default %s)" % DEFAULT_BACKUP)
     ap.add_argument("--store-dir", default=os.path.expanduser(DEFAULT_STORES),
-                    help="where save-store makes store-<UTC stamp>/ (default %s)" % DEFAULT_STORES)
+                    help="where save-store makes store-<UTC stamp>/ and save-poll "
+                         "calib-<UTC stamp>/ (default %s)" % DEFAULT_STORES)
+    ap.add_argument("--cap", type=int,
+                    help="save-poll: how long to poll, in seconds (default %d)" % POLL_CAP)
+    ap.add_argument("--power-off", action="store_true",
+                    help="save-poll: the owner powers off; keep the last good copy")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
@@ -1086,8 +1263,15 @@ def main(argv=None):
                 check_ops(args.row, cmds)
                 if args.row == "encoder":
                     print("turn now: one detent %s" % args.label, flush=True)
-                rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec, args.row)
-                if args.row in WRITE_ROWS:
+                if args.row == "save-poll":
+                    rc, out, shown = openocd_poll(cmds, ctx["cap"] + 60, rec, args.row,
+                                                  PRESS[ctx["power_off"]])
+                else:
+                    rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec,
+                                      args.row)
+                if args.row == "save-poll":
+                    code, s = decode_poll(out, ctx, rec)
+                elif args.row in WRITE_ROWS:
                     code, s = decode_write(args.row, ctx, rc, out, rec)
                 elif rc != 0:
                     raise RunError("openocd failed: %s" % first_error(out))
@@ -1119,7 +1303,7 @@ def main(argv=None):
     finally:
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
-    lim = cap - (1 if args.row == "encoder" else 0)    # the "turn now" line
+    lim = cap - (1 if args.row in ("encoder", "save-poll") else 0)    # the "now" line
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
     rec.write(summary)
