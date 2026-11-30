@@ -152,7 +152,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   with a confidence per key. PC9-PC12 with PH9-PH12 are an 8-bit bus switched between
   input and output by `0x0808f2a0` (read as one byte): not the keys.
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
-  8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12). Lines 2, 8 and 10 are the PTT and paddle
+  8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12; the stock also sets PG12 up as a
+  push-pull output its fan routine writes, `docs/pin-map.md` PG12 row and
+  `docs/reports/image-review.md` item 3, so line 12's port is a device check). Lines 2, 8 and 10 are the PTT and paddle
   candidates (board-chips); PD4's is the encoder (below); PB5's resets a timer counter and
   sends a command: it restarts the frequency-hopping pattern (dmr-trace; a GPS
   one-pulse-per-second input is a guess). TIM4 is the hop timer, its update rate the hop
