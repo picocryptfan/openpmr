@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import struct
 import subprocess
 import sys
@@ -499,9 +500,10 @@ def test_readback_differs_names_the_restore_by_sectors(chunks, todo):
     run = load_run()
     run.write_before = lambda row, rec: ([], False, False, None)
     run.check_ops = lambda *a: None
-    run.openocd = lambda cmds, t, rec, what: (0, "")
+    ctx = {"chunks": [(a, d, "/t/w%d.bin" % i, "") for i, (a, d) in enumerate(chunks)]}
+    run.openocd = lambda cmds, t, rec, what: (0, "".join(       # every write landed
+        "wrote %d bytes from file %s\n" % (len(d), f) for _, d, f, _ in ctx["chunks"]))
     run.read_file = lambda path: b"\0"
-    ctx = {"chunks": [(a, d, "", "") for a, d in chunks]}
     rc, lines = run.run_write("flash-boot-test", [], ctx, Rec())
     assert rc == 3 and lines[-1] == "flash-boot-test: readback differs; " + todo, lines
 
@@ -630,7 +632,7 @@ def test_stock_ram_decode(rig):
 
 
 def test_wrong_file_arguments(rig):
-    assert "only flash-boot-test and core-state take a file" in rig.run("probe", "x.elf").stdout
+    assert "only flash-boot-test, diag and core-state take a file" in rig.run("probe", "x.elf").stdout
     assert "needs an ELF file" in rig.run("flash-boot-test", "--write").stdout
 
 
@@ -901,7 +903,7 @@ def test_verify_store_refusals_and_read_error(rig):
 @pytest.mark.parametrize("row", RESET_ROWS)
 def test_reset_rows_refusals(rig, row):
     for args, why in (([], "it needs --reset"), (["--reset", "--write"], "not --write"),
-                      (["--reset", "x.elf"], "only flash-boot-test and core-state take a file")):
+                      (["--reset", "x.elf"], "only flash-boot-test, diag and core-state take a file")):
         p = rig.run(row, *args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
@@ -1554,3 +1556,151 @@ def test_restore_store_and_full_image_rows(rig):
     assert p.returncode == 0, p.stdout
     assert "flash-boot-test: image written and verified" in p.stdout
 
+
+
+# Writes that prove they landed, restore-all, diag (runner-diag)
+
+@pytest.mark.parametrize("mode,why", [("zero", "openocd wrote 0 bytes"),
+                                      ("short", "openocd wrote 393216 bytes"),
+                                      ("none", 'no "wrote" line')])
+def test_write_must_land(rig, mode, why):
+    """The flash already matches, so verify and readback pass: only the count catches it."""
+    record_hash(rig)
+    rig.flash.write_bytes(pattern(0))
+    rig.env["STANDIN_WROTE"] = mode
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 3, p.stdout
+    assert ("restore-app: write did not land: sectors 1,2,3,4,5,6,7 (0x08020000 +0xe0000): "
+            + (why if mode != "short" else "openocd wrote 458752 bytes")) in p.stdout, p.stdout
+    assert ("restore-app: write did not land: sectors 8,9 (0x08100000 +0x40000): "
+            + (why if mode != "short" else "openocd wrote 131072 bytes")) in p.stdout, p.stdout
+    assert "then run restore-app --write" in p.stdout and "restored and verified" not in p.stdout
+
+
+def test_write_lands_when_flash_already_matches(rig):
+    record_hash(rig)
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 0 and "stock app restored and verified" in p.stdout, p.stdout
+
+
+def test_landed_matches_each_chunk_by_file():
+    run = load_run()
+    ctx = {"chunks": [(0x08020000, b"\0" * 0xE0000, "/t/write-0.bin", ""),
+                      (0x08100000, b"\0" * 0x40000, "/t/write-1.bin", "")]}
+    out = ("auto erase enabled\nwrote 917504 bytes from file /t/write-0.bin in 9.1s (98 KiB/s)\n"
+           "auto erase enabled\nwrote 262144 bytes from file /t/write-1.bin in 2.1s (121 KiB/s)\n")
+    assert run.landed(ctx, out) == []
+    assert run.landed(ctx, out.replace("262144", "0")) == [
+        "sectors 8,9 (0x08100000 +0x40000): openocd wrote 0 bytes"]
+    assert len(run.landed(ctx, "")) == 2
+
+
+def test_restore_all_one_session_stores_first(rig):
+    record_hash(rig)
+    dev = pattern(0x5A)
+    rig.flash.write_bytes(dev)
+    p = rig.run("restore-all", "--write")
+    assert p.returncode == 0, p.stdout
+    assert "stock stores (sectors 10-13) then app (sectors 1-9) restored" in p.stdout
+    got, bk = rig.flash.read_bytes(), pattern(0)
+    for n in range(16):
+        assert sector(got, n) == (sector(bk, n) if 1 <= n <= 13 else sector(dev, n)), n
+    calls = rig.calls()
+    assert len(calls) == 3 and calls[1] == WRITE_READS
+    cmds = calls[2]
+    assert cmds[:3] == ["init", "reset halt", KICK] and cmds[-2:] == ["reset run", "shutdown"]
+    addrs = [c.split()[-2] for c in cmds if c.startswith("flash write_image")]
+    assert addrs == ["0x08140000", "0x08020000", "0x08100000"]
+    assert cmds.count("reset halt") == 1 and cmds.count("reset run") == 1
+
+
+def test_restore_all_needs_write_and_names_itself(rig):
+    record_hash(rig)
+    p = rig.run("restore-all")
+    assert p.returncode == 2 and "restore-all writes flash: it needs --write" in p.stdout
+    rig.env["STANDIN_FAIL_AT"] = "verify_image"
+    p = rig.run("restore-all", "--write")
+    assert p.returncode == 3 and "run restore-all --write" in p.stdout, p.stdout
+    assert "restore-app --write" not in p.stdout
+    rig.env.pop("STANDIN_FAIL_AT")
+    rig.env["STANDIN_WROTE"] = "zero"
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("restore-all", "--write")
+    assert p.returncode == 3 and "write did not land: sectors 10,11,12,13" in p.stdout, p.stdout
+    assert "then run restore-all --write" in p.stdout
+
+
+DIAG = 0x2400219C
+
+
+def diag_rig(rig, line="2400219c 00000020 B pmr171_diag"):
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\necho %s\n" % shlex.quote(line))
+    nm.chmod(0o755)
+    return str(make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100)]))
+
+
+def diag_mem(rig, **w):
+    words = [0x44494147, (1 << 22) | (1 << 21) | (1 << 26), [1000, 2500], 0x01010000,
+             0x77890002, [0x00000000, 0x012C0101], [10, 110], 0x00030001]
+    for k, v in w.items():
+        words[int(k[1:])] = v
+    rig.mem["words"].update({"0x%08x" % (DIAG + 4 * i): v for i, v in enumerate(words)})
+
+
+def test_diag_decodes_two_reads(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    rd = "mdw 0x2400219c 8"
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    for line in ("diag: magic ok at 0x2400219c",
+                 "reset cause RCC_RSR 0x04600000 at main: BORRSTF, PINRSTF, IWDG1RSTF",
+                 "dim_ticks 1000 -> 2500: moving, 1500 in 1 s",
+                 "backlight 0x01010000: level 0, blanked 0, PD2 high, PD2 mode output",
+                 "display 0x77890002: type 2, device code 0x7789 (ST7789V)",
+                 "power key: pressed 0 -> 1, seen released 0 -> 1, held 0 -> 3000 ms; polls 10 -> 110",
+                 "leds 0x00030001: green PB9 1, key light setting 0, LED level 3"):
+        assert line in p.stdout, (line, p.stdout)
+
+
+def test_diag_stopped_and_no_magic(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig, w2=7, w1=0)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0 and "dim_ticks 7 -> 7: not moving" in p.stdout, p.stdout
+    assert "no reset flag set" in p.stdout
+    diag_mem(rig, w0=[0x44494147, 0xFFFFFFFF])
+    p = rig.run("diag", elf)
+    assert p.returncode == 3 and "diag: no magic in read 2" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("line,why", [
+    ("2400219c 00000020 B other_sym", "has no pmr171_diag symbol"),
+    ("08020000 00000020 T pmr171_diag", "is not word-aligned RAM"),
+    ("2400219c 00000010 B pmr171_diag", "pmr171_diag is 16 bytes")])
+def test_diag_refused_without_the_symbol(rig, line, why):
+    elf = diag_rig(rig, line)
+    p = rig.run("diag", elf)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_diag_needs_an_elf(rig):
+    diag_rig(rig)
+    p = rig.run("diag")
+    assert p.returncode == 2 and "diag needs an ELF file" in p.stdout
+    p = rig.run("diag", str(rig.backup))
+    assert p.returncode == 2 and "not a 32-bit little-endian ARM ELF" in p.stdout
+    assert rig.calls() == []
+
+
+RX_ELF = os.path.expanduser("~/Work/pmr171-wt/rx-power/build/uhsdr/fw-i40h7-pmr171-rx.elf")
+
+
+@pytest.mark.skipif(not (os.path.exists(RX_ELF) and shutil.which("arm-none-eabi-nm")),
+                    reason="the rx-power ELF or the toolchain's nm is not here")
+def test_diag_symbol_in_the_rx_power_elf():
+    assert load_run().diag_symbol(RX_ELF) == DIAG

@@ -230,9 +230,9 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch")
+             "watch", "diag")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
-WRITE_ROWS = ("restore-app", "restore-store", "flash-boot-test")
+WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
@@ -588,6 +588,82 @@ def write_cmds(chunks):
     return cmds + ["reset run", "shutdown"]
 
 
+DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 8, 0x44494147   # the fork's pmr171_power_glue.h
+# RCC_RSR bits by name, from the fork's CMSIS header stm32h743xx.h (RCC_RSR_*_Pos); RM0433 names
+RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (22, "PINRSTF"),
+            (23, "PORRSTF"), (24, "SFTRSTF"), (26, "IWDG1RSTF"), (28, "WWDG1RSTF"),
+            (30, "LPWRRSTF"))
+MODER_NAMES = ("input", "output", "alternate", "analog")
+
+
+def diag_symbol(elf):
+    """pmr171_diag's address from the toolchain's nm; refused without the symbol."""
+    nm = shutil.which("arm-none-eabi-nm")
+    if not nm:
+        raise Refused("arm-none-eabi-nm not found on PATH")
+    elf_symbols(elf)                                        # refuses a file that is no ARM ELF
+    try:
+        p = subprocess.run([nm, "-S", "--defined-only", elf], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Refused("arm-none-eabi-nm took longer than 60 s")
+    for line in p.stdout.splitlines():
+        f = line.split()
+        if len(f) == 4 and f[3] == DIAG_SYM:
+            addr, size = int(f[0], 16), int(f[1], 16)
+            if size < 4 * DIAG_WORDS:
+                raise Refused("%s is %d bytes in %s, not %d" % (DIAG_SYM, size, elf,
+                                                                4 * DIAG_WORDS))
+            if addr % 4 or not any(lo <= addr and addr + 4 * DIAG_WORDS <= hi
+                                   for lo, hi in RAM_SPANS):
+                raise Refused("%s at 0x%08x is not word-aligned RAM" % (DIAG_SYM, addr))
+            return addr
+    raise Refused("%s has no %s symbol (nm exit %s): not an image with the diag block"
+                  % (elf, DIAG_SYM, p.returncode))
+
+
+def rsr_names(v):
+    names = [n for b, n in RSR_BITS if v >> b & 1]
+    known = sum(1 << b for b, _ in RSR_BITS) | (1 << 16)
+    if v & ~known:
+        names.append("unnamed bits 0x%08x" % (v & ~known))
+    return ", ".join(names) or "no reset flag set"
+
+
+def decode_diag(reads, ctx, rec):
+    """The diag block read twice 1 s apart: one line per item."""
+    a = ctx["diag"]
+    w1, w2 = words_at(reads, a, DIAG_WORDS, 0), words_at(reads, a, DIAG_WORDS, 1)
+    if w1 is None or w2 is None:
+        raise RunError("the two reads of %s missing in openocd output" % DIAG_SYM)
+    rec.add("%s 0x%08x read 1: %s" % (DIAG_SYM, a, hexes(w1)),
+            "%s 0x%08x read 2: %s" % (DIAG_SYM, a, hexes(w2)))
+    bad = [i + 1 for i, w in enumerate((w1, w2)) if w[0] != DIAG_MAGIC]
+    if bad:
+        return 3, ["diag: no magic in read %s (0x%08x, 0x%08x; want 0x%08x): main has not run "
+                   "this image, or the ELF is not the one in flash"
+                   % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC)]
+    rsr, bl, disp, pk = w2[1], w2[3], w2[4], (w1[5], w2[5])
+    d = (w2[2] - w1[2]) & 0xFFFFFFFF
+    code = disp >> 16
+    return 0, [
+        "diag: magic ok at 0x%08x" % a,
+        "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
+        "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "moving, %d in 1 s (about 1500 expected)" % d
+                                    if d else "not moving: the audio interrupt is not running"),
+        "backlight 0x%08x: level %d, blanked %d, PD2 %s, PD2 mode %s"
+        % (bl, bl & 0xFF, bl >> 8 & 1, "high" if bl >> 16 & 1 else "low",
+           MODER_NAMES[bl >> 24 & 3]),
+        "display 0x%08x: type %d, device code 0x%04x%s" % (disp, disp & 0xFFFF, code,
+                                                          " (ST7789V)" if code == 0x7789 else ""),
+        "power key: pressed %d -> %d, seen released %d -> %d, held %d -> %d ms; polls %d -> %d"
+        % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
+           (pk[1] >> 16) * 10, w1[6], w2[6]),
+        "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)]
+
+
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
     if row == "write-reads":
@@ -648,11 +724,11 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row == "flash-boot-test":
+    if row in ("flash-boot-test", "diag"):
         if not args.elf:
-            raise Refused("flash-boot-test needs an ELF file")
+            raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
-        raise Refused("only flash-boot-test and core-state take a file")
+        raise Refused("only flash-boot-test, diag and core-state take a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
     if row in LABEL_ROWS and row != "gpio" and not args.label:
@@ -747,6 +823,10 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
+    if row == "diag":
+        ctx["diag"] = a = diag_symbol(args.elf)
+        rd = "mdw 0x%08x %d" % (a, DIAG_WORDS)
+        return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -782,11 +862,16 @@ def prepare(args, tmp, dry_run):
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
     elif row == "restore-store":  # the config and channel stores our image writes
         lo, img = STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]
+    elif row == "restore-all":    # one halted session: the stores, then the app
+        parts = [(STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]),
+                 (APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE])]
     else:
         lo, img, segs = elf_image(args.elf)
         ctx["segs"] = segs
+    if row != "restore-all":
+        parts = [(lo, img)]
     chunks = []
-    for i, (addr, data) in enumerate(split_banks(lo, img)):
+    for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
         check_bound(addr, len(data))
         f = os.path.join(tmp, "write-%d.bin" % i)
         rb = os.path.join(tmp, "readback-%d.bin" % i)
@@ -1855,6 +1940,27 @@ def restores(chunks):
                   + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
 
 
+def todo(row, chunks):
+    """The restores to name after a failure: restore-all redoes itself."""
+    secs, t = restores(chunks)
+    return secs, (["restore-all --write"] if row == "restore-all" else t)
+
+
+def landed(ctx, out):
+    """Each chunk's "wrote N bytes from file F" line, N its size: the failures, by sectors."""
+    got = {}
+    for m in re.finditer(r"^wrote ([0-9]+) bytes from file (.+?)(?: in [0-9.]+s.*)?$", out, re.M):
+        got.setdefault(m.group(2), []).append(int(m.group(1)))
+    bad = []
+    for addr, data, path, _ in ctx["chunks"]:
+        n = got.get(path, [None]).pop(0) if got.get(path) else None
+        if n != len(data):
+            bad.append("sectors %s (0x%08x +0x%x): %s"
+                       % (",".join(map(str, sectors(addr, len(data)))), addr, len(data),
+                          "no \"wrote\" line" if n is None else "openocd wrote %d bytes" % n))
+    return bad
+
+
 def next_after_failure(row, ctx, out):
     """What a failed write session may have started. openocd prints "wrote N bytes" (after
     "auto erase enabled") only once a part is written; nothing in its output marks when the
@@ -1863,11 +1969,11 @@ def next_after_failure(row, ctx, out):
     first failure). The restores in the plan's order: the stores first."""
     n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
     chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
-    secs, todo = restores(chunks)
+    secs, todo_ = todo(row, chunks)
     what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
             else "an erase or write of sectors %s began")
     return ((what + ": the core may be left halted with a part-written image; run %s")
-            % (",".join(map(str, secs)), " then ".join(todo)))
+            % (",".join(map(str, secs)), " then ".join(todo_)))
 
 
 def run_write(row, cmds, ctx, rec):
@@ -1895,6 +2001,12 @@ def run_write(row, cmds, ctx, rec):
     if rc != 0:
         return 3, s + ["%s: openocd failed: %s" % (row, err),
                        next_after_failure(row, ctx, out)] + tail
+    bad = landed(ctx, out)
+    if bad:
+        rec.add("write did not land: " + "; ".join(bad))
+        return 3, s + ["%s: write did not land: %s" % (row, b) for b in bad] + [
+            "%s: the flash may hold old or erased data; check the bank setup (DUAL_BANK), "
+            "then run %s" % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
     for addr, data, _, rb in ctx["chunks"]:
         got = read_file(rb)
         ok = got == data
@@ -1903,10 +2015,11 @@ def run_write(row, cmds, ctx, rec):
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
             return 3, s + ["%s: readback differs; run %s"
-                           % (row, " then ".join(restores(ctx["chunks"])[1]))] + tail
+                           % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
     rec.add(*s[-len(ctx["chunks"]):])
-    what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored"
-            }.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
+    what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored",
+            "restore-all": "stock stores (sectors 10-13) then app (sectors 1-9) restored in "
+                           "one halted session"}.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
 
 
@@ -1914,7 +2027,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS)
-    ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; core-state: "
+    ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
+                    "for pmr171_diag's address; core-state: "
                     "the running image's ELF, for uwTick and the PC's function and line")
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
     ap.add_argument("--write", action="store_true", help="allow a write row to write")
@@ -2025,6 +2139,8 @@ def main(argv=None):
                     code, s = decode_eeprom(parse_reads(out), ctx, rec)
                 elif args.row == "heartbeat":
                     code, s = decode_heartbeat(parse_reads(out), rec)
+                elif args.row == "diag":
+                    code, s = decode_diag(parse_reads(out), ctx, rec)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
                     dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
                            "audio": decode_audio}[args.row]
