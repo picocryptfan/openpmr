@@ -18,7 +18,7 @@ Brief `docs/briefs/runner-diag.md`. Branch `runner-diag` from master `cd37f32`. 
 - Two tests expected "only flash-boot-test and core-state take a file"; the message now names diag too.
 
 ## Checks
-`python3 -I -m pytest -q tools/swd`: see the last line of this section for the commit it ran on.
+`python3 -I -m pytest -q tools/swd` on `7d9c27b` (code at `5dbe9c3`): 156 passed (142 before, 14 new), none skipped.
 
 ## Plan gaps
 - The rx-power report's "Power held at start for 10 s" needs Power held through a start, a second Power step; the plan leaves it for a later run (step 8 says so).
