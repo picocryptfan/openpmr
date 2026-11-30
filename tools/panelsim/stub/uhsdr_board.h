@@ -59,9 +59,21 @@ void Error_Handler(void);
 
 /* SPI2: bytes go to the recorder; registers exist only so the code compiles */
 typedef enum { HAL_OK = 0, HAL_ERROR } HAL_StatusTypeDef;
-typedef struct { volatile uint32_t CR1, CFG1, SR, TXDR, RXDR, DR; } SPI_TypeDef;
+typedef struct { volatile uint32_t CR1, CFG1, CFG2, SR, TXDR, RXDR, DR; } SPI_TypeDef;
+#define SPI_CFG1_MBR    (0x7U << 28)
+#define SPI_CFG1_DSIZE  0x1FU
+#define SPI_CFG2_MASTER (1U << 22)
+#define SPI_CFG2_CPHA   (1U << 24)
+#define SPI_CFG2_CPOL   (1U << 25)
+#define SPI_CFG2_SSM    (1U << 26)
+#ifndef RCC
+typedef struct { volatile uint32_t D2CCIP1R; } RCC_TypeDef;
+extern RCC_TypeDef sim_rcc;
+#define RCC (&sim_rcc)
+#endif
+#define RCC_D2CCIP1R_SPI123SEL (0x7U << 12)
 typedef struct { uint32_t Mode, DataSize, CLKPolarity, CLKPhase, NSS, BaudRatePrescaler; } SPI_InitTypeDef;
-typedef struct { SPI_TypeDef* Instance; SPI_InitTypeDef Init; } SPI_HandleTypeDef;
+typedef struct { SPI_TypeDef* Instance; SPI_InitTypeDef Init; uint32_t ErrorCode; } SPI_HandleTypeDef;
 extern SPI_TypeDef sim_spi2;
 #define SPI2 (&sim_spi2)
 #define SPI_POLARITY_LOW  0
