@@ -163,9 +163,11 @@ def test_dry_run_write_rows(rig):
     p = rig.run("restore-app", "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row restore-app: ") == [
-        "init", "reset halt",
+        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
         "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
@@ -175,7 +177,8 @@ def test_dry_run_write_rows(rig):
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
-        "init", "reset halt",
+        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0x2a54",
@@ -366,6 +369,63 @@ def test_flash_boot_test(rig):
             assert sector(got, n) == sector(before, n), n
     writes = [c for c in rig.calls()[1] if c.startswith("flash write_image")]
     assert len(writes) == 1
+
+
+KICK = "mww 0x58004800 0x0000aaaa"
+
+
+def write_args(rig, row):
+    if row != "flash-boot-test":
+        return [row, "--write"]
+    return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 100)])), "--write"]
+
+
+@pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
+def test_write_rows_read_refresh_then_program(rig, row):
+    """Reads before anything runs the loader; a refresh just before each program step."""
+    record_hash(rig)
+    p = rig.run(*write_args(rig, row))
+    assert p.returncode == 0, p.stdout
+    cmds = rig.calls()[1]
+    writes = [i for i, c in enumerate(cmds) if c.startswith("flash write_image")]
+    assert cmds[:4] == ["init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4"]
+    assert writes and all(cmds[i - 1] == KICK for i in writes)
+    assert cmds.count(KICK) == len(writes)
+    assert not [c for c in cmds if c.startswith("mww") and c != KICK]
+    assert "power the radio off" not in p.stdout
+
+
+@pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
+def test_write_rows_after_fault(rig, row):
+    """The mark: never refused, the reads saved in the record, then power off and on."""
+    record_hash(rig)
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC, "0x2001ff0c": 0x31474457})
+    p = rig.run(*write_args(rig, row))
+    assert p.returncode == 0, p.stdout
+    assert "and verified; core reset and running" in p.stdout
+    assert "watchdog mark WDG1 set" in p.stdout
+    assert p.stdout.splitlines()[-2].startswith("power the radio off and on now"), p.stdout  # then the record line
+    rec = "".join(f.read_text() for f in rig.runs.glob("*.txt"))
+    assert "heartbeat and fault record 0x20000000: 31373150 00000006" in rec
+    assert "fa17fa17 08020abc" in rec and "DTCM 0x2001ff00: " in rec and "31474457" in rec
+
+
+def test_write_row_failure_after_fault(rig):
+    record_hash(rig)
+    rig.mem["words"]["0x2001ff0c"] = 0x31474457
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("restore-app", "--write")
+    assert p.returncode == 3 and "run restore-app --write" in p.stdout
+    assert p.stdout.splitlines()[-2].startswith("power the radio off and on now"), p.stdout  # then the record line
+
+
+def test_write_rows_send_only_the_refresh():
+    run = load_run()
+    for bad in ("mww 0x58004800 0x0000cccc", "mww 0x58004800 0x00005555", "mww 0x08020000 0",
+                "mww 0x52002008 0"):
+        with pytest.raises(run.Refused):
+            run.check_ops("restore-app", ["init", "reset halt", bad, "shutdown"])
+    run.check_ops("restore-app", ["init", "reset halt", KICK, "shutdown"])
 
 
 def hb(rig, **w):
@@ -608,10 +668,10 @@ NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verif
 WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x580244D0, 0x58004800, 0xE000ED0C,
             0x24070000, 0x24070002, 0xE000ED14}
 DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe"]
-DTCM_1 = (["init", "mdw 0x08020004", "halt"] + DTCM_W
-          + ["reset run", "sleep 3000", "halt", "mdw 0x2001ff00 3", "resume", "shutdown"])
-DTCM_2 = (["init", "halt", "bp 0x080202d8 2 hw"] + DTCM_W
-          + ["reset run", "sleep 3000", "halt", "reg pc", "mdw 0x2001ff00 3", "rbp 0x080202d8",
+DTCM_1 = (["init", "mdw 0x08020004", "halt", "mdw 0x2001ff0c"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "mdw 0x2001ff00 4", "resume", "shutdown"])
+DTCM_2 = (["init", "halt", "mdw 0x2001ff0c", "bp 0x080202d8 2 hw"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "reg pc", "mdw 0x2001ff00 4", "rbp 0x080202d8",
              "resume", "shutdown"])
 IWDG_HEAD = ["init", "halt", "mww 0x580244d0 0x00010000", "mww 0x580244d0 0x00000000"]
 IWDG_TAIL = ["mww 0xe000ed0c 0x05fa0004", "sleep 3000", "mdw 0x580244d0", "halt", "resume",
@@ -749,6 +809,28 @@ def test_dtcm_reset_second_pass(rig, on, code, line):
     assert reset_sessions(rig) == [DTCM_1, DTCM_2]
 
 
+def test_dtcm_reset_reads_mark_word(rig):
+    rig.mem["words"][VEC] = 0x080202D9
+    rig.mem["words"]["0x2001ff0c"] = 0x31474457
+    p = rig.run("dtcm-reset", "--reset")
+    assert "0x2001ff0c (the fault path's mark word): 0x31474457 before, 0x31474457 after: kept" \
+        in p.stdout, p.stdout
+    rig.mem["on"] = {"reset": {"0x2001ff0c": 0}}
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == 0, p.stdout          # the verdict is still the three record words
+    assert "0x31474457 before, 0x00000000 after: CHANGED" in p.stdout, p.stdout
+
+
+def test_iwdg_reset_reads_csr(rig):
+    rig.mem["on"] = {"aircr": {RSR: 0x01000000}}
+    rig.mem["words"]["0x58024474"] = 0x00000003
+    p = rig.run("iwdg-reset", "--reset")
+    assert p.returncode == 0, p.stdout
+    assert ("RCC_CSR 0x00000003 after the start (LSIRDY 1), 0x00000003 after the reset "
+            "(LSIRDY 1)") in p.stdout, p.stdout
+    assert "pass 1 (IWDG not started): RCC_RSR 0x01000000, SFTRSTF 1, IWDG1RSTF 0\n" in p.stdout
+
+
 def test_dtcm_reset_bad_vector(rig):
     rig.mem["words"][VEC] = 0xFFFFFFFF
     rig.mem["on"] = {"reset": {"0x2001ff00": 0}}
@@ -767,7 +849,8 @@ def test_iwdg_reset(rig, on, code, line, n):
     rig.mem["on"] = on
     p = rig.run("iwdg-reset", "--reset")
     assert p.returncode == code and line in p.stdout, p.stdout
-    want = [IWDG_HEAD + IWDG_TAIL, IWDG_HEAD + ["mww 0x58004800 0x0000cccc"] + IWDG_TAIL]
+    want = [IWDG_HEAD + IWDG_TAIL, IWDG_HEAD + ["mww 0x58004800 0x0000cccc", "mdw 0x58024474"]
+            + IWDG_TAIL[:3] + ["mdw 0x58024474"] + IWDG_TAIL[3:]]
     assert reset_sessions(rig) == want[:n]
 
 
@@ -1288,7 +1371,8 @@ def test_restore_store_and_full_image_rows(rig):
     p = rig.run("restore-store", "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row restore-store: ") == [
-        "init", "reset halt",
+        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08140000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08140000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08140000 0x80000",
@@ -1298,9 +1382,11 @@ def test_restore_store_and_full_image_rows(rig):
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
-        "init", "reset halt",
+        "init", "reset halt", "mdw 0x20000000 11", "mdw 0x2001ff00 4",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
         "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
+        "mww 0x58004800 0x0000aaaa",
         "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
         "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
         "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",

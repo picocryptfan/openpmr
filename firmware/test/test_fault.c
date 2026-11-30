@@ -55,25 +55,54 @@ static void t_count_stops(void)
     boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
 }
 
-/* The next boot: refreshes and stretches the IWDG only with the fault path's mark and the LSI on. */
+/* The next boot: refreshes the IWDG with or without the mark (RCC_CSR not looked at), and
+ * stretches it only with the mark. PR, RLR and SR hold values no path writes, so a write to
+ * any of them shows. */
 static void t_wdg_boot(void)
 {
     memset((void*)FAULT_WORDS, 0, 16); boot_done = false;
-    stub_iwdg.PR = 9u; stub_iwdg.KR = 0; stub_iwdg.SR = 0; stub_rcc.CSR = RCC_CSR_LSIRDY;
-    Pmr171Fault_WdgBoot(); Pmr171Fault_WdgKick();
-    CHECK(stub_iwdg.PR == 9u && stub_iwdg.KR == 0);                /* no mark: not touched */
-    fault();
-    stub_iwdg.PR = 0; stub_iwdg.KR = 0; stub_rcc.CSR = 0;
-    Pmr171Fault_WdgBoot(); Pmr171Fault_WdgKick();
-    CHECK(stub_iwdg.PR == 0 && stub_iwdg.KR == 0);                 /* LSI off: no IWDG running */
-    stub_rcc.CSR = RCC_CSR_LSIRDY;
+    stub_iwdg.PR = 9u; stub_iwdg.RLR = 0x123u; stub_iwdg.KR = 0; stub_iwdg.SR = 0; stub_rcc.CSR = 0;
     Pmr171Fault_WdgBoot();
+    CHECK(stub_iwdg.KR == 0xAAAAu && stub_iwdg.PR == 9u && stub_iwdg.RLR == 0x123u);   /* no mark: refresh only */
+    stub_iwdg.KR = 0; Pmr171Fault_WdgKick();
+    CHECK(stub_iwdg.KR == 0xAAAAu && stub_iwdg.PR == 9u && stub_iwdg.RLR == 0x123u);
+    fault();
+    CHECK(FAULT_WORDS[3] == WDG_MAGIC);
+    stub_iwdg.PR = 0; stub_iwdg.RLR = 0x123u; stub_iwdg.KR = 0; stub_rcc.CSR = 0;
+    Pmr171Fault_WdgBoot();                                         /* mark, LSIRDY 0: refresh and stretch */
     CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);
     stub_iwdg.KR = 0; Pmr171Fault_WdgKick(); CHECK(stub_iwdg.KR == 0xAAAAu);
     stub_iwdg.SR = 3u; stub_iwdg.KR = 0; stub_iwdg.PR = 0;
     Pmr171Fault_WdgBoot();                                         /* an update that never ends: the waits give up */
     CHECK(stub_iwdg.PR == 6u && stub_iwdg.KR == 0xAAAAu);
     stub_iwdg.SR = 0;
+}
+
+/* The start key: written only inside Pmr171Fault_Reset (a search of the source, since the
+ * stub keeps only the last key written). */
+static void t_no_start_key(void)
+{
+    FILE *f = fopen(FAULT_SRC, "r");
+    CHECK(f != NULL);
+    static char src[65536];
+    const size_t n = fread(src, 1, sizeof src - 1, f);
+    fclose(f);
+    src[n] = 0;
+    const char *lo = strstr(src, "void Pmr171Fault_Reset(void)\n{");
+    CHECK(lo != NULL);
+    const char *hi = strstr(lo, "\n}\n");
+    CHECK(hi != NULL);
+    int inside = 0, outside = 0;
+    for (const char *p = src; (p = strstr(p, "0xCCCC")) != NULL; p++)
+    {
+        const char *q = p;
+        while (q > src && q[-1] == ' ') q--;
+        if (q > src && q[-1] == '=')                                /* an assignment, not a comment */
+        {
+            if (p > lo && p < hi) inside++; else outside++;
+        }
+    }
+    CHECK(inside == 1 && outside == 0);
 }
 
 int main(void)
@@ -83,6 +112,7 @@ int main(void)
     t_tx_off_first();
     t_count_stops();
     t_wdg_boot();
-    printf("fault: %s\n", fails ? "FAILED" : "3/3 tests passed");
+    t_no_start_key();
+    printf("fault: %s\n", fails ? "FAILED" : "4/4 tests passed");
     return fails ? 1 : 0;
 }
