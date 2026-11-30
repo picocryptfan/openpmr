@@ -10,7 +10,7 @@ device-run-1 (`docs/briefs/device-run-1.md`) ran steps 1-5 read-only over SWD. I
 
 Work in `~/Work/pmr171-wt/device-run-1` (branch `device-run-1`); first merge `origin/master` into it (a merge commit; no conflicts expected).
 
-1. Steps 3-5 in `docs/reports/device-run-1.md` as the brief's step 3 says (row, exit code, summary lines, record name, what it settles). Step 3: both runs, the old guard's reason and the new one's, and that a later runner call re-runs it after `save-trigger`.
+1. Steps 3-5 in `docs/reports/device-run-1.md` as the brief's step 3 says (row, exit code, summary lines, record name, what it settles). Step 3: both runs, the old guard's reason and the new one's, and that `save-poll` then caught a save the owner started (long-press MENU twice) and kept the copy (records `20261130T024846Z-save-poll.txt` and `20261130T024855Z-save-poll.txt`; name the folder only, no hash). Later device events (the first flash at 02:52, the receiver spikes) belong to `first-boot-2` and `docs/device-runs.md`, not this report.
 2. The comparisons the brief names: step 5's pin modes against `docs/pin-map.md`'s TX-side rows, step 2's expander outputs against `docs/reports/expander-bus.md`, step 1's revision and RDP level, step 4's hash result. Each new board fact in "Facts for docs".
 3. Keep the report at most 80 lines.
 
