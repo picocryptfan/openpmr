@@ -15,12 +15,22 @@ bool chanimport_valid(const uint8_t *block, size_t len)
 
 bool chanimport_src(void *ctx, uint16_t ch, uint8_t *rec)
 {
-    const struct chanimport *im = ctx;
+    struct chanimport *im = ctx;
     calib_channel_rec r;
     if (!im || ch >= CALIB_CHANNEL_WORK - 1u
         || calib_channel(im->block, im->len, ch, &r) != CALIB_OK
         || r.freq_a == 0 || r.freq_a == 0xFFFFFFFFu)
         return false;
-    memcpy(rec, im->block + CALIB_CHANNEL_BASE + (size_t)ch * CALIB_CHANNEL_SIZE, CALIB_CHANNEL_SIZE);
+    const uint8_t *p = im->block + CALIB_CHANNEL_BASE + (size_t)ch * CALIB_CHANNEL_SIZE;
+    if (im->hi_hz) {
+        /* RX and TX CAT modes: channel_manager.h's 0x45 and 0x46, from the record's start */
+        const bool hz_ok = r.freq_a >= im->lo_hz && r.freq_a <= im->hi_hz
+                           && (r.freq_b == 0 || (r.freq_b >= im->lo_hz && r.freq_b <= im->hi_hz));
+        if (!hz_ok || p[0x21] > im->mode_max || p[0x22] > im->mode_max) {
+            im->skipped++;
+            return false;
+        }
+    }
+    memcpy(rec, p, CALIB_CHANNEL_SIZE);
     return true;
 }
