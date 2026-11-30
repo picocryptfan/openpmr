@@ -1844,17 +1844,19 @@ def again(row):
 
 
 def next_after_failure(row, ctx, out):
-    """What a failed write session had started, by openocd's lines: each flash write_image
-    erase prints "auto erase enabled" before it erases, and "wrote N bytes" after."""
-    n = max(out.count("auto erase enabled"), len(re.findall(r"^wrote [0-9]+ bytes", out, re.M)))
-    if n == 0:
-        return "no erase begun, nothing written: the core may be left halted; run %s again" \
-            % again(row)
-    secs = sorted({x for addr, data, _, _ in ctx["chunks"][:n] for x in sectors(addr, len(data))})
-    todo = ([] + (["restore-app --write"] if any(x <= 9 for x in secs) else [])
-            + (["restore-store --write"] if any(x >= 10 for x in secs) else []))
-    return ("an erase or write of sectors %s began: the core may be left halted with a "
-            "part-written image; run %s" % (",".join(map(str, secs)), " then ".join(todo)))
+    """What a failed write session may have started. openocd prints "wrote N bytes" only after
+    a part is written, and nothing before its erase, so with none confirmed any of the row's
+    parts may be half-erased; after n, the parts up to the next one (openocd stops at the
+    first failure). The restores in the plan's order: the stores first."""
+    n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
+    chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
+    secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
+    todo = ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
+            + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
+            else "an erase or write of sectors %s began")
+    return ((what + ": the core may be left halted with a part-written image; run %s")
+            % (",".join(map(str, secs)), " then ".join(todo)))
 
 
 def run_write(row, cmds, ctx, rec):

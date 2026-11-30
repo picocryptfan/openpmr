@@ -461,13 +461,16 @@ def test_write_runs_when_rsr_unknown(rig):
 
 
 @pytest.mark.parametrize("row,fail,line", [
-    ("restore-store", "reset halt", "no erase begun, nothing written: the core may be left "
-     "halted; run restore-store --write again"),
-    ("flash-boot-test", "mww 0x58004800", "no erase begun, nothing written: the core may be "
-     "left halted; run flash-boot-test ELF --write again"),
+    ("restore-store", "reset halt", "no write confirmed; an erase of sectors 10,11,12,13 may "
+     "have begun: the core may be left halted with a part-written image; run restore-store --write"),
+    ("flash-boot-test", "mww 0x58004800", "no write confirmed; an erase of sectors 1 may have "
+     "begun: the core may be left halted with a part-written image; run restore-app --write"),
+    ("restore-app", "flash write_image", "no write confirmed; an erase of sectors 1,2,3,4,5,6,7,"
+     "8,9 may have begun: the core may be left halted with a part-written image; run "
+     "restore-app --write"),
     ("restore-store", "verify_image", "an erase or write of sectors 10,11,12,13 began: the core "
      "may be left halted with a part-written image; run restore-store --write"),
-    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7 began: the core "
+    ("restore-app", "verify_image", "an erase or write of sectors 1,2,3,4,5,6,7,8,9 began: the core "
      "may be left halted with a part-written image; run restore-app --write"),
     ("flash-boot-test", "dump_image", "an erase or write of sectors 1 began: the core may be "
      "left halted with a part-written image; run restore-app --write")])
@@ -482,9 +485,13 @@ def test_write_failure_names_the_next_row(rig, row, fail, line):
 def test_write_failure_across_both_regions():
     run = load_run()
     ctx = {"chunks": [(0x08120000, b"\0" * 0x40000, "", "")]}       # sectors 9 and 10
-    line = run.next_after_failure("flash-boot-test", ctx, "auto erase enabled\nError: x\n")
-    assert line.endswith("run restore-app --write then restore-store --write"), line
-    assert "no erase begun" in run.next_after_failure("restore-app", ctx, "Error: x\n")
+    out = "wrote 262144 bytes from file /t/w.bin in 2.1s (121.9 KiB/s)\nError: x\n"
+    line = run.next_after_failure("flash-boot-test", ctx, out)
+    assert line.startswith("an erase or write of sectors 9,10 began"), line
+    assert line.endswith("run restore-store --write then restore-app --write"), line
+    line = run.next_after_failure("flash-boot-test", ctx, "Error: x\n")
+    assert line.startswith("no write confirmed; an erase of sectors 9,10 may have begun"), line
+    assert line.endswith("run restore-store --write then restore-app --write"), line
 
 
 def test_write_rows_send_only_the_refresh():
