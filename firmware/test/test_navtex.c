@@ -39,7 +39,7 @@ static size_t gen(const char *text, int pre, int post, int lose, float sigma)
     for (int s = 0; s < 2 * nch + 5; s++) {
         int dx = !(s & 1), k = dx ? s / 2 : (s - 5) / 2;
         uint8_t v;
-        if (k < pre || k >= pre + n) v = navtex_code[dx ? NTX_ALPHA : NTX_RQ];
+        if (k < pre || k >= pre + n) v = navtex_code[dx ? NTX_RQ : NTX_ALPHA];   /* M.476 3.2.1.2 */
         else {
             v = w[k - pre];
             if (lose && ((k & 1) == !dx)) v ^= 1;           /* even: DX lost, odd: RX lost */
@@ -51,7 +51,7 @@ static size_t gen(const char *text, int pre, int post, int lose, float sigma)
     float ph = 0.0f, spb = FS / 100.0f, t = 0.0f;
     for (int s = 0; s < ns; s++)
         for (int b = 6; b >= 0; b--) {
-            float f = (slots[s] >> b & 1) ? 915.0f : 1085.0f;   /* B low */
+            float f = (slots[s] >> b & 1) ? 1085.0f : 915.0f;   /* B high (M.476 Table 1) */
             for (t += spb; t >= 1.0f && m < MAXS - 9000; t -= 1.0f) {
                 buf[m++] = sinf(ph);
                 ph += 6.2831853f * f / FS;
@@ -117,6 +117,24 @@ int main(int argc, char **argv)
     for (int i = 0; i < NTX_NSYM; i++) {
         CHECK(__builtin_popcount(navtex_code[i]) == 4, "word %d weight", i);
         for (int j = 0; j < i; j++) CHECK(navtex_code[i] != navtex_code[j], "words %d %d same", i, j);
+    }
+    /* M.476 Tables 1 and 2 by hand, in symbol order: the first element sent first */
+    static const char *by[NTX_NSYM] = {
+        "BBBYYYB", "YBYYBBB", "BYBBBYY", "BBYYBYB", "YBBYBYB", "BBYBBYY", "BYBYBBY", "BYYBYBB", "BYBBYYB",
+        "BBBYBYY", "YBBBBYY", "BYBYYBB", "BYYBBBY", "BYYBBYB", "BYYYBBB", "BYBBYBY", "YBBBYBY", "BYBYBYB",
+        "BBYBYYB", "YYBYBBB", "YBBBYYB", "YYBBBBY", "BBBYYBY", "YBYBBBY", "BBYBYBY", "BBYYYBB",
+        "YYYBBBB", "YYBBYBB", "YBYBBYB", "YBBYBBY", "YYBBBYB", "YBYBYBB", "BBBBYYY", "BBYYBBY", "YBBYYBB",
+    };
+    for (int i = 0; i < NTX_NSYM; i++) {
+        uint8_t w = 0;
+        for (int b = 0; b < 7; b++) w = (uint8_t)(w << 1 | (by[i][b] == 'B'));
+        CHECK(navtex_code[i] == w, "symbol %d against M.476", i);
+    }
+    {
+        bool f = false; uint8_t o[2];
+        CHECK(navtex_text_words('3', &f, o) == 2 && o[0] == navtex_code[NTX_FIGS] && o[1] == navtex_code[4], "figures 3");
+        f = false;
+        CHECK(navtex_text_words('$', &f, o) == 0 && navtex_text_words('#', &f, o) == 0, "D and H have no figure");
     }
     char msg[512];
     snprintf(msg, sizeof msg, "ZCZC FA01%sNNNN\r\n", body);

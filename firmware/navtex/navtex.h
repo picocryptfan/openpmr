@@ -4,8 +4,8 @@
  * and M.540 descriptions; no code from any other decoder.
  *
  * Audio: the SSB path's 12 kHz audio. The default centre is 1000 Hz: 518 kHz
- * received in USB with the dial at 517.000 kHz. B (binary 1, mark) is the lower
- * tone (centre - 85 Hz), Y (0, space) the upper; "invert" swaps them (LSB).
+ * received in USB with the dial at 517.000 kHz. B (binary 1) is the higher
+ * tone (centre + 85 Hz, M.476 Table 1), Y (0) the lower; "invert" swaps them (LSB).
  *
  * Each character is a 7-bit word with four B and three Y elements (35 words),
  * sent first bit = most significant. Every character goes out twice: the DX

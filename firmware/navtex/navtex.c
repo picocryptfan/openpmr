@@ -4,23 +4,25 @@
 #include <string.h>
 #include "navtex.h"
 
-/* A-Z, CR, LF, letters, figures, space, blank, alpha, beta, RQ. Written from
- * memory of the M.476 table: to be checked against the spec and an off-air
- * recording before the glue job ships it. */
+/* A-Z, CR, LF, letters, figures, space, blank, alpha, beta, RQ: ITU-R M.476-5
+ * Tables 1 and 2 (M.625-4 Table 1), B = 1, the element sent first (bit
+ * position 1) in bit 6. Checked against the texts (decoders-verify). */
 const uint8_t navtex_code[NTX_NSYM] = {
-    0x47, 0x72, 0x1D, 0x53, 0x56, 0x1B, 0x35, 0x69, 0x4D, 0x17, 0x1E, 0x65, 0x39,
-    0x59, 0x71, 0x2D, 0x2E, 0x55, 0x4B, 0x74, 0x4E, 0x3C, 0x27, 0x3A, 0x2B, 0x63,
-    0x78, 0x6C, 0x5A, 0x36, 0x5C, 0x6A, 0x0F, 0x33, 0x66,
+    0x71, 0x27, 0x5C, 0x65, 0x35, 0x6C, 0x56, 0x4B, 0x59, 0x74, 0x3C, 0x53, 0x4E,
+    0x4D, 0x47, 0x5A, 0x3A, 0x55, 0x69, 0x17, 0x39, 0x1E, 0x72, 0x2E, 0x6A, 0x63,
+    0x0F, 0x1B, 0x2D, 0x36, 0x1D, 0x2B, 0x78, 0x66, 0x33,
 };
-/* the figures case of A-Z; 0 where none (J is the bell) */
+/* the figures case of A-Z (M.476 Table 1); 0 where none: D is "who are you",
+ * F, G and H are unassigned, J is the bell */
 static const char figs_of[26] = {
-    '-', '?', ':', '$', '3', '!', '&', '#', '8', 0, '(', ')', '.',
+    '-', '?', ':', 0, '3', 0, 0, 0, '8', 0, '(', ')', '.',
     ',', '9', '0', '1', '4', '\'', '5', '7', '=', '2', '/', '6', '+',
 };
 
-/* phasing: alpha in the DX slots, RQ in the RX slots (our reading of M.476) */
-#define DX_PHASE NTX_ALPHA
-#define RX_PHASE NTX_RQ
+/* phasing (M.476 2.2 and 3.2.1.2): phasing signal 2 (RQ) in the DX slots,
+ * phasing signal 1 (alpha) in the RX slots */
+#define DX_PHASE NTX_RQ
+#define RX_PHASE NTX_ALPHA
 enum { ST_IDLE, ST_HDR, ST_MSG };
 
 int navtex_symbol(uint8_t word)
@@ -56,7 +58,7 @@ bool navtex_init(struct navtex_rx *r, const struct navtex_cfg *c, navtex_cb cb, 
     if (!cb || c->fs < 4000.0f || c->centre_hz < 300.0f || c->centre_hz > 0.4f * c->fs || c->timeout_s <= 0.0f) return false;
     memset(r, 0, sizeof *r);
     float lo = c->centre_hz - 85.0f, hi = c->centre_hz + 85.0f;
-    if (!fsk_rx_init(&r->dm, c->fs, 100.0f, c->invert ? hi : lo, c->invert ? lo : hi)) return false;
+    if (!fsk_rx_init(&r->dm, c->fs, 100.0f, c->invert ? lo : hi, c->invert ? hi : lo)) return false;
     r->cb = cb; r->user = user;
     r->timeout = (uint32_t)(c->timeout_s * c->fs);
     r->phase = -1;
