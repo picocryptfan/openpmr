@@ -23,9 +23,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   "LPF300MHz" and "LPF400MHz". Each is a ladder of series inductors and shunt capacitors,
   so likely low-pass (guess: from the layout, not traced). Four small 8-pin QFNs beside
   the bank are likely its RF switches (guess). No label names 30 m (10.1 MHz) or the
-  Canadian 60 m channels (5.33-5.41 MHz, just above the 4.8-5.2 label). Which filter the
-  stock picks for which frequency (`docs/reports/rf-switch.md`) is not yet tied to these
-  labels. What it means for the TX bound: `docs/roadmap.md` item 20.
+  Canadian 60 m channels (5.33-5.41 MHz, just above the 4.8-5.2 label). The stock's 13-entry
+  filter table on expander 7 matches these 13 filters by count and range (one anchor; LPF80,
+  LPF300 and LPF400 not tied), and it picks the filter from the frequency alone, so TX uses
+  the same filter as RX (`docs/reports/tx-bound.md`). What it means for the TX bound: `docs/roadmap.md` item 20.
 - **Straps:** a silkscreen table beside the expander block lists "ALL_BAND_TX" (OFF / ON)
   and "HW_VERSION" twice (0 / 1), over three rows of resistor pads: R29 / R18, R46 / R39,
   R47 / R45 (left pad OFF or 0, right pad ON or 1, by position). On this unit all six
