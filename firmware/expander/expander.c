@@ -23,6 +23,21 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
 /* See expander.h: expander 2 bits 3 and 4 follow the band in receive. */
 const uint16_t expander_rx_band[EXPANDER_COUNT] = { [2] = 0x0018 };
 
+/* See expander.h: expander 5 bits 9 and 13 select broadcast FM audio, under a hold. */
+const uint16_t expander_fm_audio_bits[EXPANDER_COUNT] = { [5] = 0x2200 };
+
+expander_status_t expander_fm_audio(expander_t *ex, int on)
+{
+    if (!ex)
+        return EXP_BADARG;
+    if (!on)
+        for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+            if ((ex->output[n] ^ expander_startup[n].output) & expander_fm_audio_bits[n])
+                return EXP_REFUSED_TX;
+    ex->fm_audio = on ? 1u : 0u;
+    return EXP_OK;
+}
+
 static softi2c_status_t write_reg(const softi2c_bus_t *bus, uint8_t addr7,
                                   uint8_t reg, uint16_t v)
 {
@@ -37,6 +52,7 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
         return 0xFFu;
     ex->bus = bus;
     ex->started = 0;
+    ex->fm_audio = 0;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;
@@ -59,8 +75,12 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
     const expander_init_t *e = &expander_startup[n];
     uint16_t next = (uint16_t)((ex->output[n] & ~mask) | (value & mask));
     const uint16_t band = (uint16_t)(next & expander_rx_band[n]);
-    if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n])
+    const uint16_t fm = ex->fm_audio ? expander_fm_audio_bits[n] : 0u;
+    const uint16_t fm_off = (uint16_t)((next ^ e->output) & fm);
+    if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n] & ~fm)
         return EXP_REFUSED_TX;
+    if (fm_off & (fm_off - 1u))
+        return EXP_REFUSED_TX; /* two FM source bits at once: never seen */
     if (band & (band - 1u))
         return EXP_REFUSED_TX; /* two band selects high at once: never seen */
     if (write_reg(ex->bus, e->addr7, EXP_REG_OUTPUT, next) != SOFTI2C_OK)
