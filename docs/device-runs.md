@@ -123,4 +123,5 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 - The expanders' own input registers are inside the chips, not in memory; SWD sees only the stock firmware's RAM copies.
 - `openocd`'s `stm32h7x.cfg` writes `DBGMCU_CR` when it attaches (debug in low-power modes, watchdogs frozen while halted). That is a debug-unit write, not a halt, and it stays until the next power cycle.
 - The voltage window can't tell a probe-powered board from a battery-powered one; the wiring check does.
+- A read can fail part-way: on 30 Nov 2026 at 02:26-02:27 UTC `verify-store` twice ended with openocd exit 1 and no error line, then the probe couldn't reach the core for about 4 minutes with the radio on, then four read rows in a row passed at 02:40. Cause not known (a guess: the ST-Link or a wire). A failed read row is re-run. Before any write row, `verify-store` three times and `verify-app` once, all passing.
 - Tested only against the stand-in `openocd` in `tools/swd/test_run.py` (`python3 -I -m pytest -q tools/swd`); the output formats come from the 27 Nov 2026 probe log of `openocd` 0.12 with this ST-Link.
