@@ -197,7 +197,7 @@ struct oproto_msg {
  * one frame (flags bit 0 on the last); each line is s8 SNR, s16 dt in 10 ms, u16 Hz, u8 kind
  * (firmware/ft8 enum fx_kind), u8 n, text[n] */
 enum oproto_ft8_mode { OPROTO_FT8_OFF = 0, OPROTO_FT8_FT8 = 1, OPROTO_FT8_FT4 = 2 };
-enum oproto_ft8_clock { OPROTO_FT8_CLOCK_LOCAL = 0, OPROTO_FT8_CLOCK_RTC = 1, OPROTO_FT8_CLOCK_LINK = 2 };
+enum oproto_ft8_clock { OPROTO_FT8_CLOCK_LOCAL = 0, OPROTO_FT8_CLOCK_RTC = 1, OPROTO_FT8_CLOCK_LINK = 2, OPROTO_FT8_CLOCK_GPS = 3 };
 /* DECODE (0x94): NavTex, DSC and Feld Hell receive; the rest of the payload by kind */
 enum { OPROTO_DEC_NAVTEX = 1, OPROTO_DEC_DSC = 2, OPROTO_DEC_HELL = 3 };
 enum { OPROTO_DEC_TEXT = 0, OPROTO_DEC_MSG_START = 1, OPROTO_DEC_MSG_END = 2, OPROTO_DEC_DSC_CALL = 3, OPROTO_DEC_HELL_COLS = 4 };
