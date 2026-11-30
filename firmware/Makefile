@@ -74,7 +74,7 @@ TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
 
-.PHONY: test check clean hamlib ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
+.PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
 test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell
 	./build/test_cat
 	./build/test_txpolicy
@@ -231,6 +231,18 @@ build/test_hell: $(HELL) hell/font.inc test/test_hell.c | build
 	$(CC) $(CFLAGS) $(HELL) test/test_hell.c -o $@ -lm
 build/test_packet: $(PKT) test/test_packet.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+# NavTex characters and DSC calls right against SNR (a minute or two)
+decoders-table: build/test_navtex build/test_dsc
+	timeout 900 ./build/test_navtex --table
+	timeout 900 ./build/test_dsc --table
+# each decoder on the M7 at -Os (code), and one of each receiver's RAM (dc_ram)
+DCM = fsk/fsk.c navtex/navtex.c dsc/dsc.c hell/hell.c packet/afsk.c
+decoders-size: | build
+	printf '#include "navtex.h"\n#include "dsc.h"\n#include "hell.h"\nstruct navtex_rx dc_navtex; struct dsc_rx dc_dsc; struct hell_rx dc_hell; struct hell_tx dc_hell_tx;\n' > build/dc_ram.c
+	for f in $(DCM) build/dc_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
+	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Ifsk -Inavtex -Idsc -Ihell -Ipacket -c $$f -o build/dc_$$(basename $$f .c).arm.o || exit 1; done
+	arm-none-eabi-size -t $(addprefix build/dc_,$(addsuffix .arm.o,$(basename $(notdir $(DCM))))) build/dc_dc_ram.arm.o
+	arm-none-eabi-nm -S --size-sort build/dc_dc_ram.arm.o
 # the modem's decode table, 500 frames a cell (a few minutes)
 packet-table: build/test_packet
 	timeout 900 ./build/test_packet --table
