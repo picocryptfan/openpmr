@@ -140,7 +140,8 @@ def main():
     if log:
         with open(log, "a") as f:
             f.write(json.dumps(argv) + "\n")
-    cmds = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "-c"]
+    cmds = [argv[i + 1] for i in range(len(argv) - 1) if argv[i] == "-c"
+            and argv[i + 1] != "set DUAL_BANK 1"]
     mode = os.environ.get("STANDIN_MODE", "ok")
     mem = {}
     if os.environ.get("STANDIN_MEM"):

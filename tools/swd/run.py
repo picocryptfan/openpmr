@@ -239,7 +239,10 @@ RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need 
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ", IWDG_KICK)
-OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-f", "target/stm32h7x.cfg",
+# DUAL_BANK 1: without it openocd 0.12 declares only bank 1 and every write or verify past
+# 0x08100000 (sectors 8-13) does nothing ("no flash bank found", "wrote 0 bytes")
+BANK_CFG = "set DUAL_BANK 1"
+OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-c", BANK_CFG, "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
 GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,

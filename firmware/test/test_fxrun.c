@@ -212,7 +212,11 @@ static void t_hold(void)
     CHECK(!freed(&r, 1, 0, 1, 0), "panel key: silence while TX is still on");
     CHECK(freed(&r, 0, 0, 1, 0), "panel key: freed once TX is off");
     keyed_run(&r);                                       /* a PTT request over ours */
-    CHECK(tk(&r, HT + 1000, 1, 1, 0, 0) == FXR_UNKEY && !fx_run_keyed(&r) && freed(&r, 1, 1, 0, 0), "pending over ours");
+    CHECK(tk(&r, HT + 1000, 1, 1, 0, 0) == FXR_UNKEY && !fx_run_keyed(&r) && r.stop == FXR_S_OTHER, "pending over ours");
+    CHECK(!freed(&r, 1, 1, 0, 0), "PTT press: silence in the unkey pass, its request is dropped");
+    CHECK(tk(&r, HT + 1100, 1, 0, 0, 0) == FXR_NONE && !freed(&r, 1, 0, 0, 0), "PTT press: silence while TX is still on");
+    CHECK(tk(&r, HT + 1200, 0, 0, 0, 0) == FXR_NONE && freed(&r, 0, 0, 0, 0), "PTT press: freed once TX is off");
+    CHECK(tk(&r, HT + 1300, 1, 1, 0, 0) == FXR_NONE && freed(&r, 1, 1, 0, 0), "a later PTT request gets its audio");
 
     keyed_run(&r);                                       /* a trip or the TX timer ends TX: cleared, no re-key */
     CHECK(tk(&r, HT + 1000, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_ENDED && !fx_run_keyed(&r), "ended");

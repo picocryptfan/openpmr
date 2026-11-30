@@ -100,6 +100,10 @@ boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> 
   echo "bool order negative test ok: <stdbool.h> before uhsdr_types.h stops the build"
 }
 
+boolscan() {  # boolscan <configflags>: no PMR-171 file reads a UHSDR header after <stdbool.h> (gcc -H), and its negative case
+  "$PY" -I "$ROOT/tools/check-boolorder.py" "$SRC" "$OUT" -- "${common[@]}" CONFIGFLAGS="$1" firmware
+}
+
 eepromtail() {  # check 2 must find a writer whose name the linker keeps only as a longer name's tail
   local e="$OUT/eeprom-tail.elf" r="$OUT/eeprom-tail.txt"
   arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -g -O1 -nostdlib -Wl,--entry=X_SerialEEPROM_Detect \
@@ -146,7 +150,8 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
-                   eepromtail || rc=1; boolorder || rc=1 ;;
+                   eepromtail || rc=1; boolorder || rc=1
+                   boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
                    layoutneg || rc=1

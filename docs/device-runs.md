@@ -138,7 +138,7 @@ For the coordinator with the owner at the radio, after the owner's OK in the thr
 1. `verify-app` and `verify-store`: sectors 1-9 and 10-15 match the backup.
 2. `restore-store --write`, then `verify-store`: the store restore's first run on the radio, before anything of ours is written. It writes back the backup's own sectors 10-13, blank on this unit's stock.
 3. `flash-boot-test build/flash/rx-eab2844b.elf --write`: written, read back ok.
-4. `heartbeat`: stage `0x15` main loop running, counter moving, no fault record. Any other stage names the step it stopped in (`0x10` HAL start-up, `0x16` clocks, `0x17` peripherals, `0x11` bus and expanders, `0x12` panel, `0x13` `Board_InitFull`, `0x18` config and channel stores, `0x14` audio).
+4. `heartbeat`, polled every 2 s for up to 60 s: stage `0x15` main loop running, counter moving, no fault record. On 30 Nov 2026 the image sat in `0x14` audio for about 17 s and reached `0x15` 19 s after reset; a single read right after the write shows `0x11` and is not a failure. Any other stage names the step it stopped in (`0x10` HAL start-up, `0x16` clocks, `0x17` peripherals, `0x11` bus and expanders, `0x12` panel, `0x13` `Board_InitFull`, `0x18` config and channel stores, `0x14` audio).
 5. The owner's checks, one line each:
    - The main screen draws.
    - The knob tunes: clockwise up, one step a detent, no hop back.

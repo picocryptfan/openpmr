@@ -701,8 +701,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.ptt.on != 0;
     case OP_FT8_SEND:
         return m->u.ft8_send.action != OPROTO_FT8_STOP;
-    case OP_TEXT_SEND:   /* the clear with no text only cancels the send */
-        return !((m->u.text.flags & OPROTO_TS_CLEAR) != 0 && m->u.text.len == 0);
+    case OP_TEXT_SEND:   /* only the plain clear, no other flag, no text, a real target: it cancels the send */
+        return !(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 3);
     default:
         return false;
     }

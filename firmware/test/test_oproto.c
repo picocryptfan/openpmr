@@ -342,7 +342,20 @@ static void t_link(void)
     sent_frames();
     CHECK(S.n == 2 && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][2] == 41 && S.pay[1][0] == OPE_LISTEN_ONLY && S.pay[1][2] == 42,
           "TEXT_SEND with text, or without the clear, while listen-only: 4");
+    m.u.text.flags = OPROTO_TS_CLEAR | OPROTO_TS_NOW;
+    client(&l, &m, 43, 0);
+    m.u.text.flags = OPROTO_TS_CLEAR | 0x04u;
+    client(&l, &m, 44, 0);
+    sent_frames();
+    CHECK(S.n == 2 && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][2] == 43 && S.pay[1][0] == OPE_LISTEN_ONLY && S.pay[1][2] == 44,
+          "TEXT_SEND clear plus send-now, or an unknown flag bit, while listen-only: 4");
     CHECK(A.msgs == msgs + 2, "nothing else reached the app");
+    m.u.text.flags = OPROTO_TS_CLEAR;
+    CHECK(!oproto_needs_control(&m), "the plain clear needs no control");
+    m.u.text.source = 0; CHECK(oproto_needs_control(&m), "clear to target 0 needs control");
+    m.u.text.source = 4; CHECK(oproto_needs_control(&m), "clear to target 4 needs control");
+    m.u.text.source = 1; m.u.text.flags = OPROTO_TS_CLEAR | OPROTO_TS_NOW; CHECK(oproto_needs_control(&m), "clear plus send-now needs control");
+    m.u.text.flags = OPROTO_TS_CLEAR | 0x80u; CHECK(oproto_needs_control(&m), "clear plus an unknown bit needs control");
 
     /* control; PTT on at 1000; the keep-alive */
     oproto_link_set_access(&l, OPA_CONTROL, 1);

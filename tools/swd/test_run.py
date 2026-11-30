@@ -86,7 +86,8 @@ class Rig:
         for line in self.log.read_text().splitlines():
             argv = json.loads(line)
             out.append([argv[i + 1] for i in range(len(argv) - 1)
-                        if argv[i] == "-c" and not argv[i + 1].endswith("_port disabled")])
+                        if argv[i] == "-c" and not argv[i + 1].endswith("_port disabled")
+                        and argv[i + 1] != "set DUAL_BANK 1"])
         return out
 
     def records(self):
