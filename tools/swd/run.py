@@ -1801,10 +1801,11 @@ def run_core(rec, cmds, ctx):
 RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
 
 
-def write_before(rec):
+def write_before(row, rec):
     """The read session before the write: the heartbeat, fault record and DTCM words, saved in
-    the run's record, and RCC_RSR. Its failure only adds a line. Returns the lines, whether the
-    fault path's watchdog mark is set, and whether IWDG1RSTF is set (None: not read)."""
+    the run's record, and RCC_RSR. For a restore its failure only adds a line; flash-boot-test
+    then writes nothing (run_write). Returns the lines, whether the fault path's watchdog mark
+    is set, whether IWDG1RSTF is set (None: not read), and the session's error (None: ok)."""
     check_ops("write-reads", WRITE_READS)
     try:
         rc, out = openocd(WRITE_READS, 60, rec, "reads before the write")
@@ -1814,7 +1815,8 @@ def write_before(rec):
     reads = parse_reads(out)
     hb, dt = words_at(reads, HB_ADDR, HB_WORDS), words_at(reads, DTCM_REC, 4)
     rsr = words_at(reads, RCC_RSR, 1)
-    s = (["the read session before the write failed (%s); going on to the write" % err]
+    go = "nothing written" if row == "flash-boot-test" else "going on to the write"
+    s = (["the read session before the write failed (%s); %s" % (err, go)]
          if rc != 0 else [])
     if hb is None or dt is None:
         s.append("heartbeat and DTCM reads before the write missing in openocd output")
@@ -1828,11 +1830,11 @@ def write_before(rec):
     wdg = None if rsr is None else bool(rsr[0] & IWDG1RSTF)
     if rsr is None:
         s.append("RCC_RSR not read: whether the IWDG reset the radio since power-on is "
-                 "unknown; going on")
+                 "unknown; %s" % ("nothing written" if row == "flash-boot-test" else "going on"))
     elif not wdg:
         s.append("RCC_RSR 0x%08x: IWDG1RSTF clear" % rsr[0])
     rec.add(*s)
-    return s, mark, wdg
+    return s, mark, wdg, (err or "failed") if rc != 0 else None
 
 
 POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps running, "
@@ -1843,16 +1845,22 @@ def again(row):
     return "flash-boot-test ELF --write" if row == "flash-boot-test" else row + " --write"
 
 
+def restores(chunks):
+    """The restores for the sectors these parts reach, in the plan's order: the stores first."""
+    secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
+    return secs, ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
+                  + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+
+
 def next_after_failure(row, ctx, out):
-    """What a failed write session may have started. openocd prints "wrote N bytes" only after
-    a part is written, and nothing before its erase, so with none confirmed any of the row's
+    """What a failed write session may have started. openocd prints "wrote N bytes" (after
+    "auto erase enabled") only once a part is written; nothing in its output marks when the
+    erase begins, so with none confirmed any of the row's
     parts may be half-erased; after n, the parts up to the next one (openocd stops at the
     first failure). The restores in the plan's order: the stores first."""
     n = len(re.findall(r"^wrote [0-9]+ bytes from file", out, re.M))
     chunks = ctx["chunks"] if n == 0 else ctx["chunks"][:n + 1]
-    secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    todo = ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
-            + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
+    secs, todo = restores(chunks)
     what = ("no write confirmed; an erase of sectors %s may have begun" if n == 0
             else "an erase or write of sectors %s began")
     return ((what + ": the core may be left halted with a part-written image; run %s")
@@ -1861,8 +1869,14 @@ def next_after_failure(row, ctx, out):
 
 def run_write(row, cmds, ctx, rec):
     check_ops(row, cmds)
-    s, mark, wdg = write_before(rec)
+    s, mark, wdg, failed = write_before(row, rec)
     tail = [POWER_CYCLE] if mark else []
+    if row == "flash-boot-test" and (failed or wdg is None):
+        why = ("the read session before the write failed (%s)" % failed if failed
+               else "RCC_RSR not read, so a watchdog reset since power-on can't be ruled out")
+        rec.add("stopped before the write: nothing written")
+        return 3, s + ["%s: %s: nothing written; check the link with probe, then run %s again"
+                       % (row, why, again(row))]
     if wdg:
         rec.add("IWDG1RSTF set: nothing written")
         return 3, s + ["%s: RCC_RSR shows a watchdog reset (IWDG1RSTF) since power-on: nothing "
@@ -1885,9 +1899,8 @@ def run_write(row, cmds, ctx, rec):
                                                     ",".join(map(str, sectors(addr, len(data)))),
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
-            return 3, s + ["%s: readback differs; run %s --write"
-                           % (row, "restore-store" if row == "restore-store" else "restore-app")
-                           ] + tail
+            return 3, s + ["%s: readback differs; run %s"
+                           % (row, " then ".join(restores(ctx["chunks"])[1]))] + tail
     rec.add(*s[-len(ctx["chunks"]):])
     what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored"
             }.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")

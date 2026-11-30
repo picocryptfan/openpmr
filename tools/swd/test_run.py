@@ -436,6 +436,75 @@ def test_write_runs_after_a_failed_read_session(rig):
     assert sector(rig.flash.read_bytes(), 1) == sector(pattern(0), 1)
 
 
+def test_restore_store_runs_after_a_failed_read_session(rig):
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = "mdw 0x2001ff00"
+    p = rig.run("restore-store", "--write")
+    assert p.returncode == 0, p.stdout
+    assert ("the read session before the write failed (Error: stand-in failure at "
+            "mdw 0x2001ff00 4); going on to the write") in p.stdout, p.stdout
+    assert "restore-store: stock stores (sectors 10-13) restored and verified" in p.stdout
+    assert len(rig.calls()) == 3
+
+
+@pytest.mark.parametrize("fail,why", [
+    ("mdw 0x20000000", "the read session before the write failed (Error: stand-in failure at "
+     "mdw 0x20000000 11)"),
+    ("mdw 0x2001ff00", "the read session before the write failed (Error: stand-in failure at "
+     "mdw 0x2001ff00 4)"),
+    ("mdw 0x580244d0", "the read session before the write failed (Error: stand-in failure at "
+     "mdw 0x580244d0)")])
+def test_flash_boot_test_stops_after_a_failed_read_session(rig, fail, why):
+    """No image over a link that just failed, with IWDG1RSTF unknown: one line, exit 3."""
+    record_hash(rig)
+    rig.env["STANDIN_FAIL_AT"] = fail
+    before = rig.flash.read_bytes()
+    p = rig.run(*write_args(rig, "flash-boot-test"))
+    assert p.returncode == 3, p.stdout
+    last = [l for l in p.stdout.splitlines() if l.startswith("flash-boot-test: ")]
+    assert last == ["flash-boot-test: %s: nothing written; check the link with probe, then run "
+                    "flash-boot-test ELF --write again" % why], p.stdout
+    assert "going on" not in p.stdout, p.stdout
+    assert len(rig.calls()) == 2 and rig.flash.read_bytes() == before
+
+
+def test_flash_boot_test_stops_when_only_rsr_is_missing():
+    """The session passed but RCC_RSR isn't in its output: still nothing written."""
+    run = load_run()
+    sent = []
+    run.check_ops = lambda *a: None
+    run.openocd = lambda cmds, t, rec, what: (sent.append(cmds), (0, ""))[1]
+    run.parse_reads = lambda out: {}
+    run.words_at = lambda reads, addr, n: None if addr == run.RCC_RSR else [0] * n
+    rc, lines = run.run_write("flash-boot-test", ["init", "shutdown"], {"chunks": []}, Rec())
+    assert rc == 3 and len(sent) == 1, lines
+    assert lines[-1] == ("flash-boot-test: RCC_RSR not read, so a watchdog reset since power-on "
+                         "can't be ruled out: nothing written; check the link with probe, then "
+                         "run flash-boot-test ELF --write again"), lines
+    assert "unknown; nothing written" in lines[-2], lines
+
+
+class Rec:
+    def add(self, *lines):
+        pass
+
+
+@pytest.mark.parametrize("chunks,todo", [
+    ([(0x08020000, b"\1" * 0xa0000)], "run restore-app --write"),                 # sectors 1-5
+    ([(0x08140000, b"\1" * 100)], "run restore-store --write"),                   # sector 10
+    ([(0x08020000, b"\1" * 100), (0x08140000, b"\1" * 100)],
+     "run restore-store --write then restore-app --write")])                     # 1 and 10
+def test_readback_differs_names_the_restore_by_sectors(chunks, todo):
+    run = load_run()
+    run.write_before = lambda row, rec: ([], False, False, None)
+    run.check_ops = lambda *a: None
+    run.openocd = lambda cmds, t, rec, what: (0, "")
+    run.read_file = lambda path: b"\0"
+    ctx = {"chunks": [(a, d, "", "") for a, d in chunks]}
+    rc, lines = run.run_write("flash-boot-test", [], ctx, Rec())
+    assert rc == 3 and lines[-1] == "flash-boot-test: readback differs; " + todo, lines
+
+
 @pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
 def test_write_rows_stop_after_a_watchdog_reset(rig, row):
     record_hash(rig)
