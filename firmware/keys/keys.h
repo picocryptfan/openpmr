@@ -79,12 +79,23 @@ typedef struct {
     uint32_t stable, last_raw, held_ms;
     uint16_t same_ms;
     uint8_t active, long_sent;
+    uint32_t panel;        /* keys_step_src: keys whose latest press had the panel's own key down */
+    uint8_t link_out;      /* keys_step_src: the link's keys left out since the take-back key */
 } keys_state_t;
 
 void keys_init(keys_state_t *s);
 /* Feed one scan taken dt_ms after the last. One key is followed at a time: the
  * lowest code pressed. Long fires once while held; short on a release before it. */
 keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms);
+/* keys_step with the panel's keys and the link's apart. While the panel holds a key in
+ * take_back, and after it until the link has let go of all its keys, the link's keys are left
+ * out, so a held or re-sent link key can't hide the operator's take-back. Each key's latest
+ * press is marked the panel's when the panel's key was down at any time in it; the mark lasts
+ * past the release until that key's next press begins, so a press reported on its release
+ * still knows where it came from. */
+keys_event_t keys_step_src(keys_state_t *s, const keys_timing_t *t, uint32_t panel, uint32_t link,
+                           uint32_t take_back, uint16_t dt_ms);
+int keys_from_panel(const keys_state_t *s, uint8_t code);
 
 /* The tuning encoder, full-state. A detent is one whole cycle of four states from
  * rest, A=1 B=1: clockwise A falls first (11, 01, 00, 10, 11, as AB), counter-clockwise

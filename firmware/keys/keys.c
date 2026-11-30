@@ -38,6 +38,8 @@ void keys_init(keys_state_t *s)
     s->same_ms = 0;
     s->active = KEYS_NONE;
     s->long_sent = 0;
+    s->panel = 0;
+    s->link_out = 0;
 }
 
 keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms)
@@ -77,6 +79,24 @@ keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, ui
         s->active = KEYS_NONE;
     }
     return ev;
+}
+
+keys_event_t keys_step_src(keys_state_t *s, const keys_timing_t *t, uint32_t panel, uint32_t link,
+                           uint32_t take_back, uint16_t dt_ms)
+{
+    if (panel & take_back)
+        s->link_out = 1;            /* the operator's take-back key: the link's keys stay out */
+    else if (!link)
+        s->link_out = 0;            /* until the link lets go of all of them */
+    const uint32_t was = s->stable;
+    const keys_event_t ev = keys_step(s, t, s->link_out ? panel : panel | link, dt_ms);
+    s->panel = (s->panel & ~(s->stable & ~was)) | (s->stable & panel);
+    return ev;
+}
+
+int keys_from_panel(const keys_state_t *s, uint8_t code)
+{
+    return code < 32u && ((s->panel >> code) & 1u);
 }
 
 /* The position of each AB state in the clockwise cycle, rest (11) at 0. */

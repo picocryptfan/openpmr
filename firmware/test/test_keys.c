@@ -343,8 +343,60 @@ static void test_mic(void)
     CHECK(e.kind == KEYS_EV_LONG && e.code == KEY_DIGIT0 + 9);
 }
 
+static keys_event_t src_run(keys_state_t *s, uint32_t panel, uint32_t link, unsigned ms, uint32_t *seen)
+{
+    keys_event_t got = { KEYS_EV_NONE, KEYS_NONE };
+    for (unsigned t = 0; t < ms; t += 10) {
+        const keys_event_t e = keys_step_src(s, &keys_default_timing, panel, link, 1ul << KEY_LEFT, 10);
+        if (e.kind != KEYS_EV_NONE)
+            got = e;
+        if (seen)
+            *seen |= s->stable;
+    }
+    return got;
+}
+
+static void test_source(void)
+{
+    const uint32_t L = 1ul << KEY_LEFT, M = 1ul << KEY_MODE;
+    keys_state_t s;
+    keys_event_t e;
+    uint32_t seen = 0;
+    /* the link's short LEFT: reported on release, still the link's */
+    keys_init(&s);
+    src_run(&s, 0, L, 120, NULL);
+    e = src_run(&s, 0, 0, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && !keys_from_panel(&s, KEY_LEFT));
+    /* the panel's short LEFT */
+    keys_init(&s);
+    src_run(&s, L, 0, 100, NULL);
+    e = src_run(&s, 0, 0, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && keys_from_panel(&s, KEY_LEFT));
+    /* the link holds MODE and keeps re-sending it; the operator presses LEFT */
+    keys_init(&s);
+    src_run(&s, 0, M, 2000, NULL);
+    CHECK(s.stable == M && !keys_from_panel(&s, KEY_MODE));
+    src_run(&s, L, M, 40, NULL);
+    src_run(&s, L, M, 100, &seen);
+    CHECK(seen == L);                         /* the link's MODE is out while LEFT is down */
+    e = src_run(&s, 0, M, 100, &seen);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && keys_from_panel(&s, KEY_LEFT));
+    CHECK(s.stable == 0);                     /* and stays out until the link lets go */
+    src_run(&s, 0, 0, 30, NULL);
+    src_run(&s, 0, M, 100, NULL);
+    CHECK(s.stable == M && !keys_from_panel(&s, KEY_MODE));
+    /* the link holds LEFT itself; the operator's LEFT still ends in a press of the panel's */
+    keys_init(&s);
+    src_run(&s, 0, L, 500, NULL);
+    CHECK(!keys_from_panel(&s, KEY_LEFT));
+    src_run(&s, L, L, 100, NULL);
+    e = src_run(&s, 0, L, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && keys_from_panel(&s, KEY_LEFT));
+}
+
 int main(void)
 {
+    test_source();
     test_map();
     test_scan();
     test_press();
