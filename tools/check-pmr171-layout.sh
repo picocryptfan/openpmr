@@ -68,6 +68,28 @@ if [ $noflash -eq 1 ]; then
   fi
   exit $fail
 fi
+# 4. only Flash_Erase and Flash_Program erase or program: every HAL erase and program takes
+# the HAL's state pFlash, so a function holding its address (a literal or movw/movt) runs one,
+# called or inlined by LTO; and only they branch to the HAL's erase and program. The HAL's
+# own functions (HAL_FLASH*, FLASH_*) are allowed. Misses a call through a pointer.
+pf=$($NM -S "$elf" | awk '$4 ~ /^pFlash(\.|$)/ { print $1, $2; exit }')
+if [ -z "$pf" ]; then
+  bad "no pFlash (the HAL's flash state): can't see who erases and programs"
+else
+  read -r pa ps <<<"$pf"
+  rogue=$($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$((0x$pa)) -v hi=$((0x$pa + 0x$ps)) '
+    function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
+      for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
+      return n }
+    function done() { if (f != "" && (hit || (mt == int(lo / 65536) && ml >= lo % 65536 && ml < lo % 65536 + hi - lo))) use[f] = 1 }
+    /^[0-9a-f]+ <.*>:$/ { done(); f = substr($2, 2, length($2) - 3); hit = 0; mt = -1; ml = -1; next }
+    /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) hit = 1 }
+    /\tmovt\t/ && /@ 0x/ { mt = h($NF) }
+    /\tmovw\t/ && /@ 0x/ { v = h($NF); if (v >= lo % 65536 && v < lo % 65536 + hi - lo) ml = v }
+    /\tb[a-z.]*\t[0-9a-f]+ <(HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)[.>]/ { use[f] = 1 }
+    END { done(); for (g in use) if (g !~ /^(Flash_Erase|Flash_Program)(\.|$)/ && g !~ /^(HAL_FLASH|FLASH_)/) print g }' | sort | tr '\n' ' ')
+  [ -z "$rogue" ] || bad "HAL flash erase or program outside Flash_Erase and Flash_Program: ${rogue% }"
+fi
 lay=$($NM -S "$elf" | awk '$4 == "pmr171_flash_layout" { print $1, $2 }')
 if [ -z "$lay" ]; then
   bad "no pmr171_flash_layout table (built without -DPMR171_BOARD?)"

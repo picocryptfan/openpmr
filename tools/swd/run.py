@@ -65,13 +65,17 @@ IWDG1_KR, AIRCR, SYSRESET = 0x58004800, 0xE000ED0C, 0x05FA0004
 CCR, CFSR, BFAR = 0xE000ED14, 0xE000ED28, 0xE000ED38
 TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 
-HB_ADDR, HB_WORDS = 0x20000000, 10
+HB_ADDR, HB_WORDS = 0x20000000, 11
+DHCSR, DWT_PCSR = 0xE000EDF0, 0xE000101C   # read only, never halting: the core's state, a PC sample
+HB_CORE = (["mdw 0x%08x" % DHCSR] + ["mdw 0x%08x" % DWT_PCSR] * 3)
+EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault"}
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           5: "panel started", 6: "looping",
           # the full image (drivers/pmr171/pmr171_fault.h): the step under way
-          0x10: "clocks and HAL start-up", 0x11: "bus and expanders", 0x12: "panel",
-          0x13: "PLL and receive", 0x14: "audio", 0x15: "main loop running"}
+          0x10: "HAL start-up", 0x16: "clocks", 0x17: "peripherals",
+          0x11: "bus and expanders", 0x12: "panel", 0x13: "PLL and receive",
+          0x18: "config and channel stores", 0x14: "audio", 0x15: "main loop running"}
 HB_LOOPING = (6, 0x15)  # the boot test's last stage, the full image's
 
 GPIO_BASE, PORTS = 0x58020000, "ABCDEFGHIJK"
@@ -720,7 +724,7 @@ def prepare(args, tmp, dry_run):
                 + rd + ["sleep 100"] + rd + ["shutdown"]), ctx
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
-        return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
+        return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -946,6 +950,22 @@ def stage_text(st):
     return "stage unknown 0x%08x" % st
 
 
+def exc_text(n):
+    n &= 0x1FF
+    return "%d %s" % (n, EXCEPTIONS.get(n) or ("IRQ %d" % (n - 16) if n >= 16 else "unknown"))
+
+
+def core_text(reads):
+    d = words_at(reads, DHCSR, 1)
+    if d is None:
+        return "core: DHCSR not read"
+    st = [n for bit, n in ((17, "halted"), (18, "sleeping"), (19, "locked up")) if d[0] >> bit & 1]
+    pcs = [words_at(reads, DWT_PCSR, 1, i) for i in range(3)]
+    pc = ["0x%08x" % p[0] for p in pcs if p is not None and p[0] not in (0, 0xFFFFFFFF)]
+    return "core: DHCSR 0x%08x (%s), PC samples %s" % (
+        d[0], ", ".join(st) or "running", " ".join(pc) or "none (DWT off, halted or locked up)")
+
+
 def decode_heartbeat(reads, rec):
     a = words_at(reads, HB_ADDR, HB_WORDS, 0)
     b = words_at(reads, HB_ADDR, HB_WORDS, 1)
@@ -963,9 +983,11 @@ def decode_heartbeat(reads, rec):
     fault = b[4] == HB_FAULT
     if fault:
         s.append("fault: PC 0x%08x LR 0x%08x CFSR 0x%08x HFSR 0x%08x BFAR 0x%08x"
-                 % tuple(b[5:10]))
+                 % tuple(b[5:10]) + ", exception %s" % exc_text(b[10]))
     else:
         s.append("fault record: none (0x%08x)" % b[4])
+    if not moving:
+        s.append(core_text(reads))
     ok = b[1] in HB_LOOPING and moving and not fault
     s.append("verdict: %s" % ("running" if ok else "not running as expected"))
     return (0 if ok else 3), s

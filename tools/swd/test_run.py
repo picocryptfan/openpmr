@@ -132,7 +132,8 @@ def test_dry_run_read_rows(rig):
                          "dump_image {<tmp>/eeprom-cache-1.bin} 0x2405d994 0x49a",
                          "dump_image {<tmp>/eeprom-cache-2.bin} 0x2405d994 0x49a",
                          "mdb 0x2405d5ee 1", "shutdown"],
-        "heartbeat": ["init", "mdw 0x20000000 10", "sleep 1000", "mdw 0x20000000 10",
+        "heartbeat": ["init", "mdw 0x20000000 11", "sleep 1000", "mdw 0x20000000 11",
+                      "mdw 0xe000edf0", "mdw 0xe000101c", "mdw 0xe000101c", "mdw 0xe000101c",
                       "shutdown"],
         "verify-app": ["init", "dump_image {<tmp>/app-readback.bin} 0x08020000 0x120000",
                        "shutdown"],
@@ -1016,7 +1017,7 @@ def make_sym_elf(path, syms):
 
 
 CORE_READS = ["mdw 0xe000e010 3", "mdw 0xe000ed04", "mdw 0xe000ed08", "mdw 0x40003800 6",
-              "mdw 0x58024400", "mdw 0x580244e8", "mdw 0x58024450", "mdw 0x20000000 10",
+              "mdw 0x58024400", "mdw 0x580244e8", "mdw 0x58024450", "mdw 0x20000000 11",
               "halt", "reg pc", "reg lr", "reg xPSR", "reg primask", "resume", "shutdown"]
 
 
@@ -1253,8 +1254,9 @@ def test_heartbeat_full_image_stages(rig):
     p = rig.run("heartbeat")
     assert p.returncode == 0, p.stdout
     assert "magic ok, stage 0x15 main loop running" in p.stdout and "verdict: running" in p.stdout
-    for st, name in ((0x10, "clocks and HAL start-up"), (0x11, "bus and expanders"), (0x12, "panel"),
-                     (0x13, "PLL and receive"), (0x14, "audio")):
+    for st, name in ((0x10, "HAL start-up"), (0x16, "clocks"), (0x17, "peripherals"),
+                     (0x11, "bus and expanders"), (0x12, "panel"), (0x13, "PLL and receive"),
+                     (0x18, "config and channel stores"), (0x14, "audio")):
         hb(rig, **{"0x20000004": st, "0x20000008": 7})
         p = rig.run("heartbeat")
         assert p.returncode == 3 and "stage 0x%02x %s" % (st, name) in p.stdout, p.stdout
@@ -1264,6 +1266,21 @@ def test_heartbeat_full_image_stages(rig):
     p = rig.run("heartbeat")
     assert p.returncode == 3 and "fault: PC 0x0803a1b2 LR 0x0802f00d CFSR 0x00008200" in p.stdout, p.stdout
 
+
+
+def test_heartbeat_stopped_reads_core(rig):
+    hb(rig, **{"0x20000004": 0x18, "0x20000008": 7, "0xe000edf0": 0x00080003, "0xe000101c": 0x0802B0C4})
+    p = rig.run("heartbeat")
+    assert p.returncode == 3 and "stage 0x18 config and channel stores" in p.stdout, p.stdout
+    assert "core: DHCSR 0x00080003 (locked up), PC samples 0x0802b0c4 0x0802b0c4 0x0802b0c4" in p.stdout, p.stdout
+    hb(rig, **{"0xe000edf0": 0x01030003, "0xe000101c": 0xFFFFFFFF})
+    hb(rig, **{"0x20000008": 7})
+    assert "core: DHCSR 0x01030003 (halted), PC samples none" in rig.run("heartbeat").stdout
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000028": 2})
+    p = rig.run("heartbeat")
+    assert "exception 2 NMI" in p.stdout and "core:" not in p.stdout, p.stdout   # moving: no core line
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000028": 16 + 7})
+    assert "exception 23 IRQ 7" in rig.run("heartbeat").stdout
 
 def test_restore_store_and_full_image_rows(rig):
     (rig.runs).mkdir()

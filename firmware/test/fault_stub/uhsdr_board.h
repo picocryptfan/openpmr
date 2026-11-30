@@ -1,14 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host stub of what the fork's drivers/pmr171/pmr171_fault.c uses, for
- * test/test_fault.c: the IWDG key register, the SCB's CFSR and CCR, and the
+ * test/test_fault.c: the IWDG's key, prescaler, reload and status, RCC_CSR, the SCB's CFSR and CCR, and the
  * fault-mask and reset calls, each logged as an event. */
 #ifndef FAULT_STUB_BOARD_H
 #define FAULT_STUB_BOARD_H
 #include <stdint.h>
 #include <stdbool.h>
-typedef struct { volatile uint32_t KR; } stub_iwdg_t;
+typedef struct { volatile uint32_t KR, PR, RLR, SR; } stub_iwdg_t;
 extern stub_iwdg_t stub_iwdg;
 #define IWDG1 (&stub_iwdg)
+typedef struct { volatile uint32_t CSR; } stub_rcc_t;
+extern stub_rcc_t stub_rcc;
+#define RCC (&stub_rcc)
+#define RCC_CSR_LSIRDY 0x00000002u
 #define SCB_CFSR_BUSFAULTSR_Msk 0x0000FF00u
 #define SCB_CCR_BFHFNMIGN_Msk   0x00000100u
 typedef struct { volatile uint32_t CFSR, CCR; } stub_scb_t;

@@ -75,6 +75,17 @@ guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171
     "$OUT/pmr171_flash_guard_test"
 }
 
+layoutneg() {  # check 4 of the layout check must name a direct HAL erase call and an inlined one
+  local e="$OUT/layout-neg.elf" r="$OUT/layout-neg.txt"
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -nostdlib -Wl,--entry=Flash_Erase \
+    "$ROOT/tools/layout-negtest/rogue_erase.c" -o "$e" || { echo "layout check negative test FAIL: no test ELF"; return 1; }
+  "$ROOT/tools/check-pmr171-layout.sh" "$e" > "$r"
+  if ! grep -q 'outside Flash_Erase and Flash_Program: Rogue_Direct Rogue_Inline$' "$r"; then
+    echo "layout check negative test FAIL: check 4 misses a direct or inlined HAL erase"; return 1
+  fi
+  echo "layout check negative test ok: names Rogue_Direct (a call) and Rogue_Inline (inlined)"
+}
+
 eepromtail() {  # check 2 must find a writer whose name the linker keeps only as a longer name's tail
   local e="$OUT/eeprom-tail.elf" r="$OUT/eeprom-tail.txt"
   arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -g -O1 -nostdlib -Wl,--entry=X_SerialEEPROM_Detect \
@@ -124,6 +135,7 @@ case $what in
                    eepromtail || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
+                   layoutneg || rc=1
                    if [ "$rc" -eq 0 ]; then
                      if "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171-negtest.elf" > "$OUT/pins-negtest.txt"; then
                        echo "pins check FAIL: it passes the image with the touch start-up"; rc=1
