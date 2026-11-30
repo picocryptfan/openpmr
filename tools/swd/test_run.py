@@ -796,3 +796,70 @@ def test_reset_rows_dry_run(rig):
     p = rig.run("dtcm-reset", "--dry-run")
     assert p.returncode == 0 and "bp V 2 hw" in dry(p, "pass 2 (if pass 1 differs; V the app's reset vector, less 1): ")
     assert rig.calls() == []
+
+
+# save-store: a local copy of sector 14 before the first flash
+
+S14 = 14 * SEC
+
+
+def stores(rig):
+    return sorted((rig.tmp / "stores").glob("store-*"))
+
+
+def test_save_store(rig):
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("save-store", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0, p.stdout
+    d = stores(rig)
+    assert len(d) == 1
+    want = pattern(0)[S14:S14 + SEC]
+    assert (d[0] / "sector14.bin").read_bytes() == want
+    import hashlib
+    h = hashlib.sha256(want).hexdigest()
+    assert (d[0] / "sector14.bin.sha256").read_text().split()[0] == h
+    assert h[:16] in p.stdout and h not in p.stdout and str(d[0] / "sector14.bin") in p.stdout
+    assert h not in (rig.runs / rig.records()[-1]).read_text()
+    cmds = rig.calls()[1]
+    assert [c.split(" {")[0] for c in cmds] == ["init", "dump_image", "dump_image", "shutdown"]
+    assert all(c.endswith("} 0x081c0000 0x20000") for c in cmds[1:3])
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_save_store_refusals(rig, monkeypatch):
+    rig.flash.write_bytes(pattern(0))
+    sd = str(rig.tmp / "stores")
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 2 and "readout protection level 1" in p.stdout
+    assert stores(rig) == []
+    rig.mem["words"][OPTSR] = 0x0BC6AAF0
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 1 and stores(rig) == []
+
+
+def test_verify_store_matches_saved_copy(rig):
+    rig.flash.write_bytes(pattern(0))
+    sd = str(rig.tmp / "stores")
+    dev = bytearray(pattern(0))
+    dev[S14 + 7] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 3 and "sector 14: differs" in p.stdout     # no copy yet
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 0
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 0, p.stdout
+    assert "sector 14: differs from the backup, matches the saved copy store-" in p.stdout
+    assert "sectors 10-15 match the backup" in p.stdout
+    dev[S14 + 9] ^= 1                      # the store changes again
+    rig.flash.write_bytes(bytes(dev))
+    assert rig.run("verify-store", "--store-dir", sd).returncode == 3
+    dev = bytearray(pattern(0))            # another sector differing still fails
+    dev[S14 + 7] ^= 1
+    dev[12 * SEC] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 3 and "sectors 12 differ" in p.stdout

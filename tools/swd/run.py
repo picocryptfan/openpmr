@@ -121,10 +121,10 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
                         r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
-             "tune", "keys", "encoder", "audio", "verify-store")
+             "tune", "keys", "encoder", "audio", "verify-store", "save-store")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
-FLASH_ROWS = ("verify-app", "verify-store") + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")     # need --reset and level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -136,6 +136,8 @@ GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
               "mdw 0x%08x" % OPTSR_CUR, "shutdown"]
 SUMMARY_MAX = 20
 DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
+DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
+S14_LO = 0x08000000 + 14 * 0x20000
 DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
 
 
@@ -541,6 +543,14 @@ def prepare(args, tmp, dry_run):
     if row == "fault-ignore":
         return list(FAULT_CMDS), ctx
 
+    if row == "save-store":
+        ctx["stamp"] = utc("%Y%m%dT%H%M%SZ")
+        ctx["folder"] = os.path.join(args.store_dir, "store-" + ctx["stamp"])
+        if os.path.exists(ctx["folder"]):
+            raise Refused("%s exists: not overwriting it" % ctx["folder"])
+        ctx["dumps"] = [os.path.join(tmp, "s14-%d.bin" % i) for i in (1, 2)]
+        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), S14_LO, SECTOR)
+                            for d in ctx["dumps"]] + ["shutdown"]), ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
@@ -549,6 +559,7 @@ def prepare(args, tmp, dry_run):
                                                        APP_HI - APP_LO), "shutdown"], ctx
     if row == "verify-store":
         ctx["dump"] = os.path.join(tmp, "store-readback.bin")
+        ctx["store_dir"] = args.store_dir
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), STORE_LO,
                                                        STORE_HI - STORE_LO), "shutdown"], ctx
     if row == "restore-app":
@@ -830,6 +841,40 @@ def decode_verify(ctx, rec):
     return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
 
 
+def newest_copy(store_dir):
+    """The newest store-*/sector14.bin (stamps sort as time): (name, bytes) or None."""
+    found = sorted(glob.glob(os.path.join(store_dir, "store-*", "sector14.bin")))
+    if not found:
+        return None
+    data = read_file(found[-1])
+    if data is None or len(data) != SECTOR:
+        return None
+    return os.path.basename(os.path.dirname(found[-1])), data
+
+
+def decode_save(ctx, rec):
+    a, b = read_file(ctx["dumps"][0]), read_file(ctx["dumps"][1])
+    if a is None or b is None or len(a) != SECTOR or len(b) != SECTOR:
+        raise RunError("readback of sector 14 missing or short")
+    ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
+    rec.add("sector 14 read 1 sha256 %s, read 2 %s" % (ha[:16], hb[:16]))
+    if a != b:
+        return 3, ["save-store: the two reads of sector 14 differ (%s, %s): nothing saved"
+                   % (ha[:16], hb[:16])]
+    try:
+        os.makedirs(ctx["folder"])
+        p = os.path.join(ctx["folder"], "sector14.bin")
+        with open(p, "wb") as f:
+            f.write(a)
+        with open(p + ".sha256", "w") as f:
+            f.write("%s  sector14.bin\n" % ha)
+    except OSError as e:
+        raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
+    rec.add("saved %s sha256 %s" % (p, ha[:16]))
+    return 0, ["save-store: sector 14 read twice, identical; sha256 %s" % ha[:16],
+               "saved: %s" % p]
+
+
 def decode_store(ctx, rec):
     """Sectors 10-15 against the backup: per sector match or differs; hashes in the record."""
     got = read_file(ctx["dump"])
@@ -843,6 +888,12 @@ def decode_store(ctx, rec):
         w = hashlib.sha256(want[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
         rec.add("sector %d: device %s backup %s %s" % (n, g, w, "ok" if g == w else "DIFFERS"))
         s.append("sector %d: %s" % (n, "match" if g == w else "differs"))
+        if g != w and n == 14:
+            cp = newest_copy(ctx["store_dir"])
+            if cp and cp[1] == got[i * SECTOR:(i + 1) * SECTOR]:
+                s[-1] = "sector 14: differs from the backup, matches the saved copy %s" % cp[0]
+                rec.add("sector 14 matches saved copy %s" % cp[0])
+                continue
         if g != w:
             bad.append(str(n))
     if bad:
@@ -985,10 +1036,13 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true",
                     help="print the openocd commands and send nothing")
     ap.add_argument("--backup", help="the stock flash backup (default %s)" % DEFAULT_BACKUP)
+    ap.add_argument("--store-dir", default=os.path.expanduser(DEFAULT_STORES),
+                    help="where save-store makes store-<UTC stamp>/ (default %s)" % DEFAULT_STORES)
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
     args.runs_dir = os.path.expanduser(args.runs_dir)
+    args.store_dir = os.path.expanduser(args.store_dir)
     name = args.row + ("-" + args.label if args.label else "")
     rec = Record(args.runs_dir, name)
     rec.add("row %s, args %r, started %s" % (args.row, sys.argv[1:] if argv is None else argv,
@@ -1049,6 +1103,8 @@ def main(argv=None):
                     dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
                            "audio": decode_audio}[args.row]
                     code, s = dec(parse_reads(out), rec, args.label)
+                elif args.row == "save-store":
+                    code, s = decode_save(ctx, rec)
                 elif args.row == "verify-store":
                     code, s = decode_store(ctx, rec)
                 else:
