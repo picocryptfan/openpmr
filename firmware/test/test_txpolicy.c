@@ -42,7 +42,10 @@ static void t_hw_bound(void)
     txp_settings_default(&s);
     const uint32_t out[] = { 0u, 1000000u, 1799999u, 54000001u, 70200000u, 100000000u,
                              143999999u, 148000001u, 223000000u, 400000001u, 410000000u,
-                             450000001u, 1296000000u, UINT32_MAX };
+                             450000001u, 1296000000u, UINT32_MAX,
+                             /* gaps between the tx-bound rows */
+                             2300000u, 5250000u, 5800000u, 8000000u, 15600000u,
+                             30000000u, 31000000u, 40000000u, 320000000u };
     for (size_t i = 0; i < sizeof out / sizeof out[0]; i++)
         for (int m = 0; m < TXP_MODE_COUNT; m++)
             CHECK(txp_check(&s, out[i], (txp_mode_t)m) == TXP_REFUSED_HW_BOUND);
@@ -57,8 +60,43 @@ static void t_hw_bound(void)
     CHECK(txp_check(&s, 144008000u, TXP_MODE_FM) == TXP_OK);
     CHECK(txp_check(&s, 449995000u, TXP_MODE_AM) == TXP_OK);
     CHECK(txp_check(&s, 449995001u, TXP_MODE_AM) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check(&s, 300000200u, TXP_MODE_CW) == TXP_OK);
+    CHECK(txp_check(&s, 300000200u, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND);  /* row now 330 */
     CHECK(txp_check(&s, 300000199u, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND);
+    /* Each edge tx-bound added: inside, on, outside; USB (0, +3 kHz) at an
+     * upper edge, LSB (-3 kHz, 0) at a lower one. */
+    const struct { uint32_t hz; bool upper; } edge[] = {
+        { 2000000u, true },   { 2700000u, false },  { 5200000u, true },
+        { 5330500u, false },  { 5406500u, true },   { 6000000u, false },
+        { 7300000u, true },   { 9000000u, false },  { 15300000u, true },
+        { 16000000u, false }, { 29999999u, true },  { 45000000u, false },
+        { 330000000u, false },
+    };
+    for (size_t i = 0; i < sizeof edge / sizeof edge[0]; i++) {
+        uint32_t e = edge[i].hz;
+        int before = fails;
+        if (edge[i].upper) {
+            CHECK(txp_check(&s, e - 4000u, TXP_MODE_USB) == TXP_OK);
+            CHECK(txp_check(&s, e - 3000u, TXP_MODE_USB) == TXP_OK);
+            CHECK(txp_check(&s, e - 2999u, TXP_MODE_USB) == TXP_REFUSED_HW_BOUND);
+        } else {
+            CHECK(txp_check(&s, e + 4000u, TXP_MODE_LSB) == TXP_OK);
+            CHECK(txp_check(&s, e + 3000u, TXP_MODE_LSB) == TXP_OK);
+            CHECK(txp_check(&s, e + 2999u, TXP_MODE_LSB) == TXP_REFUSED_HW_BOUND);
+        }
+        if (fails != before) printf("  at edge %u Hz\n", (unsigned)e);
+    }
+    /* Every Canadian amateur band but 1.25 m sits inside one row; 1.25 m
+     * (entry 219-230 MHz, no label tied) is outside. */
+    const uint32_t ca[][2] = {
+        { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u },
+        { 7000000u, 7300000u }, { 10100000u, 10150000u }, { 14000000u, 14350000u },
+        { 18068000u, 18168000u }, { 21000000u, 21450000u }, { 24890000u, 24990000u },
+        { 28000000u, 29700000u }, { 50000000u, 54000000u }, { 144000000u, 148000000u },
+        { 430000000u, 450000000u },
+    };
+    for (size_t i = 0; i < sizeof ca / sizeof ca[0]; i++)
+        CHECK(txp_span_in(txp_hw_bound, txp_hw_bound_count, ca[i][0], ca[i][1]));
+    CHECK(!txp_span_in(txp_hw_bound, txp_hw_bound_count, 220000000u, 225000000u));
     /* A span may not straddle two rows (400-420 MHz is outside). */
     CHECK(txp_check(&s, 399999000u, TXP_MODE_USB) == TXP_REFUSED_HW_BOUND);
     /* The bound wins over every setting. */
@@ -169,7 +207,7 @@ static void t_bad_mode(void)
 
 static void t_tables(void)
 {
-    CHECK(txp_hw_bound_count == 4);
+    CHECK(txp_hw_bound_count == 10);
     for (size_t i = 0; i < txp_hw_bound_count; i++) {
         CHECK(txp_hw_bound[i].lo_hz < txp_hw_bound[i].hi_hz);
         CHECK(txp_hw_bound[i].hi_hz <= 450000000u);                 /* bandpass table ends at 700 */
@@ -196,10 +234,40 @@ static void t_tables(void)
     CHECK(strcmp(txp_reason(TXP_RESULT_COUNT), "Refused") == 0);
 }
 
+static void t_dmr(void)
+{
+    txp_settings_t s;
+    txp_settings_default(&s);
+    for (size_t i = 0; i < txp_dmr_bound_count; i++)          /* each row inside the bound */
+        CHECK(txp_span_in(txp_hw_bound, txp_hw_bound_count,
+                          txp_dmr_bound[i].lo_hz, txp_dmr_bound[i].hi_hz));
+    CHECK(txp_check_dmr(&s, 145000000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 435000000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 144008000u) == TXP_OK);             /* edges, FM span */
+    CHECK(txp_check_dmr(&s, 144007999u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 147992000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 147992001u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 420008000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 420007999u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 449992000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 449992001u) == TXP_REFUSED_HW_BOUND);
+    /* Inside the bound but not a DMR row, and where the module's chip could go. */
+    const uint32_t out[] = { 0u, 7000u, 14200000u, 50000000u, 350000000u, 223000000u,
+                             460000000u, 900000000u, 1296000000u, UINT32_MAX };
+    for (size_t i = 0; i < sizeof out / sizeof out[0]; i++)
+        CHECK(txp_check_dmr(&s, out[i]) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 350000000u, TXP_MODE_FM) == TXP_OK);   /* the bound alone allows it */
+    s.tx_lock = true;                                           /* settings still apply */
+    CHECK(txp_check_dmr(&s, 145000000u) != TXP_OK);
+    CHECK(txp_check_dmr(NULL, 145000000u) == TXP_OK);      /* NULL = defaults */
+    s = locked_to(TXP_REGION_CANADA);
+    CHECK(txp_check_dmr(&s, 146520000u) == TXP_OK);
+}
+
 int main(void)
 {
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
-    t_region_lock(); t_bad_mode(); t_tables();
+    t_region_lock(); t_bad_mode(); t_tables(); t_dmr();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;
