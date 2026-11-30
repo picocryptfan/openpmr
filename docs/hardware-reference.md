@@ -132,7 +132,23 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   AF 8, MENU 10, MODE 15, up 17, down 18; digits 0-9 are likely codes 19-28. Codes 2, 5, 9,
   11, 12, 14, 16, 29 and 30 are SPLIT, R/X, TUNE, A/B, NR, DSP, `.`, the encoder push and
   Power in an order not found. The hand mic's keys are read on ADC channels 7 and 10
-  against thresholds and join the same map. Our `firmware/keys/keys_map.c` holds the map
+  against thresholds and join the same map (t9-text, from the stock image): two resistor
+  ladders, input 10 (PC0) the column and input 7 (PF8) the row, 12-bit readings (high,
+  `0x0806db50`). Input 10 under 500 is the side pair: input 7 at 601-999 is mic code 21,
+  1401-1799 code 22. Otherwise input 10 at 500-999, 1000-1799, 1800-2999 and 3000-4049 is
+  column 1-4, input 7 under 300, 300-999, 1000-1999, 2000-2999 and 3000-3999 row 0-4, and
+  the mic code is row x 4 + column (1-20); input 10 at 4050 or more, input 7 at 4000 or
+  more, or a side reading out of its band is no key (code 23) (high). A table (in RAM,
+  set from flash at start) turns mic codes 1-22 into panel codes 20, 21, 22, 3, 23, 24,
+  25, 15, 26, 27, 28, 8, 14, 19, 11, 0, 4, 10, 7, 6, 17, 18, and the bit is set in the
+  same two key maps the panel scan `0x0806dcfc` writes, so a mic key gives the panel's
+  code and the same press, long-press and one-key-at-a-time handling, with no repeat
+  (high). Names (likely: a 4x4 phone pad and a row of four, matched to the manual's
+  list): 1 2 3 A / 4 5 6 B / 7 8 9 C / `*` 0 `#` D / P1-P4, then UP and DWN; so A BAND,
+  B MODE, C AF, D RF, P1 BW, P2 MENU, P3 left, P4 right, UP up, DWN down, `*` code 14
+  (TUNE) and `#` code 11 (NR/spectrum), and the digits are codes 19-28 (likely, was a
+  guess). Not traced: what calls the read (no direct call found) and how a mic key's bit
+  is cleared (the no-key path clears none). Our `firmware/keys/keys_map.c` holds the map
   with a confidence per key. PC9-PC12 with PH9-PH12 are an 8-bit bus switched between
   input and output by `0x0808f2a0` (read as one byte): not the keys.
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),

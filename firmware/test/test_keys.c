@@ -180,12 +180,53 @@ static void test_quad(void)
     CHECK(m <= -4 && m >= -5);
 }
 
+static void test_mic(void)
+{
+    /* the bands' edges: input 7 rows, input 10 columns */
+    CHECK(keys_mic_decode(0, 500) == 1);
+    CHECK(keys_mic_decode(299, 999) == 1);
+    CHECK(keys_mic_decode(300, 1000) == 6);
+    CHECK(keys_mic_decode(1999, 1799) == 10);
+    CHECK(keys_mic_decode(2000, 1800) == 15);
+    CHECK(keys_mic_decode(3999, 4049) == 20);
+    CHECK(keys_mic_decode(4000, 600) == KEYS_MIC_NONE);
+    CHECK(keys_mic_decode(100, 4050) == KEYS_MIC_NONE);
+    CHECK(keys_mic_decode(4095, 4095) == KEYS_MIC_NONE);
+    /* the side pair under 500 on input 10 */
+    CHECK(keys_mic_decode(601, 0) == 21 && keys_mic_decode(999, 499) == 21);
+    CHECK(keys_mic_decode(1401, 0) == 22 && keys_mic_decode(1799, 0) == 22);
+    CHECK(keys_mic_decode(600, 0) == KEYS_MIC_NONE && keys_mic_decode(1000, 0) == KEYS_MIC_NONE);
+    CHECK(keys_mic_decode(1400, 0) == KEYS_MIC_NONE && keys_mic_decode(1800, 0) == KEYS_MIC_NONE);
+    /* each mic key gives a panel code the matrix or a direct key also has, each once */
+    uint32_t seen = 0;
+    for (unsigned i = 0; i < KEYS_MIC_KEYS; i++) {
+        uint8_t c = keys_pmr171_mic[i].code;
+        int found = 0;
+        for (unsigned k = 0; k < keys_pmr171_matrix_count; k++) found |= keys_pmr171_matrix[k].code == c;
+        for (unsigned k = 0; k < KEYS_DIRECT; k++) found |= keys_pmr171_direct[k].code == c;
+        CHECK(found && !(seen & (1u << c)));
+        seen |= 1u << c;
+    }
+    CHECK(keys_mic_raw(300, 600) == 1u << (KEY_DIGIT0 + 4));    /* mic 5: digit 4 */
+    CHECK(keys_mic_raw(3000, 600) == 1u << KEY_BW);          /* mic 17: P1 */
+    CHECK(keys_mic_raw(700, 100) == 1u << KEY_UP);
+    CHECK(keys_mic_raw(4095, 4095) == 0);
+    /* a mic key is pressed and long-pressed through keys_step like a panel key */
+    keys_state_t s;
+    keys_init(&s);
+    keys_event_t e = {KEYS_EV_NONE, 0};
+    uint32_t raw = keys_mic_raw(1000, 1800); /* mic 11: digit 9 */
+    for (int i = 0; i < 400; i++) { e = keys_step(&s, &keys_default_timing, raw, 10); if (e.kind) break; }
+    CHECK(e.kind == KEYS_EV_LONG && e.code == KEY_DIGIT0 + 9);
+}
+
 int main(void)
 {
     test_map();
     test_scan();
     test_press();
     test_quad();
+    test_mic();
     printf("keys: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

@@ -138,7 +138,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 73. Our own bootloader in place of the stock one: only if the stock one blocks something; a bad one can brick the radio.
 74. Make `uhsdr/` a submodule of this repository.
 83. M17 on the radio.
-84. Predictive text (T9) on the panel's and the hand mic's keypads, with a radio word list and phrase keys, for CW, FT8, JS8, APRS and names (the user, 29 Nov 2026; `docs/briefs/t9-text.md`).
+84. Predictive text (T9) on the panel's and the hand mic's keypads, with a radio word list and phrase keys, for CW, FT8, JS8, APRS and names (the user, 29 Nov 2026; `docs/briefs/t9-text.md`). The module `firmware/t9` and the hand mic's keypad codes in `firmware/keys` are host-tested; the glue is next (`docs/reports/t9-text.md`).
 85. Flight and boat tracking, at a later date (the user, 29 Nov 2026): boats by AIS, aircraft by airband ACARS, or both from the internet in the web app (`docs/coverage.md`, internet apps).
 
 ## Parked

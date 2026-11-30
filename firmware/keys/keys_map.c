@@ -32,3 +32,36 @@ const keys_direct_key_t keys_pmr171_direct[KEYS_DIRECT] = {
     {1, 3, L, "BAND"},
     {2, 10, L, "MENU or encoder push"},
 };
+
+/* Hand mic: the stock's level bands and its mic-to-panel table (high); names likely. */
+const keys_mic_key_t keys_pmr171_mic[KEYS_MIC_KEYS] = {
+    {20, L, "1"}, {21, L, "2"}, {22, L, "3"}, {3, L, "A (BAND)"},
+    {23, L, "4"}, {24, L, "5"}, {25, L, "6"}, {15, L, "B (MODE)"},
+    {26, L, "7"}, {27, L, "8"}, {28, L, "9"}, {8, L, "C (AF)"},
+    {14, L, "* (TUNE)"}, {19, L, "0"}, {11, L, "# (NR)"}, {0, L, "D (RF)"},
+    {4, L, "P1 (BW)"}, {10, L, "P2 (MENU)"}, {7, L, "P3 (LEFT)"}, {6, L, "P4 (RIGHT)"},
+    {17, L, "UP"}, {18, L, "DWN"},
+};
+
+static const uint16_t mic_row_top[5] = {300, 1000, 2000, 3000, 4000}; /* input 7, below each */
+static const uint16_t mic_col_top[4] = {1000, 1800, 3000, 4050};      /* input 10, from 500 */
+
+unsigned keys_mic_decode(uint16_t in7, uint16_t in10)
+{
+    if (in10 < 500) {
+        if (in7 > 600 && in7 < 1000) return 21;
+        if (in7 > 1400 && in7 < 1800) return 22;
+        return KEYS_MIC_NONE;
+    }
+    unsigned row = 0, col = 0;
+    while (row < 5 && in7 >= mic_row_top[row]) row++;
+    while (col < 4 && in10 >= mic_col_top[col]) col++;
+    if (row > 4 || col > 3) return KEYS_MIC_NONE;
+    return row * 4u + col + 1u;
+}
+
+uint32_t keys_mic_raw(uint16_t in7, uint16_t in10)
+{
+    unsigned m = keys_mic_decode(in7, in10);
+    return m == KEYS_MIC_NONE ? 0u : 1u << keys_pmr171_mic[m - 1].code;
+}

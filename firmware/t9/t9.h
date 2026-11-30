@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * t9: predictive text on a phone keypad (the panel's and the hand mic's), portable C11,
+ * no allocation, no hardware deps.
+ *
+ * Keys 2-9 carry the phone letter groups, 0 is space, 1 punctuation. Three modes:
+ * predictive (a key per letter, the word list ranks the matches; with no word of that
+ * length, the start of the first longer one), multi-tap (for calls
+ * and words not in the list; a word typed this way is learned) and digits. A target
+ * alphabet filters every character, so the entry never offers one the mode can't send.
+ * Phrase keys: a phrase's name typed predictively, then T9_KPHRASE, puts in the phrase
+ * with {CALL}, {GRID}, {RST} and {NAME} filled; {UTC} and {NR} stay for cwt_expand
+ * (cwtext) to fill at send time, on CW only. RTTY's set is ITA2's tables (cwtext/ita2.c).
+ */
+#ifndef T9_H
+#define T9_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define T9_TEXT_MAX   96u   /* the entry box's text */
+#define T9_WORD_MAX   15u   /* longest word or pending key run */
+#define T9_LEARN_MAX  32u   /* learned words, kept by the glue */
+#define T9_MT_TIMEOUT_MS 1000u
+
+typedef enum { T9_PREDICT = 0, T9_MULTITAP, T9_DIGITS } t9_mode_t;
+typedef enum {
+    T9_ALPHA_ANY = 0, T9_ALPHA_CW, T9_ALPHA_RTTY, T9_ALPHA_FT8, T9_ALPHA_JS8, T9_ALPHA_APRS,
+    T9_ALPHA_COUNT
+} t9_alpha_t;
+/* Keys: 0-9 are the digits; the glue maps the rest to keys of either keypad. */
+enum { T9_KNEXT = 10, T9_KACCEPT, T9_KDEL, T9_KMODE, T9_KPHRASE };
+
+typedef struct { char w[T9_WORD_MAX + 1]; uint8_t uses; } t9_learned_t;
+typedef struct { const char *call, *grid, *rst, *name; } t9_fields_t;
+typedef struct { const char *name, *tmpl; } t9_phrase_t;
+
+typedef struct {
+    t9_mode_t mode;
+    t9_alpha_t alpha;
+    uint16_t mt_timeout_ms;
+    char text[T9_TEXT_MAX + 1];
+    uint8_t len;
+    uint8_t seq[T9_WORD_MAX], nseq, pick, nmatch;  /* predictive: pending keys, match shown */
+    char cand[T9_WORD_MAX + 1];                    /* pending: the match, or multi-tap's letter */
+    int8_t mt_key;                                 /* multi-tap: the open key, -1 none */
+    uint8_t mt_idx;
+    uint32_t mt_at;
+    int8_t mt_start;                               /* multi-tap: where the open word began, -1 none */
+    t9_learned_t learned[T9_LEARN_MAX];            /* most used first */
+    uint8_t nlearned, learned_dirty;               /* dirty: the glue stores the table */
+    const t9_fields_t *fields;
+} t9_t;
+
+/* The word list, in rank order (t9_words.c), and the phrases. */
+extern const char t9_words[];
+extern const size_t t9_words_size;
+extern const t9_phrase_t t9_phrases[];
+extern const unsigned t9_phrase_count;
+
+void t9_init(t9_t *t, t9_alpha_t alpha);
+void t9_set_alpha(t9_t *t, t9_alpha_t alpha);        /* drops what's pending */
+bool t9_key(t9_t *t, int key, uint32_t now_ms);      /* false: refused, nothing changed */
+void t9_tick(t9_t *t, uint32_t now_ms);              /* closes multi-tap's letter at its timeout */
+const char *t9_text(const t9_t *t);
+const char *t9_pending(const t9_t *t);              /* "" when nothing is pending */
+void t9_commit(t9_t *t);                             /* pending into the text (before sending) */
+int t9_left(const t9_t *t);                          /* characters left under the target's limit */
+
+/* Pure helpers. */
+bool t9_mt_expired(uint32_t at_ms, uint32_t now_ms, uint16_t timeout_ms);
+bool t9_allowed(t9_alpha_t alpha, char c);
+unsigned t9_limit(t9_alpha_t alpha);                 /* FT8 13, APRS 67, else T9_TEXT_MAX */
+int t9_key_of(char c);                               /* 0-9, -1 for none */
+bool t9_in_list(const char *w);
+bool t9_learn(t9_t *t, const char *w);               /* adds or bumps; false if not learnable: under 2 or
+                                                        over T9_WORD_MAX characters, in the list already,
+                                                        or a character not on keys 1-9 */
+int t9_expand(const char *tmpl, const t9_fields_t *f, char *out, size_t n); /* -1: too long or a
+                                                        field it uses is missing */
+#endif
