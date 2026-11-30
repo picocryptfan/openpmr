@@ -39,6 +39,7 @@ Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static r
 ## For the next review
 
 - Stock to ours by stick leaves the end of the stock app (code bytes) in sectors 10-11, where our config store lives. Our store must treat that as unformatted and erase it, not read it as settings. Not checked here (the fork is out of scope).
+  - Correction (30 Nov 2026): on this unit the stock app ends in sector 9 (`0x0813347F`) and sectors 10-13 are blank in the flash backup; the vendor's update file also ends in sector 9 and is a different build from the one on this unit (a guess from comparing them). So a stick update with our image leaves stock code in sectors 6-9, outside our image, and sectors 10-11 start blank.
 - The update key: a device run (owner's OK first) should confirm which key pulls PB2 low, the screens, and that a stick left in does not reflash on a normal power-on.
 
 ## Checks
