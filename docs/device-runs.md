@@ -147,4 +147,5 @@ For the coordinator with the owner at the radio, after the owner's OK in the thr
    - FM broadcast, or 145 MHz NFM, if receive works there.
 6. `restore-store --write`, then `restore-app --write`: the stores first (the image writes the config and channel stores in sectors 10-13), so the stock never starts on our store data.
 7. `verify-app` and `verify-store`: all sectors match the backup.
+8. If our image turns the radio off and it won't stay on (30 Nov 2026): the owner holds Power the whole time while `restore-app --write` retries; its `reset halt` keeps our code from cutting the power, and the stock then holds it. App first here, the stores straight after: the stock runs about 15 s on our stores in between. Done that way 14:58 UTC 30 Nov 2026, both checks passed.
 
