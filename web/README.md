@@ -24,6 +24,10 @@ The CW view shows the decoder's text as it arrives. Type in the box and press **
 
 The Koch trainer needs no radio. Pick a lesson, press **Play lesson**, type what you hear and press **Grade**. At 90% the next lesson adds a character. Your settings and grades stay in this browser.
 
+## FT8 and FT4
+
+The FT8 panel shows when the radio decodes FT8 and FT4 (protocol 1.2, the FT8 cap). Pick FT8 or FT4 to start the radio's decoder, and set its slot clock from this device's clock, which should be right to within a second. Each slot's decodes (UTC, SNR, DT, audio offset, message) show at the end of the slot, newest at the top; CQ calls are in bold. It only receives for now: replying and calling CQ come later. The demo radio makes up a few decodes each slot, with callsigns like X1DEMO that no country issues.
+
 ## Keys
 | key | does |
 |---|---|
@@ -47,5 +51,5 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - Every key-up still passes the radio's own TX check. The page can't remove any of it.
 
 ## Tests
-- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json`, a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
+- `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` and FT8's payloads from `firmware/oproto`, a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
 - `timeout 120 node tools/web-smoke.js OUTDIR`: opens the page in headless Chromium, runs the demo through it and saves screenshots in OUTDIR.
