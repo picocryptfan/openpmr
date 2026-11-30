@@ -98,6 +98,7 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+- 30 Nov 2026 11:32-11:41 UTC, send-review (Opus xhigh): 29 requests, 1.4M cache reads, 35k out, 0.41M price-weighted, ended at 84k context (`usage.py`).
 - 30 Nov 2026 11:01-11:25 UTC, ft8-tx (Opus high): 53 requests, 5.2M cache reads, 87k out, 1.15M price-weighted, ended at 165k context (`usage.py`).
 - 30 Nov 2026 11:05-11:29 UTC, decoders-glue (Opus high): 51 requests, 3.6M cache reads, 61k out, 0.80M price-weighted, ended at 119k context (`usage.py`).
 - 30 Nov 2026 08:58-09:03 UTC, runner-fixes-2 (Opus high): 18 requests, 0.5M cache reads, 15k out, 0.18M price-weighted, ended at 47k context (`usage.py`).
