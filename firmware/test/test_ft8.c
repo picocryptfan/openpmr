@@ -246,12 +246,65 @@ static void test_seq(void)
     CHECK(a.q.rpt_sent >= -17 && a.q.rpt_sent <= -7);
 }
 
+/* the sliced decode gives the whole one's list; the time of the longest slice */
+#define FX_SLICE_TEST 4
+static double ms_since(clock_t t0) { return 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC; }
+static void test_sliced(void)
+{
+    struct fx_cfg cfg;
+    fx_cfg_default(&cfg, FX_FT8, 12000);
+    enum arena_rc rc;
+    struct fx *e = fx_open(&A, &cfg, &rc);
+    CHECK(e != NULL);
+    if (!e) return;
+    float hz[6]; int lead[6];
+    for (int k = 0; k < 6; k++) { hz[k] = (float)(300 + k * 420); lead[k] = 400 + 50 * k; }
+    uint32_t len = make_slot(FX_FT8, 12000, MSG, hz, lead, 6, -14);
+    static struct fx_decode whole[FX_MAX_DECODES];
+    int nw = -1, ns = -1, steps = 0;
+    double t_whole = 0, t_find = 0, t_max = 0;
+    /* three slots of the same audio: the first warms the frame up, so the next two start alike */
+    for (int pass = 0; pass < 3; pass++) {
+        int64_t slot = 2000 + pass;
+        feed(e, len, 12000, slot * 15000);
+        CHECK(fx_poll(e, slot * 15000 + 14999, NULL) & FX_EV_DECODE);
+        clock_t t0 = clock();
+        if (pass < 2) {
+            nw = fx_decode(e);
+            t_whole = ms_since(t0);
+            int n; const struct fx_decode *l = fx_list(e, &n);
+            memcpy(whole, l, sizeof(struct fx_decode) * (size_t)n);
+            CHECK(fx_list_slot(e) == slot);
+            continue;
+        }
+        int r;
+        do {
+            clock_t s0 = clock();
+            r = fx_decode_step(e, FX_SLICE_TEST);
+            double t = ms_since(s0);
+            if (steps == 0) t_find = t; else if (t > t_max) t_max = t;
+            steps++;
+        } while (r == FX_DECODE_MORE && steps < 10000);
+        ns = r;
+    }
+    CHECK(nw >= 5 && ns == nw && steps > 2);
+    int n; const struct fx_decode *l = fx_list(e, &n);
+    for (int i = 0; i < n && i < nw; i++)
+        CHECK(!strcmp(l[i].text, whole[i].text) && l[i].hz == whole[i].hz && l[i].dt_cs == whole[i].dt_cs
+              && l[i].snr == whole[i].snr && l[i].slot == whole[i].slot + 1);
+    CHECK(fx_decode_step(e, FX_SLICE_TEST) == -1);     /* nothing waits */
+    printf("sliced decode: %d decodes, %d slices of up to %d of %u candidates; host: whole %.1f ms, the search %.1f ms, the longest slice after it %.2f ms\n",
+           ns, steps, FX_SLICE_TEST, cfg.max_candidates, t_whole, t_find, t_max);
+    CHECK(fx_close(e) == ARENA_OK);
+}
+
 int main(int argc, char **argv)
 {
     bool table = argc > 1 && !strcmp(argv[1], "--table");
     CHECK(arena_init(&A, mem, sizeof mem) == ARENA_OK);
     test_clock();
     test_seq();
+    test_sliced();
     /* the decoder: a quick pass here, the full table with --table */
     for (int m = 0; m < 2; m++) {
         struct cell hi = run_cell((enum fx_mode)m, 12000, -6, 2);

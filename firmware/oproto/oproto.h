@@ -47,6 +47,7 @@ enum oproto_type {
     OP_AUDIO = 0x70,
     OP_MENU_READ = 0x80, OP_MENU_ITEM = 0x81, OP_MENU_END = 0x82, OP_SET_GET = 0x83, OP_SETTING = 0x84,
     OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86,
+    OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
 };
 
 enum oproto_err {
@@ -114,6 +115,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 #define OPROTO_CAP_SETTINGS     (1u << 10)  /* MENU_READ, SET_GET, SET_STEP, SET_VALUE, SETTING pushes */
 #define OPROTO_CAP_KEYS         (1u << 11)  /* KEY */
 #define OPROTO_CAP_TEXT_STATE   (1u << 12)  /* TEXT_STATE, TEXT_SEND's clear flag */
+#define OPROTO_CAP_FT8          (1u << 13)  /* FT8_CTL, FT8_CLOCK, FT8_STATE, FT8_LIST pushes (1.2) */
 #define OPROTO_LABEL_MAX        32u         /* a menu label or a setting's value text */
 enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5 };
 #define OPROTO_MENU_KIND_MAX    5u
@@ -174,8 +176,25 @@ struct oproto_msg {
         struct { uint16_t item; int32_t value; } set_value;
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
         struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
+        struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */
+        struct { uint8_t mode, clock; uint32_t utc_ms; } ft8;   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
     } u;
 };
+
+/* FT8 and FT4 (1.2): FT8_LIST carries one slot's decodes, in parts when they don't fit
+ * one frame (flags bit 0 on the last); each line is s8 SNR, s16 dt in 10 ms, u16 Hz, u8 kind
+ * (firmware/ft8 enum fx_kind), u8 n, text[n] */
+enum oproto_ft8_mode { OPROTO_FT8_OFF = 0, OPROTO_FT8_FT8 = 1, OPROTO_FT8_FT4 = 2 };
+enum oproto_ft8_clock { OPROTO_FT8_CLOCK_LOCAL = 0, OPROTO_FT8_CLOCK_RTC = 1, OPROTO_FT8_CLOCK_LINK = 2 };
+#define OPROTO_FT8_LAST         0x01u   /* FT8_LIST flags: the slot's last part */
+#define OPROTO_FT8_LINE_HEAD    7u
+#define OPROTO_FT8_TEXT_MAX     35u
+#define OPROTO_FT8_DAY_MS       86400000u
+struct oproto_ft8_line { int8_t snr; uint8_t kind; int16_t dt_cs; uint16_t hz; uint8_t len; const char *text; };
+/* one line into p: its bytes, 0 when it doesn't fit (text over OPROTO_FT8_TEXT_MAX is cut) */
+size_t oproto_ft8_line_put(uint8_t *p, size_t cap, const struct oproto_ft8_line *l);
+/* one line from p (n bytes left): the bytes it took, -1 when it's cut short or too long */
+int oproto_ft8_line_get(const uint8_t *p, size_t n, struct oproto_ft8_line *l);
 
 uint16_t oproto_crc16(const uint8_t *p, size_t n);
 

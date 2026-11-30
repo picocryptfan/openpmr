@@ -204,6 +204,19 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_KEY_DONE:
         w8(&w, m->u.key.key); w8(&w, m->u.key.action);
         break;
+    case OP_FT8_LIST:
+        w16(&w, m->u.ft8_list.slot); w8(&w, m->u.ft8_list.mode); w8(&w, m->u.ft8_list.flags); w8(&w, m->u.ft8_list.n);
+        wbytes(&w, m->u.ft8_list.lines, m->u.ft8_list.len);
+        break;
+    case OP_FT8_CTL:
+        w8(&w, m->u.ft8.mode);
+        break;
+    case OP_FT8_STATE:
+        w8(&w, m->u.ft8.mode); w8(&w, m->u.ft8.clock); w32(&w, m->u.ft8.utc_ms);
+        break;
+    case OP_FT8_CLOCK:
+        w32(&w, m->u.ft8.utc_ms);
+        break;
     case OP_TEXT_STATE:
         w8(&w, m->u.text_state.target); w8(&w, m->u.text_state.wpm); w16(&w, m->u.text_state.queued);
         w16(&w, m->u.text_state.room);
@@ -404,6 +417,34 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_KEY_DONE:
         m->u.key.key = r8(&r); m->u.key.action = r8(&r);
         break;
+    case OP_FT8_LIST: {
+        m->u.ft8_list.slot = r16(&r); m->u.ft8_list.mode = r8(&r); m->u.ft8_list.flags = r8(&r); m->u.ft8_list.n = r8(&r);
+        FIXED_OK();
+        m->u.ft8_list.lines = rrest(&r, &m->u.ft8_list.len);
+        if (m->u.ft8_list.mode == OPROTO_FT8_OFF || m->u.ft8_list.mode > OPROTO_FT8_FT4) return OPE_BAD_VALUE;
+        size_t at = 0;
+        struct oproto_ft8_line l;
+        for (unsigned i = 0; i < m->u.ft8_list.n; i++) {
+            const int k = oproto_ft8_line_get(m->u.ft8_list.lines + at, m->u.ft8_list.len - at, &l);
+            if (k <= 0) return OPE_BAD_LENGTH;
+            at += (size_t)k;
+        }
+        if (at != m->u.ft8_list.len) return OPE_BAD_LENGTH;
+        break;
+    }
+    case OP_FT8_CTL:
+        m->u.ft8.mode = r8(&r);
+        FIXED_OK();
+        if (m->u.ft8.mode > OPROTO_FT8_FT4) return OPE_BAD_VALUE;
+        break;
+    case OP_FT8_STATE:
+        m->u.ft8.mode = r8(&r); m->u.ft8.clock = r8(&r); m->u.ft8.utc_ms = r32(&r);
+        break;
+    case OP_FT8_CLOCK:
+        m->u.ft8.utc_ms = r32(&r);
+        FIXED_OK();
+        if (m->u.ft8.utc_ms >= OPROTO_FT8_DAY_MS) return OPE_BAD_VALUE;
+        break;
     case OP_TEXT_STATE:
         m->u.text_state.target = r8(&r); m->u.text_state.wpm = r8(&r); m->u.text_state.queued = r16(&r);
         m->u.text_state.room = r16(&r);
@@ -549,11 +590,13 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_PTT: case OP_TEXT_SEND: case OP_MEM_GET: case OP_MEM_SET: case OP_LOG_GET: case OP_LOG_ADD:
     case OP_CHAN_INFO_GET: case OP_CHAN_READ: case OP_CHAN_SET:
     case OP_MENU_READ: case OP_SET_GET: case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_TEXT_STATE_GET:
+    case OP_FT8_CTL: case OP_FT8_CLOCK:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
+    case OP_FT8_LIST: case OP_FT8_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
         return 3;
@@ -566,7 +609,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
 {
     switch (m->type) {
     case OP_STATE_SET: case OP_TEXT_SEND: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
-    case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY:
+    case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
         return true;
     case OP_PTT:
         return m->u.ptt.on != 0;
@@ -822,4 +865,29 @@ void oproto_link_close(struct oproto_link *l)
     l->hello = 0;
     l->client_max = 0;
     oproto_dec_init(&l->dec);
+}
+
+size_t oproto_ft8_line_put(uint8_t *p, size_t cap, const struct oproto_ft8_line *l)
+{
+    const size_t len = l->len > OPROTO_FT8_TEXT_MAX ? OPROTO_FT8_TEXT_MAX : l->len;
+    if (cap < OPROTO_FT8_LINE_HEAD + len || (len && !l->text)) return 0;
+    const uint16_t dt = (uint16_t)l->dt_cs;
+    p[0] = (uint8_t)l->snr; p[1] = (uint8_t)(dt & 0xFFu); p[2] = (uint8_t)(dt >> 8);
+    p[3] = (uint8_t)(l->hz & 0xFFu); p[4] = (uint8_t)(l->hz >> 8); p[5] = l->kind; p[6] = (uint8_t)len;
+    if (len) memcpy(p + OPROTO_FT8_LINE_HEAD, l->text, len);
+    return OPROTO_FT8_LINE_HEAD + len;
+}
+
+int oproto_ft8_line_get(const uint8_t *p, size_t n, struct oproto_ft8_line *l)
+{
+    if (!p || n < OPROTO_FT8_LINE_HEAD) return -1;
+    const size_t len = p[6];
+    if (len > OPROTO_FT8_TEXT_MAX || n < OPROTO_FT8_LINE_HEAD + len) return -1;
+    l->snr = (int8_t)p[0];
+    l->dt_cs = (int16_t)(uint16_t)(p[1] | (p[2] << 8));
+    l->hz = (uint16_t)(p[3] | (p[4] << 8));
+    l->kind = p[5];
+    l->len = (uint8_t)len;
+    l->text = (const char *)p + OPROTO_FT8_LINE_HEAD;
+    return (int)(OPROTO_FT8_LINE_HEAD + len);
 }
