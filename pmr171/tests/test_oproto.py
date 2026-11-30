@@ -75,6 +75,22 @@ SPECS = [
     ("log_add", T.LOG_ADD, 14, {"adif": "<CALL:6>X1TEST<EOR>"}),
     ("audio", T.AUDIO, 0, {"counter": 9, "format": 1,
                            "samples": struct.pack("<8h", 0, 1000, -1000, 32767, -32768, 1, -1, 0)}),
+    # 1.1, settings-proto
+    ("spectrum_dbm", T.SPECTRUM, 2, {"frame": 3, "centre_hz": 7074000, "span_hz": 24000, "floor_dbm_x10": -1300,
+                                     "step_x10": 5, "points": bytes(range(0, 64, 2)), "scale": 1}),
+    ("text_send_clear", T.TEXT_SEND, 15, {"target": 1, "flags": 2, "text": ""}),
+    ("text_state_get", T.TEXT_STATE_GET, 16, {"target": 1}),
+    ("text_state", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 12, "room": 244}),
+    ("key", T.KEY, 17, {"key": 0x10, "action": 0, "steps": 0}),
+    ("key_turn", T.KEY, 18, {"key": 0x20, "action": 3, "steps": -5}),
+    ("key_done", T.KEY_DONE, 17, {"key": 0x10, "action": 0}),
+    ("menu_read", T.MENU_READ, 23, {"first": 0, "count": 500}),
+    ("menu_item", T.MENU_ITEM, 23, {"item": 12, "parent": 3, "kind": 2, "flags": 3, "label": "TX audio gain"}),
+    ("menu_end", T.MENU_END, 23, {"next": 120}),
+    ("set_get", T.SET_GET, 24, {"item": 12}),
+    ("setting", T.SETTING, 24, {"item": 12, "flags": 1, "value": -12, "min": -20, "max": 10, "text": "-12 dB"}),
+    ("set_step", T.SET_STEP, 25, {"item": 12, "steps": -2}),
+    ("set_value", T.SET_VALUE, 26, {"item": 12, "value": 5}),
 ]
 
 _PING = encode(T.PING, 3, {"token": 1})
@@ -95,6 +111,15 @@ BAD_PAYLOAD = [
     ("chan_set_name", "bad_value", T.CHAN_SET, _IX + bytes((8, 3)) + b"a\x07b"),
     ("chan_set_slot", "bad_value", T.CHAN_SET, _IX + bytes((0x14, 1, 3))),
     ("chan_read_none", "bad_value", T.CHAN_READ, bytes(4)),
+    ("menu_read_none", "bad_value", T.MENU_READ, bytes(4)),
+    ("menu_item_kind", "bad_value", T.MENU_ITEM, struct.pack("<HHBBB", 1, 0, 6, 0, 0)),
+    ("menu_item_label", "bad_value", T.MENU_ITEM, struct.pack("<HHBBB", 1, 0, 1, 0, 33) + b"x" * 33),
+    ("setting_short", "bad_length", T.SETTING, struct.pack("<HBiiiB", 1, 1, 0, 0, 0, 4) + b"ab"),
+    ("set_step_zero", "bad_value", T.SET_STEP, struct.pack("<Hb", 1, 0)),
+    ("set_value_short", "bad_length", T.SET_VALUE, b"\x01\x00\x05"),
+    ("key_action", "bad_value", T.KEY, bytes((0x10, 4, 0))),
+    ("key_turn_zero", "bad_value", T.KEY, bytes((0x20, 3, 0))),
+    ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((4,))),
 ]
 
 

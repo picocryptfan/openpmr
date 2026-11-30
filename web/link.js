@@ -127,6 +127,8 @@
           break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
         case T.TEXT: this.emit('text', f); break;
+        case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
         case T.ERROR: this.emit('error', f); break;
         default: break;
       }

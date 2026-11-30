@@ -102,11 +102,13 @@
     return { lesson: pct >= 90 && n === p.lesson ? Math.min(LESSONS, n + 1) : p.lesson, history };
   }
 
-  // The page's send queue. The radio's TEXT_SEND has no cancel, so the page keeps the queue and
-  // hands the radio the next word when the one before is 80% sent, by the page's own speed setting.
+  // The page's send queue: the page keeps it and hands the radio a word at a time, so Clear stops a long send.
+  // A 1.1 radio says what its keyer still holds (TEXT_STATE): then the next word goes when the radio holds LOW
+  // characters or fewer, by the radio's own speed. Without it, when the word before is 80% sent by the page's speed.
   class Sender {
     constructor(send) { this.send = send; this.words = []; this.nextAt = 0; this.busyUntil = 0; this.t = times(20); }
     setSpeed(wpm, eff) { this.t = times(wpm, eff); }
+    radio(ts) { this.rq = ts ? { queued: ts.queued, room: ts.room, wpm: ts.wpm } : null; }
     add(text) {
       const words = String(text).trim().split(/\s+/).filter(Boolean);
       for (const w of words) this.words.push(w + ' ');
@@ -114,17 +116,21 @@
     }
     clear() { const n = this.words.length; this.words = []; return n; }
     get queued() { return this.words.join('').trim(); }
-    sending(now) { return this.words.length > 0 || now < this.busyUntil; }
+    sending(now) { return this.words.length > 0 || (this.rq ? this.rq.queued > 0 : now < this.busyUntil); }
     tick(now) {
-      if (!this.words.length || now < this.nextAt) return null;
-      const w = this.words[0];
+      if (!this.words.length) return null;
+      const w = this.words[0], rq = this.rq;
+      if (rq ? rq.queued > Sender.LOW || w.length > rq.room : now < this.nextAt) return null;
       if (!this.send(w)) return null;
       this.words.shift();
+      if (rq) { rq.queued += w.length; rq.room -= w.length; return w; }
       const d = duration(w, this.t), start = Math.max(now, this.busyUntil);
       this.busyUntil = start + d; this.nextAt = start + 0.8 * d;
       return w;
     }
   }
+
+  Sender.LOW = 8;
 
   // The trainer's sidetone: one oscillator, its gain shaped with 5 ms edges so the keying doesn't click.
   function play(ctx, text, t, hz) {
