@@ -58,6 +58,7 @@ My last message: about 05:28 UTC 30 Nov 2026: "no i closed the bt connection. ra
 
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
 - 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
+- 30 Nov 2026 13:33-13:35 UTC, coverage-refresh (Sonnet): 11 requests, 0.3M cache reads, 13k out, 0.16M price-weighted, ended at 51k context (`usage.py`).
 - 30 Nov 2026 13:10-13:34 UTC, send-fixes (Opus high): 44 requests, 2.6M cache reads, 39k out, 0.57M price-weighted, ended at 96k context, out of calls before the image builds (the merge check ran them) (`usage.py`).
 - 30 Nov 2026 13:10-13:29 UTC, link-tidy (Opus high): 38 requests, 2.3M cache reads, 39k out, 0.54M price-weighted, ended at 95k context (`usage.py`).
 - 30 Nov 2026 04:27 UTC, the user: "you can use more agents" (several in parallel; the limits are still unread: a `/usage` reading once a day, RESOURCES.md §2), and "You should be able to edit your own files" (an agent may redo a refused edit of its own files, CORE §4.4). T9 gets a space in every mode and everyday English words beside the radio ones (`t9-text-2`).
