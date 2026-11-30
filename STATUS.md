@@ -58,6 +58,7 @@ My last message: about 17:46 UTC 30 Nov 2026: "I don't remember. But the stlink 
 
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
 - 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
+- 30 Nov 2026 18:38 UTC, power-trace (Opus high): agent-a4c360a5f450089d req    29  read     1.1M  w5m  0.07M  w1h  0.00M  in      0k  out     23k  EQ   0.31M  now   67k  claude-opus-5-5
 - 30 Nov 2026 18:29 UTC, rx-screen-2 (Opus high): agent-a0b64891b0bb239f req    25  read     0.6M  w5m  0.03M  w1h  0.00M  in      0k  out     12k  EQ   0.16M  now   38k  claude-opus-5-5
 - 30 Nov 2026 18:11 UTC, audio-ear (Opus high): agent-ab05b116cce914f8 req    39  read     2.7M  w5m  0.11M  w1h  0.00M  in      0k  out     55k  EQ   0.67M  now  114k  claude-opus-5-5
 - 30 Nov 2026 17:55 UTC, rx-screen (Opus high): agent-aea0a9434b573912 req    43  read     2.8M  w5m  0.11M  w1h  0.00M  in      0k  out     41k  EQ   0.63M  now  114k  claude-opus-5-5
