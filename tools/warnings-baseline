@@ -1,0 +1,6 @@
+# build target and the compiler warnings it should give; tools/merge-check.sh prints each next to its count ("both" shows the plain firmware's)
+both 38
+firmware-pmr171 37
+firmware-pmr171-boot 4
+firmware-pmr171-negtest 37
+firmware-pmr171-rx 37

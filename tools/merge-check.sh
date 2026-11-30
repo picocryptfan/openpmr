@@ -2,7 +2,7 @@
 # Checks on the first-boot merge result; summary only.
 cd ~/Work/pmr171-open-source
 for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
-  out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; echo "build $t rc=$rc: $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-200)"
+  out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
 done
 py=~/Work/.venv/bin/python
 elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
