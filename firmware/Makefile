@@ -145,7 +145,7 @@ build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) 
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
-build/catsim: $(CORE) txpolicy/txpolicy.c $(SIM) | build
+build/catsim: $(CORE) $(TXP) $(SIM) | build
 	$(CC) $(CFLAGS) $^ -lutil -o $@
 
 hamlib: build/catsim
