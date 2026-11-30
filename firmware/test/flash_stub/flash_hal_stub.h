@@ -21,9 +21,28 @@ typedef enum { HAL_OK = 0, HAL_ERROR = 1, HAL_BUSY = 2, HAL_TIMEOUT = 3 } HAL_St
 #define FLASH_OPTCR_SWAP_BANK       0x80000000u
 
 typedef struct { uint32_t TypeErase, Banks, Sector, NbSectors, VoltageRange; } FLASH_EraseInitTypeDef;
-typedef struct { volatile uint32_t OPTCR; } stub_flash_regs_t;
+/* bank 2's status and clear registers: the ECC flags and their clear bits share positions */
+#define FLASH_SR_SNECCERR           0x02000000u
+#define FLASH_SR_DBECCERR           0x04000000u
+#define FLASH_CCR_CLR_SNECCERR      0x02000000u
+#define FLASH_CCR_CLR_DBECCERR      0x04000000u
+typedef struct { volatile uint32_t OPTCR, SR2, CCR2; } stub_flash_regs_t;
 extern stub_flash_regs_t stub_flash_regs;
 #define FLASH (&stub_flash_regs)
+
+/* the Cortex-M7 core pieces of the channel store's probe (CMSIS core_cm7.h) */
+#define SCB_CFSR_BUSFAULTSR_Msk     0x0000FF00u
+#define SCB_CCR_BFHFNMIGN_Msk       0x00000100u
+typedef struct { volatile uint32_t CFSR, CCR; } stub_scb_t;
+extern stub_scb_t stub_scb;
+#define SCB (&stub_scb)
+/* the test models the registers' side effects at each barrier (stub_sync) */
+extern int stub_faultmask;
+void stub_sync(void);
+#define __DSB()               stub_sync()
+#define __ISB()               stub_sync()
+#define __disable_fault_irq() (stub_faultmask = 1, stub_sync())
+#define __enable_fault_irq()  (stub_sync(), stub_faultmask = 0)
 
 HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorError);
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t typeProgram, uint32_t flashAddress, uint64_t dataAddress);

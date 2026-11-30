@@ -40,9 +40,14 @@ SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
 # the fork's settings store (uhsdr/, gitignored), PMR-171 build: skipped when it isn't there
 FLASH_SRC ?= ../uhsdr/mchf-eclipse/misc/v_eprom/uhsdr_flash.c
 FLASH_T = $(if $(wildcard $(FLASH_SRC)),build/test_flash_store)
+# the fork's fault path and channel store glue (uhsdr/, gitignored): skipped when they aren't there
+FAULT_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fault.c
+GLUE_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chan_glue.c
+FAULT_T = $(if $(wildcard $(FAULT_SRC)),build/test_fault)
+GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 
 .PHONY: test check clean hamlib packet-table packet-size scan-size cwtext-size
-test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_chanstore $(SI5351_T) $(FLASH_T)
+test: build/test_cat build/test_txpolicy build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_chanstore $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_calib
@@ -70,6 +75,8 @@ test: build/test_cat build/test_txpolicy build/test_calib build/test_expander bu
 	timeout 120 ./build/test_chanstore
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
+	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
+	$(if $(GLUE_T),timeout 120 ./build/test_chan_glue,@echo "chan glue: skipped, no $(GLUE_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS)
@@ -168,6 +175,15 @@ scan-size: | build
 	arm-none-eabi-size -t build/scan.arm.o build/memmap.arm.o build/sc_ram.arm.o
 build/test_scan: $(SCN) test/test_scan.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+# copied first, so its quoted includes find the stubs and not the fork's own headers
+build/test_fault: test/test_fault.c $(wildcard test/fault_stub/*.h) $(FAULT_SRC) | build
+	cp $(FAULT_SRC) build/fault_src.c
+	$(CC) $(CFLAGS) -Itest/fault_stub -I$(dir $(FAULT_SRC)) -DFAULT_SRC='"$(abspath build/fault_src.c)"' test/test_fault.c -o $@
+
+build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLUE_SRC) $(CHS) $(CAL) | build
+	cp $(GLUE_SRC) build/glue_src.c
+	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Itest/glue_stub -I$(dir $(GLUE_SRC)) -DGLUE_SRC='"$(abspath build/glue_src.c)"' test/test_chan_glue.c $(CHS) $(CAL) -o $@
+
 build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

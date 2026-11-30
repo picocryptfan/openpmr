@@ -106,7 +106,8 @@ int memmap_set(const struct oproto_msg *set, const struct memmap_limits *lim, st
     chan_record_t r = *chan_get(set->u.mem.index);
     int e = memmap_from_mem(&r, set, lim);
     if (e != OPE_OK) return e;
-    if (chan_write_record(set->u.mem.index, &r) != 0) return OPE_BAD_VALUE;
+    e = chan_write_record(set->u.mem.index, &r);
+    if (e) return e == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
     return memmap_get(set->u.mem.index, answer);
 }
 
@@ -285,7 +286,8 @@ int memmap_chan_set(const struct oproto_msg *set, const struct memmap_chan_limit
     chan_record_t r = *chan_get(idx);
     e = memmap_from_chan(&r, &c, lim);
     if (e != OPE_OK) return e;
-    if (chan_write_record(idx, &r) != 0) return OPE_BAD_VALUE;
+    const int w = chan_write_record(idx, &r);
+    if (w) return w == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
     return memmap_chan_get(idx, buf, cap, answer);
 }
 

@@ -1,0 +1,124 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const O = require('../oproto.js');
+const { Session } = require('../link.js');
+const { DemoRadio, DemoTransport } = require('../demo.js');
+const C = require('../channels.js');
+const flush = () => new Promise(r => setImmediate(r));
+async function connected(caps) {
+  const clock = { t: 1000 };
+  const radio = new DemoRadio();
+  if (caps !== undefined) radio.caps = caps;
+  const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
+  await s.open();
+  return { radio, s };
+}
+async function control(radio, s) { s.askControl(); await flush(); radio.operatorAccept(); await flush(); assert.equal(s.access, O.Access.CONTROL); }
+const S = require('../settings.js');
+const { Sender } = require('../cw.js');
+
+test('the menu read, a step and a set, a refused value', async () => {
+  const { radio, s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  assert.equal(st.items.length, 32);
+  assert.equal(st.groups().length, 5);
+  assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5]);
+  assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));
+  assert.equal(st.byId.get(11).value.text, '50%');
+  assert.equal(st.byId.get(50).value.flags & O.SF.NUMBER, 0);
+  await assert.rejects(st.step(s, 11, 1), e => e.code === O.Err.LISTEN_ONLY);
+  await control(radio, s);
+  assert.equal((await st.step(s, 11, 3)).value.text, '53%');
+  assert.equal((await st.step(s, 11, 100)).value.value, 100, 'a step stops at the end');
+  assert.equal((await st.set(s, 10, 0)).value.text, 'off');
+  await assert.rejects(st.set(s, 11, 101), e => e.code === O.Err.BAD_VALUE);
+  await assert.rejects(st.step(s, 50, 1), e => e.code === O.Err.BAD_VALUE, 'info is read only');
+  await assert.rejects(st.set(s, 999, 1), e => e.code === O.Err.BAD_VALUE);
+  assert.equal(radio.menu.find(m => m.item === 11).value, 100, 'the refused set changed nothing');
+  assert.deepEqual(st.search('tx gain').map(i => i.item), [20]);
+});
+
+test('a TX setting is busy while keyed, and a change on the radio is pushed', async () => {
+  const { radio, s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  await control(radio, s);
+  radio.keyed = true;
+  await assert.rejects(st.step(s, 20, 1), e => e.code === O.Err.BUSY);
+  radio.keyed = false;
+  const seen = [];
+  s.on('setting', f => seen.push(st.apply(f)));
+  radio.operatorSet(32, 650);
+  await flush();
+  assert.equal(seen.length, 1);
+  assert.equal(st.byId.get(32).value.text, '650 Hz');
+});
+
+test('a key press and hold: refused while listen-only, accepted with control', async () => {
+  const { radio, s } = await connected();
+  const p = new S.Panel(s);
+  await assert.rejects(p.press('MODE'), e => e.code === O.Err.LISTEN_ONLY);
+  await assert.rejects(p.hold('UP'), e => e.code === O.Err.LISTEN_ONLY);
+  assert.equal(radio.keysDone.length, 0);
+  await control(radio, s);
+  const mode = radio.state.mode;
+  assert.deepEqual(await p.press('MODE'), { key: O.KEYS.MODE, action: O.KeyAction.PRESS });
+  assert.equal(radio.state.mode, (mode + 1) % 8);
+  await p.hold('UP');
+  assert.deepEqual([...p.held], ['UP']);
+  await p.releaseAll();
+  const rx = radio.state.rx_hz;
+  await p.turn(-2);
+  assert.equal(radio.state.rx_hz, rx - 200);
+  assert.deepEqual(radio.keysDone.slice(1), [[O.KEYS.UP, 1], [O.KEYS.UP, 2], [O.KEYS.ENCODER, 3]]);
+  await assert.rejects(p.press('NOPE'));
+});
+
+test('settings back up beside the channels and restore with the list of changes', async () => {
+  const { radio, s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  const file = S.backup(st, s.radio, C.backup([], s.radio));
+  assert.equal(JSON.parse(file).format, 'pmr171-channels');
+  await control(radio, s);
+  await st.set(s, 11, 80); await st.set(s, 20, 0); await st.set(s, 42, 0);
+  const plan = st.plan(S.readBackup(file, s.radio));
+  assert.deepEqual(plan.changes.map(c => [c.label, c.before, c.after, c.tx]),
+    [['Receive / RF gain', '80%', '50%', false], ['Transmit / TX audio gain', '0 dB', '-12 dB', true], ['Display / S-meter in dBm', 'off', 'on', false]]);
+  const r = await st.restore(s, plan, false);
+  assert.deepEqual([r.done, r.skipped, r.errors.length], [2, 1, 0]);
+  assert.equal(radio.menu.find(m => m.item === 20).value, 0, 'TX settings stay unless asked');
+  await st.restore(s, st.plan(S.readBackup(file, s.radio)), true);
+  assert.equal(st.plan(S.readBackup(file, s.radio)).changes.length, 0);
+  const bad = JSON.parse(file); bad.settings[0].value = 1;
+  assert.throws(() => S.readBackup(JSON.stringify(bad), s.radio), /checksum/);
+  assert.throws(() => S.readBackup(file, { model: 99 }), /model/);
+});
+
+test('CW paces by the radio\'s queue, and clear cancels it', async () => {
+  const sent = [];
+  const q = new Sender(w => { sent.push(w); return true; });
+  q.radio({ queued: 0, room: 20, wpm: 25 });
+  q.add('cq cq de x1test');
+  assert.equal(q.tick(0), 'cq ');
+  assert.equal(q.tick(0), 'cq ');
+  assert.equal(q.tick(0), 'de ', 'six characters held: under the low mark');
+  assert.equal(q.tick(0), null, 'nine held: waits for the radio');
+  q.radio({ queued: 2, room: 18, wpm: 25 });
+  assert.equal(q.tick(0), 'x1test ');
+  assert.ok(q.sending(0));
+  q.radio({ queued: 0, room: 20, wpm: 25 });
+  assert.ok(!q.sending(0));
+  const { radio, s } = await connected();
+  await control(radio, s);
+  const states = [];
+  s.on('textstate', f => states.push(f));
+  s.send(O.T.TEXT_SEND, { target: 1, flags: 0, text: 'TEST TEST' });
+  await flush();
+  assert.equal(states.at(-1).queued, 9);
+  s.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' });
+  await flush();
+  assert.deepEqual([states.at(-1).queued, radio.cwq], [0, '']);
+});

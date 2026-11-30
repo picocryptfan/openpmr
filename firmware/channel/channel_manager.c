@@ -103,8 +103,10 @@ int chan_write_wire(uint16_t idx, const uint8_t p[32])
     if (s_be.band_from_hz)
         r->band = s_be.band_from_hz(r->rx_hz);
 
-    if (s_be.store)
-        s_be.store(idx, r);
+    if (s_be.store && s_be.store(idx, r) != 0) {
+        s_cache_idx = 0xFFFF;          /* refused: the next read gives what is stored */
+        return CHAN_NOT_STORED;
+    }
     return 0;
 }
 
@@ -121,7 +123,24 @@ int chan_write_record(uint16_t idx, const chan_record_t *rec)
         r->flags &= ~CHAN_FLAG_SPLIT;
     if (s_be.band_from_hz)
         r->band = s_be.band_from_hz(r->rx_hz);
-    if (s_be.store)
-        s_be.store(idx, r);
+    if (s_be.store && s_be.store(idx, r) != 0) {
+        s_cache_idx = 0xFFFF;          /* refused: the next read gives what is stored */
+        return CHAN_NOT_STORED;
+    }
     return 0;
+}
+
+int chan_get_ext(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE])
+{
+    if (idx >= CHAN_COUNT || !ext)
+        return -1;
+    memset(ext, 0, CHAN_EXT_SIZE);
+    return s_be.load_ext && s_be.load_ext(idx, ext) ? 0 : 1;
+}
+
+int chan_set_ext(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE])
+{
+    if (idx >= CHAN_COUNT || !ext)
+        return -1;
+    return s_be.store_ext && s_be.store_ext(idx, ext) == 0 ? 0 : CHAN_NOT_STORED;
 }

@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import struct
 import subprocess
@@ -184,6 +185,7 @@ def test_dry_run_write_rows(rig):
 def test_read_rows_never_halt_or_write(rig):
     rig.flash.write_bytes(pattern(0))
     rig.mem["bytes"]["0x2405d5ee"] = 0xAA
+    cache_bytes(rig, 0)                              # a header the stock's copy writes
     for row, extra in READ_ROWS:
         p = rig.run(row, *extra)
         assert p.returncode in (0, 3), p.stdout
@@ -431,19 +433,24 @@ def test_wrong_file_arguments(rig):
 STORE = "0x2405d5ee"
 
 
-def cache_bytes(rig, seed):
-    for i in range(0x49A):
-        rig.mem["bytes"]["0x%08x" % (0x2405D994 + i)] = (seed + 7 * i) & 0xFF
+def cache_bytes(rig, seed, header=(15, 0x00)):
+    want = bytes(header) + bytes((seed + 7 * i) & 0xFF for i in range(2, 0x49A))
+    for i, b in enumerate(want):
+        rig.mem["bytes"]["0x%08x" % (0x2405D994 + i)] = b
+    return want
 
 
-def test_eeprom_cache_saved(rig):
-    rig.mem["bytes"][STORE] = 0xAA
-    cache_bytes(rig, 0x3C)
-    want = bytes((0x3C + 7 * i) & 0xFF for i in range(0x49A))
+@pytest.mark.parametrize("store,state", [(0xAA, "a save is using the copy"),
+                                         (0x00, "settings go to the chip")])
+def test_eeprom_cache_saved(rig, store, state):
+    rig.mem["bytes"][STORE] = store
+    want = cache_bytes(rig, 0x3C)
     p = rig.run("eeprom-cache")
     assert p.returncode == 0, p.stdout
     h = hashlib.sha256(want).hexdigest()
-    assert "store byte (0x2405d5ee): aa before, aa after" in p.stdout
+    assert "store byte (0x2405d5ee): %02x before, %02x after" % (store, store) in p.stdout
+    assert "store state: %s" % state in p.stdout
+    assert "cache header type: 15" in p.stdout
     assert "eeprom-cache: 1178 bytes from 0x2405d994, sha256 %s" % h in p.stdout
     bins = list(rig.runs.glob("*-eeprom-cache.bin"))
     assert len(bins) == 1 and bins[0].read_bytes() == want
@@ -451,22 +458,37 @@ def test_eeprom_cache_saved(rig):
     # the values stay in the binary: neither the summary nor the record shows them
     rec = (rig.runs / rig.records()[0]).read_text()
     for text in (p.stdout, rec):
-        assert want[:8].hex() not in text.replace(" ", "")
+        assert want[2:10].hex() not in text.replace(" ", "")
     for cmds in rig.calls():
         for c in cmds:
             assert not any(f in c.split(" {")[0] for f in FORBIDDEN), c
 
 
 @pytest.mark.parametrize("store,line,code", [
-    (0x00, "refused: the store byte isn't 0xaa", 2),
-    (0xFF, "refused: the store byte isn't 0xaa", 2),
-    ([0xAA, 0x00], "refused: the store byte isn't 0xaa", 2),
+    (0x05, "refused: the store byte is the store's error state", 2),
+    (0xFF, "refused: the store byte is the flash store", 2),
+    (0x10, "refused: the store byte is not a state the stock sets", 2),
+    ([0x00, 0xAA], "refused: the store byte changed between its reads", 2),
+    ([0xAA, 0x00], "refused: the store byte changed between its reads", 2),
 ])
 def test_eeprom_cache_refused_on_store_byte(rig, store, line, code):
     rig.mem["bytes"][STORE] = store
     cache_bytes(rig, 1)
     p = rig.run("eeprom-cache")
     assert p.returncode == code and line in p.stdout, p.stdout
+    assert not list(rig.runs.glob("*.bin"))
+
+
+@pytest.mark.parametrize("header,line", [
+    ((0, 0), "refused: the cache header's type isn't a usable EEPROM type"),
+    ((14, 0), "refused: the cache header's type isn't a usable EEPROM type"),
+    ((15, 0xAA), "refused: the cache header's store byte isn't 0x00"),
+])
+def test_eeprom_cache_refused_on_header(rig, header, line):
+    rig.mem["bytes"][STORE] = 0x00
+    cache_bytes(rig, 1, header)
+    p = rig.run("eeprom-cache")
+    assert p.returncode == 2 and line in p.stdout, p.stdout
     assert not list(rig.runs.glob("*.bin"))
 
 
@@ -573,3 +595,390 @@ def test_audio_decode(rig):
             "16-bit, on, DMA, frame 64, 2 slots, enabled 0003") in p.stdout
     assert ("DMA2 S2 CR 00000501 (on, p2m, circular) NDTR 256 then 200, PAR 40015c20 "
             "M0AR 00000000, request 89 SAI2_A") in p.stdout
+
+
+# flash-checks: the option-byte guard, verify-store and the reset rows (chanstore-reread's
+# device checks 1-5)
+
+OPTSR, VEC, RSR, SEC = "0x5200201c", "0x08020004", "0x580244d0", 0x20000
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")
+NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verify_image",
+         "0x52002", "reset halt")
+WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x580244D0, 0x58004800, 0xE000ED0C,
+            0x24070000, 0x24070002, 0xE000ED14}
+DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe"]
+DTCM_1 = (["init", "mdw 0x08020004", "halt"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "mdw 0x2001ff00 3", "resume", "shutdown"])
+DTCM_2 = (["init", "halt", "bp 0x080202d8 2 hw"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "reg pc", "mdw 0x2001ff00 3", "rbp 0x080202d8",
+             "resume", "shutdown"])
+IWDG_HEAD = ["init", "halt", "mww 0x580244d0 0x00010000", "mww 0x580244d0 0x00000000"]
+IWDG_TAIL = ["mww 0xe000ed0c 0x05fa0004", "sleep 3000", "mdw 0x580244d0", "halt", "resume",
+             "shutdown"]
+FAULT = ["init", "halt", "mdw 0xe000ed28", "mwh 0x24070000 0x6808", "mwh 0x24070002 0xe7fe",
+         "reg r1 0x00200000", "reg faultmask 1", "mmw 0xe000ed14 0x00000100 0",
+         "reg pc 0x24070000", "step", "reg pc", "mdw 0xe000ed28", "mdw 0xe000ed38",
+         "reset run", "shutdown"]
+
+
+def reset_sessions(rig):
+    calls = rig.calls()
+    assert calls[0] == GUARDS
+    for cmds in calls[1:]:
+        for c in cmds:
+            assert not any(f in c for f in NEVER), c
+            if c.startswith(("mww", "mwh", "mmw")):
+                assert int(c.split()[1], 16) in WRITABLE, c
+    return calls[1:]
+
+
+def test_guard_prints_iwdg_and_swap(rig):
+    p = rig.run("probe")
+    assert p.returncode == 0 and "RDP level 0 (0xaa), IWDG1_SW 1, SWAP_BANK 0" in p.stdout
+
+
+@pytest.mark.parametrize("optsr,line", [(0x0BC6AAE0, "IWDG1_SW 0, SWAP_BANK 0"),
+                                        (0x8BC6AAF0, "IWDG1_SW 1, SWAP_BANK 1")])
+def test_write_and_reset_rows_need_iwdg_sw_and_no_swap(rig, optsr, line):
+    record_hash(rig)
+    rig.mem["words"][OPTSR] = optsr
+    p = rig.run("probe")
+    assert p.returncode == 0 and line in p.stdout              # read rows still run
+    for args in (["restore-app", "--write"], ["dtcm-reset", "--reset"],
+                 ["iwdg-reset", "--reset"], ["fault-ignore", "--reset"]):
+        rig.log.unlink(missing_ok=True)
+        p = rig.run(*args)
+        assert p.returncode == 2, p.stdout
+        assert "refused: " + line + ": write and reset rows need" in p.stdout
+        assert rig.calls() == [GUARDS]
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_verify_store(rig):
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("verify-store")
+    assert p.returncode == 0, p.stdout
+    assert all("sector %d: match" % n in p.stdout for n in range(10, 16))
+    assert "verify-store: sectors 10-15 match the backup" in p.stdout
+    cmds = rig.calls()[1]
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {")
+    assert cmds[1].endswith("} 0x08140000 0xc0000")
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    dev = bytearray(pattern(0))
+    dev[12 * SEC + 5] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store")
+    assert p.returncode == 3 and "sector 12: differs" in p.stdout and "sector 11: match" in p.stdout
+    assert "sectors 12 differ from the backup: stop the flash" in p.stdout
+    assert not re.search(r"[0-9a-f]{16}", p.stdout)            # no bytes, no hashes
+    rec = (rig.runs / rig.records()[-1]).read_text()
+    assert re.search(r"sector 12: device [0-9a-f]{64} backup [0-9a-f]{64} DIFFERS", rec)
+    assert rig.flash.read_bytes() == bytes(dev)
+
+
+def test_verify_store_refusals_and_read_error(rig):
+    rig.flash.write_bytes(pattern(0))
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("verify-store")
+    assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
+    del rig.env["STANDIN_FAIL_AT"]
+    p = rig.run("verify-store", "--reset")
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore take --reset" in p.stdout
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    rig.log.unlink()
+    p = rig.run("verify-store")
+    assert p.returncode == 2 and "refused: readout protection level 1" in p.stdout
+    assert rig.calls() == [GUARDS]
+
+
+@pytest.mark.parametrize("row", RESET_ROWS)
+def test_reset_rows_refusals(rig, row):
+    for args, why in (([], "it needs --reset"), (["--reset", "--write"], "not --write"),
+                      (["--reset", "x.elf"], "only flash-boot-test takes a file")):
+        p = rig.run(row, *args)
+        assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    p = rig.run(row, "--reset")
+    assert p.returncode == 2 and "refused: readout protection level 1" in p.stdout
+    assert rig.calls() == [GUARDS]
+    h = subprocess.run([sys.executable, "-I", str(RUN), row, "--help"], capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert h.returncode == 0 and "--reset" in h.stdout and row in h.stdout
+
+
+RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0",
+             "mww 0x52002008 0x08192a3b", "mww 0x2001ff00 0", "mwb 0x24070000 0",
+             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08140000 2 hw",
+             "rbp 0x08020001", "reset halt", "mdw 0x2001ff00 3; mww 0x52002008 0",
+             "flash erase_sector 1 14 14", "reg pc 0x08000000", "mww 0x58004800 0x00005555"]
+
+
+def test_reset_rows_send_only_their_own_commands():
+    run = load_run()
+    for row in RESET_ROWS:
+        args = types.SimpleNamespace(row=row, label=None, write=False, elf=None, backup=None,
+                                     reset=True)
+        cmds, _ = run.prepare(args, "<tmp>", False)
+        run.check_ops(row, cmds)
+        run.check_ops(row, {"dtcm-reset": run.dtcm_cmds(0x080202D8),
+                            "iwdg-reset": run.iwdg_cmds(True)}.get(row, []))
+        for c in RESET_BAD:
+            with pytest.raises(run.Refused):
+                run.check_ops(row, cmds[:-1] + [c, "shutdown"])
+
+
+def test_dtcm_reset_kept(rig):
+    rig.mem["words"][VEC] = 0x080202D9
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == 0 and "dtcm-reset: DTCM kept over a reset; stock running" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1]
+
+
+@pytest.mark.parametrize("on,code,line", [
+    ({"reset": {"0x2001ff04": 0}}, 0, "kept up to the app's entry"),
+    ({"reset": {"0x2001ff04": 0}, "at_entry": {"0x2001ff04": 0}}, 3,
+     "changed before the app's entry")])
+def test_dtcm_reset_second_pass(rig, on, code, line):
+    rig.mem["words"][VEC] = 0x080202D9
+    rig.mem["on"] = on
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert "pc 0x080202d8" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1, DTCM_2]
+
+
+def test_dtcm_reset_bad_vector(rig):
+    rig.mem["words"][VEC] = 0xFFFFFFFF
+    rig.mem["on"] = {"reset": {"0x2001ff00": 0}}
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == 3 and "pass 2 not run" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1]
+
+
+@pytest.mark.parametrize("on,code,line,n", [
+    ({"aircr": {RSR: 0x01000000}}, 0, "a system reset stops the IWDG; stock running", 2),
+    ({"aircr": {RSR: 0x05000000}}, 3, "IWDG not started: stopped before pass 2", 1),
+    ({"aircr": {RSR: 0x01000000}, "aircr_kr": {RSR: 0x05000000}}, 3,
+     "doesn't stop the IWDG; if the radio keeps restarting, power-cycle it", 2),
+    ({}, 3, "no software reset recorded in pass 1: stopped", 1)])
+def test_iwdg_reset(rig, on, code, line, n):
+    rig.mem["on"] = on
+    p = rig.run("iwdg-reset", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    want = [IWDG_HEAD + IWDG_TAIL, IWDG_HEAD + ["mww 0x58004800 0x0000cccc"] + IWDG_TAIL]
+    assert reset_sessions(rig) == want[:n]
+
+
+@pytest.mark.parametrize("env,on,code,line", [
+    ({}, {"step": {"0xe000ed28": 0x8200, "0xe000ed38": 0x00200000}}, 0,
+     "BFHFNMIGN ignores it; CFSR records it"),
+    ({}, {}, 0, "CFSR doesn't record it: SR2's flag decides alone"),
+    ({"STANDIN_STEP_FAULT": "1"}, {}, 3, "the load wasn't ignored (lockup)")])
+def test_fault_ignore(rig, env, on, code, line):
+    rig.env.update(env)
+    rig.mem["on"] = on
+    p = rig.run("fault-ignore", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert reset_sessions(rig) == [FAULT]
+
+
+def test_reset_row_openocd_failure(rig):
+    rig.env["STANDIN_FAIL_AT"] = "step"
+    p = rig.run("fault-ignore", "--reset")
+    assert p.returncode == 1 and "openocd failed in pass 1" in p.stdout
+    assert "power-cycle the radio if the stock isn't running" in p.stdout
+
+
+def test_reset_rows_dry_run(rig):
+    p = rig.run("iwdg-reset", "--dry-run")
+    assert p.returncode == 0 and dry(p, "pass 2 (if pass 1 passes): ")[4] == "mww 0x58004800 0x0000cccc"
+    p = rig.run("dtcm-reset", "--dry-run")
+    assert p.returncode == 0 and "bp V 2 hw" in dry(p, "pass 2 (if pass 1 differs; V the app's reset vector, less 1): ")
+    assert rig.calls() == []
+
+
+# save-store: a local copy of sector 14 before the first flash
+
+S14 = 14 * SEC
+
+
+def stores(rig):
+    return sorted((rig.tmp / "stores").glob("store-*"))
+
+
+def test_save_store(rig):
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("save-store", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0, p.stdout
+    d = stores(rig)
+    assert len(d) == 1
+    want = pattern(0)[S14:S14 + SEC]
+    assert (d[0] / "sector14.bin").read_bytes() == want
+    import hashlib
+    h = hashlib.sha256(want).hexdigest()
+    assert (d[0] / "sector14.bin.sha256").read_text().split()[0] == h
+    assert h[:16] in p.stdout and h not in p.stdout and str(d[0] / "sector14.bin") in p.stdout
+    assert h not in (rig.runs / rig.records()[-1]).read_text()
+    cmds = rig.calls()[1]
+    assert [c.split(" {")[0] for c in cmds] == ["init", "dump_image", "dump_image", "shutdown"]
+    assert all(c.endswith("} 0x081c0000 0x20000") for c in cmds[1:3])
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_save_store_refusals(rig, monkeypatch):
+    rig.flash.write_bytes(pattern(0))
+    sd = str(rig.tmp / "stores")
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 2 and "readout protection level 1" in p.stdout
+    assert stores(rig) == []
+    rig.mem["words"][OPTSR] = 0x0BC6AAF0
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 1 and stores(rig) == []
+
+
+def test_verify_store_matches_saved_copy(rig):
+    rig.flash.write_bytes(pattern(0))
+    sd = str(rig.tmp / "stores")
+    dev = bytearray(pattern(0))
+    dev[S14 + 7] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 3 and "sector 14: differs" in p.stdout     # no copy yet
+    p = rig.run("save-store", "--store-dir", sd)
+    assert p.returncode == 0
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 0, p.stdout
+    assert "sector 14: differs from the backup, matches the saved copy store-" in p.stdout
+    assert "sectors 10-15 match the backup" in p.stdout
+    dev[S14 + 9] ^= 1                      # the store changes again
+    rig.flash.write_bytes(bytes(dev))
+    assert rig.run("verify-store", "--store-dir", sd).returncode == 3
+    dev = bytearray(pattern(0))            # another sector differing still fails
+    dev[S14 + 7] ^= 1
+    dev[12 * SEC] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store", "--store-dir", sd)
+    assert p.returncode == 3 and "sectors 12 differ" in p.stdout
+
+
+# save-poll: the stock's settings save caught, its RAM copy of the EEPROM kept
+
+need_jimsh = pytest.mark.skipif(not __import__("shutil").which("jimsh"),
+                                reason="the poll loop runs in jimsh, OpenOCD's Tcl")
+
+
+def copy_bytes(seed, header=(15, 0x00)):
+    return bytes(header) + bytes((seed + 7 * i) & 0xFF for i in range(2, 0x49A))
+
+
+def poll(rig, store, copies, fail_after=-1, *extra):
+    rig.mem["poll"] = {"store": store, "copies": [c.hex() for c in copies],
+                       "fail_after": fail_after}
+    sd = rig.tmp / "stores"
+    p = rig.run("save-poll", "--store-dir", str(sd), "--cap", "2", *extra)
+    return p, sorted(sd.glob("calib-*/eeprom-cache.bin")) if sd.exists() else []
+
+
+@need_jimsh
+def test_save_poll_saved(rig):
+    want = copy_bytes(0x3C)
+    p, bins = poll(rig, [0, 0, 0xAA, 0xAA, 0, 0], [want])
+    assert p.returncode == 0, p.stdout + p.stderr
+    h = hashlib.sha256(want).hexdigest()
+    assert len(bins) == 1 and bins[0].read_bytes() == want
+    assert oct(bins[0].stat().st_mode & 0o777) == "0o600"
+    assert (bins[0].parent / "eeprom-cache.bin.sha256").read_text() == "%s  eeprom-cache.bin\n" % h
+    out = p.stdout.splitlines()
+    assert "press now: long-press MENU, then long-press MENU again" in out
+    for line in ("saved: %s" % bins[0], "sha256 %s" % h[:16], "header type 15",
+                 "store byte 0x00 (settings go to the chip)"):
+        assert line in out, p.stdout
+    rec = (rig.runs / rig.records()[0]).read_text()
+    for text in (p.stdout, rec):
+        assert want[2:10].hex() not in text.replace(" ", "")
+    assert "store byte aa, header type 15" in rec and "pair 1: the two reads match" in rec
+    calls = rig.calls()
+    assert len(calls) == 2 and calls[1][0] == "init" and calls[1][2] == "shutdown"
+    assert not any(f in calls[1][1] for f in FORBIDDEN)
+
+
+@need_jimsh
+@pytest.mark.parametrize("store,code,line", [
+    ([0], 4, "no save seen within 2 s"),
+    ([0, 0xAA], 4, "reached 0xaa but didn't return to 0x00 within 2 s"),
+    ([0, 0x05], 2, "refused: the store byte read 0x05, the store's error state"),
+    ([0, 0xAA, 0x10], 2, "refused: the store byte read 0x10, not a state the stock sets"),
+    ([0, 0xAA, 0, 0xAA], 3, "the store byte read 0xaa after the two reads"),
+])
+def test_save_poll_refusals(rig, store, code, line):
+    p, bins = poll(rig, store, [copy_bytes(1)])
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+@pytest.mark.parametrize("header", [(0, 0), (14, 0), (15, 0xAA)])
+def test_save_poll_header_refused(rig, header):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(2, header)])
+    assert p.returncode == 2 and "refused: the copy's header isn't one" in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_reads_differ(rig):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(3), copy_bytes(4)])
+    assert p.returncode == 3 and "the two reads of the copy differ" in p.stdout, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_power_off_keeps_last_pair(rig):
+    a, b, c = copy_bytes(5), copy_bytes(6), copy_bytes(7)
+    # pair 1 (a), a second save, pair 2 (b), then the target goes away in pair 3
+    p, bins = poll(rig, [0, 0xAA, 0, 0, 0xAA, 0, 0], [a, a, b, b, c], 5, "--power-off")
+    assert p.returncode == 0, p.stdout
+    assert "power off now: press the power key as usual" in p.stdout
+    assert len(bins) == 1 and bins[0].read_bytes() == b
+    rec = (rig.runs / rig.records()[0]).read_text()
+    assert "read failed: unable to connect to the target" in rec
+
+
+@need_jimsh
+@pytest.mark.parametrize("copies,fail_after", [((5, 6, 7, 8), 4), ((5, 6), 1)])
+def test_save_poll_power_off_no_pair(rig, copies, fail_after):
+    p, bins = poll(rig, [0xAA, 0], [copy_bytes(x) for x in copies], fail_after, "--power-off")
+    assert p.returncode == 5, p.stdout
+    assert not bins
+
+
+@need_jimsh
+def test_save_poll_target_lost_before_save(rig):
+    p, bins = poll(rig, [0], [copy_bytes(1)], 0)
+    assert p.returncode == 1 and "lost the target before a save was seen" in p.stdout, p.stdout
+
+
+def test_save_poll_options_and_halts(rig, tmp_path):
+    run = load_run()
+    args = types.SimpleNamespace(row="save-poll", label=None, write=False, elf=None,
+                                 backup=None, store_dir=str(tmp_path), cap=None,
+                                 power_off=True)
+    cmds, ctx = run.prepare(args, "<tmp>", True)
+    assert ctx["cap"] == 120 and "< 120000}" in cmds[1] and "$n >= 100}" in cmds[1]
+    run.check_ops("save-poll", cmds)
+    loop = cmds[1]
+    for bad in BAD + [loop.replace("incr n;", "incr n; halt;"),
+                      loop.replace("8 1]", "8 1]; reset halt"), loop + "; halt",
+                      loop.replace("{<tmp>}", "{<tmp>} ; halt")]:
+        with pytest.raises(run.Refused):
+            run.check_ops("save-poll", ["init", bad, "shutdown"])
+    for extra, reason in ((["--cap", "0"], "--cap must be 1-600 s"),
+                          (["--cap", "601"], "--cap must be 1-600 s")):
+        p = rig.run("save-poll", "--store-dir", str(tmp_path), *extra)
+        assert p.returncode == 2 and reason in p.stdout, p.stdout
+    p = rig.run("eeprom-cache", "--power-off")
+    assert p.returncode == 2 and "only save-poll takes" in p.stdout
+    assert not rig.calls()

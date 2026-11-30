@@ -34,6 +34,8 @@
     TEXT: 0x50, TEXT_SEND: 0x51, MEM_GET: 0x60, MEM: 0x61, MEM_SET: 0x62,
     CHAN_INFO_GET: 0x63, CHAN_INFO: 0x64, CHAN_READ: 0x65, CHAN: 0x66, CHAN_END: 0x67, CHAN_SET: 0x6C,
     LOG_GET: 0x68, LOG_REC: 0x69, LOG_END: 0x6A, LOG_ADD: 0x6B, AUDIO: 0x70,
+    KEY: 0x32, KEY_DONE: 0x33, TEXT_STATE: 0x52, TEXT_STATE_GET: 0x53,
+    MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -42,14 +44,23 @@
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
-  const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512 };
+  const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096 };
+  // settings, keys and the text queue (1.1, settings-proto)
+  const LABEL_MAX = 32;
+  const MENU_KINDS = ['group', 'list', 'number', 'on/off', 'info', 'action'];
+  const MF = { ON: 1, TX: 2, RESTART: 4 }, SF = { NUMBER: 1, PUSHED: 2 };
+  const KeyAction = { PRESS: 0, HOLD: 1, RELEASE: 2, TURN: 3 };
+  const KEYS = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, MODE: 0x10, BAND: 0x11, RF: 0x12, BW: 0x13,
+    AF: 0x14, PA: 0x15, MENU: 0x16, UP: 0x17, DOWN: 0x18, LEFT: 0x19, RIGHT: 0x1A, ENCODER: 0x20 };
+  const TS = { NOW: 1, CLEAR: 2 }, SCALE_DBM = 1;
   const MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U'];
   const ACCESS_REASONS = ['', 'the operator accepted', 'the operator refused', 'another client has control',
     'the link dropped', 'given back', 'the operator took it back'];
   const PTT_REASONS = ['as asked', 'refused by the TX check', 'listen-only', 'the keep-alive lapsed',
     'another source is keying', 'the link closed', 'the operator unkeyed'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
-    'busy', 'not for this side', 'TX refused'];
+    'busy', 'not for this side', 'TX refused', 'not stored'];
 
   class OprotoError extends Error {
     constructor(code, what) { super(what); this.code = code; this.name = 'OprotoError'; }
@@ -102,13 +113,26 @@
     [T.LOG_END]: ['I', ['next']],
     [T.LOG_ADD]: ['', [], ['adif', 'rest', null, true]],
     [T.AUDIO]: ['HB', ['counter', 'format'], ['samples', 'rest', null, false]],
+    [T.KEY]: ['BBb', ['key', 'action', 'steps']],
+    [T.KEY_DONE]: ['BB', ['key', 'action']],
+    [T.TEXT_STATE]: ['BBHH', ['target', 'wpm', 'queued', 'room']],
+    [T.TEXT_STATE_GET]: ['B', ['target']],
+    [T.MENU_READ]: ['HH', ['first', 'count']],
+    [T.MENU_ITEM]: ['HHBBB', ['item', 'parent', 'kind', 'flags', '_n'], ['label', 'n8', LABEL_MAX, true]],
+    [T.MENU_END]: ['H', ['next']],
+    [T.SET_GET]: ['H', ['item']],
+    [T.SETTING]: ['HBiiiB', ['item', 'flags', 'value', 'min', 'max', '_n'], ['text', 'n8', LABEL_MAX, true]],
+    [T.SET_STEP]: ['Hb', ['item', 'steps']],
+    [T.SET_VALUE]: ['Hi', ['item', 'value']],
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
-  const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO]); // and PTT on
+  const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
+    T.SET_STEP, T.SET_VALUE, T.KEY]); // and PTT on
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
-    T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END]);
+    T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING]);
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -237,6 +261,7 @@
     let at = 0;
     names.forEach((n, i) => { put(dv, at, fmt[i], n === '_n' ? data.length : (fields[n] || 0)); at += SIZE[fmt[i]]; });
     out.set(data, head);
+    if (type === T.SPECTRUM && fields.scale) return concat([out, Uint8Array.of(fields.scale)]);
     return out;
   }
 
@@ -245,7 +270,10 @@
     const bad = (type === T.HELLO && f.max_payload < CLIENT_MIN) || (type === T.CONTROL && f.want > 1)
       || (type === T.SUBSCRIBE && !(f.stream >= Stream.STATE && f.stream <= Stream.AUDIO))
       || (type === T.PTT && f.on > 1) || (type === T.TEXT_SEND && !(f.target >= 1 && f.target <= 3))
-      || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1);
+      || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1)
+      || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
+      || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
+      || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
 
@@ -288,6 +316,7 @@
         data = p.subarray(size, size + n);
       }
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
+      if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     return out;
   }
@@ -394,7 +423,7 @@
     ACCESS_REASONS, PTT_REASONS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
-    bitmap, bitsOf };
+    bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

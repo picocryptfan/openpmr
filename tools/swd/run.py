@@ -4,10 +4,13 @@
 One row per call: python3 -I tools/swd/run.py <row> [options]. The guards run
 first, in their own openocd session; then the row runs in a second one. Read
 rows never halt the core. Write rows need --write and touch only flash sectors
-1-13. A summary of at most 20 lines goes to stdout, the full record to
+1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore) need --reset: they halt and
+restart the core and write only the RAM and core and peripheral registers that
+chanstore-reread's device checks 3-5 name, never flash, option bytes or the EEPROM. A summary of at most 20 lines goes to stdout, the full record to
 ~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
-(<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256 and the store byte.
+(<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
+the header's type.
 
 Exit codes: 0 done and checked, 1 openocd or run error, 2 refused (a guard or
 an argument), 3 the row ran and a check failed.
@@ -23,6 +26,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
@@ -32,6 +37,7 @@ WRITE_LO = FLASH_BASE + 1 * SECTOR     # sector 1: the first we may write
 WRITE_HI = FLASH_BASE + 14 * SECTOR    # end of sector 13 (exclusive)
 APP_LO = WRITE_LO                      # the stock app: sectors 1-9
 APP_HI = FLASH_BASE + 10 * SECTOR
+STORE_LO, STORE_HI = APP_HI, FLASH_END # sectors 10-15: the stock's stores and calibration
 BACKUP_SIZE = 16 * SECTOR
 
 # Target voltage at P6 pin 3V3 (sense only): the board's own 3.3 V rail, fed
@@ -45,6 +51,16 @@ CPUID = 0xE000ED00
 IDCODE = 0x5C001000                    # DBGMCU_IDC
 OPTSR_CUR = 0x5200201C                 # FLASH_OPTSR_CUR, RDP in bits 15:8
 DEV_IDS = {0x450: "STM32H742/743/753/750"}
+IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31    # in FLASH_OPTSR_CUR; write and reset rows need 1, 0
+
+# reset rows: chanstore-reread's device checks 3 (DTCM over a reset), 4 (a system reset
+# stops the IWDG) and 5 (BFHFNMIGN ignores a bus fault at FAULTMASK, CFSR records it)
+DTCM_REC, DTCM_VALS = 0x2001FF00, (0x464C5431, 0x00000001, 0xFFFFFFFE)
+APP_VECTOR = APP_LO + 4                # the stock app's reset vector
+RCC_RSR, RMVF, SFTRSTF, IWDG1RSTF = 0x580244D0, 1 << 16, 1 << 24, 1 << 26
+IWDG1_KR, AIRCR, SYSRESET = 0x58004800, 0xE000ED0C, 0x05FA0004
+CCR, CFSR, BFAR = 0xE000ED14, 0xE000ED28, 0xE000ED38
+TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 
 HB_ADDR, HB_WORDS = 0x20000000, 10
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
@@ -61,10 +77,44 @@ SPI4_TABLE, SPI4_ENTRIES = 0x24000CA4, 8      # 24-byte entries, 6 words each
 SPI2_REGS = 0x40003800                        # CR1, CR2, CFG1, CFG2
 STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
                0x2405E1EC, 0x24016F8C]
-# the stock's config store (UHSDR's, on its serial EEPROM): the store byte reads 0xAA
-# while it runs from its RAM copy of the chip's first 0x49A bytes (calib-format report)
-STORE_BYTE, STORE_EXPECT = 0x2405D3A0 + 0x24E, 0xAA
+# the stock's config store (UHSDR's, on its serial EEPROM; eeprom-guard-2 report). The
+# store byte is 0x00 while settings go straight to the chip (the steady state after boot,
+# 0x0806e1a0) and 0xAA while a save (0x0804a440) works in the RAM copy of the chip's first
+# 0x49A bytes; 0x05 is an error, 0xFF the flash store. The copy (0x0806e200) is made only
+# at a save, from the 0x00 state, and sets byte 0 to the EEPROM type and byte 1 to 0x00.
+STORE_BYTE = 0x2405D3A0 + 0x24E
+STORE_OK = {0x00: "settings go to the chip", 0xAA: "a save is using the copy"}
+STORE_BAD = {0x05: "the store's error state", 0xFF: "the flash store, no EEPROM in use"}
+# the types the probe table at 0x080eb2a4 marks usable: the only ones that reach 0x00
+EEPROM_TYPES, HEADER_STORE = (13, 15, 16, 17, 18, 19), 0x00
 EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
+# save-poll: one openocd session polls the store byte and the copy's header on the running
+# core (read_memory, no halt) until a save is seen (0xAA, then 0x00), then reads the copy
+# twice, the store byte after (it must still be 0x00). With --power-off it keeps taking
+# pairs until the target goes away or POLL_PAIRS are taken. The loop is checked against
+# this text with only the folder, the cap and the pair count free (check_ops).
+POLL_MS, POLL_PAIRS, POLL_CAP = 20, 100, 120
+POLL_TMPL = (
+    "set d @D@; set t0 [clock milliseconds]; set seen 0; set n 0; "
+    "while {[clock milliseconds] - $t0 < @CAP@} {"
+    " if {[catch {set s [read_memory 0x%(sb)08x 8 1]; set h [read_memory 0x%(c)08x 8 2]} e]}"
+    " {echo \"sp-fail [clock milliseconds] $e\"; break};"
+    " echo \"sp-poll [clock milliseconds] $s $h\";"
+    " if {$s != 0 && $s != 170} {break};"
+    " if {$s == 170} {set seen 1};"
+    " if {$seen && $s == 0} {incr n;"
+    " if {[catch {dump_image \"$d/poll-$n-a.bin\" 0x%(c)08x 0x%(n)x;"
+    " dump_image \"$d/poll-$n-b.bin\" 0x%(c)08x 0x%(n)x;"
+    " set s2 [read_memory 0x%(sb)08x 8 1]} e]} {echo \"sp-fail [clock milliseconds] $e\"; break};"
+    " echo \"sp-pair [clock milliseconds] $n $s2\";"
+    " if {$n >= @PAIRS@} {break}};"
+    " sleep %(ms)d}; echo \"sp-end [clock milliseconds]\""
+) % {"sb": STORE_BYTE, "c": EEPROM_CACHE, "n": EEPROM_CACHE_SIZE, "ms": POLL_MS}
+POLL_FORM = re.compile(re.escape(POLL_TMPL).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
+                       .replace("@CAP@", "[0-9]{1,6}").replace("@PAIRS@", "[0-9]{1,3}"))
+POLL_LINE = re.compile(r"^sp-(poll|pair|fail|end) ([0-9]+)(?: (.*))?$")
+PRESS = {False: "press now: long-press MENU, then long-press MENU again",
+         True: "power off now: press the power key as usual"}
 
 # receive-state reads the reports ask for (swd-reads report has the table)
 SETTINGS = 0x2405D3A0                         # the stock's settings block
@@ -92,6 +142,8 @@ SET = {
     "keys": "hold the key the label names (none: nothing held) through the read, 2 s",
     "encoder": "turn the encoder one detent the label's way (cw or ccw) as soon as this "
                "shows; sampling lasts about 2 s",
+    "save-poll": "stock firmware running, settings as they are, probe on P6; touch nothing "
+                 "until the press line shows",
     "audio": "stock firmware in receive with audio playing (label rx; tx only in the "
              "dummy-load session)",
 }
@@ -100,10 +152,11 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
                         r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
-             "tune", "keys", "encoder", "audio")
+             "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
-FLASH_ROWS = ("verify-app",) + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")     # need --reset and level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ")
@@ -114,7 +167,48 @@ GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
               "mdw 0x%08x" % OPTSR_CUR, "shutdown"]
 SUMMARY_MAX = 20
 DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
+DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
+S14_LO = 0x08000000 + 14 * 0x20000
 DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
+
+
+def dtcm_cmds(bp=None):
+    """Check 3. Pass 1: write the record, reset, 3 s of the stock, read it. Pass 2 (only if
+    pass 1 differs): the same with a hardware breakpoint at the app's reset vector."""
+    w = ["mww 0x%08x 0x%08x" % (DTCM_REC + 4 * i, v) for i, v in enumerate(DTCM_VALS)]
+    rd = "mdw 0x%08x 3" % DTCM_REC
+    if bp is None:
+        return (["init", "mdw 0x%08x" % APP_VECTOR, "halt"] + w
+                + ["reset run", "sleep 3000", "halt", rd, "resume", "shutdown"])
+    return (["init", "halt", "bp 0x%08x 2 hw" % bp] + w
+            + ["reset run", "sleep 3000", "halt", "reg pc", rd, "rbp 0x%08x" % bp,
+               "resume", "shutdown"])
+
+
+def iwdg_cmds(kr):
+    """Check 4: clear the reset flags (RMVF set then clear), start the IWDG only if kr,
+    a system reset through AIRCR, 3 s, read RCC_RSR, then make sure the core runs."""
+    return (["init", "halt", "mww 0x%08x 0x%08x" % (RCC_RSR, RMVF),
+             "mww 0x%08x 0x00000000" % RCC_RSR]
+            + (["mww 0x%08x 0x0000cccc" % IWDG1_KR] if kr else [])
+            + ["mww 0x%08x 0x%08x" % (AIRCR, SYSRESET), "sleep 3000",
+               "mdw 0x%08x" % RCC_RSR, "halt", "resume", "shutdown"])
+
+
+# check 5: ldr r0,[r1] then b . in AXI SRAM, r1 at a reserved address, FAULTMASK set,
+# CCR.BFHFNMIGN set, one step; CFSR read before and after; a reset puts all of it back
+FAULT_CMDS = ["init", "halt", "mdw 0x%08x" % CFSR, "mwh 0x%08x 0x6808" % TEST_CODE,
+              "mwh 0x%08x 0xe7fe" % (TEST_CODE + 2), "reg r1 0x%08x" % TEST_LOAD,
+              "reg faultmask 1", "mmw 0x%08x 0x00000100 0" % CCR,
+              "reg pc 0x%08x" % TEST_CODE, "step", "reg pc", "mdw 0x%08x" % CFSR,
+              "mdw 0x%08x" % BFAR, "reset run", "shutdown"]
+RESET_ALLOWED = {
+    "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
+                                      if not c.startswith(("bp ", "rbp "))},
+    "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
+    "fault-ignore": set(FAULT_CMDS),
+}
+BP_FORM = re.compile(r"(?:bp (0x[0-9a-f]{8}) 2 hw|rbp (0x[0-9a-f]{8}))")
 
 
 class Refused(Exception):
@@ -326,11 +420,12 @@ def run_guards(rec):
         raise Refused("readout protection level not readable")
     rdp = (optsr[0] >> 8) & 0xFF
     level = 0 if rdp == 0xAA else 2 if rdp == 0xCC else 1
-    g = {"voltage": v, "rdp": rdp, "level": level}
+    sw, swap = (optsr[0] >> IWDG1_SW_BIT) & 1, (optsr[0] >> SWAP_BANK_BIT) & 1
+    g = {"voltage": v, "rdp": rdp, "level": level, "iwdg1_sw": sw, "swap_bank": swap}
     line = ("guards ok: %.2f V, Cortex-M7 r%dp%d, dev 0x%03x rev 0x%04x (%s), "
-            "RDP level %d (0x%02x)" % (v, (cpuid >> 20) & 0xF, cpuid & 0xF,
-                                       idc[0] & 0xFFF, idc[0] >> 16,
-                                       DEV_IDS[idc[0] & 0xFFF], level, rdp))
+            "RDP level %d (0x%02x), IWDG1_SW %d, SWAP_BANK %d"
+            % (v, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
+               DEV_IDS[idc[0] & 0xFFF], level, rdp, sw, swap))
     return g, line
 
 
@@ -383,6 +478,20 @@ def write_cmds(chunks):
 
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
+    if row == "save-poll":
+        for c in cmds:
+            if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
+                raise Refused("internal: %r is not the poll loop in row %s" % (c[:80], row))
+        return
+    if row in RESET_ROWS:
+        for c in cmds:
+            if c in RESET_ALLOWED[row]:
+                continue
+            m = BP_FORM.fullmatch(c) if row == "dtcm-reset" else None
+            a = int(m.group(1) or m.group(2), 16) if m else None
+            if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
+                raise Refused("internal: %r is not one of row %s's commands" % (c, row))
+        return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
     for c in cmds:
         if not c.startswith(ops):
@@ -401,6 +510,12 @@ def prepare(args, tmp, dry_run):
     row, ctx = args.row, {}
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
+    if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
+        raise Refused("%s halts and restarts the radio: it needs --reset" % row)
+    if getattr(args, "reset", False) and row not in RESET_ROWS:
+        raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
+    if args.write and row in RESET_ROWS:
+        raise Refused("%s writes no flash: it takes --reset, not --write" % row)
     if row == "flash-boot-test":
         if not args.elf:
             raise Refused("flash-boot-test needs an ELF file")
@@ -412,6 +527,9 @@ def prepare(args, tmp, dry_run):
         raise Refused("%s needs --label (%s)" % (row, SET[row]))
     if row == "encoder" and args.label not in ("cw", "ccw"):
         raise Refused("encoder needs --label cw or --label ccw")
+    cap, power_off = getattr(args, "cap", None), getattr(args, "power_off", False)
+    if row != "save-poll" and (cap is not None or power_off):
+        raise Refused("only save-poll takes --cap and --power-off")
     if args.label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.label):
         raise Refused("label must be lower-case letters, digits and dashes")
 
@@ -434,6 +552,18 @@ def prepare(args, tmp, dry_run):
                 + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), EEPROM_CACHE, EEPROM_CACHE_SIZE)
                    for d in ctx["dumps"]]
                 + [rd, "shutdown"]), ctx
+    if row == "save-poll":
+        cap = POLL_CAP if cap is None else cap
+        if not 1 <= cap <= 600:
+            raise Refused("--cap must be 1-600 s")
+        stamp = utc("%Y%m%dT%H%M%SZ")
+        ctx.update(cap=cap, power_off=power_off, tmp=tmp,
+                   folder=os.path.join(args.store_dir, "calib-" + stamp))
+        if os.path.exists(ctx["folder"]):
+            raise Refused("%s exists: not overwriting it" % ctx["folder"])
+        loop = (POLL_TMPL.replace("@D@", tcl_path(tmp)).replace("@CAP@", str(cap * 1000))
+                .replace("@PAIRS@", str(POLL_PAIRS if power_off else 1)))
+        return ["init", loop, "shutdown"], ctx
     if row == "tune":
         return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
                  "mdw 0x%08x %d" % (PLL_OBJ, PLL_WORDS), "mdw 0x%08x 4" % SPI4_REGS]
@@ -457,13 +587,32 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
+    if row == "dtcm-reset":
+        return dtcm_cmds(), ctx
+    if row == "iwdg-reset":
+        return iwdg_cmds(False), ctx
+    if row == "fault-ignore":
+        return list(FAULT_CMDS), ctx
 
+    if row == "save-store":
+        ctx["stamp"] = utc("%Y%m%dT%H%M%SZ")
+        ctx["folder"] = os.path.join(args.store_dir, "store-" + ctx["stamp"])
+        if os.path.exists(ctx["folder"]):
+            raise Refused("%s exists: not overwriting it" % ctx["folder"])
+        ctx["dumps"] = [os.path.join(tmp, "s14-%d.bin" % i) for i in (1, 2)]
+        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), S14_LO, SECTOR)
+                            for d in ctx["dumps"]] + ["shutdown"]), ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
         ctx["dump"] = os.path.join(tmp, "app-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), APP_LO,
                                                        APP_HI - APP_LO), "shutdown"], ctx
+    if row == "verify-store":
+        ctx["dump"] = os.path.join(tmp, "store-readback.bin")
+        ctx["store_dir"] = args.store_dir
+        return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), STORE_LO,
+                                                       STORE_HI - STORE_LO), "shutdown"], ctx
     if row == "restore-app":
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
     else:
@@ -681,18 +830,37 @@ def read_file(path):
 
 
 def decode_eeprom(reads, ctx, rec):
-    """Save the cache only if the store byte reads 0xAA both times and both reads agree."""
+    """Save the cache only if the store byte reads 0x00 or 0xAA, the same both times, the
+    two reads agree, and the header is one the stock's copy writes."""
     store = [v[0] for a, w, v in reads if a == STORE_BYTE and w == 1]
     dumps = [read_file(d) for d in ctx["dumps"]]
     if len(store) != 2 or any(d is None or len(d) != EEPROM_CACHE_SIZE for d in dumps):
         raise RunError("eeprom-cache reads missing or short in openocd output")
     s = ["store byte (0x%08x): %02x before, %02x after" % (STORE_BYTE, store[0], store[1])]
     rec.add(*s)
-    if store != [STORE_EXPECT, STORE_EXPECT]:
-        return 2, s + ["refused: the store byte isn't 0x%02x, so the cache isn't the stock's "
-                       "EEPROM copy; nothing saved" % STORE_EXPECT]
+    if store[0] != store[1]:
+        return 2, s + ["refused: the store byte changed between its reads; nothing saved"]
+    if store[0] not in STORE_OK:
+        why = STORE_BAD.get(store[0], "not a state the stock sets")
+        return 2, s + ["refused: the store byte is %s, so the cache isn't the stock's EEPROM "
+                       "copy; nothing saved" % why]
+    s.append("store state: %s" % STORE_OK[store[0]])
+    rec.add(s[-1])
     if dumps[0] != dumps[1]:
         return 3, s + ["the cache changed between its two reads; nothing saved"]
+    kind, at_copy = dumps[0][0], dumps[0][1]
+    if kind not in EEPROM_TYPES:
+        s.append("refused: the cache header's type isn't a usable EEPROM type, so the stock "
+                 "hasn't copied the chip since boot; nothing saved")
+        rec.add(s[-1])
+        return 2, s
+    s.append("cache header type: %d" % kind)
+    rec.add(s[-1])
+    if at_copy != HEADER_STORE:
+        s.append("refused: the cache header's store byte isn't 0x%02x; nothing saved"
+                 % HEADER_STORE)
+        rec.add(s[-1])
+        return 2, s
     path = rec.path[:-len(".txt")] + ".bin"
     os.makedirs(rec.dir, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -701,8 +869,129 @@ def decode_eeprom(reads, ctx, rec):
     h = hashlib.sha256(dumps[0]).hexdigest()
     s += ["eeprom-cache: %d bytes from 0x%08x, sha256 %s" % (len(dumps[0]), EEPROM_CACHE, h),
           "saved: %s" % path]
-    rec.add(*s[1:])
+    rec.add(*s[-2:])
     return 0, s
+
+
+def ms_utc(ms):
+    t = datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc)
+    return t.strftime("%H:%M:%S.") + "%03d UTC" % (ms % 1000)
+
+
+def openocd_poll(cmds, timeout, rec, title, press):
+    """openocd with its output read as it comes: the press line shows at the first poll."""
+    exe = shutil.which("openocd")
+    if not exe:
+        raise RunError("openocd not found on PATH")
+    argv = [exe] + OPENOCD_CFG
+    for c in cmds:
+        argv += ["-c", c]
+    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    killed = []
+    timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
+    timer.start()
+    lines, shown = [], False
+    try:
+        for line in p.stdout:
+            lines.append(line)
+            if not shown and line.startswith("sp-poll "):
+                print(press, flush=True)
+                shown = True
+        rc = p.wait()
+    finally:
+        timer.cancel()
+    out = "".join(lines)
+    rec.session(title, argv, "timeout" if killed else rc, out)
+    if killed:
+        raise RunError("openocd took longer than %d s and was stopped" % timeout)
+    return rc, out, shown
+
+
+def decode_poll(out, ctx, rec):
+    """A save is the store byte at 0xAA, then 0x00; the copy is kept from a pair of reads
+    taken after it that match, with the store byte still 0x00 after them."""
+    polls, pairs, fail, end = [], [], None, None
+    for line in out.splitlines():
+        m = POLL_LINE.match(line.strip())
+        if not m:
+            continue
+        kind, t, rest = m.group(1), int(m.group(2)), (m.group(3) or "").split()
+        try:
+            if kind == "poll":
+                polls.append((t, int(rest[0], 0), int(rest[1], 0)))
+            elif kind == "pair":
+                pairs.append((t, int(rest[0]), int(rest[1], 0)))
+            elif kind == "fail" and fail is None:
+                fail = (t, " ".join(rest)[:80])
+            elif kind == "end":
+                end = t
+        except (IndexError, ValueError):
+            raise RunError("can't read the poll line %r" % line.strip()[:80])
+    if end is None:
+        raise RunError("the poll loop didn't finish: %s" % first_error(out))
+    prev = None
+    for t, s, kind in polls:
+        if s != prev:
+            rec.add("%s store byte %02x, header type %d" % (ms_utc(t), s, kind))
+            prev = s
+    if polls:
+        rec.add("%d polls, %s to %s" % (len(polls), ms_utc(polls[0][0]), ms_utc(polls[-1][0])))
+    if fail:
+        rec.add("%s read failed: %s" % (ms_utc(fail[0]), fail[1]))
+    po, cap = ctx["power_off"], ctx["cap"]
+    for _, s, _ in polls:
+        if s not in STORE_OK:
+            return 2, ["refused: the store byte read 0x%02x, %s; nothing saved"
+                       % (s, STORE_BAD.get(s, "not a state the stock sets"))]
+    if not any(s == 0xAA for _, s, _ in polls):
+        if fail:
+            raise RunError("lost the target before a save was seen: %s" % fail[1])
+        return 4, ["no save seen within %d s (the store byte stayed 0x00); nothing saved" % cap]
+    if not pairs:
+        if fail and po:
+            return 5, ["the target went away before the copy was read after the save; "
+                       "nothing saved"]
+        if fail:
+            raise RunError("lost the target after the save, before the copy was read: %s"
+                           % fail[1])
+        return 4, ["the store byte reached 0xaa but didn't return to 0x00 within %d s; "
+                   "nothing saved" % cap]
+    good, why = None, ""
+    for t, n, s2 in pairs:
+        a, b = (read_file(os.path.join(ctx["tmp"], "poll-%d-%s.bin" % (n, x))) for x in "ab")
+        if s2 != 0x00:
+            why = "the store byte read 0x%02x after the two reads" % s2
+        elif a is None or b is None or EEPROM_CACHE_SIZE != len(a) or len(a) != len(b):
+            why = "a read of the copy is missing or short"
+        elif a != b:
+            why = "the two reads of the copy differ"
+        else:
+            why, good = "", a
+        rec.add("%s pair %d: %s" % (ms_utc(t), n, why or "the two reads match"))
+    if good is None:
+        if po:
+            return 5, ["no matching pair of reads after the save (last: %s); nothing saved"
+                       % why]
+        return 3, ["%s; nothing saved" % why]
+    kind = good[0]
+    if kind not in EEPROM_TYPES or good[1] != HEADER_STORE:
+        return 2, ["refused: the copy's header isn't one the stock's copy writes (type %d); "
+                   "nothing saved" % kind]
+    h = hashlib.sha256(good).hexdigest()
+    try:
+        os.makedirs(ctx["folder"])
+        p = os.path.join(ctx["folder"], "eeprom-cache.bin")
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(good)
+        with open(p + ".sha256", "w") as f:
+            f.write("%s  eeprom-cache.bin\n" % h)
+    except OSError as e:
+        raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
+    rec.add("saved %s sha256 %s" % (p, h[:16]))
+    return 0, ["saved: %s" % p, "sha256 %s" % h[:16],
+               "store byte 0x00 (%s)" % STORE_OK[0x00], "header type %d" % kind]
 
 
 def decode_verify(ctx, rec):
@@ -722,6 +1011,169 @@ def decode_verify(ctx, rec):
         return 3, ["verify-app: sectors %s differ from the backup" % ", ".join(bad),
                    "device sectors 1-9 sha256 %s" % h]
     return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
+
+
+def newest_copy(store_dir):
+    """The newest store-*/sector14.bin (stamps sort as time): (name, bytes) or None."""
+    found = sorted(glob.glob(os.path.join(store_dir, "store-*", "sector14.bin")))
+    if not found:
+        return None
+    data = read_file(found[-1])
+    if data is None or len(data) != SECTOR:
+        return None
+    return os.path.basename(os.path.dirname(found[-1])), data
+
+
+def decode_save(ctx, rec):
+    a, b = read_file(ctx["dumps"][0]), read_file(ctx["dumps"][1])
+    if a is None or b is None or len(a) != SECTOR or len(b) != SECTOR:
+        raise RunError("readback of sector 14 missing or short")
+    ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
+    rec.add("sector 14 read 1 sha256 %s, read 2 %s" % (ha[:16], hb[:16]))
+    if a != b:
+        return 3, ["save-store: the two reads of sector 14 differ (%s, %s): nothing saved"
+                   % (ha[:16], hb[:16])]
+    try:
+        os.makedirs(ctx["folder"])
+        p = os.path.join(ctx["folder"], "sector14.bin")
+        with open(p, "wb") as f:
+            f.write(a)
+        with open(p + ".sha256", "w") as f:
+            f.write("%s  sector14.bin\n" % ha)
+    except OSError as e:
+        raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
+    rec.add("saved %s sha256 %s" % (p, ha[:16]))
+    return 0, ["save-store: sector 14 read twice, identical; sha256 %s" % ha[:16],
+               "saved: %s" % p]
+
+
+def decode_store(ctx, rec):
+    """Sectors 10-15 against the backup: per sector match or differs; hashes in the record."""
+    got = read_file(ctx["dump"])
+    want = ctx["backup"][STORE_LO - FLASH_BASE:STORE_HI - FLASH_BASE]
+    if got is None or len(got) != len(want):
+        raise RunError("readback of sectors 10-15 missing or short")
+    s, bad = [], []
+    for i in range(len(want) // SECTOR):
+        n = STORE_LO // SECTOR - FLASH_BASE // SECTOR + i
+        g = hashlib.sha256(got[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
+        w = hashlib.sha256(want[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
+        rec.add("sector %d: device %s backup %s %s" % (n, g, w, "ok" if g == w else "DIFFERS"))
+        s.append("sector %d: %s" % (n, "match" if g == w else "differs"))
+        if g != w and n == 14:
+            cp = newest_copy(ctx["store_dir"])
+            if cp and cp[1] == got[i * SECTOR:(i + 1) * SECTOR]:
+                s[-1] = "sector 14: differs from the backup, matches the saved copy %s" % cp[0]
+                rec.add("sector 14 matches saved copy %s" % cp[0])
+                continue
+        if g != w:
+            bad.append(str(n))
+    if bad:
+        return 3, s + ["verify-store: sectors %s differ from the backup: stop the flash"
+                       % ", ".join(bad)]
+    return 0, s + ["verify-store: sectors 10-15 match the backup"]
+
+
+def reg_value(out, name):
+    """The last value openocd printed for a register, as in "pc (/32): 0x24070002"."""
+    vals = re.findall(r"^\s*%s \(/\d+\): (0x[0-9a-fA-F]+)" % name, out, re.M)
+    return int(vals[-1], 16) if vals else None
+
+
+def reset_pass(row, cmds, rec, title, left):
+    check_ops(row, cmds)
+    rc, out = openocd(cmds, 120, rec, "%s %s" % (row, title))
+    if rc != 0:
+        raise RunError("openocd failed in %s: %s; the core may be left %s: run probe, and "
+                       "power-cycle the radio if the stock isn't running"
+                       % (title, first_error(out), left))
+    return out
+
+
+def hexes(ws):
+    return " ".join("%08x" % w for w in ws)
+
+
+def run_dtcm(rec):
+    out = reset_pass("dtcm-reset", dtcm_cmds(), rec, "pass 1", "halted")
+    reads = parse_reads(out)
+    vec, got, want = words_at(reads, APP_VECTOR, 1), words_at(reads, DTCM_REC, 3), list(DTCM_VALS)
+    if vec is None or got is None:
+        raise RunError("dtcm-reset pass 1 reads missing in openocd output")
+    s = ["pass 1: 0x%08x after a reset and 3 s of the stock: %s (wrote %s)"
+         % (DTCM_REC, hexes(got), hexes(want))]
+    if got == want:
+        rec.add(*s)
+        return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
+    v = vec[0]
+    if not (v & 1 and APP_LO <= v - 1 < APP_HI):
+        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-9: "
+                 "pass 2 not run" % v)
+        rec.add(*s)
+        return 3, s + ["dtcm-reset: DTCM not kept by the time the stock ran; stock running"]
+    bp = v - 1
+    out = reset_pass("dtcm-reset", dtcm_cmds(bp), rec, "pass 2",
+                     "halted, with a breakpoint at 0x%08x" % bp)
+    got2, pc = words_at(parse_reads(out), DTCM_REC, 3), reg_value(out, "pc")
+    if got2 is None or pc is None:
+        raise RunError("dtcm-reset pass 2 reads missing in openocd output")
+    s.append("pass 2, breakpoint at the app's reset vector 0x%08x: pc 0x%08x, %s"
+             % (bp, pc, hexes(got2)))
+    rec.add(*s)
+    if pc != bp:
+        return 3, s + ["dtcm-reset: the core didn't stop at the app's reset vector; "
+                       "not settled; stock running"]
+    if got2 == want:
+        return 0, s + ["dtcm-reset: kept up to the app's entry (the stock app changes it, "
+                       "not the reset or the bootloader); stock running"]
+    return 3, s + ["dtcm-reset: changed before the app's entry (by the reset or the "
+                   "bootloader); stock running"]
+
+
+def run_iwdg(rec):
+    s = []
+    for n, kr in ((1, False), (2, True)):
+        out = reset_pass("iwdg-reset", iwdg_cmds(kr), rec, "pass %d" % n, "halted")
+        rsr = words_at(parse_reads(out), RCC_RSR, 1)
+        if rsr is None:
+            raise RunError("iwdg-reset pass %d: RCC_RSR read missing in openocd output" % n)
+        r = rsr[0]
+        s.append("pass %d (%s): RCC_RSR 0x%08x, SFTRSTF %d, IWDG1RSTF %d"
+                 % (n, "IWDG started" if kr else "IWDG not started", r,
+                    (r >> 24) & 1, (r >> 26) & 1))
+        rec.add(s[-1])
+        if r & IWDG1RSTF:
+            if not kr:
+                return 3, s + ["iwdg-reset: IWDG1RSTF set with the IWDG not started: "
+                               "stopped before pass 2"]
+            return 3, s + ["iwdg-reset: a system reset doesn't stop the IWDG; if the radio "
+                           "keeps restarting, power-cycle it"]
+        if not r & SFTRSTF:
+            return 3, s + ["iwdg-reset: no software reset recorded in pass %d: stopped" % n]
+    return 0, s + ["iwdg-reset: a system reset stops the IWDG; stock running"]
+
+
+def run_fault(rec):
+    out = reset_pass("fault-ignore", FAULT_CMDS, rec, "pass 1", "halted with FAULTMASK set")
+    reads = parse_reads(out)
+    c0, c1 = words_at(reads, CFSR, 1, 0), words_at(reads, CFSR, 1, 1)
+    bfar, pc = words_at(reads, BFAR, 1), reg_value(out, "pc")
+    if None in (c0, c1, bfar, pc):
+        raise RunError("fault-ignore reads missing in openocd output")
+    s = ["pc after the step 0x%08x (want 0x%08x); CFSR 0x%08x before, 0x%08x after; "
+         "BFAR 0x%08x" % (pc, TEST_CODE + 2, c0[0], c1[0], bfar[0])]
+    rec.add(*s)
+    if pc != TEST_CODE + 2:
+        return 3, s + ["fault-ignore: the load wasn't ignored (%s): a fault at priority -1 "
+                       "would hang the radio at boot; core reset, stock running"
+                       % ("lockup" if pc == LOCKUP_PC else "pc elsewhere")]
+    rec_bits = c1[0] & ~c0[0] & 0xFF00
+    return 0, s + ["fault-ignore: BFHFNMIGN ignores it; %s; core reset, stock running"
+                   % ("CFSR records it" if rec_bits else "CFSR doesn't record it: SR2's "
+                      "flag decides alone")]
+
+
+RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
 
 
 def decode_write(row, ctx, rc, out, rec):
@@ -744,18 +1196,30 @@ def decode_write(row, ctx, rc, out, rec):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="One SWD test row per call.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS)
+    ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
+                                 "has each row.")
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS)
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write")
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
     ap.add_argument("--write", action="store_true", help="allow a write row to write")
+    ap.add_argument("--reset", action="store_true",
+                    help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore) to halt "
+                         "and restart the radio")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the openocd commands and send nothing")
     ap.add_argument("--backup", help="the stock flash backup (default %s)" % DEFAULT_BACKUP)
+    ap.add_argument("--store-dir", default=os.path.expanduser(DEFAULT_STORES),
+                    help="where save-store makes store-<UTC stamp>/ and save-poll "
+                         "calib-<UTC stamp>/ (default %s)" % DEFAULT_STORES)
+    ap.add_argument("--cap", type=int,
+                    help="save-poll: how long to poll, in seconds (default %d)" % POLL_CAP)
+    ap.add_argument("--power-off", action="store_true",
+                    help="save-poll: the owner powers off; keep the last good copy")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
     args.runs_dir = os.path.expanduser(args.runs_dir)
+    args.store_dir = os.path.expanduser(args.store_dir)
     name = args.row + ("-" + args.label if args.label else "")
     rec = Record(args.runs_dir, name)
     rec.add("row %s, args %r, started %s" % (args.row, sys.argv[1:] if argv is None else argv,
@@ -773,38 +1237,62 @@ def main(argv=None):
             print("openocd " + " ".join(OPENOCD_CFG))
             print("guards: " + "; ".join(GUARD_CMDS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
+            if args.row == "iwdg-reset":
+                print("pass 2 (if pass 1 passes): " + "; ".join(iwdg_cmds(True)))
+            if args.row == "dtcm-reset":
+                print("pass 2 (if pass 1 differs; V the app's reset vector, less 1): "
+                      + "; ".join(dtcm_cmds(0)).replace("0x00000000", "V"))
             return 0
         g, line = run_guards(rec)
         summary.append(line)
         if cmds:
-            if args.row in FLASH_ROWS and g["level"] != 0:
-                raise Refused("readout protection level %d: flash rows need level 0, and "
-                              "nothing here lowers it (that erases all flash)" % g["level"])
+            if args.row in FLASH_ROWS + RESET_ROWS and g["level"] != 0:
+                raise Refused("readout protection level %d: flash and reset rows need level "
+                              "0, and nothing here lowers it (that erases all flash)"
+                              % g["level"])
+            if args.row in WRITE_ROWS + RESET_ROWS and (g["iwdg1_sw"], g["swap_bank"]) != (1, 0):
+                raise Refused("IWDG1_SW %d, SWAP_BANK %d: write and reset rows need IWDG1_SW "
+                              "1 (IWDG started by software) and SWAP_BANK 0 (banks not swapped)"
+                              % (g["iwdg1_sw"], g["swap_bank"]))
             pids = other_openocd()
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
-            check_ops(args.row, cmds)
-            if args.row == "encoder":
-                print("turn now: one detent %s" % args.label, flush=True)
-            rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec, args.row)
-            if args.row in WRITE_ROWS:
-                code, s = decode_write(args.row, ctx, rc, out, rec)
-            elif rc != 0:
-                raise RunError("openocd failed: %s" % first_error(out))
-            elif args.row == "gpio":
-                code, s = decode_gpio(parse_reads(out), rec, args.label)
-            elif args.row == "stock-ram":
-                code, s = decode_stock(parse_reads(out), rec)
-            elif args.row == "eeprom-cache":
-                code, s = decode_eeprom(parse_reads(out), ctx, rec)
-            elif args.row == "heartbeat":
-                code, s = decode_heartbeat(parse_reads(out), rec)
-            elif args.row in ("tune", "keys", "encoder", "audio"):
-                dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
-                       "audio": decode_audio}[args.row]
-                code, s = dec(parse_reads(out), rec, args.label)
+            if args.row in RESET_ROWS:
+                code, s = RESET_RUNS[args.row](rec)
             else:
-                code, s = decode_verify(ctx, rec)
+                check_ops(args.row, cmds)
+                if args.row == "encoder":
+                    print("turn now: one detent %s" % args.label, flush=True)
+                if args.row == "save-poll":
+                    rc, out, shown = openocd_poll(cmds, ctx["cap"] + 60, rec, args.row,
+                                                  PRESS[ctx["power_off"]])
+                else:
+                    rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec,
+                                      args.row)
+                if args.row == "save-poll":
+                    code, s = decode_poll(out, ctx, rec)
+                elif args.row in WRITE_ROWS:
+                    code, s = decode_write(args.row, ctx, rc, out, rec)
+                elif rc != 0:
+                    raise RunError("openocd failed: %s" % first_error(out))
+                elif args.row == "gpio":
+                    code, s = decode_gpio(parse_reads(out), rec, args.label)
+                elif args.row == "stock-ram":
+                    code, s = decode_stock(parse_reads(out), rec)
+                elif args.row == "eeprom-cache":
+                    code, s = decode_eeprom(parse_reads(out), ctx, rec)
+                elif args.row == "heartbeat":
+                    code, s = decode_heartbeat(parse_reads(out), rec)
+                elif args.row in ("tune", "keys", "encoder", "audio"):
+                    dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
+                           "audio": decode_audio}[args.row]
+                    code, s = dec(parse_reads(out), rec, args.label)
+                elif args.row == "save-store":
+                    code, s = decode_save(ctx, rec)
+                elif args.row == "verify-store":
+                    code, s = decode_store(ctx, rec)
+                else:
+                    code, s = decode_verify(ctx, rec)
             summary += s
     except Refused as e:
         summary.append("refused: %s" % e)
@@ -815,7 +1303,7 @@ def main(argv=None):
     finally:
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
-    lim = cap - (1 if args.row == "encoder" else 0)    # the "turn now" line
+    lim = cap - (1 if args.row in ("encoder", "save-poll") else 0)    # the "now" line
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
     rec.write(summary)

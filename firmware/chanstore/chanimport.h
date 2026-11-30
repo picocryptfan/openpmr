@@ -14,7 +14,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct chanimport { const uint8_t *block; size_t len; };
+/* lo_hz..hi_hz (hi_hz 0: no check) and mode_max bound what is kept; a record
+ * with a frequency outside them, or a mode past mode_max, is skipped and counted. */
+struct chanimport { const uint8_t *block; size_t len; uint32_t lo_hz, hi_hz; uint8_t mode_max; uint16_t skipped; };
 
 /* True when the block parses as a stock store (magic 1, not erased). */
 bool chanimport_valid(const uint8_t *block, size_t len);

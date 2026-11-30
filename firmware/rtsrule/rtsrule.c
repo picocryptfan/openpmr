@@ -48,3 +48,8 @@ bool rtsrule_keyed(const struct rtsrule *r)
 {
     return r->keyed;
 }
+
+bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
+{
+    return r->hello && now_ms - last_rx_ms >= RTSRULE_IDLE_MS;
+}

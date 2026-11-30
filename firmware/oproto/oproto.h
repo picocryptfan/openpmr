@@ -37,19 +37,21 @@ enum oproto_type {
     OP_CONTROL = 0x10, OP_ACCESS = 0x11,
     OP_STATE_GET = 0x20, OP_STATE = 0x21, OP_STATE_SET = 0x22, OP_METERS = 0x23,
     OP_SUBSCRIBE = 0x24, OP_SUBSCRIBED = 0x25,
-    OP_PTT = 0x30, OP_PTT_STATE = 0x31,
+    OP_PTT = 0x30, OP_PTT_STATE = 0x31, OP_KEY = 0x32, OP_KEY_DONE = 0x33,
     OP_SPECTRUM = 0x40,
-    OP_TEXT = 0x50, OP_TEXT_SEND = 0x51,
+    OP_TEXT = 0x50, OP_TEXT_SEND = 0x51, OP_TEXT_STATE = 0x52, OP_TEXT_STATE_GET = 0x53,
     OP_MEM_GET = 0x60, OP_MEM = 0x61, OP_MEM_SET = 0x62,
     OP_CHAN_INFO_GET = 0x63, OP_CHAN_INFO = 0x64, OP_CHAN_READ = 0x65, OP_CHAN = 0x66, OP_CHAN_END = 0x67,
     OP_CHAN_SET = 0x6C,
     OP_LOG_GET = 0x68, OP_LOG_REC = 0x69, OP_LOG_END = 0x6A, OP_LOG_ADD = 0x6B,
     OP_AUDIO = 0x70,
+    OP_MENU_READ = 0x80, OP_MENU_ITEM = 0x81, OP_MENU_END = 0x82, OP_SET_GET = 0x83, OP_SETTING = 0x84,
+    OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86,
 };
 
 enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
-    OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9,
+    OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
@@ -108,6 +110,29 @@ int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_cha
 /* c's tags, in tag order, into p: their length, or -1 when they don't fit. */
 int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 
+/* Settings, keys and the text queue (1.1, settings-proto). */
+#define OPROTO_CAP_SETTINGS     (1u << 10)  /* MENU_READ, SET_GET, SET_STEP, SET_VALUE, SETTING pushes */
+#define OPROTO_CAP_KEYS         (1u << 11)  /* KEY */
+#define OPROTO_CAP_TEXT_STATE   (1u << 12)  /* TEXT_STATE, TEXT_SEND's clear flag */
+#define OPROTO_LABEL_MAX        32u         /* a menu label or a setting's value text */
+enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5 };
+#define OPROTO_MENU_KIND_MAX    5u
+#define OPROTO_MF_ON            0x01u   /* MENU_ITEM flags: the menu shows it now */
+#define OPROTO_MF_TX            0x02u   /* TX-related: changes need control and stay behind the TX check */
+#define OPROTO_MF_RESTART       0x04u   /* takes effect after a restart */
+#define OPROTO_SF_NUMBER        0x01u   /* SETTING flags: value, min and max hold */
+#define OPROTO_SF_PUSHED        0x02u   /* sent because it changed on the radio */
+enum oproto_key_action { OPKA_PRESS = 0, OPKA_HOLD = 1, OPKA_RELEASE = 2, OPKA_TURN = 3 };
+enum oproto_key {                       /* the key map's names (firmware/keys/keys_map.c) */
+    OPKEY_0 = 0x00,                     /* the digits, OPKEY_0 + d */
+    OPKEY_MODE = 0x10, OPKEY_BAND = 0x11, OPKEY_RF = 0x12, OPKEY_BW = 0x13, OPKEY_AF = 0x14, OPKEY_PA = 0x15,
+    OPKEY_MENU = 0x16, OPKEY_UP = 0x17, OPKEY_DOWN = 0x18, OPKEY_LEFT = 0x19, OPKEY_RIGHT = 0x1A,
+    OPKEY_ENCODER = 0x20,               /* the tuning encoder: OPKA_TURN only */
+};
+#define OPROTO_TS_NOW           0x01u   /* TEXT_SEND flags: send now */
+#define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
+#define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
+
 struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; };
 
 /* One message. Text, names, points and samples point into the frame they came from. */
@@ -127,7 +152,7 @@ struct oproto_msg {
         struct { uint8_t on; } ptt;
         struct { uint8_t on, reason, txcheck; } ptt_state;
         struct { uint16_t frame; uint32_t centre_hz, span_hz; int16_t floor_dbm_x10; uint8_t step_x10;
-                 uint16_t count; const uint8_t *points; } spectrum;
+                 uint16_t count; const uint8_t *points; uint8_t scale; } spectrum;   /* scale: sent when not 0 */
         struct { uint8_t source, flags; uint16_t len; const uint8_t *text; } text;   /* TEXT, TEXT_SEND */
         struct { uint16_t index; } mem_get;
         struct { uint16_t index; uint8_t flags; uint32_t rx_hz, tx_hz; uint8_t mode; uint16_t tone_dhz;
@@ -140,6 +165,15 @@ struct oproto_msg {
         struct { uint32_t number; uint16_t len; const uint8_t *adif; } log_rec;      /* LOG_REC; LOG_ADD: len, adif */
         struct { uint32_t next; } log_end;
         struct { uint16_t counter; uint8_t format; uint16_t len; const uint8_t *samples; } audio;
+        struct { uint16_t first, count; } menu_read;
+        struct { uint16_t item, parent; uint8_t kind, flags, label_len; const uint8_t *label; } menu_item;
+        struct { uint16_t next; } menu_end;
+        struct { uint16_t item; } set_get;
+        struct { uint16_t item; uint8_t flags; int32_t value, min, max; uint8_t text_len; const uint8_t *text; } setting;
+        struct { uint16_t item; int8_t steps; } set_step;
+        struct { uint16_t item; int32_t value; } set_value;
+        struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
+        struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
     } u;
 };
 

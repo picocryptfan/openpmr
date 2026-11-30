@@ -17,6 +17,16 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   coin cell, likely the RTC backup), LDO (3.3 V), ADDAC (a QFN, likely the audio codec, on
   5 V and 3.3 V), LAN (a small QFN, likely the Ethernet PHY) and TX. Beside DSP sits a block
   of TSSOP-24 chips, likely the PCA9555-class expanders (guess: markings not readable yet).
+- **TX filter bank** (owner's photos, 30 Nov 2026, kept locally): the shielded section
+  marked "TX_FILTER" holds 13 filters, labelled 1.8-2.0, 3.5-4.0, 4.8-5.2, 7-7.3,
+  13.5-15.3, 17-24, 24.5-31.7 and 50-70 MHz, "LPF80MHz", 131-200 and 400-480 MHz,
+  "LPF300MHz" and "LPF400MHz". Each is a ladder of series inductors and shunt capacitors,
+  so likely low-pass (guess: from the layout, not traced). Four small 8-pin QFNs beside
+  the bank are likely its RF switches (guess). No label names 30 m (10.1 MHz) or the
+  Canadian 60 m channels (5.33-5.41 MHz, just above the 4.8-5.2 label). The stock's 13-entry
+  filter table on expander 7 matches these 13 filters by count and range (one anchor; LPF80,
+  LPF300 and LPF400 not tied), and it picks the filter from the frequency alone, so TX uses
+  the same filter as RX (`docs/reports/tx-bound.md`). What it means for the TX bound: `docs/roadmap.md` item 20.
 - **Straps:** a silkscreen table beside the expander block lists "ALL_BAND_TX" (OFF / ON)
   and "HW_VERSION" twice (0 / 1), over three rows of resistor pads: R29 / R18, R46 / R39,
   R47 / R45 (left pad OFF or 0, right pad ON or 1, by position). On this unit all six
@@ -35,6 +45,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   a 1.37 MB stock file erases 1-11, a file over 1,703,936 bytes reaches 14-15
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
+  Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
+  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
@@ -67,6 +79,20 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   PB9 and PB12 as a complementary pair (audio routing is a guess) and PG6, PG7 and PC7
   (LEDs or PTT, a guess), and reads PG10. USART1 carries the DMR stack's replies and debug
   text as well as the Bluetooth module's traffic (polled).
+- **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
+  shielded board of its own, soldered to the main board by its edge pads. On it: an
+  LQFP-64 marked "SCT3258TD" (likely the DMR baseband and vocoder: a guess from the "DMR
+  TX" label, no datasheet seen); a TI QFN-32 marked "AIC3204" (likely a TLV320AIC3204
+  codec, separate from the ADDAC one); a Beken QFN-32 marked "BK4819" (a single-chip FM
+  transceiver, roughly 18-660 and 840-1300 MHz, the one in several low-cost handhelds; here
+  likely the module's own receiver and low-level transmitter, which would make the module a
+  complete DMR radio fed from "RX" and driving "DMR TX": a guess, owner's photo 30 Nov
+  2026); a crystal oscillator (likely 26 MHz, the BK4819's usual reference; marking only
+  partly read) and a small four-pad oscillator. A u.FL marked "RX" takes the receive signal
+  in, and a u.FL lead runs from the module to `P3`, marked "DMR TX" on the main board,
+  where "LO2=IF+FO" and "FO" are printed beside a small adjustable part (guess: a
+  trimmer). So the module has its own RF and audio path; how the main board carries its
+  TX output to the filters and PA is not traced.
 - **Display** (stock, board-io): an ST7789V panel on SPI2, 320x240 landscape, RGB565.
   The stock image keeps UHSDR's display table (seven entries, parallel ones included) but
   starts only the `ST7789V SPI` entry; it does not probe the others. Device code 0x7789 is
@@ -451,6 +477,7 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
 - Transports: USB-C (CDC-ACM serial), RS-232 (ACC connector), Bluetooth SPP (same byte
   stream), BLE (separate UUID-based framing, same protocol), network (TCP 8081, same
   frames).
+- Bluetooth from a phone (the owner, 30 Nov 2026): a scan shows two entries, one that looks like a headset and one that asks for a pairing code. That fits uart-trace's reading of a dual-mode module: a classic device (its audio path and SPP) and a BLE device (service FFF0). Which entry is which, their names and the code are not yet known; the stock sends no PIN command, so the code is the module's own default (a guess). Later the same day: both entries carry the same name, and the one asking a code never accepts one (the owner); a scan from the PC at 02:46 UTC saw one entry, `PMR-171-BT`, a BLE device advertising service `FFE0`, with no pairing needed.
 - Full command dispatch table and builder logic: `firmware/cat/cat_dispatch.{c,h}`.
 
 ## Serial ports (uart-trace, static reading)

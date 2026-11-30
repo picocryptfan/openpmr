@@ -50,9 +50,12 @@ static uint8_t refuse(struct opctl *c, struct oproto_link *l, uint32_t now)
     return set_access(c, l, OPA_LISTEN, OPCTL_AR_REFUSED);
 }
 
-/* The operator takes control back on the radio. */
-static uint8_t take_back(struct opctl *c, struct oproto_link *l)
+/* The operator takes control back on the radio: as a refusal, CONTROL is refused for
+ * OPCTL_REFUSE_MS, so a page looping on it can't raise the prompt over the notice. */
+static uint8_t take_back(struct opctl *c, struct oproto_link *l, uint32_t now)
 {
+    c->refused = true;
+    c->refused_ms = now;
     const uint8_t tx = set_access(c, l, OPA_LISTEN, OPCTL_AR_TAKEN_BACK);
     unasked(c, OPP_OPERATOR);
     return tx;
@@ -185,7 +188,7 @@ uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t 
 {
     *used = false;
     if (key == OPCTL_KEY_PTT)                   /* the radio's PTT: not spent, it keys the radio as ever */
-        return c->ptt ? take_back(c, l) : OPCTL_TX_KEEP;
+        return c->ptt ? take_back(c, l, now) : OPCTL_TX_KEEP;
     if (key != OPCTL_KEY_ALLOW && key != OPCTL_KEY_REFUSE)
         return OPCTL_TX_KEEP;
     if (c->prompt == OPCTL_PROMPT_SHOWN) {
@@ -199,7 +202,7 @@ uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t 
     }
     if (key == OPCTL_KEY_REFUSE && c->access == OPA_CONTROL) {
         *used = true;
-        return take_back(c, l);
+        return take_back(c, l, now);
     }
     return OPCTL_TX_KEEP;
 }

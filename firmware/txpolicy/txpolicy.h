@@ -98,4 +98,11 @@ _Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32
 const char  *txp_reason(txp_result_t r);
 const char  *txp_region_name(uint8_t region);
 
+/* DMR module TX: a separate RF source (its own BK4819, output at P3), keyed
+ * only inside txp_dmr_bound, each row also inside txp_hw_bound, whatever the
+ * module could tune to.  The span is the FM one; then txp_check() in FM. */
+extern const txp_range_t txp_dmr_bound[];
+extern const size_t      txp_dmr_bound_count;
+txp_result_t txp_check_dmr(const txp_settings_t *s, uint32_t hz);
+
 #endif /* PMR171_TXPOLICY_H */

@@ -25,13 +25,40 @@
     return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   }
 
+  // The demo's made-up menu: [id, parent, kind, flags, label, value, min or list, max, unit]. Kinds as docs/protocol.md:
+  // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
+  const ON = 1, TXR = 3, RS = 5;
+  const DEMO_MENU = [
+    [1, 0, 0, ON, 'Receive'], [2, 0, 0, ON, 'Transmit'], [3, 0, 0, ON, 'CW'], [4, 0, 0, ON, 'Display'], [5, 0, 0, ON, 'System'],
+    [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
+    [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
+    [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50],
+    [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
+    [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
+    [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
+    [30, 3, 2, ON, 'Keyer speed', 20, 5, 50, ' WPM'], [31, 3, 1, ON, 'Keyer mode', 1, ['iambic A', 'iambic B', 'straight key']],
+    [32, 3, 2, ON, 'Sidetone pitch', 700, 300, 1000, ' Hz'], [33, 3, 2, ON, 'Sidetone volume', 8, 0, 20],
+    [34, 3, 3, TXR, 'Break-in', 1],
+    [40, 4, 2, ON, 'Backlight', 7, 1, 10], [41, 4, 1, ON, 'Waterfall colours', 0, ['blue', 'grey', 'heat']],
+    [42, 4, 3, ON, 'S-meter in dBm', 1], [43, 4, 2, ON, 'Spectrum speed', 10, 1, 30, ' a second'],
+    [50, 5, 4, ON, 'Firmware', 'demo 1.1'], [51, 5, 1, RS, 'USB mode', 0, ['serial and audio', 'serial only']],
+    [52, 5, 5, ON, 'Save settings now'], [53, 5, 2, RS, 'Bluetooth name number', 1, 0, 99], [54, 5, 4, ON, 'Battery', '12.1 V'],
+  ];
+  const DEMO_KEYS = new Set(Object.values(O.KEYS));
+
   class DemoRadio {
     constructor(opts) {
       opts = opts || {};
       this.model = opts.model || 0;
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
-      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS;
+      this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE;
+      this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit]) => ({ item, parent, kind, flags, label,
+        value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
+        min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
+      this.keysDone = []; this.tsAt = 0;
     this.cwWpm = 20; this.cwEff = 0; // the demo's keyer speed: the page sets it from its own settings
     this.mems = [];
     for (let i = 0; i < DEMO_MEMS; i++) this.mems.push({ index: i, flags: 0, rx_hz: 0, tx_hz: 0, mode: 0, tone_dhz: 0, name: '' });
@@ -174,8 +201,35 @@
         }
         case T.TEXT_SEND: // the demo has only the CW keyer
           if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);
+          if (f.flags & O.TS.CLEAR) this.cwq = '';
           this.cwq += f.text;
-          return;
+          return this.reply(T.TEXT_STATE, seq, this.textState());
+        case T.TEXT_STATE_GET:
+          if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);
+          return this.reply(T.TEXT_STATE, seq, this.textState());
+        case T.MENU_READ: {
+          const end = Math.min(this.menu.length, f.first + f.count);
+          for (let i = f.first; i < end; i++) { const m = this.menu[i]; this.reply(T.MENU_ITEM, seq, { item: m.item, parent: m.parent, kind: m.kind, flags: m.flags, label: m.label }); }
+          return this.reply(T.MENU_END, seq, { next: Math.max(end, Math.min(f.first, this.menu.length)) });
+        }
+        case T.SET_GET: case T.SET_STEP: case T.SET_VALUE: {
+          const m = this.menu.find(x => x.item === f.item);
+          if (!m || m.kind === 0 || (type !== T.SET_GET && m.kind === 4)) return this.error(Err.BAD_VALUE, type, seq);
+          if (type !== T.SET_GET && (m.flags & 2) && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          if (type === T.SET_VALUE) {
+            if (!(m.kind >= 1 && m.kind <= 3) || f.value < m.min || f.value > m.max) return this.error(Err.BAD_VALUE, type, seq);
+            m.value = f.value;
+          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
+          if (m.item === 30) this.cwWpm = m.value;
+          return this.reply(T.SETTING, seq, this.setting(m, 0));
+        }
+        case T.KEY: {
+          if (!DEMO_KEYS.has(f.key) || (f.action === 3) !== (f.key === O.KEYS.ENCODER)) return this.error(Err.BAD_VALUE, type, seq);
+          this.keysDone.push([f.key, f.action]);
+          if (f.action === 3) this.tune(f.steps * 100);
+          if (f.key === O.KEYS.MODE && f.action === 0) { this.state.mode = (this.state.mode + 1) % 8; this.stateChanged(); }
+          return this.reply(T.KEY_DONE, seq, { key: f.key, action: f.action });
+        }
         default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, audio: not in the demo
       }
     }
@@ -185,10 +239,25 @@
       if (!this.cwq || now < this.cwNext) return;
       const m = /^<[^>]*>|^[\s\S]/.exec(this.cwq), tok = m[0];
       this.cwq = this.cwq.slice(tok.length);
+      if (!this.cwq || now - this.tsAt >= 500) { this.tsAt = now; this.push(T.TEXT_STATE, this.textState()); } // when it empties, and at most twice a second
       this.cwNext = Math.max(now, this.cwNext) + Cw.duration(tok, Cw.times(this.cwWpm, this.cwEff));
       if (this.streams[O.Stream.TEXT] && this.streams[O.Stream.TEXT].rate) this.push(T.TEXT, { source: 1, flags: 0, text: tok.toUpperCase() }); // as a decoder prints it
     }
     cwSending() { return this.cwq.length > 0; }
+    textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
+    setting(m, pushed) {
+      const text = m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value] : m.value + m.unit;
+      const has = m.kind >= 1 && m.kind <= 3;
+      return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
+    }
+    tune(hz) { this.state.rx_hz += hz; this.state.tx_hz += hz; this.stateChanged(); }
+    stateChanged() { if (this.streams[O.Stream.STATE] && this.streams[O.Stream.STATE].rate) this.push(T.STATE, this.state); }
+    // The operator changes a setting on the radio's own menu: the radio pushes it.
+    operatorSet(item, value) {
+      const m = this.menu.find(x => x.item === item);
+      m.value = value;
+      if (this.hello) this.push(T.SETTING, this.setting(m, O.SF.PUSHED));
+    }
 
     unkey(reason) {
       if (!this.keyed) return;
@@ -208,7 +277,7 @@
         const st = this.streams[id];
         if (!st.rate || now < st.next) continue;
         st.next = Math.max(st.next + 1000 / st.rate, now - 1000 / st.rate);
-        if (+id === O.Stream.SPECTRUM) this.push(T.SPECTRUM, this.spectrum(now, st.points));
+        if (+id === O.Stream.SPECTRUM) this.push(T.SPECTRUM, Object.assign(this.spectrum(now, st.points), { scale: O.SCALE_DBM })); // its made-up levels are dBm
         else if (+id === O.Stream.METERS) this.push(T.METERS, this.meters(now));
         else if (+id === O.Stream.STATE) {
           const key = JSON.stringify(this.state);

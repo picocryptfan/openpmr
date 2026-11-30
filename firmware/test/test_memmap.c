@@ -12,9 +12,14 @@ static int fails;
 static chan_record_t ROM[CHAN_COUNT];
 static int stores;
 static void ld(uint16_t i, chan_record_t *r) { *r = ROM[i]; }
-static void st(uint16_t i, const chan_record_t *r) { ROM[i] = *r; stores++; }
+static int refuse;
+static int st(uint16_t i, const chan_record_t *r) { if (refuse) return -1; ROM[i] = *r; stores++; return 0; }
+static uint8_t EXT[CHAN_COUNT][CHAN_EXT_SIZE];
+static bool has_ext[CHAN_COUNT];
+static bool ldx(uint16_t i, uint8_t e[CHAN_EXT_SIZE]) { if (!has_ext[i]) return false; memcpy(e, EXT[i], CHAN_EXT_SIZE); return true; }
+static int stx(uint16_t i, const uint8_t e[CHAN_EXT_SIZE]) { if (refuse) return -1; memcpy(EXT[i], e, CHAN_EXT_SIZE); has_ext[i] = true; return 0; }
 static uint8_t band(uint32_t hz) { return hz >= 100000000u ? 2 : 1; }
-static const struct chan_backend BE = { ld, st, band };
+static const struct chan_backend BE = { ld, st, band, NULL, NULL };
 static const struct memmap_limits LIM = { 100000, 470000000 };   /* made up for the test */
 
 static struct oproto_msg mem_set(uint16_t i, uint8_t fl, uint32_t rx, uint32_t tx, uint8_t mode, uint16_t tone, const char *name)
@@ -141,6 +146,31 @@ static int chan_set(uint16_t idx, const struct oproto_chan *c, struct oproto_msg
     return memmap_chan_set(&s, &CL, buf, 1022, a);
 }
 
+/* A refused save: OP_ERROR "not stored", and the old record still reads back. */
+static void t_not_stored(void)
+{
+    struct oproto_msg a;
+    const struct chan_backend bx = { ld, st, band, ldx, stx };
+    chan_init(&bx);
+    struct oproto_msg ok = mem_set(21, 1, 146520000, 146520000, 5, 1000, "Simplex");
+    CHECK(memmap_set(&ok, &LIM, &a) == OPE_OK);
+    const chan_record_t was = ROM[21];
+    struct oproto_msg other = mem_set(21, 1, 146550000, 146550000, 5, 1000, "Other");
+    refuse = 1;
+    CHECK(memmap_set(&other, &LIM, &a) == OPE_NOT_STORED);
+    CHECK(!memcmp(&ROM[21], &was, sizeof was) && chan_get(21)->rx_hz == 146520000);
+    chan_record_t r = was;
+    r.rx_hz = r.tx_hz = 146580000;
+    CHECK(chan_write_record(21, &r) == CHAN_NOT_STORED && chan_get(21)->rx_hz == 146520000);
+    uint8_t e[CHAN_EXT_SIZE] = { 1, 0x01 }, g[CHAN_EXT_SIZE];
+    CHECK(chan_set_ext(21, e) == CHAN_NOT_STORED && chan_get_ext(21, g) == 1 && g[0] == 0);
+    refuse = 0;
+    CHECK(chan_set_ext(21, e) == 0 && chan_get_ext(21, g) == 0 && !memcmp(g, e, sizeof e));
+    CHECK(chan_get_ext(CHAN_COUNT, g) == -1 && chan_set_ext(CHAN_COUNT, e) == -1);
+    chan_init(&BE);                             /* no ext backend */
+    CHECK(chan_set_ext(21, e) == CHAN_NOT_STORED && chan_get_ext(21, g) == 1);
+}
+
 static void t_chan(void)
 {
     memset(ROM, 0, sizeof ROM); stores = 0;
@@ -217,7 +247,7 @@ static void t_chan(void)
 
 int main(void)
 {
-    t_tables(); t_layout(); t_chan(); t_both_ways(); t_refused();
+    t_tables(); t_layout(); t_chan(); t_both_ways(); t_refused(); t_not_stored();
     printf("memmap: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

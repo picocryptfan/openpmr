@@ -127,6 +127,8 @@
           break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
         case T.TEXT: this.emit('text', f); break;
+        case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
         case T.ERROR: this.emit('error', f); break;
         default: break;
       }
@@ -142,7 +144,15 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
-    pttTick() { return this.keep.tick(this.now()); }
+    // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
+    pttTick() {
+      const now = this.now();
+      if (this.connected && this.radio && now - (this.pingAt || 0) >= 2000) {
+        this.pingAt = now;
+        this.send(T.PING, { token: now >>> 0 });
+      }
+      return this.keep.tick(now);
+    }
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;

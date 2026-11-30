@@ -9,6 +9,7 @@
  * in the code under test fails that case only. */
 #define _GNU_SOURCE
 #include <setjmp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,67 @@
 #define NFW        (WIN_SIZE / FW)
 
 stub_flash_regs_t stub_flash_regs;
+stub_scb_t stub_scb;
+int stub_faultmask;
+static uint32_t ecc_on_read;                   /* the ECC flags the probe's next read raises */
+
+/* An unreadable flash word (a double ECC error, a word torn by a power cut) is a
+ * 4 KB page with no access: a plain load of it faults, and the case dies by
+ * SIGSEGV as the radio would at every boot; a load made while BFHFNMIGN is set
+ * sets SR2's double-error flag and reads on, and the page shuts again at the
+ * next barrier with BFHFNMIGN clear. An erase of its sector clears it. */
+static uintptr_t bad_pg;
+static int bad_open;
+static void on_segv(int sig, siginfo_t* si, void* uc)
+{
+    (void)sig; (void)uc;
+    const uintptr_t a = (uintptr_t)si->si_addr;
+    if (bad_pg && a - bad_pg < 4096u && (stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk))
+    {
+        mprotect((void*)bad_pg, 4096, PROT_READ | PROT_WRITE);
+        bad_open = 1;
+        stub_flash_regs.SR2 |= FLASH_SR_DBECCERR;
+        return;
+    }
+    signal(SIGSEGV, SIG_DFL);                  /* a plain load: the fault is taken */
+}
+static void bad_set(uint32_t addr)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_segv;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    bad_pg = addr & ~(uintptr_t)0xFFFu;
+    mprotect((void*)bad_pg, 4096, PROT_NONE);
+}
+static void bad_erased(const uint8_t* s)
+{
+    if (bad_pg && bad_pg - (uintptr_t)s < SECT)
+    {
+        mprotect((void*)bad_pg, 4096, PROT_READ | PROT_WRITE);
+        bad_pg = 0;
+        bad_open = 0;
+    }
+}
+
+/* At each barrier: a write to CCR2 clears those SR2 flags (write-one-to-clear), and
+ * a read made while BFHFNMIGN is set raises the flags armed in ecc_on_read. */
+void stub_sync(void)
+{
+    stub_flash_regs.SR2 &= ~stub_flash_regs.CCR2;
+    stub_flash_regs.CCR2 = 0;
+    if ((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) && ecc_on_read)
+    {
+        stub_flash_regs.SR2 |= ecc_on_read;
+        ecc_on_read = 0;
+    }
+    if (bad_open && !(stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk))
+    {
+        mprotect((void*)bad_pg, 4096, PROT_NONE);
+        bad_open = 0;
+    }
+}
 static uint8_t* flash;
 static uint8_t programmed[NFW];
 static long refused, erases[16], programs;
@@ -52,6 +114,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
         return HAL_ERROR;
     }
     uint8_t* s = flash + (sector - 10) * SECT;
+    bad_erased(s);
     if (power_goes())
     {
         if (torn) memset(s + SECT / 2, 0xFF, SECT / 2);   /* the header half survives */
@@ -260,8 +323,67 @@ static void case_guard(void)
     stub_flash_regs.OPTCR = 0;
 }
 
+#define CHAN_BASE 0x08180000u                 /* sector 12 */
+
+static void case_probe_double_ecc(void)
+{
+    flash_blank();
+    ecc_on_read = FLASH_SR_DBECCERR;
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 0);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 1);
+    CHECK((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) == 0 && stub_faultmask == 0);
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1 && Pmr171Flash_EccCount() == 1);
+}
+
+static void case_probe_single_ecc(void)
+{
+    flash_blank();
+    stub_flash_regs.SR2 = FLASH_SR_SNECCERR;    /* left by an earlier corrected read */
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 1);
+    ecc_on_read = FLASH_SR_SNECCERR;           /* corrected on the probe's own read */
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 2 && stub_faultmask == 0);
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE + 4) == 0 && Pmr171Flash_ChanReadable(0x081C0000u) == 0);
+}
+
+/* chanstore-reread finding 1: an unreadable word in the config store at boot */
+static void case_unreadable_marks(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    put(7, 0x1234);
+    bad_set(WIN_BASE);                          /* page 10's marks and first slots */
+    (void)Flash_Init();                         /* the boot: no fault */
+    memset(has, 0, sizeof has);
+    put(9, 0x5678);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(9, &v) == 0 && v == 0x5678);
+    CHECK(refused == 0);
+}
+
+static void case_unreadable_tail(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < 200; id++) put(id, (uint16_t)(id + 1));
+    bad_set(WIN_BASE + 4096u);                  /* slots 128-255: the last writes and blank slots */
+    (void)Flash_Init();
+    for (uint16_t id = 0; id < 100; id++)
+    {
+        uint16_t v = 0;
+        CHECK(Flash_ReadVariable(id, &v) == 0 && v == id + 1);
+    }
+    put(300, 0x4242);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(300, &v) == 0 && v == 0x4242);
+    CHECK(refused == 0);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
+    { "unreadable word: page 10's marks at boot", case_unreadable_marks },
+    { "unreadable word: the slots' tail at boot", case_unreadable_tail },
     { "first boot on blank sectors", case_blank },
     { "stock leftovers, header 0x0000", case_stock_0000 },
     { "stock leftovers, header 0xEEEE", case_stock_eeee },
@@ -272,6 +394,8 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
+    { "probe: a double ECC error on the read", case_probe_double_ecc },
+    { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
 };
 
 int main(void)

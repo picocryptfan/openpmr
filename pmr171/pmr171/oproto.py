@@ -35,6 +35,17 @@ CHAN_NAME_MAX = 32
 CHAN_RANGES = 4
 CHAN_POWERS = 8
 CAP_CHANNELS = 1 << 9
+# settings, keys and the text queue (1.1, settings-proto)
+CAP_SETTINGS, CAP_KEYS, CAP_TEXT_STATE = 1 << 10, 1 << 11, 1 << 12
+LABEL_MAX = 32
+MENU_KINDS = ("group", "list", "number", "on/off", "info", "action")
+MF_ON, MF_TX, MF_RESTART = 0x01, 0x02, 0x04      # MENU_ITEM flags
+SF_NUMBER, SF_PUSHED = 0x01, 0x02                 # SETTING flags
+KA_PRESS, KA_HOLD, KA_RELEASE, KA_TURN = 0, 1, 2, 3
+KEYS = {**{str(d): d for d in range(10)}, "MODE": 0x10, "BAND": 0x11, "RF": 0x12, "BW": 0x13, "AF": 0x14,
+        "PA": 0x15, "MENU": 0x16, "UP": 0x17, "DOWN": 0x18, "LEFT": 0x19, "RIGHT": 0x1A, "ENCODER": 0x20}
+TS_NOW, TS_CLEAR = 0x01, 0x02                     # TEXT_SEND flags
+SCALE_DBM = 0x01                                  # SPECTRUM scale; 0 or absent: dB relative to full scale
 CF_SKIP, CF_TX_OFF = 0x01, 0x02
 DCS_INVERT = 0x8000
 # CHAN_INFO's tone and DCS bitmaps index these (docs/protocol.md 1.1)
@@ -90,6 +101,17 @@ class T(enum.IntEnum):
     LOG_END = 0x6A
     LOG_ADD = 0x6B
     AUDIO = 0x70
+    KEY = 0x32
+    KEY_DONE = 0x33
+    TEXT_STATE = 0x52
+    TEXT_STATE_GET = 0x53
+    MENU_READ = 0x80
+    MENU_ITEM = 0x81
+    MENU_END = 0x82
+    SET_GET = 0x83
+    SETTING = 0x84
+    SET_STEP = 0x85
+    SET_VALUE = 0x86
 
 
 class Err(enum.IntEnum):
@@ -159,13 +181,25 @@ _LAYOUT = {
     T.LOG_END: ("I", ("next",), None),
     T.LOG_ADD: ("", (), ("adif", "rest", None, True)),
     T.AUDIO: ("HB", ("counter", "format"), ("samples", "rest", None, False)),
+    T.KEY: ("BBb", ("key", "action", "steps"), None),
+    T.KEY_DONE: ("BB", ("key", "action"), None),
+    T.TEXT_STATE: ("BBHH", ("target", "wpm", "queued", "room"), None),
+    T.TEXT_STATE_GET: ("B", ("target",), None),
+    T.MENU_READ: ("HH", ("first", "count"), None),
+    T.MENU_ITEM: ("HHBBB", ("item", "parent", "kind", "flags", "_n"), ("label", "n8", LABEL_MAX, True)),
+    T.MENU_END: ("H", ("next",), None),
+    T.SET_GET: ("H", ("item",), None),
+    T.SETTING: ("HBiiiB", ("item", "flags", "value", "min", "max", "_n"), ("text", "n8", LABEL_MAX, True)),
+    T.SET_STEP: ("Hb", ("item", "steps"), None),
+    T.SET_VALUE: ("Hi", ("item", "value"), None),
 }
 
 # STATE_SET: mask bit, field, format
 _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
-CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO}   # and PTT on
+CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
+                 T.SET_STEP, T.SET_VALUE, T.KEY}   # and PTT on
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
@@ -192,6 +226,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
             raise OprotoError(Err.BAD_VALUE, f"{tname}: {len(data)} bytes, at most {most}")
     vals = [len(data) if n == "_n" else fields.get(n, 0) for n in names]
     out = struct.pack("<" + fmt, *vals) + data
+    if mtype == T.SPECTRUM and fields.get("scale"):
+        out += bytes((fields["scale"],))
     if len(out) > PAYLOAD_MAX:
         raise OprotoError(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
     return out
@@ -245,6 +281,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
                 raise OprotoError(Err.BAD_LENGTH, f"{tname}: {n} bytes, {len(p) - size} there")
             data = p[size:size + n]
         out[tname] = data.decode("utf-8", "replace") if as_text else data
+        if mtype == T.SPECTRUM and len(p) > size + len(data):
+            out["scale"] = p[size + len(data)]
     return out
 
 
@@ -257,7 +295,12 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 3)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
-           or (mtype == T.AUDIO and f["format"] != 1))
+           or (mtype == T.AUDIO and f["format"] != 1)
+           or (mtype == T.MENU_READ and f["count"] == 0)
+           or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
+           or (mtype == T.SET_STEP and f["steps"] == 0)
+           or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
+           or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
 

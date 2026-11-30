@@ -228,11 +228,18 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     R.tx = false;
     send(OP_PTT, 1, b + 1200);
     CHECK(!txreq && S.ptt_reason == OPP_LISTEN_ONLY, "a repeat after the operator's stop keyed");
-    accept(b + 2000);
-    send(OP_PTT, 1, b + 3000);
+    /* a take-back starts the refusal window: CONTROL is refused at once until 10 s after it (4) */
+    send(OP_CONTROL, 1, b + 2000);
+    CHECK(C.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "CONTROL right after a take-back raised the prompt");
+    send(OP_CONTROL, 1, b + 1100 + OPCTL_REFUSE_MS - 1);
+    CHECK(C.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "CONTROL 9.999 s after a take-back raised the prompt");
+    const uint32_t w = b + OPCTL_REFUSE_MS;
+    accept(w + 2000);
+    CHECK(C.access == OPA_CONTROL, "no accept 10 s after a take-back");
+    send(OP_PTT, 1, w + 3000);
     CHECK(!txreq, "a hung page keyed again after a new accept");
-    send(OP_PTT, 0, b + 3100);
-    send(OP_PTT, 1, b + 3200);
+    send(OP_PTT, 0, w + 3100);
+    send(OP_PTT, 1, w + 3200);
     CHECK(txreq, "a new accept and PTT off then on did not key");
     start(b);
     accept(b + 100);

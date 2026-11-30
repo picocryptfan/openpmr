@@ -23,6 +23,8 @@ Setters: region lock on with no region, and region set to none while region lock
 
 ## Hardware bound (`firmware/txpolicy/txpolicy_plans.c`), const, no setter, all rows provisional
 
+Superseded 30 Nov 2026 by `docs/reports/tx-bound.md`: the rows below were replaced by ten narrower rows tied to the TX filter bank.
+
 | Range | Manual's TX coverage (`docs/stock-firmware.md`, p. 3) | Filter edges (`docs/reports/rf-switch.md`) |
 |---|---|---|
 | 1.8-54 MHz | 160 m to 6 m | low-pass relays 2.7, 4.6, 8, 15, 22, 30, 70 MHz; band-pass to 45 MHz |

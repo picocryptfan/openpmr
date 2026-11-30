@@ -94,3 +94,12 @@ const char *txp_region_name(uint8_t region)
 {
     return region < TXP_REGION_COUNT ? txp_plans[region].name : "Unknown";
 }
+
+txp_result_t txp_check_dmr(const txp_settings_t *s, uint32_t hz)
+{
+    const txp_span_t *sp = &txp_mode_span[TXP_MODE_FM];
+    if (hz < sp->below_hz || hz > UINT32_MAX - sp->above_hz ||
+        !txp_span_in(txp_dmr_bound, txp_dmr_bound_count, hz - sp->below_hz, hz + sp->above_hz))
+        return TXP_REFUSED_HW_BOUND;
+    return txp_check(s, hz, TXP_MODE_FM);
+}

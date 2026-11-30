@@ -307,13 +307,43 @@ static void t_badcrc_port(void)
 /* -- channel manager round-trip -- */
 static chan_record_t store_cell;
 static void be_load(uint16_t i, chan_record_t *r) { (void)i; *r = store_cell; }
-static void be_store(uint16_t i, const chan_record_t *r) { (void)i; store_cell = *r; }
+static int be_refuse;
+static int be_store(uint16_t i, const chan_record_t *r) { (void)i; if (be_refuse) return -1; store_cell = *r; return 0; }
 static uint8_t be_band(uint32_t hz) { return hz > 30000000u ? 12 : 6; }
+
+static int op_chan_write(uint16_t i, const uint8_t r[32]) { return chan_write_wire(i, r); }
+
+/* 0x40 into a store that refuses: the stored record stays and 0x41 reads it back;
+ * the refused 0x40 gets no reply, as the stock answers a bad frame (cat-trace). */
+static void t_channel_refused(void)
+{
+    memset(&store_cell, 0, sizeof store_cell);
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
+    chan_init(&be);
+    uint8_t w[32] = {0}, before[24], after[24];
+    w[1] = 42; w[2] = w[3] = CAT_M_NFM;
+    w[4] = 0x08; w[5] = 0xAA; w[6] = 0xD4; w[7] = 0x60;      /* 145.4 MHz */
+    memcpy(&w[8], &w[4], 4);
+    CHECK(chan_write_wire(42, w) == 0 && chan_read_wire(42, before) == 0);
+    const chan_record_t was = store_cell;
+    w[7] = 0x70;
+    be_refuse = 1;
+    CHECK(chan_write_wire(42, w) == CHAN_NOT_STORED && !memcmp(&store_cell, &was, sizeof was));
+    CHECK(chan_read_wire(42, after) == 0 && !memcmp(before, after, sizeof after));
+    k_reset();
+    static struct cat_radio_ops cops;
+    cops = *kc.ops; cops.chan_write = op_chan_write;
+    kc.ops = &cops;
+    const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
+    be_refuse = 0;
+    CHECK(refused_replies == 0);
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
+}
 
 static void t_channel(void)
 {
     memset(&store_cell, 0, sizeof store_cell);
-    struct chan_backend be = { be_load, be_store, be_band };
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
     chan_init(&be);
 
     uint8_t w[32] = {0};
@@ -673,7 +703,7 @@ static void t_spectrum_reply(void)
     send1(CAT_IF_USB, CAT_SPAN, D(9)); CHECK(k.lvl == 5);
 
     memset(&store_cell, 0, sizeof store_cell);
-    struct chan_backend be = { be_load, be_store, be_band };
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
     chan_init(&be);
     uint8_t w[32] = {0, 42, CAT_M_NFM, CAT_M_USB, 0x08, 0xAF, 0x2E, 0xC0, 0x08, 0xA9, 0x9E, 0xC0, 9, 9};
     memcpy(&w[14], "RPT-1", 5);
@@ -693,7 +723,7 @@ static void t_spectrum_reply(void)
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
-    t_dispatch(); t_channel(); t_status_codec(); t_params_codec();
+    t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply();

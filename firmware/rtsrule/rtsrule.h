@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #define RTSRULE_SETTLE_MS 500u
+#define RTSRULE_IDLE_MS   5000u /* a session with no frame this long is closed */
 
 struct rtsrule {
     bool dtr, rts;        /* the last request's lines */
@@ -30,6 +31,10 @@ bool rtsrule_lines(struct rtsrule *r, bool dtr, bool rts, uint32_t now_ms);
 void rtsrule_hello(struct rtsrule *r);
 /* The port is gone (USB unplugged, reset): as DTR and RTS falling. */
 void rtsrule_close(struct rtsrule *r);
+/* Whether a session (a HELLO since DTR rose) has had no frame since last_rx_ms for
+ * RTSRULE_IDLE_MS: the caller then closes it as DTR falling, so a port closed and
+ * reopened with HUPCL off is seen too and a CAT program opened next gets its replies. */
+bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms);
 /* Whether the port is open (DTR high). */
 bool rtsrule_open(const struct rtsrule *r);
 bool rtsrule_keyed(const struct rtsrule *r);

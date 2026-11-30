@@ -65,10 +65,15 @@ _Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
 #define CHAN_FLAG_SKIP   0x40000000u  /* ours: skipped in memory scans (a stock bit is not known) */
 
 /* Persistence hook: the firmware supplies real flash read/write here. */
+#define CHAN_NOT_STORED (-2)      /* the backend refused the save: nothing changed */
+#define CHAN_EXT_SIZE   16        /* our per-channel extension (chanstore's ext), byte 0 its version */
+
 struct chan_backend {
     void (*load)(uint16_t idx, chan_record_t *rec);   /* may zero-fill      */
-    void (*store)(uint16_t idx, const chan_record_t *rec);
+    int  (*store)(uint16_t idx, const chan_record_t *rec);   /* 0 stored (or queued), else refused */
     uint8_t (*band_from_hz)(uint32_t hz);
+    bool (*load_ext)(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE]);         /* true: found; NULL: none */
+    int  (*store_ext)(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE]);  /* 0 stored, else refused */
 };
 
 void chan_init(const struct chan_backend *be);
@@ -84,8 +89,13 @@ int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
 int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
 
 /* Store a whole record (the open protocol's MEM_SET): split and band recomputed.
- * Returns 0, or -1 for an index out of range (refused, never clamped). */
+ * Returns 0, -1 for an index out of range (refused, never clamped), or
+ * CHAN_NOT_STORED when the backend refused it (the stored record stays). */
 int  chan_write_record(uint16_t idx, const chan_record_t *rec);
+/* The channel's extension: 0 found, 1 none (ext zeroed), -1 bad index. */
+int  chan_get_ext(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE]);
+/* 0 stored, -1 bad index, CHAN_NOT_STORED refused (or no backend for it). */
+int  chan_set_ext(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE]);
 /* Direct access for the UI. */
 const chan_record_t *chan_get(uint16_t idx);
 
