@@ -14,9 +14,11 @@
  * Each row is a stretch where the filter picked is clean under the low-pass
  * reading of its label: the frequency is at most the label's top and its
  * second harmonic is above it.  Rows end at a switch point or a label's top.
- * They only narrow the provisional rows (1.8-54, 144-148, 300-400, 420-450
- * MHz); wider ones the labels allow wait for the owner.  Compiled in, const,
- * no setter: outside every row TX is refused whatever the settings say. */
+ * tx-bound narrowed the provisional rows; the owner widened 2 m to 118-174
+ * and 330-480 MHz to one row (30 Nov 2026, tx-bound-2).  Compiled in, const,
+ * no setter: in the Filters and Regional TX ranges, outside every row TX is
+ * refused whatever the other settings say.  txp_hw_path below gives each
+ * row's band-pass entries, low-pass settings and PA. */
 const txp_range_t txp_hw_bound[] = {
     /* Entry below 2.7 MHz: filter 1.8-2.0 (clean 1.0-2.0). */
     { K(1800),       K(2000),       "1.8-2.0 MHz" },
@@ -36,24 +38,42 @@ const txp_range_t txp_hw_bound[] = {
     { M(16),         M(30) - 1u,    "16-30 MHz" },
     /* Entry 45-108 MHz: filter 50-70 (clean 35-70); relays 30-70. */
     { M(45),         M(54),         "45-54 MHz" },
-    /* 2 m.  Entry 108-219 MHz: filter 131-200 (clean 108-200); the stock's
-     * VHF/UHF PA band slot 118-225 MHz, VHF side up to 174 MHz. */
-    { M(144),        M(148),        "144-148 MHz" },
-    /* Entry 330-480 MHz: filter 400-480 (clean 330-480).  300-330 MHz is
-     * entry 230-330, which no label is tied to yet. */
-    { M(330),        M(400),        "330-400 MHz" },
-    /* 70 cm.  Entry 330-480 MHz: filter 400-480. */
-    { M(420),        M(450),        "420-450 MHz" },
+    /* Entry 108-219 MHz: filter 131-200 (clean 108-200); the stock's VHF/UHF
+     * PA band slot starts at 118 MHz, expander 2 selects the VHF side up to
+     * 174 MHz.  The owner's widening from 144-148 (30 Nov 2026). */
+    { M(118),        M(174),        "118-174 MHz" },
+    /* Entry 330-480 MHz: filter 400-480 (clean 330-480); the stock's VHF/UHF
+     * PA slot 300-520 MHz.  One row, the owner's widening (30 Nov 2026).  Ends
+     * below 480 MHz, where the switch moves to entry 480-700 (no label tied).
+     * 300-330 MHz is entry 230-330, which no label is tied to yet. */
+    { M(330),        M(480) - 1u,   "330-480 MHz" },
 };
 const size_t txp_hw_bound_count = N(txp_hw_bound);
 
-/* DMR module TX (tx-bound report): 2 m and 70 cm only, the rows whose filters
- * (131-200 and 400-480) cover them. */
-const txp_range_t txp_dmr_bound[] = {
-    { M(144),        M(148),        "144-148 MHz" },
-    { M(420),        M(450),        "420-450 MHz" },
+/* Bit e: band-pass entry e (rfpath's 13, edges 2.7, 4, 6, 9, 16, 24, 45, 108,
+ * 219, 230, 330, 480, 700 MHz); bit k: low-pass setting k (switch points 2.7,
+ * 4.6, 8, 15, 22, 30, 70, 108 MHz; table A 1 has no 70).  Same order as the
+ * bound.  The PA from tx-bound's PA section: every row below 74 MHz on the HF
+ * PA, 118-174 and 330-480 MHz on the VHF/UHF one. */
+#define E(e)  (1u << (e))
+const txp_path_t txp_hw_path[] = {
+    { E(0),          E(0),          TXP_PA_HF },   /* 1.8-2.0   */
+    { E(1) | E(2),   E(1) | E(2),   TXP_PA_HF },   /* 2.7-5.2   */
+    { E(2),          E(2),          TXP_PA_HF },   /* 60 m      */
+    { E(3),          E(2),          TXP_PA_HF },   /* 6.0-7.3   */
+    { E(4),          E(3) | E(4),   TXP_PA_HF },   /* 9.0-15.3  */
+    { E(5) | E(6),   E(4) | E(5),   TXP_PA_HF },   /* 16-30     */
+    { E(7),          E(6),          TXP_PA_HF },   /* 45-54     */
+    { E(8),          0,             TXP_PA_VU },   /* 118-174   */
+    { E(11),         0,             TXP_PA_VU },   /* 330-480   */
 };
-const size_t txp_dmr_bound_count = N(txp_dmr_bound);
+_Static_assert(N(txp_hw_path) == N(txp_hw_bound), "one path per bound row");
+
+/* DMR module TX: the rows of the bound on the module's output path, which
+ * isn't traced (tx-bound, DMR TX), so none yet: txp_check_dmr() refuses
+ * every frequency.  The DMR job fills them in after a device step. */
+const txp_range_t *const txp_dmr_bound = NULL;
+const size_t txp_dmr_bound_count = 0;
 
 /* Occupied width around the TX frequency (defaults chosen for this module). */
 const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {

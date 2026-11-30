@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host tests for the fork's TX policy glue (pmr171_txpolicy_glue.c, included
+ * whole): the key-up's PA from the row, the filter selection, the TX range
+ * setting and its old region lock, and the DMR PTT gate.
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include "rfpath.h"
+#include GLUE_SRC
+
+struct stub_ts ts;
+static int fails, variant_known = 1;
+#define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
+
+/* The switch glue, over our real tables, for this unit's variant. */
+int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
+{
+    const rfp_variant_t v = { 2, 6, 0 };
+    rfp_target_t t;
+    if (!variant_known || rfp_target(hz, &v, 0, &t) != RFP_OK) return 0;
+    *bpf_entry = t.bpf_entry;
+    *lpf = t.lpf;
+    return 1;
+}
+
+int main(void)
+{
+    /* Filters, the default: the PA the row names. */
+    CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
+    CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
+    CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    CHECK(Pmr171TxPolicy_KeyUp(435000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_HW_BOUND && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_KeyUp(14200000u, 200) == TXP_REFUSED_BAD_MODE);
+    /* No selection (variant unknown): refused in every TX range. */
+    variant_known = 0;
+    CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_REFUSED_FILTER_UNKNOWN && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_WIDE) == TXP_OK);
+    CHECK(Pmr171TxPolicy_Check(14200000u, DEMOD_USB) == TXP_REFUSED_FILTER_UNKNOWN);
+    variant_known = 1;
+    /* Wide open: outside the bound, ALL table PA; TX lock holds. */
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    CHECK(Pmr171TxPolicy_KeyUp(60000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
+    CHECK(Pmr171TxPolicy_KeyUp(521000000u, DEMOD_FM) == TXP_REFUSED_WIDE);
+    ts.tx_disable = TX_DISABLE_ALWAYS;
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK && pmr171_tx_pa == TXP_PA_NONE);
+    ts.tx_disable = 0;
+    /* Regional needs a region; its mirror follows the choice. */
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_REFUSED_NO_REGION && pmr171_tx_range == TXP_RANGE_WIDE);
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_COUNT) == TXP_REFUSED_BAD_RANGE);
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_CANADA) == TXP_OK);
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_OK && pmr171_region_lock == 1);
+    CHECK(Pmr171TxPolicy_KeyUp(118500000u, DEMOD_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(Pmr171TxPolicy_KeyUp(146520000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && pmr171_region_lock == 0);
+    CHECK(Pmr171TxPolicy_KeyUp(118500000u, DEMOD_FM) == TXP_OK);
+    /* A saved region lock "on" from an older build reads back as Regional. */
+    txp_settings_t s;
+    pmr171_region_lock = 1; pmr171_tx_range = TXP_RANGE_FILTERS;
+    Pmr171TxPolicy_GetSettings(&s);
+    CHECK(s.tx_range == TXP_RANGE_REGIONAL);
+    CHECK(Pmr171TxPolicy_KeyUp(118500000u, DEMOD_FM) == TXP_REFUSED_REGION_BAND);
+    /* The DMR gate: refused everywhere, in every TX range. */
+    for (uint8_t r = 0; r < TXP_RANGE_COUNT; r++) {
+        CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK);
+        CHECK(Pmr171TxPolicy_DmrPtt(145000000u) == TXP_REFUSED_DMR_PATH);
+        CHECK(Pmr171TxPolicy_DmrPtt(435000000u) == TXP_REFUSED_DMR_PATH);
+    }
+    if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
+    printf("txp glue: all passed\n");
+    return 0;
+}

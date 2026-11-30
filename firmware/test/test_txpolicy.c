@@ -24,7 +24,7 @@ static void t_defaults(void)
     memset(&s, 0xA5, sizeof s);
     txp_settings_default(&s);
     CHECK(s.tx_lock == false);
-    CHECK(s.region_lock == false);
+    CHECK(s.tx_range == TXP_RANGE_FILTERS);
     CHECK(s.region == TXP_REGION_NONE);
     /* Defaults: anywhere inside the bound is allowed, in every mode. */
     for (int m = 0; m < TXP_MODE_COUNT; m++) {
@@ -41,8 +41,8 @@ static void t_hw_bound(void)
     txp_settings_t s;
     txp_settings_default(&s);
     const uint32_t out[] = { 0u, 1000000u, 1799999u, 54000001u, 70200000u, 100000000u,
-                             143999999u, 148000001u, 223000000u, 400000001u, 410000000u,
-                             450000001u, 1296000000u, UINT32_MAX,
+                             117999999u, 174000001u, 223000000u, 480000000u, 500000000u,
+                             329999999u, 1296000000u, UINT32_MAX,
                              /* gaps between the tx-bound rows */
                              2300000u, 5250000u, 5800000u, 8000000u, 15600000u,
                              30000000u, 31000000u, 40000000u, 320000000u };
@@ -56,10 +56,16 @@ static void t_hw_bound(void)
     CHECK(txp_check(&s, 53997000u, TXP_MODE_USB) == TXP_OK);
     CHECK(txp_check(&s, 53997001u, TXP_MODE_USB) == TXP_REFUSED_HW_BOUND);
     CHECK(txp_check(&s, 54000000u, TXP_MODE_LSB) == TXP_OK);
-    CHECK(txp_check(&s, 144004000u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check(&s, 144008000u, TXP_MODE_FM) == TXP_OK);
-    CHECK(txp_check(&s, 449995000u, TXP_MODE_AM) == TXP_OK);
-    CHECK(txp_check(&s, 449995001u, TXP_MODE_AM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 118007999u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);   /* 118-174 */
+    CHECK(txp_check(&s, 118008000u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 173992000u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 173992001u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 330008000u, TXP_MODE_FM) == TXP_OK);                 /* 330-480 */
+    CHECK(txp_check(&s, 330007999u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 479994999u, TXP_MODE_AM) == TXP_OK);
+    CHECK(txp_check(&s, 479995000u, TXP_MODE_AM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 410000000u, TXP_MODE_FM) == TXP_OK);                 /* 400-420 added */
+    CHECK(txp_check(&s, 465000000u, TXP_MODE_FM) == TXP_OK);                 /* 450-480 added */
     CHECK(txp_check(&s, 300000200u, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND);  /* row now 330 */
     CHECK(txp_check(&s, 300000199u, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND);
     /* Each edge tx-bound added: inside, on, outside; USB (0, +3 kHz) at an
@@ -69,7 +75,8 @@ static void t_hw_bound(void)
         { 5330500u, false },  { 5406500u, true },   { 6000000u, false },
         { 7300000u, true },   { 9000000u, false },  { 15300000u, true },
         { 16000000u, false }, { 29999999u, true },  { 45000000u, false },
-        { 330000000u, false },
+        { 118000000u, false }, { 174000000u, true }, { 330000000u, false },
+        { 479999999u, true },
     };
     for (size_t i = 0; i < sizeof edge / sizeof edge[0]; i++) {
         uint32_t e = edge[i].hz;
@@ -97,8 +104,8 @@ static void t_hw_bound(void)
     for (size_t i = 0; i < sizeof ca / sizeof ca[0]; i++)
         CHECK(txp_span_in(txp_hw_bound, txp_hw_bound_count, ca[i][0], ca[i][1]));
     CHECK(!txp_span_in(txp_hw_bound, txp_hw_bound_count, 220000000u, 225000000u));
-    /* A span may not straddle two rows (400-420 MHz is outside). */
-    CHECK(txp_check(&s, 399999000u, TXP_MODE_USB) == TXP_REFUSED_HW_BOUND);
+    /* A span may not leave its row (16-30 MHz ends below 30). */
+    CHECK(txp_check(&s, 29998000u, TXP_MODE_USB) == TXP_REFUSED_HW_BOUND);
     /* The bound wins over every setting. */
     s.tx_lock = true;
     CHECK(txp_check(&s, 100000000u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
@@ -127,14 +134,14 @@ static void t_region_setters(void)
     txp_settings_default(&s);
     /* Region lock with no region: refused, settings unchanged. */
     CHECK(txp_set_region_lock(&s, true) == TXP_REFUSED_NO_REGION);
-    CHECK(s.region_lock == false);
+    CHECK(s.tx_range == TXP_RANGE_FILTERS);
     CHECK(txp_set_region_lock(&s, false) == TXP_OK);
     /* Out-of-range region refused. */
     CHECK(txp_set_region(&s, TXP_REGION_COUNT) == TXP_REFUSED_BAD_REGION);
     CHECK(txp_set_region(&s, 0xFF) == TXP_REFUSED_BAD_REGION);
     CHECK(s.region == TXP_REGION_NONE);
     CHECK(txp_set_region(&s, TXP_REGION_CANADA) == TXP_OK && s.region == TXP_REGION_CANADA);
-    CHECK(txp_set_region_lock(&s, true) == TXP_OK && s.region_lock);
+    CHECK(txp_set_region_lock(&s, true) == TXP_OK && s.tx_range == TXP_RANGE_REGIONAL);
     /* Clearing the region while locked: refused. */
     CHECK(txp_set_region(&s, TXP_REGION_NONE) == TXP_REFUSED_NO_REGION);
     CHECK(s.region == TXP_REGION_CANADA);
@@ -185,7 +192,7 @@ static void t_region_lock(void)
 
     /* A stored lock with no region (or a bad one) refuses: it never opens up. */
     txp_settings_default(&s);
-    s.region_lock = true;
+    s.tx_range = TXP_RANGE_REGIONAL;
     CHECK(txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_REFUSED_NO_REGION);
     s.region = TXP_REGION_COUNT;
     CHECK(txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_REFUSED_NO_REGION);
@@ -207,10 +214,10 @@ static void t_bad_mode(void)
 
 static void t_tables(void)
 {
-    CHECK(txp_hw_bound_count == 10);
+    CHECK(txp_hw_bound_count == 9);
     for (size_t i = 0; i < txp_hw_bound_count; i++) {
         CHECK(txp_hw_bound[i].lo_hz < txp_hw_bound[i].hi_hz);
-        CHECK(txp_hw_bound[i].hi_hz <= 450000000u);                 /* bandpass table ends at 700 */
+        CHECK(txp_hw_bound[i].hi_hz < 480000000u);                  /* entry 480-700: no label */
         if (i) CHECK(txp_hw_bound[i].lo_hz > txp_hw_bound[i - 1].hi_hz);
     }
     CHECK(txp_plans[TXP_REGION_NONE].count == 0);
@@ -236,38 +243,80 @@ static void t_tables(void)
 
 static void t_dmr(void)
 {
+    /* The module's TX path isn't traced: every frequency refused, in every
+     * TX range, whatever else the settings say (tx-bound-2, item 4). */
     txp_settings_t s;
     txp_settings_default(&s);
-    for (size_t i = 0; i < txp_dmr_bound_count; i++)          /* each row inside the bound */
-        CHECK(txp_span_in(txp_hw_bound, txp_hw_bound_count,
-                          txp_dmr_bound[i].lo_hz, txp_dmr_bound[i].hi_hz));
-    CHECK(txp_check_dmr(&s, 145000000u) == TXP_OK);
-    CHECK(txp_check_dmr(&s, 435000000u) == TXP_OK);
-    CHECK(txp_check_dmr(&s, 144008000u) == TXP_OK);             /* edges, FM span */
-    CHECK(txp_check_dmr(&s, 144007999u) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check_dmr(&s, 147992000u) == TXP_OK);
-    CHECK(txp_check_dmr(&s, 147992001u) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check_dmr(&s, 420008000u) == TXP_OK);
-    CHECK(txp_check_dmr(&s, 420007999u) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check_dmr(&s, 449992000u) == TXP_OK);
-    CHECK(txp_check_dmr(&s, 449992001u) == TXP_REFUSED_HW_BOUND);
-    /* Inside the bound but not a DMR row, and where the module's chip could go. */
-    const uint32_t out[] = { 0u, 7000u, 14200000u, 50000000u, 350000000u, 223000000u,
-                             460000000u, 900000000u, 1296000000u, UINT32_MAX };
-    for (size_t i = 0; i < sizeof out / sizeof out[0]; i++)
-        CHECK(txp_check_dmr(&s, out[i]) == TXP_REFUSED_HW_BOUND);
-    CHECK(txp_check(&s, 350000000u, TXP_MODE_FM) == TXP_OK);   /* the bound alone allows it */
-    s.tx_lock = true;                                           /* settings still apply */
-    CHECK(txp_check_dmr(&s, 145000000u) != TXP_OK);
-    CHECK(txp_check_dmr(NULL, 145000000u) == TXP_OK);      /* NULL = defaults */
-    s = locked_to(TXP_REGION_CANADA);
-    CHECK(txp_check_dmr(&s, 146520000u) == TXP_OK);
+    CHECK(txp_dmr_bound_count == 0);
+    const uint32_t f[] = { 0u, 7000u, 14200000u, 50000000u, 144008000u, 145000000u,
+                           146520000u, 223000000u, 350000000u, 435000000u, 449992000u,
+                           460000000u, 900000000u, 1296000000u, UINT32_MAX };
+    for (int r = 0; r < TXP_RANGE_COUNT; r++) {
+        s.tx_range = (uint8_t)r;
+        s.region = TXP_REGION_CANADA;
+        for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+            CHECK(txp_check_dmr(&s, f[i]) == TXP_REFUSED_DMR_PATH);
+    }
+    CHECK(txp_check_dmr(NULL, 145000000u) == TXP_REFUSED_DMR_PATH);
+    s.tx_lock = true;
+    CHECK(txp_check_dmr(&s, 145000000u) == TXP_REFUSED_DMR_PATH);
+    CHECK(txp_check(&s, 145000000u, TXP_MODE_FM) == TXP_REFUSED_TX_LOCK); /* the bound alone allows it */
+}
+
+static void t_tx_range(void)
+{
+    txp_settings_t s;
+    txp_settings_default(&s);
+    CHECK(s.tx_range == TXP_RANGE_FILTERS);
+    CHECK(txp_set_tx_range(&s, TXP_RANGE_REGIONAL) == TXP_REFUSED_NO_REGION);
+    CHECK(txp_set_tx_range(&s, TXP_RANGE_COUNT) == TXP_REFUSED_BAD_RANGE && s.tx_range == TXP_RANGE_FILTERS);
+    CHECK(txp_set_tx_range(&s, TXP_RANGE_WIDE) == TXP_OK && s.tx_range == TXP_RANGE_WIDE);
+    CHECK(txp_set_region(&s, TXP_REGION_NONE) == TXP_OK);          /* only Regional needs one */
+    CHECK(strcmp(txp_range_name(TXP_RANGE_FILTERS), "Filters") == 0);
+    CHECK(strcmp(txp_range_name(TXP_RANGE_REGIONAL), "Regional") == 0);
+    CHECK(strcmp(txp_range_name(TXP_RANGE_WIDE), "Wide open") == 0);
+    CHECK(strcmp(txp_range_name(TXP_RANGE_COUNT), "Unknown") == 0);
+    /* Each refusal names its choice. */
+    CHECK(strcmp(txp_reason(TXP_REFUSED_HW_BOUND), "Outside Filters") == 0);
+    CHECK(strcmp(txp_reason(TXP_REFUSED_REGION_BAND), "Outside Regional") == 0);
+    CHECK(strcmp(txp_reason(TXP_REFUSED_WIDE), "Out of Wide open") == 0);
+    /* Wide open, CW (200 Hz each side) at its edges, and past the bound. */
+    s.tx_range = TXP_RANGE_WIDE;
+    CHECK(txp_check(&s, TXP_WIDE_LO + 200u, TXP_MODE_CW) == TXP_OK);
+    CHECK(txp_check(&s, TXP_WIDE_LO + 199u, TXP_MODE_CW) == TXP_REFUSED_WIDE);
+    CHECK(txp_check(&s, TXP_WIDE_HI - 200u, TXP_MODE_CW) == TXP_OK);
+    CHECK(txp_check(&s, TXP_WIDE_HI - 199u, TXP_MODE_CW) == TXP_REFUSED_WIDE);
+    CHECK(txp_check(&s, 100000000u, TXP_MODE_FM) == TXP_OK);      /* outside the bound */
+    CHECK(txp_check(&s, 223000000u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 600000000u, TXP_MODE_FM) == TXP_REFUSED_WIDE);
+    CHECK(txp_check(&s, 0u, TXP_MODE_LSB) == TXP_REFUSED_WIDE);
+    CHECK(txp_check(&s, UINT32_MAX, TXP_MODE_USB) == TXP_REFUSED_WIDE);
+    CHECK(txp_set_region(&s, TXP_REGION_ITU1) == TXP_OK);
+    CHECK(txp_check(&s, 7250000u, TXP_MODE_LSB) == TXP_OK);       /* no region rule */
+    s.tx_lock = true;
+    CHECK(txp_check(&s, 100000000u, TXP_MODE_FM) == TXP_REFUSED_TX_LOCK);
+    s.tx_lock = false;
+    /* Filters at the same points. */
+    CHECK(txp_set_tx_range(&s, TXP_RANGE_FILTERS) == TXP_OK);
+    CHECK(txp_check(&s, 100000000u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 7250000u, TXP_MODE_LSB) == TXP_OK);
+    /* Regional: inside the bound, outside the region. */
+    CHECK(txp_set_tx_range(&s, TXP_RANGE_REGIONAL) == TXP_OK);
+    CHECK(txp_check(&s, 7250000u, TXP_MODE_LSB) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 118500000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 100000000u, TXP_MODE_FM) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_set_region(&s, TXP_REGION_NONE) == TXP_REFUSED_NO_REGION);
+    /* The old region lock maps onto the choices; a bad stored value refuses. */
+    CHECK(txp_set_region_lock(&s, false) == TXP_OK && s.tx_range == TXP_RANGE_FILTERS);
+    CHECK(txp_set_region_lock(&s, true) == TXP_OK && s.tx_range == TXP_RANGE_REGIONAL);
+    s.tx_range = 7;
+    CHECK(txp_check(&s, 14200000u, TXP_MODE_USB) == TXP_REFUSED_BAD_RANGE);
 }
 
 int main(void)
 {
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
-    t_region_lock(); t_bad_mode(); t_tables(); t_dmr();
+    t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;

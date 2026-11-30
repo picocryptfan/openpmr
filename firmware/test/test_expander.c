@@ -102,7 +102,7 @@ static void test_tx_refused(void)
         for (unsigned b = 0; b < 16; b++) {
             int rx = e->output >> b & 1;
             long h = hooks;
-            if (e->tx_side >> b & 1) {
+            if ((e->tx_side & ~expander_rx_band[n]) >> b & 1) {
                 CHECK(expander_set_bit(&ex, n, b, !rx) == EXP_REFUSED_TX && hooks == h);
                 CHECK(expander_set(&ex, n, 0xFFFF, (uint16_t)(e->output ^ (1u << b))) == EXP_REFUSED_TX);
                 CHECK(expander_set_bit(&ex, n, b, rx) == EXP_OK);
@@ -114,6 +114,19 @@ static void test_tx_refused(void)
         CHECK(r16(&devs[n], 2) == e->output);
     }
     CHECK(glitches == 0);
+    /* Receive-band bits (tune records): only expander 2 bits 3 and 4, one at a time. */
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        CHECK(expander_rx_band[n] == (n == 2 ? 0x0018 : 0) && !(expander_rx_band[n] & ~expander_startup[n].tx_side));
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0008) == EXP_OK && r16(&devs[2], 2) == 0x2048); /* 7.1-145 MHz */
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0010) == EXP_OK && r16(&devs[2], 2) == 0x2050); /* 435-1296 MHz */
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0018) == EXP_REFUSED_TX && r16(&devs[2], 2) == 0x2050);
+    CHECK(expander_set_bit(&ex, 2, 3, 1) == EXP_REFUSED_TX);           /* both high */
+    CHECK(expander_set_bit(&ex, 2, 1, 1) == EXP_REFUSED_TX);           /* bits 1, 2 stay locked */
+    CHECK(expander_set_bit(&ex, 2, 2, 1) == EXP_REFUSED_TX);
+    CHECK(expander_set(&ex, 2, 0x001E, 0x0012) == EXP_REFUSED_TX);     /* a band bit with a locked one */
+    CHECK(expander_set_bit(&ex, 1, 2, 1) == EXP_REFUSED_TX && expander_set_bit(&ex, 1, 7, 1) == EXP_REFUSED_TX);
+    CHECK(expander_set_bit(&ex, 5, 14, 1) == EXP_REFUSED_TX && expander_set_bit(&ex, 6, 14, 1) == EXP_REFUSED_TX);
+    CHECK(expander_set_bit(&ex, 2, 4, 0) == EXP_OK && r16(&devs[2], 2) == 0x2040);      /* back to start-up */
     sim_reset(1); /* an expander that doesn't answer */
     devs[3].absent = 1;
     CHECK(expander_start(&ex, &bus) == 0x08);

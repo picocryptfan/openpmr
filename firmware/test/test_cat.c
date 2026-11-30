@@ -168,7 +168,7 @@ static void k_reset(void)
     ops.in_tx = k_in_tx; ops.tick = k_tick; ops.fill_status = k_status;
     cat_ctx_init(&kc, &ops, my_send);
     txp_settings_default(&k.txp);
-    k.txp.tx_lock = false; k.txp.region_lock = false;
+    k.txp.tx_lock = false; k.txp.tx_range = TXP_RANGE_FILTERS;
     k.tx_hz = 14074000u;
 }
 
