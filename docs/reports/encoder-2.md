@@ -26,13 +26,10 @@ USE_DETENTED_VALUE (4), as from a x4 quadrature timer with one cycle a detent. T
 4 to its running count per detent (wrapping at ENCODER_RANGE), so each detent is one tuning
 step; `Pmr171Tune_Step` takes only the sign, `enc_speed` the size, as UHSDR's own timer gives.
 
-## Direction: a conflict to settle on the device
-The brief says clockwise is A-first and the stock counts +2 a detent clockwise up. In the
-record the first five detents are B-first (11, 10, 00, 01, 11) and the runner's model of
-the stock rule (+1 when A equals B) counts them +2; the record has no label, so both can't
-hold unless the first five were counter-clockwise. The glue keeps the merged code's way,
-B-first up (ENC_SIGN -1 with the decoder's A-first positive). One `watch --set encoder`
-with the turn direction noted settles it; flipping is ENC_SIGN alone.
+## Direction: settled
+The brief said clockwise is A-first; that was the coordinator's error. The owner turned 5
+detents clockwise first, and the record's first five are B-first, counted +2 by the stock.
+So clockwise is B-first, and the glue's B-first up (ENC_SIGN -1) is right: clockwise up.
 
 ## Tests (`firmware/test/test_keys.c` test_quad, rewritten: the old one fed A edges only)
 Each waveform runs through a 1 kHz poll at two phases, a 2 kHz poll and an edge feed:
@@ -51,5 +48,4 @@ test_watch_encoder_reversals_and_short_detents is new.
   warnings 37, pins negative test ok; both on fork c7d797d1 with 457b491.
 
 ## Next
-Device: one labelled `watch --set encoder` (a few detents clockwise, then back) to set the
-direction, then a flashed-build check of the knob (needs the owner's OK for the flash).
+Device: a flashed-build check of the knob (needs the owner's OK for the flash).

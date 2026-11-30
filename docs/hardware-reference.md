@@ -159,14 +159,14 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   count per second (1-1000); TIM3 is the system tick.
 - **Encoder** (stock, job keys; read 30 Nov 2026, job encoder-2): A on PD4 (EXTI 4, both
   edges), B on PD5, no timer. Each detent is one whole cycle of four states from the rest
-  state A=1 B=1, 60-150 ms a detent by hand. One way A falls first (11, 01, 00, 10, 11, as
-  AB), the other way B does; the brief calls A-first clockwise, and which way the owner
-  turned in the record is not written down. At each A edge the stock's handler
+  state A=1 B=1, 60-150 ms a detent by hand. Clockwise B falls first (11, 10, 00, 01, 11, as
+  AB), counter-clockwise A does (the owner turned 5 detents clockwise, then 5 back, in
+  `20261130T045128Z-watch-encoder`). At each A edge the stock's handler
   `0x0805ea84` compares the two: equal counts +1, different -1 (likely), so +2 a detent,
-  B-first up. Ours (`firmware/keys` `keys_quad_feed`) is a full-state decoder fed by a
+  B-first (clockwise) up. Ours (`firmware/keys` `keys_quad_feed`) is a full-state decoder fed by a
   1 kHz poll from SysTick: only single-bit steps move it, a two-bit jump is ignored, and
   it gives one step on reaching rest after the whole cycle one way, so bounce cancels and
-  a turn back before rest gives nothing. The glue counts B-first up, as the stock does.
+  a turn back before rest gives nothing. The glue counts clockwise up, as the stock does.
   Its push switch is PG9, sending MENU's code 10 (read 30 Nov 2026: `watch --set
   keys`, a tap set bit 10 with PG9 low; a MENU hold set bit 10 with no PG9 change). Ours (job encoder): the same
   set-up, and at each A edge `firmware/keys` counts it; two edges per detent is a guess.
@@ -177,8 +177,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
   bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
-  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low. Turn the encoder one detent each way
-  and read the count's change and sign (ours assumes 2 edges, +1 clockwise).
+  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low.
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
 - **USB:** USB-C is data-only (CDC-ACM serial + USB Audio composite) — does not power the
