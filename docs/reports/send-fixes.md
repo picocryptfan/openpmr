@@ -11,8 +11,16 @@ Job of 30 Nov 2026 (brief `docs/briefs/send-fixes.md`), from `hold-review.md` fi
 
 ## Checks
 
-Pending: host tests, hamlib, pytest, web tests, the three images.
+- Host: make check test hamlib on 4752e16: 2 failure lines, last line: make: Leaving directory '/home/user/Work/pmr171-wt/send-fixes/firmware'. Earlier run on 70e22c8: every suite passed but `test_txp_glue`, whose new tick test assumed the TX range the earlier checks left (2 CHECKs); test fixed in 4752e16, `test_txp_glue` passes alone.
+- `pmr171/` pytest 33 passed; web tests 56 pass, 0 fail (on 70e22c8; 4752e16 changed only a host test).
+- Not run (call budget): the three images through `tools/build-uhsdr.sh`, so the warnings against `tools/warnings-baseline` and whether UHSDR's own files trip the new `uhsdr_types.h` guard are unknown.
+
+## What a device run would confirm
+
+1. During a send, a listen-only link's FT8 Stop unkeys within a pass or two.
+2. Keyed (tune at lowest power, the owner's OK), TX lock on in the menu: TX goes off at once; a region change that still allows the frequency leaves TX on.
+3. During a send with a PC tone playing, a panel key: TX goes off with no tone on the air.
 
 ## Next
 
-Run the checks on the final commits, then fill in Checks and the warnings.
+Run `tools/build-uhsdr.sh firmware-pmr171`, then `firmware-pmr171-rx`, then `firmware-pmr171-negtest`, each after the brief's wait line; check the `boolorder` line, the warnings and the layout, EEPROM and pin checks. If a UHSDR file trips the guard, fix its include order or report why.
