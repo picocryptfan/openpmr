@@ -62,6 +62,9 @@ DTCM_REC, DTCM_VALS = 0x2001FF00, (0x464C5431, 0x00000001, 0xFFFFFFFE)
 APP_VECTOR = APP_LO + 4                # the stock app's reset vector
 RCC_RSR, RMVF, SFTRSTF, IWDG1RSTF = 0x580244D0, 1 << 16, 1 << 24, 1 << 26
 IWDG1_KR, AIRCR, SYSRESET = 0x58004800, 0xE000ED0C, 0x05FA0004
+IWDG_KICK = "mww 0x%08x 0x0000aaaa" % IWDG1_KR  # the refresh key: a register write, never flash
+RCC_CSR, LSIRDY = 0x58024474, 1 << 1
+WDG_MARK = 0x31474457     # "WDG1" at 0x2001FF0C: the fault path started the IWDG (pmr171_fault.c)
 CCR, CFSR, BFAR = 0xE000ED14, 0xE000ED28, 0xE000ED38
 TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 
@@ -233,7 +236,7 @@ FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # nee
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
-                        "verify_image ")
+                        "verify_image ", IWDG_KICK)
 OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
@@ -250,11 +253,11 @@ def dtcm_cmds(bp=None):
     """Check 3. Pass 1: write the record, reset, 3 s of the stock, read it. Pass 2 (only if
     pass 1 differs): the same with a hardware breakpoint at the app's reset vector."""
     w = ["mww 0x%08x 0x%08x" % (DTCM_REC + 4 * i, v) for i, v in enumerate(DTCM_VALS)]
-    rd = "mdw 0x%08x 3" % DTCM_REC
+    rd, mark = "mdw 0x%08x 4" % DTCM_REC, "mdw 0x%08x" % (DTCM_REC + 12)
     if bp is None:
-        return (["init", "mdw 0x%08x" % APP_VECTOR, "halt"] + w
+        return (["init", "mdw 0x%08x" % APP_VECTOR, "halt", mark] + w
                 + ["reset run", "sleep 3000", "halt", rd, "resume", "shutdown"])
-    return (["init", "halt", "bp 0x%08x 2 hw" % bp] + w
+    return (["init", "halt", mark, "bp 0x%08x 2 hw" % bp] + w
             + ["reset run", "sleep 3000", "halt", "reg pc", rd, "rbp 0x%08x" % bp,
                "resume", "shutdown"])
 
@@ -264,9 +267,10 @@ def iwdg_cmds(kr):
     a system reset through AIRCR, 3 s, read RCC_RSR, then make sure the core runs."""
     return (["init", "halt", "mww 0x%08x 0x%08x" % (RCC_RSR, RMVF),
              "mww 0x%08x 0x00000000" % RCC_RSR]
-            + (["mww 0x%08x 0x0000cccc" % IWDG1_KR] if kr else [])
+            + (["mww 0x%08x 0x0000cccc" % IWDG1_KR, "mdw 0x%08x" % RCC_CSR] if kr else [])
             + ["mww 0x%08x 0x%08x" % (AIRCR, SYSRESET), "sleep 3000",
-               "mdw 0x%08x" % RCC_RSR, "halt", "resume", "shutdown"])
+               "mdw 0x%08x" % RCC_RSR] + (["mdw 0x%08x" % RCC_CSR] if kr else [])
+            + ["halt", "resume", "shutdown"])
 
 
 # check 5: ldr r0,[r1] then b . in AXI SRAM, r1 at a reserved address, FAULTMASK set,
@@ -559,11 +563,14 @@ def load_backup(args, need_record, dry_run):
 
 
 def write_cmds(chunks):
-    """chunks: (addr, data, file, readback file). Halt, write, verify, read back, run."""
-    cmds = ["init", "reset halt"]
+    """chunks: (addr, data, file, readback file). Halt; read the heartbeat, fault record and
+    DTCM words (the loader's work area at 0x20000000 overwrites the first two); then for each
+    chunk refresh the IWDG (a fault may have left it running, and it counts while the loader
+    runs), write and verify; read back, run."""
+    cmds = ["init", "reset halt", "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 4" % DTCM_REC]
     for addr, data, path, _ in chunks:
         check_bound(addr, len(data))
-        cmds += ["flash write_image erase %s 0x%08x bin" % (tcl_path(path), addr),
+        cmds += [IWDG_KICK, "flash write_image erase %s 0x%08x bin" % (tcl_path(path), addr),
                  "verify_image %s 0x%08x bin" % (tcl_path(path), addr)]
     for addr, data, _, rb in chunks:
         cmds.append("dump_image %s 0x%08x 0x%x" % (tcl_path(rb), addr, len(data)))
@@ -604,7 +611,7 @@ def check_ops(row, cmds):
         return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
     for c in cmds:
-        if not c.startswith(ops):
+        if not c.startswith(ops) or (c.startswith("mww") and c != IWDG_KICK):
             raise Refused("internal: %r is not allowed in row %s" % (c, row))
         if row in READ_ROWS and not READ_FORMS.fullmatch(c):
             raise Refused("internal: %r is not a plain read in row %s" % (c, row))
@@ -1593,14 +1600,21 @@ def hexes(ws):
     return " ".join("%08x" % w for w in ws)
 
 
+def mark_line(before, after):
+    return ("0x%08x (the fault path's mark word): 0x%08x before, 0x%08x after: %s"
+            % (DTCM_REC + 12, before, after, "kept" if before == after else "CHANGED"))
+
+
 def run_dtcm(rec):
     out = reset_pass("dtcm-reset", dtcm_cmds(), rec, "pass 1", "halted")
     reads = parse_reads(out)
-    vec, got, want = words_at(reads, APP_VECTOR, 1), words_at(reads, DTCM_REC, 3), list(DTCM_VALS)
-    if vec is None or got is None:
+    vec, got, want = words_at(reads, APP_VECTOR, 1), words_at(reads, DTCM_REC, 4), list(DTCM_VALS)
+    pre = words_at(reads, DTCM_REC + 12, 1)
+    if vec is None or got is None or pre is None:
         raise RunError("dtcm-reset pass 1 reads missing in openocd output")
     s = ["pass 1: 0x%08x after a reset and 3 s of the stock: %s (wrote %s)"
-         % (DTCM_REC, hexes(got), hexes(want))]
+         % (DTCM_REC, hexes(got[:3]), hexes(want)), mark_line(pre[0], got[3])]
+    got = got[:3]
     if got == want:
         rec.add(*s)
         return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
@@ -1613,11 +1627,14 @@ def run_dtcm(rec):
     bp = v - 1
     out = reset_pass("dtcm-reset", dtcm_cmds(bp), rec, "pass 2",
                      "halted, with a breakpoint at 0x%08x" % bp)
-    got2, pc = words_at(parse_reads(out), DTCM_REC, 3), reg_value(out, "pc")
-    if got2 is None or pc is None:
+    reads2 = parse_reads(out)
+    got2, pc = words_at(reads2, DTCM_REC, 4), reg_value(out, "pc")
+    pre2 = words_at(reads2, DTCM_REC + 12, 1)
+    if got2 is None or pc is None or pre2 is None:
         raise RunError("dtcm-reset pass 2 reads missing in openocd output")
-    s.append("pass 2, breakpoint at the app's reset vector 0x%08x: pc 0x%08x, %s"
-             % (bp, pc, hexes(got2)))
+    s += ["pass 2, breakpoint at the app's reset vector 0x%08x: pc 0x%08x, %s"
+          % (bp, pc, hexes(got2[:3])), mark_line(pre2[0], got2[3])]
+    got2 = got2[:3]
     rec.add(*s)
     if pc != bp:
         return 3, s + ["dtcm-reset: the core didn't stop at the app's reset vector; "
@@ -1640,6 +1657,12 @@ def run_iwdg(rec):
         s.append("pass %d (%s): RCC_RSR 0x%08x, SFTRSTF %d, IWDG1RSTF %d"
                  % (n, "IWDG started" if kr else "IWDG not started", r,
                     (r >> 24) & 1, (r >> 26) & 1))
+        if kr:
+            csr = [words_at(parse_reads(out), RCC_CSR, 1, i) for i in (0, 1)]
+            if None in csr:
+                raise RunError("iwdg-reset pass 2: RCC_CSR reads missing in openocd output")
+            s[-1] += ("; RCC_CSR 0x%08x after the start (LSIRDY %d), 0x%08x after the reset "
+                      "(LSIRDY %d)" % (csr[0][0], csr[0][0] >> 1 & 1, csr[1][0], csr[1][0] >> 1 & 1))
         rec.add(s[-1])
         if r & IWDG1RSTF:
             if not kr:
@@ -1767,12 +1790,36 @@ def run_core(rec, cmds, ctx):
 RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
 
 
+def write_before(out, rec):
+    """The heartbeat, fault record and DTCM words read before the write, saved in the run's
+    record; and whether the fault path's watchdog mark is set."""
+    reads = parse_reads(out)
+    hb, dt = words_at(reads, HB_ADDR, HB_WORDS), words_at(reads, DTCM_REC, 4)
+    if hb is None or dt is None:
+        s = ["reads before the write missing in openocd output"]
+        rec.add(*s)
+        return s, False
+    s = ["before the write: heartbeat and fault record 0x%08x: %s" % (HB_ADDR, hexes(hb)),
+         "before the write: DTCM 0x%08x: %s" % (DTCM_REC, hexes(dt))]
+    mark = dt[3] == WDG_MARK
+    if mark:
+        s.append("watchdog mark WDG1 set: a fault started the IWDG; refreshed before each "
+                 "program step")
+    rec.add(*s)
+    return s, mark
+
+
+POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps running, "
+               "and the image now in flash may not refresh it")
+
+
 def decode_write(row, ctx, rc, out, rec):
+    s, mark = write_before(out, rec)
+    tail = [POWER_CYCLE] if mark else []
     if rc != 0:
-        return 3, ["%s: openocd failed: %s" % (row, first_error(out)),
-                   "the core may be left halted with a part-written image: "
-                   "run restore-app --write"]
-    s = []
+        return 3, s + ["%s: openocd failed: %s" % (row, first_error(out)),
+                       "the core may be left halted with a part-written image: "
+                       "run restore-app --write"] + tail
     for addr, data, _, rb in ctx["chunks"]:
         got = read_file(rb)
         ok = got == data
@@ -1781,11 +1828,12 @@ def decode_write(row, ctx, rc, out, rec):
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
             return 3, s + ["%s: readback differs; run %s --write"
-                           % (row, "restore-store" if row == "restore-store" else "restore-app")]
-    rec.add(*s)
+                           % (row, "restore-store" if row == "restore-store" else "restore-app")
+                           ] + tail
+    rec.add(*s[-len(ctx["chunks"]):])
     what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored"
             }.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
-    return 0, s + ["%s: %s and verified; core reset and running" % (row, what)]
+    return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
 
 
 def main(argv=None):
