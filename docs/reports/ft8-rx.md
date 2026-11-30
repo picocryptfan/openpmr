@@ -25,7 +25,7 @@ Config id: 523 (`EEPROM_PMR171_FT8`), one of the four; `EEPROM_FIRST_UNUSED` is 
 3. The clock: the RTC's seconds against UTC, and FT8_CLOCK from a link; ring overruns stay 0.
 
 ## Checks
-CHECKS_PENDING
+On main 6b3c33f, fork 0cbf4e59: `make -C firmware check test` exit 0 (exit code; 42 suites ok, fxring, ft8 sliced and oproto t_ft8 included), `make hamlib` ok, pytest 32 passed, panelsim 5/5 scenes, web 31/31 (no FT8 tests: item 7 undone). Builds above on fork 0cbf4e59.
 
 ## Next
 - Web app (item 7): `web/oproto.js` types 0x90-0x93 and `Cap.FT8` 8192 (FT8_LIST codec like CHAN; CTL and CLOCK in CONTROL_TYPES, LIST and STATE in RADIO_TYPES); `demo.js` replies FT8_STATE and pushes made-up decodes each 15 s while on; a view in `index.html`/`app.js`; `web/test/ft8.test.js`.
