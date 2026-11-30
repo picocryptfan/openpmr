@@ -25,17 +25,16 @@ Brief: `docs/briefs/rx-screen.md`. Fork `rx-screen` `2202f8a4` (from `a35008c6`)
 - `landed` takes openocd's count when it equals the size or the size rounded up to 32 bytes, nothing else: `test_landed_takes_the_count_rounded_to_32_bytes` (694892 and 694912 land; 694913, 694880, 694944, 0 do not), `test_landed_exact_multiple_of_32_takes_only_itself`.
 - `docs/device-runs.md` rx-power plan: step 1 starts on the stock, on and awake, with a Power off and on so the stock saves its settings, then `save-store` and `verify-store` again when only sector 14 differs; step 3 reads `diag` at about 5 s; step 8 says off means SWD gets no answer. Finding E gained the save line.
 
-## Checks (tools at `1d50f5e`, fork `2202f8a4`)
-- `tools/swd` pytest: the full run on the tests before the symbol-size fix: 157 passed, 7 failed (the test ELF's symbol was 32 bytes, the runner now wants 56); after the fix the diag and landed tests: 20 passed, 1 skipped. The full suite was not rerun on `1d50f5e`.
-- `tools/panelsim/check.py`: host build 0 warnings, main build 0 new fork warnings, 2/5 scenes pass. Not checked whether the base also gives 2/5.
-- `firmware-pmr171-rx`: rc 2, 1 error: `firmware/ft8/fx_engine.c`: `ft8/constants.h` not found (a file missing in this worktree, not from this change); 26 warnings before it stopped; flash guard 59 checks, 0 failed.
-- Not run: `firmware-pmr171`, `make -C firmware check test`, `make -C firmware hamlib`, `pytest` in `pmr171/`.
+## Checks (rx-screen-2: tools at `07054b3`, fork `2202f8a4`)
+- `make -C firmware check test`, `make -C firmware hamlib`: pass. `pytest` in `pmr171/`: 35 passed.
+- `tools/swd` pytest: 2 failed at `c625773` (`test_core_state_*`: the tuple this job added redefined `SPI123SEL`, which `core` reads as a dict); renamed to `SPI2_KERNEL_CLOCK` in `07054b3`: 164 passed, 1 skipped.
+- `tools/panelsim/check.py`: 2/5 at `c625773` (main build: `pmr171_diag` undefined, defined only in `sim.c`); `07054b3` defines it in `main/stubs.c`: 5/5, 0 new fork warnings. Both failures came from this job, so no base run was needed.
+- `firmware-pmr171`, `firmware-pmr171-rx` (`07054b3`, fork `2202f8a4`): rc 0, warnings 37 each, 0 errors; layout, EEPROM, bool order pass; pins: 50 touched, all on the allow-list, none new; rx flash guard 59 checks, 0 failed.
 
 ## Warnings
 - If exp 2 bits 5 and 6 are not the power latch, the power-off change does nothing; if their off levels differ from the reverse of power-on, the rail may still stay on.
 - New pins: none. Exp 2 bits 5, 6 are expander outputs already written at start-up.
 
 ## Next
-1. Copy the gitignored FT8 headers (`ft8/constants.h` and its folder) into this worktree, then the full `tools/swd` pytest, panelsim against its base, both builds, `make -C firmware check test`, hamlib, `pmr171/` pytest.
-2. A disassembly of the stock's shutdown routine at the right address: the order, PC13's mode, any release wait.
-3. Review, then the rx-power plan again with the owner.
+1. A disassembly of the stock's shutdown routine at the right address: the order, PC13's mode, any release wait.
+2. Review, then the rx-power plan again with the owner.
