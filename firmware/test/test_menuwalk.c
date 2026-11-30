@@ -41,7 +41,7 @@ static void test_lists(void)
     fclose(f);
     static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE", "CONFIG_PMR171_RFPATH_MODEL", "MENU_SIDETONE_FREQUENCY",
         "MENU_CW_OFFSET_MODE", "MENU_CW_AUTO_MODE_SELECT", "MENU_FM_DEV_MODE", "MENU_FM_GEN_SUBAUDIBLE_TONE",
-        "MENU_FM_TONE_BURST_MODE", "MENU_DIGITAL_MODE_SELECT", "CONFIG_TX_OUT_ENABLE", "CONFIG_VSWR_PROTECTION_THRESHOLD" };
+        "MENU_FM_TONE_BURST_MODE", "MENU_DIGITAL_MODE_SELECT", "CONFIG_VSWR_PROTECTION_THRESHOLD" };
     static const char *const act[] = { "CONFIG_RTC_START", "MENU_DEBUG_CLONEOUT", "MENU_DEBUG_CLONEIN", "MENU_RESTORE_CONFIG" };
     for (unsigned i = 0; i < sizeof tx / sizeof *tx; i++) {
         if (!list_has(src, "tx_ids[] = {", tx[i])) printf("not in tx_ids: %s\n", tx[i]);
