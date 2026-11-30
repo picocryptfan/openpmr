@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * JS8 on the radio alone: band activity, heard heartbeats and the inbox of
+ * directed messages to us, in fixed tables; the heartbeat and the automatic
+ * replies, each a setting, all off by default because each one keys the
+ * radio with nobody at it. Nothing here sends: a reply or heartbeat is text
+ * handed back for js8_build and the TX check. */
+#ifndef JS8_STATION_H
+#define JS8_STATION_H
+#include "js8_msg.h"
+
+#define JS8_ACT_N   40
+#define JS8_HB_N    20
+#define JS8_INBOX_N 16
+enum js8_auto { JS8_A_SNR = 1, JS8_A_GRID = 2, JS8_A_INFO = 4, JS8_A_STATUS = 8, JS8_A_HEARING = 16, JS8_A_ACK = 32, JS8_A_QUERY = 64 };
+
+struct js8_settings {
+    bool     heartbeat;      /* ours off; JS8Call's HB button starts off too */
+    uint16_t hb_minutes;     /* 30 */
+    uint8_t  autoreply;      /* enum js8_auto bits, ours 0; JS8Call: AUTO on at startup (AutoreplyOnAtStartup true) */
+    char     info[40], status[40];
+};
+struct js8_heard { char call[JS8_CALL_LEN]; char grid[5]; int8_t snr; uint16_t hz; int64_t last_ms; };
+struct js8_mail  { char from[JS8_CALL_LEN]; int cmd; char text[JS8_TEXT_LEN]; int64_t t_ms; bool lost; };
+struct js8_station {
+    char mycall[JS8_CALL_LEN], mygrid[7];
+    struct js8_settings set;
+    struct js8_heard act[JS8_ACT_N]; int nact;
+    struct js8_heard hb[JS8_HB_N];   int nhb;
+    struct js8_mail inbox[JS8_INBOX_N]; int ninbox;
+    uint32_t inbox_refused;          /* full: the oldest are kept, and this counts the rest */
+    int64_t last_hb_ms;
+};
+void js8_station_init(struct js8_station *st, const char *mycall, const char *mygrid);
+/* a joined message heard at t_ms; 1 with a reply text in reply when an
+ * automatic reply is set for it, else 0 */
+int  js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t_ms, char *reply, size_t rmax);
+/* 1 with the heartbeat's frame when one is due and set, else 0 */
+int  js8_station_hb_due(struct js8_station *st, int64_t t_ms, struct js8_air *a);
+#endif
