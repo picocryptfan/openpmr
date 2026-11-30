@@ -49,5 +49,5 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t typeProgram, uint32_t flashAddress,
 HAL_StatusTypeDef HAL_FLASH_Unlock(void);
 HAL_StatusTypeDef HAL_FLASH_Lock(void);
 
-#define NB_OF_VAR 0x1ff                   /* as misc/config_storage.h */
+#include CONFIG_STORAGE_SRC                /* the fork's misc/config_storage.h: NB_OF_VAR */
 #endif

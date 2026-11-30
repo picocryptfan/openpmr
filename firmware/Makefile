@@ -215,9 +215,10 @@ build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
 	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) $(TUN) -lm -o $@
 
-build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) | build
+build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \
-	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' test/test_flash_store.c -o $@
+	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
+	  test/test_flash_store.c -o $@
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
