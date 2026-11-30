@@ -94,7 +94,7 @@ void fx_run_rx(struct fx_run *r, int64_t slot, const struct fx_decode *list, int
     if (r->run != FXR_IDLE && r->how != FXR_TEXT && fx_parity(slot) != r->parity) fx_seq_rx(&r->seq, list, n);
 }
 
-enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms)
+static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms)
 {
     if (r->unkey) { r->unkey = 0; return FXR_UNKEY; }
     if (r->run == FXR_IDLE) return FXR_NONE;
@@ -145,6 +145,13 @@ enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
     }
 }
 
+enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms)
+{
+    const enum fxr_act a = tick(r, in, lead_ms);
+    r->unkeyed = a == FXR_UNKEY;
+    return a;
+}
+
 bool fx_run_keyed(const struct fx_run *r)
 {
     return r->run == FXR_KEYING || r->run == FXR_SENDING;
@@ -152,7 +159,7 @@ bool fx_run_keyed(const struct fx_run *r)
 
 bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in)
 {
-    return !fx_run_keyed(r) && !r->unkey && (!in->tx_on || in->other_tx || in->pending);
+    return !fx_run_keyed(r) && !r->unkey && (!in->tx_on || in->other_tx || (in->pending && !r->unkeyed));
 }
 
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms)

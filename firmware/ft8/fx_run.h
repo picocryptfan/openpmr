@@ -28,6 +28,7 @@ enum fxr_err  { FXR_OK = 0, FXR_E_CALL = 1, FXR_E_VALUE = 2 };
 struct fx_run {
     struct fx_seq seq;
     uint8_t mode, run, stop, how, parity, unkey, off_wait;
+    uint8_t unkeyed;           /* the last tick returned FXR_UNKEY: its pending is stale (the unkey clears the request) */
     uint16_t hz;
     uint32_t wd_ms, last_cmd;  /* the local clock (ms) of the operator's last command */
     int64_t slot, slot_seen;   /* the slot being sent; the last slot asked about */
@@ -68,7 +69,8 @@ enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
 bool fx_run_keyed(const struct fx_run *r);
 /* after this pass's tick: the send's TX audio (silence or its samples) gives way to the source's
  * own only once TX is off, or another source (other_tx) or a PTT request holds TX; never while an
- * unkey waits. A plain panel key stops a send (other) but takes nothing over: silence until TX is off */
+ * unkey waits. A plain panel key stops a send (other) but takes nothing over: silence until TX is off.
+ * In the pass whose tick unkeyed, pending doesn't free: that unkey drops the PTT request it saw */
 bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in);
 /* the watchdog's seconds left, 0 when idle */
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms);
