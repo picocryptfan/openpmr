@@ -57,8 +57,44 @@ static void test_lists(void)
     CHECK(mw_can_change(MW_K_ACTION, 0x01u, false) == MW_ERR_BAD);   /* an action_ids item: never run */
 }
 
+/* A flood of SET_VALUEs during TX, as the glue's passes run them: each pass under the caps,
+ * every set done and replied, none dropped. */
+static void test_flood(void)
+{
+    enum { SETS = 40, SPAN = 300 };
+    struct mw_set s = { 0 };
+    int32_t v = 0;
+    unsigned sent = 0, replies = 0, passes = 0, worst_steps = 0, worst_frames = 0, total = 0;
+    while (replies < SETS && passes < 100000u) {
+        unsigned left = mw_pass_steps(true), steps = 0, frames = 0;
+        passes++;
+        for (;;) {
+            if (s.on) {
+                for (int d; left && (d = mw_set_next(&s, v)) != 0; left--, steps++)
+                    v += d;
+                if (s.on)
+                    break;                      /* on next pass; the frames behind it wait */
+                replies++;
+                continue;
+            }
+            if (sent == SETS || frames == MW_PASS_FRAMES)
+                break;
+            frames++;
+            mw_set_start(&s, v, sent++ % 2 ? 0 : SPAN);
+        }
+        total += steps;
+        if (steps > worst_steps) worst_steps = steps;
+        if (frames > worst_frames) worst_frames = frames;
+    }
+    CHECK(replies == SETS && total == SETS * SPAN && v == 0);
+    CHECK(worst_steps <= MW_PASS_STEPS_TX && worst_frames <= MW_PASS_FRAMES);
+    CHECK(passes >= SETS * SPAN / MW_PASS_STEPS_TX);   /* spread over passes */
+    CHECK(mw_pass_steps(false) == MW_PASS_STEPS && MW_PASS_STEPS < MW_SET_MAX);
+}
+
 int main(void)
 {
+    test_flood();
     test_lists();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
     static const uint16_t want_par[] = { 0, 0xC001, 0xC001, 0, 0xC002, 0xC002, 0xC001, 0xC001, 0xC002, 0 };

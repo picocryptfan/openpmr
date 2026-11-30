@@ -20,6 +20,10 @@ enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTIO
 #define MW_SET_MAX   1000u      /* SET_VALUE: the most handler steps one request takes */
 #define MW_ERR_BAD   3          /* ERROR 3: unknown, read-only, out of range */
 #define MW_ERR_BUSY  7          /* ERROR 7: a TX-related item while TX is on or asked for */
+#define MW_PENDING   (-1)       /* SET_VALUE: more steps on a later pass, its reply then */
+#define MW_PASS_STEPS    250u   /* SET_VALUE handler steps one main-loop pass runs, all sets together */
+#define MW_PASS_STEPS_TX 16u    /* the same while TX is on or asked for: the SWR trip and timers tick between */
+#define MW_PASS_FRAMES   8u     /* link frames one pass handles on a port; the rest wait in the ring */
 
 struct mw_desc { uint16_t group, kind, number; const void *ref; };
 /* entry i of group g, false past its end (MENU_STOP) */
@@ -40,6 +44,12 @@ int mw_can_change(uint8_t kind, uint8_t flags, bool tx_busy);
 int mw_check_value(bool has_value, int32_t v, int32_t lo, int32_t hi);
 /* SET_VALUE by the handler's steps: the next step's sign, 0 when there, stuck or past it. */
 int mw_toward(int32_t before, int32_t now, int32_t target, int first_dir, unsigned n);
+/* SET_VALUE over passes: mw_toward's state kept between them. */
+struct mw_set { bool on; int first; unsigned n; int32_t before, target; };
+void mw_set_start(struct mw_set *s, int32_t now, int32_t target);
+/* the next step's sign; 0 and s->on false when there, stuck or past it */
+int mw_set_next(struct mw_set *s, int32_t now);
+unsigned mw_pass_steps(bool tx_busy);
 /* never 0, so 0 can mean "not seen yet" */
 uint16_t mw_hash(const char *text, int32_t v);
 #endif
