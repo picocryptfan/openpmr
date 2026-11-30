@@ -167,6 +167,74 @@ static void t_text_answer(void)
     CHECK(tk(&r, 15000 + 760, 0, 0, 0, 0) == FXR_NONE && tk(&r, 30000 + 700, 0, 0, 0, 0) == FXR_KEY, "FT4 limit 750 ms");
 }
 
+/* a CQ (FT8, parity 0) keyed and sending in slot 2 */
+#define HT 30000
+static void keyed_run(struct fx_run *r)
+{
+    fx_run_init(r);
+    CHECK(fx_run_start(r, &cfg, FX_FT8, FXR_CQ, 0, 1500, "", 6, HT) == FXR_OK, "start");
+    CHECK(!fx_run_keyed(r), "not keyed before its slot");
+    CHECK(tk(r, HT + 100, 0, 0, 0, 0) == FXR_KEY && fx_run_keyed(r), "keyed from the key-up request");
+    CHECK(tk(r, HT + 300, 1, 0, 0, 0) == FXR_AUDIO && fx_run_keyed(r), "keyed while sending");
+}
+
+static int freed(const struct fx_run *r, uint8_t tx_on, uint8_t pending, uint8_t other)
+{
+    const struct fx_run_in in = { 0, 0, tx_on, pending, 0, other, 1, 0 };
+    return fx_run_audio_free(r, &in);
+}
+
+/* the hold (fx_run_keyed) across each stop, and the TX audio only freed once TX is off */
+static void t_hold(void)
+{
+    struct fx_run r;
+    keyed_run(&r);                                       /* Stop from the link */
+    fx_run_stop(&r, FXR_S_LINK);
+    CHECK(!fx_run_keyed(&r), "stop: the hold ends at once");
+    CHECK(!freed(&r, 0, 0, 0), "stop: no audio freed while the unkey waits");
+    CHECK(tk(&r, HT + 1000, 1, 0, 0, 0) == FXR_UNKEY, "stop: unkeys");
+    CHECK(!freed(&r, 1, 0, 0), "stop: silence while TX is still on");
+    CHECK(freed(&r, 0, 0, 0), "stop: freed once TX is off");
+
+    keyed_run(&r);                                       /* the watchdog */
+    CHECK(tk(&r, HT + 360000, 1, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_WATCHDOG && !fx_run_keyed(&r), "watchdog");
+    CHECK(!freed(&r, 1, 0, 0), "watchdog: silence while TX is on");
+
+    keyed_run(&r);                                       /* the link drops */
+    const struct fx_run_in down = { HT + 1000, HT + 1000, 1, 0, 0, 0, 0, 0 };
+    CHECK(fx_run_tick(&r, &down, &lead) == FXR_UNKEY && r.stop == FXR_S_LINK_LOST && !fx_run_keyed(&r), "link lost");
+
+    keyed_run(&r);                                       /* another key: its TX gets its own audio */
+    CHECK(tk(&r, HT + 1000, 1, 0, 0, 1) == FXR_UNKEY && r.stop == FXR_S_OTHER && !fx_run_keyed(&r), "other");
+    CHECK(freed(&r, 1, 0, 1), "other: its audio at once");
+    keyed_run(&r);                                       /* a PTT request over ours */
+    CHECK(tk(&r, HT + 1000, 1, 1, 0, 0) == FXR_UNKEY && !fx_run_keyed(&r) && freed(&r, 1, 1, 0), "pending over ours");
+
+    keyed_run(&r);                                       /* a trip or the TX timer ends TX: cleared, no re-key */
+    CHECK(tk(&r, HT + 1000, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_ENDED && !fx_run_keyed(&r), "ended");
+    CHECK(freed(&r, 0, 0, 0), "ended: freed, TX is off");
+    CHECK(keys_in(&r, HT + 1050, 6) == 0 && !fx_run_keyed(&r), "ended: never keys again by itself");
+
+    fx_run_init(&r);                                     /* a refused key-up */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, "", 6, HT);
+    CHECK(tk(&r, HT + 100, 0, 0, 0, 0) == FXR_KEY && fx_run_keyed(&r), "refused: keyed on the request");
+    CHECK(tk(&r, HT + 150, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_REFUSED && !fx_run_keyed(&r), "refused");
+    CHECK(keys_in(&r, HT + 200, 6) == 0, "refused: no retry");
+
+    keyed_run(&r);                                       /* still on at the slot's end */
+    CHECK(tk(&r, HT + 15000, 1, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_LATE && !fx_run_keyed(&r), "late");
+
+    keyed_run(&r);                                       /* a restart while keyed */
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, "", 6, HT + 1000) == FXR_OK && !fx_run_keyed(&r), "restart");
+    CHECK(!freed(&r, 1, 0, 0) && tk(&r, HT + 1050, 1, 0, 0, 0) == FXR_UNKEY, "restart: unkeys first");
+
+    keyed_run(&r);                                       /* the samples out: unkey, then the next CQ */
+    CHECK(tk(&r, HT + 13000, 1, 0, 1, 0) == FXR_UNKEY && !fx_run_keyed(&r) && r.run == FXR_WAIT, "done: hold off");
+    CHECK(!freed(&r, 1, 0, 0) && freed(&r, 0, 0, 0), "done: silence until TX is off");
+    CHECK(tk(&r, HT + 13300, 0, 0, 0, 0) == FXR_NONE, "done: off");
+    CHECK(tk(&r, HT + 30100, 0, 0, 0, 0) == FXR_KEY && fx_run_keyed(&r), "done: the next CQ keys");
+}
+
 int main(void)
 {
     t_values();
@@ -174,6 +242,7 @@ int main(void)
     t_stops();
     t_watchdog();
     t_text_answer();
+    t_hold();
     printf("test_fxrun: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
