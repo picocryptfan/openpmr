@@ -60,7 +60,7 @@ NTX      = fsk/fsk.c navtex/navtex.c
 DSCM     = fsk/fsk.c packet/afsk.c dsc/dsc.c
 HELL     = hell/hell.c
 DECRX    = decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c navtex/navtex.c dsc/dsc.c hell/hell.c
-COD      = codec/wm8731.c codec/codec_bus.c
+COD      = codec/wm8731.c codec/codec_bus.c codec/spkvol.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
 SI5351_T = $(if $(wildcard $(SI5351)),build/test_si5351)
@@ -84,7 +84,7 @@ APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glu
 APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -100,6 +100,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_usbid
 	./build/test_meters
 	./build/test_codec
+	./build/test_spkvol
 	./build/test_txprotect
 	./build/test_oproto
 	./build/test_menuwalk
@@ -309,6 +310,9 @@ packet-size: | build
 	arm-none-eabi-size -t $(addprefix build/,$(addsuffix .arm.o,$(basename $(notdir $(PKT))))) build/pk_ram.arm.o
 build/test_codec: $(COD) softi2c/softi2c.c test/test_codec.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_spkvol: codec/spkvol.c test/test_spkvol.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
