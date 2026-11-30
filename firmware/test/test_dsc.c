@@ -58,9 +58,9 @@ static int build(const struct dsc_call *k, uint8_t *c, int *ecc_at)
 static size_t gen(const struct dsc_call *k, bool vhf, int lose, int badecc, float snr)
 {
     uint8_t c[64]; int ea, n = build(k, c, &ea);
-    if (badecc) c[ea] ^= 0x01;
+    c[ea] ^= (uint8_t)badecc;
     float fs = vhf ? 48000.0f : 12000.0f, spb = fs / (vhf ? 1200.0f : 100.0f);
-    float fb = vhf ? 2100.0f : 1615.0f, fy = vhf ? 1300.0f : 1785.0f;
+    float fy = vhf ? 1300.0f : 1615.0f, fb = vhf ? 2100.0f : 1785.0f;   /* Y = 1 the lower, B = 0 (M.493 1.4) */
     static uint8_t bits[4096]; int nb = 0;
     for (int i = 0; i < (vhf ? 20 : 200); i++) bits[nb++] = !(i & 1);   /* the dot pattern */
     for (int s = 0; s < 17 + 2 * n; s++) {
@@ -70,7 +70,10 @@ static size_t gen(const struct dsc_call *k, bool vhf, int lose, int badecc, floa
         else v = c[(s - 17) / 2];
         uint16_t w = dsc_word((uint8_t)v);
         int kk = (s & 1) ? (s - 17) / 2 : (s - 12) / 2;
-        if (lose && s >= 12 && (kk & 1) == (s & 1)) w ^= 0x200;
+        if (lose == 1 && s >= 12 && (kk & 1) == (s & 1)) w ^= 0x200;
+        if (lose == 2 && s == 17) w ^= 0x200;                         /* format specifier: only its first DX, */
+        if (lose == 2 && (s == 14 || s == 19)) w = dsc_word(0);       /* the second one read as 00 */
+        if (lose == 3 && ((s & 1) ? s >= 3 && s <= 15 : s >= 6 && s <= 10)) w ^= 0x200;   /* phasing: DX DX RX DX only */
         for (int b = 9; b >= 0; b--) bits[nb++] = w >> b & 1;
     }
     size_t m = 0, lead = (size_t)(0.3f * fs) + rnd32() % 97;
@@ -79,7 +82,7 @@ static size_t gen(const struct dsc_call *k, bool vhf, int lose, int badecc, floa
     for (int i = 0; i < nb; i++)
         for (t += spb; t >= 1.0f; t -= 1.0f) {
             buf[m++] = sinf(ph);
-            ph += 6.2831853f * (bits[i] ? fb : fy) / fs;
+            ph += 6.2831853f * (bits[i] ? fy : fb) / fs;
             if (ph > 6.2831853f) ph -= 6.2831853f;
         }
     for (int i = 0; i < (int)(0.3f * fs); i++) buf[m++] = 0.0f;
@@ -138,6 +141,17 @@ int main(int argc, char **argv)
         for (int b = 0; b < 10; b++) bad += dsc_value(w ^ (uint16_t)(1u << b)) != -1;
     }
     CHECK(bad == 0, "%d words wrong or one-bit errors missed", bad);
+    /* M.493 Table A1-1, by hand: Y = 1, the first element sent in bit 9 */
+    static const struct { int v; const char *by; } tab[] = {
+        { 6, "BYYBBBBYBY" }, { 16, "BBBBYBBYYB" }, { 28, "BBYYYBBYBB" }, { 59, "YYBYYYBBYB" },
+        { 71, "YYYBBBYBYY" }, { 102, "BYYBBYYBYY" }, { 114, "BYBBYYYBYY" }, { 116, "BBYBYYYBYY" },
+        { 123, "YYBYYYYBBY" }, { 125, "YBYYYYYBBY" },
+    };
+    for (size_t i = 0; i < sizeof tab / sizeof tab[0]; i++) {
+        uint16_t w = 0;
+        for (int b = 0; b < 10; b++) w = (uint16_t)(w << 1 | (tab[i].by[b] == 'Y'));
+        CHECK(dsc_word((uint8_t)tab[i].v) == w && dsc_value(w) == tab[i].v, "symbol %d against Table A1-1", tab[i].v);
+    }
     make_calls();
     static const char *name[5] = { "distress", "all ships", "individual", "group", "area" };
     for (int vhf = 0; vhf < 2; vhf++)
@@ -157,6 +171,32 @@ int main(int argc, char **argv)
     CHECK(g.n == 1 && same(&g.c, &calls[2]), "one copy lost: %d", g.n);
     g = run(false, gen(&calls[2], false, 0, 1, 99.0f));
     CHECK(g.n == 0 && rx.refused == 1, "bad ECC: %d calls, %u refused", g.n, rx.refused);
+    g = run(false, gen(&calls[0], false, 0, DSC_DISTRESS, 99.0f));     /* ECC over both format specifiers */
+    CHECK(g.n == 0 && rx.refused == 1, "ECC with the format twice: %d calls", g.n);
+    g = run(false, gen(&calls[0], false, 0, DSC_EOS, 99.0f));          /* ECC without the EOS */
+    CHECK(g.n == 0 && rx.refused == 1, "ECC without the EOS: %d calls", g.n);
+    g = run(false, gen(&calls[0], false, 2, 0, 99.0f));
+    CHECK(g.n == 0, "distress with its format specifier seen once: %d calls", g.n);
+    g = run(false, gen(&calls[2], false, 2, 0, 99.0f));
+    CHECK(g.n == 1 && same(&g.c, &calls[2]), "individual with its format specifier seen once: %d", g.n);
+    for (int vhf = 0; vhf < 2; vhf++) {
+        g = run(vhf, gen(&calls[0], vhf, 3, 0, 99.0f));
+        CHECK(g.n == 1 && same(&g.c, &calls[0]), "%s phasing from two DX and one RX: %d", vhf ? "VHF" : "HF", g.n);
+    }
+    static const char *quad[4] = { "4439N 06335E", "4439N 06335W", "4439S 06335E", "4439S 06335W" };
+    for (int q = 0; q < 4; q++) {
+        struct dsc_call k = calls[0];
+        k.pos[0] = (char)('0' + q);
+        g = run(q & 1, gen(&k, q & 1, 0, 0, 99.0f));
+        dsc_call_text(&g.c, line, sizeof line);
+        CHECK(g.n == 1 && same(&g.c, &k) && strstr(line, quad[q]), "quadrant %d: %d [%s]", q, g.n, line);
+    }
+    {
+        struct dsc_call k = calls[0];
+        strcpy(k.pos, "9999999999"); strcpy(k.utc, "8888");
+        dsc_call_text(&k, line, sizeof line);
+        CHECK(strcmp(line, "DSC DISTRESS from 316012345 nature 100 position unknown time unknown, then 109") == 0, "unknown [%s]", line);
+    }
     for (size_t i = 0; i < 12000 * 60; i++) buf[i] = 0.3f * gauss();
     g = run(false, 12000 * 60);
     CHECK(g.n == 0, "a minute of noise gave %d calls", g.n);
