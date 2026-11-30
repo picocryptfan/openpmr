@@ -59,6 +59,10 @@
     'the link dropped', 'given back', 'the operator took it back'];
   const PTT_REASONS = ['as asked', 'refused by the TX check', 'listen-only', 'the keep-alive lapsed',
     'another source is keying', 'the link closed', 'the operator unkeyed'];
+  // the TX check's refusals (firmware/txpolicy/txpolicy.h txp_result_t), shown with a PTT refusal
+  const TX_CHECKS = ['', 'outside the filters and PA', 'TX lock on', 'no region selected', 'outside the region\'s bands',
+    'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',
+    'low-pass mismatch', 'DMR TX path not traced', 'receive-only image'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
     'busy', 'not for this side', 'TX refused', 'not stored'];
 
@@ -420,7 +424,7 @@
 
   const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
-    ACCESS_REASONS, PTT_REASONS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
+    ACCESS_REASONS, PTT_REASONS, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM };

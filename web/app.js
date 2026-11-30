@@ -326,7 +326,7 @@
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
     else {
       stopTicker();
-      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (check ' + p.txcheck + ').' : '.') : 'Not transmitting.';
+      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
   ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });

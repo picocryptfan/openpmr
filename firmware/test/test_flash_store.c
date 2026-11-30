@@ -320,7 +320,10 @@ static void case_guard(void)
     CHECK(Flash_Erase(10) == HAL_OK && erases[10] == 1);
     stub_flash_regs.OPTCR |= FLASH_OPTCR_SWAP_BANK;
     CHECK(Flash_Erase(10) != HAL_OK && erases[10] == 1);
+    static const uint32_t w[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    CHECK(Flash_Program(0x08140000u, w) != HAL_OK && *(volatile uint32_t *)0x08140000u == 0xFFFFFFFFu);
     stub_flash_regs.OPTCR = 0;
+    CHECK(Flash_Program(0x08140000u, w) == HAL_OK && *(volatile uint32_t *)0x08140000u == 1u);
 }
 
 #define CHAN_BASE 0x08180000u                 /* sector 12 */
