@@ -50,6 +50,7 @@ enum oproto_type {
     OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
     OP_DECODE = 0x94,
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
+    OP_PACKET = 0x98,
 };
 
 enum oproto_err {
@@ -185,6 +186,7 @@ struct oproto_msg {
         struct { uint8_t action, parity; uint16_t hz, len; const uint8_t *text; } ft8_send;   /* FT8_SEND */
         struct { uint8_t run, step, stop, parity; uint16_t hz, wd_s, len; const uint8_t *text; } ft8_tx;   /* FT8_TX */
         struct { uint8_t decoder, kind; uint16_t len; const uint8_t *rest; } decode;   /* DECODE */
+        struct { uint8_t port, flags; uint16_t len; const uint8_t *frame; } packet;   /* PACKET */
     } u;
 };
 
@@ -201,6 +203,12 @@ enum { OPROTO_DEC_TEXT = 0, OPROTO_DEC_MSG_START = 1, OPROTO_DEC_MSG_END = 2, OP
 #define OPROTO_DEC_HELL_ROWS    14u
 /* OPE_OK, or why DECODE's decoder, kind and rest don't agree */
 int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size_t len);
+/* PACKET (0x98, cap bit 15): u8 port (0 the radio's RF), u8 flags, an AX.25 frame without its FCS */
+#define OPROTO_CAP_PACKET       (1u << 15)
+#define OPROTO_PACKET_MIN       15u     /* two addresses and the control byte */
+#define OPROTO_PACKET_MAX       328u    /* 10 addresses, control, PID, 256 info */
+#define OPROTO_PACKET_OWN       0x01u   /* flags: the radio sent it (none yet) */
+int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_FT8_LAST         0x01u   /* FT8_LIST flags: the slot's last part */
 #define OPROTO_FT8_LINE_HEAD    7u
 #define OPROTO_FT8_TEXT_MAX     35u

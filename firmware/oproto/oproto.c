@@ -208,6 +208,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.ft8_list.slot); w8(&w, m->u.ft8_list.mode); w8(&w, m->u.ft8_list.flags); w8(&w, m->u.ft8_list.n);
         wbytes(&w, m->u.ft8_list.lines, m->u.ft8_list.len);
         break;
+    case OP_PACKET:
+        w8(&w, m->u.packet.port); w8(&w, m->u.packet.flags);
+        wbytes(&w, m->u.packet.frame, m->u.packet.len);
+        break;
     case OP_DECODE:
         w8(&w, m->u.decode.decoder); w8(&w, m->u.decode.kind);
         wbytes(&w, m->u.decode.rest, m->u.decode.len);
@@ -451,6 +455,14 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (at != m->u.ft8_list.len) return OPE_BAD_LENGTH;
         break;
     }
+    case OP_PACKET: {
+        m->u.packet.port = r8(&r); m->u.packet.flags = r8(&r);
+        FIXED_OK();
+        m->u.packet.frame = rrest(&r, &m->u.packet.len);
+        const int e = oproto_packet_check(m->u.packet.port, m->u.packet.flags, m->u.packet.len);
+        if (e != OPE_OK) return e;
+        break;
+    }
     case OP_DECODE: {
         m->u.decode.decoder = r8(&r); m->u.decode.kind = r8(&r);
         FIXED_OK();
@@ -643,7 +655,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
-    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE:
+    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_PACKET:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
         return 3;
@@ -959,4 +971,10 @@ int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size
         return len >= 4u + OPROTO_DEC_HELL_ROWS && (len - 4u) % OPROTO_DEC_HELL_ROWS == 0 ? OPE_OK : OPE_BAD_LENGTH;
     default: return OPE_OK;
     }
+}
+
+int oproto_packet_check(uint8_t port, uint8_t flags, size_t len)
+{
+    if (port != 0u || (flags & (uint8_t)~OPROTO_PACKET_OWN)) return OPE_BAD_VALUE;
+    return len >= OPROTO_PACKET_MIN && len <= OPROTO_PACKET_MAX ? OPE_OK : OPE_BAD_LENGTH;
 }

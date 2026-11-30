@@ -121,7 +121,7 @@ void decrx_dsc_call(void *user, const struct dsc_call *c)
 void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS])
 {
     struct decrx *d = user;
-    if (d->cur.len && (d->cur.kind != DECRX_K_HELL || d->cur.len >= DECRX_REC_MAX
+    if (d->cur.len && (d->cur.kind != DECRX_K_HELL || d->cur.len >= DECRX_HELL_REC
                        || col != (d->cur.b[0] | (uint32_t)d->cur.b[1] << 8 | (uint32_t)d->cur.b[2] << 16 | (uint32_t)d->cur.b[3] << 24)
                                  + (d->cur.len - 4u) / HELL_ROWS))
         decrx_flush(d);
@@ -131,13 +131,13 @@ void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS])
     }
     memcpy(d->cur.b + d->cur.len, px, HELL_ROWS);
     d->cur.len += HELL_ROWS;
-    if (d->cur.len >= DECRX_REC_MAX) decrx_flush(d);
+    if (d->cur.len >= DECRX_HELL_REC) decrx_flush(d);
 }
 
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate)
 {
     if (mode == DECRX_DSC_VHF) return tap_rate == DECRX_FS_VHF ? 1u : 0u;
-    if (mode < DECRX_NAVTEX || mode > DECRX_HELL) return 0;
+    if (mode < DECRX_NAVTEX || mode > DECRX_APRS) return 0;
     for (uint32_t s = 0, r = DECRX_FS_SSB; s <= 2u; s++, r *= 2u)
         if (tap_rate == r) return s + 1u;
     return 0;
@@ -155,6 +155,7 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
     case DECRX_NAVTEX: { struct navtex_cfg c; navtex_cfg_default(&c, (float)d->fs); return navtex_init(&d->u.nav, &c, decrx_navtex_ev, d); }
     case DECRX_DSC_HF: { struct dsc_cfg c; dsc_cfg_hf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_DSC_VHF: { struct dsc_cfg c; dsc_cfg_vhf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
+    case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs); hdlc_rx_init(&d->u.pkt.h); return afsk_demod_init(&d->u.pkt.m, &c); }
     default: { struct hell_cfg c; hell_cfg_default(&c, (float)d->fs); return hell_rx_init(&d->u.hell, &c, NULL, 0, decrx_hell_col, d); }
     }
 }
@@ -173,7 +174,55 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
         case DECRX_NAVTEX: navtex_feed(&d->u.nav, y, m); break;
         case DECRX_DSC_HF: case DECRX_DSC_VHF: dsc_feed(&d->u.dsc, y, m); break;
         case DECRX_HELL: hell_rx_feed(&d->u.hell, y, m); break;
+        case DECRX_APRS:
+            for (size_t i = 0; i < m; i++) {
+                const int bit = afsk_demod_feed(&d->u.pkt.m, y[i]);
+                if (bit >= 0) hdlc_rx_bit(&d->u.pkt.h, bit, decrx_packet_frame, d);
+            }
+            break;
         default: return;
         }
     }
+}
+
+static void put(char *out, size_t *n, size_t max, const char *s)
+{
+    for (; *s && *n + 1u < max; s++) out[(*n)++] = *s;
+}
+
+size_t decrx_aprs_line(const struct ax25_frame *f, char *out, size_t max)
+{
+    if (!max) return 0;
+    char a[12], path[AX25_DIGI_MAX * 11u + 1u];
+    size_t n = 0;
+    ax25_addr_format(&f->src, a, sizeof a); put(out, &n, max, a);
+    put(out, &n, max, ">");
+    ax25_addr_format(&f->dest, a, sizeof a); put(out, &n, max, a);
+    if (f->ndigi) { ax25_path_format(f, path, sizeof path); put(out, &n, max, ","); put(out, &n, max, path); }
+    put(out, &n, max, ":");
+    for (size_t i = 0; i < f->info_len && n + 1u < max; i++) {
+        const uint8_t c = f->info[i];
+        out[n++] = c >= 0x20u && c < 0x7Fu ? (char)c : '.';
+    }
+    out[n] = '\0';
+    return n;
+}
+
+/* a good frame: one PACKET record, and its line to the screen (not a DECODE text record) */
+void decrx_packet_frame(void *user, const uint8_t *frame, size_t len)
+{
+    struct decrx *d = user;
+    static struct ax25_frame f;         /* 352 bytes: off the main loop's stack */
+    if (len > AX25_FRAME_MAX || !ax25_decode(frame, len, &f)) return;
+    decrx_flush(d);
+    d->cur.decoder = (uint8_t)DECRX_DEC_PACKET; d->cur.kind = 0;
+    d->cur.b[0] = 0; d->cur.b[1] = 0;   /* port 0 (RF), heard */
+    memcpy(d->cur.b + 2, frame, len);
+    d->cur.len = (uint16_t)(2u + len);
+    decrx_flush(d);
+    if (!d->text) return;
+    char line[DECRX_APRS_LINE + 1u];
+    const size_t n = decrx_aprs_line(&f, line, sizeof line);
+    for (size_t i = 0; i < n; i++) d->text(d->user, line[i]);
+    d->text(d->user, '\n');
 }
