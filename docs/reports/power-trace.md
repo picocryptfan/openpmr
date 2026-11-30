@@ -15,12 +15,19 @@ Path, in order:
 - PC13's mode (GPIO init, `0x0802f75a`): output push-pull, pull-up, high speed. Not open-drain, never made an input.
 - The expander writes in the cut run with interrupts off and the clock back on HSI, so the expander bus must work without interrupts or SysTick (ours is bit-banged on the DWT counter: check the DWT timing still holds after a clock change, or skip the RCC reset).
 
-## 2. Panel start
+## 2. Panel start (medium on the reset and command path, low on the full order)
 
-(in progress)
+- Start-up in `main` (`0x0802fd5e` on): GPIO init (`0x0802f5a0`; PC13 set up as above, then written by the HAL write-pin with a value not traced), `0x0805d9d8`, the expander start-up (`0x0805ed04`), exp 0 bit 3 low, the power-on step (PC13 high, then exp 2 bit 5 low, bit 6 high), PB9 high (green LED), then the peripheral inits. The panel init is reached only through pointers (`path` finds no direct route from `main`).
+- Panel init `0x0803d0de` (called from the display set-up at `0x0803d338`): first the reset `0x0803be54` on exp 0 bit 5 (high, 1 ms, low, 10 ms, high, 300 ms), then 0x11, 120 ms, then the table. Ours matches this pulse exactly.
+- Each command (`0x0803c080`): four calls not traced (`0x0805f810`, `0x0805f23c`, `0x0806c67c`, `0x0805f2a4`), chip select low (BSRR, port and pin from the display struct), a per-display prepare hook (struct offset 0x24, likely the D/C line), two bytes 0x00 then the command through the HAL SPI transmit-receive (15 ms timeout), chip select high.
+- Backlight (PD2) goes high later, from the UI (`0x08054b02`, `0x080566de`), not before the first command. Exp 0 bit 3 goes high with it on wake (`0x0806d388`); guess: key lighting, not the panel.
+- What ours lacks: from `Board_InitMinimal` (`Pmr171Expander_Init` writes exp 2 0x2040 and exp 0 0, the reset pulse, then `UiLcdHy28_Init`) ours makes the same GPIO and expander writes before the first command as far as traced. Not checked: the four calls before chip select, the prepare hook, and that ours frames a command as 0x00 then the command. Black screen cause still open (low).
 
 ## 3. What ours must change
 
-(in progress)
+- `Board_Powerdown` (high on the order and pins, medium that it drops the rail): after the message, DAC mute and the settings save, exp 0 bit 3 low, wait 1 s; then interrupts off (SysTick and every NVIC line), PB9 low, PD2 low, exp 2 bit 5 high and bit 6 low, and PC13 low last (rx-screen's version does PC13 first: swap it); then spin with `while(1)`, no reset, no WFI. The stock also resets RCC to HSI first; ours should skip that unless the bit-banged expander's DWT timing follows the clock. Keep PC13 push-pull.
+- Start-up before `UiLcdHy28_Init`: no change found (medium). Next device run: the diag words from `rx-screen` (reset write status, SPI2 status) decide it.
 
-Next: item 2, the stock's writes from reset to the first SPI2 panel command; then compare with `Board_InitMinimal`.
+## Next
+
+Done: items 1 and 3 for power-off; item 2 in part. Left: trace the four calls in `0x0803bd20` and the hook at display struct offset 0x24, and compare them with ours' `UiLcdHy28_WriteIndexSpi`; read `r6` in GPIO init for PC13's first level.
