@@ -81,7 +81,7 @@ Each needs `--reset`, halts and restarts the core, and ends with the stock runni
 | `iwdg-reset --reset` | per pass: halt; `RCC_RSR` (`0x580244D0`) `RMVF` (bit 16) set then clear; pass 2 only: `mww 0x58004800 0xCCCC` and `mdw 0x58024474` (`RCC_CSR`); `mww 0xE000ED0C 0x05FA0004`; 3 s; `mdw 0x580244D0`; pass 2 only: `mdw 0x58024474` again; halt and resume | each pass `SFTRSTF` (24) set and `IWDG1RSTF` (26) clear. Pass 1 has no `0xCCCC`; if it shows bit 26 set, or no `SFTRSTF`, the row stops before pass 2. Pass 2 prints `LSIRDY` (bit 1) after the start and after the reset: not part of the verdict |
 | `fault-ignore --reset` | halt; read `CFSR` (`0xE000ED28`); `mwh 0x24070000 0x6808` (`ldr r0,[r1]`), `mwh 0x24070002 0xE7FE`; `reg r1 0x00200000`; `reg faultmask 1`; `CCR` (`0xE000ED14`) bit 8 set; `reg pc 0x24070000`; `step`; `reg pc`; read `CFSR` and `BFAR`; `reset run` | pc `0x24070002` after the step (BFHFNMIGN ignores the fault). The summary says whether `CFSR` recorded it; if not, SR2's flag decides alone. Exit 3 on any other pc (`0xEFFFFFFE` is a lockup) |
 
-All three need the owner at the radio. `iwdg-reset` can leave it restarting every 0.5 s until a power cycle (if a system reset doesn't stop the IWDG); `dtcm-reset` and `fault-ignore` can leave it halted if `openocd` stops partway. Run them just before the first flash, after `verify-app` and `verify-store`.
+All three need the owner at the radio. `iwdg-reset` can leave it restarting every 0.5 s until a power cycle (if a system reset doesn't stop the IWDG); `dtcm-reset` and `fault-ignore` can leave it halted if `openocd` stops partway. Run them just before the first flash, after `verify-app` and `verify-store`. After `iwdg-reset`, power the radio off and on before any write row: its pass 2 can leave the IWDG running at about 0.5 s with no mark, and a write then gets cut off mid-sector with no warning (boot-review-2 § 4).
 
 ## Order for the first session
 
@@ -133,11 +133,11 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 
 ## Plan: the receive-only image's first run (rx-boot)
 
-For the coordinator with the owner at the radio, after the owner's OK in the thread. The image is `build/uhsdr/fw-i40h7-pmr171-rx.elf` from `tools/build-uhsdr.sh firmware-pmr171-rx`. It refuses every TX request; never press PTT all the same. Each step is one runner call; stop at the first one that fails, except that from step 3 on any failure goes straight to steps 6 and 7, the restore and its check (from the rx-review, 30 Nov 2026).
+For the coordinator with the owner at the radio, after the owner's OK in the thread. The image is `build/flash/rx-eab2844b.elf`, built from fork `eab2844b`, the build `rx-review` read; a newer receive-only build needs its own review first (it holds code no review has read for TX-side pins). That image has the old stages: `0x10` clocks, and no `0x16`-`0x18`. The runner is master's, as `boot-review-2` read it (`f7f1308`); if step 6 stops at its reads, restore with `run.py` from `2888676` in a detached worktree. It refuses every TX request; never press PTT all the same. Each step is one runner call; stop at the first one that fails, except that from step 3 on any failure goes straight to steps 6 and 7, the restore and its check (from the rx-review, 30 Nov 2026).
 
 1. `verify-app` and `verify-store`: sectors 1-9 and 10-15 match the backup.
 2. `restore-store --write`, then `verify-store`: the store restore's first run on the radio, before anything of ours is written. It writes back the backup's own sectors 10-13, blank on this unit's stock.
-3. `flash-boot-test build/uhsdr/fw-i40h7-pmr171-rx.elf --write`: written, read back ok.
+3. `flash-boot-test build/flash/rx-eab2844b.elf --write`: written, read back ok.
 4. `heartbeat`: stage `0x15` main loop running, counter moving, no fault record. Any other stage names the step it stopped in (`0x10` HAL start-up, `0x16` clocks, `0x17` peripherals, `0x11` bus and expanders, `0x12` panel, `0x13` `Board_InitFull`, `0x18` config and channel stores, `0x14` audio).
 5. The owner's checks, one line each:
    - The main screen draws.
