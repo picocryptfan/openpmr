@@ -98,6 +98,7 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+- 30 Nov 2026 12:04-12:31 UTC, build-tidy (Opus high): 26 requests, 0.9M cache reads, 20k out, 0.29M price-weighted, ended at 55k context (`usage.py`).
 - 30 Nov 2026 11:51-12:13 UTC, aprs-rx (Opus high): 44 requests, 3.3M cache reads, 50k out, 0.73M price-weighted, ended at 124k context (`usage.py`).
 - 30 Nov 2026 11:42-12:02 UTC, send-hold (Opus high): 36 requests, 1.9M cache reads, 30k out, 0.43M price-weighted, ended at 77k context (`usage.py`).
 - 30 Nov 2026 11:32-11:44 UTC, send-web (Opus high): 42 requests, 3.0M cache reads, 49k out, 0.67M price-weighted, ended at 111k context (`usage.py`).
