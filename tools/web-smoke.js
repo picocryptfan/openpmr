@@ -5,7 +5,7 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = path.resolve(process.argv[2] || '.');
+const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'build', 'web-smoke')); // never the repository root
 const browser = process.argv[3] || 'chromium';
 const page = 'file://' + path.resolve(__dirname, '../web/index.html');
 fs.mkdirSync(out, { recursive: true });
