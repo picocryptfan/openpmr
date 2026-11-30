@@ -68,7 +68,7 @@ static const char *const mic_cmd[3]   = { NULL, NULL, "AT+MICVL" };
 static const char *const pause_cmd[3] = { NULL, "AT+CB", "AT+DISC" };
 
 enum { PH_START, PH_PROBE, PH_SETUP, PH_READY, PH_OFF };
-enum { SP_IDLE, SP_OPROTO, SP_CAT, SP_MIC, SP_LINE };
+enum { SP_IDLE, SP_OPROTO, SP_CAT, SP_MIC, SP_LINE, SP_KISS };
 enum { P_PAUSE = 1, P_VOL = 2, P_MIC = 4 };
 #define WAITING 0x80u      /* in b->sub: a command is out                       */
 #define FRAME_IDLE_MS 500u /* a held frame left idle: the stream is let go      */
@@ -382,6 +382,9 @@ static void idle_byte(bt_t *b, uint8_t c)
     } else if (c == 0xA5u) {
         if (b->ops->feed_cat(b->ops->u, c))
             b->split = SP_CAT;
+    } else if (c == 0xC0u) {           /* KISS's FEND: a frame for the KISS TNC */
+        if (b->ops->feed_kiss && b->ops->feed_kiss(b->ops->u, c) > 0)
+            b->split = SP_KISS;
     } else if (c == 0x04u) {
         b->split = SP_MIC;
         b->mic_n = 1;
@@ -405,6 +408,14 @@ void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
             if (!b->ops->feed_cat(b->ops->u, c))
                 b->split = SP_IDLE;
             break;
+        case SP_KISS: {                /* until the closing FEND, or a byte after its idle gap */
+            const int r = b->ops->feed_kiss(b->ops->u, c);
+            if (r <= 0) {
+                b->split = SP_IDLE;
+                if (r < 0) idle_byte(b, c);
+            }
+            break;
+        }
         case SP_MIC:
             if (b->mic_n == 1 && c != 0) {
                 b->split = SP_IDLE;

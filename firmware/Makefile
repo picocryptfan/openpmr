@@ -54,6 +54,7 @@ FTL_CFLAGS = -std=gnu11 -O2 -I$(FTL_DIR)
 FTL      = $(addprefix $(FTL_DIR)/,ft8/constants.c ft8/crc.c ft8/decode.c ft8/encode.c ft8/ldpc.c ft8/message.c ft8/text.c fft/kiss_fft.c fft/kiss_fftr.c)
 FTL_OBJ  = $(patsubst $(FTL_DIR)/%.c,build/ftl/%.o,$(FTL))
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
+KPT      = packet/kiss.c packet/kissport.c
 BCN      = packet/beacon.c packet/aprs.c packet/ax25.c
 NTX      = fsk/fsk.c navtex/navtex.c
 DSCM     = fsk/fsk.c packet/afsk.c dsc/dsc.c
@@ -80,10 +81,10 @@ VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx
 # the fork's APRS send glue, built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
 APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
-APRSG_LIB = $(BCN) packet/afsk.c
+APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -115,6 +116,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_rxpanel
 	./build/test_cwpanel
 	timeout 300 ./build/test_packet
+	timeout 60 ./build/test_kissport
 	timeout 60 ./build/test_beacon
 	timeout 300 ./build/test_navtex
 	timeout 300 ./build/test_dsc
@@ -199,9 +201,9 @@ build/test_menuwalk: menuwalk/menuwalk.c test/test_menuwalk.c | build
 
 build/test_oproto: $(OPR) test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
-build/test_btmod: $(BTM) test/test_btmod.c | build
+build/test_btmod: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_btmod_rx: $(BTM) test/test_btmod.c | build
+build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
 build/test_rtsrule: $(RTSR) test/test_rtsrule.c | build
@@ -280,6 +282,8 @@ build/test_decrx: $(DECRX) $(OPR) hell/font.inc test/test_decrx.c | build
 	$(CC) $(CFLAGS) $(DECRX) $(OPR) test/test_decrx.c -o $@ -lm
 build/test_packet: $(PKT) test/test_packet.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+build/test_kissport: $(KPT) $(OPR) test/test_kissport.c | build
+	$(CC) $(CFLAGS) $^ -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
 	$(CC) $(CFLAGS) $(BCN) test/test_beacon.c -o $@
 # NavTex characters and DSC calls right against SNR (a minute or two)

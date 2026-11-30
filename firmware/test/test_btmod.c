@@ -2,6 +2,7 @@
  * Host tests for firmware/btmod on a fake UART, a fake expander and a fake TX path. */
 #include <stdio.h>
 #include <string.h>
+#include "kissport.h"
 #include "btmod.h"
 
 static int fails;
@@ -24,7 +25,11 @@ static int f_op(void *u, uint8_t b) { (void)u; op_got[op_n++ & 63] = b; return +
 static int f_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 6 ? 1 : (cat_in = 0); }
 static int tx_refuse;          /* the radio refuses the key-up, or TX ends */
 static int f_intx(void *u) { (void)u; return ptt_on && !tx_refuse; }
-static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL, f_intx };
+static struct kiss_port KP;
+static int kiss_frames; static size_t kiss_len;
+static void f_kframe(void *u, const uint8_t *f, size_t n) { (void)u; (void)f; kiss_frames++; kiss_len = n; }
+static int f_kiss(void *u, uint8_t b) { (void)u; return kiss_port_take(&KP, false, b, 0, f_kframe, NULL); }
+static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL, f_intx, f_kiss };
 
 static bt_t bt; static uint32_t now;
 static void reset(uint8_t model)
@@ -133,6 +138,17 @@ int main(void)
         CHECK(op_n == 16 && op_got[3] == 0xA5 && op_got[8] == 0xC3, "ours took 16 bytes: %d", op_n);
         CHECK(cat_n == 12 && cat_got[2] == 0xC3 && cat_got[8] == 0x04, "A5 took 12 bytes: %d", cat_n);
         CHECK(bt.link == 1 && ptt_calls == 0, "the module's line, no key from bytes inside a frame");
+    }
+    {   /* KISS: a FEND outside the other two opens a frame of its own; FENDs inside ours and A5 stay theirs */
+        static const uint8_t s[] = { 0xC0, 0x00, 0x82, 0xC3, 0x5A, 0xA5, 0xC0,
+                                     0xC3, 0x5A, 0xC0, 0xC0, 0x01, 0x02, 0x03, 0x04,
+                                     0xA5, 0xC0, 0x01, 0x02, 0x03, 0x04,
+                                     0xC0, 0x00, 0x41, 0xC0, 0xA5, 0x01, 0x02, 0x03, 0x04, 0x05 };
+        kiss_port_init(&KP);
+        op_n = cat_n = op_in = cat_in = 0;
+        bt_rx(&bt, s, sizeof s, now);
+        CHECK(kiss_frames == 2 && kiss_len == 1 && KP.heard, "KISS took two frames: %d", kiss_frames);
+        CHECK(op_n == 8 && op_got[2] == 0xC0 && cat_n == 12 && cat_got[1] == 0xC0, "ours %d, A5 %d", op_n, cat_n);
     }
 
     /* mic PTT: the owner's accept first (link-fixes A) */

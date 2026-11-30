@@ -84,6 +84,7 @@ typedef struct {
     int  (*feed_cat)(void *u, uint8_t b);    /* 1 while the A5 parser is in a frame */
     void *u;
     int  (*in_tx)(void *u);          /* 1 while the radio is in TX            */
+    int  (*feed_kiss)(void *u, uint8_t b);   /* KISS: 1 in a frame, 0 it ended, -1 not KISS's */
 } bt_ops_t;
 
 typedef struct {

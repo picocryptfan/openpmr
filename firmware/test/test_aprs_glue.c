@@ -32,7 +32,10 @@ bool env_other(void) { return other != 0; }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
-int  env_in_control(int port) { return port == 2 && in_ctl; }
+static int ctl_port = -1;                       /* a KISS port (0, 1) whose link is in control */
+int  env_in_control(int port) { return (port == 2 && in_ctl) || port == ctl_port; }
+static uint32_t tot_ms = KISS_HOLD_NO_TOT_MS;
+uint32_t env_tot_ms(void) { return tot_ms; }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
 bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
@@ -74,6 +77,21 @@ static bool until_keyed(int max_ms)
     return false;
 }
 #endif
+#ifndef PMR171_RX_ONLY
+/* a KISS program sending back to back for ms: a frame queued whenever there is room; stops at the cap */
+static void kiss_run(const uint8_t *f, uint16_t n, int ms)
+{
+    for (int t = 0; t < ms && last_stop != APRS_S_HOLD; t += 10) {
+        if (!kq_n) (void)Pmr171Aprs_SendKiss(0, f, n);
+        pass(10);
+    }
+}
+/* passes until no KISS send is keyed or queued, at most 5 s */
+static void kiss_idle(void)
+{
+    for (int t = 0; t < 5000 && (Pmr171Aprs_Holding() || kq_n); t += 10) pass(10);
+}
+#endif
 static void fresh(void)
 {
     struct afsk_cfg c;
@@ -99,6 +117,11 @@ int main(void)
     pass(120000);
     CHECK(requests == 0 && pushes == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX,
           "rx-only: no send code, never asks for TX (%d)", requests);
+    pmr171_kiss_tnc = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == OPE_TX_REFUSED && Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_TX_REFUSED,
+          "rx-only: every KISS send refused");
+    pass(2000);
+    CHECK(requests == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX, "rx-only: no TX after KISS frames");
 #else
     CHECK(requests == 1, "the first beacon within 30 s (%d)", requests);
     pass(1500);
@@ -233,6 +256,133 @@ int main(void)
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_REFUSED && refusals == 1 && refused_port == 2 && refused_seq == 5,
           "refused later: ERROR on port 2 about seq 5 (%d)", refusals);
     ts.tx_disable = 0;
+
+    /* KISS: off by default and refused; on, it waits for a clear channel, then the same TX request */
+    pmr171_aprs_int = 0;
+    pass(20);
+    CHECK(pmr171_kiss_tnc == 0 && Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == OPE_TX_REFUSED, "kiss: off by default, refused");
+    pmr171_kiss_tnc = 1;
+    busy = 1;
+    const int r5 = requests;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "kiss: queued");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_BUSY, "kiss: one at a time");
+    CHECK(Pmr171Aprs_SendKiss(0, want, 10) == OPE_BAD_VALUE, "kiss: not AX.25 refused");
+    pass(3000);
+    CHECK(requests == r5 && !Pmr171Aprs_Holding(), "kiss: a busy channel holds it");
+    busy = 0;
+    fresh();
+    CHECK(until_keyed(3000) && requests == r5 + 1, "kiss: keyed once the channel is clear");
+    pass(1500);
+    CHECK(heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE && !Pmr171Aprs_Holding(),
+          "kiss: the frame on the air (stop %u)", last_stop);
+    /* KISS's TX delay and tail: held to bounds; a frame with the longest still fits and decodes */
+    struct kiss_settings ks = { .txdelay = 255, .persist = 255, .slottime = 0, .txtail = 255, .duplex = 1 };
+    Pmr171Aprs_KissAccess(&ks);
+    CHECK(acc_pre == APRS_PRE_MAX && acc_tail == APRS_TAIL_MAX && acc.duplex == 0 && acc.slottime == 1,
+          "kiss: access bounds (%u %u)", acc_pre, acc_tail);
+    pass(20);
+    fresh();
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "kiss: p = 1 keys at the first slot");
+    pass(2500);
+    CHECK(heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE, "kiss: the longest TX delay decodes");
+    /* held past 10 s by a busy channel: dropped; KISS TNC turned off ends a send */
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "kiss: queued while busy");
+    pass(10100);
+    busy = 0;
+    const int r6 = requests;
+    pass(1000);
+    CHECK(requests == r6 && kiss_drops == 1, "kiss: dropped after 10 s (%u)", (unsigned)kiss_drops);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "kiss: keyed");
+    pmr171_kiss_tnc = 0;
+    pass(10);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_OFF, "kiss: turned off ends it (stop %u)", last_stop);
+
+    /* send-review-2 finding 1: a link on the other port taking control ends a KISS send and drops the
+     * queued frame; checked again at the key-up of a queued frame */
+    pmr171_kiss_tnc = 1;
+    pass(20);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "control: keyed");
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "control: a second frame queued");
+    ctl_port = 1;
+    const int r7 = requests;
+    pass(1000);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_LINK && kq_n == 0 && kiss_ctl_drops == 2 && requests == r7
+          && ts.txrx_mode != TRX_MODE_TX, "control: the send ended, the queued frame dropped (%u)", (unsigned)kiss_ctl_drops);
+    ctl_port = -1;
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == 0, "control: queued on port 1");
+    pass(200);
+    ctl_port = 0;
+    busy = 0;
+    pass(1000);
+    CHECK(requests == r7 && kq_n == 0 && kiss_ctl_drops == 3, "control: taken before the key-up, dropped there");
+    ctl_port = -1;
+
+    /* finding 2: a port closing (the glue's port_closed: DTR, USB gone, the idle drop, Bluetooth's
+     * DISCONNECT) drops its queued frame and ends its send; another port's are left alone */
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == 0, "close: queued on port 1");
+    Pmr171Aprs_KissClosed(0);
+    CHECK(kq_n != 0 && kiss_close_drops == 0, "close: port 0 closing leaves port 1's frame");
+    Pmr171Aprs_KissClosed(1);
+    CHECK(kq_n == 0 && kiss_close_drops == 1, "close: port 1 closing drops it");
+    busy = 0;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "close: keyed from port 0");
+    Pmr171Aprs_KissClosed(1);
+    CHECK(Pmr171Aprs_Holding(), "close: port 1 closing leaves port 0's send");
+    Pmr171Aprs_KissClosed(0);
+    pass(10);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_CLOSED && kiss_close_drops == 2 && ts.txrx_mode != TRX_MODE_TX,
+          "close: port 0 closing ends its send at once (stop %u)", last_stop);
+
+    /* finding 3: keyed time adds up while the gaps are under 2 s; at the TOT (30 s with it off) KISS
+     * stops for 10 s, its frames dropped; beacons and links are not held by it, nor counted in it */
+    pass(KISS_HOLD_GAP_MS);
+    kiss_run(want, (uint16_t)wn, 12000);
+    kiss_idle();
+    const uint32_t h1 = kiss_held;
+    CHECK(h1 >= 8000 && last_stop == APRS_S_DONE, "hold: back to back adds up (%u ms)", (unsigned)h1);
+    pass(KISS_HOLD_GAP_MS - 300);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "hold: keyed after a short gap");
+    kiss_idle();
+    CHECK(kiss_held > h1, "hold: a gap under 2 s keeps adding (%u)", (unsigned)kiss_held);
+    pass(KISS_HOLD_GAP_MS);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "hold: keyed after a 2 s gap");
+    kiss_idle();
+    CHECK(kiss_held < 3000, "hold: a 2 s gap starts afresh (%u)", (unsigned)kiss_held);
+    pass(KISS_HOLD_GAP_MS);
+    const uint32_t c0 = now_ms;
+    kiss_run(want, (uint16_t)wn, 45000);
+    CHECK(last_stop == APRS_S_HOLD && kiss_rest && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX
+          && now_ms - c0 >= KISS_HOLD_NO_TOT_MS && now_ms - c0 < KISS_HOLD_NO_TOT_MS + 6000u,
+          "hold: back to back hits the cap (stop %u, %u ms)", last_stop, (unsigned)(now_ms - c0));
+    pass(20);
+    CHECK(kq_n == 0, "rest: the frame queued at the cap dropped");
+    const int r8 = requests;
+    const uint32_t d0 = kiss_rest_drops;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "rest: a frame taken");
+    pass(500);
+    CHECK(kq_n == 0 && kiss_rest_drops == d0 + 1 && requests == r8, "rest: dropped and counted, not keyed");
+    pmr171_aprs_int = 1;
+    pass(10);
+    B.next_ms = now_ms;
+    CHECK(until_keyed(500) && why == W_BEACON, "rest: a beacon still goes");
+    kiss_idle();
+    CHECK(last_stop == APRS_S_DONE && kiss_held == 0, "rest: the beacon is not counted (%u)", (unsigned)kiss_held);
+    pmr171_aprs_int = 0;
+    pass(10);
+    CHECK(Pmr171Aprs_SendFrame(2, 6, want, (uint16_t)wn) == 0 && until_keyed(500) && why == W_LINK, "rest: a link's frame still goes");
+    kiss_idle();
+    CHECK(last_stop == APRS_S_DONE && kiss_held == 0, "rest: the link's frame is not counted");
+    while (now_ms - kiss_rest_t0 < KISS_REST_MS) pass(10);
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && until_keyed(500), "rest: over after 10 s, keyed again");
+    kiss_idle();
+    tot_ms = 4000;
+    pass(KISS_HOLD_GAP_MS);
+    kiss_run(want, (uint16_t)wn, 10000);
+    CHECK(last_stop == APRS_S_HOLD, "hold: the cap follows the TOT");
+    tot_ms = KISS_HOLD_NO_TOT_MS;
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
