@@ -44,6 +44,17 @@ extern const keys_matrix_key_t keys_pmr171_matrix[];
 extern const unsigned keys_pmr171_matrix_count;
 extern const keys_direct_key_t keys_pmr171_direct[KEYS_DIRECT];
 
+/* Hand mic (stock, high): two resistor ladders on ADC3, input 10 (PC0) the column and
+ * input 7 (PF8) the row, 12-bit. Mic codes 1-20 are row x 4 + column, 21 and 22 the side
+ * pair (input 10 under 500), KEYS_MIC_NONE no key. Each gives a panel code (high) and
+ * joins the panel's key bits, so keys_step handles both. Names are likely. */
+#define KEYS_MIC_KEYS 22u
+#define KEYS_MIC_NONE 23u
+typedef struct { uint8_t code, conf; const char *name; } keys_mic_key_t;
+extern const keys_mic_key_t keys_pmr171_mic[KEYS_MIC_KEYS]; /* index: mic code - 1 */
+unsigned keys_mic_decode(uint16_t in7, uint16_t in10);       /* 1-22, or KEYS_MIC_NONE */
+uint32_t keys_mic_raw(uint16_t in7, uint16_t in10);          /* the panel code's bit, 0 if none */
+
 /* Pin hooks. Only drive_low and release may change a line's direction. */
 typedef struct {
     void (*drive_low)(void *ctx, unsigned line); /* output, low */
