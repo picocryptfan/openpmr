@@ -18,10 +18,10 @@ Image `build/flash/rx-5580785f.elf` (fork `5580785f`, passed by `rx2-review`), b
 ## Findings
 
 - **A. Black screen:** the panel answers its ID read and the backlight works, but no picture reaches it. Compare our ST7789V start against the stock's (reset through expander 0 bit 5, the init sequence, SPI mode for writes, window and RAM-write commands).
-- **B. Power-off:** driving PC13 low stops the main loop and darkens the screen, but the MCU keeps running. The stock's off state refused SWD at 17:01, which fits a low-power mode. Match the stock's off state, with its wake on the Power key.
+- **B. Power-off:** driving PC13 low stops the main loop and darkens the screen, but the rail stayed on: SWD answered for 60 s after the release. The ST-Link does not power the MCU (the owner, 17:48 UTC: it doesn't work with the radio off), so the stock's off state, which got no SWD answer at 17:01, is the MCU without power, not a low-power mode. The probe's 3.19 V may be its own supply and proves nothing about the target. Find what else the stock does at power-off beyond PC13 low, and match it.
 - **C. Runner write check:** accept openocd's count rounded up to 32 bytes, and nothing else.
 - **D. Plan:** read `diag` at about 5 s, not 2 s.
-- **E. Plan:** step 1 starts with the radio on and awake. When `verify-store` names only sector 14, run `save-store`, then `verify-store` again.
+- **E. Plan:** step 1 starts with the radio on and awake. When `verify-store` names only sector 14, run `save-store`, then `verify-store` again. Step 1 also begins with the owner turning the stock off with Power and on again, so the stock saves its settings to the serial EEPROM (it saves only at a normal power-off or a menu save): the 17:07 reset for the flash lost the afternoon's audio settings this way.
 
 ## Next
 
