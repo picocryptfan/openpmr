@@ -12,7 +12,7 @@ Brief: `docs/briefs/first-boot-2.md`. Branches `first-boot-2` in both repositori
 - Fork `8e7973da`, `drivers/pmr171/pmr171_boot_test.c`:
   - SPI2: SPE off, then SSI 1, then all flags cleared through IFCR, then CFG1, CFG2 and CR2, then SPE. After SPE, and again after CSTART, any of MODF, OVR, UDR, CRCE, TIFRE or TSERF, or SPE or MASTER found clear, is a stage failure.
   - Kernel clock: SPI123SEL is `per_ck`, CKPERSEL is HSI. HSI is set on, divider /1, and waited for (HSIRDY and HSIDIVF), so 64 MHz / 8 = 8 MHz on SCK. PLL3 is no longer started. Both selects are read back; a wrong value fails stage 2.
-  - No endless waits: VOSRDY and HSI waits fail stage 2 (`0xEE000002`). `spi2_byte`'s TXP and RXP waits fail on a fault flag or after 10^6 reads of SR. Stage 4 failures write `0xEE04xxxx` and panel failures (any byte sent) write `0xEE05xxxx`, `xxxx` the low 16 bits of SR. The stage word for `failed at stage 4` is now also produced by a panel byte while the stage still reads 4: those come out as `0xEE05`. HAL's own waits are bounded by its tick timeouts, and `HAL_Delay` by SysTick, which the first flash showed counting.
+  - No endless waits: VOSRDY and HSI waits fail stage 2 (`0xEE000002`). `spi2_byte`'s TXP and RXP waits fail on a fault flag or after 10^6 reads of SR. Stage 4 failures write `0xEE04xxxx` and panel failures (any byte sent) write `0xEE05xxxx`, `xxxx` the low 16 bits of SR. A panel byte that fails while the stage word still reads 4 comes out as `0xEE05`. HAL's own waits are bounded by its tick timeouts, and `HAL_Delay` by SysTick, which the first flash showed counting.
   - The heartbeat stays 40 bytes. The pin allow-list didn't change, and TX stays compiled out.
 - Main `33dfe76`, `tools/swd/run.py` and its tests:
   - `heartbeat` decodes `0xEE04xxxx` / `0xEE05xxxx` as "failed at stage 4 (SPI2)" / "stage 5 (panel)", with SR and its flags by name.
@@ -36,4 +36,9 @@ Brief: `docs/briefs/first-boot-2.md`. Branches `first-boot-2` in both repositori
 
 ## Image and checks
 
-Next: the boot build, then the checks on the final commits.
+- `pytest -q tools/swd`: 97 passed (96 plus the three core-state tests, run on the tree of `33dfe76`). Not run: the boot build, the pin and layout checks and `make -C firmware check test`. The call budget ran out while waiting for another build. No image was copied to `build/first-flash/`.
+- Waits that hang: `pgrep -o -f build-uhsdr.sh` also matches any shell whose command line has that text in it, including the waiter's own. My waiter (pid 182975, from 03:0x UTC) and my build script (`first-boot-2-logs/run.sh`, pid 185535) each picked one of those and wait until their caps run out: at most 1500 s for 182975, and about 2.5 h for 185535, after which it prints "gave up" without building. The permission check refused stopping them by process group. Better: wait on a pid file the build guard writes, or match with `pgrep -o -x` on the interpreter running the script.
+
+## Next
+
+Stop pids 182975 and 185535 by their process groups. Then, with no other build running, from this worktree: `tools/build-uhsdr.sh firmware-pmr171-boot`, `cp build/uhsdr/fw-i40h7-pmr171-boot.elf build/first-flash/fw-i40h7-pmr171-boot-8e7973da.elf`, and `make -C firmware check test`. Put the warning count and results here.
