@@ -184,6 +184,7 @@ def test_dry_run_write_rows(rig):
 def test_read_rows_never_halt_or_write(rig):
     rig.flash.write_bytes(pattern(0))
     rig.mem["bytes"]["0x2405d5ee"] = 0xAA
+    cache_bytes(rig, 0)                              # a header the stock's copy writes
     for row, extra in READ_ROWS:
         p = rig.run(row, *extra)
         assert p.returncode in (0, 3), p.stdout
@@ -431,19 +432,24 @@ def test_wrong_file_arguments(rig):
 STORE = "0x2405d5ee"
 
 
-def cache_bytes(rig, seed):
-    for i in range(0x49A):
-        rig.mem["bytes"]["0x%08x" % (0x2405D994 + i)] = (seed + 7 * i) & 0xFF
+def cache_bytes(rig, seed, header=(15, 0x00)):
+    want = bytes(header) + bytes((seed + 7 * i) & 0xFF for i in range(2, 0x49A))
+    for i, b in enumerate(want):
+        rig.mem["bytes"]["0x%08x" % (0x2405D994 + i)] = b
+    return want
 
 
-def test_eeprom_cache_saved(rig):
-    rig.mem["bytes"][STORE] = 0xAA
-    cache_bytes(rig, 0x3C)
-    want = bytes((0x3C + 7 * i) & 0xFF for i in range(0x49A))
+@pytest.mark.parametrize("store,state", [(0xAA, "a save is using the copy"),
+                                         (0x00, "settings go to the chip")])
+def test_eeprom_cache_saved(rig, store, state):
+    rig.mem["bytes"][STORE] = store
+    want = cache_bytes(rig, 0x3C)
     p = rig.run("eeprom-cache")
     assert p.returncode == 0, p.stdout
     h = hashlib.sha256(want).hexdigest()
-    assert "store byte (0x2405d5ee): aa before, aa after" in p.stdout
+    assert "store byte (0x2405d5ee): %02x before, %02x after" % (store, store) in p.stdout
+    assert "store state: %s" % state in p.stdout
+    assert "cache header type: 15" in p.stdout
     assert "eeprom-cache: 1178 bytes from 0x2405d994, sha256 %s" % h in p.stdout
     bins = list(rig.runs.glob("*-eeprom-cache.bin"))
     assert len(bins) == 1 and bins[0].read_bytes() == want
@@ -451,22 +457,37 @@ def test_eeprom_cache_saved(rig):
     # the values stay in the binary: neither the summary nor the record shows them
     rec = (rig.runs / rig.records()[0]).read_text()
     for text in (p.stdout, rec):
-        assert want[:8].hex() not in text.replace(" ", "")
+        assert want[2:10].hex() not in text.replace(" ", "")
     for cmds in rig.calls():
         for c in cmds:
             assert not any(f in c.split(" {")[0] for f in FORBIDDEN), c
 
 
 @pytest.mark.parametrize("store,line,code", [
-    (0x00, "refused: the store byte isn't 0xaa", 2),
-    (0xFF, "refused: the store byte isn't 0xaa", 2),
-    ([0xAA, 0x00], "refused: the store byte isn't 0xaa", 2),
+    (0x05, "refused: the store byte is the store's error state", 2),
+    (0xFF, "refused: the store byte is the flash store", 2),
+    (0x10, "refused: the store byte is not a state the stock sets", 2),
+    ([0x00, 0xAA], "refused: the store byte changed between its reads", 2),
+    ([0xAA, 0x00], "refused: the store byte changed between its reads", 2),
 ])
 def test_eeprom_cache_refused_on_store_byte(rig, store, line, code):
     rig.mem["bytes"][STORE] = store
     cache_bytes(rig, 1)
     p = rig.run("eeprom-cache")
     assert p.returncode == code and line in p.stdout, p.stdout
+    assert not list(rig.runs.glob("*.bin"))
+
+
+@pytest.mark.parametrize("header,line", [
+    ((0, 0), "refused: the cache header's type isn't a usable EEPROM type"),
+    ((14, 0), "refused: the cache header's type isn't a usable EEPROM type"),
+    ((15, 0xAA), "refused: the cache header's store byte isn't 0x00"),
+])
+def test_eeprom_cache_refused_on_header(rig, header, line):
+    rig.mem["bytes"][STORE] = 0x00
+    cache_bytes(rig, 1, header)
+    p = rig.run("eeprom-cache")
+    assert p.returncode == 2 and line in p.stdout, p.stdout
     assert not list(rig.runs.glob("*.bin"))
 
 
