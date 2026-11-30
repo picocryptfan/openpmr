@@ -1,6 +1,6 @@
 # tx-bound-2: tie the TX check to the filter and PA it will actually use
 
-Agent: pmr171-dev, Opus high (TX safety). Call budget 40, hard: about 12 for reading, 18 for code and tests, 5 for builds, the last 5 for the report. Written 30 Nov 2026 01:45 UTC by the coordinator. Building lane, after `tx-move-fix` (both touch the fork's TX path: start from the fork with tx-move-fix merged). Roadmap item 20. Owner's rule: "TX always stays inside what the filters and PA cover; that bound is not a setting."
+Agent: pmr171-dev, Opus high (TX safety). Call budget 50, hard: about 12 for reading, 28 for code and tests, 5 for builds, the last 5 for the report. Written 30 Nov 2026 01:45 UTC by the coordinator. Building lane, after `tx-move-fix` (both touch the fork's TX path: start from the fork with tx-move-fix merged). Roadmap item 20. Owner's rule since 30 Nov 2026 (`CLAUDE.md`): the TX range is a setting, "regional, what's covered by the filters, and wide open", filters by default.
 
 ## Why
 
@@ -17,7 +17,8 @@ Agent: pmr171-dev, Opus high (TX safety). Call budget 40, hard: about 12 for rea
 2. The band-pass override: where the model, region or override flag picks another band-pass table, the check uses the table actually selected. A selection we haven't tied to the labels refuses TX in the affected rows, with a clear reason, rather than guessing.
 3. PA from the row: each row names its PA (HF, or VHF/UHF), and the glue keys the PA the row names, not one picked by a separate frequency compare. A host test checks every row's PA against tx-bound's § PA.
 4. DMR: any path that keys the DMR module goes through `txp_check_dmr()`. Nothing keys it yet: add the gate where the PTT would go, with a host test, and leave keying the module itself for the DMR job. Replace `txp_dmr_bound`'s two fixed ham rows (the coordinator's narrowing, which the owner questioned on 30 Nov 2026): DMR gets every row of the hardware bound on the path the module's output takes, the same as any other mode there. That path isn't traced (tx-bound § DMR TX), so until it is, `txp_check_dmr()` refuses every frequency with the reason "DMR TX path not traced"; the DMR job fills in the rows once a device step shows the path.
-5. Report `docs/reports/tx-bound-2.md` (at most 60 lines): what each check refuses, the reasons' text, and the commits the checks ran on in both repositories.
+5. The TX range setting (the owner, 30 Nov 2026): region lock's on and off become TX range: Regional (the region's allocations inside the bound, as region lock on does now), Filters (the bound alone, the default) and Wide open. Wide open keys anywhere inside `TXP_WIDE_LO`-`TXP_WIDE_HI` (1-520 MHz, the stock's widest TX, until the owner answers `STATUS.md` Waiting 16), takes the PA from the stock's ALL table (tx-bound § PA: HF below 74 MHz, VHF/UHF from 74) and the filter the switch picks, and skips items 1-2's refusals; TX lock, the SWR trip, the relay rule and every other protection stay. DMR stays refused in all three until its path is traced. The region select stays. A saved region lock "on" reads back as Regional. One new config id (the next free), the menu entry, and the setting in the protocol's settings list (`docs/protocol.md`). Host tests for each choice at the edges, and a refusal reason naming the choice.
+6. Report `docs/reports/tx-bound-2.md` (at most 60 lines): what each check refuses, the reasons' text, and the commits the checks ran on in both repositories.
 
 ## Leave alone
 
