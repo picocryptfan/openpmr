@@ -97,12 +97,12 @@ Later, with the owner present and the radio on an antenna matched for the band (
 
 ## The calibration is not in the flash backup
 
-The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in the stock's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`, `docs/reports/eeprom-guard.md`), so `flash_2M.bin` doesn't hold it. `eeprom-cache` saves the stock's RAM copy of the chip's first `0x49A` bytes, which is what the stock reads at boot; the chip may hold more than that. A read of the whole chip needs code running on the target, which is a later job, with the owner's OK. Our firmware never writes the chip (`tools/check-pmr171-eeprom.sh`).
+The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, power per band, SWR coupling) is in the stock's config store on an I2C serial EEPROM, not in flash (`docs/reports/calib-format.md`, `docs/reports/eeprom-guard.md`), so `flash_2M.bin` doesn't hold it. `eeprom-cache` saves the stock's RAM copy of the chip's first `0x49A` bytes. The stock fills that copy only during a settings save, not at boot (`docs/reports/eeprom-guard-2.md`), so after a power-up with no save it holds nothing and the row refuses; the chip may hold more than that. A read of the whole chip needs code running on the target, which is a later job, with the owner's OK. Our firmware never writes the chip (`tools/check-pmr171-eeprom.sh`).
 
 ## Known limits
 
 - A debug read of RAM goes around the core's data cache: with the D-cache on, a value the core has just written to AXI SRAM (`0x24000000` on) can lag in the read. DTCM (`0x20000000`, the heartbeat) is not cached.
-- The same goes for `eeprom-cache`: the copy is written once at boot, so a line still dirty in the D-cache would read stale in both reads alike. Check the saved copy against what the stock shows before relying on it.
+- The same goes for `eeprom-cache`: the copy is written during a save, so a line still dirty in the D-cache would read stale in both reads alike. Check the saved copy against what the stock shows before relying on it.
 - The register reads are a snapshot: two reads in one row are a few milliseconds apart, and `IDR` changes with the inputs.
 - The expanders' own input registers are inside the chips, not in memory; SWD sees only the stock firmware's RAM copies.
 - `openocd`'s `stm32h7x.cfg` writes `DBGMCU_CR` when it attaches (debug in low-power modes, watchdogs frozen while halted). That is a debug-unit write, not a halt, and it stays until the next power cycle.

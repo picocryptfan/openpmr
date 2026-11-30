@@ -51,7 +51,7 @@ Since then, eeprom-import reads the calibration on the target (`docs/reports/eep
 - `firmware/calib/` is for importing channels and the APRS, DMR and network settings from sector 14, not calibration.
 
 ## What an SWD read (read-only, values kept local) would settle
-The store byte (expect `0xAA`), the 0x49A-byte cache at `0x2405d994` (confirms the id layout and that values exist), the EEPROM's bus and address, and the bootloader's use of sector 15.
+The store byte (`0x00` in normal running, `0xAA` only during a save: `docs/reports/eeprom-guard-2.md`), the 0x49A-byte cache at `0x2405d994` (confirms the id layout and that values exist), the EEPROM's bus and address, and the bootloader's use of sector 15.
 
 ## Checks on `a310482`
 `tools/calib/check.py` ok (23 checks, 0 failed); `tools/boardchips/check.py` PASS; `tools/pinmap/check.py` 84/85 pass; `make -C firmware check test`: compile clean, cat and txpolicy passed, calib 27 checks 0 failed. No dependencies added. Another job's cmake build (Android SDK, not this repository) was running; this job's builds were host compiles only.
