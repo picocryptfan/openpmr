@@ -22,7 +22,9 @@ Branch `split-fixes` in both repositories. Main `8395115` (code, tests), `d86579
 - PONG (§2, 0x05) already carries the link's drop counts, but its text says "a client reads all four or none", and the web app parses it. Adding KISS's `idle_drops`, `cut_drops` and the glue's `kiss_drops`/`kiss_ctl_drops`/`kiss_close_drops`/`kiss_rest_drops` there needs a protocol minor version (clients that sent 1.3 get the extra u32s), `protocol.md` and the web app's parser. Not done: the web app was out of scope.
 
 ## Checks (main `8395115`/`d865798`, fork `ad2e08ca`)
-- `make -C firmware check test`: exit 0, every suite 0 failed (test_kissport 23, test_aprs_glue 87 and 4 rx). Other results: see the hand-back.
+- `make -C firmware check test`: exit 0, every suite 0 failed (test_kissport 23, test_aprs_glue 87 and 4 rx). `make -C firmware hamlib`: 33 of 33.
+- pytest `pmr171/` 35 passed; `tools/swd` 156 passed, 1 skipped; `node --test web/test/` 69 of 69.
+- Builds `firmware-pmr171`, `-rx`, `-negtest`: rc 0, 37 warnings each, layout, EEPROM, pin and bool-order checks pass.
 
 ## What a device run would confirm
 1. Bluetooth mic keyed, a phone sends a KISS frame, release during it: TX drops at once.
