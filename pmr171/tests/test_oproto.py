@@ -98,6 +98,12 @@ SPECS = [
     ("ft8_list", T.FT8_LIST, 0, {"slot": 5759, "mode": 1, "flags": FT8_LAST,
                                  "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"},
                                            {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}),
+    # 1.3, ft8-tx
+    ("ft8_station", T.FT8_STATION, 31, {"station": "VE1ABC FN74"}),
+    ("ft8_station_clear", T.FT8_STATION, 31, {"station": ""}),
+    ("ft8_send_cq", T.FT8_SEND, 32, {"action": 1, "parity": 0, "hz": 1500, "text": ""}),
+    ("ft8_send_answer", T.FT8_SEND, 33, {"action": 2, "parity": 1, "hz": 1234, "text": "CQ W9XYZ EN37"}),
+    ("ft8_tx", T.FT8_TX, 0, {"run": 3, "step": 2, "stop": 0, "parity": 1, "hz": 1234, "wd_s": 360, "text": "W9XYZ VE1ABC FN74"}),
     ("ft8_list_empty", T.FT8_LIST, 0, {"slot": 0, "mode": 2, "flags": 0, "lines": []}),
 ]
 
@@ -136,6 +142,11 @@ BAD_PAYLOAD = [
     ("ft8_list_line", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 4) + b"abc"),
     ("ft8_list_text_max", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 36) + b"x" * 36),
     ("ft8_list_past_lines", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 0) + b"\x00"),
+    ("ft8_send_action", "bad_value", T.FT8_SEND, struct.pack("<BBH", 4, 0, 1500)),
+    ("ft8_send_parity", "bad_value", T.FT8_SEND, struct.pack("<BBH", 1, 2, 1500)),
+    ("ft8_send_short", "bad_length", T.FT8_SEND, struct.pack("<BB", 1, 0)),
+    ("ft8_station_long", "bad_value", T.FT8_STATION, b"VE1ABC/QRP1 FN74XX"),
+    ("ft8_tx_short", "bad_length", T.FT8_TX, struct.pack("<BBBBH", 0, 0, 0, 0, 1500)),
 ]
 
 

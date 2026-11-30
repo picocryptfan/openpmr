@@ -48,11 +48,13 @@ enum oproto_type {
     OP_MENU_READ = 0x80, OP_MENU_ITEM = 0x81, OP_MENU_END = 0x82, OP_SET_GET = 0x83, OP_SETTING = 0x84,
     OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86,
     OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
+    OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
 };
 
 enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
+    OPE_RX_ONLY = 14,
 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
@@ -177,7 +179,10 @@ struct oproto_msg {
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
         struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
         struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */
-        struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
+        struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;
+        struct { uint16_t len; const uint8_t *text; } ft8_station;   /* FT8_STATION: the callsign, a space, the grid */
+        struct { uint8_t action, parity; uint16_t hz, len; const uint8_t *text; } ft8_send;   /* FT8_SEND */
+        struct { uint8_t run, step, stop, parity; uint16_t hz, wd_s, len; const uint8_t *text; } ft8_tx;   /* FT8_TX */   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
     } u;
 };
 
@@ -190,6 +195,11 @@ enum oproto_ft8_clock { OPROTO_FT8_CLOCK_LOCAL = 0, OPROTO_FT8_CLOCK_RTC = 1, OP
 #define OPROTO_FT8_LINE_HEAD    7u
 #define OPROTO_FT8_TEXT_MAX     35u
 #define OPROTO_FT8_DAY_MS       86400000u
+/* sending (1.3, cap bit 14): FT8_STATION sets and gives the station, FT8_SEND starts a CQ, an answer
+ * or one message, or stops; FT8_TX is the sending state (firmware/ft8/fx_run.h's enums) */
+#define OPROTO_CAP_FT8_TX       (1u << 14)
+#define OPROTO_FT8_STATION_MAX  17u     /* a callsign of up to 11, a space, a grid of 4 */
+enum oproto_ft8_send { OPROTO_FT8_STOP = 0, OPROTO_FT8_CQ = 1, OPROTO_FT8_ANSWER = 2, OPROTO_FT8_TEXT = 3 };
 struct oproto_ft8_line { int8_t snr; uint8_t kind; int16_t dt_cs; uint16_t hz; uint8_t len; const char *text; };
 /* one line into p: its bytes, 0 when it doesn't fit (text over OPROTO_FT8_TEXT_MAX is cut) */
 size_t oproto_ft8_line_put(uint8_t *p, size_t cap, const struct oproto_ft8_line *l);
