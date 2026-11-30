@@ -22,7 +22,9 @@ Brief `docs/briefs/aprs-rx.md`; Opus high, budget 45 calls. Receive only: nothin
 
 ## Checks
 - On `008a0d2` before the final run: `test_decrx` ok (APRS 2 of 2 frames), `test_oproto` 68 good, 44 bad, 0 failed; pytest 33 passed; web 48 pass, 0 fail.
-- Final run (checks, then the three builds): see below.
+- Final run on `008a0d2`, fork `35fe1d71`: `make -C firmware check test` rc 0, 0 FAIL lines; hamlib 33 of 33; pytest 33 passed; panelsim 5/5 scenes, 0 new warnings; web 48 pass, 0 fail.
+- Builds: not seen by this job (budget). Started at 12:13 UTC by the same run, one at a time behind the machine-wide lock: run pid 1231432 (`~/Work/pmr171-wt/aprs-rx-job/checks.sh`), summary `~/Work/pmr171-wt/aprs-rx-job/summary2`, logs `build-firmware-pmr171*.log` there. Warnings, layout, EEPROM and pin checks unconfirmed until it ends.
 
 ## Next
+- First: read `summary2` when pid 1231432 ends; three builds rc 0 with 37 warnings each, or name each new one here.
 Mic-E parsing, the station list, a too-big frame dropped for a small client, beacon TX through the TX check, KISS on USB.
