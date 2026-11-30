@@ -13,7 +13,7 @@ Job of 30 Nov 2026 (UTC), Opus high, branch `eeprom-guard-2` from `4f095ef`. No 
 - `61fbec6` `tools/swd/run.py` `decode_eeprom`: the store byte must read the same twice and be `0x00` or `0xAA`; `0x05`, `0xFF`, anything else or two values give exit 2, each with its reason. The two cache reads differing still gives exit 3 (checked before the header). Then the header: byte 0 in the usable types, byte 1 `0x00`, else exit 2. The summary adds the store state and the header's type, no other values.
 - `61fbec6` `tools/swd/test_run.py`: saved at `0x00` and at `0xAA`; refused at `0x05`, `0xFF`, `0x10`, `0x00` then `0xAA`, `0xAA` then `0x00`; header refused for type 0, type 14 and byte 1 `0xAA`; a changing cache gives exit 3 (unchanged test).
 - `d172ed8` `test_read_rows_never_halt_or_write` failed on `61fbec6` (exit 2: its cache had no valid header). Its setup now writes a valid header; the assertion is unchanged.
-- Docs commit (after `d172ed8`): the `eeprom-cache` row in `docs/device-runs.md`, a correction line under the store line in `docs/reports/calib-format.md`.
+- `c869ffe` (docs): the `eeprom-cache` row in `docs/device-runs.md`, a correction line under the store line in `docs/reports/calib-format.md`.
 
 ## Checks on `d172ed8`
 - `tools/swd/test_run.py`: 53 passed. `pmr171/` pytest: 32 passed. `run.py eeprom-cache --help`: exit 0, no probe.
