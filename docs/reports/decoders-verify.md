@@ -21,7 +21,7 @@ DSC (`firmware/dsc`):
 ## Tests added (ca2116b)
 
 - NavTex: all 35 words against the M.476 tables written in B/Y by hand (fails on the old table: 32 words differ); the figures of 3, $ and #; the generator now sends B high and RQ in DX from the text.
-- DSC: ten symbols against Table A1-1 by hand; the generator's VHF tones from 1.4 (failed before fix 5: 0 of 5 VHF calls); ECC over both format specifiers, and ECC without the EOS, refused; distress with its format specifier seen once refused, an individual call accepted; phasing from DX, RX, DX, DX only (HF and VHF); a distress in each quadrant decoded with its text (NE and SW on HF, NW and SE on VHF); position and time unknown text.
+- DSC: ten symbols against Table A1-1 by hand; the generator's VHF tones from 1.4 (failed before fix 5: 0 of 5 VHF calls); ECC over both format specifiers, and ECC without the EOS, refused; distress with its format specifier seen once refused, an individual call accepted; phasing from DX, RX, DX, DX only (HF and VHF); a distress in each quadrant decoded with its text (NE and SE on HF, NW and SW on VHF); position and time unknown text.
 - Not run against the old code: the phasing test (fix 7) and the format-twice test (fix 6); both test paths the old code did not have.
 
 ## Only an off-air recording would confirm
@@ -32,7 +32,7 @@ DSC (`firmware/dsc`):
 
 ## Checks
 
-Pending on ca2116b.
+On ca2116b: `make -C firmware check test` exit 0, 0 FAIL, 13 suites "all passed", 8 skipped (they need the fork at `../uhsdr`, absent in this worktree). `make decoders-table` exit 0: NavTex characters right 100 % at 0 dB, 88.1 % at -6 dB; DSC HF 100/100 at 0 dB, 59/100 at -6 dB; VHF 100/100 at +9 dB, 82/100 at +6 dB.
 
 ## Next
 
