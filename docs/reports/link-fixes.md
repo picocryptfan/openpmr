@@ -14,7 +14,7 @@ Written 30 Nov 2026 (Opus, building lane). Base: here `origin/link-review` (`9cf
 Allowing doesn't key while the mic button is held; only the next press keys. The refusal window is 10 s and stays across a reconnect. The 5 s close drops the accept as well. The mic prompt reuses the control prompt's spot on the screen and its keys.
 
 ## Checks (here `6c52490`, fork `2ff284f2`)
-`make -C firmware check test` passed (exit 0); `make -C firmware hamlib`: 33 of 33 (6 answers differ from the radio, as before); web 31 of 31. `firmware-pmr171`: rc 0, warnings 37, layout, EEPROM, pins and flash guard (59 of 59) ok. `firmware-pmr171-rx`: the same. `firmware-pmr171-negtest`: see the hand-back.
+`make -C firmware check test` passed (exit 0); `make -C firmware hamlib`: 33 of 33 (6 answers differ from the radio, as before); web 31 of 31. `firmware-pmr171`: rc 0, warnings 37, layout, EEPROM, pins and flash guard (59 of 59) ok. `firmware-pmr171-rx`: the same. `firmware-pmr171-negtest`: rc 0, warnings 37.
 
 ## Device rows (link-review § Next)
 1. With a phone paired and no control, send SPP `04 00 00`: the prompt shows and nothing keys; LEFT refuses; a second press within 10 s does nothing.
