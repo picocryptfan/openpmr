@@ -33,7 +33,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [540, 1, 1, ON, 'Decoder', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
@@ -54,7 +54,10 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8;
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX;
+      this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
+      this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
+      this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
       this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit]) => ({ item, parent, kind, flags, label,
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
         min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
@@ -236,6 +239,8 @@
           if (f.mode !== this.ft8.mode) this.ft8.last = null;
           this.ft8.mode = f.mode; this.ft8Linked = true;
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
+        case T.FT8_STATION: return this.ft8Station(f, seq);
+        case T.FT8_SEND: return this.ft8Send(f, seq, now);
         case T.FT8_CLOCK:
           this.ft8.base = f.utc_ms - Math.floor(now); this.ft8.clock = 2; this.ft8.last = null; this.ft8Linked = true;
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
@@ -243,6 +248,76 @@
       }
     }
 
+    // FT8 sending (cap bit 14): the station as stored, and a made-up QSO a step a slot, with callsigns no country issues.
+    ft8Station(f, seq) {
+      const [call, grid] = (f.station || '').trim().split(/\s+/);
+      if (f.station && !(/^[A-Z0-9/]{3,11}$/.test(call) && /[0-9]/.test(call) && /^[A-R]{2}[0-9]{2}$/.test(grid || ''))) return this.error(Err.BAD_VALUE, T.FT8_STATION, seq);
+      this.station = f.station ? { call, grid } : { call: '', grid: '' };
+      return this.reply(T.FT8_STATION, seq, { station: f.station ? call + ' ' + grid : '' });
+    }
+    ft8Send(f, seq, now) {
+      const tx = this.ft8tx, me = this.station.call, grid = this.station.grid;
+      if (f.action === O.Ft8Send.STOP) {
+        if (this.txPlan) Object.assign(tx, { run: 0, step: 9, stop: 1, wd_s: 0 });
+        this.txPlan = null;
+        return this.reply(T.FT8_TX, seq, this.txState());
+      }
+      if (this.rxOnly) return this.error(Err.RX_ONLY, T.FT8_SEND, seq);
+      if (!this.ft8.mode || !(this.state.mode === 1 || this.state.mode === 7)) return this.error(Err.TX_REFUSED, T.FT8_SEND, seq);
+      if (!me || !(f.hz >= 200 && f.hz <= 2900)) return this.error(Err.BAD_VALUE, T.FT8_SEND, seq);
+      const w = f.text.trim().split(/\s+/), them = w[0] === 'CQ' ? (w.length > 3 ? w[2] : w[1]) : w[1];
+      let plan;
+      if (f.action === O.Ft8Send.CQ) plan = [[1, 'CQ ' + me + ' ' + grid], [3, 'X7DEMO ' + me + ' -07'], [5, 'X7DEMO ' + me + ' RR73']];
+      else if (f.action === O.Ft8Send.ANSWER) {
+        if (!them) return this.error(Err.BAD_VALUE, T.FT8_SEND, seq);
+        plan = [[2, them + ' ' + me + ' ' + grid], [4, them + ' ' + me + ' R-12'], [6, them + ' ' + me + ' 73']];
+      } else {
+        if (!f.text || !/^[A-Z0-9/+\-. ?]+$/.test(f.text)) return this.error(Err.BAD_VALUE, T.FT8_SEND, seq); // as ft8_lib: no free text
+        plan = [[0, f.text]];
+      }
+      this.txPlan = { plan, i: 0, slot: Math.floor(this.ft8Utc(now) / (this.ft8.mode === 2 ? 7500 : 15000)), wdEnd: now + 6 * 60000 }; // from the next slot
+      Object.assign(tx, { run: 1, step: plan[0][0], stop: 0, parity: f.parity, hz: f.hz, wd_s: 360, text: '' });
+      return this.reply(T.FT8_TX, seq, this.txState());
+    }
+    txState() { return Object.assign({}, this.ft8tx); }
+    ft8TxTick(now) {
+      const p = this.txPlan, tx = this.ft8tx;
+      if (!p || !this.out) return;
+      tx.wd_s = Math.max(0, Math.ceil((p.wdEnd - now) / 1000));
+      const slot = Math.floor(this.ft8Utc(now) / (this.ft8.mode === 2 ? 7500 : 15000));
+      if (!this.ft8.mode || tx.wd_s === 0) { this.txPlan = null; Object.assign(tx, { run: 0, step: 9, stop: this.ft8.mode ? 6 : 9 }); }
+      else if (slot !== p.slot) {
+        p.slot = slot;
+        if (tx.run === 3 && p.i >= p.plan.length) { this.txPlan = null; Object.assign(tx, { run: 0, step: 7, stop: 8 }); }
+        else if (slot % 2 === tx.parity && p.i < p.plan.length) { const [step, text] = p.plan[p.i++]; Object.assign(tx, { run: 3, step, text }); }
+        else if (tx.run === 3) { tx.run = 1; tx.step = p.plan[p.i][0]; }
+      }
+      const key = JSON.stringify([tx.run, tx.step, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
+      if (key !== this.txSent) { this.txSent = key; this.push(T.FT8_TX, this.txState()); }
+    }
+    // DECODER (config id 540) on: a made-up NavTex message, DSC call or Hell columns every 20 s.
+    decTick(now) {
+      const m = this.menu.find(x => x.item === 540);
+      if (!m.value || !this.hello || !this.out) { this.decAt = now + 3000; return; }
+      if (now < this.decAt) return;
+      this.decAt = now + 20000; this.decN = (this.decN + 1) % 100;
+      const bytes = t => Array.from(t, c => c.charCodeAt(0)), raw = a => Uint8Array.from(a);
+      const dec = (decoder, kind, r) => this.push(T.DECODE, { decoder, kind, raw: raw(r) });
+      if (m.value === 1) {
+        const text = 'DEMO RADIO NAVTEX ' + this.decN + '. MADE-UP TEST MESSAGE, NOT A REAL WARNING. NNNN';
+        dec(1, 1, [0x58, 0x5A, this.decN]); // X, Z: a station and subject that read as made up
+        for (let i = 0; i < text.length; i += 40) dec(1, 0, bytes(text.slice(i, i + 40)));
+        dec(1, 2, [1, text.length & 0xFF, text.length >> 8, 0, 0]);
+      } else if (m.value === 2 || m.value === 3) {
+        const line = 'ROUTINE 1111111110 TO ALL', pad = (t, n) => bytes(t).concat(new Array(n - t.length).fill(0));
+        dec(2, 3, [line.length].concat(bytes(line), [116, 100, 126, 126, 127, 0, 0, m.value === 3 ? 1 : 0],
+          pad('', 10), pad('1111111110', 10), pad('0441106330', 10), pad('1200', 4), [0]));
+      } else {
+        const cols = [];
+        for (let c = 0; c < 16; c++) for (let r = 0; r < 14; r++) cols.push((c >> 2) % 2 && r > 2 && r < 11 ? 255 : 0);
+        dec(3, 4, [this.decN * 16 & 0xFF, 0, 0, 0].concat(cols));
+      }
+    }
     // FT8 and FT4: the slot clock counts from 0 at power-on until a link sets it, as the radio's own count does.
     ft8Utc(now) { const d = 86400000; return ((Math.floor(now) + this.ft8.base) % d + d) % d; }
     ft8State(now) { return { mode: this.ft8.mode, clock: this.ft8.clock, utc_ms: this.ft8Utc(now), slice_cycles: 0 }; }
@@ -311,6 +386,8 @@
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
       this.ft8Tick(now);
+      this.ft8TxTick(now);
+      this.decTick(now);
       for (const id of Object.keys(this.streams)) {
         const st = this.streams[id];
         if (!st.rate || now < st.next) continue;

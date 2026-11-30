@@ -22,7 +22,7 @@ test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 32);
+  assert.equal(st.items.length, 33); // with DECODER, config id 540 (send-web)
   assert.equal(st.groups().length, 5);
   assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));

@@ -1,5 +1,5 @@
 /* FT8 and FT4 over the open protocol (FT8_CTL, FT8_STATE, FT8_CLOCK and FT8_LIST in docs/protocol.md): the mode, the
- * slot clock and the decode list a page shows. Receive only: replies and CQ come with ft8-tx. No outside code. */
+ * slot clock and the decode list a page shows; FT8_STATION, FT8_SEND and FT8_TX (cap bit 14) for sending. No outside code. */
 (function (root) {
   'use strict';
   const O = root.Oproto || require('./oproto.js');
@@ -23,6 +23,54 @@
   function setMode(s, mode) { return s.request(T.FT8_CTL, { mode }, [T.FT8_STATE]); }
   function setClock(s, t) { return s.request(T.FT8_CLOCK, { utc_ms: dayMs(t === undefined ? Date.now() : t) }, [T.FT8_STATE]); }
 
+  // Sending (cap bit 14). Each call is one operator's tap: nothing here sends on its own.
+  const HZ_MIN = 200, HZ_MAX = 2900;
+  // a callsign the radio can send: 3-11 of A-Z, 0-9 and /, with a digit; a grid: 4 characters, as FN74
+  function checkCall(c) { return /^[A-Z0-9/]{3,11}$/.test(c) && /[0-9]/.test(c); }
+  function checkGrid(g) { return /^[A-R]{2}[0-9]{2}$/.test(g); }
+  // FT8_STATION's text as { call, grid }
+  function parseStation(t) { const [call, grid] = (t || '').trim().split(/\s+/); return { call: call || '', grid: grid || '' }; }
+  // FT8_STATION: the radio stores the station and answers with it as stored; '' and '' clear it
+  async function setStation(s, call, grid) {
+    call = (call || '').trim().toUpperCase(); grid = (grid || '').trim().toUpperCase();
+    if (call || grid) {
+      if (!checkCall(call)) throw new Error('A callsign is 3 to 11 letters, digits or /, with a digit.');
+      if (!checkGrid(grid)) throw new Error('A grid is 2 letters and 2 digits, as FN74.');
+    }
+    const got = await s.request(T.FT8_STATION, { station: call ? call + ' ' + grid : '' }, [T.FT8_STATION]);
+    return parseStation(got.station);
+  }
+  // FT8_SEND: action (O.Ft8Send), parity (0 even, 1 odd), the audio offset in Hz, the text; answered by FT8_TX
+  function send(s, action, parity, hz, text) {
+    text = (text || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    if (action !== O.Ft8Send.STOP) {
+      if (!(hz >= HZ_MIN && hz <= HZ_MAX)) return Promise.reject(new Error('The audio offset is ' + HZ_MIN + ' to ' + HZ_MAX + ' Hz.'));
+      if ((action === O.Ft8Send.ANSWER || action === O.Ft8Send.TEXT) && !text) return Promise.reject(new Error('No message to send.'));
+      if (text.length > O.FT8_TEXT_MAX) return Promise.reject(new Error('A message is at most ' + O.FT8_TEXT_MAX + ' characters.'));
+    }
+    return s.request(T.FT8_SEND, { action, parity: parity ? 1 : 0, hz: Math.round(hz) || 0, text: action === O.Ft8Send.STOP ? '' : text }, [T.FT8_TX]);
+  }
+  function stop(s, parity, hz) { return send(s, O.Ft8Send.STOP, parity || 0, hz || 0, ''); }
+  // FT8_TX as one line: the run, the step, the watchdog and why the last one stopped
+  function txLine(f) {
+    const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+    const parts = [];
+    if (f.run) {
+      parts.push((f.run === 3 ? 'Sending' : 'Running, ' + (O.FT8_RUNS[f.run] || 'run ' + f.run)) + ': ' + (O.FT8_STEPS[f.step] || 'step ' + f.step) + ', '
+        + (f.parity ? 'odd' : 'even') + ' slots at ' + f.hz + ' Hz.');
+      parts.push('Watchdog: ' + mmss(f.wd_s) + ' left.');
+    } else parts.push('Not sending' + (f.step && f.step !== 9 ? ' (' + (O.FT8_STEPS[f.step] || 'step ' + f.step) + ')' : '') + '.');
+    if (f.stop) parts.push('Last stop: ' + (O.FT8_STOPS[f.stop] || 'reason ' + f.stop) + '.');
+    if (f.text) parts.push((f.run === 3 ? 'On the air: ' : 'Last sent: ') + f.text);
+    return parts.join(' ');
+  }
+  // the station a decode is from, for an answer: CQ [DX] CALL GRID, or THEM CALL ...
+  function caller(text) {
+    const w = (text || '').trim().split(/\s+/);
+    if (w[0] === 'CQ') return w.length > 3 ? w[2] : w[1] || '';
+    return w[1] || '';
+  }
+
   // The decodes: slots newest first by arrival (so midnight's wrap of the slot number doesn't reorder them), a slot's
   // parts joined, the oldest slots dropped past maxSlots or maxLines.
   class Decodes {
@@ -43,7 +91,8 @@
     clear() { this.slots = []; }
   }
 
-  const api = { setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS };
+  const api = { setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+    HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
