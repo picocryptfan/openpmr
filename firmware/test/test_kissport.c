@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host tests for KISS on a shared port (packet/kissport.c): KISS, A5 CAT and our C3 5A frames
+ * interleaved on one port as the fork's USB path splits them (a whole packet to the CAT unless
+ * ours or KISS's, then byte by byte), a FEND inside our frame, the idle gap, heard, the bounds.
+ */
+#include <stdio.h>
+#include <string.h>
+#include "kissport.h"
+#include "oproto.h"
+
+static int checks, fails;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
+
+static struct kiss_port K;
+static struct oproto_dec D;
+static int cat_packets, ours, kiss_n;
+static uint8_t kiss_got[KISS_MAX];
+static size_t kiss_len;
+static uint32_t token;
+static void got_kiss(void *c, const uint8_t *f, size_t n) { (void)c; kiss_n++; memcpy(kiss_got, f, n); kiss_len = n; }
+static void got_op(void *c, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t n)
+{
+    (void)c; (void)seq;
+    struct oproto_msg m;
+    if (oproto_msg_decode(type, p, n, &m) == 0 && m.type == OP_PING) { ours++; token = m.u.ping.token; }
+}
+/* the USB path: as Pmr171Oproto_UsbReceive, then usb_pass */
+static void usb(const uint8_t *p, size_t n, uint32_t now)
+{
+    const bool op_wants = oproto_dec_busy(&D, now) || (n && p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1));
+    if (!op_wants && !kiss_port_wants(&K, p, n, now)) { cat_packets++; return; }
+    for (size_t i = 0; i < n; i++)
+        if (kiss_port_take(&K, oproto_dec_busy(&D, now), p[i], now, got_kiss, NULL) < 0)
+            oproto_dec_feed(&D, p[i], now, got_op, NULL);
+}
+
+int main(void)
+{
+    kiss_port_init(&K);
+    oproto_dec_init(&D);
+    const uint8_t cat[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x03, 0x0B, 0x12, 0x34 };
+    const uint8_t ax[] = { 0x82, 0xA0, 0xA4, 0xA6, 0x40, 0x40, 0x60, 0xC0, 0xDB, 0x03, 0xF0, '!' };
+    uint8_t kf[KISS_ENC_MAX(sizeof ax)];
+    const size_t kn = kiss_encode(0, KISS_DATA, ax, sizeof ax, kf, sizeof kf);
+    struct oproto_msg ping = { .type = OP_PING };
+    ping.u.ping.token = 0xC0C0DBC0u;                    /* FENDs and a FESC in our payload */
+    uint8_t of[OPROTO_FRAME_MAX];
+    const size_t on = oproto_frame_msg(&ping, 7, of, sizeof of);
+    CHECK(kn > 0 && on > 0, "frames built");
+
+    uint32_t t = 1000;
+    usb(cat, sizeof cat, t);
+    CHECK(cat_packets == 1 && !K.heard, "an A5 packet goes to the CAT, the port not heard");
+    usb(kf, kn, t += 10);
+    CHECK(kiss_n == 1 && kiss_len == sizeof ax && memcmp(kiss_got, ax, sizeof ax) == 0 && K.heard, "KISS: the frame, escapes undone");
+    usb(of, on, t += 10);
+    CHECK(ours == 1 && token == 0xC0C0DBC0u && kiss_n == 1, "a FEND inside our frame is not KISS");
+    usb(cat, sizeof cat, t += 10);
+    CHECK(cat_packets == 2, "the CAT again between");
+    /* split across packets, ours in two halves, KISS in three */
+    usb(of, 3, t += 10); usb(of + 3, on - 3, t += 10);
+    usb(kf, 2, t += 10); usb(kf + 2, 5, t += 10); usb(kf + 7, kn - 7, t += 10);
+    CHECK(ours == 2 && kiss_n == 2 && cat_packets == 2 && D.skipped == 0, "split packets: each to its own");
+    /* FENDs back to back open one frame */
+    const uint8_t two[] = { 0xC0, 0xC0, 0x00, 'x', 'y', 0xC0 };
+    usb(two, sizeof two, t += 10);
+    CHECK(kiss_n == 3 && kiss_len == 2, "FENDs back to back");
+
+    /* a KISS frame cut off by the idle gap: dropped and counted, the next packet is the CAT's */
+    usb(kf, 6, t += 10);
+    CHECK(kiss_port_busy(&K, t + 400) && !kiss_port_busy(&K, t + KISS_PORT_IDLE_MS), "busy until the idle gap");
+    usb(cat, sizeof cat, t += KISS_PORT_IDLE_MS);
+    CHECK(cat_packets == 3, "after the gap the CAT's again");
+    usb(of, on, t += 10);
+    CHECK(ours == 3 && K.idle_drops == 1 && kiss_n == 3, "the cut frame dropped, counted (%u)", (unsigned)K.idle_drops);
+    usb(kf, kn, t += 10);
+    CHECK(kiss_n == 4, "KISS again after a drop");
+
+    /* commands: the channel access changes once */
+    const uint8_t td[] = { 0xC0, 0x01, 30, 0xC0, 0xC0, 0x03, 0, 0xC0 };
+    K.set_new = false;
+    usb(td, sizeof td, t += 10);
+    CHECK(K.set_new && K.seen.txdelay == 30 && K.seen.slottime == 0 && kiss_n == 4, "TX delay and slot time seen");
+    struct kiss_settings in = { .txdelay = 255, .persist = 7, .slottime = 0, .txtail = 99, .duplex = 1 }, out;
+    kiss_access_clamp(&in, &out);
+    CHECK(out.txdelay == 100 && out.persist == 7 && out.slottime == 1 && out.txtail == 20 && out.duplex == 0, "bounds: high");
+    in.txdelay = 0; in.slottime = 200; in.txtail = 0;
+    kiss_access_clamp(&in, &out);
+    CHECK(out.txdelay == 10 && out.slottime == 50 && out.txtail == 0, "bounds: low");
+
+    /* closed: not heard, a partial dropped; a port 1 frame is dropped and doesn't make it heard */
+    usb(kf, 4, t += 10);
+    kiss_port_close(&K);
+    CHECK(!K.heard && !K.in && K.idle_drops == 2, "closed");
+    const uint8_t p1[] = { 0xC0, 0x10, 'a', 0xC0 };
+    usb(p1, sizeof p1, t += 10);
+    CHECK(!K.heard && kiss_n == 4, "a frame for port 1: dropped, not heard");
+    usb(kf, kn, t += 10);
+    CHECK(K.heard && kiss_n == 5, "heard again");
+    printf("test_kissport: %d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}
