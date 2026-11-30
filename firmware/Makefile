@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Igps -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -77,7 +77,7 @@ VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxrun $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -111,6 +111,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 300 ./build/test_navtex
 	timeout 300 ./build/test_dsc
 	timeout 300 ./build/test_decrx
+	timeout 60 ./build/test_gps
 	timeout 120 ./build/test_hell
 	timeout 60 ./build/test_scan
 	timeout 60 ./build/test_memmap
@@ -133,7 +134,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX) $(BTM) $(FMC) $(LGT) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c menuwalk/menuwalk.c
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX) $(BTM) $(FMC) $(LGT) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -240,6 +241,9 @@ build/test_dsc: $(DSCM) test/test_dsc.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_hell: $(HELL) hell/font.inc test/test_hell.c | build
 	$(CC) $(CFLAGS) $(HELL) test/test_hell.c -o $@ -lm
+build/test_gps: gps/gps.c test/test_gps.c | build
+	$(CC) $(CFLAGS) gps/gps.c test/test_gps.c -o $@
+
 build/test_decrx: $(DECRX) $(OPR) hell/font.inc test/test_decrx.c | build
 	$(CC) $(CFLAGS) $(DECRX) $(OPR) test/test_decrx.c -o $@ -lm
 build/test_packet: $(PKT) test/test_packet.c | build
