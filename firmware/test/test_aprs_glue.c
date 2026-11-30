@@ -10,7 +10,8 @@
 
 struct stub_ts ts;
 static uint32_t now_ms = 1000;
-static int fails, checks, requests, refused, offs, pushes, other, busy, fix = 1, in_ctl = 1;
+static int fails, checks, requests, refused, offs, pushes, other, busy, fix = 1, in_ctl = 1, fm_path = 1, no_audio;
+static uint32_t freq = 145390000u;
 static uint8_t pushed[OPROTO_PACKET_MAX];
 static uint16_t pushed_n;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -33,6 +34,8 @@ bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; 
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
 int  env_in_control(int port) { return port == 2 && in_ctl; }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
+bool env_fm_path(void) { return fm_path != 0; }
+uint32_t env_freq(void) { return freq; }
 
 /* the main loop's PTT handler, then the glue's tick; then 10 ms of TX audio, demodulated */
 static struct afsk_demod D;
@@ -47,7 +50,9 @@ static void pass(int ms)
         Pmr171Aprs_Tick();
         AudioSample_t a[480];
         for (int i = 0; i < 480; i++) a[i].l = a[i].r = 7;     /* the mic */
-        Pmr171Aprs_TxAudio(a, 480);
+#ifndef PMR171_RX_ONLY
+        if (!no_audio) Pmr171Aprs_TxAudio(a, 480);   /* no_audio: a path that skips the FM branch */
+#endif
         if (ts.txrx_mode == TRX_MODE_TX)
             for (int i = 0; i < 480; i++) {
                 const int b = afsk_demod_feed(&D, (float)a[i].l / 32768.0f);
@@ -87,16 +92,13 @@ int main(void)
     pass(4000);
     CHECK(requests == 0, "nothing in the first 3 s");
     pass(28000);
-    CHECK(requests == 1, "the first beacon within 30 s (%d)", requests);
 #ifdef PMR171_RX_ONLY
-    CHECK(refused == 1 && ts.txrx_mode != TRX_MODE_TX && !Pmr171Aprs_Holding() && last_stop == APRS_S_REFUSED,
-          "rx-only: asked once, refused (stop %u)", last_stop);
-    pass(25000);
-    CHECK(requests == 1, "rx-only: not asked again this turn");
-    pass(40000);
-    CHECK(requests == 2 && refused == 2 && pushes == 0 && ts.txrx_mode != TRX_MODE_TX, "rx-only: the next turn, refused");
-    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_RX_ONLY, "rx-only: a link's frame refused");
+    (void)want; (void)wn; (void)no_audio;
+    pass(120000);
+    CHECK(requests == 0 && pushes == 0 && !Pmr171Aprs_Holding() && ts.txrx_mode != TRX_MODE_TX,
+          "rx-only: no send code, never asks for TX (%d)", requests);
 #else
+    CHECK(requests == 1, "the first beacon within 30 s (%d)", requests);
     pass(1500);
     CHECK(pushes == 1 && pushed_n == wn && memcmp(pushed, want, wn) == 0 && last_stop == APRS_S_DONE, "sent, pushed");
     CHECK(heard_n == wn && memcmp(heard, want, wn) == 0, "the TX audio decodes to the frame (%zu)", heard_n);
@@ -131,7 +133,13 @@ int main(void)
     pmr171_aprs_int = 0; pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_OFF && ts.txrx_mode == TRX_MODE_RX, "beacon off ends it");
     pmr171_aprs_int = 1;
-    CHECK(until_keyed(31000), "back on: keyed within 30 s");
+    const int r2 = requests;
+    pass(40000);
+    CHECK(requests == r2, "back on: not within the interval of the last key-up");
+    pmr171_aprs_int = 2; pass(10); pmr171_aprs_int = 1;
+    pass(10000);
+    CHECK(requests == r2, "changed again: still not within the interval");
+    CHECK(until_keyed(21000), "back on: keyed one interval after the last key-up");
     const int o1 = offs;
     other = 1; pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_OTHER, "another's TX ends it");
@@ -170,6 +178,49 @@ int main(void)
     pass(100);
     Pmr171Aprs_Stop(); pass(10);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_STOP && ts.txrx_mode == TRX_MODE_RX, "link: the stop ends it");
+
+    /* the time bound: the bits at 1200 baud, rounded up, and 500 ms */
+    CHECK(aprs_send_ms(1200) == 1500u && aprs_send_ms(1) == 501u && aprs_send_ms(0) == 500u, "send time");
+    CHECK(aprs_send_ms(sizeof lv * 8u) < 4000u, "the longest frame within 4 s (%u)", aprs_send_ms(sizeof lv * 8u));
+    /* the audio never reaches the FM branch (a mute, a path that skips it): ends on the bound, unkeyed */
+    pass(20);
+    no_audio = 1;
+    const int o2 = offs, p1 = pushes;
+    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "no audio: keyed");
+    const uint32_t k0 = now_ms;
+    pass((int)send_ms - 100);
+    CHECK(Pmr171Aprs_Holding(), "no audio: held until the bound");
+    pass(150);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_TIME && offs == o2 + 1 && ts.txrx_mode == TRX_MODE_RX
+          && pushes == p1 && now_ms - k0 <= send_ms + 50u, "no audio: ended by the bound (stop %u)", last_stop);
+    no_audio = 0;
+    pass(20);
+
+    /* the TX audio not through the FM branch (USB IQ): refused, and ends a send */
+    fm_path = 0;
+    const int r3 = requests;
+    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_TX_REFUSED && requests == r3, "DIGIQ: link refused");
+    pmr171_aprs_int = 1; pass(130000);
+    CHECK(requests == r3, "DIGIQ: no beacon");
+    pmr171_aprs_int = 0; pass(10);
+    fm_path = 1;
+    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "path: keyed");
+    fm_path = 0; pass(10);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_PATH && ts.txrx_mode == TRX_MODE_RX, "DIGIQ mid-send ends it");
+    fm_path = 1; pass(20);
+
+    /* no control on the port (a held frame replayed after control went): refused, no request */
+    in_ctl = 0;
+    const int r4 = requests;
+    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == OPE_LISTEN_ONLY && requests == r4 && !Pmr171Aprs_Holding(),
+          "link: no control, refused");
+    in_ctl = 1;
+
+    /* a frequency change while keyed ends it */
+    CHECK(Pmr171Aprs_SendFrame(2, want, (uint16_t)wn) == 0 && until_keyed(100), "freq: keyed");
+    pass(100);
+    freq += 25000u; pass(10);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_FREQ && ts.txrx_mode == TRX_MODE_RX, "a frequency change ends it");
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
