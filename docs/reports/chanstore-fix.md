@@ -25,7 +25,7 @@ Job of 30 Nov 2026, brief `docs/briefs/chanstore-fix.md`. Bases: master 859e3e8,
 Reserve 96 would give 23 and about 3,970, with 7 exts at most: the coordinator's choice.
 
 ## Checks (master a7bcf2f, fork 0b467472 unless named)
-- `make -C firmware check test`: every suite ok, chanstore 0 failed (run on 5079a05's files). hamlib exit 0. pytest 32 passed. node 25 pass, 0 fail (b88a55d). panelsim 5/5 scenes, 0 new warnings (0b467472).
+- `make -C firmware check test`: every suite ok, chanstore 0 failed (run on 5079a05's files). Corrected in Fix 2: that run, at 20:36 -0400, compiled the fork's working tree before a776f332 (base 35e71fb0), whose `uhsdr_flash.c` had no probe or ECC code yet; it did not compile 0b467472, which fails the host build of the flash store test. hamlib exit 0. pytest 32 passed. node 25 pass, 0 fail (b88a55d). panelsim 5/5 scenes, 0 new warnings (0b467472).
 - Builds (started on a776f332; the 0b467472 change compiled in or not, the same code with `PMR171_CAT`): firmware-pmr171 rc 0, 38 warnings, layout and EEPROM checks ok; base count not compared, new warnings not read. negtest: 5 pin problems found. boot: 4 warnings, pins ok. both: bootloader 5 warnings; its firmware build was still running at hand-back (runner pid 3213795, log `../chanstore-fix-logs/b-both-1.log`).
 - Not done: `tools/pinmap/check.py` (needs arguments I did not trace), the full pin check line of firmware-pmr171, flash and RAM growth (not measured).
 
@@ -41,3 +41,19 @@ A double ECC error gives a bus fault and BFHFNMIGN suppresses it; CFSR records a
 ## Next
 - Coordinator: pin check and warning comparison on firmware-pmr171, the `both` result, sizes; then the xhigh read of the probe, the fault path and the layout rule.
 - Not done from the review: the link check that the image ends below `0x08100000` (the `rom` region runs to `0x0813FFFF`); the config store's own probe.
+
+## Fix 2 (brief chanstore-fix-2; master be5007a, fork aea82c60)
+
+The merge check failed `make -C firmware check test` (exit 2): the host flash test could not compile the fork's `uhsdr_flash.c` at a776f332 and later. Failed before: the host build of `build/test_flash_store` (compile errors at lines 127, 131-132, 313-319, 328).
+
+- Host stub (master be5007a, `firmware/test/flash_stub/flash_hal_stub.h`): `stub_flash_regs_t` gains `SR2` and `CCR2`; `FLASH_SR_SNECCERR`, `FLASH_SR_DBECCERR`, `FLASH_CCR_CLR_*` (bits 25 and 26, as on the H743); a `SCB` stub with `CFSR` and `CCR` and the two masks; `__DSB`, `__ISB`, `__disable_fault_irq` and `__enable_fault_irq` map to `stub_sync()` in the test, which models the CCR2 write-one-to-clear and raises armed ECC flags on a read made while `BFHFNMIGN` is set. No host guard was needed in `uhsdr_flash.c`.
+- The integer-to-pointer cast (fork aea82c60): the probe's `(const volatile uint32_t*)addr` now goes through the file's own `pmr171_flash_ptr()`, as every other flash read there does. A target-code change, not a stub: no stub can fix a cast warning in the source, and the code the target builds is the same.
+- New host cases (`test_flash_store.c`): "probe: a double ECC error on the read" (returns 0, flags cleared, one counted, BFHFNMIGN and FAULTMASK back off, the next probe reads); "probe: a single ECC flag cleared and counted" (a leftover flag and one raised on the probe's own read: both read 1, count 2; an unaligned address and the end address refused). Both pass; they could not run before, as the file did not build.
+- Fault path (fork aea82c60, `drivers/pmr171/pmr171_fault.c`): after `NVIC_SystemReset()`, a `for (;;) { __NOP(); }` the compiler can see. The `'noreturn' function does return` warning is gone: 37 warnings again.
+
+Checks (master be5007a, fork aea82c60, all run after both commits):
+- `make -C firmware check test`: exit 0, every suite ok, chanstore 0 failed, flash store 12/12 cases passed. pytest 32 passed. node 25 pass, 0 fail.
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 37 warnings, 0 errors, flash guard 59 checks 0 failed, EEPROM tail tests ok. `firmware-pmr171-negtest`: rc 0, 37 warnings, pins negative test ok (5 pin problems found, as it must).
+- Not run: hamlib, panelsim, boot and `both` builds (nothing they cover changed).
+
+Next: the coordinator's merge check on master be5007a (or this docs commit) with fork aea82c60.

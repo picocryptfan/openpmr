@@ -25,6 +25,22 @@
 #define NFW        (WIN_SIZE / FW)
 
 stub_flash_regs_t stub_flash_regs;
+stub_scb_t stub_scb;
+int stub_faultmask;
+static uint32_t ecc_on_read;                   /* the ECC flags the probe's next read raises */
+
+/* At each barrier: a write to CCR2 clears those SR2 flags (write-one-to-clear), and
+ * a read made while BFHFNMIGN is set raises the flags armed in ecc_on_read. */
+void stub_sync(void)
+{
+    stub_flash_regs.SR2 &= ~stub_flash_regs.CCR2;
+    stub_flash_regs.CCR2 = 0;
+    if ((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) && ecc_on_read)
+    {
+        stub_flash_regs.SR2 |= ecc_on_read;
+        ecc_on_read = 0;
+    }
+}
 static uint8_t* flash;
 static uint8_t programmed[NFW];
 static long refused, erases[16], programs;
@@ -260,6 +276,30 @@ static void case_guard(void)
     stub_flash_regs.OPTCR = 0;
 }
 
+#define CHAN_BASE 0x08180000u                 /* sector 12 */
+
+static void case_probe_double_ecc(void)
+{
+    flash_blank();
+    ecc_on_read = FLASH_SR_DBECCERR;
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 0);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 1);
+    CHECK((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) == 0 && stub_faultmask == 0);
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1 && Pmr171Flash_EccCount() == 1);
+}
+
+static void case_probe_single_ecc(void)
+{
+    flash_blank();
+    stub_flash_regs.SR2 = FLASH_SR_SNECCERR;    /* left by an earlier corrected read */
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 1);
+    ecc_on_read = FLASH_SR_SNECCERR;           /* corrected on the probe's own read */
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1);
+    CHECK(stub_flash_regs.SR2 == 0 && Pmr171Flash_EccCount() == 2 && stub_faultmask == 0);
+    CHECK(Pmr171Flash_ChanReadable(CHAN_BASE + 4) == 0 && Pmr171Flash_ChanReadable(0x081C0000u) == 0);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "first boot on blank sectors", case_blank },
@@ -272,6 +312,8 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
+    { "probe: a double ECC error on the read", case_probe_double_ecc },
+    { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
 };
 
 int main(void)
