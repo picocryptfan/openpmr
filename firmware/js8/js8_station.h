@@ -14,8 +14,8 @@
 enum js8_auto { JS8_A_SNR = 1, JS8_A_GRID = 2, JS8_A_INFO = 4, JS8_A_STATUS = 8, JS8_A_HEARING = 16, JS8_A_ACK = 32, JS8_A_QUERY = 64 };
 
 struct js8_settings {
-    bool     heartbeat;      /* ours off; JS8Call's HB button starts off too */
-    uint16_t hb_minutes;     /* 30 */
+    bool     heartbeat;      /* ours off; JS8Call's own start state not checked */
+    uint16_t hb_minutes;     /* ours 30; JS8Call's default not checked */
     uint8_t  autoreply;      /* enum js8_auto bits, ours 0; JS8Call: AUTO on at startup (AutoreplyOnAtStartup true) */
     char     info[40], status[40];
 };
