@@ -1246,3 +1246,55 @@ def test_watch_link_drop_keeps_the_log(rig):
     assert "1 +2.0 0.5s map.3 band" in p.stdout and "the link dropped at +4.1" in p.stdout
     assert "4 reads failed once and were tried again" in p.stdout     # then the fifth ends it
     assert "unable to read memory" in text and "event 1:" in text
+
+
+def test_heartbeat_full_image_stages(rig):
+    hb(rig, **{"0x20000004": 0x15})
+    p = rig.run("heartbeat")
+    assert p.returncode == 0, p.stdout
+    assert "magic ok, stage 0x15 main loop running" in p.stdout and "verdict: running" in p.stdout
+    for st, name in ((0x10, "clocks and HAL start-up"), (0x11, "bus and expanders"), (0x12, "panel"),
+                     (0x13, "PLL and receive"), (0x14, "audio")):
+        hb(rig, **{"0x20000004": st, "0x20000008": 7})
+        p = rig.run("heartbeat")
+        assert p.returncode == 3 and "stage 0x%02x %s" % (st, name) in p.stdout, p.stdout
+        assert "(stopped)" in p.stdout and "verdict: not running as expected" in p.stdout
+    hb(rig, **{"0x20000004": 0x15, "0x20000010": 0xFA17FA17, "0x20000014": 0x0803A1B2,
+               "0x20000018": 0x0802F00D, "0x2000001c": 0x00008200})
+    p = rig.run("heartbeat")
+    assert p.returncode == 3 and "fault: PC 0x0803a1b2 LR 0x0802f00d CFSR 0x00008200" in p.stdout, p.stdout
+
+
+def test_restore_store_and_full_image_rows(rig):
+    (rig.runs).mkdir()
+    (rig.runs / "backup.sha256").write_text(hashlib.sha256(pattern(0)).hexdigest() + "\n")
+    p = rig.run("restore-store", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert dry(p, "row restore-store: ") == [
+        "init", "reset halt",
+        "flash write_image erase {<tmp>/write-0.bin} 0x08140000 bin",
+        "verify_image {<tmp>/write-0.bin} 0x08140000 bin",
+        "dump_image {<tmp>/readback-0.bin} 0x08140000 0x80000",
+        "reset run", "shutdown"]
+    assert "needs --write" in rig.run("restore-store").stdout
+    elf = make_elf(rig.tmp / "full.elf", [(0x08020000, b"\x02" * 0x100000), (0x24000000, 4096)])
+    p = rig.run("flash-boot-test", str(elf), "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert dry(p, "row flash-boot-test: ") == [
+        "init", "reset halt",
+        "flash write_image erase {<tmp>/write-0.bin} 0x08020000 bin",
+        "verify_image {<tmp>/write-0.bin} 0x08020000 bin",
+        "flash write_image erase {<tmp>/write-1.bin} 0x08100000 bin",
+        "verify_image {<tmp>/write-1.bin} 0x08100000 bin",
+        "dump_image {<tmp>/readback-0.bin} 0x08020000 0xe0000",
+        "dump_image {<tmp>/readback-1.bin} 0x08100000 0x20000",
+        "reset run", "shutdown"]
+    assert rig.calls() == []
+    p = rig.run("restore-store", "--write")
+    assert p.returncode == 0, p.stdout
+    assert "restore-store: stock stores (sectors 10-13) restored and verified" in p.stdout
+    assert "(sectors 10,11,12,13): read back ok" in p.stdout
+    p = rig.run("flash-boot-test", str(elf), "--write")
+    assert p.returncode == 0, p.stdout
+    assert "flash-boot-test: image written and verified" in p.stdout
+

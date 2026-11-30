@@ -3,6 +3,8 @@
 
   check-pmr171-pins.py ELF [--allow HEADER]          the boot test image
   check-pmr171-pins.py --full ELF [--allow HEADER]   the full firmware
+  check-pmr171-pins.py --full --rx ELF               the receive-only image: no TX-side pin
+                                                     set up or written anywhere, not even the TX switch
 
 Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
   - any pin outside the allow-list is set up (HAL_GPIO_Init, a MODER write or a
@@ -81,7 +83,8 @@ def allow_list(path, prefix="PMR171_BOOT_"):
     return {"P%s%s" % (ports[k], pins[k]): k for k in ports}
 
 
-def check(elf, allow, full=False):
+def check(elf, allow, full=False, rx=False):
+    tx_funcs = set() if rx else TX_FUNCS  # --rx: no TX switch may drive a TX-side pin either
     img = pinmap.load_image(elf)
     r = img.run()
     bad = []
@@ -105,7 +108,7 @@ def check(elf, allow, full=False):
             continue
         if full and name in TX_SIDE:
             sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
-            out = sorted({fn(s) for s in sites} - TX_FUNCS)
+            out = sorted({fn(s) for s in sites} - tx_funcs)
             if out:
                 bad.append("%s (TX-side) set up or written outside the TX switch: %s" % (name, ", ".join(out[:4])))
             elif sites and not allow.get(name, "").startswith("TX_"):
@@ -208,10 +211,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("elf")
     ap.add_argument("--full", action="store_true", help="the full firmware (pmr171_full_pins.h)")
+    ap.add_argument("--rx", action="store_true", help="with --full: the receive-only image; no TX-side pin anywhere")
     ap.add_argument("--allow")
     a = ap.parse_args()
     allow = allow_list(a.allow or (FULL_HEADER if a.full else HEADER), "PMR171_FULL_" if a.full else "PMR171_BOOT_")
-    r, bad = check(a.elf, allow, a.full)
+    if a.rx and not a.full:
+        ap.error("--rx needs --full")
+    if a.rx:  # no TX_ entries: the TX switch's exception is not wanted, and not looked for
+        allow = {k: v for k, v in allow.items() if not v.startswith("TX_")}
+    r, bad = check(a.elf, allow, a.full, a.rx)
     seen = sorted(n for n, p in r["pins"].items() if any(p[k] for k in ("cfg", "set", "reset", "read")))
     for b in bad[:20]:
         print("pins FAIL: " + b)

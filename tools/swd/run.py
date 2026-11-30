@@ -68,7 +68,11 @@ TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 HB_ADDR, HB_WORDS = 0x20000000, 10
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
-          5: "panel started", 6: "looping"}
+          5: "panel started", 6: "looping",
+          # the full image (drivers/pmr171/pmr171_fault.h): the step under way
+          0x10: "clocks and HAL start-up", 0x11: "bus and expanders", 0x12: "panel",
+          0x13: "PLL and receive", 0x14: "audio", 0x15: "main loop running"}
+HB_LOOPING = (6, 0x15)  # the boot test's last stage, the full image's
 
 GPIO_BASE, PORTS = 0x58020000, "ABCDEFGHIJK"
 RCC_AHB4ENR = 0x580244E0
@@ -219,7 +223,8 @@ READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
-WRITE_ROWS = ("restore-app", "flash-boot-test")
+WRITE_ROWS = ("restore-app", "restore-store", "flash-boot-test")
+STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
@@ -749,6 +754,8 @@ def prepare(args, tmp, dry_run):
                                                        STORE_HI - STORE_LO), "shutdown"], ctx
     if row == "restore-app":
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
+    elif row == "restore-store":  # the config and channel stores our image writes
+        lo, img = STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]
     else:
         lo, img, segs = elf_image(args.elf)
         ctx["segs"] = segs
@@ -929,7 +936,7 @@ def sr_text(sr):
 
 def stage_text(st):
     if st in STAGES:
-        return "stage %d %s" % (st, STAGES[st])
+        return ("stage %d %s" if st < 0x10 else "stage 0x%02x %s") % (st, STAGES[st])
     if st & 0xFFFF0000 in (0xEE040000, 0xEE050000):
         n, sr = st >> 16 & 0xFF, st & 0xFFFF
         return ("failed at stage %d (%s): SPI2 SR 0x%04x (%s)"
@@ -959,7 +966,7 @@ def decode_heartbeat(reads, rec):
                  % tuple(b[5:10]))
     else:
         s.append("fault record: none (0x%08x)" % b[4])
-    ok = b[1] == 6 and moving and not fault
+    ok = b[1] in HB_LOOPING and moving and not fault
     s.append("verdict: %s" % ("running" if ok else "not running as expected"))
     return (0 if ok else 3), s
 
@@ -1751,9 +1758,11 @@ def decode_write(row, ctx, rc, out, rec):
                                                     ",".join(map(str, sectors(addr, len(data)))),
                                                     "read back ok" if ok else "READBACK DIFFERS"))
         if not ok:
-            return 3, s + ["%s: readback differs; run restore-app --write" % row]
+            return 3, s + ["%s: readback differs; run %s --write"
+                           % (row, "restore-store" if row == "restore-store" else "restore-app")]
     rec.add(*s)
-    what = "stock app restored" if row == "restore-app" else "boot-test image written"
+    what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored"
+            }.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)]
 
 
