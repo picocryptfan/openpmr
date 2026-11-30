@@ -1,6 +1,6 @@
 # audio-ear: our volume, gains and NR set from the owner's listening session
 
-Agent: pmr171-dev, Opus high (audio code that runs on the radio). Call budget 40, hard: about 9 for reading, 18 for code and tests, 5 for builds, the last 8 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 17:48 UTC by the coordinator. Building lane, both repositories.
+Agent: pmr171-dev, Opus high (audio code that runs on the radio). Call budget 40, hard: about 9 for reading, 18 for code and tests, 5 for builds, the last 8 for docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 17:47 UTC by the coordinator. Building lane, both repositories.
 
 ## Why
 
