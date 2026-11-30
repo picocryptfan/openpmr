@@ -14,7 +14,9 @@ import struct
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 0
+MAJOR, MINOR = 1, 2
+# PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
+PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
 PAYLOAD_MAX = 1024
 FRAME_MAX = PAYLOAD_MAX + HEADER + 2
@@ -307,6 +309,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         out += bytes((fields["scale"],))
     if mtype == T.FT8_STATE:
         out += struct.pack("<I", fields.get("slice_cycles", 0))
+    if mtype == T.PONG and "too_big" in fields:
+        out += struct.pack("<4I", *(fields.get(n, 0) for n in PONG_COUNTS))
     if len(out) > PAYLOAD_MAX:
         raise OprotoError(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
     return out
@@ -380,6 +384,10 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         if len(p) < size + 4:
             raise OprotoError(Err.BAD_LENGTH, f"FT8_STATE: {len(p)} bytes")
         out["slice_cycles"] = struct.unpack_from("<I", p, size)[0]
+    if mtype == T.PONG and len(p) > size:               # 1.2: the drop counts, all four or none
+        if len(p) < size + 16:
+            raise OprotoError(Err.BAD_LENGTH, f"PONG: {len(p)} bytes, {size} or {size + 16}")
+        out.update(zip(PONG_COUNTS, struct.unpack_from("<4I", p, size)))
     return out
 
 

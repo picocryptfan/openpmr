@@ -81,6 +81,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         break;
     case OP_PING: case OP_PONG:
         w32(&w, m->u.ping.token);
+        if (m->type == OP_PONG && m->u.ping.counts) {      /* 1.2: the link's drop counts */
+            w32(&w, m->u.ping.too_big); w32(&w, m->u.ping.bad_crc); w32(&w, m->u.ping.bad_len); w32(&w, m->u.ping.idle_drops);
+        }
         break;
     case OP_ERROR:
         w8(&w, m->u.error.code); w8(&w, m->u.error.about_type); w8(&w, m->u.error.about_seq); w8(&w, m->u.error.detail);
@@ -289,6 +292,11 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     case OP_PING: case OP_PONG:
         m->u.ping.token = r32(&r);
+        m->u.ping.counts = 0;
+        if (type == OP_PONG && !r.bad && r.i < r.n) {      /* 1.2: the link's drop counts, all four or none */
+            m->u.ping.counts = 1;
+            m->u.ping.too_big = r32(&r); m->u.ping.bad_crc = r32(&r); m->u.ping.bad_len = r32(&r); m->u.ping.idle_drops = r32(&r);
+        }
         break;
     case OP_ERROR:
         m->u.error.code = r8(&r); m->u.error.about_type = r8(&r); m->u.error.about_seq = r8(&r); m->u.error.detail = r8(&r);
@@ -887,6 +895,10 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
     case OP_PING: {
         struct oproto_msg q = { .type = OP_PONG };
         q.u.ping.token = m.u.ping.token;
+        if (l->client_minor >= 2) {     /* a 1.2 client reads the link's drop counts here */
+            q.u.ping.counts = 1; q.u.ping.too_big = l->too_big; q.u.ping.bad_crc = l->dec.bad_crc;
+            q.u.ping.bad_len = l->dec.bad_len; q.u.ping.idle_drops = l->dec.idle_drops;
+        }
         oproto_link_send(l, &q, seq);
         return;
     }

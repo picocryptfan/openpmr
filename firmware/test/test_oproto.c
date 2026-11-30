@@ -267,12 +267,40 @@ static void t_link(void)
     sent_frames();
     CHECK(S.n == 2 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == 0x7F && S.pay[0][2] == 42 && S.seq[0] == 42, "unknown type");
     CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
+    /* every radio-to-link type sent to the radio gets 8, not 1, FT8_TX among them */
+    static const uint8_t radio_side[] = { OP_HELLO_ACK, OP_STATE, OP_SPECTRUM, OP_SETTING, OP_FT8_LIST, OP_FT8_STATE,
+                                          OP_DECODE, OP_FT8_TX, OP_PACKET, OP_GPS };
+    for (size_t k = 0; k < sizeof radio_side; k++) {
+        n = 0;
+        f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 0; f[n++] = 0; f[n++] = radio_side[k]; f[n++] = 50;
+        c = oproto_crc16(f + 2, 4); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+        oproto_link_rx(&l, f, n, 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_WRONG_SIDE && S.pay[0][1] == radio_side[k],
+              "type 0x%02x to the radio", radio_side[k]);
+    }
 
     /* PING is answered by the codec */
     memset(&m, 0, sizeof m); m.type = OP_PING; m.u.ping.token = 77;
     client(&l, &m, 9, 0);
     sent_frames();
     CHECK(S.n == 1 && S.type[0] == OP_PONG && S.pay[0][0] == 77 && S.seq[0] == 9, "PONG");
+    CHECK(S.len[0] == 4 || l.client_minor >= 2, "PONG to an older client: the token only");
+    {   /* 1.2: a 1.2 client's PONG carries the link's drop counts */
+        const uint8_t was = l.client_minor;
+        l.client_minor = 2; l.too_big = 5; l.dec.bad_crc += 3;
+        const uint32_t crc = l.dec.bad_crc, len = l.dec.bad_len, idle = l.dec.idle_drops;
+        memset(&m, 0, sizeof m); m.type = OP_PING; m.u.ping.token = 78;
+        client(&l, &m, 10, 0);
+        sent_frames();
+        struct oproto_msg back;
+        CHECK(S.n == 1 && S.type[0] == OP_PONG && S.len[0] == 20, "PONG with counts: %u bytes", (unsigned)S.len[0]);
+        CHECK(oproto_msg_decode(OP_PONG, S.pay[0], S.len[0], &back) == OPE_OK && back.u.ping.counts && back.u.ping.token == 78
+              && back.u.ping.too_big == 5 && back.u.ping.bad_crc == crc && back.u.ping.bad_len == len && back.u.ping.idle_drops == idle,
+              "PONG counts read back");
+        CHECK(oproto_msg_decode(OP_PONG, S.pay[0], 12, &back) == OPE_BAD_LENGTH, "PONG with half its counts");
+        l.client_minor = was; l.too_big = 0; l.dec.bad_crc -= 3;
+    }
 
     /* listen-only: PTT on and STATE_SET are refused, STATE_GET passes */
     int msgs = A.msgs;
