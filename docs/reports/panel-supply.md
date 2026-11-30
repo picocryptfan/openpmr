@@ -29,15 +29,17 @@ No supply or enable bit, no other expander write, no wait other than the reset's
 | PG3 NOR flash | out, 1 | out, 1 | yes |
 | PG7 | out, 0 | out, 1 | differs |
 | PC13 power hold | out, 1 | out, 1 | yes |
-| PI0, PI11 | out, 1 (use not traced) | not found in ours | differs |
-The `gpio` record has no OSPEEDR or PUPDR, so it can't show speed or pull.
+| PI0, PI10, PG11 (out 1); PG6, PG12, PD3, PB1 (out 0); PI11 (out 1) | stock outputs | analog in ours' record | differs |
+Ours' record (`20261130T193844Z-gpio-ours-rx.txt`, coordinator's read) matches the display pins' modes; PB12 (red LED) and PG7 are high in ours, low in the stock. Neither record has OSPEEDR or PUPDR.
+Who sets the extra outputs (pin-map addresses, the routine by its prologue): PI0, PI10, PG11, PG6 and PG7 are set up in one routine, `0x0808f140`, next to the routine that sets up PC10-PC12 as scan lines (`0x0808f11c`); pin-map lists no writer for any of them, so their levels are the set-up's, and their OVI40 names are key inputs (BUTTON_G1, G4, E4): most likely the key matrix (guess). PI11 is set up in `0x0807ed30`, which turns it between output and input (a two-way line). PB1 is the TX/RX switch, PG12 SPI6 or an output, PD3 the unused display reset. When `0x0808f140` runs against the panel init: not traced (budget).
 
-## 4. Ranked: what could leave the screen black
-1. Panel held in reset by expander 0 bit 5 (medium). The boot test lit the panel without touching the expander; the full image writes exp 0 to 0 at its start (bit 5 low, the panel in reset) and relies on `Pmr171Expander_PanelReset` to raise it; those writes are dropped if exp 0 did not start. Settled by diag words 8-10 (started mask, the three reset writes' status). Change: start exp 0 with bit 5 high, and retry the start or report it if it fails.
-2. SPI2 pins at low speed with a 12 MHz SCK (low to medium). Ours sets PI1-PI3 to the lowest output speed; at 12 MHz the edges may be too slow for the panel to read bytes, and the bytes go out with no error. The boot test drove its own pins (its speed not read). Not settled by `diag` or `gpio` (no OSPEEDR): the fix is cheap, very high speed on PI1-PI3, or a third `diag` word with GPIOI OSPEEDR.
-3. Kernel clock and rate (low). Ours: PLL3 at 96 MHz, /8, 12 MHz (main.c:322); the boot test: CLKP. The `spi2` diag word shows ours' source and prescaler.
-4. PG7 driven high where the stock holds it low, and PI0, PI11 left unset where the stock holds them high (low): only matters if one is not what pin-map guesses (PG7 a touch select). The `gpio --label ours-rx` read shows each against the table above.
-5. SPI2 traffic before the panel's select is an output (low): `Pmr171Bk_Init` runs before `UiLcdHy28_GpioInit`, with PD7 floating; the reset pulse after it clears the panel.
+## 4. Ranked: what could leave the screen black (after the 19:38 run)
+The run rules out the expander reset (started, reset writes ok), SPI2 failures, the mode and the select path: commands flow at about 100 a second, last 0x2C. At 50 s the diag also shows the backlight at level 0, blanked, PD2 low: check the screen was read while lit, or the run saw a blanked UI, not a dead panel.
+1. SPI2 pins at the lowest output speed with a 12 MHz SCK (medium). `spi.c` sets PI1-PI3 to the lowest speed; the bytes then leave with no error while the panel may misread every one, and a misread init leaves sleep on and the display off: black. The boot test drove its own pins (speed not read). Not settled by `diag` or `gpio` (no OSPEEDR): change PI1-PI3 to very high speed, or read GPIOI OSPEEDR (0x58022008) once.
+2. Kernel clock and rate (low): pll3_p /8 = 12 MHz confirmed; the boot test ran from CLKP. Within the panel's write spec; only 1 makes it matter. A test: /16 for the init.
+3. The extra stock outputs, PI0, PI10, PI11, PG11 (low): set up away from the display path, with key-matrix names; the boot test lit the panel without them (its own pins only, medium). A cheap check: set them as the stock holds them and see if the screen changes.
+4. PG7 high in ours, low in the stock (low): matters only if PG7 is not the touch select pin-map guesses.
+5. SPI2 traffic before the panel's select is an output (low): `Pmr171Bk_Init` runs before `UiLcdHy28_GpioInit`; the reset pulse after it clears the panel.
 
 ## Next
-Read the run's diag words 8-13 and `gpio --label ours-rx` against § 3. If the expander and SPI2 words are clean, try very high speed on PI1-PI3.
+Read GPIOI OSPEEDR on ours, or build with PI1-PI3 at very high speed; then the stock's levels on PI0, PI10, PI11, PG11 as a test.
