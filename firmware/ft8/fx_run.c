@@ -145,6 +145,16 @@ enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
     }
 }
 
+bool fx_run_keyed(const struct fx_run *r)
+{
+    return r->run == FXR_KEYING || r->run == FXR_SENDING;
+}
+
+bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in)
+{
+    return !fx_run_keyed(r) && !r->unkey && (!in->tx_on || in->other || in->pending);
+}
+
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms)
 {
     if (r->run == FXR_IDLE) return 0;

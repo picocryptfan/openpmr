@@ -61,6 +61,13 @@ void fx_run_stop(struct fx_run *r, uint8_t why);
 void fx_run_rx(struct fx_run *r, int64_t slot, const struct fx_decode *list, int n);
 /* each pass: what to do now. FXR_AUDIO: start the samples with *lead_ms of silence first */
 enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t *lead_ms);
+/* a send is keyed, from its key-up request until its unkey: the PTT handler holds TX on.
+ * False at once on a stop, and after the tick that sees the watchdog, the link's loss,
+ * another key, TX ended by anything but this (a trip, the TX timer), a refusal or the late limit */
+bool fx_run_keyed(const struct fx_run *r);
+/* after this pass's tick: the send's TX audio (silence or its samples) gives way to the source's
+ * own only once TX is off, or another key or request holds TX; never while an unkey waits */
+bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in);
 /* the watchdog's seconds left, 0 when idle */
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms);
 #endif
