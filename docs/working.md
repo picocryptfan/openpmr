@@ -17,6 +17,7 @@ Each job gets its own worktree and a branch named after it, and a fork worktree 
 - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
 - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
 - In each, `git config user.name trashphyer` and `git config user.email trashphyer@pm.me`.
+- In the main worktree, `git -C ~/Work/pmr171-wt/<job> submodule update --init -q`: the FT8 and JS8 libraries under `firmware/third_party/` are submodules, and the builds and tests need them (30 Nov 2026: a job's build failed without them).
 - Copy `build/uhsdr/fw-i40h7.elf` and `fw-i40h7-pmr171.elf` into the worktree's `build/uhsdr/`: the checks compare against them.
 
 Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their branches are merged, never with `git worktree remove` by hand. Run it on both repositories with `STATUS.md` as a keep file, so a job that is running or paused keeps its worktrees even when its fork worktree has no commits yet.
