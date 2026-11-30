@@ -47,6 +47,14 @@ const txp_range_t txp_hw_bound[] = {
 };
 const size_t txp_hw_bound_count = N(txp_hw_bound);
 
+/* DMR module TX (tx-bound report): 2 m and 70 cm only, the rows whose filters
+ * (131-200 and 400-480) cover them. */
+const txp_range_t txp_dmr_bound[] = {
+    { M(144),        M(148),        "144-148 MHz" },
+    { M(420),        M(450),        "420-450 MHz" },
+};
+const size_t txp_dmr_bound_count = N(txp_dmr_bound);
+
 /* Occupied width around the TX frequency (defaults chosen for this module). */
 const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     [TXP_MODE_CW]   = {  200,  200 },

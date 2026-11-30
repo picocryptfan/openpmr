@@ -234,10 +234,40 @@ static void t_tables(void)
     CHECK(strcmp(txp_reason(TXP_RESULT_COUNT), "Refused") == 0);
 }
 
+static void t_dmr(void)
+{
+    txp_settings_t s;
+    txp_settings_default(&s);
+    for (size_t i = 0; i < txp_dmr_bound_count; i++)          /* each row inside the bound */
+        CHECK(txp_span_in(txp_hw_bound, txp_hw_bound_count,
+                          txp_dmr_bound[i].lo_hz, txp_dmr_bound[i].hi_hz));
+    CHECK(txp_check_dmr(&s, 145000000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 435000000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 144008000u) == TXP_OK);             /* edges, FM span */
+    CHECK(txp_check_dmr(&s, 144007999u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 147992000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 147992001u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 420008000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 420007999u) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check_dmr(&s, 449992000u) == TXP_OK);
+    CHECK(txp_check_dmr(&s, 449992001u) == TXP_REFUSED_HW_BOUND);
+    /* Inside the bound but not a DMR row, and where the module's chip could go. */
+    const uint32_t out[] = { 0u, 7000u, 14200000u, 50000000u, 350000000u, 223000000u,
+                             460000000u, 900000000u, 1296000000u, UINT32_MAX };
+    for (size_t i = 0; i < sizeof out / sizeof out[0]; i++)
+        CHECK(txp_check_dmr(&s, out[i]) == TXP_REFUSED_HW_BOUND);
+    CHECK(txp_check(&s, 350000000u, TXP_MODE_FM) == TXP_OK);   /* the bound alone allows it */
+    s.tx_lock = true;                                           /* settings still apply */
+    CHECK(txp_check_dmr(&s, 145000000u) != TXP_OK);
+    CHECK(txp_check_dmr(NULL, 145000000u) == TXP_OK);      /* NULL = defaults */
+    s = locked_to(TXP_REGION_CANADA);
+    CHECK(txp_check_dmr(&s, 146520000u) == TXP_OK);
+}
+
 int main(void)
 {
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
-    t_region_lock(); t_bad_mode(); t_tables();
+    t_region_lock(); t_bad_mode(); t_tables(); t_dmr();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;
