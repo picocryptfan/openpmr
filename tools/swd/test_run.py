@@ -1075,8 +1075,8 @@ KMAP, PB_IDR, PD, BT_AUDIO, BT_BUF = "0x2405d988", "0x58020410", "0x58020c10", "
 MAC = re.compile(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 
 
-def watch(rig, wset, words, *extra, fail_ms=-1):
-    rig.mem["watch"] = {"words": words, "fail_ms": fail_ms}
+def watch(rig, wset, words, *extra, fail_ms=-1, toggle=None):
+    rig.mem["watch"] = {"words": words, "fail_ms": fail_ms, "toggle": toggle or {}}
     p = rig.run("watch", "--set", wset, *extra)
     recs = rig.records()
     text = (rig.runs / recs[-1]).read_text() if recs else ""
@@ -1154,11 +1154,56 @@ def test_watch_cap_and_no_event(rig):
     assert "passes in 3.0 s" in p.stdout and "< 3000}" in rig.calls()[-1][1]
     for extra, line in ((["--cap", "601"], "--cap must be 1-600"),
                         (["--cap", "3", "--settle", "3"], "--settle must be"),
-                        (["--events", "0"], "--events must be 1-99")):
+                        (["--events", "0"], "--events must be 1-99"),
+                        (["--min-ms", "0"], "--min-ms must be 1-5000"),
+                        (["--stuck-s", "601"], "--stuck-s must be 1-600")):
         p, _ = watch(rig, "keys", {}, *extra)
         assert p.returncode == 2 and line in p.stdout, p.stdout
     p = rig.run("keys", "--label", "none", "--set", "keys")
     assert p.returncode == 2 and "only watch takes" in p.stdout, p.stdout
+
+
+NW = 9      # the keys set's words: one read each a pass, 1 ms each in the stand-in
+
+
+@need_jimsh
+def test_watch_keys_one_pass_blip_not_counted(rig):
+    assert len(load_run().WATCH_WORDS["keys"]) == NW
+    words = {KMAP: [[0, 0], [7000, 8], [7000 + NW, 0], [9000, 16], [9500, 0]]}
+    p, text = watch(rig, "keys", words, "--cap", "20", "--events", "1")
+    assert p.returncode == 0 and "stopped after 1 events" in p.stdout, p.stdout
+    assert "1 +4.0 0.5s map.4 bw" in p.stdout and "map.3 band" not in p.stdout.split(
+        "events (n")[1].split("blips")[0], p.stdout
+    assert "blips under 100 ms, not counted (1): +2.0" in p.stdout, p.stdout
+    assert "blip: " in text and "event 1:" in text and "event 2:" not in text
+
+
+@need_jimsh
+def test_watch_stuck_bit_moves_to_the_baseline(rig):
+    d2 = 1 << 21
+    words = {KMAP: [[0, 0], [6000, d2], [13000, d2 | 8], [13500, d2], [15000, d2 | 16],
+                    [15500, d2]]}
+    p, text = watch(rig, "keys", words, "--cap", "20")
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = p.stdout
+    assert "changed for more than 5 s, moved to the baseline: map.21 digit 2 +6." in out, out
+    assert "1 +8.0 0.5s map.3 band" in out and "2 +10.0 0.5s map.4 bw" in out, out
+    assert "3 +" not in out and "digit 2" not in out.split("events (n")[1].split("changed")[0]
+    assert "moved to the baseline at" in text and "event 2:" in text
+
+
+@need_jimsh
+def test_watch_noisy_bits_keep_the_record_whole(rig):
+    words = {KMAP: [[0, 0], [50000, 8], [50500, 0]]}
+    p, text = watch(rig, "keys", words, "--cap", "60", toggle={PB_IDR: [NW, 1]})
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "noisy in the baseline, left out: PB0" in p.stdout, p.stdout
+    assert "1 +45.0 0.5s map.4" not in p.stdout and "1 +45.0 0.5s map.3 band" in p.stdout
+    n = int(re.search(r"(\d+) passes left out of the record", p.stdout).group(1))
+    passes = [ln.split() for ln in text.splitlines() if ln.startswith("wr-pass ")]
+    assert n > 4000 and 60 <= len(passes) < 200, (n, len(passes))
+    assert [x[3] for x in passes].count("0x8") >= 1 and "not kept" not in text
+    assert any(int(x[1]) - int(passes[0][1]) > 59000 for x in passes)
 
 
 @need_jimsh

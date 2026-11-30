@@ -23,7 +23,8 @@ STANDIN_MEM "watch": {"words": {"0x...": [[ms, value], ...]}, "fail_ms": int, "m
                  watch's loop, in jimsh as well: each read_memory moves the clock on by
                  "ms" (default 1) and returns the value its address holds at that time from
                  the start (a list of bytes for the buffer, 0 before the first entry);
-                 every read fails from fail_ms on
+                 every read fails from fail_ms on; "toggle": {"0x...": [period_ms, mask]}
+                 flips mask in that word's value every period_ms
 STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...": int}},
                  words set by reset run (at_entry: with a breakpoint set, which pc then
                  holds), by a step, and by a system reset through AIRCR (aircr_kr: after
@@ -63,13 +64,15 @@ proc dump_image {f a n} {global _di _t; _dead; incr _t 5; puts "@dump $f $_di"; 
 
 
 WATCH_STUBS = """set _t 1796000000000; set _t0 $_t; set _faild %d; set _ms %d
-array set _w {%s}
+array set _w {%s}; array set _p {%s}
 proc clock {args} {global _t; return $_t}
 proc echo {s} {puts $s}
-proc read_memory {a w n} {global _w _t _t0 _faild _ms; incr _t $_ms
+proc read_memory {a w n} {global _w _p _t _t0 _faild _ms; incr _t $_ms
   if {$_faild >= 0 && $_t - $_t0 >= $_faild} {error "unable to read memory at $a"}
   set k [format 0x%%08x $a]; set v 0
   if {[info exists _w($k)]} {foreach {tt vv} $_w($k) {if {$_t - $_t0 >= $tt} {set v $vv}}}
+  if {[info exists _p($k)]} {set per [lindex $_p($k) 0]
+    if {(($_t - $_t0) / $per) %% 2} {set v [expr {$v ^ [lindex $_p($k) 1]}]}}
   if {$n == 1} {return [format 0x%%x $v]}
   if {[llength $v] < $n} {set v [lrepeat $n 0]}
   set out {}; foreach b $v {lappend out [format 0x%%02x $b]}; return $out}
@@ -84,7 +87,9 @@ def watch(c, mem):
         sched.append("0x%08x {%s}" % (int(a, 16), " ".join(
             "%d {%s}" % (t, " ".join(str(x) for x in v) if isinstance(v, list) else v)
             for t, v in steps)))
-    stubs = WATCH_STUBS % (p.get("fail_ms", -1), p.get("ms", 1), " ".join(sched))
+    tog = " ".join("0x%08x {%d %d}" % (int(a, 16), per, m)
+                   for a, (per, m) in p.get("toggle", {}).items())
+    stubs = WATCH_STUBS % (p.get("fail_ms", -1), p.get("ms", 1), " ".join(sched), tog)
     with tempfile.NamedTemporaryFile("w", suffix=".tcl", delete=False) as f:
         f.write(stubs + c + "\n")
     try:

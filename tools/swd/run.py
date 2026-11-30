@@ -155,7 +155,12 @@ SET = {
 # that differs from the last is echoed with openocd's clock, with a tick every 250 ms. The
 # first --settle s are the baseline: bits that change then are noisy and left out. The loop
 # is checked against its set's text with only the folder, the cap and the settle free.
-WATCH_CAP, WATCH_SETTLE, WATCH_TICK_MS, WATCH_KEEP = 120, 5, 250, 4000
+# keys: an event is a key map change; GPIO and EXTI bits only annotate it. keys and encoder:
+# activity shorter than --min-ms is a blip, never an event. A bit changed for longer than
+# --stuck-s moves to the baseline. The record keeps passes that differ in bits that aren't
+# noisy, plus one a second.
+WATCH_CAP, WATCH_SETTLE, WATCH_TICK_MS = 120, 5, 250
+WATCH_MIN_MS, WATCH_STUCK_S, WATCH_LOG_MS = 100, 5, 1000
 WATCH_GAP_MS = {"keys": 300, "encoder": 700, "bt": 300}   # closer activity is one event
 BT_BUF, BT_BUF_LEN = 0x30007420, 64                        # USART1's receive buffer
 WATCH_WORDS = {                                            # (name, address, bits, mask)
@@ -168,7 +173,8 @@ WATCH_WORDS = {                                            # (name, address, bit
            ("exp28", 0x24000B28, 32, 0xFFFFFFFF)],
 }
 WATCH_ACT = {
-    "keys": "hold each key about 2 s, 2 s between, in the order sent",
+    "keys": "tap each key once (about half a second, never a hold), 2 s between, in the "
+            "order sent",
     "encoder": "each knob a few steps one way, a 2 s pause, the same steps back; 2 s "
                "between knobs, in the order sent",
     "bt": "the phone steps, in the order sent",
@@ -621,9 +627,10 @@ def prepare(args, tmp, dry_run):
         raise Refused("only save-poll takes --cap and --power-off")
     if row == "watch" and power_off:
         raise Refused("only save-poll takes --power-off")
-    wset, settle, events = (getattr(args, k, None) for k in ("wset", "settle", "events"))
-    if row != "watch" and (wset or settle is not None or events is not None):
-        raise Refused("only watch takes --set, --settle and --events")
+    wset, settle, events, min_ms, stuck_s = (getattr(args, k, None) for k in
+                                             ("wset", "settle", "events", "min_ms", "stuck_s"))
+    if row != "watch" and (wset or any(x is not None for x in (settle, events, min_ms, stuck_s))):
+        raise Refused("only watch takes --set, --settle, --events, --min-ms and --stuck-s")
     if args.label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.label):
         raise Refused("label must be lower-case letters, digits and dashes")
 
@@ -669,7 +676,14 @@ def prepare(args, tmp, dry_run):
             raise Refused("--settle must be at least 1 s and less than --cap")
         if events is not None and not 1 <= events <= 99:
             raise Refused("--events must be 1-99")
-        ctx.update(set=wset, cap=cap, settle=settle, events=events, tmp=tmp)
+        min_ms = WATCH_MIN_MS if min_ms is None else min_ms
+        stuck_s = WATCH_STUCK_S if stuck_s is None else stuck_s
+        if not 1 <= min_ms <= 5000:
+            raise Refused("--min-ms must be 1-5000")
+        if not 1 <= stuck_s <= 600:
+            raise Refused("--stuck-s must be 1-600")
+        ctx.update(set=wset, cap=cap, settle=settle, events=events, tmp=tmp, min_ms=min_ms,
+                   stuck_s=stuck_s)
         loop = (watch_tmpl(wset).replace("@D@", tcl_path(tmp)).replace("@CAP@", str(cap * 1000))
                 .replace("@SETTLE@", str(settle * 1000)))
         return ["init", loop, "shutdown"], ctx
@@ -1138,8 +1152,12 @@ def bt_tokens(buf):
 class Watch:
     """The watch loop's lines, read as they come: the baseline, then events."""
 
-    def __init__(self, s, gap, raw_path):
+    def __init__(self, s, gap, raw_path, min_ms=0, stuck_ms=0):
         self.s, self.gap, self.ws, self.raw_path = s, gap, WATCH_WORDS[s], raw_path
+        self.min_ms, self.stuck = min_ms, stuck_ms
+        self.trig = [s != "keys" or name == "map" for name, _, _, _ in self.ws]
+        self.blips, self.rebased, self.since, self.loose = [], [], {}, [0] * len(self.ws)
+        self.prev, self.logged, self.keep, self.left = None, None, True, 0
         self.base = self.ab = self.buf = self.raw = None
         self.noisy = [0] * len(self.ws)
         self.t0 = self.go = self.end = self.fail = self.last = None
@@ -1159,6 +1177,12 @@ class Watch:
         elif kind in ("tick", "end"):
             self.n = int(rest.split()[0]) if rest.split() else self.n
             self.end = t if kind == "end" else None
+            if self.go is not None and self.prev is not None and self.stuck:
+                n0 = len(self.rebased)     # passes come only on a change: ticks check too
+                self.rebase(t, self.prev)
+                if len(self.rebased) > n0:
+                    self.step(t, [(v ^ b) & ~z for v, b, z in
+                                  zip(self.prev, self.base, self.noisy)], None)
             self.close(t)
         elif kind == "pass":
             return self.take(t, rest)
@@ -1175,33 +1199,61 @@ class Watch:
         self.n, self.passes = n, self.passes + 1
         sc = [v & m for v, (_, _, _, m) in zip(vals, self.ws)]
         if self.base is None:
-            self.base = sc
+            self.base = list(sc)
+        buf = bytes(v & 0xFF for v in vals[nw:]) if self.s == "bt" else None
+        self.keep = (self.prev is None or t - self.logged >= WATCH_LOG_MS or buf != self.buf
+                     or any((a ^ b) & ~z for a, b, z in zip(sc, self.prev, self.noisy)))
+        if self.keep:
+            self.logged = t
+        else:
+            self.left += 1
+        self.prev = sc
         if self.go is None:
             self.noisy = [z | (v ^ b) for z, v, b in zip(self.noisy, sc, self.base)]
         else:
+            self.rebase(t, sc)
             self.step(t, [(v ^ b) & ~z for v, b, z in zip(sc, self.base, self.noisy)], vals[0])
         if self.s == "encoder":
             self.ab = (vals[0] >> 4 & 1, vals[0] >> 5 & 1)
         line = "wr-pass %d %s" % (t, " ".join(f[:1 + nw]))
         if self.s == "bt":
-            buf = bytes(v & 0xFF for v in vals[nw:])
             if buf != self.buf:
                 self.bt_pass(t, buf)
             line += " (buffer withheld)"
         return line
 
+    def rebase(self, t, sc):
+        """A bit changed for longer than --stuck-s moves to the baseline, and out of the
+        open event, so it holds nothing open."""
+        if not self.stuck:
+            return
+        for i, (v, b, z) in enumerate(zip(sc, self.base, self.noisy)):
+            d, live = (v ^ b) & ~z, self.since.setdefault(i, {})
+            for k in [k for k in live if not d >> k & 1]:
+                del live[k]
+            for k in (k for k in range(32) if d >> k & 1) if d else ():
+                if t - live.setdefault(k, t) > self.stuck:
+                    del live[k]
+                    self.base[i] ^= 1 << k
+                    self.rebased.append((t, i, k))
+                    if self.cur is not None:
+                        self.cur["bits"][i] &= ~(1 << k)
+
     def step(self, t, off, raw):
         c = self.cur
-        if any(off):
+        if any(o for o, g in zip(off, self.trig) if g):
             if c is None or (c["end"] is not None and t - c["end"] > self.gap):
                 self.close(t, True)
                 c = self.cur = {"start": t, "end": None, "bits": [0] * len(off), "count": 0,
                                 "skip": 0}
             c["end"] = None
-            c["bits"] = [x | y for x, y in zip(c["bits"], off)]
         elif c is not None and c["end"] is None:
             c["end"] = t
-        if self.s == "encoder" and c is not None and c["end"] in (None, t):
+        if c is not None and (c["end"] is None or t - c["end"] <= self.gap):
+            c["bits"] = [x | y for x, y in zip(c["bits"], off)]
+        else:
+            self.loose = [x | y for x, y in zip(self.loose, off)]
+        if self.s == "encoder" and raw is not None and c is not None and c["end"] in (None, t):
             (pa, pb), na, nb = self.ab, raw >> 4 & 1, raw >> 5 & 1
             if pa != na and pb != nb:
                 c["skip"] += 1
@@ -1211,15 +1263,25 @@ class Watch:
     def close(self, t, force=False):
         c = self.cur
         if c is not None and c["end"] is not None and (force or t - c["end"] > self.gap):
-            self.events.append(c)
+            if not any(x for x, g in zip(c["bits"], self.trig) if g):
+                pass                     # only bits moved to the baseline: listed with those
+            elif c["end"] - c["start"] < self.min_ms:
+                self.blips.append(c)
+            else:
+                self.events.append(c)
             self.cur = None
 
     def finish(self):
-        if self.cur is not None:
-            if self.cur["end"] is None:
-                self.cur["end"], self.cur["open"] = self.last, True
-            self.events.append(self.cur)
+        c = self.cur
+        if c is not None and c["end"] is None:
+            c["end"], c["open"] = self.last, True
+            self.events.append(c)
             self.cur = None
+        elif c is not None:
+            self.close(c["end"], True)
+
+    def bit(self, i, k):
+        return self.names([1 << k if j == i else 0 for j in range(len(self.ws))])
 
     def bt_pass(self, t, buf):
         changed = (sum(a != b for a, b in zip(buf, self.buf)) if self.buf is not None
@@ -1285,6 +1347,25 @@ def watch_summary(w, ctx, rec):
                                                if w.s == "encoder" else ""))
     if parts:
         s += pack("events (n +start length bits): ", parts)
+    if w.blips:
+        s += pack("blips under %d ms, not counted (%d): " % (w.min_ms, len(w.blips)),
+                  ["+%.1f %d ms %s" % (rel(e["start"]), e["end"] - e["start"],
+                                       w.names(e["bits"], 2)) for e in w.blips[:12]]
+                  + (["+%d more" % (len(w.blips) - 12)] if len(w.blips) > 12 else []))
+        for e in w.blips:
+            rec.add("blip: %s, %d ms: %s" % (ms_utc(e["start"]), e["end"] - e["start"],
+                                             w.names(e["bits"])))
+    if w.rebased:
+        s += pack("changed for more than %d s, moved to the baseline: " % (w.stuck // 1000),
+                  ["%s +%.1f" % (w.bit(i, k), rel(t)) for t, i, k in w.rebased[:12]]
+                  + (["+%d more" % (len(w.rebased) - 12)] if len(w.rebased) > 12 else []))
+        for t, i, k in w.rebased:
+            rec.add("moved to the baseline at %s: %s" % (ms_utc(t), w.bit(i, k)))
+    if any(w.loose):
+        s.append("changed outside events, not counted: %s" % w.names(w.loose, 8))
+    if w.left:
+        s.append("%d passes left out of the record (they differed only in noisy bits; one a "
+                 "second is kept)" % w.left)
     after = [x for x in w.tok if x[0] >= go]
     if w.s == "bt":
         s.append("buffer at the start: %s" % (", ".join(dict.fromkeys(w.start_tok))
@@ -1321,14 +1402,16 @@ def run_watch(cmds, ctx, rec):
     for c in cmds:
         argv += ["-c", c]
     os.makedirs(rec.dir, exist_ok=True)
-    w = Watch(ctx["set"], WATCH_GAP_MS[ctx["set"]], rec.path[:-4] + "-bt-raw.bin")
+    w = Watch(ctx["set"], WATCH_GAP_MS[ctx["set"]], rec.path[:-4] + "-bt-raw.bin",
+              ctx.get("min_ms", WATCH_MIN_MS) if ctx["set"] in ("keys", "encoder") else 0,
+              ctx.get("stuck_s", WATCH_STUCK_S) * 1000)
     timeout = ctx["cap"] + 60
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True)
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
-    kept, dropped, stop_at = [], 0, None
+    kept, stop_at = [], None
     try:
         for line in p.stdout:
             m = WATCH_LINE.match(line.strip())
@@ -1339,10 +1422,8 @@ def run_watch(cmds, ctx, rec):
             text = w.feed(kind, t, m.group(3) or "")
             if kind == "go":
                 print("act now (%s): %s" % (ms_utc(t), WATCH_ACT[ctx["set"]]), flush=True)
-            if kind in ("pass", "tick") and len(kept) >= WATCH_KEEP:
-                dropped += 1
-            else:
-                kept.append(text)
+            if kind != "pass" or w.keep:
+                kept.append(text)         # passes left out are counted in the summary
             if ctx["events"] and stop_at is None and len(w.events) >= ctx["events"]:
                 open(os.path.join(ctx["tmp"], "stop"), "w").close()
                 stop_at = time.monotonic()
@@ -1354,8 +1435,6 @@ def run_watch(cmds, ctx, rec):
         timer.cancel()
         if w.raw:
             w.raw.close()
-    if dropped:
-        kept.append("(%d more pass and tick lines not kept)" % dropped)
     rec.session("watch %s" % ctx["set"], argv, "timeout" if killed else rc, "\n".join(kept))
     if killed and not w.fail:
         w.fail = (w.last or 0, "openocd took longer than %d s and was stopped" % timeout)
@@ -1686,6 +1765,12 @@ def main(argv=None):
                     help="watch: the baseline, in seconds, with nothing touched (default %d)"
                          % WATCH_SETTLE)
     ap.add_argument("--events", type=int, help="watch: end the run after this many events")
+    ap.add_argument("--min-ms", type=int,
+                    help="watch: keys and encoder activity shorter than this is a blip, never "
+                         "an event (default %d)" % WATCH_MIN_MS)
+    ap.add_argument("--stuck-s", type=int,
+                    help="watch: a bit changed for longer than this moves to the baseline "
+                         "(default %d)" % WATCH_STUCK_S)
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
