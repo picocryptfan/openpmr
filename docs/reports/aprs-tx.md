@@ -20,7 +20,7 @@ Brief `docs/briefs/aprs-tx.md`; Opus high, budget 50 calls. Here `aprs-tx` from 
 
 ## Checks
 - Before the final run: `test_beacon` 39/0, `test_aprs_glue` 28/0, `test_aprs_glue_rx` 6/0, `test_oproto` 72 good 47 bad 0 failed; pytest 35 passed; node 57 pass 0 fail (here `d6f5772`).
-- Final run (here `d6f5772`, fork `410cb555`): FINAL_RUN
+- Final run (here `d6f5772`, fork `410cb555`): `make -C firmware check test` rc 0, 0 FAIL; hamlib rc 0. `firmware-pmr171` FAILED: `pmr171_aprs_glue.c` included `<stdbool.h>` ahead of `uhsdr_board.h` (`uhsdr_types.h` #error). Fixed in fork `3ef643bc` (the include dropped); the run was stopped, no fork build ran on the fix (budget).
 
 ## Device run (owner at the radio, own antenna)
 1. FM on the local APRS frequency, GPS fix, FT8 STATION set, APRS BEACON 1: a beacon heard by another receiver or an i-gate within 30 s, then each minute; deviation about 3 kHz.
@@ -29,5 +29,6 @@ Brief `docs/briefs/aprs-tx.md`; Opus high, budget 50 calls. Here `aprs-tx` from 
 4. A PACKET from the web app (flags 1): sent, PACKET record back.
 
 ## Next
+- First: on fork `3ef643bc`, `make -C firmware check test` (the glue tests), then the three builds one at a time; warnings 37, layout, EEPROM, pin and bool-order checks; `nm` of the rx image.
 - Web "Beacon now" button and a message box (PACKET flags 1 built in the app).
 - Beacon on the APRS decoder's DCD when it runs; HF 300 baud; messages with retries; a compressed position option.
