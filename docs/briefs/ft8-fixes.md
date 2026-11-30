@@ -17,7 +17,7 @@ Agent: pmr171-dev, Opus high (main-loop timing on a radio that transmits). Call 
 Worktree `~/Work/pmr171-wt/ft8-fixes`, branch `ft8-fixes` here from local `master` (the `ft8-rx` merge or later), the fork at its `uhsdr/` on branch `ft8-fixes` from local `pmr171` (the `ft8-rx` merge or later). The coordinator makes both and sets the commit identity. The `ft8-rx` merge's check may still be running when you start: work on, and say in the report if it failed.
 
 1. **No decode work during TX:** while TX is on or a key-up is pending, the glue runs no decode slice and feeds nothing (it already drops samples); a slot that TX cut is dropped, not decoded late. Say in the report where the SWR trip, the TOT and PTT release run, and whether a long main-loop pass could delay any of them. Host test for any pure part.
-2. **Split the candidate search** so no slice does more than a bounded share of work (your choice of bound; aim for each slice under 20 ms on the M7, from host times scaled by the factor you state). The whole and sliced decode lists still match (`test_sliced`). Count the longest slice in DWT cycles on the radio and show it in FT8_STATE (or a field next to it): a device run reads it.
+2. **Split the candidate search** so no slice does more than a bounded share of work (your choice of bound; aim for each slice under 20 ms on the M7, from host times scaled by the factor you state). The whole and sliced decode lists still match (`test_sliced`). Count the longest slice in DWT cycles on the radio and add it to FT8_STATE as a trailing u32 (0 until measured; `docs/protocol.md` row and the codec tests updated): a device run reads it. `ft8-web` decodes FT8_STATE with that field, so keep exactly this layout.
 3. **Warnings back to 37:** ft8_lib's sources build with their warnings off in the fork `Makefile` only (per-file flags), with no change inside the submodule.
 4. **No build files in the submodule tree:** the fork build puts ft8_lib's objects under its own build folder. After a build, `git -C <fork>/... status` of the submodule is clean.
 5. **`pmr171/` codec and test vectors** for 0x90-0x93, matching `firmware/oproto` byte for byte (the same vectors on both sides, as the other types have).
@@ -26,7 +26,7 @@ Worktree `~/Work/pmr171-wt/ft8-fixes`, branch `ft8-fixes` here from local `maste
 ## Leave alone
 
 - No device calls. No sending: `fx_tx_` stays out of every image, and nothing here reaches the TX check. No new config ids.
-- The web app (`web/`): a later job adds the FT8 view. `decoders-host` is running in new `firmware/` decoder modules: keep out of them.
+- The web app (`web/`): `ft8-web` runs meanwhile there. Keep out of `firmware/navtex`, `firmware/dsc`, `firmware/hell` and `firmware/fsk`.
 - The config store code, sectors 0, 14 and 15 and the serial EEPROM. Commit nothing from `vendor/` or `swd/`.
 
 ## Checks
@@ -44,4 +44,4 @@ Branch `ft8-fixes` is pushed in both repositories with the checks passing. Hand 
 
 ## After
 
-The coordinator merges, then `ft8-web` (the web app's FT8 view), then `ft8-tx` with an Opus xhigh review before any image that sends.
+The coordinator merges (with `ft8-web`), then `ft8-tx` with an Opus xhigh review before any image that sends.
