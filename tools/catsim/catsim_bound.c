@@ -13,6 +13,12 @@ const txp_range_t txp_hw_bound[] = {
 };
 const size_t txp_hw_bound_count = sizeof txp_hw_bound / sizeof txp_hw_bound[0];
 
+const txp_range_t txp_dmr_bound[] = {
+    { 144000000u, 148000000u, "2 m" },
+    { 420000000u, 450000000u, "70 cm" },
+};
+const size_t txp_dmr_bound_count = sizeof txp_dmr_bound / sizeof txp_dmr_bound[0];
+
 const txp_plan_t txp_plans[TXP_REGION_COUNT] = {
     [TXP_REGION_NONE]   = { "None",   NULL, 0 },
     [TXP_REGION_ITU1]   = { "ITU 1",  NULL, 0 },
