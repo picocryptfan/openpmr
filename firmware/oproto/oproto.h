@@ -50,6 +50,7 @@ enum oproto_type {
     OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
     OP_DECODE = 0x94,
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
+    OP_GPS = 0x99,
 };
 
 enum oproto_err {
@@ -62,7 +63,7 @@ enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
                          OPP_OTHER_SOURCE = 4, OPP_LINK_CLOSED = 5, OPP_OPERATOR = 6 };
 enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
-enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5 };
+enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6 };
 
 #define OPROTO_MODE_MAX         7u
 #define OPROTO_SET_RX           0x01u
@@ -185,6 +186,8 @@ struct oproto_msg {
         struct { uint8_t action, parity; uint16_t hz, len; const uint8_t *text; } ft8_send;   /* FT8_SEND */
         struct { uint8_t run, step, stop, parity; uint16_t hz, wd_s, len; const uint8_t *text; } ft8_tx;   /* FT8_TX */
         struct { uint8_t decoder, kind; uint16_t len; const uint8_t *rest; } decode;   /* DECODE */
+        struct { uint8_t fix, flags, sats; int32_t lat_e7, lon_e7, alt_dm; uint16_t speed_dkmh, course_dd, year;
+                 uint8_t month, day; uint32_t utc_ms; uint16_t len; const uint8_t *grid; } gps;   /* GPS */
     } u;
 };
 
@@ -208,6 +211,11 @@ int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size
 /* sending (1.3, cap bit 14): FT8_STATION sets and gives the station, FT8_SEND starts a CQ, an answer
  * or one message, or stops; FT8_TX is the sending state (firmware/ft8/fx_run.h's enums) */
 #define OPROTO_CAP_FT8_TX       (1u << 14)
+/* GPS (1.4, cap bit 16): GPS (0x99) once a second while stream 6 (OPS_GPS) is on, and one at once for any
+ * SUBSCRIBE to stream 6 (rate 0 asks for one and stops the stream); flags as firmware/gps GPS_F_* */
+#define OPROTO_CAP_GPS          (1u << 16)
+#define OPROTO_GPS_HEAD         27u
+#define OPROTO_GPS_GRID_MAX     8u
 #define OPROTO_FT8_STATION_MAX  17u     /* a callsign of up to 11, a space, a grid of 4 */
 enum oproto_ft8_send { OPROTO_FT8_STOP = 0, OPROTO_FT8_CQ = 1, OPROTO_FT8_ANSWER = 2, OPROTO_FT8_TEXT = 3 };
 struct oproto_ft8_line { int8_t snr; uint8_t kind; int16_t dt_cs; uint16_t hz; uint8_t len; const char *text; };

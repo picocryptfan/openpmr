@@ -36,6 +36,8 @@ CHAN_RANGES = 4
 CHAN_POWERS = 8
 CAP_CHANNELS = 1 << 9
 CAP_FT8 = 1 << 13
+GPS_GRID_MAX = 8
+CAP_GPS = 1 << 16                                 # GPS and stream 6 (1.4)
 CAP_FT8_TX = 1 << 14                              # FT8_STATION, FT8_SEND, FT8_TX (1.3)
 FT8_STATION_MAX = 17                              # a callsign of up to 11, a space, a grid of 4
 FT8_LINE_HEAD = 7
@@ -127,6 +129,7 @@ class T(enum.IntEnum):
     FT8_STATION = 0x95
     FT8_SEND = 0x96
     FT8_TX = 0x97
+    GPS = 0x99
 
 
 class Err(enum.IntEnum):
@@ -154,6 +157,7 @@ class Stream(enum.IntEnum):
     SPECTRUM = 3
     TEXT = 4
     AUDIO = 5
+    GPS = 6
 
 
 class OprotoError(ValueError):
@@ -213,6 +217,8 @@ _LAYOUT = {
     T.FT8_CLOCK: ("I", ("utc_ms",), None),
     T.FT8_STATION: ("", (), ("station", "rest", FT8_STATION_MAX, True)),
     T.FT8_SEND: ("BBH", ("action", "parity", "hz"), ("text", "rest", FT8_TEXT_MAX, True)),
+    T.GPS: ("BBBiiiHHHBBI", ("fix", "flags", "sats", "lat_e7", "lon_e7", "alt_dm", "speed_dkmh", "course_dd",
+                              "year", "month", "day", "utc_ms"), ("grid", "rest", GPS_GRID_MAX, True)),
     T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
 
@@ -360,7 +366,7 @@ def _check_values(mtype: T, f: dict) -> None:
     """Value checks the radio makes on what a client sends (as firmware/oproto does)."""
     bad = ((mtype == T.HELLO and f["max_payload"] < CLIENT_MIN)
            or (mtype == T.CONTROL and f["want"] > 1)
-           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.AUDIO)
+           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.GPS)
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 3)
