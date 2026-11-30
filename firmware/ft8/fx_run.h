@@ -42,6 +42,7 @@ struct fx_run_in {
     uint8_t  other;       /* a key, PTT, CAT TX, the link's PTT, VOX or tune: anyone but this */
     uint8_t  link_up;     /* the link that started it still holds control */
     uint8_t  decoding;    /* the last slot's decode isn't done yet */
+    uint8_t  other_tx;    /* another source holds TX (CAT, the link's PTT, VOX, tune): not a plain panel key */
 };
 
 void fx_run_init(struct fx_run *r);
@@ -66,7 +67,8 @@ enum fxr_act fx_run_tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
  * another key, TX ended by anything but this (a trip, the TX timer), a refusal or the late limit */
 bool fx_run_keyed(const struct fx_run *r);
 /* after this pass's tick: the send's TX audio (silence or its samples) gives way to the source's
- * own only once TX is off, or another key or request holds TX; never while an unkey waits */
+ * own only once TX is off, or another source (other_tx) or a PTT request holds TX; never while an
+ * unkey waits. A plain panel key stops a send (other) but takes nothing over: silence until TX is off */
 bool fx_run_audio_free(const struct fx_run *r, const struct fx_run_in *in);
 /* the watchdog's seconds left, 0 when idle */
 uint32_t fx_run_wd_left(const struct fx_run *r, uint32_t ms);

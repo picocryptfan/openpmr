@@ -287,6 +287,32 @@ static void t_link(void)
     CHECK(S.type[1] == OP_ERROR && S.pay[1][0] == OPE_LISTEN_ONLY && S.pay[1][2] == 21, "STATE_SET while listen-only");
     CHECK(A.msgs == msgs + 1 && A.last_type == OP_STATE_GET && A.last_seq == 22 && !l.ka.keyed, "only STATE_GET reached the app");
 
+    /* listen-only: FT8_SEND's Stop and TEXT_SEND's clear with no text reach the app; the other actions get 4 */
+    msgs = A.msgs;
+    static const uint8_t cq_txt[] = "CQ VE1ZZZ FN74";
+    for (uint8_t act = 0; act <= OPROTO_FT8_TEXT; act++) {
+        memset(&m, 0, sizeof m); m.type = OP_FT8_SEND; m.u.ft8_send.action = act; m.u.ft8_send.hz = 1500;
+        if (act != OPROTO_FT8_STOP) { m.u.ft8_send.text = cq_txt; m.u.ft8_send.len = 14; }
+        client(&l, &m, (uint8_t)(30 + act), 0);
+    }
+    CHECK(A.msgs == msgs + 1 && A.last_type == OP_FT8_SEND && A.last_seq == 30, "a listen-only link's FT8 Stop reached the app");
+    sent_frames();
+    CHECK(S.n == 3, "three FT8_SEND refusals, got %d", S.n);
+    for (int i = 0; i < S.n && i < 3; i++)
+        CHECK(S.type[i] == OP_ERROR && S.pay[i][0] == OPE_LISTEN_ONLY && S.pay[i][1] == OP_FT8_SEND && S.pay[i][2] == 31 + i,
+              "FT8_SEND action %d while listen-only: 4", i + 1);
+    memset(&m, 0, sizeof m); m.type = OP_TEXT_SEND; m.u.text.source = 1; m.u.text.flags = OPROTO_TS_CLEAR;
+    client(&l, &m, 40, 0);
+    CHECK(A.msgs == msgs + 2 && A.last_type == OP_TEXT_SEND && A.last_seq == 40, "a listen-only link's text cancel reached the app");
+    m.u.text.text = cq_txt; m.u.text.len = 2;
+    client(&l, &m, 41, 0);
+    m.u.text.flags = 0; m.u.text.len = 0;
+    client(&l, &m, 42, 0);
+    sent_frames();
+    CHECK(S.n == 2 && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][2] == 41 && S.pay[1][0] == OPE_LISTEN_ONLY && S.pay[1][2] == 42,
+          "TEXT_SEND with text, or without the clear, while listen-only: 4");
+    CHECK(A.msgs == msgs + 2, "nothing else reached the app");
+
     /* control; PTT on at 1000; the keep-alive */
     oproto_link_set_access(&l, OPA_CONTROL, 1);
     sent_frames();

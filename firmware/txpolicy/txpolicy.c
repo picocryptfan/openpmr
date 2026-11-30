@@ -182,3 +182,8 @@ txp_result_t txp_check_dmr(const txp_settings_t *s, uint32_t hz)
         return TXP_REFUSED_HW_BOUND;
     return txp_check(s, hz, TXP_MODE_FM);
 }
+
+_Bool txp_settings_same(const txp_settings_t *a, const txp_settings_t *b)
+{
+    return a->tx_lock == b->tx_lock && a->tx_range == b->tx_range && a->region == b->region;
+}

@@ -90,6 +90,16 @@ layoutneg() {  # check 4 of the layout check must name a direct HAL erase call a
   echo "layout check negative test ok: names Rogue_Direct (a call) and Rogue_Inline (inlined)"
 }
 
+boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> in before it
+  local r="$OUT/bool-order.txt"
+  printf '#include <stdbool.h>\n#include "uhsdr_types.h"\n' |
+    arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -std=gnu11 -fsyntax-only -DPMR171_BOARD -I"$SRC/hardware" -x c - > "$r" 2>&1
+  if ! grep -q 'stdbool.h> before uhsdr_types.h' "$r"; then
+    echo "bool order negative test FAIL: <stdbool.h> first compiles past uhsdr_types.h"; return 1
+  fi
+  echo "bool order negative test ok: <stdbool.h> before uhsdr_types.h stops the build"
+}
+
 eepromtail() {  # check 2 must find a writer whose name the linker keeps only as a longer name's tail
   local e="$OUT/eeprom-tail.elf" r="$OUT/eeprom-tail.txt"
   arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -g -O1 -nostdlib -Wl,--entry=X_SerialEEPROM_Detect \
@@ -136,7 +146,7 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
-                   eepromtail || rc=1 ;;
+                   eepromtail || rc=1; boolorder || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
                    layoutneg || rc=1

@@ -684,12 +684,17 @@ uint8_t oproto_type_from(uint8_t type)
 bool oproto_needs_control(const struct oproto_msg *m)
 {
     switch (m->type) {
-    case OP_STATE_SET: case OP_TEXT_SEND: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
+    case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
     case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
-    case OP_FT8_STATION: case OP_FT8_SEND:
+    case OP_FT8_STATION:
         return true;
+    /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:
         return m->u.ptt.on != 0;
+    case OP_FT8_SEND:
+        return m->u.ft8_send.action != OPROTO_FT8_STOP;
+    case OP_TEXT_SEND:   /* the clear with no text only cancels the send */
+        return !((m->u.text.flags & OPROTO_TS_CLEAR) != 0 && m->u.text.len == 0);
     default:
         return false;
     }
