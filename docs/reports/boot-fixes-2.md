@@ -9,9 +9,9 @@ Brief: `docs/briefs/boot-fixes-2.md`. No device calls. Fork `d7f141a8`; here `43
 4. **Docs**: `rx-boot.md` stage list and IWDG sentence; `device-runs.md` heartbeat row (11 words, stages `0x10`-`0x18`, IPSR, core reads), `dtcm-reset` and `iwdg-reset` rows, the write session, the rx-boot plan's stage list, and the note: after a fault, power off before the stock bootloader's update mode or the boot test image.
 
 ## Checks
-- `make -C firmware check test`: all pass, fault 4/4 (fork `d7f141a8`, here `439c1c4`).
-- `pytest -q tools/swd`: 121 passed (here `49c8931`).
-- Builds: see the Builds line below.
+All on fork `d7f141a8`, here `b3d845f`:
+- `make -C firmware check test`: exit 0, fault 4/4. `pytest -q tools/swd`: 121 passed.
+- `tools/build-uhsdr.sh` `firmware-pmr171`, `-rx`, `-negtest`, one at a time: each rc 0, 37 warnings, 0 errors; layout negative test names Rogue_Direct and Rogue_Inline. Build folder deleted after.
 
 ## Warnings for the review
 - A refresh write to a stopped IWDG with the LSI off: assumed harmless (APB write to `KR`, no LSI needed to accept it); not checked on the part.
