@@ -56,7 +56,16 @@ typedef struct {
     const softi2c_bus_t *bus;
     uint16_t output[EXPANDER_COUNT]; /* shadow of each output register */
     uint8_t started;                 /* bit n: expander n took its whole start-up */
+    uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
 } expander_t;
+
+/* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
+ * TX-side, select the FM chip as the audio source. They may move off their receive
+ * level only while expander_fm_audio(ex, 1) holds, at most one of them at a time,
+ * and the hold ends only with both back at their receive level (EXP_REFUSED_TX
+ * otherwise). Only the broadcast FM glue holds it, and it refuses every TX request
+ * while it does. */
+extern const uint16_t expander_fm_audio_bits[EXPANDER_COUNT];
 
 /* Writes each expander's output, then polarity, then configuration from the
  * table: the outputs hold their levels before any pin starts driving. Returns a
@@ -68,5 +77,6 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
 expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on);
 expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins);
 uint16_t expander_output(const expander_t *ex, unsigned n);
+expander_status_t expander_fm_audio(expander_t *ex, int on);
 
 #endif
