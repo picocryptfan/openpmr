@@ -79,27 +79,37 @@ keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, ui
     return ev;
 }
 
-void keys_quad_init(keys_quad_t *q, int a_now, uint8_t per_detent, int8_t sign)
+/* The position of each AB state in the clockwise cycle, rest (11) at 0. */
+static const uint8_t quad_pos[4] = { 2, 1, 3, 0 };   /* AB 00, 01, 10, 11 */
+
+void keys_quad_init(keys_quad_t *q, int a_now, int b_now, int8_t sign)
 {
     q->count = 0;
-    q->last_a = (int8_t)(a_now != 0);
-    q->per_detent = per_detent ? per_detent : 1u;
+    q->ab = (uint8_t)((a_now != 0) << 1 | (b_now != 0));
+    q->synced = q->ab == 3u;   /* away from rest, the first cycle starts at rest */
+    q->pos = 0;
     q->sign = sign < 0 ? -1 : 1;
 }
 
-void keys_quad_edge(keys_quad_t *q, int a, int b)
+void keys_quad_feed(keys_quad_t *q, int a, int b)
 {
-    a = a != 0;
-    b = b != 0;
-    if (a == q->last_a)
+    uint8_t ab = (uint8_t)((a != 0) << 1 | (b != 0));
+    unsigned d = (quad_pos[ab] - quad_pos[q->ab]) & 3u;
+    if (d == 0 || d == 2)          /* no change, or a two-bit jump: ignored */
         return;
-    q->last_a = (int8_t)a;
-    q->count += (a == b) ? q->sign : -q->sign;
+    q->ab = ab;
+    q->pos = (int8_t)(q->pos + (d == 1 ? 1 : -1));
+    if (ab != 3u)
+        return;
+    if (q->synced && (q->pos == 4 || q->pos == -4))
+        q->count += q->pos > 0 ? q->sign : -q->sign;
+    q->synced = 1;
+    q->pos = 0;
 }
 
 int32_t keys_quad_take(keys_quad_t *q)
 {
-    int32_t whole = q->count / (int32_t)q->per_detent;
-    q->count -= whole * (int32_t)q->per_detent;
-    return whole;
+    int32_t n = q->count;
+    q->count = 0;
+    return n;
 }

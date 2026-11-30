@@ -6,8 +6,8 @@
  * pair (drive, sense) is its own key, so each key has a diode. Three more keys
  * sit on their own pins (PC8, PB2, PG9), low when pressed. Key codes are the
  * stock firmware's key bit numbers (docs/hardware-reference.md, "Keys").
- * The tuning encoder is read on the edges of its A line (both edges), with B
- * sampled at each edge.
+ * The tuning encoder is decoded from both its lines' levels, read at a fixed rate
+ * or at each edge: one step per detent, on reaching rest after a full cycle.
  */
 #ifndef KEYS_H
 #define KEYS_H
@@ -86,14 +86,20 @@ void keys_init(keys_state_t *s);
  * lowest code pressed. Long fires once while held; short on a release before it. */
 keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms);
 
-/* Quadrature from A-line edges. sign sets which way counts up. */
-typedef struct { int32_t count; int8_t last_a, sign; uint8_t per_detent; } keys_quad_t;
+/* The tuning encoder, full-state. A detent is one whole cycle of four states from
+ * rest, A=1 B=1: clockwise A falls first (11, 01, 00, 10, 11, as AB), counter-clockwise
+ * B does. Only single-bit steps between neighbouring states move the position; a
+ * two-bit jump (a missed state) is ignored. A step is given only on reaching rest
+ * four states away, the whole cycle one way, so bounces between neighbours cancel and
+ * a turn that goes back before rest gives nothing. sign: which way counts up
+ * (+1: clockwise up). */
+typedef struct { int32_t count; uint8_t ab, synced; int8_t pos, sign; } keys_quad_t;
 
-void keys_quad_init(keys_quad_t *q, int a_now, uint8_t per_detent, int8_t sign);
-/* From the A-edge interrupt with both levels read there. An edge that finds A at
- * its last level (a bounce or a missed edge) is not counted. */
-void keys_quad_edge(keys_quad_t *q, int a, int b);
-/* Whole detents since the last take; the rest is kept. Call with the A interrupt masked. */
+void keys_quad_init(keys_quad_t *q, int a_now, int b_now, int8_t sign);
+/* Both levels as read now: from a fixed-rate poll, or from an edge interrupt on both
+ * lines that reads both pins. A read equal to the last does nothing. */
+void keys_quad_feed(keys_quad_t *q, int a, int b);
+/* Detents since the last take, signed. Call with the feed's interrupt masked. */
 int32_t keys_quad_take(keys_quad_t *q);
 
 #endif

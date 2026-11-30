@@ -1112,6 +1112,26 @@ def test_watch_encoder_counts(rig):
     assert "PD4, PD5 count -4" in p.stdout and "PD4, PD5 count +4" in p.stdout, p.stdout
     assert p.stdout.index("count -4") < p.stdout.index("count +4")
     assert "3 +" not in p.stdout and "event 2:" in text
+    assert "count -4 detents A-first 2 B-first 0" in p.stdout, p.stdout
+    assert "count +4 detents A-first 0 B-first 2" in p.stdout, p.stdout
+
+
+def test_watch_encoder_reversals_and_short_detents(rig):
+    """A turn that goes back before rest is no detent, a bounce cancels, a missed state
+    loses only its own detent, and a 40 ms detent is an event, not a blip (--min-ms 10)."""
+    back = [0x20, 0x00, 0x20, 0x30]                      # two states A-first, then back
+    bounce = [0x20, 0x30, 0x20, 0x00, 0x10, 0x00, 0x10, 0x30]
+    missed = [0x00, 0x10, 0x30]                          # 11 to 00 at once, then on
+    steps = ([[0, 0x30]] + [[7000 + 10 * i, v] for i, v in enumerate(back)]
+             + [[9000 + 10 * i, v] for i, v in enumerate(bounce)]
+             + [[11000 + 10 * i, v] for i, v in enumerate(missed)])
+    p, text = watch(rig, "encoder", {PD: steps}, "--cap", "15")
+    assert p.returncode == 0, p.stdout + p.stderr
+    out = " ".join(p.stdout.split())
+    assert "count +0 detents A-first 0 B-first 0" in out, p.stdout
+    assert "detents A-first 1 B-first 0" in out, p.stdout
+    assert "detents A-first 0 B-first 0 skip 1" in out, p.stdout
+    assert "blips under" not in out, p.stdout
 
 
 @need_jimsh
