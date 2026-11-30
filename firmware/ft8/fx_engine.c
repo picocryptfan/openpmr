@@ -13,6 +13,7 @@
 #include "ft8/encode.h"
 #include "ft8/message.h"
 #include "fft/kiss_fftr.h"
+#include "fx_search.h"
 
 #define PI_F    3.14159265358979f
 #define OSR     2
@@ -44,6 +45,7 @@ void fx_cfg_default(struct fx_cfg *c, enum fx_mode m, uint32_t in_rate)
     c->max_candidates = 140;
     c->ldpc_iters = 25;
     c->min_score = 10;
+    c->search_rows = FX_SEARCH_ROWS;
 }
 
 struct fx_hash { char call[12]; uint32_t n22; };
@@ -80,6 +82,9 @@ struct fx {
     int nlist;
     int dec_nc, dec_i;           /* the sliced decode: candidates found, next to try */
     bool dec_found;
+    struct fx_search search;     /* the candidate search, in slices */
+    bool cut;                    /* TX cut cut_slot: what is left of it is dropped */
+    int64_t cut_slot;
     struct fx_hash *hash;
     int hash_next;
     /* the poll */
@@ -229,6 +234,7 @@ static void spectro_step(struct fx *e, bool fft)
 static void subblock_done(struct fx *e, int k)
 {
     if (e->done_slot == e->cur_slot) return;
+    if (e->cut && e->cur_slot <= e->cut_slot) return;           /* TX cut this slot: not decoded late */
     if (e->ready) { e->st.lost_subblocks++; return; }        /* the last slot still waits for its decode */
     if (!e->filling || e->fill_slot != e->cur_slot) {
         e->filling = true; e->fill_slot = e->cur_slot;
@@ -275,6 +281,13 @@ void fx_feed(struct fx *e, const float *x, uint32_t n, int64_t t_ms)
         for (int k = 0, h = e->hpos; k < e->ntaps; k++, h = (h + 1) % e->ntaps) acc += e->taps[k] * e->hist[h];
         push12(e, acc);
     }
+}
+
+void fx_cut(struct fx *e, int64_t t_ms)
+{
+    const int64_t s = fx_slot_of(e->cfg.mode, t_ms + e->cfg.offset_ms);
+    if (e->filling) { e->filling = false; e->st.cut_slots++; }
+    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
 }
 
 int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot)
@@ -384,8 +397,13 @@ int fx_decode_step(struct fx *e, int max_cand)
 {
     if (!e->ready) return -1;
     g_open = e;
-    if (!e->dec_found) {                     /* the first slice: the candidate search alone */
-        e->dec_nc = ftx_find_candidates(&e->wf, e->cfg.max_candidates, e->cand, e->cfg.min_score);
+    if (!e->dec_found) {                     /* the first slices: the candidate search alone, cfg.search_rows rows each */
+        if (!e->search.started) fx_search_init(&e->search);
+        const int nc = fx_search_step(&e->search, &e->wf, e->cfg.max_candidates, e->cand, e->cfg.min_score,
+                                      e->cfg.search_rows ? e->cfg.search_rows : FX_SEARCH_ROWS);
+        if (nc < 0) return FX_DECODE_MORE;
+        e->search.started = false;
+        e->dec_nc = nc;
         e->dec_i = 0;
         e->nlist = 0;
         e->dec_found = true;
@@ -433,4 +451,112 @@ void fx_stats(const struct fx *e, struct fx_stats *s)
 {
     *s = e->st;
     s->arena_used = e->a->used;
+}
+
+/* ---- the candidate search in slices (fx_search.h): ft8_lib's decode.c, MIT, Karlis Goba ---- */
+
+static const WF_ELEM_T *cand_mag(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
+{
+    int off = c->time_offset;
+    off = off * wf->time_osr + c->time_sub;
+    off = off * wf->freq_osr + c->freq_sub;
+    off = off * wf->num_bins + c->freq_offset;
+    return wf->mag + off;
+}
+
+static int sync_ft8(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
+{
+    int score = 0, num = 0;
+    const WF_ELEM_T *mag = cand_mag(wf, c);
+    for (int m = 0; m < FT8_NUM_SYNC; ++m) {
+        for (int k = 0; k < FT8_LENGTH_SYNC; ++k) {
+            const int block = FT8_SYNC_OFFSET * m + k, abs_b = c->time_offset + block;
+            if (abs_b < 0) continue;
+            if (abs_b >= wf->num_blocks) break;
+            const WF_ELEM_T *p = mag + block * wf->block_stride;
+            const int sm = kFT8_Costas_pattern[k];
+            if (sm > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - 1]); ++num; }
+            if (sm < 7) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + 1]); ++num; }
+            if (k > 0 && abs_b > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - wf->block_stride]); ++num; }
+            if (k + 1 < FT8_LENGTH_SYNC && abs_b + 1 < wf->num_blocks) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + wf->block_stride]); ++num; }
+        }
+    }
+    return num > 0 ? score / num : score;
+}
+
+static int sync_ft4(const ftx_waterfall_t *wf, const ftx_candidate_t *c)
+{
+    int score = 0, num = 0;
+    const WF_ELEM_T *mag = cand_mag(wf, c);
+    for (int m = 0; m < FT4_NUM_SYNC; ++m) {
+        for (int k = 0; k < FT4_LENGTH_SYNC; ++k) {
+            const int block = 1 + FT4_SYNC_OFFSET * m + k, abs_b = c->time_offset + block;
+            if (abs_b < 0) continue;
+            if (abs_b >= wf->num_blocks) break;
+            const WF_ELEM_T *p = mag + block * wf->block_stride;
+            const int sm = kFT4_Costas_pattern[m][k];
+            if (sm > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - 1]); ++num; }
+            if (sm < 3) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + 1]); ++num; }
+            if (k > 0 && abs_b > 0) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm - wf->block_stride]); ++num; }
+            if (k + 1 < FT4_LENGTH_SYNC && abs_b + 1 < wf->num_blocks) { score += WF_ELEM_MAG_INT(p[sm]) - WF_ELEM_MAG_INT(p[sm + wf->block_stride]); ++num; }
+        }
+    }
+    return num > 0 ? score / num : score;
+}
+
+static void heap_down(ftx_candidate_t h[], int n)
+{
+    int cur = 0;
+    for (;;) {
+        const int l = 2 * cur + 1, r = l + 1;
+        int s = cur;
+        if (l < n && h[l].score < h[s].score) s = l;
+        if (r < n && h[r].score < h[s].score) s = r;
+        if (s == cur) break;
+        const ftx_candidate_t t = h[s]; h[s] = h[cur]; h[cur] = t;
+        cur = s;
+    }
+}
+
+static void heap_up(ftx_candidate_t h[], int n)
+{
+    int cur = n - 1;
+    while (cur > 0) {
+        const int par = (cur - 1) / 2;
+        if (!(h[cur].score < h[par].score)) break;
+        const ftx_candidate_t t = h[par]; h[par] = h[cur]; h[cur] = t;
+        cur = par;
+    }
+}
+
+void fx_search_init(struct fx_search *s)
+{
+    s->ts = 0; s->fs = 0; s->to = -10; s->n = 0; s->started = true;
+}
+
+int fx_search_step(struct fx_search *s, const ftx_waterfall_t *wf, int max_cand, ftx_candidate_t heap[],
+                   int min_score, int rows)
+{
+    const bool ft4 = wf->protocol == FTX_PROTOCOL_FT4;
+    const int tones = ft4 ? 4 : 8;
+    ftx_candidate_t c;
+    for (; rows > 0 && s->ts < wf->time_osr; rows--) {
+        c.time_sub = (uint8_t)s->ts; c.freq_sub = (uint8_t)s->fs; c.time_offset = (int16_t)s->to;
+        for (c.freq_offset = 0; c.freq_offset + tones - 1 < wf->num_bins; ++c.freq_offset) {
+            c.score = (int16_t)(ft4 ? sync_ft4(wf, &c) : sync_ft8(wf, &c));
+            if (c.score < min_score) continue;
+            if (s->n == max_cand && c.score > heap[0].score) { --s->n; heap[0] = heap[s->n]; heap_down(heap, s->n); }
+            if (s->n < max_cand) { heap[s->n++] = c; heap_up(heap, s->n); }
+        }
+        if (++s->to < 20) continue;                   /* ftx_find_candidates' order: time_offset innermost of the three */
+        s->to = -10;
+        if (++s->fs < wf->freq_osr) continue;
+        s->fs = 0; s->ts++;
+    }
+    if (s->ts < wf->time_osr) return -1;
+    for (int left = s->n; left > 1; ) {              /* the heap sorted, best first */
+        const ftx_candidate_t t = heap[left - 1]; heap[left - 1] = heap[0]; heap[0] = t;
+        heap_down(heap, --left);
+    }
+    return s->n;
 }
