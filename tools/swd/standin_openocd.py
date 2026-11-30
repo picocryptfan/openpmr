@@ -19,6 +19,11 @@ STANDIN_MEM "poll": {"store": [int, ...], "copies": [hex, ...], "fail_after": in
                  dump_image, echo, sleep and clock stubbed: one store byte per read and one
                  copy per dump (the last of each repeating; the header read gives the next
                  dump's first two bytes), every read failing once fail_after dumps are done
+STANDIN_MEM "watch": {"words": {"0x...": [[ms, value], ...]}, "fail_ms": int, "ms": int} for
+                 watch's loop, in jimsh as well: each read_memory moves the clock on by
+                 "ms" (default 1) and returns the value its address holds at that time from
+                 the start (a list of bytes for the buffer, 0 before the first entry);
+                 every read fails from fail_ms on
 STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...": int}},
                  words set by reset run (at_entry: with a breakpoint set, which pc then
                  holds), by a step, and by a system reset through AIRCR (aircr_kr: after
@@ -55,6 +60,44 @@ proc read_memory {a w n} {global _store _si _heads _di _t; _dead; incr _t
   set h [_at $_heads $_di]; return [format "0x%%02x 0x%%02x" [lindex $h 0] [lindex $h 1]]}
 proc dump_image {f a n} {global _di _t; _dead; incr _t 5; puts "@dump $f $_di"; incr _di}
 """
+
+
+WATCH_STUBS = """set _t 1796000000000; set _t0 $_t; set _faild %d; set _ms %d
+array set _w {%s}
+proc clock {args} {global _t; return $_t}
+proc echo {s} {puts $s}
+proc read_memory {a w n} {global _w _t _t0 _faild _ms; incr _t $_ms
+  if {$_faild >= 0 && $_t - $_t0 >= $_faild} {error "unable to read memory at $a"}
+  set k [format 0x%%08x $a]; set v 0
+  if {[info exists _w($k)]} {foreach {tt vv} $_w($k) {if {$_t - $_t0 >= $tt} {set v $vv}}}
+  if {$n == 1} {return [format 0x%%x $v]}
+  if {[llength $v] < $n} {set v [lrepeat $n 0]}
+  set out {}; foreach b $v {lappend out [format 0x%%02x $b]}; return $out}
+"""
+
+
+def watch(c, mem):
+    """watch's loop: the real Tcl, run by jimsh against the stubs above."""
+    p = mem.get("watch", {})
+    sched = []
+    for a, steps in p.get("words", {}).items():
+        sched.append("0x%08x {%s}" % (int(a, 16), " ".join(
+            "%d {%s}" % (t, " ".join(str(x) for x in v) if isinstance(v, list) else v)
+            for t, v in steps)))
+    stubs = WATCH_STUBS % (p.get("fail_ms", -1), p.get("ms", 1), " ".join(sched))
+    with tempfile.NamedTemporaryFile("w", suffix=".tcl", delete=False) as f:
+        f.write(stubs + c + "\n")
+    try:
+        r = subprocess.run(["jimsh", f.name], capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+    finally:
+        os.unlink(f.name)
+    for line in r.stdout.splitlines():
+        say(line)
+    if r.returncode:
+        say("Error: jimsh: %s" % r.stderr.strip()[:200])
+        return 1
+    return 0
 
 
 def poll(c, mem):
@@ -154,6 +197,9 @@ def main():
         elif parts[0] == "mdb":
             a = int(parts[1], 16)
             say("0x%08x: %02x " % (a, byte(a)))
+        elif c.startswith("set w {"):
+            if watch(c, mem):
+                return 1
         elif c.startswith("set d {"):
             if poll(c, mem):
                 return 1

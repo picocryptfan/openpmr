@@ -150,12 +150,62 @@ SET = {
     "audio": "stock firmware in receive with audio playing (label rx; tx only in the "
              "dummy-load session)",
 }
+# watch: one openocd session polls a set of words on the running core (read_memory, no
+# halt) until --cap, or until run.py leaves a stop file after --events events; each pass
+# that differs from the last is echoed with openocd's clock, with a tick every 250 ms. The
+# first --settle s are the baseline: bits that change then are noisy and left out. The loop
+# is checked against its set's text with only the folder, the cap and the settle free.
+WATCH_CAP, WATCH_SETTLE, WATCH_TICK_MS, WATCH_KEEP = 120, 5, 250, 4000
+WATCH_GAP_MS = {"keys": 300, "encoder": 700, "bt": 300}   # closer activity is one event
+BT_BUF, BT_BUF_LEN = 0x30007420, 64                        # USART1's receive buffer
+WATCH_WORDS = {                                            # (name, address, bits, mask)
+    "keys": [("map", KEYMAP, 32, 0xFFFFFFFF), ("EXTI", EXTI_CPUPR1, 32, 0xFFFFFFFF)]
+            + [("P" + p, GPIO_BASE + 0x400 * PORTS.index(p) + 0x10, 32, 0xFFFF)
+               for p in KEY_PORTS],
+    "encoder": [("PD", GPIO_BASE + 0x400 * PORTS.index("D") + 0x10, 32, 0xFFFF)],
+    "bt": [("setup", 0x2405D7FA, 8, 0xFF), ("bt-audio", 0x2405D404, 8, 0x40),
+           ("model", 0x2405D942, 8, 0xFF), ("exp20", 0x24000B20, 32, 0xFFFFFFFF),
+           ("exp28", 0x24000B28, 32, 0xFFFFFFFF)],
+}
+WATCH_ACT = {
+    "keys": "hold each key about 2 s, 2 s between, in the order sent",
+    "encoder": "each knob a few steps one way, a 2 s pause, the same steps back; 2 s "
+               "between knobs, in the order sent",
+    "bt": "the phone steps, in the order sent",
+}
+BT_KNOWN = ("QV", "BAUD", "NAMA", "MICVL", "OK", "CONNECTED", "DISCONNECT")
+BT_WORD = re.compile(rb"(?<![A-Za-z0-9])[A-Z]{2,12}(?![A-Za-z0-9])")
+
+
+def watch_tmpl(s):
+    rd = " ".join("[read_memory 0x%08x %d 1]" % (a, w) for _, a, w, _ in WATCH_WORDS[s])
+    if s == "bt":
+        rd += " [read_memory 0x%08x 8 %d]" % (BT_BUF, BT_BUF_LEN)
+    return (
+        "set w @D@; set t0 [clock milliseconds]; set last {}; set n 0; set go 0; set hb $t0; "
+        "echo \"wr-start $t0\"; "
+        "while {[clock milliseconds] - $t0 < @CAP@} {"
+        " if {[catch {set v [concat %s]} e]} {echo \"wr-fail [clock milliseconds] $e\"; break};"
+        " incr n; set t [clock milliseconds];"
+        " if {$v ne $last} {echo \"wr-pass $t $n $v\"; set last $v};"
+        " if {!$go && $t - $t0 >= @SETTLE@} {set go 1; echo \"wr-go $t $n\"};"
+        " if {$t - $hb >= %d} {set hb $t; echo \"wr-tick $t $n\";"
+        " if {[catch {file exists \"$w/stop\"} x] == 0 && $x} {break}}};"
+        " echo \"wr-end [clock milliseconds] $n\"") % (rd, WATCH_TICK_MS)
+
+
+WATCH_FORMS = {s: re.compile(re.escape(watch_tmpl(s)).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
+                             .replace("@CAP@", "[0-9]{1,6}").replace("@SETTLE@", "[0-9]{1,6}"))
+               for s in WATCH_WORDS}
+WATCH_LINE = re.compile(r"^wr-(start|pass|go|tick|fail|end) ([0-9]+)(?: (.*))?$")
+
 READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep [0-9]{1,5}"
                         r"|echo \{[^{}\[\]$;\\\n\r]*\}"
                         r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
-             "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll")
+             "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
+             "watch")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
 FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
@@ -511,6 +561,12 @@ def check_ops(row, cmds):
         if cmds != core_cmds(tick):
             raise Refused("internal: the commands are not row core-state's list")
         return
+    if row == "watch":
+        for c in cmds:
+            if c not in ("init", "shutdown") and not any(f.fullmatch(c)
+                                                         for f in WATCH_FORMS.values()):
+                raise Refused("internal: %r is not a watch loop in row %s" % (c[:80], row))
+        return
     if row == "save-poll":
         for c in cmds:
             if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
@@ -561,8 +617,13 @@ def prepare(args, tmp, dry_run):
     if row == "encoder" and args.label not in ("cw", "ccw"):
         raise Refused("encoder needs --label cw or --label ccw")
     cap, power_off = getattr(args, "cap", None), getattr(args, "power_off", False)
-    if row != "save-poll" and (cap is not None or power_off):
+    if row not in ("save-poll", "watch") and (cap is not None or power_off):
         raise Refused("only save-poll takes --cap and --power-off")
+    if row == "watch" and power_off:
+        raise Refused("only save-poll takes --power-off")
+    wset, settle, events = (getattr(args, k, None) for k in ("wset", "settle", "events"))
+    if row != "watch" and (wset or settle is not None or events is not None):
+        raise Refused("only watch takes --set, --settle and --events")
     if args.label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", args.label):
         raise Refused("label must be lower-case letters, digits and dashes")
 
@@ -596,6 +657,21 @@ def prepare(args, tmp, dry_run):
             raise Refused("%s exists: not overwriting it" % ctx["folder"])
         loop = (POLL_TMPL.replace("@D@", tcl_path(tmp)).replace("@CAP@", str(cap * 1000))
                 .replace("@PAIRS@", str(POLL_PAIRS if power_off else 1)))
+        return ["init", loop, "shutdown"], ctx
+    if row == "watch":
+        if wset not in WATCH_WORDS:
+            raise Refused("watch needs --set keys, --set encoder or --set bt")
+        cap = WATCH_CAP if cap is None else cap
+        settle = WATCH_SETTLE if settle is None else settle
+        if not 1 <= cap <= 600:
+            raise Refused("--cap must be 1-600 s")
+        if not 1 <= settle < cap:
+            raise Refused("--settle must be at least 1 s and less than --cap")
+        if events is not None and not 1 <= events <= 99:
+            raise Refused("--events must be 1-99")
+        ctx.update(set=wset, cap=cap, settle=settle, events=events, tmp=tmp)
+        loop = (watch_tmpl(wset).replace("@D@", tcl_path(tmp)).replace("@CAP@", str(cap * 1000))
+                .replace("@SETTLE@", str(settle * 1000)))
         return ["init", loop, "shutdown"], ctx
     if row == "tune":
         return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
@@ -766,6 +842,7 @@ def decode_keys(reads, rec, label):
     steady = km[0] == km[1] and idr[0] == idr[1]
     if not steady:
         s.append("FAIL: the reads 0.5 s apart differ: hold the key through the read")
+        s.append("a word that changes with nothing held: use watch --set keys")
     rec.add(*s)
     return (0 if steady else 3), s
 
@@ -1038,6 +1115,253 @@ def decode_poll(out, ctx, rec):
     rec.add("saved %s sha256 %s" % (p, h[:16]))
     return 0, ["saved: %s" % p, "sha256 %s" % h[:16],
                "store byte 0x00 (%s)" % STORE_OK[0x00], "header type %d" % kind]
+
+
+def bt_tokens(buf):
+    """The module's upper-case words in the buffer, in order, and how many were withheld.
+    A known word counts unless it follows ':' or '='. Any other word counts only at the
+    start of a message (after CR, LF, NUL, '+' or the buffer's start) and when not made
+    of hex letters alone, so names, PINs and address pieces after a separator never do."""
+    toks, held = [], 0
+    for m in BT_WORD.finditer(buf):
+        w, prev = m.group().decode(), buf[m.start() - 1:m.start()]
+        if w in BT_KNOWN and prev not in (b":", b"="):
+            toks.append(w)
+        elif (w not in BT_KNOWN and prev in (b"", b"\r", b"\n", b"\0", b"+")
+              and not re.fullmatch("[A-F]+", w)):
+            toks.append(w)
+        else:
+            held += 1
+    return toks, held
+
+
+class Watch:
+    """The watch loop's lines, read as they come: the baseline, then events."""
+
+    def __init__(self, s, gap, raw_path):
+        self.s, self.gap, self.ws, self.raw_path = s, gap, WATCH_WORDS[s], raw_path
+        self.base = self.ab = self.buf = self.raw = None
+        self.noisy = [0] * len(self.ws)
+        self.t0 = self.go = self.end = self.fail = self.last = None
+        self.n, self.passes, self.events, self.cur = 0, 0, [], None
+        self.start_tok, self.tok, self.btok, self.held, self.bheld = [], [], [], 0, 0
+        self.stopped = False
+
+    def feed(self, kind, t, rest):
+        """One loop line; returns it as the record keeps it (no buffer bytes)."""
+        self.last = t
+        if kind == "start":
+            self.t0 = t
+        elif kind == "go":
+            self.go = t
+        elif kind == "fail":
+            self.fail = (t, rest[:80])
+        elif kind in ("tick", "end"):
+            self.n = int(rest.split()[0]) if rest.split() else self.n
+            self.end = t if kind == "end" else None
+            self.close(t)
+        elif kind == "pass":
+            return self.take(t, rest)
+        return ("wr-%s %d %s" % (kind, t, rest)).rstrip()
+
+    def take(self, t, rest):
+        f, nw = rest.split(), len(self.ws)
+        try:
+            n, vals = int(f[0]), [int(x, 16) if x.startswith("0x") else int(x) for x in f[1:]]
+        except (IndexError, ValueError):
+            raise RunError("can't read the watch line at %d" % t)
+        if len(vals) != nw + (BT_BUF_LEN if self.s == "bt" else 0):
+            raise RunError("the watch line at %d has %d values" % (t, len(vals)))
+        self.n, self.passes = n, self.passes + 1
+        sc = [v & m for v, (_, _, _, m) in zip(vals, self.ws)]
+        if self.base is None:
+            self.base = sc
+        if self.go is None:
+            self.noisy = [z | (v ^ b) for z, v, b in zip(self.noisy, sc, self.base)]
+        else:
+            self.step(t, [(v ^ b) & ~z for v, b, z in zip(sc, self.base, self.noisy)], vals[0])
+        if self.s == "encoder":
+            self.ab = (vals[0] >> 4 & 1, vals[0] >> 5 & 1)
+        line = "wr-pass %d %s" % (t, " ".join(f[:1 + nw]))
+        if self.s == "bt":
+            buf = bytes(v & 0xFF for v in vals[nw:])
+            if buf != self.buf:
+                self.bt_pass(t, buf)
+            line += " (buffer withheld)"
+        return line
+
+    def step(self, t, off, raw):
+        c = self.cur
+        if any(off):
+            if c is None or (c["end"] is not None and t - c["end"] > self.gap):
+                self.close(t, True)
+                c = self.cur = {"start": t, "end": None, "bits": [0] * len(off), "count": 0,
+                                "skip": 0}
+            c["end"] = None
+            c["bits"] = [x | y for x, y in zip(c["bits"], off)]
+        elif c is not None and c["end"] is None:
+            c["end"] = t
+        if self.s == "encoder" and c is not None and c["end"] in (None, t):
+            (pa, pb), na, nb = self.ab, raw >> 4 & 1, raw >> 5 & 1
+            if pa != na and pb != nb:
+                c["skip"] += 1
+            elif pa != na:
+                c["count"] += 1 if na == nb else -1    # the stock's rule at each A edge
+
+    def close(self, t, force=False):
+        c = self.cur
+        if c is not None and c["end"] is not None and (force or t - c["end"] > self.gap):
+            self.events.append(c)
+            self.cur = None
+
+    def finish(self):
+        if self.cur is not None:
+            if self.cur["end"] is None:
+                self.cur["end"], self.cur["open"] = self.last, True
+            self.events.append(self.cur)
+            self.cur = None
+
+    def bt_pass(self, t, buf):
+        changed = (sum(a != b for a, b in zip(buf, self.buf)) if self.buf is not None
+                   else BT_BUF_LEN - buf.count(0))
+        toks, held = bt_tokens(buf)
+        if self.buf is None:
+            self.start_tok = toks
+        else:
+            for w in dict.fromkeys(toks):
+                if toks.count(w) > self.btok.count(w):
+                    self.tok.append((t, w, changed))
+            self.held += max(0, held - self.bheld)
+        self.buf, self.btok, self.bheld = buf, toks, held
+        if self.raw is None:
+            fd = os.open(self.raw_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            self.raw = os.fdopen(fd, "wb")
+        self.raw.write(t.to_bytes(8, "little") + buf)
+
+    def names(self, bits, most=99):
+        out = []
+        for (name, _, _, _), v in zip(self.ws, bits):
+            for b in range(32):
+                if v >> b & 1:
+                    out.append("map.%d %s" % (b, KEY_NAMES.get(b, "?")) if name == "map"
+                               else "bt-audio" if name == "bt-audio"
+                               else "%s%d" % (name, b) if re.fullmatch("P[A-K]", name)
+                               else "%s.%d" % (name, b))
+        more = " +%d more" % (len(out) - most) if len(out) > most else ""
+        return ", ".join(out[:most]) + more
+
+
+def pack(head, parts, width=100):
+    lines, cur = [], head
+    for p in parts:
+        if cur.strip() and len(cur) + len(p) + 2 > width:
+            lines.append(cur.rstrip("; "))
+            cur = "  "
+        cur += p + "; "
+    return lines + [cur.rstrip("; ")]
+
+
+def watch_summary(w, ctx, rec):
+    w.finish()
+    go = w.go if w.go is not None else w.t0 + ctx["settle"] * 1000
+    rel = lambda t: (t - go) / 1000.0
+    dur = ((w.end or w.last) - w.t0) / 1000.0
+    s = ["watch %s: %d passes in %.1f s (about %.0f a second), %d differed; baseline %d s"
+         % (w.s, w.n, dur, w.n / dur if dur else 0, w.passes, ctx["settle"]),
+         "noisy in the baseline, left out: %s" % (w.names(w.noisy, 8) or "none")]
+    rec.add(s[1].replace(w.names(w.noisy, 8), w.names(w.noisy)) if any(w.noisy) else s[1])
+    evs = w.events[:ctx["events"]] if ctx["events"] else w.events
+    parts = []
+    for k, e in enumerate(evs, 1):
+        p = "%d +%.1f %.1fs %s" % (k, rel(e["start"]), (e["end"] - e["start"]) / 1000.0,
+                                   w.names(e["bits"], 3))
+        if w.s == "encoder":
+            p += " count %+d%s" % (e["count"], " skip %d" % e["skip"] if e["skip"] else "")
+        if e.get("open"):
+            p += " (still on at the end)"
+        parts.append(p)
+        rec.add("event %d: %s to %s: %s%s" % (k, ms_utc(e["start"]), ms_utc(e["end"]),
+                                               w.names(e["bits"]), p[p.find(" count"):]
+                                               if w.s == "encoder" else ""))
+    if parts:
+        s += pack("events (n +start length bits): ", parts)
+    after = [x for x in w.tok if x[0] >= go]
+    if w.s == "bt":
+        s.append("buffer at the start: %s" % (", ".join(dict.fromkeys(w.start_tok))
+                                              or "no words"))
+        tp = ["%s +%.1f (%d bytes)" % (x[1], rel(x[0]), x[2]) for x in w.tok]
+        for x in w.tok:
+            rec.add("%s word %s (%d bytes changed)" % (ms_utc(x[0]), x[1], x[2]))
+        if tp:
+            s += pack("words (+time from the act line): ", tp)
+        if w.held:
+            s.append("%d other words withheld (after ':' or '=', or hex letters only)" % w.held)
+        if w.raw_path and os.path.exists(w.raw_path):
+            s.append("raw buffer: %s" % w.raw_path)
+    if w.fail or (w.end is None and not w.stopped):
+        why = w.fail[1] if w.fail else "openocd stopped without the loop's end line"
+        s.append("the link dropped at +%.1f s: %s; the log so far is kept"
+                 % (rel(w.fail[0] if w.fail else w.last), why))
+        return 3, s
+    if not evs and not after:
+        s.append("no event seen in %d s after the baseline" % (ctx["cap"] - ctx["settle"]))
+        return 4, s
+    s.append("%s" % ("stopped after %d events" % ctx["events"]
+                     if ctx["events"] and len(w.events) >= ctx["events"] else "ran to the cap"))
+    return 0, s
+
+
+def run_watch(cmds, ctx, rec):
+    """The watch loop, its output read as it comes: the act line shows when the baseline
+    ends, and a stop file ends the loop after --events events."""
+    exe = shutil.which("openocd")
+    if not exe:
+        raise RunError("openocd not found on PATH")
+    argv = [exe] + OPENOCD_CFG
+    for c in cmds:
+        argv += ["-c", c]
+    os.makedirs(rec.dir, exist_ok=True)
+    w = Watch(ctx["set"], WATCH_GAP_MS[ctx["set"]], rec.path[:-4] + "-bt-raw.bin")
+    timeout = ctx["cap"] + 60
+    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    killed = []
+    timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
+    timer.start()
+    kept, dropped, stop_at = [], 0, None
+    try:
+        for line in p.stdout:
+            m = WATCH_LINE.match(line.strip())
+            if not m:
+                kept.append(line.rstrip("\n"))
+                continue
+            kind, t = m.group(1), int(m.group(2))
+            text = w.feed(kind, t, m.group(3) or "")
+            if kind == "go":
+                print("act now (%s): %s" % (ms_utc(t), WATCH_ACT[ctx["set"]]), flush=True)
+            if kind in ("pass", "tick") and len(kept) >= WATCH_KEEP:
+                dropped += 1
+            else:
+                kept.append(text)
+            if ctx["events"] and stop_at is None and len(w.events) >= ctx["events"]:
+                open(os.path.join(ctx["tmp"], "stop"), "w").close()
+                stop_at = time.monotonic()
+            elif stop_at is not None and not w.stopped and time.monotonic() - stop_at > 5:
+                w.stopped = True                  # the loop didn't see the stop file
+                p.kill()
+        rc = p.wait()
+    finally:
+        timer.cancel()
+        if w.raw:
+            w.raw.close()
+    if dropped:
+        kept.append("(%d more pass and tick lines not kept)" % dropped)
+    rec.session("watch %s" % ctx["set"], argv, "timeout" if killed else rc, "\n".join(kept))
+    if killed and not w.fail:
+        w.fail = (w.last or 0, "openocd took longer than %d s and was stopped" % timeout)
+    if w.t0 is None:
+        raise RunError("the watch loop didn't start: %s" % first_error("\n".join(kept)))
+    return watch_summary(w, ctx, rec)
 
 
 def decode_verify(ctx, rec):
@@ -1352,24 +1676,37 @@ def main(argv=None):
                     help="where save-store makes store-<UTC stamp>/ and save-poll "
                          "calib-<UTC stamp>/ (default %s)" % DEFAULT_STORES)
     ap.add_argument("--cap", type=int,
-                    help="save-poll: how long to poll, in seconds (default %d)" % POLL_CAP)
+                    help="save-poll and watch: how long to poll, in seconds (default %d and %d)"
+                         % (POLL_CAP, WATCH_CAP))
     ap.add_argument("--power-off", action="store_true",
                     help="save-poll: the owner powers off; keep the last good copy")
+    ap.add_argument("--set", dest="wset", choices=tuple(WATCH_WORDS),
+                    help="watch: the words to poll (keys, encoder or bt)")
+    ap.add_argument("--settle", type=int,
+                    help="watch: the baseline, in seconds, with nothing touched (default %d)"
+                         % WATCH_SETTLE)
+    ap.add_argument("--events", type=int, help="watch: end the run after this many events")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
     args.runs_dir = os.path.expanduser(args.runs_dir)
     args.store_dir = os.path.expanduser(args.store_dir)
-    name = args.row + ("-" + args.label if args.label else "")
+    name = (args.row + ("-" + args.wset if args.row == "watch" and args.wset else "")
+            + ("-" + args.label if args.label else ""))
     rec = Record(args.runs_dir, name)
     rec.add("row %s, args %r, started %s" % (args.row, sys.argv[1:] if argv is None else argv,
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="pmr171-swd-")
     summary, code = [], 0
-    cap = SUMMARY_MAX - (2 if args.row in SET else 1)
+    cap = SUMMARY_MAX - (2 if args.row in SET or args.row == "watch" else 1)
     if args.row in SET:
         print("set: " + SET[args.row], flush=True)
         rec.add("set: " + SET[args.row])
+    if args.row == "watch" and args.wset:
+        line = ("set: stock firmware running, probe on P6; touch nothing for the %d s baseline, "
+                "until the act line shows" % (args.settle or WATCH_SETTLE))
+        print(line, flush=True)
+        rec.add(line)
     try:
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
@@ -1401,6 +1738,9 @@ def main(argv=None):
                 code, s = run_core(rec, cmds, ctx)
             elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
+            elif args.row == "watch":
+                check_ops(args.row, cmds)
+                code, s = run_watch(cmds, ctx, rec)
             else:
                 check_ops(args.row, cmds)
                 if args.row == "encoder":
@@ -1445,7 +1785,7 @@ def main(argv=None):
     finally:
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
-    lim = cap - (1 if args.row in ("encoder", "save-poll") else 0)    # the "now" line
+    lim = cap - (1 if args.row in ("encoder", "save-poll", "watch") else 0)    # the "now" line
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
     rec.write(summary)
