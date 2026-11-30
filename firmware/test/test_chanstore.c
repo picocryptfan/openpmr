@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE   /* mmap, mprotect: the probe's faulting pages */
 /* Host tests: the channel store against a fake flash with power cuts, and the
  * stock import from a made-up sector-14 block (no unit's data). */
 #include "chanstore.h"
@@ -7,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -44,7 +47,7 @@ static int f_erase(void *c, unsigned sec)
     erases[si(sec)]++;
     return 0;
 }
-static const struct chanstore_flash F = { NULL, f_map, f_prog, f_erase };
+static const struct chanstore_flash F = { NULL, f_map, f_prog, f_erase, NULL };
 
 static struct chanstore st;
 static uint8_t snap[2][CHANSTORE_SECTOR_SIZE];
@@ -244,7 +247,7 @@ static void t_import(void)
     memcpy(copy, blk, sizeof blk);
     CHECK(chanimport_valid(blk, sizeof blk));
     CHECK(!chanimport_valid(blk, 100));
-    struct chanimport im = { blk, sizeof blk };
+    struct chanimport im = { blk, sizeof blk, 0, 0, 0, 0 };
     wipe(); boot();
     CHECK(chanstore_rebuild(&st, chanimport_src, &im, true) == CHS_OK);
     boot();
@@ -294,6 +297,153 @@ static void t_wear(void)
     }
 }
 
+/* ---- a fake flash whose marked pages fault on any read (mprotect): the probe */
+static uint8_t *pf;
+static uint8_t prot[2][CHANSTORE_SECTOR_SIZE / 4096];
+static const uint8_t *p_map(void *c, unsigned sec) { (void)c; return si(sec) < 0 ? NULL : pf + (size_t)si(sec) * CHANSTORE_SECTOR_SIZE; }
+static int p_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32]) { (void)c; (void)sec; (void)off; (void)w; refused++; return -1; }
+static int p_erase(void *c, unsigned sec) { (void)c; (void)sec; refused++; return -1; }
+static int p_read(void *c, unsigned sec, uint32_t off) { (void)c; return si(sec) >= 0 && !prot[si(sec)][off / 4096]; }
+static const struct chanstore_flash P = { NULL, p_map, p_prog, p_erase, p_read };
+static int p_open(struct chanstore *ps)   /* fl copied in, then the marked pages made unreadable */
+{
+    mprotect(pf, 2u * CHANSTORE_SECTOR_SIZE, PROT_READ | PROT_WRITE);
+    memcpy(pf, fl, sizeof fl);
+    for (int i = 0; i < 2; i++)
+        for (unsigned g = 0; g < sizeof prot[0]; g++)
+            if (prot[i][g]) mprotect(pf + (size_t)i * CHANSTORE_SECTOR_SIZE + g * 4096u, 4096, PROT_NONE);
+    return chanstore_open(ps, &P, 12, 13, CHANSTORE_MODEL_PMR171);
+}
+
+static void t_probe(void)
+{
+    pf = mmap(NULL, 2u * CHANSTORE_SECTOR_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(pf != MAP_FAILED && sysconf(_SC_PAGESIZE) == 4096);
+    if (pf == MAP_FAILED || sysconf(_SC_PAGESIZE) != 4096) return;
+    static struct chanstore ps;
+    fill(200);                                  /* sector 12: header, channels 0-199 in words 1-800 */
+    const int r0 = refused;
+    memset(prot, 0, sizeof prot); prot[0][2] = 1;   /* words 256-383 fault: channels 63-95 */
+    CHECK(p_open(&ps) == CHS_OK && !chanstore_blank(&ps));
+    CHECK(chanstore_get(&ps, 0) && chanstore_get(&ps, 199) && !chanstore_get(&ps, 70) && !chanstore_get(&ps, 64));
+    memset(prot, 0, sizeof prot); prot[0][0] = 1;   /* a torn header: bad, and its sector dirty */
+    CHECK(p_open(&ps) == CHS_OK && chanstore_blank(&ps) && chanstore_service(&ps, false));
+    memset(prot, 0, sizeof prot); prot[1][31] = 1;  /* sector 13 cut mid-erase: blank bytes, a faulting page */
+    CHECK(p_open(&ps) == CHS_OK && !chanstore_blank(&ps) && chanstore_service(&ps, false));
+    memset(prot, 0, sizeof prot);
+    CHECK(p_open(&ps) == CHS_OK && !chanstore_service(&ps, false));
+    CHECK(refused == r0);
+    munmap(pf, 2u * CHANSTORE_SECTOR_SIZE);
+}
+
+static bool src_none(void *c, uint16_t ch, uint8_t *rec) { (void)c; (void)ch; (void)rec; return false; }
+
+static void t_tx_copy(void)
+{
+    fill(1000);
+    uint8_t r[116];
+    uint32_t v = 2;
+    while (st.next + 4u <= CHANSTORE_WORDS) { rec_of(r, 5, v++); CHECK(chanstore_put(&st, 5, r, true) == CHS_OK); }
+    const long o = ops;
+    rec_of(r, 5, v);
+    CHECK(chanstore_put(&st, 5, r, false) == CHS_BUSY && ops == o && ver_of(5) == v - 1);
+    CHECK(chanstore_rebuild(&st, src_none, NULL, false) == CHS_BUSY && ops == o);
+    CHECK(chanstore_put(&st, 5, r, true) == CHS_OK && ver_of(5) == v && ops > o);
+}
+
+static void t_same(void)
+{
+    fill(10);
+    uint8_t r[116], x[CHANSTORE_EXT_SIZE] = { 1, 2 };
+    rec_of(r, 3, 1);
+    long o = ops;
+    CHECK(chanstore_put(&st, 3, r, true) == CHS_OK && ops == o);
+    rec_of(r, 3, 2);
+    CHECK(chanstore_put(&st, 3, r, true) == CHS_OK && ops == o + 4);
+    CHECK(chanstore_put_ext(&st, 3, x, true) == CHS_OK);
+    o = ops;
+    CHECK(chanstore_put_ext(&st, 3, x, true) == CHS_OK && ops == o);
+    boot();
+    CHECK(ver_of(3) == 2 && chanstore_get_ext(&st, 3) && chanstore_get_ext(&st, 3)[1] == 2);
+}
+
+static void set_hdr(int i, uint8_t layout, uint32_t gen)
+{
+    uint8_t *h = fl[i];
+    h[14] = layout;
+    memcpy(h + 4, &gen, 4);
+    const uint32_t c = chanstore_crc32(h, 28);
+    memcpy(h + 28, &c, 4);
+}
+
+static void t_layout(void)
+{
+    fill(20);                                   /* sector 12: layout 2, generation 1 */
+    set_hdr(0, CHANSTORE_REC_LAYOUT + 1, 1);
+    memcpy(snap, fl, sizeof fl);
+    const long e0 = erases[0] + erases[1], o = ops;
+    boot();
+    CHECK(chanstore_readonly(&st) && chanstore_blank(&st) && !chanstore_import_ok(&st));
+    uint8_t r[116], x[CHANSTORE_EXT_SIZE] = { 1 };
+    rec_of(r, 1, 9);
+    CHECK(chanstore_put(&st, 1, r, true) == CHS_ERR_LAYOUT && chanstore_put_ext(&st, 1, x, true) == CHS_ERR_LAYOUT);
+    CHECK(chanstore_rebuild(&st, src_none, NULL, true) == CHS_ERR_LAYOUT && !chanstore_service(&st, true));
+    CHECK(ops == o && erases[0] + erases[1] == e0 && !memcmp(snap, fl, sizeof fl));
+    set_hdr(0, CHANSTORE_REC_LAYOUT, 1);        /* the matching image back: nothing lost */
+    boot();
+    CHECK(!chanstore_readonly(&st) && ver_of(19) == 1);
+    memcpy(fl[1], fl[0], 32);                   /* sector 13: a newer store of another layout */
+    set_hdr(1, CHANSTORE_REC_LAYOUT + 1, 2);
+    memcpy(snap, fl, sizeof fl);
+    boot();
+    CHECK(chanstore_readonly(&st) && ver_of(19) == 1 && chanstore_put(&st, 19, r, true) == CHS_ERR_LAYOUT);
+    CHECK(!chanstore_service(&st, true) && !memcmp(snap, fl, sizeof fl));
+    wipe();                                     /* a torn header with our magic: no import */
+    memset(fl[0], 0, 32);
+    const uint32_t m = CHANSTORE_MAGIC;
+    memcpy(fl[0], &m, 4);
+    boot();
+    CHECK(chanstore_blank(&st) && !chanstore_import_ok(&st) && !chanstore_readonly(&st));
+    wipe(); boot();
+    CHECK(chanstore_import_ok(&st));
+}
+
+static void t_import_range(void)
+{
+    memset(blk, 0, sizeof blk);
+    blk[0] = 1;
+    for (int i = 0; i < 3; i++) {
+        uint8_t *rr = blk + CALIB_CHANNEL_BASE + i * CALIB_CHANNEL_SIZE;
+        const uint32_t f = i == 1 ? 9000000u : 145500000u;   /* channel 1: below the range */
+        memcpy(rr + 0x18, &f, 4);
+        memcpy(rr + 0x1C, &f, 4);
+        rr[0x21] = rr[0x22] = i == 2 ? 12 : 6;               /* channel 2: no such mode */
+    }
+    struct chanimport im = { blk, sizeof blk, 100000000u, 480000000u, 9, 0 };
+    wipe(); boot();
+    CHECK(chanstore_rebuild(&st, chanimport_src, &im, true) == CHS_OK);
+    CHECK(im.skipped == 2 && chanstore_get(&st, 0) && !chanstore_get(&st, 1) && !chanstore_get(&st, 2));
+}
+
+static void t_wear_ext(void)
+{
+    fill(1000);
+    uint8_t x[CHANSTORE_EXT_SIZE] = { 1 }, r[116];
+    uint16_t n = 0;
+    while (n < 1000 && chanstore_put_ext(&st, n, x, true) == CHS_OK) n++;
+    erases[0] = erases[1] = 0;
+    const long edits = 20000;
+    for (long e = 0; e < edits; e++) {
+        rec_of(r, 1, (uint32_t)e + 2);
+        if (chanstore_put(&st, 1, r, true) != CHS_OK) { fails++; break; }
+    }
+    const double per = (double)edits / (double)(erases[0] + erases[1]);
+    const double ten = 50.0 * 3652 / per / 2;
+    printf("chanstore: 1000 channels and %u exts: %.0f edits per erase; 10 years at 50 a day: %.0f erases per sector\n",
+           n, per, ten);
+    CHECK(n > 0 && ten < 10000.0);
+}
+
 int main(void)
 {
     t_basics();
@@ -302,6 +452,12 @@ int main(void)
     t_bad_crc_busy_full();
     t_import();
     t_wear();
+    t_probe();
+    t_tx_copy();
+    t_same();
+    t_layout();
+    t_import_range();
+    t_wear_ext();
     printf("chanstore: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

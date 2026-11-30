@@ -19,7 +19,8 @@ Job of 29 Nov 2026, brief `docs/briefs/channels-store.md`. Master taken up to `4
 | 100 | 1000 | 91 |
 | 500 | 541 | 169 |
 | 1000 | 23 | 3962 |
-All are under the H7's 10,000 cycles; the worst case uses 40 %.
+| 1000 and 55 exts (the most `CHANSTORE_EXT_RESERVE` 40 allows) | 10 | 9121 |
+All are under the H7's 10,000 cycles (unchecked); the worst case uses 91 % (`docs/reports/chanstore-fix.md`).
 
 ## 2. First-boot import (`firmware/chanstore/chanimport.[ch]`, the glue)
 - If our store is blank and `calib_parse` accepts sector 14, records 0-999 are copied as they are when the first frequency (+0x18) is not 0 or blank. Record 1000 and the work copy are skipped. The copy goes through `chanstore_rebuild` (other sector, header last), so a cut leaves the store blank and the import runs again at the next boot. Sector 14 is only read.

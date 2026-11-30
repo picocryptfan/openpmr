@@ -41,9 +41,15 @@ static void wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v
 static bool sector_ok(unsigned sec) { return sec == CHANSTORE_SECTOR_A || sec == CHANSTORE_SECTOR_B; }
 
 static const uint8_t *sec_map(const struct chanstore *s, int i) { return s->fl->map(s->fl->ctx, s->sector[i]); }
+static bool readable(const struct chanstore *s, int i, uint32_t w)
+{
+    return !s->fl->readable || s->fl->readable(s->fl->ctx, s->sector[i], w * CHANSTORE_FW);
+}
 
 static int prog(struct chanstore *s, int i, uint32_t word, const uint8_t w[CHANSTORE_FW])
 {
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
     if (!sector_ok(s->sector[i]) || word >= CHANSTORE_WORDS)
         return CHS_ERR_SECTOR;
     return s->fl->program(s->fl->ctx, s->sector[i], word * CHANSTORE_FW, w) ? CHS_ERR_FLASH : CHS_OK;
@@ -51,6 +57,8 @@ static int prog(struct chanstore *s, int i, uint32_t word, const uint8_t w[CHANS
 
 static int erase(struct chanstore *s, int i)
 {
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
     if (!sector_ok(s->sector[i]))
         return CHS_ERR_SECTOR;
     if (s->fl->erase(s->fl->ctx, s->sector[i]))
@@ -75,14 +83,33 @@ static bool entry_good(const uint8_t *e, uint16_t words)
     return rd32(e + n) == chanstore_crc32(e, n);
 }
 
-static bool header_good(const struct chanstore *s, const uint8_t *h, uint32_t *gen)
+/* Every word of sector i reads, and reads blank. */
+static bool sector_blank(const struct chanstore *s, int i)
 {
-    if (rd32(h) != CHANSTORE_MAGIC || rd32(h + 28) != chanstore_crc32(h, 28)
-        || rd16(h + 8) != s->model->channels || rd16(h + 10) != s->model->rec_size
-        || h[12] != s->model->model || h[13] != CHANSTORE_EXT_SIZE || h[14] != CHANSTORE_REC_LAYOUT)
-        return false;
-    *gen = rd32(h + 4);
+    const uint8_t *b = sec_map(s, i);
+    for (uint32_t w = 0; w < CHANSTORE_WORDS; w++)
+        if (!readable(s, i, w) || !blank(b + w * CHANSTORE_FW, CHANSTORE_FW))
+            return false;
     return true;
+}
+
+/* 0: not a header (blank, torn or unreadable); 1: ours, this layout; 2: ours (magic
+ * and CRC good), another layout or model: never erased, opened read only. */
+static int header_kind(struct chanstore *s, int i, uint32_t *gen)
+{
+    if (!readable(s, i, 0))
+        return 0;
+    const uint8_t *h = sec_map(s, i);
+    if (rd32(h) != CHANSTORE_MAGIC)
+        return 0;
+    s->magic[i] = true;
+    if (rd32(h + 28) != chanstore_crc32(h, 28))
+        return 0;
+    if (rd16(h + 8) != s->model->channels || rd16(h + 10) != s->model->rec_size
+        || h[12] != s->model->model || h[13] != CHANSTORE_EXT_SIZE || h[14] != CHANSTORE_REC_LAYOUT)
+        return 2;
+    *gen = rd32(h + 4);
+    return 1;
 }
 
 /* Index the active sector; next = after the last word that isn't blank. */
@@ -97,12 +124,19 @@ static void scan_active(struct chanstore *s)
     uint32_t w = 1;
     while (w < CHANSTORE_WORDS) {
         const uint8_t *e = b + w * CHANSTORE_FW;
+        if (!readable(s, s->active, w)) {       /* a faulting word: used, never read */
+            s->next = (uint16_t)++w;
+            continue;
+        }
         if (blank(e, CHANSTORE_FW)) { w++; continue; }
         uint16_t n = e[0] == TAG0 ? entry_words(e[1]) : 1u;
         if (w + n > CHANSTORE_WORDS)
             n = (uint16_t)(CHANSTORE_WORDS - w);
+        bool ok = true;
+        for (uint16_t k = 1; k < n && ok; k++)
+            ok = readable(s, s->active, w + k);
         const uint16_t ch = rd16(e + 2);
-        if (e[0] == TAG0 && (e[1] == T_CHAN || e[1] == T_EXT) && ch < s->model->channels
+        if (ok && e[0] == TAG0 && (e[1] == T_CHAN || e[1] == T_EXT) && ch < s->model->channels
             && n == entry_words(e[1]) && entry_good(e, n))
             (e[1] == T_CHAN ? s->chan : s->ext)[ch] = (uint16_t)w;
         w += n;
@@ -127,8 +161,12 @@ int chanstore_open(struct chanstore *s, const struct chanstore_flash *fl,
     s->active = -1;
     bool good[2];
     uint32_t gen[2] = { 0, 0 };
-    for (int i = 0; i < 2; i++)
-        good[i] = header_good(s, sec_map(s, i), &gen[i]);
+    for (int i = 0; i < 2; i++) {
+        const int k = header_kind(s, i, &gen[i]);
+        good[i] = k == 1;
+        if (k == 2)
+            s->readonly = true;
+    }
     if (good[0] && good[1])
         s->active = (int8_t)((int32_t)(gen[1] - gen[0]) > 0 ? 1 : 0);
     else if (good[0] || good[1])
@@ -136,12 +174,14 @@ int chanstore_open(struct chanstore *s, const struct chanstore_flash *fl,
     if (s->active >= 0)
         s->gen = gen[s->active];
     for (int i = 0; i < 2; i++)
-        s->dirty[i] = i != s->active && !blank(sec_map(s, i), CHANSTORE_SECTOR_SIZE);
+        s->dirty[i] = i != s->active && !sector_blank(s, i);
     scan_active(s);
     return CHS_OK;
 }
 
 bool chanstore_blank(const struct chanstore *s) { return s->active < 0; }
+bool chanstore_import_ok(const struct chanstore *s) { return s->active < 0 && !s->magic[0] && !s->magic[1]; }
+bool chanstore_readonly(const struct chanstore *s) { return s->readonly; }
 
 const uint8_t *chanstore_get(const struct chanstore *s, uint16_t ch)
 {
@@ -262,8 +302,14 @@ static int append(struct chanstore *s, uint8_t type, uint16_t ch, const uint8_t 
 {
     if (!s || !s->model || !data || ch >= s->model->channels)
         return CHS_ERR_ARG;
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
     uint8_t e[4u * CHANSTORE_FW];
     const uint16_t words = make_entry(e, type, ch, data, n);
+    const uint16_t *idx = type == T_CHAN ? s->chan : s->ext;
+    if (s->active >= 0 && idx[ch]
+        && !memcmp(sec_map(s, s->active) + (uint32_t)idx[ch] * CHANSTORE_FW, e, (size_t)words * CHANSTORE_FW))
+        return CHS_OK;                            /* the same as stored: nothing to write */
     if (s->active < 0) {                          /* blank store: a header first */
         int t = s->dirty[0] && !s->dirty[1] ? 1 : 0;
         int r = ready_other(s, t, may_erase);
@@ -282,6 +328,8 @@ static int append(struct chanstore *s, uint8_t type, uint16_t ch, const uint8_t 
         /* the copy keeps the old entry until the new one is written */
         if (live + words > CHANSTORE_WORDS)
             return CHS_ERR_FULL;
+        if (!may_erase)
+            return CHS_BUSY;                      /* a copy is thousands of programs: not in TX */
         int r = compact(s, may_erase);
         if (r)
             return r;
@@ -308,6 +356,10 @@ int chanstore_rebuild(struct chanstore *s, chanstore_src src, void *ctx, bool ma
 {
     if (!s || !s->model || !src)
         return CHS_ERR_ARG;
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (!may_erase)
+        return CHS_BUSY;                          /* a copy, as in append */
     const int t = s->active < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - s->active;
     int r = ready_other(s, t, may_erase);
     if (r)
@@ -329,6 +381,8 @@ int chanstore_rebuild(struct chanstore *s, chanstore_src src, void *ctx, bool ma
 
 bool chanstore_service(struct chanstore *s, bool may_erase)
 {
+    if (s->readonly)
+        return false;                             /* nothing of another layout is erased */
     for (int i = 0; i < 2; i++)
         if (s->dirty[i] && i != s->active && may_erase)
             (void)erase(s, i);
