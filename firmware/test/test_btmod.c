@@ -1,0 +1,166 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host tests for firmware/btmod on a fake UART, a fake expander and a fake TX path. */
+#include <stdio.h>
+#include <string.h>
+#include "btmod.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static char sent[64][48]; static int nsent;
+static uint32_t bauds[16]; static int nbaud;
+static struct { unsigned exp; uint16_t mask, value; } routes[16]; static int nroute;
+static int check_result, ptt_on, ptt_calls, op_in, op_n, cat_in, cat_n;
+static uint8_t op_got[64], cat_got[64];
+
+static int f_send(void *u, const char *c) { (void)u; snprintf(sent[nsent++ & 63], 48, "%s", c); return 0; }
+static void f_baud(void *u, uint32_t b) { (void)u; bauds[nbaud++ & 15] = b; }
+static int f_route(void *u, unsigned e, uint16_t m, uint16_t v)
+{ (void)u; routes[nroute & 15].exp = e; routes[nroute & 15].mask = m; routes[nroute++ & 15].value = v; return 0; }
+static int f_check(void *u) { (void)u; return check_result; }
+static void f_ptt(void *u, int on) { (void)u; ptt_on = on; ptt_calls++; }
+/* fakes of the two decoders: our frame is 8 bytes, an A5 frame 6 */
+static int f_op(void *u, uint8_t b) { (void)u; op_got[op_n++ & 63] = b; return ++op_in < 8 ? 1 : (op_in = 0); }
+static int f_cat(void *u, uint8_t b) { (void)u; cat_got[cat_n++ & 63] = b; return ++cat_in < 6 ? 1 : (cat_in = 0); }
+static const bt_ops_t ops = { f_send, f_baud, f_route, f_check, f_ptt, f_op, f_cat, NULL };
+
+static bt_t bt; static uint32_t now;
+static void reset(uint8_t model)
+{
+    nsent = nbaud = nroute = ptt_on = ptt_calls = op_in = op_n = cat_in = cat_n = 0;
+    check_result = 0; now = 0;
+    bt_init(&bt, &ops, bt_model_for(model, 1), BT_VOL_DEFAULT, BT_MIC_DEFAULT, BT_MUSIC_DEFAULT, 0);
+}
+static void reply(const char *s) { bt_rx(&bt, (const uint8_t *)s, (uint32_t)strlen(s), now); bt_poll(&bt, now); }
+static void wait_ms(uint32_t ms) { now += ms; bt_poll(&bt, now); }
+static void expect(const char *const *want, int n, const char *what)
+{
+    CHECK(nsent == n, "%s: %d commands, want %d", what, nsent, n);
+    for (int i = 0; i < n && i < nsent; i++)
+        CHECK(strcmp(sent[i], want[i]) == 0, "%s %d: %s, want %s", what, i, sent[i], want[i]);
+}
+
+static void to_ready_b(void)
+{
+    reset(6); bt_poll(&bt, now); wait_ms(BT_REPLY_MS); reply("+BAUD=8\r\n");
+    reply("+NAMA=PMR-171-BT\r\n");
+    for (int i = 0; i < 5; i++) reply("OK\r\n");
+}
+
+int main(void)
+{
+    /* table: by model, names, the PMR-171's route */
+    CHECK(bt_model_for(6, 1) && strcmp(bt_model_for(6, 1)->name, "PMR-171-BT") == 0, "PMR-171 row");
+    CHECK(bt_model_for(3, 2) && strcmp(bt_model_for(3, 2)->name, "TBR-119-BT") == 0, "TBR-119 row");
+    CHECK(bt_model_for(9, 1) == NULL, "no row for model 9");
+
+    /* family A: query then write, CA mapped x 2, the UUIDs */
+    reset(6);
+    CHECK(nroute == 2 && routes[0].exp == 0 && routes[0].mask == 0x4100 && routes[0].value == 0x4000
+          && routes[1].exp == 2 && routes[1].mask == 0x1800 && routes[1].value == 0x1800, "route out at boot");
+    bt_poll(&bt, now);
+    CHECK(nbaud == 1 && bauds[0] == 115200u, "115200 first");
+    reply("QV1.2\r\n");
+    CHECK(bt_family(&bt) == BT_FAM_A, "family A");
+    reply("OTHER-NAME\r\n");              /* not the name: waits out the query */
+    CHECK(nsent == 2, "a query waits for its value or the time-out");
+    wait_ms(BT_REPLY_MS);
+    reply("OK\r\n"); reply("PMR-171-BT\r\n"); reply("OK\r\n"); reply("OK\r\n");
+    reply("FFF0\r\n"); wait_ms(BT_REPLY_MS); reply("OK\r\n"); reply("FFF2\r\n");
+    {
+        static const char *const w[] = { "AT+QV", "AT+TD", "AT+BDPMR-171-BT", "AT+TM", "AT+CA10", "AT+BG0",
+                                         "AT+T6", "AT+T7", "AT+U1FFF1", "AT+T8" };
+        expect(w, 10, "family A");
+    }
+    bt_set_volume(&bt, 15); wait_ms(1);
+    CHECK(nsent == 11 && strcmp(sent[10], "AT+CA30") == 0, "A volume 15 is CA30: %s", sent[10]);
+    bt_set_mic(&bt, 3); reply("OK\r\n"); wait_ms(1);
+    CHECK(nsent == 11, "A has no mic command");
+
+    /* family B */
+    reset(6); bt_poll(&bt, now); wait_ms(BT_REPLY_MS); reply("+BAUD=8\r\n");
+    CHECK(bt_family(&bt) == BT_FAM_B, "family B");
+    wait_ms(BT_REPLY_MS);                 /* name query: no reply */
+    for (int i = 0; i < 7; i++) reply("OK\r\n");
+    {
+        static const char *const w[] = { "AT+QV", "AT+BAUD", "AT+NAMA", "AT+NAMEPMR-171-BT", "AT+NAMAPMR-171-BT",
+                                         "AT+CALEN1", "AT+VOLUME5", "AT+SING", "AT+MICVL5", "AT+RST" };
+        expect(w, 10, "family B");
+    }
+    bt_set_volume(&bt, 7); wait_ms(1); reply("OK\r\n"); bt_set_mic(&bt, 3); wait_ms(1);
+    CHECK(nsent == 12 && strcmp(sent[10], "AT+VOLUME7") == 0 && strcmp(sent[11], "AT+MICVL3") == 0, "B settings");
+
+    /* B with the name already set: no writes of it */
+    to_ready_b();
+    CHECK(nsent == 8 && strcmp(sent[3], "AT+CALEN1") == 0, "B name kept: %s", sent[3]);
+
+    /* recovery at 9600 */
+    reset(6); bt_poll(&bt, now); wait_ms(BT_REPLY_MS); wait_ms(BT_REPLY_MS);
+    CHECK(nbaud == 2 && bauds[1] == 9600u && strcmp(sent[2], "AT+BAUD8") == 0, "BAUD8 at 9600");
+    reply("OK\r\n");
+    CHECK(bt_family(&bt) == BT_FAM_MOVED && bauds[2] == 115200u, "moved");
+    wait_ms(BT_REPLY_MS * 4);
+    CHECK(nsent == 3, "no set-up after the move");
+
+    /* not detected: three cycles, then nothing */
+    reset(6); bt_poll(&bt, now);
+    for (int i = 0; i < 20; i++) wait_ms(BT_REPLY_MS);
+    CHECK(bt_family(&bt) == BT_FAM_NONE && nsent == 9, "not detected after 9 commands: %d", nsent);
+    CHECK(bt_music(&bt, 1) == -1, "no MUSIC without a module");
+    nroute = 0;
+    CHECK(bt_music(&bt, 0) == 0 && nroute == 2 && routes[0].value == 0x4000 && nsent == 9,
+          "close with no module: route out, nothing sent");
+
+    /* serial entry: ours, A5 and the module interleaved */
+    to_ready_b(); nsent = 0;
+    {
+        static const uint8_t s[] = { 0xC3, 0x5A, 0x00, 0xA5, 0x01, 0x02, 0x03, 0x04,
+                                     0xA5, 0xA5, 0xC3, 0x5A, 0x05, 0x06,
+                                     'C', 'O', 'N', 'N', 'E', 'C', 'T', 'E', 'D', '\r', '\n',
+                                     0x00, 0x7F, 0xA5, 0xA5, 0x04, 0x00, 0x00, 0x09,
+                                     0xC3, 0x5A, 0x01, 0x00, 0x02, 0x00, 0x10, 0x20 };
+        bt_rx(&bt, s, sizeof s, now);
+        CHECK(op_n == 16 && op_got[3] == 0xA5 && op_got[8] == 0xC3, "ours took 16 bytes: %d", op_n);
+        CHECK(cat_n == 12 && cat_got[2] == 0xC3 && cat_got[8] == 0x04, "A5 took 12 bytes: %d", cat_n);
+        CHECK(bt.link == 1 && ptt_calls == 0, "the module's line, no key from bytes inside a frame");
+    }
+
+    /* mic PTT */
+    {
+        static const uint8_t press[] = { 0x04, 0x00, 0x00 }, release[] = { 0x04, 0x00, 0x01 };
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_on == 1 && ptt_calls == 1, "press keys");
+        bt_rx(&bt, release, 3, now);
+        CHECK(ptt_on == 0 && ptt_calls == 2, "release unkeys");
+        check_result = 1;
+        bt_rx(&bt, press, 3, now);
+        CHECK(ptt_calls == 2 && ptt_on == 0, "a refused check never keys");
+        check_result = 0;
+        bt_rx(&bt, press, 3, now); wait_ms(BT_TOT_CAP_MS - 1);
+        CHECK(ptt_on == 1, "keyed inside the time-out");
+        wait_ms(1);
+        CHECK(ptt_on == 0, "no release within the time-out unkeys");
+        bt_rx(&bt, press, 3, now); reply("DISCONNECTED\r\n");
+        CHECK(ptt_on == 0 && bt.link == 0, "the link line drop unkeys");
+        bt_rx(&bt, press, 3, now); bt_link_lost(&bt);
+        CHECK(ptt_on == 0, "the glue's link drop unkeys");
+        bt_rx(&bt, press, 2, now); wait_ms(BT_MIC_IDLE_MS); bt_rx(&bt, press + 2, 1, now);
+        CHECK(ptt_on == 0, "a split frame left idle is dropped");
+    }
+
+    /* MUSIC on family B */
+    to_ready_b(); nsent = 0; nroute = 0;
+    CHECK(bt_music(&bt, 1) == 0 && nroute == 2 && routes[0].value == 0x0100 && routes[1].value == 0, "open: route in");
+    wait_ms(1);
+    CHECK(nsent == 1 && strcmp(sent[0], "AT+VOLUME15") == 0, "open: MUSIC volume");
+    reply("OK\r\n"); nroute = 0;
+    CHECK(bt_music(&bt, 0) == 0 && nroute == 2 && routes[0].value == 0x4000 && routes[1].value == 0x1800, "close: route out");
+    wait_ms(1); reply("OK\r\n");
+    CHECK(nsent == 3 && strcmp(sent[1], "AT+DISC") == 0 && strcmp(sent[2], "AT+VOLUME5") == 0, "close: stop, then volume");
+    /* no route on a model not read yet */
+    reset(3); nroute = 0;
+    CHECK(bt_music(&bt, 1) == -1 && nroute == 0, "no route on the TBR-119 yet");
+
+    printf("btmod: %d failed\n", fails);
+    return fails != 0;
+}
