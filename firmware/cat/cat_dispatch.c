@@ -276,8 +276,10 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         reply_ack(c, CAT_MODEL_INFO, c->model_id);
         return;
     case CAT_REGION: {                         /* 0x54: d0 0 query, else set */
-        if (dl >= 2 && d[0] != 0)              /* region byte, clamped 0-4;  */
-            c->region = (uint8_t)clampi(d[1], 0, 4);  /* never the TX policy */
+        if (o->region)                         /* the menu's region setting  */
+            c->region = (uint8_t)o->region(dl >= 2 && d[0] != 0 ? d[1] : -1);
+        else if (dl >= 2 && d[0] != 0)         /* region byte, clamped 0-4   */
+            c->region = (uint8_t)clampi(d[1], 0, 4);
         uint8_t r[2] = { (uint8_t)(dl && d[0] ? 1 : 0), c->region };
         reply(c, CAT_REGION, r, 2);
         return;

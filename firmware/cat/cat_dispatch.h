@@ -63,6 +63,7 @@ struct cat_radio_ops {
      * range: never a flash or EEPROM write. NULL cal_get: no reply.          */
     int32_t (*cal_get)(uint8_t id);
     void    (*cal_set)(uint8_t id, int32_t v);
+    int     (*region)(int set);   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
 /* 0x2E's 30 data bytes, in the stock's order (docs/reports/bw-cat-trace.md § 4:
