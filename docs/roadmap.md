@@ -121,7 +121,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 67. Frequency and mode read out in CW or speech, for operators who can't see the screen. Speech from the browser in the web app.
 68. Screens in other languages.
 69. Antenna analyser views from the VSWR scan: impedance and bandwidth where the hardware can measure them.
-78. Small decoders on the radio: Hellschreiber, NavTex, DSC and WeFax.
+78. Small decoders on the radio: Hellschreiber, NavTex, DSC and WeFax. Hell, NavTex and DSC built on host in `firmware/hell`, `firmware/navtex` and `firmware/dsc` ([decoders-host](reports/decoders-host.md)); the fork glue and WeFax to come.
 79. Modems built for the browser: fldigi's, ardopcf, Mercury, FST4 and the other WSJT modes.
 80. A Winlink mail client in the web app (after 60 and 79).
 81. Spots, DX cluster, QSL and activations (POTA, SOTA) in the web app.
