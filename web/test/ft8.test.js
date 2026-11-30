@@ -62,6 +62,8 @@ test('FT8 types are on their sides, and the cap is bit 13', () => {
   assert.ok(O.RADIO_TYPES.has(T.FT8_LIST) && O.RADIO_TYPES.has(T.FT8_STATE));
   assert.ok(!O.RADIO_TYPES.has(T.FT8_CTL) && !O.needsControl(T.FT8_STATE, {}));
   assert.deepEqual([T.FT8_LIST, T.FT8_CTL, T.FT8_STATE, T.FT8_CLOCK], [0x90, 0x91, 0x92, 0x93]);
+  assert.equal(O.FT8_CLOCKS[3], 'GPS', 'clock 3 is the GPS');
+  assert.equal(O.FT8_CLOCKS.length, 4);
 });
 
 test('slot times, the day clock and the decode list', () => {

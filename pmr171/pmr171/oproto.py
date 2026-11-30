@@ -48,6 +48,8 @@ FT8_STATION_MAX = 17                              # a callsign of up to 11, a sp
 FT8_LINE_HEAD = 7
 FT8_TEXT_MAX = 35
 FT8_DAY_MS = 86400000
+FT8_CLOCK_LOCAL, FT8_CLOCK_RTC, FT8_CLOCK_LINK, FT8_CLOCK_GPS = 0, 1, 2, 3   # FT8_STATE clock
+FT8_CLOCKS = ("local", "rtc", "link", "gps")
 FT8_LAST = 0x01                                  # FT8_LIST flags: the slot's last part
 # settings, keys and the text queue (1.1, settings-proto)
 CAP_SETTINGS, CAP_KEYS, CAP_TEXT_STATE = 1 << 10, 1 << 11, 1 << 12

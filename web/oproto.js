@@ -52,7 +52,7 @@
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
-  const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop'];
+  const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop', 'GPS'];
   const FT8_KINDS = ['other', 'CQ', 'call', 'grid', 'report', 'R report', 'RRR', 'RR73', '73'];
   // FT8 and FT4 sending (cap bit 14): FT8_SEND's actions, FT8_TX's run, step and stop (firmware/ft8/fx_run.h), by number
   const FT8_STATION_MAX = 17, Ft8Send = { STOP: 0, CQ: 1, ANSWER: 2, TEXT: 3 };

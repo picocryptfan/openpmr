@@ -354,3 +354,12 @@ def test_one_version():
 if __name__ == "__main__":
     VECTORS.write_text(vectors_text())
     print(f"wrote {VECTORS}", file=sys.stderr)
+
+
+def test_ft8_clock_sources():
+    """FT8_STATE's clock byte: 3 is the GPS (gps-clock), the C enum oproto_ft8_clock's order."""
+    from pmr171 import oproto as O
+    assert (O.FT8_CLOCK_LOCAL, O.FT8_CLOCK_RTC, O.FT8_CLOCK_LINK, O.FT8_CLOCK_GPS) == (0, 1, 2, 3)
+    assert O.FT8_CLOCKS[O.FT8_CLOCK_GPS] == "gps" and len(O.FT8_CLOCKS) == 4
+    h = (Path(__file__).resolve().parents[2] / "firmware/oproto/oproto.h").read_text()
+    assert "OPROTO_FT8_CLOCK_GPS = 3" in h
