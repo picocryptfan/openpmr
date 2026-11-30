@@ -1,0 +1,327 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * JS8 on the host: the code's own checks, each submode's modem in white
+ * noise, every frame kind, messages over frames, the free-text codes, the
+ * alphabet, the station tables and the settings that send. --table prints
+ * the decode table. */
+#include "js8.h"
+#include "js8_msg.h"
+#include "js8_station.h"
+#include "js8_tables.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static uint64_t rs = 0x9E3779B97F4A7C15ull;
+static uint32_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (uint32_t)(rs >> 11); }
+static float gauss(void) { double u = (rnd() + 1.0) / 4294967297.0, v = rnd() / 4294967296.0; return (float)(sqrt(-2.0 * log(u)) * cos(6.283185307 * v)); }
+static void rtext(char t[13]) { for (int i = 0; i < 12; i++) t[i] = js8_a64[rnd() % 64]; t[12] = 0; }
+
+static uint8_t mem[256 * 1024] __attribute__((aligned(8)));
+static float slot_buf[30 * 12000];
+static size_t high[JS8_NSUB];
+
+/* one slot of nsig frames at snr dB in white noise; the count decoded right, *bad the rest */
+static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_err_sum, int *nsnr)
+{
+    const struct js8_sub_info *si = js8_sub(s);
+    uint32_t N = si->period_ms * 12u;
+    char tx[6][13];
+    for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+    float amp = sqrtf(2.0f * powf(10.0f, snr / 10.0f) * 2500.0f / 6000.0f);
+    for (int k = 0; k < nsig; k++) {
+        rtext(tx[k]);
+        struct js8_tx t;
+        int dt = (int)(rnd() % 300) - 100;   /* -0.1 to +0.2 s */
+        float hz = 300.0f + 600.0f * k + (float)(rnd() % 50);
+        js8_tx_prepare(&t, s, tx[k], (uint8_t)(rnd() & 7), hz, 12000, (uint32_t)(si->start_ms + dt));
+        static float b[4096];
+        uint32_t o = 0, n;
+        while ((n = js8_tx_fill(&t, b, 4096)) > 0) { for (uint32_t i = 0; i < n && o + i < N; i++) slot_buf[o + i] += amp * b[i]; o += n; }
+    }
+    struct arena a;
+    arena_init(&a, mem, sizeof mem);
+    struct js8_cfg c;
+    js8_cfg_default(&c, s);
+    enum arena_rc rc;
+    struct js8 *e = js8_open(&a, &c, &rc);
+    if (!e) { printf("open failed %d\n", rc); return -1; }
+    int64_t t0 = 10 * (int64_t)si->period_ms;    /* slot 10 */
+    int ev = 0;
+    for (uint32_t i = 0; i < N; i += 1200) { js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t0 + i / 12); ev |= js8_poll(e, t0 + i / 12, NULL); }
+    ev |= js8_poll(e, t0 + N / 12, NULL);
+    int got = 0;
+    *bad = 0;
+    if (ev & JS8_EV_DECODE) {
+        int n = js8_decode(e);
+        const struct js8_rx *l = js8_list(e, &n);
+        for (int i = 0; i < n; i++) {
+            int hit = 0;
+            for (int k = 0; k < nsig; k++) if (!strcmp(l[i].text, tx[k])) hit = 1;
+            if (hit) { got++; if (snr_err_sum) { *snr_err_sum += (int8_t)(l[i].snr - (int)snr); (*nsnr)++; } } else (*bad)++;
+            CHECK(l[i].slot == 10, "slot %lld", (long long)l[i].slot);
+        }
+    }
+    struct js8_stats st;
+    js8_stats(e, &st);
+    if (st.arena_used > high[s]) high[s] = st.arena_used;
+    js8_close(e);
+    return got;
+}
+
+static void test_code(void)
+{
+    char t[13];
+    uint8_t cw[174], tones[JS8_NN];
+    int ok = 1;
+    for (int i = 0; i < 200; i++) { rtext(t); js8_codeword(t, (uint8_t)(i & 7), cw); if (js8_ldpc_check(cw)) ok = 0; }
+    CHECK(ok, "generator rows don't satisfy the parity checks");
+    js8_codeword("HELLOWORLD00", 0, cw);
+    cw[100] ^= 1;
+    CHECK(js8_ldpc_check(cw) == 3, "a flipped bit fails its 3 checks: %d", js8_ldpc_check(cw));
+    CHECK(js8_encode(JS8_NORMAL, "HELLO WORLD!", 0, tones) == -1, "a character outside the air alphabet");
+    js8_encode(JS8_NORMAL, "HELLOWORLD00", 0, tones);
+    CHECK(tones[0] == 4 && tones[36] == 4 && tones[72] == 4, "Normal: the original Costas array three times");
+    js8_encode(JS8_FAST, "HELLOWORLD00", 0, tones);
+    CHECK(tones[0] == 0 && tones[36] == 1 && tones[72] == 2, "Fast: the modified arrays");
+    CHECK(js8_slot_of(JS8_NORMAL, 14999) == 0 && js8_slot_of(JS8_NORMAL, 15000) == 1 && js8_slot_of(JS8_TURBO, -1) == -1, "slots");
+}
+
+static void test_modem(void)
+{
+    for (int s = 0; s < JS8_NSUB; s++) {
+        int bad, got = run_slot((enum js8_sub)s, 4, -10.0f, &bad, NULL, NULL);
+        CHECK(got == 4 && bad == 0, "%s at -10 dB: %d of 4, %d false", js8_sub(s)->name, got, bad);
+    }
+    /* a slot whose audio starts late isn't decoded */
+    struct arena a; struct js8_cfg c; enum arena_rc rc;
+    arena_init(&a, mem, sizeof mem);
+    js8_cfg_default(&c, JS8_NORMAL);
+    struct js8 *e = js8_open(&a, &c, &rc);
+    static float z[1200];
+    int ev = 0;
+    for (int64_t t = 2000; t < 15000; t += 100) { js8_feed(e, z, 1200, t); ev |= js8_poll(e, t, NULL); }
+    js8_feed(e, z, 1200, 15000);
+    ev |= js8_poll(e, 15000, NULL);
+    CHECK(!(ev & JS8_EV_DECODE), "a slot started 2 s late was decoded");
+    struct js8_stats st; js8_stats(e, &st);
+    CHECK(st.late_slots == 1, "late %u", st.late_slots);
+    CHECK(js8_open(&a, &c, &rc) == NULL && rc == ARENA_BUSY, "a second open while the arena is held");
+    js8_close(e);
+}
+
+static void air_rt(const struct js8_air *a, struct js8_frame *f, const char *what)
+{
+    uint8_t tones[JS8_NN];
+    CHECK(js8_encode(JS8_NORMAL, a->text, a->i3, tones) == 0, "%s: air text encodes", what);
+    CHECK(js8_frame_unpack(a, f) == 0, "%s: unpacks", what);
+}
+
+static void test_frames(void)
+{
+    char out[16]; bool p = false;
+    const char *calls[] = { "K1ABC", "KN4CRD", "W1A", "VE1XYZ", "3DA0XY", "@ALLCALL", "<....>" };
+    for (unsigned i = 0; i < sizeof calls / sizeof *calls; i++) {
+        uint32_t v = js8_call_pack(calls[i], &p);
+        js8_call_unpack(v, false, out);
+        CHECK(v && !strcmp(out, calls[i]), "call %s -> %s", calls[i], out);
+    }
+    p = false;
+    uint32_t v = js8_call_pack("K1ABC/P", &p);
+    js8_call_unpack(v, p, out);
+    CHECK(p && !strcmp(out, "K1ABC/P"), "portable %s", out);
+    CHECK(js8_call_compound("KN4CRD/QRP") && js8_call_compound("VE1/K1ABC") && !js8_call_compound("K1ABC"), "compound calls");
+    const char *grids[] = { "FN20", "EM73", "JO65", "AA00", "RR99", "FN85" };
+    for (unsigned i = 0; i < 6; i++) { js8_grid_unpack(js8_grid_pack(grids[i]), out); CHECK(!strcmp(out, grids[i]), "grid %s -> %s", grids[i], out); }
+    const char *an50[] = { "KN4CRD/P", "VE1/KN4CRD", "K1ABC" };
+    for (unsigned i = 0; i < 3; i++) { js8_an50_unpack(js8_an50_pack(an50[i]), out); CHECK(!strcmp(out, an50[i]), "an50 %s -> %s", an50[i], out); }
+
+    struct js8_air a; struct js8_frame f;
+    js8_pack_heartbeat("K1ABC", "FN20", false, 0, 3, &a); air_rt(&a, &f, "heartbeat");
+    CHECK(f.kind == JS8_K_HEARTBEAT && !strcmp(f.call, "K1ABC") && !strcmp(f.grid, "FN20") && !f.cq && f.i3 == 3, "heartbeat %s %s", f.call, f.grid);
+    js8_pack_heartbeat("K1ABC", "FN20", true, 1, 3, &a); air_rt(&a, &f, "cq");
+    CHECK(f.cq && f.hb == 1 && !strcmp(js8_cqs[f.hb], "CQ DX"), "CQ DX");
+    js8_pack_compound("KN4CRD/P", "EM73", -99, 0, 1, &a); air_rt(&a, &f, "compound");
+    CHECK(f.kind == JS8_K_COMPOUND && !strcmp(f.call, "KN4CRD/P") && !strcmp(f.grid, "EM73"), "compound %s %s", f.call, f.grid);
+    js8_pack_compound("KN4CRD/P", NULL, js8_cmd_find(" SNR"), -12, 0, &a); air_rt(&a, &f, "compound directed");
+    CHECK(f.kind == JS8_K_COMPOUND_DIRECTED && f.cmd == js8_cmd_find(" SNR") && f.num == -12, "compound directed %d %d", f.cmd, f.num);
+    js8_pack_directed("K1ABC", "KN4CRD/P", js8_cmd_find(" SNR"), 7, 0, &a); air_rt(&a, &f, "directed");
+    CHECK(f.kind == JS8_K_DIRECTED && !strcmp(f.from, "K1ABC") && !strcmp(f.to, "KN4CRD/P") && f.num == 7 && !strcmp(js8_cmd_name(f.cmd), " SNR"), "directed %s %s %d", f.from, f.to, f.num);
+    js8_pack_directed("K1ABC", "@ALLCALL", js8_cmd_find(" GRID?"), JS8_NO_NUM, 0, &a); air_rt(&a, &f, "directed group");
+    CHECK(!strcmp(f.to, "@ALLCALL") && !strcmp(js8_cmd_name(f.cmd), " GRID?") && f.num == JS8_NO_NUM, "group %s", f.to);
+    int c = js8_pack_data(JS8_NORMAL, "HELLO WORLD", 0, &a); air_rt(&a, &f, "data");
+    CHECK(c == 11 && (f.kind == JS8_K_DATA || f.kind == JS8_K_DATA_JSC) && !strcmp(f.text, "HELLO WORLD"), "data %d %s", c, f.text);
+    c = js8_pack_data(JS8_NORMAL, "QZXJ", 0, &a); air_rt(&a, &f, "huffman data");
+    CHECK(c == 4 && !strcmp(f.text, "QZXJ"), "huffman %d %s kind %d", c, f.text, f.kind);
+    c = js8_pack_data(JS8_TURBO, "HOW ARE YOU", 0, &a); air_rt(&a, &f, "fast data");
+    CHECK(f.kind == JS8_K_FAST_DATA && (a.i3 & JS8_I3_DATA) && !strncmp(f.text, "HOW ARE YOU", (size_t)c), "fast %d %s", c, f.text);
+}
+
+static void test_codes(void)
+{
+    const char *s = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG  73 DE K1ABC";
+    uint8_t bits[2048]; char out[256]; int ch;
+    int n = js8_jsc_encode(s, bits, 2048, &ch);
+    CHECK(n > 0 && ch == (int)strlen(s), "jsc took %d of %zu", ch, strlen(s));
+    js8_jsc_decode(bits, n, out, sizeof out);
+    CHECK(!strcmp(out, s), "jsc round trip '%s'", out);
+    printf("js8 jsc: %zu characters in %d bits\n", strlen(s), n);
+    n = js8_huff_encode(s, bits, 2048, &ch);
+    js8_huff_decode(bits, n, out, sizeof out);
+    CHECK(ch == (int)strlen(s) && !strcmp(out, s), "huffman round trip '%s'", out);
+    printf("js8 huffman: %zu characters in %d bits\n", strlen(s), n);
+    CHECK(js8_text_check(JS8_NORMAL, "Hello, world? 73") == 0, "plain text passes");
+    CHECK(js8_text_check(JS8_NORMAL, "AB\001C") == 3, "a control character is caught at 3");
+    CHECK(js8_text_check(JS8_TURBO, "OK\x7f") == 3, "DEL is caught");
+}
+
+static void join_all(const struct js8_air *fr, int n, int lose, struct js8_msg *m, int *done)
+{
+    struct js8_join j; js8_join_init(&j);
+    *done = 0;
+    for (int i = 0; i < n; i++) {
+        if (i == lose) continue;
+        struct js8_frame f; struct js8_rx rx = { .hz = 1500, .snr = -5, .slot = 100 + i };
+        CHECK(js8_frame_unpack(&fr[i], &f) == 0, "frame %d unpacks", i);
+        *done += js8_join_add(&j, &f, &rx, m);
+    }
+}
+
+static void test_messages(void)
+{
+    struct js8_air fr[16]; struct js8_msg m; int done;
+    const char *body = "HELLO THIS IS A LONG MESSAGE OVER SEVERAL FRAMES 73";
+    char txt[200];
+    snprintf(txt, sizeof txt, "KN4CRD %s", body);
+    int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", txt, fr, 16);
+    CHECK(n >= 4 && (fr[0].i3 & JS8_I3_FIRST) && (fr[n - 1].i3 & JS8_I3_LAST), "built %d frames", n);
+    join_all(fr, n, -1, &m, &done);
+    CHECK(done == 1 && !strcmp(m.from, "K1ABC") && !strcmp(m.to, "KN4CRD") && !strcmp(m.text, body) && !m.lost, "joined '%s' %s>%s", m.text, m.from, m.to);
+    join_all(fr, n, 2, &m, &done);
+    CHECK(done == 1 && m.lost && strstr(m.text, "...") && strncmp(m.text, body, 5) == 0, "one lost: '%s'", m.text);
+    n = js8_build(JS8_FAST, "K1ABC", "FN20", txt, fr, 16);
+    join_all(fr, n, -1, &m, &done);
+    CHECK(done == 1 && !strcmp(m.text, body), "fast joined '%s'", m.text);
+    n = js8_build(JS8_NORMAL, "KN4CRD/P", "EM73", "K1ABC SNR?", fr, 16);
+    join_all(fr, n, -1, &m, &done);
+    CHECK(n == 1 && done && !strcmp(m.from, "KN4CRD/P"), "portable from: the /P bit, one frame: %d %s", n, m.from);
+    n = js8_build(JS8_NORMAL, "VE1/KN4CRD", "EM73", "K1ABC SNR?", fr, 16);
+    join_all(fr, n, -1, &m, &done);
+    CHECK(n == 2 && done && !strcmp(m.from, "VE1/KN4CRD") && !strcmp(m.to, "K1ABC") && !strcmp(js8_cmd_name(m.cmd), " SNR?"), "compound from: %d %s>%s", n, m.from, m.to);
+    n = js8_build(JS8_NORMAL, "K1ABC", "FN20", "VE1/KN4CRD SNR -7", fr, 16);
+    join_all(fr, n, -1, &m, &done);
+    CHECK(n == 2 && done && !strcmp(m.to, "VE1/KN4CRD") && m.num == -7, "compound to: %d %s %d", n, m.to, m.num);
+    /* each directed command packs and comes back by name */
+    int bad = 0;
+    for (int i = 0; i < js8_ncmds; i++) {
+        if (js8_cmds[i].value < 0) continue;
+        char t[40]; snprintf(t, sizeof t, "KN4CRD%s", js8_cmds[i].key);
+        int k = js8_build(JS8_NORMAL, "K1ABC", "FN20", t, fr, 16);
+        join_all(fr, k, -1, &m, &done);
+        if (k < 1 || !done || m.cmd != js8_cmds[i].value) { bad++; printf("cmd '%s': %d frames cmd %d\n", js8_cmds[i].key, k, m.cmd); }
+    }
+    CHECK(bad == 0, "%d commands failed", bad);
+}
+
+static void test_over_air(void)
+{
+    /* a message over the modem, frame by frame, 12 dB under the noise */
+    struct js8_air fr[16]; struct js8_msg m; struct js8_join j; js8_join_init(&j);
+    const char *txt = "KN4CRD GOOD MORNING FROM THE RADIO";
+    int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", txt, fr, 16), done = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t N = 15000 * 12;
+        for (uint32_t k = 0; k < N; k++) slot_buf[k] = gauss();
+        struct js8_tx t;
+        js8_tx_prepare(&t, JS8_NORMAL, fr[i].text, fr[i].i3, 1210.0f, 12000, 500);
+        static float b[4096]; uint32_t o = 0, q;
+        float amp = sqrtf(2.0f * powf(10.0f, -1.2f) * 2500.0f / 6000.0f);
+        while ((q = js8_tx_fill(&t, b, 4096)) > 0) { for (uint32_t x = 0; x < q; x++) slot_buf[o + x] += amp * b[x]; o += q; }
+        struct arena a; struct js8_cfg c; enum arena_rc rc;
+        arena_init(&a, mem, sizeof mem); js8_cfg_default(&c, JS8_NORMAL);
+        struct js8 *e = js8_open(&a, &c, &rc);
+        int64_t t0 = (int64_t)(200 + i) * 15000;
+        for (uint32_t k = 0; k < N; k += 1200) js8_feed(e, slot_buf + k, 1200, t0 + k / 12);
+        js8_poll(e, t0 + 15000, NULL);
+        int cnt = js8_decode(e);
+        const struct js8_rx *l = js8_list(e, &cnt);
+        for (int k = 0; k < cnt; k++) {
+            struct js8_frame f; struct js8_air ra; memcpy(ra.text, l[k].text, 13); ra.i3 = l[k].i3;
+            if (!js8_frame_unpack(&ra, &f)) done += js8_join_add(&j, &f, &l[k], &m);
+        }
+        js8_close(e);
+    }
+    CHECK(done == 1 && !strcmp(m.text, "GOOD MORNING FROM THE RADIO") && !strcmp(m.from, "K1ABC"), "over the air: %d '%s'", done, done ? m.text : "");
+}
+
+static void test_station(void)
+{
+    struct js8_station st; struct js8_air a; char reply[80];
+    js8_station_init(&st, "KN4CRD", "EM73");
+    CHECK(!st.set.heartbeat && !st.set.autoreply, "sending settings start off");
+    CHECK(js8_station_hb_due(&st, 0, &a) == 0 && js8_station_hb_due(&st, 3600000, &a) == 0, "no heartbeat while it's off");
+    struct js8_msg m = { .from = "K1ABC", .to = "KN4CRD", .grid = "FN20", .cmd = js8_cmd_find(" SNR?"), .num = JS8_NO_NUM, .snr = -12, .hz = 900 };
+    int r = js8_station_heard(&st, &m, 1000, reply, sizeof reply);
+    CHECK(r == 0 && st.ninbox == 1 && st.nact == 1 && !strcmp(st.act[0].grid, "FN20"), "SNR? heard, no reply while off");
+    st.set.autoreply = JS8_A_GRID;
+    CHECK(js8_station_heard(&st, &m, 2000, reply, sizeof reply) == 0, "SNR off while GRID on");
+    st.set.autoreply |= JS8_A_SNR;
+    r = js8_station_heard(&st, &m, 3000, reply, sizeof reply);
+    CHECK(r == 1 && !strcmp(reply, "K1ABC SNR -12"), "SNR reply '%s'", reply);
+    struct js8_air fr[8]; int n = js8_build(JS8_NORMAL, st.mycall, st.mygrid, reply, fr, 8);
+    CHECK(n == 1, "the reply is one frame: %d", n);
+    st.set.heartbeat = true;
+    CHECK(js8_station_hb_due(&st, 5000, &a) == 1 && js8_station_hb_due(&st, 6000, &a) == 0 && js8_station_hb_due(&st, 5000 + 1800000, &a) == 1, "heartbeat every 30 min once on");
+    /* the tables full */
+    js8_station_init(&st, "KN4CRD", "EM73");
+    for (int i = 0; i < 60; i++) {
+        struct js8_msg h = { .heartbeat = true, .cmd = -99, .num = JS8_NO_NUM };
+        snprintf(h.from, sizeof h.from, "K%dAB%c", i % 10, 'A' + i / 10);
+        snprintf(h.to, sizeof h.to, "%s", i < 20 ? "KN4CRD" : "");
+        js8_station_heard(&st, &h, 10000 + i, reply, sizeof reply);
+    }
+    CHECK(st.nact == JS8_ACT_N && st.nhb == JS8_HB_N && st.ninbox == JS8_INBOX_N && st.inbox_refused == 4, "full: %d %d %d %u", st.nact, st.nhb, st.ninbox, st.inbox_refused);
+    int stale = 0;
+    for (int i = 0; i < st.nact; i++) if (st.act[i].last_ms < 10020) stale++;
+    CHECK(stale == 0, "the stalest went first: %d left", stale);
+    CHECK(!strcmp(st.inbox[0].from, "K0ABA"), "the inbox keeps the oldest");
+}
+
+static void table(void)
+{
+    printf("| SNR dB |");
+    for (int s = 0; s < JS8_NSUB; s++) printf(" %s |", js8_sub(s)->name);
+    printf("\n|---|---|---|---|---|---|\n");
+    int falses = 0;
+    for (int snr = -28; snr <= -8; snr += 2) {
+        printf("| %d |", snr);
+        for (int s = 0; s < JS8_NSUB; s++) {
+            int got = 0, bad, ns = 0; int8_t es = 0;
+            int errsum = 0;
+            for (int k = 0; k < 10; k++) { es = 0; ns = 0; got += run_slot((enum js8_sub)s, 4, (float)snr, &bad, &es, &ns); falses += bad; errsum += es; }
+            printf(" %d/40 |", got);
+            (void)errsum;
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    printf("false decodes: %d\n", falses);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
+    test_code();
+    test_modem();
+    test_frames();
+    test_codes();
+    test_messages();
+    test_over_air();
+    test_station();
+    for (int s = 0; s < JS8_NSUB; s++) printf("js8 arena %s: %zu B\n", js8_sub(s)->name, high[s]);
+    printf("js8: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

@@ -36,6 +36,10 @@ T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c
 ARN      = arena/arena.c
 FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c
+JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
+# JS8Call (submodule, GPLv3): its tables generated into build/, nothing copied
+JS8_DIR  = third_party/js8call
+JS8_TAB  = build/js8_tables.c
 # ft8_lib (submodule, MIT): built from source, its own warnings not ours to fix
 FTL_DIR  = third_party/ft8_lib
 # gnu11: its message.c calls stpcpy (POSIX), hidden by plain c11
@@ -59,8 +63,8 @@ GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 TXPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txpolicy_glue.c
 TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 
-.PHONY: test check clean hamlib ft8-table ft8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T)
+.PHONY: test check clean hamlib ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -92,6 +96,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 120 ./build/test_chanstore
 	timeout 30 ./build/test_arena
 	timeout 300 ./build/test_ft8
+	timeout 300 ./build/test_js8
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
 	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
@@ -158,6 +163,20 @@ build/ftl/%.o: $(FTL_DIR)/%.c | build
 	$(CC) $(FTL_CFLAGS) -c $< -o $@
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
+$(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
+	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
+build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
+# JS8's decode table: ten slots of four signals a cell, each submode
+js8-table: build/test_js8
+	timeout 900 ./build/test_js8 --table
+# our JS8 code on the M7 at -Os, the tables apart
+js8-size: $(JS8_TAB) | build
+	@mkdir -p build/m7
+	for f in $(JS8); do $(M7) -std=c11 -Wall -Wextra -Werror -Iarena -Ijs8 -I$(FTL_DIR) -c $$f -o build/m7/$$(basename $$f .c).o || exit 1; done
+	$(M7) -std=c11 -Ijs8 -c $(JS8_TAB) -o build/m7/js8_tables.o
+	arm-none-eabi-size $(addprefix build/m7/,$(addsuffix .o,$(basename $(notdir $(JS8))))) build/m7/js8_tables.o
+	@cat build/m7/js8_*.su | sort -k2 -n -r | head -4
 # the decode table, ten slots of six signals a cell (a minute or two)
 ft8-table: build/test_ft8
 	timeout 900 ./build/test_ft8 --table
