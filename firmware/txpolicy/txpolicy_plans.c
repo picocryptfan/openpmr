@@ -8,25 +8,42 @@
 #define M(x)  ((uint32_t)(x) * 1000000u)    /* MHz */
 #define N(a)  (sizeof(a) / sizeof((a)[0]))
 
-/* Hardware bound.  PROVISIONAL until the PA limits are read (roadmap 20).
- * Each row is the manual's TX coverage (manual p. 3, docs/stock-firmware.md:
- * "transmit 160 m-70 cm amateur bands", plus the 300-400 MHz band added in
- * 2024) cut to where a filter exists (docs/reports/rf-switch.md, Filter
- * edges).  Compiled in, const, no setter: outside every row TX is refused
- * whatever the settings say. */
+/* Hardware bound (roadmap 20, docs/reports/tx-bound.md).  The stock picks
+ * the TX filter (expander 7 bank: 13 entries, one per filter on the board's
+ * TX_FILTER section) and the low-pass relays (expander 3) by frequency alone.
+ * Each row is a stretch where the filter picked is clean under the low-pass
+ * reading of its label: the frequency is at most the label's top and its
+ * second harmonic is above it.  Rows end at a switch point or a label's top.
+ * They only narrow the provisional rows (1.8-54, 144-148, 300-400, 420-450
+ * MHz); wider ones the labels allow wait for the owner.  Compiled in, const,
+ * no setter: outside every row TX is refused whatever the settings say. */
 const txp_range_t txp_hw_bound[] = {
-    /* 160 m to 6 m.  Low-pass relays on expander 3 switch at 2.7, 4.6, 8, 15,
-     * 22, 30, 70 MHz (70 on one variant; 30-108 MHz shares a relay on the
-     * other); band-pass edges 2.7-45 MHz.  Provisional. */
-    { M(1) + K(800), M(54),  "1.8-54 MHz" },
-    /* 2 m.  Band-pass entry 108-219 MHz; the low-pass relays stop at 108 MHz.
-     * Provisional. */
-    { M(144),        M(148), "144-148 MHz" },
-    /* 300-400 MHz (stock 2024 addition).  Band-pass entries 230-330 and
-     * 330-480 MHz.  Provisional. */
-    { M(300),        M(400), "300-400 MHz" },
-    /* 70 cm.  Band-pass entry 330-480 MHz.  Provisional. */
-    { M(420),        M(450), "420-450 MHz" },
+    /* Entry below 2.7 MHz: filter 1.8-2.0 (clean 1.0-2.0). */
+    { K(1800),       K(2000),       "1.8-2.0 MHz" },
+    /* Entries 2.7-4 and 4-6 MHz: filters 3.5-4.0 and 4.8-5.2. */
+    { K(2700),       K(5200),       "2.7-5.2 MHz" },
+    /* 60 m channels, above the 4.8-5.2 label: kept because the stock has a
+     * 5.332-5.405 MHz band slot (power, bias) sent through that filter, and
+     * the second harmonic is far above it.  Report: deviation. */
+    { 5330500u,      5406500u,      "60 m" },
+    /* Entry 6-9 MHz: filter 7-7.3. */
+    { M(6),          K(7300),       "6.0-7.3 MHz" },
+    /* Entry 9-16 MHz: filter 13.5-15.3 (30 m and 20 m). */
+    { M(9),          K(15300),      "9.0-15.3 MHz" },
+    /* Entries 16-24 and 24-45 MHz: filters 17-24 and 24.5-31.7.  Ends below
+     * 30 MHz, where the relays move to the filter they use up to 70 MHz, so
+     * a 30-35 MHz second harmonic would sit under its cut-off. */
+    { M(16),         M(30) - 1u,    "16-30 MHz" },
+    /* Entry 45-108 MHz: filter 50-70 (clean 35-70); relays 30-70. */
+    { M(45),         M(54),         "45-54 MHz" },
+    /* 2 m.  Entry 108-219 MHz: filter 131-200 (clean 108-200); the stock's
+     * VHF/UHF PA band slot 118-225 MHz, VHF side up to 174 MHz. */
+    { M(144),        M(148),        "144-148 MHz" },
+    /* Entry 330-480 MHz: filter 400-480 (clean 330-480).  300-330 MHz is
+     * entry 230-330, which no label is tied to yet. */
+    { M(330),        M(400),        "330-400 MHz" },
+    /* 70 cm.  Entry 330-480 MHz: filter 400-480. */
+    { M(420),        M(450),        "420-450 MHz" },
 };
 const size_t txp_hw_bound_count = N(txp_hw_bound);
 
