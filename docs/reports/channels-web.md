@@ -25,7 +25,8 @@ Brief `docs/briefs/channels-web.md`, branch `channels-web` from master `2a3c37d`
 5. On firmware without bit 9 the note says CSV export only, and the read uses MEM.
 
 ## Final checks
-- See the last section, filled on the final commit.
+- Code last changed in `e077622`; later commits are docs only. `make -C firmware check test` exit 0, 0 failures, and pytest 32 passed, on `75c0f93`. `node --test web/test/` 25 passed, 0 failed, on `59353b4`.
+- Web smoke on `59353b4`: the first two runs failed (19 and 20 checks, from the early steps; output not kept) while the load average was 14 to 17 from another job's build; the next three runs all passed. Earlier, all passed on `0df8b63` and `e077622`. Read as timing under load, not the view: confidence medium. If it recurs, the smoke's fixed waits (800 ms page load, 1200 ms connect) are the place to look.
 
 ## Next
 - Owner: try the view with the demo (Connect to demo, ask and accept control, Read channels). Then channels-ui item 5, the fork glue.
