@@ -34,6 +34,14 @@ static void usb(const uint8_t *p, size_t n, uint32_t now)
             oproto_dec_feed(&D, p[i], now, got_op, NULL);
 }
 
+/* bytes from the glue's USB ring once the port is open: each to KISS first, else to our decoder */
+static void ring(const uint8_t *p, size_t n, uint32_t now)
+{
+    for (size_t i = 0; i < n; i++)
+        if (kiss_port_take(&K, oproto_dec_busy(&D, now), p[i], now, got_kiss, NULL) < 0)
+            oproto_dec_feed(&D, p[i], now, got_op, NULL);
+}
+
 int main(void)
 {
     kiss_port_init(&K);
@@ -97,6 +105,25 @@ int main(void)
     CHECK(!K.heard && kiss_n == 4, "a frame for port 1: dropped, not heard");
     usb(kf, kn, t += 10);
     CHECK(K.heard && kiss_n == 5, "heard again");
+
+    /* send-review-2 finding 4: a full USB ring lost bytes inside a frame: dropped and counted, never sent */
+    ring(kf, 6, t += 10);
+    kiss_port_cut(&K);
+    ring(kf + 6, kn - 6, t += 10);
+    CHECK(kiss_n == 5 && K.cut_drops == 1, "cut inside a frame: dropped, counted (%u)", (unsigned)K.cut_drops);
+    kiss_port_cut(&K);
+    CHECK(K.cut_drops == 1, "cut outside a frame: nothing to drop");
+    ring(kf, kn, t += 10);
+    CHECK(kiss_n == 6 && kiss_len == sizeof ax && memcmp(kiss_got, ax, sizeof ax) == 0, "the next frame whole");
+    /* the gap took one frame's end and the next one's FEND: neither piece is sent, the one after is */
+    uint8_t gap2[2 * sizeof kf];
+    memcpy(gap2, kf + 4, kn - 4);
+    memcpy(gap2 + kn - 4, kf, kn);
+    ring(kf, kn - 3, t += 10);
+    kiss_port_cut(&K);
+    ring(gap2, 2 * kn - 4, t += 10);
+    CHECK(kiss_n == 7 && kiss_len == sizeof ax && memcmp(kiss_got, ax, sizeof ax) == 0 && K.cut_drops == 2,
+          "a gap across two frames: only the whole one after it (%d)", kiss_n);
     printf("test_kissport: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

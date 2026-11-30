@@ -59,6 +59,14 @@ void kiss_port_close(struct kiss_port *k)
     k->heard = false;
 }
 
+void kiss_port_cut(struct kiss_port *k)
+{
+    if (!k->in) return;
+    if (k->dec.len || k->dec.esc || k->dec.bad) k->cut_drops++;   /* a FEND alone held nothing */
+    k->dec.len = 0; k->dec.esc = false; k->dec.bad = false;
+    k->in = false;
+}
+
 static uint8_t clamp(uint8_t v, uint8_t lo, uint8_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 void kiss_access_clamp(const struct kiss_settings *in, struct kiss_settings *out)

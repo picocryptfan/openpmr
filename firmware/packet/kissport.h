@@ -18,6 +18,7 @@ struct kiss_port {
     struct kiss_settings seen;      /* the channel access this port's KISS commands last set */
     bool in, heard, set_new;        /* set_new: seen changed, not yet taken */
     uint32_t last_ms, idle_drops;
+    uint32_t cut_drops;             /* frames dropped because the port lost bytes inside them */
 };
 
 void kiss_port_init(struct kiss_port *k);
@@ -30,6 +31,9 @@ bool kiss_port_busy(const struct kiss_port *k, uint32_t now_ms);
 bool kiss_port_wants(const struct kiss_port *k, const uint8_t *p, size_t n, uint32_t now_ms);
 /* The port closed: a partial frame dropped, no longer heard. */
 void kiss_port_close(struct kiss_port *k);
+/* The port lost bytes here (a full ring): the open frame is dropped (counted once it held data), never sent, and
+ * the next byte is taken as outside a frame, so a lost FEND can't join two frames' pieces. */
+void kiss_port_cut(struct kiss_port *k);
 /* The channel access held to sane bounds: TX delay 100 to 500 ms, slot time 10 to 500 ms,
  * TX tail up to 100 ms (the longest frame ends inside 4 s, under the Bluetooth link's 5 s idle), half duplex always (the radio can't listen while it sends). */
 void kiss_access_clamp(const struct kiss_settings *in, struct kiss_settings *out);
