@@ -1,6 +1,6 @@
 # broadcast-fm: the RADIO chip as a broadcast FM receiver in our firmware, with seek and presets
 
-Agent: pmr171-dev, Opus high. Call budget 60, hard: about 14 for `firmware/fmchip` and its tests, 10 for the fork's chip glue, 8 for the audio switch and the TX refusal, 10 for the settings and menu entries, the last 18 for the builds, the checks and the report. Written 29 Nov 2026 19:08 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 41 and 35 (`docs/roadmap.md`), `docs/reports/radio-trace.md` § Lines for a broadcast FM job.
+Agent: pmr171-dev, Opus high. Call budget 60, hard: about 14 for `firmware/fmchip` and its tests, 10 for the fork's chip glue, 8 for the audio switch and the TX refusal, 10 for the settings and menu entries, the last 18 for the builds, the checks and the report. Written 29 Nov 2026 19:08 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 41 and 35 (`docs/roadmap.md`), `docs/reports/radio-trace.md` § Lines for a broadcast FM job. Config ids 513-529 are yours (494 was the last id taken on 30 Nov 2026); take only what you need, from 513, and say in the report which you used.
 
 ## Why
 

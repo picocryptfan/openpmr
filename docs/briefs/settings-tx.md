@@ -1,6 +1,6 @@
 # settings-tx: the stock's out-of-band recall rule and VOX on USB audio as settings in our firmware
 
-Agent: pmr171-dev, Opus high. Call budget 46, hard: about 8 for the band-recall rule and its tests, 12 for `firmware/vox` and its tests, 8 for the fork glue, the last 18 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 19:55 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 21 and 50 (`docs/roadmap.md`), `docs/reports/settings-trace-5.md` § Fork's change list.
+Agent: pmr171-dev, Opus high. Call budget 46, hard: about 8 for the band-recall rule and its tests, 12 for `firmware/vox` and its tests, 8 for the fork glue, the last 18 for the builds, the checks and the report. Items are in priority order: if calls run short, the last ones go undone. Written 29 Nov 2026 19:55 UTC by the coordinator. Owner's decisions: `STATUS.md` § Decisions in force. Roadmap items 21 and 50 (`docs/roadmap.md`), `docs/reports/settings-trace-5.md` § Fork's change list. Config ids 505-512 are yours (494 was the last id taken on 30 Nov 2026); take only what you need, from 505, and say in the report which you used.
 
 ## Why
 
