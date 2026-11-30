@@ -1,5 +1,4 @@
 # t9-text-2: report
-
 Brief `docs/briefs/t9-text-2.md`. Code and tests in 5694d35 on `t9-text-2`; checks ran on 5694d35.
 
 - Space: `T9_KSPACE` (15) is a space in every mode. In predictive it works like 0, in multi-tap
@@ -25,9 +24,7 @@ Brief `docs/briefs/t9-text-2.md`. Code and tests in 5694d35 on `t9-text-2`; chec
   then English by frequency. JS8, APRS and free text merge them. Radio word k (0 first) goes
   before English rank 50 + 10k, or at its own English rank if that's earlier. So CQ, DE, TNX
   and 73 sit among the 100 commonest words, the last radio word near rank 2,800, and THE keeps
-  its place. NEXT still cycles every match (tested on 4663).
-- Tested first words: free text 4663 GOOD, 46 IN, 27 AS, 843 THE; CW 46 GM, 27 CQ, 869 TNX,
-  4663 GOOD; FT8 27 CQ; RTTY 46 GM; JS8 4663 GOOD; APRS 8447 THIS.
+  its place. NEXT still cycles every match. Tested: free text 4663 GOOD, CW 46 GM.
 - Size (`make t9-size`, M7 -Os): flash 53,853 B (code 3,277, radio words and phrases 1,375,
   English 49,201: 5 bits a letter, 0 ends a word). It was 6,057 B. RAM is still 696 B per entry.
   Each key press scans about 10,200 words. That isn't timed on the M7 (my guess: a few ms).
