@@ -187,3 +187,12 @@ uint8_t rfp_lpf_setting(const rfp_state_t *s)
 {
     return s == NULL ? RFP_LPF_UNKNOWN : s->lpf;
 }
+
+int rfp_would_change(const rfp_state_t *s, const rfp_target_t *t)
+{
+    if (s == NULL || t == NULL)
+        return 1;
+    return (t->lpf != RFP_LPF_LEAVE && t->lpf != s->lpf)
+        || t->bpf_entry != s->bpf
+        || (t->exp3_write && (uint8_t)(t->exp3 >> 2) != s->exp3);
+}
