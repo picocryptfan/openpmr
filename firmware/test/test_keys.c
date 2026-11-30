@@ -132,52 +132,175 @@ static void test_press(void)
     CHECK(n == 1 && last.code == KEY_PA);
 }
 
-/* Gray steps (A,B): 00 01 11 10, forward = B leads. One detent is four steps, two
- * of them A edges. The interrupt sees A's edges only, and reads both levels. */
-static const int GA[4] = { 0, 0, 1, 1 }, GB[4] = { 0, 1, 1, 0 };
-static int ph;
-static void quad_cycle(keys_quad_t *q, int dir, int bounce, int drop)
+/* The encoder as a waveform in time (µs): each detent is four edges, one pin at a
+ * time, each edge with a bounce train of nb pulses of bl µs. It is fed both ways the
+ * firmware can: at each read time a poll makes (every per µs from a phase), and at each
+ * group of events at one instant, as an edge interrupt reading both pins would. */
+#define QEV_MAX 200000
+static struct { uint32_t t; uint8_t pin, lvl; } qev[QEV_MAX];
+static int nqev;
+static uint32_t qnow;
+static int qlv[2];
+static void qpush(uint32_t t, int pin, int lvl)
 {
-    int edges = 0;
-    for (int i = 0; i < 4; i++) {
-        int olda = GA[ph];
-        ph = (ph + (dir > 0 ? 1 : 3)) & 3;
-        if (GA[ph] == olda) continue;
-        if (drop && edges++ == 0) continue;
-        keys_quad_edge(q, GA[ph], GB[ph]);
-        if (bounce) { keys_quad_edge(q, !GA[ph], GB[ph]); keys_quad_edge(q, GA[ph], GB[ph]); }
+    if (nqev < QEV_MAX) { qev[nqev].t = t; qev[nqev].pin = (uint8_t)pin; qev[nqev].lvl = (uint8_t)lvl; nqev++; }
+}
+static void qreset(void) { nqev = 0; qnow = 1000; qlv[0] = qlv[1] = 1; }
+/* pin 0 is A, 1 is B: the edge at qnow, then the pin rests st µs in all. */
+static void qedge(int pin, uint32_t st, int nb, uint32_t bl)
+{
+    int lvl = !qlv[pin];
+    uint32_t t = qnow;
+    for (int i = 0; i < nb; i++) { qpush(t, pin, lvl); t += bl; qpush(t, pin, !lvl); t += bl; }
+    qpush(t, pin, lvl);
+    qlv[pin] = lvl;
+    qnow += st;
+}
+/* dir +1: A falls first (11, 01, 00, 10, 11); -1: B does. steps: how many of the four
+ * edges (a reversal stops short and goes back). */
+static void qsteps(int dir, int steps, uint32_t st, int nb, uint32_t bl, int bpin)
+{
+    for (int i = 0; i < steps; i++) {
+        int pin = (qlv[0] == qlv[1]) ? (dir > 0 ? 0 : 1) : (dir > 0 ? 1 : 0);
+        qedge(pin, st, bpin < 0 || bpin == pin ? nb : 0, bl);
     }
+}
+static void qdetent(int dir, uint32_t st, int nb, uint32_t bl, int bpin) { qsteps(dir, 4, st, nb, bl, bpin); }
+/* both pins at one instant: the state between is never seen */
+static void qjump(uint32_t st)
+{
+    qlv[0] = !qlv[0]; qlv[1] = !qlv[1];
+    qpush(qnow, 0, qlv[0]); qpush(qnow, 1, qlv[1]);
+    qnow += st;
+}
+static int32_t qfeed_poll(keys_quad_t *q, uint32_t per, uint32_t phase)
+{
+    int a = 1, b = 1, k = 0;
+    for (uint32_t t = phase; t < qnow + 5000; t += per) {
+        for (; k < nqev && qev[k].t <= t; k++) { if (qev[k].pin) b = qev[k].lvl; else a = qev[k].lvl; }
+        keys_quad_feed(q, a, b);
+    }
+    return keys_quad_take(q);
+}
+static int32_t qfeed_edge(keys_quad_t *q)
+{
+    int a = 1, b = 1;
+    for (int k = 0; k < nqev; k++) {
+        if (qev[k].pin) b = qev[k].lvl; else a = qev[k].lvl;
+        if (k + 1 == nqev || qev[k + 1].t != qev[k].t) keys_quad_feed(q, a, b);
+    }
+    return keys_quad_take(q);
+}
+/* the same waveform through a 1 kHz poll at two phases, a 2 kHz poll and the edge feed */
+static int qall(int32_t want)
+{
+    keys_quad_t q;
+    static const uint32_t per[3] = { 1000, 1000, 500 }, ph[3] = { 0, 613, 211 };
+    for (int i = 0; i < 3; i++) {
+        keys_quad_init(&q, 1, 1, 1);
+        if (qfeed_poll(&q, per[i], ph[i]) != want) return 0;
+    }
+    keys_quad_init(&q, 1, 1, 1);
+    return qfeed_edge(&q) == want;
 }
 
 static void test_quad(void)
 {
-    keys_quad_t q;
-    ph = 0;
-    keys_quad_init(&q, GA[ph], 2, 1);
-    for (int i = 0; i < 10; i++) quad_cycle(&q, +1, 0, 0);
-    CHECK(keys_quad_take(&q) == 10);
-    for (int i = 0; i < 7; i++) quad_cycle(&q, -1, 0, 0);
-    CHECK(keys_quad_take(&q) == -7);
-    /* slow, with contact bounce on every edge */
-    for (int i = 0; i < 25; i++) quad_cycle(&q, +1, 1, 0);
-    CHECK(keys_quad_take(&q) == 25);
-    for (int i = 0; i < 25; i++) quad_cycle(&q, -1, 1, 0);
-    CHECK(keys_quad_take(&q) == -25);
-    /* fast: 2000 detents taken in pieces, nothing lost */
-    int32_t sum = 0;
-    for (int i = 0; i < 2000; i++) { quad_cycle(&q, +1, 0, 0); if (i % 37 == 0) sum += keys_quad_take(&q); }
-    sum += keys_quad_take(&q);
-    CHECK(sum == 2000);
-    /* a missed edge loses at most one detent and the direction holds */
-    quad_cycle(&q, +1, 0, 1);
-    int32_t m = keys_quad_take(&q);
-    CHECK(m >= 0 && m <= 1);
-    for (int i = 0; i < 5; i++) quad_cycle(&q, +1, 0, 0);
-    m = keys_quad_take(&q);
-    CHECK(m >= 4 && m <= 5);
-    for (int i = 0; i < 5; i++) quad_cycle(&q, -1, 0, 0);
-    m = keys_quad_take(&q);
-    CHECK(m <= -4 && m >= -5);
+    /* clean, at the record's timing: 60-150 ms a detent, so 15-37 ms a state */
+    qreset();
+    for (int i = 0; i < 5; i++) { qdetent(+1, 15000 + 5000 * (uint32_t)i, 0, 0, -1); qnow += 900000; }
+    CHECK(qall(5));
+    qreset();
+    for (int i = 0; i < 5; i++) { qdetent(-1, 37000 - 5000 * (uint32_t)i, 0, 0, -1); qnow += 800000; }
+    CHECK(qall(-5));
+    /* 1-20 bounces on either pin (or both) at each edge, 5 µs to 2 ms each */
+    static const int nbs[] = { 1, 2, 5, 10, 20 };
+    static const uint32_t bls[] = { 5, 50, 400, 2000 };
+    int bad = 0;
+    for (unsigned n = 0; n < sizeof nbs / sizeof nbs[0]; n++)
+        for (unsigned l = 0; l < sizeof bls / sizeof bls[0]; l++)
+            for (int bp = -1; bp <= 1; bp++)
+                for (int dir = -1; dir <= 1; dir += 2) {
+                    uint32_t st = 2u * (uint32_t)nbs[n] * bls[l] + 15000u;
+                    if (st < 37000u) st = 37000u;
+                    qreset();
+                    for (int i = 0; i < 3; i++) { qdetent(dir, st, nbs[n], bls[l], bp); qnow += 500000; }
+                    if (!qall(3 * dir)) bad++;
+                }
+    CHECK(bad == 0);
+    /* a reversal mid-detent gives nothing, at 1, 2 and 3 states in */
+    for (int k = 1; k <= 3; k++) {
+        qreset();
+        qsteps(+1, k, 20000, 3, 300, -1);
+        qsteps(-1, k, 20000, 3, 300, -1);
+        CHECK(qall(0));
+        qreset();
+        qsteps(-1, k, 20000, 0, 0, -1);
+        qsteps(+1, k, 20000, 0, 0, -1);
+        qdetent(+1, 20000, 0, 0, -1);   /* the next whole detent still counts */
+        CHECK(qall(1));
+    }
+    /* a reversal at rest: three one way, three back, each counted */
+    qreset();
+    for (int i = 0; i < 3; i++) qdetent(+1, 20000, 2, 100, -1);
+    for (int i = 0; i < 3; i++) qdetent(-1, 20000, 2, 100, -1);
+    CHECK(qall(0));
+    {
+        keys_quad_t q;
+        keys_quad_init(&q, 1, 1, 1);
+        qreset();
+        for (int i = 0; i < 3; i++) qdetent(+1, 20000, 0, 0, -1);
+        CHECK(qfeed_edge(&q) == 3);
+        qreset();
+        for (int i = 0; i < 3; i++) qdetent(-1, 20000, 0, 0, -1);
+        CHECK(qfeed_edge(&q) == -3);
+    }
+    /* a missed state: that detent is lost, never counted the wrong way, and the next count */
+    for (int s = 0; s < 3; s++) {
+        qreset();
+        qsteps(+1, s, 20000, 0, 0, -1);
+        qjump(20000);
+        qsteps(+1, 2 - s, 20000, 0, 0, -1);
+        for (int i = 0; i < 4; i++) qdetent(+1, 20000, 0, 0, -1);
+        CHECK(qall(4));
+        qreset();
+        qsteps(-1, s, 20000, 0, 0, -1);
+        qjump(20000);
+        qsteps(-1, 2 - s, 20000, 0, 0, -1);
+        for (int i = 0; i < 4; i++) qdetent(-1, 20000, 0, 0, -1);
+        CHECK(qall(-4));
+    }
+    /* a fast spin: 10 ms a detent, 200 each way, with short bounce */
+    qreset();
+    for (int i = 0; i < 200; i++) qdetent(+1, 2500, 2, 20, -1);
+    CHECK(qall(200));
+    qreset();
+    for (int i = 0; i < 200; i++) qdetent(-1, 2500, 2, 20, -1);
+    CHECK(qall(-200));
+    /* a reversal right after a detent never gives a step the wrong way: each detent,
+     * then 1-3 states back at once with bounce, then forward to rest again */
+    for (int k = 1; k <= 3; k++)
+        for (int dir = -1; dir <= 1; dir += 2) {
+            qreset();
+            for (int i = 0; i < 5; i++) {
+                qdetent(dir, 20000, 3, 500, -1);
+                qsteps(-dir, k, 3000, 5, 100, -1);
+                qsteps(dir, k, 3000, 5, 100, -1);
+            }
+            CHECK(qall(5 * dir));
+        }
+    /* sign -1 turns the count; started away from rest, the first half-cycle is not a step */
+    {
+        keys_quad_t q;
+        keys_quad_init(&q, 1, 1, -1);
+        qreset();
+        qdetent(+1, 20000, 0, 0, -1);
+        CHECK(qfeed_edge(&q) == -1);
+        keys_quad_init(&q, 0, 0, 1);
+        keys_quad_feed(&q, 1, 0);
+        keys_quad_feed(&q, 1, 1);
+        CHECK(keys_quad_take(&q) == 0);
+    }
 }
 
 static void test_mic(void)

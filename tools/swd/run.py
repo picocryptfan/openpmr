@@ -162,6 +162,9 @@ SET = {
 WATCH_CAP, WATCH_SETTLE, WATCH_TICK_MS = 120, 5, 250
 WATCH_RETRY, WATCH_RETRY_MS = 5, 20      # a failed read is tried again this often, this far apart
 WATCH_MIN_MS, WATCH_STUCK_S, WATCH_LOG_MS = 100, 5, 1000
+WATCH_MIN_MS_SET = {"encoder": 10}   # a detent can take under 100 ms
+# the encoder's states in cycle order from rest, as (A, B): A falls first one way
+ENC_CYCLE = {(1, 1): 0, (0, 1): 1, (0, 0): 2, (1, 0): 3}
 WATCH_GAP_MS = {"keys": 300, "encoder": 700, "bt": 300}   # closer activity is one event
 BT_BUF, BT_BUF_LEN = 0x30007420, 64                        # USART1's receive buffer
 WATCH_WORDS = {                                            # (name, address, bits, mask)
@@ -679,7 +682,7 @@ def prepare(args, tmp, dry_run):
             raise Refused("--settle must be at least 1 s and less than --cap")
         if events is not None and not 1 <= events <= 99:
             raise Refused("--events must be 1-99")
-        min_ms = WATCH_MIN_MS if min_ms is None else min_ms
+        min_ms = WATCH_MIN_MS_SET.get(wset, WATCH_MIN_MS) if min_ms is None else min_ms
         stuck_s = WATCH_STUCK_S if stuck_s is None else stuck_s
         if not 1 <= min_ms <= 5000:
             raise Refused("--min-ms must be 1-5000")
@@ -1264,6 +1267,14 @@ class Watch:
                 c["skip"] += 1
             elif pa != na:
                 c["count"] += 1 if na == nb else -1    # the stock's rule at each A edge
+            d = (ENC_CYCLE[(na, nb)] - ENC_CYCLE[(pa, pb)]) & 3
+            if d in (1, 3):                            # whole cycles, as our decoder counts
+                c["pos"] = c.get("pos", 0) + (1 if d == 1 else -1)
+                if (na, nb) == (1, 1):
+                    key = {4: "afirst", -4: "bfirst"}.get(c["pos"])
+                    if key:
+                        c[key] = c.get(key, 0) + 1
+                    c["pos"] = 0
 
     def close(self, t, force=False):
         c = self.cur
@@ -1343,7 +1354,9 @@ def watch_summary(w, ctx, rec):
         p = "%d +%.1f %.1fs %s" % (k, rel(e["start"]), (e["end"] - e["start"]) / 1000.0,
                                    w.names(e["bits"], 3))
         if w.s == "encoder":
-            p += " count %+d%s" % (e["count"], " skip %d" % e["skip"] if e["skip"] else "")
+            p += " count %+d detents A-first %d B-first %d%s" % (
+                e["count"], e.get("afirst", 0), e.get("bfirst", 0),
+                " skip %d" % e["skip"] if e["skip"] else "")
         if e.get("open"):
             p += " (still on at the end)"
         parts.append(p)
@@ -1775,7 +1788,7 @@ def main(argv=None):
     ap.add_argument("--events", type=int, help="watch: end the run after this many events")
     ap.add_argument("--min-ms", type=int,
                     help="watch: keys and encoder activity shorter than this is a blip, never "
-                         "an event (default %d)" % WATCH_MIN_MS)
+                         "an event (default %d; %d for encoder)" % (WATCH_MIN_MS, WATCH_MIN_MS_SET["encoder"]))
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
