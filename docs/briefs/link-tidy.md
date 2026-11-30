@@ -13,7 +13,7 @@ The protocol's version reads 1.1 in C and JS, 1.0 in Python, and 1.2 to 1.4 in p
 
 ## What to do
 
-Worktree `~/Work/pmr171-wt/link-tidy`, branch `link-tidy` here from local `master` (`MAIN_BASE` or later), the fork at its `uhsdr/` on branch `link-tidy` from local `pmr171` (`31519d48` or later); the coordinator makes both and sets the identity.
+Worktree `~/Work/pmr171-wt/link-tidy`, branch `link-tidy` here from local `master` (`475f17f` or later), the fork at its `uhsdr/` on branch `link-tidy` from local `pmr171` (`31519d48` or later); the coordinator makes both and sets the identity.
 
 1. **One version:** 1.2, covering everything added since 1.1 (list it in the version section). C, Python, JS and the docs agree; a test in pytest reads `docs/protocol.md`'s title, `oproto.h` and `oproto.js` and fails when they differ. Remove the other version labels in the doc's rows (the caps bits already say what a radio has).
 2. **Wrong side:** a radio-to-link message (0x97 FT8_TX and the like) sent to the radio gets 8 (`OPE_WRONG_SIDE`), not 1, in both images. Host test.

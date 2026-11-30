@@ -14,7 +14,7 @@ Agent: pmr171-dev, Opus high (code that ends or keeps TX). Call budget 45, hard:
 
 ## What to do
 
-Worktree `~/Work/pmr171-wt/send-fixes`, branch `send-fixes` here from local `master` (`MAIN_BASE` or later), the fork at its `uhsdr/` on branch `send-fixes` from local `pmr171` (`31519d48` or later); the coordinator makes both and sets the identity.
+Worktree `~/Work/pmr171-wt/send-fixes`, branch `send-fixes` here from local `master` (`475f17f` or later), the fork at its `uhsdr/` on branch `send-fixes` from local `pmr171` (`31519d48` or later); the coordinator makes both and sets the identity.
 
 1. **Stop from any link:** a message whose only effect is to stop or unkey needs no control, as PTT off already doesn't: FT8_SEND action 0, and TEXT_SEND's clear with no text if it only stops. List them in `docs/protocol.md` § control. Host tests: a listen-only link's Stop ends a send; its other FT8_SEND actions still get 4.
 2. **TX settings act at once:** when TX lock, region lock, the region or the TX range changes while TX is on from any source (PTT, CAT, the link, VOX, an FT8 send, tune), the TX check runs again at once and TX goes off if it now refuses; a change that still allows the frequency leaves TX on. Use the check `tx-policy` built, without changing its rules or order. Host tests for any pure part; say in the report which entry points call it.
