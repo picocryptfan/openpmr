@@ -43,21 +43,25 @@ static void reset(struct dsc_rx *d) { d->slot = -1; d->nbits = 0; }
 
 static int sym(const struct dsc_rx *d, int back) { return dsc_value((uint16_t)(d->hist >> (10 * back) & 0x3FF)); }
 
-/* phasing: is the newest word the RX phasing symbol r, with two more matches? */
+/* phasing (M.493 3.3): is the newest word a phasing symbol in some slot, with
+ * three or more matches in all and at least one of them an RX symbol? */
 static bool phasing(struct dsc_rx *d)
 {
-    int last = sym(d, 0);
-    if (last < 104 || last > 111) return false;
-    int sl0 = 2 * (111 - last) + 1, hits = 0;
-    for (int j = 0; j < 6; j++) {
-        int sl = sl0 - j, want = -1;
-        if (sl < 0) break;
-        if (sl & 1) want = 111 - (sl - 1) / 2;
-        else if (sl <= 10) want = 125;
-        if (want >= 0 && sym(d, j) == want) hits++;
+    int w[6], best = -1, besth = 0;
+    for (int j = 0; j < 6; j++) w[j] = sym(d, j);
+    if (w[0] != 125 && (w[0] < 104 || w[0] > 111)) return false;
+    for (int sl0 = 0; sl0 <= 15; sl0++) {
+        int hits = 0, rxh = 0;
+        for (int j = 0; j < 6 && sl0 - j >= 0; j++) {
+            int sl = sl0 - j, want = (sl & 1) ? 111 - (sl - 1) / 2 : sl <= 10 ? 125 : -1;
+            bool hit = want >= 0 && w[j] == want;
+            if (j == 0 && !hit) break;
+            hits += hit; rxh += hit && (sl & 1);
+        }
+        if (hits >= 3 && rxh >= 1 && hits > besth) { besth = hits; best = sl0; }
     }
-    if (hits < 3) return false;
-    d->slot = (int16_t)(sl0 + 1);
+    if (best < 0) return false;
+    d->slot = (int16_t)(best + 1);
     d->nbits = 0;
     d->eos_at = -1;
     memset(d->dx, -1, sizeof d->dx);
@@ -126,6 +130,8 @@ static void on_char(struct dsc_rx *d, int k)
     if (k == 1) {
         if (fixed_end(d->ch[0]) < 0 && fixed_end(d->ch[1]) >= 0) d->ch[0] = d->ch[1];
         if (fixed_end(d->ch[0]) < 0) { d->lost++; reset(d); return; }
+        int f = d->ch[0], seen = (d->dx[0] == f) + (d->rx[0] == f) + (d->dx[1] == f) + (d->rx[1] == f);
+        if ((f == DSC_DISTRESS || f == DSC_ALL_SHIPS) && seen < 2) { d->lost++; reset(d); return; }
     }
     if (d->eos_at >= 0) { if (k == d->eos_at + 1) finish(d); return; }
     if (k >= 2 && k >= fixed_end(d->ch[0]) && (v == DSC_EOS_RQ || v == DSC_EOS_BQ || v == DSC_EOS)) d->eos_at = (int16_t)k;
@@ -154,7 +160,7 @@ static void on_bit(struct dsc_rx *d, int b)
 void dsc_feed(struct dsc_rx *d, const float *x, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        if (d->vhf) { if (afsk_demod_feed(&d->dm.vhf, x[i]) >= 0) on_bit(d, d->dm.vhf.bit_level); }
+        if (d->vhf) { if (afsk_demod_feed(&d->dm.vhf, x[i]) >= 0) on_bit(d, !d->dm.vhf.bit_level); }   /* its level is 1 on the higher tone, B = 0 */
         else { int b = fsk_rx_feed(&d->dm.hf, x[i]); if (b >= 0) on_bit(d, b); }
     }
 }
@@ -186,9 +192,13 @@ size_t dsc_call_text(const struct dsc_call *c, char *out, size_t n)
     if (c->fmt == DSC_DISTRESS) {
         static const char q[4][3] = { "NE", "NW", "SE", "SW" };
         const char *p = c->pos;
-        r = snprintf(out, n, "DSC%s DISTRESS from %.9s nature %u at %.2s%.2s%c %.3s%.2s%c %s UTC, then %u",
-                     c->vhf ? " VHF" : "", c->from, c->nature, p + 1, p + 3, q[(p[0] - '0') & 3][0],
-                     p + 5, p + 8, q[(p[0] - '0') & 3][1], c->utc, c->subseq);
+        char where[32] = "position unknown", when[16] = "time unknown";   /* ten 9s, 8888 (M.493 8.1.2-3) */
+        if (strcmp(p, "9999999999") != 0)
+            snprintf(where, sizeof where, "at %.2s%.2s%c %.3s%.2s%c", p + 1, p + 3, q[(p[0] - '0') & 3][0],
+                     p + 5, p + 8, q[(p[0] - '0') & 3][1]);
+        if (strcmp(c->utc, "8888") != 0) snprintf(when, sizeof when, "%.4s UTC", c->utc);
+        r = snprintf(out, n, "DSC%s DISTRESS from %.9s nature %u %s %s, then %u",
+                     c->vhf ? " VHF" : "", c->from, c->nature, where, when, c->subseq);
     } else
         r = snprintf(out, n, "DSC%s %s %s from %.9s%s%.*s tc %u %u%s%s eos %u",
                      c->vhf ? " VHF" : "", fmt_name(c->fmt), cat_name(c->category), c->from,

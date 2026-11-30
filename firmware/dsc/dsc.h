@@ -2,16 +2,20 @@
  * PMR-171 open firmware: the DSC receiver, written from our reading of the
  * public ITU-R M.493 and M.541 descriptions; no code from any other decoder.
  *
- * MF/HF: 100 baud, B (1) = 1615 Hz, Y (0) = 1785 Hz, on the SSB path's 12 kHz
+ * MF/HF: 100 baud, Y (binary 1) = 1615 Hz, B (0) = 1785 Hz
+ * (M.493 1.1.1 and 1.4: B is the higher tone, Y is 1), on the SSB path's 12 kHz
  * audio (USB, dial 1.7 kHz below the assigned frequency). Bits from fsk/fsk.c.
- * VHF channel 70: 1200 baud, B = 2100 Hz, Y = 1300 Hz on FM audio (the packet
- * glue's 48 kHz tap). Bits from packet/afsk.c, read raw (no NRZI step).
+ * VHF channel 70: 1200 baud, Y (1) = 1300 Hz, B (0) = 2100 Hz on FM audio (the packet
+ * glue's 48 kHz tap). Bits from packet/afsk.c, read raw (no NRZI step) and
+ * inverted: its level is 1 on the higher tone.
  *
  * A symbol is 10 bits: a 7-bit value sent least significant bit first, then
- * the count of its Y bits in 3 bits, most significant first. Every character
+ * the count of its B (0) bits in 3 bits, most significant first. Every character
  * goes out twice, DX and, five slots later, RX, with the slots alternating.
  * After the dot pattern, phasing: 125 in the first six DX slots, 111 down to
- * 104 in the first eight RX slots; finding three of them fixes the slot count.
+ * 104 in the first eight RX slots; two DX and one RX, two RX and one DX,
+ * or three RX of them fix the slot count (M.493 3.3). Distress and all-ships
+ * calls need the format specifier seen twice (4.2).
  * A character is its DX copy when that checks, else its RX copy; with neither,
  * the call is dropped. The call ends at its end-of-sequence (117, 122 or 127)
  * and the error check character after it: the XOR of the format specifier
