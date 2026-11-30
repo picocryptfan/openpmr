@@ -21,6 +21,8 @@ Brief: `docs/briefs/save-poll.md`. Branch `save-poll`. Code `f59f7e5`; docs in t
 - The stand-in runs the real loop in `jimsh` (Jim Tcl, the dialect OpenOCD uses), with `read_memory`, `dump_image`, `echo`, `sleep` and `clock` stubbed from the test's scenario; the tests skip if `jimsh` is missing.
 - New: saved (`0x00` → `0xAA` → `0x00`), nothing pressed and stuck at `0xAA` (exit 4), bytes `0x05` and `0x10` (2), byte back at `0xAA` after the pair (3), three failing headers (2), reads differ (3), `--power-off` keeping the last of two pairs across a second save (0), `--power-off` with no matching pair or a failure mid-pair (5), target lost before a save (1), `check_ops` refusing a halt or reset inserted in the loop and the shared bad list, `--cap` bounds, `--power-off` on another row.
 
+- On `7e7e9fa`: `tools/swd` 93 passed (78 before, 15 new), `pmr171` 32 passed, `run.py save-poll --help` with no probe exit 0.
+
 ## What the stand-in can't test
 - OpenOCD's own `read_memory` (0.12 or later needed) and `dump_image` on a running H7, their speed, and whether `echo` output arrives line by line.
 - The D-cache: the copy is in AXI SRAM; if the stock leaves lines dirty in the M7's D-cache, both SWD reads see the same stale RAM and match. Check the saved copy against what the stock shows, as for `eeprom-cache`.
@@ -30,4 +32,4 @@ Brief: `docs/briefs/save-poll.md`. Branch `save-poll`. Code `f59f7e5`; docs in t
 - `docs/device-runs.md`: the row, the exception to the plain-forms rule, and order row 3.
 
 ## Next
-- Final checks on the final commit, then the coordinator merges and runs the row with the owner at the radio.
+- The coordinator merges and runs the row with the owner at the radio.
