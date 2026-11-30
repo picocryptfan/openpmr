@@ -42,3 +42,7 @@ Brief: `docs/briefs/first-boot-2.md`. Branches `first-boot-2` in both repositori
 ## Next
 
 Stop pids 182975 and 185535 by their process groups. Then, with no other build running, from this worktree: `tools/build-uhsdr.sh firmware-pmr171-boot`, `cp build/uhsdr/fw-i40h7-pmr171-boot.elf build/first-flash/fw-i40h7-pmr171-boot-8e7973da.elf`, and `make -C firmware check test`. Put the warning count and results here.
+
+## After the merge (coordinator)
+- Merge check passed on master `1d97e52` and fork `abc81d6b`; the boot image `build/first-flash/fw-i40h7-pmr171-boot-abc81d6b.elf` is its build (this job's own build never ran: the brief's wait matched itself).
+- Device, 03:32-03:34 UTC 30 Nov 2026, with the owner's OK: written and read back, heartbeat at stage 6 looping, text on the screen, `core-state` showed SPI2 healthy and the PC in `main`; stock restored and verified at 03:33:44.
