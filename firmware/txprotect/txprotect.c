@@ -79,7 +79,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     p->clock_seen = 1;
     p->was_keyed = keyed;
 
-    const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_OFF && in->swr_threshold <= TXPR_SWR_MAX;
+    const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
     const _Bool temp_ok = b && in->temp_known &&
                           in->temp_c >= b->temp_min_c && in->temp_c <= b->temp_max_c;
@@ -109,7 +109,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS)
             p->latch = TXPR_NO_CLOCK;
         /* the SWR result watchdog, with the threshold on and outside the scan */
-        if (in->swr_new || in->swr_scan || !swr_ok || in->swr_threshold <= TXPR_SWR_OFF)
+        if (in->swr_new || in->swr_scan || !swr_ok)
             p->swr_wait_ms = 0;
         else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms)) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
@@ -118,7 +118,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             /* a watchdog tripped: no SWR count or timer this tick */
         } else if (in->swr_scan) {
             p->swr_count = 0;        /* no trip during the VSWR scan */
-        } else if (in->swr_new && swr_ok && in->swr_threshold > TXPR_SWR_OFF) {
+        } else if (in->swr_new && swr_ok) {
             if (!swr_over(in->swr, in->swr_threshold))
                 p->swr_count = 0;
             else if (++p->swr_count >= b->swr_trip_count) {
@@ -201,10 +201,8 @@ uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
 
 int txpr_swr_step(uint8_t *threshold, uint8_t *done)
 {
-    if (*done)
-        return 0;
     *done = 1;
-    if (*threshold != TXPR_SWR_OFF)
+    if (*threshold >= TXPR_SWR_MIN && *threshold <= TXPR_SWR_MAX)
         return 0;
     *threshold = TXPR_SWR_DEFAULT;
     return 1;
