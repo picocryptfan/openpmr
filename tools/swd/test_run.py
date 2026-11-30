@@ -1719,12 +1719,12 @@ def test_diag_needs_an_elf(rig):
     assert rig.calls() == []
 
 
-RX_ELF = os.path.expanduser("~/Work/pmr171-wt/rx-power/build/uhsdr/fw-i40h7-pmr171-rx.elf")
+RX_ELF = os.path.expanduser("~/Work/pmr171-open-source/build/flash/rx-aafc5dc6.elf")  # panel-fix A: 16 diag words
 
 
 @pytest.mark.skipif(not (os.path.exists(RX_ELF) and shutil.which("arm-none-eabi-nm")),
                     reason="the rx-power ELF or the toolchain's nm is not here")
-def test_diag_symbol_in_the_rx_power_elf():
+def test_diag_symbol_in_the_panel_fix_elf():
     assert load_run().diag_symbol(RX_ELF) == DIAG
 
 
