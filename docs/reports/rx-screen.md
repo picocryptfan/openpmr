@@ -29,7 +29,7 @@ Brief: `docs/briefs/rx-screen.md`. Fork `rx-screen` `2202f8a4` (from `a35008c6`)
 - `make -C firmware check test`, `make -C firmware hamlib`: pass. `pytest` in `pmr171/`: 35 passed.
 - `tools/swd` pytest: 2 failed at `c625773` (`test_core_state_*`: the tuple this job added redefined `SPI123SEL`, which `core` reads as a dict); renamed to `SPI2_KERNEL_CLOCK` in `07054b3`: 164 passed, 1 skipped.
 - `tools/panelsim/check.py`: 2/5 at `c625773` (main build: `pmr171_diag` undefined, defined only in `sim.c`); `07054b3` defines it in `main/stubs.c`: 5/5, 0 new fork warnings. Both failures came from this job, so no base run was needed.
-- `firmware-pmr171`, `firmware-pmr171-rx` (`07054b3`, fork `2202f8a4`): rc 0, warnings 37 each, 0 errors; layout, EEPROM, bool order pass; pins: 50 touched, all on the allow-list, none new; rx flash guard 59 checks, 0 failed.
+- `firmware-pmr171`, `firmware-pmr171-rx` (`07054b3`, fork `2202f8a4`): rc 0, warnings 37 each, 0 errors; layout and EEPROM pass on both, bool order (94 files, 0 failing) on `firmware-pmr171`, which runs it; pins: 50 touched, all on the allow-list, none new; rx flash guard 59 checks, 0 failed.
 
 ## Warnings
 - If exp 2 bits 5 and 6 are not the power latch, the power-off change does nothing; if their off levels differ from the reverse of power-on, the rail may still stay on.
