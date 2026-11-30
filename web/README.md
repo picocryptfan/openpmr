@@ -73,6 +73,8 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `decoders-ui.js`: the decoders panel and the APRS station list; its grid comes from the radio's station.
 - `gps.js`: the GPS summary, the position kept apart.
 - `gps-ui.js`: the GPS section.
+- `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
+- `log-ui.js`: the Log section: the list, add and edit by hand, delete with a confirm step, ADIF files; FT8 and FT4 QSOs logged by themselves.
 
 ## Tests
 - `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` FT8's payloads from `firmware/oproto`, sending and the decoders (`send.test.js`), a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
