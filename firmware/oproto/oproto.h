@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            1u
+#define OPROTO_MINOR            2u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -148,7 +148,7 @@ struct oproto_msg {
     union {
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t name_len; const uint8_t *name; } hello;
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t model, variant; uint32_t caps; uint8_t access; } hello_ack;
-        struct { uint32_t token; } ping;                                 /* PING, PONG */
+        struct { uint32_t token; uint8_t counts; uint32_t too_big, bad_crc, bad_len, idle_drops; } ping;  /* PING, PONG; counts: PONG's 1.2 tail */
         struct { uint8_t code, about_type, about_seq, detail; } error;
         struct { uint8_t want; } control;
         struct { uint8_t access, reason; } access;
@@ -219,7 +219,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 /* sending (1.3, cap bit 14): FT8_STATION sets and gives the station, FT8_SEND starts a CQ, an answer
  * or one message, or stops; FT8_TX is the sending state (firmware/ft8/fx_run.h's enums) */
 #define OPROTO_CAP_FT8_TX       (1u << 14)
-/* GPS (1.4, cap bit 16): GPS (0x99) once a second while stream 6 (OPS_GPS) is on, and one at once for any
+/* GPS (cap bit 16): GPS (0x99) once a second while stream 6 (OPS_GPS) is on, and one at once for any
  * SUBSCRIBE to stream 6 (rate 0 asks for one and stops the stream); flags as firmware/gps GPS_F_* */
 #define OPROTO_CAP_GPS          (1u << 16)
 #define OPROTO_GPS_HEAD         27u
@@ -285,7 +285,7 @@ struct oproto_link {
     uint8_t kind, model, variant, access, hello, client_minor, push_seq;
     uint32_t caps;
     uint16_t client_max;
-    uint32_t too_big;                   /* messages dropped: bigger than this client's max payload */
+    uint32_t too_big;                   /* messages dropped: bigger than this client's max payload; in PONG to a 1.2 client */
     uint32_t now_ms;
     struct oproto_ka ka;
     uint8_t out[OPROTO_FRAME_MAX];

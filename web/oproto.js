@@ -1,4 +1,4 @@
-/* The open protocol's codec (docs/protocol.md, version 1.0), for the web app.
+/* The open protocol's codec (docs/protocol.md, version 1.2), for the web app.
  * A classic script: in a page it sets window.Oproto, in Node it is a module.
  * Tested on the same vectors as firmware/oproto and pmr171/oproto.py. */
 (function (root) {
@@ -7,7 +7,8 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 1 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 2 };
+  const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   // the eight modes, then the channel-only ones
   const CHAN_MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U', 'WFM', 'DMR', 'PKT'];
@@ -331,6 +332,9 @@
     names.forEach((n, i) => { put(dv, at, fmt[i], n === '_n' ? data.length : (fields[n] || 0)); at += SIZE[fmt[i]]; });
     out.set(data, head);
     if (type === T.SPECTRUM && fields.scale) return concat([out, Uint8Array.of(fields.scale)]);
+    if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
+      const t = new Uint8Array(16), d = new DataView(t.buffer); PONG_COUNTS.forEach((k, i) => d.setUint32(4 * i, (fields[k] || 0) >>> 0, true)); return concat([out, t]);
+    }
     if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
       const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
     }
@@ -394,6 +398,10 @@
       }
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
+    }
+    if (type === T.PONG && p.length > size) { // 1.2: the link's drop counts, all four or none
+      if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));
+      PONG_COUNTS.forEach((k, i) => { out[k] = dv.getUint32(size + 4 * i, true); });
     }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
@@ -526,8 +534,20 @@
   function toHex(b) { return Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); }
   function fromHex(s) { const out = new Uint8Array(s.length / 2); for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16); return out; }
 
-  const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
-    SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
+  // A menu item's id on the link is the fork's menu number, which moves as entries are added, so a page finds an
+  // item by its label: one MENU_READ per session, shared; null when the radio has no such item or the read fails.
+  function menuItems(s) {
+    if (!s.menuRead) s.menuRead = s.request(0x80, { first: 0, count: 0xFFFF }, [0x82], 0x81).then(g => (g && g.items) || [], () => []);
+    return s.menuRead;
+  }
+  async function menuItem(s, label) {
+    const want = String(label).trim().toUpperCase();
+    const i = (await menuItems(s)).find(m => m.kind !== 0 && String(m.label || '').trim().toUpperCase() === want);
+    return i ? i.item : null;
+  }
+
+  const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+    SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,

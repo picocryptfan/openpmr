@@ -26,6 +26,7 @@ SPECS = [
     ("bye", T.BYE, 2, {}),
     ("ping", T.PING, 255, {"token": 0xDEADBEEF}),
     ("pong", T.PONG, 255, {"token": 0xDEADBEEF}),
+    ("pong_counts", T.PONG, 9, {"token": 7, "too_big": 2, "bad_crc": 1, "bad_len": 0, "idle_drops": 300}),
     ("error", T.ERROR, 9, {"code": 1, "about_type": 0x7F, "about_seq": 9, "detail": 0}),
     ("control", T.CONTROL, 4, {"want": 1}),
     ("access", T.ACCESS, 0, {"access": 2, "reason": 1}),
@@ -165,6 +166,7 @@ BAD_PAYLOAD = [
     ("ft8_ctl_mode", "bad_value", T.FT8_CTL, bytes((3,))),
     ("ft8_clock_day", "bad_value", T.FT8_CLOCK, struct.pack("<I", FT8_DAY_MS)),
     ("ft8_state_half_count", "bad_length", T.FT8_STATE, struct.pack("<BBIH", 1, 0, 45000, 7)),
+    ("pong_counts_short", "bad_length", T.PONG, struct.pack("<III", 7, 2, 1)),
     ("ft8_list_mode", "bad_value", T.FT8_LIST, struct.pack("<HBBB", 1, 0, 1, 0)),
     ("ft8_list_short", "bad_length", T.FT8_LIST, struct.pack("<HBB", 1, 1, 1)),
     ("ft8_list_line", "bad_length", T.FT8_LIST, struct.pack("<HBBB", 1, 1, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 4) + b"abc"),
@@ -331,6 +333,22 @@ def test_stream_budget():
 def test_ptt_times():
     assert not ptt_repeat_due(1000, 1249) and ptt_repeat_due(1000, 1250)
     assert not ptt_lapsed(1000, 1999) and ptt_lapsed(1000, 2000)
+
+
+def test_one_version():
+    """docs/protocol.md's title, oproto.h, oproto.js and this codec name the same version."""
+    import re
+    root = Path(__file__).resolve().parents[2]
+    from pmr171.oproto import MAJOR, MINOR
+    doc = re.search(r"^# The open protocol, version (\d+)\.(\d+)$", (root / "docs" / "protocol.md").read_text(), re.M)
+    h = (root / "firmware" / "oproto" / "oproto.h").read_text()
+    c = [re.search(rf"#define OPROTO_{k}\s+(\d+)u", h) for k in ("MAJOR", "MINOR")]
+    js = re.search(r"VERSION = \{ major: (\d+), minor: (\d+) \}", (root / "web" / "oproto.js").read_text())
+    assert doc and all(c) and js
+    want = (MAJOR, MINOR)
+    assert tuple(map(int, doc.groups())) == want, "docs/protocol.md"
+    assert (int(c[0].group(1)), int(c[1].group(1))) == want, "oproto.h"
+    assert tuple(map(int, js.groups())) == want, "web/oproto.js"
 
 
 if __name__ == "__main__":

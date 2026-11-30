@@ -97,6 +97,7 @@
       s.on('ft8state', showState).on('ft8list', f => { decodes.add(f); draw(); }).on('access', enable).on('ft8tx', showTx)
         .on('ft8station', f => showStation(F.parseStation(f.station)));
       enable();
+      F.readStation(s).then(st => { if (st && session === s) showStation(st); });   // the page's fields stay when it fails
     },
     closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The list stays until you clear it.'); },
   });

@@ -33,7 +33,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [540, 1, 1, ON, 'Decoder', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
@@ -295,9 +295,9 @@
       const key = JSON.stringify([tx.run, tx.step, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
       if (key !== this.txSent) { this.txSent = key; this.push(T.FT8_TX, this.txState()); }
     }
-    // DECODER (config id 540) on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
+    // DECODER (menu number 272 here, found by label) on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
     decTick(now) {
-      const m = this.menu.find(x => x.item === 540);
+      const m = this.menu.find(x => x.item === 272);
       if (!m.value || !this.hello || !this.out) { this.decAt = now + 3000; return; }
       if (now < this.decAt) return;
       this.decAt = now + 20000; this.decN = (this.decN + 1) % 100;

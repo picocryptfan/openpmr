@@ -1,10 +1,10 @@
-/* NavTex, DSC and Feld Hell over the open protocol (DECODE 0x94 in docs/protocol.md): the DECODER setting (config id 540,
+/* NavTex, DSC and Feld Hell over the open protocol (DECODE 0x94 in docs/protocol.md): the DECODER setting (found by label,
  * through SET_GET and SET_VALUE) and the records a page lists. Receive only. No outside code. */
 (function (root) {
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, K = O.DecKind;
-  const DECODER_ITEM = 540;
+  const DECODER_LABEL = 'DECODER';   // its item id is the fork's menu number, found by label (O.menuItem)
   const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']; // the setting's values, by number
   const KEEP = 100, HELL_KEEP = 1600, TEXT_KEEP = 4000;
   // ITU-R M.493 format and category symbols, the common ones
@@ -15,8 +15,14 @@
   const digits = b => latin1(b).replace(/\0+$/, '');
 
   // the DECODER setting: read it, set it (each answered by SETTING)
-  function getDecoder(s) { return s.request(T.SET_GET, { item: DECODER_ITEM }, [T.SETTING]); }
-  function setDecoder(s, value) { return s.request(T.SET_VALUE, { item: DECODER_ITEM, value }, [T.SETTING]); }
+  async function decoderItem(s) {
+    const item = await O.menuItem(s, DECODER_LABEL);
+    if (item == null) throw new Error('no DECODER setting on this radio');
+    s.decoderItem = item;
+    return item;
+  }
+  async function getDecoder(s) { return s.request(T.SET_GET, { item: await decoderItem(s) }, [T.SETTING]); }
+  async function setDecoder(s, value) { return s.request(T.SET_VALUE, { item: await decoderItem(s), value }, [T.SETTING]); }
 
   // one DECODE's rest by kind (decodePayload has checked its length)
   function parse(f) {
@@ -243,7 +249,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_ITEM, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
