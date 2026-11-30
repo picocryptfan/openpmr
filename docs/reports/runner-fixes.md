@@ -1,6 +1,6 @@
 # runner-fixes: write rows read apart, stop on a watchdog reset, name the next row
 
-Brief: `docs/briefs/runner-fixes.md`. Base `eb5812e` (local `master`). Code `be0c084`, docs `d1a7f30`. No device calls, no fork changes. Written 30 Nov 2026 UTC.
+Brief: `docs/briefs/runner-fixes.md`. Base `eb5812e` (local `master`). Code `be0c084` and `f02ecab`, docs `d1a7f30` and `9d0cd1a`. No device calls, no fork changes. Written 30 Nov 2026 UTC.
 
 ## Items (all in `be0c084`; `tools/swd/run.py`, `test_run.py`, `standin_openocd.py`)
 1. **Reads apart from writes.** `WRITE_READS` (`init`, `mdw 0x20000000 11`, `mdw 0x2001ff00 4`, `mdw 0x580244d0`, `shutdown`) runs first, 60 s cap, checked as an exact list (`check_ops("write-reads")`). A failed or timed-out session adds one line and the row goes on. `write_cmds` is the old list minus the two reads. Tests: `test_write_runs_after_a_failed_read_session`, `test_write_rows_read_refresh_then_program` (session 2 has no `md*`), the dry-run lists in `test_dry_run_write_rows` and `test_restore_store_and_full_image_rows` (old lists minus the reads, plus the read session's line).
@@ -16,7 +16,8 @@ Brief: `docs/briefs/runner-fixes.md`. Base `eb5812e` (local `master`). Code `be0
 - `flash-boot-test`'s "again" line says `flash-boot-test ELF --write`.
 
 ## Checks
-- `pytest -q tools/swd`: 133 passed, on the code in `be0c084` (`d1a7f30` changes only docs).
+- `pytest -q tools/swd`: 134 passed on `9d0cd1a` (the correction's code is `f02ecab`).
+- `make -C firmware check test`: not run again. The correction changes only `tools/swd`.
 - `make -C firmware check test`: exit 0, every suite passed, on `d1a7f30`.
 
 ## Docs
