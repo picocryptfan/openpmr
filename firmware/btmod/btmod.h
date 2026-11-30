@@ -36,6 +36,15 @@ enum bt_family {
 #define BT_LINE_MAX    64u
 #define BT_MIC_IDLE_MS 100u    /* a partial 04 00 xx frame is dropped after this */
 #define BT_TOT_CAP_MS  180000u /* mic PTT limit when the radio's TOT is off      */
+/* The mic PTT's accept (link-fixes A): the module passes a paired phone's bytes
+ * through, so a 04 00 00 may come from any sender.  The first press after each
+ * connection asks the owner on the radio (the glue draws bt_mic_asking) and keys
+ * nothing; RIGHT allows, LEFT refuses, as our protocol's control prompt. */
+#define BT_MIC_PROMPT_MS 60000u /* an unanswered prompt refuses                  */
+#define BT_MIC_GUARD_MS  300u   /* a key press must begin this long after the drawing */
+#define BT_MIC_REFUSE_MS 10000u /* after a refusal, presses are dropped this long */
+#define BT_TX_WAIT_MS    500u   /* a key-up not seen in TX by then was refused   */
+enum bt_mic_ok { BT_MIC_ASK = 0, BT_MIC_ASKED, BT_MIC_ALLOWED };
 
 /* Settings (config ids 492-494 in the fork): 0-15, written with the family's
  * own command.  Family A has AT+CA 0-30 (value x 2) and no mic command known. */
@@ -74,6 +83,7 @@ typedef struct {
     int  (*feed_oproto)(void *u, uint8_t b); /* 1 while its decoder is in a frame */
     int  (*feed_cat)(void *u, uint8_t b);    /* 1 while the A5 parser is in a frame */
     void *u;
+    int  (*in_tx)(void *u);          /* 1 while the radio is in TX            */
 } bt_ops_t;
 
 typedef struct {
@@ -85,6 +95,9 @@ typedef struct {
     uint8_t music;             /* the MUSIC route is in                          */
     uint8_t link;              /* the module reported a connection               */
     uint8_t keyed;             /* the mic frame keyed the radio                  */
+    uint8_t saw_tx;            /* TX seen since that key-up                      */
+    uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
+    uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */
     uint8_t split;             /* who holds the stream (btmod.c)                 */
     uint8_t mic_n;             /* bytes of a 04 00 xx frame taken */
     uint8_t got;               /* a reply line came since the last command       */
@@ -93,6 +106,7 @@ typedef struct {
     char want[24];
     char line[BT_LINE_MAX]; uint8_t line_n;
     uint32_t t_cmd, t_mic, t_key, tot_ms;
+    uint32_t t_ask, t_shown, t_refused;
 } bt_t;
 
 /* Boot: the route out (off at boot), the probe starts at the next poll. */
@@ -112,6 +126,17 @@ void bt_set_music_volume(bt_t *b, uint8_t v);
 int  bt_music(bt_t *b, int open);
 /* The link dropped (the glue's own sign, a line error or the port closing). */
 void bt_link_lost(bt_t *b);
+
+/* The mic PTT ends and needs the owner's accept again (our protocol's Bluetooth
+ * port closed by the 5 s silence rule, a new connection). */
+void bt_mic_drop(bt_t *b);
+/* The accept prompt: whether it is up; its first drawing; the owner's key, with
+ * when its press began and whether it was held.  bt_mic_answer returns 1 when the
+ * key was spent on the prompt.  A press before the drawing's guard or a held key
+ * answers nothing.  Allowing keys nothing: the mic's next press does. */
+int  bt_mic_asking(const bt_t *b);
+void bt_mic_shown(bt_t *b, uint32_t now_ms);
+int  bt_mic_answer(bt_t *b, int allow, uint32_t press_ms, int hold, uint32_t now_ms);
 
 uint8_t bt_family(const bt_t *b);
 
