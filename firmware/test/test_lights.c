@@ -47,7 +47,7 @@ int main(void)
     CHECK(lights_fan_step(&f, 43, 45, 1) == LIGHTS_FAN_OFF, "still on at 43");
     CHECK(lights_fan_step(&f, 44, 45, 1) == LIGHTS_FAN_OFF, "on at 44 rising again");
     /* FAN-AUTO off: full whenever on */
-    CHECK(lights_fan_step(&f, 45, 45, false) == LIGHTS_FAN_FULL, "not full with FAN-AUTO off");
+    CHECK(lights_fan_step(&f, 45, 45, 0) == LIGHTS_FAN_FULL, "not full with FAN-AUTO off");
     CHECK(lights_fan_step(&f, 75, 45, 1) == LIGHTS_FAN_FULL, "not full at 75");
     /* the lowest threshold: on at 30 (level 0), held at 29 */
     lights_fan_init(&f);
@@ -58,7 +58,7 @@ int main(void)
     /* unknown temperature: the fan runs full, from off, auto or not */
     lights_fan_init(&f);
     CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 70, 1) == LIGHTS_FAN_FULL, "unknown, auto: not full");
-    CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 30, false) == LIGHTS_FAN_FULL, "unknown: not full");
+    CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 30, 0) == LIGHTS_FAN_FULL, "unknown: not full");
     CHECK(lights_fan_step(&f, 69, 70, 1) == 3, "on from unknown: not held at 69");
 
     /* the board table: the PMR-171's pins for every model and variant for now */

@@ -20,9 +20,9 @@ unsigned lights_duty(uint8_t level)
     return n;
 }
 
-bool lights_on(uint8_t level, uint32_t step)
+int lights_on(uint8_t level, uint32_t step)
 {
-    return (lights_pattern(level) >> (step % LIGHTS_STEPS)) & 1u;
+    return (int)((lights_pattern(level) >> (step % LIGHTS_STEPS)) & 1u);
 }
 
 uint8_t lights_fan_level(int16_t temp_c)
@@ -41,19 +41,19 @@ uint8_t lights_fan_row(uint8_t level)
 
 void lights_fan_init(struct lights_fan *f)
 {
-    f->on = false;
+    f->on = 0;
 }
 
-uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, bool fan_auto)
+uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, int fan_auto)
 {
     if (temp_c == LIGHTS_TEMP_UNKNOWN) {
-        f->on = true;
+        f->on = 1;
         return LIGHTS_FAN_FULL;
     }
     if (temp_c >= (int16_t)en_temp)
-        f->on = true;
+        f->on = 1;
     else if (temp_c < (int16_t)en_temp - 1)
-        f->on = false;
+        f->on = 0;
     if (!f->on)
         return LIGHTS_FAN_OFF;
     return fan_auto ? lights_fan_level(temp_c) : LIGHTS_FAN_FULL;
