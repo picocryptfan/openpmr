@@ -24,7 +24,7 @@
     if (i.tx) name.append(' ', el('span', { className: 'tx-mark', title: 'TX-related: set only while not transmitting' }, 'TX'));
     if (i.restart) name.append(' ', el('span', { className: 'note' }, '(after a restart)'));
     const val = el('td'), ctl = el('td');
-    val.append(el('span', { dataset: {} }, ''));
+    val.append(el('span', {}, ''));
     val.firstChild.dataset.k = 'text';
     const btn = (act, label, aria) => { const b = el('button', { type: 'button', title: aria }, label); b.dataset.act = act; b.setAttribute('aria-label', aria + ': ' + i.label); return b; };
     if (i.kind >= 1 && i.kind <= 3) ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
