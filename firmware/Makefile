@@ -31,7 +31,7 @@ OPC      = opctl/opctl.c
 SCN      = scan/scan.c
 MMP      = memmap/memmap.c
 CWT      = cwtext/cwtext.c cwtext/ita2.c
-T9       = t9/t9.c t9/t9_words.c
+T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
 COD      = codec/wm8731.c codec/codec_bus.c
@@ -50,7 +50,7 @@ GLUE_T = $(if $(wildcard $(GLUE_SRC)),build/test_chan_glue)
 TXPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txpolicy_glue.c
 TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 
-.PHONY: test check clean hamlib packet-table packet-size scan-size cwtext-size t9-size
+.PHONY: test check clean hamlib packet-table packet-size scan-size cwtext-size t9-size t9-table
 test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T)
 	./build/test_cat
 	./build/test_txpolicy
@@ -78,6 +78,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_memmap
 	timeout 60 ./build/test_cwtext
 	timeout 60 ./build/test_t9
+	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -215,8 +216,11 @@ build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TX
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) -o $@
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
+t9-table:
+	python3 -I ../tools/t9/gen_table.py t9/t9_english.c
+
 t9-size: | build
 	printf '#include "t9.h"\nt9_t t9_state;\n' > build/t9_ram.c
 	for f in $(T9) build/t9_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -It9 -Icwtext -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
-	arm-none-eabi-size -t build/t9.arm.o build/t9_words.arm.o build/t9_ram.arm.o
+	arm-none-eabi-size -t build/t9.arm.o build/t9_words.arm.o build/t9_english.arm.o build/t9_ram.arm.o
