@@ -86,6 +86,13 @@ int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot);
 /* decodes the waiting slot into the list; the spectrogram is free again
  * once it returns. The count, or -1 with nothing waiting */
 int fx_decode(struct fx *e);
+/* The same in slices, for a main loop that can't wait: the first call finds the
+ * candidates, each next one tries up to max_cand of them. FX_DECODE_MORE while work is
+ * left, then the list's length as fx_decode gives it; -1 when no slot waits. */
+#define FX_DECODE_MORE (-2)
+int fx_decode_step(struct fx *e, int max_cand);
+/* the slot the list was heard in */
+int64_t fx_list_slot(const struct fx *e);
 /* a text as the decoder would list it (packed and unpacked by ft8_lib): to
  * check what's typed before it's sent. 0, or -1 when it doesn't encode */
 int fx_parse(const char *text, struct fx_decode *d);

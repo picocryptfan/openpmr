@@ -417,9 +417,54 @@ static void t_vectors(void)
     printf("oproto vectors: %d good, %d bad\n", ok, bad);
 }
 
+/* FT8_LIST, FT8_CTL, FT8_CLOCK and FT8_STATE (1.2) */
+static void t_ft8(void)
+{
+    uint8_t lines[256], buf[512];
+    const struct oproto_ft8_line a = { -12, 1, -35, 1234, 14, "CQ VE1ABC FN74" }, b = { 5, 7, 120, 2875, 16, "W9XYZ K1ABC RR73" };
+    const size_t k = oproto_ft8_line_put(lines, sizeof lines, &a);
+    const size_t k2 = oproto_ft8_line_put(lines + k, sizeof lines - k, &b);
+    CHECK(k == 21 && k2 == 23, "ft8 line sizes %zu %zu", k, k2);
+    CHECK(oproto_ft8_line_put(lines, 20, &a) == 0, "ft8 line without room");
+    struct oproto_msg m = { .type = OP_FT8_LIST }, d;
+    m.u.ft8_list.slot = 5759; m.u.ft8_list.mode = OPROTO_FT8_FT8; m.u.ft8_list.flags = OPROTO_FT8_LAST; m.u.ft8_list.n = 2;
+    m.u.ft8_list.len = (uint16_t)(k + k2); m.u.ft8_list.lines = lines;
+    int n = oproto_msg_encode(&m, buf, sizeof buf);
+    CHECK(n == 5 + (int)(k + k2), "ft8 list encode %d", n);
+    CHECK(oproto_msg_decode(OP_FT8_LIST, buf, (size_t)n, &d) == OPE_OK && d.u.ft8_list.slot == 5759 && d.u.ft8_list.n == 2
+          && d.u.ft8_list.flags == OPROTO_FT8_LAST && d.u.ft8_list.mode == OPROTO_FT8_FT8 && d.u.ft8_list.len == k + k2, "ft8 list decode");
+    struct oproto_ft8_line g;
+    int r = oproto_ft8_line_get(d.u.ft8_list.lines, d.u.ft8_list.len, &g);
+    CHECK(r == (int)k && g.snr == -12 && g.dt_cs == -35 && g.hz == 1234 && g.kind == 1 && g.len == 14 && !memcmp(g.text, "CQ VE1ABC FN74", 14), "ft8 line 1");
+    r = oproto_ft8_line_get(d.u.ft8_list.lines + k, d.u.ft8_list.len - k, &g);
+    CHECK(r == (int)k2 && g.snr == 5 && g.dt_cs == 120 && g.hz == 2875 && g.kind == 7 && !memcmp(g.text, "W9XYZ K1ABC RR73", 16), "ft8 line 2");
+    buf[4] = 3; CHECK(oproto_msg_decode(OP_FT8_LIST, buf, (size_t)n, &d) == OPE_BAD_LENGTH, "ft8 count over the lines");
+    buf[4] = 1; CHECK(oproto_msg_decode(OP_FT8_LIST, buf, (size_t)n, &d) == OPE_BAD_LENGTH, "ft8 count under the lines");
+    buf[4] = 2; CHECK(oproto_msg_decode(OP_FT8_LIST, buf, (size_t)n - 1, &d) == OPE_BAD_LENGTH, "ft8 cut line");
+    buf[2] = 0; CHECK(oproto_msg_decode(OP_FT8_LIST, buf, (size_t)n, &d) == OPE_BAD_VALUE, "ft8 list mode off");
+    m.u.ft8_list.n = 0; m.u.ft8_list.len = 0; m.u.ft8_list.lines = NULL; m.u.ft8_list.mode = OPROTO_FT8_FT4;
+    n = oproto_msg_encode(&m, buf, sizeof buf);
+    CHECK(n == 5 && oproto_msg_decode(OP_FT8_LIST, buf, 5, &d) == OPE_OK && d.u.ft8_list.n == 0 && d.u.ft8_list.mode == 2, "ft8 empty slot");
+    m = (struct oproto_msg){ .type = OP_FT8_CTL }; m.u.ft8.mode = OPROTO_FT8_FT4;
+    n = oproto_msg_encode(&m, buf, sizeof buf);
+    CHECK(n == 1 && oproto_msg_decode(OP_FT8_CTL, buf, 1, &d) == OPE_OK && d.u.ft8.mode == 2 && oproto_needs_control(&d), "ft8 ctl");
+    buf[0] = 3; CHECK(oproto_msg_decode(OP_FT8_CTL, buf, 1, &d) == OPE_BAD_VALUE, "ft8 ctl mode 3");
+    CHECK(oproto_msg_decode(OP_FT8_CTL, buf, 0, &d) == OPE_BAD_LENGTH, "ft8 ctl empty");
+    m = (struct oproto_msg){ .type = OP_FT8_CLOCK }; m.u.ft8.utc_ms = OPROTO_FT8_DAY_MS - 1u;
+    n = oproto_msg_encode(&m, buf, sizeof buf);
+    CHECK(n == 4 && oproto_msg_decode(OP_FT8_CLOCK, buf, 4, &d) == OPE_OK && d.u.ft8.utc_ms == OPROTO_FT8_DAY_MS - 1u && oproto_needs_control(&d), "ft8 clock");
+    buf[3] = 0xFF; CHECK(oproto_msg_decode(OP_FT8_CLOCK, buf, 4, &d) == OPE_BAD_VALUE, "ft8 clock past a day");
+    m = (struct oproto_msg){ .type = OP_FT8_STATE }; m.u.ft8.mode = 1; m.u.ft8.clock = OPROTO_FT8_CLOCK_LINK; m.u.ft8.utc_ms = 45000;
+    n = oproto_msg_encode(&m, buf, sizeof buf);
+    CHECK(n == 6 && oproto_msg_decode(OP_FT8_STATE, buf, 6, &d) == OPE_OK && d.u.ft8.clock == 2 && d.u.ft8.utc_ms == 45000 && !oproto_needs_control(&d), "ft8 state");
+    CHECK(oproto_type_from(OP_FT8_LIST) == 2 && oproto_type_from(OP_FT8_STATE) == 2 && oproto_type_from(OP_FT8_CTL) == 1
+          && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
+}
+
 int main(void)
 {
     t_messages();
+    t_ft8();
     t_decoder();
     t_link();
     t_reduce();

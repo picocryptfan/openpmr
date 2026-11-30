@@ -78,6 +78,8 @@ struct fx {
     struct fx_decode *list;
     ftx_message_t *seen;         /* payloads of the list, to drop duplicates */
     int nlist;
+    int dec_nc, dec_i;           /* the sliced decode: candidates found, next to try */
+    bool dec_found;
     struct fx_hash *hash;
     int hash_next;
     /* the poll */
@@ -378,14 +380,19 @@ int fx_parse(const char *text, struct fx_decode *d)
     return fill_fields(&m, d);
 }
 
-int fx_decode(struct fx *e)
+int fx_decode_step(struct fx *e, int max_cand)
 {
     if (!e->ready) return -1;
     g_open = e;
-    int nc = ftx_find_candidates(&e->wf, e->cfg.max_candidates, e->cand, e->cfg.min_score);
-    e->nlist = 0;
-    for (int i = 0; i < nc && e->nlist < FX_MAX_DECODES; i++) {
-        const ftx_candidate_t *c = &e->cand[i];
+    if (!e->dec_found) {                     /* the first slice: the candidate search alone */
+        e->dec_nc = ftx_find_candidates(&e->wf, e->cfg.max_candidates, e->cand, e->cfg.min_score);
+        e->dec_i = 0;
+        e->nlist = 0;
+        e->dec_found = true;
+        return FX_DECODE_MORE;
+    }
+    for (int k = 0; k < max_cand && e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES; k++, e->dec_i++) {
+        const ftx_candidate_t *c = &e->cand[e->dec_i];
         ftx_message_t m;
         ftx_decode_status_t st;
         if (!ftx_decode_candidate(&e->wf, c, e->cfg.ldpc_iters, &m, &st)) continue;
@@ -403,10 +410,21 @@ int fx_decode(struct fx *e)
         d->slot = e->done_slot;
         e->seen[e->nlist++] = m;
     }
+    if (e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES) return FX_DECODE_MORE;
+    e->dec_found = false;
     e->ready = false;
     e->st.decoded_slots++;
     return e->nlist;
 }
+
+int fx_decode(struct fx *e)
+{
+    int r;
+    while ((r = fx_decode_step(e, 1 << 30)) == FX_DECODE_MORE) {}
+    return r;
+}
+
+int64_t fx_list_slot(const struct fx *e) { return e->done_slot; }
 
 const struct fx_decode *fx_list(const struct fx *e, int *n) { *n = e->nlist; return e->list; }
 struct fx_tx *fx_txbuf(struct fx *e) { return e->tx; }
