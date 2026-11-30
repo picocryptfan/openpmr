@@ -82,8 +82,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   shielded board of its own, soldered to the main board by its edge pads. On it: an
   LQFP-64 marked "SCT3258TD" (likely the DMR baseband and vocoder: a guess from the "DMR
   TX" label, no datasheet seen); a TI QFN-32 marked "AIC3204" (likely a TLV320AIC3204
-  codec, separate from the ADDAC one); a QFN whose marking isn't readable; a crystal
-  oscillator and a small four-pad oscillator. A u.FL marked "RX" takes the receive signal
+  codec, separate from the ADDAC one); a Beken QFN-32 marked "BK4819" (a single-chip FM
+  transceiver, roughly 18-660 and 840-1300 MHz, the one in several low-cost handhelds; here
+  likely the module's own receiver and low-level transmitter, which would make the module a
+  complete DMR radio fed from "RX" and driving "DMR TX": a guess, owner's photo 30 Nov
+  2026); a crystal oscillator (likely 26 MHz, the BK4819's usual reference; marking only
+  partly read) and a small four-pad oscillator. A u.FL marked "RX" takes the receive signal
   in, and a u.FL lead runs from the module to `P3`, marked "DMR TX" on the main board,
   where "LO2=IF+FO" and "FO" are printed beside a small adjustable part (guess: a
   trimmer). So the module has its own RF and audio path; how the main board carries its
