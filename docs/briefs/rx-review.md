@@ -8,8 +8,8 @@ Agent: pmr171-dev, Opus xhigh (a review before a flash). Call budget 30, hard: a
 
 ## Read
 
-- `docs/reports/rx-boot.md` and the `rx-boot` diffs in both repositories (`git diff origin/master...origin/rx-boot`, and in `uhsdr/` `origin/pmr171...origin/rx-boot`).
-- Whatever code those diffs reach. Use the ELF (`build/uhsdr/fw-i40h7-pmr171-rx.elf`; `arm-none-eabi-objdump`, `nm`) to confirm what's linked, not only the source.
+- `docs/reports/rx-boot.md` and the `rx-boot` diffs in both repositories (`git diff d879a81 7f098ea`, and in `uhsdr/` `git diff ff037c18 eab2844b`; both are merged, so the branch ranges are empty).
+- Whatever code those diffs reach. Use the ELF (`~/Work/pmr171-wt/rx-boot/build/uhsdr/fw-i40h7-pmr171-rx.elf`, built by `rx-boot` from fork `eab2844b`, the same tree as the merged fork; `arm-none-eabi-objdump`, `nm`) to confirm what's linked, not only the source.
 
 ## Questions, each answered yes or no with the evidence
 
@@ -29,4 +29,4 @@ No code changes, no device calls, no builds unless the ELF is missing. In that c
 
 ## Done when
 
-The report is pushed on branch `rx-review` (worktree `~/Work/pmr171-wt/rx-review` from `origin/master`). Hand back at most 8 lines.
+The report is pushed on branch `rx-review` (worktree `~/Work/pmr171-wt/rx-review` from local `master`, the `rx-boot` merge `dc372e3` or later). Hand back at most 8 lines.
