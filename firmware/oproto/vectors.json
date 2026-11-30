@@ -54,6 +54,11 @@
 {"name": "ft8_clock", "expect": "ok", "type": 147, "seq": 28, "frame": "c35a0400931cff5b26051fa8", "fields": {"utc_ms": 86399999}},
 {"name": "ft8_state", "expect": "ok", "type": 146, "seq": 28, "frame": "c35a0a00921c0202c8af0000007c92004c18", "fields": {"mode": 2, "clock": 2, "utc_ms": 45000, "slice_cycles": 9600000}},
 {"name": "ft8_list", "expect": "ok", "type": 144, "seq": 0, "frame": "c35a310090007f16010102f2f4ffd204010e43512056453141424320464e3734051e00540b05104b3141424320573958595a20522d3039dd7a", "fields": {"slot": 5759, "mode": 1, "flags": 1, "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"}, {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}},
+{"name": "ft8_station", "expect": "ok", "type": 149, "seq": 31, "frame": "c35a0b00951f56453141424320464e3734a907", "fields": {"station": "VE1ABC FN74"}},
+{"name": "ft8_station_clear", "expect": "ok", "type": 149, "seq": 31, "frame": "c35a0000951f0080", "fields": {"station": ""}},
+{"name": "ft8_send_cq", "expect": "ok", "type": 150, "seq": 32, "frame": "c35a040096200100dc05f903", "fields": {"action": 1, "parity": 0, "hz": 1500, "text": ""}},
+{"name": "ft8_send_answer", "expect": "ok", "type": 150, "seq": 33, "frame": "c35a110096210201d204435120573958595a20454e33379714", "fields": {"action": 2, "parity": 1, "hz": 1234, "text": "CQ W9XYZ EN37"}},
+{"name": "ft8_tx", "expect": "ok", "type": 151, "seq": 0, "frame": "c35a1900970003020001d2046801573958595a2056453141424320464e3734dff0", "fields": {"run": 3, "step": 2, "stop": 0, "parity": 1, "hz": 1234, "wd_s": 360, "text": "W9XYZ VE1ABC FN74"}},
 {"name": "ft8_list_empty", "expect": "ok", "type": 144, "seq": 0, "frame": "c35a0500900000000200005c9d", "fields": {"slot": 0, "mode": 2, "flags": 0, "lines": []}},
 {"name": "bad_crc", "expect": "bad_crc", "frame": "c35a040004030100000094a1"},
 {"name": "too_long", "expect": "too_long", "frame": "c35a01040000000000000000"},
@@ -83,5 +88,10 @@
 {"name": "ft8_list_short", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0400901e01000101a16e"},
 {"name": "ft8_list_line", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0f00901e010001010100000000000004616263f962"},
 {"name": "ft8_list_text_max", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a3000901e0100010101000000000000247878787878787878787878787878787878787878787878787878787878787878787878785ddc"},
-{"name": "ft8_list_past_lines", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0600901e0100010100006453"}
+{"name": "ft8_list_past_lines", "expect": "bad_length", "type": 144, "seq": 30, "frame": "c35a0600901e0100010100006453"},
+{"name": "ft8_send_action", "expect": "bad_value", "type": 150, "seq": 30, "frame": "c35a0400961e0400dc05fa7c"},
+{"name": "ft8_send_parity", "expect": "bad_value", "type": 150, "seq": 30, "frame": "c35a0400961e0102dc05dfae"},
+{"name": "ft8_send_short", "expect": "bad_length", "type": 150, "seq": 30, "frame": "c35a0200961e0100050f"},
+{"name": "ft8_station_long", "expect": "bad_value", "type": 149, "seq": 30, "frame": "c35a1200951e5645314142432f5152503120464e373458589a92"},
+{"name": "ft8_tx_short", "expect": "bad_length", "type": 151, "seq": 30, "frame": "c35a0600971e00000000dc05b790"}
 ]}

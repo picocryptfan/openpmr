@@ -1,0 +1,179 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The FT8/FT4 send controller (ft8/fx_run): key-up timing, the late limit,
+ * every stop, never a retry, the watchdog. */
+#include <stdio.h>
+#include <string.h>
+#include "fx_run.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static struct fx_seq_cfg cfg = { "K1ABC", "FN42", 3, 0 };
+static uint32_t lead;
+
+static enum fxr_act tk(struct fx_run *r, int64_t utc, uint8_t tx_on, uint8_t pending, uint8_t done, uint8_t other)
+{
+    const struct fx_run_in in = { utc, (uint32_t)utc, tx_on, pending, done, other, 1, 0 };
+    return fx_run_tick(r, &in, &lead);
+}
+
+/* one whole send in slot k (FT8): key at 100 ms, on at 300 ms, done at 13 s, off after */
+static int send_slot(struct fx_run *r, int64_t k)
+{
+    const int64_t t = k * 15000;
+    int ok = tk(r, t + 100, 0, 0, 0, 0) == FXR_KEY;
+    ok &= tk(r, t + 150, 0, 1, 0, 0) == FXR_NONE;
+    ok &= tk(r, t + 300, 1, 0, 0, 0) == FXR_AUDIO && lead == 200;
+    ok &= tk(r, t + 5000, 1, 0, 0, 0) == FXR_NONE;
+    ok &= tk(r, t + 13000, 1, 0, 1, 0) == FXR_UNKEY;
+    ok &= tk(r, t + 13100, 1, 0, 1, 0) == FXR_NONE;    /* our own TX going off: not another's */
+    ok &= tk(r, t + 13300, 0, 0, 0, 0) == FXR_NONE;
+    return ok;
+}
+
+static int keys_in(struct fx_run *r, int64_t from, int slots)
+{
+    int keys = 0;
+    for (int64_t t = from; t < from + slots * 15000; t += 50) if (tk(r, t, 0, 0, 0, 0) == FXR_KEY) keys++;
+    return keys;
+}
+
+static void t_values(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    CHECK(fx_run_late_ms(FX_FT8) == 1500 && fx_run_late_ms(FX_FT4) == 750, "late limits");
+    CHECK(FXR_WD_DEFAULT == 6 && FXR_WD_MIN == 1 && FXR_WD_MAX == 30, "watchdog range 1-30, 6");
+    CHECK(fx_run_call_ok("K1ABC") && fx_run_call_ok("VE1ABC/P") && !fx_run_call_ok("") && !fx_run_call_ok("AB")
+          && !fx_run_call_ok("k1abc") && !fx_run_call_ok("ABCDEF") && !fx_run_call_ok("/K1ABC"), "callsigns");
+    CHECK(fx_run_grid_ok("") && fx_run_grid_ok("FN42") && !fx_run_grid_ok("FN4") && !fx_run_grid_ok("ZZ42"), "grids");
+    struct fx_seq_cfg none = { "", "", 3, 0 }, badgrid = { "K1ABC", "fn42", 3, 0 };
+    CHECK(fx_run_start(&r, &none, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_CALL, "no callsign: nothing sends");
+    CHECK(fx_run_start(&r, &badgrid, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_CALL, "bad grid");
+    CHECK(r.run == FXR_IDLE && keys_in(&r, 0, 4) == 0, "refused start keys nothing");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 199, NULL, 6, 0) == FXR_E_VALUE, "hz 199");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 2901, NULL, 6, 0) == FXR_E_VALUE, "hz 2901");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 2, 1500, NULL, 6, 0) == FXR_E_VALUE, "parity 2");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 0, 0) == FXR_E_VALUE, "watchdog 0");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 31, 0) == FXR_E_VALUE, "watchdog 31");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_TEXT, 0, 1500, "", 6, 0) == FXR_E_VALUE, "empty text");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_ANSWER, 1, 1500, "W9XYZ VE1ZZZ FN74", 6, 0) == FXR_E_VALUE, "answer a call to another");
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ + 3, 0, 1500, NULL, 6, 0) == FXR_E_VALUE, "unknown action");
+}
+
+static void t_cq(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 14000) == FXR_OK, "CQ starts");
+    CHECK(tk(&r, 14500, 0, 0, 0, 0) == FXR_NONE, "slot 0 nearly over: nothing");
+    CHECK(tk(&r, 15100, 0, 0, 0, 0) == FXR_NONE, "odd slot: not ours");
+    CHECK(send_slot(&r, 2) && strcmp(r.text, "CQ K1ABC FN42") == 0, "even slot: one CQ, text %s", r.text);
+    CHECK(r.run == FXR_WAIT && tk(&r, 45100, 0, 0, 0, 0) == FXR_NONE, "slot 3: listens");
+    CHECK(send_slot(&r, 4), "slot 4: CQ again");
+    /* the late limit: a pass first seen 1.6 s in keys nothing until the next slot of ours */
+    CHECK(tk(&r, 6 * 15000 + 1600, 0, 0, 0, 0) == FXR_NONE && tk(&r, 6 * 15000 + 1700, 0, 0, 0, 0) == FXR_NONE, "late in slot 6: no key");
+    CHECK(send_slot(&r, 8), "slot 8 keys");
+    /* the reply's decode is waited for up to half the limit */
+    const struct fx_run_in dec = { 10 * 15000 + 100, 10 * 15000 + 100, 0, 0, 0, 0, 1, 1 };
+    CHECK(fx_run_tick(&r, &dec, &lead) == FXR_NONE, "decoding: waits");
+    const struct fx_run_in dec2 = { 10 * 15000 + 760, 10 * 15000 + 760, 0, 0, 0, 0, 1, 1 };
+    CHECK(fx_run_tick(&r, &dec2, &lead) == FXR_KEY, "decoding past 750 ms: keys anyway");
+    CHECK(tk(&r, 10 * 15000 + 1501, 0, 1, 0, 0) == FXR_UNKEY && r.stop == FXR_S_LATE, "TX not on by 1.5 s: unkeyed, LATE");
+    CHECK(keys_in(&r, 11 * 15000, 6) == 0, "after LATE: never again");
+}
+
+static void t_stops(void)
+{
+    struct fx_run r;
+    const int64_t s2 = 30000;
+    /* refused: the request gone, TX never on */
+    fx_run_init(&r);
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    CHECK(tk(&r, s2 + 100, 0, 0, 0, 0) == FXR_KEY, "keys");
+    CHECK(tk(&r, s2 + 150, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_REFUSED && r.run == FXR_IDLE, "refused: stopped");
+    CHECK(keys_in(&r, s2 + 200, 10) == 0, "refused: no retry in 10 slots");
+    /* ended: a trip or the TX timer took TX down mid-send */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    CHECK(tk(&r, s2 + 100, 0, 0, 0, 0) == FXR_KEY && tk(&r, s2 + 300, 1, 0, 0, 0) == FXR_AUDIO, "sending");
+    CHECK(tk(&r, s2 + 4000, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_ENDED, "TX ended: stopped");
+    CHECK(keys_in(&r, s2 + 4100, 10) == 0, "ended: no retry");
+    /* anyone else: a key or PTT while waiting, a PTT press while sending */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    CHECK(tk(&r, 1000, 0, 0, 0, 1) == FXR_NONE && r.stop == FXR_S_OTHER && r.run == FXR_IDLE, "a key while waiting");
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    CHECK(tk(&r, 2000, 1, 0, 0, 0) == FXR_NONE && tk(&r, 2100, 0, 0, 0, 0) == FXR_NONE, "TX from before passes");
+    CHECK(tk(&r, 2200, 0, 1, 0, 0) == FXR_NONE && r.stop == FXR_S_OTHER, "another's key-up while waiting");
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    tk(&r, s2 + 100, 0, 0, 0, 0); tk(&r, s2 + 300, 1, 0, 0, 0);
+    CHECK(tk(&r, s2 + 2000, 1, 1, 0, 0) == FXR_UNKEY && r.stop == FXR_S_OTHER, "PTT over ours");
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    tk(&r, s2 + 100, 0, 0, 0, 0);
+    CHECK(tk(&r, s2 + 200, 0, 1, 0, 1) == FXR_UNKEY && r.stop == FXR_S_OTHER, "CAT or VOX during the key-up");
+    /* the link that started it: gone */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    tk(&r, s2 + 100, 0, 0, 0, 0); tk(&r, s2 + 300, 1, 0, 0, 0);
+    const struct fx_run_in gone = { s2 + 900, s2 + 900, 1, 0, 0, 0, 0, 0 };
+    CHECK(fx_run_tick(&r, &gone, &lead) == FXR_UNKEY && r.stop == FXR_S_LINK_LOST, "link lost: unkeyed");
+    CHECK(keys_in(&r, s2 + 1000, 6) == 0, "link lost: no retry");
+    /* the link's stop and the mode changing: the next tick unkeys */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    tk(&r, s2 + 100, 0, 0, 0, 0); tk(&r, s2 + 300, 1, 0, 0, 0);
+    fx_run_stop(&r, FXR_S_MODE);
+    CHECK(tk(&r, s2 + 400, 1, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_MODE && tk(&r, s2 + 500, 1, 0, 0, 0) == FXR_NONE, "mode: unkeyed once");
+    /* a new command while keyed: unkeys, then starts over */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    tk(&r, s2 + 100, 0, 0, 0, 0); tk(&r, s2 + 300, 1, 0, 0, 0);
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 1, 1500, NULL, 6, s2 + 400) == FXR_OK && tk(&r, s2 + 450, 1, 0, 0, 0) == FXR_UNKEY, "restart unkeys first");
+}
+
+static void t_watchdog(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 1, 0);
+    CHECK(fx_run_wd_left(&r, 0) == 60 && fx_run_wd_left(&r, 30500) == 30, "watchdog counts down %u", fx_run_wd_left(&r, 30500));
+    int keys = 0;
+    for (int64_t t = 0; t < 59990; t += 10) if (tk(&r, t, 0, 0, 0, 0) == FXR_KEY) { keys++; tk(&r, t + 10, 0, 1, 0, 0); tk(&r, t + 200, 1, 0, 0, 0); tk(&r, t + 12000, 1, 0, 1, 0); tk(&r, t + 12100, 0, 0, 0, 0); t += 12100; }
+    CHECK(keys == 2 && r.run == FXR_WAIT, "two CQs in the minute (%d)", keys);
+    CHECK(tk(&r, 60000, 0, 0, 0, 0) == FXR_NONE && r.stop == FXR_S_WATCHDOG && fx_run_wd_left(&r, 60000) == 0, "1 min: stopped");
+    CHECK(keys_in(&r, 60000, 8) == 0, "watchdog: stays stopped");
+    /* mid-send it unkeys at once */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 1, 50000);
+    tk(&r, 60100, 0, 0, 0, 0); tk(&r, 60300, 1, 0, 0, 0);
+    const struct fx_run_in in = { 70000, 110000, 1, 0, 0, 0, 1, 0 };
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_UNKEY && r.stop == FXR_S_WATCHDOG, "watchdog mid-send: unkeyed");
+}
+
+static void t_text_answer(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_TEXT, 1, 1500, "W9XYZ K1ABC 73", 6, 0) == FXR_OK, "free text");
+    CHECK(tk(&r, 15100, 0, 0, 0, 0) == FXR_KEY && tk(&r, 15300, 1, 0, 0, 0) == FXR_AUDIO, "sent in the odd slot");
+    CHECK(tk(&r, 28000, 1, 0, 1, 0) == FXR_UNKEY && r.run == FXR_IDLE && r.stop == FXR_S_DONE, "once, then done");
+    CHECK(keys_in(&r, 28100, 6) == 0, "text: sent once");
+    /* answer a CQ heard in an even slot: we send in odd ones */
+    CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_ANSWER, 1, 1200, "CQ W9XYZ EN37", 6, 0) == FXR_OK, "answer");
+    CHECK(tk(&r, 15100, 0, 0, 0, 0) == FXR_KEY && strcmp(r.text, "W9XYZ K1ABC FN42") == 0, "answer text %s", r.text);
+    tk(&r, 15300, 1, 0, 0, 0); tk(&r, 28000, 1, 0, 1, 0); tk(&r, 28100, 0, 0, 0, 0);
+    struct fx_decode d;
+    CHECK(fx_parse("K1ABC W9XYZ -05", &d) == 0, "parse");
+    fx_run_rx(&r, 2, &d, 1);
+    CHECK(tk(&r, 45100, 0, 0, 0, 0) == FXR_KEY && strncmp(r.text, "W9XYZ K1ABC R", 13) == 0, "R-report next: %s", r.text);
+    /* FT4: 7.5 s slots, a 750 ms limit */
+    fx_run_start(&r, &cfg, FX_FT4, FXR_CQ, 0, 1500, NULL, 6, 0);
+    CHECK(tk(&r, 15000 + 700, 0, 0, 0, 0) == FXR_UNKEY, "a new command while keying: unkeyed first");
+    CHECK(tk(&r, 15000 + 760, 0, 0, 0, 0) == FXR_NONE && tk(&r, 30000 + 700, 0, 0, 0, 0) == FXR_KEY, "FT4 limit 750 ms");
+}
+
+int main(void)
+{
+    t_values();
+    t_cq();
+    t_stops();
+    t_watchdog();
+    t_text_answer();
+    printf("test_fxrun: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

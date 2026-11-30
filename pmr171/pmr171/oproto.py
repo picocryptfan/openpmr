@@ -36,6 +36,8 @@ CHAN_RANGES = 4
 CHAN_POWERS = 8
 CAP_CHANNELS = 1 << 9
 CAP_FT8 = 1 << 13
+CAP_FT8_TX = 1 << 14                              # FT8_STATION, FT8_SEND, FT8_TX (1.3)
+FT8_STATION_MAX = 17                              # a callsign of up to 11, a space, a grid of 4
 FT8_LINE_HEAD = 7
 FT8_TEXT_MAX = 35
 FT8_DAY_MS = 86400000
@@ -121,6 +123,9 @@ class T(enum.IntEnum):
     FT8_CTL = 0x91
     FT8_STATE = 0x92
     FT8_CLOCK = 0x93
+    FT8_STATION = 0x95
+    FT8_SEND = 0x96
+    FT8_TX = 0x97
 
 
 class Err(enum.IntEnum):
@@ -133,6 +138,7 @@ class Err(enum.IntEnum):
     BUSY = 7
     WRONG_SIDE = 8
     TX_REFUSED = 9
+    RX_ONLY = 14
 
 
 class Link(enum.IntEnum):
@@ -204,6 +210,9 @@ _LAYOUT = {
     T.FT8_CTL: ("B", ("mode",), None),
     T.FT8_STATE: ("BBI", ("mode", "clock", "utc_ms"), None),   # then u32 slice_cycles (from ft8-fixes)
     T.FT8_CLOCK: ("I", ("utc_ms",), None),
+    T.FT8_STATION: ("", (), ("station", "rest", FT8_STATION_MAX, True)),
+    T.FT8_SEND: ("BBH", ("action", "parity", "hz"), ("text", "rest", FT8_TEXT_MAX, True)),
+    T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
 
 # STATE_SET: mask bit, field, format
@@ -211,7 +220,8 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK}   # and PTT on
+                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK,
+                 T.FT8_STATION, T.FT8_SEND}   # and PTT on
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
@@ -291,6 +301,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         tname, kind, most, as_text = tail
         if kind == "rest":
             data = p[size:]
+            if most is not None and len(data) > most:
+                raise OprotoError(Err.BAD_VALUE, f"{tname}: {len(data)} bytes, at most {most}")
         else:
             n = vals[names.index("_n")]
             if n > most:
@@ -314,6 +326,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.CONTROL and f["want"] > 1)
            or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.AUDIO)
            or (mtype == T.PTT and f["on"] > 1)
+           or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 3)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
