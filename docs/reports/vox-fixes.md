@@ -14,9 +14,10 @@ Brief `docs/briefs/vox-fixes.md`; review items 1, 2 and 6 of `docs/reports/image
 - An operator's own TX off during a VOX key-up also locks VOX (TX ended not by VOX): shown as LOCKED, off and on to re-arm.
 - Option not taken: a `-DPMR171_RX_ONLY` guard in the glue itself, so VOX never asks.
 
-## Checks
+## Checks (on e9b6c28 here, fork f591af70)
 
-Pending.
+- `make -C firmware check test`: exit 0, no FAIL, `test_vox`, `test_vox_glue` and `test_vox_glue_rx` ok. `make -C firmware hamlib`: exit 0. `tools/panelsim/check.py`: 0 warnings, 5/5 scenes pass.
+- `tools/build-uhsdr.sh` `firmware-pmr171`, `-rx`, `-negtest`, one after the other: rc 0, warnings 37 each (no new one); layout, EEPROM and pin checks ok, saicheck 15/15, the negative tests ok.
 
 ## Device run (owner at the radio, with their OK for each key-up)
 
@@ -25,4 +26,4 @@ Pending.
 
 ## Next
 
-Run the checks on the final commits and fill in Checks.
+Done; the coordinator merges `vox-fixes` (fork first) and reads the diff against review items 1, 2 and 6.
