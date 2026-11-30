@@ -1756,3 +1756,83 @@ def test_landed_exact_multiple_of_32_takes_only_itself():
     ctx = {"chunks": [(0x08020000, b"\xff" * 64, "/x/a.bin", None)]}
     assert run.landed(ctx, "wrote 64 bytes from file /x/a.bin\n") == []
     assert run.landed(ctx, "wrote 96 bytes from file /x/a.bin\n") != []
+
+
+LCDLOG = 0x24002400
+LCDLOG_NM = "2400219c 00000040 B pmr171_diag\n24002400 000003a0 B pmr171_lcdlog"
+
+
+def be_bytes(v, n):
+    return [v >> 8 * (n - 1 - i) & 0xFF for i in range(n)]
+
+
+def lcdlog_mem(rig, raw_id=None, raw_st=None, pm=(0x9C, 0x00), misc=1 << 24, restart=(5003, 30),
+               magic=0x4C434C47):
+    """A made-up pmr171_lcdlog: 4 commands, the last a RAMWR through WriteIndexSpi."""
+    ids = raw_id if raw_id is not None else be_bytes(0x858552 << 7, 4)   # the dummy clock first
+    st = raw_st if raw_st is not None else be_bytes(0x84530000 << 7, 5)
+    w = [0] * 232
+    w[0:8] = [magic, 4, 1, sum(b << 8 * i for i, b in enumerate(ids)),
+              sum(b << 8 * i for i, b in enumerate(st[:4])),
+              st[4] | pm[0] << 8 | pm[1] << 16 | misc, restart[0], restart[1]]
+    for i, (c, path, n, t) in enumerate([(0x01, 0, 0, 100), (0x11, 0, 0, 250), (0x3A, 0, 1, 400),
+                                         (0x2C, 1, 153600, 900)]):
+        w[8 + 2 * i], w[9 + 2 * i] = c | path << 8 | n << 10, t
+    for c, n in ((0x01, 1), (0x11, 1), (0x3A, 1), (0x2C, 0xFFFF), (0x8F, 2)):
+        w[104 + c // 2] |= n << 16 * (c % 2)
+    rig.mem["words"].update({"0x%08x" % (LCDLOG + 4 * i): v for i, v in enumerate(w)})
+
+
+def flat(text):
+    """stdout's lines with the record's (the summary is capped), spaces squeezed."""
+    rec = re.findall(r"^record: (\S+)$", text, re.M)
+    full = text + "".join(open(r).read() for r in rec)
+    return [" ".join(l.split()) for l in full.splitlines()]
+
+
+def test_diag_reads_and_decodes_the_command_log(rig):
+    elf = diag_rig(rig, LCDLOG_NM)
+    diag_mem(rig)
+    lcdlog_mem(rig)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    rd = "mdw 0x2400219c 16"
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24002400 232", "shutdown"]
+    out = flat(p.stdout)
+    for line in ("lcdlog: 4 commands, 1 through WriteIndexSpi; first 4:",
+                 "0 100 ms 0x01 SWRESET bus data 0",
+                 "1 250 ms 0x11 SLPOUT bus data 0",
+                 "2 400 ms 0x3a COLMOD bus data 1",
+                 "3 900 ms 0x2c RAMWR index data 153600",
+                 "command counts: 0x01 SWRESET 1, 0x11 SLPOUT 1, 0x2c RAMWR 65535+, 0x3a COLMOD 1, 0x8f 2",
+                 "panel read-back raw: RDDID 42 c2 a9 00, RDDST 42 29 80 00 00, RDDPM 9c 00",
+                 "after the one-clock dummy (24- and 32-bit reads): RDDID 0x858552 (ST7789V 0x858552), "
+                 "RDDST 0x84530000; RDDPM 0x9c, no dummy (0x9c: booster, awake, normal, display on)",
+                 "re-start at 5003 ms, after command 30"):
+        assert line in out, (line, p.stdout)
+
+
+def test_diag_command_log_idle_line_and_not_run(rig):
+    elf = diag_rig(rig, LCDLOG_NM)
+    diag_mem(rig)
+    lcdlog_mem(rig, raw_id=[0xFF] * 4, raw_st=[0xFF] * 5, pm=(0xFF, 0xFF), misc=1 << 24 | 1 << 26,
+               restart=(0, 0))
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    out = flat(p.stdout)
+    assert ("panel read-back raw: RDDID ff ff ff ff, RDDST ff ff ff ff ff, RDDPM ff ff all 0xff: the "
+            "line's idle level, so MISO (PI2) may not reach the panel; SPI2 failed on RDDST") in out, p.stdout
+    assert "re-start: not run" in out
+    lcdlog_mem(rig, misc=0, magic=0)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0 and "lcdlog: no magic (0x00000000; want 0x4c434c47): the panel start-up has " \
+        "not run" in flat(p.stdout), p.stdout
+    lcdlog_mem(rig, misc=0)
+    assert "panel read-back: not run" in flat(rig.run("diag", elf).stdout)
+
+
+def test_diag_refuses_a_short_command_log(rig):
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n24002400 00000100 B pmr171_lcdlog")
+    p = rig.run("diag", elf)
+    assert p.returncode == 2 and "pmr171_lcdlog is 256 bytes" in p.stdout, p.stdout
+    assert rig.calls() == []

@@ -596,8 +596,9 @@ RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (2
 MODER_NAMES = ("input", "output", "alternate", "analog")
 
 
-def diag_symbol(elf):
-    """pmr171_diag's address from the toolchain's nm; refused without the symbol."""
+def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
+    """pmr171_diag's address (or sym's) from the toolchain's nm; refused without the symbol,
+    or None when need is false."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -610,17 +611,18 @@ def diag_symbol(elf):
         raise Refused("arm-none-eabi-nm took longer than 60 s")
     for line in p.stdout.splitlines():
         f = line.split()
-        if len(f) == 4 and f[3] == DIAG_SYM:
+        if len(f) == 4 and f[3] == sym:
             addr, size = int(f[0], 16), int(f[1], 16)
-            if size < 4 * DIAG_WORDS:
-                raise Refused("%s is %d bytes in %s, not %d" % (DIAG_SYM, size, elf,
-                                                                4 * DIAG_WORDS))
-            if addr % 4 or not any(lo <= addr and addr + 4 * DIAG_WORDS <= hi
+            if size < 4 * words:
+                raise Refused("%s is %d bytes in %s, not %d" % (sym, size, elf, 4 * words))
+            if addr % 4 or not any(lo <= addr and addr + 4 * words <= hi
                                    for lo, hi in RAM_SPANS):
-                raise Refused("%s at 0x%08x is not word-aligned RAM" % (DIAG_SYM, addr))
+                raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
             return addr
+    if not need:
+        return None
     raise Refused("%s has no %s symbol (nm exit %s): not an image with the diag block"
-                  % (elf, DIAG_SYM, p.returncode))
+                  % (elf, sym, p.returncode))
 
 
 def rsr_names(v):
@@ -644,6 +646,13 @@ def decode_diag(reads, ctx, rec):
         return 3, ["diag: no magic in read %s (0x%08x, 0x%08x; want 0x%08x): main has not run "
                    "this image, or the ELF is not the one in flash"
                    % (" and ".join(map(str, bad)), w1[0], w2[0], DIAG_MAGIC)]
+    log = []
+    if ctx.get("lcdlog") is not None:
+        lw = words_at(reads, ctx["lcdlog"], LCDLOG_WORDS, 0)
+        if lw is None:
+            raise RunError("the read of %s missing in openocd output" % LCDLOG_SYM)
+        rec.add("%s 0x%08x: %s" % (LCDLOG_SYM, ctx["lcdlog"], hexes(lw)))
+        log = lcdlog_lines(lw)
     rsr, bl, disp, pk = w2[1], w2[3], w2[4], (w1[5], w2[5])
     d = (w2[2] - w1[2]) & 0xFFFFFFFF
     code = disp >> 16
@@ -662,7 +671,70 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2)
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + log
+
+
+# panel-diag: the fork's pmr171_lcdlog_t (pmr171_power_glue.h): 8 header words, 48 commands of
+# two words, then a 16-bit count per command byte value
+LCDLOG_SYM, LCDLOG_MAGIC, LCDLOG_N = "pmr171_lcdlog", 0x4C434C47, 48
+LCDLOG_WORDS = 8 + 2 * LCDLOG_N + 128
+LCD_PATHS = ("bus", "index", "read", "path 3?")
+ST7789_CMDS = {0x00: "NOP", 0x01: "SWRESET", 0x04: "RDDID", 0x09: "RDDST", 0x0A: "RDDPM",
+               0x10: "SLPIN", 0x11: "SLPOUT", 0x12: "PTLON", 0x13: "NORON", 0x20: "INVOFF",
+               0x21: "INVON", 0x26: "GAMSET", 0x28: "DISPOFF", 0x29: "DISPON", 0x2A: "CASET",
+               0x2B: "RASET", 0x2C: "RAMWR", 0x2E: "RAMRD", 0x30: "PTLAR", 0x33: "VSCRDEF",
+               0x34: "TEOFF", 0x35: "TEON", 0x36: "MADCTL", 0x37: "VSCSAD", 0x38: "IDMOFF",
+               0x39: "IDMON", 0x3A: "COLMOD", 0x3C: "RAMWRC", 0x51: "WRDISBV", 0x53: "WRCTRLD",
+               0xB0: "RAMCTRL", 0xB2: "PORCTRL", 0xB7: "GCTRL", 0xBB: "VCOMS", 0xC0: "LCMCTRL",
+               0xC2: "VDVVRHEN", 0xC3: "VRHS", 0xC4: "VDVS", 0xC6: "FRCTRL2", 0xD0: "PWCTRL1",
+               0xE0: "PVGAMCTRL", 0xE1: "NVGAMCTRL"}
+
+
+def cmd_name(c):
+    return "0x%02x %s" % (c, ST7789_CMDS.get(c, "")) if c in ST7789_CMDS else "0x%02x" % c
+
+
+def be(bs):
+    return sum(b << 8 * (len(bs) - 1 - i) for i, b in enumerate(bs))
+
+
+def lcdlog_lines(w):
+    """The panel's command log, counts, read-back and re-start (panel-diag)."""
+    if w[0] != LCDLOG_MAGIC:
+        return ["lcdlog: no magic (0x%08x; want 0x%08x): the panel start-up has not run"
+                % (w[0], LCDLOG_MAGIC)]
+    n, rd = w[1], w[5]
+    ids = [w[3] >> 8 * i & 0xFF for i in range(4)]
+    st = [w[4] >> 8 * i & 0xFF for i in range(4)] + [rd & 0xFF]
+    pm = [rd >> 8 & 0xFF, rd >> 16 & 0xFF]
+    out, log = [], ["lcdlog: %d commands, %d through WriteIndexSpi; first %d:"
+                    % (n, w[2], min(n, LCDLOG_N))]
+    for i in range(min(n, LCDLOG_N)):
+        e, t = w[8 + 2 * i], w[9 + 2 * i]
+        ln = e >> 10
+        log.append("  %2d %6d ms %-14s %-5s data %d%s" % (i, t, cmd_name(e & 0xFF),
+                                                        LCD_PATHS[e >> 8 & 3], ln,
+                                                        "+" if ln == 0x3FFFFF else ""))
+    cnt = [w[104 + v // 2] >> 16 * (v % 2) & 0xFFFF for v in range(256)]
+    out.append("command counts: " + (", ".join(
+        "%s %d%s" % (cmd_name(v), c, "+" if c == 0xFFFF else "") for v, c in enumerate(cnt) if c)
+        or "none"))
+    if not rd >> 24 & 1:
+        out.append("panel read-back: not run")
+    else:
+        fail = [n for b, n in ((25, "RDDID"), (26, "RDDST"), (27, "RDDPM")) if rd >> b & 1]
+        raw = ids + st + pm
+        idle = (" all 0x%02x: the line's idle level, so MISO (PI2) may not reach the panel"
+                % raw[0]) if len(set(raw)) == 1 else ""
+        out += ["panel read-back raw: RDDID %s, RDDST %s, RDDPM %s%s%s"
+                % (" ".join("%02x" % b for b in ids), " ".join("%02x" % b for b in st),
+                   " ".join("%02x" % b for b in pm), idle,
+                   "; SPI2 failed on " + ", ".join(fail) if fail else ""),
+                "after the one-clock dummy (24- and 32-bit reads): RDDID 0x%06x (ST7789V 0x858552), "
+                "RDDST 0x%08x; RDDPM 0x%02x, no dummy (0x9c: booster, awake, normal, display on)"
+                % (be(ids) >> 7 & 0xFFFFFF, be(st) >> 7 & 0xFFFFFFFF, pm[0])]
+    out.append("re-start at %d ms, after command %d" % (w[6], w[7]) if w[6] else "re-start: not run")
+    return out + log      # the log last: past the summary's cap it is in the record
 
 
 SPI2_KERNEL_CLOCK = ("pll1_q", "pll2_p", "pll3_p", "I2S_CKIN", "per_ck", "5?", "6?", "7?")
@@ -850,8 +922,10 @@ def prepare(args, tmp, dry_run):
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
     if row == "diag":
         ctx["diag"] = a = diag_symbol(args.elf)
+        ctx["lcdlog"] = g = diag_symbol(args.elf, LCDLOG_SYM, LCDLOG_WORDS, need=False)
         rd = "mdw 0x%08x %d" % (a, DIAG_WORDS)
-        return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
+        log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
+        return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -2205,9 +2279,9 @@ def main(argv=None):
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
     lim = cap - (1 if args.row in ("encoder", "save-poll", "watch") else 0)    # the "now" line
+    rec.write(summary)              # every line: the capped ones are only in the record
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
-    rec.write(summary)
     summary.append("record: %s" % rec.path)
     print("\n".join(summary))
     return code
