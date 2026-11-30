@@ -260,6 +260,7 @@ def main():
                 data = bytes([data[0] ^ 0xFF]) + data[1:]
             flash[off:off + len(data)] = data
             save()
+            say("auto erase enabled")   # the real openocd: just before each "wrote" line
             say("wrote %d bytes from file %s" % (len(data), m.group(1)))
         elif parts[0] == "verify_image":
             m = re.match(r"verify_image \{(.+)\} (0x[0-9a-f]+) bin$", c)
