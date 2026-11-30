@@ -58,6 +58,7 @@
       say(e.name === 'NotFoundError' ? 'No port picked. Plug in the radio and try again.' : 'Could not pick a port: ' + e.message);
       return;
     }
+    cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
@@ -65,6 +66,7 @@
       .on('access', showAccess)
       .on('ptt', showPtt)
       .on('text', cwText)
+      .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('close', ({ why }) => closed(why));
     say('Connecting to the ' + transport.label + '...');
     try {
@@ -76,6 +78,7 @@
       if (session.has(O.Cap.SPECTRUM)) await subscribeSpectrum();
       if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
       cwSpeed();
+      if (window.pmrViews) window.pmrViews.connected(session);
       say('Connected to the ' + transport.label + ', protocol ' + ack.major + '.' + ack.minor + '.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
@@ -92,6 +95,7 @@
   }
   function closed(why) {
     stopTicker();
+    if (window.pmrViews) window.pmrViews.closed();
     showPttButton(false);
     ui['ptt-why'].textContent = '';
     ui.connect.hidden = ui.demo.hidden = false;
@@ -235,14 +239,14 @@
     const w = cv.width, h = cv.height, n = f.points.length, r = window.devicePixelRatio || 1;
     ctx.clearRect(0, 0, w, h);
     const y = v => h - (Math.max(LOW, Math.min(HIGH, v)) - LOW) / (HIGH - LOW) * h;
-    // 10 dB lines, labelled in dBm
+    // 10 dB lines, labelled in dBm when the radio says its scale is calibrated, else dB relative to full scale
     ctx.strokeStyle = colours.grid; ctx.fillStyle = colours.muted; ctx.lineWidth = 1; ctx.font = (11 * r) + 'px ui-monospace, monospace';
     const stepDb = f.step_x10 / 10 || 1;
     for (let db = -130; db <= -40; db += 10) {
       const v = (db * 10 - f.floor_dbm_x10) / 10 / stepDb, yy = Math.round(y(v)) + 0.5;
       if (yy < 0 || yy > h) continue;
       ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(w, yy); ctx.stroke();
-      ctx.fillText(db + ' dBm', 4 * r, yy - 3 * r);
+      ctx.fillText(db + (f.scale & O.SCALE_DBM ? ' dBm' : ' dBFS'), 4 * r, yy - 3 * r);
     }
     // the receive passband
     if (state) {
@@ -580,7 +584,7 @@
     chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
   ch.backup.addEventListener('click', () => {
-    save('channels-backup.json', C.backup(chStored, chRadio), 'application/json');
+    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
     chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
   });
   ch.import.addEventListener('change', async () => {
@@ -664,9 +668,10 @@
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
   $('cw-clear').addEventListener('click', () => {
-    const n = cwSender.clear();
+    const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
+    if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
     cwShowQueue();
-    cwSay(n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+    cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
   });
   for (const p of Cw.PRESETS) {
     const b = document.createElement('button');

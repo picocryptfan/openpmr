@@ -70,6 +70,13 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   check('the plan writes the changes', /^Wrote 3 channels\./.test(await text('#ch-why')) && (await js("document.querySelectorAll('#ch-table tbody tr.changed').length")) === 0, await text('#ch-why'));
   check('no console errors after the channels', problems.length === 0, problems);
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
+  await js("document.getElementById('set-read').click()");
+  for (let i = 0; i < 25 && (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) < 27; i++) await wait(200);
+  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 27, await text('#set-why'));
+  await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await wait(300);
+  check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
+  await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await wait(300);
+  check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
