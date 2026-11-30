@@ -24,11 +24,11 @@ Branch `panel-fix` in both repositories: here from master d82b701, the fork from
 - All black: rows 1-3 of `panel-boot-diff` are ruled out; next are rows 4-6 (other SPI2 users, NSS pulse), or the boot test's SPI code run inside the full image.
 
 ## Warnings and checks
-Warnings 37 in each rx build, none new. Final checks on here @FINAL@ and fork 3a45e396: @CHECKS@.
+Warnings 37 in each rx build, none new. Final checks on here 99fa50f (code; 8c21268 and later add docs only) and fork 3a45e396: `make -C firmware check test` exit 0, no failures; `pytest` in `pmr171/` 35 passed; runner `test_run.py` 164 passed, 1 skipped (`test_diag_symbol_in_the_rx_power_elf`: the rx-power ELF is gone; with it back it would fail, as that image's block is 14 words); `firmware-pmr171` rc 0, 37 warnings, layout, EEPROM, pins, saicheck 15/15, bool order 95 files 0 failing.
 
 ## Out of date
 - `docs/reports/panel-trace.md` § 4 lacks the keep-IO-state row (from `panel-boot-diff`).
 - After the merge the runner refuses `diag` on images whose `pmr171_diag` is under 64 bytes: every image before A, the rx-power plan's `rx-ebc3f03b.elf` among them.
 
 ## Next
-@NEXT@
+Review and merge both `panel-fix` branches (fork into `pmr171` only with the image that lit the screen, or all of A and the fan if the review takes them as they are); then the panel-fix run with the owner (plan above). The fan image can be skipped when the screen is the only question.
