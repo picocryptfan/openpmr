@@ -21,7 +21,7 @@ Roadmap 60 (`docs/roadmap.md`) and the coverage row "APRS on air, 1200 baud": th
 
 ## Leave alone
 
-No device calls. `firmware/txpolicy/`'s checks and their order, the PA and bias code, FT8's clock (`gps-clock` changed it). HF 300 baud and messages with retries are later jobs. Commit nothing from `vendor/` or `swd/`.
+No device calls. `firmware/txpolicy/`'s checks and their order, the PA and bias code, FT8's clock (`gps-clock` changed it). `stop-fixes` runs meanwhile in `firmware/ft8/fx_run.[ch]`, the fork's `pmr171_ft8_glue.c` and `firmware/oproto/oproto.c`'s TEXT_SEND check: read the FT8 send and audio code as the pattern but put the APRS send in its own fork glue file, and touch `oproto.c` only for PACKET. HF 300 baud and messages with retries are later jobs. Commit nothing from `vendor/` or `swd/`.
 
 ## Checks
 
