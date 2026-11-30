@@ -17,7 +17,7 @@ Image `build/flash/rx-5580785f.elf` (fork `5580785f`, passed by `rx2-review`), b
 
 ## Findings
 
-- **A. Black screen:** the panel answers its ID read and the backlight works, but no picture reaches it. Compare our ST7789V start against the stock's (reset through expander 0 bit 5, the init sequence, SPI mode for writes, window and RAM-write commands).
+- **A. Black screen:** the backlight works but no picture reaches the panel (the ID `0x7789` in `diag` is a constant in our code, not the panel's reply: `docs/reports/rx3-review.md`, so the panel's answer is not shown). Compare our ST7789V start against the stock's (reset through expander 0 bit 5, the init sequence, SPI mode for writes, window and RAM-write commands).
 - **B. Power-off:** driving PC13 low stops the main loop and darkens the screen, but the rail stayed on: SWD answered for 60 s after the release. The ST-Link does not power the MCU (the owner, 17:48 UTC: it doesn't work with the radio off), so the stock's off state, which got no SWD answer at 17:01, is the MCU without power, not a low-power mode. The probe's 3.19 V may be its own supply and proves nothing about the target. Find what else the stock does at power-off beyond PC13 low, and match it.
 - **C. Runner write check:** accept openocd's count rounded up to 32 bytes, and nothing else.
 - **D. Plan:** read `diag` at about 5 s, not 2 s.
