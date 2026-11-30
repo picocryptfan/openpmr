@@ -31,6 +31,8 @@
       this.ptt = { on: 0, reason: 0, txcheck: 0 };
       this.lastFrame = null;
       this.gaps = 0;
+      this.drops = null; // the link's drop counts from the latest 1.2 PONG; null from a 1.1 radio or before the first
+      this.dropsGrew = null; // how much each grew since the PONG before (the first PONG counts from 0)
       this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
     }
 
@@ -126,6 +128,7 @@
           this.emit('ptt', f);
           break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
+        case T.PONG: this.noteDrops(f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
         case T.GPS: this.emit('gps', f); break;
@@ -139,6 +142,21 @@
         case T.ERROR: this.emit('error', f); break;
         default: break;
       }
+    }
+
+    // Keeps a 1.2 PONG's drop counts and their growth, and tells the page when any grew. A 1.1 PONG has none.
+    noteDrops(f) {
+      if (f.too_big === undefined) return null;
+      const counts = {}, grew = {};
+      let any = false;
+      for (const k of O.PONG_COUNTS) {
+        counts[k] = f[k];
+        grew[k] = this.drops ? (f[k] - this.drops[k]) >>> 0 : f[k]; // u32 counters: a wrap still gives the growth
+        if (grew[k]) any = true;
+      }
+      this.drops = counts; this.dropsGrew = grew;
+      if (any) this.emit('drops', { counts, grew });
+      return grew;
     }
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
@@ -220,7 +238,27 @@
     }
   }
 
-  const api = { Emitter, Session, SerialTransport };
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  // The drop counts as one short line, or '' while all are 0 (or the radio sends none).
+  function dropsLine(c) {
+    if (!c) return '';
+    const parts = [];
+    if (c.too_big) parts.push(c.too_big + ' too big');
+    if (c.bad_crc + c.bad_len) parts.push((c.bad_crc + c.bad_len) + ' damaged');
+    if (c.idle_drops) parts.push(c.idle_drops + ' timed out');
+    return parts.length ? 'Link drops: ' + parts.join(', ') + '.' : '';
+  }
+  // What the growth since the last PONG means, in plain words; '' when nothing grew.
+  function dropsNews(g) {
+    if (!g) return '';
+    const out = [], bad = g.bad_crc + g.bad_len;
+    if (g.too_big) out.push('The radio held back ' + plural(g.too_big, 'message', 'messages') + ' too big for this page.');
+    if (bad) out.push(plural(bad, 'frame', 'frames') + ' arrived damaged: the cable or Bluetooth link is noisy.');
+    if (g.idle_drops) out.push(plural(g.idle_drops, 'part frame', 'part frames') + ' timed out.');
+    return out.join(' ');
+  }
+
+  const api = { Emitter, Session, SerialTransport, dropsLine, dropsNews };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
