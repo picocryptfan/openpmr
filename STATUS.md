@@ -57,6 +57,7 @@ My last message: about 20:00 UTC 30 Nov 2026: "Settings didn't save again ." (af
 ## Decisions in force
 
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
+- 30 Nov 2026 20:34 UTC, panel-fix (Opus high): agent-a7ab368dd9988212 req    35  read     1.9M  w5m  0.08M  w1h  0.00M  in      0k  out     35k  EQ   0.46M  now   85k  claude-opus-5-5
 - 30 Nov 2026 20:01 UTC, panel-boot-diff (Opus high): agent-aa8611ed350a3003 req    29  read     1.5M  w5m  0.09M  w1h  0.00M  in      0k  out     28k  EQ   0.41M  now   95k  claude-opus-5-5
 - 30 Nov 2026 19:41 UTC, panel-supply (Opus high): agent-a536c1dc2c16a6cc req    26  read     1.3M  w5m  0.07M  w1h  0.00M  in      0k  out     27k  EQ   0.36M  now   82k  claude-opus-5-5
 - 30 Nov 2026 19:32 UTC, panel-trace (Opus high): agent-ab86af99e8ff397e req    22  read     0.8M  w5m  0.06M  w1h  0.00M  in      0k  out     18k  EQ   0.24M  now   59k  claude-opus-5-5
