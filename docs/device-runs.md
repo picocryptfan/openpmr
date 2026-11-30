@@ -118,7 +118,7 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 
 ## Known limits
 
-- Keys are tapped, never held: a hold of about 2 s is the stock's long press, MENU's opens the app list, and a digit there starts an app (30 Nov 2026: the holds asked for started apps and changed a stored setting). The `watch` row counts 0.0 s blips toward `--events`, a bit that stays changed holds an event open, and with noisy bits it logs only about the first 16 s; use `--cap` alone until a fix.
+- Keys are tapped, never held: a hold of about 2 s is the stock's long press, MENU's opens the app list, and a digit there starts an app (30 Nov 2026: the holds asked for started apps and changed a stored setting).
 - A debug read of RAM goes around the core's data cache: with the D-cache on, a value the core has just written to AXI SRAM (`0x24000000` on) can lag in the read. DTCM (`0x20000000`, the heartbeat) is not cached.
 - The same goes for `eeprom-cache`: the copy is written during a save, so a line still dirty in the D-cache would read stale in both reads alike. Check the saved copy against what the stock shows before relying on it.
 - The register reads are a snapshot: two reads in one row are a few milliseconds apart, and `IDR` changes with the inputs.
