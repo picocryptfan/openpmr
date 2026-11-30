@@ -13,7 +13,8 @@ Job `kiss-fix` (brief `docs/briefs/kiss-fix.md` on `master`), 30 Nov 2026. Base:
 Gap 2 s, cap the TOT or 30 s, rest 10 s (all from the brief), as named constants in `pmr171_aprs_glue.c`. A send ended by the cap ends mid-frame, so the total stays inside the cap.
 
 ## Check results
-Pending.
+On main `5a7661b`, fork `bf2260e2` (runner `/tmp/kiss-fix/run.sh`): `make -C firmware check test` exit 0, no failures (`test_kissport` 21 checks, `test_aprs_glue` 85, `test_aprs_glue_rx` 4, 0 failed); hamlib 33 passed, 0 failed (6 answers differ from the radio, as before); pytest 35 passed; node 69 passed, 0 failed. `firmware-pmr171`, `firmware-pmr171-rx`, `firmware-pmr171-negtest` built, errors 0, warnings=37 each (as before); layout, EEPROM, pin, saicheck and bool-order checks ok, negative tests ok. The new tests use new symbols, so they can't build on the base.
+`firmware/third_party/ft8_lib` and `js8call` were empty in this worktree: filled from the main checkout as files, nothing committed.
 
 ## What a device run would confirm
 1. APRSdroid on Bluetooth, KISS TNC on, owner present with OK: a frame keys; a CAT or web-app link on USB taking control ends it.
@@ -21,4 +22,4 @@ Pending.
 3. A program sending back to back stops at the TOT, then nothing keys for 10 s.
 
 ## Next
-Run the checks on the final commits, fill in the results.
+Coordinator: review and merge `kiss-fix` in both repositories. Counters (`kiss_ctl_drops`, `kiss_close_drops`, `kiss_rest_drops`, `cut_drops`, `op_overflows`) aren't reported anywhere yet. Findings 5-8 of send-review-2 stay open notes.
