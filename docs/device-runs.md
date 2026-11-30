@@ -132,17 +132,18 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 
 ## Plan: the receive-only image's first run (rx-boot)
 
-For the coordinator with the owner at the radio, after the owner's OK in the thread. The image is `build/uhsdr/fw-i40h7-pmr171-rx.elf` from `tools/build-uhsdr.sh firmware-pmr171-rx`. It refuses every TX request; never press PTT all the same. Each step is one runner call; stop at the first one that fails.
+For the coordinator with the owner at the radio, after the owner's OK in the thread. The image is `build/uhsdr/fw-i40h7-pmr171-rx.elf` from `tools/build-uhsdr.sh firmware-pmr171-rx`. It refuses every TX request; never press PTT all the same. Each step is one runner call; stop at the first one that fails, except that from step 3 on any failure goes straight to steps 6 and 7, the restore and its check (from the rx-review, 30 Nov 2026).
 
 1. `verify-app` and `verify-store`: sectors 1-9 and 10-15 match the backup.
-2. `flash-boot-test build/uhsdr/fw-i40h7-pmr171-rx.elf --write`: written, read back ok.
-3. `heartbeat`: stage `0x15` main loop running, counter moving, no fault record. Any other stage names the step it stopped in (`0x10` clocks, `0x11` bus and expanders, `0x12` panel, `0x13` PLL and receive, `0x14` audio).
-4. The owner's checks, one line each:
+2. `restore-store --write`, then `verify-store`: the store restore's first run on the radio, before anything of ours is written. It writes back the backup's own sectors 10-13, blank on this unit's stock.
+3. `flash-boot-test build/uhsdr/fw-i40h7-pmr171-rx.elf --write`: written, read back ok.
+4. `heartbeat`: stage `0x15` main loop running, counter moving, no fault record. Any other stage names the step it stopped in (`0x10` clocks, `0x11` bus and expanders, `0x12` panel, `0x13` PLL and receive, `0x14` audio).
+5. The owner's checks, one line each:
    - The main screen draws.
    - The knob tunes: clockwise up, one step a detent, no hop back.
    - BAND, MODE and the digits work.
    - 7.1 MHz LSB on the antenna: audio from the speaker, the S-meter moving.
    - FM broadcast, or 145 MHz NFM, if receive works there.
-5. `restore-app --write`, then `restore-store --write` (the image writes the config and channel stores in sectors 10-13).
-6. `verify-app` and `verify-store`: all sectors match the backup.
+6. `restore-store --write`, then `restore-app --write`: the stores first (the image writes the config and channel stores in sectors 10-13), so the stock never starts on our store data.
+7. `verify-app` and `verify-store`: all sectors match the backup.
 
