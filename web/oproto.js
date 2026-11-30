@@ -36,6 +36,7 @@
     LOG_GET: 0x68, LOG_REC: 0x69, LOG_END: 0x6A, LOG_ADD: 0x6B, AUDIO: 0x70,
     KEY: 0x32, KEY_DONE: 0x33, TEXT_STATE: 0x52, TEXT_STATE_GET: 0x53,
     MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
+    FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -45,7 +46,12 @@
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192 };
+  // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
+  const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
+  const FT8_MODES = ['off', 'FT8', 'FT4'];
+  const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop'];
+  const FT8_KINDS = ['other', 'CQ', 'call', 'grid', 'report', 'R report', 'RRR', 'RR73', '73'];
   // settings, keys and the text queue (1.1, settings-proto)
   const LABEL_MAX = 32;
   const MENU_KINDS = ['group', 'list', 'number', 'on/off', 'info', 'action'];
@@ -128,15 +134,18 @@
     [T.SETTING]: ['HBiiiB', ['item', 'flags', 'value', 'min', 'max', '_n'], ['text', 'n8', LABEL_MAX, true]],
     [T.SET_STEP]: ['Hb', ['item', 'steps']],
     [T.SET_VALUE]: ['Hi', ['item', 'value']],
+    [T.FT8_CTL]: ['B', ['mode']],
+    [T.FT8_STATE]: ['BBI', ['mode', 'clock', 'utc_ms']], // and a trailing u32 slice_cycles when the radio sends it
+    [T.FT8_CLOCK]: ['I', ['utc_ms']],
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY]); // and PTT on
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK]); // and PTT on
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
-    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING]);
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE]);
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -222,6 +231,40 @@
   const utf8 = new TextEncoder();
   const fromUtf8 = new TextDecoder('utf-8');
 
+  // FT8_LIST: u16 slot, u8 mode, u8 flags, u8 n, then n lines to the payload's end (no length field, as firmware/oproto
+  // writes it); a line is s8 SNR dB, s16 dt in 10 ms, u16 audio Hz, u8 kind, u8 m, text[m] (m up to 35, longer is cut).
+  function ft8ListEncode(f) {
+    const lines = f.lines || [];
+    if (lines.length > 255) throw new OprotoError(Err.BAD_VALUE, 'FT8_LIST: ' + lines.length + ' lines');
+    const head = new Uint8Array(5), parts = [head];
+    new DataView(head.buffer).setUint16(0, f.slot || 0, true);
+    head[2] = f.mode || 0; head[3] = f.flags || 0; head[4] = lines.length;
+    for (const l of lines) {
+      const text = utf8.encode(l.text || '').subarray(0, FT8_TEXT_MAX), b = new Uint8Array(FT8_LINE_HEAD + text.length), dv = new DataView(b.buffer);
+      dv.setInt8(0, l.snr || 0); dv.setInt16(1, l.dt_cs || 0, true); dv.setUint16(3, l.hz || 0, true); b[5] = l.kind || 0; b[6] = text.length;
+      b.set(text, FT8_LINE_HEAD);
+      parts.push(b);
+    }
+    const out = concat(parts);
+    if (out.length > PAYLOAD_MAX) throw new OprotoError(Err.BAD_LENGTH, 'payload of ' + out.length + ' bytes');
+    return out;
+  }
+  function ft8ListDecode(p, dv) {
+    if (p.length < 5) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: ' + p.length + ' bytes, needs 5');
+    const out = { slot: dv.getUint16(0, true), mode: p[2], flags: p[3], lines: [] }, n = p[4];
+    if (out.mode === 0 || out.mode >= FT8_MODES.length) throw new OprotoError(Err.BAD_VALUE, 'FT8_LIST mode ' + out.mode);
+    let at = 5;
+    for (let i = 0; i < n; i++) {
+      const m = at + FT8_LINE_HEAD <= p.length ? p[at + 6] : -1;
+      if (m < 0 || m > FT8_TEXT_MAX || at + FT8_LINE_HEAD + m > p.length) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: line ' + i + ' cut short');
+      out.lines.push({ snr: dv.getInt8(at), dt_cs: dv.getInt16(at + 1, true), hz: dv.getUint16(at + 3, true), kind: p[at + 5],
+        text: fromUtf8.decode(p.subarray(at + FT8_LINE_HEAD, at + FT8_LINE_HEAD + m)) });
+      at += FT8_LINE_HEAD + m;
+    }
+    if (at !== p.length) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: ' + (p.length - at) + ' bytes after ' + n + ' lines');
+    return out;
+  }
+
   function crc16(bytes, from, to) {
     let crc = 0xFFFF;
     for (let i = from || 0, end = to === undefined ? bytes.length : to; i < end; i++) {
@@ -239,6 +282,7 @@
       return concat([head, chanTags(fields)]);
     }
     if (type === T.CHAN_INFO) return infoEncode(fields);
+    if (type === T.FT8_LIST) return ft8ListEncode(fields);
     if (type === T.STATE_SET) {
       const parts = [];
       let mask = 0, size = 1;
@@ -266,6 +310,9 @@
     names.forEach((n, i) => { put(dv, at, fmt[i], n === '_n' ? data.length : (fields[n] || 0)); at += SIZE[fmt[i]]; });
     out.set(data, head);
     if (type === T.SPECTRUM && fields.scale) return concat([out, Uint8Array.of(fields.scale)]);
+    if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
+      const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
+    }
     return out;
   }
 
@@ -277,6 +324,7 @@
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
+      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
@@ -289,6 +337,7 @@
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
     }
     if (type === T.CHAN_INFO) return infoDecode(p, dv);
+    if (type === T.FT8_LIST) return ft8ListDecode(p, dv);
     if (type === T.STATE_SET) {
       if (!p.length) throw new OprotoError(Err.BAD_LENGTH, 'STATE_SET: empty');
       const mask = p[0], out = { mask };
@@ -322,6 +371,7 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
+    if (type === T.FT8_STATE && p.length >= size + 4) out.slice_cycles = dv.getUint32(size, true); // absent from radios before ft8-fixes
     return out;
   }
 
@@ -424,7 +474,7 @@
 
   const api = { SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
-    ACCESS_REASONS, PTT_REASONS, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
+    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM };
