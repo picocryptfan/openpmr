@@ -159,8 +159,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   count per second (1-1000); TIM3 is the system tick.
 - **Encoder** (stock, job keys): A on PD4 (EXTI 4, both edges), B on PD5, no timer. At
   each A edge the handler `0x0805ea84` compares the two: equal counts +1, different -1,
-  into a 16-bit count (likely). Which way is clockwise, counts per detent and its push
-  switch (PG9 or the PE4-PB4 key, both MENU's code) are not found. Ours (job encoder): the same
+  into a 16-bit count (likely). Which way is clockwise and counts per detent are not
+  found. Its push switch is PG9, sending MENU's code 10 (read 30 Nov 2026: `watch --set
+  keys`, a tap set bit 10 with PG9 low; a MENU hold set bit 10 with no PG9 change). Ours (job encoder): the same
   set-up, and at each A edge `firmware/keys` counts it; two edges per detent is a guess.
   The count stands in for the timer UHSDR reads its dial from. PD4 stays on the pin map's
   TX-side list, allowed only as this input.
@@ -168,8 +169,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   with one matrix line driven low, or the stock's key map word at `0x2405d988` (bit =
   code). Expected: BAND sets bit 3 (PB2 low), MENU bit 10, MODE bit 15, BW bit 4, AF bit 8,
   RF bit 0, PA bit 1, the D-pad bits 6, 7, 17, 18, digit d bit 19 + d. Unknown, to name:
-  bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30, and which of PG9 or PE4-PB4 the encoder push
-  is. Power: hold 3 s and see whether PC8 goes low. Turn the encoder one detent each way
+  bits 2, 5, 9, 11, 12, 14, 16 (PC8), 29, 30 (the encoder push is PG9, above; digits 0
+  and 1 read as bits 19 and 20, 30 Nov 2026). Power: hold 3 s and see whether PC8 goes low. Turn the encoder one detent each way
   and read the count's change and sign (ours assumes 2 edges, +1 clockwise).
 - **Networking:** onboard Ethernet PHY + LwIP stack. Stock protocol: outbound TCP 8081
   (CAT control) and UDP 8000 (audio/IQ streaming).
