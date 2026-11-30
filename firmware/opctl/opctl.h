@@ -31,6 +31,8 @@ struct opctl {
     uint8_t  drop_reason;     /* the PTT_STATE reason of that off */
     uint32_t ptt_ms, prompt_ms, shown_ms, refused_ms;
     uint32_t lines;           /* the port's line changes, as last seen */
+    const struct opctl *const *ports;   /* every port's opctl, this one's too (opctl_share) */
+    uint8_t  n_ports;
 };
 
 /* The radio as the glue reads it at the call. */
@@ -46,6 +48,11 @@ struct opctl_radio {
 };
 
 void    opctl_init(struct opctl *c);
+/* The ports that share control (USB, Bluetooth): one at a time holds it, waits on the
+ * prompt or keys; another's CONTROL gets ERROR 7 (busy).  Call it after opctl_init. */
+void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n);
+/* Whether this port holds control, waits on the prompt or keys. */
+bool    opctl_engaged(const struct opctl *c);
 /* HELLO, BYE, CONTROL and PTT, after the link's gates; other types return OPCTL_TX_KEEP. */
 uint8_t opctl_msg(struct opctl *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m,
                   const struct opctl_radio *r, uint32_t now);

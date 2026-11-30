@@ -67,7 +67,26 @@ void opctl_init(struct opctl *c)
     c->access = OPA_LISTEN;
 }
 
-static uint8_t control(struct opctl *c, struct oproto_link *l, bool want, uint32_t now)
+void opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n)
+{
+    c->ports = ports;
+    c->n_ports = n;
+}
+
+bool opctl_engaged(const struct opctl *c)
+{
+    return c->access != OPA_LISTEN || c->prompt != OPCTL_PROMPT_NONE || c->ptt;
+}
+
+static bool held_elsewhere(const struct opctl *c)
+{
+    for (uint8_t i = 0; i < c->n_ports; i++)
+        if (c->ports[i] != c && c->ports[i] != NULL && opctl_engaged(c->ports[i]))
+            return true;
+    return false;
+}
+
+static uint8_t control(struct opctl *c, struct oproto_link *l, uint8_t seq, bool want, uint32_t now)
 {
     if (!want) {
         c->prompt = OPCTL_PROMPT_NONE;
@@ -75,6 +94,16 @@ static uint8_t control(struct opctl *c, struct oproto_link *l, bool want, uint32
     }
     if (c->access != OPA_LISTEN)
         return set_access(c, l, c->access, 0);  /* already waiting or in control */
+    if (held_elsewhere(c)) {                    /* one port at a time (docs/protocol.md 2) */
+        struct oproto_msg e;
+        memset(&e, 0, sizeof e);
+        e.type = OP_ERROR;
+        e.u.error.code = OPE_BUSY;
+        e.u.error.about_type = OP_CONTROL;
+        e.u.error.about_seq = seq;
+        oproto_link_send(l, &e, seq);
+        return OPCTL_TX_KEEP;
+    }
     if (c->refused && now - c->refused_ms < OPCTL_REFUSE_MS)
         return set_access(c, l, OPA_LISTEN, OPCTL_AR_REFUSED);
     c->refused = false;
@@ -128,7 +157,7 @@ uint8_t opctl_msg(struct opctl *c, struct oproto_link *l, uint8_t seq, const str
     case OP_BYE:
         return reset(c);
     case OP_CONTROL:
-        return control(c, l, m->u.control.want != 0, now);
+        return control(c, l, seq, m->u.control.want != 0, now);
     case OP_PTT:
         return ptt(c, l, seq, m->u.ptt.on != 0, r, now);
     default:

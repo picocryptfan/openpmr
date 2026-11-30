@@ -65,7 +65,7 @@ TXPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txpolicy_glue.c
 TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 
 .PHONY: test check clean hamlib ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) build/test_btmod build/test_menuwalk
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) build/test_btmod build/test_menuwalk build/test_opports
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -87,6 +87,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_rtsrule
 	./build/test_btmod
 	timeout 60 ./build/test_opctl
+	timeout 60 ./build/test_opports
 	./build/test_rxpanel
 	./build/test_cwpanel
 	timeout 300 ./build/test_packet
@@ -164,6 +165,8 @@ build/test_btmod: $(BTM) test/test_btmod.c | build
 build/test_rtsrule: $(RTSR) test/test_rtsrule.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_opctl: $(OPC) $(OPR) test/test_opctl.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+build/test_opports: $(OPC) $(OPR) $(BTM) test/test_opports.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_arena: $(ARN) test/test_arena.c | build
 	$(CC) $(CFLAGS) $^ -o $@
