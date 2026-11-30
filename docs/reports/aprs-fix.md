@@ -17,7 +17,7 @@ Brief `docs/briefs/aprs-fix.md`; Opus high, budget 40 calls. Receive only: nothi
 2. A Kenwood or Yaesu handheld beaconing Mic-E: its position, speed and radio in the web app; the station list filling.
 
 ## Checks
-- Final run on `3f45457`, fork `c34e9050`: pending (pid 1356695, `~/Work/pmr171-wt/aprs-fix-job/summary`).
+- Final run on `3f45457`, fork `c34e9050` (12:50 UTC): `make -C firmware check test` rc 0, 0 FAIL lines (`test_oproto` 0 failed, with `t_too_big`); hamlib 33 of 33; pytest 33 passed; web 52 pass, 0 fail (48 before, 4 new); `build-uhsdr.sh firmware-pmr171` rc 0, 37 warnings (the baseline), layout, pins, EEPROM and saicheck ok.
 
 ## Next
-- Read the summary; then beacon TX through the TX check (a later job with a review), and a message that reads `too_big`.
+- Merge; then beacon TX through the TX check (a later job with a review), and a message that reads `too_big`.
