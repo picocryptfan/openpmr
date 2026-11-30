@@ -63,7 +63,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 27. CW keyer, split, RIT/XIT, repeater tones, mic/line select, fan control. The stock's fan: PG12 dimmed in software, on at FAN-EN-TEMP and off 1 °C below, four levels with FAN-AUTO (settings-trace); job `settings-fork`. Improved TX audio: an EQ of five or more bands in place of bass and treble, UHSDR's compressor and ALC with their levels on a meter, a monitor to hear our own TX, and audio presets per mode and channel, with a flat preset the digital modes take on their own.
 28. Compatibility: USB audio, CAT and PTT tested with WSJT-X, JS8Call, fldigi, Pat with ardopcf, FreeDATA, Mercury and Hamlib, one test per program.
 29. Updates by USB stick through the stock bootloader (`FW-NEW.bin`).
-30. TX tests into a dummy load, scripted, with the owner present.
+30. TX tests, scripted, with the owner present, on the owner's antenna through the ATU (no dummy load). Also a range test of the whole tune range, 100 kHz-2 GHz, at the lowest power on a test image with wide open's ends raised, to find where each PA puts out power (the owner, 30 Nov 2026: "1-520 to start. But we may as well test it all"); the result decides whether wide open grows past 1-520 MHz.
 
 ## 0.4 modern display
 
