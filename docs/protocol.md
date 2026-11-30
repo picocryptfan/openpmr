@@ -109,6 +109,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | LAN | 10 or 100 Mbit/s; the MCU's LwIP is the real limit | everything, audio included | audio 96 KB/s each way plus 16 KB/s of spectrum, under 250 KB/s with WebSocket headers |
 
 - The radio never waits on a link. Replies (HELLO_ACK, STATE, ACCESS, PTT_STATE, ERROR and the rest) go first and are dropped only while the host isn't reading: on USB a full CDC buffer skips every send, PTT_STATE included, so a client that stops reading can miss that the radio unkeyed, never that it keyed. A stream frame goes out only when the whole frame fits in the link's free send space (the CDC transmit buffer, the UART's transmit ring, LwIP's send buffer); otherwise it is skipped, never cut or queued behind others, so the newest frame wins and a slow or stalled client costs the radio nothing. On USB, a program that stops reading fills the buffer and its streams stop until it reads again.
+- A queued record (DECODE, PACKET) bigger than a client's max payload is dropped for that client and counted (`too_big` on its link), and the next record goes; a full link still makes the queue wait.
 - A client that sees gaps in frame numbers asks for a lower rate or fewer points. It sends requests one at a time, waiting for each reply (or 1 s), and on Bluetooth keeps them under 2 000 B/s.
 
 ## 6. TX safety (no setting removes any of it)

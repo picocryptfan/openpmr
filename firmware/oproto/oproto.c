@@ -785,14 +785,25 @@ void oproto_link_init(struct oproto_link *l, uint8_t kind, uint8_t model, uint8_
     l->h = h; l->ctx = ctx;
 }
 
-bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq)
+int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq)
 {
     uint8_t s = seq < 0 ? l->push_seq++ : (uint8_t)seq;
     size_t cap = l->client_max ? (size_t)l->client_max + OPROTO_HEADER + 2u : sizeof l->out;
     size_t n = oproto_frame_msg(m, s, l->out, cap);
-    if (!n) return false;
+    if (!n) {
+        if (cap < sizeof l->out && oproto_frame_msg(m, s, l->out, sizeof l->out)) {
+            l->too_big++;                       /* it would never fit this client: dropped, not waited on */
+            return OPL_TOO_BIG;
+        }
+        return OPL_NOT_SENT;
+    }
     l->h->send(l->ctx, l->out, n);
-    return true;
+    return OPL_SENT;
+}
+
+bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq)
+{
+    return oproto_link_offer(l, m, seq) == OPL_SENT;
 }
 
 static void link_error(struct oproto_link *l, uint8_t code, uint8_t type, uint8_t seq, uint8_t detail)
