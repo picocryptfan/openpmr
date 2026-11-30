@@ -48,6 +48,7 @@ enum oproto_type {
     OP_MENU_READ = 0x80, OP_MENU_ITEM = 0x81, OP_MENU_END = 0x82, OP_SET_GET = 0x83, OP_SETTING = 0x84,
     OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86,
     OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
+    OP_DECODE = 0x94,
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
 };
 
@@ -179,10 +180,11 @@ struct oproto_msg {
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
         struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
         struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */
-        struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;
+        struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
         struct { uint16_t len; const uint8_t *text; } ft8_station;   /* FT8_STATION: the callsign, a space, the grid */
         struct { uint8_t action, parity; uint16_t hz, len; const uint8_t *text; } ft8_send;   /* FT8_SEND */
-        struct { uint8_t run, step, stop, parity; uint16_t hz, wd_s, len; const uint8_t *text; } ft8_tx;   /* FT8_TX */   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
+        struct { uint8_t run, step, stop, parity; uint16_t hz, wd_s, len; const uint8_t *text; } ft8_tx;   /* FT8_TX */
+        struct { uint8_t decoder, kind; uint16_t len; const uint8_t *rest; } decode;   /* DECODE */
     } u;
 };
 
@@ -191,6 +193,14 @@ struct oproto_msg {
  * (firmware/ft8 enum fx_kind), u8 n, text[n] */
 enum oproto_ft8_mode { OPROTO_FT8_OFF = 0, OPROTO_FT8_FT8 = 1, OPROTO_FT8_FT4 = 2 };
 enum oproto_ft8_clock { OPROTO_FT8_CLOCK_LOCAL = 0, OPROTO_FT8_CLOCK_RTC = 1, OPROTO_FT8_CLOCK_LINK = 2 };
+/* DECODE (0x94): NavTex, DSC and Feld Hell receive; the rest of the payload by kind */
+enum { OPROTO_DEC_NAVTEX = 1, OPROTO_DEC_DSC = 2, OPROTO_DEC_HELL = 3 };
+enum { OPROTO_DEC_TEXT = 0, OPROTO_DEC_MSG_START = 1, OPROTO_DEC_MSG_END = 2, OPROTO_DEC_DSC_CALL = 3, OPROTO_DEC_HELL_COLS = 4 };
+#define OPROTO_DEC_DSC_FIELDS   43u     /* after the call's line: 8 bytes, to, from, pos (10 each), utc (4), u8 ninfo */
+#define OPROTO_DEC_DSC_INFO     12u
+#define OPROTO_DEC_HELL_ROWS    14u
+/* OPE_OK, or why DECODE's decoder, kind and rest don't agree */
+int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size_t len);
 #define OPROTO_FT8_LAST         0x01u   /* FT8_LIST flags: the slot's last part */
 #define OPROTO_FT8_LINE_HEAD    7u
 #define OPROTO_FT8_TEXT_MAX     35u

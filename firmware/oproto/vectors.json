@@ -60,6 +60,11 @@
 {"name": "ft8_send_answer", "expect": "ok", "type": 150, "seq": 33, "frame": "c35a110096210201d204435120573958595a20454e33379714", "fields": {"action": 2, "parity": 1, "hz": 1234, "text": "CQ W9XYZ EN37"}},
 {"name": "ft8_tx", "expect": "ok", "type": 151, "seq": 0, "frame": "c35a1900970003020001d2046801573958595a2056453141424320464e3734dff0", "fields": {"run": 3, "step": 2, "stop": 0, "parity": 1, "hz": 1234, "wd_s": 360, "text": "W9XYZ VE1ABC FN74"}},
 {"name": "ft8_list_empty", "expect": "ok", "type": 144, "seq": 0, "frame": "c35a0500900000000200005c9d", "fields": {"slot": 0, "mode": 2, "flags": 0, "lines": []}},
+{"name": "decode_navtex_text", "expect": "ok", "type": 148, "seq": 0, "frame": "c35a10009400010047414c45205741524e494e472a0aa862", "fields": {"decoder": 1, "kind": 0, "raw": "47414c45205741524e494e472a0a"}},
+{"name": "decode_navtex_start", "expect": "ok", "type": 148, "seq": 0, "frame": "c35a0500940001014b412a96b8", "fields": {"decoder": 1, "kind": 1, "raw": "4b412a"}},
+{"name": "decode_navtex_end", "expect": "ok", "type": 148, "seq": 0, "frame": "c35a070094000102013801020019ec", "fields": {"decoder": 1, "kind": 2, "raw": "0138010200"}},
+{"name": "decode_dsc_call", "expect": "ok", "type": 148, "seq": 0, "frame": "c35a46009400020318444953545245535320323332303030313233302046495245707000007f646d000000000000000000000032333230303031323330303531323334353637383132333400935a", "fields": {"decoder": 2, "kind": 3, "raw": "18444953545245535320323332303030313233302046495245707000007f646d000000000000000000000032333230303031323330303531323334353637383132333400"}},
+{"name": "decode_hell", "expect": "ok", "type": 148, "seq": 0, "frame": "c35a220094000304701101000009121b242d363f48515a636c757e879099a2abb4bdc6cfd8e1eaf32b32", "fields": {"decoder": 3, "kind": 4, "raw": "701101000009121b242d363f48515a636c757e879099a2abb4bdc6cfd8e1eaf3"}},
 {"name": "bad_crc", "expect": "bad_crc", "frame": "c35a040004030100000094a1"},
 {"name": "too_long", "expect": "too_long", "frame": "c35a01040000000000000000"},
 {"name": "truncated", "expect": "truncated", "frame": "c35a040004030100000094"},
@@ -93,5 +98,11 @@
 {"name": "ft8_send_parity", "expect": "bad_value", "type": 150, "seq": 30, "frame": "c35a0400961e0102dc05dfae"},
 {"name": "ft8_send_short", "expect": "bad_length", "type": 150, "seq": 30, "frame": "c35a0200961e0100050f"},
 {"name": "ft8_station_long", "expect": "bad_value", "type": 149, "seq": 30, "frame": "c35a1200951e5645314142432f5152503120464e373458589a92"},
-{"name": "ft8_tx_short", "expect": "bad_length", "type": 151, "seq": 30, "frame": "c35a0600971e00000000dc05b790"}
+{"name": "ft8_tx_short", "expect": "bad_length", "type": 151, "seq": 30, "frame": "c35a0600971e00000000dc05b790"},
+{"name": "decode_short", "expect": "bad_length", "type": 148, "seq": 30, "frame": "c35a0100941e01f92f"},
+{"name": "decode_decoder", "expect": "bad_value", "type": 148, "seq": 30, "frame": "c35a0500941e04006162630dbc"},
+{"name": "decode_kind", "expect": "bad_value", "type": 148, "seq": 30, "frame": "c35a0500941e0300616263d9db"},
+{"name": "decode_start_short", "expect": "bad_length", "type": 148, "seq": 30, "frame": "c35a0400941e01014b41f3f5"},
+{"name": "decode_dsc_info", "expect": "bad_length", "type": 148, "seq": 30, "frame": "c35a4600941e020318444953545245535320323332303030313233302046495245707000007f646d0000000000000000000000323332303030313233303035313233343536373831323334014149"},
+{"name": "decode_hell_part", "expect": "bad_length", "type": 148, "seq": 30, "frame": "c35a1300941e03040000000000000000000000000000000000406f"}
 ]}

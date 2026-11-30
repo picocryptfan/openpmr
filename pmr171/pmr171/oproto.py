@@ -123,6 +123,7 @@ class T(enum.IntEnum):
     FT8_CTL = 0x91
     FT8_STATE = 0x92
     FT8_CLOCK = 0x93
+    DECODE = 0x94
     FT8_STATION = 0x95
     FT8_SEND = 0x96
     FT8_TX = 0x97
@@ -224,6 +225,32 @@ CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.A
                  T.FT8_STATION, T.FT8_SEND}   # and PTT on
 
 
+DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
+DECODE_DSC_FIELDS = 43                           # after a call's line: 8 bytes, to, from, pos (10 each), utc (4), u8 ninfo
+DECODE_HELL_ROWS = 14
+
+
+def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
+    """DECODE's decoder, kind and rest, with the radio's checks in its order (firmware/oproto oproto_decode_check)."""
+    if kind not in DECODE_KINDS.get(decoder, ()):
+        raise OprotoError(Err.BAD_VALUE, f"DECODE decoder {decoder} kind {kind}")
+    n = len(raw)
+    if kind == 1 and n != 3 or kind == 2 and n != 5:
+        raise OprotoError(Err.BAD_LENGTH, f"DECODE kind {kind}: {n} bytes")
+    if kind == 2 and raw[0] > 1:
+        raise OprotoError(Err.BAD_VALUE, f"DECODE complete {raw[0]}")
+    if kind == 3:
+        if n < 1 or n < 1 + raw[0] + DECODE_DSC_FIELDS:
+            raise OprotoError(Err.BAD_LENGTH, f"DECODE DSC call: {n} bytes")
+        ni = raw[raw[0] + DECODE_DSC_FIELDS]
+        if ni > 12:
+            raise OprotoError(Err.BAD_VALUE, f"DECODE DSC info {ni}")
+        if n != 1 + raw[0] + DECODE_DSC_FIELDS + ni:
+            raise OprotoError(Err.BAD_LENGTH, f"DECODE DSC call: {n} bytes")
+    if kind == 4 and (n < 4 + DECODE_HELL_ROWS or (n - 4) % DECODE_HELL_ROWS):
+        raise OprotoError(Err.BAD_LENGTH, f"DECODE Hell columns: {n} bytes")
+
+
 def encode_payload(mtype: int, fields: dict) -> bytes:
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
@@ -233,6 +260,10 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         return _info_encode(fields)
     if mtype == T.FT8_LIST:
         return _ft8_list_encode(fields)
+    if mtype == T.DECODE:
+        raw = bytes(fields.get("raw", b""))
+        _decode_check(fields["decoder"], fields["kind"], raw)
+        return bytes((fields["decoder"], fields["kind"])) + raw
     if mtype == T.STATE_SET:
         mask, out = 0, b""
         for bit, name, fmt in _SET_FIELDS:
@@ -274,6 +305,11 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         return _info_decode(p)
     if mtype == T.FT8_LIST:
         return _ft8_list_decode(p)
+    if mtype == T.DECODE:
+        if len(p) < 2:
+            raise OprotoError(Err.BAD_LENGTH, f"DECODE: {len(p)} bytes, needs 2")
+        _decode_check(p[0], p[1], p[2:])
+        return {"decoder": p[0], "kind": p[1], "raw": p[2:]}
     if mtype == T.STATE_SET:
         if not p:
             raise OprotoError(Err.BAD_LENGTH, "STATE_SET: empty")

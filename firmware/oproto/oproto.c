@@ -208,6 +208,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.ft8_list.slot); w8(&w, m->u.ft8_list.mode); w8(&w, m->u.ft8_list.flags); w8(&w, m->u.ft8_list.n);
         wbytes(&w, m->u.ft8_list.lines, m->u.ft8_list.len);
         break;
+    case OP_DECODE:
+        w8(&w, m->u.decode.decoder); w8(&w, m->u.decode.kind);
+        wbytes(&w, m->u.decode.rest, m->u.decode.len);
+        break;
     case OP_FT8_CTL:
         w8(&w, m->u.ft8.mode);
         break;
@@ -447,6 +451,14 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (at != m->u.ft8_list.len) return OPE_BAD_LENGTH;
         break;
     }
+    case OP_DECODE: {
+        m->u.decode.decoder = r8(&r); m->u.decode.kind = r8(&r);
+        FIXED_OK();
+        m->u.decode.rest = rrest(&r, &m->u.decode.len);
+        const int e = oproto_decode_check(m->u.decode.decoder, m->u.decode.kind, m->u.decode.rest, m->u.decode.len);
+        if (e != OPE_OK) return e;
+        break;
+    }
     case OP_FT8_CTL:
         m->u.ft8.mode = r8(&r);
         FIXED_OK();
@@ -631,7 +643,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
-    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX:
+    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO:
         return 3;
@@ -926,4 +938,25 @@ int oproto_ft8_line_get(const uint8_t *p, size_t n, struct oproto_ft8_line *l)
     l->len = (uint8_t)len;
     l->text = (const char *)p + OPROTO_FT8_LINE_HEAD;
     return (int)(OPROTO_FT8_LINE_HEAD + len);
+}
+
+int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size_t len)
+{
+    static const uint8_t kinds[4] = { 0, 0x07, 0x09, 0x10 };   /* NavTex text, start, end; DSC text, call; Hell columns */
+    if (decoder < OPROTO_DEC_NAVTEX || decoder > OPROTO_DEC_HELL || kind > 7u || !(kinds[decoder] & (1u << kind))) return OPE_BAD_VALUE;
+    switch (kind) {
+    case OPROTO_DEC_MSG_START: return len == 3u ? OPE_OK : OPE_BAD_LENGTH;
+    case OPROTO_DEC_MSG_END:
+        if (len != 5u) return OPE_BAD_LENGTH;
+        return rest[0] <= 1u ? OPE_OK : OPE_BAD_VALUE;
+    case OPROTO_DEC_DSC_CALL: {
+        if (len < 1u || len < 1u + rest[0] + OPROTO_DEC_DSC_FIELDS) return OPE_BAD_LENGTH;
+        const uint8_t ni = rest[rest[0] + OPROTO_DEC_DSC_FIELDS];
+        if (ni > OPROTO_DEC_DSC_INFO) return OPE_BAD_VALUE;
+        return len == 1u + rest[0] + OPROTO_DEC_DSC_FIELDS + ni ? OPE_OK : OPE_BAD_LENGTH;
+    }
+    case OPROTO_DEC_HELL_COLS:
+        return len >= 4u + OPROTO_DEC_HELL_ROWS && (len - 4u) % OPROTO_DEC_HELL_ROWS == 0 ? OPE_OK : OPE_BAD_LENGTH;
+    default: return OPE_OK;
+    }
 }
