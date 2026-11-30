@@ -47,7 +47,7 @@
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];

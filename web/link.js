@@ -133,6 +133,7 @@
         case T.FT8_TX: this.emit('ft8tx', f); break;
         case T.FT8_STATION: this.emit('ft8station', f); break;
         case T.DECODE: this.emit('decode', f); break;
+        case T.PACKET: this.emit('packet', f); break;
         case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
         case T.ERROR: this.emit('error', f); break;
         default: break;

@@ -5,7 +5,7 @@
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, K = O.DecKind;
   const DECODER_ITEM = 540;
-  const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell']; // the setting's values, by number
+  const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']; // the setting's values, by number
   const KEEP = 100, HELL_KEEP = 1600, TEXT_KEEP = 4000;
   // ITU-R M.493 format and category symbols, the common ones
   const DSC_FORMATS = { 102: 'geographic area', 112: 'distress', 114: 'group', 116: 'all ships', 120: 'individual', 123: 'individual, automatic' };
@@ -54,6 +54,59 @@
   function navtexHeader(m) { return m.b1 + m.b2 + (m.number < 0 ? '**' : String(m.number).padStart(2, '0')); }
 
   // The records, newest first: NavTex messages (header, text, characters lost), DSC calls, DSC text, and the Hell line.
+  // PACKET (0x98): an AX.25 frame's addresses, path and info; an APRS position, plain or compressed (not Mic-E yet)
+  const printable = b => Array.from(b, c => (c >= 0x20 && c < 0x7F ? String.fromCharCode(c) : '.')).join('');
+  function ax25Addr(b, i) {
+    let call = '';
+    for (let k = 0; k < 6; k++) call += String.fromCharCode(b[i + k] >> 1);
+    const ssid = (b[i + 6] >> 1) & 15;
+    return { call: call.trim() + (ssid ? '-' + ssid : ''), bit7: !!(b[i + 6] & 0x80), last: !!(b[i + 6] & 1) };
+  }
+  // a UI frame without its FCS, PID F0 (the demo's packets and the tests')
+  function ax25Ui(dest, src, path, info) {
+    const calls = [dest, src].concat(path || []), out = [];
+    calls.forEach((c, i) => {
+      const [call, ssid] = c.split('-');
+      for (let k = 0; k < 6; k++) out.push((k < call.length ? call.charCodeAt(k) : 32) << 1);
+      out.push(0x60 | ((+ssid || 0) << 1) | (i === 0 ? 0x80 : 0) | (i === calls.length - 1 ? 1 : 0));
+    });
+    out.push(0x03, 0xF0);
+    for (const ch of info) out.push(ch.charCodeAt(0) & 0xFF);
+    return Uint8Array.from(out);
+  }
+  function aprsPosition(t) {
+    let at = '!='.includes(t[0]) ? 1 : '/@'.includes(t[0]) ? 8 : -1;
+    if (at < 0) return null;
+    const p = t.slice(at);
+    const m = /^(\d{2})([\d ]{2})\.([\d ]{2})([NS]).(\d{3})([\d ]{2})\.([\d ]{2})([EW])/.exec(p);
+    if (m) {
+      const n = s => +s.replace(/ /g, '0');
+      const lat = n(m[1]) + (n(m[2]) + n(m[3]) / 100) / 60, lon = n(m[5]) + (n(m[6]) + n(m[7]) / 100) / 60;
+      return { lat: m[4] === 'S' ? -lat : lat, lon: m[8] === 'W' ? -lon : lon };
+    }
+    if (p.length >= 10 && /^[\/\\A-Za-j]$/.test(p[0])) {
+      const b91 = s => { let v = 0; for (const c of s) { const k = c.charCodeAt(0) - 33; if (k < 0 || k > 90) return NaN; v = v * 91 + k; } return v; };
+      const y = b91(p.slice(1, 5)), x = b91(p.slice(5, 9));
+      if (Number.isNaN(y) || Number.isNaN(x)) return null;
+      const lat = 90 - y / 380926, lon = -180 + x / 190463;
+      return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+    }
+    return null;
+  }
+  function packet(f, now) {
+    const b = f.raw, addrs = [];
+    let i = 0;
+    while (i + 7 <= b.length && addrs.length < 10) { const a = ax25Addr(b, i); addrs.push(a); i += 7; if (a.last) break; }
+    const out = { type: 'packet', time: now === undefined ? Date.now() : now, port: f.port, flags: f.flags };
+    if (addrs.length < 2 || !addrs[addrs.length - 1].last || i >= b.length) return Object.assign(out, { from: '?', to: '?', path: '', info: printable(b) });
+    const ctl = b[i], pid = (ctl & 1) === 0 || (ctl & 0xEF) === 0x03; // I and UI frames carry a PID
+    Object.assign(out, { from: addrs[1].call, to: addrs[0].call, path: addrs.slice(2).map(a => a.call + (a.bit7 ? '*' : '')).join(','),
+      info: printable(b.subarray(i + 1 + (pid ? 1 : 0))) });
+    const pos = aprsPosition(out.info);
+    if (pos) { out.lat = pos.lat; out.lon = pos.lon; }
+    return out;
+  }
+
   class Records {
     constructor(opts) { opts = opts || {}; this.keep = opts.keep || KEEP; this.list = []; this.navtex = null; this.hell = null; }
     add(f) {
@@ -76,11 +129,12 @@
       if (this.hell.cols.length > HELL_KEEP) { const cut = this.hell.cols.length - HELL_KEEP; this.hell.cols.splice(0, cut); this.hell.first += cut; }
       return this.hell;
     }
+    addPacket(f, now) { const p = packet(f, now); this.push(p); return p; }
     push(rec) { this.list.unshift(rec); if (this.list.length > this.keep) this.list.length = this.keep; }
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_ITEM, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records };
+  const api = { DECODER_ITEM, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
