@@ -12,6 +12,12 @@ STANDIN_MEM      JSON {"words": {"0x...": int or [int, ...]}, "bytes": {...}};
                  a list gives one value per read, the last one repeating
 STANDIN_FLASH    a 2 MiB file standing in for the flash
 STANDIN_BAD_WRITE  set to 1 to corrupt the first byte of each flash write
+STANDIN_FAIL_AT  a command prefix: the first command starting with it fails
+STANDIN_STEP_FAULT  set to 1: a step locks up (pc 0xeffffffe)
+STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...": int}},
+                 words set by reset run (at_entry: with a breakpoint set, which pc then
+                 holds), by a step, and by a system reset through AIRCR (aircr_kr: after
+                 the IWDG key 0xCCCC as well)
 """
 
 import json
@@ -45,6 +51,9 @@ def main():
     words.update({int(k, 16): v for k, v in mem.get("words", {}).items()})
     bytes_ = {int(k, 16): v for k, v in mem.get("bytes", {}).items()}
     seen = {}
+    on = {k: {int(a, 16): v for a, v in d.items()} for k, d in mem.get("on", {}).items()}
+    regs, bps, iwdg = {"pc": 0x08000000}, set(), []
+    fail_at = os.environ.get("STANDIN_FAIL_AT")
     flash_path = os.environ.get("STANDIN_FLASH")
     flash = bytearray(open(flash_path, "rb").read()) if flash_path else None
 
@@ -74,6 +83,9 @@ def main():
         parts = c.split()
         if c in PORT_CMDS:
             continue
+        if fail_at and c.startswith(fail_at):
+            say("Error: stand-in failure at %s" % c)
+            return 1
         if c == "init":
             if mode == "noprobe":
                 say("Error: open failed")
@@ -96,7 +108,39 @@ def main():
         elif parts[0] in ("sleep", "echo"):
             continue
         elif c in ("reset halt", "reset run"):
+            if c == "reset run":
+                if bps:
+                    words.update(on.get("at_entry", {}))
+                    regs["pc"] = min(bps)
+                else:
+                    words.update(on.get("reset", {}))
             say("[stm32h7x.cpu0] %s" % c)
+        elif parts[0] == "mww":
+            a, v = int(parts[1], 16), int(parts[2], 16)
+            words[a] = v
+            if (a, v) == (0x58004800, 0xCCCC):
+                iwdg.append(a)
+            if (a, v) == (0xE000ED0C, 0x05FA0004):
+                words.update(on.get("aircr", {}))
+                if iwdg:
+                    words.update(on.get("aircr_kr", {}))
+        elif parts[0] == "mmw":
+            a, st, cl = (int(x, 16) for x in parts[1:4])
+            words[a] = (word(a) | st) & ~cl
+        elif parts[0] == "mwh" or c in ("halt", "resume"):
+            continue
+        elif c == "step":
+            regs["pc"] = 0xEFFFFFFE if os.environ.get("STANDIN_STEP_FAULT") == "1" else regs["pc"] + 2
+            words.update(on.get("step", {}))
+        elif parts[0] == "reg":
+            if len(parts) > 2:
+                regs[parts[1]] = int(parts[2], 0)
+            say("%s (/32): 0x%08x" % (parts[1], regs.get(parts[1], 0)))
+        elif parts[0] == "bp":
+            bps.add(int(parts[1], 16))
+            say("breakpoint set at 0x%08x" % int(parts[1], 16))
+        elif parts[0] == "rbp":
+            bps.discard(int(parts[1], 16))
         elif c.startswith("flash write_image erase "):
             m = re.match(r"flash write_image erase \{(.+)\} (0x[0-9a-f]+) bin$", c)
             data = open(m.group(1), "rb").read()

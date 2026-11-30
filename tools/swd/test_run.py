@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import struct
 import subprocess
@@ -594,3 +595,204 @@ def test_audio_decode(rig):
             "16-bit, on, DMA, frame 64, 2 slots, enabled 0003") in p.stdout
     assert ("DMA2 S2 CR 00000501 (on, p2m, circular) NDTR 256 then 200, PAR 40015c20 "
             "M0AR 00000000, request 89 SAI2_A") in p.stdout
+
+
+# flash-checks: the option-byte guard, verify-store and the reset rows (chanstore-reread's
+# device checks 1-5)
+
+OPTSR, VEC, RSR, SEC = "0x5200201c", "0x08020004", "0x580244d0", 0x20000
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")
+NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verify_image",
+         "0x52002", "reset halt")
+WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x580244D0, 0x58004800, 0xE000ED0C,
+            0x24070000, 0x24070002, 0xE000ED14}
+DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe"]
+DTCM_1 = (["init", "mdw 0x08020004", "halt"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "mdw 0x2001ff00 3", "resume", "shutdown"])
+DTCM_2 = (["init", "halt", "bp 0x080202d8 2 hw"] + DTCM_W
+          + ["reset run", "sleep 3000", "halt", "reg pc", "mdw 0x2001ff00 3", "rbp 0x080202d8",
+             "resume", "shutdown"])
+IWDG_HEAD = ["init", "halt", "mww 0x580244d0 0x00010000", "mww 0x580244d0 0x00000000"]
+IWDG_TAIL = ["mww 0xe000ed0c 0x05fa0004", "sleep 3000", "mdw 0x580244d0", "halt", "resume",
+             "shutdown"]
+FAULT = ["init", "halt", "mdw 0xe000ed28", "mwh 0x24070000 0x6808", "mwh 0x24070002 0xe7fe",
+         "reg r1 0x00200000", "reg faultmask 1", "mmw 0xe000ed14 0x00000100 0",
+         "reg pc 0x24070000", "step", "reg pc", "mdw 0xe000ed28", "mdw 0xe000ed38",
+         "reset run", "shutdown"]
+
+
+def reset_sessions(rig):
+    calls = rig.calls()
+    assert calls[0] == GUARDS
+    for cmds in calls[1:]:
+        for c in cmds:
+            assert not any(f in c for f in NEVER), c
+            if c.startswith(("mww", "mwh", "mmw")):
+                assert int(c.split()[1], 16) in WRITABLE, c
+    return calls[1:]
+
+
+def test_guard_prints_iwdg_and_swap(rig):
+    p = rig.run("probe")
+    assert p.returncode == 0 and "RDP level 0 (0xaa), IWDG1_SW 1, SWAP_BANK 0" in p.stdout
+
+
+@pytest.mark.parametrize("optsr,line", [(0x0BC6AAE0, "IWDG1_SW 0, SWAP_BANK 0"),
+                                        (0x8BC6AAF0, "IWDG1_SW 1, SWAP_BANK 1")])
+def test_write_and_reset_rows_need_iwdg_sw_and_no_swap(rig, optsr, line):
+    record_hash(rig)
+    rig.mem["words"][OPTSR] = optsr
+    p = rig.run("probe")
+    assert p.returncode == 0 and line in p.stdout              # read rows still run
+    for args in (["restore-app", "--write"], ["dtcm-reset", "--reset"],
+                 ["iwdg-reset", "--reset"], ["fault-ignore", "--reset"]):
+        rig.log.unlink(missing_ok=True)
+        p = rig.run(*args)
+        assert p.returncode == 2, p.stdout
+        assert "refused: " + line + ": write and reset rows need" in p.stdout
+        assert rig.calls() == [GUARDS]
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_verify_store(rig):
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("verify-store")
+    assert p.returncode == 0, p.stdout
+    assert all("sector %d: match" % n in p.stdout for n in range(10, 16))
+    assert "verify-store: sectors 10-15 match the backup" in p.stdout
+    cmds = rig.calls()[1]
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {")
+    assert cmds[1].endswith("} 0x08140000 0xc0000")
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    dev = bytearray(pattern(0))
+    dev[12 * SEC + 5] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-store")
+    assert p.returncode == 3 and "sector 12: differs" in p.stdout and "sector 11: match" in p.stdout
+    assert "sectors 12 differ from the backup: stop the flash" in p.stdout
+    assert not re.search(r"[0-9a-f]{16}", p.stdout)            # no bytes, no hashes
+    rec = (rig.runs / rig.records()[-1]).read_text()
+    assert re.search(r"sector 12: device [0-9a-f]{64} backup [0-9a-f]{64} DIFFERS", rec)
+    assert rig.flash.read_bytes() == bytes(dev)
+
+
+def test_verify_store_refusals_and_read_error(rig):
+    rig.flash.write_bytes(pattern(0))
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("verify-store")
+    assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
+    del rig.env["STANDIN_FAIL_AT"]
+    p = rig.run("verify-store", "--reset")
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore take --reset" in p.stdout
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    rig.log.unlink()
+    p = rig.run("verify-store")
+    assert p.returncode == 2 and "refused: readout protection level 1" in p.stdout
+    assert rig.calls() == [GUARDS]
+
+
+@pytest.mark.parametrize("row", RESET_ROWS)
+def test_reset_rows_refusals(rig, row):
+    for args, why in (([], "it needs --reset"), (["--reset", "--write"], "not --write"),
+                      (["--reset", "x.elf"], "only flash-boot-test takes a file")):
+        p = rig.run(row, *args)
+        assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    p = rig.run(row, "--reset")
+    assert p.returncode == 2 and "refused: readout protection level 1" in p.stdout
+    assert rig.calls() == [GUARDS]
+    h = subprocess.run([sys.executable, "-I", str(RUN), row, "--help"], capture_output=True,
+                       text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert h.returncode == 0 and "--reset" in h.stdout and row in h.stdout
+
+
+RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0",
+             "mww 0x52002008 0x08192a3b", "mww 0x2001ff00 0", "mwb 0x24070000 0",
+             "load_image {x.bin} 0x24000000", "bp 0x00000000 2 hw", "bp 0x08140000 2 hw",
+             "rbp 0x08020001", "reset halt", "mdw 0x2001ff00 3; mww 0x52002008 0",
+             "flash erase_sector 1 14 14", "reg pc 0x08000000", "mww 0x58004800 0x00005555"]
+
+
+def test_reset_rows_send_only_their_own_commands():
+    run = load_run()
+    for row in RESET_ROWS:
+        args = types.SimpleNamespace(row=row, label=None, write=False, elf=None, backup=None,
+                                     reset=True)
+        cmds, _ = run.prepare(args, "<tmp>", False)
+        run.check_ops(row, cmds)
+        run.check_ops(row, {"dtcm-reset": run.dtcm_cmds(0x080202D8),
+                            "iwdg-reset": run.iwdg_cmds(True)}.get(row, []))
+        for c in RESET_BAD:
+            with pytest.raises(run.Refused):
+                run.check_ops(row, cmds[:-1] + [c, "shutdown"])
+
+
+def test_dtcm_reset_kept(rig):
+    rig.mem["words"][VEC] = 0x080202D9
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == 0 and "dtcm-reset: DTCM kept over a reset; stock running" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1]
+
+
+@pytest.mark.parametrize("on,code,line", [
+    ({"reset": {"0x2001ff04": 0}}, 0, "kept up to the app's entry"),
+    ({"reset": {"0x2001ff04": 0}, "at_entry": {"0x2001ff04": 0}}, 3,
+     "changed before the app's entry")])
+def test_dtcm_reset_second_pass(rig, on, code, line):
+    rig.mem["words"][VEC] = 0x080202D9
+    rig.mem["on"] = on
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert "pc 0x080202d8" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1, DTCM_2]
+
+
+def test_dtcm_reset_bad_vector(rig):
+    rig.mem["words"][VEC] = 0xFFFFFFFF
+    rig.mem["on"] = {"reset": {"0x2001ff00": 0}}
+    p = rig.run("dtcm-reset", "--reset")
+    assert p.returncode == 3 and "pass 2 not run" in p.stdout
+    assert reset_sessions(rig) == [DTCM_1]
+
+
+@pytest.mark.parametrize("on,code,line,n", [
+    ({"aircr": {RSR: 0x01000000}}, 0, "a system reset stops the IWDG; stock running", 2),
+    ({"aircr": {RSR: 0x05000000}}, 3, "IWDG not started: stopped before pass 2", 1),
+    ({"aircr": {RSR: 0x01000000}, "aircr_kr": {RSR: 0x05000000}}, 3,
+     "doesn't stop the IWDG; if the radio keeps restarting, power-cycle it", 2),
+    ({}, 3, "no software reset recorded in pass 1: stopped", 1)])
+def test_iwdg_reset(rig, on, code, line, n):
+    rig.mem["on"] = on
+    p = rig.run("iwdg-reset", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    want = [IWDG_HEAD + IWDG_TAIL, IWDG_HEAD + ["mww 0x58004800 0x0000cccc"] + IWDG_TAIL]
+    assert reset_sessions(rig) == want[:n]
+
+
+@pytest.mark.parametrize("env,on,code,line", [
+    ({}, {"step": {"0xe000ed28": 0x8200, "0xe000ed38": 0x00200000}}, 0,
+     "BFHFNMIGN ignores it; CFSR records it"),
+    ({}, {}, 0, "CFSR doesn't record it: SR2's flag decides alone"),
+    ({"STANDIN_STEP_FAULT": "1"}, {}, 3, "the load wasn't ignored (lockup)")])
+def test_fault_ignore(rig, env, on, code, line):
+    rig.env.update(env)
+    rig.mem["on"] = on
+    p = rig.run("fault-ignore", "--reset")
+    assert p.returncode == code and line in p.stdout, p.stdout
+    assert reset_sessions(rig) == [FAULT]
+
+
+def test_reset_row_openocd_failure(rig):
+    rig.env["STANDIN_FAIL_AT"] = "step"
+    p = rig.run("fault-ignore", "--reset")
+    assert p.returncode == 1 and "openocd failed in pass 1" in p.stdout
+    assert "power-cycle the radio if the stock isn't running" in p.stdout
+
+
+def test_reset_rows_dry_run(rig):
+    p = rig.run("iwdg-reset", "--dry-run")
+    assert p.returncode == 0 and dry(p, "pass 2 (if pass 1 passes): ")[4] == "mww 0x58004800 0x0000cccc"
+    p = rig.run("dtcm-reset", "--dry-run")
+    assert p.returncode == 0 and "bp V 2 hw" in dry(p, "pass 2 (if pass 1 differs; V the app's reset vector, less 1): ")
+    assert rig.calls() == []

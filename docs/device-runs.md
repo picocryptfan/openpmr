@@ -33,7 +33,9 @@ The guards run in their own `openocd` session (`init`, then reads of `CPUID`, `D
 
 The voltage bound: the ST-Link reads the board's own 3.3 V rail through the sense pin. This unit read 3.19 to 3.21 V on its battery (27 Nov 2026). Below 3.0 V the radio is off, the battery is flat or the sense wire is not on the board; above 3.4 V it isn't this board's rail (the MCU's limit is 3.6 V). A reading in the window can't prove the probe isn't powering the board: that is step 2 above.
 
-Rows that read or write flash (`verify-app`, `restore-app`, `flash-boot-test`) also need level 0. Nothing in the runner lowers the level: going from level 1 to 0 erases the whole flash, sectors 0, 14 and 15 included.
+The guard line also prints `FLASH_OPTSR_CUR` bit 4 `IWDG1_SW` and bit 31 `SWAP_BANK`. Write rows and reset rows refuse (exit 2) unless `IWDG1_SW` is 1 (the IWDG starts only when software starts it) and `SWAP_BANK` is 0 (if 1, every erase is refused and saves fail).
+
+Rows that read or write flash (`verify-app`, `verify-store`, `restore-app`, `flash-boot-test`) and the reset rows also need level 0. Nothing in the runner lowers the level: going from level 1 to 0 erases the whole flash, sectors 0, 14 and 15 included.
 
 Every `openocd` session also turns off its GDB, Tcl and telnet ports, and the runner checks each row's commands against the row's allowed list before sending.
 
@@ -53,6 +55,7 @@ Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sl
 | `encoder --label cw\|ccw` | `GPIOD_IDR` 1500 times back to back while the owner turns one detent; the row prints "turn now" just before | A (PD4) and B (PD5) edges, the stock's count by its rule (A equal to B at an A edge counts +1). Exit 3 if two pins changed between samples (turn slower) or no A edge was seen |
 | `audio --label rx` | SAI2 `GCR` and blocks A and B `CR1`, `CR2`, `FRCR`, `SLOTR` (never `DR`: a read pops the FIFO), DMAMUX1 channels 10 and 14, DMA2 streams 2 and 6 `CR`, `NDTR`, `PAR`, `M0AR`, the streams twice 0.1 s apart | mode, data size, frame and slots per block; each stream's direction, circular mode, `NDTR` moving, request id |
 | `verify-app` | sectors 1-9 (`0x08020000`-`0x0813FFFF`) read back, nothing written | SHA-256 of each sector against the stock backup. The first read of the backup records its hash in `runs/backup.sha256` |
+| `verify-store` | sectors 10-15 (`0x08140000`, `0xC0000` bytes) read back, nothing written | each sector against the same range of the backup: the summary prints match or differs per sector, the record keeps the hashes. Exit 0 only when all six match with no read error; a difference or a read error stops the first flash |
 | `restore-app --write` | writes sectors 1-9 from the backup, one write per flash bank | see write rows |
 | `flash-boot-test ELF --write` | writes the ELF's loadable bytes (as one span, gaps filled with `0xFF`), only the sectors that span covers; the image must start at `0x08020000`, where the stock bootloader jumps | see write rows |
 
@@ -63,6 +66,18 @@ Write rows, before any `openocd` call:
 - refuse unless the backup is 2 MiB and its hash matches the one recorded at its first read (so `verify-app` has to have run once).
 
 Then one session: `reset halt`, for each bank's part `flash write_image erase` and `verify_image`, a read-back of each part compared with what was written, `reset run`. If `openocd` stops partway the core may be left halted with a part-written image: run `restore-app --write`.
+
+## Reset rows (chanstore-reread's device checks 3-5)
+
+Each needs `--reset`, halts and restarts the core, and ends with the stock running. They write only the RAM and the core and peripheral registers below: never flash, option bytes or the serial EEPROM. Each session's commands must be exactly the row's own list (the breakpoint only inside sectors 1-9). If `openocd` stops partway the row exits 1: the core may be left halted (with `dtcm-reset`'s breakpoint, or `fault-ignore`'s FAULTMASK), so run `probe` and power-cycle the radio if the stock isn't running.
+
+| Row | Sends | Passes when |
+|---|---|---|
+| `dtcm-reset --reset` | pass 1: read the app's reset vector `0x08020004`; halt; `mww 0x2001FF00 0x464C5431`, `0x2001FF04 1`, `0x2001FF08 0xFFFFFFFE`; `reset run`; 3 s; halt; `mdw 0x2001FF00 3`; resume. Only if that differs, pass 2: the same with a hardware breakpoint at the vector (less the Thumb bit), then `reg pc`, the read, `rbp`, resume | pass 1 reads the three words back (DTCM kept over a reset), or pass 2 stops at the vector with them intact (the stock app changes them, not the reset or the bootloader). Exit 3 otherwise, or if the vector isn't in sectors 1-9 |
+| `iwdg-reset --reset` | per pass: halt; `RCC_RSR` (`0x580244D0`) `RMVF` (bit 16) set then clear; pass 2 only: `mww 0x58004800 0xCCCC`; `mww 0xE000ED0C 0x05FA0004`; 3 s; `mdw 0x580244D0`; halt and resume | each pass `SFTRSTF` (24) set and `IWDG1RSTF` (26) clear. Pass 1 has no `0xCCCC`; if it shows bit 26 set, or no `SFTRSTF`, the row stops before pass 2 |
+| `fault-ignore --reset` | halt; read `CFSR` (`0xE000ED28`); `mwh 0x24070000 0x6808` (`ldr r0,[r1]`), `mwh 0x24070002 0xE7FE`; `reg r1 0x00200000`; `reg faultmask 1`; `CCR` (`0xE000ED14`) bit 8 set; `reg pc 0x24070000`; `step`; `reg pc`; read `CFSR` and `BFAR`; `reset run` | pc `0x24070002` after the step (BFHFNMIGN ignores the fault). The summary says whether `CFSR` recorded it; if not, SR2's flag decides alone. Exit 3 on any other pc (`0xEFFFFFFE` is a lockup) |
+
+All three need the owner at the radio. `iwdg-reset` can leave it restarting every 0.5 s until a power cycle (if a system reset doesn't stop the IWDG); `dtcm-reset` and `fault-ignore` can leave it halted if `openocd` stops partway. Run them just before the first flash, after `verify-app` and `verify-store`.
 
 ## Order for the first session
 

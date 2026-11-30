@@ -4,7 +4,9 @@
 One row per call: python3 -I tools/swd/run.py <row> [options]. The guards run
 first, in their own openocd session; then the row runs in a second one. Read
 rows never halt the core. Write rows need --write and touch only flash sectors
-1-13. A summary of at most 20 lines goes to stdout, the full record to
+1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore) need --reset: they halt and
+restart the core and write only the RAM and core and peripheral registers that
+chanstore-reread's device checks 3-5 name, never flash, option bytes or the EEPROM. A summary of at most 20 lines goes to stdout, the full record to
 ~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
 (<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
@@ -33,6 +35,7 @@ WRITE_LO = FLASH_BASE + 1 * SECTOR     # sector 1: the first we may write
 WRITE_HI = FLASH_BASE + 14 * SECTOR    # end of sector 13 (exclusive)
 APP_LO = WRITE_LO                      # the stock app: sectors 1-9
 APP_HI = FLASH_BASE + 10 * SECTOR
+STORE_LO, STORE_HI = APP_HI, FLASH_END # sectors 10-15: the stock's stores and calibration
 BACKUP_SIZE = 16 * SECTOR
 
 # Target voltage at P6 pin 3V3 (sense only): the board's own 3.3 V rail, fed
@@ -46,6 +49,16 @@ CPUID = 0xE000ED00
 IDCODE = 0x5C001000                    # DBGMCU_IDC
 OPTSR_CUR = 0x5200201C                 # FLASH_OPTSR_CUR, RDP in bits 15:8
 DEV_IDS = {0x450: "STM32H742/743/753/750"}
+IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31    # in FLASH_OPTSR_CUR; write and reset rows need 1, 0
+
+# reset rows: chanstore-reread's device checks 3 (DTCM over a reset), 4 (a system reset
+# stops the IWDG) and 5 (BFHFNMIGN ignores a bus fault at FAULTMASK, CFSR records it)
+DTCM_REC, DTCM_VALS = 0x2001FF00, (0x464C5431, 0x00000001, 0xFFFFFFFE)
+APP_VECTOR = APP_LO + 4                # the stock app's reset vector
+RCC_RSR, RMVF, SFTRSTF, IWDG1RSTF = 0x580244D0, 1 << 16, 1 << 24, 1 << 26
+IWDG1_KR, AIRCR, SYSRESET = 0x58004800, 0xE000ED0C, 0x05FA0004
+CCR, CFSR, BFAR = 0xE000ED14, 0xE000ED28, 0xE000ED38
+TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 
 HB_ADDR, HB_WORDS = 0x20000000, 10
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
@@ -108,10 +121,11 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
                         r"|dump_image \{[^{}\[\]$;\\\n\r]+\} 0x[0-9a-f]{8} 0x[0-9a-f]+")
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
-             "tune", "keys", "encoder", "audio")
+             "tune", "keys", "encoder", "audio", "verify-store")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "flash-boot-test")
-FLASH_ROWS = ("verify-app",) + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store") + WRITE_ROWS     # need RDP level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")     # need --reset and level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ")
@@ -123,6 +137,45 @@ GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
 SUMMARY_MAX = 20
 DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
 DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
+
+
+def dtcm_cmds(bp=None):
+    """Check 3. Pass 1: write the record, reset, 3 s of the stock, read it. Pass 2 (only if
+    pass 1 differs): the same with a hardware breakpoint at the app's reset vector."""
+    w = ["mww 0x%08x 0x%08x" % (DTCM_REC + 4 * i, v) for i, v in enumerate(DTCM_VALS)]
+    rd = "mdw 0x%08x 3" % DTCM_REC
+    if bp is None:
+        return (["init", "mdw 0x%08x" % APP_VECTOR, "halt"] + w
+                + ["reset run", "sleep 3000", "halt", rd, "resume", "shutdown"])
+    return (["init", "halt", "bp 0x%08x 2 hw" % bp] + w
+            + ["reset run", "sleep 3000", "halt", "reg pc", rd, "rbp 0x%08x" % bp,
+               "resume", "shutdown"])
+
+
+def iwdg_cmds(kr):
+    """Check 4: clear the reset flags (RMVF set then clear), start the IWDG only if kr,
+    a system reset through AIRCR, 3 s, read RCC_RSR, then make sure the core runs."""
+    return (["init", "halt", "mww 0x%08x 0x%08x" % (RCC_RSR, RMVF),
+             "mww 0x%08x 0x00000000" % RCC_RSR]
+            + (["mww 0x%08x 0x0000cccc" % IWDG1_KR] if kr else [])
+            + ["mww 0x%08x 0x%08x" % (AIRCR, SYSRESET), "sleep 3000",
+               "mdw 0x%08x" % RCC_RSR, "halt", "resume", "shutdown"])
+
+
+# check 5: ldr r0,[r1] then b . in AXI SRAM, r1 at a reserved address, FAULTMASK set,
+# CCR.BFHFNMIGN set, one step; CFSR read before and after; a reset puts all of it back
+FAULT_CMDS = ["init", "halt", "mdw 0x%08x" % CFSR, "mwh 0x%08x 0x6808" % TEST_CODE,
+              "mwh 0x%08x 0xe7fe" % (TEST_CODE + 2), "reg r1 0x%08x" % TEST_LOAD,
+              "reg faultmask 1", "mmw 0x%08x 0x00000100 0" % CCR,
+              "reg pc 0x%08x" % TEST_CODE, "step", "reg pc", "mdw 0x%08x" % CFSR,
+              "mdw 0x%08x" % BFAR, "reset run", "shutdown"]
+RESET_ALLOWED = {
+    "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
+                                      if not c.startswith(("bp ", "rbp "))},
+    "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
+    "fault-ignore": set(FAULT_CMDS),
+}
+BP_FORM = re.compile(r"(?:bp (0x[0-9a-f]{8}) 2 hw|rbp (0x[0-9a-f]{8}))")
 
 
 class Refused(Exception):
@@ -334,11 +387,12 @@ def run_guards(rec):
         raise Refused("readout protection level not readable")
     rdp = (optsr[0] >> 8) & 0xFF
     level = 0 if rdp == 0xAA else 2 if rdp == 0xCC else 1
-    g = {"voltage": v, "rdp": rdp, "level": level}
+    sw, swap = (optsr[0] >> IWDG1_SW_BIT) & 1, (optsr[0] >> SWAP_BANK_BIT) & 1
+    g = {"voltage": v, "rdp": rdp, "level": level, "iwdg1_sw": sw, "swap_bank": swap}
     line = ("guards ok: %.2f V, Cortex-M7 r%dp%d, dev 0x%03x rev 0x%04x (%s), "
-            "RDP level %d (0x%02x)" % (v, (cpuid >> 20) & 0xF, cpuid & 0xF,
-                                       idc[0] & 0xFFF, idc[0] >> 16,
-                                       DEV_IDS[idc[0] & 0xFFF], level, rdp))
+            "RDP level %d (0x%02x), IWDG1_SW %d, SWAP_BANK %d"
+            % (v, (cpuid >> 20) & 0xF, cpuid & 0xF, idc[0] & 0xFFF, idc[0] >> 16,
+               DEV_IDS[idc[0] & 0xFFF], level, rdp, sw, swap))
     return g, line
 
 
@@ -391,6 +445,15 @@ def write_cmds(chunks):
 
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
+    if row in RESET_ROWS:
+        for c in cmds:
+            if c in RESET_ALLOWED[row]:
+                continue
+            m = BP_FORM.fullmatch(c) if row == "dtcm-reset" else None
+            a = int(m.group(1) or m.group(2), 16) if m else None
+            if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
+                raise Refused("internal: %r is not one of row %s's commands" % (c, row))
+        return
     ops = WRITE_OPS if row in WRITE_ROWS else READ_OPS
     for c in cmds:
         if not c.startswith(ops):
@@ -409,6 +472,12 @@ def prepare(args, tmp, dry_run):
     row, ctx = args.row, {}
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
+    if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
+        raise Refused("%s halts and restarts the radio: it needs --reset" % row)
+    if getattr(args, "reset", False) and row not in RESET_ROWS:
+        raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
+    if args.write and row in RESET_ROWS:
+        raise Refused("%s writes no flash: it takes --reset, not --write" % row)
     if row == "flash-boot-test":
         if not args.elf:
             raise Refused("flash-boot-test needs an ELF file")
@@ -465,6 +534,12 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
+    if row == "dtcm-reset":
+        return dtcm_cmds(), ctx
+    if row == "iwdg-reset":
+        return iwdg_cmds(False), ctx
+    if row == "fault-ignore":
+        return list(FAULT_CMDS), ctx
 
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
@@ -472,6 +547,10 @@ def prepare(args, tmp, dry_run):
         ctx["dump"] = os.path.join(tmp, "app-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), APP_LO,
                                                        APP_HI - APP_LO), "shutdown"], ctx
+    if row == "verify-store":
+        ctx["dump"] = os.path.join(tmp, "store-readback.bin")
+        return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), STORE_LO,
+                                                       STORE_HI - STORE_LO), "shutdown"], ctx
     if row == "restore-app":
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
     else:
@@ -751,6 +830,129 @@ def decode_verify(ctx, rec):
     return 0, ["verify-app: sectors 1-9 match the backup", "sha256 %s" % h]
 
 
+def decode_store(ctx, rec):
+    """Sectors 10-15 against the backup: per sector match or differs; hashes in the record."""
+    got = read_file(ctx["dump"])
+    want = ctx["backup"][STORE_LO - FLASH_BASE:STORE_HI - FLASH_BASE]
+    if got is None or len(got) != len(want):
+        raise RunError("readback of sectors 10-15 missing or short")
+    s, bad = [], []
+    for i in range(len(want) // SECTOR):
+        n = STORE_LO // SECTOR - FLASH_BASE // SECTOR + i
+        g = hashlib.sha256(got[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
+        w = hashlib.sha256(want[i * SECTOR:(i + 1) * SECTOR]).hexdigest()
+        rec.add("sector %d: device %s backup %s %s" % (n, g, w, "ok" if g == w else "DIFFERS"))
+        s.append("sector %d: %s" % (n, "match" if g == w else "differs"))
+        if g != w:
+            bad.append(str(n))
+    if bad:
+        return 3, s + ["verify-store: sectors %s differ from the backup: stop the flash"
+                       % ", ".join(bad)]
+    return 0, s + ["verify-store: sectors 10-15 match the backup"]
+
+
+def reg_value(out, name):
+    """The last value openocd printed for a register, as in "pc (/32): 0x24070002"."""
+    vals = re.findall(r"^\s*%s \(/\d+\): (0x[0-9a-fA-F]+)" % name, out, re.M)
+    return int(vals[-1], 16) if vals else None
+
+
+def reset_pass(row, cmds, rec, title, left):
+    check_ops(row, cmds)
+    rc, out = openocd(cmds, 120, rec, "%s %s" % (row, title))
+    if rc != 0:
+        raise RunError("openocd failed in %s: %s; the core may be left %s: run probe, and "
+                       "power-cycle the radio if the stock isn't running"
+                       % (title, first_error(out), left))
+    return out
+
+
+def hexes(ws):
+    return " ".join("%08x" % w for w in ws)
+
+
+def run_dtcm(rec):
+    out = reset_pass("dtcm-reset", dtcm_cmds(), rec, "pass 1", "halted")
+    reads = parse_reads(out)
+    vec, got, want = words_at(reads, APP_VECTOR, 1), words_at(reads, DTCM_REC, 3), list(DTCM_VALS)
+    if vec is None or got is None:
+        raise RunError("dtcm-reset pass 1 reads missing in openocd output")
+    s = ["pass 1: 0x%08x after a reset and 3 s of the stock: %s (wrote %s)"
+         % (DTCM_REC, hexes(got), hexes(want))]
+    if got == want:
+        rec.add(*s)
+        return 0, s + ["dtcm-reset: DTCM kept over a reset; stock running"]
+    v = vec[0]
+    if not (v & 1 and APP_LO <= v - 1 < APP_HI):
+        s.append("the app's reset vector 0x%08x isn't a Thumb address in sectors 1-9: "
+                 "pass 2 not run" % v)
+        rec.add(*s)
+        return 3, s + ["dtcm-reset: DTCM not kept by the time the stock ran; stock running"]
+    bp = v - 1
+    out = reset_pass("dtcm-reset", dtcm_cmds(bp), rec, "pass 2",
+                     "halted, with a breakpoint at 0x%08x" % bp)
+    got2, pc = words_at(parse_reads(out), DTCM_REC, 3), reg_value(out, "pc")
+    if got2 is None or pc is None:
+        raise RunError("dtcm-reset pass 2 reads missing in openocd output")
+    s.append("pass 2, breakpoint at the app's reset vector 0x%08x: pc 0x%08x, %s"
+             % (bp, pc, hexes(got2)))
+    rec.add(*s)
+    if pc != bp:
+        return 3, s + ["dtcm-reset: the core didn't stop at the app's reset vector; "
+                       "not settled; stock running"]
+    if got2 == want:
+        return 0, s + ["dtcm-reset: kept up to the app's entry (the stock app changes it, "
+                       "not the reset or the bootloader); stock running"]
+    return 3, s + ["dtcm-reset: changed before the app's entry (by the reset or the "
+                   "bootloader); stock running"]
+
+
+def run_iwdg(rec):
+    s = []
+    for n, kr in ((1, False), (2, True)):
+        out = reset_pass("iwdg-reset", iwdg_cmds(kr), rec, "pass %d" % n, "halted")
+        rsr = words_at(parse_reads(out), RCC_RSR, 1)
+        if rsr is None:
+            raise RunError("iwdg-reset pass %d: RCC_RSR read missing in openocd output" % n)
+        r = rsr[0]
+        s.append("pass %d (%s): RCC_RSR 0x%08x, SFTRSTF %d, IWDG1RSTF %d"
+                 % (n, "IWDG started" if kr else "IWDG not started", r,
+                    (r >> 24) & 1, (r >> 26) & 1))
+        rec.add(s[-1])
+        if r & IWDG1RSTF:
+            if not kr:
+                return 3, s + ["iwdg-reset: IWDG1RSTF set with the IWDG not started: "
+                               "stopped before pass 2"]
+            return 3, s + ["iwdg-reset: a system reset doesn't stop the IWDG; if the radio "
+                           "keeps restarting, power-cycle it"]
+        if not r & SFTRSTF:
+            return 3, s + ["iwdg-reset: no software reset recorded in pass %d: stopped" % n]
+    return 0, s + ["iwdg-reset: a system reset stops the IWDG; stock running"]
+
+
+def run_fault(rec):
+    out = reset_pass("fault-ignore", FAULT_CMDS, rec, "pass 1", "halted with FAULTMASK set")
+    reads = parse_reads(out)
+    c0, c1 = words_at(reads, CFSR, 1, 0), words_at(reads, CFSR, 1, 1)
+    bfar, pc = words_at(reads, BFAR, 1), reg_value(out, "pc")
+    if None in (c0, c1, bfar, pc):
+        raise RunError("fault-ignore reads missing in openocd output")
+    s = ["pc after the step 0x%08x (want 0x%08x); CFSR 0x%08x before, 0x%08x after; "
+         "BFAR 0x%08x" % (pc, TEST_CODE + 2, c0[0], c1[0], bfar[0])]
+    rec.add(*s)
+    if pc != TEST_CODE + 2:
+        return 3, s + ["fault-ignore: the load wasn't ignored (%s): a fault at priority -1 "
+                       "would hang the radio at boot; core reset, stock running"
+                       % ("lockup" if pc == LOCKUP_PC else "pc elsewhere")]
+    rec_bits = c1[0] & ~c0[0] & 0xFF00
+    return 0, s + ["fault-ignore: BFHFNMIGN ignores it; %s; core reset, stock running"
+                   % ("CFSR records it" if rec_bits else "CFSR doesn't record it: SR2's "
+                      "flag decides alone")]
+
+
+RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
+
+
 def decode_write(row, ctx, rc, out, rec):
     if rc != 0:
         return 3, ["%s: openocd failed: %s" % (row, first_error(out)),
@@ -771,11 +973,15 @@ def decode_write(row, ctx, rc, out, rec):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="One SWD test row per call.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS)
+    ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
+                                 "has each row.")
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS)
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write")
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
     ap.add_argument("--write", action="store_true", help="allow a write row to write")
+    ap.add_argument("--reset", action="store_true",
+                    help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore) to halt "
+                         "and restart the radio")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the openocd commands and send nothing")
     ap.add_argument("--backup", help="the stock flash backup (default %s)" % DEFAULT_BACKUP)
@@ -800,38 +1006,53 @@ def main(argv=None):
             print("openocd " + " ".join(OPENOCD_CFG))
             print("guards: " + "; ".join(GUARD_CMDS))
             print("row %s: %s" % (args.row, "; ".join(cmds) if cmds else "(guards only)"))
+            if args.row == "iwdg-reset":
+                print("pass 2 (if pass 1 passes): " + "; ".join(iwdg_cmds(True)))
+            if args.row == "dtcm-reset":
+                print("pass 2 (if pass 1 differs; V the app's reset vector, less 1): "
+                      + "; ".join(dtcm_cmds(0)).replace("0x00000000", "V"))
             return 0
         g, line = run_guards(rec)
         summary.append(line)
         if cmds:
-            if args.row in FLASH_ROWS and g["level"] != 0:
-                raise Refused("readout protection level %d: flash rows need level 0, and "
-                              "nothing here lowers it (that erases all flash)" % g["level"])
+            if args.row in FLASH_ROWS + RESET_ROWS and g["level"] != 0:
+                raise Refused("readout protection level %d: flash and reset rows need level "
+                              "0, and nothing here lowers it (that erases all flash)"
+                              % g["level"])
+            if args.row in WRITE_ROWS + RESET_ROWS and (g["iwdg1_sw"], g["swap_bank"]) != (1, 0):
+                raise Refused("IWDG1_SW %d, SWAP_BANK %d: write and reset rows need IWDG1_SW "
+                              "1 (IWDG started by software) and SWAP_BANK 0 (banks not swapped)"
+                              % (g["iwdg1_sw"], g["swap_bank"]))
             pids = other_openocd()
             if pids:
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
-            check_ops(args.row, cmds)
-            if args.row == "encoder":
-                print("turn now: one detent %s" % args.label, flush=True)
-            rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec, args.row)
-            if args.row in WRITE_ROWS:
-                code, s = decode_write(args.row, ctx, rc, out, rec)
-            elif rc != 0:
-                raise RunError("openocd failed: %s" % first_error(out))
-            elif args.row == "gpio":
-                code, s = decode_gpio(parse_reads(out), rec, args.label)
-            elif args.row == "stock-ram":
-                code, s = decode_stock(parse_reads(out), rec)
-            elif args.row == "eeprom-cache":
-                code, s = decode_eeprom(parse_reads(out), ctx, rec)
-            elif args.row == "heartbeat":
-                code, s = decode_heartbeat(parse_reads(out), rec)
-            elif args.row in ("tune", "keys", "encoder", "audio"):
-                dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
-                       "audio": decode_audio}[args.row]
-                code, s = dec(parse_reads(out), rec, args.label)
+            if args.row in RESET_ROWS:
+                code, s = RESET_RUNS[args.row](rec)
             else:
-                code, s = decode_verify(ctx, rec)
+                check_ops(args.row, cmds)
+                if args.row == "encoder":
+                    print("turn now: one detent %s" % args.label, flush=True)
+                rc, out = openocd(cmds, 600 if args.row in WRITE_ROWS else 180, rec, args.row)
+                if args.row in WRITE_ROWS:
+                    code, s = decode_write(args.row, ctx, rc, out, rec)
+                elif rc != 0:
+                    raise RunError("openocd failed: %s" % first_error(out))
+                elif args.row == "gpio":
+                    code, s = decode_gpio(parse_reads(out), rec, args.label)
+                elif args.row == "stock-ram":
+                    code, s = decode_stock(parse_reads(out), rec)
+                elif args.row == "eeprom-cache":
+                    code, s = decode_eeprom(parse_reads(out), ctx, rec)
+                elif args.row == "heartbeat":
+                    code, s = decode_heartbeat(parse_reads(out), rec)
+                elif args.row in ("tune", "keys", "encoder", "audio"):
+                    dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
+                           "audio": decode_audio}[args.row]
+                    code, s = dec(parse_reads(out), rec, args.label)
+                elif args.row == "verify-store":
+                    code, s = decode_store(ctx, rec)
+                else:
+                    code, s = decode_verify(ctx, rec)
             summary += s
     except Refused as e:
         summary.append("refused: %s" % e)
