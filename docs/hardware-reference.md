@@ -293,6 +293,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   likely PMR-171 (guess, from the name order). The override byte `+0x5bd` is the region
   setting (id 34, default 3): 0 ALL, 1-3 ITU regions 1-3, 4 AIR; CAT command 0x54 sets it,
   clamped to 0-4 (two anchors). Which inputs read the straps is still not traced.
+  Ours: 0x54 sets the menu's Region in these numbers (0-3; 4 AIR is refused, Canada and the US read back as 2), never during TX (`docs/reports/settings-link.md`).
 - **RF path** (from the frequency-set routine `0x08046fd4`): below 108 MHz the low-pass
   relays on expander 3 are switched; every frequency up to 700 MHz selects a pattern on
   the band-pass/path bank, expander 7 bits 0-9. Tuned parts called from the same routine:
@@ -581,6 +582,7 @@ restriction. Confirmed working end-to-end against real hardware. It is not only 
 the stock's band-pass/path switching also reads it ("variant B", `docs/reports/rx-switch.md`),
 so our firmware keeps it as the setting "RX Filter Model", unset by default, and switches no
 receive filter until it is set. A unit sold as a PMR-171 is most likely index 6.
+Since `settings-link` the setting's default comes from the model table in `pmr171_rfpath_glue.h`: 6 on the PMR-171 (the owner's word), so a fresh unit switches its receive filters.
 
 ## Known gaps
 
