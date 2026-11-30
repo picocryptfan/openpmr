@@ -58,10 +58,10 @@ def dirs(mak, var):
 
 def includes():
     inc = ["-I" + str(SIM / "stub" / "main"), "-I" + str(SIM / "main"),
-           "-I" + str(FORK / "drivers/pmr171"), "-I" + str(ROOT / "firmware/txpolicy"), "-I" + str(ROOT / "firmware/rfpath"),
-           "-I" + str(ROOT / "firmware/txprotect"),
-           "-I" + str(ROOT / "firmware/eepromcal"), "-I" + str(ROOT / "firmware/softi2c"),
-           "-I" + str(ROOT / "firmware/lights")]  # lights.h, from pmr171_lights_glue.h  # eepromcal.h, header only
+           "-I" + str(FORK / "drivers/pmr171")]
+    # Every portable module the glue may include (their header names don't clash with the fork's).
+    inc += ["-I" + str(d) for d in sorted((ROOT / "firmware").iterdir())
+            if d.is_dir() and d.name not in ("third_party", "test") and any(d.glob("*.h"))]
     inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
     inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
     return inc
