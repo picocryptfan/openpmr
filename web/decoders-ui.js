@@ -4,7 +4,7 @@
 (function () {
   const O = window.Oproto, D = window.OprotoDecoders;
   const $ = id => document.getElementById(id);
-  const recs = new D.Records();
+  const recs = new D.Records(), stations = new D.Stations(), GRID_KEY = 'aprs-grid';
   let session = null, value = null;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('dec-why').textContent = t; };
@@ -42,11 +42,41 @@
       else if (r.type === 'packet') {
         const t = new Date(r.time).toLocaleTimeString(), where = r.lat === undefined ? '' : ' · ' + r.lat.toFixed(4) + ', ' + r.lon.toFixed(4);
         d.append(el('h3', '', t + ' · ' + r.from + ' to ' + r.to + (r.path ? ' via ' + r.path : '') + where), el('pre', '', r.info));
+        if (r.micE) d.append(el('p', '', micELine(r.micE)));
       } else d.append(el('h3', '', 'Hell'), hell(r));
       list.append(d);
     }
     if (!recs.list.length) list.append(el('p', '', 'Nothing decoded yet.'));
   }
+  // Mic-E's extras in words: message, speed and course, altitude, the radio
+  function micELine(m) {
+    const knots = m.speed ? m.speed + ' kn (' + Math.round(m.speed * 1.852) + ' km/h)' + (m.course ? ' at ' + m.course + '°' : '') : 'stopped';
+    return 'Mic-E ' + m.msg + ' · ' + knots + (m.alt !== undefined ? ' · ' + m.alt + ' m' : '') + (m.radio ? ' · ' + m.radio : '') +
+      (m.current ? '' : ' · old fix') + (m.ambiguity ? ' · position to ' + m.ambiguity + ' digits less' : '');
+  }
+  const gridNow = () => { const g = $('dec-grid').value.trim(); return D.gridLatLon(g) ? g : ''; };
+  function drawStations() {
+    const box = $('dec-stations'), rows = stations.list(gridNow());
+    box.replaceChildren();
+    if (!rows.length) { box.append(el('p', '', 'No stations heard yet.')); return; }
+    const tb = el('table'), head = el('tr');
+    for (const h of ['Station', 'Last heard', 'Frames', 'Position', 'Distance', 'Comment', 'Path']) head.append(el('th', '', h));
+    tb.append(head);
+    for (const s of rows) {
+      const tr = el('tr'), pos = s.lat === undefined ? '' : s.lat.toFixed(4) + ', ' + s.lon.toFixed(4);
+      const far = s.km === undefined ? '' : (s.km < 10 ? s.km.toFixed(1) : Math.round(s.km)) + ' km at ' + Math.round(s.deg) + '°';
+      for (const v of [s.call, new Date(s.last).toLocaleTimeString(), String(s.count), pos, far, s.comment || '', s.path || '']) tr.append(el('td', '', v));
+      tb.append(tr);
+    }
+    box.append(tb);
+  }
+  try { $('dec-grid').value = localStorage.getItem(GRID_KEY) || ''; } catch (e) { /* storage off */ }
+  $('dec-grid').oninput = () => {
+    const g = $('dec-grid').value.trim().toUpperCase();
+    if (!g || D.gridLatLon(g)) { try { localStorage.setItem(GRID_KEY, g); } catch (e) { /* storage off */ } }
+    drawStations();
+  };
+  $('dec-st-clear').onclick = () => { stations.clear(); drawStations(); };
   $('dec-mode').onchange = async () => {
     if (!control()) { say('Take control of the radio first.'); if (value) $('dec-mode').value = String(value.value); return; }
     try { showValue(await D.setDecoder(session, +$('dec-mode').value)); say(value.value ? value.text + ' on: records show here as they come.' : 'Decoder off.'); }
@@ -60,10 +90,10 @@
       if (views.connected) views.connected(s);
       session = s; value = null;
       $('dec').hidden = true;
-      s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { recs.addPacket(f); draw(); }).on('access', enable)
+      s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
         .on('setting', f => { if (f.item === D.DECODER_ITEM) showValue(f); });
       if (!s.has(O.Cap.SETTINGS)) return;
-      try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); say('The decoder needs control to change; the list needs none.'); }
+      try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); drawStations(); say('The decoder needs control to change; the list needs none.'); }
       catch (e) { /* no DECODER on this radio */ }
     },
     closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The list stays until you clear it.'); },
