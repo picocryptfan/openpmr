@@ -72,7 +72,8 @@ typedef struct {
 
 typedef enum {
     FMCHIP_OFF = 0, FMCHIP_RESET, FMCHIP_WARMUP, FMCHIP_TUNING, FMCHIP_SEEKING,
-    FMCHIP_READY, FMCHIP_FAULT
+    FMCHIP_READY, FMCHIP_FAULT,
+    FMCHIP_STOPPING /* 02h = 0 not written yet: each tick retries, off once written */
 } fmchip_state_t;
 
 typedef enum {
@@ -107,7 +108,9 @@ void fmchip_tick(fmchip_t *fm, uint32_t now);
 fmchip_status_t fmchip_tune(fmchip_t *fm, uint32_t now, uint16_t freq);
 fmchip_status_t fmchip_seek(fmchip_t *fm, uint32_t now, int up);
 fmchip_status_t fmchip_volume(fmchip_t *fm, uint8_t volume);
-fmchip_status_t fmchip_stop(fmchip_t *fm); /* 02h = 0, power down */
+/* 02h = 0, power down; a failed write is retried on the next ticks (the 20-failure
+ * rule gives up), and the state is off only once it is written. */
+fmchip_status_t fmchip_stop(fmchip_t *fm);
 fmchip_event_t fmchip_take_event(fmchip_t *fm);
 int fmchip_on(const fmchip_t *fm); /* 1 from start until stop or a fault */
 
@@ -124,4 +127,29 @@ typedef struct {
 extern const fmchip_audio_t fmchip_audio[FMCHIP_AUDIO_ROWS];
 /* NULL for a model or variant the table doesn't know: FM stays closed. */
 const fmchip_audio_t *fmchip_audio_for(uint8_t model, uint8_t variant_a);
+
+/* FM's lines on the expanders. Open saves each line's level, takes the hold and sets
+ * the open levels: 0 done, -1 a write failed (close it). Close puts them back in
+ * reverse and releases the hold: 1 once done, 0 to try again on a later pass. */
+#include "expander.h"
+typedef struct { const fmchip_audio_t *row; uint8_t before[3], held; } fmchip_route_t;
+int fmchip_route_open(fmchip_route_t *r, expander_t *ex, const fmchip_audio_t *row);
+int fmchip_route_close(fmchip_route_t *r, expander_t *ex);
+
+/* One audio route at a time: FM and Bluetooth MUSIC both switch exp 0 bit 14.
+ * Opening one closes the other first, and the open waits (pending; the poll opens
+ * it) until that close has put its lines back, so the second saves the receiver's
+ * levels. A close that couldn't finish is retried by the poll. */
+enum { FMCHIP_SRC_NONE = 0, FMCHIP_SRC_FM, FMCHIP_SRC_MUSIC, FMCHIP_SRCS };
+enum { FMCHIP_SHARE_OPEN = 0, FMCHIP_SHARE_PENDING = 1, FMCHIP_SHARE_FAILED = -1 };
+typedef struct {
+    int (*is_open)(void *u, unsigned src);
+    int (*close)(void *u, unsigned src); /* 1 once its lines are back */
+    int (*open)(void *u, unsigned src);  /* 0 opened */
+    void *u;
+} fmchip_share_ops_t;
+typedef struct { const fmchip_share_ops_t *ops; uint8_t want, owed; } fmchip_share_t;
+int fmchip_share_open(fmchip_share_t *s, unsigned src);
+void fmchip_share_close(fmchip_share_t *s, unsigned src); /* also drops its pending open */
+void fmchip_share_poll(fmchip_share_t *s);
 #endif

@@ -129,7 +129,7 @@ build/test_calib: $(CAL) test/test_calib.c | build
 build/test_expander: $(EXP) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_fmchip: $(FMC) $(EXP) $(EEC) test/test_fmchip.c | build
+build/test_fmchip: $(FMC) $(EXP) $(EEC) $(BTM) test/test_fmchip.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build

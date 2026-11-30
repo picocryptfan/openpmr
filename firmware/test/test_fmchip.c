@@ -7,6 +7,7 @@
 #include "fmchip.h"
 #include "expander.h"
 #include "eepromcal.h"
+#include "btmod.h"
 #include "simbus.h"
 
 static int failures;
@@ -237,12 +238,14 @@ static void test_expander_hold(void)
     CHECK(expander_start(&ex, &ack) == 0);
     CHECK(expander_set_bit(&ex, 5, 13, 1) == EXP_REFUSED_TX && expander_set_bit(&ex, 5, 9, 1) == EXP_REFUSED_TX);
     CHECK(expander_fm_audio(&ex, 1) == EXP_OK);
-    CHECK(expander_set_bit(&ex, 5, 13, 1) == EXP_OK);
-    CHECK(expander_set_bit(&ex, 5, 9, 1) == EXP_REFUSED_TX);  /* never both */
+    CHECK(expander_set_bit(&ex, 5, 13, 1) == EXP_REFUSED_TX && ex.fm_refused == 1); /* the hold's owner only (N1) */
+    CHECK(expander_fm_set(&ex, 5, 0x2000, 0x2000) == EXP_OK);
+    CHECK(expander_fm_set(&ex, 5, 0x0200, 0x0200) == EXP_REFUSED_TX);  /* never both */
     CHECK(expander_set_bit(&ex, 5, 10, 1) == EXP_REFUSED_TX); /* the other TX-side bits stay locked */
     CHECK(expander_set_bit(&ex, 6, 12, 1) == EXP_REFUSED_TX);
     CHECK(expander_fm_audio(&ex, 0) == EXP_REFUSED_TX && ex.fm_audio == 1); /* not with bit 13 still set */
-    CHECK(expander_set_bit(&ex, 5, 13, 0) == EXP_OK && expander_fm_audio(&ex, 0) == EXP_OK);
+    CHECK(expander_set_bit(&ex, 5, 13, 0) == EXP_REFUSED_TX && ex.fm_refused == 2); /* another writer can't */
+    CHECK(expander_fm_set(&ex, 5, 0x2000, 0) == EXP_OK && expander_fm_audio(&ex, 0) == EXP_OK);
     CHECK(expander_set_bit(&ex, 5, 13, 1) == EXP_REFUSED_TX && expander_output(&ex, 5) == expander_startup[5].output);
     CHECK(expander_fm_audio(&ex, 1) == EXP_OK && expander_start(&ex, &ack) == 0 && ex.fm_audio == 0);
 }
@@ -258,6 +261,139 @@ static void test_import_table(void)
     }
 }
 
+/* N2: a failed 02h = 0 is retried by the tick, off only once written; 20 failures give up. */
+static void test_stop_retried(void)
+{
+    fmchip_t fm; uint32_t t = 1000;
+    fake_reset();
+    up(&fm, &t, 9380, 6);
+    nack = 1;
+    CHECK(fmchip_stop(&fm) == FMCHIP_IO && fm.state == FMCHIP_STOPPING && !fmchip_on(&fm));
+    run(&fm, &t, 3);
+    CHECK(fm.state == FMCHIP_STOPPING && fm.io_fails == 4);
+    nack = 0; r[2] = 0xC001;
+    run(&fm, &t, 1);
+    CHECK(fm.state == FMCHIP_OFF && r[2] == 0 && fm.io_fails == 0);
+    up(&fm, &t, 9380, 6);
+    nack = 1;
+    CHECK(fmchip_stop(&fm) == FMCHIP_IO);
+    run(&fm, &t, FMCHIP_MAX_IO - 2);
+    CHECK(fm.state == FMCHIP_STOPPING);
+    run(&fm, &t, 1);
+    CHECK(fm.state == FMCHIP_FAULT); /* the 20th failure in a row: given up */
+    const int calls = nwrites;
+    run(&fm, &t, 5);
+    CHECK(nwrites == calls && fmchip_stop(&fm) == FMCHIP_IO && fm.state == FMCHIP_OFF);
+}
+
+/* F1: FM and MUSIC share exp 0 bit 14. The FM side is fmchip_route on a real expander;
+ * MUSIC writes the PMR-171's route from btmod's table, as bt_music does. */
+static expander_t rex;
+static fmchip_route_t froute;
+static int fm_is, mu_is;
+static uint16_t rx0;
+static int mu_route(int in)
+{
+    const bt_model_t *b = bt_model_for(6, BT_MODEL_ANY);
+    int ok = 1;
+    for (unsigned i = 0; i < 2; i++)
+        ok &= expander_set(&rex, b->route[i].exp, b->route[i].mask, in ? b->route[i].in : b->route[i].out) == EXP_OK;
+    return ok;
+}
+static int s_is_open(void *u, unsigned s) { (void)u; return s == FMCHIP_SRC_FM ? fm_is : mu_is; }
+static int s_close(void *u, unsigned s)
+{
+    (void)u;
+    if (s == FMCHIP_SRC_MUSIC) { mu_is = 0; return mu_route(0); }
+    if (fmchip_route_close(&froute, &rex)) fm_is = 0;
+    return !fm_is;
+}
+static int s_open(void *u, unsigned s)
+{
+    (void)u;
+    if (s == FMCHIP_SRC_MUSIC) { mu_is = 1; return mu_route(1) ? 0 : -1; }
+    fm_is = 1;
+    return fmchip_route_open(&froute, &rex, fmchip_audio_for(6, 1));
+}
+static const fmchip_share_ops_t sops = { s_is_open, s_close, s_open, NULL };
+static fmchip_share_t sh;
+static void share_reset(void)
+{
+    sim_reset(1);
+    memset(&rex, 0, sizeof rex);
+    memset(&froute, 0, sizeof froute);
+    CHECK(expander_start(&rex, &bus) == 0 && mu_route(0)); /* btmod's boot: MUSIC out */
+    rx0 = expander_output(&rex, 0);
+    fm_is = mu_is = 0;
+    sh = (fmchip_share_t){ &sops, 0, 0 };
+}
+static int at_rx(void)
+{
+    return expander_output(&rex, 0) == rx0 && (rx0 & 0x4500) == 0x4000 && devs[0].reg[2] == (rx0 & 0xFF)
+        && expander_output(&rex, 5) == expander_startup[5].output && !rex.fm_audio && !fm_is && !mu_is
+        && !sh.want && !sh.owed;
+}
+static int fm_lines(void) { return fm_is && !mu_is && (expander_output(&rex, 0) & 0x4500) == 0x0400 && rex.fm_audio; }
+static int mu_lines(void) { return mu_is && !fm_is && (expander_output(&rex, 0) & 0x4500) == 0x0100 && !rex.fm_audio; }
+
+static void test_share(void)
+{
+    for (int order = 0; order < 2; order++) {
+        share_reset(); /* FM over MUSIC */
+        CHECK(fmchip_share_open(&sh, FMCHIP_SRC_MUSIC) == FMCHIP_SHARE_OPEN && mu_lines());
+        CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_OPEN && fm_lines());
+        CHECK(froute.before[0] == 1); /* the receiver's bit 14, not MUSIC's */
+        CHECK(expander_set_bit(&rex, 5, 13, 0) == EXP_REFUSED_TX && rex.fm_refused == 1); /* N1: another writer */
+        CHECK(expander_set_bit(&rex, 5, 9, 1) == EXP_REFUSED_TX && rex.fm_refused == 2 && fm_lines());
+        fmchip_share_close(&sh, order ? FMCHIP_SRC_MUSIC : FMCHIP_SRC_FM);
+        fmchip_share_close(&sh, order ? FMCHIP_SRC_FM : FMCHIP_SRC_MUSIC);
+        CHECK(at_rx());
+        share_reset(); /* MUSIC over FM */
+        CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_OPEN && fm_lines());
+        CHECK(fmchip_share_open(&sh, FMCHIP_SRC_MUSIC) == FMCHIP_SHARE_OPEN && mu_lines());
+        fmchip_share_close(&sh, order ? FMCHIP_SRC_FM : FMCHIP_SRC_MUSIC);
+        fmchip_share_close(&sh, order ? FMCHIP_SRC_MUSIC : FMCHIP_SRC_FM);
+        CHECK(at_rx());
+    }
+    /* MUSIC waits for FM's close, which takes passes while exp 0 doesn't answer */
+    share_reset();
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_OPEN);
+    devs[0].absent = 1;
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_MUSIC) == FMCHIP_SHARE_PENDING && fm_is && !mu_is);
+    fmchip_share_poll(&sh);
+    CHECK(fm_is && !mu_is && sh.want == FMCHIP_SRC_MUSIC);
+    devs[0].absent = 0;
+    fmchip_share_poll(&sh);
+    CHECK(mu_lines() && !sh.want && !sh.owed);
+    fmchip_share_close(&sh, FMCHIP_SRC_MUSIC);
+    CHECK(at_rx());
+    /* FM waits for MUSIC's close the same way */
+    share_reset();
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_MUSIC) == FMCHIP_SHARE_OPEN);
+    devs[0].absent = 1;
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_PENDING && !fm_is);
+    devs[0].absent = 0;
+    fmchip_share_poll(&sh);
+    CHECK(fm_lines() && froute.before[0] == 1);
+    fmchip_share_close(&sh, FMCHIP_SRC_FM);
+    CHECK(at_rx());
+    /* a close during the other's pending close: nothing opens, the close still ends */
+    for (int which = 0; which < 2; which++) {
+        const unsigned first = which ? FMCHIP_SRC_MUSIC : FMCHIP_SRC_FM;
+        const unsigned second = which ? FMCHIP_SRC_FM : FMCHIP_SRC_MUSIC;
+        share_reset();
+        CHECK(fmchip_share_open(&sh, first) == FMCHIP_SHARE_OPEN);
+        devs[0].absent = 1;
+        CHECK(fmchip_share_open(&sh, second) == FMCHIP_SHARE_PENDING);
+        fmchip_share_close(&sh, second);
+        CHECK(!sh.want && sh.owed);
+        fmchip_share_poll(&sh);
+        devs[0].absent = 0;
+        fmchip_share_poll(&sh);
+        CHECK(at_rx());
+    }
+}
+
 int main(void)
 {
     test_power_up();
@@ -268,6 +404,8 @@ int main(void)
     test_audio_table();
     test_expander_hold();
     test_import_table();
+    test_stop_retried();
+    test_share();
     printf("fmchip: %s, %d failures\n", failures ? "FAILED" : "passed", failures);
     return failures != 0;
 }

@@ -101,14 +101,16 @@ static int issue_arg(bt_t *b, const char *cmd, int arg, const char *want, uint32
     return issue(b, buf, want, now);
 }
 
-static void route(bt_t *b, int in)
+static int route(bt_t *b, int in)
 {
+    int r = 0;
     if (!b->row)
-        return;
+        return 0;
     for (unsigned i = 0; i < 2; i++)
-        if (b->row->route[i].mask)
-            (void)b->ops->route(b->ops->u, b->row->route[i].exp, b->row->route[i].mask,
-                                in ? b->row->route[i].in : b->row->route[i].out);
+        if (b->row->route[i].mask && b->ops->route(b->ops->u, b->row->route[i].exp, b->row->route[i].mask,
+                                in ? b->row->route[i].in : b->row->route[i].out) != 0)
+            r = -1;
+    return r;
 }
 
 void bt_init(bt_t *b, const bt_ops_t *ops, const bt_model_t *row,
@@ -123,7 +125,7 @@ void bt_init(bt_t *b, const bt_ops_t *ops, const bt_model_t *row,
     b->tot_ms = tot_ms ? tot_ms : BT_TOT_CAP_MS;
     b->family = row ? BT_FAM_PROBING : BT_FAM_NONE;
     b->phase = row ? PH_START : PH_OFF;
-    route(b, 0);               /* off at boot */
+    (void)route(b, 0);         /* off at boot */
 }
 
 static void unkey(bt_t *b)
@@ -451,16 +453,16 @@ int bt_music(bt_t *b, int open)
         if (b->music)
             return 0;
         b->music = 1;
-        route(b, 1);
+        (void)route(b, 1);
         b->pending |= P_VOL;
         return 0;
     }
     const int was = b->music;
     b->music = 0;
-    route(b, 0);               /* out, module or not */
+    const int r = route(b, 0); /* out, module or not; -1: a write failed, call again */
     if (was && b->phase == PH_READY && (b->family == BT_FAM_A || b->family == BT_FAM_B))
         b->pending |= P_PAUSE | P_VOL;
-    return 0;
+    return r;
 }
 
 uint8_t bt_family(const bt_t *b) { return b->family; }

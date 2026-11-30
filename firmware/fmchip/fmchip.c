@@ -73,7 +73,7 @@ void fmchip_init(fmchip_t *fm, const fmchip_bus_t *bus)
 
 int fmchip_on(const fmchip_t *fm)
 {
-    return fm && fm->state != FMCHIP_OFF && fm->state != FMCHIP_FAULT;
+    return fm && fm->state != FMCHIP_OFF && fm->state != FMCHIP_FAULT && fm->state != FMCHIP_STOPPING;
 }
 
 fmchip_status_t fmchip_start(fmchip_t *fm, uint32_t now, uint16_t freq, uint8_t volume)
@@ -125,6 +125,11 @@ static void seek_end(fmchip_t *fm, uint32_t now, uint16_t status)
 void fmchip_tick(fmchip_t *fm, uint32_t now)
 {
     uint16_t s = 0, r = 0;
+    if (fm && fm->state == FMCHIP_STOPPING) {
+        if (wr(fm, FMCHIP_R_CTRL, 0) && fm->state == FMCHIP_STOPPING)
+            fm->state = FMCHIP_OFF; /* a 20th failure in a row leaves it FAULT */
+        return;
+    }
     if (!fmchip_on(fm) || (int32_t)(now - fm->due) < 0) return;
     switch (fm->state) {
     case FMCHIP_RESET:
@@ -210,12 +215,13 @@ fmchip_status_t fmchip_stop(fmchip_t *fm)
 {
     if (!fm) return FMCHIP_BADARG;
     if (fm->state == FMCHIP_OFF) return FMCHIP_OK;
-    const int was_fault = fm->state == FMCHIP_FAULT;
-    fm->state = FMCHIP_OFF;
     fm->event = FMCHIP_EV_NONE;
     fm->stereo = fm->rssi = 0;
-    if (was_fault) return FMCHIP_IO; /* the bus is given up: nothing sent */
-    return wr(fm, FMCHIP_R_CTRL, 0) ? FMCHIP_OK : FMCHIP_IO;
+    if (fm->state == FMCHIP_FAULT) { fm->state = FMCHIP_OFF; return FMCHIP_IO; } /* the bus is given up: nothing sent */
+    fm->state = FMCHIP_STOPPING;
+    if (!wr(fm, FMCHIP_R_CTRL, 0)) return FMCHIP_IO; /* the tick retries */
+    fm->state = FMCHIP_OFF;
+    return FMCHIP_OK;
 }
 
 fmchip_event_t fmchip_take_event(fmchip_t *fm)
@@ -224,4 +230,77 @@ fmchip_event_t fmchip_take_event(fmchip_t *fm)
     const fmchip_event_t e = (fmchip_event_t)fm->event;
     fm->event = FMCHIP_EV_NONE;
     return e;
+}
+
+static const fmchip_line_t *rline(const fmchip_audio_t *row, unsigned i)
+{
+    return i == 0 ? &row->rx_audio : i == 1 ? &row->source : &row->fm_audio;
+}
+static int put_line(expander_t *ex, const fmchip_line_t *l, int level)
+{
+    const uint16_t m = (uint16_t)(1u << l->bit);
+    return expander_fm_set(ex, l->exp, m, level ? m : 0u) == EXP_OK;
+}
+
+int fmchip_route_open(fmchip_route_t *r, expander_t *ex, const fmchip_audio_t *row)
+{
+    if (!r || !ex || !row) return -1;
+    r->row = row;
+    for (unsigned i = 0; i < 3; i++)
+        r->before[i] = (uint8_t)(expander_output(ex, rline(row, i)->exp) >> rline(row, i)->bit & 1u);
+    r->held = 1;
+    if (expander_fm_audio(ex, 1) != EXP_OK) return -1;
+    for (unsigned i = 0; i < 3; i++)
+        if (!put_line(ex, rline(row, i), rline(row, i)->open_level)) return -1;
+    return 0;
+}
+
+int fmchip_route_close(fmchip_route_t *r, expander_t *ex)
+{
+    if (!r || !ex || !r->held || !r->row) return 1;
+    int ok = 1;
+    for (unsigned i = 3; i-- > 0;)
+        ok &= put_line(ex, rline(r->row, i), r->before[i]);
+    if (!ok || expander_fm_audio(ex, 0) != EXP_OK) return 0;
+    r->held = 0;
+    return 1;
+}
+
+static int share_step(fmchip_share_t *s)
+{
+    const fmchip_share_ops_t *o = s->ops;
+    int waiting = 0;
+    for (unsigned k = FMCHIP_SRC_FM; k < FMCHIP_SRCS; k++) {
+        const uint8_t bit = (uint8_t)(1u << k);
+        if (k == s->want || !(o->is_open(o->u, k) || (s->owed & bit))) continue;
+        if (o->close(o->u, k)) s->owed &= (uint8_t)~bit;
+        else { s->owed |= bit; waiting = 1; }
+    }
+    if (waiting) return FMCHIP_SHARE_PENDING;
+    const unsigned w = s->want;
+    s->want = FMCHIP_SRC_NONE;
+    return o->open(o->u, w) == 0 ? FMCHIP_SHARE_OPEN : FMCHIP_SHARE_FAILED;
+}
+
+int fmchip_share_open(fmchip_share_t *s, unsigned src)
+{
+    if (!s || !s->ops || src == FMCHIP_SRC_NONE || src >= FMCHIP_SRCS) return FMCHIP_SHARE_FAILED;
+    s->want = (uint8_t)src;
+    return share_step(s);
+}
+
+void fmchip_share_close(fmchip_share_t *s, unsigned src)
+{
+    if (!s || !s->ops || src == FMCHIP_SRC_NONE || src >= FMCHIP_SRCS) return;
+    if (s->want == src) s->want = FMCHIP_SRC_NONE;
+    if (s->ops->close(s->ops->u, src)) s->owed &= (uint8_t)~(1u << src);
+    else s->owed |= (uint8_t)(1u << src);
+}
+
+void fmchip_share_poll(fmchip_share_t *s)
+{
+    if (!s || !s->ops) return;
+    for (unsigned k = FMCHIP_SRC_FM; k < FMCHIP_SRCS; k++)
+        if ((s->owed & (1u << k)) && s->ops->close(s->ops->u, k)) s->owed &= (uint8_t)~(1u << k);
+    if (s->want) (void)share_step(s);
 }

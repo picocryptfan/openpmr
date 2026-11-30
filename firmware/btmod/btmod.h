@@ -123,6 +123,7 @@ void bt_set_music_volume(bt_t *b, uint8_t v);
 /* MUSIC: open switches the route in; close switches it out and sends the
  * family's pause or disconnect command so the phone stops.  0 done, -1 refused
  * (no module set up, or no route on this board). */
+/* 0 done, -1 refused; a close returns -1 when a route write failed: call it again. */
 int  bt_music(bt_t *b, int open);
 /* The link dropped (the glue's own sign, a line error or the port closing). */
 void bt_link_lost(bt_t *b);
