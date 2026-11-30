@@ -128,6 +128,7 @@
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;

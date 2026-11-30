@@ -346,6 +346,16 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="ft8-stop" disabled>Stop sending</button>
   </div>
 </section>
+<section id="gps" aria-label="GPS" hidden>
+  <h2>GPS</h2>
+  <dl class="gps-now">
+    <dt>Fix</dt><dd id="gps-fix">-</dd>
+    <dt>Satellites</dt><dd id="gps-sats">-</dd>
+    <dt>Grid</dt><dd id="gps-grid">-</dd>
+    <dt>UTC</dt><dd id="gps-utc">-</dd>
+  </dl>
+  <details id="gps-pos"><summary>Position</summary><dl id="gps-pos-list"></dl></details>
+</section>
 <section id="dec" aria-label="NavTex, DSC and Hell" hidden>
   <h2>NavTex, DSC, Hell and APRS</h2>
   <div class="row">
@@ -388,10 +398,12 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="cw.js"></script>
 <script src="ft8.js"></script>
 <script src="decoders.js"></script>
+<script src="gps.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="decoders-ui.js"></script>
+<script src="gps-ui.js"></script>
 </body>
 </html>
