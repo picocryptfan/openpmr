@@ -230,7 +230,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag")
+             "watch", "diag", "key-code")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -625,6 +625,65 @@ def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
                   % (elf, sym, p.returncode))
 
 
+KEYLOG_SYM, KEYLOG_WORDS, KEYLOG_MAGIC = "pmr171_keylog", 4, 0x4B455953   # pmr171_keys_glue.h
+KEYS_MAP_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                          "firmware", "keys", "keys_map.c")
+KEY_CONF = {"U": "unknown", "G": "guess", "L": "likely", "S": "sure"}
+
+
+def key_names(path=KEYS_MAP_C):
+    """Code -> [(name, conf)] from keys_map.c's panel tables (matrix and direct inputs; the
+    mic's table repeats panel codes). A name starting "?" has no name yet."""
+    try:
+        with open(path) as f:
+            src = f.read()
+    except OSError as e:
+        raise Refused("can't read %s: %s" % (path, e))
+    names = {}
+    for m in re.finditer(r'\{\s*\d+\s*,\s*\d+\s*,\s*(\d+)\s*,\s*([A-Z])\s*,\s*"([^"]*)"\s*\}'
+                         r'|\{\s*\d+\s*,\s*(\d+)\s*,\s*([A-Z])\s*,\s*"([^"]*)"\s*\}', src):
+        code, conf, name = m.group(1, 2, 3) if m.group(1) else m.group(4, 5, 6)
+        names.setdefault(int(code), []).append((name, conf))
+    if not names:
+        raise Refused("no panel keys found in %s" % path)
+    return names
+
+
+def key_label(code, names):
+    entries = names.get(code)
+    if not entries:
+        return "not in the key table"
+    named = [(n, c) for n, c in entries if not n.startswith("?")]
+    if named:
+        return " / ".join('"%s" (%s)' % (n, KEY_CONF.get(c, c)) for n, c in named)
+    note = entries[0][0][1:].strip()
+    return "unnamed" + (" " + note if note else "")
+
+
+def decode_keylog(reads, ctx, rec):
+    """pmr171_keylog read once: the last key event's code and its name, or "unnamed"."""
+    a = ctx["keylog"]
+    w = words_at(reads, a, KEYLOG_WORDS, 0)
+    if w is None:
+        raise RunError("the read of %s missing in openocd output" % KEYLOG_SYM)
+    rec.add("%s 0x%08x: %s" % (KEYLOG_SYM, a, hexes(w)))
+    if w[0] != KEYLOG_MAGIC:
+        return 3, ["key-code: no magic (0x%08x; want 0x%08x): main has not run this image, or the "
+                   "ELF is not the one in flash" % (w[0], KEYLOG_MAGIC)]
+    head = "key-code: magic ok at 0x%08x" % a
+    last, count, seen, names = w[1], w[2], w[3], ctx["names"]
+    if not count:
+        return 0, [head, "no key event since start"]
+    code, kind = last & 0xFF, last >> 8 & 0xFF
+    return 0, [head,
+               "last key: code %d, %s press, from the %s: %s"
+               % (code, {1: "short", 2: "long"}.get(kind, "kind %d" % kind),
+                  "panel or mic" if last >> 16 & 1 else "link", key_label(code, names)),
+               "key events since start: %d" % count,
+               "codes seen: " + ", ".join("%d %s" % (c, key_label(c, names))
+                                          for c in range(32) if seen >> c & 1)]
+
+
 def rsr_names(v):
     names = [n for b, n in RSR_BITS if v >> b & 1]
     known = sum(1 << b for b, _ in RSR_BITS) | (1 << 16)
@@ -854,11 +913,11 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag"):
+    if row in ("flash-boot-test", "diag", "key-code"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
-        raise Refused("only flash-boot-test, diag and core-state take a file")
+        raise Refused("only flash-boot-test, diag, key-code and core-state take a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
     if row in LABEL_ROWS and row != "gpio" and not args.label:
@@ -963,6 +1022,10 @@ def prepare(args, tmp, dry_run):
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, RFPD_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
+    if row == "key-code":
+        ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
+        ctx["names"] = key_names()
+        return ["init", "mdw 0x%08x %d" % (a, KEYLOG_WORDS), "shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -2295,6 +2358,8 @@ def main(argv=None):
                     code, s = decode_heartbeat(parse_reads(out), rec)
                 elif args.row == "diag":
                     code, s = decode_diag(parse_reads(out), ctx, rec)
+                elif args.row == "key-code":
+                    code, s = decode_keylog(parse_reads(out), ctx, rec)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
                     dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
                            "audio": decode_audio}[args.row]

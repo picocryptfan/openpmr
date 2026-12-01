@@ -635,7 +635,7 @@ def test_stock_ram_decode(rig):
 
 
 def test_wrong_file_arguments(rig):
-    assert "only flash-boot-test, diag and core-state take a file" in rig.run("probe", "x.elf").stdout
+    assert "only flash-boot-test, diag, key-code and core-state take a file" in rig.run("probe", "x.elf").stdout
     assert "needs an ELF file" in rig.run("flash-boot-test", "--write").stdout
 
 
@@ -906,7 +906,7 @@ def test_verify_store_refusals_and_read_error(rig):
 @pytest.mark.parametrize("row", RESET_ROWS)
 def test_reset_rows_refusals(rig, row):
     for args, why in (([], "it needs --reset"), (["--reset", "--write"], "not --write"),
-                      (["--reset", "x.elf"], "only flash-boot-test, diag and core-state take a file")):
+                      (["--reset", "x.elf"], "only flash-boot-test, diag, key-code and core-state take a file")):
         p = rig.run(row, *args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
@@ -1677,6 +1677,49 @@ def test_diag_decodes_two_reads(rig):
                  "exp 0 inputs 0x00e0 after the panel reset, read status 0 (0 ok): bit 5, the panel reset, reads high",
                  "SPI2 CFG2 0x84400000 after the start-up: AFCNTR 1, SSM 1, MASTER 1, mode 0"):
         assert line in p.stdout, (line, p.stdout)
+
+
+
+KEYLOG = 0x24001230
+
+
+def keylog_mem(rig, last, count, seen, magic=0x4B455953):
+    elf = diag_rig(rig, "24001230 00000010 D pmr171_keylog")
+    rig.mem["words"].update({"0x%08x" % (KEYLOG + 4 * i): v
+                             for i, v in enumerate([magic, last, count, seen])})
+    return elf
+
+
+def test_key_code_names_the_last_press(rig):
+    elf = keylog_mem(rig, 30 | 1 << 8 | 1 << 16, 3, 1 << 30 | 1 << 26 | 1 << 16)
+    p = rig.run("key-code", elf)
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1] == ["init", "mdw 0x24001230 4", "shutdown"]
+    for line in ("key-code: magic ok at 0x24001230",
+                 "last key: code 30, short press, from the panel or mic: unnamed",
+                 "key events since start: 3",
+                 'codes seen: 16 unnamed (PC8, power button candidate), 26 "7" (guess), 30 unnamed'):
+        assert line in p.stdout, (line, p.stdout)
+
+
+def test_key_code_named_long_from_link_none_and_no_magic(rig):
+    elf = keylog_mem(rig, 15 | 2 << 8, 1, 1 << 15)
+    p = rig.run("key-code", elf)
+    assert p.returncode == 0 and 'code 15, long press, from the link: "MODE" (likely)' in p.stdout, p.stdout
+    elf = keylog_mem(rig, 0, 0, 0)
+    p = rig.run("key-code", elf)
+    assert p.returncode == 0 and "no key event since start" in p.stdout, p.stdout
+    elf = keylog_mem(rig, 0, 0, 0, magic=0)
+    p = rig.run("key-code", elf)
+    assert p.returncode == 3 and "key-code: no magic" in p.stdout, p.stdout
+
+
+def test_key_code_needs_the_elf_and_its_symbol(rig):
+    assert "key-code needs an ELF file" in rig.run("key-code").stdout
+    elf = diag_rig(rig)
+    p = rig.run("key-code", elf)
+    assert p.returncode != 0 and "no pmr171_keylog symbol" in p.stdout, p.stdout
+    assert len(rig.calls()) == 0 or "mdw" not in str(rig.calls()[1:])
 
 
 def test_diag_counter_down_is_a_restart(rig):
