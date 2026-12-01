@@ -239,7 +239,7 @@ const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8'};
 const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000]};
 const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0};
 const BANDS=[['160m',1840000,1800000,2000000],['80m',3573000,3500000,4000000],['60m',5357000,5330000,5410000],['40m',7074000,7000000,7300000],['30m',10136000,10100000,10150000],['20m',14074000,14000000,14350000],['17m',18100000,18068000,18168000],['15m',21074000,21000000,21450000],['12m',24915000,24890000,24990000],['10m',28074000,28000000,29700000],['6m',50313000,50000000,54000000]];
-const STEPS=[1,10,100,1000,10000,100000],STEPN=['1 Hz','10 Hz','100 Hz','1 kHz','10 kHz','100 kHz'];
+const STEPS=[1,10,100,1000,10000,100000,1000000],STEPN=['1 Hz','10 Hz','100 Hz','1 kHz','10 kHz','100 kHz','1 MHz'];
 const FTD=[[-8,512,'CQ Q1ABC IO91'],[-15,1203,'Q4XYZ Q2DEF R-12'],[3,1820,'CQ DX Q7JKL PM95'],[-21,733,'Q9YOU Q5LMN EM12'],[-11,2240,'Q3PSK Q6GHI -09'],[-3,960,'Q8MNO Q1PQR RR73'],[-18,1515,'CQ Q2STU JN58'],[-6,2610,'Q4VWX Q3YZA 73'],[-24,350,'CQ POTA Q6BCD DM79'],[-12,1388,'Q7EFG Q8HIJ JO22'],[0,2050,'Q5KLM Q2NOP R+02']];
 /* signals: [offset from the band's anchor, width, dBm, sideband?, kind] */
 const SIG=[[-9200,120,-92,0,'cw'],[-4300,2400,-86,1,'ssb'],[12000,2600,-80,1,'ssb'],[18500,2400,-101,1,'ssb']].concat(FTD.map(d=>[d[1],50,-100+d[0]*.8,0,'ft8']));
@@ -338,7 +338,7 @@ function wfShift(df){const px=-df/hzpx()+wfFrac,ip=Math.round(px);wfFrac=px-ip;i
 function strip(segs,right){R(0,0,W,16,C.strip);let x=4;segs.forEach(([s,c])=>{if(!s)return;T(s,x,11,c||C.fg,9);x+=tw(s,9)+7});T(right===undefined?clock():right,316,11,C.dim,9,400,'right')}
 function mainSegs(){return[[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[['AGC-F','AGC-M','AGC-S','AGC off'][POP.RF.r[1].i],C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim],[['','RIT +0.00','XIT +0.00'][S.rit],C.amb],[S.tuner?'ATU':'',C.dim],['PA '+S.pa+' '+POP.PA.r[0].v+' W',C.dim]]}
 function bigFreq(){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,37,C.amb,26,600);T('kHz',8+tw(S.entry+'_',26,600),37,C.dim,10);return}
- const cwb=tw('0',26,600);T(fmtF(rxF()),4,37,C.fg,26,600);R(4+(9-[0,1,2,4,5,6][S.step])*cwb,38,cwb-2,2,C.amb)}
+ const cwb=tw('0',26,600);T(fmtF(rxF()),4,37,C.fg,26,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,38,cwb-2,2,C.amb)}
 function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+40',-33],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,8,400,'center');R(xx,y+9,1,2,C.faint)});
  R(x,y+11,w,6,C.faint);const fv=frac(S.lvl);R(x,y+11,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+11,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,10,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,10);
