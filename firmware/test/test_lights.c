@@ -66,8 +66,40 @@ int main(void)
     CHECK(b && b->line[LIGHTS_BACKLIGHT].port == 'D' && b->line[LIGHTS_BACKLIGHT].pin == 2, "backlight not PD2");
     CHECK(b && b->line[LIGHTS_LED].port == 'B' && b->line[LIGHTS_LED].pin == 9, "LED not PB9");
     CHECK(b && b->line[LIGHTS_FAN].port == 'G' && b->line[LIGHTS_FAN].pin == 12, "fan not PG12");
-    CHECK(b && b->keyled_pin == 14 && b->keyled_exp == LIGHTS_EXP_NONE, "KEY-LED not pin 14 on an unknown expander");
+    CHECK(b && b->keyled_pin == 14 && b->keyled_exp == 1, "KEY-LED not row 1 pin 14");
     CHECK(lights_board(0, 3) == b, "another model not the PMR-171's row");
+
+    /* the key light: KEY-LED on by default, off while the screen sleeps, back at wake */
+    CHECK(LIGHTS_KEYLED_DEFAULT == 1, "KEY-LED not on by default");
+    struct lights_key k;
+    lights_key_init(&k);
+    CHECK(lights_key_step(&k, 1, 0, 0) == 1, "start-up: not lit");
+    lights_key_result(&k, 1, 1, 0);
+    CHECK(lights_key_step(&k, 1, 0, 5) == -1, "lit: written again");
+    CHECK(lights_key_step(&k, 1, 1, 10) == 0, "sleep: not off");
+    lights_key_result(&k, 0, 1, 10);
+    CHECK(lights_key_step(&k, 1, 1, 20) == -1, "asleep: written again");
+    CHECK(lights_key_step(&k, 1, 0, 30) == 1, "wake: not lit");
+    lights_key_result(&k, 1, 1, 30);
+    CHECK(lights_key_step(&k, 0, 0, 40) == 0, "KEY-LED off: still lit");
+    lights_key_result(&k, 0, 1, 40);
+    CHECK(lights_key_step(&k, 0, 0, 50) == -1 && lights_key_step(&k, 0, 1, 60) == -1, "KEY-LED off: written");
+    CHECK(lights_key_step(&k, 0, 0, 70) == -1, "KEY-LED off, wake: lit");
+    lights_key_init(&k);
+    CHECK(lights_key_step(&k, 0, 0, 0) == 0, "start-up, KEY-LED stored off: the table's high level left");
+    /* a failed write waits a second, and gives up after LIGHTS_KEY_TRIES */
+    lights_key_init(&k);
+    uint32_t now = 1000;
+    for (unsigned i = 0; i < LIGHTS_KEY_TRIES; i++) {
+        CHECK(lights_key_step(&k, 1, 0, now) == 1, "try %u not made", i);
+        lights_key_result(&k, 1, 0, now);
+        CHECK(lights_key_step(&k, 1, 0, now + LIGHTS_KEY_RETRY_MS - 1) == -1, "try %u: no wait", i);
+        now += LIGHTS_KEY_RETRY_MS;
+    }
+    CHECK(lights_key_step(&k, 1, 0, now + 5000) == -1, "past the tries: written again");
+    CHECK(lights_key_step(&k, 1, 1, now + 5001) == 0, "a new level after the tries: not tried");
+    lights_key_result(&k, 0, 1, now + 5001);
+    CHECK(lights_key_step(&k, 1, 0, now + 5002) == 1, "wake after a give-up: not tried");
 
     printf("lights: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

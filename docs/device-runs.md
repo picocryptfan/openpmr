@@ -291775,3 +291775,15 @@ From `docs/reports/expander-rx.md`. Image F: `build/flash/rx-23726726-me684ac0.e
 3. The owner tunes 3.7 MHz LSB, 7.1 LSB, 14.074 USB and 28.5 USB, and says at each whether signals are louder than on image E. At each, `diag` with image F's ELF: its last two lines are our expander outputs (`expanders:`) and the band path's counts (`band path:` calls, failed variant reads, last apply, last frequency).
 4. Image F stays on for the owner's use. When they want the stock: `restore-all --write && verify-app && verify-store`.
 
+
+## Plan: the key light (key-light)
+
+From `docs/reports/key-light.md`. No step writes flash or the EEPROM; step 1 is optional and runs the stock.
+
+1. Optional, read-only, the stock on the radio: SET › KEY-LED ON, then an `expanders` read; KEY-LED OFF, then an `expanders` read. The owner says each time whether the keys are lit. Row 1 bit 14 should follow KEY-LED. Then LED_BRIGHTNESS at its brightest and its dimmest: the owner says what dims (the keys, a separate LED, nothing seen).
+2. After the next image with `key-light` is flashed: the keys are lit from start-up with no menu change. If they are dark, check SET › KEY-LED (a unit that saved the old default holds OFF): turn it ON once.
+3. Screen sleep: AUTO-SLEEP at 10 s, wait for the screen to blank: the keys go dark with it; a key press wakes both.
+4. KEY-LED OFF: the keys go dark within a moment and stay dark through a sleep and wake; ON lights them again.
+5. LED_BRIGHTNESS 0 to 5: the owner says what dims. Expected: not the keys (they are on or off only); if the keys do dim, PB9 is in the key light's path and the report's Next applies.
+
+What the answers mean: keys follow KEY-LED and sleep: done. Keys dark with row 1 bit 14 high: bit 14 is not the key light; recheck the trace. Keys dim with LED_BRIGHTNESS: the brightness belongs to the keys through PB9, and the menu text should say so.

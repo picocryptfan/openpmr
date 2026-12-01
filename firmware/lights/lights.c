@@ -59,13 +59,48 @@ uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, i
     return fan_auto ? lights_fan_level(temp_c) : LIGHTS_FAN_FULL;
 }
 
+void lights_key_init(struct lights_key *k)
+{
+    k->level = LIGHTS_KEY_UNKNOWN;
+    k->want = LIGHTS_KEY_UNKNOWN;
+    k->fails = 0;
+    k->fail_ms = 0;
+}
+
+int lights_key_step(struct lights_key *k, uint8_t key_led, int blanked, uint32_t now_ms)
+{
+    const uint8_t want = (key_led != 0 && !blanked) ? 1u : 0u;
+    if (want != k->want) {           /* a new level: its own tries, no wait */
+        k->want = want;
+        k->fails = 0;
+    }
+    if (k->level == want || k->fails >= LIGHTS_KEY_TRIES)
+        return -1;
+    if (k->fails > 0 && now_ms - k->fail_ms < LIGHTS_KEY_RETRY_MS)
+        return -1;
+    return want;
+}
+
+void lights_key_result(struct lights_key *k, int level, int ok, uint32_t now_ms)
+{
+    if (ok) {
+        k->level = (uint8_t)level;
+        k->fails = 0;
+    } else {
+        k->level = LIGHTS_KEY_UNKNOWN;
+        if (k->fails < LIGHTS_KEY_TRIES)
+            k->fails++;
+        k->fail_ms = now_ms;
+    }
+}
+
 /* TBR-119 and Q900 rows are not known yet: they go before the PMR-171's, which
- * takes every model and variant for now.  KEY-LED is expander pin 14; which
- * expander is not traced (docs/reports/settings-trace.md), so none. */
+ * takes every model and variant for now.  KEY-LED is expander row 1 (7-bit 0x25)
+ * pin 14: the stock's 0x0806ccf8 writes it through object 1 (docs/reports/key-light.md). */
 static const struct lights_board boards[] = {
     { LIGHTS_ANY, LIGHTS_ANY,
       { [LIGHTS_BACKLIGHT] = { 'D', 2 }, [LIGHTS_LED] = { 'B', 9 }, [LIGHTS_FAN] = { 'G', 12 } },
-      LIGHTS_EXP_NONE, 14 },
+      1, 14 },
 };
 
 const struct lights_board *lights_board(uint8_t model, uint8_t variant)
