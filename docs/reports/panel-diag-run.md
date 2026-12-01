@@ -39,6 +39,6 @@ The boot test lit the panel after the stock and stayed black after our image, wi
 - These lines need tracing before any TX image is flashed. Every image flashed so far was receive-only.
 
 ## Next
-1. Image D (`730adde` with fork `1b4f5f5b`: the fix plus the diag log and the 18 s re-start), flashed with the owner's OK. The UI on screen from start-up means fixed; the boot text at 18 s shows the re-start path works too.
+1. Image D, `build/flash/rx-1b4f5f5b-m730adde-diag.elf` (`730adde` with fork `1b4f5f5b`: the fix plus the diag log and the 18 s re-start), flashed with the owner's OK. The UI on screen from start-up means fixed; the boot text at 18 s shows the re-start path works too.
 2. If D lights: merge (main: runner, docs, the fix; fork: `b9bfe69c` only), and drop the re-start from the next image.
 3. Trace the receive levels of the TX-side lines above.
