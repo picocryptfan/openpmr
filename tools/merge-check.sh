@@ -1,7 +1,13 @@
 #!/bin/bash
 # Checks on the first-boot merge result; summary only.
-# Start it as: setsid -w nohup tools/merge-check.sh > build/merge-check.txt 2>&1 & echo $!  then wait on that pid (tail --pid).
+# Start it as: setsid -w nohup tools/merge-check.sh >/dev/null 2>&1 & echo $!  then wait on that pid (tail --pid).
+# It writes build/merge-check.txt itself, and a second run while one is going stops at once.
 cd ~/Work/pmr171-open-source
+mkdir -p build
+exec 9>build/merge-check.lock
+flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
+exec >build/merge-check.txt 2>&1
+echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50) fork $(git -C uhsdr rev-parse --short HEAD)"
 for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
   out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
 done
@@ -18,4 +24,4 @@ timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc
 timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"
 echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
 echo "uhsdr dirty after: $(git -C uhsdr status --short | wc -l)"
-echo DONE
+echo "DONE $(date -u +%H:%MZ)"
