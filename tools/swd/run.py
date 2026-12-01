@@ -997,7 +997,8 @@ def problems_line(lines, ctx, since=None, since_name=""):
     out = "problems: " + ("; ".join(t for _, t in now.values()) if now else "none")
     if since is not None:
         ch = ["%s %s" % (k, "rose %d -> %d" % (since[k], v) if k in since else "new")
-              for k, (v, _) in now.items() if k not in since or v > since[k]]
+              for k, (v, _) in now.items()
+              if not k.startswith("symbol ") and (k not in since or v > since[k])]   # an ELF's, not a change
         out += " | since %s: %s" % (os.path.basename(since_name), "; ".join(ch) if ch else "nothing new")
     return out
 

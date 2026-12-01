@@ -1992,7 +1992,7 @@ def test_problems_several():
               "panel reset failed writes 2", "store error state 0x05", "Flash_Init failed: 0x0001",
               "store failure: 0x00000203 0x00020000: erase failed"):
         assert t in out, (t, out)
-    assert "none" not in out
+    assert "problems: none" not in out
 
 
 def test_problems_missing_read_and_symbol():
