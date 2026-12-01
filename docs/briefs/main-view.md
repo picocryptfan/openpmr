@@ -8,10 +8,9 @@ Image D put our firmware on the radio's screen for the first time. The owner, 1 
 
 ## Owner's list
 
-The owner, 1 Dec 2026, on image D's screen (UHSDR's layout): "mainly its impossible to navigate". On the mockup (`docs/screen-mockup.html`, published to them): "Its fucking gorgeous". So the mockup is the target. Their notes, written before they saw it:
-- No buttons on the screen: the radio's own keys do the work, and the space goes to the display. None of UHSDR's F1-F5 labels. The mockup's bottom line, which names the keys for the screen you're on, is not a button: it shows for 5 s after a key press, with "always" and "off" in SET (the default follows the owner's answer, asked 1 Dec; if none, 5 s).
+The owner, 1 Dec 2026, on image D's screen (UHSDR's layout): "mainly its impossible to navigate". On the mockup (`docs/screen-mockup.html`, published to them): "Its fucking gorgeous". The mockup is the target, as it is. Their other notes were about UHSDR's old layout, not the mockup ("I was referring to the old ui. Not the one you perpose"):
+- No buttons on the screen: none of UHSDR's F1-F5 labels. The mockup's bottom key line stays as the mockup has it (5 s after a key press, "always on" in SET).
 - The TCXO "SENSOR!" box goes: the PMR-171 has no sensor UHSDR knows.
-- Close to the stock's UI, with our improvements: keep the stock's keys and long presses as the mockup does, and every item the stock's main screen shows (`docs/stock-firmware.md` § 1, Main screen) has a place.
 - The keys lit automatically: not this job (`key-light`).
 
 ## Read only
