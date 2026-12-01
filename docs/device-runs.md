@@ -285,3 +285,10 @@ Image: the coordinator builds it from the merge of `rx-waterfall` (both reposito
 2. The owner watches the waterfall at each speed of the Spectrum panel's Waterfall speed (until that row is bound, at UHSDR's default, speed 10) and says how it scrolls: one thin line at a time or in steps of three rows, and whether it lags the trace.
 3. A steady carrier (a broadcast station) shows as one column or two, not a blurred band three or four wide; noise shows as single specks, not pairs.
 4. Tune by several steps: the lines shift with the tuning and the text and trace stay clean (the pixel writes changed: any stray colour, torn line or garbled row is a finding).
+
+## Plan: the mode each band starts in (rx-band)
+Image: the coordinator builds it from the merge of `rx-band` (both repositories). Receive only; no key-up. Report: `docs/reports/rx-band.md`.
+1. Note the mode shown, then open the band list (BAND) and pick 40 m, 20 m, 2 m and 70 cm in turn; write down the mode shown at each. Expected on a band the store holds nothing for: 40 m LSB, 20 m USB, 2 m FM, 70 cm FM. A store written by an earlier image already holds a mode for every band (UHSDR saves all of them, LSB where none was set), so on this radio a band may come up in that saved LSB: that is the band memory working, not a finding. To see the defaults, run this after a settings reset, or set FM once on 2 m and 70 cm and check it is kept.
+2. On 20 m, change the mode (MODE) to LSB. Band list to 40 m, then back to 20 m: 20 m shows LSB, and 40 m shows the mode it had before.
+3. Type a frequency on another band (145.000 MHz, then 14.074 MHz): each lands in its band's mode as in steps 1 and 2.
+4. Power off and on after step 2: 20 m still comes up in LSB (the band memory is saved with the settings).
