@@ -308,7 +308,8 @@ def check_areas(p, manifest):
 
 # what each main scene changes against "main": these regions must differ, the rest of
 # the listed regions must match
-DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode"}, "strong": set()}
+# "volt" is the VFO line's right: the meter reading (S units by default), the supply on a warning
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode", "volt"}, "strong": set()}
 
 
 def check_differ(shown):
