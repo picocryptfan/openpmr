@@ -239,7 +239,7 @@ const pad=(v,n)=>String(v).padStart(n);
 /* ---- data ---- */
 const MODES=['LSB','USB','CW','AM','FM','RTTY','PSK31','FT8','JS8'];
 const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8',JS8:'js8'};
-const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000]};
+const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000],JS8:[3000]};
 const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0,JS8:0};
 const BANDS=[['160m',1840000,1800000,2000000],['80m',3573000,3500000,4000000],['60m',5357000,5330000,5410000],['40m',7074000,7000000,7300000],['30m',10136000,10100000,10150000],['20m',14074000,14000000,14350000],['17m',18100000,18068000,18168000],['15m',21074000,21000000,21450000],['12m',24915000,24890000,24990000],['10m',28074000,28000000,29700000],['6m',50313000,50000000,54000000]];
 const STEPS=[1,10,100,1000,10000,100000,1000000],STEPN=['1 Hz','10 Hz','100 Hz','1 kHz','10 kHz','100 kHz','1 MHz'];
@@ -552,7 +552,7 @@ const SWK={
  NUM:K('1-4: show a saved sweep',a=>{if(a<1||a>4){note('Slots are 1-4.');return}const i=a-1;if(!S.swr.slots[i]){S.swr.show=-1;note('Slot '+a+' is empty. Hold '+a+' to save this sweep there.')}else{S.swr.show=S.swr.show===i?-1:i;note(S.swr.show<0?'Slot hidden.':'Slot '+a+' in grey, under this sweep.')}},'1-4: save this sweep there',a=>{if(a<1||a>4){note('Slots are 1-4.');return}S.swr.slots[a-1]=Object.assign({},CUR);note('Saved to slot '+a+'.')},'new')
 };
 const APPK={MENU:K(null,null,'back to the apps',back,'stock'),ENC:K(null,null,'back to the apps',back,'new')};
-const KM={main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
+const KM={main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,js8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
 const KN={PWR:'Power',BAND:'BAND',SPLIT:'SPLIT',AF:'AF',RF:'RF',RX:'R/X',MODE:'MODE',TUNE:'TUNE',AB:'A/B',BW:'BW',NR:'NR',DSP:'DSP',PA:'PA',DOT:'.',MENU:'MENU',ENC:'Knob press',TURN:'Knob turn',UD:'▲ ▼',LR:'◀ ▶',NUM:'0-9'};
 const ORDER=['TURN','ENC','MENU','UD','LR','NUM','MODE','BAND','BW','AB','SPLIT','AF','RF','RX','NR','DSP','PA','TUNE','DOT','PWR'];
 const VT={main:'main',dec:'text',ft8:'FT8',js8:'JS8'};
@@ -592,7 +592,7 @@ function table(){let rows,ttl='What the keys do here';
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
 const VN={main:'Main',dec:'Text',ft8:'FT8',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
 function crumb(){if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
- if(!['main','dec','ft8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
+ if(!['main','dec','ft8','js8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
  if(S.popup)p.push(POP[S.popup.id].t+(POP[S.popup.id].list?' list':' panel'));if(S.entry!==null)p.push('typing a frequency');if(S.send)p.push('send line');return p.join(' › ')}
 function ui(){render();const c=crumb();$('crumb').textContent='Where you are: '+c;cv.setAttribute('aria-label',"The radio's screen: "+c);table();
  document.querySelectorAll('.views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===S.view)))}
@@ -632,6 +632,7 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
  else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
+ else if(v==='js8'){if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note('JS8 screen: the home screen for JS8. Receive only.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
  else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});
