@@ -166,6 +166,13 @@ static void test_step_bar_sleep(void)
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
     CHECK(uk_steps[s.step] == 1000 && uk_step_index(10000) == 4 && uk_step_index(500) == -1);
+    CHECK(UK_STEPS == 7 && uk_steps[6] == 1000000 && uk_step_index(1000000) == 6);
+    uk_state_t m;
+    uk_init(&m, 100000, 2000000000u);
+    for (unsigned i = 0; i < 3; i++) uk_press(&m, UK_ENC, 0, 0);
+    CHECK(uk_steps[m.step] == 1000000);                 /* 1 kHz, 10 kHz, 100 kHz, 1 MHz */
+    uk_press(&m, UK_ENC, 0, 0);
+    CHECK(uk_steps[m.step] == 1);                       /* then round to 1 Hz */
     for (unsigned i = 0; i < UK_STEPS; i++) uk_press(&s, UK_ENC, 0, 0);
     CHECK(uk_steps[s.step] == 1000);
     uk_out_t o = uk_press(&s, UK_ENC, 0, 0);

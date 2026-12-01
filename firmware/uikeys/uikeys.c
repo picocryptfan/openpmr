@@ -88,7 +88,7 @@ unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max)
     return n;
 }
 
-const uint32_t uk_steps[UK_STEPS] = {1, 10, 100, 1000, 10000, 100000};
+const uint32_t uk_steps[UK_STEPS] = {1, 10, 100, 1000, 10000, 100000, 1000000};
 
 int uk_step_index(uint32_t hz)
 {

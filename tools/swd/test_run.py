@@ -1683,6 +1683,19 @@ def test_diag_decodes_two_reads(rig):
 KEYLOG = 0x24001230
 
 
+def test_diag_decodes_rx_settings(rig):
+    elf = diag_rig(rig, "2400219c 00000048 B pmr171_diag")
+    diag_mem(rig)
+    rig.mem["words"].update({"0x%08x" % (DIAG + 64): 0x00020901, "0x%08x" % (DIAG + 68): 0xFF02012C})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    rd = "mdw 0x2400219c 18"
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    for line in ("rx settings 0x00020901: mode LSB, DSP active 0x09 (NR 1, NB 1), AGC slow, NB setting 0",
+                 "rx store 0xff02012c: filter 300 Hz, store flash, no record of ours: every setting at its default"):
+        assert line in p.stdout, (line, p.stdout)
+
+
 def keylog_mem(rig, last, count, seen, magic=0x4B455953):
     elf = diag_rig(rig, "24001230 00000010 D pmr171_keylog")
     rig.mem["words"].update({"0x%08x" % (KEYLOG + 4 * i): v

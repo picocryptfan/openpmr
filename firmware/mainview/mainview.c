@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "mainview.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -167,4 +168,17 @@ unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad,
         if (i == n) return gap;
     }
     return 0;
+}
+
+const char *mv_fmt_step(uint32_t hz, char *out)
+{
+    if (hz >= 1000000u && hz % 1000000u == 0) snprintf(out, 16, "%lu MHz", (unsigned long)(hz / 1000000u));
+    else if (hz >= 1000u && hz % 1000u == 0) snprintf(out, 16, "%lu kHz", (unsigned long)(hz / 1000u));
+    else snprintf(out, 16, "%lu Hz", (unsigned long)hz);
+    return out;
+}
+
+int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused)
+{
+    return store_ok && read_status == 0 && n != 0 && n <= first_unused;
 }
