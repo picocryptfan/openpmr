@@ -255,6 +255,11 @@ After the next flash of an image with fork 3856ec60 or later, no TX.
 2. The owner listens on 40 m LSB (7.074 MHz) and 20 m USB (14.074 MHz): the strip shows a 3.2k filter, no NR or NB, and the audio is clear, not muffled.
 3. The owner presses the knob until the step reads `STEP 1 MHz`, with the underline under the MHz digit; one knob turn moves 1 MHz; the next press goes back to 1 Hz.
 
+With fork a8db2d93 or later (rx-spectrum), the owner looks at the main screen:
+4. The top quarter holds the strip, the big frequency, the meter and the VFO line; the spectrum fills the next third (rows 60-119), the waterfall the rest down to the screen's last row, with no unused rows at the bottom.
+5. No light blue box in the spectrum. The key line shows over the waterfall's bottom rows; when it goes, the waterfall fills those rows on its next line.
+6. Tune by several 1 kHz steps: the waterfall's lines shift with no black strip at the side; the uncovered side shows the line's own noise colour. Change the step and open and close the band list: note any amber block after the VFO B frequency or near STEP and the meter (rx-spectrum could not reproduce them in panelsim).
+
 ## Plan: the quick panels and UHSDR's menu (ui-panels)
 Image: the coordinator builds it from the merge of `ui-panels` (both repositories). Receive only; no key-up.
 1. AF short: the Audio panel opens at Volume. Turn the knob: the volume changes and you hear it; the frequency does not move. ▲ ▼ move the row; ◀ ▶ change Treble and Bass and you hear them. AF short closes it; reopen, MENU closes it; reopen, MODE closes it and changes the mode.
