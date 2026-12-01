@@ -247,3 +247,10 @@ On the next image (with fork `rx-fix`), one `diag` row per step, each with its o
 5. 145 MHz FM (`--label rx-145`).
 
 Each record should show `band path variant: row 0 read, A 2, model setting 0xff, model used 6` (or the setting the owner saved), `last apply 0 (OK)` at that frequency, and rows 3, 4 and 7 off their start-up values (0x0c00, 0x1080, 0x0803). Silence with all three in place points at the next suspects in `docs/reports/rx-fix.md`.
+
+## Plan: settings at the first start and the 1 MHz step (rx-sound)
+
+After the next flash of an image with fork 3856ec60 or later, no TX.
+1. At the first start, before any key: `tools/swd/run.py diag <elf>`. Expect `rx store ... store flash, no record of ours: every setting at its default` after a stock restore (`our record: settings loaded` on later starts), and `rx settings ...: mode LSB, DSP active 0x00 (NR 0, NB 0), AGC slow`. A store of `error, no store` means the flash store failed to format: report it.
+2. The owner listens on 40 m LSB (7.074 MHz) and 20 m USB (14.074 MHz): the strip shows a 3.2k filter, no NR or NB, and the audio is clear, not muffled.
+3. The owner presses the knob until the step reads `STEP 1 MHz`, with the underline under the MHz digit; one knob turn moves 1 MHz; the next press goes back to 1 Hz.
