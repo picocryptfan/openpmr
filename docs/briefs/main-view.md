@@ -8,17 +8,22 @@ Image D put our firmware on the radio's screen for the first time. The owner, 1 
 
 ## Owner's list
 
-(none yet)
+The owner, 1 Dec 2026, on image D's screen (UHSDR's layout): "mainly its impossible to navigate". On the mockup (`docs/screen-mockup.html`, published to them): "Its fucking gorgeous". So the mockup is the target. Their notes, written before they saw it:
+- No buttons on the screen: the radio's own keys do the work, and the space goes to the display. None of UHSDR's F1-F5 labels. The mockup's bottom line, which names the keys for the screen you're on, is not a button: it shows for 5 s after a key press, with "always" and "off" in SET (the default follows the owner's answer, asked 1 Dec; if none, 5 s).
+- The TCXO "SENSOR!" box goes: the PMR-171 has no sensor UHSDR knows.
+- Close to the stock's UI, with our improvements: keep the stock's keys and long presses as the mockup does, and every item the stock's main screen shows (`docs/stock-firmware.md` § 1, Main screen) has a place.
+- The keys lit automatically: not this job (`key-light`).
 
 ## Read only
 
+- `docs/screen-mockup.html`: its canvas is the panel's 320x240 at 3x, so its script gives positions, sizes and colours in panel pixels (`strip`, `bigFreq`, `sMeter`, `vfoLine`, `drawSpec`, `drawWf`, `drawBar`, the colour object `C`). Where it and screen-plan differ, the mockup wins. Fonts: the nearest UHSDR has.
 - `docs/screen-plan.md`: Common frame, 1. Main, What UHSDR's layout code gives, What panelsim renders.
 - `docs/reports/panel-ui.md`, `docs/reports/main-screen.md`, `docs/reports/keys.md` (Stock facts, Defaults chosen), `tools/panelsim/README.md`.
 - In the fork (`uhsdr/mchf-eclipse/`), by function: `drivers/ui/lcd/ui_lcd_layouts.c` (the 320x240 layout), `drivers/ui/ui_driver.c` (where the main screen draws), `drivers/ui/ui_spectrum.c` (the spectrum and waterfall areas), UHSDR's start-up screen and its warnings (search `Boot Delay`).
 
 ## What to do
 
-1. **Main view:** screen-plan view 1 and the common frame on UHSDR's LCD layer: the status strip, the main frequency and S-meter, VFO B or split with the step and the meter in numbers, a 60 px spectrum with the passband marked, a 116 px waterfall, the key labels. Positions in a layout table of ours keyed by the model id and board variant (as the receive filters are), so the TBR-119 and Q900 can differ later. UHSDR's drawing code is reused; what moves is where things go and what's left off.
+1. **Main view:** the mockup's main screen (screen-plan view 1 and the common frame) on UHSDR's LCD layer: the status strip, the main frequency and S-meter, VFO B or split with the step and the meter in numbers, a 60 px spectrum with the passband marked, a 116 px waterfall, the key labels. Positions in a layout table of ours keyed by the model id and board variant (as the receive filters are), so the TBR-119 and Q900 can differ later. UHSDR's drawing code is reused; what moves is where things go and what's left off.
 2. **Pictures:** panelsim scenes of the main view in USB, LSB and FM, one with a strong signal on the spectrum, and one with split on. PNGs in `build/panelsim/` (gitignored); list their paths in the report.
 3. **Start-up screen:** our name and version in place of the OVI40's. The PMR-171's expected conditions (no EEPROM, PA bias 0 in the receive-only image) shown as one quiet line or not at all, with no boot delay for them; anything unexpected still shown and still delays. A panelsim scene of it.
 4. **Report** `docs/reports/main-view.md`, at most 40 lines: each item with commits and tests, what screen-plan asked for that isn't done and why, the picture paths, Next (the other views in screen-plan order).
