@@ -247,3 +247,13 @@ On the next image (with fork `rx-fix`), one `diag` row per step, each with its o
 5. 145 MHz FM (`--label rx-145`).
 
 Each record should show `band path variant: row 0 read, A 2, model setting 0xff, model used 6` (or the setting the owner saved), `last apply 0 (OK)` at that frequency, and rows 3, 4 and 7 off their start-up values (0x0c00, 0x1080, 0x0803). Silence with all three in place points at the next suspects in `docs/reports/rx-fix.md`.
+
+## Plan: the quick panels and UHSDR's menu (ui-panels)
+Image: the coordinator builds it from the merge of `ui-panels` (both repositories). Receive only; no key-up.
+1. AF short: the Audio panel opens at Volume. Turn the knob: the volume changes and you hear it; the frequency does not move. ▲ ▼ move the row; ◀ ▶ change Treble and Bass and you hear them. AF short closes it; reopen, MENU closes it; reopen, MODE closes it and changes the mode.
+2. RF short: RF gain, AGC (I-V, OFF), IF gain, Squelch (in FM), A/B each change and act. RF held: USB audio, every row marked ` *`.
+3. BW held: the Spectrum panel, every row marked ` *`. DSP short: NR strength and NB threshold act with NR and NB on.
+4. PA short: Power, Range, Drive are marked; Range L stops Power at 5 W. Nothing transmits.
+5. BAND held: CW keyer speed, keyer and pitch (in CW, the sidetone pitch moves). SPLIT held: CTCSS; R/X held: Repeater offset; both marked.
+6. Each change: no flash, only the changed rows redraw.
+7. MENU held: UHSDR's menu. The knob and ▲ ▼ move between rows; ◀ ▶ change a value and open or close a group; the knob press opens a group; the knob held closes the menu and the main screen returns.
