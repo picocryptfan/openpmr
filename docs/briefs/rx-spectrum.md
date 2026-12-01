@@ -15,7 +15,7 @@ Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard
 1. **Layout and spectrum** (`rx-sound` item 3): top rows 0-59, the spectrum rows 60-119, the waterfall rows 120-239 with the key line over its last 12 rows while shown; the frequency's baseline at 41, the meter at y 22, the VFO line's baseline at 56 (the mockup at b847bb2). The spectrum as `drawSpec`. Where `ui-panels` already drew the TX triangle or the background, keep its work.
 2. **The photo's faults** (`rx-sound` item 4), each found in a panelsim scene first.
 3. **Mode by band** (`rx-sound` item 5).
-4. **The waterfall's resolution and scrolling** (`rx-sound` item 5a): the measurements first, then the cheap fixes; what isn't cheap goes in Next with its cost.
+4. **The waterfall's resolution and scrolling** (`rx-sound` item 5a): the measurements first, then the cheap fixes; what isn't cheap goes in Next with its cost. Then bind the Spectrum panel (BW held): `ui-panels` left its rows stored only and marked ` *` (`docs/reports/ui-panels.md`); each row drives the setting it names, and loses its mark.
 5. **Plan**: add to `rx-sound`'s plan in `docs/device-runs.md` what the owner looks at for items 1 to 4.
 6. **Report** `docs/reports/rx-spectrum.md`, at most 40 lines: each item with its commits and tests, the pictures, the measurements, the warnings, Next.
 

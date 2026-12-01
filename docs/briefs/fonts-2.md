@@ -1,6 +1,6 @@
 # fonts-2: every text size up 1-2 px, and the rest of the screen in the new font
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 50, hard (room for the checks run): about 6 for reading, 30 for the tables, the drawing and pictures, 6 for the checks, the last 8 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 15:08 UTC by the coordinator. Building lane, both repositories. Worktrees and base commits in the start message: `master` and fork `pmr171` with `rx-sound` and `ui-panels` merged.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard (room for the checks run): about 6 for reading, 30 for the tables, the drawing and pictures, 6 for the checks, the last 8 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 15:08 UTC by the coordinator. Building lane, both repositories. Worktrees and base commits in the start message: `master` and fork `pmr171` with `rx-sound` and `ui-panels` merged.
 
 ## Why
 
@@ -14,8 +14,9 @@ The owner, 1 Dec 2026 15:05 UTC: "Finally cab you increase all the font sizes 1-
 
 1. **Sizes:** each text size up by 1 or 2 px (2 for the small ones, 9 px and under; 1 for the larger; the big frequency by 2), in the mockup's `T(` calls and in our tables alike, so the mockup stays the reference. Regenerate the tables with `tools/fonts/`, still under 64 KB. The top area stays rows 0-59, a quarter of the screen (the owner, 1 Dec 2026), with the spectrum and waterfall below it as `rx-sound` left them; the bigger sizes fit inside it. Move what no longer fits: the strip, the VFO line, the key line, the panels' rows and the band list, each kept inside 320 x 240 with nothing clipped or overlapping; list each move in the report.
 2. **The rest in the new font:** the big frequency (26 px plus 2) with its step underline, the typed frequency, the VFO line and the spectrum labels, as the fonts report's Next says (a hook in `ui_driver.c`'s frequency display and in `draw_entry`), drawn over in place with no clear first.
-3. **Pictures:** each main scene and each panel, the mockup's (with the new sizes) and ours side by side with `tools/panelsim/compare.py`, every difference listed.
-4. **Report** `docs/reports/fonts-2.md`, at most 30 lines: each item with its commits and tests, the sizes before and after, the table bytes, the pictures, the warnings, Next.
+3. **What `ui-panels` left** (`docs/briefs/ui-panels.md` items 2 and 3, `docs/reports/ui-panels.md`): the red TX triangle and the background as the mockup's `C`; the panelsim scene that opens the band list, moves a row, types a frequency and opens AF and changes it, counting fills over 500 px per change (none expected after the first draw).
+4. **Pictures:** each main scene and each panel, the mockup's (with the new sizes) and ours side by side with `tools/panelsim/compare.py`, every difference listed.
+5. **Report** `docs/reports/fonts-2.md`, at most 30 lines: each item with its commits and tests, the sizes before and after, the table bytes, the pictures, the warnings, Next.
 
 ## Leave alone
 
