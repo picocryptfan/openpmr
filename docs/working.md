@@ -12,12 +12,12 @@ Both are private on GitHub (the user, 27 Nov 2026: "create the git repos. but pr
 
 ## A job's worktrees
 
-Each job gets its own worktree and a branch named after it, and a fork worktree at its `uhsdr/` whenever it builds, even when it doesn't change the fork: `tools/build-uhsdr.sh` builds from the worktree's own `uhsdr/`.
+Each job gets its own worktree and a branch named after it, and a fork worktree at its `uhsdr/` whenever it builds, even when it doesn't change the fork: `tools/build-uhsdr.sh` builds from the worktree's own `uhsdr/`. `tools/wt-new.sh <job> [main base] [fork base]` does all five steps below in one call; use it rather than typing them (1 Dec 2026: three jobs were started without the last two, and one job's checks failed).
 
 - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
 - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
 - In each, `git config user.name trashphyer` and `git config user.email trashphyer@pm.me`.
-- In the main worktree, `git -C ~/Work/pmr171-wt/<job> submodule update --init -q`: the FT8 and JS8 libraries under `firmware/third_party/` are submodules, and the builds and tests need them (30 Nov 2026: a job's build failed without them).
+- `git -C ~/Work/pmr171-wt/<job> -c protocol.file.allow=always submodule update --init -q`: the FT8 and JS8 libraries under `firmware/third_party/` are submodules cloned from this checkout (without the `-c` git refuses the local path), and the builds and tests need them (30 Nov 2026: a job's build failed without them).
 - Copy `build/uhsdr/fw-i40h7.elf` and `fw-i40h7-pmr171.elf` into the worktree's `build/uhsdr/`: the checks compare against them.
 
 Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their branches are merged, never with `git worktree remove` by hand. Run it on both repositories with `STATUS.md` as a keep file, so a job that is running or paused keeps its worktrees even when its fork worktree has no commits yet.
