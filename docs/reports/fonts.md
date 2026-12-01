@@ -11,13 +11,13 @@ Branch `fonts` in both repositories. Base master 12f9835, fork 08f63704; `origin
    compare.py (main eb9ca2f) lists, per scene, the row bands where the mockup and panelsim differ past a tolerance.
 
 ## Pictures
-\`build/panelsim/test.png\` (each size), \`build/panelsim/cmp_main.png\` and the other \`cmp_*.png\` (mockup left, ours right).
+`build/panelsim/test.png` (each size), `build/panelsim/cmp_main.png` and the other `cmp_*.png` (mockup left, ours right).
 
 ## Left
-- Big frequency (26 semibold, tables ready) and the typed frequency: drawn by \`ui_driver.c\` digit by digit and by \`draw_entry\` in \`pmr171_uikeys_glue.c\`, still UHSDR's FONT_BIG.
-- VFO line (10 / 10 semibold): its frequency comes from \`ui_driver.c\`'s secondary display, so the labels stay UHSDR's until both move together.
-- Spectrum labels (8 px): drawn in \`ui_spectrum.c\`.
+- Big frequency (26 semibold, tables ready) and the typed frequency: drawn by `ui_driver.c` digit by digit and by `draw_entry` in `pmr171_uikeys_glue.c`, still UHSDR's FONT_BIG.
+- VFO line (10 / 10 semibold): its frequency comes from `ui_driver.c`'s secondary display, so the labels stay UHSDR's until both move together.
+- Spectrum labels (8 px): drawn in `ui_spectrum.c`.
 - Sizes outside the main view (14, 16, 52) not generated.
 
 ## Next
-Switch the big frequency (a hook in \`ui_driver.c\`'s frequency display calling \`Pmr171Font_Print\` with P171_FONT_26B, step mark drawn after), then the VFO line and spectrum labels.
+Switch the big frequency (a hook in `ui_driver.c`'s frequency display calling `Pmr171Font_Print` with P171_FONT_26B, step mark drawn after), then the VFO line and spectrum labels.
