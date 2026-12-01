@@ -16,7 +16,7 @@ The owner, 1 Dec 2026, on image F: "You can't key frequencies or change the scro
 ## What to do
 
 1. **Panels:** AF, RF, BW (the span panel), DSP first, then PA, CW, CTCSS, USB audio, offset, each drawn as `drawPop` with the `fonts` job's text, on the values `firmware/rxpanel` and UHSDR already hold. The knob and ◀ ▶ change a value, ▲ ▼ pick a row, MENU or the knob press closes, the panel's own key closes, any other key closes it and does its own job. A value change draws over in place, no clear first (`ui-fix` item 2). A value with nothing behind it yet is drawn and marked, not faked. PA's power is stored only: no TX call is reached. Host test: each panel's rows and ranges, and the closing rules.
-2. **The main screen's last differences** (`docs/reports/ui-fix.md` § 3): the centre line colour, the blue box, the red TX triangle and the background, as the mockup's `C` and `drawSpec`.
+2. **The red TX triangle and the background** (`docs/reports/ui-fix.md` § 3), as the mockup's `C` and `drawSpec`; `rx-sound` does the blue box, the centre line and the waterfall in parallel, so leave those.
 3. **Fill count:** a panelsim scene that opens the band list, moves a row, types a frequency and opens AF and changes it, counting the fills over 500 px per change; none expected after the first draw (`docs/reports/ui-fix.md` Next 2).
 4. **Pictures:** each panel done, the mockup's and ours side by side with `tools/panelsim/compare.py`, every difference listed.
 5. **Plan** in `docs/device-runs.md`: the owner opens each panel and changes each value on the radio; the coordinator builds the image from the merge.
