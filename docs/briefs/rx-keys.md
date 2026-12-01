@@ -16,7 +16,9 @@ Image I (fork `d388ab53`) on the radio since 16:25 UTC. The owner, about 16:31 U
 
 ## What to do
 
-1. **The DSP key:** code 2 named "DSP" (likely) in `keys_map.c`, a case in `uk_key_of_code`, a host test that code 2 reaches `UK_DSP` and opens its panel. If the coordinator sends the codes for SPLIT, R/X, A/B, `.` and Power during the job, map those too, the same way; otherwise leave them unknown.
+1. **The DSP key:** code 2 named "DSP" (likely) in `keys_map.c`, a case in `uk_key_of_code`, a host test that code 2 reaches `UK_DSP` and opens its panel. Then the rest, from the owner's taps in order at 16:44-16:46 UTC (`key-code` polled, `~/Work/pmr171-re/swd/runs/20261201T1644*`): SPLIT code 9, R/X code 5, A/B code 12, `.` code 29, each named (likely) and routed to its `UK_` key the same way. A/B has no `UK_` key yet: give it the stock's job from `docs/stock-firmware.md` (search A/B, VFO), or say in Next what's missing.
+   - Power's tap logged no key event: find how the Power key reaches `uikeys` (`UK_PWR`: short the meter, long power-off), if at all, and make its short press reach `UK_PWR` without changing the power-off path's timing; if that path is risky, Next.
+   - Each tap logged a short press, then a long press of the same code about 3 s later. `keys_step` sends one or the other, so either the owner held the key after the tap, or the line reads held again after the release (a stuck or ghosting matrix line). Say which the code allows, add a host test that one tap gives one short and no long, and a `diag` or `key-code` field that settles it on the radio (for example the press's held time).
 2. **Settings kept over a power-off:** find why the store is 0x05 on the radio: which check sets it, and whether it's a fault or a guard doing its job (the serial EEPROM must never be written). Then:
    - If the fix is in the choice of store (the flash store not selected, a detection that fails, a flag), fix it with a host test, so the flash store is used.
    - If the fix needs a new flash write path, or writes to sectors other than those `store-h7` set, don't write it: put the plan in the report for an Opus xhigh review.
