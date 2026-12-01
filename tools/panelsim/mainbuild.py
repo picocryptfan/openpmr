@@ -13,6 +13,8 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim" / "main"
 
 # fork code that runs for real
+FORK_COMMIT = subprocess.run(["git", "-C", str(FORK), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL).stdout.strip()  # as the Makefile's PMR171_FORK_COMMIT
 FORK_SRC = [
     "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c", "drivers/ui/lcd/ui_lcd_hy28.c",
     "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
@@ -39,7 +41,7 @@ OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.
 
 MACH = ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-mthumb"]
 DEFS = ['-D_GNU_SOURCE', '-DTRX_ID="i40h7"', '-DTRX_NAME="OVI40H7"', "-DUI_BRD_OVI40", "-DRF_BRD_MCHF",
-        "-DRF_BRD_OVI40", "-DPMR171_BOARD", "-DUSE_HAL_DRIVER", "-DFDV_ARM_MATH", "-DFREEDV_MODE_EN_DEFAULT=0",
+        "-DRF_BRD_OVI40", "-DPMR171_BOARD", '-DPMR171_FORK_COMMIT="' + FORK_COMMIT + '"', "-DUSE_HAL_DRIVER", "-DFDV_ARM_MATH", "-DFREEDV_MODE_EN_DEFAULT=0",
         "-DFREEDV_MODE_1600_EN=1", "-DCODEC2_MODE_EN_DEFAULT=0", "-DCODEC2_MODE_1300_EN=1",
         "-DFREEDV_MODE_700D_EN=1", "-DCODEC2_MODE_700C_EN=1", "-DARM_MATH_CM7", "-DCORTEX_M7",
         "-DSTM32H743xx", "-D__FPU_PRESENT=1"]

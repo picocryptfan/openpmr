@@ -64,6 +64,7 @@ void HAL_GPIO_Init(GPIO_TypeDef* port, GPIO_InitTypeDef* init) { (void)port; (vo
 
 static FILE* man;
 static const char* stream_path;
+static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
 void HAL_Delay(uint32_t ms)
@@ -210,7 +211,7 @@ int main(int argc, char** argv)
     const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
-    startup_stop = strcmp(scene, "startup") == 0;
+    startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
@@ -238,8 +239,19 @@ int main(int argc, char** argv)
         return 2;
     }
     osc = &osc_dummy;                   /* what Osc_Init picks when no synthesiser answers */
+    if (!strcmp(scene, "startup"))      /* every start-up check passes; startfail keeps the two the host fails */
+    {
+        extern volatile int32_t sim_translate_hz;
+        static union { OscillatorInterface_t o; unsigned char b[sizeof(OscillatorInterface_t)]; } osc_ok;   /* the type is const: filled byte-wise */
+        bool (*present)(void) = sim_true;
+        memcpy(osc_ok.b, &osc_dummy, sizeof osc_ok.b);
+        memcpy(osc_ok.b + __builtin_offsetof(OscillatorInterface_t, isPresent), &present, sizeof present);
+        osc = &osc_ok.o;
+        sim_translate_hz = 6000;
+    }
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
+    if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 
