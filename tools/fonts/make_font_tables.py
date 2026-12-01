@@ -36,7 +36,9 @@ OUT = ROOT / "uhsdr" / "mchf-eclipse" / "drivers" / "pmr171"
 FONTS = [("P171_FONT_10", 10, 400),   # was 8: S-meter scale, spectrum labels
          ("P171_FONT_11", 11, 400),   # was 9 and 10: strip, key line words, VFO line, band list rows
          ("P171_FONT_11B", 11, 600),  # was 9 and 10 semibold: key line keys, VFO line right, band list title and chosen row
-         ("P171_FONT_28B", 28, 600)]  # was 26 semibold: the big frequency and the typed one
+         ("P171_FONT_28B", 28, 600),  # was 26 semibold: the big frequency and the typed one
+         ("P171_FONT_17B", 17, 600),  # the apps grid's tile codes
+         ("P171_FONT_53B", 53, 600, 63)]  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
 EXTRA = "—…›▲▶▼◀"   # the symbols the mockup draws, after ASCII 32-126
 LIMIT = 64 * 1024
 
@@ -96,13 +98,14 @@ def render(face, ch):
     return (left, top, len(rows[0]), len(rows), rows)
 
 
-def build_font(zf, fid, px, wt):
+def build_font(zf, fid, px, wt, last=126):
     face = freetype.Face(__import__("io").BytesIO(zf.read(TTF[wt])))
     face.set_pixel_sizes(0, px)
     adv16 = round(face.get_advance(face.get_char_index(ord("0")), freetype.FT_LOAD_NO_SCALE) * px * 16 / face.units_per_EM)
-    chars = [chr(c) for c in range(32, 127)]
+    chars = [chr(c) for c in range(32, last + 1)]   # '?' (63) at least: the fallback glyph
+    symbols = EXTRA if last == 126 else ""
     glyphs, missing = {}, []
-    for ch in chars + list(EXTRA):
+    for ch in chars + list(symbols):
         g = render(face, ch)
         if g is None:
             missing.append(ch)
@@ -110,7 +113,7 @@ def build_font(zf, fid, px, wt):
             glyphs[ch] = g
     asc = max(g[1] for ch, g in glyphs.items() if g[3])
     desc = max(g[3] - g[1] for ch, g in glyphs.items() if g[3])
-    extra = [ch for ch in EXTRA if ch in glyphs]
+    extra = [ch for ch in symbols if ch in glyphs]
     data, recs = bytearray(), []
     for ch in chars + extra:
         left, top, w, h, rows = glyphs[ch]
@@ -120,7 +123,7 @@ def build_font(zf, fid, px, wt):
         recs.append((left, asc - top if h else 0, w, h, off, ch))
     if len(data) > 0xFFFF:
         sys.exit(f"{fid}: glyph data past 64 KB, the offsets are 16-bit")
-    return dict(id=fid, px=px, wt=wt, adv16=adv16, asc=asc, h=asc + desc, data=data, recs=recs,
+    return dict(id=fid, px=px, wt=wt, count=len(chars), adv16=adv16, asc=asc, h=asc + desc, data=data, recs=recs,
                 extra=extra, missing=missing)
 
 
@@ -158,7 +161,7 @@ def emit(fonts, licence_first):
         c.append("};")
         ex = ", ".join(f"0x{ord(ch):04X}" for ch in f["extra"])
         c.append(f"static const uint16_t {n}_extra[{max(1, len(f['extra']))}] = {{ {ex or '0'} }};")
-        c.append(f"static const p171_font_t {n} = {{ {f['h']}, {f['asc']}, {f['adv16']}, 32, 95, {len(f['extra'])}, "
+        c.append(f"static const p171_font_t {n} = {{ {f['h']}, {f['asc']}, {f['adv16']}, 32, {f['count']}, {len(f['extra'])}, "
                  f"{n}_extra, {n}_glyph, {n}_data }};")
         c.append("")
     c.append("const p171_font_t* const p171_fonts[P171_FONT_COUNT] =\n{")
