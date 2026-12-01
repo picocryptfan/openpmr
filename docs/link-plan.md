@@ -5,10 +5,11 @@ Written 29 Nov 2026 (coverage-design), from [x6200-research](reports/x6200-resea
 ## One open protocol
 - Taken from x6200-research: one open, versioned, framed protocol (roadmap 51) for control, a spectrum push stream (the client sets the rate and the point count) and, where the link has room, audio. The same frames on USB serial (CDC-ACM), Bluetooth SPP and the LAN. The stock CAT stays beside it, for Hamlib, PanCAT and the stock PC software.
 - One change: on the LAN the frames ride inside WebSocket messages, and audio goes the same way, because a page can't open a raw TCP or UDP socket. A plain UDP audio stream is kept only for our native apps, if one needs it.
+- Later, for the internet (roadmap 55): compressed audio (Opus) in our app, or on the radio if its CPU allows (to check), while raw PCM stays on the LAN ([potacat](reports/potacat.md) § 4).
 - Audio by link: USB is the radio's sound card (UAC1), which the page reads as an input device; the LAN carries 48 kHz 16-bit mono at 96 KB/s in the WebSocket; Bluetooth carries no audio (the module's UART runs at 115200), and its spectrum is 512 points at 10 a second or 256 at 25.
 
 ## Where the web app comes from
-1. Served by the radio over the LAN at `http://` and its address: works in every browser, iOS included, with no Web Serial. Plain http, because an https page can't open `ws://` to the radio without Chrome's local network permission, and Firefox and Safari refuse it. Costs the LAN stack and the app's files (budget in [coverage-design](reports/coverage-design.md)).
+1. Served by the radio over the LAN at `http://` and its address: works in every browser, iOS included, with no Web Serial. Plain http, because an https page can't open `ws://` to the radio without Chrome's local network permission, and Firefox and Safari refuse it. Costs the LAN stack and the app's files (budget in [coverage-design](reports/coverage-design.md)). Later: a QR code on the radio's screen holding this address, first only the address, then a pairing token and a certificate pin ([protocol](protocol.md) § 2, item 4; [potacat](reports/potacat.md) § 4).
 2. A cached offline web app, installed after one visit to an https site of ours: then works offline over Web Serial. Needs a public site, so the owner's word (`LAUNCH.md`).
 3. The radio as a USB drive holding the app: adds mass storage to the USB composite device beside serial and audio, and works only if Web Serial runs on `file://` (the test below).
 4. The app's file kept on the laptop and opened from disk: the same `file://` test.
