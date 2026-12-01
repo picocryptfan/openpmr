@@ -27,6 +27,23 @@ typedef struct { uint32_t TypeErase, Banks, Sector, NbSectors, VoltageRange; } F
 #define FLASH_CCR_CLR_SNECCERR      0x02000000u
 #define FLASH_CCR_CLR_DBECCERR      0x04000000u
 #define FLASH_CR_LOCK               0x00000001u
+/* the rest of SR2 (RM0433 FLASH_SR2), the clear bits again at the same places */
+#define FLASH_SR_BSY                0x00000001u
+#define FLASH_SR_WBNE               0x00000002u
+#define FLASH_SR_QW                 0x00000004u
+#define FLASH_SR_WRPERR             0x00020000u
+#define FLASH_SR_PGSERR             0x00040000u
+#define FLASH_SR_STRBERR            0x00080000u
+#define FLASH_SR_INCERR             0x00200000u
+#define FLASH_SR_OPERR              0x00400000u
+#define FLASH_SR_RDPERR             0x00800000u
+#define FLASH_SR_RDSERR             0x01000000u
+#define FLASH_SR_CRCRDERR           0x10000000u
+#define HAL_FLASH_ERROR_PGS_BANK2   0x00002000u
+typedef struct { uint32_t ErrorCode; } FLASH_ProcessTypeDef;
+/* each read of SR2 by the store's wait: time passes, a running erase or program ends */
+uint32_t stub_sr2_read(void);
+#define PMR171_FLASH_SR2() stub_sr2_read()
 typedef struct { volatile uint32_t OPTCR, SR2, CCR2, CR1, CR2; } stub_flash_regs_t;
 extern stub_flash_regs_t stub_flash_regs;
 #define FLASH (&stub_flash_regs)

@@ -94,18 +94,64 @@ static long budget = -1;                       /* flash operations left before t
 static int torn;                               /* the cut lands in the middle of that operation */
 static jmp_buf cut;
 
-/* the locks, modelled only in case_one_bank_unlocked: HAL 1.2.0's HAL_FLASH_Unlock unlocks
- * only when both banks are locked; a locked bank 2 erases and programs nothing */
-static int locks;
+/* HAL 1.2.0's wait needed BSY, QW and WBNE all set, so its erase and program returned with
+ * the flash still at work: here each is left running (QW set) and ends only when the store
+ * polls SR2, or at the next HAL call or the lock; a read before then sees the flash as it
+ * was. A HAL call while one runs is refused with PGSERR (a guess at what the H7 does). */
+FLASH_ProcessTypeDef pFlash;
+static int run_kind;                           /* 0 idle, 1 program, 2 erase */
+static uint8_t* run_dst;
+static uint8_t run_buf[32];
+static uint32_t run_sector, run_err;           /* run_err: SR2 error bits when it ends */
+static void run_end(void)
+{
+    if (run_kind == 1) memcpy(run_dst, run_buf, sizeof run_buf);
+    if (run_kind == 2) memset(run_dst, 0xFF, 0x20000u);
+    if (run_kind) stub_flash_regs.SR2 = (stub_flash_regs.SR2 & ~(FLASH_SR_QW | FLASH_SR_BSY)) | run_err;
+    run_kind = 0;
+    run_err = 0;
+    (void)run_sector;
+}
+uint32_t stub_sr2_read(void)
+{
+    uint32_t v = stub_flash_regs.SR2;
+    run_end();
+    return v;
+}
+static void run_start(int kind, uint8_t* dst, const uint8_t* src)
+{
+    run_kind = kind;
+    run_dst = dst;
+    if (src) memcpy(run_buf, src, sizeof run_buf);
+    stub_flash_regs.SR2 |= FLASH_SR_QW | FLASH_SR_BSY;
+}
+static bool run_busy(void)
+{
+    if (!run_kind) return false;
+    run_end();
+    pFlash.ErrorCode = HAL_FLASH_ERROR_PGS_BANK2;
+    return true;
+}
+
+/* the locks, each bank's own: HAL 1.2.0's HAL_FLASH_Unlock unlocks only when both banks are
+ * locked, HAL_FLASH_Lock locks both. A locked bank 2 erases nothing and the HAL says OK; a
+ * program there writes nothing and raises PGSERR, which the HAL's wait doesn't see in time. */
+static int unlock_fails;
 HAL_StatusTypeDef HAL_FLASH_Unlock(void)
 {
     if (!(stub_flash_regs.CR1 & FLASH_CR_LOCK) || !(stub_flash_regs.CR2 & FLASH_CR_LOCK)) return HAL_ERROR;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = 0;
     return HAL_OK;
 }
-HAL_StatusTypeDef HAL_FLASH_Lock(void) { stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK; return HAL_OK; }
-HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void) { stub_flash_regs.CR2 = 0; return HAL_OK; }
-static bool bank2_locked(void) { return locks && (stub_flash_regs.CR2 & FLASH_CR_LOCK); }
+HAL_StatusTypeDef HAL_FLASH_Lock(void) { run_end(); stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK; return HAL_OK; }
+HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void)
+{
+    if (unlock_fails) return HAL_ERROR;
+    stub_flash_regs.CR2 = 0;
+    return HAL_OK;
+}
+static bool bank2_locked(void) { return stub_flash_regs.CR2 & FLASH_CR_LOCK; }
+static long program_err_at = -1;               /* that program ends with OPERR */
 
 static bool power_goes(void)
 {
@@ -118,7 +164,8 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 {
     uint32_t sector = (e->Banks == FLASH_BANK_2 ? 8u : 0u) + e->Sector;
     *sectorError = 0;
-    if (bank2_locked()) return HAL_ERROR;
+    if (run_busy()) return HAL_ERROR;
+    if (bank2_locked()) return HAL_OK;
     if (e->TypeErase != FLASH_TYPEERASE_SECTORS || e->NbSectors != 1 || sector < 10 || sector > 13)
     {
         refused++;
@@ -132,14 +179,20 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
         longjmp(cut, 1);
     }
     erases[sector]++;
-    memset(s, 0xFF, SECT);
+    run_start(2, s, NULL);
+    run_sector = sector;
     memset(programmed + (sector - 10) * (SECT / FW), 0, SECT / FW);
     return HAL_OK;
 }
 
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
 {
-    if (bank2_locked()) return HAL_ERROR;
+    if (run_busy()) return HAL_ERROR;
+    if (bank2_locked())
+    {
+        stub_flash_regs.SR2 |= FLASH_SR_PGSERR;
+        return HAL_OK;
+    }
     if (type != FLASH_TYPEPROGRAM_FLASHWORD || addr % FW != 0 || addr < WIN_BASE
         || addr - WIN_BASE > WIN_SIZE - FW || programmed[(addr - WIN_BASE) / FW])
     {
@@ -153,8 +206,8 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
         if (torn) { memcpy(d, src, FW / 2); programmed[(addr - WIN_BASE) / FW] = 1; }
         longjmp(cut, 1);
     }
-    programs++;
-    memcpy(d, src, FW);
+    if (programs++ == program_err_at) run_err = FLASH_SR_OPERR;
+    run_start(1, d, src);
     programmed[(addr - WIN_BASE) / FW] = 1;
     return HAL_OK;
 }
@@ -444,7 +497,6 @@ static void old_slot(uint32_t slot, uint16_t id, uint16_t v)
  * store still formats, saves, and keeps a setting over the next boot */
 static void case_one_bank_unlocked(void)
 {
-    locks = 1;
     memset(flash, 0xFF, WIN_SIZE);
     stub_flash_regs.CR1 = 0;
     stub_flash_regs.CR2 = FLASH_CR_LOCK;
@@ -501,9 +553,68 @@ static void case_full_transfer(void)
     read_all();
     CHECK(refused == 0);
 }
+static long erases_all(void) { return erases[10] + erases[11] + erases[12] + erases[13]; }
+
+/* this unit's start (1 Dec 2026): both banks locked, sectors 10-11 blank, the HAL back before
+ * the flash is done. Image J stopped after the receive mark with Flash_Init 1. */
+static void case_unit_start(void)
+{
+    flash_blank();
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(pmr171_store_state[0] == (3u << 16) && pmr171_store_state[2] == 0);
+    CHECK(pmr171_valid_page() == PAGE0 && erases_all() == 0 && programs == 2);
+    CHECK((stub_flash_regs.CR1 & FLASH_CR_LOCK) && (stub_flash_regs.CR2 & FLASH_CR_LOCK));
+    CHECK(Flash_UpdateVariable(7, 0x0055) == HAL_OK && pmr171_store_state[1] == (1u << 16));
+    CHECK(Flash_Init() == HAL_OK);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0055 && erases_all() == 0 && programs == 3);
+}
+
+/* the next boot from what image J left: page 0 only the receive mark, page 1 blank */
+static void case_receive_mark_only(void)
+{
+    flash_blank();
+    memcpy(flash, pmr171_mark_receive, FW);
+    programmed[0] = 1;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() != NO_VALID_PAGE && erases_all() <= 1);
+    const long e = erases_all(), p = programs;
+    CHECK(Flash_Init() == HAL_OK && erases_all() == e && programs == p);   /* no erase every boot */
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(9, 0x0123) == HAL_OK && Flash_Init() == HAL_OK);
+    CHECK(Flash_ReadVariable(9, &v) == 0 && v == 0x0123 && erases_all() == e);
+}
+
+/* bank 2 still locked after the unlock: nothing tried, the step named (store-review 5) */
+static void case_unlock_fails(void)
+{
+    flash_blank();
+    unlock_fails = 1;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() != HAL_OK);
+    CHECK(pmr171_store_state[0] >> 16 == 7u && pmr171_store_state[2] == PMR171_ST_LOCKED);
+    CHECK(Flash_UpdateVariable(7, 1) == NO_VALID_PAGE);
+    CHECK(erases_all() == 0 && programs == 0 && stub_flash_regs.SR2 == 0 && flash[0] == 0xFF);
+}
+
+/* the flash reports an error at the end of the valid mark's program: step, word and SR2 kept */
+static void case_flash_error_kept(void)
+{
+    flash_blank();
+    program_err_at = 1;
+    CHECK(Flash_Init() != HAL_OK);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_PROGRAM | 1u << 8));
+    CHECK(pmr171_store_state[3] == FLASH_SR_OPERR && stub_flash_regs.SR2 == 0);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "bank 1 left unlocked at boot: bank 2 still unlocked", case_one_bank_unlocked },
+    { "this unit's start: both locked, blank, the HAL back early", case_unit_start },
+    { "the next boot: page 0 only the receive mark", case_receive_mark_only },
+    { "bank 2 still locked after the unlock: nothing tried", case_unlock_fails },
+    { "a flash error at the end of a program: step and bits kept", case_flash_error_kept },
     { "unreadable word: page 10's marks at boot", case_unreadable_marks },
     { "unreadable word: the slots' tail at boot", case_unreadable_tail },
     { "first boot on blank sectors", case_blank },

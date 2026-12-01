@@ -755,14 +755,34 @@ def decode_diag(reads, ctx, rec):
         (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)
 
 
-STORE_SYM, STORE_WORDS = "pmr171_store_state", 2   # misc/v_eprom/uhsdr_flash.c (rx-keys)
+STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
+STORE_STEPS = {1: "bank 2 locked", 2: "refused by the guard", 3: "erase failed", 4: "erase still busy",
+               5: "word not blank", 6: "program failed", 7: "program still busy", 8: "read back differs"}
+STORE_SR2 = ((17, "WRPERR"), (18, "PGSERR"), (19, "STRBERR"), (21, "INCERR"), (22, "OPERR"),
+             (23, "RDPERR"), (24, "RDSERR"), (25, "SNECCERR"), (26, "DBECCERR"), (28, "CRCRDERR"))
+STORE_HAL = ("WRP", "PGS", "STRB", "INC", "OPE", "RDP", "RDS", "SNECC", "DBECC")   # bank 2's codes >> 12
+
+
+def store_fail_line(f, e):
+    """Words 2-3: the last failed flash step, where, and bank 2's error bits then."""
+    if f == 0:
+        return "store failure: none since start"
+    step, where = f & 0xFF, f >> 8 & 0x3FFF
+    at = ("sector %d" % where if step in (3, 4) else
+          "flash word %d from sector 10 (0x%08x)" % (where, 0x08140000 + 32 * where) if step >= 5 else
+          "at %d" % where)
+    sr = [n for b, n in STORE_SR2 if e >> b & 1]
+    hal = [n for b, n in enumerate(STORE_HAL) if e >> b & 1]
+    return ("store failure 0x%08x 0x%08x: %s, %s; SR2 %s; HAL code %s"
+            % (f, e, STORE_STEPS.get(step, "step %d" % step), at,
+               " ".join(sr) or "clear", " ".join(hal) or "none"))
 
 
 def store_lines(reads, ctx):
     """The config store's start and its last save, when the image has the symbol."""
     if ctx.get("store") is None:
         return []
-    w = words_at(reads, ctx["store"], STORE_WORDS, 0)
+    w = words_at(reads, ctx["store"], ctx.get("store_n", 2), 0)
     if w is None:
         return ["store state: the read of %s missing" % STORE_SYM]
     i, s, lk = w[0], w[1], w[0] >> 16
@@ -771,7 +791,8 @@ def store_lines(reads, ctx):
     save = "none yet" if s >> 16 == 0 else "ok" if not s & 0xFFFF else "failed, code 0x%04x" % (s & 0xFFFF)
     return ["store state 0x%08x 0x%08x: flash start %s; before the unlock bank 1 %s, bank 2 %s;"
             " bank 2 %s after; last save %s, saves since start %d"
-            % (i, s, init, lock(0), lock(1), lock(2), save, s >> 16)]
+            % (i, s, init, lock(0), lock(1), lock(2), save, s >> 16)] + (
+        [store_fail_line(w[2], w[3])] if len(w) >= 4 else [])
 
 
 def rx_lines(w):
@@ -1090,8 +1111,13 @@ def prepare(args, tmp, dry_run):
             ctx["rfpd_n"] = RFPD_WORDS_OLD                   # an older image's 4 words
             r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS_OLD, need=False)
         ctx["rfpd"] = r
-        ctx["store"] = diag_symbol(args.elf, STORE_SYM, STORE_WORDS, need=False)
-        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], STORE_WORDS))
+        try:
+            ctx["store_n"] = STORE_WORDS
+            ctx["store"] = diag_symbol(args.elf, STORE_SYM, STORE_WORDS, need=False)
+        except Refused:
+            ctx["store_n"] = 2                                  # an image before rx-store
+            ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":

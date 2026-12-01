@@ -1942,3 +1942,16 @@ def test_diag_reads_the_band_path(rig):
                  "1:0x408e 2:0x1840 3:0x0c00 4:0x1080 5:0x4400 6:0x5ab4 7:0x0803",
                  "band path: 5 calls, 1 variant reads failed, last apply -1 (none yet) at 7100000 Hz"):
         assert line in out, (line, p.stdout)
+
+
+def test_store_state_names_the_failed_step():
+    """rx-store's words 2-3: the step, the flash word and bank 2's error bits; an image
+    before rx-store (2 words) still reads its line."""
+    run = load_run()
+    reads = [(0x20001000, 4, [0x00030001, 0x0000FFFF, 0x00000106, 0x00400002])]
+    lines = run.store_lines(reads, {"store": 0x20001000, "store_n": 4})
+    assert lines[1] == ("store failure 0x00000106 0x00400002: program failed, flash word 1 from"
+                        " sector 10 (0x08140020); SR2 OPERR; HAL code PGS")
+    assert "flash start failed, code 0x0001" in lines[0]
+    assert run.store_lines(reads, {"store": 0x20001000}) == lines[:1]
+    assert run.store_fail_line(0, 0) == "store failure: none since start"
