@@ -317,3 +317,11 @@ After the next flash, with the owner's OK for it in the thread. Image K left sec
 3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
 4. The owner turns the radio off and on, then `diag`: flash start ok, no failure, the setting kept on screen.
 5. The channel store: `diag`'s channel lines show the store open (not read only, not closed), and a read of sector 12 over SWD shows a header at 0x08180000 after the boot's import, or the sector blank if no stock channels were found. A second start erases nothing.
+
+## Plan: the apps grid and its screens (ui-apps)
+Image: the coordinator builds it from the merge of `ui-apps` (both repositories), flashed only after the owner's OK. Receive only; no key-up. Report: `docs/reports/ui-apps.md`. The owner presses the keys; each step's photo is its evidence.
+1. Hold MENU on the main screen: the grid's 14 apps, two pages. The arrows move the box, digits 1-9 open, MENU opens, hold MENU goes back home. An app with nothing behind it (say DMR) opens the "not built" page; any key goes back.
+2. SET: up and down move the row, left and right change it. Brightness and auto-sleep act at once; step changes the main screen's step. Turn the radio off and on: the four new rows (key labels, linked view, apps order, clock) kept. TX lock and TX range only change their values: no key-up is tried.
+3. VSWR: the grid, the band and the marker draw; left and right move the marker; MENU shows the line "The sweep transmits: off in this receive-only image" and nothing else happens.
+4. Links, with the laptop app on USB: the session shows; when the app asks for control, ▶ on the radio accepts it and ◀ refuses; with control held, ◀ takes it back. Then, with Linked view "when linked", leave the main screen up while the app holds control: the linked view shows; any key gives the main screen back until control ends.
+5. Watch for UHSDR's own draws (S-meter, clock, messages) over any of these screens: a photo of each one seen.
