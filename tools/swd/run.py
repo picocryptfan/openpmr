@@ -667,7 +667,7 @@ def key_label(code, names):
 def decode_keylog(reads, ctx, rec):
     """pmr171_keylog read once: the last key event's code and its name, or "unnamed"."""
     a = ctx["keylog"]
-    w = words_at(reads, a, KEYLOG_WORDS, 0)
+    w = words_at(reads, a, ctx.get("keylog_n", KEYLOG_WORDS), 0)
     if w is None:
         raise RunError("the read of %s missing in openocd output" % KEYLOG_SYM)
     rec.add("%s 0x%08x: %s" % (KEYLOG_SYM, a, hexes(w)))
@@ -685,7 +685,10 @@ def decode_keylog(reads, ctx, rec):
                   "panel or mic" if last >> 16 & 1 else "link", key_label(code, names)),
                "key events since start: %d" % count,
                "codes seen: " + ", ".join("%d %s" % (c, key_label(c, names))
-                                          for c in range(32) if seen >> c & 1)]
+                                          for c in range(32) if seen >> c & 1)] + (
+        ["last key timing: held %d ms, %d ms after the event before (a long about 1520 ms after its"
+         " short: the line read held again at once; much later: a second press)"
+         % (w[4] & 0xFFFF, w[4] >> 16)] if len(w) > 4 else [])
 
 
 def rsr_names(v):
@@ -745,7 +748,26 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band)
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)
+
+
+STORE_SYM, STORE_WORDS = "pmr171_store_state", 2   # misc/v_eprom/uhsdr_flash.c (rx-keys)
+
+
+def store_lines(reads, ctx):
+    """The config store's start and its last save, when the image has the symbol."""
+    if ctx.get("store") is None:
+        return []
+    w = words_at(reads, ctx["store"], STORE_WORDS, 0)
+    if w is None:
+        return ["store state: the read of %s missing" % STORE_SYM]
+    i, s, lk = w[0], w[1], w[0] >> 16
+    lock = lambda b: "locked" if lk >> b & 1 else "unlocked"
+    init = "not run" if i & 0xFFFF == 0xFFFF else "ok" if not i & 0xFFFF else "failed, code 0x%04x" % (i & 0xFFFF)
+    save = "none yet" if s >> 16 == 0 else "ok" if not s & 0xFFFF else "failed, code 0x%04x" % (s & 0xFFFF)
+    return ["store state 0x%08x 0x%08x: flash start %s; before the unlock bank 1 %s, bank 2 %s;"
+            " bank 2 %s after; last save %s, saves since start %d"
+            % (i, s, init, lock(0), lock(1), lock(2), save, s >> 16)]
 
 
 def rx_lines(w):
@@ -1064,13 +1086,21 @@ def prepare(args, tmp, dry_run):
             ctx["rfpd_n"] = RFPD_WORDS_OLD                   # an older image's 4 words
             r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS_OLD, need=False)
         ctx["rfpd"] = r
-        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]))
+        ctx["store"] = diag_symbol(args.elf, STORE_SYM, STORE_WORDS, need=False)
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], STORE_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
         ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
+        ctx["keylog_n"] = KEYLOG_WORDS
+        try:                                                 # rx-keys added the timing word
+            diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS + 1)
+            ctx["keylog_n"] = KEYLOG_WORDS + 1
+        except Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
         ctx["names"] = key_names()
-        return ["init", "mdw 0x%08x %d" % (a, KEYLOG_WORDS), "shutdown"], ctx
+        return ["init", "mdw 0x%08x %d" % (a, ctx["keylog_n"]), "shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":

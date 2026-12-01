@@ -117,6 +117,11 @@ unsigned uk_key_of_code(uint8_t code, int *arg)
     case KEY_MODE:  k = UK_MODE; break;
     case KEY_UP:    k = UK_UD; a = 1; break;
     case KEY_DOWN:  k = UK_UD; a = -1; break;
+    case 2:         k = UK_DSP; break;    /* the panel keys the owner tapped (keys_map.c, likely) */
+    case 5:         k = UK_RX; break;
+    case 9:         k = UK_SPLIT; break;
+    case 12:        k = UK_AB; break;
+    case 29:        k = UK_DOT; break;
     default:
         if (code >= KEY_DIGIT0 && code < KEY_DIGIT0 + 10) { k = UK_NUM; a = code - KEY_DIGIT0; }
         break;

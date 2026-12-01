@@ -70,7 +70,8 @@ static void test_codes(void)
         {KEY_RIGHT, UK_LR, 1}, {KEY_LEFT, UK_LR, -1}, {KEY_AF, UK_AF, 0}, {KEY_MENU, UK_ENC, 0},
         {KEY_MODE, UK_MODE, 0}, {KEY_UP, UK_UD, 1}, {KEY_DOWN, UK_UD, -1}, {11, UK_NR, 0},
         {14, UK_TUNE, 0}, {KEY_DIGIT0, UK_NUM, 0}, {KEY_DIGIT0 + 9, UK_NUM, 9},
-        {2, UK_KEYS, 0}, {5, UK_KEYS, 0}, {16, UK_KEYS, 0}, {29, UK_KEYS, 0},
+        {2, UK_DSP, 0}, {5, UK_RX, 0}, {9, UK_SPLIT, 0}, {12, UK_AB, 0}, {29, UK_DOT, 0},
+        {16, UK_KEYS, 0}, {30, UK_KEYS, 0},
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         int a = 99;
@@ -96,6 +97,18 @@ static void test_codes(void)
     }
     /* a mic key decoded from its ladder levels reaches the same key: P2 is MENU */
     CHECK(keys_mic_raw(3500, 1400) == (1u << KEY_MENU));
+}
+
+/* DSP (code 2) reaches UK_DSP on the main screen and its short press opens the DSP panel */
+static void test_dsp_key(void)
+{
+    int a = 9;
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    const unsigned k = uk_key_of_code(2, &a);
+    CHECK(k == UK_DSP && uk_route(UK_S_MAIN, 2, 0, 0) == UK_R_OURS);
+    const uk_out_t o = uk_press(&s, k, 0, a);
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_DSP && s.panel == UK_P_DSP);
 }
 
 static void test_bands(void)
@@ -403,6 +416,7 @@ static void test_panels(void)
 
 int main(void)
 {
+    test_dsp_key();
     test_map();
     test_codes();
     test_bands();

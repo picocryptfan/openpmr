@@ -269,3 +269,12 @@ Image: the coordinator builds it from the merge of `ui-panels` (both repositorie
 5. BAND held: CW keyer speed, keyer and pitch (in CW, the sidetone pitch moves). SPLIT held: CTCSS; R/X held: Repeater offset; both marked.
 6. Each change: no flash, only the changed rows redraw.
 7. MENU held: UHSDR's menu. The knob and ▲ ▼ move between rows; ◀ ▶ change a value and open or close a group; the knob press opens a group; the knob held closes the menu and the main screen returns.
+
+## Plan: the DSP key and settings kept over a power-off (rx-keys)
+
+After the next flash with this branch (fork `rx-keys`), with the owner at the radio:
+
+1. `diag`: the new line `store state` shows the flash start `ok` and the lock bits seen before it; `rx store` reads `flash` (0xFF), not 0x05.
+2. Press DSP: its panel opens. Press SPLIT, R/X, A/B and `.` in turn: each does its job (`.` short is the DMR key, a message in this image). `key-code` after each: the name and the new `last key timing` line.
+3. Tap one key once and let go at once; `key-code`: a short and no long. If a long follows, its timing line says whether the line read held again at once (about 1520 ms after the short) or a second press.
+4. Change one setting (the AGC or the filter), `diag` (store state: a save, `ok`), power off with the Power key, power on, `diag` again: the setting is still there and `rx store` says our record was loaded.
