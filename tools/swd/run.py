@@ -929,6 +929,79 @@ def screen_lines(w1, w2):
         "SPI2 CFG2 0x%08x after the start-up: %s" % (cfg2, spi2_cfg2_text(cfg2))]
 
 
+# The diag row ends with one "problems:" line. PROBLEM_FIELDS is the one place that says which
+# decoded lines count: (name, regex on a summary line, value of the match). A value that is not
+# zero is a problem, shown "name value"; a value of None is a state, shown with its detail.
+# A new counter or error state is added here once.
+def _n(g=1, base=10):
+    return lambda m: int(m.group(g), base)
+
+
+PROBLEM_FIELDS = (
+    ("SPI2 failures", r"^SPI2 failures (\d+),", _n()),
+    ("SPI2 error code", r"^SPI2 failures .*error code 0x([0-9a-f]+)$", _n(1, 16)),
+    ("expander failed mask", r"^expanders 0x\w+: failed mask 0x([0-9a-f]+)", _n(1, 16)),
+    ("panel reset I2C stalls", r"^panel reset .*I2C stalls (\d+)$", _n()),
+    ("panel reset failed writes", r"^panel reset 0x\w+: .*writes (\d+) (\d+) (\d+)",
+     lambda m: sum(1 for g in m.groups() if g != "0")),
+    ("panel read-back SPI2 failure", r"; SPI2 failed on (.+)$", lambda m: None),
+    ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
+    ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
+    ("band path last apply", r"^band path: .*last apply -?\d+ \((?!OK\)|none yet\))([^)]*)\)",
+     lambda m: None),
+    ("store error state 0x05", r"^rx store 0x\w+: .*store error, no store", lambda m: None),
+    ("Flash_Init failed", r"^store state .*flash start failed, code (0x[0-9a-f]+)", lambda m: None),
+    ("last save failed", r"^store state .*last save failed, code (0x[0-9a-f]+)", lambda m: None),
+    ("store failure", r"^store failure (0x\w+ 0x\w+: .*)$", lambda m: None),
+    ("store read missing", r"^(store state: the read of .* missing)$", lambda m: None),
+    ("no magic", r"^diag: (no magic in read .*?) \(", lambda m: None),
+    ("a read failed", r"^error: (.*)$", lambda m: None),
+    ("refused", r"^refused: (.*)$", lambda m: None),
+)
+OPTIONAL_SYMS = (("lcdlog", LCDLOG_SYM), ("exps", EXPS_SYM), ("rfpd", RFPD_SYM), ("store", STORE_SYM))
+
+
+def problems_of(lines, ctx=None):
+    """{name: (value, text)} for every counter not zero and every error state in the diag lines."""
+    found = {}
+    for ln in lines:
+        for name, rx, val in PROBLEM_FIELDS:
+            m = re.search(rx, ln)
+            v = val(m) if m else 0
+            if m and v != 0:
+                found[name] = (v if v is not None else 1,
+                               "%s %d" % (name, v) if v is not None else
+                               "%s%s" % (name, "".join(": " + g for g in m.groups() if g)[:1000]))
+    for key, sym in OPTIONAL_SYMS:
+        if ctx and key in ctx and ctx[key] is None and ctx.get("diag") is not None:
+            found["symbol %s missing" % sym] = (1, "symbol %s missing from the ELF" % sym)
+    return found
+
+
+def read_since(path):
+    """The problems in an earlier diag record's summary (the lines after its last "== summary")."""
+    try:
+        with open(path) as f:
+            text = f.read().splitlines()
+    except OSError as e:
+        raise Refused("can't read %s: %s" % (path, e.strerror))
+    idx = [i for i, ln in enumerate(text) if ln == "== summary"]
+    if not idx:
+        raise Refused("%s has no '== summary' section: not a diag record" % path)
+    return {k: v[0] for k, v in problems_of(text[idx[-1] + 1:]).items()}
+
+
+def problems_line(lines, ctx, since=None, since_name=""):
+    """The row's last line: each problem by name and value, then, with --since, what changed."""
+    now = problems_of(lines, ctx)
+    out = "problems: " + ("; ".join(t for _, t in now.values()) if now else "none")
+    if since is not None:
+        ch = ["%s %s" % (k, "rose %d -> %d" % (since[k], v) if k in since else "new")
+              for k, (v, _) in now.items() if k not in since or v > since[k]]
+        out += " | since %s: %s" % (os.path.basename(since_name), "; ".join(ch) if ch else "nothing new")
+    return out
+
+
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
     if row == "write-reads":
@@ -1088,7 +1161,11 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
+    if getattr(args, "since", None) and row != "diag":
+        raise Refused("only diag takes --since")
     if row == "diag":
+        if getattr(args, "since", None):
+            ctx["since"] = read_since(args.since)
         ctx["diag_n"] = DIAG_WORDS_RX
         try:
             a = diag_symbol(args.elf, words=DIAG_WORDS_RX)
@@ -2381,6 +2458,7 @@ def main(argv=None):
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
+    ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
@@ -2402,6 +2480,7 @@ def main(argv=None):
                 "until the act line shows" % (args.settle or WATCH_SETTLE))
         print(line, flush=True)
         rec.add(line)
+    ctx = {}
     try:
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
@@ -2486,9 +2565,14 @@ def main(argv=None):
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
     lim = cap - (1 if args.row in ("encoder", "save-poll", "watch") else 0)    # the "now" line
-    rec.write(summary)              # every line: the capped ones are only in the record
+    tail = []
+    if args.row == "diag" and not args.dry_run:      # the problems line is never cut by the cap
+        tail = [problems_line(summary, ctx, ctx.get("since"), args.since or "")]
+    rec.write(summary + tail)       # every line: the capped ones are only in the record
+    lim -= len(tail)
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
+    summary += tail
     summary.append("record: %s" % rec.path)
     print("\n".join(summary))
     return code
