@@ -344,3 +344,4 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 2. After about 35 s: `diag --label <image>`: the store lines; Flash_Init 0, no failure, or a failure naming sector 10's word.
 3. `flash-state`: sector 10 word 0 the receive mark, word 1 the valid mark; sector 12 word 0 our header when the import finished; SR2 no error bits.
 4. A second start (owner's reset): `diag` shows Flash_Init 0, and `flash-state` shows sector 10 unchanged.
+5. With store-review-3's MPU record in the image, the same `diag`: the `mpu left` line. `none of 3-15 on before MPU_Config` closes the question. Otherwise each region named was on and is now off: note its base, size, `cached` or not, and `covers bank 2`.
