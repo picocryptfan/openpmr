@@ -1,6 +1,6 @@
 # key-light: what lights the keys in the stock, and our firmware doing the same
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 38, hard: about 6 for reading, 12 for the trace, 12 for code and tests, 4 for builds, the last 4 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 about 02:45 UTC by the coordinator. Both lanes, both repositories.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 48, hard (room for the checks run): about 6 for reading, 12 for the trace, 12 for code and tests, 4 for builds, the last 4 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 about 02:45 UTC by the coordinator. Both lanes, both repositories.
 
 ## Why
 
@@ -25,7 +25,7 @@ No device calls. No TX path, `firmware/txpolicy/`, the expander start-up table (
 
 ## Checks
 
-On the final commits: `make -C firmware check test`; `tools/build-uhsdr.sh firmware-pmr171`, then `firmware-pmr171-rx`, one at a time, each after `p=$(pgrep -o -f '^[^ ]*bash [^ ]*build-uhsdr\.sh') && timeout 1500 tail --pid=$p -f /dev/null`. Warnings stay 37 and 37, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
+On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!`, then wait on that pid in one call (`timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt`, again if it is still running). It runs `make -C firmware check test`, the panelsim check, the SWD tests, and `firmware-pmr171` then `firmware-pmr171-rx`, each build waiting its turn. If its builds are still queued after two waits, hand back with the pid and `build/job-checks.txt`; the coordinator finishes them. Warnings within `tools/warnings-baseline`, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
 
 ## Done when
 

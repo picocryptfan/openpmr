@@ -1,6 +1,6 @@
 # ui-apps: the mockup's apps grid, SET, links, VSWR and linked screens on the radio
 
-Agent: pmr171-dev, Opus high (code that runs on the radio, and the TX settings' rows). Call budget 45, hard: about 8 for reading, 26 for code, tests and pictures, 5 for builds, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:50 UTC by the coordinator; check it against `docs/reports/main-view.md` and `docs/reports/ui-keys.md` before starting. Building lane, both repositories. Third of four UI jobs (`docs/briefs/main-view.md` § After).
+Agent: pmr171-dev, Opus high (code that runs on the radio, and the TX settings' rows). Call budget 55, hard (room for the checks run): about 8 for reading, 26 for code, tests and pictures, 5 for builds, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:50 UTC by the coordinator; check it against `docs/reports/main-view.md` and `docs/reports/ui-keys.md` before starting. Building lane, both repositories. Third of four UI jobs (`docs/briefs/main-view.md` § After).
 
 ## Why
 
@@ -29,7 +29,7 @@ No device calls. No TX path beyond item 2's settings values, `firmware/expander/
 
 ## Checks
 
-On the final commits: `make -C firmware check test`; `~/Work/.venv/bin/python -I tools/panelsim/check.py`; `tools/build-uhsdr.sh firmware-pmr171`, then `firmware-pmr171-rx`, one at a time, each after `p=$(pgrep -o -f '^[^ ]*bash [^ ]*build-uhsdr\.sh') && timeout 1500 tail --pid=$p -f /dev/null`. Warnings as `ui-keys` left them, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
+On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!`, then wait on that pid in one call (`timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt`, again if it is still running). It runs `make -C firmware check test`, the panelsim check, the SWD tests, and `firmware-pmr171` then `firmware-pmr171-rx`, each build waiting its turn. If its builds are still queued after two waits, hand back with the pid and `build/job-checks.txt`; the coordinator finishes them. Warnings within `tools/warnings-baseline`, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
 
 ## Done when
 
