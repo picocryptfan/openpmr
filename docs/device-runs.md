@@ -222,3 +222,15 @@ From `docs/reports/key-light.md`. No step writes flash or the EEPROM; step 1 is 
 5. LED_BRIGHTNESS 0 to 5: the owner says what dims. Expected: not the keys (they are on or off only); if the keys do dim, PB9 is in the key light's path and the report's Next applies.
 
 What the answers mean: keys follow KEY-LED and sleep: done. Keys dark with row 1 bit 14 high: bit 14 is not the key light; recheck the trace. Keys dim with LED_BRIGHTNESS: the brightness belongs to the keys through PB9, and the menu text should say so.
+
+## Plan: the keys on the main screen (ui-keys)
+
+From `docs/reports/ui-keys.md`. Image G: `build/flash/rx-<fork>-m<main>-ui.elf` (the report names it). Receive only: no key sends; no step writes the EEPROM or sectors 0, 14, 15. The flash itself only with the owner's OK in the thread, as image F's plan, the stock back first if the radio runs an image whose settings block `verify-store`.
+
+1. After the flash, on the main screen, the owner presses each key short, then long, through the key table in the report, and says what the screen did. TUNE long, `.` long and 1-4 long: the key line says sending is off; nothing else happens.
+2. Typed frequency: 7, 0, 7, 4, MENU (the knob press): 7.074 MHz. Then 1, 4, `.` (once the `.` key's code is known), 5, hold MENU: cancelled, the frequency stays.
+3. Band list: BAND, turn the knob and press ▲ ▼: the row moves; MENU tunes there; BAND again closes it; MODE with it open closes it and changes the mode.
+4. Step: the knob press steps 1 Hz to 100 kHz; the underline follows; the knob tunes by it.
+5. Key line: shown for 5 s after each key, then gone. Sleep: AUTO-SLEEP at 10 s, wait for the screen to blank, press MODE: the screen wakes and the mode stays.
+6. Hand mic: A, B, C, D, P1-P4, UP, DWN, `*`, `#`: each does what its panel key does. With no mic plugged in, five minutes on the main screen: no key fires by itself.
+7. MENU held: UHSDR's menu opens (the apps screen comes later); MENU in the menu closes it, and the keys go back to the main screen's map.

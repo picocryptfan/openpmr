@@ -1,0 +1,109 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * uikeys: what each key does on each screen, short and long, and the key state around
+ * it: the band list, the typed frequency, the tuning step, the key line and sleep.
+ * Portable C11 with no hardware deps; the glue applies the actions.
+ *
+ * The jobs follow the stock (docs/stock-firmware.md § 1, the manual's pages 5-7); the
+ * screen mockup (docs/screen-mockup.html, its MAIN map) gives the words and fills in
+ * what the stock leaves open. Each screen has its own map (uk_map), so later screens
+ * add theirs. The hand mic's keys repeat panel keys (keys_pmr171_mic), so they reach
+ * the same map through their panel code.
+ */
+#ifndef UIKEYS_H
+#define UIKEYS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Keys as the mockup names them; UD is up/down, LR left/right, NUM a digit. */
+enum uk_key {
+    UK_TURN, UK_ENC, UK_MENU, UK_UD, UK_LR, UK_NUM, UK_MODE, UK_BAND, UK_BW, UK_AB,
+    UK_SPLIT, UK_AF, UK_RF, UK_RX, UK_NR, UK_DSP, UK_PA, UK_TUNE, UK_DOT, UK_PWR, UK_KEYS
+};
+enum uk_screen { UK_SCR_MAIN = 0, UK_SCREENS };
+
+enum uk_act {
+    UK_A_NONE = 0,      /* nothing on this screen */
+    UK_A_TUNE,          /* tune arg steps (the knob: UHSDR's own dial path) */
+    UK_A_TUNE10,        /* tune 10 x arg steps */
+    UK_A_TUNE100,       /* tune 100 x arg steps (the stock's fast step) */
+    UK_A_NEXT_STEP, UK_A_APPS, UK_A_ENTRY, UK_A_AUTOCALL, UK_A_NEXT_MODE, UK_A_SIDEBAND,
+    UK_A_PANEL, UK_A_NEXT_FILTER, UK_A_SWAP_AB, UK_A_COPY_AB, UK_A_VFO_MEM, UK_A_RIT,
+    UK_A_NR, UK_A_DISPLAY, UK_A_NR_OFF, UK_A_PA_RANGE, UK_A_TUNER, UK_A_TUNE_TX,
+    UK_A_DMR, UK_A_CARRIER, UK_A_METER, UK_A_POWER_OFF,
+    /* outcomes of the key state (uk_press), never in a map */
+    UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
+    UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
+    UK_ACTS
+};
+enum uk_panel {
+    UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
+    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_PANELS
+};
+
+typedef struct {
+    uint8_t s, l;          /* uk_act, short and long */
+    uint8_t sp, lp;        /* the uk_panel UK_A_PANEL opens */
+    uint8_t ltx;           /* long transmits: never acted on in this image */
+    uint8_t stock;         /* 1: the job is the stock's; 0: the mockup's where the stock is silent */
+} uk_entry_t;
+/* NULL for a screen or key out of range. */
+const uk_entry_t *uk_map(unsigned screen, unsigned key);
+
+/* Stock key code (firmware/keys) to key, UK_KEYS for none; *arg gets the digit, or the
+ * way for the arrows (+1 up and right, -1 down and left). The encoder push shares code
+ * 10 with MENU (keys_map.c), so code 10 is the knob press: in the band list and the typed
+ * frequency the two do the same, and on the main screen MENU short has no job. */
+unsigned uk_key_of_code(uint8_t code, int *arg);
+
+typedef struct { const char *name; uint32_t hz, lo, hi; } uk_band_t;
+extern const uk_band_t uk_bands[];
+extern const unsigned uk_band_count;
+/* The bands whose edges lie inside [lo, hi] (the model's tuning limits): their indexes
+ * into idx, at most max; returns the count. */
+unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max);
+
+#define UK_STEPS 6u
+extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 100 kHz, as the mockup's STEPS */
+/* The step index for hz, or -1. */
+int uk_step_index(uint32_t hz);
+
+typedef struct { const char *key, *what; } uk_pair_t;
+
+#define UK_BAR_MS     5000u   /* the key line stays this long after a key */
+#define UK_ENTRY_MAX  8u      /* digits typed, the point not counted */
+#define UK_LIST_MAX   24u
+
+typedef struct {
+    uint8_t screen, step, panel, row, asleep, bar_always, entry_on;
+    uint8_t nb, band[UK_LIST_MAX];  /* the band list shown: indexes into uk_bands */
+    char entry[UK_ENTRY_MAX + 2];
+    uint32_t bar_ms;                /* the key line's time left */
+    uint32_t lo, hi;                /* tuning limits */
+    uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
+    const char *msg;                /* shown on the key line instead of the keys, or NULL */
+} uk_state_t;
+
+typedef struct {
+    uint8_t act, panel;
+    uint8_t tx;      /* the key's job transmits: nothing was done */
+    uint8_t closed;  /* 1: the band list closed, 2: the typed frequency closed */
+    int32_t arg;
+    uint32_t hz;     /* UK_A_SET_FREQ, UK_A_SET_BAND */
+} uk_out_t;
+
+void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
+/* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
+uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
+/* The key line's pairs for the screen and list or entry shown. */
+size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
+/* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
+int uk_bar_on(const uk_state_t *s);
+void uk_tick(uk_state_t *s, uint32_t dt_ms);
+/* A typed kHz value ("7074", "14074.5") in Hz, 0 if not a number. */
+uint32_t uk_entry_hz(const char *e);
+
+#define UK_MSG_TX   "Sends: off in this receive-only image"
+#define UK_MSG_NONE "Nothing on this key here"
+
+#endif
