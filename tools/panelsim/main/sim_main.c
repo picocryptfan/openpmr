@@ -64,6 +64,7 @@ void HAL_GPIO_Init(GPIO_TypeDef* port, GPIO_InitTypeDef* init) { (void)port; (vo
 
 static FILE* man;
 static const char* stream_path;
+static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
 void HAL_Delay(uint32_t ms)
@@ -238,9 +239,18 @@ int main(int argc, char** argv)
         return 2;
     }
     osc = &osc_dummy;                   /* what Osc_Init picks when no synthesiser answers */
+    if (!strcmp(scene, "startup"))      /* every start-up check passes; startfail keeps the two the host fails */
+    {
+        extern volatile int32_t sim_translate_hz;
+        static OscillatorInterface_t osc_ok;
+        osc_ok = osc_dummy;
+        osc_ok.isPresent = sim_true;
+        osc = &osc_ok;
+        sim_translate_hz = 6000;
+        ts.pa_bias = 96;
+    }
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
-    if (!strcmp(scene, "startfail")) { UiDriver_StartupScreen_LogIfProblem(true, "Local Oscillator NOT Detected!"); }   /* a failed check, as with no synthesiser */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 

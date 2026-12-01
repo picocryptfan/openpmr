@@ -67,7 +67,8 @@ SMeter sm;
 __IO TransceiverState ts;
 
 void AudioDriver_AgcWdsp_Set(void) { }
-int32_t AudioDriver_GetTranslateFreq(void) { int32_t r; memset(&r, 0, sizeof r); return r; }
+volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
+int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
 void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }
 void AudioManagement_CalcTxCompLevel(void) { }
 void AudioManagement_KeyBeep(void) { }
