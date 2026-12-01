@@ -148,6 +148,11 @@ struct js8 {
     bool dec_on;          /* a sliced decode under way */
     uint32_t srow;        /* its next search row */
     int nc, di;           /* candidates found, the next one tried */
+    bool cand_on;         /* candidate di's LDPC under way, split over slices */
+    int bp_it, bp_best;   /* its next pass, the fewest checks failed so far */
+    uint8_t cw[174];
+    bool cut;             /* TX cut cut_slot: what is left of it is dropped */
+    int64_t cut_slot;
     struct js8_stats st;
 };
 
@@ -205,6 +210,7 @@ static void begin_slot(struct js8 *e, int64_t slot, int64_t into_ms)
     e->cur_slot = slot;
     e->st.slots++;
     if (e->state == ST_READY) { e->st.dropped_slots++; return; }   /* the last one still waits */
+    if (e->cut && slot <= e->cut_slot) { e->state = ST_SKIP; e->st.cut_slots++; return; }
     memset(e->hist, 0, e->nfft * sizeof(float));
     e->fill = 0;
     e->row = (uint32_t)(into_ms * 12 / e->step);
@@ -262,20 +268,31 @@ int js8_poll(struct js8 *e, int64_t t_ms, int64_t *slot)
 
 static inline int wfv(const struct js8 *e, uint32_t row, uint32_t bin) { return e->wf[(size_t)row * e->nbins + bin]; }
 
-/* sum-product over JS8's parity checks; 0 when every check holds */
-static int bp_decode(struct js8 *e, uint8_t cw[174])
+void js8_cut(struct js8 *e, int64_t t_ms)
+{
+    const int64_t s = js8_slot_of(e->cfg.sub, t_ms + e->cfg.offset_ms);
+    if (e->state == ST_FILL && e->cur_slot <= s) { e->state = ST_SKIP; e->st.cut_slots++; }
+    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+}
+
+static void bp_start(struct js8 *e) { memset(e->tov, 0, 174 * 3 * sizeof(float)); e->bp_it = 0; e->bp_best = 87; }
+
+/* sum-product over JS8's parity checks, up to passes passes (0: to the end) from where the last call stopped:
+ * 0 when every check holds, JS8_DECODE_MORE for more, else the fewest checks failed */
+static int bp_run(struct js8 *e, int passes)
 {
     float *tov = e->tov, *toc = e->toc;
-    memset(tov, 0, 174 * 3 * sizeof(float));
-    int best = 87;
-    for (int it = 0; it <= e->cfg.ldpc_iters; it++) {
+    uint8_t *cw = e->cw;
+    for (int done = 0; e->bp_it <= e->cfg.ldpc_iters; e->bp_it++) {
+        if (passes && done++ == passes) return JS8_DECODE_MORE;
+        const int it = e->bp_it;
         for (int n = 0; n < 174; n++) {
             float z = e->llr[n] + tov[3 * n] + tov[3 * n + 1] + tov[3 * n + 2];
             cw[n] = z > 0;
         }
         int bad = js8_ldpc_check(cw);
         if (bad == 0) return 0;
-        if (bad < best) best = bad;
+        if (bad < e->bp_best) e->bp_best = bad;
         if (it == e->cfg.ldpc_iters) break;
         for (int m = 0; m < 87; m++)
             for (int k = 0; k < js8_nm_n[m]; k++) {
@@ -294,12 +311,13 @@ static int bp_decode(struct js8 *e, uint8_t cw[174])
                 tov[3 * n + j] = -2.0f * atanhf(p);
             }
     }
-    return best;
+    return e->bp_best;
 }
 
 static uint32_t sym_row(uint32_t t, int sym) { return t + 2u * (uint32_t)sym; }
 
-static int decode_cand(struct js8 *e, const struct cand *c, struct js8_rx *out)
+/* a candidate's soft bits, then its LDPC from the start */
+static void cand_llr(struct js8 *e, const struct cand *c)
 {
     const uint32_t fos = e->si->fos;
     for (int j = 0; j < 58; j++) {
@@ -316,8 +334,14 @@ static int decode_cand(struct js8 *e, const struct cand *c, struct js8_rx *out)
     float var = s2 / 174 - (s / 174) * (s / 174);
     float norm = var > 0 ? sqrtf(24.0f / var) : 1.0f;
     for (int i = 0; i < 174; i++) e->llr[i] *= norm;
-    uint8_t cw[174];
-    if (bp_decode(e, cw)) return -1;
+    bp_start(e);
+}
+
+/* the LDPC's codeword to a frame: -1 for a bad CRC */
+static int cand_frame(struct js8 *e, const struct cand *c, struct js8_rx *out)
+{
+    const uint32_t fos = e->si->fos;
+    const uint8_t *cw = e->cw;
     uint8_t b[11] = { 0 };
     for (int i = 0; i < 87; i++) if (cw[87 + i]) b[i / 8] |= (uint8_t)(0x80 >> (i % 8));
     uint16_t got = (uint16_t)(((b[9] & 0x1f) << 7) | (b[10] >> 1));
@@ -380,7 +404,7 @@ int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
 {
     if (e->state != ST_READY) return -1;
     const uint32_t tend = e->nsteps > 2u * 78u ? e->nsteps - 2u * 78u : 0u;   /* t + 2 x 78 < nsteps */
-    if (!e->dec_on) { e->dec_on = true; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; }
+    if (!e->dec_on) { e->dec_on = true; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; e->cand_on = false; }
     if (e->srow < tend) {
         const uint32_t t1 = tend - e->srow > rows ? e->srow + rows : tend;
         search_rows(e, e->srow, t1);
@@ -397,8 +421,13 @@ int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
         return JS8_DECODE_MORE;
     }
     for (int k = 0; k < max_cand && e->di < e->nc && e->nlist < JS8_MAX_DECODES; k++, e->di++) {
+        const struct cand *c = &e->cands[e->di];
+        if (!e->cand_on) { cand_llr(e, c); e->cand_on = true; }
+        const int b = bp_run(e, e->cfg.ldpc_slice);
+        if (b == JS8_DECODE_MORE) return JS8_DECODE_MORE;   /* this candidate goes on in the next slice */
+        e->cand_on = false;
         struct js8_rx r;
-        if (decode_cand(e, &e->cands[e->di], &r)) continue;
+        if (b || cand_frame(e, c, &r)) continue;
         bool dup = false;
         for (int i = 0; i < e->nlist; i++) if (!strcmp(e->list[i].text, r.text) && e->list[i].i3 == r.i3) dup = true;
         if (!dup) e->list[e->nlist++] = r;

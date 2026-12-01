@@ -207,7 +207,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_KEY_DONE:
         w8(&w, m->u.key.key); w8(&w, m->u.key.action);
         break;
-    case OP_FT8_LIST:
+    case OP_FT8_LIST: case OP_JS8_LIST:
         w16(&w, m->u.ft8_list.slot); w8(&w, m->u.ft8_list.mode); w8(&w, m->u.ft8_list.flags); w8(&w, m->u.ft8_list.n);
         wbytes(&w, m->u.ft8_list.lines, m->u.ft8_list.len);
         break;
@@ -250,6 +250,24 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.gps.speed_dkmh); w16(&w, m->u.gps.course_dd); w16(&w, m->u.gps.year);
         w8(&w, m->u.gps.month); w8(&w, m->u.gps.day); w32(&w, m->u.gps.utc_ms);
         wbytes(&w, m->u.gps.grid, m->u.gps.len);
+        break;
+    case OP_JS8_MSG: {
+#define JM m->u.js8_msg
+        if (JM.nfrom > OPROTO_JS8_CALL_MAX || JM.nto > OPROTO_JS8_CALL_MAX || JM.ngrid > OPROTO_JS8_GRID_MAX || JM.len > OPROTO_JS8_TEXT_MAX)
+            return -1;
+        w8(&w, JM.sub); w8(&w, JM.flags); w8(&w, (uint8_t)JM.snr); w16(&w, JM.hz); w16(&w, JM.slot); w8(&w, JM.cmd);
+        w16(&w, (uint16_t)JM.num);
+        w8(&w, JM.nfrom); wbytes(&w, JM.from, JM.nfrom); w8(&w, JM.nto); wbytes(&w, JM.to, JM.nto);
+        w8(&w, JM.ngrid); wbytes(&w, JM.grid, JM.ngrid); wbytes(&w, JM.text, JM.len);
+        break;
+    }
+    case OP_JS8_TABLE:
+        w8(&w, m->u.js8_table.table);
+        if (m->u.js8_table.ask) break;
+        w8(&w, m->u.js8_table.flags); w8(&w, m->u.js8_table.n); wbytes(&w, m->u.js8_table.rows, m->u.js8_table.len);
+        break;
+    case OP_JS8_CTL:
+        w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
     case OP_TEXT_STATE:
         w8(&w, m->u.text_state.target); w8(&w, m->u.text_state.wpm); w16(&w, m->u.text_state.queued);
@@ -529,6 +547,60 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.gps.grid = rrest(&r, &m->u.gps.len);
         if (m->u.gps.len > OPROTO_GPS_GRID_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_JS8_LIST: {
+        m->u.ft8_list.slot = r16(&r); m->u.ft8_list.mode = r8(&r); m->u.ft8_list.flags = r8(&r); m->u.ft8_list.n = r8(&r);
+        FIXED_OK();
+        m->u.ft8_list.lines = rrest(&r, &m->u.ft8_list.len);
+        if (m->u.ft8_list.mode >= OPROTO_JS8_SUBS) return OPE_BAD_VALUE;
+        size_t at = 0;
+        struct oproto_ft8_line l;
+        for (unsigned i = 0; i < m->u.ft8_list.n; i++) {
+            const int k = oproto_ft8_line_get(m->u.ft8_list.lines + at, m->u.ft8_list.len - at, &l);
+            if (k <= 0 || l.len > OPROTO_JS8_FRAME_MAX) return OPE_BAD_LENGTH;
+            at += (size_t)k;
+        }
+        if (at != m->u.ft8_list.len) return OPE_BAD_LENGTH;
+        break;
+    }
+    case OP_JS8_MSG:
+        JM.sub = r8(&r); JM.flags = r8(&r); JM.snr = (int8_t)r8(&r); JM.hz = r16(&r); JM.slot = r16(&r); JM.cmd = r8(&r);
+        JM.num = (int16_t)r16(&r);
+        FIXED_OK();
+        JM.nfrom = r8(&r); JM.from = rbytes(&r, JM.nfrom); JM.nto = r8(&r); JM.to = rbytes(&r, JM.nto);
+        JM.ngrid = r8(&r); JM.grid = rbytes(&r, JM.ngrid);
+        FIXED_OK();
+        JM.text = rrest(&r, &JM.len);
+        if (JM.sub >= OPROTO_JS8_SUBS || JM.nfrom > OPROTO_JS8_CALL_MAX || JM.nto > OPROTO_JS8_CALL_MAX ||
+            JM.ngrid > OPROTO_JS8_GRID_MAX || JM.len > OPROTO_JS8_TEXT_MAX) return OPE_BAD_VALUE;
+        break;
+#undef JM
+    case OP_JS8_TABLE: {
+        m->u.js8_table.table = r8(&r);
+        FIXED_OK();
+        m->u.js8_table.ask = r.n == 1;             /* a client's: one byte asks for the table */
+        m->u.js8_table.flags = 0; m->u.js8_table.n = 0; m->u.js8_table.len = 0; m->u.js8_table.rows = NULL;
+        if (!m->u.js8_table.ask) {
+            m->u.js8_table.flags = r8(&r); m->u.js8_table.n = r8(&r);
+            FIXED_OK();
+            m->u.js8_table.rows = rrest(&r, &m->u.js8_table.len);
+            size_t at = 0;
+            struct oproto_js8_row x;
+            for (unsigned i = 0; i < m->u.js8_table.n; i++) {
+                const int k = oproto_js8_row_get(m->u.js8_table.rows + at, m->u.js8_table.len - at, &x);
+                if (k <= 0) return OPE_BAD_LENGTH;
+                at += (size_t)k;
+            }
+            if (at != m->u.js8_table.len) return OPE_BAD_LENGTH;
+        }
+        if (m->u.js8_table.table > OPROTO_JS8_INBOX) return OPE_BAD_VALUE;
+        break;
+    }
+    case OP_JS8_CTL:
+        m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
+        FIXED_OK();
+        if (m->u.js8_ctl.mode > OPROTO_JS8_SUBS || m->u.js8_ctl.offset_ms < -OPROTO_JS8_OFFSET_MAX ||
+            m->u.js8_ctl.offset_ms > OPROTO_JS8_OFFSET_MAX) return OPE_BAD_VALUE;
+        break;
     case OP_TEXT_STATE:
         m->u.text_state.target = r8(&r); m->u.text_state.wpm = r8(&r); m->u.text_state.queued = r16(&r);
         m->u.text_state.room = r16(&r);
@@ -680,9 +752,9 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
-    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS:
+    case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG:
         return 2;
-    case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET:
+    case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
         return 3;
     default:
         return 0;
@@ -695,6 +767,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
     case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
+    case OP_JS8_CTL:
         return true;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:
@@ -995,6 +1068,33 @@ int oproto_ft8_line_get(const uint8_t *p, size_t n, struct oproto_ft8_line *l)
     l->len = (uint8_t)len;
     l->text = (const char *)p + OPROTO_FT8_LINE_HEAD;
     return (int)(OPROTO_FT8_LINE_HEAD + len);
+}
+
+size_t oproto_js8_row_put(uint8_t *p, size_t cap, const struct oproto_js8_row *x)
+{
+    const size_t n = OPROTO_JS8_ROW_HEAD + 1u + x->ncall + x->ntext;
+    if (x->ncall > OPROTO_JS8_CALL_MAX || x->ntext > OPROTO_JS8_TEXT_MAX || cap < n || (x->ncall && !x->call) || (x->ntext && !x->text))
+        return 0;
+    p[0] = x->cmd; p[1] = x->flags; p[2] = (uint8_t)x->snr; p[3] = (uint8_t)(x->hz & 0xFFu); p[4] = (uint8_t)(x->hz >> 8);
+    for (int i = 0; i < 4; i++) p[5 + i] = (uint8_t)(x->age_s >> (8 * i));
+    p[9] = x->ncall;
+    if (x->ncall) memcpy(p + OPROTO_JS8_ROW_HEAD, x->call, x->ncall);
+    p[OPROTO_JS8_ROW_HEAD + x->ncall] = x->ntext;
+    if (x->ntext) memcpy(p + OPROTO_JS8_ROW_HEAD + 1u + x->ncall, x->text, x->ntext);
+    return n;
+}
+
+int oproto_js8_row_get(const uint8_t *p, size_t n, struct oproto_js8_row *x)
+{
+    if (!p || n < OPROTO_JS8_ROW_HEAD + 1u || p[9] > OPROTO_JS8_CALL_MAX || n < OPROTO_JS8_ROW_HEAD + 1u + p[9]) return -1;
+    const uint8_t nc = p[9], nt = p[OPROTO_JS8_ROW_HEAD + nc];
+    if (nt > OPROTO_JS8_TEXT_MAX || n < OPROTO_JS8_ROW_HEAD + 1u + nc + nt) return -1;
+    x->cmd = p[0]; x->flags = p[1]; x->snr = (int8_t)p[2]; x->hz = (uint16_t)(p[3] | (p[4] << 8));
+    x->age_s = (uint32_t)p[5] | ((uint32_t)p[6] << 8) | ((uint32_t)p[7] << 16) | ((uint32_t)p[8] << 24);
+    x->ncall = nc; x->ntext = nt;
+    x->call = (const char *)p + OPROTO_JS8_ROW_HEAD;
+    x->text = (const char *)p + OPROTO_JS8_ROW_HEAD + 1u + nc;
+    return (int)(OPROTO_JS8_ROW_HEAD + 1u + nc + nt);
 }
 
 int oproto_decode_check(uint8_t decoder, uint8_t kind, const uint8_t *rest, size_t len)

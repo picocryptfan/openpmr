@@ -495,6 +495,35 @@ static void t_reduce(void)
     r = 10; p = 600; oproto_stream_clamp(OPL_USB, OPS_METERS, &r, &p); CHECK(r == 10 && p == 0, "meters");
 }
 
+/* JS8 (cap bit 17): a table row both ways and its limits, who sends what, what needs control */
+static void t_js8(void)
+{
+    uint8_t b[200];
+    const struct oproto_js8_row x = { OPROTO_JS8_NO_CMD, 1, -12, 1500, 90, 6, 4, "VE1ABC", "FN74" };
+    struct oproto_js8_row y;
+    const size_t n = oproto_js8_row_put(b, sizeof b, &x);
+    CHECK(n == 21 && oproto_js8_row_get(b, n, &y) == 21 && y.snr == -12 && y.hz == 1500 && y.age_s == 90 && y.flags == 1 &&
+          y.ncall == 6 && !memcmp(y.call, "VE1ABC", 6) && y.ntext == 4 && !memcmp(y.text, "FN74", 4), "js8 row both ways");
+    CHECK(oproto_js8_row_get(b, n - 1, &y) == -1 && oproto_js8_row_put(b, n - 1, &x) == 0, "js8 row short");
+    struct oproto_js8_row z = x;
+    z.ncall = 12;
+    CHECK(oproto_js8_row_put(b, sizeof b, &z) == 0, "js8 row call too long");
+    CHECK(oproto_type_from(OP_JS8_LIST) == 2 && oproto_type_from(OP_JS8_MSG) == 2 && oproto_type_from(OP_JS8_TABLE) == 3 &&
+          oproto_type_from(OP_JS8_CTL) == 3, "js8 directions");
+    struct oproto_msg m = { .type = OP_JS8_CTL };
+    struct oproto_msg t = { .type = OP_JS8_TABLE };
+    t.u.js8_table.ask = true;
+    CHECK(oproto_needs_control(&m) && !oproto_needs_control(&t), "js8 control");
+    m.u.js8_ctl.mode = 4; m.u.js8_ctl.offset_ms = -5000;
+    const int k = oproto_msg_encode(&m, b, sizeof b);
+    struct oproto_msg d;
+    CHECK(k == 3 && oproto_msg_decode(OP_JS8_CTL, b, (size_t)k, &d) == OPE_OK && d.u.js8_ctl.mode == 4 && d.u.js8_ctl.offset_ms == -5000,
+          "js8 ctl both ways");
+    t.u.js8_table.table = 2;
+    CHECK(oproto_msg_encode(&t, b, sizeof b) == 1 && oproto_msg_decode(OP_JS8_TABLE, b, 1, &d) == OPE_OK && d.u.js8_table.ask &&
+          d.u.js8_table.table == 2, "js8 table ask");
+}
+
 /* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
 static void t_vectors(void)
 {
@@ -592,6 +621,7 @@ int main(void)
     t_link();
     t_too_big();
     t_reduce();
+    t_js8();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

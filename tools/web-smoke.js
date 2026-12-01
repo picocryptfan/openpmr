@@ -83,6 +83,11 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   const ft8Rows = () => js("document.querySelectorAll('#ft8-table tbody tr').length");
   for (let i = 0; i < 50 && (await ft8Rows()) < 3; i++) await wait(200); // one FT4 slot: up to 7.5 s
   check('FT4 decodes from the demo show in the FT8 panel', (await ft8Rows()) >= 3, [await text('#ft8-why'), await text('#ft8-state')]);
+  check('the JS8 panel shows for the demo radio', (await js("document.getElementById('js8').hidden")) === false, '');
+  await js("document.getElementById('js8-mode').value = '3'; document.getElementById('js8-set').click(); document.activeElement.blur()"); await wait(300);
+  const js8Rows = () => js("document.querySelectorAll('#js8-frames tbody td.num').length + ' ' + document.querySelectorAll('#js8-msgs tbody td.utc').length");
+  for (let i = 0; i < 60 && (await js8Rows()).split(' ').some(n => +n < 1); i++) await wait(200); // one Turbo slot: up to 6 s
+  check('JS8 Turbo frames and a message from the demo show in the JS8 panel', (await js8Rows()).split(' ').every(n => +n >= 1), [await js8Rows(), await text('#js8-why'), await text('#js8-state')]);
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await wait(200);
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");

@@ -52,6 +52,7 @@ enum oproto_type {
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
     OP_PACKET = 0x98,
     OP_GPS = 0x99,
+    OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D,
 };
 
 enum oproto_err {
@@ -190,6 +191,11 @@ struct oproto_msg {
         struct { uint8_t port, flags; uint16_t len; const uint8_t *frame; } packet;   /* PACKET */
         struct { uint8_t fix, flags, sats; int32_t lat_e7, lon_e7, alt_dm; uint16_t speed_dkmh, course_dd, year;
                  uint8_t month, day; uint32_t utc_ms; uint16_t len; const uint8_t *grid; } gps;   /* GPS */
+        /* JS8_LIST uses ft8_list, its mode the submode (0-3) and each line's kind the frame bits */
+        struct { uint8_t sub, flags; int8_t snr; uint16_t hz, slot; uint8_t cmd; int16_t num;
+                 uint8_t nfrom, nto, ngrid; const uint8_t *from, *to, *grid; uint16_t len; const uint8_t *text; } js8_msg;   /* JS8_MSG */
+        struct { uint8_t table, flags, n; bool ask; uint16_t len; const uint8_t *rows; } js8_table;   /* JS8_TABLE (ask: a client's) */
+        struct { uint8_t mode; int16_t offset_ms; } js8_ctl;   /* JS8_CTL */
     } u;
 };
 
@@ -224,6 +230,24 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_CAP_GPS          (1u << 16)
 #define OPROTO_GPS_HEAD         27u
 #define OPROTO_GPS_GRID_MAX     8u
+/* JS8 receive (cap bit 17): JS8_LIST a slot's frames (FT8_LIST's form, text up to 12), JS8_MSG a joined message,
+ * JS8_TABLE the station's tables (a client's 1 byte asks), JS8_CTL the submode and the slot clock's offset */
+#define OPROTO_CAP_JS8          (1u << 17)
+#define OPROTO_JS8_SUBS         4u      /* 0 Normal, 1 Fast, 2 Turbo, 3 Slow */
+#define OPROTO_JS8_FRAME_MAX    12u
+#define OPROTO_JS8_CALL_MAX     11u
+#define OPROTO_JS8_GRID_MAX     4u
+#define OPROTO_JS8_TEXT_MAX     159u
+#define OPROTO_JS8_OFFSET_MAX   5000    /* JS8_CTL offset_ms, either way */
+#define OPROTO_JS8_ROW_HEAD     10u
+#define OPROTO_JS8_NO_CMD       0xFFu
+#define OPROTO_JS8_LOST         0x04u   /* JS8_MSG flags: 0x01 heartbeat, 0x02 CQ, 0x04 a frame lost; a row's 0x01 lost */
+enum oproto_js8_table { OPROTO_JS8_ACTIVITY = 0, OPROTO_JS8_HEARTBEATS = 1, OPROTO_JS8_INBOX = 2 };
+struct oproto_js8_row { uint8_t cmd, flags; int8_t snr; uint16_t hz; uint32_t age_s; uint8_t ncall, ntext; const char *call, *text; };
+/* one JS8_TABLE row into p: its bytes, 0 when it doesn't fit or a field is too long */
+size_t oproto_js8_row_put(uint8_t *p, size_t cap, const struct oproto_js8_row *x);
+/* one row from p: its bytes, -1 when short or a field is too long */
+int oproto_js8_row_get(const uint8_t *p, size_t n, struct oproto_js8_row *x);
 #define OPROTO_FT8_STATION_MAX  17u     /* a callsign of up to 11, a space, a grid of 4 */
 enum oproto_ft8_send { OPROTO_FT8_STOP = 0, OPROTO_FT8_CQ = 1, OPROTO_FT8_ANSWER = 2, OPROTO_FT8_TEXT = 3 };
 struct oproto_ft8_line { int8_t snr; uint8_t kind; int16_t dt_cs; uint16_t hz; uint8_t len; const char *text; };
