@@ -26,3 +26,6 @@ Branch `main-view` in both repositories. Main repo `298bf24` (code), fork `4701f
 1. Read `panelsim3.log` and fix what fails; then read `fwtest.log` and the two build logs (warnings 37/37, layout, EEPROM, pin and bool-order checks).
 2. Compare `build/panelsim/*.png` with `mockup_*.png` and list each difference here.
 3. Then the other views in screen-plan order: `ui-keys`, `ui-apps`, `ui-modes`.
+
+## main-view-2 (in progress)
+Next: glue colours, strip, VFO line, step underline, spectrum hooks; then pictures and checks.
