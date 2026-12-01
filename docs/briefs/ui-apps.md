@@ -1,6 +1,6 @@
 # ui-apps: the mockup's apps grid, SET, links, VSWR and linked screens on the radio
 
-Agent: pmr171-dev, Opus high (code that runs on the radio, and the TX settings' rows). Call budget 55, hard (room for the checks run): about 8 for reading, 26 for code, tests and pictures, 5 for builds, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:50 UTC by the coordinator; check it against `docs/reports/main-view.md` and `docs/reports/ui-keys.md` before starting. Building lane, both repositories. Third of four UI jobs (`docs/briefs/main-view.md` § After).
+Agent: pmr171-dev, Opus high (code that runs on the radio, and the TX settings' rows). Call budget 50, hard: about 8 for reading, 30 for code, tests and pictures, 3 for the checks, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:50 UTC by the coordinator, brought up to date 20:20 UTC: base master 1d2a095 and fork ed82f250 (image L's merge: `ui-panels`, `fonts`, `fonts-2`, `rx-panel-dma` in). Check it against `docs/reports/main-view.md`, `ui-keys.md`, `ui-panels.md` and `fonts-2.md` before starting: draw in P171 Mono at fonts-2's sizes, through the panel driver's existing calls (the DMA path is `rx-panel-dma`'s: leave `ui_lcd_hy28.c` alone). Building lane, both repositories. Third of four UI jobs (`docs/briefs/main-view.md` § After).
 
 ## Why
 
@@ -20,7 +20,7 @@ The owner, 1 Dec 2026, on the mockup (`docs/screen-mockup.html`): "I want it exa
 4. **Linked view:** `vLinked` while a link holds control and the Linked view setting allows it; any key on the radio takes the screen back as the mockup does.
 5. **VSWR:** `vSwr` drawn with its keys; the sweep transmits, so in this receive-only image its start does nothing and the key line says so. No TX call is reached.
 6. **Pictures:** each screen, the mockup's and ours side by side as in `main-view`, every difference listed.
-7. **Image H:** `tools/build-uhsdr.sh firmware-pmr171-rx`, copied to `build/flash/rx-<fork short sha>-m<main short sha>-apps.elf` in the main checkout, and a plan in `docs/device-runs.md`: the owner goes through each screen, each flash with their OK in the thread.
+7. **Plan** in `docs/device-runs.md`: the owner goes through each screen after the next flash, each flash with their OK in the thread. The coordinator builds the image.
 8. **Report** `docs/reports/ui-apps.md`, at most 40 lines: each item with its commits and tests, the app table, the new ids, the picture paths and differences, the warnings, the image, Next. Item 2's TX lock and range rows get an Opus xhigh read before image H is flashed: say so under Next.
 
 ## Leave alone
@@ -29,8 +29,8 @@ No device calls. No TX path beyond item 2's settings values, `firmware/expander/
 
 ## Checks
 
-On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!`, then wait on that pid in one call (`timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt`, again if it is still running). It runs `make -C firmware check test`, the panelsim check, the SWD tests, and `firmware-pmr171` then `firmware-pmr171-rx`, each build waiting its turn. If its builds are still queued after two waits, hand back with the pid and `build/job-checks.txt`; the coordinator finishes them. Warnings within `tools/warnings-baseline`, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
+On the final commits, by hand: `make -s -C firmware check test 2>&1 | tail -3` and `~/Work/.venv/bin/python -I tools/panelsim/check.py | tail -3`, both passing. No builds and no `job-checks.sh`: the coordinator builds and runs the warnings, layout, EEPROM, pin and bool-order checks once on the merge.
 
 ## Done when
 
-Branch `ui-apps` is pushed in both repositories with the checks passing, and image H is in `build/flash/` (the worktrees and base commits are in the start message). Hand back at most 8 lines.
+Branch `ui-apps` is pushed in both repositories with those checks passing (the worktrees and base commits are in the start message). Hand back at most 8 lines.
