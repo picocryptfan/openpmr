@@ -301,3 +301,9 @@ After the next flash, with the owner's OK for it in the thread. Image J left pag
 2. Flash the new image, then `diag`: `store state` reads flash start ok (Flash_Init 0), bank 2 unlocked after, and `store failure: none since start`. A failure line names the step (`bank 2 locked`, `erase failed`, `program failed`, `program still busy`, `read back differs` and others), the flash word or sector, and bank 2's SR2 error bits and HAL code: stop there and bring it back.
 3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
 4. The owner turns the radio off and on, then `diag` again: flash start ok, no failure, and the setting kept on screen. A second start erases nothing (host case), so the save count starts from 0 again with the same setting.
+
+## Plan: the panel's pixels by DMA (rx-panel-dma)
+Image: the coordinator builds it from the merge of `rx-panel-dma` (both repositories), flashed only after the owner's OK. Receive only; no key-up. Report: `docs/reports/rx-panel-dma.md`. `diag` doesn't print the new fields yet (`tools/swd/run.py` is `diag-problems`' to change): read `pmr171_diag` by symbol, `lcd_dma` at +72, `lcd_dma_fb` at +76, `wf_lines` at +80.
+1. Wait 30 s after power-up, then two reads 10 s apart, the waterfall on screen: `lcd_errors` low 16 bits 0 at both (no SPI2 failures); `lcd_dma` moving (runs by DMA); `lcd_dma_fb` 0 (no fallback to the polled path, no timed-out run); `wf_lines` difference / 10 is the waterfall's lines a second (the code predicts up to about 13 at the fastest speed: see the report).
+2. The owner tunes by several steps, opens and closes the menus and quick panels, and watches the waterfall: the screen keeps up with the keys, no stray colour, torn line or garbled row, the text and trace stay clean.
+3. Read once more after step 2: `lcd_errors` and `lcd_dma_fb` still 0.
