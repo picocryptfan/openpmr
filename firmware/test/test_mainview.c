@@ -21,7 +21,7 @@ int main(void)
     CHECK(L->spec.y + L->spec.h == L->wfall.y && L->wfall.y + L->wfall.h == 240);   /* to the last row */
     CHECK(3 * L->spec.h == L->spec.h + L->wfall.h);   /* a third spectrum, two thirds waterfall */
     CHECK(L->keybar.y + L->keybar.h == 240 && L->keybar.y >= L->wfall.y && L->vfo.y + L->vfo.h <= L->spec.y);
-    CHECK(L->freq.y + 21 == 41 && L->smeter.y == 22 && L->vfo.y + 9 == 56);   /* baselines 41 and 56 */
+    CHECK(L->freq.y + 24 == 40 && L->smeter.y == 22 && L->vfo.y + 10 == 56);   /* baselines 40 and 56: P171 Mono 28 and 11 px, ascents 24 and 10 */
     CHECK(L->freq.y >= L->strip.h && L->freq.y + L->freq.h <= L->vfo.y);
     CHECK(mv_layout_for(6, 2) == L);             /* any-variant row */
     CHECK(mv_layout_for(0, 0) == NULL && mv_layout_for(7, 1) == NULL);
