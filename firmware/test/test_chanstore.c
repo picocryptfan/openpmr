@@ -444,6 +444,30 @@ static void t_wear_ext(void)
     CHECK(n > 0 && ten < 10000.0);
 }
 
+/* rx-readback: a copy whose first program fails without landing leaves nothing to erase */
+static bool one_src(void *ctx, uint16_t c, uint8_t *rec)
+{
+    (void)ctx;
+    if (c)
+        return false;
+    rec_of(rec, 0, 1);
+    return true;
+}
+static void t_failed_copy(void)
+{
+    wipe();
+    boot();
+    CHECK(chanstore_import_ok(&st));
+    dead = 1;
+    CHECK(chanstore_rebuild(&st, one_src, NULL, true) != CHS_OK);
+    dead = 0;
+    const long e = erases[0] + erases[1];
+    CHECK(!chanstore_service(&st, true) && erases[0] + erases[1] == e);
+    boot();
+    CHECK(chanstore_import_ok(&st) && chanstore_rebuild(&st, one_src, NULL, true) == CHS_OK && ver_of(0) == 1);
+    CHECK(erases[0] + erases[1] == e);
+}
+
 int main(void)
 {
     t_basics();
@@ -458,6 +482,7 @@ int main(void)
     t_layout();
     t_import_range();
     t_wear_ext();
+    t_failed_copy();
     printf("chanstore: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

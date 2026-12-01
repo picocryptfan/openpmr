@@ -70,6 +70,11 @@ static void bad_erased(const uint8_t* s)
     }
 }
 
+/* rx-readback: after_program_n programs each end with the next guarded read flagged
+ * (a double ECC error, as a status bit), the first read after image K's program; with
+ * land_wrong set a program lands with word 3 changed */
+static int after_program_n, land_wrong;
+
 /* At each barrier: a write to CCR2 clears those SR2 flags (write-one-to-clear), and
  * a read made while BFHFNMIGN is set raises the flags armed in ecc_on_read. */
 void stub_sync(void)
@@ -105,7 +110,9 @@ static uint8_t run_buf[32];
 static uint32_t run_sector, run_err;           /* run_err: SR2 error bits when it ends */
 static void run_end(void)
 {
+    if (run_kind == 1 && land_wrong) run_buf[12] ^= 0x01;
     if (run_kind == 1) memcpy(run_dst, run_buf, sizeof run_buf);
+    if (run_kind == 1 && after_program_n > 0) { after_program_n--; ecc_on_read = FLASH_SR_DBECCERR; }
     if (run_kind == 2) memset(run_dst, 0xFF, 0x20000u);
     if (run_kind) stub_flash_regs.SR2 = (stub_flash_regs.SR2 & ~(FLASH_SR_QW | FLASH_SR_BSY)) | run_err;
     run_kind = 0;
@@ -608,8 +615,54 @@ static void case_flash_error_kept(void)
     CHECK(pmr171_store_state[3] == FLASH_SR_OPERR && stub_flash_regs.SR2 == 0);
 }
 
+/* rx-readback: the first read after a program comes back flagged; a re-read passes and
+ * the first bad read is kept */
+static void case_readback_flagged(void)
+{
+    flash_blank();
+    after_program_n = 1;
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
+    CHECK(pmr171_store_state[3] == FLASH_SR_DBECCERR && stub_flash_regs.SR2 == 0);
+    after_program_n = 1000;
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 2u << 8 | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
+}
+
+/* rx-readback: a word that lands wrong fails after every read, with the word and value kept */
+static void case_readback_differs(void)
+{
+    flash_blank();
+    land_wrong = 1;
+    CHECK(Flash_Init() != HAL_OK && erases_all() == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 23 | PMR171_READBACK_TRIES << 26));
+    CHECK(pmr171_store_state[3] == (pmr171_mark_receive[3] ^ 1u));
+}
+
+/* rx-readback item 4: the radio as image K left it (sector 10 only the receive mark, the
+ * rest and sector 12 blank), each program's first read flagged: a valid page, at most one
+ * erase, and the channel store's sectors read and take a program */
+static void case_image_k_next_boot(void)
+{
+    flash_blank();
+    memcpy(flash, pmr171_mark_receive, FW);
+    programmed[0] = 1;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    after_program_n = 1000;
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() <= 1);
+    CHECK(Pmr171Flash_Readable(CHAN_BASE, 0x40000u) == 1);
+    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
+    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && !memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW));
+    const long e = erases_all();
+    CHECK(e <= 1 && Flash_Init() == HAL_OK && erases_all() == e);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
+    { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },
+    { "read-back: a word landed wrong, word and value kept", case_readback_differs },
+    { "image K's state at the next boot: valid page, channel store", case_image_k_next_boot },
     { "bank 1 left unlocked at boot: bank 2 still unlocked", case_one_bank_unlocked },
     { "this unit's start: both locked, blank, the HAL back early", case_unit_start },
     { "the next boot: page 0 only the receive mark", case_receive_mark_only },
