@@ -18,7 +18,8 @@ Branch `rx-store` here and in the fork. Written 1 Dec 2026 by the job. Host only
 - The stub's "HAL call while one runs: PGSERR" and "program on a locked bank: PGSERR" are guesses at the H7, not checked against RM0433 here.
 
 ## Checks
-See the last section once the run ends.
+- Run 1 (here aff74aa, fork 44f40bc9): both fork builds failed, 3 errors, `FLASH_SR_CRCRDERR` undeclared in this CMSIS; panelsim rc 0; the EEPROM and pin negative tests ok. Its flash store line (3/22) came from a stale binary of my own no-wait build (make saw it newer than its sources); rebuilt from the real source on the same commits: 22/22. `test_run.py -k store`: 38 passed.
+- Fork da577176: CRCRDERR out of the mask (host build clean). Run 2 started on this report's commit; its pid is in the hand-back, not waited for (out of calls).
 
 ## Next
 Flash the new image (owner's OK) and run the plan; then a job for `verify-store`'s mode for sectors 10-11.
