@@ -1,24 +1,14 @@
 # ui-fix-modes: the text and FT8 screens as the mockup shows them (report)
 
-Main `ui-fix-modes` (this report only), fork `ui-fix-modes` 95d92a4a (base 9b6675ef). No ARM build, no device, `firmware/` unchanged (so no `make check test`).
+Main `ui-fix-modes` cd49788 (panelsim) and this report; fork `ui-fix-modes` 95d92a4a (base 9b6675ef). No ARM build, no device, `firmware/` unchanged (no `make check test`).
 
-## Done (fork 95d92a4a)
+1. Scope and waterfall (fork 95d92a4a, main cd49788): `UiSpectrum_Redraw` returns while `Pmr171UiModes_Up()`, beside the band list's check, inside its `PMR171_CAT` guard (the board's rx image builds with it). panelsim now builds `ui_spectrum.c` with `PMR171_CAT` too (`CAT_FILES`; no stubs needed); both pictures are now free of UHSDR's drawing. The entry clear was already there (`draw()` fills the screen); the driver's CS wait (`PMR171_SPI_WAIT`) ends any panel DMA run first.
+2. FT8 (fork 95d92a4a): "TX even: off" / "TX odd: off" on the strip 206-228 (redrawn when A/B changes the parity); "(none yet)" alone; the key line at the mockup's 228-240, keys amber bold, shown 5 s from the key that opened the screen.
+3. Text (fork 95d92a4a): the S-label right on the frequency line from `sm.s_count`, in 11 bold (there is no 15 px bold font); 10 rows. AFC left out: no decoder reports one.
+4. Small spectrum: not done. Blocked: with the screen up, `UiSpectrum_Redraw` skips `UiSpectrum_RedrawSpectrum`, which is also where the FFT is scaled into `sd.FFT_Samples` and `sd.waterfall`, so no fresh data exists to draw from. It needs a split in `ui_spectrum.c`: the data step keeps running while the screen is up, and only the draws stop.
 
-1. Scope and waterfall: `UiSpectrum_Redraw` returns while `Pmr171UiModes_Up()`, beside the band list's `Pmr171UiKeys_Covers()`. **Not seen working in the sim**: that check sits inside `#if defined(PMR171_CAT) && defined(PMR171_BOARD)`, and panelsim builds `ui_spectrum.c` without `PMR171_CAT` (`tools/panelsim/mainbuild.py` `CAT_FILES`), so the sim still shows the scope and waterfall over both screens. The entry clear was already there (`draw()` fills the whole screen); the driver's CS wait (`PMR171_SPI_WAIT` in `UiLcdHy28_SpiLcdCsDisable`) ends any panel DMA run before it.
-2. FT8: "TX even: off" / "TX odd: off" on the panel strip 206-228 (redrawn when A/B changes the parity); "Receive only" gone, "(none yet)" alone; the key line moved to the mockup's 228-240, keys amber bold, and shown for 5 s from the key that opened the screen (labelsOn).
-3. Text screen: the S-label right on the frequency line from `sm.s_count` (as the main view's), in 11 bold (no 15 px bold font exists); 10 rows (baselines 103-211). AFC left out: no decoder reports one.
-4. Small spectrum: not done, calls ran short.
+Checks: panelsim `check.py` 16/16 scenes, 0 new fork warnings, on main cd49788's tree (run on the same content just before the commit) with fork 95d92a4a. `compare.py` run; `cmp_text.png` and `cmp_ft8.png` checked by eye.
 
-## Checks
+Still differs (sim data aside): text: the strip lacks filter width ("800"), AFC and the clock; S-label size 11 vs 15; the "Spectrum: in a later image" placeholder where the mockup has the zoomed waterfall strip; the key line in the sim shows a message ("MENU send: off, RX only"), not the keys. FT8: no clock on the strip; the key line has "◀▶ sort" where the mockup has "press answer" and "MENU CQ" (this image answers nothing).
 
-panelsim `check.py` on fork 95d92a4a: 16/16 scenes, 0 new fork warnings. `compare.py` run; `cmp_text.png`, `cmp_ft8.png` looked at.
-
-## Still differs
-
-- Both: UHSDR's scope dots and waterfall still drawn in the sim (item 1 above); on FT8 the waterfall covers the TX line. In the text screen the "Spectrum: in a later image" placeholder shows under the scope dots.
-- Text: the strip lacks filter width ("800"), AFC and the clock; the S-label is 11 px, the mockup's 15 px; the key line shows a message ("MENU send: off, RX only") instead of the keys in the sim.
-- FT8: the key line in the sim shows "◀▶ sort" where the mockup has "press answer" and "MENU CQ" (the image answers nothing); no clock on the strip.
-
-## Next
-
-Move `Pmr171UiModes_Up()` out of the `PMR171_CAT` guard in `UiSpectrum_Redraw` (under `PMR171_BOARD` alone, with the declaration), if the board build links `pmr171_uimodes_glue.c` without `PMR171_CAT`; or add `ui_spectrum.c` to panelsim's `CAT_FILES`. Then `check.py`, `compare.py` and look at both pictures again. Then item 4, the small spectrum from UHSDR's FFT data.
+Next: item 4, the data/draw split in `UiSpectrum_RedrawSpectrum` (keep the FFT and waterfall line work, skip the draws while `Pmr171UiModes_Up()`), then draw the centre 1/8 of `sd.waterfall`'s lines into 0-320 by 40-80 with the passband edges in amber; then the strip's width and clock.
