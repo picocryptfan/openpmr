@@ -26,7 +26,11 @@ Known from the code only: 320 columns use a 512-bin FFT (`spec_len` 512); each w
 Panelsim: 0 new fork warnings. Firmware build: see Checks.
 
 ## Checks
-See the last commit's run below.
+`tools/job-checks.sh .` started 16:27Z on b397210 (fork a8db2d93), pid 2704299, still running at hand-back (summary `build/job-checks.txt`): firmware check test rc=0, panelsim rc=0 (9/9); swd tests, the firmware build's warnings and the EEPROM, pin and bool-order checks not yet read: the coordinator reads them.
+
+## Image I's leads (coordinator, 16:31Z)
+- "The blue rectangle is still there": image I is d388ab53, before a8db2d93, which takes the AGC box off.
+- `dim_ticks` 332 in 1 s against about 1500: a guess, from the code read here, not checked: the scope's samples come from the audio interrupt's blocks, so at under a quarter of the expected rate the FFT ring fills under a quarter as fast, and the spectrum and waterfall can't update faster than that, whatever their timers say. That would explain part of "laggy". Next: confirm the block size and the interrupt's expected rate, then count scope frames per second in a `diag` read.
 
 ## Next
 1. A panelsim scene that tunes several steps, changes the step and opens and closes the band list; find the two amber blocks there and fix.
