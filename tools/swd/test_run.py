@@ -1836,3 +1836,23 @@ def test_diag_refuses_a_short_command_log(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 2 and "pmr171_lcdlog is 256 bytes" in p.stdout, p.stdout
     assert rig.calls() == []
+
+
+def test_diag_reads_the_band_path(rig):
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n24016548 0000001c B pmr171_expanders\n"
+                   "24000cb0 00000010 D pmr171_rfpath_diag")
+    diag_mem(rig)
+    rig.mem["words"].update({"0x%08x" % (0x24016548 + 4 * i): v for i, v in enumerate(
+        [0x08001234, 0x408E0028, 0x0C001840, 0x44001080, 0x08035AB4, 0x00FF, 0x2, 0])})
+    rig.mem["words"].update({"0x%08x" % (0x24000cb0 + 4 * i): v for i, v in enumerate(
+        [5, 1, 0xFFFFFFFF, 7100000])})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    rd = "mdw 0x2400219c 16"
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24016548 7",
+                              "mdw 0x24000cb0 4", "shutdown"]
+    out = flat(p.stdout)
+    for line in ("expanders: started 0xff, FM audio 0, FM moves refused 2; outputs 0:0x0028 "
+                 "1:0x408e 2:0x1840 3:0x0c00 4:0x1080 5:0x4400 6:0x5ab4 7:0x0803",
+                 "band path: 5 calls, 1 variant reads failed, last apply -1 (none yet) at 7100000 Hz"):
+        assert line in out, (line, p.stdout)

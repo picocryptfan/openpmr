@@ -653,6 +653,15 @@ def decode_diag(reads, ctx, rec):
             raise RunError("the read of %s missing in openocd output" % LCDLOG_SYM)
         rec.add("%s 0x%08x: %s" % (LCDLOG_SYM, ctx["lcdlog"], hexes(lw)))
         log = lcdlog_lines(lw)
+    band = []
+    for key, sym, n in (("exps", EXPS_SYM, EXPS_WORDS), ("rfpd", RFPD_SYM, RFPD_WORDS)):
+        w = None
+        if ctx.get(key) is not None:
+            w = words_at(reads, ctx[key], n, 0)
+            if w is None:
+                raise RunError("the read of %s missing in openocd output" % sym)
+            rec.add("%s 0x%08x: %s" % (sym, ctx[key], hexes(w)))
+        band.append(w)
     rsr, bl, disp, pk = w2[1], w2[3], w2[4], (w1[5], w2[5])
     d = (w2[2] - w1[2]) & 0xFFFFFFFF
     code = disp >> 16
@@ -671,7 +680,31 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + log
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + log + band_lines(*band)
+
+
+# expander-rx: the band path, read with the diag row when the image has the symbols. expander_t
+# (firmware/expander/expander.h): the bus pointer, output[8] (16-bit), started, fm_audio, then
+# fm_refused; pmr171_rfpath_diag (pmr171_rfpath_glue.c): calls, variant fails, rfp_apply's last
+# result (-1 none yet), its frequency
+EXPS_SYM, EXPS_WORDS, RFPD_SYM, RFPD_WORDS = "pmr171_expanders", 7, "pmr171_rfpath_diag", 4
+RFP_RESULTS = {-1: "none yet", 0: "OK", 1: "bad variant", 2: "expander I/O failed", 3: "refused",
+               4: "bad argument"}
+
+
+def band_lines(ew, rw):
+    """One line for our expander shadows, one for the band path's calls, each when read."""
+    out = []
+    if ew is not None:
+        rows = [ew[1 + i // 2] >> 16 * (i % 2) & 0xFFFF for i in range(8)]
+        out.append("expanders: started 0x%02x, FM audio %d, FM moves refused %d; outputs %s"
+                   % (ew[5] & 0xFF, ew[5] >> 8 & 0xFF, ew[6],
+                      " ".join("%d:0x%04x" % (i, r) for i, r in enumerate(rows))))
+    if rw is not None:
+        la = rw[2] - (1 << 32) if rw[2] & 0x80000000 else rw[2]
+        out.append("band path: %d calls, %d variant reads failed, last apply %d (%s) at %d Hz"
+                   % (rw[0], rw[1], la, RFP_RESULTS.get(la, "unknown"), rw[3]))
+    return out
 
 
 # panel-diag: the fork's pmr171_lcdlog_t (pmr171_power_glue.h): 8 header words, 48 commands of
@@ -925,6 +958,10 @@ def prepare(args, tmp, dry_run):
         ctx["lcdlog"] = g = diag_symbol(args.elf, LCDLOG_SYM, LCDLOG_WORDS, need=False)
         rd = "mdw 0x%08x %d" % (a, DIAG_WORDS)
         log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
+        ctx["exps"] = e = diag_symbol(args.elf, EXPS_SYM, EXPS_WORDS, need=False)
+        ctx["rfpd"] = r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS, need=False)
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, RFPD_WORDS))
+                if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
