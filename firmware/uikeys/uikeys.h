@@ -78,8 +78,8 @@ extern const unsigned uk_band_count;
  * into idx, at most max; returns the count. */
 unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max);
 
-#define UK_STEPS 6u
-extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 100 kHz, as the mockup's STEPS */
+#define UK_STEPS 7u
+extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 1 MHz, as the mockup's STEPS */
 /* The step index for hz, or -1. */
 int uk_step_index(uint32_t hz);
 

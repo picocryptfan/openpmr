@@ -589,6 +589,10 @@ def write_cmds(chunks):
 
 
 DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's pmr171_power_glue.h
+DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
+DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
+AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
+STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
 # RCC_RSR bits by name, from the fork's CMSIS header stm32h743xx.h (RCC_RSR_*_Pos); RM0433 names
 RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (22, "PINRSTF"),
             (23, "PORRSTF"), (24, "SFTRSTF"), (26, "IWDG1RSTF"), (28, "WWDG1RSTF"),
@@ -694,8 +698,8 @@ def rsr_names(v):
 
 def decode_diag(reads, ctx, rec):
     """The diag block read twice 1 s apart: one line per item."""
-    a = ctx["diag"]
-    w1, w2 = words_at(reads, a, DIAG_WORDS, 0), words_at(reads, a, DIAG_WORDS, 1)
+    a, nw = ctx["diag"], ctx.get("diag_n", DIAG_WORDS)
+    w1, w2 = words_at(reads, a, nw, 0), words_at(reads, a, nw, 1)
     if w1 is None or w2 is None:
         raise RunError("the two reads of %s missing in openocd output" % DIAG_SYM)
     rec.add("%s 0x%08x read 1: %s" % (DIAG_SYM, a, hexes(w1)),
@@ -740,7 +744,22 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + log + band_lines(*band)
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + \
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band)
+
+
+def rx_lines(w):
+    """rx-sound's words 16-17: what the receiver runs with, and where its settings came from."""
+    s, f = w[16], w[17]
+    m, dsp, agc, st = s & 0xFF, s >> 8 & 0xFF, s >> 16 & 0xFF, f >> 24
+    return [
+        "rx settings 0x%08x: mode %s, DSP active 0x%02x (NR %d, NB %d), AGC %s, NB setting %d"
+        % (s, DEMOD_NAMES.get(m, "%d" % m), dsp, dsp & 1, dsp >> 3 & 1,
+           AGC_NAMES[agc] if agc < len(AGC_NAMES) else "%d" % agc, s >> 24),
+        "rx store 0x%08x: filter %d Hz, store %s, %s" % (
+            f, f & 0xFFFF, STORE_NAMES.get(st, "0x%02x" % st),
+            "not loaded yet" if not f >> 17 & 1 else "our record: settings loaded"
+            if f >> 16 & 1 else "no record of ours: every setting at its default")]
 
 
 # expander-rx: the band path, read with the diag row when the image has the symbols. expander_t
@@ -1023,9 +1042,17 @@ def prepare(args, tmp, dry_run):
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
     if row == "diag":
-        ctx["diag"] = a = diag_symbol(args.elf)
+        ctx["diag_n"] = DIAG_WORDS_RX
+        try:
+            a = diag_symbol(args.elf, words=DIAG_WORDS_RX)
+        except Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
+            ctx["diag_n"] = DIAG_WORDS                      # an older image's 16 words
+            a = diag_symbol(args.elf)
+        ctx["diag"] = a
         ctx["lcdlog"] = g = diag_symbol(args.elf, LCDLOG_SYM, LCDLOG_WORDS, need=False)
-        rd = "mdw 0x%08x %d" % (a, DIAG_WORDS)
+        rd = "mdw 0x%08x %d" % (a, ctx["diag_n"])
         log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
         ctx["exps"] = e = diag_symbol(args.elf, EXPS_SYM, EXPS_WORDS, need=False)
         ctx["rfpd_n"] = RFPD_WORDS

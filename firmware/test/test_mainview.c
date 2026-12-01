@@ -9,6 +9,11 @@ static int fails;
 int main(void)
 {
     char b[16];
+    CHECK(strcmp(mv_fmt_step(1, b), "1 Hz") == 0 && strcmp(mv_fmt_step(100000, b), "100 kHz") == 0);
+    CHECK(strcmp(mv_fmt_step(1000000, b), "1 MHz") == 0 && strcmp(mv_fmt_step(1000, b), "1 kHz") == 0);
+    CHECK(mv_cfg_has_record(true, 0, 540, 540) && !mv_cfg_has_record(true, 1, 540, 540));
+    CHECK(!mv_cfg_has_record(false, 0, 540, 540) && !mv_cfg_has_record(true, 0, 0, 540));
+    CHECK(!mv_cfg_has_record(true, 0, 0xFFFF, 540) && !mv_cfg_has_record(true, 0x00AB, 540, 540));
     const mv_layout_t *L = mv_layout_for(6, 0);
     CHECK(L && L->strip.h == 16 && L->spec.y == 52 && L->spec.h == 60);
     CHECK(L->wfall.y == 112 && L->wfall.h == 116 && L->keybar.y == 228 && L->keybar.h == 12);

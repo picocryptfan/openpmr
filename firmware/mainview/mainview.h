@@ -10,6 +10,7 @@
 #ifndef MAINVIEW_H
 #define MAINVIEW_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -66,6 +67,11 @@ int mv_step_char(uint32_t step_hz);
 const char *mv_fmt_freq(uint32_t hz, char *out);
 /* 2400 -> "2.4k", 12000 -> "12k", 500 -> "500"; out holds 8. */
 const char *mv_fmt_width(uint32_t hz, char *out);
+/* The step label as the mockup's STEPN: "1 Hz" to "100 kHz", "1 MHz"; out holds 16 */
+const char *mv_fmt_step(uint32_t hz, char *out);
+/* rx-sound: the settings store holds a record of ours when it is the flash store, the
+ * entry count read (status 0) and is 1 to first_unused; else every setting loads its default */
+bool mv_cfg_has_record(bool store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused);
 /* "S7", "S9+20" from dBm, as the mockup's sLabel; out holds 8. */
 const char *mv_s_label(int dbm, char *out);
 /* The mockup's frac() in thousandths: S9 (-73 dBm) at 600, S9+60 at 1000. */
