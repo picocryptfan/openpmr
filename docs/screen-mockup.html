@@ -358,7 +358,7 @@ function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}
 const DISP=['spectrum and waterfall','spectrum only','waterfall only','neither'];
 function vMain(){strip(mainSegs());bigFreq();T('S',178,34,C.dim,8);sMeter(186,18,124);vfoLine(49);
  const end=labelsOn()?228:240,d=S.disp;
- if(d===0){drawSpec(52,60);drawWf(112,end-112)}else if(d===1)drawSpec(52,end-52);else if(d===2)drawWf(52,end-52);
+ if(d===0){const sh=Math.round((end-52)/3);drawSpec(52,sh);drawWf(52+sh,end-52-sh)}else if(d===1)drawSpec(52,end-52);else if(d===2)drawWf(52,end-52);
  else{T('Spectrum and waterfall off.',160,130,C.dim,10,400,'center');T('Hold NR to bring them back.',160,146,C.dim,10,400,'center')}}
 function sendText(){return S.mark?S.mark+' DE Q9YOU 599 TU':'CQ CQ DE Q9YOU K'}
 function vDec(){strip([[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],['AFC '+(S.afc>=0?'+':'')+S.afc+' Hz',C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim]]);
