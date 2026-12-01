@@ -283,8 +283,38 @@ static void test_sweep(void)
     printf("sweep: 960 variants x 2 x 19999 steps, %ld changes, 0 TX-side moves\n", changes);
 }
 
+/* rx-fix: image G's band path never applied in 91 tunes. A read 2, and the saved model was the
+ * 0xFF older images stored as their default; the glue gave up on it. The values UHSDR passes
+ * (Hz, as pmr171_rfpath_diag's last_hz shows) must reach a target with the PMR-171's model 6. */
+static void test_saved_model(void)
+{
+    static const struct { uint32_t hz; uint8_t lpf, bpf; } want[] = {
+        { 3700000u, 1, 1 }, { 7100000u, 2, 3 }, { 14074000u, 3, 4 }, { 28500000u, 5, 6 },
+        { 145000000u, RFP_LPF_LEAVE, 8 }, { 145018000u, RFP_LPF_LEAVE, 8 },
+        { 435000000u, RFP_LPF_LEAVE, 11 } };
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+        rfp_variant_t v;
+        rfp_target_t t;
+        memset(&t, 0xAA, sizeof t);
+        CHECK(rfp_variant_for(2, 0xFF, 6, &v) == RFP_OK);
+        CHECK(v.a == 2 && v.b == 6 && v.region == 0);
+        CHECK(rfp_target(want[i].hz, &v, 0, &t) == RFP_OK);
+        CHECK(t.lpf == want[i].lpf && t.bpf_entry == want[i].bpf);
+        if (t.lpf != want[i].lpf || t.bpf_entry != want[i].bpf)
+            printf("  at %lu Hz: lpf %u bpf %u\n", (unsigned long)want[i].hz, t.lpf, t.bpf_entry);
+    }
+    rfp_variant_t v;
+    CHECK(rfp_variant_for(2, 3, 6, &v) == RFP_OK && v.b == 3);     /* a saved model wins */
+    CHECK(rfp_variant_for(1, 8, 0, &v) == RFP_OK && v.b == 0);     /* any value above 7 */
+    CHECK(rfp_variant_for(2, 0xFF, 0xFF, &v) == RFP_BAD_VARIANT); /* TBR-119, Q900: none known */
+    CHECK(rfp_variant_for(0, 6, 6, &v) == RFP_BAD_VARIANT);
+    CHECK(rfp_variant_for(4, 6, 6, &v) == RFP_BAD_VARIANT);
+    CHECK(rfp_variant_for(2, 6, 6, NULL) == RFP_BADARG);
+}
+
 int main(void)
 {
+    test_saved_model();
     test_tables();
     test_coils();
     test_unknown();
