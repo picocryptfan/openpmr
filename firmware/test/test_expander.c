@@ -90,11 +90,15 @@ static void test_startup(void)
     devs[0].ext = 0x0040; /* bit 6 high, bit 7 low */
     uint16_t pins = 0;
     CHECK(expander_read_inputs(&ex, 0, &pins) == EXP_OK && (pins & 0xC0) == 0x40);
-    /* panel-fix B: exp 0 bit 5, the panel reset, stays an input; its writes reach only the
-     * output register, so the pin floats to its pull-up and the panel is never held in reset */
-    CHECK(expander_startup[0].config == 0x00E0 && r16(&devs[0], 6) == 0x00E0);
-    CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_OK && r16(&devs[0], 6) == 0x00E0);
-    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && expander_output(&ex, 0) == 0x0020);
+    /* exp 0 bit 5, the panel reset, is an output as in the stock, whose pulse ends high */
+    CHECK(expander_startup[0].config == 0x00C0 && r16(&devs[0], 6) == 0x00C0);
+    CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_OK && !(r16(&devs[0], 2) & 0x0020));
+    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && expander_output(&ex, 0) == 0x0020
+          && (r16(&devs[0], 2) & 0x0020));
+    /* rows are the stock's objects in memory order; their addresses as read from the stock */
+    static const uint8_t stock_addr[EXPANDER_COUNT] = { 0x26, 0x25, 0x22, 0x23, 0x24, 0x20, 0x21, 0x27 };
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        CHECK(expander_startup[n].addr7 == stock_addr[n]);
 }
 
 static void test_tx_refused(void)

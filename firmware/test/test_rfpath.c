@@ -16,6 +16,8 @@ static int present[8];
 static int m_scl = 1, m_sda = 1, pull, nbit, nbyte, cur, active;
 static uint8_t sh, reg;
 static long txside_moved, foreign_moved, strobe_falls, waits, wait_bad, writes_37;
+/* the table row whose chip answers at a7, as the driver numbers them; -1 for none */
+static int row_of(int a7) { for (int n = 0; n < (int)EXPANDER_COUNT; n++) if (expander_startup[n].addr7 == a7) return n; return -1; }
 static uint8_t falls[64];
 static int nfalls;
 static const uint16_t allowed[8] = { 0, 0, 0, 0xFC0C, 0, 0, 0, 0x23FF };
@@ -44,7 +46,7 @@ static void port_write(int n, int port, uint8_t v)
 static void got_byte(uint8_t b)
 {
     if (nbyte == 0) {
-        cur = (b >> 1) - 0x20;
+        cur = row_of(b >> 1);
         active = !(b & 1) && cur >= 0 && cur < 8 && present[cur];
     } else if (nbyte == 1) {
         reg = b;
@@ -62,7 +64,7 @@ static void h_scl(void *c, int v)
         nbit++;
     } else if (m_scl && !v) {
         if (nbit == 8) {
-            if (nbyte == 0) { cur = (sh >> 1) - 0x20; active = cur >= 0 && cur < 8 && present[cur] && !(sh & 1); }
+            if (nbyte == 0) { cur = row_of(sh >> 1); active = cur >= 0 && cur < 8 && present[cur] && !(sh & 1); }
             pull = active;
         } else if (nbit == 9) {
             pull = 0;
