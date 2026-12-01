@@ -2031,3 +2031,57 @@ def test_diag_ends_with_problems_line(rig):
     p2 = rig.run("diag", elf, "--since", rec)
     assert "since " in p2.stdout.splitlines()[-2] and "nothing new" in p2.stdout.splitlines()[-2], p2.stdout
     assert "only diag takes --since" in rig.run("probe", "--since", rec).stdout
+
+
+# diag-dma: the panel DMA's counters and the waterfall's lines a second
+class FakeRec:
+    def __init__(self, name):
+        self.path = name
+
+
+def dma_words(runs=0, fb=0, to=0, wf=0):
+    return [0] * 18 + [runs, fb | to << 16, wf]
+
+
+def test_dma_none_wrong():
+    out = run_mod.dma_lines(dma_words(5000, 0, 0, 120), FakeRec("x"), {}, 21)
+    assert out == ["panel DMA: runs 5000, fallbacks 0, timed out 0, waterfall lines 120"]
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: none"
+
+
+def test_dma_fallback_and_timeout():
+    out = run_mod.dma_lines(dma_words(10, 3, 0, 1), FakeRec("x"), {}, 21)
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA fallbacks 3"
+    out = run_mod.dma_lines(dma_words(10, 3, 2, 1), FakeRec("x"), {}, 21)
+    assert out[0] == "panel DMA: runs 10, fallbacks 3, timed out 2, waterfall lines 1"
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA fallbacks 3; panel DMA timed out 2"
+    out = run_mod.dma_lines(dma_words(10, 0, 4, 1), FakeRec("x"), {}, 21)
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA timed out 4"
+
+
+def test_dma_rate_and_older_image(tmp_path):
+    old = tmp_path / "20260101T000000Z-diag-a.txt"
+    old.write_text("junk\n== summary\npanel DMA: runs 100, fallbacks 0, timed out 0, waterfall lines 40\n")
+    sw = run_mod.since_wf(str(old))
+    assert sw == (40, run_mod.stamp_epoch(old.name)) and sw[1] is not None
+    ctx = {"since_wf": sw}
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 340), FakeRec("20260101T000100Z-diag-b.txt"), ctx, 21)
+    assert out[1] == "waterfall: 5.0 lines a second (40 -> 340 in 60 s)", out
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 10), FakeRec("20260101T000100Z-diag-b.txt"), ctx, 21)
+    assert "went down" in out[1]
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 340), FakeRec("odd.txt"), ctx, 21)
+    assert "not worked out" in out[1]
+    assert run_mod.since_wf(str(tmp_path / "20260101T000000Z-diag-c.txt")) is None if (tmp_path / "20260101T000000Z-diag-c.txt").write_text("== summary\n") else True
+    old16 = run_mod.dma_lines([0] * 16, FakeRec("x"), ctx, 16)
+    assert old16 == ["panel DMA: not in this image (an older build), nothing to read"]
+    assert run_mod.problems_line(FULL_OK + old16, ALL_SYMS) == "problems: none"
+
+
+def test_diag_prints_dma_through_the_rig(rig):
+    elf = diag_rig(rig, "2400219c 00000054 B pmr171_diag")
+    diag_mem(rig)
+    rig.mem["words"].update({"0x%08x" % (DIAG + 4 * i): v for i, v in ((18, 7), (19, 2 | 1 << 16), (20, 33))})
+    p = rig.run("diag", elf)
+    assert "panel DMA: runs 7, fallbacks 2, timed out 1, waterfall lines 33" in p.stdout, p.stdout
+    assert "mdw 0x2400219c 21" in rig.calls()[1], rig.calls()[1]
+    assert "panel DMA fallbacks 2; panel DMA timed out 1" in p.stdout.splitlines()[-2], p.stdout
