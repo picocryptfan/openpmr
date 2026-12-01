@@ -99,6 +99,15 @@ SPECS = [
     ("ft8_list", T.FT8_LIST, 0, {"slot": 5759, "mode": 1, "flags": FT8_LAST,
                                  "lines": [{"snr": -14, "dt_cs": -12, "hz": 1234, "kind": 1, "text": "CQ VE1ABC FN74"},
                                            {"snr": 5, "dt_cs": 30, "hz": 2900, "kind": 5, "text": "K1ABC W9XYZ R-09"}]}),
+    # js8-link
+    ("js8_ctl", T.JS8_CTL, 40, {"mode": 1, "offset_ms": -250}),
+    ("js8_list", T.JS8_LIST, 0, {"slot": 5759, "sub": 0, "flags": FT8_LAST,
+                                 "lines": [{"snr": -12, "dt_cs": 5, "hz": 1500, "bits": 1, "text": "Q2Bm4Fw9xY+-"}]}),
+    ("js8_msg", T.JS8_MSG, 0, {"sub": 0, "flags": 4, "snr": -8, "hz": 1500, "slot": 5759, "cmd": 255, "num": 0,
+                               "from": "VE1ABC", "to": "W9XYZ", "grid": "FN74", "text": "HELLO THERE"}),
+    ("js8_table_ask", T.JS8_TABLE, 41, {"table": 2, "ask": True}),
+    ("js8_table", T.JS8_TABLE, 0, {"table": 0, "ask": False, "flags": 1,
+                                   "rows": [{"cmd": 255, "flags": 0, "snr": -10, "hz": 1200, "age_s": 90, "call": "VE1ABC", "text": "FN74"}]}),
     # 1.3, ft8-tx
     ("ft8_station", T.FT8_STATION, 31, {"station": "VE1ABC FN74"}),
     ("ft8_station_clear", T.FT8_STATION, 31, {"station": ""}),
@@ -190,6 +199,17 @@ BAD_PAYLOAD = [
     ("packet_long", "bad_length", T.PACKET, b"\x00\x00" + _PKT + bytes(329 - len(_PKT))),
     ("packet_port", "bad_value", T.PACKET, b"\x01\x00" + _PKT),
     ("packet_flags", "bad_value", T.PACKET, b"\x00\x02" + _PKT),
+    ("js8_ctl_mode", "bad_value", T.JS8_CTL, struct.pack("<Bh", 5, 0)),
+    ("js8_ctl_offset", "bad_value", T.JS8_CTL, struct.pack("<Bh", 1, 5001)),
+    ("js8_ctl_short", "bad_length", T.JS8_CTL, b"\x01"),
+    ("js8_list_sub", "bad_value", T.JS8_LIST, struct.pack("<HBBB", 1, 4, 1, 0)),
+    ("js8_list_text_max", "bad_length", T.JS8_LIST, struct.pack("<HBBB", 1, 0, 1, 1) + struct.pack("<bhHBB", 0, 0, 0, 0, 13) + b"x" * 13),
+    ("js8_msg_short", "bad_length", T.JS8_MSG, struct.pack("<BBbHHB", 0, 0, 0, 0, 0, 255)),
+    ("js8_msg_call", "bad_value", T.JS8_MSG, struct.pack("<BBbHHBh", 0, 0, 0, 0, 0, 255, 0) + b"\x0c" + b"A" * 12 + b"\x00\x00"),
+    ("js8_msg_past", "bad_length", T.JS8_MSG, struct.pack("<BBbHHBh", 0, 0, 0, 0, 0, 255, 0) + b"\x05AB"),
+    ("js8_table_kind", "bad_value", T.JS8_TABLE, b"\x03"),
+    ("js8_table_two", "bad_length", T.JS8_TABLE, b"\x00\x01"),
+    ("js8_table_row", "bad_length", T.JS8_TABLE, b"\x00\x01\x01" + struct.pack("<BBbHIB", 255, 0, 0, 0, 0, 3) + b"AB"),
 ]
 
 

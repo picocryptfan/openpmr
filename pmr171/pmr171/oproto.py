@@ -43,6 +43,11 @@ PACKET_MIN = 15                                   # two addresses and the contro
 PACKET_MAX = 328                                  # 10 addresses, control, PID, 256 info
 GPS_GRID_MAX = 8
 CAP_GPS = 1 << 16                                 # GPS and stream 6 (1.4)
+CAP_JS8 = 1 << 17                                 # JS8_LIST, JS8_MSG, JS8_TABLE, JS8_CTL
+JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_ROW_HEAD = 12, 11, 4, 159, 5000, 10
+JS8_SUBS = ("normal", "fast", "turbo", "slow")
+JS8_TABLES = ("activity", "heartbeats", "inbox")
+JS8_NO_CMD = 0xFF
 CAP_FT8_TX = 1 << 14                              # FT8_STATION, FT8_SEND, FT8_TX (1.3)
 FT8_STATION_MAX = 17                              # a callsign of up to 11, a space, a grid of 4
 FT8_LINE_HEAD = 7
@@ -138,6 +143,10 @@ class T(enum.IntEnum):
     FT8_TX = 0x97
     PACKET = 0x98
     GPS = 0x99
+    JS8_LIST = 0x9A
+    JS8_MSG = 0x9B
+    JS8_TABLE = 0x9C
+    JS8_CTL = 0x9D
 
 
 class Err(enum.IntEnum):
@@ -221,6 +230,7 @@ _LAYOUT = {
     T.SET_STEP: ("Hb", ("item", "steps"), None),
     T.SET_VALUE: ("Hi", ("item", "value"), None),
     T.FT8_CTL: ("B", ("mode",), None),
+    T.JS8_CTL: ("Bh", ("mode", "offset_ms"), None),
     T.FT8_STATE: ("BBI", ("mode", "clock", "utc_ms"), None),   # then u32 slice_cycles (from ft8-fixes)
     T.FT8_CLOCK: ("I", ("utc_ms",), None),
     T.FT8_STATION: ("", (), ("station", "rest", FT8_STATION_MAX, True)),
@@ -235,7 +245,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK,
+                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET}   # and PTT on; PACKET from a client sends it
 
 
@@ -282,6 +292,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         return _info_encode(fields)
     if mtype == T.FT8_LIST:
         return _ft8_list_encode(fields)
+    if mtype in _JS8_CODEC:
+        return _JS8_CODEC[mtype][0](fields)
     if mtype == T.PACKET:
         raw = bytes(fields.get("raw", b""))
         _packet_check(fields.get("port", 0), fields.get("flags", 0), len(raw))
@@ -333,6 +345,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         return _info_decode(p)
     if mtype == T.FT8_LIST:
         return _ft8_list_decode(p)
+    if mtype in _JS8_CODEC:
+        return _JS8_CODEC[mtype][1](p)
     if mtype == T.PACKET:
         if len(p) < 2:
             raise OprotoError(Err.BAD_LENGTH, f"PACKET: {len(p)} bytes, needs 2")
@@ -410,6 +424,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
            or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3)
            or (mtype == T.FT8_CTL and f["mode"] > 2)
+           or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
            or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
@@ -637,3 +652,125 @@ def ptt_repeat_due(last_sent_ms: int, now_ms: int) -> bool:
 def ptt_lapsed(last_ms: int, now_ms: int) -> bool:
     """The radio unkeys a link whose last PTT on is this old."""
     return now_ms - last_ms >= PTT_TIMEOUT_MS
+
+
+def _bad(code, what):
+    raise OprotoError(code, what)
+
+
+def _js8_text(f: dict, key: str, most: int) -> bytes:
+    b = f.get(key, "").encode("utf-8")
+    if len(b) > most:
+        _bad(Err.BAD_VALUE, f"{key}: {len(b)} bytes, at most {most}")
+    return b
+
+
+def _js8_list_encode(f: dict) -> bytes:
+    """JS8_LIST: FT8_LIST's form, the mode byte the submode (0-3), each line's kind the frame bits, text up to 12."""
+    lines = f.get("lines", [])
+    out = struct.pack("<HBBB", f.get("slot", 0), f.get("sub", 0), f.get("flags", 0), len(lines))
+    for ln in lines:
+        text = ln.get("text", "").encode("utf-8")[:JS8_FRAME_MAX]
+        out += struct.pack("<bhHBB", ln.get("snr", 0), ln.get("dt_cs", 0), ln.get("hz", 0), ln.get("bits", 0), len(text)) + text
+    if len(out) > PAYLOAD_MAX:
+        _bad(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
+    return out
+
+
+def _js8_list_decode(p: bytes) -> dict:
+    if len(p) < 5:
+        _bad(Err.BAD_LENGTH, f"JS8_LIST: {len(p)} bytes, needs 5")
+    slot, sub, flags, n = struct.unpack_from("<HBBB", p)
+    if sub >= len(JS8_SUBS):
+        _bad(Err.BAD_VALUE, f"JS8_LIST submode {sub}")
+    at, lines = 5, []
+    for _ in range(n):
+        if len(p) - at < FT8_LINE_HEAD or p[at + 6] > JS8_FRAME_MAX or len(p) - at < FT8_LINE_HEAD + p[at + 6]:
+            _bad(Err.BAD_LENGTH, f"JS8_LIST: line {len(lines)}")
+        snr, dt, hz, bits, m = struct.unpack_from("<bhHBB", p, at)
+        lines.append({"snr": snr, "dt_cs": dt, "hz": hz, "bits": bits,
+                      "text": p[at + FT8_LINE_HEAD:at + FT8_LINE_HEAD + m].decode("utf-8", "replace")})
+        at += FT8_LINE_HEAD + m
+    if at != len(p):
+        _bad(Err.BAD_LENGTH, f"JS8_LIST: {len(p) - at} bytes past the lines")
+    return {"slot": slot, "sub": sub, "flags": flags, "lines": lines}
+
+
+_JS8_MSG_HEAD = "<BBbHHBh"   # sub, flags, snr, hz, slot, cmd, num
+
+
+def _js8_msg_encode(f: dict) -> bytes:
+    """JS8_MSG: the fixed part, then from, to and grid (u8 n, then n bytes each), then the text to the end."""
+    fr, to = _js8_text(f, "from", JS8_CALL_MAX), _js8_text(f, "to", JS8_CALL_MAX)
+    gr, tx = _js8_text(f, "grid", JS8_GRID_MAX), _js8_text(f, "text", JS8_TEXT_MAX)
+    head = struct.pack(_JS8_MSG_HEAD, *(f.get(k, 0) for k in ("sub", "flags", "snr", "hz", "slot", "cmd", "num")))
+    return head + bytes((len(fr),)) + fr + bytes((len(to),)) + to + bytes((len(gr),)) + gr + tx
+
+
+def _js8_msg_decode(p: bytes) -> dict:
+    if len(p) < 10:
+        _bad(Err.BAD_LENGTH, f"JS8_MSG: {len(p)} bytes, needs 10")
+    f = dict(zip(("sub", "flags", "snr", "hz", "slot", "cmd", "num"), struct.unpack_from(_JS8_MSG_HEAD, p)))
+    at = 10
+    for key in ("from", "to", "grid"):
+        if at >= len(p) or len(p) < at + 1 + p[at]:
+            _bad(Err.BAD_LENGTH, f"JS8_MSG: {key}")
+        f[key] = p[at + 1:at + 1 + p[at]]
+        at += 1 + p[at]
+    f["text"] = p[at:]
+    if (f["sub"] >= len(JS8_SUBS) or len(f["from"]) > JS8_CALL_MAX or len(f["to"]) > JS8_CALL_MAX
+            or len(f["grid"]) > JS8_GRID_MAX or len(f["text"]) > JS8_TEXT_MAX):
+        _bad(Err.BAD_VALUE, "JS8_MSG: a field")
+    for key in ("from", "to", "grid", "text"):
+        f[key] = f[key].decode("utf-8", "replace")
+    return f
+
+
+def _js8_table_encode(f: dict) -> bytes:
+    """JS8_TABLE: a client's u8 table asks; the radio's u8 table, u8 flags, u8 n, then n rows
+    (u8 cmd, u8 flags, s8 snr, u16 hz, u32 age_s, u8 a, call[a], u8 b, text[b])."""
+    if f.get("ask"):
+        return bytes((f.get("table", 0),))
+    rows = f.get("rows", [])
+    out = bytes((f.get("table", 0), f.get("flags", 0), len(rows)))
+    for r in rows:
+        call, text = _js8_text(r, "call", JS8_CALL_MAX), _js8_text(r, "text", JS8_TEXT_MAX)
+        out += struct.pack("<BBbHIB", r.get("cmd", JS8_NO_CMD), r.get("flags", 0), r.get("snr", 0), r.get("hz", 0),
+                           r.get("age_s", 0), len(call)) + call + bytes((len(text),)) + text
+    if len(out) > PAYLOAD_MAX:
+        _bad(Err.BAD_LENGTH, f"payload of {len(out)} bytes")
+    return out
+
+
+def _js8_table_decode(p: bytes) -> dict:
+    if len(p) in (0, 2):
+        _bad(Err.BAD_LENGTH, f"JS8_TABLE: {len(p)} bytes")
+    if len(p) == 1:
+        if p[0] >= len(JS8_TABLES):
+            _bad(Err.BAD_VALUE, f"JS8_TABLE {p[0]}")
+        return {"table": p[0], "ask": True}
+    table, flags, n = p[0], p[1], p[2]
+    at, rows = 3, []
+    for _ in range(n):
+        left = len(p) - at
+        if left < JS8_ROW_HEAD + 1 or p[at + 9] > JS8_CALL_MAX or left < JS8_ROW_HEAD + 1 + p[at + 9]:
+            _bad(Err.BAD_LENGTH, f"JS8_TABLE: row {len(rows)}")
+        nc = p[at + 9]
+        nt = p[at + JS8_ROW_HEAD + nc]
+        if nt > JS8_TEXT_MAX or left < JS8_ROW_HEAD + 1 + nc + nt:
+            _bad(Err.BAD_LENGTH, f"JS8_TABLE: row {len(rows)}")
+        cmd, fl, snr, hz, age = struct.unpack_from("<BBbHI", p, at)
+        c0 = at + JS8_ROW_HEAD
+        rows.append({"cmd": cmd, "flags": fl, "snr": snr, "hz": hz, "age_s": age,
+                     "call": p[c0:c0 + nc].decode("utf-8", "replace"),
+                     "text": p[c0 + nc + 1:c0 + nc + 1 + nt].decode("utf-8", "replace")})
+        at += JS8_ROW_HEAD + 1 + nc + nt
+    if at != len(p):
+        _bad(Err.BAD_LENGTH, f"JS8_TABLE: {len(p) - at} bytes past the rows")
+    if table >= len(JS8_TABLES):
+        _bad(Err.BAD_VALUE, f"JS8_TABLE {table}")
+    return {"table": table, "ask": False, "flags": flags, "rows": rows}
+
+
+_JS8_CODEC = {T.JS8_LIST: (_js8_list_encode, _js8_list_decode), T.JS8_MSG: (_js8_msg_encode, _js8_msg_decode),
+              T.JS8_TABLE: (_js8_table_encode, _js8_table_decode)}
