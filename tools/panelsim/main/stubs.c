@@ -179,7 +179,8 @@ int Pmr171TxProtect_KeyUp(void) { return 0; }
 void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
-uint32_t HAL_GetTick(void) { return 0; }   /* the PTT release timer's clock (radio_management.c) */
+extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
+uint32_t HAL_GetTick(void) { return sim_ms; }   /* the PTT release timer's clock (radio_management.c) */
 
 /* of AudioDriver_SetProcessingChain only the lines the UI reads back: the filter path
  * picked for the mode, and its descriptor */
@@ -231,4 +232,3 @@ float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 void Pmr171Expander_SpeakerAmp(void) { }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
-void Pmr171UiModes_Char(char c) { (void)c; }

@@ -17,11 +17,13 @@ FORK_SRC = [
     "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c", "drivers/ui/lcd/ui_lcd_hy28.c",
     "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
     "drivers/ui/ui_configuration.c", "drivers/ui/radio_management.c", "drivers/audio/audio_filter.c",
-    "drivers/pmr171/pmr171_txpolicy_glue.c", "drivers/pmr171/pmr171_mainview_glue.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
+    "drivers/pmr171/pmr171_txpolicy_glue.c", "drivers/pmr171/pmr171_mainview_glue.c", "drivers/pmr171/pmr171_uikeys_glue.c", "drivers/pmr171/pmr171_uiapps_glue.c", "drivers/pmr171/pmr171_uimodes_glue.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c"]  # the receive tuning limits
+UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "uimodes")]  # the key map, apps and mode screens
+CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c"]  # the VSWR step at config load
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
 DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
@@ -33,7 +35,7 @@ DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_rad
            "MatrixFunctions/arm_mat_mult_f32.c", "MatrixFunctions/arm_mat_trans_f32.c",
            "FilteringFunctions/arm_fir_init_f32.c", "FilteringFunctions/arm_fir_decimate_init_f32.c",
            "FastMathFunctions/arm_sin_f32.c", "FastMathFunctions/arm_cos_f32.c"]
-OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c")]
+OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.c")]
 
 MACH = ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-mthumb"]
 DEFS = ['-D_GNU_SOURCE', '-DTRX_ID="i40h7"', '-DTRX_NAME="OVI40H7"', "-DUI_BRD_OVI40", "-DRF_BRD_MCHF",
@@ -73,12 +75,12 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")
         cmd = ["arm-none-eabi-gcc", *MACH, "-std=gnu11", "-O2", "-g", "-ffunction-sections", "-fdata-sections",
-               *DEFS, *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
+               *DEFS, *(["-DPMR171_CAT"] if src.name in CAT_FILES else []), *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
         r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         w = [l for l in r.stderr.splitlines() if "warning:" in l]
         (fork_w if kind == "fork" else own_w).extend(w)
