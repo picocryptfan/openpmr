@@ -21,7 +21,8 @@ Host test `test_uimodes`: 100 checks, 0 failed, on its first run.
 
 ## Checks
 
-See the end of this file.
+- `make -s -C firmware check test` on main 5d07302 (firmware/ unchanged since): no FAIL or error lines, test_uimodes 100 checks 0 failed, test_uiapps 848 0 failed; log `~/.claude/jobs/8d7d82b5/tmp/modes-checks.log`.
+- panelsim on main 0102d20, fork 7d230374: 9/9 scenes, 0 new fork warnings. Its first run, on 3f3a495, failed: its host link of `ui_driver.c` lacked `Pmr171UiModes_Char`; fixed with a stub in `tools/panelsim/main/stubs.c` (0102d20). It compiles `ui_driver.c` with the hook, not the new glue.
 
 ## Next
 
