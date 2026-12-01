@@ -218,9 +218,9 @@ int main(int argc, char** argv)
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
-    region("mode", 0, 0, 320, 16);   /* the main view's status strip */
+    region("mode", 0, 0, L->PWR_IND.x, 16);   /* the main view's status strip, short of the volts */
     (void)th;
-    region("volt", L->PWR_IND.x, L->PWR_IND.y, 8 * UiLcdHy28_TextWidth("0", 0), th);
+    region("volt", L->PWR_IND.x, L->PWR_IND.y, 5 * UiLcdHy28_TextWidth("0", 4), UiLcdHy28_TextHeight(4));
     area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
