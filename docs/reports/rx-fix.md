@@ -19,7 +19,7 @@
   - Antenna and VHF/UHF path: row 4 bit 11 and row 7 bit 12 (stock high at 70 MHz and up, ours low) are the likely 2 m and 70 cm path; the `expanders` line shows them.
 
 ## Tests
-- `test_rfpath` all passed; `tools/swd/test_run.py` (new `test_diag_reads_the_band_path_variant`). Full checks: below.
+- `test_rfpath` all passed; `tools/swd/test_run.py` (new `test_diag_reads_the_band_path_variant`). job-checks on a42eef2: swd tests 170 passed, panelsim rc 0, firmware check test rc 2: the worktree has no ft8_lib or js8call submodule checkout (`ft8/constants.h`, `JS8.cpp` missing), not this change; the fork build was still running at hand-back.
 
 ## Next
 1. The receive plan in `docs/device-runs.md` (rx-fix) on the next image.
