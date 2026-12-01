@@ -55,6 +55,7 @@ void HAL_GPIO_WritePin(GPIO_TypeDef* port, uint32_t pin, GPIO_PinState s);
 #define __HAL_RCC_GPIOI_CLK_ENABLE() ((void)0)
 
 void HAL_Delay(uint32_t ms);
+uint32_t HAL_GetTick(void);   /* the LCD layer's command log (panel-diag) */
 void Error_Handler(void);
 
 /* SPI2: bytes go to the recorder; registers exist only so the code compiles */
