@@ -51,6 +51,7 @@ struct js8_cfg {
     uint16_t max_candidates;
     uint8_t  ldpc_iters;
     int16_t  min_score;
+    uint8_t  ldpc_slice;      /* LDPC passes a js8_decode_step slice at most (0: a candidate's all at once) */
 };
 void js8_cfg_default(struct js8_cfg *c, enum js8_sub s);
 
@@ -79,6 +80,8 @@ int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
 #define JS8_DECODE_MORE (-2)
 int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
 const struct js8_rx *js8_list(const struct js8 *e, int *n);
-struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates; size_t arena_used; };
+struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; };
+/* TX at t_ms (local): the slot then filling, and any up to t_ms's slot not yet begun, is dropped, not decoded short */
+void js8_cut(struct js8 *e, int64_t t_ms);
 void js8_stats(const struct js8 *e, struct js8_stats *s);
 #endif

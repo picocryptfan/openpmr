@@ -26,6 +26,7 @@ static float slot_buf[30 * 12000];
 static size_t high[JS8_NSUB];
 /* sliced decode: rows and candidates a slice (0: whole), the longest slices seen, ms */
 static uint32_t sl_rows;
+static uint8_t sl_ldpc;    /* LDPC passes a slice in the sliced run (js8_cfg ldpc_slice) */
 static int sl_cand, sl_n;
 static double sl_search_ms, sl_cand_ms;
 static double now_ms(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6; }
@@ -52,6 +53,7 @@ static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_e
     arena_init(&a, mem, sizeof mem);
     struct js8_cfg c;
     js8_cfg_default(&c, s);
+    if (sl_rows) c.ldpc_slice = sl_ldpc;
     enum arena_rc rc;
     struct js8 *e = js8_open(&a, &c, &rc);
     if (!e) { printf("open failed %d\n", rc); return -1; }
@@ -343,12 +345,62 @@ static void test_sliced(void)
         const __typeof__(rs) seed = rs;
         const int whole = run_slot((enum js8_sub)s, 4, -10.0f, &bad1, NULL, NULL);
         rs = seed;
-        sl_rows = 4; sl_cand = 1; sl_n = 0; sl_search_ms = sl_cand_ms = 0;
-        const int sliced = run_slot((enum js8_sub)s, 4, -10.0f, &bad2, NULL, NULL);
-        sl_rows = 0;
-        CHECK(whole == sliced && bad1 == bad2 && whole >= 3, "%s sliced %d/%d, whole %d/%d", js8_sub(s)->name, sliced, bad2, whole, bad1);
-        printf("js8 sliced %s: %d decodes in %d slices; longest host slice: search (4 rows) %.2f ms, a candidate %.2f ms\n",
-               js8_sub(s)->name, sliced, sl_n, sl_search_ms, sl_cand_ms);
+        for (int p = 0; p <= 1; p++) {             /* a candidate's LDPC in one slice, then 8 passes a slice (the radio's) */
+            rs = seed;
+            sl_rows = 4; sl_cand = 1; sl_ldpc = p ? 8 : 0; sl_n = 0; sl_search_ms = sl_cand_ms = 0;
+            const int sliced = run_slot((enum js8_sub)s, 4, -10.0f, &bad2, NULL, NULL);
+            sl_rows = 0;
+            CHECK(whole == sliced && bad1 == bad2 && whole >= 3, "%s sliced (%u passes) %d/%d, whole %d/%d", js8_sub(s)->name, sl_ldpc, sliced, bad2, whole, bad1);
+            printf("js8 sliced %s, %u LDPC passes a slice: %d decodes in %d slices; longest host slice: search (4 rows) %.2f ms, a candidate %.2f ms\n",
+                   js8_sub(s)->name, sl_ldpc, sliced, sl_n, sl_search_ms, sl_cand_ms);
+        }
+    }
+}
+
+/* 100 ms of TX mid-slot: with js8_cut the slot is dropped at once and counted; the next slot decodes either way */
+static void test_cut(void)
+{
+    const struct js8_sub_info *si = js8_sub(JS8_NORMAL);
+    const uint32_t N = si->period_ms * 12u, P = si->period_ms;
+    for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+    for (int cut = 0; cut <= 1; cut++) {
+        struct arena a;
+        arena_init(&a, mem, sizeof mem);
+        struct js8_cfg c;
+        js8_cfg_default(&c, JS8_NORMAL);
+        enum arena_rc rc;
+        struct js8 *e = js8_open(&a, &c, &rc);
+        CHECK(e != NULL, "cut: open");
+        if (!e) return;
+        const int64_t t0 = 10 * (int64_t)P;
+        int ev = 0;
+        for (int sl = 0; sl < 2; sl++)               /* slot 10: TX for 100 ms a third in; slot 11 whole */
+            for (uint32_t i = 0; i < N; i += 1200) {
+                const int64_t t = t0 + sl * (int64_t)P + i / 12;
+                if (sl == 0 && i >= N / 3 && i < N / 3 + 1200) { if (cut) js8_cut(e, t); continue; }   /* the glue feeds nothing in TX */
+                js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t);
+                ev |= js8_poll(e, t, NULL);
+            }
+        ev |= js8_poll(e, t0 + 2 * (int64_t)P, NULL);
+        struct js8_stats st;
+        js8_stats(e, &st);
+        CHECK((ev & JS8_EV_DECODE) && st.cut_slots == (uint32_t)cut && st.dropped_slots == 0,
+              "cut %d: ev %d, cut %u, dropped %u", cut, ev, st.cut_slots, st.dropped_slots);
+        if (cut) {                                   /* a cut ahead of the samples: slot 12 starts dropped, slot 13 fills */
+            CHECK(js8_decode(e) >= 0, "cut: slot 11 decodes");
+            js8_cut(e, t0 + 2 * (int64_t)P + 100);
+            int ev13 = 0;
+            for (int sl = 2; sl < 4; sl++)
+                for (uint32_t i = 0; i < N; i += 1200) {
+                    const int64_t t = t0 + sl * (int64_t)P + i / 12;
+                    js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t);
+                    ev = js8_poll(e, t, NULL);
+                    if (sl == 2) CHECK(!(ev & JS8_EV_DECODE), "cut: slot 12 not decoded"); else ev13 |= ev;
+                }
+            js8_stats(e, &st);
+            CHECK(((ev13 | js8_poll(e, t0 + 4 * (int64_t)P, NULL)) & JS8_EV_DECODE) && st.cut_slots == 2, "cut ahead: cut %u", st.cut_slots);
+        }
+        js8_close(e);
     }
 }
 
@@ -358,6 +410,7 @@ int main(int argc, char **argv)
     test_code();
     test_modem();
     test_sliced();
+    test_cut();
     test_frames();
     test_codes();
     test_messages();
