@@ -136,6 +136,10 @@
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;
         case T.FT8_STATION: this.emit('ft8station', f); break;
+        case T.JS8_LIST: this.emit('js8list', f); break;
+        case T.JS8_MSG: this.emit('js8msg', f); break;
+        case T.JS8_TABLE: this.emit('js8table', f); break;
+        case T.JS8_CTL: this.emit('js8ctl', f); break;
         case T.DECODE: this.emit('decode', f); break;
         case T.PACKET: this.emit('packet', f); break;
         case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;

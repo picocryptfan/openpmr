@@ -54,7 +54,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET;
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8;
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -71,6 +71,7 @@
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
+      this.js8 = { mode: 0, offset_ms: 0, last: null, heard: {}, inbox: [] }; // JS8 receive: JS8_CTL's mode and offset, the tables
       this.ft8 = { mode: 0, clock: 0, base: 0, last: null }; // FT8 or FT4 decoding: its slot clock is now + base
       this.reset();
     }
@@ -90,6 +91,7 @@
       this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
+      this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
       this.ft8Linked = false; if (this.ft8) this.ft8.last = null; // FT8_LIST goes to a link once it sent FT8_CTL or FT8_CLOCK
       this.state.flags &= ~1;
     }
@@ -237,13 +239,20 @@
         }
         case T.FT8_CTL:
           if (f.mode !== this.ft8.mode) this.ft8.last = null;
-          this.ft8.mode = f.mode; this.ft8Linked = true;
+          this.ft8.mode = f.mode; this.ft8Linked = true; this.js8.mode = 0; this.js8Linked = true; // FT8_CTL turns JS8 off
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
         case T.FT8_STATION: return this.ft8Station(f, seq);
         case T.FT8_SEND: return this.ft8Send(f, seq, now);
         case T.FT8_CLOCK:
           this.ft8.base = f.utc_ms - Math.floor(now); this.ft8.clock = 2; this.ft8.last = null; this.ft8Linked = true;
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
+        case T.JS8_CTL: // 1-4 turn FT8 and FT4 off; FT8_STATE follows, as for any mode change
+          if (f.mode !== this.js8.mode || f.offset_ms !== this.js8.offset_ms) this.js8.last = null;
+          this.js8.mode = f.mode; this.js8.offset_ms = f.offset_ms; this.js8Linked = true;
+          if (f.mode) this.ft8.mode = 0;
+          this.reply(T.JS8_CTL, seq, { mode: f.mode, offset_ms: f.offset_ms });
+          return this.push(T.FT8_STATE, this.ft8State(now));
+        case T.JS8_TABLE: return this.js8Table(f, seq, now);
         default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, audio: not in the demo
       }
     }
@@ -326,7 +335,44 @@
     }
     // FT8 and FT4: the slot clock counts from 0 at power-on until a link sets it, as the radio's own count does.
     ft8Utc(now) { const d = 86400000; return ((Math.floor(now) + this.ft8.base) % d + d) % d; }
-    ft8State(now) { return { mode: this.ft8.mode, clock: this.ft8.clock, utc_ms: this.ft8Utc(now), slice_cycles: 0 }; }
+    ft8State(now) { return { mode: this.js8.mode ? this.js8.mode + 2 : this.ft8.mode, clock: this.ft8.clock, utc_ms: this.ft8Utc(now), slice_cycles: 0 }; }
+    // JS8 receive: at each slot's end, one made-up message: its frames (JS8_LIST, 12 characters each) and the message
+    // joined (JS8_MSG). Callsigns with an X and a digit, as no country issues; one in four is to the station saved, if any.
+    js8Tick(now) {
+      const j = this.js8;
+      if (!j.mode || !this.js8Linked || !this.out) return;
+      const sub = j.mode - 1, ms = [15000, 10000, 6000, 30000][sub], slot = Math.floor(((this.ft8Utc(now) + j.offset_ms) % 86400000 + 86400000) % 86400000 / ms);
+      if (j.last === null) j.last = slot;
+      if (slot === j.last) return;
+      const done = j.last, m = this.js8Msg(sub, done), whole = m.from + ': ' + m.to + ' ' + m.text, dt_cs = -20 + Math.floor(this.random() * 40);
+      j.last = slot;
+      const chunks = whole.match(/.{1,12}/g);
+      this.push(T.JS8_LIST, { slot: done, sub, flags: O.FT8_LAST, lines: chunks.map((text, i) =>
+        ({ snr: m.snr, dt_cs, hz: m.hz, bits: (i === 0 ? 1 : 0) | (i === chunks.length - 1 ? 2 : 0), text })) });
+      this.push(T.JS8_MSG, m);
+      j.heard[m.from] = { snr: m.snr, hz: m.hz, t: now, grid: m.grid || (j.heard[m.from] || {}).grid || '', hb: !!(m.flags & O.Js8Flag.HEARTBEAT) };
+      if (m.to === this.station.call) { j.inbox.unshift({ call: m.from, text: m.text, snr: m.snr, hz: m.hz, t: now }); j.inbox.length = Math.min(j.inbox.length, 20); }
+    }
+    js8Msg(sub, slot) {
+      const r = this.random, pick = a => a[Math.floor(r() * a.length)], kind = Math.floor(r() * 4), me = this.station.call;
+      const calls = ['X1DEMO', 'X2TEST', 'X3FAKE', 'X4DEMO', 'X5TEST', 'X6FAKE'], grid = pick(['FN74', 'EM12', 'JO22', 'QF56']), from = pick(calls);
+      const m = kind === 0 ? { flags: O.Js8Flag.HEARTBEAT, to: '@HB', text: 'HEARTBEAT ' + grid, grid }
+        : kind === 1 ? { flags: O.Js8Flag.CQ, to: '@ALLCALL', text: 'CQ CQ CQ ' + grid, grid }
+        : { flags: 0, to: kind === 3 && me ? me : pick(calls.filter(c => c !== from)), grid: '',
+          text: pick(['HELLO', 'SNR -12', 'HOW COPY?', 'QTH IS MADE UP', 'TNX FOR THE CHAT 73']) };
+      return Object.assign({ sub, slot, snr: -24 + Math.floor(r() * 35), hz: 300 + Math.floor(r() * 240) * 10, cmd: O.JS8_NO_CMD, num: 0, from }, m);
+    }
+    // JS8_TABLE: the table asked for, in two parts when it has more than one row, as the radio answers a long one
+    js8Table(f, seq, now) {
+      if (!f.ask) return this.error(Err.BAD_VALUE, T.JS8_TABLE, seq);
+      this.js8Linked = true;
+      const age = t => Math.max(0, Math.floor((now - t) / 1000)), row = (call, h, text) => ({ cmd: O.JS8_NO_CMD, flags: 0, snr: h.snr, hz: h.hz, age_s: age(h.t), call, text });
+      const heard = Object.entries(this.js8.heard).filter(([, h]) => f.table === O.Js8Table.ACTIVITY || h.hb);
+      const rows = f.table === O.Js8Table.INBOX ? this.js8.inbox.map(x => row(x.call, x, x.text)) : heard.map(([c, h]) => row(c, h, h.grid));
+      if (rows.length < 2) return this.reply(T.JS8_TABLE, seq, { table: f.table, flags: O.FT8_LAST, rows });
+      this.reply(T.JS8_TABLE, seq, { table: f.table, flags: 0, rows: rows.slice(0, 1) });
+      this.push(T.JS8_TABLE, { table: f.table, flags: O.FT8_LAST, rows: rows.slice(1) });
+    }
     // At each slot's end, a few made-up decodes for it, in two parts as a radio sends a long list.
     ft8Tick(now) {
       if (!this.ft8.mode || !this.ft8Linked || !this.out) return;
@@ -392,6 +438,7 @@
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
       this.ft8Tick(now);
+      this.js8Tick(now);
       this.ft8TxTick(now);
       this.decTick(now);
       for (const id of Object.keys(this.streams)) {
