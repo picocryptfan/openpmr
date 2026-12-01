@@ -1,10 +1,10 @@
 # ui-keys: the mockup's keys, panels and band list on the radio
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard (room for the checks run): about 8 for reading, 26 for code, tests and pictures, 5 for builds, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:42 UTC by the coordinator; check it against `docs/reports/main-view.md` before starting. Building lane, both repositories. Second of four UI jobs (`docs/briefs/main-view.md` § After).
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard (room for the checks run): about 8 for reading, 30 for code and tests, 6 for the checks, the last 6 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 02:42 UTC by the coordinator; check it against `docs/reports/main-view.md` before starting. Building lane, both repositories. Second of four UI jobs (`docs/briefs/main-view.md` § After). Narrowed 1 Dec 2026 03:58 UTC: the panels move to a follow-up job, so the owner gets a radio they can test sooner. Worktrees `~/Work/pmr171-wt/ui-keys` and its `uhsdr/`, branch `ui-keys`: `master` and fork `pmr171` with `main-view` merged in. `main-view-3` is still working on branch `main-view` (the drawing in `pmr171_mainview_glue.c`: encoder boxes, the meter choice, split, waterfall, spectrum labels): leave those parts alone, and merge `origin/main-view` again in both repositories just before the checks.
 
 ## Why
 
-The owner, 1 Dec 2026, on the mockup (`docs/screen-mockup.html`): "I want it exactly as you showed me in the artifact. We will test from there". `main-view` draws the main screen. This job makes the radio's keys move around it as the mockup's do, so the owner can test on the radio.
+The owner, 1 Dec 2026, on the mockup (`docs/screen-mockup.html`): "I want it exactly as you showed me in the artifact. We will test from there". On image F (UHSDR's keys): "this ui is hard to test. You can't key frequencies or change the scroll speed or navigate menus". `main-view` draws the main screen. This job makes the radio's keys move around it as the mockup's do, so the owner can test on the radio.
 
 ## Read only
 
@@ -15,10 +15,10 @@ The owner, 1 Dec 2026, on the mockup (`docs/screen-mockup.html`): "I want it exa
 ## What to do
 
 1. **Key map:** every key on the main screen, short and long, as the mockup's `MAIN` does, through one table of ours keyed by screen (so `ui-apps` and `ui-modes` add theirs). A key that transmits (TUNE long, `.` long, 1-4 long) does nothing yet in this receive-only image and the key line says so; no TX call is reached. Host test of the table: each key, short and long, gives the mockup's action.
-2. **Panels:** AF, RF, BW's span panel, DSP, PA, CW, CTCSS, USB audio and offset, drawn as the mockup's `drawPop`, on the values `firmware/rxpanel` and UHSDR already hold. The knob and ◀ ▶ change a value, ▲ ▼ pick a row, MENU or the knob press closes, the panel's own key closes, any other key closes it and does its own job. A value with nothing behind it yet is drawn and marked, not faked.
-3. **Band list** and **typed frequency** (digits, `.`, MENU tunes, hold MENU cancels), as the mockup; the band list from our band table, never hard-coded to the PMR-171.
+2. **Panels (only if calls remain after items 3, 4 and the checks; else the follow-up job does them):** AF, RF, BW's span panel, DSP, PA, CW, CTCSS, USB audio and offset, drawn as the mockup's `drawPop`, on the values `firmware/rxpanel` and UHSDR already hold. The knob and ◀ ▶ change a value, ▲ ▼ pick a row, MENU or the knob press closes, the panel's own key closes, any other key closes it and does its own job. A value with nothing behind it yet is drawn and marked, not faked.
+3. **Band list**, **typed frequency** (digits, `.`, MENU tunes, hold MENU cancels) and **the tuning step** (the knob's step, shown underlined, changed as the mockup's `STEPS`), as the mockup; the band list from our band table, never hard-coded to the PMR-171.
 4. **The key line and sleep:** the bottom line names the keys for the screen and panel shown, for 5 s after a key press, "always on" in SET. In sleep, the first key only wakes.
-5. **Pictures:** each panel, the band list and the typed frequency, the mockup's and ours side by side as in `main-view`, every difference listed.
+5. **Pictures:** the band list, the typed frequency and any panel done, the mockup's and ours side by side as in `main-view`, every difference listed.
 6. **Image G:** `tools/build-uhsdr.sh firmware-pmr171-rx`, copied to `build/flash/rx-<fork short sha>-m<main short sha>-ui.elf` in the main checkout, and a plan in `docs/device-runs.md`: the owner presses through the key table on the radio, each flash with their OK in the thread.
 7. **Report** `docs/reports/ui-keys.md`, at most 40 lines: each item with its commits and tests, the picture paths and differences, the warnings, the image, Next.
 
@@ -32,4 +32,4 @@ On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>
 
 ## Done when
 
-Branch `ui-keys` is pushed in both repositories with the checks passing, and image G is in `build/flash/` (the worktrees and base commits are in the start message). Hand back at most 8 lines.
+Branch `ui-keys` is pushed in both repositories with the checks passing, and image G is in `build/flash/`. The order is items 1, 3, 4, then the checks and image G, then 2 and 5 if calls remain, the report last. Hand back at most 8 lines.
