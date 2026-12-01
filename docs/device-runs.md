@@ -301,3 +301,13 @@ After the next flash, with the owner's OK for it in the thread. Image J left pag
 2. Flash the new image, then `diag`: `store state` reads flash start ok (Flash_Init 0), bank 2 unlocked after, and `store failure: none since start`. A failure line names the step (`bank 2 locked`, `erase failed`, `program failed`, `program still busy`, `read back differs` and others), the flash word or sector, and bank 2's SR2 error bits and HAL code: stop there and bring it back.
 3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
 4. The owner turns the radio off and on, then `diag` again: flash start ok, no failure, and the setting kept on screen. A second start erases nothing (host case), so the save count starts from 0 again with the same setting.
+
+## Plan: the store's read-back (rx-readback)
+
+After the next flash, with the owner's OK for it in the thread. Image K left sector 10 with only the receive mark and sector 12 blank; the new image finishes page 0 at its first start with no erase, and opens the channel store (host case "image K's state at the next boot").
+
+1. The write rows as in the rx-store plan above (`verify-app`, `restore-all --write` if sectors 10-13 are to start blank, `verify-store` three times), then flash the new image.
+2. `diag`: `store state` reads flash start ok (Flash_Init 0) and `store failure: none since start`. A `store note ... read back passed on read N` line means the first read after a program came back bad and a re-read passed: the radio runs, but bring the line back (it names the first read: unreadable with SR2's ECC bits and the bus fault status, or the word and value read). A `store failure ... read back differs after 4 reads` line: stop there and bring it back.
+3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
+4. The owner turns the radio off and on, then `diag`: flash start ok, no failure, the setting kept on screen.
+5. The channel store: `diag`'s channel lines show the store open (not read only, not closed), and a read of sector 12 over SWD shows a header at 0x08180000 after the boot's import, or the sector blank if no stock channels were found. A second start erases nothing.
