@@ -1944,6 +1944,27 @@ def test_diag_reads_the_band_path(rig):
         assert line in out, (line, p.stdout)
 
 
+def test_mpu_left_names_each_region():
+    """store-review-3: MPU_Config's record of the regions 3-15 an earlier stage left on."""
+    run = load_run()
+    w = [0] * 27
+    w[0] = 0x4D << 24 | 16 << 16 | 1 << 5
+    w[5], w[6] = 0x08000005, 1 | 20 << 1 | 1 << 17 | 3 << 24      # region 5: 2 MB at 0x08000000, TEX 0 C 1
+    lines = run.mpu_lines([(0x20002000, 4, w)], {"mpu": 0x20002000})
+    assert lines == ["mpu left 0x4d100020: 16 regions in MPU_TYPE; on before MPU_Config, now off: 5",
+                     "mpu left region 5: RBAR 0x08000005 RASR 0x03020029: base 0x08000000, 2 MB, TEX 0 C 1 B 0"
+                     " S 0, cached, AP 3, XN 0, subregions off 0x00; covers bank 2"]
+    assert run.mpu_region_line(3, 0x24000003, 1 | 18 << 1 | 1 << 19)[-48:] == (
+        "512 KB, TEX 1 C 0 B 0 S 0, not cached, AP 0, XN 0, subregions off 0x00")
+    w[0] = 0x4D << 24 | 16 << 16
+    assert run.mpu_lines([(0x20002000, 4, w)], {"mpu": 0x20002000}) == [
+        "mpu left 0x4d100000: 16 regions in MPU_TYPE; none of 3-15 on before MPU_Config"]
+    assert run.mpu_lines([(0x20002000, 4, [0] * 27)], {"mpu": 0x20002000}) == [
+        "mpu left 0x00000000: not recorded, MPU_Config has not run this image"]
+    assert run.mpu_lines([], {"mpu": 0x20002000}) == ["mpu left: the read of pmr171_mpu_left missing"]
+    assert run.mpu_lines([], {}) == []
+
+
 def test_store_state_names_the_failed_step():
     """rx-store's words 2-3: the step, the flash word and bank 2's error bits; an image
     before rx-store (2 words) still reads its line."""

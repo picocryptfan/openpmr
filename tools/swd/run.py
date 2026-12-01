@@ -753,7 +753,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -789,6 +789,39 @@ def store_fail_line(f, e):
     return ("store failure 0x%08x 0x%08x: %s, %s; SR2 %s; HAL code %s"
             % (f, e, STORE_STEPS.get(step, "step %d" % step), at,
                " ".join(sr) or "clear", " ".join(hal) or "none"))
+
+
+MPU_SYM, MPU_WORDS, MPU_MAGIC = "pmr171_mpu_left", 27, 0x4D   # basesw/ovi40-h7/Src/main.c MPU_Config (store-review-3)
+BANK2 = (0x08100000, 0x08200000)
+
+
+def mpu_region_line(r, rbar, rasr):
+    """One MPU region left on by an earlier stage: base, size, memory type, and whether it covers bank 2."""
+    base, size = rbar & ~0x1F & 0xFFFFFFFF, 1 << ((rasr >> 1 & 0x1F) + 1)
+    tex, c, b, s = rasr >> 19 & 7, rasr >> 17 & 1, rasr >> 16 & 1, rasr >> 18 & 1
+    cached = (c if tex < 2 else 0) if not tex & 4 else (c or b)
+    sz = "%d MB" % (size >> 20) if size >= 1 << 20 else "%d KB" % (size >> 10) if size >= 1 << 10 else "%d B" % size
+    over = base < BANK2[1] and base + size > BANK2[0]
+    return ("mpu left region %d: RBAR 0x%08x RASR 0x%08x: base 0x%08x, %s, TEX %d C %d B %d S %d, %s,"
+            " AP %d, XN %d, subregions off 0x%02x%s"
+            % (r, rbar, rasr, base, sz, tex, c, b, s, "cached" if cached else "not cached",
+               rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
+
+
+def mpu_lines(reads, ctx):
+    """MPU_Config's record of regions 3-15 left on before it, when the image has the symbol."""
+    if ctx.get("mpu") is None:
+        return []
+    w = words_at(reads, ctx["mpu"], MPU_WORDS, 0)
+    if w is None:
+        return ["mpu left: the read of %s missing" % MPU_SYM]
+    if w[0] >> 24 != MPU_MAGIC:
+        return ["mpu left 0x%08x: not recorded, MPU_Config has not run this image" % w[0]]
+    on = [r for r in range(3, 16) if w[0] >> r & 1]
+    return ["mpu left 0x%08x: %d regions in MPU_TYPE; %s" % (
+        w[0], w[0] >> 16 & 0xFF, "on before MPU_Config, now off: %s" % ", ".join(map(str, on))
+        if on else "none of 3-15 on before MPU_Config")] + [
+        mpu_region_line(r, w[1 + 2 * (r - 3)], w[2 + 2 * (r - 3)]) for r in on]
 
 
 def store_lines(reads, ctx):
@@ -1255,7 +1288,9 @@ def prepare(args, tmp, dry_run):
         except Refused:
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
-        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]))
+        ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
+                                                      (ctx["mpu"], MPU_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
