@@ -1,6 +1,6 @@
 # panel-diag run: the panel reset was on the wrong expander (30 Nov - 1 Dec 2026)
 
-Plan: `docs/device-runs.md`, panel-diag. Images in `build/flash/`: `boot-924b1ba2.elf` (boot test), `rx-27113dfe-diag.elf`, `rx-1b4f5f5b-diag.elf`. Records in `~/Work/pmr171-re/swd/runs/`, 20261130T2234Z to 20261201T0031Z. Each flash had the owner's OK in the thread.
+Plan: `docs/device-runs.md`, panel-diag. Images in `build/flash/`: `boot-924b1ba2.elf` (boot test), `rx-27113dfe-diag.elf`, `rx-1b4f5f5b-diag.elf`. Records in `~/Work/pmr171-re/swd/runs/`, 20261130T2234Z to 20261201T0114Z. Each flash had the owner's OK in the thread.
 
 ## Steps (UTC)
 1. 30 Nov 22:34-22:35: eeprom-cache refused (the stock's RAM copy isn't present on this unit, so EEPROM safety rests on the build checks); verify-app and verify-store matched.
@@ -9,6 +9,8 @@ Plan: `docs/device-runs.md`, panel-diag. Images in `build/flash/`: `boot-924b1ba
 4. 1 Dec 00:22:26: `rx-1b4f5f5b-diag`. Owner: black throughout, also after the re-start at 18.3 s (diag 00:23:12). `gpio rx-diag2` 00:23:20. The screen went dark once: UHSDR's auto-sleep, not a power-off (heartbeat tick 142 s, no restart).
 5. 00:25:43: boot test again, after our image, no power-off between. Owner: "nothing", black.
 6. 00:30:29: restore-all; verify-app and verify-store matched at 00:31.
+7. 01:09: verify-app and verify-store matched; 01:09:36 image D. Owner's photos: UHSDR's start-up screen, then our UI with the spectrum, waterfall and 13.91 V; the boot text drawn over it by the re-start at 18 s. `gpio rx-d` 01:10:01, diag 01:10:02-01:10:20. Owner: "no sound from speaker", the rest seems to work (untested).
+8. 01:14:40: read of image D's expander and codec copies and SAI2 (`shadow-d`), read only.
 
 ## What diag showed (`1b4f5f5b`)
 - Display found (0x7789); about 73,000 commands, no SPI2 failures, last command 0x2C.
@@ -38,7 +40,19 @@ The boot test lit the panel after the stock and stayed black after our image, wi
 - `device-run-1.md` compared by address and named the wrong rows.
 - These lines need tracing before any TX image is flashed. Every image flashed so far was receive-only.
 
+## Image D: lit
+- Our UI from start-up, so the address map was the cause. Start-up screen warnings, all expected: config flash error (sectors 10-11 hold the stock's data, not UHSDR's format), no EEPROM (by design), PA bias 0 (TX compiled out), firmware change, and a boot delay for the errors, likely most of the 17 s before the main loop.
+- `shadow-d`: every expander started, all at start-up outputs; exp 0 0x0028 (amp and reset high). Codec registers 0-9 acknowledged: DAC on and unmuted, speaker volume at the top, I2S 32-bit slave. SAI2 A master transmit with DMA, B synchronous receive.
+
+## No sound: what the read shows
+Against the stock's receive copy (seven tune reads, every band), bits the stock holds the same on every band that ours don't:
+- Row 0 bit 14 high: low only while the stock's FM radio plays, so likely the receiver's audio route. Ours held it low: the likely cause. Fixed for image E (start-up output 0x4000).
+- Row 1 bit 14; row 2 bits 11, 12 high and 13 low; row 3 bits 10, 11; row 4 bits 7, 12; row 6 bits 2, 4, 5, 7, 9, 11; row 7 bit 11. Unknown roles; not changed.
+- The band path is never set on tuning: `Pmr171RfPath_SetFrequency` has no caller, so rows 3, 4 and 7 stay at start-up and receive goes through no selected filter.
+- The board variant is read from row 6's inputs. `rx-switch.md` calls that chip "expander 6 (0x4C)"; 0x4C is row 0 under the corrected map, the chip whose bits 6-7 are inputs. Needs checking against the stock.
+
 ## Next
-1. Image D, `build/flash/rx-1b4f5f5b-m730adde-diag.elf` (`730adde` with fork `1b4f5f5b`: the fix plus the diag log and the 18 s re-start), flashed with the owner's OK. The UI on screen from start-up means fixed; the boot text at 18 s shows the re-start path works too.
-2. If D lights: merge (main: runner, docs, the fix; fork: `b9bfe69c` only), and drop the re-start from the next image.
-3. Trace the receive levels of the TX-side lines above.
+1. Image E: the merge (no re-start) with row 0 bit 14 high. With the owner's OK, flash it and listen.
+2. A static audit: every expander reference in the docs and firmware, by object index or by address (the variant read above); the receive levels of the bits above and of the TX-side ones. Before the band path is wired to tuning and before any TX image.
+3. Wire the band path to tuning after the audit.
+4. UHSDR's start-up: no boot delay for the PMR-171's expected warnings; config sectors 10-11 formatted cleanly.

@@ -1,6 +1,6 @@
 # panel-diag: a boot test to compare pins against, and a full image that says what the panel got
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 38, hard: about 6 for reading, 18 for code and tests, 6 for builds, the last 8 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 21:20 UTC by the coordinator. Building lane, both repositories.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 38, hard: about 6 for reading, 18 for code and tests, 6 for builds, the last 8 for the plan, docs and the report. Items are in priority order: if calls run short, the last ones go undone. Written 30 Nov 2026 about 21:10 UTC by the coordinator. Building lane, both repositories.
 
 ## Why
 
