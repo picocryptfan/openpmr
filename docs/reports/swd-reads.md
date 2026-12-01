@@ -25,7 +25,7 @@ Running record. Brief: `docs/briefs/swd-reads.md`. Branch `swd-reads` from `mast
 | 11 | calib-format, eeprom-guard, eeprom-import | store byte, 0x49A-byte cache | any | id layout, type byte | `eeprom-cache` (already there) |
 | 12 | hardware-reference (rev line) | `DBGMCU_IDC` | any | rev V or Y | `probe` guards (already there) |
 | T | pin-map 2, rf-switch 2, board-chips 2, synth 1, synth-match, audio-sai 2 (mute), full-pins (PB1, PA9, PA4/PA5, PF0-PF2), exp4-setting (TX) | rows 1, 4, 5, 7 keyed | TX into a dummy load, HF, VHF, UHF | TX-side pins, TX expander bits, TX IF in use | later session: `gpio --label tx-F`, `tune --label F-tx`, `audio --label tx` (Waiting on me 5) |
-| N | synth, synth-match (Si5351 regs 3, 16-18, 26-65), expander-bus and rx-switch 1 (expanders' own registers, exp 6 input), expander-bus (EEPROM at 0x54, PH7/PH8 pull-ups, delay unit), bk4819 2 (0x30 state), tx-policy (PA limits) | not in memory | - | need code on the target, a scope or photos; no read-only row can settle them | none |
+| N | synth, synth-match (Si5351 regs 3, 16-18, 26-65), expander-bus and rx-switch 1 (expanders' own registers, exp 6 input; the variant read is row 0's, expander-audit), expander-bus (EEPROM at 0x54, PH7/PH8 pull-ups, delay unit), bk4819 2 (0x30 state), tx-policy (PA limits) | not in memory | - | need code on the target, a scope or photos; no read-only row can settle them | none |
 | O | eeprom-import | `pmr171_eepromcal_result`, `_flagged` | our image running | the import's result | later, after `flash-boot-test`, from its map file |
 
 ## New rows (read-only, no halt, `mdw`/`mdb`/`sleep` only)

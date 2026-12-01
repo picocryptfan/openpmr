@@ -295,10 +295,11 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   two sets of tables and wirings (sources under "Variant bytes" below).
 - **Variant bytes** (stock image, rx-switch job; static reading). Variant A (`+0x5cf`) is
   a saved setting (id 485, default 1), but the start-up (`0x0806d250`, after the
-  expander start-up) overwrites it from a direct read of expander 6 (0x4C) input port 0,
+  expander start-up) overwrites it from a direct read (`0x0806cd4c`) of bus address 0x4C input port 0
+  (8-bit; 7-bit 0x26: object 0, our row 0, expander-audit),
   bits 6-7: 0 gives A 2, 1 gives 3, 2 gives 1, 3 keeps the saved value (two anchors:
-  the read and the stores). Those two pins are outputs driven low by then, so on a board
-  where expander 6 answers the read gives 0 and A is 2 (one anchor; whether HW_VERSION
+  the read and the stores). On row 0 those two pins are inputs (configuration 0x00C0), so
+  the read is a real level (an earlier reading took the wrong chip; whether HW_VERSION
   straps sit on those pins is not traced). Variant B (`+0x5a2`) is the model identity: a
   saved setting (id 63, default 0, 0-8), the menu beside the brand names, and CAT
   command 0x67 sets it from its data byte, clamped to 0-7 (two anchors). Index 6 is
@@ -421,8 +422,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   | 3 | 10 | set before each low-pass change: relay driver enable (guess) | guess |
   | 3 | 11-15 | low-pass latching relays: bits 12-15 a coil number 0-11, bit 11 a strobe (low, short delay, high). Confirm by SWD | two |
   | 4 | 2, 3, 7-12, 15 | `0x0806bc70`, beside the SPI4 PLL write, no delays: 9-10 a band code from its own range table, 12-11 a second code below 60 MHz and 3-2 from 60 MHz up (each range writes only its own pair; 3-2 are 0 0 for 60-108 MHz, 1 1 for 108-240, code 1 for 240-960, code 2 from 960, codes swapped on variant A 2 and 3; exp4-range), 7 high and 8, 15 low with setting A, the reverse with B (exp4-setting; TX-side in our image, refused) | likely |
-  | 5 | 9, 10, 13, 14 | read-modify-write group with exp 6 (`0x0805cbb4`-`0x0805ccc4`), called by the PTT handler on key and unkey: TX side, not traced | - |
-  | 6 | 12, 13, 14 | with exp 5 above | - |
+  | 5 | 9, 10, 13, 14 | 10 and 14 latch strobes for exp 6's codes, high at rest, pulsed low on each change (`0x0805cbb4`-`0x0805cc70`); 9 and 13 a 2-bit source code, 0 0 for the receiver (`0x0805cce8`); all written by the source state (`0x0805ccc4`), the PTT handler included (expander-audit) | two |
+  | 6 | 0-14 | three 4-bit codes: 0-3 latched by exp 5 bit 14, 8-11 by exp 5 bit 10, 4-7 written with bit 13 high; 12 and 14 set high before each write. Receive codes 4, 0xB, 0xA (expander-audit) | two |
   | 7 | 0-9, 13 | band-pass/path bank above | two |
   | 7 | 10, 11, 12 | written by the frequency-set routine itself: not traced | - |
   | 7 | 15 | with exp 0 bit 2 | one |
@@ -437,7 +438,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   standard. For an ACK the master releases SDA, raises SCL and polls SDA up to 250 times,
   4 units apart; with no ACK it sends a STOP and reports a failure, but the byte writer
   goes on clocking the rest of its bytes onto the idle bus. Reads ACK each byte but the
-  last. The bus carries 8-bit write addresses 0x40-0x4E (the expanders; 0x4C is also read
+  last. The bus carries 8-bit write addresses 0x40-0x4E (the expanders; 0x4C, row 0, is also read
   directly), 0x22 (an RDA5807-class FM receiver, below) and 0xA8 (the
   EEPROM), and 0xC0 (the Si5351, through the I2C wrappers at `0x0806d974`). Register writes send the register, then port 0, then port 1.
 - **Expander start-up** (`0x0805ed04`, run right after the bus set-up; two anchors: the
