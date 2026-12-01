@@ -1,0 +1,183 @@
+/* test_uimodes: the mode's home screens (uimodes.h). */
+#include <stdio.h>
+#include <string.h>
+#include "uimodes.h"
+#include "uikeys.h"
+
+static int failed, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void puts_t(um_text_t *t, const char *s) { while (*s) um_text_put(t, *s++); }
+
+static void test_home(void)
+{
+    CHECK(um_home_of(UM_M_CW) == UM_H_TEXT && um_home_of(UM_M_RTTY) == UM_H_TEXT && um_home_of(UM_M_PSK) == UM_H_TEXT, "text modes");
+    CHECK(um_home_of(UM_M_FT8) == UM_H_FT8, "ft8");
+    CHECK(um_home_of(UM_M_OTHER) == UM_H_MAIN && um_home_of(99) == UM_H_MAIN, "others keep the main view");
+    um_state_t s;
+    um_init(&s);
+    s.scroll = 3; s.sel = 4; s.msg = "x";
+    CHECK(um_set_mode(&s, UM_M_FT8) == UM_H_FT8 && s.scroll == 0 && s.sel == 0 && !s.msg, "a mode change resets");
+    CHECK(um_set_mode(&s, UM_M_OTHER) == UM_H_MAIN, "back to main");
+}
+
+static void test_text(void)
+{
+    um_text_t t;
+    um_text_init(&t, 10);
+    CHECK(t.cols == 10 && t.count == 1 && !strcmp(um_text_row(&t, 3, 0, 0), ""), "empty");
+    CHECK(um_text_put(&t, 'C') == 1, "a character changes the last line");
+    puts_t(&t, "Q CQ DE");
+    CHECK(!strcmp(um_text_row(&t, 3, 0, 0), "CQ CQ DE"), "row 0 '%s'", um_text_row(&t, 3, 0, 0));
+    puts_t(&t, " Q1");
+    CHECK(t.count == 2 && !strcmp(um_text_row(&t, 3, 0, 0), "CQ CQ DE") && !strcmp(um_text_row(&t, 3, 0, 1), "Q1"),
+          "wrapped at the word: '%s' '%s'", um_text_row(&t, 3, 0, 0), um_text_row(&t, 3, 0, 1));
+    CHECK(um_text_put(&t, '\r') == 2 && um_text_put(&t, '\n') == 0, "CR LF is one break");
+    CHECK(t.count == 3 && t.col == 0, "a new empty line");
+    CHECK(um_text_put(&t, ' ') == 0 && um_text_put(&t, 1) == 0 && um_text_put(&t, (char)0xC3) == 0, "no leading space, control or 8-bit");
+    puts_t(&t, "ABCDEFGHIJKLM");
+    CHECK(!strcmp(um_text_row(&t, 4, 0, 2), "ABCDEFGHIJ") && !strcmp(um_text_row(&t, 4, 0, 3), "KLM"), "no space: a hard break");
+    um_text_init(&t, 10);
+    for (int i = 0; i < 40; i++) { char b[8]; snprintf(b, sizeof b, "L%d\n", i); puts_t(&t, b); }
+    CHECK(t.count == UM_LINES, "count capped at %u", t.count);
+    CHECK(um_text_max_scroll(&t, 9) == UM_LINES - 9, "max scroll");
+    CHECK(!strcmp(um_text_row(&t, 9, 0, 7), "L39") && !strcmp(um_text_row(&t, 9, 0, 8), ""), "the newest above the open line: '%s'", um_text_row(&t, 9, 0, 7));
+    CHECK(!strcmp(um_text_row(&t, 9, 100, 0), "L9"), "scroll clamped to the oldest kept: '%s'", um_text_row(&t, 9, 100, 0));
+    CHECK(!strcmp(um_text_row(&t, 9, 1, 8), "L39"), "one back");
+    um_text_init(&t, 200);
+    CHECK(t.cols == UM_COLS_MAX, "width capped");
+}
+
+static void test_stats(void)
+{
+    char b[64];
+    um_stats_in_t in = { 0 };
+    in.wpm = 22;
+    um_stats(b, sizeof b, UM_M_CW, &in);
+    CHECK(!strcmp(b, "22 WPM"), "cw '%s'", b);
+    in.wpm = 0;
+    um_stats(b, sizeof b, UM_M_CW, &in);
+    CHECK(!strcmp(b, "No CW heard"), "cw none '%s'", b);
+    in.off = 1;
+    um_stats(b, sizeof b, UM_M_CW, &in);
+    CHECK(!strcmp(b, "CW decoder off"), "cw off '%s'", b);
+    in.off = 0; in.baud_x100 = 4545; in.shift_hz = 170;
+    um_stats(b, sizeof b, UM_M_RTTY, &in);
+    CHECK(!strcmp(b, "45.45 Bd   170 Hz shift"), "rtty '%s'", b);
+    in.psk_baud = 31;
+    um_stats(b, sizeof b, UM_M_PSK, &in);
+    CHECK(!strcmp(b, "BPSK31"), "psk '%s'", b);
+    CHECK(!strstr(b, "SNR") && !strstr(b, "IMD"), "no figure the decoder doesn't give");
+    um_stats(b, sizeof b, UM_M_OTHER, &in);
+    CHECK(b[0] == 0, "none for other modes");
+}
+
+static void test_ft8(void)
+{
+    um_slot_t sl = um_ft8_slot(0, 15000);
+    CHECK(sl.left_s == 15 && sl.odd == 0 && sl.permille == 0, "slot start");
+    sl = um_ft8_slot(15000 + 14001, 15000);
+    CHECK(sl.left_s == 1 && sl.odd == 1 && sl.permille == 933, "odd slot near its end: %u %u %u", sl.left_s, sl.odd, sl.permille);
+    sl = um_ft8_slot(-1, 15000);
+    CHECK(sl.left_s == 1 && sl.odd == 1, "before midnight");
+    sl = um_ft8_slot(7500 + 100, 7500);
+    CHECK(sl.odd == 1 && sl.left_s == 8, "FT4 %u", sl.left_s);
+    const um_ft8_line_t L[] = { { -8, 512, "CQ Q1ABC IO91" }, { -15, 1203, "Q4XYZ Q2DEF R-12" }, { 3, 1820, "CQ DX Q7JKL PM95" }, { -3, 960, "Q8MNO Q1PQR RR73" } };
+    uint8_t idx[4];
+    um_ft8_order(L, 4, UM_SORT_TIME, idx);
+    CHECK(idx[0] == 0 && idx[1] == 1 && idx[2] == 2 && idx[3] == 3, "time order");
+    um_ft8_order(L, 4, UM_SORT_SNR, idx);
+    CHECK(idx[0] == 2 && idx[1] == 3 && idx[2] == 0 && idx[3] == 1, "SNR order %u %u %u %u", idx[0], idx[1], idx[2], idx[3]);
+    um_ft8_order(L, 4, UM_SORT_CQ, idx);
+    CHECK(idx[0] == 0 && idx[1] == 2 && idx[2] == 1 && idx[3] == 3, "CQ first %u %u %u %u", idx[0], idx[1], idx[2], idx[3]);
+    char b[64];
+    um_ft8_row(b, sizeof b, &L[0]);
+    CHECK(!strcmp(b, " -8  512 CQ Q1ABC IO91"), "row '%s'", b);
+    um_ft8_row(b, 8, &L[0]);
+    CHECK(strlen(b) == 7, "cut to the buffer");
+}
+
+static void test_keys(void)
+{
+    um_state_t s;
+    um_init(&s);
+    um_set_mode(&s, UM_M_CW);
+    s.max_scroll = 2;
+    um_out_t o = um_press(&s, UK_UD, 0, 1);
+    CHECK(o.act == UM_A_TEXT && s.scroll == 1, "up scrolls back");
+    um_press(&s, UK_UD, 0, 1); um_press(&s, UK_UD, 0, 1);
+    CHECK(s.scroll == 2, "clamped back");
+    um_press(&s, UK_UD, 0, -1); um_press(&s, UK_UD, 0, -1); um_press(&s, UK_UD, 0, -1);
+    CHECK(s.scroll == 0, "clamped forward");
+    o = um_press(&s, UK_MENU, 0, 0);
+    CHECK(o.tx && o.act == UM_A_MSG && !strcmp(s.msg, UM_MSG_TX), "MENU sends: nothing, the line says so");
+    o = um_press(&s, UK_MENU, 1, 0);
+    CHECK(o.act == UM_A_PASS && o.covers && !o.tx && !s.msg, "hold MENU: the apps, over the screen");
+    o = um_press(&s, UK_TURN, 0, 1);
+    CHECK(o.act == UM_A_PASS && !o.covers, "the knob tunes on the text screen");
+    o = um_press(&s, UK_MODE, 0, 0);
+    CHECK(o.act == UM_A_PASS && !o.covers, "MODE changes mode");
+    o = um_press(&s, UK_LR, 0, 1);
+    CHECK(o.act == UM_A_MSG && !strcmp(s.msg, UM_MSG_AFC), "AFC later");
+    o = um_press(&s, UK_ENC, 0, 0);
+    CHECK(o.act == UM_A_MSG && !o.tx && !strcmp(s.msg, UM_MSG_MARK), "mark later");
+    o = um_press(&s, UK_TUNE, 0, 0);
+    CHECK(o.act == UM_A_PASS, "TUNE: the main screen's (it refuses to send there)");
+
+    um_set_mode(&s, UM_M_FT8);
+    s.lines = 5;
+    o = um_press(&s, UK_TURN, 0, 3);
+    CHECK(o.act == UM_A_SEL && s.sel == 3, "the knob picks");
+    um_press(&s, UK_TURN, 0, 9);
+    CHECK(s.sel == 4, "clamped to the list");
+    um_press(&s, UK_UD, 0, 1);
+    CHECK(s.sel == 3, "up picks the one above");
+    um_press(&s, UK_TURN, 0, -9);
+    CHECK(s.sel == 0, "clamped at the top");
+    o = um_press(&s, UK_ENC, 0, 0);
+    CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "answer transmits: nothing");
+    o = um_press(&s, UK_MENU, 0, 0);
+    CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "CQ transmits: nothing");
+    s.sel = 2;
+    o = um_press(&s, UK_LR, 0, 1);
+    CHECK(o.act == UM_A_LIST && s.sort == UM_SORT_SNR && s.sel == 0, "sort");
+    um_press(&s, UK_LR, 0, 1); um_press(&s, UK_LR, 0, 1);
+    CHECK(s.sort == UM_SORT_TIME, "sort wraps");
+    o = um_press(&s, UK_AB, 0, 0);
+    CHECK(o.act == UM_A_MSG && !o.tx && s.odd == 1, "slot parity");
+    o = um_press(&s, UK_NUM, 1, 2);
+    CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "auto-call: nothing");
+    o = um_press(&s, UK_NUM, 0, 0);
+    CHECK(!o.tx && !strcmp(s.msg, UM_MSG_IDLE), "0: nothing to stop");
+    o = um_press(&s, UK_NUM, 0, 7);
+    CHECK(o.act == UM_A_PASS && o.covers, "a digit types a frequency over the screen");
+    s.lines = 0;
+    um_press(&s, UK_TURN, 0, 3);
+    CHECK(s.sel == 0, "an empty list");
+
+    const um_pair_t *p;
+    size_t n = um_bar(&s, &p);
+    CHECK(n == 5 && strstr(p[3].what, "off"), "FT8 key line says CQ is off");
+    um_set_mode(&s, UM_M_RTTY);
+    n = um_bar(&s, &p);
+    CHECK(n == 4 && strstr(p[1].what, "off"), "text key line says sending is off");
+    for (unsigned k = 0; k < UK_KEYS; k++)
+        for (int l = 0; l < 2; l++)
+        {
+            um_set_mode(&s, k & 1 ? UM_M_FT8 : UM_M_PSK);
+            o = um_press(&s, k, l, 1);
+            if (o.act == UM_A_PASS) { const uk_entry_t *e = uk_map(UK_SCR_MAIN, k); CHECK(e != NULL, "key %u mapped", k); }
+            else CHECK(o.act != UM_A_NONE || o.tx, "key %u long %d does something or says so", k, l);
+        }
+}
+
+int main(void)
+{
+    test_home();
+    test_text();
+    test_stats();
+    test_ft8();
+    test_keys();
+    printf("test_uimodes: %d checks, %d failed\n", checks, failed);
+    return failed != 0;
+}
