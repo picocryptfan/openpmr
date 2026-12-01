@@ -1055,6 +1055,8 @@ def check_ops(row, cmds):
 def prepare(args, tmp, dry_run):
     """Local checks and the row's command list; nothing touches the probe."""
     row, ctx = args.row, {}
+    if getattr(args, "since", None) and row != "diag":
+        raise Refused("only diag takes --since")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
@@ -1162,8 +1164,6 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
-    if getattr(args, "since", None) and row != "diag":
-        raise Refused("only diag takes --since")
     if row == "diag":
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
