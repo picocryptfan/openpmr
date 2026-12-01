@@ -79,3 +79,7 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 ## Tests
 - `node --test web/test/`: the codec on the shared vectors in `firmware/oproto/vectors.json` FT8's payloads from `firmware/oproto`, sending and the decoders (`send.test.js`), a whole session against the demo radio, and a CW session (send, clear, a preset, grading).
 - `timeout 120 node tools/web-smoke.js OUTDIR`: opens the page in headless Chromium, runs the demo through it and saves screenshots in OUTDIR (`build/web-smoke` when none is given).
+
+## Licence
+
+The web app is under the GNU General Public License, version 3 (`LICENCE.md`), as the UHSDR fork is (the owner, 1 Dec 2026). Code taken from other GPL projects keeps its own notices.
