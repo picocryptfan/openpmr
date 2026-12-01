@@ -25,6 +25,7 @@
 volatile pmr171_diag_t pmr171_diag; /* the fork's counters (rx-screen) land here */
 RCC_TypeDef sim_rcc;
 #include "pmr171_boot_screen.h"
+#include "pmr171_font.h"
 
 
 /* ---- the recorder ---- */
@@ -176,6 +177,19 @@ static void scene_test(void)
         UiLcdHy28_PrintText(2, y, t, White, Black, f);
         box(f == 5 ? "text8" : "text", 2, y, w, h, White, Black);
         y += h + 2;
+    }
+    /* our font (pmr171_font.c), each size, right column below the rectangles */
+    {
+        const char* t[P171_FONT_COUNT] = { "S 1 3 5 +20", "VFO A USB", "MENU", "B 7.074.000", "STEP 1k", "14.074" };
+        uint16_t ty = 50;
+        for (uint8_t f = 0; f < P171_FONT_COUNT; f++)
+        {
+            const uint16_t fg = f == 5 ? RGB(0xEE, 0xEB, 0xE2) : f & 1 ? RGB(0xE8, 0xA3, 0x3D) : White, bg = f & 2 ? RGB(0x1A, 0x19, 0x16) : Black;
+            const uint16_t end = Pmr171Font_Print(120, ty, t[f], fg, bg, f);
+            if (end != 120 + Pmr171Font_Width(t[f], f)) { fprintf(stderr, "font %u: end %u, width %u\n", f, end, Pmr171Font_Width(t[f], f)); exit(2); }
+            box("blend", 120, ty, end - 120, Pmr171Font_Height(f), fg, bg);
+            ty += Pmr171Font_Height(f) + 2;
+        }
     }
     /* filled and outlined rectangles, lines, a point */
     UiLcdHy28_DrawFullRect(120, 4, 20, 40, Red);            /* Height 20, Width 40 */

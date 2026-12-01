@@ -44,7 +44,7 @@ PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 def build():
     srcs = [SIM / "sim.c"] + [FORK / p for p in (
         "drivers/ui/lcd/ui_lcd_hy28.c", "drivers/ui/lcd/ui_lcd_st7789.c",
-        "drivers/ui/lcd/ui_lcd_hy28_fonts.c")]
+        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c")]
     inc = ["-I" + str(d) for d in (SIM / "stub", FORK / "hardware", FORK / "drivers/ui/lcd", FORK / "drivers/pmr171")]
     cmd = ["cc", "-std=gnu11", "-O1", "-Wall", "-Wno-unused-function", "-DPMR171_BOARD", *inc,
            *map(str, srcs), "-o", str(OUT / "sim")]
@@ -225,6 +225,16 @@ def near(a, b):
             and abs((a & 0x1F) - (b & 0x1F)) <= 4)
 
 
+def blend565(fg, bg, a):
+    """pmr171_font.c's blend, written again: each channel bg + (fg - bg) * a / 15, rounded."""
+    out = 0
+    for sh, m in ((11, 31), (5, 63), (0, 31)):
+        f, b = (fg >> sh) & m, (bg >> sh) & m
+        d = (f - b) * a + 7
+        out |= (b + (d // 15 if d >= 0 else -((-d) // 15))) << sh
+    return out
+
+
 def check_boxes(p, manifest):
     errs, f = [], p.frame
     inside = bytearray(W * H)
@@ -258,6 +268,9 @@ def check_boxes(p, manifest):
             elif kind == "text8":           # anti-aliased: blends of fg and bg, some close to fg
                 ok = None not in cnt and cnt.get(bg, 0) > 0 and \
                     sum(n for v, n in cnt.items() if near(v, fg)) >= w * h // 10
+            elif kind == "blend":           # our font (pmr171_font.c): only the 16 RGB565 blends of fg and bg, bg and strong ones there
+                ok = set(cnt) <= {blend565(fg, bg, a) for a in range(16)} and bg in cnt and \
+                    any(blend565(fg, bg, a) in cnt for a in range(11, 16))
             else:
                 ok = False
         if not ok:

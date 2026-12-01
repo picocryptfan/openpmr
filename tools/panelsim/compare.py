@@ -46,6 +46,24 @@ def write_png(path, w, rows):
                      + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
+def edges(ra, rb, w, h, tol=48):
+    """Where the two pictures differ: bands of rows with their x range and pixel count, a pixel
+    differing when any channel is more than tol apart."""
+    rows = []
+    for y in range(h):
+        xs = [x for x in range(w) if max(abs(ra[y][3 * x + c] - rb[y][3 * x + c]) for c in range(3)) > tol]
+        rows.append((min(xs), max(xs), len(xs)) if len(xs) > 2 else None)
+    out, y = [], 0
+    while y < h:
+        if rows[y] is None:
+            y += 1; continue
+        y0, x0, x1, n = y, rows[y][0], rows[y][1], 0
+        while y < h and rows[y] is not None:
+            x0, x1, n = min(x0, rows[y][0]), max(x1, rows[y][1]), n + rows[y][2]; y += 1
+        out.append(f"differs: rows {y0}-{y - 1}, x {x0}-{x1}, {n} px")
+    return out or ["differs: nowhere past the tolerance"]
+
+
 def main():
     gap, allrows, missing = bytes([90, 90, 90]) * 4, [], 0
     for s in SCENES:
@@ -57,6 +75,8 @@ def main():
         write_png(OUT / f"cmp_{s}.png", wa + wb + 4, rows)
         allrows += rows + [bytes([90, 90, 90]) * (wa + wb + 4)] * 4
         print(f"{s}: build/panelsim/cmp_{s}.png")
+        for line in edges(ra, rb, min(wa, wb), min(ha, hb)):
+            print("  " + line)
     if allrows:
         write_png(OUT / "cmp_all.png", len(allrows[0]) // 3, allrows)
     return 1 if missing else 0
