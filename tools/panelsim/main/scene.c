@@ -11,6 +11,9 @@
 #include "fx.h"
 #include "pmr171_cat_glue.h"
 #include "pmr171_gps_glue.h"
+#include "pmr171_js8_glue.h"
+#include "js8_station.h"
+#include <stdio.h>
 
 uint32_t sim_ms;
 uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in control, 4 asking */
@@ -45,6 +48,35 @@ uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice
     return 1;
 }
 uint8_t pmr171_ft8_mode;
+
+/* JS8: the last slot's frames as the screen shows them, the stations heard, two messages to us */
+static struct js8_rx jrx[6];
+static const struct { const char *t; int snr; int hz; } jmade[] = {
+    { "CQ Q1ABC FN20", -9, 1150 }, { "Q2DEF: Q9YOU SNR -14", -12, 1480 }, { "HB Q3GHI EM12", -18, 905 },
+    { "Q4JKL: Q5MNO SNR -07", -6, 2010 }, { "GOOD MORNING", -11, 1620 }, { "HB Q6PQR JO62", -3, 640 } };
+const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen)
+{
+    for (int i = 0; i < 6; i++) { memset(&jrx[i], 0, sizeof jrx[i]); jrx[i].snr = (int8_t)jmade[i].snr; jrx[i].hz = (uint16_t)jmade[i].hz; }
+    *n = 6;
+    *gen = 1;
+    return jrx;
+}
+int Pmr171Js8_Line(int i, char *out, size_t n) { if (i < 0 || i >= 6) return -1; snprintf(out, n, "%s", jmade[i].t); return 0; }
+static struct js8_station jst;
+const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
+{
+    static const struct { const char *c; int snr; } heard[] = { { "Q1ABC", -9 }, { "Q3GHI", -18 }, { "Q2DEF", -12 }, { "Q4JKL", -6 }, { "Q6PQR", -3 } };
+    memset(&jst, 0, sizeof jst);
+    strcpy(jst.mycall, "Q9YOU");
+    for (int i = 0; i < 5; i++) { strcpy(jst.act[i].call, heard[i].c); jst.act[i].snr = (int8_t)heard[i].snr; jst.act[i].last_ms = i; }
+    jst.nact = 5;
+    strcpy(jst.inbox[0].from, "Q7STU"); jst.inbox[0].cmd = -1; strcpy(jst.inbox[0].text, "QTH?");
+    strcpy(jst.inbox[1].from, "Q2DEF"); jst.inbox[1].cmd = -1; strcpy(jst.inbox[1].text, "HOW COPY? 73");
+    jst.ninbox = 2;
+    if (msgs) *msgs = 2;
+    return &jst;
+}
+const char *js8_cmd_name(int value) { (void)value; return NULL; }
 
 /* the key map's panels and SET's clock row */
 int32_t Pmr171Cat_RxGet(int c) { (void)c; return 0; }
