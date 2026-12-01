@@ -2,6 +2,9 @@
  * uikeys: the key maps and key state (uikeys.h). */
 #include "uikeys.h"
 #include "keys.h"
+#include "rxpanel.h"
+#include "cwpanel.h"
+#include <stdio.h>
 
 #define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_ }
 
@@ -29,6 +32,63 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_DOT]   = E(DMR,         NONE,  CARRIER,     NONE,  1, 1),
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
 };
+
+static const char *const o_onoff[] = {"off", "on"}, *const o_spk[] = {"on", "off"};
+static const char *const o_agc[] = {"I", "II", "III", "IV", "V", "OFF"}, *const o_ab[] = {"A", "B"};
+static const char *const o_att[] = {"0 dB", "10 dB", "20 dB"};
+static const char *const o_span[] = {"12 kHz", "24 kHz", "48 kHz", "96 kHz"};
+static const char *const o_range[] = {"60 dB", "80 dB", "100 dB"}, *const o_wfs[] = {"slow", "medium", "fast"};
+static const char *const o_pa[] = {"H, up to 20 W", "L, up to 5 W"};
+static const char *const o_key[] = {"iambic", "iambic, reversed", "straight"};
+static const char *const o_bkin[] = {"semi", "full", "off"};
+static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
+static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
+static const char *const o_shift[] = {"simplex", "minus", "plus"};
+#define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
+#define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
+/* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
+ * ranges and the stock's names (AGC I-V, A/B) in place of the mockup's. */
+static const uk_panel_t panels[UK_PANELS] = {
+    [UK_P_AF] = { "Audio", UK_AF, 5, {
+        NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL), OPT("Speaker", o_spk, 0, NONE, 0),
+        NUM("Line out", "", 0, 31, 1, 16, NONE, 0),
+        NUM("Treble", " dB", -20, 20, 2, 0, RX, RXP_TRB), NUM("Bass", " dB", -20, 20, 2, 2, RX, RXP_BAS) } },
+    [UK_P_RF] = { "RF and IF", UK_RF, 6, {
+        NUM("RF gain", "", 0, 100, 2, 40, RX, RXP_RFG), OPT("AGC", o_agc, 2, RX, RXP_AGC),
+        { "IF gain", "", NULL, -20, 60, 5, 20, 20, 0, UK_SRC_RX, RXP_IFG },
+        NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP),
+        OPT("Attenuator", o_att, 0, NONE, 0) } },
+    [UK_P_SPAN] = { "Spectrum", UK_BW, 4, {
+        OPT("Span", o_span, 2, NONE, 0), NUM("Reference", " dBm", -90, 0, 5, -50, NONE, 0),
+        OPT("Range", o_range, 1, NONE, 0), OPT("Waterfall speed", o_wfs, 1, NONE, 0) } },
+    [UK_P_DSP] = { "DSP", UK_DSP, 4, {
+        NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
+        OPT("Auto notch", o_onoff, 0, NONE, 0), OPT("AFC", o_onoff, 0, NONE, 0) } },
+    [UK_P_PA] = { "Power", UK_PA, 3, {   /* stored only: no TX call is reached */
+        NUM("Power", " W", 1, 20, 1, 5, NONE, 0), OPT("Range", o_pa, 0, NONE, 0),
+        NUM("Drive", "%", 0, 100, 1, 80, NONE, 0) } },
+    [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
+        NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
+        NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 2, {
+        OPT("Tone", o_tone, 0, NONE, 0), OPT("Squelch by tone", o_onoff, 0, NONE, 0) } },
+    [UK_P_USBA] = { "USB audio", UK_RF, 3, {
+        OPT("Format", o_fmt, 0, NONE, 0), NUM("To the laptop", "", 0, 31, 1, 20, NONE, 0),
+        NUM("From the laptop", "", 0, 31, 1, 20, NONE, 0) } },
+    [UK_P_RIT] = { "Repeater offset", UK_RX, 2, {
+        OPT("Shift", o_shift, 0, NONE, 0), NUM("Offset", " kHz", 0, 10000, 10, 100, NONE, 0) } },
+};
+
+const uk_panel_t *uk_panel(unsigned panel)
+{
+    return panel < UK_PANELS && panels[panel].nrows ? &panels[panel] : NULL;
+}
+
+void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n)
+{
+    if (r->opt) snprintf(buf, n, "%s", v >= r->lo && v <= r->hi ? r->opt[v] : "?");
+    else snprintf(buf, n, "%ld%s", (long)(v + r->add), r->unit);
+}
 
 static const uk_entry_t *const maps[UK_SCREENS] = { [UK_SCR_MAIN] = map_main };
 
@@ -105,6 +165,9 @@ void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi)
     s->lo = lo;
     s->hi = hi;
     s->bar_ms = UK_BAR_MS;
+    for (unsigned p = 0; p < UK_PANELS; p++)
+        for (unsigned i = 0; i < panels[p].nrows; i++)
+            s->val[p][i] = panels[p].row[i].def;
 }
 
 uint32_t uk_entry_hz(const char *e)
@@ -164,6 +227,50 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     return 0;
 }
 
+int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
+{
+    const uk_panel_t *p = uk_panel(panel);
+    if (p == NULL || row >= p->nrows) return v;
+    const uk_row_t *r = &p->row[row];
+    int32_t hi = r->hi;
+    if (panel == UK_P_PA && row == 0 && s->val[UK_P_PA][1] == 1) hi = 5;   /* L: up to 5 W */
+    const int32_t n = hi - r->lo + 1;
+    if (r->opt) return r->lo + (((v - r->lo + dir) % n) + n) % n;
+    int32_t w = v + (int32_t)dir * r->step;
+    if (r->wrap && dir != 0) return w > hi ? r->lo : w < r->lo ? hi : w;
+    return w > hi ? hi : w < r->lo ? r->lo : w;
+}
+
+/* The mockup's popKey for a panel: 1 when the key was the panel's. */
+static int panel_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
+{
+    const uk_panel_t *p = uk_panel(s->panel);
+    o->panel = s->panel;
+    if (k == UK_TURN || k == UK_LR) {
+        int16_t *v = &s->val[s->panel][s->row];
+        *v = (int16_t)uk_row_step(s, s->panel, s->row, *v, a);
+        if (s->panel == UK_P_PA && s->row == 1)   /* the range keeps the power inside it */
+            s->val[UK_P_PA][0] = (int16_t)uk_row_step(s, UK_P_PA, 0, s->val[UK_P_PA][0], 0);
+        if (p->row[s->row].src == UK_SRC_NONE) s->msg = UK_MSG_STORED;
+        o->act = UK_A_PANEL_SET;
+        o->arg = s->row;
+        return 1;
+    }
+    if (k == UK_UD) {
+        s->row = (uint8_t)clampi((int)s->row - a, 0, p->nrows - 1);
+        o->act = UK_A_PANEL_ROW;
+        o->arg = s->row;
+        return 1;
+    }
+    s->panel = UK_P_NONE;
+    if (k == UK_MENU || k == UK_ENC || (k == p->key && !is_long)) {
+        o->act = UK_A_CLOSE;
+        o->closed = 3;
+        return 1;
+    }
+    return 0;
+}
+
 /* The mockup's entryKey: 1 when the key was the entry's. */
 static int entry_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
@@ -200,6 +307,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     s->msg = NULL;
     if (s->asleep) { s->asleep = 0; o.act = UK_A_WAKE; return o; }
     if (s->panel == UK_P_BAND) { if (list_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
+    else if (s->panel != UK_P_NONE) { if (panel_key(s, key, is_long, arg, &o)) return o; o.closed = 3; o.panel = 0; }
     if (s->entry_on) { if (entry_key(s, key, is_long, arg, &o)) return o; o.closed = 2; }
     const uk_entry_t *e = uk_map(s->screen, key);
     if (e == NULL) { s->msg = UK_MSG_NONE; return o; }
@@ -213,7 +321,10 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
-    case UK_A_PANEL: if (o.panel == UK_P_BAND) open_list(s, &o); break;
+    case UK_A_PANEL:
+        if (o.panel == UK_P_BAND) open_list(s, &o);
+        else if (uk_panel(o.panel)) { s->panel = o.panel; s->row = 0; }
+        break;
     default: break;
     }
     return o;
@@ -225,7 +336,7 @@ static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU"
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 {
-    if (s->panel == UK_P_BAND) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
+    if (s->panel != UK_P_NONE) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
     if (s->entry_on) { *out = bar_entry; return sizeof bar_entry / sizeof bar_entry[0]; }
     *out = bar_main;
     return sizeof bar_main / sizeof bar_main[0];
@@ -250,8 +361,21 @@ uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes)
 {
     switch (who) {
     case UK_S_CHAN:  return uhsdr_codes & ~uk_chan_codes();
-    case UK_S_UHSDR: return uhsdr_codes;
+    case UK_S_UHSDR: return 0;   /* the menu gets our keys instead (uk_menu_key) */
     default:         return 0;   /* the main screen, and the menu's opening key until it is up */
+    }
+}
+
+unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d)
+{
+    *d = 0;
+    switch (key) {
+    case UK_TURN: *d = arg;  return UK_M_ROW;
+    case UK_UD:   *d = -arg; return UK_M_ROW;
+    case UK_LR:   *d = arg;  return UK_M_VALUE;
+    case UK_ENC:  if (is_long) return UK_M_CLOSE; *d = 1; return UK_M_VALUE;
+    case UK_MENU: return UK_M_CLOSE;
+    default:      return UK_M_NONE;
     }
 }
 
@@ -271,7 +395,7 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
             return UK_R_CHAN;
         return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
     case UK_S_UHSDR:
-        return bit & uhsdr_codes ? UK_R_UHSDR : UK_R_NONE;
+        return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     default:
         return UK_R_NONE;
     }

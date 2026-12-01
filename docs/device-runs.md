@@ -254,3 +254,13 @@ After the next flash of an image with fork 3856ec60 or later, no TX.
 1. At the first start, before any key: `tools/swd/run.py diag <elf>`. Expect `rx store ... store flash, no record of ours: every setting at its default` after a stock restore (`our record: settings loaded` on later starts), and `rx settings ...: mode LSB, DSP active 0x00 (NR 0, NB 0), AGC slow`. A store of `error, no store` means the flash store failed to format: report it.
 2. The owner listens on 40 m LSB (7.074 MHz) and 20 m USB (14.074 MHz): the strip shows a 3.2k filter, no NR or NB, and the audio is clear, not muffled.
 3. The owner presses the knob until the step reads `STEP 1 MHz`, with the underline under the MHz digit; one knob turn moves 1 MHz; the next press goes back to 1 Hz.
+
+## Plan: the quick panels and UHSDR's menu (ui-panels)
+Image: the coordinator builds it from the merge of `ui-panels` (both repositories). Receive only; no key-up.
+1. AF short: the Audio panel opens at Volume. Turn the knob: the volume changes and you hear it; the frequency does not move. ▲ ▼ move the row; ◀ ▶ change Treble and Bass and you hear them. AF short closes it; reopen, MENU closes it; reopen, MODE closes it and changes the mode.
+2. RF short: RF gain, AGC (I-V, OFF), IF gain, Squelch (in FM), A/B each change and act. RF held: USB audio, every row marked ` *`.
+3. BW held: the Spectrum panel, every row marked ` *`. DSP short: NR strength and NB threshold act with NR and NB on.
+4. PA short: Power, Range, Drive are marked; Range L stops Power at 5 W. Nothing transmits.
+5. BAND held: CW keyer speed, keyer and pitch (in CW, the sidetone pitch moves). SPLIT held: CTCSS; R/X held: Repeater offset; both marked.
+6. Each change: no flash, only the changed rows redraw.
+7. MENU held: UHSDR's menu. The knob and ▲ ▼ move between rows; ◀ ▶ change a value and open or close a group; the knob press opens a group; the knob held closes the menu and the main screen returns.

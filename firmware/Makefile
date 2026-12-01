@@ -215,7 +215,7 @@ build/test_rtsrule: $(RTSR) test/test_rtsrule.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uikeys: $(UIK) $(KEY) test/test_uikeys.c | build
+build/test_uikeys: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_lights: $(LGT) test/test_lights.c | build

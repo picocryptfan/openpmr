@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "uikeys.h"
+#include "rxpanel.h"
+#include "cwpanel.h"
 #include "keys.h"
 
 static int failed, checks;
@@ -202,6 +204,14 @@ static void test_step_bar_sleep(void)
 /* ui-fix item 1: each key, short and long, reaches exactly one handler. The handlers
  * are our map (uk_press), channel mode and UHSDR's buttons; UHSDR's raw key read gets
  * the same mask as its buttons (pmr171_keys_glue.c), so it is not a fourth. */
+/* uk_menu_key for a stock code, its arg read after uk_key_of_code sets it */
+static unsigned menu_of(uint8_t code, int lg, int *d)
+{
+    int a = 0;
+    const unsigned k = uk_key_of_code(code, &a);
+    return uk_menu_key(k, lg, a, d);
+}
+
 static void test_route(void)
 {
     /* the glue's km_buttons: MENU, BAND, MODE, BW, LEFT, RIGHT */
@@ -221,6 +231,10 @@ static void test_route(void)
                     CHECK(uk_uhsdr_mask(who, uh) == 0);   /* UHSDR sees no key at all */
                 } else if (who == UK_S_OPENING) {
                     CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
+                } else if (who == UK_S_UHSDR) {
+                    /* UHSDR's menu: our keys, through uk_menu_key; no raw button */
+                    CHECK(uk_uhsdr_mask(who, uh) == 0);
+                    CHECK(r == (mapped ? UK_R_OURS : UK_R_NONE) && n == mapped);
                 } else {
                     CHECK(n <= 1);
                     CHECK(r != UK_R_OURS);
@@ -247,6 +261,144 @@ static void test_route(void)
     CHECK(uk_route(UK_S_MAIN, KEY_UP, 1, uh) == UK_R_OURS);
     CHECK(uk_route(UK_S_CHAN, KEY_UP, 1, uh) == UK_R_CHAN);
     CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0, uh) == UK_R_UHSDR);
+    /* UHSDR's menu: the knob and up/down move rows, left/right change, the knob press
+     * changes (opens a group), held it closes */
+    int d = 0;
+    CHECK(uk_route(UK_S_UHSDR, KEY_UP, 0, uh) == UK_R_OURS && uk_route(UK_S_UHSDR, KEY_MENU, 1, uh) == UK_R_OURS);
+    CHECK(uk_menu_key(UK_TURN, 0, 3, &d) == UK_M_ROW && d == 3);
+    CHECK(uk_menu_key(UK_TURN, 0, -1, &d) == UK_M_ROW && d == -1);
+    CHECK(menu_of(KEY_UP, 0, &d) == UK_M_ROW && d == -1);
+    CHECK(menu_of(KEY_DOWN, 0, &d) == UK_M_ROW && d == 1);
+    CHECK(menu_of(KEY_RIGHT, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_LEFT, 0, &d) == UK_M_VALUE && d == -1);
+    CHECK(menu_of(KEY_MENU, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_MENU, 1, &d) == UK_M_CLOSE);
+    CHECK(uk_menu_key(UK_MENU, 0, 0, &d) == UK_M_CLOSE);
+    CHECK(uk_menu_key(UK_MODE, 0, 0, &d) == UK_M_NONE && d == 0);
+    CHECK(uk_menu_key(UK_NUM, 0, 5, &d) == UK_M_NONE);
+}
+
+/* The quick panels: each panel's rows and ranges (the bound ones equal to rxpanel's and
+ * cwpanel's), the keys inside a panel, and the closing rules. */
+static void test_panels(void)
+{
+    static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
+        { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
+        { UK_P_SPAN, UK_BW, 4, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
+        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_BAND, 1 },
+        { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
+        { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
+    };
+    CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
+    CHECK(uk_panel(UK_PANELS) == NULL);
+    const rxp_row_t *rx = rxp_row(0, RXP_ANY);
+    const cwp_row_t *cw = cwp_row(0, RXP_ANY);
+    uk_state_t s;
+    for (unsigned w = 0; w < sizeof want / sizeof want[0]; w++) {
+        const uk_panel_t *p = uk_panel(want[w].p);
+        CHECK(p != NULL);
+        if (p == NULL) continue;
+        CHECK(p->key == want[w].key && p->nrows == want[w].rows && p->title && p->title[0]);
+        uk_init(&s, 1800000u, 54000000u);
+        for (unsigned i = 0; i < p->nrows; i++) {
+            const uk_row_t *r = &p->row[i];
+            CHECK(r->label && r->label[0] && r->lo <= r->def && r->def <= r->hi && r->step > 0);
+            CHECK(s.val[want[w].p][i] == r->def);
+            for (int32_t v = r->lo; v <= r->hi; v += r->step) {
+                char b[32];
+                uk_row_text(r, v, b, sizeof b);
+                CHECK(b[0] != 0 && b[0] != '?');
+                for (int d = -1; d <= 1; d += 2) {
+                    const int32_t got = uk_row_step(&s, want[w].p, i, v, d);
+                    if (r->src == UK_SRC_RX) CHECK(got == rxp_step(rx, (rxp_ctl_t)r->ctl, RXP_AB_A, v, d));
+                    if (r->src == UK_SRC_CW) CHECK(got == cwp_step(cw, (cwp_ctl_t)r->ctl, v, d));
+                    CHECK(got >= r->lo && got <= r->hi);
+                }
+                if (r->src == UK_SRC_RX) {
+                    char want_t[32];
+                    rxp_show(rx, (rxp_ctl_t)r->ctl, v, want_t, sizeof want_t);
+                    if (r->opt) CHECK(strcmp(b, want_t) == 0);
+                    else if (!r->unit[0]) CHECK(strcmp(b, want_t) == 0);
+                }
+            }
+            if (r->src == UK_SRC_RX) {
+                CHECK(rxp_clamp(rx, (rxp_ctl_t)r->ctl, RXP_AB_A, -30000) == r->lo);
+                CHECK(rxp_clamp(rx, (rxp_ctl_t)r->ctl, RXP_AB_A, 30000) == r->hi);
+            }
+            if (r->src == UK_SRC_CW) {
+                CHECK(cwp_clamp(cw, (cwp_ctl_t)r->ctl, -30000) == r->lo);
+                CHECK(cwp_clamp(cw, (cwp_ctl_t)r->ctl, 30000) == r->hi);
+            }
+        }
+        /* opened by its key; the panel's own key short, MENU and the knob press close it */
+        for (unsigned c = 0; c < 3; c++) {
+            uk_out_t o = uk_press(&s, want[w].open_key, want[w].open_long, 0);
+            CHECK(o.act == UK_A_PANEL && o.panel == want[w].p && s.panel == want[w].p && s.row == 0);
+            const unsigned k = c == 0 ? want[w].key : c == 1 ? UK_MENU : UK_ENC;
+            o = uk_press(&s, k, 0, 0);
+            CHECK(o.act == UK_A_CLOSE && o.closed == 3 && s.panel == UK_P_NONE);
+        }
+        /* rows: down moves on and stops at the last, up stops at the first */
+        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        uk_out_t o = uk_press(&s, UK_UD, 0, 1);
+        CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
+        for (unsigned i = 0; i < 8; i++) o = uk_press(&s, UK_UD, 0, -1);
+        CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 1 && o.arg == (int32_t)s.row);
+        /* the knob and left/right change the value, never tune */
+        const int16_t v0 = s.val[want[w].p][s.row];
+        o = uk_press(&s, UK_TURN, 0, 1);
+        CHECK(o.act == UK_A_PANEL_SET && o.arg == (int32_t)s.row && o.panel == want[w].p);
+        CHECK(s.val[want[w].p][s.row] == uk_row_step(&s, want[w].p, s.row, v0, 1));
+        CHECK((p->row[s.row].src == UK_SRC_NONE) == (s.msg != NULL && strcmp(s.msg, UK_MSG_STORED) == 0));
+        o = uk_press(&s, UK_LR, 0, -1);
+        CHECK(o.act == UK_A_PANEL_SET && s.val[want[w].p][s.row] == uk_row_step(&s, want[w].p, s.row, uk_row_step(&s, want[w].p, s.row, v0, 1), -1));
+        /* any other key closes and does its own job */
+        o = uk_press(&s, UK_MODE, 0, 0);
+        CHECK(o.closed == 3 && o.act == UK_A_NEXT_MODE && s.panel == UK_P_NONE);
+        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        o = uk_press(&s, UK_NUM, 0, 7);
+        CHECK(o.closed == 3 && o.act == UK_A_ENTRY && s.entry_on == 1 && s.panel == UK_P_NONE);
+        uk_press(&s, UK_MENU, 1, 0);
+    }
+    /* the own key held closes and does its held job; another panel's key opens that one */
+    uk_init(&s, 1800000u, 54000000u);
+    uk_press(&s, UK_AF, 0, 0);
+    uk_out_t o = uk_press(&s, UK_AF, 1, 0);
+    CHECK(o.closed == 3 && o.act == UK_A_VFO_MEM && s.panel == UK_P_NONE);
+    uk_press(&s, UK_AF, 0, 0);
+    o = uk_press(&s, UK_DSP, 0, 0);
+    CHECK(o.closed == 3 && o.act == UK_A_PANEL && o.panel == UK_P_DSP && s.panel == UK_P_DSP);
+    o = uk_press(&s, UK_BAND, 0, 0);
+    CHECK(o.closed == 3 && s.panel == UK_P_BAND);
+    o = uk_press(&s, UK_AF, 0, 0);
+    CHECK(o.closed == 1 && s.panel == UK_P_AF);
+    /* the AF volume stops at its ends */
+    o = uk_press(&s, UK_TURN, 0, 100);
+    CHECK(s.val[UK_P_AF][0] == 30 && s.msg == NULL);
+    o = uk_press(&s, UK_TURN, 0, -100);
+    CHECK(s.val[UK_P_AF][0] == 0);
+    /* the split screen has no panel yet */
+    uk_init(&s, 1800000u, 54000000u);
+    o = uk_press(&s, UK_SPLIT, 0, 0);
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_SPLIT && s.panel == UK_P_NONE);
+    /* PA: L keeps the power at 5 W or under, H lets it reach 20 W */
+    uk_press(&s, UK_PA, 0, 0);
+    uk_press(&s, UK_TURN, 0, 100);
+    CHECK(s.val[UK_P_PA][0] == 20);
+    uk_press(&s, UK_UD, 0, -1);
+    o = uk_press(&s, UK_TURN, 0, 1);
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][1] == 1 && s.val[UK_P_PA][0] == 5);
+    uk_press(&s, UK_UD, 0, 1);
+    uk_press(&s, UK_TURN, 0, 3);
+    CHECK(s.val[UK_P_PA][0] == 5);
+    uk_press(&s, UK_UD, 0, -1);
+    uk_press(&s, UK_TURN, 0, 1);
+    uk_press(&s, UK_UD, 0, 1);
+    uk_press(&s, UK_TURN, 0, 3);
+    CHECK(s.val[UK_P_PA][1] == 0 && s.val[UK_P_PA][0] == 8);
+    /* the key line names the panel's keys */
+    const uk_pair_t *bp;
+    CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0);
 }
 
 int main(void)
@@ -257,6 +409,7 @@ int main(void)
     test_entry();
     test_step_bar_sleep();
     test_route();
+    test_panels();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

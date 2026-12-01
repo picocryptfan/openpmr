@@ -34,6 +34,8 @@ enum uk_act {
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
+    UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
+    UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_ACTS
 };
 enum uk_panel {
@@ -68,8 +70,15 @@ uint32_t uk_chan_codes(void);
  * which opens channel mode, as the stock's does. */
 unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes);
 /* The held codes UHSDR may see as its buttons, for both its button and its raw key reads:
- * none on the main screen. */
+ * none on the main screen or in UHSDR's menu, which gets our keys (uk_menu_key). */
 uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes);
+
+/* UHSDR's menu while it has the keys (until ui-apps): the knob and up/down move between
+ * rows, left/right change the value (on a group, open or close it), the knob press is
+ * right, and MENU or the knob press held (code 10, shared) closes the menu. */
+enum { UK_M_NONE = 0, UK_M_ROW, UK_M_VALUE, UK_M_CLOSE };
+/* *d: rows to move (+ down) or value steps (+ up). */
+unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d);
 
 typedef struct { const char *name; uint32_t hz, lo, hi; } uk_band_t;
 extern const uk_band_t uk_bands[];
@@ -82,6 +91,25 @@ unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max);
 extern const uint32_t uk_steps[UK_STEPS];   /* 1 Hz to 1 MHz, as the mockup's STEPS */
 /* The step index for hz, or -1. */
 int uk_step_index(uint32_t hz);
+
+/* The quick panels, as the mockup's POP: each row a number or a set of choices, with
+ * the receive-panel control behind it (firmware/rxpanel, cwpanel), or none: then the
+ * value is stored here only and drawn marked. A bound row's range and step are
+ * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
+ * UHSDR when the panel opens and applies it on each change. */
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW };
+#define UK_ROWS_MAX 6u
+typedef struct {
+    const char *label, *unit;
+    const char *const *opt;            /* the choices' names, NULL for a number */
+    int16_t lo, hi, step, def, add;    /* a number is shown as value + add */
+    uint8_t wrap, src, ctl;            /* ctl: the rxp_ctl_t or cwp_ctl_t for src */
+} uk_row_t;
+typedef struct { const char *title; uint8_t key, nrows; uk_row_t row[UK_ROWS_MAX]; } uk_panel_t;
+/* NULL for UK_P_NONE, the band list and the split screen, which have no rows. */
+const uk_panel_t *uk_panel(unsigned panel);
+/* A row's value as the panel shows it, the unit included. */
+void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
 
 typedef struct { const char *key, *what; } uk_pair_t;
 
@@ -97,12 +125,13 @@ typedef struct {
     uint32_t lo, hi;                /* tuning limits */
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
+    int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
 } uk_state_t;
 
 typedef struct {
     uint8_t act, panel;
     uint8_t tx;      /* the key's job transmits: nothing was done */
-    uint8_t closed;  /* 1: the band list closed, 2: the typed frequency closed */
+    uint8_t closed;  /* 1: the band list closed, 2: the typed frequency closed, 3: a panel closed */
     int32_t arg;
     uint32_t hz;     /* UK_A_SET_FREQ, UK_A_SET_BAND */
 } uk_out_t;
@@ -115,10 +144,14 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */
 int uk_bar_on(const uk_state_t *s);
 void uk_tick(uk_state_t *s, uint32_t dt_ms);
+/* One step (dir > 0 up, any count) of a panel row from v: a choice wraps, a number
+ * stops at its ends (PA's power at 5 W on the L range). */
+int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);
 /* A typed kHz value ("7074", "14074.5") in Hz, 0 if not a number. */
 uint32_t uk_entry_hz(const char *e);
 
 #define UK_MSG_TX   "Sends: off in this receive-only image"
 #define UK_MSG_NONE "Nothing on this key here"
+#define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
 #endif
