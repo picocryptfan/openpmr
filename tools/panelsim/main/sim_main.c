@@ -242,10 +242,11 @@ int main(int argc, char** argv)
     if (!strcmp(scene, "startup"))      /* every start-up check passes; startfail keeps the two the host fails */
     {
         extern volatile int32_t sim_translate_hz;
-        static OscillatorInterface_t osc_ok;
-        osc_ok = osc_dummy;
-        osc_ok.isPresent = sim_true;
-        osc = &osc_ok;
+        static union { OscillatorInterface_t o; unsigned char b[sizeof(OscillatorInterface_t)]; } osc_ok;   /* the type is const: filled byte-wise */
+        bool (*present)(void) = sim_true;
+        memcpy(osc_ok.b, &osc_dummy, sizeof osc_ok.b);
+        memcpy(osc_ok.b + __builtin_offsetof(OscillatorInterface_t, isPresent), &present, sizeof present);
+        osc = &osc_ok.o;
         sim_translate_hz = 6000;
         ts.pa_bias = 96;
     }
