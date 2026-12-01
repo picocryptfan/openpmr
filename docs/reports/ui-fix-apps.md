@@ -1,5 +1,4 @@
 # ui-fix-apps: the apps grid, linked view, SET, Links and VSWR beside the mockup
-
 Brief `docs/briefs/ui-fix-apps.md`. Code: fork `ui-fix-apps` 90b0feed (`pmr171_uiapps_glue.c`, `pmr171_mainview_glue.c/.h`); main repo: this report only. No `firmware/` change, no ARM image build, no device.
 
 ## Items
