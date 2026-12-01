@@ -125,7 +125,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 78. Small decoders on the radio: Hellschreiber, NavTex, DSC and WeFax. Hell, NavTex and DSC built on host in `firmware/hell`, `firmware/navtex` and `firmware/dsc` ([decoders-host](reports/decoders-host.md)); the fork glue and WeFax to come.
 79. Modems built for the browser: fldigi's, ardopcf, Mercury, FST4 and the other WSJT modes.
 80. A Winlink mail client in the web app (after 60 and 79).
-81. Spots, DX cluster, QSL and activations (POTA, SOTA) in the web app.
+81. QSL in the web app. Spots, the DX cluster and activations moved to 86 (1 Dec 2026).
 82. A contest logger in the web app.
 
 ## 1.0 public
