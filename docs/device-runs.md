@@ -211,3 +211,15 @@ From `docs/reports/expander-rx.md` (branch `expander-rx` in both repositories). 
 
 What the answers mean: rows 3, 4, 7 move with the band and `last_apply` is 0: the band path works; compare with the stock's reads in the report's table. `calls` 0: the tune never reaches the filter call. `variant_fails` rising: the row 0 read fails on the bus.
 
+
+## Plan: the key light (key-light)
+
+From `docs/reports/key-light.md`. No step writes flash or the EEPROM; step 1 is optional and runs the stock.
+
+1. Optional, read-only, the stock on the radio: SET › KEY-LED ON, then an `expanders` read; KEY-LED OFF, then an `expanders` read. The owner says each time whether the keys are lit. Row 1 bit 14 should follow KEY-LED. Then LED_BRIGHTNESS at its brightest and its dimmest: the owner says what dims (the keys, a separate LED, nothing seen).
+2. After the next image with `key-light` is flashed: the keys are lit from start-up with no menu change. If they are dark, check SET › KEY-LED (a unit that saved the old default holds OFF): turn it ON once.
+3. Screen sleep: AUTO-SLEEP at 10 s, wait for the screen to blank: the keys go dark with it; a key press wakes both.
+4. KEY-LED OFF: the keys go dark within a moment and stay dark through a sleep and wake; ON lights them again.
+5. LED_BRIGHTNESS 0 to 5: the owner says what dims. Expected: not the keys (they are on or off only); if the keys do dim, PB9 is in the key light's path and the report's Next applies.
+
+What the answers mean: keys follow KEY-LED and sleep: done. Keys dark with row 1 bit 14 high: bit 14 is not the key light; recheck the trace. Keys dim with LED_BRIGHTNESS: the brightness belongs to the keys through PB9, and the menu text should say so.

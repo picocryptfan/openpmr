@@ -93,12 +93,12 @@ Long press MENU (or the encoder) for the application list (p. 16): 1 DMR, 2 A-CA
 
 | Menu path | What it does | Options / range | Default | UHSDR |
 |---|---|---|---|---|
-| SET › KEY-LED | keypad backlight, an expander output (image) | on / off | off (code) | none |
+| SET › KEY-LED | keypad backlight: expander row 1 (0x25) pin 14, on or off, dark while the screen sleeps (image, `docs/reports/key-light.md`) | on / off | off (code) | none |
 | SET › OUT-BAND-EN | lets the frequency leave the region's bands (image: a flag bit; set, a band change or a channel recall keeps a frequency outside the HAM_AERA bands; clear, it is pulled back to the band's start + 3 kHz. The TX gate never reads it, so OUT-BAND still refuses TX there; medium) | on / off | ON (V3.7.x notes; no code default found) | Ours: Configuration › Region Lock (off by default) and Region; UHSDR's TX on Out-Of-Band Freq. lifts the TX gate instead, and is gone on this board. Ours also has SET › BAND-PULL (off by default): this rule the other way round, off keeps the frequency, on pulls it to the band start + 3 kHz; never a TX gate |
 | SET › TX-EN | transmit switch; factory-off until enabled (image: off refuses keying and CAT TX, with NO TX shown; the first enable after the stamp is reset stores the RTC date, which System Info shows) | ON / OFF | OFF from factory | Ours: Configuration › TX Lock (UHSDR's saved Transmit Disable, off by default) |
 | SET › KEY-VOLUME | key click volume; 0 turns the beep off (image) | 0-20 in steps of 1 | 10 (code) | Configuration › Key Beep Volume |
 | SET › BACKLIGHT | LCD brightness: six duty levels on the backlight line (image) | 0-5, 5 brightest | 5 (code) | UHSDR's LCD dimming level |
-| SET › LED_BRIGHTNESS | key light brightness, six duty levels (image) | 0-5 | 5 (code) | none |
+| SET › LED_BRIGHTNESS | brightness of the light on PB9 (OVI40's green LED pin, dark in TX), six duty levels; not the key light's expander pin, and which light PB9 is has not been seen (image, `docs/reports/key-light.md`) | 0-5 | 5 (code) | none |
 | SET › HOUR, MINUTE, SECOND | set the processor's real-time clock; when a GPS module was found at boot and has a fix, a screen routine copies GPS time into the RTC each time it runs, as UTC: no offset or time-zone setting found (image, gps-trace) | 0-23, 0-59, 0-59 | | none (RTC is set elsewhere in UHSDR) |
 | SET › FAN-EN-TEMP | fan switch-on temperature; off again 1 degree below it (image) | 30-70 in steps of 1 | 45 (code) | none |
 | SET › FAN-AUTO | fan speed follows temperature (four levels); off runs it at full speed when on (image) | on / off | on (code) | none |
