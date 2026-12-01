@@ -12,7 +12,7 @@ Job of 1 Dec 2026 (brief `docs/briefs/rx-band.md`). No device calls.
 - Tuning across a band edge with the dial does not change band memory (UHSDR's behaviour, unchanged): the band list after such a move saves that frequency and mode into the band last selected.
 
 ## Checks
-Pending.
+On `0abc280` (main) and `af5e00aa` (fork), `tools/job-checks.sh` pid 2879021: firmware host tests rc=0 (`test_uikeys` 7094 checks, 0 failed, run alone on `584f4de`), panelsim rc=0. The swd tests and the builds (warnings, layout, EEPROM, pin and bool-order checks) were still running at hand-back, out of calls: the coordinator reads `build/job-checks.txt`.
 
 ## Next
-Device run of the plan after the next flash.
+Read the rest of pid 2879021's results; then the device run of the plan after the next flash. Owner: whether a stored LSB on 2 m and 70 cm from earlier images should give way to FM once (see Warnings).
