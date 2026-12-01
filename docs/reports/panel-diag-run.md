@@ -49,7 +49,7 @@ The boot test lit the panel after the stock and stayed black after our image, wi
 Against the stock's receive copy (seven tune reads, every band), bits the stock holds the same on every band that ours don't:
 - Row 0 bit 14 high: low only while the stock's FM radio plays, so likely the receiver's audio route. Ours held it low: the likely cause. Fixed for image E (start-up output 0x4000).
 - Row 1 bit 14; row 2 bits 11, 12 high and 13 low; row 3 bits 10, 11; row 4 bits 7, 12; row 6 bits 2, 4, 5, 7, 9, 11; row 7 bit 11. Unknown roles; not changed.
-- The band path is never set on tuning: `Pmr171RfPath_SetFrequency` has no caller, so rows 3, 4 and 7 stay at start-up and receive goes through no selected filter.
+- Rows 3, 4 and 7 (the band path) stayed at start-up after tuning, so receive goes through no selected filter. Corrected 1 Dec 2026: this said `Pmr171RfPath_SetFrequency` has no caller, but it is called through `pmr171_rfpath_switch` from `RadioManagement_SetHWFiltersForFrequency`; the cause is open (`docs/briefs/expander-rx.md`).
 - The board variant is read from row 6's inputs. `rx-switch.md` calls that chip "expander 6 (0x4C)"; 0x4C is row 0 under the corrected map, the chip whose bits 6-7 are inputs. Needs checking against the stock.
 
 ## Next
