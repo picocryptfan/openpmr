@@ -31,16 +31,26 @@ static const uint16_t bpf_a_lo[BPF_N] = {
 static const uint8_t lpf_pairs[8][2] = {
     { 2, 0 }, { 3, 0 }, { 3, 1 }, { 2, 1 }, { 6, 4 }, { 7, 4 }, { 7, 5 }, { 6, 5 } };
 
-rfp_status_t rfp_variant_a_from_inputs(uint16_t exp6_inputs, uint8_t *a)
+rfp_status_t rfp_variant_a_from_inputs(uint16_t row0_inputs, uint8_t *a)
 {
     static const uint8_t map[3] = { 2, 3, 1 };
-    unsigned k = (exp6_inputs >> 6) & 3u;
+    unsigned k = (row0_inputs >> 6) & 3u;
     if (a == NULL)
         return RFP_BADARG;
     if (k > 2)
         return RFP_BAD_VARIANT;
     *a = map[k];
     return RFP_OK;
+}
+
+rfp_status_t rfp_variant_a_read(expander_t *ex, uint8_t *a)
+{
+    uint16_t in = 0;
+    if (a == NULL)
+        return RFP_BADARG;
+    if (expander_read_inputs(ex, RFP_EXP_VARIANT, &in) != EXP_OK)
+        return RFP_IO;
+    return rfp_variant_a_from_inputs(in, a);
 }
 
 int rfp_variant_known(const rfp_variant_t *v)

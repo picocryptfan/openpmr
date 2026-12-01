@@ -19,13 +19,28 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
                                                  * bit 14 high in receive on every band (the stock's
                                                  * cache), low while its FM broadcast radio plays:
                                                  * the receiver's audio route, a guess */
-    { 0x25, 0x0002, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 set on key */
-    { 0x22, 0x2040, 0x0000, 0x0000, 0x001E }, /* 2 U8: bits 1-4 VHF/UHF TX select */
-    { 0x23, 0x0000, 0x0000, 0x0003, 0x0000 }, /* 3 U19: bits 0, 1 in; low-pass relays */
-    { 0x24, 0x0000, 0x0000, 0x0000, 0x8100 }, /* 4 U38: bits 8, 15 high in TX */
-    { 0x20, 0x0000, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 9, 10, 13, 14 on key */
-    { 0x21, 0x0000, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: bits 12-14 on key */
-    { 0x27, 0x0003, 0x0000, 0x0000, 0x0000 }, /* 7 U29: band-pass/path bank */
+    /* Rows 1-7: the stock's receive levels (docs/reports/expander-audit.md, the proposed table). */
+    { 0x25, 0x408E, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 high in receive (what key does
+                                                 * to them is not traced); bit 14 follows the stock's
+                                                 * setting +0x24c; bit 1 the start-up level */
+    { 0x22, 0x1840, 0x0000, 0x0000, 0x001E }, /* 2 U8: bits 1-4 low in receive, 3 and 4 set on key
+                                                 * and cleared on unkey (VHF/UHF TX select); bit 11
+                                                 * high from start-up; 12 high, 13 low: not traced */
+    { 0x23, 0x0C00, 0x0000, 0x0003, 0x0000 }, /* 3 U19: bits 0, 1 in; low-pass coils: bit 11 the
+                                                 * strobe, bit 10 the driver enable, both high at
+                                                 * rest, written in one word so 11 never falls while
+                                                 * 10 is high */
+    { 0x24, 0x1080, 0x0000, 0x0000, 0x8100 }, /* 4 U38: bits 8, 15 low in receive, high in TX;
+                                                 * bits 7, 12 high from the band-code writer */
+    { 0x20, 0x4400, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 10, 14 the source latch strobes, high
+                                                 * at rest, pulsed once at start-up (expander_start);
+                                                 * bits 9, 13 the source code, 0 0 for the receiver */
+    { 0x21, 0x5AB4, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: the source latch's codes, 4 in bits 0-3,
+                                                 * 0xB in 4-7, 0xA in 8-11; bits 12-14 the latch
+                                                 * selects, 12 and 14 high at rest, 13 low. The low
+                                                 * nibble takes code 5 on key: not ported */
+    { 0x27, 0x0803, 0x0000, 0x0000, 0x0000 }, /* 7 U29: band-pass/path bank; bit 11 high in receive
+                                                 * on every band read, role not traced */
 };
 
 /* See expander.h: expander 2 bits 3 and 4 follow the band in receive. */
@@ -53,6 +68,24 @@ static softi2c_status_t write_reg(const softi2c_bus_t *bus, uint8_t addr7,
     return softi2c_write(bus, addr7, b, sizeof b);
 }
 
+/* The source latch takes row 6's codes only on a rising edge of its strobe (audit item 1):
+ * row 5 bit 14 low, the wait, high (bits 0-3), then bit 10 the same (bits 8-11), as the
+ * stock. Written here directly: expander_set keeps refusing bits 10 and 14 (tx_side), so
+ * the pulse opens no run-time path. Every pulse ends high, even after a failed write. */
+static int latch_pulses(const softi2c_bus_t *bus)
+{
+    static const uint16_t strobe[2] = { EXP_STROBE_LOW_NIBBLE, EXP_STROBE_HIGH_NIBBLE };
+    const expander_init_t *s = &expander_startup[EXP_ROW_STROBE];
+    int ok = 1;
+    for (unsigned i = 0; i < 2; i++) {
+        ok &= write_reg(bus, s->addr7, EXP_REG_OUTPUT, (uint16_t)(s->output & ~strobe[i])) == SOFTI2C_OK;
+        for (unsigned w = 0; w < EXP_STROBE_WAIT; w++)
+            bus->delay(bus->ctx);
+        ok &= write_reg(bus, s->addr7, EXP_REG_OUTPUT, s->output) == SOFTI2C_OK;
+    }
+    return ok;
+}
+
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
 {
     uint8_t failed = 0;
@@ -70,6 +103,11 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
             ex->started |= (uint8_t)(1u << n);
         else
             failed |= (uint8_t)(1u << n);
+        const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+        if (n == EXP_ROW_LATCH && (ex->started & both) == both && !latch_pulses(bus)) {
+            ex->started &= (uint8_t)~(1u << EXP_ROW_STROBE);
+            failed |= (uint8_t)(1u << EXP_ROW_STROBE);
+        }
     }
     return failed;
 }
