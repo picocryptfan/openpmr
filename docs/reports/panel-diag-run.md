@@ -11,6 +11,7 @@ Plan: `docs/device-runs.md`, panel-diag. Images in `build/flash/`: `boot-924b1ba
 6. 00:30:29: restore-all; verify-app and verify-store matched at 00:31.
 7. 01:09: verify-app and verify-store matched; 01:09:36 image D. Owner's photos: UHSDR's start-up screen, then our UI with the spectrum, waterfall and 13.91 V; the boot text drawn over it by the re-start at 18 s. `gpio rx-d` 01:10:01, diag 01:10:02-01:10:20. Owner: "no sound from speaker", the rest seems to work (untested).
 8. 01:14:40: read of image D's expander and codec copies and SAI2 (`shadow-d`), read only.
+9. 01:34: verify-store: sector 10 differs (image D wrote its own config there; 14 and 15 match). The flash went on regardless (the check was chained with `;`): harmless, since 10-11 are ours and restore-all rewrites 10-13, but a stop is a stop (guide rule added). 01:34:21 image E `rx-bd15abe0-mf5fd5f5.elf` with the owner's OK; main loop at 22 s; exp 0 0x4028, the stock's receive level (`shadow-e2`).
 
 ## What diag showed (`1b4f5f5b`)
 - Display found (0x7789); about 73,000 commands, no SPI2 failures, last command 0x2C.
