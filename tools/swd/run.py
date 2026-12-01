@@ -230,11 +230,11 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag", "key-code")
+             "watch", "diag", "key-code", "flash-state")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
-FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -753,7 +753,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -770,20 +770,58 @@ def store_fail_line(f, e):
         return "store failure: none since start"
     step, where = f & 0xFF, f >> 8 & 0x3FFF
     at = ("sector %d" % where if step in (3, 4) else
-          "flash word %d from sector 10 (0x%08x)" % (where, 0x08140000 + 32 * where) if step >= 5 else
+          "flash word %d of sector %d (0x%08x)" % (where % 4096, 10 + where // 4096,
+                                                   0x08140000 + 32 * where) if step >= 5 else
           "at %d" % where)
     sr = [n for b, n in STORE_SR2 if e >> b & 1]
     if step == 8 and f >> 22:   # rx-readback: the first bad read, and the reads made
         first = ("unreadable, SR2 %s, bus fault status 0x%02x" % (" ".join(sr) or "clear", e >> 8 & 0xFF)
                  if f >> 22 & 1 else "word %d read 0x%08x" % (f >> 23 & 7, e))
+        if f >> 31:   # store-12: a dropped program issued again
+            how = "blank after %d reads, %s after one re-issue" % (
+                f >> 26 & 0xF, "passed" if f >> 30 & 1 else "still blank")
+        else:
+            how = ("passed on read %d" % (f >> 26 & 0xF) if f >> 30 & 1
+                   else "differs after %d reads" % (f >> 26 & 0xF))
         return ("store %s 0x%08x 0x%08x: read back %s, %s; first read %s"
-                % ("note" if f >> 30 & 1 else "failure", f, e,
-                   "passed on read %d" % (f >> 26 & 0xF) if f >> 30 & 1
-                   else "differs after %d reads" % (f >> 26 & 0xF), at, first))
+                % ("note" if f >> 30 & 1 else "failure", f, e, how, at, first))
     hal = [n for b, n in enumerate(STORE_HAL) if e >> b & 1]
     return ("store failure 0x%08x 0x%08x: %s, %s; SR2 %s; HAL code %s"
             % (f, e, STORE_STEPS.get(step, "step %d" % step), at,
                " ".join(sr) or "clear", " ".join(hal) or "none"))
+
+
+MPU_SYM, MPU_WORDS, MPU_MAGIC = "pmr171_mpu_left", 27, 0x4D   # basesw/ovi40-h7/Src/main.c MPU_Config (store-review-3)
+MPU_BANK2 = (0x08100000, 0x08200000)
+
+
+def mpu_region_line(r, rbar, rasr):
+    """One MPU region left on by an earlier stage: base, size, memory type, and whether it covers bank 2."""
+    base, size = rbar & ~0x1F & 0xFFFFFFFF, 1 << ((rasr >> 1 & 0x1F) + 1)
+    tex, c, b, s = rasr >> 19 & 7, rasr >> 17 & 1, rasr >> 16 & 1, rasr >> 18 & 1
+    cached = (c if tex < 2 else 0) if not tex & 4 else (c or b)
+    sz = "%d MB" % (size >> 20) if size >= 1 << 20 else "%d KB" % (size >> 10) if size >= 1 << 10 else "%d B" % size
+    over = base < MPU_BANK2[1] and base + size > MPU_BANK2[0]
+    return ("mpu left region %d: RBAR 0x%08x RASR 0x%08x: base 0x%08x, %s, TEX %d C %d B %d S %d, %s,"
+            " AP %d, XN %d, subregions off 0x%02x%s"
+            % (r, rbar, rasr, base, sz, tex, c, b, s, "cached" if cached else "not cached",
+               rasr >> 24 & 7, rasr >> 28 & 1, rasr >> 8 & 0xFF, "; covers bank 2" if over else ""))
+
+
+def mpu_lines(reads, ctx):
+    """MPU_Config's record of regions 3-15 left on before it, when the image has the symbol."""
+    if ctx.get("mpu") is None:
+        return []
+    w = words_at(reads, ctx["mpu"], MPU_WORDS, 0)
+    if w is None:
+        return ["mpu left: the read of %s missing" % MPU_SYM]
+    if w[0] >> 24 != MPU_MAGIC:
+        return ["mpu left 0x%08x: not recorded, MPU_Config has not run this image" % w[0]]
+    on = [r for r in range(3, 16) if w[0] >> r & 1]
+    return ["mpu left 0x%08x: %d regions in MPU_TYPE; %s" % (
+        w[0], w[0] >> 16 & 0xFF, "on before MPU_Config, now off: %s" % ", ".join(map(str, on))
+        if on else "none of 3-15 on before MPU_Config")] + [
+        mpu_region_line(r, w[1 + 2 * (r - 3)], w[2 + 2 * (r - 3)]) for r in on]
 
 
 def store_lines(reads, ctx):
@@ -1211,6 +1249,10 @@ def prepare(args, tmp, dry_run):
                 + ["mdw 0x%08x 4" % (SAI2 + o) for _, o in SAI_BLOCKS]
                 + ["mdw 0x%08x" % a for _, a in DMAMUX1_CH]
                 + rd + ["sleep 100"] + rd + ["shutdown"]), ctx
+    if row == "flash-state":
+        return (["init", "mdw 0x%08x %d" % (FLASH_REGS, FLASH_REG_WORDS)]
+                + ["mdw 0x%08x %d" % (FLASH_BASE + n * SECTOR, FS_WORDS) for n in FS_SECTORS]
+                + ["shutdown"]), ctx
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
@@ -1246,7 +1288,9 @@ def prepare(args, tmp, dry_run):
         except Refused:
             ctx["store_n"] = 2                                  # an image before rx-store
             ctx["store"] = diag_symbol(args.elf, STORE_SYM, 2, need=False)
-        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]))
+        ctx["mpu"] = diag_symbol(args.elf, MPU_SYM, MPU_WORDS, need=False)
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
+                                                      (ctx["mpu"], MPU_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
@@ -1521,6 +1565,54 @@ def core_text(reads):
     pc = ["0x%08x" % p[0] for p in pcs if p is not None and p[0] not in (0, 0xFFFFFFFF)]
     return "core: DHCSR 0x%08x (%s), PC samples %s" % (
         d[0], ", ".join(st) or "running", " ".join(pc) or "none (DWT off, halted or locked up)")
+
+
+# flash-state (store-12): bank 2's registers and the first four flash words of the config
+# store's page 0 (sector 10) and of the channel store (sector 12), read on the running core
+FLASH_REGS, FLASH_REG_WORDS = 0x52002000, 0x164 // 4 + 1     # ACR to ECC_FA2
+FLASH_REG_NAMES = (("OPTSR_CUR", 0x01C), ("CR1", 0x00C), ("SR1", 0x010), ("CR2", 0x10C),
+                   ("SR2", 0x110), ("PRAR_CUR2", 0x128), ("SCAR_CUR2", 0x130),
+                   ("WPSN_CUR2", 0x138), ("ECC_FA2", 0x160))
+FS_SECTORS, FS_WORDS = (10, 12), 32
+FLASH_SR_LOW = ((0, "BSY"), (1, "WBNE"), (2, "QW"), (3, "CRC_BUSY"), (16, "EOP"), (27, "CRCEND"))
+FLASH_CR_BITS = ((0, "LOCK"), (1, "PG"), (2, "SER"), (3, "BER"), (6, "FW"), (7, "START"))
+
+
+def flash_area(v):
+    """PRAR or SCAR: the area's start and end in bank 2, or none (start past end)."""
+    lo, hi = v & 0xFFF, v >> 16 & 0xFFF
+    if lo > hi:
+        return "none"
+    return "0x%08x-0x%08x" % (0x08100000 + 256 * lo, 0x08100000 + 256 * hi + 255)
+
+
+def decode_flash_state(reads, rec):
+    regs = words_at(reads, FLASH_REGS, FLASH_REG_WORDS)
+    secs = [words_at(reads, FLASH_BASE + n * SECTOR, FS_WORDS) for n in FS_SECTORS]
+    if regs is None or any(w is None for w in secs):
+        raise RunError("flash-state reads missing from openocd output")
+    r = {n: regs[o // 4] for n, o in FLASH_REG_NAMES}
+    rec.add(*("%s 0x%08x" % (n, r[n]) for n, _ in FLASH_REG_NAMES))
+    bits = lambda v, names: " ".join(n for b, n in names if v >> b & 1) or "clear"
+    sr = lambda v: bits(v, tuple(sorted(FLASH_SR_LOW + STORE_SR2)))
+    wp = [8 + i for i in range(8) if not r["WPSN_CUR2"] >> i & 1]
+    s = ["flash regs: OPTSR_CUR 0x%08x (SWAP_BANK %d); CR1 0x%08x (%s); SR1 0x%08x (%s)"
+         % (r["OPTSR_CUR"], r["OPTSR_CUR"] >> 31, r["CR1"], bits(r["CR1"], FLASH_CR_BITS),
+            r["SR1"], sr(r["SR1"])),
+         "bank 2: CR2 0x%08x (%s); SR2 0x%08x (%s); ECC_FA2 0x%08x"
+         % (r["CR2"], bits(r["CR2"], FLASH_CR_BITS), r["SR2"], sr(r["SR2"]), r["ECC_FA2"]),
+         "bank 2 protection: WPSN_CUR2 0x%08x (write-protected: %s); PCROP %s; secure %s"
+         % (r["WPSN_CUR2"], " ".join("sector %d" % n for n in wp) or "none",
+            flash_area(r["PRAR_CUR2"]), flash_area(r["SCAR_CUR2"]))]
+    for n, w in zip(FS_SECTORS, secs):
+        for f in range(FS_WORDS // 8):
+            fw = w[8 * f:8 * f + 8]
+            rec.add("sector %d word %d: %s" % (n, f, " ".join("%08x" % x for x in fw)))
+            s.append("sector %d word %d (0x%08x): %s"
+                     % (n, f, FLASH_BASE + n * SECTOR + 32 * f,
+                        "blank" if all(x == 0xFFFFFFFF for x in fw)
+                        else " ".join("%08x" % x for x in fw)))
+    return 0, s
 
 
 def decode_heartbeat(reads, rec):
@@ -2592,6 +2684,8 @@ def main(argv=None):
                     code, s = decode_eeprom(parse_reads(out), ctx, rec)
                 elif args.row == "heartbeat":
                     code, s = decode_heartbeat(parse_reads(out), rec)
+                elif args.row == "flash-state":
+                    code, s = decode_flash_state(parse_reads(out), rec)
                 elif args.row == "diag":
                     code, s = decode_diag(parse_reads(out), ctx, rec)
                 elif args.row == "key-code":

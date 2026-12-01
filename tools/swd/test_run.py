@@ -1944,23 +1944,85 @@ def test_diag_reads_the_band_path(rig):
         assert line in out, (line, p.stdout)
 
 
+def test_mpu_left_names_each_region():
+    """store-review-3: MPU_Config's record of the regions 3-15 an earlier stage left on."""
+    run = load_run()
+    w = [0] * 27
+    w[0] = 0x4D << 24 | 16 << 16 | 1 << 5
+    w[5], w[6] = 0x08000005, 1 | 20 << 1 | 1 << 17 | 3 << 24      # region 5: 2 MB at 0x08000000, TEX 0 C 1
+    lines = run.mpu_lines([(0x20002000, 4, w)], {"mpu": 0x20002000})
+    assert lines == ["mpu left 0x4d100020: 16 regions in MPU_TYPE; on before MPU_Config, now off: 5",
+                     "mpu left region 5: RBAR 0x08000005 RASR 0x03020029: base 0x08000000, 2 MB, TEX 0 C 1 B 0"
+                     " S 0, cached, AP 3, XN 0, subregions off 0x00; covers bank 2"]
+    assert run.mpu_region_line(3, 0x24000003, 1 | 18 << 1 | 1 << 19).endswith(
+        "512 KB, TEX 1 C 0 B 0 S 0, not cached, AP 0, XN 0, subregions off 0x00")
+    w[0] = 0x4D << 24 | 16 << 16
+    assert run.mpu_lines([(0x20002000, 4, w)], {"mpu": 0x20002000}) == [
+        "mpu left 0x4d100000: 16 regions in MPU_TYPE; none of 3-15 on before MPU_Config"]
+    assert run.mpu_lines([(0x20002000, 4, [0] * 27)], {"mpu": 0x20002000}) == [
+        "mpu left 0x00000000: not recorded, MPU_Config has not run this image"]
+    assert run.mpu_lines([], {"mpu": 0x20002000}) == ["mpu left: the read of pmr171_mpu_left missing"]
+    assert run.mpu_lines([], {}) == []
+
+
 def test_store_state_names_the_failed_step():
     """rx-store's words 2-3: the step, the flash word and bank 2's error bits; an image
     before rx-store (2 words) still reads its line."""
     run = load_run()
     reads = [(0x20001000, 4, [0x00030001, 0x0000FFFF, 0x00000106, 0x00400002])]
     lines = run.store_lines(reads, {"store": 0x20001000, "store_n": 4})
-    assert lines[1] == ("store failure 0x00000106 0x00400002: program failed, flash word 1 from"
+    assert lines[1] == ("store failure 0x00000106 0x00400002: program failed, flash word 1 of"
                         " sector 10 (0x08140020); SR2 OPERR; HAL code PGS")
     assert "flash start failed, code 0x0001" in lines[0]
     assert run.store_lines(reads, {"store": 0x20001000}) == lines[:1]
     assert run.store_fail_line(0, 0) == "store failure: none since start"
     assert run.store_fail_line(8 | 2 << 8 | 1 << 22 | 2 << 26 | 1 << 30, 1 << 26) == (
-        "store note 0x48400208 0x04000000: read back passed on read 2, flash word 2 from sector 10"
+        "store note 0x48400208 0x04000000: read back passed on read 2, flash word 2 of sector 10"
         " (0x08140040); first read unreadable, SR2 DBECCERR, bus fault status 0x00")
     assert run.store_fail_line(8 | 3 << 23 | 4 << 26, 0) == (
-        "store failure 0x11800008 0x00000000: read back differs after 4 reads, flash word 0 from sector 10"
+        "store failure 0x11800008 0x00000000: read back differs after 4 reads, flash word 0 of sector 10"
         " (0x08140000); first read word 3 read 0x00000000")
+
+    # image N's start (store-12): the index counts from sector 10, the label names sector 12
+    assert run.store_fail_line(0x10200208, 0xFFFFFFFF) == (
+        "store failure 0x10200208 0xffffffff: read back differs after 4 reads, flash word 2 of"
+        " sector 12 (0x08180040); first read word 0 read 0xffffffff")
+    # store-12's re-issue of a dropped program, passed and failed
+    assert run.store_fail_line(0xD0000108, 0xFFFFFFFF) == (
+        "store note 0xd0000108 0xffffffff: read back blank after 4 reads, passed after one"
+        " re-issue, flash word 1 of sector 10 (0x08140020); first read word 0 read 0xffffffff")
+    assert run.store_fail_line(0x90000008, 0xFFFFFFFF) == (
+        "store failure 0x90000008 0xffffffff: read back blank after 4 reads, still blank after"
+        " one re-issue, flash word 0 of sector 10 (0x08140000); first read word 0 read 0xffffffff")
+
+
+def test_flash_state_row(rig):
+    """store-12: bank 2's registers, sector 10's and 12's first flash words, decoded."""
+    regs = {0x01C: 0x0BC6AAF0, 0x00C: 0x00000031, 0x010: 0, 0x10C: 0x00000033,
+            0x110: 0x00210004, 0x128: 0x000000FF, 0x130: 0x800000FF, 0x138: 0x000000FB,
+            0x160: 0x00000802}
+    for o in range(0, 0x168, 4):
+        rig.mem["words"]["0x%08x" % (0x52002000 + o)] = regs.get(o, 0)
+    for i in range(32):
+        rig.mem["words"]["0x%08x" % (0x08140000 + 4 * i)] = 0x5A5A0000 + i if i < 8 else 0xFFFFFFFF
+        rig.mem["words"]["0x%08x" % (0x08180000 + 4 * i)] = 0xFFFFFFFF
+    p = rig.run("flash-state")
+    assert p.returncode == 0, p.stdout
+    for line in ("flash regs: OPTSR_CUR 0x0bc6aaf0 (SWAP_BANK 0); CR1 0x00000031 (LOCK); "
+                 "SR1 0x00000000 (clear)",
+                 "bank 2: CR2 0x00000033 (LOCK PG); SR2 0x00210004 (QW EOP INCERR); "
+                 "ECC_FA2 0x00000802",
+                 "bank 2 protection: WPSN_CUR2 0x000000fb (write-protected: sector 10); PCROP none; secure none",
+                 "sector 10 word 0 (0x08140000): " + " ".join("%08x" % (0x5A5A0000 + i) for i in range(8)),
+                 "sector 10 word 1 (0x08140020): blank", "sector 12 word 3 (0x08180060): blank"):
+        assert line in p.stdout, (line, p.stdout)
+
+
+def test_flash_state_commands(rig):
+    p = rig.run("flash-state", "--dry-run")
+    assert p.returncode == 0, p.stdout
+    assert dry(p, "row flash-state: ") == ["init", "mdw 0x52002000 90", "mdw 0x08140000 32",
+                                            "mdw 0x08180000 32", "shutdown"]
 
 
 # diag-problems: the last line lists what is not zero, and with --since what is new or rose
