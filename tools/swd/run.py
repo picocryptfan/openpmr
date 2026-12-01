@@ -590,6 +590,7 @@ def write_cmds(chunks):
 
 DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's pmr171_power_glue.h
 DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
+DIAG_WORDS_DMA = 21                                 # rx-panel-dma's: lcd_dma, lcd_dma_fb, wf_lines at +72, +76, +80
 DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
 AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
 STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
@@ -751,8 +752,8 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + screen_lines(w1, w2) + \
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -800,6 +801,46 @@ def store_lines(reads, ctx):
             " bank 2 %s after; last save %s, saves since start %d"
             % (i, s, init, lock(0), lock(1), lock(2), save, s >> 16)] + (
         [store_fail_line(w[2], w[3])] if len(w) >= 4 else [])
+
+
+def stamp_epoch(path):
+    """The time in a record's file name (YYYYmmddTHHMMSSZ-...), as seconds, or None."""
+    m = re.match(r"(\d{8}T\d{6}Z)(?:\.\d+)?-", os.path.basename(path or ""))
+    if not m:
+        return None
+    return datetime.datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(
+        tzinfo=datetime.timezone.utc).timestamp()
+
+
+DMA_RX = r"^panel DMA: runs \d+, fallbacks \d+, timed out \d+, waterfall lines (\d+)$"
+
+
+def dma_lines(w, rec, ctx, nw):
+    """The panel DMA's counters (rx-panel-dma), and with --since the waterfall's lines a second."""
+    if nw < DIAG_WORDS_DMA:
+        return ["panel DMA: not in this image (an older build), nothing to read"]
+    runs, fb, wf = w[18], w[19] & 0xFFFF, w[20]
+    out = ["panel DMA: runs %d, fallbacks %d, timed out %d, waterfall lines %d" % (runs, fb, w[19] >> 16, wf)]
+    sw = ctx.get("since_wf")
+    if sw is not None:
+        t1, t2 = sw[1], stamp_epoch(getattr(rec, "path", None))
+        if t1 is None or t2 is None or t2 <= t1:
+            out.append("waterfall: lines a second not worked out (the two reads' times are not in the file names)")
+        elif wf < sw[0]:
+            out.append("waterfall lines %d -> %d: went down, the image restarted since the earlier read" % (sw[0], wf))
+        else:
+            out.append("waterfall: %.1f lines a second (%d -> %d in %d s)" % ((wf - sw[0]) / (t2 - t1), sw[0], wf, t2 - t1))
+    return out
+
+
+def since_wf(path):
+    """(waterfall lines, the file's time) from an earlier diag record's panel DMA line, or None."""
+    with open(path) as f:
+        for ln in reversed(f.read().splitlines()):
+            m = re.match(DMA_RX, ln)
+            if m:
+                return int(m.group(1)), stamp_epoch(path)
+    return None
 
 
 def rx_lines(w):
@@ -936,6 +977,82 @@ def screen_lines(w1, w2):
         "SPI2 CFG2 0x%08x after the start-up: %s" % (cfg2, spi2_cfg2_text(cfg2))]
 
 
+# The diag row ends with one "problems:" line. PROBLEM_FIELDS is the one place that says which
+# decoded lines count: (name, regex on a summary line, value of the match). A value that is not
+# zero is a problem, shown "name value"; a value of None is a state, shown with its detail.
+# A new counter or error state is added here once.
+def _n(g=1, base=10):
+    return lambda m: int(m.group(g), base)
+
+
+PROBLEM_FIELDS = (
+    ("SPI2 failures", r"^SPI2 failures (\d+),", _n()),
+    ("SPI2 error code", r"^SPI2 failures .*error code 0x([0-9a-f]+)$", _n(1, 16)),
+    ("expander failed mask", r"^expanders 0x\w+: failed mask 0x([0-9a-f]+)", _n(1, 16)),
+    ("panel reset I2C stalls", r"^panel reset .*I2C stalls (\d+)$", _n()),
+    ("panel reset failed writes", r"^panel reset 0x\w+: .*writes (\d+) (\d+) (\d+)",
+     lambda m: sum(1 for g in m.groups() if g != "0")),
+    ("panel read-back SPI2 failure", r"; SPI2 failed on (.+)$", lambda m: None),
+    ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
+    ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
+    ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
+    ("band path last apply", r"^band path: .*last apply -?\d+ \((?!OK\)|none yet\))([^)]*)\)",
+     lambda m: None),
+    ("store error state 0x05", r"^rx store 0x\w+: .*store error, no store", lambda m: None),
+    ("Flash_Init failed", r"^store state .*flash start failed, code (0x[0-9a-f]+)", lambda m: None),
+    ("last save failed", r"^store state .*last save failed, code (0x[0-9a-f]+)", lambda m: None),
+    ("store failure", r"^store failure (0x\w+ 0x\w+: .*)$", lambda m: None),
+    ("store read missing", r"^(store state: the read of .* missing)$", lambda m: None),
+    ("no magic", r"^diag: (no magic in read .*?) \(", lambda m: None),
+    ("a read failed", r"^error: (.*)$", lambda m: None),
+    ("refused", r"^refused: (.*)$", lambda m: None),
+)
+OPTIONAL_SYMS = (("lcdlog", LCDLOG_SYM), ("exps", EXPS_SYM), ("rfpd", RFPD_SYM), ("store", STORE_SYM))
+
+
+def problems_of(lines, ctx=None):
+    """{name: (value, text)} for every counter not zero and every error state in the diag lines."""
+    found = {}
+    for ln in lines:
+        for name, rx, val in PROBLEM_FIELDS:
+            m = re.search(rx, ln)
+            v = val(m) if m else 0
+            if m and v != 0:
+                found[name] = (v if v is not None else 1,
+                               "%s %d" % (name, v) if v is not None else
+                               "%s%s" % (name, "".join(": " + g for g in m.groups() if g)[:1000]))
+    for key, sym in OPTIONAL_SYMS:
+        if ctx and key in ctx and ctx[key] is None and ctx.get("diag") is not None:
+            found["symbol %s missing" % sym] = (1, "symbol %s missing from the ELF" % sym)
+    return found
+
+
+def read_since(path):
+    """The problems in an earlier diag record's summary (the lines after its last "== summary")."""
+    try:
+        with open(path) as f:
+            text = f.read().splitlines()
+    except OSError as e:
+        raise Refused("can't read %s: %s" % (path, e.strerror))
+    idx = [i for i, ln in enumerate(text) if ln == "== summary"]
+    if not idx:
+        raise Refused("%s has no '== summary' section: not a diag record" % path)
+    return {k: v[0] for k, v in problems_of(text[idx[-1] + 1:]).items()}
+
+
+def problems_line(lines, ctx, since=None, since_name=""):
+    """The row's last line: each problem by name and value, then, with --since, what changed."""
+    now = problems_of(lines, ctx)
+    out = "problems: " + ("; ".join(t for _, t in now.values()) if now else "none")
+    if since is not None:
+        ch = ["%s %s" % (k, "rose %d -> %d" % (since[k], v) if k in since else "new")
+              for k, (v, _) in now.items()
+              if not k.startswith("symbol ") and (k not in since or v > since[k])]   # an ELF's, not a change
+        out += " | since %s: %s" % (os.path.basename(since_name), "; ".join(ch) if ch else "nothing new")
+    return out
+
+
 def check_ops(row, cmds):
     """Last check before sending: only the row's own kind of command, writes in bounds."""
     if row == "write-reads":
@@ -988,6 +1105,8 @@ def check_ops(row, cmds):
 def prepare(args, tmp, dry_run):
     """Local checks and the row's command list; nothing touches the probe."""
     row, ctx = args.row, {}
+    if getattr(args, "since", None) and row != "diag":
+        raise Refused("only diag takes --since")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
@@ -1096,14 +1215,17 @@ def prepare(args, tmp, dry_run):
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
     if row == "diag":
-        ctx["diag_n"] = DIAG_WORDS_RX
-        try:
-            a = diag_symbol(args.elf, words=DIAG_WORDS_RX)
-        except Refused as ex:
-            if " bytes in " not in str(ex):
-                raise
-            ctx["diag_n"] = DIAG_WORDS                      # an older image's 16 words
-            a = diag_symbol(args.elf)
+        if getattr(args, "since", None):
+            ctx["since"] = read_since(args.since)
+            ctx["since_wf"] = since_wf(args.since)
+        for n in (DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
+            ctx["diag_n"] = n
+            try:
+                a = diag_symbol(args.elf, words=n)
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == DIAG_WORDS:
+                    raise
         ctx["diag"] = a
         ctx["lcdlog"] = g = diag_symbol(args.elf, LCDLOG_SYM, LCDLOG_WORDS, need=False)
         rd = "mdw 0x%08x %d" % (a, ctx["diag_n"])
@@ -2388,6 +2510,7 @@ def main(argv=None):
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
+    ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
@@ -2409,6 +2532,7 @@ def main(argv=None):
                 "until the act line shows" % (args.settle or WATCH_SETTLE))
         print(line, flush=True)
         rec.add(line)
+    ctx = {}
     try:
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
@@ -2493,9 +2617,14 @@ def main(argv=None):
         if not args.dry_run:
             shutil.rmtree(tmp, ignore_errors=True)
     lim = cap - (1 if args.row in ("encoder", "save-poll", "watch") else 0)    # the "now" line
-    rec.write(summary)              # every line: the capped ones are only in the record
+    tail = []
+    if args.row == "diag" and not args.dry_run:      # the problems line is never cut by the cap
+        tail = [problems_line(summary, ctx, ctx.get("since"), args.since or "")]
+    rec.write(summary + tail)       # every line: the capped ones are only in the record
+    lim -= len(tail)
     if len(summary) > lim:
         summary = summary[:lim - 1] + ["... (more in the record)"]
+    summary += tail
     summary.append("record: %s" % rec.path)
     print("\n".join(summary))
     return code

@@ -1961,3 +1961,133 @@ def test_store_state_names_the_failed_step():
     assert run.store_fail_line(8 | 3 << 23 | 4 << 26, 0) == (
         "store failure 0x11800008 0x00000000: read back differs after 4 reads, flash word 0 from sector 10"
         " (0x08140000); first read word 3 read 0x00000000")
+
+
+# diag-problems: the last line lists what is not zero, and with --since what is new or rose
+run_mod = load_run()
+FULL_OK = [
+    "SPI2 failures 0, last status 0, error code 0x00",
+    "expanders 0x0020ff00: failed mask 0x00, started 0xff, exp 0 output 0x0020 (bit 5, the panel reset, high)",
+    "panel reset 0x00001000: done, writes 0 0 0 (0 ok, 1 bus error, 3 not started), I2C stalls 0",
+    "rx store 0x00020000: filter 0 Hz, store serial EEPROM, no record of ours: every setting at its default",
+    "store state 0x00030000 0x00010000: flash start ok; before the unlock bank 1 locked, bank 2 locked; "
+    "bank 2 unlocked after; last save ok, saves since start 1",
+    "store failure: none since start",
+    "band path: 7 calls, 0 variant reads failed, last apply 0 (OK) at 7100000 Hz"]
+ALL_SYMS = {"diag": 1, "lcdlog": 2, "exps": 3, "rfpd": 4, "store": 5}
+
+
+def test_problems_none():
+    assert run_mod.problems_line(FULL_OK, ALL_SYMS) == "problems: none"
+
+
+def test_problems_one_counter():
+    ln = [FULL_OK[0].replace("failures 0", "failures 4")] + FULL_OK[1:]
+    assert run_mod.problems_line(ln, ALL_SYMS) == "problems: SPI2 failures 4"
+
+
+def test_problems_several():
+    ln = ["SPI2 failures 9, last status 2, error code 0x05",
+          FULL_OK[1].replace("mask 0x00", "mask 0x03"),
+          FULL_OK[2].replace("stalls 0", "stalls 2").replace("writes 0 0 0", "writes 1 0 3"),
+          "rx store 0x05020000: filter 0 Hz, store error, no store, no record of ours: every setting at its default",
+          FULL_OK[4].replace("flash start ok", "flash start failed, code 0x0001"),
+          "store failure 0x00000203 0x00020000: erase failed, sector 2; SR2 WRPERR; HAL code none"]
+    out = run_mod.problems_line(ln, ALL_SYMS)
+    for t in ("SPI2 failures 9", "SPI2 error code 5", "expander failed mask 3", "panel reset I2C stalls 2",
+              "panel reset failed writes 2", "store error state 0x05", "Flash_Init failed: 0x0001",
+              "store failure: 0x00000203 0x00020000: erase failed"):
+        assert t in out, (t, out)
+    assert "problems: none" not in out
+
+
+def test_problems_missing_read_and_symbol():
+    ln = ["error: the two reads of pmr171_diag missing in openocd output"]
+    out = run_mod.problems_line(ln, {"diag": 1, "store": None, "lcdlog": 2})
+    assert "a read failed: the two reads of pmr171_diag missing" in out
+    assert "symbol pmr171_store_state missing from the ELF" in out
+    assert "lcdlog" not in out
+    assert "store read missing" in run_mod.problems_line(
+        ["store state: the read of pmr171_store_state missing"], ALL_SYMS)
+
+
+def test_problems_since(tmp_path):
+    old = tmp_path / "20260101T000000Z-diag-a.txt"
+    old.write_text("junk\n== summary\n" + "\n".join(
+        ["SPI2 failures 4, last status 0, error code 0x00", FULL_OK[1],
+         FULL_OK[2].replace("stalls 0", "stalls 1"), "problems: SPI2 failures 4"]) + "\n")
+    since = run_mod.read_since(str(old))
+    assert since == {"SPI2 failures": 4, "panel reset I2C stalls": 1}
+    now = ["SPI2 failures 6, last status 0, error code 0x00", FULL_OK[1],
+           FULL_OK[2].replace("stalls 0", "stalls 1"),
+           FULL_OK[4].replace("flash start ok", "flash start failed, code 0x0001")]
+    out = run_mod.problems_line(now, ALL_SYMS, since, str(old))
+    assert out.endswith("| since %s: SPI2 failures rose 4 -> 6; Flash_Init failed new" % old.name), out
+    same = run_mod.problems_line(now[:1] + now[1:3], ALL_SYMS, {"SPI2 failures": 6, "panel reset I2C stalls": 1}, "x")
+    assert same.endswith("since x: nothing new")
+
+
+def test_diag_ends_with_problems_line(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig, w12=4)
+    p = rig.run("diag", elf)
+    last = p.stdout.splitlines()[-2]          # the record line is last
+    assert last.startswith("problems: SPI2 failures 4; symbol pmr171_lcdlog missing"), p.stdout
+    rec = [ln for ln in p.stdout.splitlines() if ln.startswith("record: ")][0][8:]
+    p2 = rig.run("diag", elf, "--since", rec)
+    assert "since " in p2.stdout.splitlines()[-2] and "nothing new" in p2.stdout.splitlines()[-2], p2.stdout
+    assert "only diag takes --since" in rig.run("probe", "--since", rec).stdout
+
+
+# diag-dma: the panel DMA's counters and the waterfall's lines a second
+class FakeRec:
+    def __init__(self, name):
+        self.path = name
+
+
+def dma_words(runs=0, fb=0, to=0, wf=0):
+    return [0] * 18 + [runs, fb | to << 16, wf]
+
+
+def test_dma_none_wrong():
+    out = run_mod.dma_lines(dma_words(5000, 0, 0, 120), FakeRec("x"), {}, 21)
+    assert out == ["panel DMA: runs 5000, fallbacks 0, timed out 0, waterfall lines 120"]
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: none"
+
+
+def test_dma_fallback_and_timeout():
+    out = run_mod.dma_lines(dma_words(10, 3, 0, 1), FakeRec("x"), {}, 21)
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA fallbacks 3"
+    out = run_mod.dma_lines(dma_words(10, 3, 2, 1), FakeRec("x"), {}, 21)
+    assert out[0] == "panel DMA: runs 10, fallbacks 3, timed out 2, waterfall lines 1"
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA fallbacks 3; panel DMA timed out 2"
+    out = run_mod.dma_lines(dma_words(10, 0, 4, 1), FakeRec("x"), {}, 21)
+    assert run_mod.problems_line(FULL_OK + out, ALL_SYMS) == "problems: panel DMA timed out 4"
+
+
+def test_dma_rate_and_older_image(tmp_path):
+    old = tmp_path / "20260101T000000Z-diag-a.txt"
+    old.write_text("junk\n== summary\npanel DMA: runs 100, fallbacks 0, timed out 0, waterfall lines 40\n")
+    sw = run_mod.since_wf(str(old))
+    assert sw == (40, run_mod.stamp_epoch(old.name)) and sw[1] is not None
+    ctx = {"since_wf": sw}
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 340), FakeRec("20260101T000100Z-diag-b.txt"), ctx, 21)
+    assert out[1] == "waterfall: 5.0 lines a second (40 -> 340 in 60 s)", out
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 10), FakeRec("20260101T000100Z-diag-b.txt"), ctx, 21)
+    assert "went down" in out[1]
+    out = run_mod.dma_lines(dma_words(900, 0, 0, 340), FakeRec("odd.txt"), ctx, 21)
+    assert "not worked out" in out[1]
+    assert run_mod.since_wf(str(tmp_path / "20260101T000000Z-diag-c.txt")) is None if (tmp_path / "20260101T000000Z-diag-c.txt").write_text("== summary\n") else True
+    old16 = run_mod.dma_lines([0] * 16, FakeRec("x"), ctx, 16)
+    assert old16 == ["panel DMA: not in this image (an older build), nothing to read"]
+    assert run_mod.problems_line(FULL_OK + old16, ALL_SYMS) == "problems: none"
+
+
+def test_diag_prints_dma_through_the_rig(rig):
+    elf = diag_rig(rig, "2400219c 00000054 B pmr171_diag")
+    diag_mem(rig)
+    rig.mem["words"].update({"0x%08x" % (DIAG + 4 * i): v for i, v in ((18, 7), (19, 2 | 1 << 16), (20, 33))})
+    p = rig.run("diag", elf)
+    assert "panel DMA: runs 7, fallbacks 2, timed out 1, waterfall lines 33" in p.stdout, p.stdout
+    assert "mdw 0x2400219c 21" in rig.calls()[1], rig.calls()[1]
+    assert "panel DMA fallbacks 2; panel DMA timed out 1" in p.stdout.splitlines()[-2], p.stdout
