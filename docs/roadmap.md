@@ -20,7 +20,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 | 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | present for TX tests (no dummy load, the user, 29 Nov 2026: our filter relays are checked against the stock's over SWD first) |
 | 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
 | 0.5 stock apps | each stock app kept and improved | 36-50, 77 | |
-| 0.6 apps | the web app over USB and the network; Linux and Android apps for what a page can't do | 51-56, 75 | an Android phone or tablet to test on |
+| 0.6 apps | the web app over USB and the network; Linux and Android apps for what a page can't do | 51-56, 75, 86 | an Android phone or tablet to test on |
 | 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76, 84 | |
 | 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
 | 1.0 public | a release others can use | 70 | your word (`LAUNCH.md`) |
@@ -99,14 +99,15 @@ Rules for the order: what a feature builds on comes first; every release is test
 75. The web app: one page on Web Serial over USB, and the same page served by the radio on the LAN (46); spectrum, waterfall, control and the digital modes' screens (`docs/link-plan.md`; filter set and spectrum scale: `docs/reports/oproto-fix.md`).
 53. Linux app: what a page can't do (52), touch and mouse. Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`.
 54. Android app: the same, over USB, Bluetooth and the network. Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`.
-55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed. A pairing mode (the user, 29 Nov 2026): one OK on the radio pairs a device, a paired device reconnects from anywhere with no new OK, and the radio lists paired devices and revokes them. Tailscale can't run on the radio (its chip has no OS), but on an always-on home PC or Pi it reaches the radio's LAN page with nothing more from us.
+55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed. A pairing mode (the user, 29 Nov 2026): one OK on the radio pairs a device, a paired device reconnects from anywhere with no new OK, and the radio lists paired devices and revokes them. Tailscale can't run on the radio (its chip has no OS), but on an always-on home PC or Pi it reaches the radio's LAN page with nothing more from us. From POTACAT's remote station ([potacat](reports/potacat.md) § 4), later, after receive and the panels: carrier NAT (Starlink, cellular) stops an inbound link, so the home end needs an outbound one, either Tailscale on a Pi at home or the radio dialling out to a relay the owner runs; we run no paid relay. Compressed audio (Opus) for the internet, raw PCM staying on the LAN (`docs/link-plan.md`), made in our app or on the radio if its CPU allows (to check). Guest or limited control: a power cap and an expiry per session, always inside the TX range setting and every protection (`docs/protocol.md` § 2). A QR code on the radio's screen: its LAN address first, a pairing token and certificate pin later (`docs/link-plan.md`, `docs/protocol.md` § 2.4).
 56. Hamlib and flrig support, so other programs control the radio. Hamlib 4.7 already has drivers for the PMR-171 (model 40001) and the Q900 (40002): frequency, mode, VFO, PTT and split at 115200; `hamlib-check` tests our CAT against it on the host.
+86. Spots in the web app, later, after receive and the panels ([potacat](reports/potacat.md) § 4): POTA, SOTA and WWFF from their public APIs (whether the page can reach them directly is to check, and decides page, radio or our app); DX cluster and Reverse Beacon Network by telnet from the radio on the LAN or our app; filters, tap to tune, markers on the waterfall later. Tuning needs the operator's tap and never keys. Takes the spots part of 81.
 
 ## 0.7 digital modes
 
 57. FreeDV: 1600 and 700D, already in the image, checked on this radio; RADE in the web app.
 76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, FreeDV, SSTV pictures). Host-built and tested, `firmware/arena/` (`docs/reports/ft8-host.md`); where it lives in RAM is the glue's.
-58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app. Host-built and tested: ft8_lib 2.0 as a submodule, the slot engine, the decode list and the QSO sequencer in `firmware/ft8/` (`docs/reports/ft8-host.md`); the fork glue and the web app's view are next.
+58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app. Host-built and tested: ft8_lib 2.0 as a submodule, the slot engine, the decode list and the QSO sequencer in `firmware/ft8/` (`docs/reports/ft8-host.md`); the fork glue and the web app's view are next. FT2 beside FT8 on the radio, later: POTACAT's open encoder and decoder (C on ft8_lib, GPL-3.0-or-later) are the starting point; the RAM in the mode arena (76) and on-air decodes are to check ([potacat](reports/potacat.md) § 4).
 59. JS8: its modem built on FT8's code; on the radio alone too (the user, 29 Nov 2026: band activity, heartbeats and directed messages on the screen, typed with T9, 84), the full chat in the web app. Modem, messages and station tables host-built and tested, `firmware/js8/` (`docs/reports/js8-host.md`); the glue and the dictionary's size on the radio are next.
 60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`). The modem, AX.25, KISS and APRS cores are written and host-tested; the fork glue is next (`docs/reports/aprs-modem.md`).
 61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
@@ -116,7 +117,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 63. Satellite mode with Doppler correction from GPS time and position.
 64. An emergency profile: one press sets a chosen channel and mode, starts a position beacon, saves battery.
-65. Logbook on the radio, kept on the SPI flash (77), with ADIF export in the web app.
+65. Logbook on the radio, kept on the SPI flash (77), with ADIF export in the web app. Activation logging, later, in the web app's log (`web/log.js`): park reference, several parks at once, POTA export, self-spot ([potacat](reports/potacat.md) § 4).
 66. SSTV send and receive on the radio, pictures in the web app.
 67. Frequency and mode read out in CW or speech, for operators who can't see the screen. Speech from the browser in the web app.
 68. Screens in other languages.
