@@ -30,6 +30,18 @@ The FT8 panel shows when the radio decodes FT8 and FT4 (protocol 1.2, the FT8 ca
 
 With FT8 sending on the radio (cap bit 14) a send panel shows under the list. Save the station (callsign and grid; the radio reads it back), pick even or odd slots and the audio offset, then Call CQ, Answer on a CQ or call row, or Send once (standard and nonstandard messages only; free text can't be sent). Each send is one tap and the page never sends on its own. A line shows the run, the step, the watchdog's time left and why the last one stopped; the large Stop sending button stays in reach while the panel scrolls. A refusal shows the radio's reason, as "receive-only image" from firmware with no TX. The demo radio walks a made-up QSO with X7DEMO.
 
+## JS8 (receive)
+
+Shown when the radio has cap bit 17. Receive only for now: sending is a later job.
+
+- **Decode** and **Clock offset**, then **Set**, send JS8_CTL: Off, Normal (15 s slots), Fast (10 s), Turbo (6 s) or Slow (30 s), and an offset of -5000 to 5000 ms added to the radio's JS8 slot clock (held until it restarts). Picking a submode turns FT8 and FT4 off. Both need control; the line below shows what the radio holds.
+- **Messages to you**: the joined messages sent to the callsign saved on the radio (its FT8 STATION setting).
+- **Messages**: every message joined from its frames (JS8_MSG), newest first, as FROM: TO TEXT; CQs in bold, a lost frame said so.
+- **Heard**: the radio's activity, heartbeat and inbox tables (JS8_TABLE), with the time since each was heard. Asking for a table needs no control, and the page asks for one on connect, so a listen-only link gets the decodes too. **Read again** asks once more.
+- **Frames**: each slot's frames as heard (JS8_LIST), 12 characters each, with dB, DT and Hz.
+
+The demo radio has the cap: with a submode set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the panel); `test/js8.test.js` checks the payloads, the lists and the demo.
+
 ## NavTex, DSC and Hell
 
 When the radio has the DECODER setting (config id 540), this view picks the decoder (off, NavTex, DSC HF, DSC VHF, Hell; it needs control) and lists what comes in, newest first: NavTex messages with their header and the characters lost, DSC calls by field (format, category, from, to, position, time), Hell as a strip of its columns. The demo radio sends a made-up record every 20 seconds once a decoder is on.
