@@ -1,7 +1,7 @@
 #!/bin/bash
 # A job's checks in one run, summary only: tools/job-checks.sh [worktree] [build targets...]
 # Start it detached and wait on its pid in one call, e.g.
-#   setsid nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!
+#   setsid -w nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!   (-w keeps that pid alive for the whole run; never find it with pgrep)
 #   timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt
 # The summary is build/job-checks.txt, the logs build/jc-*.log. Builds wait their turn (one at a time).
 cd "${1:-.}" || exit 2; [ $# -gt 0 ] && shift
