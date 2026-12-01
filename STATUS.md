@@ -133,6 +133,11 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+- 1 Dec 2026 23:15-23:35 UTC, js8-link (Opus high): 34 requests, 2.6M cache reads, 68k out, 0.77M price-weighted, ended at 142k context (`usage.py`).
+- 1 Dec 2026 23:15-23:29 UTC, js8-screen (Opus high): 33 requests, 1.8M cache reads, 46k out, 0.53M price-weighted, ended at 101k context (`usage.py`).
+- 1 Dec 2026 22:51-23:14 UTC, js8-rx (Opus high): 43 requests, 3.2M cache reads, 50k out, 0.73M price-weighted, ended at 133k context (`usage.py`).
+- 1 Dec 2026 22:51-23:10 UTC, ui-fix-3 (Opus high, one follow-up): 53 requests, 3.2M cache reads, 45k out, 0.66M price-weighted, ended at 101k context (`usage.py`).
+- 1 Dec 2026 22:33-22:49 UTC, store-review-3 (Opus xhigh): 24 requests, 1.1M cache reads, 40k out, 0.40M price-weighted, ended at 80k context (`usage.py`).
 - 1 Dec 2026 22:13-22:35 UTC, boot-screen (Opus xhigh): 35 requests, 2.3M cache reads, 68k out, 0.71M price-weighted, ended at 119k context (`usage.py`).
 - 1 Dec 2026 21:57-22:30 UTC, store-12 with its follow-up (Opus high): 56 requests, 4.4M cache reads, 62k out, 0.90M price-weighted, ended at 129k context; cause open, fix re-issues a dropped program (`usage.py`).
 - 1 Dec 2026 21:57-22:23 UTC, ui-fix-apps with its follow-up (Opus high): 46 requests, 2.9M cache reads, 41k out, 0.62M price-weighted, ended at 99k context (`usage.py`).
