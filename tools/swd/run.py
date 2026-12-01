@@ -777,10 +777,14 @@ def store_fail_line(f, e):
     if step == 8 and f >> 22:   # rx-readback: the first bad read, and the reads made
         first = ("unreadable, SR2 %s, bus fault status 0x%02x" % (" ".join(sr) or "clear", e >> 8 & 0xFF)
                  if f >> 22 & 1 else "word %d read 0x%08x" % (f >> 23 & 7, e))
+        if f >> 31:   # store-12: a dropped program issued again
+            how = "blank after %d reads, %s after one re-issue" % (
+                f >> 26 & 0xF, "passed" if f >> 30 & 1 else "still blank")
+        else:
+            how = ("passed on read %d" % (f >> 26 & 0xF) if f >> 30 & 1
+                   else "differs after %d reads" % (f >> 26 & 0xF))
         return ("store %s 0x%08x 0x%08x: read back %s, %s; first read %s"
-                % ("note" if f >> 30 & 1 else "failure", f, e,
-                   "passed on read %d" % (f >> 26 & 0xF) if f >> 30 & 1
-                   else "differs after %d reads" % (f >> 26 & 0xF), at, first))
+                % ("note" if f >> 30 & 1 else "failure", f, e, how, at, first))
     hal = [n for b, n in enumerate(STORE_HAL) if e >> b & 1]
     return ("store failure 0x%08x 0x%08x: %s, %s; SR2 %s; HAL code %s"
             % (f, e, STORE_STEPS.get(step, "step %d" % step), at,

@@ -1966,6 +1966,13 @@ def test_store_state_names_the_failed_step():
     assert run.store_fail_line(0x10200208, 0xFFFFFFFF) == (
         "store failure 0x10200208 0xffffffff: read back differs after 4 reads, flash word 2 of"
         " sector 12 (0x08180040); first read word 0 read 0xffffffff")
+    # store-12's re-issue of a dropped program, passed and failed
+    assert run.store_fail_line(0xD0000108, 0xFFFFFFFF) == (
+        "store note 0xd0000108 0xffffffff: read back blank after 4 reads, passed after one"
+        " re-issue, flash word 1 of sector 10 (0x08140020); first read word 0 read 0xffffffff")
+    assert run.store_fail_line(0x90000008, 0xFFFFFFFF) == (
+        "store failure 0x90000008 0xffffffff: read back blank after 4 reads, still blank after"
+        " one re-issue, flash word 0 of sector 10 (0x08140000); first read word 0 read 0xffffffff")
 
 
 def test_flash_state_row(rig):
