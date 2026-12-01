@@ -60,11 +60,10 @@ int rfp_variant_known(const rfp_variant_t *v)
 
 rfp_status_t rfp_variant_for(uint8_t a, uint8_t saved_model, uint8_t board_model, rfp_variant_t *v)
 {
-    (void)board_model;
     if (v == NULL)
         return RFP_BADARG;
     v->a = a;
-    v->b = saved_model;
+    v->b = saved_model <= 7 ? saved_model : board_model;
     v->region = 0;
     return rfp_variant_known(v) ? RFP_OK : RFP_BAD_VARIANT;
 }

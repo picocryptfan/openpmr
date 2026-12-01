@@ -654,7 +654,8 @@ def decode_diag(reads, ctx, rec):
         rec.add("%s 0x%08x: %s" % (LCDLOG_SYM, ctx["lcdlog"], hexes(lw)))
         log = lcdlog_lines(lw)
     band = []
-    for key, sym, n in (("exps", EXPS_SYM, EXPS_WORDS), ("rfpd", RFPD_SYM, RFPD_WORDS)):
+    for key, sym, n in (("exps", EXPS_SYM, EXPS_WORDS),
+                        ("rfpd", RFPD_SYM, ctx.get("rfpd_n", RFPD_WORDS))):
         w = None
         if ctx.get(key) is not None:
             w = words_at(reads, ctx[key], n, 0)
@@ -686,8 +687,11 @@ def decode_diag(reads, ctx, rec):
 # expander-rx: the band path, read with the diag row when the image has the symbols. expander_t
 # (firmware/expander/expander.h): the bus pointer, output[8] (16-bit), started, fm_audio, then
 # fm_refused; pmr171_rfpath_diag (pmr171_rfpath_glue.c): calls, variant fails, rfp_apply's last
-# result (-1 none yet), its frequency
-EXPS_SYM, EXPS_WORDS, RFPD_SYM, RFPD_WORDS = "pmr171_expanders", 7, "pmr171_rfpath_diag", 4
+# result (-1 none yet), its frequency, then (from rx-fix's images) the variant: the row 0 read's
+# state, A, the saved model, the model used
+EXPS_SYM, EXPS_WORDS, RFPD_SYM, RFPD_WORDS = "pmr171_expanders", 7, "pmr171_rfpath_diag", 5
+RFPD_WORDS_OLD = 4                                          # images F and G: no variant word
+RFP_READY = {0: "not read yet", 1: "read", 2: "not in the tables"}
 RFP_RESULTS = {-1: "none yet", 0: "OK", 1: "bad variant", 2: "expander I/O failed", 3: "refused",
                4: "bad argument"}
 
@@ -704,6 +708,12 @@ def band_lines(ew, rw):
         la = rw[2] - (1 << 32) if rw[2] & 0x80000000 else rw[2]
         out.append("band path: %d calls, %d variant reads failed, last apply %d (%s) at %d Hz"
                    % (rw[0], rw[1], la, RFP_RESULTS.get(la, "unknown"), rw[3]))
+        if len(rw) > RFPD_WORDS_OLD:
+            v = rw[4]
+            used = v >> 24 & 0xFF
+            out.append("band path variant: row 0 %s, A %d, model setting 0x%02x, model used %s"
+                       % (RFP_READY.get(v & 0xFF, "unknown %d" % (v & 0xFF)), v >> 8 & 0xFF,
+                          v >> 16 & 0xFF, "none (nothing switched)" if used == 0xFF else used))
     return out
 
 
@@ -959,8 +969,16 @@ def prepare(args, tmp, dry_run):
         rd = "mdw 0x%08x %d" % (a, DIAG_WORDS)
         log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
         ctx["exps"] = e = diag_symbol(args.elf, EXPS_SYM, EXPS_WORDS, need=False)
-        ctx["rfpd"] = r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS, need=False)
-        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, RFPD_WORDS))
+        ctx["rfpd_n"] = RFPD_WORDS
+        try:
+            r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS, need=False)
+        except Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
+            ctx["rfpd_n"] = RFPD_WORDS_OLD                   # an older image's 4 words
+            r = diag_symbol(args.elf, RFPD_SYM, RFPD_WORDS_OLD, need=False)
+        ctx["rfpd"] = r
+        log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "dtcm-reset":
