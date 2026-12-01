@@ -9,8 +9,8 @@ Roadmap item 10. Static reading of the stock image only: no device, no `openocd`
 ## Variant source (stock, static)
 | byte | what it is | set from | conf. |
 |---|---|---|---|
-| A `+0x5cf` | table set and wiring | saved setting id 485 (default 1), overwritten at start-up (`0x0806d250`, after the expander start-up) by a direct read of expander 6 (0x4C) input port 0 bits 6-7: 0 gives 2, 1 gives 3, 2 gives 1, 3 keeps the saved value | two |
-| A on our board | 2 | those pins are outputs driven low by then, so a working expander 6 reads 0 | one |
+| A `+0x5cf` | table set and wiring | saved setting id 485 (default 1), overwritten at start-up (`0x0806d250`, after the expander start-up) by a direct read of bus address 0x4C (7-bit 0x26: row 0, not expander 6; expander-audit) input port 0 bits 6-7: 0 gives 2, 1 gives 3, 2 gives 1, 3 keeps the saved value | two |
+| A on our board | 2 | wrong chip (expander-audit): the read is row 0's, whose bits 6-7 are inputs; not known | - |
 | B `+0x5a2` | the model identity | saved setting id 63 (default 0, 0-8); its menu sits beside the brand names; CAT 0x67 sets it from a data byte, clamped 0-7. Index 6 is likely PMR-171 (guess, name order) | two |
 | `+0x5bd` | the region | saved setting id 34 (default 3): 0 ALL, 1-3 ITU regions, 4 AIR; CAT 0x54 sets it, clamped 0-4 | two |
 - Whether the HW_VERSION straps sit on those exp 6 pins, and which inputs read the straps, is still open.
@@ -33,7 +33,7 @@ Roadmap item 10. Static reading of the stock image only: no device, no `openocd`
 
 ## Fork (`PMR171_BOARD` only; upstream targets unchanged)
 - `RadioManagement_SetHWFiltersForFrequency` calls `pmr171_rfpath_switch` (installed by `Pmr171RfPath_Init` from board start-up, after the expander start-up) and returns; a filter change restarts NR as upstream does.
-- A is read on the first frequency change, from exp 6 as the stock does. B is the new saved setting `EEPROM_PMR171_RFPATH_MODEL` (434), menu Configuration > "RX Filter Model", **no default: until it is set to 0-7 nothing is switched** and the filters stay as the start-up left them.
+- A is read on the first frequency change, from exp 6 (wrong: the stock reads row 0, expander-audit). B is the new saved setting `EEPROM_PMR171_RFPATH_MODEL` (434), menu Configuration > "RX Filter Model", **no default: until it is set to 0-7 nothing is switched** and the filters stay as the start-up left them.
 
 ## Defaults I chose
 - Flags 0: the stock's flag `0x2405e1ec + 1`, its mode-5 condition and its "called with 3" (exp 3 bit 3) aren't traced, so exp 3 bit 3 stays low and the wide VHF/UHF overrides are off. Region passed as 0 (ALL); with flags 0 it only matters for model 0.
