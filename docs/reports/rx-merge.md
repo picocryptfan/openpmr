@@ -10,10 +10,19 @@ Evidence, panelsim on the merge: as merged 6/9; with only the `load_eeprom_defau
 
 ## Fix
 
-The firmware is right (a blank store should give the 3.2 kHz BPF); the table was out of date. `tools/panelsim/check.py`: `DIFFER` no longer wants `volt` in fm, and a new `SIGNAL` table skips `volt` in lsb, fm and strong, where only the simulated signal's level changes it. The mockup's `vfoLine` shows `sLabel(S.lvl)` in every mode, FM included, so FM has no expected difference there. The battery scene still must change `volt` (the supply warning), so a broken warning is still caught. Commit: see below.
+The firmware is right (a blank store should give the 3.2 kHz BPF); the table was out of date. `tools/panelsim/check.py`: `DIFFER` no longer wants `volt` in fm, and a new `SIGNAL` table skips `volt` in lsb, fm and strong, where only the simulated signal's level changes it. The mockup's `vfoLine` shows `sLabel(S.lvl)` in every mode, FM included, so FM has no expected difference there. The battery scene still must change `volt` (the supply warning), so a broken warning is still caught. Commit 0504da6.
 
 ## Checks
 
-Panelsim on the fix: 9/9.
+Fix 0504da6 (main), fork unchanged at d388ab53. `tools/job-checks.sh` on d8937fb (fork d388ab53), still running at hand-back (pid 2662416, summary `build/job-checks.txt`, logs `build/jc-*.log`); the coordinator reads the rest:
 
-Next: commit, push both branches, run `tools/job-checks.sh` once.
+    start 15:57Z d8937fb Report rx-merge: cause and fix
+    firmware check test rc=0
+    panelsim check rc=0
+    swd tests rc=0 174 passed in 227.35s (0:03:47)
+    build firmware-pmr171 rc=0 warnings=37 errors=0 (baseline 37)
+    eeprom check negative test ok: fails on the upstream fw-i40h7.elf
+    pins check negative test ok: fails on the upstream fw-i40h7.elf
+    eeprom check tool test ok: a failing nm and an empty name set both fail check 2
+
+Next: if the run was still going, read `build/job-checks.txt` for the builds' warnings against `tools/warnings-baseline`.
