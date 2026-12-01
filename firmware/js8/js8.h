@@ -73,6 +73,11 @@ void js8_feed(struct js8 *e, const float *x, uint32_t n, int64_t t_ms);
 enum { JS8_EV_SLOT = 1, JS8_EV_DECODE = 2 };
 int  js8_poll(struct js8 *e, int64_t t_ms, int64_t *slot);
 int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
+/* the same in slices for a main loop that can't wait: each call searches up to
+ * rows spectrogram rows, then, the search done, tries up to max_cand candidates.
+ * JS8_DECODE_MORE while work is left, then what js8_decode gives */
+#define JS8_DECODE_MORE (-2)
+int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
 const struct js8_rx *js8_list(const struct js8 *e, int *n);
 struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates; size_t arena_used; };
 void js8_stats(const struct js8 *e, struct js8_stats *s);
