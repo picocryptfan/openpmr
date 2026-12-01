@@ -792,7 +792,7 @@ def store_fail_line(f, e):
 
 
 MPU_SYM, MPU_WORDS, MPU_MAGIC = "pmr171_mpu_left", 27, 0x4D   # basesw/ovi40-h7/Src/main.c MPU_Config (store-review-3)
-BANK2 = (0x08100000, 0x08200000)
+MPU_BANK2 = (0x08100000, 0x08200000)
 
 
 def mpu_region_line(r, rbar, rasr):
@@ -801,7 +801,7 @@ def mpu_region_line(r, rbar, rasr):
     tex, c, b, s = rasr >> 19 & 7, rasr >> 17 & 1, rasr >> 16 & 1, rasr >> 18 & 1
     cached = (c if tex < 2 else 0) if not tex & 4 else (c or b)
     sz = "%d MB" % (size >> 20) if size >= 1 << 20 else "%d KB" % (size >> 10) if size >= 1 << 10 else "%d B" % size
-    over = base < BANK2[1] and base + size > BANK2[0]
+    over = base < MPU_BANK2[1] and base + size > MPU_BANK2[0]
     return ("mpu left region %d: RBAR 0x%08x RASR 0x%08x: base 0x%08x, %s, TEX %d C %d B %d S %d, %s,"
             " AP %d, XN %d, subregions off 0x%02x%s"
             % (r, rbar, rasr, base, sz, tex, c, b, s, "cached" if cached else "not cached",
