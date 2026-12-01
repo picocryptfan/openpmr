@@ -117,6 +117,15 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     CHECK(key(OPCTL_KEY_ALLOW, b + 150 + OPCTL_KEY_GUARD_MS, false, b + 2100) && C.access == OPA_CONTROL
           && S.access == OPA_CONTROL && S.access_reason == OPCTL_AR_ACCEPTED, "a short press 300 ms after did not accept");
 
+    /* a redraw keeps the prompt's start; a press 0.5 s after it accepts, one begun before it doesn't */
+    start(b);
+    send(OP_CONTROL, 1, b + 100);
+    opctl_shown(&C, b + 150);
+    opctl_shown(&C, b + 400);               /* the panel redraws it every 250 ms */
+    CHECK(C.shown_ms == b + 150, "a redraw moved the prompt's start");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 120, false, b + 700) && C.access == OPA_WAITING, "a press begun before the prompt accepted");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 650, false, b + 800) && C.access == OPA_CONTROL, "a press 0.5 s after the prompt did not accept");
+
     /* refused: PTT gets reason 2; CONTROL again within 10 s is refused at once, after it prompts */
     start(b);
     send(OP_CONTROL, 1, b + 100);
