@@ -22,7 +22,7 @@ The spectrum as `drawSpec` with the thirds split and the waterfall to the last r
 `docs/device-runs.md`, "Plan: settings at the first start and the 1 MHz step (rx-sound)".
 
 ## Checks
-See the last line below, on the final commits.
+`tools/job-checks.sh .` started 15:12 UTC on 31e8839 (fork 3856ec60), pid 2581079, still queued after three waits (only its start line in `build/job-checks.txt`): handed to the coordinator. Not counted as passed. Host: `test_mainview` 0 failed, `test_uikeys` 636 checks 0 failed, `test_run.py -k diag` 15 passed; the full `test_run.py` was not run on its own (over 200 s).
 
 ## Next
-Merge origin/master (cdc4daf) into `rx-sound`, then items 3, 4 and 5 of `docs/briefs/rx-sound.md` in a fresh job; panelsim scene first for item 4.
+Merge origin/master (now past b228cda and 89b9354) into `rx-sound`, then in a fresh job: item 3 with the owner's new layout (top rows 0-59, spectrum 60-119, waterfall 120-239 under the key line; frequency baseline 41, meter y 22, VFO line baseline 56), item 4 (panelsim scene first), item 5 (mode by band), item 5a (waterfall measurements, then the cheap fixes). The commit after this one leaves this report's text to the next job.
