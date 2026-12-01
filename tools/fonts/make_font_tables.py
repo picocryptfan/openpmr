@@ -31,12 +31,12 @@ LICENCE = "ibm-plex-mono/LICENSE.txt"
 OUT = ROOT / "uhsdr" / "mchf-eclipse" / "drivers" / "pmr171"
 
 # (id, px, weight): the T() calls of the main view, its band list and key line
-FONTS = [("P171_FONT_8", 8, 400),     # S-meter scale, spectrum labels
-         ("P171_FONT_9", 9, 400),     # strip, key line words
-         ("P171_FONT_9B", 9, 600),    # key line keys
-         ("P171_FONT_10", 10, 400),   # VFO line, band list rows
-         ("P171_FONT_10B", 10, 600),  # VFO line right, band list title and the chosen row
-         ("P171_FONT_26B", 26, 600)]  # the big frequency
+# fonts-2 (1 Dec 2026): each size up, 2 px for 9 px and under, 1 px above, the big frequency 2 px;
+# the mockup's 9 and 10 px both became 11, so they share one table
+FONTS = [("P171_FONT_10", 10, 400),   # was 8: S-meter scale, spectrum labels
+         ("P171_FONT_11", 11, 400),   # was 9 and 10: strip, key line words, VFO line, band list rows
+         ("P171_FONT_11B", 11, 600),  # was 9 and 10 semibold: key line keys, VFO line right, band list title and chosen row
+         ("P171_FONT_28B", 28, 600)]  # was 26 semibold: the big frequency and the typed one
 EXTRA = "—…›▲▶▼◀"   # the symbols the mockup draws, after ASCII 32-126
 LIMIT = 64 * 1024
 
