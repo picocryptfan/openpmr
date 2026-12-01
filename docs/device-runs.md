@@ -292,3 +292,12 @@ Image: the coordinator builds it from the merge of `rx-band` (both repositories)
 2. On 20 m, change the mode (MODE) to LSB. Band list to 40 m, then back to 20 m: 20 m shows LSB, and 40 m shows the mode it had before.
 3. Type a frequency on another band (145.000 MHz, then 14.074 MHz): each lands in its band's mode as in steps 1 and 2.
 4. Power off and on after step 2: 20 m still comes up in LSB (the band memory is saved with the settings).
+
+## Plan: the flash store's first save (rx-store)
+
+After the next flash, with the owner's OK for it in the thread. Image J left page 0 with only its receive mark (sector 10's first flash word) and page 1 blank; the new image finishes that page at its first start with no erase (host case "the next boot: page 0 only the receive mark").
+
+1. Before the write rows: `verify-store` now reads sectors 10-11 as changed, since image J wrote one flash word there. `restore-all --write` puts them back from the backup first, so after it `verify-store` matches again. The pre-write `verify-store` (§ above, three passes) can't pass while our store is on the radio: it needs a mode that names sectors 10-11 as ours (reported, not a stop) and still requires 12-15 to match. Until a job adds it, run `verify-app`, then `restore-all --write`, then `verify-store` three times.
+2. Flash the new image, then `diag`: `store state` reads flash start ok (Flash_Init 0), bank 2 unlocked after, and `store failure: none since start`. A failure line names the step (`bank 2 locked`, `erase failed`, `program failed`, `program still busy`, `read back differs` and others), the flash word or sector, and bank 2's SR2 error bits and HAL code: stop there and bring it back.
+3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
+4. The owner turns the radio off and on, then `diag` again: flash start ok, no failure, and the setting kept on screen. A second start erases nothing (host case), so the save count starts from 0 again with the same setting.
