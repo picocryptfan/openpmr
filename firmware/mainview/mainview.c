@@ -17,9 +17,9 @@ static const mv_colours_t colours_mockup = {
 static const mv_layout_t layouts[] = {
     { .model = 6, .variant_a = 0,
       .strip  = { 0, 0, 320, 16 },
-      .freq   = { 4, 20, 160, 24 },     /* bigFreq(41): baseline 41 at 26 px; UHSDR's 16x24 */
+      .freq   = { 4, 16, 170, 30 },     /* bigFreq(40): P171 Mono 28 px semibold, cell rows 16-45, baseline 40 */
       .smeter = { 178, 22, 132, 17 },   /* sMeter(186, 22): "S" at 178, scale and bar at 186, 124 wide */
-      .vfo    = { 4, 47, 312, 12 },     /* vfoLine(56) */
+      .vfo    = { 4, 46, 312, 13 },     /* vfoLine(56): 11 px, cell rows 46-58 */
       .step_x = 128,
       /* vMain: the top quarter (rows 0-59), then a third spectrum and two thirds waterfall to
        * the last row; the glue recomputes the split from spec.y and the waterfall's end */

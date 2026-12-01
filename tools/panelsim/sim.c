@@ -180,7 +180,7 @@ static void scene_test(void)
     }
     /* our font (pmr171_font.c), each size, right column below the rectangles */
     {
-        const char* t[P171_FONT_COUNT] = { "S 1 3 5 +20", "VFO A USB", "MENU", "B 7.074.000", "STEP 1k", "14.074" };
+        const char* t[P171_FONT_COUNT] = { "S 1 3 5 +20", "VFO A USB", "MENU", "14.074" };
         uint16_t ty = 50;
         for (uint8_t f = 0; f < P171_FONT_COUNT; f++)
         {
