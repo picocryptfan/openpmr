@@ -14,8 +14,11 @@
  * rows 0, 1, 5 and 6 are at 0x26, 0x25, 0x20 and 0x21, not at 0x20 + row. */
 const expander_init_t expander_startup[EXPANDER_COUNT] = {
     /* addr  output  polarity config  tx_side */
-    { 0x26, 0x0000, 0x0000, 0x00C0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset (the stock
-                                                 * pulses it high, low, high); bit 3 speaker amp */
+    { 0x26, 0x4000, 0x0000, 0x00C0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset (the stock
+                                                 * pulses it high, low, high); bit 3 speaker amp;
+                                                 * bit 14 high in receive on every band (the stock's
+                                                 * cache), low while its FM broadcast radio plays:
+                                                 * the receiver's audio route, a guess */
     { 0x25, 0x0002, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 set on key */
     { 0x22, 0x2040, 0x0000, 0x0000, 0x001E }, /* 2 U8: bits 1-4 VHF/UHF TX select */
     { 0x23, 0x0000, 0x0000, 0x0003, 0x0000 }, /* 3 U19: bits 0, 1 in; low-pass relays */

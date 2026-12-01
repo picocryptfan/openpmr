@@ -93,8 +93,10 @@ static void test_startup(void)
     /* exp 0 bit 5, the panel reset, is an output as in the stock, whose pulse ends high */
     CHECK(expander_startup[0].config == 0x00C0 && r16(&devs[0], 6) == 0x00C0);
     CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_OK && !(r16(&devs[0], 2) & 0x0020));
-    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && expander_output(&ex, 0) == 0x0020
+    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && expander_output(&ex, 0) == 0x4020
           && (r16(&devs[0], 2) & 0x0020));
+    /* exp 0 bit 14 high from start-up, as the stock holds it in receive on every band */
+    CHECK(expander_startup[0].output == 0x4000 && (r16(&devs[0], 2) & 0x4000));
     /* rows are the stock's objects in memory order; their addresses as read from the stock */
     static const uint8_t stock_addr[EXPANDER_COUNT] = { 0x26, 0x25, 0x22, 0x23, 0x24, 0x20, 0x21, 0x27 };
     for (unsigned n = 0; n < EXPANDER_COUNT; n++)
@@ -141,7 +143,7 @@ static void test_tx_refused(void)
     CHECK(expander_start(&ex, &bus) == 0x08);
     CHECK(expander_set_bit(&ex, 3, 10, 1) == EXP_NOT_STARTED && expander_set_bit(&ex, 0, 5, 1) == EXP_OK);
     devs[0].absent = 1;
-    CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_IO && expander_output(&ex, 0) == 0x0020);
+    CHECK(expander_set_bit(&ex, 0, 5, 0) == EXP_IO && expander_output(&ex, 0) == 0x4020);
 }
 
 static unsigned long rng = 12345;
