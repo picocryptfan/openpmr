@@ -26,7 +26,8 @@ typedef struct { uint32_t TypeErase, Banks, Sector, NbSectors, VoltageRange; } F
 #define FLASH_SR_DBECCERR           0x04000000u
 #define FLASH_CCR_CLR_SNECCERR      0x02000000u
 #define FLASH_CCR_CLR_DBECCERR      0x04000000u
-typedef struct { volatile uint32_t OPTCR, SR2, CCR2; } stub_flash_regs_t;
+#define FLASH_CR_LOCK               0x00000001u
+typedef struct { volatile uint32_t OPTCR, SR2, CCR2, CR1, CR2; } stub_flash_regs_t;
 extern stub_flash_regs_t stub_flash_regs;
 #define FLASH (&stub_flash_regs)
 
@@ -48,6 +49,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t typeProgram, uint32_t flashAddress, uint64_t dataAddress);
 HAL_StatusTypeDef HAL_FLASH_Unlock(void);
 HAL_StatusTypeDef HAL_FLASH_Lock(void);
+HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void);
 
 #include CONFIG_STORAGE_SRC                /* the fork's misc/config_storage.h: NB_OF_VAR */
 #endif

@@ -394,8 +394,28 @@ static void test_source(void)
     CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && keys_from_panel(&s, KEY_LEFT));
 }
 
+/* One tap (200 ms) gives one short and no long. The short-then-long the owner saw needs the
+ * line to read held again after the release for 1.5 s: a second press, or a line that reads
+ * held when it is not (pmr171_keylog's timing word tells them apart on the radio). */
+static void test_tap_once(void)
+{
+    for (int again = 0; again < 2; again++) {
+        keys_state_t s;
+        keys_init(&s);
+        int shorts = 0, longs = 0;
+        for (int t = 0; t < 4000; t += 10) {
+            const int down = t < 200 || (again && t >= 240 && t < 1900);
+            const keys_event_t e = keys_step(&s, &keys_default_timing, down ? (1ul << 2) : 0, 10);
+            shorts += e.kind == KEYS_EV_SHORT && e.code == 2;
+            longs += e.kind == KEYS_EV_LONG && e.code == 2;
+        }
+        CHECK(shorts == 1 && longs == again);
+    }
+}
+
 int main(void)
 {
+    test_tap_once();
     test_source();
     test_map();
     test_scan();

@@ -94,8 +94,18 @@ static long budget = -1;                       /* flash operations left before t
 static int torn;                               /* the cut lands in the middle of that operation */
 static jmp_buf cut;
 
-HAL_StatusTypeDef HAL_FLASH_Unlock(void) { return HAL_OK; }
-HAL_StatusTypeDef HAL_FLASH_Lock(void) { return HAL_OK; }
+/* the locks, modelled only in case_one_bank_unlocked: HAL 1.2.0's HAL_FLASH_Unlock unlocks
+ * only when both banks are locked; a locked bank 2 erases and programs nothing */
+static int locks;
+HAL_StatusTypeDef HAL_FLASH_Unlock(void)
+{
+    if (!(stub_flash_regs.CR1 & FLASH_CR_LOCK) || !(stub_flash_regs.CR2 & FLASH_CR_LOCK)) return HAL_ERROR;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = 0;
+    return HAL_OK;
+}
+HAL_StatusTypeDef HAL_FLASH_Lock(void) { stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK; return HAL_OK; }
+HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void) { stub_flash_regs.CR2 = 0; return HAL_OK; }
+static bool bank2_locked(void) { return locks && (stub_flash_regs.CR2 & FLASH_CR_LOCK); }
 
 static bool power_goes(void)
 {
@@ -108,6 +118,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 {
     uint32_t sector = (e->Banks == FLASH_BANK_2 ? 8u : 0u) + e->Sector;
     *sectorError = 0;
+    if (bank2_locked()) return HAL_ERROR;
     if (e->TypeErase != FLASH_TYPEERASE_SECTORS || e->NbSectors != 1 || sector < 10 || sector > 13)
     {
         refused++;
@@ -128,6 +139,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
 {
+    if (bank2_locked()) return HAL_ERROR;
     if (type != FLASH_TYPEPROGRAM_FLASHWORD || addr % FW != 0 || addr < WIN_BASE
         || addr - WIN_BASE > WIN_SIZE - FW || programmed[(addr - WIN_BASE) / FW])
     {
@@ -428,6 +440,24 @@ static void old_slot(uint32_t slot, uint16_t id, uint16_t v)
     programmed[slot] = 1;
     model[id] = v; has[id] = true;
 }
+/* bank 1 left unlocked at boot, bank 2 locked (store 0x05 on the radio, 1 Dec 2026): the
+ * store still formats, saves, and keeps a setting over the next boot */
+static void case_one_bank_unlocked(void)
+{
+    locks = 1;
+    memset(flash, 0xFF, WIN_SIZE);
+    stub_flash_regs.CR1 = 0;
+    stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(pmr171_store_state[0] == (2u << 16));
+    CHECK(Flash_UpdateVariable(7, 0x1234) == HAL_OK);
+    CHECK((pmr171_store_state[1] & 0xFFFFu) == HAL_OK && pmr171_store_state[1] >> 16 == 1u);
+    stub_flash_regs.CR1 = 0;
+    CHECK(Flash_Init() == HAL_OK);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x1234);
+}
+
 static void case_old_store(void)
 {
     static uint8_t snap[WIN_SIZE];
@@ -473,6 +503,7 @@ static void case_full_transfer(void)
 }
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
+    { "bank 1 left unlocked at boot: bank 2 still unlocked", case_one_bank_unlocked },
     { "unreadable word: page 10's marks at boot", case_unreadable_marks },
     { "unreadable word: the slots' tail at boot", case_unreadable_tail },
     { "first boot on blank sectors", case_blank },
