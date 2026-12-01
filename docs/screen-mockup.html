@@ -337,8 +337,8 @@ function wfShift(df){const px=-df/hzpx()+wfFrac,ip=Math.round(px);wfFrac=px-ip;i
 /* ---- drawing pieces ---- */
 function strip(segs,right){R(0,0,W,16,C.strip);let x=4;segs.forEach(([s,c])=>{if(!s)return;T(s,x,11,c||C.fg,9);x+=tw(s,9)+7});T(right===undefined?clock():right,316,11,C.dim,9,400,'right')}
 function mainSegs(){return[[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[['AGC-F','AGC-M','AGC-S','AGC off'][POP.RF.r[1].i],C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim],[['','RIT +0.00','XIT +0.00'][S.rit],C.amb],[S.tuner?'ATU':'',C.dim],['PA '+S.pa+' '+POP.PA.r[0].v+' W',C.dim]]}
-function bigFreq(){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,37,C.amb,26,600);T('kHz',8+tw(S.entry+'_',26,600),37,C.dim,10);return}
- const cwb=tw('0',26,600);T(fmtF(rxF()),4,37,C.fg,26,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,38,cwb-2,2,C.amb)}
+function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,26,600);T('kHz',8+tw(S.entry+'_',26,600),y,C.dim,10);return}
+ const cwb=tw('0',26,600);T(fmtF(rxF()),4,y,C.fg,26,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,y+1,cwb-2,2,C.amb)}
 function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+40',-33],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,8,400,'center');R(xx,y+9,1,2,C.faint)});
  R(x,y+11,w,6,C.faint);const fv=frac(S.lvl);R(x,y+11,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+11,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,10,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,10);
@@ -356,9 +356,9 @@ function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}
 
 /* ---- screens ---- */
 const DISP=['spectrum and waterfall','spectrum only','waterfall only','neither'];
-function vMain(){strip(mainSegs());bigFreq();T('S',178,34,C.dim,8);sMeter(186,18,124);vfoLine(49);
- const end=240,d=S.disp; /* to the bottom: the key line draws over the waterfall's last 12 rows while shown */
- if(d===0){const sh=Math.round((end-52)/3);drawSpec(52,sh);drawWf(52+sh,end-52-sh)}else if(d===1)drawSpec(52,end-52);else if(d===2)drawWf(52,end-52);
+function vMain(){strip(mainSegs());bigFreq(41);T('S',178,38,C.dim,8);sMeter(186,22,124);vfoLine(56);
+ const top=60,end=240,d=S.disp; /* the top area is a quarter of the screen; below it the spectrum a third and the waterfall two thirds, to the bottom row: the key line draws over the waterfall's last 12 rows while shown */
+ if(d===0){const sh=Math.round((end-top)/3);drawSpec(top,sh);drawWf(top+sh,end-top-sh)}else if(d===1)drawSpec(top,end-top);else if(d===2)drawWf(top,end-top);
  else{T('Spectrum and waterfall off.',160,130,C.dim,10,400,'center');T('Hold NR to bring them back.',160,146,C.dim,10,400,'center')}}
 function sendText(){return S.mark?S.mark+' DE Q9YOU 599 TU':'CQ CQ DE Q9YOU K'}
 function vDec(){strip([[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],['AFC '+(S.afc>=0?'+':'')+S.afc+' Hz',C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim]]);
