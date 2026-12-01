@@ -321,8 +321,13 @@ def check_areas(p, manifest):
 
 # what each main scene changes against "main": these regions must differ, the rest of
 # the listed regions must match
-# "volt" is the VFO line's right: the meter reading (S units by default), the supply on a warning
-DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode", "volt"}, "strong": set()}
+# "volt" is the VFO line's right: the meter reading (S units by default), the supply on a warning.
+# The reading follows the signal in the receive filter, in every mode, FM too, as the mockup's
+# vfoLine (sLabel of the level): it is skipped where only the simulated signal would change it
+# (lsb, fm, strong), and only the battery scene's supply warning must change it. Before rx-sound
+# the sim ran SSB on filter path 0 (300 Hz), so no carrier reached the meter in any SSB scene.
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode"}, "strong": set()}
+SIGNAL = {"lsb": {"volt"}, "fm": {"volt"}, "strong": {"volt"}}   # regions not compared: the signal's level
 
 
 def check_differ(shown):
@@ -335,8 +340,8 @@ def check_differ(shown):
         if scene not in shown:
             continue
         frame = shown[scene][0]
-        got = {n for n, (x, y, w, h) in regions.items()
-               if any(base[yy * W + xx] != frame[yy * W + xx] for yy in range(y, y + h) for xx in range(x, x + w))}
+        got = {n for n, (x, y, w, h) in regions.items() if n not in SIGNAL.get(scene, set())
+               and any(base[yy * W + xx] != frame[yy * W + xx] for yy in range(y, y + h) for xx in range(x, x + w))}
         ok = got == want
         bad += not ok
         print(f"{scene} against main: differs in {', '.join(sorted(got)) or 'nothing'}, "
