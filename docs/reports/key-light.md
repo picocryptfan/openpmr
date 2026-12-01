@@ -21,7 +21,16 @@ Brief `docs/briefs/key-light.md`. Static reading of the stock app (`tools/stock-
 `docs/device-runs.md`, "Plan: the key light (key-light)": an optional read-only stock check, then what the owner looks at after the next image.
 
 ## Checks
-Pending.
+Here `528e28b`, fork `b5601a45`, `tools/job-checks.sh` (one run):
+- firmware check test rc=0
+- panelsim check rc=1
+- swd tests rc=0 168 passed in 226.10s (0:03:46)
+- build firmware-pmr171 rc=0 warnings=37 errors=0 (baseline 37)
+- eeprom check negative test ok: fails on the upstream fw-i40h7.elf
+- pins check negative test ok: fails on the upstream fw-i40h7.elf
+- eeprom check tool test ok: a failing nm and an empty name set both fail check 2
+- panelsim rc=1 is a host build error in `ui_lcd_hy28.c:873` (`HAL_GetTick` undeclared in `UiLcdHy28_Pmr171_LogCmd`), from `panel-diag` (`b9bfe69c`) on the base; this job does not touch that file. Rerun once: same error.
+- Builds not listed above were still running at hand-back: the coordinator reads `build/job-checks.txt`.
 
 ## Next
 Coordinator: review and merge (fork first). Device: the plan's steps 2-5 with the next image.
