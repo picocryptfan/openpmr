@@ -119,6 +119,8 @@ My last message: about 03:40 UTC 1 Dec 2026: "go" (the OK to flash image F). Bef
 
 ## Queue
 
+- Mic key light (the owner, 1 Dec 2026 03:58 UTC, on image F: the hand mic's button light is not very bright): trace what feeds the mic jack's supply and light (an expander bit or GPIO switched with KEY-LED, a fixed rail, or the mic's own), compare with the stock on the radio; asked whether the stock is brighter. After `ui-keys`, with the stock-analysis tools.
+
 The one numbered list is `docs/roadmap.md`. The 37 stock gaps are its item 23.
 
 ## Routines and reminders
