@@ -337,3 +337,10 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 4. RTTY (UHSDR's DIGI mode set to RTTY) on 14.080-14.090 MHz: the text screen, "45.45 Bd   170 Hz shift"; PSK31 (DIGI, BPSK) near 14.070 MHz: "BPSK31".
 5. USB with FT8 on (SET menu FT8, 14.074 MHz, clock set from GPS or a link): the FT8 screen opens; the slot timer counts down each second and the bar fills; the list fills each 15 s with dB, Hz and message, CQs in amber; the knob and ▲▼ move the picked line; ◀▶ cycle the sort; MENU and the knob press say sends are off.
 6. Switch back to USB with FT8 off: the main view returns. Watch for UHSDR's own draws (filter changes, the knob's frequency) over the two screens and note where.
+
+## Plan: store-12 (read rows only, after the next flash and `restore-all --write`)
+
+1. `verify-store` before the start: sectors 10-13 match the backup.
+2. After about 35 s: `diag --label <image>`: the store lines; Flash_Init 0, no failure, or a failure naming sector 10's word.
+3. `flash-state`: sector 10 word 0 the receive mark, word 1 the valid mark; sector 12 word 0 our header when the import finished; SR2 no error bits.
+4. A second start (owner's reset): `diag` shows Flash_Init 0, and `flash-state` shows sector 10 unchanged.
