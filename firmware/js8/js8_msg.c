@@ -331,6 +331,7 @@ static int32_t jsc_find(const char *s, size_t len)
 }
 
 #define JSC_S 7u
+#define JS8_JSC_FULL 262144u   /* JS8Call's list; the radio may carry the first part only */
 #define JSC_C 9u
 static int jsc_word(uint32_t index, bool sep, uint8_t *bits, int n, int max)
 {
@@ -392,8 +393,8 @@ int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max)
         bool sep = p < n && bits[p];
         p++;
         uint32_t idx = j * JSC_S + b + base[k];
-        if (idx >= js8_jsc_n) return -1;
-        const char *w = word_of(idx);
+        if (idx >= JS8_JSC_FULL) return -1;
+        const char *w = idx < js8_jsc_n ? word_of(idx) : "?";   /* a word past a capped list */
         size_t L = strlen(w);
         if (o + (int)L + 2 > max) return -1;
         memcpy(out + o, w, L); o += (int)L;

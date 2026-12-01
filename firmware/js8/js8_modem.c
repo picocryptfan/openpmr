@@ -145,6 +145,9 @@ struct js8 {
     float *llr, *tov, *toc;
     struct js8_rx *list;
     int nlist;
+    bool dec_on;          /* a sliced decode under way */
+    uint32_t srow;        /* its next search row */
+    int nc, di;           /* candidates found, the next one tried */
     struct js8_stats st;
 };
 
@@ -346,13 +349,13 @@ static int decode_cand(struct js8 *e, const struct cand *c, struct js8_rx *out)
     return 0;
 }
 
-int js8_decode(struct js8 *e)
+/* the candidate search over rows [t0, t1): the best max_candidates by Costas score */
+static void search_rows(struct js8 *e, uint32_t t0, uint32_t t1)
 {
-    if (e->state != ST_READY) return -1;
     const uint32_t fos = e->si->fos;
-    int nc = 0;
     const uint8_t (*cs)[7] = js8_costas[e->si->costas];
-    for (uint32_t t = 0; t + 2u * 78u < e->nsteps; t++)
+    int nc = e->nc;
+    for (uint32_t t = t0; t < t1; t++)
         for (uint32_t b = 0; b + 7u * fos < e->nbins; b++) {
             int score = 0;
             for (int a = 0; a < 3; a++)
@@ -370,25 +373,48 @@ int js8_decode(struct js8 *e)
             for (int i = 1; i < nc; i++) if (e->cands[i].score < e->cands[lo].score) lo = i;
             if (score > e->cands[lo].score) e->cands[lo] = (struct cand){ (int16_t)score, (uint16_t)t, (uint16_t)b };
         }
-    /* best first */
-    for (int i = 1; i < nc; i++) {
-        struct cand x = e->cands[i];
-        int j = i - 1;
-        while (j >= 0 && e->cands[j].score < x.score) { e->cands[j + 1] = e->cands[j]; j--; }
-        e->cands[j + 1] = x;
+    e->nc = nc;
+}
+
+int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
+{
+    if (e->state != ST_READY) return -1;
+    const uint32_t tend = e->nsteps > 2u * 78u ? e->nsteps - 2u * 78u : 0u;   /* t + 2 x 78 < nsteps */
+    if (!e->dec_on) { e->dec_on = true; e->srow = 0; e->nc = 0; e->di = 0; e->nlist = 0; }
+    if (e->srow < tend) {
+        const uint32_t t1 = tend - e->srow > rows ? e->srow + rows : tend;
+        search_rows(e, e->srow, t1);
+        e->srow = t1;
+        if (t1 < tend) return JS8_DECODE_MORE;
+        /* best first */
+        for (int i = 1; i < e->nc; i++) {
+            struct cand x = e->cands[i];
+            int j = i - 1;
+            while (j >= 0 && e->cands[j].score < x.score) { e->cands[j + 1] = e->cands[j]; j--; }
+            e->cands[j + 1] = x;
+        }
+        e->st.candidates += (uint32_t)e->nc;
+        return JS8_DECODE_MORE;
     }
-    e->st.candidates += (uint32_t)nc;
-    e->nlist = 0;
-    for (int i = 0; i < nc && e->nlist < JS8_MAX_DECODES; i++) {
+    for (int k = 0; k < max_cand && e->di < e->nc && e->nlist < JS8_MAX_DECODES; k++, e->di++) {
         struct js8_rx r;
-        if (decode_cand(e, &e->cands[i], &r)) continue;
+        if (decode_cand(e, &e->cands[e->di], &r)) continue;
         bool dup = false;
-        for (int k = 0; k < e->nlist; k++) if (!strcmp(e->list[k].text, r.text) && e->list[k].i3 == r.i3) dup = true;
+        for (int i = 0; i < e->nlist; i++) if (!strcmp(e->list[i].text, r.text) && e->list[i].i3 == r.i3) dup = true;
         if (!dup) e->list[e->nlist++] = r;
     }
+    if (e->di < e->nc && e->nlist < JS8_MAX_DECODES) return JS8_DECODE_MORE;
     e->st.decoded_slots++;
     e->state = ST_IDLE;
+    e->dec_on = false;
     return e->nlist;
+}
+
+int js8_decode(struct js8 *e)
+{
+    int r;
+    while ((r = js8_decode_step(e, UINT32_MAX, INT32_MAX)) == JS8_DECODE_MORE) {}
+    return r;
 }
 
 const struct js8_rx *js8_list(const struct js8 *e, int *n) { *n = e->nlist; return e->list; }

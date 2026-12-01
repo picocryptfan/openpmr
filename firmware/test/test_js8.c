@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -23,6 +24,11 @@ static void rtext(char t[13]) { for (int i = 0; i < 12; i++) t[i] = js8_a64[rnd(
 static uint8_t mem[256 * 1024] __attribute__((aligned(8)));
 static float slot_buf[30 * 12000];
 static size_t high[JS8_NSUB];
+/* sliced decode: rows and candidates a slice (0: whole), the longest slices seen, ms */
+static uint32_t sl_rows;
+static int sl_cand, sl_n;
+static double sl_search_ms, sl_cand_ms;
+static double now_ms(void) { struct timespec ts; timespec_get(&ts, TIME_UTC); return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6; }
 
 /* one slot of nsig frames at snr dB in white noise; the count decoded right, *bad the rest */
 static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_err_sum, int *nsnr)
@@ -56,7 +62,25 @@ static int run_slot(enum js8_sub s, int nsig, float snr, int *bad, int8_t *snr_e
     int got = 0;
     *bad = 0;
     if (ev & JS8_EV_DECODE) {
-        int n = js8_decode(e);
+        int n;
+        if (sl_rows) {
+            int r;
+            bool searching = true;    /* until the slice that sorts the candidates */
+            do {
+                struct js8_stats s0;
+                js8_stats(e, &s0);
+                const double t = now_ms();
+                r = js8_decode_step(e, sl_rows, sl_cand);
+                const double d = now_ms() - t;
+                sl_n++;
+                if (searching) { if (d > sl_search_ms) sl_search_ms = d; } else if (d > sl_cand_ms) sl_cand_ms = d;
+                struct js8_stats s1;
+                js8_stats(e, &s1);
+                if (s1.candidates != s0.candidates) searching = false;
+            } while (r == JS8_DECODE_MORE);
+            n = r;
+            CHECK(js8_decode_step(e, sl_rows, sl_cand) == -1, "nothing waits after the last slice");
+        } else n = js8_decode(e);
         const struct js8_rx *l = js8_list(e, &n);
         for (int i = 0; i < n; i++) {
             int hit = 0;
@@ -311,11 +335,29 @@ static void table(void)
     printf("false decodes: %d\n", falses);
 }
 
+/* the sliced decode gives what the whole one gives; the longest slices, timed on the host */
+static void test_sliced(void)
+{
+    for (int s = JS8_NORMAL; s <= JS8_SLOW; s++) {
+        int bad1, bad2;
+        const __typeof__(rs) seed = rs;
+        const int whole = run_slot((enum js8_sub)s, 4, -10.0f, &bad1, NULL, NULL);
+        rs = seed;
+        sl_rows = 4; sl_cand = 1; sl_n = 0; sl_search_ms = sl_cand_ms = 0;
+        const int sliced = run_slot((enum js8_sub)s, 4, -10.0f, &bad2, NULL, NULL);
+        sl_rows = 0;
+        CHECK(whole == sliced && bad1 == bad2 && whole >= 3, "%s sliced %d/%d, whole %d/%d", js8_sub(s)->name, sliced, bad2, whole, bad1);
+        printf("js8 sliced %s: %d decodes in %d slices; longest host slice: search (4 rows) %.2f ms, a candidate %.2f ms\n",
+               js8_sub(s)->name, sliced, sl_n, sl_search_ms, sl_cand_ms);
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
     test_modem();
+    test_sliced();
     test_frames();
     test_codes();
     test_messages();

@@ -157,10 +157,14 @@ static void test_keys(void)
 
     const um_pair_t *p;
     size_t n = um_bar(&s, &p);
-    CHECK(n == 5 && strstr(p[3].what, "off"), "FT8 key line says CQ is off");
+    CHECK(n == 4 && strcmp(p[0].what, "pick") == 0, "FT8 key line: the mockup's first key");
+    for (size_t i = 0; i < n; i++)
+        CHECK(!strstr(p[i].what, "CQ") && !strstr(p[i].what, "answer") && !strstr(p[i].what, "send"), "FT8 key line: nothing this image can't do (%s)", p[i].what);
     um_set_mode(&s, UM_M_RTTY);
     n = um_bar(&s, &p);
-    CHECK(n == 4 && strstr(p[1].what, "off"), "text key line says sending is off");
+    CHECK(n == 3 && strcmp(p[0].what, "tune") == 0, "text key line: the mockup's first key");
+    for (size_t i = 0; i < n; i++)
+        CHECK(!strstr(p[i].what, "send") && !strstr(p[i].what, "mark"), "text key line: nothing this image can't do (%s)", p[i].what);
     for (unsigned k = 0; k < UK_KEYS; k++)
         for (int l = 0; l < 2; l++)
         {

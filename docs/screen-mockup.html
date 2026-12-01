@@ -101,6 +101,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 <button id="v-main" data-view="main">Main</button>
 <button id="v-dec" data-view="dec">Decoder text</button>
 <button id="v-ft8" data-view="ft8">FT8</button>
+<button id="v-js8" data-view="js8">JS8</button>
 <button id="v-apps" data-view="apps">Apps</button>
 <button id="v-set" data-view="set">SET</button>
 <button id="v-links" data-view="links">Links</button>
@@ -236,10 +237,10 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const pad=(v,n)=>String(v).padStart(n);
 
 /* ---- data ---- */
-const MODES=['LSB','USB','CW','AM','FM','RTTY','PSK31','FT8'];
-const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8'};
-const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000]};
-const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0};
+const MODES=['LSB','USB','CW','AM','FM','RTTY','PSK31','FT8','JS8'];
+const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8',JS8:'js8'};
+const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000],JS8:[3000]};
+const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0,JS8:0};
 const BANDS=[['160m',1840000,1800000,2000000],['80m',3573000,3500000,4000000],['60m',5357000,5330000,5410000],['40m',7074000,7000000,7300000],['30m',10136000,10100000,10150000],['20m',14074000,14000000,14350000],['17m',18100000,18068000,18168000],['15m',21074000,21000000,21450000],['12m',24915000,24890000,24990000],['10m',28074000,28000000,29700000],['6m',50313000,50000000,54000000]];
 const STEPS=[1,10,100,1000,10000,100000,1000000],STEPN=['1 Hz','10 Hz','100 Hz','1 kHz','10 kHz','100 kHz','1 MHz'];
 const FTD=[[-8,512,'CQ Q1ABC IO91'],[-15,1203,'Q4XYZ Q2DEF R-12'],[3,1820,'CQ DX Q7JKL PM95'],[-21,733,'Q9YOU Q5LMN EM12'],[-11,2240,'Q3PSK Q6GHI -09'],[-3,960,'Q8MNO Q1PQR RR73'],[-18,1515,'CQ Q2STU JN58'],[-6,2610,'Q4VWX Q3YZA 73'],[-24,350,'CQ POTA Q6BCD DM79'],[-12,1388,'Q7EFG Q8HIJ JO22'],[0,2050,'Q5KLM Q2NOP R+02']];
@@ -256,7 +257,7 @@ const DEC={
 const STATS={CW:'22 WPM   SNR 14 dB   SQL 2',RTTY:'45.45 Bd   170 Hz shift   SNR 12 dB',PSK31:'BPSK31   IMD -24 dB   SNR 18 dB'};
 
 /* ---- state ---- */
-const S={view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:0,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
+const S={view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:0,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
 
 const POP={
  AF:{t:'Audio',k:'AF',r:[{l:'Volume',v:12,min:0,max:31},{l:'Speaker',o:['on','off'],i:0},{l:'Line out',v:16,min:0,max:31},{l:'Treble',v:0,min:-6,max:6,u:' dB'},{l:'Bass',v:0,min:-6,max:6,u:' dB'}]},
@@ -305,7 +306,7 @@ const labelsOn=()=>SETR[2].i===1||performance.now()-S.last<5000;
 const clock=()=>{const d=new Date();return pad(d.getHours(),2).replace(' ','0')+':'+pad(d.getMinutes(),2).replace(' ','0')};
 function chg(r,d){if(r.o)r.i=(r.i+d+r.o.length*10)%r.o.length;else r.v=clamp(r.v+d*(r.st||1),r.min,r.max)}
 function wrap(s,n){const out=[];let l='';s.split(' ').forEach(w=>{if(l&&(l+' '+w).length>n){out.push(l);l=w}else l=l?l+' '+w:w});if(l)out.push(l);return out}
-function pb(){const w=width(),m=mode();if(m==='LSB')return[-200-w,-200];if(m==='USB'||m==='FT8')return[200,200+w];if(m==='RTTY'||m==='PSK31')return[1500-w/2,1500+w/2];return[-w/2,w/2]}
+function pb(){const w=width(),m=mode();if(m==='LSB')return[-200-w,-200];if(m==='USB'||m==='FT8'||m==='JS8')return[200,200+w];if(m==='RTTY'||m==='PSK31')return[1500-w/2,1500+w/2];return[-w/2,w/2]}
 function T(s,x,y,c,sz,w,al){g.font=(w||400)+' '+(sz||11)+'px '+MONO;g.fillStyle=c||C.fg;g.textAlign=al||'left';g.textBaseline='alphabetic';g.fillText(s,x,y)}
 function R(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
 function tw(s,sz,w){g.font=(w||400)+' '+sz+'px '+MONO;return g.measureText(s).width}
@@ -381,6 +382,22 @@ function vFt8(){const now=Date.now(),t=now%15000,sl=Math.floor(now/15000)%2,txin
   T(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],4,y+11,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,11,me||sel?600:400)});
  const q=S.ft.qso.length?S.ft.qso:['(none yet)'];q.slice(-11).forEach((s,i)=>T(s,214,40+i*14,S.ft.qso.length?C.fg:C.dim,11));
  R(0,206,W,22,C.panel);T('TX '+(S.ft.odd?'odd':'even')+': '+(S.ft.tx||'off'),4,220,S.ft.tx?C.amb:C.dim,11,600)}
+// JS8: the strip with the submode, the last slot's frames, the stations heard and the messages to us; receive only
+const JS8SUB=[['Normal',15000],['Fast',10000],['Turbo',6000],['Slow',30000]];
+const JSD=[[-9,1150,'CQ Q1ABC FN20'],[-12,1480,'Q2DEF: Q9YOU SNR -14'],[-18,905,'HB Q3GHI EM12'],[-6,2010,'Q4JKL: Q5MNO SNR -07'],[-11,1620,'GOOD MORNING'],[-3,640,'HB Q6PQR JO62']];
+const JSA=[['Q6PQR',-3],['Q4JKL',-6],['Q2DEF',-12],['Q3GHI',-18],['Q1ABC',-9]];   // newest first
+const JSM=[['Q2DEF','HOW COPY? 73'],['Q7STU','QTH?']];   // to us, newest first
+function vJs8(){const J=S.js8,[sn,per]=JS8SUB[J.sub],t=Date.now()%per;
+ strip([['JS8',C.amb],[sn,C.amb],[fmtF(rxF()).trim()],['RX'],[Math.ceil((per-t)/1000)+' s',C.dim],['sort: '+['time','SNR','CQ first'][J.sort],C.dim]]);
+ R(0,14,W*t/per,2,C.amb);
+ T(' dB   Hz  text',4,26,C.dim,11);T('Heard',214,26,C.dim,11);R(209,16,1,190,C.faint);
+ const L=JSD.map((d,i)=>d.concat([i]));if(J.sort===1)L.sort((a,b)=>b[0]-a[0]);if(J.sort===2)L.sort((a,b)=>(b[2].startsWith('CQ')-a[2].startsWith('CQ'))||a[3]-b[3]);
+ L.forEach((d,i)=>{const y=29+i*16,sel=i===J.sel,me=d[2].includes('Q9YOU');if(sel)R(0,y,209,16,C.amb);
+  T(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],4,y+11,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,11,me||sel?600:400)});
+ JSA.slice(0,6).forEach((a,i)=>{T(a[0],214,40+i*12,C.fg,11);T(String(a[1]),316,40+i*12,C.dim,11,400,'right')});
+ T('To Q9YOU',214,118,C.dim,11);
+ JSM.slice(0,3).forEach((m,i)=>{T(m[0],214,132+i*24,C.amb,11,600);T(m[1],214,144+i*24,C.fg,11)});
+ R(0,206,W,22,C.panel);T('Receive only: no heartbeat, no replies',4,220,C.dim,11,600)}
 function vApps(){const pg=Math.floor(S.app/12);strip([['Apps',C.amb],['page '+(pg+1)+' of 2',C.dim]]);
  for(let i=0;i<12;i++){const n=pg*12+i;if(n>=APPS.length)break;const a=APPS[n],x=(i%4)*80,y=16+Math.floor(i/4)*64,sel=n===S.app;
   R(x+2,y+2,76,60,sel?C.amb:C.panel);if(i<9)T(String(i+1),x+7,y+13,sel?C.ink:C.dim,11);T(a[1],x+40,y+38,sel?C.ink:C.fg,17,600,'center');T(a[0],x+40,y+55,sel?C.ink:C.dim,10,400,'center')}
@@ -426,11 +443,11 @@ function drawPop(){const P=POP[S.popup.id],rows=P.list?BANDS.map((b,i)=>({l:b[0]
  const rh=P.list?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
  R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,11,600);T(P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,11,400,'right');
  rows.forEach((r,i)=>{const yy=y+18+i*rh,sel=i===S.popup.row;if(sel)R(x+2,yy,w-4,rh,C.ambD);T(r.l,x+8,yy+rh-4,C.fg,11,sel?600:400);T(r.t,x+w-8,yy+rh-4,sel?C.amb:C.dim,11,sel?600:400,'right')})}
-const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
+const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
 BAR.linked=BAR.main;
 function drawBar(){const it=S.popup?[['knob','value'],['▲▼','row'],['MENU','close']]:S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:BAR[S.view]||[];
  R(0,228,W,12,C.strip);let x=4;it.forEach(([k,t])=>{T(k,x,237,C.amb,11,600);x+=tw(k,11,600)+4;T(t,x,237,C.dim,11);x+=tw(t,11)+10})}
-const VIEWS={boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
+const VIEWS={boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
  R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&labelsOn())drawBar()}
 /* ---- actions ---- */
@@ -445,7 +462,7 @@ function jump(a){const an=anchor(),f=rxF(),L=[an].concat(sigs().filter(s=>s[4]!=
 function setBand(i){S.band=i;S.f[S.vfo]=BANDS[i][1];wfClear();note(BANDS[i][0]+', '+fmtF(BANDS[i][1]).trim()+'.')}
 function setPa(v){S.pa=v;const p=POP.PA.r[0];p.v=Math.min(p.v,p.max)}
 function setMode(i){const wasHome=S.view===S.home;S.mode=i;S.rev=false;S.filt=FDEF[MODES[i]];S.send=false;S.scroll=0;S.home=HOMEOF[MODES[i]]||'main';if(wasHome)S.view=S.home;
- note('Mode '+MODES[i]+(S.home!=='main'?'. Its home screen is the '+(S.home==='ft8'?'FT8':'text')+' screen.':'.'))}
+ note('Mode '+MODES[i]+(S.home!=='main'?'. Its home screen is the '+({ft8:'FT8',js8:'JS8'}[S.home]||'text')+' screen.':'.'))}
 function flipSide(){const m=mode();if(m==='LSB'||m==='USB'){S.mode=m==='LSB'?1:0;note('Now '+mode()+'.')}else if(m==='CW'){S.rev=!S.rev;note(S.rev?'CW reverse.':'CW normal.')}else note('No other sideband in '+m+'.')}
 function nextFilter(){const l=FL[mode()];S.filt=(S.filt+1)%l.length;note('Filter '+fmtW(width())+(l.length<2?', the only one in '+mode():'')+'.')}
 function openPop(id){S.popup={id,row:POP[id].list?S.band:0};note(POP[id].list?'Band list. The knob moves, MENU tunes there.':POP[id].t+' panel. The knob or ◀ ▶ change a value, ▲ ▼ pick a row, MENU closes.')}
@@ -535,10 +552,10 @@ const SWK={
  NUM:K('1-4: show a saved sweep',a=>{if(a<1||a>4){note('Slots are 1-4.');return}const i=a-1;if(!S.swr.slots[i]){S.swr.show=-1;note('Slot '+a+' is empty. Hold '+a+' to save this sweep there.')}else{S.swr.show=S.swr.show===i?-1:i;note(S.swr.show<0?'Slot hidden.':'Slot '+a+' in grey, under this sweep.')}},'1-4: save this sweep there',a=>{if(a<1||a>4){note('Slots are 1-4.');return}S.swr.slots[a-1]=Object.assign({},CUR);note('Saved to slot '+a+'.')},'new')
 };
 const APPK={MENU:K(null,null,'back to the apps',back,'stock'),ENC:K(null,null,'back to the apps',back,'new')};
-const KM={main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
+const KM={main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,js8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
 const KN={PWR:'Power',BAND:'BAND',SPLIT:'SPLIT',AF:'AF',RF:'RF',RX:'R/X',MODE:'MODE',TUNE:'TUNE',AB:'A/B',BW:'BW',NR:'NR',DSP:'DSP',PA:'PA',DOT:'.',MENU:'MENU',ENC:'Knob press',TURN:'Knob turn',UD:'▲ ▼',LR:'◀ ▶',NUM:'0-9'};
 const ORDER=['TURN','ENC','MENU','UD','LR','NUM','MODE','BAND','BW','AB','SPLIT','AF','RF','RX','NR','DSP','PA','TUNE','DOT','PWR'];
-const VT={main:'main',dec:'text',ft8:'FT8'};
+const VT={main:'main',dec:'text',ft8:'FT8',js8:'JS8'};
 function kname(k,a){if(k==='NUM')return'Key '+a;if(k==='UD')return a>0?'▲':'▼';if(k==='LR')return a<0?'◀':'▶';if(k==='TURN')return'Knob '+(a>0?'right':'left');return KN[k]}
 
 /* ---- dispatch ---- */
@@ -573,9 +590,9 @@ function table(){let rows,ttl='What the keys do here';
  else if(S.entry!==null){ttl+=': typing a frequency';rows=[['0-9','add a digit','—','plan'],['.','decimal point','—','new'],['MENU','tune there','cancel','plan'],['Knob press','tune there','cancel','new'],['Any other key','cancel, then do its own job','the same','new']]}
  else{const m=KM[S.view];rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
-const VN={main:'Main',dec:'Text',ft8:'FT8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
+const VN={main:'Main',dec:'Text',ft8:'FT8',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
 function crumb(){if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
- if(!['main','dec','ft8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
+ if(!['main','dec','ft8','js8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
  if(S.popup)p.push(POP[S.popup.id].t+(POP[S.popup.id].list?' list':' panel'));if(S.entry!==null)p.push('typing a frequency');if(S.send)p.push('send line');return p.join(' › ')}
 function ui(){render();const c=crumb();$('crumb').textContent='Where you are: '+c;cv.setAttribute('aria-label',"The radio's screen: "+c);table();
  document.querySelectorAll('.views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===S.view)))}
@@ -615,6 +632,7 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
  else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
+ else if(v==='js8'){if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note('JS8 screen: the home screen for JS8. Receive only.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
  else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});

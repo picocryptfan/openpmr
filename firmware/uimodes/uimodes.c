@@ -273,10 +273,10 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
 }
 
 static const um_pair_t bar_text[] = {
-    { "▲▼", "scroll" }, { "MENU", "send: off, RX only" }, { "MENU hold", "apps" }, { "◀▶", "AFC" },
+    { "knob", "tune" }, { "▲▼", "scroll" }, { "MENU hold", "apps" },   /* the mockup's, less mark and send (later images) */
 };
 static const um_pair_t bar_ft8[] = {
-    { "knob", "pick" }, { "◀▶", "sort" }, { "A/B", "slot" }, { "MENU", "CQ: off, RX only" }, { "MENU hold", "apps" },
+    { "knob", "pick" }, { "A/B", "slot" }, { "◀▶", "sort" }, { "MENU hold", "apps" },   /* the mockup's, less answer and CQ */
 };
 
 size_t um_bar(const um_state_t *s, const um_pair_t **out)
