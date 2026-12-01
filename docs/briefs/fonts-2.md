@@ -1,10 +1,10 @@
 # fonts-2: every text size up 1-2 px, and the rest of the screen in the new font
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard (room for the checks run): about 6 for reading, 30 for the tables, the drawing and pictures, 6 for the checks, the last 8 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 15:08 UTC by the coordinator. Building lane, both repositories. Worktrees and base commits in the start message: `master` and fork `pmr171` with `rx-sound` and `ui-panels` merged.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 55, hard (room for the checks run): about 6 for reading, 30 for the tables, the drawing and pictures, 6 for the checks, the last 8 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 15:08 UTC by the coordinator, started 19:55 UTC. Building lane, both repositories. Worktrees and base commits in the start message: `master` 0c56eea-or-later and fork `pmr171` 3d8b92de (everything through image K merged). Beside you: `rx-panel-dma` (the panel driver `ui_lcd_hy28.c`, and maybe `drawSpec`'s trace and centre line) and `rx-readback` (the flash store): leave those files and functions to them; in `ui_spectrum.c` change only the labels' font calls and item 3's triangle, no restructuring.
 
 ## Why
 
-The owner, 1 Dec 2026 15:05 UTC: "Finally cab you increase all the font sizes 1-2 points". And at 14:10 UTC: "All of it could be sharper. Like on the artifact". `fonts` (`docs/reports/fonts.md`) made the IBM Plex Mono tables with smooth edges and moved the strip, the S-meter scale, the key line and the band list to them; the big frequency, the typed frequency, the VFO line and the spectrum labels still use UHSDR's fonts.
+The owner, 1 Dec 2026 19:50 UTC, on image K: "when does the new font and layout take affect?" Before, 15:05 UTC: "Finally cab you increase all the font sizes 1-2 points". And at 14:10 UTC: "All of it could be sharper. Like on the artifact". `fonts` (`docs/reports/fonts.md`) made the IBM Plex Mono tables with smooth edges and moved the strip, the S-meter scale, the key line and the band list to them; the big frequency, the typed frequency, the VFO line and the spectrum labels still use UHSDR's fonts.
 
 ## Read only
 
@@ -24,7 +24,7 @@ No device calls. No TX path, `firmware/txpolicy/`, `firmware/expander/`, the ban
 
 ## Checks
 
-On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>&1 &`, then find its pid with `pgrep -n -f 'job-checks.sh \.'` (not `$!`, which is setsid's) and wait on it in one call (`timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt`, again if it is still running). If its builds are still queued after two waits, hand back with the pid and `build/job-checks.txt`; the coordinator finishes them. Warnings within `tools/warnings-baseline`, or the report names each new one; the layout, EEPROM, pin and bool-order checks pass.
+On the final commits, one run: `setsid -w nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!` (that pid lives for the whole run; never find it with pgrep), then wait on it in one call: `timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt`, again if it is still running. Builds queue behind the other jobs': if still queued after two waits, hand back with the pid; the coordinator finishes them. Warnings within `tools/warnings-baseline`, the layout, EEPROM, pin and bool-order checks pass, panelsim 9/9.
 
 ## Done when
 
