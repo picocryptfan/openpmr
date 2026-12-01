@@ -14,6 +14,7 @@ const SCENES = {
   mockup_strong: { strong: true }, mockup_split: { split: true },
   mockup_apps: { view: 'apps' }, mockup_set: { view: 'set' }, mockup_links: { view: 'links' }, mockup_vswr: { view: 'swr' },
   mockup_linked: { view: 'linked' }, mockup_text: { view: 'dec', home: 'dec', mode: 2 }, mockup_ft8: { view: 'ft8', home: 'ft8', mode: 7 },
+  mockup_startup: { view: 'boot' }, mockup_startfail: { view: 'boot', bootFail: true },
 };
 fs.mkdirSync(out, { recursive: true });
 const prof = fs.mkdtempSync(path.join(out, 'profile-'));

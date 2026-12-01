@@ -107,6 +107,8 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 <button id="v-swr" data-view="swr">SWR sweep</button>
 <button id="v-sleep" data-view="sleep">Sleep</button>
 <button id="v-linked" data-view="linked">Linked to a laptop</button>
+<button id="v-boot" data-view="boot">Start-up</button>
+<button id="v-bootfail" data-view="bootfail">Start-up, a check failed</button>
 </div>
 <div class="grid">
 <div class="radio" id="radio" tabindex="0" aria-label="The radio: screen and keys">
@@ -405,6 +407,13 @@ function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f
  R(Math.round(24+(mkF-lo)/bw*290),60,1,140,C.fg);
  T((lo/1e6).toFixed(3),24,206,C.dim,10);T((hi/1e6).toFixed(3),314,206,C.dim,10,400,'right');
  R(0,210,W,18,C.strip);let x=6;for(let i=0;i<4;i++){const s=S.swr.slots[i],t=(i+1)+' '+(s?'saved':'empty');if(S.swr.show===i)R(x-3,211,tw(t,11)+6,16,C.ambD);T(t,x,222,s?C.fg:C.dim,11);x+=76}}
+function vBoot(){const F=S.bootFail;strip([[F?'Waiting 15 s: problems below':'Starting up',F?C.red:C.amb]],'PMR-171');
+ [1,1,2,3,5,13,5,3,2,1,1].forEach((h,i)=>R(16+2*i,48-h,2,h,C.amb));
+ T('Open firmware',44,48,C.fg,28,600);T('version 2.17.3   fork 9b6675ef',16,66,C.dim,10);R(16,76,288,1,C.faint);
+ const rows=[['temperature sensor','not fitted'],['serial EEPROM','ok'],['PA bias','ok'],['flash store','ok'],['panel','ok']];
+ if(F)rows.push(['Local Oscillator NOT Detected!','',1]);
+ rows.forEach(([l,s,bad],i)=>{const y=94+16*i;if(bad)R(8,y-10,3,12,C.red);T(l,16,y,bad?C.red:C.fg,11);if(s)T(s,304,y,C.dim,11,400,'right')});
+ T('based on UHSDR, GPLv3',16,234,C.dim,10)}
 function vSleep(){R(0,0,W,H,'#000');T(fmtF(rxF()).trim(),160,112,'#8f8a7f',53,600,'center');T(mode()+'  '+clock(),160,150,'#6b675f',15,400,'center');R(60,200,200,2,'#1e1d1a');R(60,200,200*frac(S.lvl),2,C.ambD)}
 function vLinked(){strip([['Linked',C.amb],[S.links.ctrl||'no controller',C.dim],[mode()]]);
  T(fmtF(rxF()).trim(),160,66,C.fg,53,600,'center');
@@ -421,9 +430,9 @@ const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND',
 BAR.linked=BAR.main;
 function drawBar(){const it=S.popup?[['knob','value'],['▲▼','row'],['MENU','close']]:S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:BAR[S.view]||[];
  R(0,228,W,12,C.strip);let x=4;it.forEach(([k,t])=>{T(k,x,237,C.amb,11,600);x+=tw(k,11,600)+4;T(t,x,237,C.dim,11);x+=tw(t,11)+10})}
-const VIEWS={main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
+const VIEWS={boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
- R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&labelsOn())drawBar()}
+ R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&labelsOn())drawBar()}
 /* ---- actions ---- */
 const noteEl=$('note');
 function note(s,isTx){noteEl.textContent=s;noteEl.classList.toggle('tx',!!isTx)}
@@ -545,6 +554,7 @@ function entryKey(k,long,a){
  if(k==='MENU'||k==='ENC'){if(long){S.entry=null;note('Typing cancelled.')}else applyEntry();return true}
  S.entry=null;return false}
 function press(k,long,a){S.last=performance.now();
+ if(S.view==='boot'){S.view=S.home;note('Start-up done: the home screen.');ui();return}
  if(S.view==='sleep'){S.view=S.wake||S.home;note('That key only woke the screen.');ui();return}
  if(S.popup&&popKey(k,long,a)){ui();return}
  if(S.entry!==null&&entryKey(k,long,a)){ui();return}
@@ -564,7 +574,7 @@ function table(){let rows,ttl='What the keys do here';
  else{const m=KM[S.view];rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
 const VN={main:'Main',dec:'Text',ft8:'FT8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
-function crumb(){if(S.view==='sleep')return'Sleep (any key wakes it)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
+function crumb(){if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
  if(!['main','dec','ft8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
  if(S.popup)p.push(POP[S.popup.id].t+(POP[S.popup.id].list?' list':' panel'));if(S.entry!==null)p.push('typing a frequency');if(S.send)p.push('send line');return p.join(' › ')}
 function ui(){render();const c=crumb();$('crumb').textContent='Where you are: '+c;cv.setAttribute('aria-label',"The radio's screen: "+c);table();
@@ -600,7 +610,8 @@ let wacc=0;
 cv.addEventListener('wheel',e=>{e.preventDefault();wacc+=e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?400:1);let n=0;while(Math.abs(wacc)>=40&&n<20){const a=wacc<0?1:-1;wacc+=a*40;press('TURN',false,a);n++}},{passive:false});
 document.querySelector('.views').addEventListener('click',e=>{const b=e.target.closest('button[data-view]');if(!b)return;const v=b.dataset.view;
  S.popup=null;S.entry=null;S.send=false;S.last=performance.now();
- if(v==='sleep'){if(S.view!=='sleep')S.wake=S.view;S.view='sleep';note('Sleep view. Any key wakes it.')}
+ if(v==='boot'||v==='bootfail'){S.bootFail=v==='bootfail';S.view='boot';note(S.bootFail?'A failed check: its line in red, held 15 s, then the home screen.':'Start-up: the checks, held 3 s, then the home screen.')}
+ else if(v==='sleep'){if(S.view!=='sleep')S.wake=S.view;S.view='sleep';note('Sleep view. Any key wakes it.')}
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
  else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}

@@ -33,7 +33,7 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
-MAIN_SCENES = ("main", "lsb", "battery", "fm", "strong", "split", "startup",
+MAIN_SCENES = ("main", "lsb", "battery", "fm", "strong", "split", "startup", "startfail",
                "apps", "set", "links", "vswr", "linked", "text", "ft8")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them

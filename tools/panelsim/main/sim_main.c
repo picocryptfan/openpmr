@@ -210,7 +210,7 @@ int main(int argc, char** argv)
     const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
-    startup_stop = strcmp(scene, "startup") == 0;
+    startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
@@ -240,6 +240,7 @@ int main(int argc, char** argv)
     osc = &osc_dummy;                   /* what Osc_Init picks when no synthesiser answers */
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
+    if (!strcmp(scene, "startfail")) { UiDriver_StartupScreen_LogIfProblem(true, "Local Oscillator NOT Detected!"); }   /* a failed check, as with no synthesiser */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 

@@ -232,3 +232,6 @@ float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 void Pmr171Expander_SpeakerAmp(void) { }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
+
+#include <stdint.h>
+volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
