@@ -70,8 +70,15 @@ uint32_t uk_chan_codes(void);
  * which opens channel mode, as the stock's does. */
 unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes);
 /* The held codes UHSDR may see as its buttons, for both its button and its raw key reads:
- * none on the main screen. */
+ * none on the main screen or in UHSDR's menu, which gets our keys (uk_menu_key). */
 uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes);
+
+/* UHSDR's menu while it has the keys (until ui-apps): the knob and up/down move between
+ * rows, left/right change the value (on a group, open or close it), the knob press is
+ * right, and MENU or the knob press held (code 10, shared) closes the menu. */
+enum { UK_M_NONE = 0, UK_M_ROW, UK_M_VALUE, UK_M_CLOSE };
+/* *d: rows to move (+ down) or value steps (+ up). */
+unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d);
 
 typedef struct { const char *name; uint32_t hz, lo, hi; } uk_band_t;
 extern const uk_band_t uk_bands[];

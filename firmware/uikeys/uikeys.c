@@ -361,8 +361,21 @@ uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes)
 {
     switch (who) {
     case UK_S_CHAN:  return uhsdr_codes & ~uk_chan_codes();
-    case UK_S_UHSDR: return uhsdr_codes;
+    case UK_S_UHSDR: return 0;   /* the menu gets our keys instead (uk_menu_key) */
     default:         return 0;   /* the main screen, and the menu's opening key until it is up */
+    }
+}
+
+unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d)
+{
+    *d = 0;
+    switch (key) {
+    case UK_TURN: *d = arg;  return UK_M_ROW;
+    case UK_UD:   *d = -arg; return UK_M_ROW;
+    case UK_LR:   *d = arg;  return UK_M_VALUE;
+    case UK_ENC:  if (is_long) return UK_M_CLOSE; *d = 1; return UK_M_VALUE;
+    case UK_MENU: return UK_M_CLOSE;
+    default:      return UK_M_NONE;
     }
 }
 
@@ -382,7 +395,7 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
             return UK_R_CHAN;
         return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
     case UK_S_UHSDR:
-        return bit & uhsdr_codes ? UK_R_UHSDR : UK_R_NONE;
+        return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     default:
         return UK_R_NONE;
     }

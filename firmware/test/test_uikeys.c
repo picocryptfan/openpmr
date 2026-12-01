@@ -197,6 +197,14 @@ static void test_step_bar_sleep(void)
 /* ui-fix item 1: each key, short and long, reaches exactly one handler. The handlers
  * are our map (uk_press), channel mode and UHSDR's buttons; UHSDR's raw key read gets
  * the same mask as its buttons (pmr171_keys_glue.c), so it is not a fourth. */
+/* uk_menu_key for a stock code, its arg read after uk_key_of_code sets it */
+static unsigned menu_of(uint8_t code, int lg, int *d)
+{
+    int a = 0;
+    const unsigned k = uk_key_of_code(code, &a);
+    return uk_menu_key(k, lg, a, d);
+}
+
 static void test_route(void)
 {
     /* the glue's km_buttons: MENU, BAND, MODE, BW, LEFT, RIGHT */
@@ -216,6 +224,10 @@ static void test_route(void)
                     CHECK(uk_uhsdr_mask(who, uh) == 0);   /* UHSDR sees no key at all */
                 } else if (who == UK_S_OPENING) {
                     CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
+                } else if (who == UK_S_UHSDR) {
+                    /* UHSDR's menu: our keys, through uk_menu_key; no raw button */
+                    CHECK(uk_uhsdr_mask(who, uh) == 0);
+                    CHECK(r == (mapped ? UK_R_OURS : UK_R_NONE) && n == mapped);
                 } else {
                     CHECK(n <= 1);
                     CHECK(r != UK_R_OURS);
@@ -242,6 +254,21 @@ static void test_route(void)
     CHECK(uk_route(UK_S_MAIN, KEY_UP, 1, uh) == UK_R_OURS);
     CHECK(uk_route(UK_S_CHAN, KEY_UP, 1, uh) == UK_R_CHAN);
     CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0, uh) == UK_R_UHSDR);
+    /* UHSDR's menu: the knob and up/down move rows, left/right change, the knob press
+     * changes (opens a group), held it closes */
+    int d = 0;
+    CHECK(uk_route(UK_S_UHSDR, KEY_UP, 0, uh) == UK_R_OURS && uk_route(UK_S_UHSDR, KEY_MENU, 1, uh) == UK_R_OURS);
+    CHECK(uk_menu_key(UK_TURN, 0, 3, &d) == UK_M_ROW && d == 3);
+    CHECK(uk_menu_key(UK_TURN, 0, -1, &d) == UK_M_ROW && d == -1);
+    CHECK(menu_of(KEY_UP, 0, &d) == UK_M_ROW && d == -1);
+    CHECK(menu_of(KEY_DOWN, 0, &d) == UK_M_ROW && d == 1);
+    CHECK(menu_of(KEY_RIGHT, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_LEFT, 0, &d) == UK_M_VALUE && d == -1);
+    CHECK(menu_of(KEY_MENU, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_MENU, 1, &d) == UK_M_CLOSE);
+    CHECK(uk_menu_key(UK_MENU, 0, 0, &d) == UK_M_CLOSE);
+    CHECK(uk_menu_key(UK_MODE, 0, 0, &d) == UK_M_NONE && d == 0);
+    CHECK(uk_menu_key(UK_NUM, 0, 5, &d) == UK_M_NONE);
 }
 
 /* The quick panels: each panel's rows and ranges (the bound ones equal to rxpanel's and
