@@ -15,6 +15,16 @@
 
 typedef struct { uint16_t x, y, w, h; } mv_box_t;
 
+/* The mockup's colours (C) as 0xRRGGBB, the spectrum's blends and the waterfall's palette
+ * (PAL: stops at 0-255 of the level, linear between). */
+typedef struct {
+    uint32_t bg, strip, panel, fg, dim, faint, amb, ambd, red;
+    uint32_t trace_fill;  /* under the trace: fg at 12 % over the panel */
+    uint32_t passband;    /* the receive passband: ambD at 55 % over the panel */
+    uint8_t  pal_n;
+    struct { uint8_t at; uint32_t rgb; } pal[5];
+} mv_colours_t;
+
 typedef struct {
     uint8_t  model;       /* model id */
     uint8_t  variant_a;   /* 1-3, or 0 for any */
@@ -27,6 +37,7 @@ typedef struct {
     mv_box_t wfall;       /* waterfall */
     mv_box_t keybar;      /* key labels */
     uint16_t pad;         /* left text margin */
+    const mv_colours_t *col;
 } mv_layout_t;
 
 /* The mockup's colours (C), as 0xRRGGBB. */
@@ -40,6 +51,16 @@ enum {
  * NULL for a model with no row (the caller keeps the build's default model's). */
 const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a);
 uint16_t mv_rgb565(uint32_t rgb);
+/* fg over bg at alpha thousandths. */
+uint32_t mv_blend(uint32_t fg, uint32_t bg, unsigned milli);
+/* n RGB565 entries sampled evenly over the palette's 0-255 (n >= 2). */
+void mv_wf_palette(const mv_colours_t *c, uint16_t *out, size_t n);
+/* "S7", "S9+20" from UHSDR's S-meter count (0-34: two counts an S-unit to S9 at 18, then
+ * 16 counts to S9+60), rounded as sLabel; out holds 8. */
+const char *mv_s_label_count(unsigned count, char *out);
+/* The step's character from the right in mv_fmt_freq's 10 (1 Hz 0, 1 kHz 4, 1 MHz 8), as
+ * bigFreq's underline; -1 for a step that is not a power of ten up to 1 MHz. */
+int mv_step_char(uint32_t step_hz);
 
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; out holds 11. */
 const char *mv_fmt_freq(uint32_t hz, char *out);
@@ -59,5 +80,9 @@ const mv_key_t *mv_keys(enum mv_view v, size_t *n);
 /* How many of n labels fit in width px with char_w px per character, key gap 4 and item
  * gap 10 (the mockup's), starting at pad. */
 size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
+
+/* The widest item gap from 10 down to 4 px at which all n labels fit (mv_keys_fit's
+ * terms), or 0 when even 4 px is too wide. */
+unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
 
 #endif

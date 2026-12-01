@@ -8,6 +8,7 @@
  *
  *  Licence: GNU GPLv3
  */
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

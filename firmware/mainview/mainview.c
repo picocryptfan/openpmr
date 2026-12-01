@@ -3,6 +3,15 @@
 #include <stdio.h>
 #include <string.h>
 
+static const mv_colours_t colours_mockup = {
+    .bg = MV_BG, .strip = MV_STRIP, .panel = MV_PANEL, .fg = MV_FG, .dim = MV_DIM,
+    .faint = MV_FAINT, .amb = MV_AMB, .ambd = MV_AMBD, .red = MV_RED,
+    .trace_fill = 0x2e2d29,   /* mv_blend(MV_FG, MV_PANEL, 120) */
+    .passband = 0x463212,     /* mv_blend(MV_AMBD, MV_PANEL, 550) */
+    .pal_n = 5,
+    .pal = { { 0, 0x000000 }, { 77, 0x3a1e08 }, { 153, 0xbe701c }, { 209, 0xffb43c }, { 255, 0xfff2d2 } },
+};
+
 /* The PMR-171 (model 6), any variant: the mockup's vMain with the key labels on. */
 static const mv_layout_t layouts[] = {
     { .model = 6, .variant_a = 0,
@@ -14,7 +23,8 @@ static const mv_layout_t layouts[] = {
       .spec   = { 0, 52, 320, 60 },     /* drawSpec(52, 60) */
       .wfall  = { 0, 112, 320, 116 },   /* drawWf(112, 228 - 112) */
       .keybar = { 0, 228, 320, 12 },    /* drawBar */
-      .pad    = 4 },
+      .pad    = 4,
+      .col    = &colours_mockup },
 };
 
 const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a)
@@ -31,6 +41,44 @@ const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a)
 uint16_t mv_rgb565(uint32_t rgb)
 {
     return (uint16_t)((((rgb >> 19) & 0x1f) << 11) | (((rgb >> 10) & 0x3f) << 5) | ((rgb >> 3) & 0x1f));
+}
+
+uint32_t mv_blend(uint32_t fg, uint32_t bg, unsigned milli)
+{
+    uint32_t out = 0;
+    for (unsigned sh = 0; sh < 24; sh += 8) {
+        unsigned f = (fg >> sh) & 0xff, b = (bg >> sh) & 0xff;
+        out |= (uint32_t)((f * milli + b * (1000u - milli) + 500u) / 1000u) << sh;
+    }
+    return out;
+}
+
+void mv_wf_palette(const mv_colours_t *c, uint16_t *out, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        const unsigned v = (unsigned)(i * 255u / (n - 1));
+        size_t j = 1;
+        while (j + 1 < c->pal_n && c->pal[j].at < v) j++;
+        const unsigned a = c->pal[j - 1].at, b = c->pal[j].at;
+        const unsigned t = b > a ? (v - a) * 1000u / (b - a) : 1000u;
+        out[i] = mv_rgb565(mv_blend(c->pal[j].rgb, c->pal[j - 1].rgb, t > 1000u ? 1000u : t));
+    }
+}
+
+const char *mv_s_label_count(unsigned count, char *out)
+{
+    if (count > 34) count = 34;
+    if (count <= 18) snprintf(out, 8, "S%u", (count + 1) / 2);
+    else snprintf(out, 8, "S9+%u", ((count - 18) * 60u + 80u) / 160u * 10u);
+    return out;
+}
+
+int mv_step_char(uint32_t step_hz)
+{
+    static const uint32_t st[] = { 1, 10, 100, 1000, 10000, 100000, 1000000 };
+    static const int ch[] = { 0, 1, 2, 4, 5, 6, 8 };
+    for (size_t i = 0; i < sizeof st / sizeof st[0]; i++) if (st[i] == step_hz) return ch[i];
+    return -1;
 }
 
 const char *mv_fmt_freq(uint32_t hz, char *out)
@@ -104,4 +152,19 @@ size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, u
         x = end + 10;
     }
     return n;
+}
+
+unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width)
+{
+    for (unsigned gap = 10; gap >= 4; gap--) {
+        unsigned x = pad;
+        size_t i = 0;
+        for (; i < n; i++) {
+            unsigned end = x + (unsigned)strlen(k[i].key) * char_w + 4 + (unsigned)strlen(k[i].what) * char_w;
+            if (end > width) break;
+            x = end + gap;
+        }
+        if (i == n) return gap;
+    }
+    return 0;
 }
