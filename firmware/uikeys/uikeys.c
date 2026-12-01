@@ -153,6 +153,28 @@ unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max)
     return n;
 }
 
+const uk_bmode_row_t uk_bmode_rows[] = {
+    /* the PMR-171's; every model and variant until the others are traced */
+    { UK_BM_ANY, UK_BM_ANY, 144000000u, 148000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY, 420000000u, 450000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY,          0u,   9999999u, UK_BM_LSB },
+    { UK_BM_ANY, UK_BM_ANY,   10000000u, 0xFFFFFFFFu, UK_BM_USB },
+};
+const unsigned uk_bmode_row_count = sizeof uk_bmode_rows / sizeof uk_bmode_rows[0];
+
+uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz)
+{
+    int best = 0;
+    uint8_t mode = hz < 10000000u ? UK_BM_LSB : UK_BM_USB;
+    for (unsigned i = 0; i < uk_bmode_row_count; i++) {
+        const uk_bmode_row_t *r = &uk_bmode_rows[i];
+        if (hz < r->lo || hz > r->hi) continue;
+        int rank = r->model == UK_BM_ANY ? 1 : r->model != model ? 0 : r->a == a ? 3 : r->a == UK_BM_ANY ? 2 : 0;
+        if (rank > best) { best = rank; mode = r->mode; }
+    }
+    return mode;
+}
+
 const uint32_t uk_steps[UK_STEPS] = {1, 10, 100, 1000, 10000, 100000, 1000000};
 
 int uk_step_index(uint32_t hz)

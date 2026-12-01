@@ -144,6 +144,45 @@ static void test_bands(void)
     CHECK(o.act == UK_A_NEXT_MODE && o.closed == 1 && s.panel == UK_P_NONE);
 }
 
+/* rx-band: the mode each band starts in, and a mode set on a band kept there. */
+static void test_band_mode(void)
+{
+    const uint8_t m = 0, a = 1;   /* the PMR-171, variant A 1 */
+    CHECK(uk_band_mode(m, a, 7074000) == UK_BM_LSB);        /* 40 m */
+    CHECK(uk_band_mode(m, a, 3573000) == UK_BM_LSB);        /* 80 m */
+    CHECK(uk_band_mode(m, a, 14074000) == UK_BM_USB);       /* 20 m */
+    CHECK(uk_band_mode(m, a, 50313000) == UK_BM_USB);       /* 6 m */
+    CHECK(uk_band_mode(m, a, 145000000) == UK_BM_FM);       /* 2 m */
+    CHECK(uk_band_mode(m, a, 433000000) == UK_BM_FM);       /* 70 cm */
+    CHECK(uk_band_mode(5, UK_BM_ANY, 145000000) == UK_BM_FM); /* another model: the stand-in rows */
+    /* every band in the list gets a default from the rows */
+    for (unsigned i = 0; i < uk_band_count; i++)
+        CHECK(uk_band_mode(m, a, uk_bands[i].hz) <= UK_BM_FM);
+    /* The band memory as the radio keeps it (UHSDR's vfo band table, read from the store
+     * with uk_band_mode as the default for a band it holds nothing for): a band change saves
+     * the mode heard on the old band and loads the new band's. */
+    enum { NONE = 0xFF };
+    uint8_t mem[UK_LIST_MAX];
+    memset(mem, NONE, sizeof mem);
+    unsigned b20 = 0, b40 = 0;
+    for (unsigned i = 0; i < uk_band_count; i++) {
+        if (strcmp(uk_bands[i].name, "20m") == 0) b20 = i;
+        if (strcmp(uk_bands[i].name, "40m") == 0) b40 = i;
+    }
+    #define LOAD(b) (mem[b] != NONE ? mem[b] : uk_band_mode(m, a, uk_bands[b].hz))
+    uint8_t mode = LOAD(b20);
+    CHECK(mode == UK_BM_USB);
+    mode = UK_BM_LSB;                      /* the owner sets LSB on 20 m */
+    mem[b20] = mode; mode = LOAD(b40);     /* to 40 m */
+    CHECK(mode == UK_BM_LSB);
+    mode = UK_BM_FM;                       /* FM on 40 m */
+    mem[b40] = mode; mode = LOAD(b20);     /* back to 20 m */
+    CHECK(mode == UK_BM_LSB);
+    mem[b20] = mode; mode = LOAD(b40);
+    CHECK(mode == UK_BM_FM);
+    #undef LOAD
+}
+
 static void test_entry(void)
 {
     CHECK(uk_entry_hz("7074") == 7074000);
@@ -420,6 +459,7 @@ int main(void)
     test_map();
     test_codes();
     test_bands();
+    test_band_mode();
     test_entry();
     test_step_bar_sleep();
     test_route();
