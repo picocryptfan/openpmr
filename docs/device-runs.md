@@ -199,3 +199,15 @@ What the answers mean:
 - The boot text appears at 5 s but the UI never draws over it: the UI's own bytes are at fault; the log and counts show which commands (a `MADCTL`, `INVON`, `SLPIN`, `DISPOFF` or `SWRESET` after the start-up, or windows and `RAMWR` with the wrong data counts).
 - Still black after the re-start, with pins matching the boot test's: look at the SPI2 kernel clock and the stock's /4 prescaler next.
 - The read-back: RDDID 0x858552 means the panel answers on PI2 and is an ST7789V; RDDPM 0x9c means it is awake with the display on, so the black is in the pixels or the backlight path. All bytes 0xff or 0x00 means the line's idle level: PI2 does not reach the panel (or it does not drive it), which answers nothing about the panel's state.
+
+## Plan: receive levels and the band path (expander-rx)
+
+From `docs/reports/expander-rx.md` (branch `expander-rx` in both repositories). Image F in `build/flash/` (name in the report). Steps as image E's: the stock checks first, each flash after the owner's OK in the thread. No key-up.
+
+1. The radio on, on the stock: `eeprom-cache` (note its SHA-256), `verify-app`, `verify-store`.
+2. `flash-boot-test` image F `--write`. The owner says what the screen shows.
+3. The owner tunes 3.7 MHz LSB, 7.1 LSB, 14.074 USB and 28.5 USB, and says at each whether signals are louder than on image E. At each, the `expanders` read and `pmr171_rfpath_diag` (calls, variant_fails, last_apply, last_hz).
+4. `restore-all --write`, `verify-app`, `verify-store`, `eeprom-cache` (SHA-256 as step 1).
+
+What the answers mean: rows 3, 4, 7 move with the band and `last_apply` is 0: the band path works; compare with the stock's reads in the report's table. `calls` 0: the tune never reaches the filter call. `variant_fails` rising: the row 0 read fails on the bus.
+
