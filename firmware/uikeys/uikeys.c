@@ -239,3 +239,40 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
     if (s->bar_ms == 0)
         s->msg = NULL;
 }
+
+uint32_t uk_chan_codes(void)
+{
+    return 1ul << KEY_AF | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
+         | 1ul << KEY_RIGHT | 1ul << KEY_MENU;
+}
+
+uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes)
+{
+    switch (who) {
+    case UK_S_CHAN:  return uhsdr_codes & ~uk_chan_codes();
+    case UK_S_UHSDR: return uhsdr_codes;
+    default:         return 0;   /* the main screen, and the menu's opening key until it is up */
+    }
+}
+
+unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
+{
+    if (code >= 32u)
+        return UK_R_NONE;
+    const uint32_t bit = 1ul << code;
+    int a = 0;
+    switch (who) {
+    case UK_S_MAIN:
+        if (code == KEY_AF && is_long)
+            return UK_R_CHAN;   /* the stock's AF held: channel mode */
+        return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
+    case UK_S_CHAN:
+        if (bit & uk_chan_codes())
+            return UK_R_CHAN;
+        return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
+    case UK_S_UHSDR:
+        return bit & uhsdr_codes ? UK_R_UHSDR : UK_R_NONE;
+    default:
+        return UK_R_NONE;
+    }
+}
