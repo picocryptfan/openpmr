@@ -13,8 +13,8 @@ Still differs: S-label 17 px against 15; "AFC off" against "AFC +0 Hz"; FT8 keys
 ## Checks (fork ad671a5e, here a107187)
 - Fork pmr171 (c3b6d0dc) merged into ui-fix-3: ad671a5e, no conflicts.
 - panelsim check.py: 17/17 scenes pass, 0 new fork warnings. No hang: the first run was just slower than my 280 s cap.
-- firmware make check test: pid 3493059, \$CLAUDE_JOB_DIR/tmp/uifix3-checks.log; still running at hand-back, no failure so far.
+- firmware make check test: pid 3493059, \$CLAUDE_JOB_DIR/tmp/uifix3-checks.log; finished; last line "test_aprs_glue: 4 checks, 0 failed", 0 lines naming a failure or error.
 - ARM -fsyntax-only -Wall -Wextra: not completed; the board config headers stop it (#error OVI40 boards support only CORTEX_M7), none of the errors are in my code. build-uhsdr.sh's own check covers it.
 
 ## Next
-Read the firmware log's last line; build the image; render the mockup pictures (tools/mockup-shot.js) and run compare.py.
+Build the image; render the mockup pictures (tools/mockup-shot.js) and run compare.py.
