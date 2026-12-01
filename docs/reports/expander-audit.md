@@ -43,6 +43,12 @@ Brief `docs/briefs/expander-audit.md`. Static reading of the stock app (`tools/s
 | 4 | 0x24 0x0000 0 0 0x8100 | 0x24 0x1080 0 0 0x8100 | bits 7, 12 high |
 | 5 | 0x20 0x0000 0 0 0x6600 | 0x20 0x4400 0 0 0x6600 | strobes high; then the pulses above |
 | 6 | 0x21 0x0000 0 0 0x7000 | 0x21 0x5AB4 0 0 0x7000 | codes 4, 0xB, 0xA, bits 12, 14 high |
+| 7 | 0x27 0x0003 0 0 0 | 0x27 0x0803 0 0 0 | bit 11 high (role not traced) |
 Row 6's low nibble moves on key (code 5): add 0x000F to its `tx_side` when the source state is ported, with the receive and FM codes let through.
 
 ## Checks
+- `make -s -C firmware check test` on `00ec00b` (docs only): exit 0, after `git submodule update --init` (the first run failed on the missing FT8 submodule header, not on this change).
+
+## Next
+1. Code job: glue reads row 0 for variant A (and `test_rfpath` with it), `rfpath.h` comments, the table above, and a start-up pulse of row 5 bits 14 and 10 after row 6 is written.
+2. Trace key-up and unkey order for rows 1, 2, 4 and the source state's code 5 and 7 before any TX image; row 2 bits 12, 13 and row 7 bit 11 roles.
