@@ -24,10 +24,10 @@ Bound rows show the radio's ranges and names: AGC I-V and OFF (mockup fast, medi
 Item 2 (TX triangle, background), item 3 (fill count scene), item 4 (pictures).
 
 ## Checks
-Running: `tools/job-checks.sh` on main 6bf848d, fork 8e75ed5a. `test_uikeys` alone on 6bf848d: 7062 checks, 0 failed.
+`tools/job-checks.sh` on main 6bf848d, fork 8e75ed5a, done 15:31Z (`build/job-checks.txt`): `make -C firmware check test` rc 0 (`test_uikeys` 7062 checks, 0 failed); panelsim rc 0; SWD 173 passed; `firmware-pmr171` and `-rx` rc 0, 37 warnings each (baseline 37), no new warning; the EEPROM, pin and tool negative tests pass.
 
 ## Not checked on the radio
 All of it. A UHSDR value outside the row's range (the AGC threshold UHSDR allows to 120) shows clamped and is set from there on the first change. RF gain with B selected: the row keeps A's 0-100 step 2; the CAT path clamps to 48.
 
 ## Next
-1. Read `build/job-checks.txt`. 2. Items 2, 3 and 4 in a follow-up job. 3. Device plan in `docs/device-runs.md` § "Plan: the quick panels and UHSDR's menu".
+1. Items 2, 3 and 4 in a follow-up job; then bind the Spectrum panel once `rx-sound` is merged. 2. Device plan in `docs/device-runs.md` § "Plan: the quick panels and UHSDR's menu".
