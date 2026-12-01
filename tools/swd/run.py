@@ -230,11 +230,11 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag", "key-code")
+             "watch", "diag", "key-code", "flash-state")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
-FLASH_ROWS = ("verify-app", "verify-store", "save-store") + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -770,7 +770,8 @@ def store_fail_line(f, e):
         return "store failure: none since start"
     step, where = f & 0xFF, f >> 8 & 0x3FFF
     at = ("sector %d" % where if step in (3, 4) else
-          "flash word %d from sector 10 (0x%08x)" % (where, 0x08140000 + 32 * where) if step >= 5 else
+          "flash word %d of sector %d (0x%08x)" % (where % 4096, 10 + where // 4096,
+                                                   0x08140000 + 32 * where) if step >= 5 else
           "at %d" % where)
     sr = [n for b, n in STORE_SR2 if e >> b & 1]
     if step == 8 and f >> 22:   # rx-readback: the first bad read, and the reads made
@@ -1211,6 +1212,10 @@ def prepare(args, tmp, dry_run):
                 + ["mdw 0x%08x 4" % (SAI2 + o) for _, o in SAI_BLOCKS]
                 + ["mdw 0x%08x" % a for _, a in DMAMUX1_CH]
                 + rd + ["sleep 100"] + rd + ["shutdown"]), ctx
+    if row == "flash-state":
+        return (["init", "mdw 0x%08x %d" % (FLASH_REGS, FLASH_REG_WORDS)]
+                + ["mdw 0x%08x %d" % (FLASH_BASE + n * SECTOR, FS_WORDS) for n in FS_SECTORS]
+                + ["shutdown"]), ctx
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
@@ -1521,6 +1526,54 @@ def core_text(reads):
     pc = ["0x%08x" % p[0] for p in pcs if p is not None and p[0] not in (0, 0xFFFFFFFF)]
     return "core: DHCSR 0x%08x (%s), PC samples %s" % (
         d[0], ", ".join(st) or "running", " ".join(pc) or "none (DWT off, halted or locked up)")
+
+
+# flash-state (store-12): bank 2's registers and the first four flash words of the config
+# store's page 0 (sector 10) and of the channel store (sector 12), read on the running core
+FLASH_REGS, FLASH_REG_WORDS = 0x52002000, 0x164 // 4 + 1     # ACR to ECC_FA2
+FLASH_REG_NAMES = (("OPTSR_CUR", 0x01C), ("CR1", 0x00C), ("SR1", 0x010), ("CR2", 0x10C),
+                   ("SR2", 0x110), ("PRAR_CUR2", 0x128), ("SCAR_CUR2", 0x130),
+                   ("WPSN_CUR2", 0x138), ("ECC_FA2", 0x160))
+FS_SECTORS, FS_WORDS = (10, 12), 32
+FLASH_SR_LOW = ((0, "BSY"), (1, "WBNE"), (2, "QW"), (3, "CRC_BUSY"), (16, "EOP"), (27, "CRCEND"))
+FLASH_CR_BITS = ((0, "LOCK"), (1, "PG"), (2, "SER"), (3, "BER"), (6, "FW"), (7, "START"))
+
+
+def flash_area(v):
+    """PRAR or SCAR: the area's start and end in bank 2, or none (start past end)."""
+    lo, hi = v & 0xFFF, v >> 16 & 0xFFF
+    if lo > hi:
+        return "none"
+    return "0x%08x-0x%08x" % (0x08100000 + 256 * lo, 0x08100000 + 256 * hi + 255)
+
+
+def decode_flash_state(reads, rec):
+    regs = words_at(reads, FLASH_REGS, FLASH_REG_WORDS)
+    secs = [words_at(reads, FLASH_BASE + n * SECTOR, FS_WORDS) for n in FS_SECTORS]
+    if regs is None or any(w is None for w in secs):
+        raise RunError("flash-state reads missing from openocd output")
+    r = {n: regs[o // 4] for n, o in FLASH_REG_NAMES}
+    rec.add(*("%s 0x%08x" % (n, r[n]) for n, _ in FLASH_REG_NAMES))
+    bits = lambda v, names: " ".join(n for b, n in names if v >> b & 1) or "clear"
+    sr = lambda v: bits(v, tuple(sorted(FLASH_SR_LOW + STORE_SR2)))
+    wp = [8 + i for i in range(8) if not r["WPSN_CUR2"] >> i & 1]
+    s = ["flash regs: OPTSR_CUR 0x%08x (SWAP_BANK %d); CR1 0x%08x (%s); SR1 0x%08x (%s)"
+         % (r["OPTSR_CUR"], r["OPTSR_CUR"] >> 31, r["CR1"], bits(r["CR1"], FLASH_CR_BITS),
+            r["SR1"], sr(r["SR1"])),
+         "bank 2: CR2 0x%08x (%s); SR2 0x%08x (%s); ECC_FA2 0x%08x"
+         % (r["CR2"], bits(r["CR2"], FLASH_CR_BITS), r["SR2"], sr(r["SR2"]), r["ECC_FA2"]),
+         "bank 2 protection: WPSN_CUR2 0x%08x (write-protected: %s); PCROP %s; secure %s"
+         % (r["WPSN_CUR2"], " ".join("sector %d" % n for n in wp) or "none",
+            flash_area(r["PRAR_CUR2"]), flash_area(r["SCAR_CUR2"]))]
+    for n, w in zip(FS_SECTORS, secs):
+        for f in range(FS_WORDS // 8):
+            fw = w[8 * f:8 * f + 8]
+            rec.add("sector %d word %d: %s" % (n, f, " ".join("%08x" % x for x in fw)))
+            s.append("sector %d word %d (0x%08x): %s"
+                     % (n, f, FLASH_BASE + n * SECTOR + 32 * f,
+                        "blank" if all(x == 0xFFFFFFFF for x in fw)
+                        else " ".join("%08x" % x for x in fw)))
+    return 0, s
 
 
 def decode_heartbeat(reads, rec):
@@ -2592,6 +2645,8 @@ def main(argv=None):
                     code, s = decode_eeprom(parse_reads(out), ctx, rec)
                 elif args.row == "heartbeat":
                     code, s = decode_heartbeat(parse_reads(out), rec)
+                elif args.row == "flash-state":
+                    code, s = decode_flash_state(parse_reads(out), rec)
                 elif args.row == "diag":
                     code, s = decode_diag(parse_reads(out), ctx, rec)
                 elif args.row == "key-code":
