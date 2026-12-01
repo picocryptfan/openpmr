@@ -32,10 +32,10 @@ Ours (A 2, model 6, from start-up, the run's order) against the stock's run file
 - Differences, none fixed (the evidence doesn't settle them): row 4 bit 11 high in the stock at 70 MHz and up; row 7 bit 12 high at 145 MHz and up; both low in the 1296-b read, where row 3's coil code is 0, so 1296-b is another state (mode or source) not yet traced.
 
 ## 4. Image F
-- BUILD-PENDING
+- `build/flash/rx-23726726-me684ac0.elf` (SHA-256 starts fa4014082c67bf78), built by the coordinator on the merge result (master `e684ac0`, fork `23726726`).
 
 ## Checks
-- `make -C firmware check test` on 59d5f89: exit 0. CHECKS-PENDING
+- `make -C firmware check test` on 59d5f89: exit 0. On the merge result: `make -C firmware check test` exit 0; `pytest tools/swd` 168 passed; `firmware-pmr171` and `firmware-pmr171-rx` rc 0, 37 and 37 warnings, flash guard, EEPROM, pin and bool-order checks pass.
 
 ## Not done
 - Item 6 (186.370.500 "Gen", DSP ERROR, TCXO SENSOR!): out of calls.
