@@ -23,7 +23,8 @@ Job of 1 Dec 2026, branch `rx-readback` in both repositories (main base 0c56eea,
 
 ## Checks
 
-See the last section, filled in after the run.
+- `tools/job-checks.sh` on main f5b689a with fork 819a1be5: started 19:57Z, pid 3130070 (log `build/job-checks.txt`, `build/jc-*.log`), still running at hand-back (host make not finished; firmware build behind it). Host so far: chanstore ok, the other suites' lines 0 failed.
+- Run by hand on the same code before its commit: flash store 25/25, chanstore ok, `test_run.py -k store` 38 passed. Firmware build, warnings, layout, EEPROM, pin, bool-order and panelsim: not seen.
 
 ## Next
 
