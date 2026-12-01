@@ -55,12 +55,18 @@ static int prog(struct chanstore *s, int i, uint32_t word, const uint8_t w[CHANS
     return s->fl->program(s->fl->ctx, s->sector[i], word * CHANSTORE_FW, w) ? CHS_ERR_FLASH : CHS_OK;
 }
 
+static bool sector_blank(const struct chanstore *s, int i);
+
 static int erase(struct chanstore *s, int i)
 {
     if (s->readonly)
         return CHS_ERR_LAYOUT;
     if (!sector_ok(s->sector[i]))
         return CHS_ERR_SECTOR;
+    if (sector_blank(s, i)) {       /* a copy whose first program never landed: no erase (rx-readback) */
+        s->dirty[i] = false;
+        return CHS_OK;
+    }
     if (s->fl->erase(s->fl->ctx, s->sector[i]))
         return CHS_ERR_FLASH;
     s->dirty[i] = false;

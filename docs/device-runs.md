@@ -307,3 +307,13 @@ Image: the coordinator builds it from the merge of `rx-panel-dma` (both reposito
 1. Wait 30 s after power-up, then two reads 10 s apart, the waterfall on screen: `lcd_errors` low 16 bits 0 at both (no SPI2 failures); `lcd_dma` moving (runs by DMA); `lcd_dma_fb` 0 (no fallback to the polled path, no timed-out run); `wf_lines` difference / 10 is the waterfall's lines a second (the code predicts up to about 13 at the fastest speed: see the report).
 2. The owner tunes by several steps, opens and closes the menus and quick panels, and watches the waterfall: the screen keeps up with the keys, no stray colour, torn line or garbled row, the text and trace stay clean.
 3. Read once more after step 2: `lcd_errors` and `lcd_dma_fb` still 0.
+
+## Plan: the store's read-back (rx-readback)
+
+After the next flash, with the owner's OK for it in the thread. Image K left sector 10 with only the receive mark and sector 12 blank; the new image finishes page 0 at its first start with no erase, and opens the channel store (host case "image K's state at the next boot").
+
+1. The write rows as in the rx-store plan above (`verify-app`, `restore-all --write` if sectors 10-13 are to start blank, `verify-store` three times), then flash the new image.
+2. `diag`: `store state` reads flash start ok (Flash_Init 0) and `store failure: none since start`. A `store note ... read back passed on read N` line means the first read after a program came back bad and a re-read passed: the radio runs, but bring the line back (it names the first read: unreadable with SR2's ECC bits and the bus fault status, or the word and value read). A `store failure ... read back differs after 4 reads` line: stop there and bring it back.
+3. Change one setting from the panel (say the AGC mode), then `diag`: the save count has risen and the last save reads ok.
+4. The owner turns the radio off and on, then `diag`: flash start ok, no failure, the setting kept on screen.
+5. The channel store: `diag`'s channel lines show the store open (not read only, not closed), and a read of sector 12 over SWD shows a header at 0x08180000 after the boot's import, or the sector blank if no stock channels were found. A second start erases nothing.

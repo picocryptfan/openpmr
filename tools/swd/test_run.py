@@ -1955,3 +1955,9 @@ def test_store_state_names_the_failed_step():
     assert "flash start failed, code 0x0001" in lines[0]
     assert run.store_lines(reads, {"store": 0x20001000}) == lines[:1]
     assert run.store_fail_line(0, 0) == "store failure: none since start"
+    assert run.store_fail_line(8 | 2 << 8 | 1 << 22 | 2 << 26 | 1 << 30, 1 << 26) == (
+        "store note 0x48400208 0x04000000: read back passed on read 2, flash word 2 from sector 10"
+        " (0x08140040); first read unreadable, SR2 DBECCERR, bus fault status 0x00")
+    assert run.store_fail_line(8 | 3 << 23 | 4 << 26, 0) == (
+        "store failure 0x11800008 0x00000000: read back differs after 4 reads, flash word 0 from sector 10"
+        " (0x08140000); first read word 3 read 0x00000000")
