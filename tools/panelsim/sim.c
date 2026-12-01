@@ -64,6 +64,8 @@ void GPIO_ResetBits(GPIO_TypeDef* port, uint32_t pins) { gpio_set(port, pins, 0)
 void HAL_GPIO_WritePin(GPIO_TypeDef* port, uint32_t pin, GPIO_PinState s) { gpio_set(port, pin, s == GPIO_PIN_SET); }
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef* port, uint32_t pin) { return level(port, pin) ? GPIO_PIN_SET : GPIO_PIN_RESET; }
 
+uint32_t HAL_GetTick(void) { return 0; }
+
 void HAL_Delay(uint32_t ms)
 {
     fputc(REC_DELAY, rec);

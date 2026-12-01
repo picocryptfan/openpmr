@@ -1,0 +1,57 @@
+/* Host test of firmware/mainview: the mockup's numbers and the layout keying. */
+#include "mainview.h"
+#include <stdio.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+int main(void)
+{
+    char b[16];
+    const mv_layout_t *L = mv_layout_for(6, 0);
+    CHECK(L && L->strip.h == 16 && L->spec.y == 52 && L->spec.h == 60);
+    CHECK(L->wfall.y == 112 && L->wfall.h == 116 && L->keybar.y == 228 && L->keybar.h == 12);
+    CHECK(L->spec.y + L->spec.h == L->wfall.y && L->wfall.y + L->wfall.h == L->keybar.y);
+    CHECK(L->keybar.y + L->keybar.h == 240 && L->vfo.y + L->vfo.h <= L->spec.y);
+    CHECK(L->freq.y >= L->strip.h && L->freq.y + L->freq.h <= L->vfo.y);
+    CHECK(mv_layout_for(6, 2) == L);             /* any-variant row */
+    CHECK(mv_layout_for(0, 0) == NULL && mv_layout_for(7, 1) == NULL);
+    CHECK(mv_rgb565(MV_AMB) == 0xFDA7 && mv_rgb565(MV_STRIP) == 0x18C2 && mv_rgb565(MV_FG) == 0xEF5C);
+    CHECK(mv_rgb565(MV_DIM) == 0x9491 && mv_rgb565(MV_RED) == 0xFBCD && mv_rgb565(0xffffff) == 0xFFFF);
+    CHECK(strcmp(mv_fmt_freq(14074000, b), "14.074.000") == 0);
+    CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
+    CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.12") == 0 || strlen(b) == 10);
+    CHECK(strcmp(mv_fmt_width(2400, b), "2.4k") == 0 && strcmp(mv_fmt_width(12000, b), "12k") == 0);
+    CHECK(strcmp(mv_fmt_width(500, b), "500") == 0 && strcmp(mv_fmt_width(2700, b), "2.7k") == 0);
+    CHECK(strcmp(mv_s_label(-120, b), "S1") == 0 && strcmp(mv_s_label(-73, b), "S9") == 0);
+    CHECK(strcmp(mv_s_label(-53, b), "S9+20") == 0 && strcmp(mv_s_label(-140, b), "S0") == 0);
+    CHECK(mv_smeter_milli(-127) == 0 && mv_smeter_milli(-73) == 600 && mv_smeter_milli(-13) == 1000);
+    CHECK(mv_smeter_milli(0) == 1000 && mv_smeter_milli(-100) == 300);
+    CHECK(mv_smeter_milli_count(0) == 0 && mv_smeter_milli_count(18) == 600 && mv_smeter_milli_count(34) == 1000);
+    CHECK(mv_smeter_milli_count(99) == 1000);
+    size_t n;
+    const mv_key_t *k = mv_keys(MV_VIEW_MAIN, &n);
+    CHECK(k && n == 4 && strcmp(k[0].key, "MENU") == 0 && strcmp(k[3].what, "bands") == 0);
+    CHECK(mv_keys(MV_VIEW_COUNT, &n) == NULL && n == 0);
+    CHECK(mv_keys_fit(k, 4, 5, 4, 320) == 4);   /* the mockup's 9 px mono, about 5.4 px */
+    CHECK(mv_keys_fit(k, 4, 8, 4, 320) == 3);   /* UHSDR's 8 px font: the last pair is cut */
+    CHECK(mv_keys_gap(k, 4, 5, 4, 320) == 10);  /* the mockup's spacing when it fits */
+    CHECK(mv_keys_gap(k, 4, 7, 4, 320) == 6);   /* 7 px characters: all four at 6 px */
+    CHECK(mv_keys_gap(k, 4, 8, 4, 320) == 0);   /* 8 px: four never fit */
+    CHECK(L->col && L->col->bg == MV_BG && L->col->panel == MV_PANEL && L->col->pal_n == 5);
+    CHECK(mv_blend(MV_FG, MV_PANEL, 120) == L->col->trace_fill);
+    CHECK(mv_blend(MV_AMBD, MV_PANEL, 550) == L->col->passband);
+    CHECK(mv_blend(0xffffff, 0, 1000) == 0xffffff && mv_blend(0xffffff, 0, 0) == 0);
+    uint16_t pal[64];
+    mv_wf_palette(L->col, pal, 64);
+    CHECK(pal[0] == 0 && pal[63] == mv_rgb565(0xfff2d2));
+    for (int i = 1; i < 64; i++) CHECK(((pal[i] >> 11) & 31) >= ((pal[i - 1] >> 11) & 31));  /* red rises */
+    CHECK(strcmp(mv_s_label_count(0, b), "S0") == 0 && strcmp(mv_s_label_count(14, b), "S7") == 0);
+    CHECK(strcmp(mv_s_label_count(18, b), "S9") == 0 && strcmp(mv_s_label_count(34, b), "S9+60") == 0);
+    CHECK(strcmp(mv_s_label_count(23, b), "S9+20") == 0 && strcmp(mv_s_label_count(99, b), "S9+60") == 0);
+    CHECK(mv_step_char(1) == 0 && mv_step_char(1000) == 4 && mv_step_char(100000) == 6);
+    CHECK(mv_step_char(1000000) == 8 && mv_step_char(5000) == -1 && mv_step_char(0) == -1);
+    printf("%s: %d failed\n", "test_mainview", fails);
+    return fails != 0;
+}

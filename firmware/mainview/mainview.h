@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * The main view's layout and text, from docs/screen-mockup.html (vMain, strip, bigFreq,
+ * sMeter, vfoLine, drawSpec, drawWf, drawBar and the colour object C), in panel pixels.
+ * Portable C11: the fork's drivers/pmr171/pmr171_mainview_glue.c draws with it.
+ *
+ * Layouts are keyed by the model id (enum cat_model's numbering, 6 on the PMR-171) and the
+ * board variant A (1-3, 0 = any), as the receive filter tables are, so the TBR-119 and
+ * Q900 can get their own rows later.
+ */
+#ifndef MAINVIEW_H
+#define MAINVIEW_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct { uint16_t x, y, w, h; } mv_box_t;
+
+/* The mockup's colours (C) as 0xRRGGBB, the spectrum's blends and the waterfall's palette
+ * (PAL: stops at 0-255 of the level, linear between). */
+typedef struct {
+    uint32_t bg, strip, panel, fg, dim, faint, amb, ambd, red;
+    uint32_t trace_fill;  /* under the trace: fg at 12 % over the panel */
+    uint32_t passband;    /* the receive passband: ambD at 55 % over the panel */
+    uint8_t  pal_n;
+    struct { uint8_t at; uint32_t rgb; } pal[5];
+} mv_colours_t;
+
+typedef struct {
+    uint8_t  model;       /* model id */
+    uint8_t  variant_a;   /* 1-3, or 0 for any */
+    mv_box_t strip;       /* status strip, 0,0 320x16 */
+    mv_box_t freq;        /* main frequency, its digits' cell */
+    mv_box_t smeter;      /* S-meter: scale and bar */
+    mv_box_t vfo;         /* VFO B or split, step, meter in numbers */
+    uint16_t step_x;      /* "STEP ..." on the VFO line */
+    mv_box_t spec;        /* spectrum, frequency labels included */
+    mv_box_t wfall;       /* waterfall */
+    mv_box_t keybar;      /* key labels */
+    uint16_t pad;         /* left text margin */
+    const mv_colours_t *col;
+} mv_layout_t;
+
+/* The mockup's colours (C), as 0xRRGGBB. */
+enum {
+    MV_BG = 0x0a0a09, MV_STRIP = 0x1b1a16, MV_PANEL = 0x141310, MV_FG = 0xeeebe2,
+    MV_DIM = 0x97938a, MV_FAINT = 0x34322d, MV_AMB = 0xffb43c, MV_AMBD = 0x6e4b14,
+    MV_INK = 0x1a1206, MV_RED = 0xff7b6b
+};
+
+/* The row for model and variant A: an exact row first, then the model's any-variant row;
+ * NULL for a model with no row (the caller keeps the build's default model's). */
+const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a);
+uint16_t mv_rgb565(uint32_t rgb);
+/* fg over bg at alpha thousandths. */
+uint32_t mv_blend(uint32_t fg, uint32_t bg, unsigned milli);
+/* n RGB565 entries sampled evenly over the palette's 0-255 (n >= 2). */
+void mv_wf_palette(const mv_colours_t *c, uint16_t *out, size_t n);
+/* "S7", "S9+20" from UHSDR's S-meter count (0-34: two counts an S-unit to S9 at 18, then
+ * 16 counts to S9+60), rounded as sLabel; out holds 8. */
+const char *mv_s_label_count(unsigned count, char *out);
+/* The step's character from the right in mv_fmt_freq's 10 (1 Hz 0, 1 kHz 4, 1 MHz 8), as
+ * bigFreq's underline; -1 for a step that is not a power of ten up to 1 MHz. */
+int mv_step_char(uint32_t step_hz);
+
+/* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; out holds 11. */
+const char *mv_fmt_freq(uint32_t hz, char *out);
+/* 2400 -> "2.4k", 12000 -> "12k", 500 -> "500"; out holds 8. */
+const char *mv_fmt_width(uint32_t hz, char *out);
+/* "S7", "S9+20" from dBm, as the mockup's sLabel; out holds 8. */
+const char *mv_s_label(int dbm, char *out);
+/* The mockup's frac() in thousandths: S9 (-73 dBm) at 600, S9+60 at 1000. */
+unsigned mv_smeter_milli(int dbm);
+/* The same from UHSDR's S-meter count (0-34: S9 at 18, then 16 counts to S9+60). */
+unsigned mv_smeter_milli_count(unsigned count);
+
+/* Key labels: pairs of key and what it does, as the mockup's BAR. */
+typedef struct { const char *key, *what; } mv_key_t;
+enum mv_view { MV_VIEW_MAIN = 0, MV_VIEW_COUNT };
+const mv_key_t *mv_keys(enum mv_view v, size_t *n);
+/* How many of n labels fit in width px with char_w px per character, key gap 4 and item
+ * gap 10 (the mockup's), starting at pad. */
+size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
+
+/* The widest item gap from 10 down to 4 px at which all n labels fit (mv_keys_fit's
+ * terms), or 0 when even 4 px is too wide. */
+unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
+
+#endif

@@ -8,6 +8,7 @@
  *
  *  Licence: GNU GPLv3
  */
+#include <stdlib.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,8 +56,18 @@ void HAL_GPIO_WritePin(GPIO_TypeDef* port, uint16_t pin, GPIO_PinState s) { gpio
 GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef* port, uint16_t pin) { return level(port, pin) ? GPIO_PIN_SET : GPIO_PIN_RESET; }
 void HAL_GPIO_Init(GPIO_TypeDef* port, GPIO_InitTypeDef* init) { (void)port; (void)init; }
 
+static FILE* man;
+static const char* stream_path;
+static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
+static void dump(void);
 void HAL_Delay(uint32_t ms)
 {
+    if (startup_stop && ms >= 3000)
+    {
+        fprintf(man, "area title 0 0 320 40 100\n");
+        dump();
+        exit(0);
+    }
     put(REC_DELAY, ms & 0xFF);
     rec[rec_len - 1] = REC_DELAY;   /* tag then four bytes, as sim.c */
     rec_len--;
@@ -99,6 +110,7 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef* h, uint8_t* tx, uin
 static uint32_t lcg = 12345;
 static float noise(void) { lcg = lcg * 1664525u + 1013904223u; return ((float)(lcg >> 8) / 16777216.0f - 0.5f); }
 
+static int strong;   /* the strong scene: the carrier near the centre at full level */
 static void feed_spectrum(uint32_t frame)
 {
     /* carriers as fractions of the I/Q rate; one fades in and out to vary the waterfall */
@@ -111,7 +123,7 @@ static void feed_spectrum(uint32_t frame)
         for (int c = 0; c < 5; c++)
         {
             float a = amp[c];
-            if (c == 2) { a *= (frame / 4) & 1 ? 1.0f : 0.1f; }
+            if (c == 2) { a *= strong ? 4.0f : (frame / 4) & 1 ? 1.0f : 0.1f; }
             re += a * cosf(2.0f * (float)M_PI * freq[c] * t);
             im += a * sinf(2.0f * (float)M_PI * freq[c] * t);
         }
@@ -122,7 +134,6 @@ static void feed_spectrum(uint32_t frame)
     sd.samp_ptr = 0;
 }
 
-static FILE* man;
 static void region(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
     fprintf(man, "region %s %lu %lu %lu %lu\n", name, x, y, w, h);
@@ -137,7 +148,11 @@ int main(int argc, char** argv)
     if (argc != 4) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest>\n"); return 2; }
     const char* scene = argv[1];
     const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
-    if (!lsb && !battery && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
+    strong = strcmp(scene, "strong") == 0;
+    startup_stop = strcmp(scene, "startup") == 0;
+    stream_path = argv[2];
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -168,11 +183,17 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
-    const uint32_t freq = lsb ? 7074000 : 14200000;
+    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
-    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : DEMOD_USB;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : DEMOD_USB;
+    if (split)      /* VFO B 5 kHz up, split on */
+    {
+        vfo[v == VFO_A ? VFO_B : VFO_A].band[band->band_mode].dial_value = freq + 5000;
+        vfo[v == VFO_A ? VFO_B : VFO_A].band[band->band_mode].decod_mode = DEMOD_USB;
+        ts.vfo_mem_mode |= VFO_MEM_MODE_SPLIT;
+    }
     UiDriver_SelectBandMemory(v, band->band_mode);
     UiDriver_FrequencyUpdateLOandDisplay(true);
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);    /* as AudioDriver_Init */
@@ -197,14 +218,19 @@ int main(int argc, char** argv)
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
-    region("mode", L->DEMOD_MODE_MASK.x, L->DEMOD_MODE_MASK.y, L->DEMOD_MODE_MASK.w, th);
-    region("volt", L->PWR_IND.x, L->PWR_IND.y, 8 * UiLcdHy28_TextWidth("0", 0), th);
+    region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
+    (void)th;
+    region("volt", 316 - 10 * 8, 40, 10 * 8, 12);   /* the VFO line's right (layout vfo): the supply on a warning */
     area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
-    fclose(man);
+    dump();
+    return 0;
+}
 
-    int fd = host_create(argv[2]);
-    if (fd < 0) { fprintf(stderr, "stream\n"); return 2; }
+static void dump(void)
+{
+    fclose(man);
+    int fd = host_create(stream_path);
+    if (fd < 0) { fprintf(stderr, "stream\n"); exit(2); }
     host_write(fd, rec, rec_len);
     host_close(fd);
-    return 0;
 }
