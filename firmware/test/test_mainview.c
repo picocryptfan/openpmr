@@ -1,5 +1,6 @@
 /* Host test of firmware/mainview: the mockup's numbers and the layout keying. */
 #include "mainview.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 

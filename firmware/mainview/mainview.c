@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "mainview.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -177,7 +178,7 @@ const char *mv_fmt_step(uint32_t hz, char *out)
     return out;
 }
 
-bool mv_cfg_has_record(bool store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused)
+int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused)
 {
     return store_ok && read_status == 0 && n != 0 && n <= first_unused;
 }
