@@ -39,6 +39,7 @@
     MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
     FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
+    JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -48,7 +49,7 @@
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -60,6 +61,11 @@
   const FT8_STEPS = ['idle', 'CQ', 'grid', 'report', 'R-report', 'RR73', '73', 'done', 'gave up', 'stopped'];
   const FT8_STOPS = ['none', 'stopped from the link', 'TX refused', 'TX ended by a trip, the TX timer or something else',
     "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed'];
+  // JS8 receive (cap bit 17, firmware/oproto/oproto.h): JS8_LIST's submodes, JS8_CTL's modes (0 off, then the submodes),
+  // JS8_TABLE's tables, JS8_MSG's flags (a table row's 0x01 is a frame lost) and the sizes the radio refuses past
+  const JS8_SUBS = ['Normal', 'Fast', 'Turbo', 'Slow'], JS8_MODES = ['off'].concat(JS8_SUBS), JS8_TABLES = ['activity', 'heartbeats', 'inbox'];
+  const JS8_FRAME_MAX = 12, JS8_CALL_MAX = 11, JS8_GRID_MAX = 4, JS8_TEXT_MAX = 159, JS8_OFFSET_MAX = 5000, JS8_ROW_HEAD = 10, JS8_NO_CMD = 255;
+  const Js8Flag = { HEARTBEAT: 1, CQ: 2, LOST: 4 }, JS8_ROW_LOST = 1, Js8Table = { ACTIVITY: 0, HEARTBEATS: 1, INBOX: 2 };
   // DECODE (0x94): decoders and kinds; what's left of the payload by kind (docs/protocol.md)
   const Dec = { NAVTEX: 1, DSC: 2, HELL: 3 }, DecKind = { TEXT: 0, MSG_START: 1, MSG_END: 2, DSC_CALL: 3, HELL_COLS: 4 };
   const DEC_DSC_FIELDS = 43, DEC_DSC_INFO = 12, DEC_HELL_ROWS = 14;
@@ -158,16 +164,17 @@
     [T.PACKET]: ['BB', ['port', 'flags'], ['raw', 'rest', null, false]],
     [T.GPS]: ['BBBiiiHHHBBI', ['fix', 'flags', 'sats', 'lat_e7', 'lon_e7', 'alt_dm', 'speed_dkmh', 'course_dd',
       'year', 'month', 'day', 'utc_ms'], ['grid', 'rest', 8, true]],
+    [T.JS8_CTL]: ['Bh', ['mode', 'offset_ms']],
     [T.FT8_TX]: ['BBBBHH', ['run', 'step', 'stop', 'parity', 'hz', 'wd_s'], ['text', 'rest', FT8_TEXT_MAX, true]],
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET]); // and PTT on; PACKET from a client sends it
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
-    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS]);   // PACKET goes both ways
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -255,15 +262,16 @@
 
   // FT8_LIST: u16 slot, u8 mode, u8 flags, u8 n, then n lines to the payload's end (no length field, as firmware/oproto
   // writes it); a line is s8 SNR dB, s16 dt in 10 ms, u16 audio Hz, u8 kind, u8 m, text[m] (m up to 35, longer is cut).
-  function ft8ListEncode(f) {
-    const lines = f.lines || [];
-    if (lines.length > 255) throw new OprotoError(Err.BAD_VALUE, 'FT8_LIST: ' + lines.length + ' lines');
+  // JS8_LIST is the same with sub (0-3) for mode, bits (the frame's 3 flag bits) for kind and text up to 12.
+  function ft8ListEncode(f, js8) {
+    const lines = f.lines || [], most = js8 ? JS8_FRAME_MAX : FT8_TEXT_MAX, name = js8 ? 'JS8_LIST' : 'FT8_LIST';
+    if (lines.length > 255) throw new OprotoError(Err.BAD_VALUE, name + ': ' + lines.length + ' lines');
     const head = new Uint8Array(5), parts = [head];
     new DataView(head.buffer).setUint16(0, f.slot || 0, true);
-    head[2] = f.mode || 0; head[3] = f.flags || 0; head[4] = lines.length;
+    head[2] = (js8 ? f.sub : f.mode) || 0; head[3] = f.flags || 0; head[4] = lines.length;
     for (const l of lines) {
-      const text = utf8.encode(l.text || '').subarray(0, FT8_TEXT_MAX), b = new Uint8Array(FT8_LINE_HEAD + text.length), dv = new DataView(b.buffer);
-      dv.setInt8(0, l.snr || 0); dv.setInt16(1, l.dt_cs || 0, true); dv.setUint16(3, l.hz || 0, true); b[5] = l.kind || 0; b[6] = text.length;
+      const text = utf8.encode(l.text || '').subarray(0, most), b = new Uint8Array(FT8_LINE_HEAD + text.length), dv = new DataView(b.buffer);
+      dv.setInt8(0, l.snr || 0); dv.setInt16(1, l.dt_cs || 0, true); dv.setUint16(3, l.hz || 0, true); b[5] = (js8 ? l.bits : l.kind) || 0; b[6] = text.length;
       b.set(text, FT8_LINE_HEAD);
       parts.push(b);
     }
@@ -271,19 +279,82 @@
     if (out.length > PAYLOAD_MAX) throw new OprotoError(Err.BAD_LENGTH, 'payload of ' + out.length + ' bytes');
     return out;
   }
-  function ft8ListDecode(p, dv) {
-    if (p.length < 5) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: ' + p.length + ' bytes, needs 5');
-    const out = { slot: dv.getUint16(0, true), mode: p[2], flags: p[3], lines: [] }, n = p[4];
-    if (out.mode === 0 || out.mode >= FT8_MODES.length) throw new OprotoError(Err.BAD_VALUE, 'FT8_LIST mode ' + out.mode);
+  function ft8ListDecode(p, dv, js8) {
+    const most = js8 ? JS8_FRAME_MAX : FT8_TEXT_MAX, name = js8 ? 'JS8_LIST' : 'FT8_LIST';
+    if (p.length < 5) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes, needs 5');
+    const out = js8 ? { slot: dv.getUint16(0, true), sub: p[2], flags: p[3], lines: [] } : { slot: dv.getUint16(0, true), mode: p[2], flags: p[3], lines: [] }, n = p[4];
+    if (js8 ? out.sub >= JS8_SUBS.length : out.mode === 0 || out.mode >= FT8_MODES.length) throw new OprotoError(Err.BAD_VALUE, name + ' mode ' + p[2]);
     let at = 5;
     for (let i = 0; i < n; i++) {
       const m = at + FT8_LINE_HEAD <= p.length ? p[at + 6] : -1;
-      if (m < 0 || m > FT8_TEXT_MAX || at + FT8_LINE_HEAD + m > p.length) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: line ' + i + ' cut short');
-      out.lines.push({ snr: dv.getInt8(at), dt_cs: dv.getInt16(at + 1, true), hz: dv.getUint16(at + 3, true), kind: p[at + 5],
+      if (m < 0 || m > most || at + FT8_LINE_HEAD + m > p.length) throw new OprotoError(Err.BAD_LENGTH, name + ': line ' + i + ' cut short or too long');
+      out.lines.push({ snr: dv.getInt8(at), dt_cs: dv.getInt16(at + 1, true), hz: dv.getUint16(at + 3, true), [js8 ? 'bits' : 'kind']: p[at + 5],
         text: fromUtf8.decode(p.subarray(at + FT8_LINE_HEAD, at + FT8_LINE_HEAD + m)) });
       at += FT8_LINE_HEAD + m;
     }
-    if (at !== p.length) throw new OprotoError(Err.BAD_LENGTH, 'FT8_LIST: ' + (p.length - at) + ' bytes after ' + n + ' lines');
+    if (at !== p.length) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + (p.length - at) + ' bytes after ' + n + ' lines');
+    return out;
+  }
+
+  // JS8_MSG: u8 sub, u8 flags, s8 SNR, u16 Hz, u16 slot, u8 cmd (255 none), s16 num, then from, to and grid (u8 n, n bytes
+  // each) and the text to the end. Lengths are checked before values, as firmware/oproto does.
+  function js8MsgEncode(f) {
+    const [from, to, grid, text] = ['from', 'to', 'grid', 'text'].map(k => utf8.encode(f[k] || ''));
+    if (from.length > JS8_CALL_MAX || to.length > JS8_CALL_MAX || grid.length > JS8_GRID_MAX || text.length > JS8_TEXT_MAX)
+      throw new OprotoError(Err.BAD_VALUE, 'JS8_MSG: a field too long');
+    const head = new Uint8Array(10), dv = new DataView(head.buffer);
+    head[0] = f.sub || 0; head[1] = f.flags || 0; dv.setInt8(2, f.snr || 0); dv.setUint16(3, f.hz || 0, true); dv.setUint16(5, f.slot || 0, true);
+    head[7] = f.cmd === undefined ? JS8_NO_CMD : f.cmd; dv.setInt16(8, f.num || 0, true);
+    return concat([head, Uint8Array.of(from.length), from, Uint8Array.of(to.length), to, Uint8Array.of(grid.length), grid, text]);
+  }
+  function js8MsgDecode(p, dv) {
+    const cut = () => { throw new OprotoError(Err.BAD_LENGTH, 'JS8_MSG: ' + p.length + ' bytes, cut short'); };
+    if (p.length < 10) cut();
+    const out = { sub: p[0], flags: p[1], snr: dv.getInt8(2), hz: dv.getUint16(3, true), slot: dv.getUint16(5, true), cmd: p[7], num: dv.getInt16(8, true) };
+    let at = 10;
+    const field = () => { if (at >= p.length || at + 1 + p[at] > p.length) cut(); const b = p.subarray(at + 1, at + 1 + p[at]); at += 1 + p[at]; return b; };
+    const from = field(), to = field(), grid = field(), text = p.subarray(at);
+    if (out.sub >= JS8_SUBS.length || from.length > JS8_CALL_MAX || to.length > JS8_CALL_MAX || grid.length > JS8_GRID_MAX || text.length > JS8_TEXT_MAX)
+      throw new OprotoError(Err.BAD_VALUE, 'JS8_MSG: submode ' + out.sub + ' or a field too long');
+    return Object.assign(out, { from: fromUtf8.decode(from), to: fromUtf8.decode(to), grid: fromUtf8.decode(grid), text: fromUtf8.decode(text) });
+  }
+
+  // JS8_TABLE: a client's u8 table asks for it ({ table, ask: true }); the radio's answer, in parts, is u8 table, u8 flags
+  // (0x01 the last part), u8 n and n rows: u8 cmd, u8 flags, s8 SNR, u16 Hz, u32 age_s, u8 a, the call, u8 b, the text
+  // (the grid, or the inbox's message).
+  function js8TableEncode(f) {
+    if (f.ask) return Uint8Array.of(f.table || 0);
+    const rows = f.rows || [];
+    if (rows.length > 255) throw new OprotoError(Err.BAD_VALUE, 'JS8_TABLE: ' + rows.length + ' rows');
+    const parts = [Uint8Array.of(f.table || 0, f.flags || 0, rows.length)];
+    for (const r of rows) {
+      const call = utf8.encode(r.call || ''), text = utf8.encode(r.text || '');
+      if (call.length > JS8_CALL_MAX || text.length > JS8_TEXT_MAX) throw new OprotoError(Err.BAD_VALUE, 'JS8_TABLE: a row too long');
+      const b = new Uint8Array(JS8_ROW_HEAD), dv = new DataView(b.buffer);
+      b[0] = r.cmd === undefined ? JS8_NO_CMD : r.cmd; b[1] = r.flags || 0; dv.setInt8(2, r.snr || 0); dv.setUint16(3, r.hz || 0, true);
+      dv.setUint32(5, (r.age_s || 0) >>> 0, true); b[9] = call.length;
+      parts.push(b, call, Uint8Array.of(text.length), text);
+    }
+    const out = concat(parts);
+    if (out.length > PAYLOAD_MAX) throw new OprotoError(Err.BAD_LENGTH, 'payload of ' + out.length + ' bytes');
+    return out;
+  }
+  function js8TableDecode(p, dv) {
+    if (p.length < 1 || p.length === 2) throw new OprotoError(Err.BAD_LENGTH, 'JS8_TABLE: ' + p.length + ' bytes');
+    const out = p.length === 1 ? { table: p[0], ask: true } : { table: p[0], ask: false, flags: p[1], rows: [] };
+    if (!out.ask) {
+      let at = 3;
+      for (let i = 0; i < p[2]; i++) {
+        const nc = at + JS8_ROW_HEAD < p.length ? p[at + 9] : -1, nt = nc >= 0 && nc <= JS8_CALL_MAX && at + JS8_ROW_HEAD + nc < p.length ? p[at + JS8_ROW_HEAD + nc] : -1;
+        if (nt < 0 || nt > JS8_TEXT_MAX || at + JS8_ROW_HEAD + 1 + nc + nt > p.length) throw new OprotoError(Err.BAD_LENGTH, 'JS8_TABLE: row ' + i + ' cut short or too long');
+        const c = at + JS8_ROW_HEAD;
+        out.rows.push({ cmd: p[at], flags: p[at + 1], snr: dv.getInt8(at + 2), hz: dv.getUint16(at + 3, true), age_s: dv.getUint32(at + 5, true),
+          call: fromUtf8.decode(p.subarray(c, c + nc)), text: fromUtf8.decode(p.subarray(c + 1 + nc, c + 1 + nc + nt)) });
+        at = c + 1 + nc + nt;
+      }
+      if (at !== p.length) throw new OprotoError(Err.BAD_LENGTH, 'JS8_TABLE: ' + (p.length - at) + ' bytes after the rows');
+    }
+    if (out.table >= JS8_TABLES.length) throw new OprotoError(Err.BAD_VALUE, 'JS8_TABLE: table ' + out.table);
     return out;
   }
 
@@ -305,6 +376,9 @@
     }
     if (type === T.CHAN_INFO) return infoEncode(fields);
     if (type === T.FT8_LIST) return ft8ListEncode(fields);
+    if (type === T.JS8_LIST) return ft8ListEncode(fields, true);
+    if (type === T.JS8_MSG) return js8MsgEncode(fields);
+    if (type === T.JS8_TABLE) return js8TableEncode(fields);
     if (type === T.STATE_SET) {
       const parts = [];
       let mask = 0, size = 1;
@@ -350,6 +424,7 @@
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
       || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
+      || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
@@ -363,6 +438,9 @@
     }
     if (type === T.CHAN_INFO) return infoDecode(p, dv);
     if (type === T.FT8_LIST) return ft8ListDecode(p, dv);
+    if (type === T.JS8_LIST) return ft8ListDecode(p, dv, true);
+    if (type === T.JS8_MSG) return js8MsgDecode(p, dv);
+    if (type === T.JS8_TABLE) return js8TableDecode(p, dv);
     if (type === T.STATE_SET) {
       if (!p.length) throw new OprotoError(Err.BAD_LENGTH, 'STATE_SET: empty');
       const mask = p[0], out = { mask };
@@ -549,6 +627,7 @@
   const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
+    JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
