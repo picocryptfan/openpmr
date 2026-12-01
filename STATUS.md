@@ -133,6 +133,7 @@ Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit
 - 1 Dec 2026 02:49-03:09 UTC, main-view (Opus high): 46 requests, 3.5M cache reads, 64k out, 0.82M price-weighted, ended at 131k context; hit its budget before its checks (`usage.py`).
 - 1 Dec 2026 03:16-03:29 UTC, main-view-2 (Opus high): 58 requests, 4.3M cache reads, 65k out, 0.91M price-weighted, ended at 129k context; handed back with its checks running (pid 2276036), four differences left for `main-view-3` (`usage.py`).
 - 1 Dec 2026 03:18-03:42 UTC, key-light (Opus high): 46 requests, 2.5M cache reads, 31k out, 0.50M price-weighted, ended at 84k context; done with its checks (`usage.py`).
+- 1 Dec 2026 03:41-04:00 UTC, main-view-3 (Opus high): 49 requests, 2.8M cache reads, 39k out, 0.58M price-weighted, ended at 92k context; panelsim 9/9, items 0-3 done, handed back with its builds running (pid 2299410) (`usage.py`).
 - 1 Dec 2026 02:38-02:58 UTC, expander-rx (Opus high): 45 requests, 2.9M cache reads, 45k out, 0.64M price-weighted, ended at 108k context; hit its budget before its rx build was confirmed (`usage.py`).
 - 1 Dec 2026 01:29-01:37 UTC, expander-audit (Opus high): 31 requests, 1.3M cache reads, 30k out, 0.37M price-weighted, ended at 72k context (`usage.py`).
 - 30 Nov 2026 12:44-13:00 UTC, aprs-fix (Opus high): 38 requests, 2.1M cache reads, 36k out, 0.48M price-weighted, ended at 83k context (`usage.py`).
