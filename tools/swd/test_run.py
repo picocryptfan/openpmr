@@ -1745,6 +1745,16 @@ def test_diag_counter_down_is_a_restart(rig):
     assert not re.search(r"\b4294\d{6}\b", p.stdout), p.stdout
 
 
+def test_diag_counter_from_zero_is_a_start_not_a_rate(rig):
+    # 1 Dec 2026, image I: "0 -> 332" was the interrupt starting inside the second, not a slow rate.
+    elf = diag_rig(rig)
+    diag_mem(rig, w2=[0, 332])
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "dim_ticks 0 -> 332: started between the reads: 332 ticks in under 1 s, not a rate" in p.stdout, p.stdout
+    assert "332 in 1 s" not in p.stdout, p.stdout
+
+
 def test_diag_stopped_and_no_magic(rig):
     elf = diag_rig(rig)
     diag_mem(rig, w2=7, w1=0)

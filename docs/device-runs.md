@@ -278,3 +278,10 @@ After the next flash with this branch (fork `rx-keys`), with the owner at the ra
 2. Press DSP: its panel opens. Press SPLIT, R/X, A/B and `.` in turn: each does its job (`.` short is the DMR key, a message in this image). `key-code` after each: the name and the new `last key timing` line.
 3. Tap one key once and let go at once; `key-code`: a short and no long. If a long follows, its timing line says whether the line read held again at once (about 1520 ms after the short) or a second press.
 4. Change one setting (the AGC or the filter), `diag` (store state: a save, `ok`), power off with the Power key, power on, `diag` again: the setting is still there and `rx store` says our record was loaded.
+
+## Plan: the audio interrupt's rate and the waterfall (rx-waterfall)
+Image: the coordinator builds it from the merge of `rx-waterfall` (both repositories). Receive only; no key-up. Report: `docs/reports/rx-waterfall.md`.
+1. Wait 30 s after power-up, then one `diag` read with the image's ELF: `dim_ticks` "moving, 1500 in 1 s" (1499-1504 passes). "started between the reads" means the interrupt was still starting: read again once.
+2. The owner watches the waterfall at each speed of the Spectrum panel's Waterfall speed (until that row is bound, at UHSDR's default, speed 10) and says how it scrolls: one thin line at a time or in steps of three rows, and whether it lags the trace.
+3. A steady carrier (a broadcast station) shows as one column or two, not a blurred band three or four wide; noise shows as single specks, not pairs.
+4. Tune by several steps: the lines shift with the tuning and the text and trace stay clean (the pixel writes changed: any stray colour, torn line or garbled row is a finding).
