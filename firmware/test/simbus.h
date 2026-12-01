@@ -196,7 +196,7 @@ static void sim_reset(int alen)
     memset(devs, 0, sizeof devs);
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         dev_t_ *d = &devs[n];
-        d->addr = (uint8_t)(0x20 + n), d->amask = 0x7F, d->sda = 1, d->ext = 0xFFFF;
+        d->addr = expander_startup[n].addr7, /* model n is the chip row n names */ d->amask = 0x7F, d->sda = 1, d->ext = 0xFFFF;
         memset(d->reg + 2, 0xFF, 2); /* power-on: outputs high, all pins inputs */
         memset(d->reg + 6, 0xFF, 2);
     }

@@ -98,7 +98,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   starts only the `ST7789V SPI` entry; it does not probe the others. Device code 0x7789 is
   returned without reading the panel. Pins: SCK PI1, MISO PI2, MOSI PI3 (SPI2, AF5), select
   PD7 (active low, as OVI40 `LCD_CSA`), data/command PI8 (high for data), backlight PD2.
-  Reset is expander 0 output bit 5 (high, wait 1 ms, low, wait 10 ms,
+  Reset is expander 0 (U25, bus address 0x26) output bit 5 (high, wait 1 ms, low, wait 10 ms,
   high, wait 300 ms), not PD3: PD3 is set up as an output but never written. Before each transfer the
   driver raises the selects of the other SPI2 devices (PB13 BK4819, PG3 flash, PD6). Clock:
   SPI2 runs at 64 MHz / 4 = 16 MHz, 8-bit, mode 0; the display's own prescaler setting is
@@ -400,6 +400,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   Exp 3 bit 2 is high above 74 MHz (A above 1) or from 70 MHz, bits 2-3 not written at
   all for models 0-2 with A 1.
 - **Expander output bits** (functions with one anchor unless noted):
+  Expanders are numbered as the stock's objects in memory; their 7-bit bus addresses, read
+  from the running stock (`panel-diag-run.md`), are 0x26, 0x25, 0x22, 0x23, 0x24, 0x20,
+  0x21 and 0x27 for 0-7.
 
   | exp | bits | function | conf. |
   |---|---|---|---|

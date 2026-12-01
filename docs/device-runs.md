@@ -181,3 +181,21 @@ From `docs/reports/panel-fix.md` (branch `panel-fix`). For the coordinator with 
 6. Only when the owner wants the fan check: the fan image the same way, the owner says whether the fan stays off from power-on.
 7. `restore-all --write` (if it fails, `restore-app --write` then `restore-store --write`), then `verify-app` and `verify-store`: all sectors match the backup.
 8. Settings (the loss after both runs): the stock is running from the restore's reset. Before anything else, and before any power-off, the owner checks the AF and RF settings against step 1. Same: the owner turns it off with Power, waits 10 s, turns it on and checks again. Different: `dtcm-reset --reset` (a clean restart with the stock idle), then the owner checks again. Right now: the restore's reset caught our image mid-transfer on the shared I2C bus and the stock's boot-time read of its settings chip failed; every restore then gets a second restart. Still wrong: the owner sets them back by hand, and the chip contents go to a trace job.
+
+## Plan: the boot test's pins, and what the full image sends the panel (panel-diag)
+
+From `docs/reports/panel-diag.md` (branch `panel-diag` in both repositories). For the coordinator with the owner at the radio, each flash after the owner's OK in the thread; about 20 minutes. Images in `build/flash/`: the boot test `boot-924b1ba2.elf` (lit the panel before), and `rx-27113dfe-diag.elf`, the receive-only image with the panel command log, the panel read-back after its start-up, and a second start-up with the boot test's screen at about 5 s. The runner is `panel-diag`'s `tools/swd` (`diag` also reads `pmr171_lcdlog`; the 48-command log is in the run's record past the summary's cap). Never press PTT. Any failure from step 2 on goes straight to step 5.
+
+1. The radio on and awake, on the stock: `eeprom-cache` (read only; note its SHA-256), then `verify-app` and `verify-store`; when `verify-store` names only sector 14, `save-store`, then `verify-store` again, which must match.
+2. `flash-boot-test boot-924b1ba2.elf --write`. The owner says what the screen shows. Then `gpio --label boot-lit`, and `heartbeat` (the boot test has no `pmr171_diag`, so `diag` refuses it; the heartbeat row reads its counter).
+3. `flash-boot-test rx-27113dfe-diag.elf --write`. The owner says what the screen shows before and after about 5 s. `diag` with the same ELF at about 20 s, then `gpio --label rx-diag`.
+4. Only if the owner wants a second look: `diag` again, to see the counts move.
+5. `restore-all --write` (if it fails, `restore-app --write` then `restore-store --write`), then `verify-app` and `verify-store`: all sectors match the backup. Then `eeprom-cache` again: its SHA-256 must match step 1's. Different: the coordinator compares the two saved `.bin` files by offset (offsets only, no values in any committed file).
+
+What the answers mean:
+
+- The boot test lights the panel and `gpio boot-lit` differs from `gpio rx-diag` on a panel pin (SPI2, D/C, select, backlight): that difference is the next fix.
+- The UI appears after the 5 s re-start: the panel takes our start-up later but not at boot time, so the first start-up's timing or order is at fault (the log's ticks show when each command went).
+- The boot text appears at 5 s but the UI never draws over it: the UI's own bytes are at fault; the log and counts show which commands (a `MADCTL`, `INVON`, `SLPIN`, `DISPOFF` or `SWRESET` after the start-up, or windows and `RAMWR` with the wrong data counts).
+- Still black after the re-start, with pins matching the boot test's: look at the SPI2 kernel clock and the stock's /4 prescaler next.
+- The read-back: RDDID 0x858552 means the panel answers on PI2 and is an ST7789V; RDDPM 0x9c means it is awake with the display on, so the black is in the pixels or the backlight path. All bytes 0xff or 0x00 means the line's idle level: PI2 does not reach the panel (or it does not drive it), which answers nothing about the panel's state.

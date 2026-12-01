@@ -24,14 +24,16 @@ Stock order per expander 0-7: configuration 0, polarity 0, output; a configurati
 
 | exp | 7-bit | part | output | polarity | config (1 = in) | TX-side mask |
 |---|---|---|---|---|---|---|
-| 0 | 0x20 | U25 | 0x0000 | 0 | 0x00C0 | 0 |
-| 1 | 0x21 | U11 | 0x0002 | 0 | 0 | 0x008C (bits 2, 3, 7) |
+| 0 | 0x26 | U25 | 0x0000 | 0 | 0x00C0 | 0 |
+| 1 | 0x25 | U11 | 0x0002 | 0 | 0 | 0x008C (bits 2, 3, 7) |
 | 2 | 0x22 | U8 | 0x2040 | 0 | 0 | 0x001E (bits 1-4) |
 | 3 | 0x23 | U19 | 0x0000 | 0 | 0x0003 | 0 |
 | 4 | 0x24 | U38 | 0x0000 | 0 | 0 | 0 |
-| 5 | 0x25 | AT_U8 | 0x0000 | 0 | 0 | 0x6600 (bits 9, 10, 13, 14) |
-| 6 | 0x26 | AT_U3 | 0x0000 | 0 | 0 | 0x7000 (bits 12-14) |
+| 5 | 0x20 | AT_U8 | 0x0000 | 0 | 0 | 0x6600 (bits 9, 10, 13, 14) |
+| 6 | 0x21 | AT_U3 | 0x0000 | 0 | 0 | 0x7000 (bits 12-14) |
 | 7 | 0x27 | U29 | 0x0003 | 0 | 0 | 0 |
+
+Addresses corrected 1 Dec 2026: rows are the stock's objects in memory order, and SWD reads of the running stock give each object's address (`panel-diag-run.md`); the first version had row n at 0x20 + n.
 
 Stock quirk: its cached copy takes every register write, so exp 3's copy ends at 0x0003 (harmless, input bits).
 

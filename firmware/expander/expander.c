@@ -7,18 +7,21 @@
  * direction 0 (outputs) and polarity 0 everywhere except the inputs of expanders
  * 0 and 3; outputs 0 except expanders 1, 2 and 7; expander 2 bit 6 high and bit 5
  * low come from the stock's power-on step that follows. The names are the board's
- * part numbers the stock prints when one doesn't answer. */
+ * part numbers the stock prints when one doesn't answer.
+ * Rows follow the stock's eight expander objects in memory order (0x24000b20, 4 bytes
+ * each), the numbering every static reading uses. Each object's first half-word is its
+ * bus address, read over SWD from the running stock (docs/reports/panel-diag-run.md):
+ * rows 0, 1, 5 and 6 are at 0x26, 0x25, 0x20 and 0x21, not at 0x20 + row. */
 const expander_init_t expander_startup[EXPANDER_COUNT] = {
     /* addr  output  polarity config  tx_side */
-    { 0x20, 0x0000, 0x0000, 0x00E0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset, left an input
-                                                 * so it floats to its pull-up, as in the boot test that
-                                                 * lit the panel (panel-fix image B) */
-    { 0x21, 0x0002, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 set on key */
+    { 0x26, 0x0000, 0x0000, 0x00C0, 0x0000 }, /* 0 U25: bits 6, 7 in; bit 5 panel reset (the stock
+                                                 * pulses it high, low, high); bit 3 speaker amp */
+    { 0x25, 0x0002, 0x0000, 0x0000, 0x008C }, /* 1 U11: bits 2, 3, 7 set on key */
     { 0x22, 0x2040, 0x0000, 0x0000, 0x001E }, /* 2 U8: bits 1-4 VHF/UHF TX select */
     { 0x23, 0x0000, 0x0000, 0x0003, 0x0000 }, /* 3 U19: bits 0, 1 in; low-pass relays */
     { 0x24, 0x0000, 0x0000, 0x0000, 0x8100 }, /* 4 U38: bits 8, 15 high in TX */
-    { 0x25, 0x0000, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 9, 10, 13, 14 on key */
-    { 0x26, 0x0000, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: bits 12-14 on key */
+    { 0x20, 0x0000, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 9, 10, 13, 14 on key */
+    { 0x21, 0x0000, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: bits 12-14 on key */
     { 0x27, 0x0003, 0x0000, 0x0000, 0x0000 }, /* 7 U29: band-pass/path bank */
 };
 
