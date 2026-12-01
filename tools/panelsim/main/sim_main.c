@@ -220,7 +220,7 @@ int main(int argc, char** argv)
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
     region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
     (void)th;
-    region("volt", 316 - 10 * 8, 40, 10 * 8, 12);   /* the VFO line's right (layout vfo): the supply on a warning */
+    region("volt", 316 - 10 * 8, 47, 10 * 8, 12);   /* the VFO line's right (layout vfo): the supply on a warning */
     area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
