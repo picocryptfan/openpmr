@@ -345,3 +345,12 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 3. `flash-state`: sector 10 word 0 the receive mark, word 1 the valid mark; sector 12 word 0 our header when the import finished; SR2 no error bits.
 4. A second start (owner's reset): `diag` shows Flash_Init 0, and `flash-state` shows sector 10 unchanged.
 5. With store-review-3's MPU record in the image, the same `diag`: the `mpu left` line. `none of 3-15 on before MPU_Config` closes the question. Otherwise each region named was on and is now off: note its base, size, `cached` or not, and `covers bank 2`.
+
+## Plan: store-13 (read rows only, after the next flash and `restore-all --write`)
+
+1. `verify-store` before the start: sectors 10-15 match the backup.
+2. No `diag` or other SWD row before 30 s after the start (rules out an SWD read during Flash_Init).
+3. At 30 s or later, `diag --label <image>`. Fix working: Flash_Init 0 and either no store failure, or a `store note` (step 8 or 9): "read back passed within N reads" says how long the word took to read right; ", the program ended after the HAL's wait (EOP seen late)" says the wait returned before the program ran; "passed after a second issue" says a program never ran (image N's drop). Fix not working: a `store failure` with step 8 ("differs after 16384 or more reads") or step 9 ("still wrong after a second issue"): note both words, the late text, and the word.
+4. `flash-state`: sector 10 word 0 the receive mark, word 1 the valid mark; SR2 without EOP (the store now takes an EOP that comes up after the HAL returns), no error bits, ECC_FA2 0.
+5. `verify-store` after: sectors 14 and 15 still match the backup (the guard held); 10-13 differ only where the store wrote.
+6. What splits the two causes left: EOP seen late with a pass means the wait returned early (a posted program); a pass after many reads with no EOP seen means the reads were served stale while the program had ended inside the HAL's wait.
