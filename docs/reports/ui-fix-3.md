@@ -7,12 +7,14 @@ Fork branch ui-fix-3: 4f365199 (items 1-5), c51fe780 (the zoom's force as uint8_
 3. FT8: strip clock; keys "knob pick, A/B slot, ◀▶ sort, MENU hold apps" (answer and CQ left off; sort kept because it works). Text keys: "knob tune, ▲▼ scroll, MENU hold apps". test_uimodes checks updated to the new lines (no key this image can't do).
 4. Linked view: first note line split after "full screen."; the rest joins "Hold MENU for the apps." on line 2.
 5. Early boot screen: Pmr171_ModelName() in pmr171_rfpath_glue.h is now the one model table; the start-up view and pmr171_boot_screen.h both use it (boot screen: PMR171_RFPATH_MODEL_DEFAULT, as the settings aren't read yet).
-6. Not done: see Checks.
+6. Pictures (sim on ad671a5e, looked at myself): text shows the zoomed waterfall with two amber edges (CW 500), the strip "VFO A CW 500 AFC off", S1 larger, keys on the key line; FT8 and linked match the code above, the linked note now ends inside the screen; startup shows "PMR-171" from the table. compare.py could not run: no mockup_*.png exists here or in the main checkout (tools/mockup-shot.js not run).
+Still differs: S-label 17 px against 15; "AFC off" against "AFC +0 Hz"; FT8 keys keep sort and MENU hold apps, no answer or CQ; no clock in the sim (no RTC); zoom lines without per-line frequency offset.
 
-## Checks (not complete)
-- panelsim check.py: run on the tree before c51fe780, cut off by my 280 s timeout with no output: no result. Unknown whether it hangs or is just slow.
-- firmware make check test: started detached, pid 3493059, log $CLAUDE_JOB_DIR/tmp/uifix3-checks.log; t9 passed, still running at hand-back.
-- arm-none-eabi-gcc -fsyntax-only: not run. Merge of fork pmr171 (c3b6d0dc): git merge reported nothing and HEAD stayed c51fe780; not confirmed.
+## Checks (fork ad671a5e, here a107187)
+- Fork pmr171 (c3b6d0dc) merged into ui-fix-3: ad671a5e, no conflicts.
+- panelsim check.py: 17/17 scenes pass, 0 new fork warnings. No hang: the first run was just slower than my 280 s cap.
+- firmware make check test: pid 3493059, \$CLAUDE_JOB_DIR/tmp/uifix3-checks.log; still running at hand-back, no failure so far.
+- ARM -fsyntax-only -Wall -Wextra: not completed; the board config headers stop it (#error OVI40 boards support only CORTEX_M7), none of the errors are in my code. build-uhsdr.sh's own check covers it.
 
 ## Next
-Run check.py detached with no timeout cap and read its result; if it hangs, look first at UiSpectrum_Pmr171Zoom and the Redraw change in the sim. Then compare.py; look at the text, FT8, linked and startup pictures; the -fsyntax-only check; confirm the fork branch contains c3b6d0dc.
+Read the firmware log's last line; build the image; render the mockup pictures (tools/mockup-shot.js) and run compare.py.
