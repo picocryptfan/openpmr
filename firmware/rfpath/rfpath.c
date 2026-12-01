@@ -58,6 +58,16 @@ int rfp_variant_known(const rfp_variant_t *v)
     return v != NULL && v->a >= 1 && v->a <= 3 && v->b <= 7 && v->region <= 4;
 }
 
+rfp_status_t rfp_variant_for(uint8_t a, uint8_t saved_model, uint8_t board_model, rfp_variant_t *v)
+{
+    if (v == NULL)
+        return RFP_BADARG;
+    v->a = a;
+    v->b = saved_model <= 7 ? saved_model : board_model;
+    v->region = 0;
+    return rfp_variant_known(v) ? RFP_OK : RFP_BAD_VARIANT;
+}
+
 static uint8_t lpf_for(uint32_t hz, uint8_t a)
 {
     const lpf_row_t *t = a > 1 ? lpf_a_hi : lpf_a_lo;

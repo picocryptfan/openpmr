@@ -234,3 +234,14 @@ From `docs/reports/ui-keys.md`. Image G: `build/flash/rx-<fork>-m<main>-ui.elf` 
 5. Key line: shown for 5 s after each key, then gone. Sleep: AUTO-SLEEP at 10 s, wait for the screen to blank, press MODE: the screen wakes and the mode stays.
 6. Hand mic: A, B, C, D, P1-P4, UP, DWN, `*`, `#`: each does what its panel key does. With no mic plugged in, five minutes on the main screen: no key fires by itself.
 7. MENU held: UHSDR's menu opens (the apps screen comes later); MENU in the menu closes it, and the keys go back to the main screen's map.
+
+## Plan: receive on each band (rx-fix)
+
+On the next image (with fork `rx-fix`), one `diag` row per step, each with its own `--label`; the owner tunes, then says what they hear (noise, a station, silence) before the row runs. Receive only, no key-up.
+1. 3.7 MHz LSB (`--label rx-3m7`).
+2. 7.1 MHz LSB (`--label rx-7m1`).
+3. 14.074 MHz USB (`--label rx-14m074`).
+4. 28.5 MHz USB (`--label rx-28m5`).
+5. 145 MHz FM (`--label rx-145`).
+
+Each record should show `band path variant: row 0 read, A 2, model setting 0xff, model used 6` (or the setting the owner saved), `last apply 0 (OK)` at that frequency, and rows 3, 4 and 7 off their start-up values (0x0c00, 0x1080, 0x0803). Silence with all three in place points at the next suspects in `docs/reports/rx-fix.md`.

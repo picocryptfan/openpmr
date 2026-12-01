@@ -1838,6 +1838,25 @@ def test_diag_refuses_a_short_command_log(rig):
     assert rig.calls() == []
 
 
+def test_diag_reads_the_band_path_variant(rig):
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n24016548 0000001c B pmr171_expanders\n"
+                   "24000cb0 00000014 D pmr171_rfpath_diag")
+    diag_mem(rig)
+    rig.mem["words"].update({"0x%08x" % (0x24000cb0 + 4 * i): v for i, v in enumerate(
+        [91, 0, 0, 145018000, 0x06FF0201])})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert rig.calls()[1][-2] == "mdw 0x24000cb0 5", rig.calls()
+    out = flat(p.stdout)
+    for line in ("band path: 91 calls, 0 variant reads failed, last apply 0 (OK) at 145018000 Hz",
+                 "band path variant: row 0 read, A 2, model setting 0xff, model used 6"):
+        assert line in out, (line, p.stdout)
+    rig.mem["words"]["0x%08x" % (0x24000cb0 + 16)] = 0xFFFF0202
+    p = rig.run("diag", elf)
+    assert "band path variant: row 0 not in the tables, A 2, model setting 0xff, model used none " \
+        "(nothing switched)" in flat(p.stdout), p.stdout
+
+
 def test_diag_reads_the_band_path(rig):
     elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n24016548 0000001c B pmr171_expanders\n"
                    "24000cb0 00000010 D pmr171_rfpath_diag")

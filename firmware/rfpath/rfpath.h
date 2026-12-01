@@ -70,6 +70,12 @@ rfp_status_t rfp_variant_a_from_inputs(uint16_t row0_inputs, uint8_t *a);
 /* Reads row 0's inputs and maps them as above; RFP_IO when the read fails. */
 rfp_status_t rfp_variant_a_read(expander_t *ex, uint8_t *a);
 int rfp_variant_known(const rfp_variant_t *v);
+/* The variant the band path switches with: A as read from row 0, B the saved model setting,
+ * region 0 (the stock's "ALL"; with no flags set it only matters for model 0). A saved model
+ * outside 0-7 gives the board's own model: 0xFF is what images from 28 to 30 Nov 2026 saved as
+ * their default, and it kept the band path off on every later image (docs/reports/rx-fix.md).
+ * RFP_BAD_VARIANT when A is not 1-3 or neither model is 0-7 (nothing switched). */
+rfp_status_t rfp_variant_for(uint8_t a, uint8_t saved_model, uint8_t board_model, rfp_variant_t *v);
 
 /* The receive state for a frequency in Hz. */
 rfp_status_t rfp_target(uint32_t hz, const rfp_variant_t *v, unsigned flags, rfp_target_t *t);
