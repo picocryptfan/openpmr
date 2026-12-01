@@ -248,10 +248,10 @@ int main(int argc, char** argv)
         memcpy(osc_ok.b + __builtin_offsetof(OscillatorInterface_t, isPresent), &present, sizeof present);
         osc = &osc_ok.o;
         sim_translate_hz = 6000;
-        ts.pa_bias = 96;
     }
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
+    if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 
