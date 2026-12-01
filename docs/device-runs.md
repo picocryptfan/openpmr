@@ -269,3 +269,10 @@ Image: the coordinator builds it from the merge of `ui-panels` (both repositorie
 5. BAND held: CW keyer speed, keyer and pitch (in CW, the sidetone pitch moves). SPLIT held: CTCSS; R/X held: Repeater offset; both marked.
 6. Each change: no flash, only the changed rows redraw.
 7. MENU held: UHSDR's menu. The knob and ▲ ▼ move between rows; ◀ ▶ change a value and open or close a group; the knob press opens a group; the knob held closes the menu and the main screen returns.
+
+## Plan: the audio interrupt's rate and the waterfall (rx-waterfall)
+Image: the coordinator builds it from the merge of `rx-waterfall` (both repositories). Receive only; no key-up. Report: `docs/reports/rx-waterfall.md`.
+1. Wait 30 s after power-up, then one `diag` read with the image's ELF: `dim_ticks` "moving, 1500 in 1 s" (1499-1504 passes). "started between the reads" means the interrupt was still starting: read again once.
+2. The owner watches the waterfall at each speed of the Spectrum panel's Waterfall speed (until that row is bound, at UHSDR's default, speed 10) and says how it scrolls: one thin line at a time or in steps of three rows, and whether it lags the trace.
+3. A steady carrier (a broadcast station) shows as one column or two, not a blurred band three or four wide; noise shows as single specks, not pairs.
+4. Tune by several steps: the lines shift with the tuning and the text and trace stay clean (the pixel writes changed: any stray colour, torn line or garbled row is a finding).
