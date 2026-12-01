@@ -1728,7 +1728,8 @@ def test_diag_counter_down_is_a_restart(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     assert "dim_ticks 90000 -> 300: went down: the image restarted between the reads" in p.stdout, p.stdout
-    assert "4294" not in p.stdout, p.stdout
+    # A wrapped difference would print as 4294xxxxxx; the record name holds the time, which can contain "4294".
+    assert not re.search(r"\b4294\d{6}\b", p.stdout), p.stdout
 
 
 def test_diag_stopped_and_no_magic(rig):
