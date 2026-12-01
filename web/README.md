@@ -45,6 +45,9 @@ When the radio has the DECODER setting (config id 540), this view picks the deco
 | C | ask for control |
 | Esc | stop transmitting |
 
+## Tune links
+A link ending `#tune=<Hz>&mode=<m>` (for example from a spot list) opens the page, shows the frequency and mode, and asks before it tunes. It never keys the radio. Planned, not built; from POTACAT's idea (`docs/reports/potacat.md` § 4).
+
 ## What needs our firmware on the radio
 **Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
 
