@@ -524,6 +524,43 @@ static void t_js8(void)
           d.u.js8_table.table == 2, "js8 table ask");
 }
 
+/* JS8 sending: directions, control, both ways, bad input */
+static void t_js8_tx(void)
+{
+    uint8_t b[256];
+    static const char txt[] = "@ALLCALL HELLO FROM THE RADIO";
+    struct oproto_msg s = { .type = OP_JS8_SEND }, x = { .type = OP_JS8_TX }, d;
+    CHECK(oproto_type_from(OP_JS8_SEND) == 1 && oproto_type_from(OP_JS8_TX) == 2, "js8 send directions");
+    CHECK(!oproto_needs_control(&s), "js8 send stop: no control");
+    s.u.js8_send.action = OPROTO_JS8_MSG; s.u.js8_send.value = 1500;
+    s.u.js8_send.text = (const uint8_t *)txt; s.u.js8_send.len = (uint16_t)strlen(txt);
+    CHECK(oproto_needs_control(&s), "js8 send: control");
+    int k = oproto_msg_encode(&s, b, sizeof b);
+    CHECK(k == 3 + (int)strlen(txt) && oproto_msg_decode(OP_JS8_SEND, b, (size_t)k, &d) == OPE_OK && d.u.js8_send.action == 1 &&
+          d.u.js8_send.value == 1500 && d.u.js8_send.len == strlen(txt) && !memcmp(d.u.js8_send.text, txt, strlen(txt)), "js8 send both ways");
+    b[0] = 5;
+    CHECK(oproto_msg_decode(OP_JS8_SEND, b, (size_t)k, &d) == OPE_BAD_VALUE, "js8 send action 5");
+    b[0] = OPROTO_JS8_AUTO; b[1] = 0x80; b[2] = 0;
+    CHECK(oproto_msg_decode(OP_JS8_SEND, b, 3, &d) == OPE_BAD_VALUE, "js8 auto bits 0x80");
+    b[1] = 0x7F;
+    CHECK(oproto_msg_decode(OP_JS8_SEND, b, 3, &d) == OPE_OK && d.u.js8_send.value == 0x7F && d.u.js8_send.len == 0, "js8 auto bits 0x7F");
+    CHECK(oproto_msg_decode(OP_JS8_SEND, b, 2, &d) == OPE_BAD_LENGTH, "js8 send short");
+    memset(b + 3, 'A', 160); b[0] = 1;
+    CHECK(oproto_msg_decode(OP_JS8_SEND, b, 163, &d) == OPE_BAD_VALUE, "js8 send text 160");
+    s.u.js8_send.len = 160;
+    CHECK(oproto_msg_encode(&s, b, sizeof b) < 0, "js8 send text 160 not encoded");
+    x.u.js8_tx.run = 3; x.u.js8_tx.frame = 2; x.u.js8_tx.frames = 3; x.u.js8_tx.stop = 0; x.u.js8_tx.flags = OPROTO_JS8_TX_AUTO;
+    x.u.js8_tx.hz = 1234; x.u.js8_tx.wd_s = 360; x.u.js8_tx.text = (const uint8_t *)txt; x.u.js8_tx.len = (uint16_t)strlen(txt);
+    k = oproto_msg_encode(&x, b, sizeof b);
+    CHECK(k == 9 + (int)strlen(txt) && oproto_msg_decode(OP_JS8_TX, b, (size_t)k, &d) == OPE_OK && d.u.js8_tx.run == 3 &&
+          d.u.js8_tx.frame == 2 && d.u.js8_tx.frames == 3 && d.u.js8_tx.flags == 1 && d.u.js8_tx.hz == 1234 && d.u.js8_tx.wd_s == 360 &&
+          d.u.js8_tx.len == strlen(txt) && !memcmp(d.u.js8_tx.text, txt, strlen(txt)), "js8 tx both ways");
+    CHECK(!oproto_needs_control(&x), "js8 tx: the radio's");
+    CHECK(oproto_msg_decode(OP_JS8_TX, b, 8, &d) == OPE_BAD_LENGTH, "js8 tx short");
+    memset(b + 9, 'A', 160);
+    CHECK(oproto_msg_decode(OP_JS8_TX, b, 169, &d) == OPE_BAD_VALUE, "js8 tx text 160");
+}
+
 /* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
 static void t_vectors(void)
 {
@@ -622,6 +659,7 @@ int main(void)
     t_too_big();
     t_reduce();
     t_js8();
+    t_js8_tx();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;
