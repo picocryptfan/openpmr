@@ -13,7 +13,7 @@
 #define LIGHTS_STEPS  16u       /* steps in one pattern */
 
 /* The settings, as the stock's SET menu has them (range, default) */
-#define LIGHTS_KEYLED_DEFAULT     0u   /* KEY-LED 0-1 */
+#define LIGHTS_KEYLED_DEFAULT     1u   /* KEY-LED 0-1: on (the stock's is off) */
 #define LIGHTS_LEVEL_MAX          5u   /* BACKLIGHT and LED_BRIGHTNESS 0-5, stored reversed (0 brightest) */
 #define LIGHTS_LEVEL_DEFAULT      0u
 #define LIGHTS_FAN_TEMP_MIN       30u  /* FAN-EN-TEMP 30-70 degC, step 1 */
@@ -51,6 +51,20 @@ void lights_fan_init(struct lights_fan *f);
  * off below en_temp - 1; between the two it stays as it was.  Returns the fan's
  * level (FAN-AUTO on: lights_fan_level, off or unknown: full), or LIGHTS_FAN_OFF. */
 uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, int fan_auto);
+
+/* The key light (docs/reports/key-light.md): one expander pin, on or off, lit while
+ * KEY-LED is on and the screen is awake, as the stock's sleep turns it off and its
+ * wake back on. lights_key_step gives the level to write now, or -1 when there is
+ * nothing to write: the pin already holds it, a failed write waits
+ * LIGHTS_KEY_RETRY_MS, or LIGHTS_KEY_TRIES writes of this level failed. The caller
+ * reports each write with lights_key_result. */
+#define LIGHTS_KEY_UNKNOWN  0xFFu
+#define LIGHTS_KEY_RETRY_MS 1000u
+#define LIGHTS_KEY_TRIES    5u
+struct lights_key { uint8_t level, want, fails; uint32_t fail_ms; };
+void lights_key_init(struct lights_key *k);
+int lights_key_step(struct lights_key *k, uint8_t key_led, int blanked, uint32_t now_ms);
+void lights_key_result(struct lights_key *k, int level, int ok, uint32_t now_ms);
 
 /* A line's pin: a GPIO ('A'-'K', pin 0-15), or an expander pin. */
 #define LIGHTS_ANY      0xFFu  /* any model id or variant */
