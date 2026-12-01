@@ -229,3 +229,6 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 #include "pmr171_expander_glue.h"
 void Pmr171Expander_SpeakerAmp(void) { }
+
+/* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
+void Pmr171UiModes_Char(char c) { (void)c; }

@@ -326,3 +326,14 @@ Image: the coordinator builds it from the merge of `ui-apps` (both repositories)
 4. Links, with the laptop app on USB: the session shows; when the app asks for control, ▶ on the radio accepts it and ◀ refuses; with control held, ◀ takes it back. Then, with Linked view "when linked", leave the main screen up while the app holds control: the linked view shows; any key gives the main screen back until control ends.
 5. Watch for UHSDR's own draws (S-meter, clock, messages) over any of these screens: a photo of each one seen.
 6. A link asks for control (USB or Bluetooth): wait about 1 s after the prompt appears, then a short RIGHT on the panel: accepted, the link in control. Again with LEFT about 1 s after: refused. A RIGHT sent by the link itself answers nothing.
+
+## Plan: the mode's home screens (ui-modes)
+
+Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-only). Each flash needs the owner's OK in the thread. No TX: every key that would send does nothing.
+
+1. Main view up, mode USB, FT8 off: the main view stays (no home screen for USB, LSB, AM, FM).
+2. MODE to CW on a busy CW frequency (e.g. 14.040 MHz), CW decoder on in UHSDR's menu: the text screen opens; the text scrolls in as decoded; the stats line shows the decoder's WPM ("No CW heard" with nothing there, "CW decoder off" with it off). ▲ scrolls back ("▲ n back"), ▼ forward. MENU: "Sends: off in this receive-only image", nothing keyed.
+3. Hold MENU: the apps grid; hold MENU again: back to the text screen.
+4. RTTY (UHSDR's DIGI mode set to RTTY) on 14.080-14.090 MHz: the text screen, "45.45 Bd   170 Hz shift"; PSK31 (DIGI, BPSK) near 14.070 MHz: "BPSK31".
+5. USB with FT8 on (SET menu FT8, 14.074 MHz, clock set from GPS or a link): the FT8 screen opens; the slot timer counts down each second and the bar fills; the list fills each 15 s with dB, Hz and message, CQs in amber; the knob and ▲▼ move the picked line; ◀▶ cycle the sort; MENU and the knob press say sends are off.
+6. Switch back to USB with FT8 off: the main view returns. Watch for UHSDR's own draws (filter changes, the knob's frequency) over the two screens and note where.
