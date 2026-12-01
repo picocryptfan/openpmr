@@ -325,3 +325,4 @@ Image: the coordinator builds it from the merge of `ui-apps` (both repositories)
 3. VSWR: the grid, the band and the marker draw; left and right move the marker; MENU shows the line "The sweep transmits: off in this receive-only image" and nothing else happens.
 4. Links, with the laptop app on USB: the session shows; when the app asks for control, ▶ on the radio accepts it and ◀ refuses; with control held, ◀ takes it back. Then, with Linked view "when linked", leave the main screen up while the app holds control: the linked view shows; any key gives the main screen back until control ends.
 5. Watch for UHSDR's own draws (S-meter, clock, messages) over any of these screens: a photo of each one seen.
+6. A link asks for control (USB or Bluetooth): wait about 1 s after the prompt appears, then a short RIGHT on the panel: accepted, the link in control. Again with LEFT about 1 s after: refused. A RIGHT sent by the link itself answers nothing.

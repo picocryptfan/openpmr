@@ -30,6 +30,14 @@ Brief `docs/briefs/ui-apps.md`. Main `ui-apps` dbfed0d (code), fork `ui-apps` 48
 ## Tests
 Not finished on the final commits: `make -s -C firmware check test` ran past 280 s (cut off), and its second run with the panelsim check after it was still going at hand-back: pid 3226937, log `~/.claude/jobs/8d7d82b5/tmp/checks2.log`. `test_uiapps` alone: 848 checks, 0 failed, on the code of dbfed0d. The five changed fork files pass `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra` with the OVI40H7 PMR171_CAT flags at 48fcf76e. Nothing built (the coordinator's build held the machine).
 
+## Fixes (ui-apps-fix)
+- The link prompt's panel key (`Pmr171Oproto_PanelKey`) takes only the panel's own RIGHT or LEFT, as `Pmr171Oproto_Key` does, for the mic's prompt too; the guard now uses when the press began (`Pmr171Keys_Began` in the key glue: when the press went stable, less the debounce) instead of a fixed 2000 ms. Fork a98b20c4.
+- `test_opctl`: a prompt redraw keeps its start, a press begun before the prompt refused, one 0.5 s after accepted (612386a; `opctl: ok`). A link's key: `keys_from_panel` cases in `test_keys.c` 369-387; the glue itself has no host test. Before the fix nothing failed on the host: the 2000 ms was glue-only.
+- Finding, not fixed (txpolicy left alone): a stored TX range or region out of its list is reset at load to Filters or None (`ui_configuration.c` 496, entries 342, 380), but Regional with region None refuses every TX (`txpolicy.c` 115-117), not Filters: reached by the old region lock "on" (`pmr171_txpolicy_glue.c` 36) with no region, or a bad stored region under Regional. The coordinator decides.
+- `tx_disable` readers: the TX paths refuse (`radio_management.c` 565, 1134, 1646; `cat_driver.c` 48, 1269, 1297; CAT, BT, APRS, FT8 and oproto glue); besides that it greys the TUNE label (`ui_driver.c` 1202), recolours the power readout (4711) and skips the no-power and oscillator warnings (2898, 6278). Display only, UHSDR's own. `RadioManagement_TxPermitted` (`radio_management.c` 2195) returns true when TX is disabled: looks inverted, upstream's, not changed.
+- `opctl_shown` sets the start once per prompt (`opctl.c` 209-215, ASKED to SHOWN only), as `bt_mic_shown` does (`btmod.c` 160-166); the panel's 250 ms redraw can't move it.
+- Checks at a98b20c4: `pmr171_keys_glue.c`, `pmr171_oproto_glue.c` pass `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra` (OVI40H7, PMR171_CAT, PMR171_BOARD), 0 warnings. Nothing built.
+
 ## Next
 - Item 2's TX lock and TX range rows get an Opus xhigh read before image H is flashed.
 - Pictures (item 6); then the device plan above.
