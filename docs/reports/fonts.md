@@ -21,3 +21,6 @@ Branch `fonts` in both repositories. Base master 12f9835, fork 08f63704; `origin
 
 ## Next
 Switch the big frequency (a hook in `ui_driver.c`'s frequency display calling `Pmr171Font_Print` with P171_FONT_26B, step mark drawn after), then the VFO line and spectrum labels.
+
+## Checks
+Run on main e231238 / fork 0eae2e9b, started 14:30Z (pid 2536360, `build/job-checks.txt`): firmware check test rc=0, panelsim 9/9 rc=0; the firmware builds were still running at 14:44Z, so warnings, layout, EEPROM, pin and bool-order results are not in yet. Next step: read `build/job-checks.txt` once that pid exits.
