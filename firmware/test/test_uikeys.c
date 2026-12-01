@@ -192,6 +192,56 @@ static void test_step_bar_sleep(void)
     CHECK(o.act == UK_A_NEXT_MODE);
 }
 
+/* ui-fix item 1: each key, short and long, reaches exactly one handler. The handlers
+ * are our map (uk_press), channel mode and UHSDR's buttons; UHSDR's raw key read gets
+ * the same mask as its buttons (pmr171_keys_glue.c), so it is not a fourth. */
+static void test_route(void)
+{
+    /* the glue's km_buttons: MENU, BAND, MODE, BW, LEFT, RIGHT */
+    const uint32_t uh = 1ul << KEY_MENU | 1ul << KEY_BAND | 1ul << KEY_MODE | 1ul << KEY_BW
+                      | 1ul << KEY_LEFT | 1ul << KEY_RIGHT;
+    for (unsigned who = UK_S_MAIN; who <= UK_S_UHSDR; who++)
+        for (unsigned code = 0; code < 32; code++)
+            for (int lg = 0; lg < 2; lg++) {
+                const unsigned r = uk_route(who, (uint8_t)code, lg, uh);
+                const uint32_t bit = 1ul << code;
+                int a = 0;
+                const int mapped = uk_key_of_code((uint8_t)code, &a) < UK_KEYS;
+                const int n = (r == UK_R_OURS) + (r == UK_R_CHAN)
+                            + ((uk_uhsdr_mask(who, uh) & bit) != 0);
+                if (who == UK_S_MAIN) {
+                    CHECK(n == (mapped || (code == KEY_AF && lg)));
+                    CHECK(uk_uhsdr_mask(who, uh) == 0);   /* UHSDR sees no key at all */
+                } else if (who == UK_S_OPENING) {
+                    CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
+                } else {
+                    CHECK(n <= 1);
+                    CHECK(r != UK_R_OURS);
+                    if (r == UK_R_UHSDR) CHECK(uk_uhsdr_mask(who, uh) & bit);
+                }
+            }
+    /* code 10, MENU and the knob press: short is the step only, long the menu only */
+    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 0, 1ul << KEY_MENU) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 1, 1ul << KEY_MENU) == UK_R_OURS);
+    uk_state_t s;
+    uk_init(&s, 1800000u, 54000000u);
+    int a = 0;
+    const unsigned k = uk_key_of_code(KEY_MENU, &a);
+    const uint8_t step0 = s.step;
+    uk_out_t o = uk_press(&s, k, 0, a);
+    CHECK(o.act == UK_A_NEXT_STEP);
+    CHECK(s.step != step0);
+    o = uk_press(&s, k, 1, a);
+    CHECK(o.act == UK_A_APPS);
+    /* AF held: channel mode, not our map's VFO/MEM as well */
+    CHECK(uk_route(UK_S_MAIN, KEY_AF, 1, uh) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_MAIN, KEY_AF, 0, uh) == UK_R_OURS);
+    /* up and down held: our fast step, not channel mode's band scan as well */
+    CHECK(uk_route(UK_S_MAIN, KEY_UP, 1, uh) == UK_R_OURS);
+    CHECK(uk_route(UK_S_CHAN, KEY_UP, 1, uh) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0, uh) == UK_R_UHSDR);
+}
+
 int main(void)
 {
     test_map();
@@ -199,6 +249,7 @@ int main(void)
     test_bands();
     test_entry();
     test_step_bar_sleep();
+    test_route();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
