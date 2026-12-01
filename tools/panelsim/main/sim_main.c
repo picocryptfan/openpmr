@@ -18,6 +18,12 @@
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "audio_driver.h"
+#include "keys.h"
+#include "uikeys.h"
+#include "uiapps.h"
+#include "pmr171_uikeys_glue.h"
+#include "pmr171_uiapps_glue.h"
+#include "pmr171_uimodes_glue.h"
 #include "audio_filter.h"
 #include "spi.h"
 #include "pmr171_boot_pins.h"
@@ -143,6 +149,60 @@ static void area(const char* name, uint32_t x, uint32_t y, uint32_t w, uint32_t 
     fprintf(man, "area %s %lu %lu %lu %lu %lu\n", name, x, y, w, h, min);
 }
 
+enum { FEED = 25 };
+extern uint32_t sim_ms;
+extern uint8_t sim_link_bits[2];
+extern uint8_t pmr171_ft8_mode;
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8" };
+
+/* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
+static void steps(int n)
+{
+    static int k;
+    for (int i = 0; i < n; i++, k++)
+    {
+        sim_ms += 10;
+        if (k % FEED == 0) { feed_spectrum(200 + k / FEED); }
+        if (ts.scope_scheduler) { ts.scope_scheduler--; }
+        if (ts.waterfall.scheduler) { ts.waterfall.scheduler--; }
+        ts.sysclock++;
+        UiDriver_TaskHandler_MainTasks();
+        Pmr171UiKeys_Poll();
+    }
+}
+
+static void ui_scene(const char* s)
+{
+    steps(300);   /* the key map starts; the mode's home screen opens by itself */
+    if (!strcmp(s, "text"))
+    {
+        const char* t = "CQ CQ CQ DE Q9YOU Q9YOU K  Q9YOU DE Q8ABC TNX FER CALL UR RST 599 599 NAME BOB QTH TEST CITY HW COPY BK  Q8ABC DE Q9YOU R TNX BOB NAME ALEX QTH SAMPLE TOWN 73 SK";
+        for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 60 == 59) steps(2); }
+        steps(100);
+    }
+    else if (!strcmp(s, "linked"))
+    {
+        sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
+        steps(100);
+    }
+    else if (strcmp(s, "ft8"))
+    {
+        Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
+        steps(50);
+        if (strcmp(s, "apps"))
+        {
+            if (!strcmp(s, "vswr")) { Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
+            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10 and 12: the knob, then a press */
+            if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
+            steps(50);
+        }
+    }
+    else
+    {
+        steps(100);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 4) { fprintf(stderr, "usage: sim_main <scene> <stream> <manifest>\n"); return 2; }
@@ -151,8 +211,10 @@ int main(int argc, char** argv)
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
     startup_stop = strcmp(scene, "startup") == 0;
+    const char* ui = NULL;
+    for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -183,11 +245,13 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
-    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : 14200000;
+    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && !strcmp(ui, "ft8");
+    if (ft8) { pmr171_ft8_mode = 1; }
+    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? 14074000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
-    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : DEMOD_USB;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : DEMOD_USB;
     if (split)      /* VFO B 5 kHz up, split on */
     {
         vfo[v == VFO_A ? VFO_B : VFO_A].band[band->band_mode].dial_value = freq + 5000;
@@ -200,18 +264,20 @@ int main(int argc, char** argv)
 
     /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
      * the tick, the scope and waterfall rate counters, and a new block of samples */
-    enum { TICKS = 2000, FEED_EVERY = 25 };
+    enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
     {
-        if (tick % FEED_EVERY == 0) { feed_spectrum(tick / FEED_EVERY); }
+        if (tick % FEED == 0) { feed_spectrum(tick / FEED); }
         if (ts.scope_scheduler) { ts.scope_scheduler--; }
         if (ts.waterfall.scheduler) { ts.waterfall.scheduler--; }
         ts.sysclock++;
         UiDriver_TaskHandler_MainTasks();
     }
 
+    if (ui) { ui_scene(ui); }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
+    if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
     area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
