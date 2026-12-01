@@ -1,6 +1,6 @@
 # main-view-3: the main screen's last differences from the mockup
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 50, hard (room for the checks run): about 5 for reading, 30 for code and pictures, 6 for the checks, the last 6 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 about 03:40 UTC by the coordinator. Building lane, both repositories, from `master` and fork `pmr171` with `main-view` merged.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 50, hard (room for the checks run): about 5 for reading, 30 for code and pictures, 6 for the checks, the last 6 for the report. Items are in priority order: if calls run short, the last ones go undone. Written 1 Dec 2026 about 03:40 UTC by the coordinator. Building lane, both repositories. Carries on branch `main-view` in its worktrees; the coordinator merges all three jobs at the end.
 
 ## Why
 
@@ -14,6 +14,7 @@ The owner, 1 Dec 2026: "I want it exactly as you showed me in the artifact. We w
 
 ## What to do
 
+0. **panelsim first:** the checks on `42273ce` / fork `0d7a97f7` still pass only 3 of 9 scenes: main, lsb, battery, fm and the rest fail with 4664 errors, the first "pixel sent into the empty window (65525, 4, 16, 39)", a window starting at x -11 beside the big frequency. Find it and fix it; every scene passes.
 1. **Encoder boxes off:** UHSDR's encoder boxes no longer draw on the main screen; the big frequency is drawn whole as `bigFreq`. Their values come back in `ui-keys`' panels, so leave a hook, not a second copy.
 2. **Meter choice and the strip's right:** the VFO line's right shows the S-label, the dBm reading or "13.1 V  0.4 A" (supply volts and current) by a meter choice, S units by default, as `vfoLine`. A function to step the choice, for `ui-keys` to put on PWR short. Volts leave the strip. The strip's right is the clock only when a real time is known (a running RTC), else blank; never a made-up time.
 3. **Split:** as the mockup: the big frequency is RX, the VFO line reads "TX B <freq>" in amber, and the spectrum's TX mark as `drawSpec`. No UHSDR RX/TX lines.
@@ -32,4 +33,4 @@ On the final commits, one run: `setsid nohup tools/job-checks.sh . >/dev/null 2>
 
 ## Done when
 
-Branch `main-view-3` is pushed in both repositories with the checks passing (the worktrees and base commits are in the start message). Hand back at most 8 lines.
+Branch `main-view` is pushed in both repositories with the checks passing (the worktrees and base commits are in the start message). Hand back at most 8 lines.
