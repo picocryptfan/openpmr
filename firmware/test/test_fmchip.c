@@ -241,8 +241,8 @@ static void test_expander_hold(void)
     CHECK(expander_set_bit(&ex, 5, 13, 1) == EXP_REFUSED_TX && ex.fm_refused == 1); /* the hold's owner only (N1) */
     CHECK(expander_fm_set(&ex, 5, 0x2000, 0x2000) == EXP_OK);
     CHECK(expander_fm_set(&ex, 5, 0x0200, 0x0200) == EXP_REFUSED_TX);  /* never both */
-    CHECK(expander_set_bit(&ex, 5, 10, 1) == EXP_REFUSED_TX); /* the other TX-side bits stay locked */
-    CHECK(expander_set_bit(&ex, 6, 12, 1) == EXP_REFUSED_TX);
+    CHECK(expander_set_bit(&ex, 5, 10, 0) == EXP_REFUSED_TX); /* the other TX-side bits stay locked */
+    CHECK(expander_set_bit(&ex, 6, 12, 0) == EXP_REFUSED_TX);
     CHECK(expander_fm_audio(&ex, 0) == EXP_REFUSED_TX && ex.fm_audio == 1); /* not with bit 13 still set */
     CHECK(expander_set_bit(&ex, 5, 13, 0) == EXP_REFUSED_TX && ex.fm_refused == 2); /* another writer can't */
     CHECK(expander_fm_set(&ex, 5, 0x2000, 0) == EXP_OK && expander_fm_audio(&ex, 0) == EXP_OK);

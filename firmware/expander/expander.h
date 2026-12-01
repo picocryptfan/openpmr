@@ -31,6 +31,14 @@
 #define EXP_REG_OUTPUT    2u
 #define EXP_REG_POLARITY  4u
 #define EXP_REG_CONFIG    6u
+/* The receive source latch (docs/reports/expander-audit.md item 1): row 6 holds the
+ * codes, row 5 bits 14 and 10 strobe them in; start-up pulses each once. */
+#define EXP_ROW_STROBE          5u
+#define EXP_ROW_LATCH           6u
+#define EXP_STROBE_LOW_NIBBLE   (1u << 14)
+#define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
+#define EXP_STROBE_WAIT         8u  /* bus half-bit delays with the strobe low; the stock's
+                                     * short wait 0x0805cbf4, its length not traced */
 
 typedef struct {
     uint8_t addr7;

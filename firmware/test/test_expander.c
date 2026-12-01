@@ -12,6 +12,7 @@
 #include <string.h>
 #include "softi2c.h"
 #include "expander.h"
+#include "rfpath.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -72,7 +73,7 @@ static void test_startup(void)
     expander_t ex;
     sim_reset(1);
     CHECK(expander_start(&ex, &bus) == 0 && ex.started == 0xFF);
-    int k = 0, ok = nlog == 8 * 9;
+    int k = 0, ok = nlog == 8 * 9 + 4 * 3;
     for (unsigned n = 0; n < EXPANDER_COUNT && ok; n++) {
         const expander_init_t *e = &expander_startup[n];
         const uint16_t v[3] = { e->output, e->polarity, e->config };
@@ -82,11 +83,41 @@ static void test_startup(void)
             ok &= wlog[k++] == (e->addr7 << 8 | (v[r] & 0xFF));
             ok &= wlog[k++] == (e->addr7 << 8 | v[r] >> 8);
         }
+        if (n == 6) { /* after row 6: row 5 bit 14 low, high, then bit 10 low, high (0x20) */
+            static const uint16_t pulse[4] = { 0x0400, 0x4400, 0x4000, 0x4400 };
+            for (int p = 0; p < 4; p++) {
+                ok &= wlog[k++] == (0x20 << 8 | 2);
+                ok &= wlog[k++] == (0x20 << 8 | (pulse[p] & 0xFF));
+                ok &= wlog[k++] == (0x20 << 8 | pulse[p] >> 8);
+            }
+        }
         CHECK(r16(&devs[n], 2) == e->output && r16(&devs[n], 4) == e->polarity);
         CHECK(r16(&devs[n], 6) == e->config && expander_output(&ex, n) == e->output);
     }
     CHECK(ok);
-    CHECK(glitches == 0 && write_cycles == 0);
+    CHECK(glitches == 0 && write_cycles == 0 && strobe_lows == 2);
+    /* the audit's proposed receive outputs, rows 1-7 */
+    static const uint16_t rx_out[EXPANDER_COUNT] = { 0x4000, 0x408E, 0x1840, 0x0C00, 0x1080, 0x4400, 0x5AB4, 0x0803 };
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        CHECK(r16(&devs[n], 2) == rx_out[n]);
+    /* the strobes stay refused at run time */
+    CHECK(expander_set_bit(&ex, 5, 14, 0) == EXP_REFUSED_TX && expander_set_bit(&ex, 5, 10, 0) == EXP_REFUSED_TX);
+    CHECK(strobe_lows == 2 && r16(&devs[5], 2) == 0x4400);
+    /* the variant: row 0's input bits 6-7 give A; row 6's outputs don't matter */
+    static const struct { uint16_t in; uint8_t a; rfp_status_t r; } va[4] = {
+        { 0x0000, 2, RFP_OK }, { 0x0040, 3, RFP_OK }, { 0x0080, 1, RFP_OK }, { 0x00C0, 9, RFP_BAD_VARIANT } };
+    for (int i = 0; i < 4; i++)
+        for (uint16_t r6 = 0; r6 < 2; r6++) {
+            uint8_t a = 9;
+            devs[0].ext = (uint16_t)(0xFF3F | va[i].in);
+            devs[6].ext = r6 ? 0x00C0 : 0x0000;
+            devs[6].reg[2] = r6 ? 0xC0 : 0x40;
+            CHECK(rfp_variant_a_read(&ex, &a) == va[i].r && a == va[i].a);
+        }
+    devs[6].reg[2] = 0xB4;
+    devs[0].absent = 1;
+    { uint8_t a = 9; CHECK(rfp_variant_a_read(&ex, &a) == RFP_IO && a == 9); }
+    devs[0].absent = 0;
     devs[0].ext = 0x0040; /* bit 6 high, bit 7 low */
     uint16_t pins = 0;
     CHECK(expander_read_inputs(&ex, 0, &pins) == EXP_OK && (pins & 0xC0) == 0x40);
@@ -128,16 +159,16 @@ static void test_tx_refused(void)
     /* Receive-band bits (tune records): only expander 2 bits 3 and 4, one at a time. */
     for (unsigned n = 0; n < EXPANDER_COUNT; n++)
         CHECK(expander_rx_band[n] == (n == 2 ? 0x0018 : 0) && !(expander_rx_band[n] & ~expander_startup[n].tx_side));
-    CHECK(expander_set(&ex, 2, 0x0018, 0x0008) == EXP_OK && r16(&devs[2], 2) == 0x2048); /* 7.1-145 MHz */
-    CHECK(expander_set(&ex, 2, 0x0018, 0x0010) == EXP_OK && r16(&devs[2], 2) == 0x2050); /* 435-1296 MHz */
-    CHECK(expander_set(&ex, 2, 0x0018, 0x0018) == EXP_REFUSED_TX && r16(&devs[2], 2) == 0x2050);
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0008) == EXP_OK && r16(&devs[2], 2) == 0x1848); /* 7.1-145 MHz */
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0010) == EXP_OK && r16(&devs[2], 2) == 0x1850); /* 435-1296 MHz */
+    CHECK(expander_set(&ex, 2, 0x0018, 0x0018) == EXP_REFUSED_TX && r16(&devs[2], 2) == 0x1850);
     CHECK(expander_set_bit(&ex, 2, 3, 1) == EXP_REFUSED_TX);           /* both high */
     CHECK(expander_set_bit(&ex, 2, 1, 1) == EXP_REFUSED_TX);           /* bits 1, 2 stay locked */
     CHECK(expander_set_bit(&ex, 2, 2, 1) == EXP_REFUSED_TX);
     CHECK(expander_set(&ex, 2, 0x001E, 0x0012) == EXP_REFUSED_TX);     /* a band bit with a locked one */
-    CHECK(expander_set_bit(&ex, 1, 2, 1) == EXP_REFUSED_TX && expander_set_bit(&ex, 1, 7, 1) == EXP_REFUSED_TX);
-    CHECK(expander_set_bit(&ex, 5, 14, 1) == EXP_REFUSED_TX && expander_set_bit(&ex, 6, 14, 1) == EXP_REFUSED_TX);
-    CHECK(expander_set_bit(&ex, 2, 4, 0) == EXP_OK && r16(&devs[2], 2) == 0x2040);      /* back to start-up */
+    CHECK(expander_set_bit(&ex, 1, 2, 0) == EXP_REFUSED_TX && expander_set_bit(&ex, 1, 7, 0) == EXP_REFUSED_TX);
+    CHECK(expander_set_bit(&ex, 5, 14, 0) == EXP_REFUSED_TX && expander_set_bit(&ex, 6, 14, 0) == EXP_REFUSED_TX);
+    CHECK(expander_set_bit(&ex, 2, 4, 0) == EXP_OK && r16(&devs[2], 2) == 0x1840);      /* back to start-up */
     sim_reset(1); /* an expander that doesn't answer */
     devs[3].absent = 1;
     CHECK(expander_start(&ex, &bus) == 0x08);
@@ -153,10 +184,11 @@ static void test_fuzz(void)
 {
     expander_t ex;
     uint8_t d[8], r[8];
-    long ops = 0;
+    long ops = 0, starts = 0, lows = 0;
     for (int round = 0; round < 40; round++) {
+        lows += strobe_lows;
         sim_reset(1 + round % 2);
-        expander_start(&ex, &bus);
+        expander_start(&ex, &bus), starts++;
         for (int i = 0; i < 5000; i++, ops++) {
             for (int j = 0; j < 8; j++)
                 d[j] = (uint8_t)rnd(256);
@@ -171,13 +203,14 @@ static void test_fuzz(void)
             case 3: expander_set_bit(&ex, rnd(10), rnd(18), (int)rnd(2)); break;
             case 4: { uint16_t p; expander_read_inputs(&ex, rnd(10), &p); break; }
             case 5: devs[rnd(NDEV)].absent ^= 1; break;
-            case 6: if (rnd(50) == 0) expander_start(&ex, &bus); break;
+            case 6: if (rnd(50) == 0) expander_start(&ex, &bus), starts++; break;
             case 7: softi2c_write_read(&bus, (uint8_t)(0x50 + rnd(8)), d, rnd(4), r, 1 + rnd(8)); break;
             default: devs[rnd(EXPANDER_COUNT)].ext = (uint16_t)rnd(65536); break;
             }
         }
     }
-    CHECK(write_cycles == 0 && glitches == 0 && eeprom_bytes_max <= 2);
+    lows += strobe_lows;
+    CHECK(write_cycles == 0 && glitches == 0 && eeprom_bytes_max <= 2 && lows <= 2 * starts);
     printf("fuzz: %ld calls, %ld write cycles, %ld TX glitches\n", ops, write_cycles, glitches);
 }
 

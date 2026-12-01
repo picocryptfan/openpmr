@@ -18,7 +18,7 @@ typedef struct {
 #define NDEV 9
 static dev_t_ devs[NDEV];
 static int m_scl, m_sda, l_scl, l_sda, eeprom_bytes_max;
-static long hooks, write_cycles, glitches, sim_eeprom_gone_after; /* hooks; 0: never */
+static long hooks, write_cycles, glitches, strobe_lows, sim_eeprom_gone_after; /* hooks; 0: never */
 static uint16_t wlog[4096];
 static int nlog;
 
@@ -31,8 +31,13 @@ static void check_tx(void)
         const expander_init_t *e = &expander_startup[n];
         uint16_t driven = (uint16_t)~r16(d, 6);
         const uint16_t band = (uint16_t)(r16(d, 2) & driven & expander_rx_band[n]);
-        if ((r16(d, 2) ^ e->output) & driven & e->tx_side & ~expander_rx_band[n])
+        /* the source latch strobes, low only inside expander_start's pulses: counted apart */
+        const uint16_t strobes = n == EXP_ROW_STROBE ? (EXP_STROBE_LOW_NIBBLE | EXP_STROBE_HIGH_NIBBLE) : 0u;
+        const uint16_t off = (uint16_t)((r16(d, 2) ^ e->output) & driven & e->tx_side & ~expander_rx_band[n]);
+        if (off & ~strobes)
             glitches++;
+        if (off & strobes)
+            strobe_lows++;
         if (band & (band - 1u))  /* two receive-band selects high at once */
             glitches++;
     }
@@ -205,7 +210,7 @@ static void sim_reset(int alen)
     for (int i = 0; i < SIM_EEPROM_SIZE; i++)
         e->mem[i] = (uint8_t)(i * 7 + 3);
     m_scl = m_sda = l_scl = l_sda = 1;
-    hooks = write_cycles = glitches = sim_eeprom_gone_after = 0, nlog = 0, eeprom_bytes_max = 0;
+    hooks = write_cycles = glitches = strobe_lows = sim_eeprom_gone_after = 0, nlog = 0, eeprom_bytes_max = 0;
 }
 
 /* A raw write straight through the hooks, for proving the EEPROM model counts. */

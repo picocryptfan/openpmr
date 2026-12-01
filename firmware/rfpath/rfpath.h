@@ -8,7 +8,7 @@
  *   - the band-pass/path bank, expander 7 bits 0-9, with bit 3 or 13 above 108 MHz;
  *   - expander 3 bit 2 (above 70 or 74 MHz) and bit 3.
  * The stock picks between two table sets on its board variant: A (1-3, read at
- * start-up from expander 6 port 0 bits 6-7), B (the saved model identity, 0-7) and
+ * start-up from row 0's input port 0 bits 6-7, the chip at 0x26), B (the saved model identity, 0-7) and
  * the saved region (0-4). A variant outside those ranges is refused, never guessed.
  *
  * Every write goes through expander_set, so the TX-side mask still applies; this
@@ -29,6 +29,7 @@
 
 #define RFP_EXP_LPF      3u     /* expander 3: low-pass relays and bits 2-3 */
 #define RFP_EXP_BPF      7u     /* expander 7: band-pass/path bank */
+#define RFP_EXP_VARIANT  0u     /* row 0 (0x26): bits 6-7 in, the board variant A */
 #define RFP_LPF_ENABLE   (1u << 10)
 #define RFP_LPF_STROBE   (1u << 11)
 #define RFP_LPF_CODE     0xF000u
@@ -57,14 +58,17 @@ typedef struct {
 typedef enum {
     RFP_OK = 0,
     RFP_BAD_VARIANT, /* the variant is not one the tables know: nothing switched */
-    RFP_IO,          /* an expander write failed */
+    RFP_IO,          /* an expander write or read failed */
     RFP_REFUSED,     /* expander_set refused a write (never expected: no TX-side bit here) */
     RFP_BADARG
 } rfp_status_t;
 
-/* A from expander 6's input port 0 (bits 6-7): 0 gives 2, 1 gives 3, 2 gives 1.
+/* A from row 0's input port 0 (bits 6-7; the stock reads 0x26, docs/reports/expander-audit.md):
+ * 0 gives 2, 1 gives 3, 2 gives 1.
  * 3 has no table (the stock keeps its saved value): RFP_BAD_VARIANT. */
-rfp_status_t rfp_variant_a_from_inputs(uint16_t exp6_inputs, uint8_t *a);
+rfp_status_t rfp_variant_a_from_inputs(uint16_t row0_inputs, uint8_t *a);
+/* Reads row 0's inputs and maps them as above; RFP_IO when the read fails. */
+rfp_status_t rfp_variant_a_read(expander_t *ex, uint8_t *a);
 int rfp_variant_known(const rfp_variant_t *v);
 
 /* The receive state for a frequency in Hz. */
