@@ -23,7 +23,7 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 | ▲ ▼ | 10 steps up or down | keeps stepping while held (the same arrow, faster) | - |
 | ◀ ▶ | scan down (◀) or up (▶) | scan settings (the scan keys' own settings) | - |
 | 0-9 | type a frequency in kHz (channel mode: a channel number) | 1-4: auto-call, sends; 5-9 and 0: none | - |
-| MODE | next mode (settled) | LSB or USB (settled) | the Modes list (settled) |
+| MODE | the Modes list; MODE again closes it (settled, 2 Dec 2026) | the settings page of the mode in use (settled, 2 Dec 2026) | none |
 | BAND | band list | your channels list (bands and channels are both places to go) | - |
 | BW | next filter | next screen layout, see below (how much of the band you see) | spectrum settings (span, level, range, speed; was the hold) |
 | A/B | swap A and B (channel mode: back to the VFO) | copy A to B | - |
@@ -41,7 +41,7 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 Hand mic: its keys repeat panel keys, so the same table holds: A is BAND, B MODE, C AF, D RF, `*` TUNE, `#` NR, P1 BW, P2 MENU, P3 ◀, P4 ▶, UP and DWN ▲ ▼. P3 and P4 scan from the mic; PTT stops a scan. (The mic's names are likely, read from the stock, not yet tapped on the radio.)
 
 ## Settings of each mode, behind MODE
-Four holds lose a settings panel that didn't fit their key (CW keyer on BAND, CTCSS on SPLIT, USB audio on RF, repeater offset on R/X). They go behind MODE, where they fit: double press MODE, turn to the mode, press ▶ to open its settings: CW (keyer speed, keyer, pitch, break-in), FM (CTCSS tone, tone squelch, repeater shift and offset), SSB and AM (mic gain, compression, VOX), the data modes (USB audio format and levels). Each is also in SET and the web app.
+Four holds lose a settings panel that didn't fit their key (CW keyer on BAND, CTCSS on SPLIT, USB audio on RF, repeater offset on R/X). They go behind MODE, where they fit: hold MODE for the settings of the mode in use, or press MODE, turn to a mode and press ▶ to open its settings: CW (keyer speed, keyer, pitch, break-in), FM (CTCSS tone, tone squelch, repeater shift and offset), SSB and AM (mic gain, compression, VOX), the data modes (USB audio format and levels). Each is also in SET and the web app.
 
 ## Screen layout (BW hold)
 Each hold steps to the next layout of the area below the frequency: spectrum a third (waterfall the rest), spectrum 2/5, spectrum half, waterfall only, spectrum only, and round again. The choice is a setting kept in the config store, so it survives a restart; default a third, close to today's 60 of 176 px. It is also a row in the spectrum settings and in the web app.
