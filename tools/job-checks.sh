@@ -12,7 +12,7 @@ py=~/Work/.venv/bin/python
 say "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-60)"
 make -s -C firmware check test >build/jc-make.log 2>&1; say "firmware check test rc=$?"
 $py -I tools/panelsim/check.py >build/jc-panelsim.log 2>&1; say "panelsim check rc=$?"
-timeout 900 $py -m pytest -q tools/swd >build/jc-swd.log 2>&1; say "swd tests rc=$? $(tail -1 build/jc-swd.log | cut -c1-80)"
+timeout 900 $py -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/jc-swd.log 2>&1; say "swd tests rc=$? $(tail -1 build/jc-swd.log | cut -c1-80)"
 for t in $targets; do
   w0=$(date +%s)
   while p=$(pgrep -o -f '^[^ ]*bash [^ ]*build-uhsdr\.sh'); do
