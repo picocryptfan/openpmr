@@ -239,3 +239,10 @@ volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: 
 
 /* The MODE key sets FT8 or JS8 (id 523) through the FT8 glue, which panelsim doesn't build. */
 void Pmr171Ft8_SetMode(uint8_t mode) { (void)mode; }
+
+/* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
+#include "pmr171_chanui_glue.h"
+uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
+uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
+uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
+void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
