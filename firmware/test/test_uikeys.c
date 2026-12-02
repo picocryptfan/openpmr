@@ -380,14 +380,14 @@ static void test_panels(void)
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
     };
     CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
-    {   /* the Spectrum panel: bound, its defaults UHSDR's (magnify 0, DB_DIV_10, speed 10) */
+    {   /* the Spectrum panel: bound, its defaults (magnify 0, DB_DIV_20 as drawSpec's scale, speed 10) */
         const uk_panel_t *sp = uk_panel(UK_P_SPAN);
         CHECK(sp != NULL && sp->nrows == 3);
         for (unsigned i = 0; sp != NULL && i < sp->nrows; i++) CHECK(sp->row[i].src == UK_SRC_SPEC);
         CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_SPAN, sp->row[0].def) == 0);
-        CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_RANGE, sp->row[1].def) == 3);
+        CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_RANGE, sp->row[1].def) == 5);
         CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_WFSPEED, sp->row[2].def) == 10);
-        CHECK(uk_spec_from_uhsdr(UK_SPEC_WFSPEED, 0) == 0 && uk_spec_from_uhsdr(UK_SPEC_RANGE, 0) == 2);
+        CHECK(uk_spec_from_uhsdr(UK_SPEC_WFSPEED, 0) == 0 && uk_spec_from_uhsdr(UK_SPEC_RANGE, 0) == 4);
     }
     CHECK(uk_panel(UK_PANELS) == NULL);
     const rxp_row_t *rx = rxp_row(0, RXP_ANY);

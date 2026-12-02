@@ -62,7 +62,7 @@ static const uk_panel_t panels[UK_PANELS] = {
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP),
         OPT("Attenuator", o_att, 0, NONE, 0) } },
     [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
-        OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 2, SPEC, UK_SPEC_RANGE),
+        OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
     [UK_P_DSP] = { "DSP", UK_DSP, 4, {
         NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
@@ -99,7 +99,7 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 {
     switch (ctl) {
     case UK_SPEC_SPAN:    return u < 0 ? 0 : u > 5 ? 5 : u;
-    case UK_SPEC_RANGE:   return u < 1 ? 2 : u > 8 ? 7 : u - 1;   /* out of range: UHSDR's default, 10 dB */
+    case UK_SPEC_RANGE:   return u < 1 ? 4 : u > 8 ? 7 : u - 1;   /* out of range: the PMR-171 default, 20 dB (drawSpec's 80 dB in 60 rows) */
     case UK_SPEC_WFSPEED: return u <= 0 || u > 14 ? 0 : u > 7 ? 1 : 2;   /* 0 (off) shows as slow */
     default:              return 0;
     }

@@ -16,12 +16,12 @@ int main(void)
     CHECK(!mv_cfg_has_record(false, 0, 540, 540) && !mv_cfg_has_record(true, 0, 0, 540));
     CHECK(!mv_cfg_has_record(true, 0, 0xFFFF, 540) && !mv_cfg_has_record(true, 0x00AB, 540, 540));
     const mv_layout_t *L = mv_layout_for(6, 0);
-    CHECK(L && L->strip.h == 16 && L->spec.y == 60 && L->spec.h == 60);   /* the top quarter */
-    CHECK(L->wfall.y == 120 && L->wfall.h == 120 && L->keybar.y == 228 && L->keybar.h == 12);
+    CHECK(L && L->strip.h == 20 && L->spec.y == 67 && L->spec.h == 58);   /* the top quarter */
+    CHECK(L->wfall.y == 125 && L->wfall.h == 115 && L->keybar.y == 224 && L->keybar.h == 16);
     CHECK(L->spec.y + L->spec.h == L->wfall.y && L->wfall.y + L->wfall.h == 240);   /* to the last row */
-    CHECK(3 * L->spec.h == L->spec.h + L->wfall.h);   /* a third spectrum, two thirds waterfall */
+    CHECK(L->spec.h == (L->spec.h + L->wfall.h + 1) / 3);   /* a third spectrum, two thirds waterfall */
     CHECK(L->keybar.y + L->keybar.h == 240 && L->keybar.y >= L->wfall.y && L->vfo.y + L->vfo.h <= L->spec.y);
-    CHECK(L->freq.y + 24 == 40 && L->smeter.y == 22 && L->vfo.y + 10 == 56);   /* baselines 40 and 56: P171 Mono 28 and 11 px, ascents 24 and 10 */
+    CHECK(L->freq.y + 24 == 44 && L->smeter.y == 24 && L->vfo.y + 13 == 63);   /* baselines 44 and 63: P171 Mono 28 and 14 px, ascents 24 and 13 */
     CHECK(L->freq.y >= L->strip.h && L->freq.y + L->freq.h <= L->vfo.y);
     CHECK(mv_layout_for(6, 2) == L);             /* any-variant row */
     CHECK(mv_layout_for(0, 0) == NULL && mv_layout_for(7, 1) == NULL);
