@@ -240,3 +240,11 @@ int main(void)
            checks, fails);
     return fails != 0;
 }
+
+/* WSPR (pmr171_wspr_glue.c, id 523's mode 7): not opened in these tests */
+#include "pmr171_wspr_glue.h"
+bool Pmr171Wspr_Open(struct arena *a, uint32_t rate) { (void)a; (void)rate; return false; }
+void Pmr171Wspr_Close(void) {}
+bool Pmr171Wspr_IsOpen(void) { return false; }
+void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
+void Pmr171Wspr_Run(bool tx) { (void)tx; }
