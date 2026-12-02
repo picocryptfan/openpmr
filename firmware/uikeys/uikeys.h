@@ -46,7 +46,9 @@ enum uk_act {
 };
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
-    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES, UK_PANELS
+    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES,
+    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8,   /* each mode's settings: right on its Modes row */
+    UK_PANELS
 };
 
 typedef struct {
@@ -121,7 +123,11 @@ int uk_step_index(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE };
+/* UK_SRC_MENU rows: one of UHSDR's menu items (ctl: a uk_menu_item), stepped through the
+ * item's own handler as SET's UHSDR menu and the web app's Settings step it; the radio shows
+ * the menu's own text. UK_SRC_NOTE: one line of text, nothing behind it to change. */
+enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_TX, UK_MENU_TONE_RX, UK_MENU_ITEMS };
 /* UK_SRC_SPEC rows: the spectrum's settings in UHSDR (sd.magnify, ts.spectrum_db_scale,
  * ts.waterfall.speed), the panel's value to and from UHSDR's, each kept in range. */
 enum { UK_SPEC_SPAN = 0, UK_SPEC_RANGE, UK_SPEC_WFSPEED };
@@ -198,6 +204,8 @@ typedef struct {
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
 /* SET opens the press list's view (UK_P_MODES) on the mode heard. */
 void uk_modes_open(uk_state_t *s);
+/* Mode m's settings panel (UK_P_M_*, UK_P_CW for CW), opened by right on its Modes row; UK_P_NONE out of range. */
+unsigned uk_mode_panel(unsigned m);
 /* Opens a quick panel (uk_panel) at its first row; no change for a panel with no rows. */
 void uk_panel_open(uk_state_t *s, unsigned panel);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */

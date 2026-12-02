@@ -78,6 +78,7 @@ struct chanui {
     uint16_t cur, pick, count;
     struct chanui_vfo vfo;
     struct chanui_name name;
+    uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
 };
 
 void chanui_init(struct chanui *u, uint16_t count);
@@ -88,6 +89,8 @@ enum chanui_act chanui_turn(struct chanui *u, int delta);
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem);
 /* Whether the keys (MENU, LEFT, RIGHT) and the encoder are ours rather than UHSDR's. */
 bool chanui_owns_keys(const struct chanui *u);
+/* The scan's current frequency, for the VFO-mode scan line (labels-over); a stop clears it. */
+void chanui_scan_hz(struct chanui *u, uint32_t hz);
 bool chanui_in_list(const struct chanui *u);
 /* SET's scan rows (config 555-556 are 1-based channel numbers). */
 void chanui_set_scan(struct chanui *u, uint8_t range, uint16_t from, uint16_t to);
@@ -108,6 +111,9 @@ bool chanui_in_use(uint16_t idx);
 int  chanui_next(uint16_t from, int dir, uint16_t count);                 /* -1: none in use */
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t);    /* scan_mem_fn     */
 bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level);
+/* The scan glue's signal test, from UHSDR's values: sm.s_count, ads.fm_conf.squelched, sql_off when
+ * ts.fm_sql_threshold is 0, and SET's level in S units. */
+bool chanui_scan_signal(bool fm, bool squelched, bool sql_off, uint32_t s_count, uint8_t level);
 void chanui_name_start(struct chanui_name *n, const char *name, bool keep);
 void chanui_name_turn(struct chanui_name *n, int delta);
 void chanui_name_move(struct chanui_name *n, int dir);

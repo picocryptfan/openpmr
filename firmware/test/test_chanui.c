@@ -61,6 +61,12 @@ static void t_next(void)
     CHECK(!chanui_scan_mem(NULL, 6, &t));            /* empty */
     CHECK(chanui_carrier(true, false, 0, 5) && !chanui_carrier(true, true, 9, 5));
     CHECK(chanui_carrier(false, true, 5, 5) && !chanui_carrier(false, false, 4, 5));
+    /* the scan glue's test: UHSDR's S count is in half S units (the meter shows S5 from 9) */
+    CHECK(!chanui_scan_signal(false, false, false, 6, 5));    /* an S3 noise floor is no S5 signal */
+    CHECK(chanui_scan_signal(false, false, false, 9, 5) && !chanui_scan_signal(false, false, false, 8, 5));
+    CHECK(chanui_scan_signal(false, false, false, 34, 15) && chanui_scan_signal(false, false, false, 1, 1));
+    CHECK(chanui_scan_signal(true, false, false, 0, 5) && !chanui_scan_signal(true, true, false, 18, 5));
+    CHECK(!chanui_scan_signal(true, false, true, 6, 5) && chanui_scan_signal(true, false, true, 10, 5)); /* FM, squelch off */
 }
 
 static void t_name(void)
@@ -138,6 +144,10 @@ static void t_mode(void)
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     CHECK(chanui_owns_keys(&u));
     CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down") == 0 && !lab[0]);
+    chanui_scan_hz(&u, 14074000u);                  /* labels-over: the scan's frequency after its direction */
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000") == 0);
+    chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
+    CHECK(u.scan_hz == 0 && strcmp((chanui_text(&u, lab, line, &cur), line), "Scan stopped: key") == 0);
 }
 
 static void t_store(void)
@@ -385,6 +395,9 @@ static void t_scanrange(void)
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     chanui_text(&u, lab, line, &cur);
     CHECK(strcmp(line, "SCAN channels down") == 0);
+    chanui_scan_hz(&u, 7074000u);
+    chanui_text(&u, lab, line, &cur);
+    CHECK(strcmp(line, "SCAN channels down 7.074.000") == 0);
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     chanui_set_scan(&u, 1, 901, 7);                 /* two channels, either order */
     const struct chanui_range *g = chanui_scan_ctx(&u);
