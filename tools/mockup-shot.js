@@ -16,6 +16,7 @@ const SCENES = {
   mockup_linked: { view: 'linked' }, mockup_text: { view: 'dec', home: 'dec', mode: 2 }, mockup_ft8: { view: 'ft8', home: 'ft8', mode: 7 },
   mockup_js8: { view: 'js8', home: 'js8', mode: 8, f: [14078000, 14076000] },
   mockup_js8tx: { view: 'js8', home: 'js8', mode: 8, f: [14078000, 14076000], js8: { sel: 0, sort: 0, sub: 0, tx: { fr: 2, n: 3, t: 'Q2DEF SNR -12 TNX FER CALL' } } },
+  mockup_js8auto: { view: 'js8', home: 'js8', mode: 8, f: [14078000, 14076000], js8: { sel: 0, sort: 0, sub: 0, tx: { fr: 2, n: 3, t: 'Q2DEF SNR -12 TNX FER CALL', auto: true } } },
   mockup_modes: { mk: 0x1FB, popup: { id: 'modes', row: 1 } },
   mockup_startup: { view: 'boot' }, mockup_startfail: { view: 'boot', bootFail: true },
 };
