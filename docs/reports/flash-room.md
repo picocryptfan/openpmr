@@ -19,7 +19,7 @@ Brief `docs/briefs/flash-room.md`. Branch `flash-room` in both repositories; for
 
 ## Sizes
 - Before: rx text+data 916 720 B of 917 504 (784 B free); full about 40 KB over (did not link). Pre-JS8 full ELF: bank 1 801 152 B, 116 352 B free.
-- After: not measured yet. Expected from the table sizes: full about 805 KB in bank 1 (about 110 KB free), rx about 763 KB (about 150 KB free), about 150 KB in sectors 8-9. Check 5 passes on the pre-JS8 full ELF.
+- After (coordinator's merge check, 2 Dec 2026 01:00 UTC, master 6d2f695 + fork 26db83c8, with store-13 and mode-key-2): full 828 716 B in bank 1 (88 788 B free), rx 809 420 B (108 084 B free), 110 004 B in sectors 8-9; both print "layout ok", warnings at baseline (37, both 38). The estimate above was about 22 KB short on the full image and 42 KB on rx: the merged code since then is in it.
 
 ## Next
 - Not done: both builds, their sizes, warnings (baseline 37) and the 15 largest bank-1 symbols (brief step 1). The merge check (pid 3579759) was still running after 30 min when the call budget ran out.
