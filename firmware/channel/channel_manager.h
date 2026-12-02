@@ -51,7 +51,8 @@ typedef struct {
     uint8_t  tx_mode;                    /* 0x46                              */
     uint8_t  _pad2[0x48 - 0x47];
     uint32_t flags;                      /* 0x48: bit7 = split; bit0..? dirty */
-    uint8_t  _pad3[0x58 - 0x4C];
+    uint8_t  _pad3[0x56 - 0x4C];
+    uint16_t filter_path;                /* 0x56 (the stock record's 0x32): UHSDR's filter path, 1-86; else the mode's */
     uint32_t tx_ctcss;                   /* 0x58: TX tone, UHSDR's 55-tone index, 0 off */
     uint32_t rx_ctcss;                   /* 0x5C: RX tone, the same table               */
     uint8_t  _pad4[0x6F - 0x60];

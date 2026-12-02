@@ -7,6 +7,10 @@
 #include <string.h>
 #include "memmap.h"
 #include "oproto.h"
+#include "cat_proto.h"
+
+static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE]);
+static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1]);
 
 static const char name_set[] = CHANUI_NAME_CHARS;
 #define NAME_SET_N ((int)sizeof name_set - 1)
@@ -36,7 +40,8 @@ int chanui_next(uint16_t from, int dir, uint16_t count)
 
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
 {
-    (void)ctx;
+    const struct chanui_range *g = ctx;           /* SET's two channels, or NULL: all */
+    if (g && (idx < g->lo || idx > g->hi)) return false;
     if (!chanui_in_use(idx)) return false;
     const chan_record_t *r = chan_get(idx);
     if (r->flags & CHAN_FLAG_SKIP) return false;
@@ -99,7 +104,52 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     r.rx_ctcss = v->rx_tone;
     if (!was) r.flags &= ~CHAN_FLAG_SKIP;
     memcpy(r.name, name, CHAN_NAME_LEN);
-    return chan_write_record(idx, &r);
+    r.filter_path = v->filter < CHANUI_FILTER_PATHS ? v->filter : 0;
+    const int e = chan_write_record(idx, &r);
+    if (e) return e;
+    uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];      /* the power; a new channel's extension starts clean */
+    ext_read(idx, x);
+    memcpy(o, x, sizeof o);
+    if (!was) memset(x + 1, 0, CHAN_EXT_SIZE - 1);
+    x[CHANUI_EXT_POWER] = v->power <= CHANUI_POWERS ? v->power : 0;
+    return memcmp(o, x, sizeof x) ? chan_set_ext(idx, x) : 0;
+}
+
+uint16_t chanui_filter(uint16_t idx)
+{
+    const chan_record_t *r = chan_get(idx);
+    return r && chanui_in_use(idx) && r->filter_path && r->filter_path < CHANUI_FILTER_PATHS ? r->filter_path : 0;
+}
+
+bool chanui_prio(uint16_t prio, struct scan_target *t)
+{
+    if (!prio || prio > CHAN_COUNT || !chanui_in_use((uint16_t)(prio - 1u))) return false;
+    const chan_record_t *r = chan_get((uint16_t)(prio - 1u));
+    t->hz = r->rx_hz;
+    t->mode = r->rx_mode;
+    return true;
+}
+
+void chanui_set_scan(struct chanui *u, uint8_t range, uint16_t from, uint16_t to)
+{
+    u->scan_range = range <= 2 ? range : 0;
+    uint16_t a = from ? (uint16_t)(from - 1u) : 0, b = to ? (uint16_t)(to - 1u) : 0;
+    if (u->count && a >= u->count) a = (uint16_t)(u->count - 1u);
+    if (u->count && b >= u->count) b = (uint16_t)(u->count - 1u);
+    u->range.lo = a < b ? a : b;
+    u->range.hi = a < b ? b : a;
+}
+
+/* SET's two channels bound a scan from VFO mode (its help text); channel mode scans them all. */
+const struct chanui_range *chanui_scan_ctx(const struct chanui *u)
+{
+    return u->scan_range == 1 && u->state == CUI_VFO ? &u->range : NULL;
+}
+
+uint16_t chanui_scan_first(const struct chanui *u)
+{
+    if (chanui_scan_ctx(u) && (u->cur < u->range.lo || u->cur > u->range.hi)) return u->range.lo;
+    return u->cur;
 }
 
 uint8_t chanui_ext_power(uint16_t idx)
@@ -170,6 +220,8 @@ void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v) { u->vfo = *v;
 
 bool chanui_owns_keys(const struct chanui *u) { return u->state != CUI_VFO || u->scanning; }
 
+bool chanui_in_list(const struct chanui *u) { return u->list != 0; }
+
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem)
 {
     u->scanning = scanning;
@@ -200,10 +252,44 @@ static enum chanui_act name_finish(struct chanui *u)
         return e ? CUI_A_REFUSED : CUI_A_DRAW;
     }
     e = chanui_store_vfo(u->pick, &u->vfo, nm);
+    if (u->list) { u->state = CUI_LIST; return e ? CUI_A_REFUSED : CUI_A_DRAW; }
     u->state = CUI_CHAN;
     if (e) return CUI_A_REFUSED;
     u->cur = u->pick;
     return CUI_A_RECALL;
+}
+
+/* ---- the channels list ----------------------------------------------------------------- */
+static enum chanui_act list_open(struct chanui *u, uint8_t from)
+{
+    u->list = 1;
+    u->list_from = from;
+    u->list_back = u->cur;
+    if (from != CUI_CHAN) { const int n = chanui_first_empty(u->count); u->cur = n < 0 ? 0 : (uint16_t)n; }
+    u->state = CUI_LIST;
+    return CUI_A_DRAW;
+}
+
+static enum chanui_act list_close(struct chanui *u)
+{
+    u->list = 0;
+    u->cur = u->list_back;
+    if (u->list_from != CUI_CHAN) { u->state = CUI_VFO; return CUI_A_DRAW; }
+    if (!chanui_in_use(u->cur)) {                    /* cleared from the list */
+        const int n = chanui_next(u->cur, 1, u->count);
+        if (n < 0) { u->state = CUI_VFO; return CUI_A_LEAVE; }
+        u->cur = (uint16_t)n;
+    }
+    u->state = CUI_CHAN;
+    return CUI_A_RECALL;                             /* again: the list may have edited it */
+}
+
+static enum chanui_act list_vfo(struct chanui *u)
+{
+    u->list = 0;
+    u->cur = u->list_back;
+    u->state = CUI_VFO;
+    return u->list_from == CUI_CHAN ? CUI_A_LEAVE : CUI_A_DRAW;
 }
 
 static enum chanui_act edit(struct chanui *u, int delta)
@@ -220,25 +306,43 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         return key == CUI_K_RIGHT ? CUI_A_SCAN_UP : CUI_A_SCAN_DOWN;
     }
     u->last_stop = SCAN_STOP_NONE;
+    if (u->list && key == CUI_K_AF_LONG) return list_close(u);
+    if (u->list && key == CUI_K_AB) return list_vfo(u);
     const int ud = key == CUI_K_UP || key == CUI_K_UP_LONG ? 1 : key == CUI_K_DOWN || key == CUI_K_DOWN_LONG ? -1 : 0;
     const int lr = key == CUI_K_RIGHT_LONG ? 1 : key == CUI_K_LEFT_LONG ? -1 : 0;
     switch (u->state) {
     case CUI_VFO:
-        if (key == CUI_K_AF_LONG) {
-            const int n = chanui_in_use(u->cur) ? u->cur : chanui_next(u->cur, 1, u->count);
-            if (n < 0) return CUI_A_EMPTY;
-            u->cur = (uint16_t)n;
-            u->state = CUI_CHAN;
-            return CUI_A_ENTER;
+        if (key == CUI_K_AF_LONG) return list_open(u, CUI_VFO);
+        if (lr) {
+            u->scan_dir = (int8_t)lr;
+            u->scan_chan = u->scan_range != 0;       /* SET's Scan range: two channels or the channels */
+            return u->scan_chan ? CUI_A_SCAN_MEM : CUI_A_SCAN_BAND;
         }
-        if (lr) { u->scan_dir = (int8_t)lr; return CUI_A_SCAN_BAND; }
         return CUI_A_NONE;
     case CUI_CHAN:
-        if (key == CUI_K_AF_LONG) { u->state = CUI_VFO; return CUI_A_LEAVE; }
+        if (key == CUI_K_AF_LONG) return list_open(u, CUI_CHAN);
+        if (key == CUI_K_AB) { u->state = CUI_VFO; return CUI_A_LEAVE; }
         if (ud) return step(u, ud);
         if (key == CUI_K_MENU) { u->state = CUI_MENU; u->item = 0; return CUI_A_DRAW; }
         if (key == CUI_K_LEFT || key == CUI_K_RIGHT) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
-        if (lr) { u->scan_dir = (int8_t)lr; return CUI_A_SCAN_MEM; }
+        if (lr) { u->scan_dir = (int8_t)lr; u->scan_chan = 1; return CUI_A_SCAN_MEM; }
+        return CUI_A_NONE;
+    case CUI_LIST:
+        if (ud) return chanui_turn(u, ud);
+        if (key == CUI_K_MENU && !chanui_in_use(u->cur)) {   /* save here: the name entry next */
+            u->pick = u->cur;
+            u->renaming = 0;
+            u->state = CUI_NAME;
+            chanui_name_start(&u->name, NULL, false);
+            return CUI_A_DRAW;
+        }
+        if (key == CUI_K_MENU) {                              /* go to it: channel mode */
+            u->list = 0;
+            u->state = CUI_CHAN;
+            return u->list_from == CUI_CHAN ? CUI_A_RECALL : CUI_A_ENTER;
+        }
+        if (key == CUI_K_RIGHT && chanui_in_use(u->cur)) { u->state = CUI_MENU; u->item = CUI_I_SAVE; return CUI_A_DRAW; }
+        if (key == CUI_K_LEFT) return list_close(u);
         return CUI_A_NONE;
     case CUI_PICK:
         if (ud) return chanui_turn(u, ud);
@@ -270,11 +374,12 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
                 u->renaming = 1;
                 chanui_name_start(&u->name, chan_get(u->cur)->name, true);
             } else {
-                u->state = u->item == CUI_I_CLEAR ? CUI_CONFIRM : CUI_EDIT;
+                u->state = u->item == CUI_I_CLEAR || u->item == CUI_I_SAVE ? CUI_CONFIRM : CUI_EDIT;
+                u->confirm = u->item;
             }
             return CUI_A_DRAW;
         }
-        if (key == CUI_K_LEFT || key == CUI_K_AF_LONG) { u->state = CUI_CHAN; return CUI_A_DRAW; }
+        if (key == CUI_K_LEFT || key == CUI_K_AF_LONG) { u->state = u->list ? CUI_LIST : CUI_CHAN; return CUI_A_DRAW; }
         return CUI_A_NONE;
     case CUI_EDIT:
         if (ud) return edit(u, ud);
@@ -282,12 +387,23 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
         if (key == CUI_K_AF_LONG) { u->state = CUI_CHAN; return CUI_A_DRAW; }
         return CUI_A_NONE;
     case CUI_CONFIRM:
+        if (key == CUI_K_MENU && u->confirm == CUI_I_SAVE) {   /* save the VFO over it, the name kept */
+            struct chanui_name t;
+            char nm[CHAN_NAME_LEN];
+            const chan_record_t *o = chan_get(u->cur);
+            chanui_name_start(&t, o->_pre[0x26] ? NULL : o->name, true);
+            chanui_name_done(&t, nm);
+            if (chanui_store_vfo(u->cur, &u->vfo, nm)) { u->state = CUI_MENU; return CUI_A_REFUSED; }
+            u->state = u->list ? CUI_LIST : CUI_MENU;
+            return CUI_A_DRAW;
+        }
         if (key == CUI_K_MENU) {
             chan_record_t r = *chan_get(u->cur);
             r.rx_hz = r.tx_hz = 0;
             memset(r.name, 0, CHAN_NAME_LEN);
             r.flags &= ~CHAN_FLAG_SKIP;
             if (chan_write_record(u->cur, &r)) { u->state = CUI_MENU; return CUI_A_REFUSED; }
+            if (u->list) { u->state = CUI_LIST; return CUI_A_DRAW; }
             const int n = chanui_next(u->cur, 1, u->count);
             if (n < 0) { u->state = CUI_VFO; return CUI_A_LEAVE; }
             u->cur = (uint16_t)n;
@@ -308,7 +424,8 @@ enum chanui_act chanui_turn(struct chanui *u, int delta)
     case CUI_CHAN: u->last_stop = SCAN_STOP_NONE; return step(u, delta);
     case CUI_PICK: u->pick = (uint16_t)wrap(u->pick + delta, u->count); return CUI_A_DRAW;
     case CUI_NAME: chanui_name_turn(&u->name, delta); return CUI_A_DRAW;
-    case CUI_MENU: u->item = (uint8_t)wrap(u->item + delta, CUI_ITEMS); return CUI_A_DRAW;
+    case CUI_MENU: u->item = (uint8_t)wrap(u->item + delta, u->list ? CUI_ITEMS : CUI_I_SAVE); return CUI_A_DRAW;
+    case CUI_LIST: u->cur = (uint16_t)wrap(u->cur + delta, u->count); return CUI_A_DRAW;
     case CUI_EDIT: return edit(u, delta);
     default:       return CUI_A_NONE;
     }
@@ -316,7 +433,7 @@ enum chanui_act chanui_turn(struct chanui *u, int delta)
 
 /* ---- the screen ------------------------------------------------------------------------ */
 static const char *const item_names[CUI_ITEMS] = { "TX tone", "RX tone", "DCS", "Offset", "Power", "Skip",
-                                                    "Name", "Clear" };
+                                                    "Name", "Clear", "Save over" };
 static const char *const power_names[CHANUI_POWERS + 1] = { "as VFO", "min", "low", "medium", "high", "full" };
 static const char *const stop_names[] = { "", "key", "PTT", "signal", "no channels" };
 
@@ -374,7 +491,10 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
     switch (u->state) {
     case CUI_VFO:
         label[0] = 0;
-        if (u->scanning) { snprintf(t, sizeof t, "SCAN band %s", u->scan_dir > 0 ? "up" : "down"); colour = CUI_C_SCAN; }
+        if (u->scanning) {
+            snprintf(t, sizeof t, "SCAN %s %s", u->scan_chan ? "channels" : "band", u->scan_dir > 0 ? "up" : "down");
+            colour = CUI_C_SCAN;
+        }
         else if (*stop) snprintf(t, sizeof t, "Scan stopped: %s", stop);
         break;
     case CUI_CHAN: {
@@ -405,10 +525,59 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         snprintf(t, sizeof t, "%s %-8s %s", u->state == CUI_EDIT ? "Edit" : "Menu", item_names[u->item], v);
         break;
     case CUI_CONFIRM:
-        snprintf(t, sizeof t, "Clear %s? MENU yes, other key no", label);
+        snprintf(t, sizeof t, "%s %s? MENU yes, other key no", u->confirm == CUI_I_SAVE ? "Save VFO over" : "Clear", label);
+        break;
+    case CUI_LIST:
+        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go to it  RIGHT its menu  LEFT close"
+                                                          : "MENU save the VFO here  LEFT close");
         break;
     }
     t[CHANUI_LINE] = 0;
     memcpy(line, t, CHANUI_LINE + 1);
     return colour;
+}
+
+int chanui_first_empty(uint16_t count)
+{
+    for (uint16_t i = 0; i < count; i++)
+        if (!chanui_in_use(i)) return i;
+    return -1;
+}
+
+uint16_t chanui_list_top(uint16_t sel, uint16_t rows, uint16_t count)
+{
+    if (!rows || count <= rows) return 0;
+    uint16_t top = sel > rows / 2u ? (uint16_t)(sel - rows / 2u) : 0;   /* the selection mid-screen */
+    return top > count - rows ? (uint16_t)(count - rows) : top;
+}
+
+static const char *mode_name(const chan_record_t *r)
+{
+    if (r->_pre[0x26]) return "DMR";
+    switch (r->rx_mode) {
+    case CAT_M_USB: return "USB";  case CAT_M_LSB: return "LSB";  case CAT_M_CWR: return "CW";
+    case CAT_M_CWL: return "CW-L"; case CAT_M_AM:  return "AM";   case CAT_M_WFM: return "WFM";
+    case CAT_M_NFM: return "FM";   case CAT_M_DIGI: return "DIG"; case CAT_M_PKT: return "PKT";
+    case CAT_M_DMR: return "DMR";  default: return "?";
+    }
+}
+
+void chanui_list_row(uint16_t idx, struct chanui_row *w)
+{
+    memset(w, 0, sizeof *w);
+    snprintf(w->num, sizeof w->num, "%u", (unsigned)(idx + 1u) % 10000u);
+    w->used = chanui_in_use(idx);
+    if (!w->used) { memcpy(w->name, "(empty)", 8); return; }
+    const chan_record_t *r = chan_get(idx);
+    uint8_t e[CHAN_EXT_SIZE];
+    ext_read(idx, e);
+    name_of(idx, w->name);
+    const unsigned mhz = (unsigned)(r->rx_hz / 1000000u) % 10000u, frac = (unsigned)(r->rx_hz % 1000000u / 10u);
+    snprintf(w->freq, sizeof w->freq, "%u.%05u", mhz, frac);
+    snprintf(w->mode, sizeof w->mode, "%s", mode_name(r));
+    memcpy(w->marks, "     ", 6);                  /* T tone (D DCS), S split, K skip */
+    if (r->tx_ctcss || r->rx_ctcss) w->marks[0] = 'T';
+    else if (e[CHANUI_EXT_DCS]) w->marks[0] = 'D';
+    if (r->tx_hz && r->tx_hz != r->rx_hz) w->marks[2] = 'S';
+    if (r->flags & CHAN_FLAG_SKIP) w->marks[4] = 'K';
 }
