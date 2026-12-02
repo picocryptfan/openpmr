@@ -30,7 +30,7 @@ Not done: out of calls (Next 1).
 1024-point FFT, 512 bins of 93.75 Hz over 48 kHz, 320 columns: 1.6 bins a column at zoom 1 (150 Hz a pixel), each column the strongest of its bins; 120 rows, one data line each; 64 palette steps. Nothing cheap left: finer needs UHSDR's zoom (fewer Hz a bin) or a larger FFT.
 
 ## Checks (main 6b71b5e, fork 44b00a71)
-- `make -s -C firmware check test`: 1 DONE; last line before it: make: *** [Makefile:150: test] Terminated; lines with a non-zero failure count: 0. `test_spidma` ok.
+- `make -s -C firmware check test`: not complete. My `timeout 500` cut the test target off (`make: *** [Makefile:150: test] Terminated`); 57 suite lines before it all passed, none with a non-zero failure count, `test_spidma` ok. A gap: rerun without the cap.
 - Panelsim `check.py`: 2/18 scenes. The main build doesn't link, from the base, not this job: mode-key-2 left `pmr171_modekey_glue.c` out of `tools/panelsim/mainbuild.py` (added, main 6b71b5e), and that glue calls `Pmr171Ft8_SetMode` (the FT8 glue, not in panelsim): a stub or the glue is still needed. So no pictures; no ARM build here.
 
 ## Next
