@@ -7,7 +7,7 @@ Branch `ui-finish-3` in both repositories. Fork 99ef1e57 on 74d47317; main has t
 - It is not the live trace: the live peak is at x 40, with nothing under the first bump. Its shape (flat, with raised bumps) looks like a scope trace or a filter-width line drawn earlier, in a different layout, and never cleared: nothing on the main view redraws rows 63-66 after the frame.
 - Not UHSDR's filter-width line in this layout: `UiSpectrum_DisplayFilterBW` returns while the main view is up, and in this layout it would draw at the spectrum's bottom, not its top. Its full-width part is Black, which would not show. Also not the S-meter scale (x 196 on, white and green), the lower meter (x 196 on, row 65, 62 px white + 105 px red) or the step underline.
 - panelsim's `main` scene doesn't show it: rows 63-66 are all black there. So the line comes from a path the scene doesn't run: start-up with the device's stored settings, an apps screen or menu and back, or a layout switch.
-- Nothing changed for it. A guessed clear of rows 63-66 would hide the cause, so I left it out.
+- First pass changed nothing for it. Then the addendum (fork 9523be48): each full redraw of the main view (`Pmr171MainView_DrawFrame`, which runs on entry and after the menu, SET or apps) first fills every top-area row that no item draws with the background. That is rows 50-66 at full width (the VFO line's box down to the scope), the left margin and the gaps around the S-meter in rows 20-49. The frequency's own cell is left alone. In panelsim `main` the VFO line still shows in rows 50-62, and rows 63-66 are background. No amber pre-fill scene (out of calls). On the radio, a split TX frequency in the VFO line shows only once UHSDR redraws it: not checked.
 
 ## Item 2: no band between spectrum and waterfall (fork 99ef1e57)
 - `UiSpectrum_CalculateLayout`: `graticule.h = 0` while the main view is up. The glue sets `graticulePowerupYpos` to `spec.y + spec.h`. The scope gets the 16 rows back, and the waterfall starts right under it. The share constant is unchanged.
@@ -23,3 +23,9 @@ Branch `ui-finish-3` in both repositories. Fork 99ef1e57 on 74d47317; main has t
 2. The dB label at the scope's top left, and labels without a background box: a print with no background, redrawn after the scope.
 3. Look at every scene's `cmp_*.png` for anything cut or overlapping; the split picture against the mockup.
 4. ui-finish-2's items 3 and 4: the TX triangle, the fill-count scene, and the `spec` and `wf` pictures.
+
+## Addendum (2 Dec 04:45 UTC): results on main (this commit) + fork 9523be48
+- Edge labels with no background box: not done. `Pmr171Font_Print` always blends with its background colour and has no transparent mode, so this needs a new print call that reads or skips the background.
+- `make -s -C firmware check test`: finished, 152 lines, no failure and no make error (the last suite was test_send_glue_rx: 7 checks, 0 failed).
+- panelsim `check.py`: host build 0 warnings, main build 0 new fork warnings, 23/23 scenes pass.
+
