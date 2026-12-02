@@ -370,8 +370,8 @@ function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,
 function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+(TOPZ?11:10),d>-73?C.red:C.dim,TOPZ?14:13,400,'center');R(xx,y+12,1,2,C.faint)});
  R(x,y+14,w,6,C.faint);const fv=frac(S.lvl);R(x,y+14,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+14,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,TSZ(),600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,TSZ());
-function alertLine(y){if(S.msgT>Date.now()){T(S.msg,4,y,C.red,16,600);return}if(S.sc||S.cm||S.stop)chLine(y)}/* layouts-3: the alert typed over the spectrum's top grid (the waterfall's top with no spectrum), as the radio's Pmr171MainView_AlertDraw */
  T('STEP '+STEPN[S.step],TOPZ?148:136,y,C.dim,TSZ());T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1V 0.4A'][S.meter],316,y,C.fg,TSZ(),600,'right')}
+function alertLine(y){if(S.msgT>Date.now()){T(S.msg,4,y,C.red,16,600);return}if(S.sc||S.cm||S.stop)chLine(y)}/* layouts-3: the alert typed over the spectrum's top grid (the waterfall's top with no spectrum), as the radio's Pmr171MainView_AlertDraw */
 function specY(x,y,h,ref,range){return y+h-clamp((spec[x]-(ref-range))/range,0,1)*(h-2)-1}
 function drawSpec(y,h){const hp=hzpx(),{ref,range}=scale(),[a,b]=pb(),fc=rxF(),sp=span();R(0,y,W,h,C.panel);
  for(let i=1;i<4;i++){R(0,y+Math.round(h*i/4),W,1,C.faint);R(i*80,y,1,h,C.faint)}
@@ -730,7 +730,7 @@ function table(){let rows,ttl='What the keys do here';
  else if(S.popup){const P=POP[S.popup.id],mv=P.list?'move':'change the value',ok=P.list?'tune there and close':'close';ttl+=': '+P.t+(P.list?' list':' panel');
   rows=[['Knob turn',mv,'—','plan'],['▲ ▼',P.list?'move':'pick a row','—','plan'],['◀ ▶',mv,'—','plan'],['MENU',ok,'close','stock'],['Knob press',ok,'close','new'],[KN[P.k],'close','its own hold job','stock'],['Any other key','close, then do its own job','the same','new']]}
  else if(S.entry!==null){ttl+=': typing a frequency';rows=[['0-9','add a digit','—','plan'],['.','decimal point','—','new'],['MENU','tune there','cancel','plan'],['Knob press','tune there','cancel','new'],['Any other key','cancel, then do its own job','the same','new']]}
- else{const m=KM[S.view];rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
+ else{const m=KM[S.view]||{};rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
 const VN={fdv:'FreeDV',main:'Main',dec:'Text',ft8:'FT8',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
 function crumb(){if(S.view==='list')return'Main › Channels list'+(S.ls.st!=='list'?' › '+S.ls.st:'');if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];

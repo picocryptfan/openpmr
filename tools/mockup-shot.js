@@ -42,21 +42,25 @@ const done = code => {   /* the profile goes once Chromium has exited */
   await new Promise(r => { ws.onopen = r; });
   let id = 0;
   const pend = new Map();
-  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
+  const errs = [];   /* script errors on the page: a page that throws can still paint a canvas */
+  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+    if (m.method === 'Runtime.exceptionThrown') { const d = m.params.exceptionDetails; errs.push(((d.exception && d.exception.description) || d.text).split('\n')[0]); } };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async expr => ((await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result || {}).result || {};
+  await send('Runtime.enable');
   let fails = 0;
   for (const [name, set] of Object.entries(SCENES)) {
     const extra = Object.entries(set).map(([k, v]) => `,${k}:${JSON.stringify(v)}`).join('');
     const file = path.join(out, name + '.html');
     fs.writeFileSync(file, src.replace(END, END.replace('}', extra + '}')));
+    errs.length = 0;
     await send('Page.navigate', { url: 'file://' + file });
     await wait(3000);   /* the waterfall fills a few rows; the key labels show for 5 s after load */
     const png = (await evaluate(`(()=>{const c=document.getElementById('lcd'),d=document.createElement('canvas');d.width=320;d.height=240;
       d.getContext('2d').drawImage(c,0,0,320,240);return d.toDataURL('image/png')})()`)).value;
     const plex = (await evaluate(`[...document.fonts].some(f=>f.family.includes('IBM Plex Mono')&&f.status==='loaded')`)).value;
     fs.unlinkSync(file);
-    if (!png) { fails++; console.log('FAIL ' + name); continue; }
+    if (!png || errs.length) { fails++; console.log('FAIL ' + name + (errs.length ? ': ' + errs[0] : '')); continue; }
     fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(png.split(',')[1], 'base64'));
     console.log('ok   ' + path.join(out, name + '.png') + (plex ? '' : ' (IBM Plex Mono not loaded: fallback monospace)'));
   }
