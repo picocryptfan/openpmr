@@ -30,8 +30,9 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (29 Nov 2026)
 
-My last message: 05:36 UTC 2 Dec 2026: "go" (the OK to flash image U, asked 05:31). Before that 04:09: "Back to the swr scan. What's the lowest power output we can do ?" (answered: about 0.25-0.5 W, now in roadmap 26).
-Running 05:44 UTC 2 Dec: merge check 3 on master (local: bb8f7aa + `layouts` 712f306 + `chan-list-2` cd4d6ef (with `chan-list`) + `layouts-2` b617316 + `mockup-chan` 1ff1229 + the list's 40-character hint and confirm lines 3d65a25/2170b6a) and fork e1435cd7 (be0fc010 + layouts 99c697a3 + chan-list-2 b03ff6ae + layouts-2 59293d02). Pre-checks on the merge: by-name host tests pass; panelsim 25/25 on layouts-2. If it passes: push fork then master, image V (layouts on NR hold, the channels list on BAND hold, A/B back to the VFO), republish the mockup artifact from `docs/screen-mockup.html`.
+My last message: 05:54 UTC 2 Dec 2026, on image U's photo (05:46-05:54): "The lettering alert needs to stick in the empty space above the spectrum. So it doesn't get cut off"; "the top information panel needs to be 33% of the screen, and the spectrum waterfall likely needs to be 2/5ths" "But with the option for 1/2"; "if the overlay text I showed you didn't lay a black box. Just typed over the gridspace of the spectrum"; "the font still needs to be a bit larger. Not the frequency just the small font". Before that 05:36: "go" (image U).
+Running 06:08 UTC 2 Dec: `layouts-3` (Opus high, budget 42; master cc6105d, fork e1435cd7): top panel 80 of 240 rows, its small text a size larger, alerts typed over the spectrum grid with no box, 2/5 by default with 1/2 next on NR hold. Next: review and merge it, merge check 4 alone, image W (all that V held plus layouts-3), the owner's OK, store-14 A and B with no reads before 30 s.
+- Merge check 3 (05:42-06:00 UTC, master cc6105d + fork e1435cd7) failed on /tmp's user quota, not the code: lto-wrapper "Disk quota exceeded" broke the three builds, then swd, host and hamlib. Old pytest temp folders (5.5G; about 640M per run, never removed) deleted as junk; e8f7d7d has pytest keep only failed tests' folders in the merge and job checks. Its merges go into merge check 4.
 - Image U flashed 05:38-05:40 UTC on the owner's "go": `restore-all --write`, `verify-app` and `verify-store` clean, `flash-boot-test` written and verified, main loop at 18 s. The store still fails (step 10: read back blank though the HAL saw EOP). Plan: store-14's start A is tainted: I read the heartbeat twice and `diag` in the first 20 s, against its 30 s rule (GUIDE c3b1ca8 now says to read timing rows first); redo A and B on the next flash, or B on a plain reset when the owner is done with the radio.
 - Merge check 2 Dec 2026 04:49-05:24 UTC on master bb8f7aa + fork be0fc010 (keys-1, keys-1b, ui-finish-2, ui-finish-3): five builds at the warning baselines, layout, EEPROM, pins, panelsim, SWD, host, pmr171 and web tests pass; both trunks pushed 05:25. Image U `build/flash/rx-be0fc010-mbb8f7aa-u.elf` (layout ok).
 - Merge check 2 Dec 2026 04:00-04:32 UTC on master 3eca715 + fork e76cac0f (store-14, rx-waterfall-4, ui-finish, keys-plan): four builds at the warning baselines, layout, EEPROM, pins, panelsim, host, pmr171 and web tests pass. Two failures under load (two agents' checks ran beside it): swd tests rc=1 (alone 04:27-04:32: 189 passed) and the negtest build rc=1 on freedv `codebookjvm.o` (alone 04:34-04:37: rc=0, 37 warnings, both negative tests ok). Image T: `build/flash/rx-e76cac0f-m3eca715-t.elf` (the merge check's rx build, 04:13 UTC), layout ok. The pre-push guard is committed (e462529, `docs/working.md` 2ed4f78).
@@ -57,7 +58,7 @@ Running 05:44 UTC 2 Dec: merge check 3 on master (local: bb8f7aa + `layouts` 712
 
 ## Waiting on me
 
-- Image U is on the radio (05:40 UTC). Tell me what you see: the break between spectrum and waterfall gone, the orange line gone, ◀ ▶ press steps and hold scans, AF hold mutes, ▲ ▼ hold repeats, the CW keyer from the Modes list (MODE double press, CW, ▶). Image V (layouts on NR hold, the channels list on BAND hold) comes after merge check 3 and needs your OK.
+- Image U is on the radio (05:40 UTC). Your notes on it (05:46-05:54) went to `layouts-3`. Still to tell me: ◀ ▶ press steps and hold scans, AF hold mutes, ▲ ▼ hold repeats, the CW keyer from the Modes list (MODE double press, CW, ▶). Image W (V's content plus layouts-3) comes after merge check 4 and needs your OK.
 
 00. Did you hold each key after tapping it at 16:45 UTC? Each tap logged a short then a long press. If you say nothing, `rx-keys` treats it as a possible fault.
 000. The UI: you like the mockup (https://claude.ai/code/artifact/cf01a0da-902e-4d4c-a399-22a18a52bfa9, kept as `docs/screen-mockup.html`); you want it exactly as shown and will test from there (02:40 UTC); `main-view` builds it as it is. Your notes on buttons, the sensor and the stock were about UHSDR's old layout. Nothing needed from you until image G (after `ui-keys`), which you test on the radio, flashed with your OK.
@@ -74,38 +75,11 @@ Running 05:44 UTC 2 Dec: merge check 3 on master (local: bb8f7aa + `layouts` 712
 
 ## Decisions in force
 
+- 2 Dec 2026, the owner (05:46-05:54 UTC, on image U): the top panel a third of the screen; the spectrum 2/5 by default, 1/2 on the display key; alerts (scan, channels, notes) typed over the spectrum's grid space above the trace, no box; the small text a size larger, the frequency unchanged.
 - 2 Dec 2026, the owner (about 03:34-03:52 UTC): the frequency stays its size and the rest of the text grows to the mockup's ratio; the top area may grow past 25% for readable text; no line under the top area; each key's hold fits its label ("No button says its second use"); ◀ ▶ scan down and up, with scan settings; channels saved on the radio; ▲ ▼ hold repeats; dial lock locks the knob and arrows only; the display key steps spectrum 1/3, 2/5, 1/2, waterfall only, spectrum only. The key questions were unparked by these answers (they had been parked at 03:27).
 - 2 Dec 2026, the owner (about 04:05 UTC): dial lock held off; ◀ ▶ press one step, hold scan; BAND hold the channels; AF hold mute, "as long as we know how to access the cw settings" (Modes list, CW, ▶; SET's CW keyer row; the web app); "Besides what I said or explicitly agreed to let's not change any more of the long button presses now." ▲ ▼ hold repeats; NR hold stays the display key (the five layouts, keys job 2). No break between spectrum and waterfall, as the mockup; no orange line above the spectrum.
 - 27 Nov 2026, handoff: base on UHSDR, no region lock, no out-of-band check, no model lock; the untraced second TX interlock stays until it's understood. Superseded in part (27 Nov 2026, by the user's opt-in lock settings below).
-- 30 Nov 2026 20:33 UTC, panel-fix (Opus high): agent-a7ab368dd9988212 req    35  read     1.9M  w5m  0.08M  w1h  0.00M  in      0k  out     35k  EQ   0.46M  now   85k  claude-opus-5-5
-- 30 Nov 2026 20:01 UTC, panel-boot-diff (Opus high): agent-aa8611ed350a3003 req    29  read     1.5M  w5m  0.09M  w1h  0.00M  in      0k  out     28k  EQ   0.41M  now   95k  claude-opus-5-5
-- 30 Nov 2026 19:41 UTC, panel-supply (Opus high): agent-a536c1dc2c16a6cc req    26  read     1.3M  w5m  0.07M  w1h  0.00M  in      0k  out     27k  EQ   0.36M  now   82k  claude-opus-5-5
-- 30 Nov 2026 19:32 UTC, panel-trace (Opus high): agent-ab86af99e8ff397e req    22  read     0.8M  w5m  0.06M  w1h  0.00M  in      0k  out     18k  EQ   0.24M  now   59k  claude-opus-5-5
 - 27 Nov 2026, the user: "having the tx lock and region locks in the settings for people to turn on themselves". TX lock and region lock are settings, off by default, each user's own choice. TX is always bounded by what the filters and PA cover; that bound is not a setting. No model lock.
-- 30 Nov 2026 19:13 UTC, rx3-review (Opus xhigh): agent-af94ff0ac04ab5bb req    22  read     1.1M  w5m  0.09M  w1h  0.00M  in      0k  out     39k  EQ   0.41M  now   91k  claude-opus-5-5
-- 30 Nov 2026 18:38 UTC, power-trace (Opus high): agent-a4c360a5f450089d req    29  read     1.1M  w5m  0.07M  w1h  0.00M  in      0k  out     23k  EQ   0.31M  now   67k  claude-opus-5-5
-- 30 Nov 2026 18:29 UTC, rx-screen-2 (Opus high): agent-a0b64891b0bb239f req    25  read     0.6M  w5m  0.03M  w1h  0.00M  in      0k  out     12k  EQ   0.16M  now   38k  claude-opus-5-5
-- 30 Nov 2026 18:11 UTC, audio-ear (Opus high): agent-ab05b116cce914f8 req    39  read     2.7M  w5m  0.11M  w1h  0.00M  in      0k  out     55k  EQ   0.67M  now  114k  claude-opus-5-5
-- 30 Nov 2026 17:55 UTC, rx-screen (Opus high): agent-aea0a9434b573912 req    43  read     2.8M  w5m  0.11M  w1h  0.00M  in      0k  out     41k  EQ   0.63M  now  114k  claude-opus-5-5
-- 30 Nov 2026 17:02 UTC, split-fixes (Opus high): agent-ae26d2ddccd81dc0 req    41  read     2.6M  w5m  0.10M  w1h  0.00M  in      0k  out     44k  EQ   0.60M  now  102k  claude-opus-5-5
-- 30 Nov 2026 16:15 UTC, kiss-fix (Opus high): agent-ac037e786bb55635 req 39 read 2.4M w5m 0.17M w1h 0.00M in 0k out 41k EQ 0.66M now 93k claude-opus-5-5
-- 30 Nov 2026 16:06 UTC, rx2-review (Opus xhigh): agent-a10038e8fb349aef req 28 read 2.4M w5m 0.13M w1h 0.00M in 0k out 52k EQ 0.66M now 138k claude-opus-5-5
-- 30 Nov 2026 15:57 UTC, send-review (Opus xhigh): agent-a1fe0bf902a7be20 req 30 read 1.6M w5m 0.09M w1h 0.00M in 0k out 45k EQ 0.50M now 98k claude-opus-5-5
-- 30 Nov 2026 15:47 UTC, kiss-tnc (Opus high): agent-ac712eb8c7945428 req 44 read 3.5M w5m 0.12M w1h 0.00M in 0k out 69k EQ 0.84M now 127k claude-opus-5-5
-- 30 Nov 2026 15:41 UTC, runner-diag (Opus high): agent-ac92baca17460a98 req    25  read     1.3M  w5m  0.08M  w1h  0.00M  in      0k  out     28k  EQ   0.37M  now   84k  claude-opus-5-5
-- 30 Nov 2026 15:02-15:22 UTC, rx-power (Opus high): 43 requests, 2.6M cache reads, 45k out, 0.62M price-weighted, ended at 107k context, out of calls before its full host tests, negtest build, hamlib and pytest (`usage.py`).
-- 30 Nov 2026 14:51-15:15 UTC, aprs-tx-fix (Opus high): 36 requests, 2.0M cache reads, 39k out, 0.51M price-weighted, ended at 88k context (`usage.py`).
-- 30 Nov 2026 14:21-14:27 UTC, aprs-review (Opus xhigh, stopped by the owner, report complete): 23 requests, 1.0M cache reads, 35k out, 0.37M price-weighted, ended at 83k context (`usage.py`).
-- 30 Nov 2026 14:24-14:27 UTC, web-log (Opus high, stopped by the owner): 17 requests, 0.6M cache reads, 28k out, 0.27M price-weighted, ended at 64k context (`usage.py`).
-- 30 Nov 2026 14:40-14:55 UTC, web-log second job (Opus high): 20 requests, 0.8M cache reads, 19k out, 0.24M price-weighted, ended at 60k context (`usage.py`).
-- 30 Nov 2026 14:18-14:20 UTC, web-drops (Opus high): 11 requests, 0.3M cache reads, 9k out, 0.10M price-weighted, ended at 34k context (`usage.py`).
-- 30 Nov 2026 13:58-14:19 UTC, aprs-tx (Opus high): 50 requests, 4.3M cache reads, 74k out, 0.96M price-weighted, ended at 138k context, out of calls before its fork builds passed (a build fix untested; its checks script left running, stopped by me) (`usage.py`).
-- 30 Nov 2026 13:58-14:15 UTC, stop-fixes (Opus high): 30 requests, 1.3M cache reads, 26k out, 0.33M price-weighted, ended at 66k context (`usage.py`).
-- 30 Nov 2026 13:39-13:54 UTC, gps-clock (Opus high): 38 requests, 1.8M cache reads, 28k out, 0.40M price-weighted, ended at 69k context (`usage.py`).
-- 30 Nov 2026 13:39-13:47 UTC, fixes-review (Opus xhigh): 22 requests, 1.3M cache reads, 49k out, 0.50M price-weighted, ended at 102k context (`usage.py`).
-- 30 Nov 2026 13:33-13:35 UTC, coverage-refresh (Sonnet): 11 requests, 0.3M cache reads, 13k out, 0.16M price-weighted, ended at 51k context (`usage.py`).
-- 30 Nov 2026 13:10-13:34 UTC, send-fixes (Opus high): 44 requests, 2.6M cache reads, 39k out, 0.57M price-weighted, ended at 96k context, out of calls before the image builds (the merge check ran them) (`usage.py`).
-- 30 Nov 2026 13:10-13:29 UTC, link-tidy (Opus high): 38 requests, 2.3M cache reads, 39k out, 0.54M price-weighted, ended at 95k context (`usage.py`).
 - 30 Nov 2026 04:27 UTC, the user: "you can use more agents" (several in parallel; the limits are still unread: a `/usage` reading once a day, RESOURCES.md §2), and "You should be able to edit your own files" (an agent may redo a refused edit of its own files, CORE §4.4). T9 gets a space in every mode and everyday English words beside the radio ones (`t9-text-2`).
 - 30 Nov 2026 04:53 UTC, the user: "the encoder is a known problem on this radio. it hops back sometimes when your going the other way. fixing that would be awesome" (brief `encoder-2`).
 - 30 Nov 2026 01:58 UTC, the user: "I want three tx settings , regional, what's covered by the filters, and wide open". TX range is a setting: Regional (the region's bands inside the filter bound), Filters (the default) and Wide open; it replaces "the bound is not a setting" (`CLAUDE.md`). Built in `tx-bound-2` item 5.
@@ -398,3 +372,31 @@ Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit
 - 27 Nov 2026 18:37-18:50 UTC, bsp-flash (Opus high): 36 requests, 1.9M cache reads, 43k out, 0.50M price-weighted (`usage.py`).
 - 27 Nov 2026 18:32-18:36 UTC, stock-features (Sonnet): 17 requests, 0.6M cache reads, 18k out, 0.24M price-weighted (`usage.py`).
 - 27 Nov 2026 18:00-18:12 UTC, cat-glue: 46 requests, 2.9M cache reads, 45k out, 0.64M price-weighted (`usage.py`).
+- 30 Nov 2026 20:33 UTC, panel-fix (Opus high): agent-a7ab368dd9988212 req    35  read     1.9M  w5m  0.08M  w1h  0.00M  in      0k  out     35k  EQ   0.46M  now   85k  claude-opus-5-5
+- 30 Nov 2026 20:01 UTC, panel-boot-diff (Opus high): agent-aa8611ed350a3003 req    29  read     1.5M  w5m  0.09M  w1h  0.00M  in      0k  out     28k  EQ   0.41M  now   95k  claude-opus-5-5
+- 30 Nov 2026 19:41 UTC, panel-supply (Opus high): agent-a536c1dc2c16a6cc req    26  read     1.3M  w5m  0.07M  w1h  0.00M  in      0k  out     27k  EQ   0.36M  now   82k  claude-opus-5-5
+- 30 Nov 2026 19:32 UTC, panel-trace (Opus high): agent-ab86af99e8ff397e req    22  read     0.8M  w5m  0.06M  w1h  0.00M  in      0k  out     18k  EQ   0.24M  now   59k  claude-opus-5-5
+- 30 Nov 2026 19:13 UTC, rx3-review (Opus xhigh): agent-af94ff0ac04ab5bb req    22  read     1.1M  w5m  0.09M  w1h  0.00M  in      0k  out     39k  EQ   0.41M  now   91k  claude-opus-5-5
+- 30 Nov 2026 18:38 UTC, power-trace (Opus high): agent-a4c360a5f450089d req    29  read     1.1M  w5m  0.07M  w1h  0.00M  in      0k  out     23k  EQ   0.31M  now   67k  claude-opus-5-5
+- 30 Nov 2026 18:29 UTC, rx-screen-2 (Opus high): agent-a0b64891b0bb239f req    25  read     0.6M  w5m  0.03M  w1h  0.00M  in      0k  out     12k  EQ   0.16M  now   38k  claude-opus-5-5
+- 30 Nov 2026 18:11 UTC, audio-ear (Opus high): agent-ab05b116cce914f8 req    39  read     2.7M  w5m  0.11M  w1h  0.00M  in      0k  out     55k  EQ   0.67M  now  114k  claude-opus-5-5
+- 30 Nov 2026 17:55 UTC, rx-screen (Opus high): agent-aea0a9434b573912 req    43  read     2.8M  w5m  0.11M  w1h  0.00M  in      0k  out     41k  EQ   0.63M  now  114k  claude-opus-5-5
+- 30 Nov 2026 17:02 UTC, split-fixes (Opus high): agent-ae26d2ddccd81dc0 req    41  read     2.6M  w5m  0.10M  w1h  0.00M  in      0k  out     44k  EQ   0.60M  now  102k  claude-opus-5-5
+- 30 Nov 2026 16:15 UTC, kiss-fix (Opus high): agent-ac037e786bb55635 req 39 read 2.4M w5m 0.17M w1h 0.00M in 0k out 41k EQ 0.66M now 93k claude-opus-5-5
+- 30 Nov 2026 16:06 UTC, rx2-review (Opus xhigh): agent-a10038e8fb349aef req 28 read 2.4M w5m 0.13M w1h 0.00M in 0k out 52k EQ 0.66M now 138k claude-opus-5-5
+- 30 Nov 2026 15:57 UTC, send-review (Opus xhigh): agent-a1fe0bf902a7be20 req 30 read 1.6M w5m 0.09M w1h 0.00M in 0k out 45k EQ 0.50M now 98k claude-opus-5-5
+- 30 Nov 2026 15:47 UTC, kiss-tnc (Opus high): agent-ac712eb8c7945428 req 44 read 3.5M w5m 0.12M w1h 0.00M in 0k out 69k EQ 0.84M now 127k claude-opus-5-5
+- 30 Nov 2026 15:41 UTC, runner-diag (Opus high): agent-ac92baca17460a98 req    25  read     1.3M  w5m  0.08M  w1h  0.00M  in      0k  out     28k  EQ   0.37M  now   84k  claude-opus-5-5
+- 30 Nov 2026 15:02-15:22 UTC, rx-power (Opus high): 43 requests, 2.6M cache reads, 45k out, 0.62M price-weighted, ended at 107k context, out of calls before its full host tests, negtest build, hamlib and pytest (`usage.py`).
+- 30 Nov 2026 14:51-15:15 UTC, aprs-tx-fix (Opus high): 36 requests, 2.0M cache reads, 39k out, 0.51M price-weighted, ended at 88k context (`usage.py`).
+- 30 Nov 2026 14:21-14:27 UTC, aprs-review (Opus xhigh, stopped by the owner, report complete): 23 requests, 1.0M cache reads, 35k out, 0.37M price-weighted, ended at 83k context (`usage.py`).
+- 30 Nov 2026 14:24-14:27 UTC, web-log (Opus high, stopped by the owner): 17 requests, 0.6M cache reads, 28k out, 0.27M price-weighted, ended at 64k context (`usage.py`).
+- 30 Nov 2026 14:40-14:55 UTC, web-log second job (Opus high): 20 requests, 0.8M cache reads, 19k out, 0.24M price-weighted, ended at 60k context (`usage.py`).
+- 30 Nov 2026 14:18-14:20 UTC, web-drops (Opus high): 11 requests, 0.3M cache reads, 9k out, 0.10M price-weighted, ended at 34k context (`usage.py`).
+- 30 Nov 2026 13:58-14:19 UTC, aprs-tx (Opus high): 50 requests, 4.3M cache reads, 74k out, 0.96M price-weighted, ended at 138k context, out of calls before its fork builds passed (a build fix untested; its checks script left running, stopped by me) (`usage.py`).
+- 30 Nov 2026 13:58-14:15 UTC, stop-fixes (Opus high): 30 requests, 1.3M cache reads, 26k out, 0.33M price-weighted, ended at 66k context (`usage.py`).
+- 30 Nov 2026 13:39-13:54 UTC, gps-clock (Opus high): 38 requests, 1.8M cache reads, 28k out, 0.40M price-weighted, ended at 69k context (`usage.py`).
+- 30 Nov 2026 13:39-13:47 UTC, fixes-review (Opus xhigh): 22 requests, 1.3M cache reads, 49k out, 0.50M price-weighted, ended at 102k context (`usage.py`).
+- 30 Nov 2026 13:33-13:35 UTC, coverage-refresh (Sonnet): 11 requests, 0.3M cache reads, 13k out, 0.16M price-weighted, ended at 51k context (`usage.py`).
+- 30 Nov 2026 13:10-13:34 UTC, send-fixes (Opus high): 44 requests, 2.6M cache reads, 39k out, 0.57M price-weighted, ended at 96k context, out of calls before the image builds (the merge check ran them) (`usage.py`).
+- 30 Nov 2026 13:10-13:29 UTC, link-tidy (Opus high): 38 requests, 2.3M cache reads, 39k out, 0.54M price-weighted, ended at 95k context (`usage.py`).
