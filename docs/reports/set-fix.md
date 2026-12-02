@@ -22,7 +22,7 @@ Briefs `docs/briefs/set-fix.md`, `docs/briefs/set-fix-2.md`. Branch `set-fix` in
 
 ## Checks
 
-Panelsim pre: host build 0 warnings, 0 new fork warnings, 2/29 pass (boot, test). Post, ARM build, free bytes, `make check test`: see the Next line; none written from an unfinished log.
+Panelsim pre: host build 0 warnings, 0 new fork warnings, 2/29 pass (boot, test). Post (head 173167b, fork fbd487ca, `ps-post2.log`): host build 0 warnings, 0 new fork warnings, 2/29 pass; the same covers as the pre run, every scene with the STEP/S label one; js8sel fails only on that. ARM build `firmware-pmr171-rx` (`arm.log`, same commits): "arm exit 0"; layout: "no free bytes line". `make -s -C firmware check test` (`mk.log`): "si5351: ok (0 failures)", 8 suites, 3 with failures.
 
 ## Not compared
 
@@ -30,7 +30,7 @@ Item 4 of set-fix-2 (set, modes and one popup scene against `mockup_set`, `mocku
 
 ## Next
 
-1. Read `tmp/sf2-logs/ps-post2.log`, `arm.log`, `lay.log`, `mk.log` (run by `fin.sh`) and write the checks lines.
+1. If the ARM build line above is not "arm exit 0", rerun it once (set-fix's was killed by the machine).
 2. Start-up rows: the rects in the start-up screen code (ui_driver.c near `Pmr171_StartupLine`) to the font's 16 rows; the "firmware changed" line clear of the GPLv3 line.
 3. Main view: the step text's box (148,55, 116 px with a trailing space) clear of the S label at 249, or the S label's window to the step's edge.
 4. Apps grid tile and key bar fills, vswr and linked covers as listed above; then rerun panelsim.
