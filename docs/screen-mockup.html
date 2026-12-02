@@ -449,12 +449,12 @@ function vSet(){strip([['SET',C.amb],['settings',C.dim]]);
  const top=clamp(S.set-4,0,Math.max(0,SETR.length-9));SETR.forEach((r,i)=>{if(i<top||i>=top+9)return;const y=16+(i-top)*16,sel=i===S.set;if(sel)R(0,y,W,16,C.amb);T(r.l,6,y+13,sel?C.ink:C.fg,14);T(val(r),314,y+13,sel?C.ink:r.l.startsWith('TX')?C.amb:C.dim,14,sel?600:400,'right')});
  R(0,160,W,68,C.panel);const r=SETR[S.set];wrap(r.hs?r.hs[r.i]:r.h,37).slice(0,4).forEach((s,i)=>T(s,6,175+i*16,C.fg,14))}
 function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+c:'no controller',C.dim]]);
- const sec=(y,h,t,lines)=>{R(0,y+h-1,W,1,C.faint);T(t,6,y+14,C.amb,14,600);lines.forEach(([s,col],i)=>T(s,6,y+28+i*12,col||C.fg,14))};
+ const sec=(y,h,t,lines)=>{R(0,y+h-1,W,1,C.faint);T(t,6,y+13,C.amb,14,600);lines.forEach(([s,col],i)=>T(s,6,y+29+i*16,col||C.fg,14))};
  sec(16,64,'USB',[['Laptop app: '+(c==='laptop over USB'?'connected, in control':'connected')],['Audio: 48 kHz, 16-bit, both ways',C.dim],['Serial: CAT and full control',C.dim]]);
  sec(80,64,'Bluetooth',S.links.pairing?[['A phone wants to pair.',C.amb],['Check the code on the phone,',C.dim],['then press MENU to accept.',C.dim]]:[['Phone: paired'+(c.includes('phone')?', in control':'')],['Name on the phone: PMR-171',C.dim]]);
  if(S.links.pairing)T('482 913',314,128,C.amb,28,600,'right');
- sec(144,60,'LAN',[['http://192.168.0.50'],['Open it in a browser on the same network.',C.dim],['Same controls as the laptop app.',C.dim]]);
- R(0,204,W,24,C.strip);T('In control: '+(c||'only the radio keys'),6,214,C.fg,14);T('Only one can tune at a time; the radio keys always work.',6,224,C.dim,13)}
+ sec(144,48,'LAN',[['http://192.168.0.50'],['Open it in a browser on the same network.',C.dim]]);
+ R(0,192,W,32,C.strip);T('In control: '+(c||'only the radio keys'),6,205,C.fg,14);T('Only one can tune at a time; the radio keys always work.',6,221,C.dim,13)}
 function swrAt(f,c){const[lo,hi]=bandEdges(),bw=hi-lo;return Math.min(9,1.15+((f-((lo+hi)/2+c.d*bw/350000))/(bw*.25))**2*c.k)}
 function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f0=(lo+hi)/2+CUR.d*bw/350000;
  strip([['VSWR',C.amb],['last sweep, '+BANDS[S.band][0],C.dim]]);
@@ -479,8 +479,8 @@ function vLinked(){strip([['Linked',C.amb],[S.links.ctrl||'no controller',C.dim]
  T(fmtF(rxF()).trim(),160,66,C.fg,53,600,'center');
  T('S',6,90,C.dim,14);R(18,82,250,8,C.faint);R(18,82,250*frac(S.lvl),8,C.amb);T(sLabel(S.lvl),314,90,C.fg,14,600,'right');
  const v=POP.AF.r[0].v;T('AF',6,106,C.dim,14);R(18,98,250,8,C.faint);R(18,98,250*v/31,8,C.dim);T(String(v),314,106,C.fg,14,600,'right');
- const L=mode()==='FT8'?FTD.map(d=>pad(d[0],3)+' '+d[2]):(DEC[mode()]||['Voice: no text to show.','The laptop has the full controls.']);L.slice(-6).forEach((s,i)=>T(s,6,128+i*13,C.fg,14));
- R(0,204,W,24,C.strip);T('The laptop has the full screen. The radio keys still work.',6,214,C.dim,13);T('Hold MENU for the apps.',6,224,C.dim,13)}
+ const L=mode()==='FT8'?FTD.map(d=>pad(d[0],3)+' '+d[2]):(DEC[mode()]||['Voice: no text to show.','The laptop has the full controls.']);L.slice(-5).forEach((s,i)=>T(s,6,128+i*13,C.fg,14));
+ R(0,192,W,32,C.strip);T('The laptop has the full screen. The radio keys still work.',6,205,C.dim,13);T('Hold MENU for the apps.',6,221,C.dim,13)}
 function vApp(){strip([[S.appName,C.amb]]);T(S.appName,160,104,C.amb,28,600,'center');T('Not drawn in this mockup yet;',160,134,C.dim,14,400,'center');T('it comes later in the screen plan.',160,148,C.dim,14,400,'center')}
 function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:((S.mk>>i)&1?'on MODE':'off')+(i===S.mode?'  now':'')})):P.list?BANDS.map((b,i)=>({l:b[0],t:(b[1]/1e6).toFixed(3)+(i===S.band?'  now':'')})):P.r.map(r=>({l:r.l,t:val(r)}));
  const rh=P.list||P.md?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;

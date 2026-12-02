@@ -43,7 +43,7 @@ PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 
 
 # text later covered: listed, not failing, until the covers it finds are fixed (set-fix, 2 Dec 2026)
-COVERED_FAILS = False
+COVERED_FAILS = True
 covers = set()
 
 def build():
