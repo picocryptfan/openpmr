@@ -29,3 +29,4 @@ Branch `layouts-3` in both repositories: main 470097a (code), 27103d8 (mockup); 
 4. SET, apps and the channels list's own screen still use 14 px (brief: later).
 5. PrintOver writes pixel by pixel: time it on the radio with a 40-character scan line.
 - Cause check (call 41): see the fork diff e1435cd7..9bdffd0b of pmr171_mainview_glue.c for the second s_dbm; not fixed (budget).
+- Coordinator, 2 Dec 2026 06:20 UTC: the copied block deleted and the strip put in MV_F_TOPS (fork a3e1b18a), STEP padded to 12 so "500 Hz" isn't cut, panelsim's test scene given strings for the two 16 px fonts (main 00c6b87); panelsim 25/25.
