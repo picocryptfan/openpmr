@@ -12,3 +12,5 @@ Branch `freedv-mockup`, pushed. Only `docs/screen-mockup.html`, `tools/mockup-sh
 Note: `mockup_modes` scene still has mk 0x1FB (older mask); not changed.
 
 Next (code job): the radio needs a FreeDV mode (700D/700E/1600 modem via the phone or laptop or on board), the FreeDV screen with SYNC/no sync, SNR and BER, a heard list from the text channel, the TX status line, FreeDV's settings (submode, squelch, level, clip), and the key bar "knob tune  ▲▼ scroll  MENU hold: apps". No press or hold changes elsewhere.
+
+Coordinator, after the hand-back: the no-sync and sending scenes drew as the sync one (the page reset `S.fdv` and other keys after the scene had set them); the reset now keeps a scene's keys, the FreeDV scenes tune 14.236 MHz and `mockup_modes` uses mask 0x3FB. Rendered: 24 scenes ok; no sync shows "no sync" and a dim status line, sending shows TX in red.

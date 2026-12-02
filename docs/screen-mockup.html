@@ -264,7 +264,7 @@ const S={mk:0x3FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000]
 const YEL='#ffe24a',GRN='#5fd16a',CHN=1000;
 const SCS={range:0,from:1,to:1000,onsig:0,wait:2,time:5,level:5,prio:0};/* the SET rows' values, firmware/uiapps defaults */
 const CHD={1:{n:'SIMPLEX 10M',f:29600000,m:'FM'},2:{n:'REPEATER 10M',f:29640000,m:'FM',tt:3,o:-100},3:{n:'NET 40M',f:7200000,m:'LSB'},4:{n:'FT8 20M',f:14074000,m:'USB'},5:{n:'CW CALL',f:14060000,m:'CW',b:1},6:{n:'WWV 10',f:10000000,m:'AM',k:1},7:{n:'DX SPLIT',f:14195000,m:'USB',o:5},9:{n:'CB 19',f:27185000,m:'AM'},10:{n:'PSK 20M',f:14070000,m:'DIG',b:1},11:{n:'6M CALL',f:50125000,m:'USB'}};/* a few sample channels; b: a signal on it while the mockup scans */
-Object.assign(S,{fdv:{sub:1,nosync:false,tx:false,scroll:0},cm:0,ls:null,sc:null,stop:'',msg:'',msgT:0,mute:false,vsave:null});
+Object.entries({fdv:{sub:1,nosync:false,tx:false,scroll:0},cm:0,ls:null,sc:null,stop:'',msg:'',msgT:0,mute:false,vsave:null}).forEach(([k,v])=>{if(!(k in S))S[k]=v});/* defaults: a key already in S (a scene's) is kept */
 const POP={
  modes:{t:'Modes',k:'MODE',md:1,r:[]},
  AF:{t:'Audio',k:'AF',r:[{l:'Volume',v:12,min:0,max:31},{l:'Speaker',o:['on','off'],i:0},{l:'Line out',v:16,min:0,max:31},{l:'Treble',v:0,min:-6,max:6,u:' dB'},{l:'Bass',v:0,min:-6,max:6,u:' dB'}]},
