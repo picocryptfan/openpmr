@@ -34,7 +34,7 @@ void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
 
 /* ---- the recorder, as sim.c's ---- */
-enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50 };
+enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50, REC_TEXT = 0x60, REC_TEXT_END = 0x61, REC_SCENE = 0x62 };
 enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
 
 static uint8_t rec[24u << 20];
@@ -44,6 +44,15 @@ static void put(uint8_t tag, uint8_t v)
     if (rec_len + 2 > sizeof rec) { fprintf(stderr, "record full\n"); host_exit(2); }
     rec[rec_len++] = tag;
     rec[rec_len++] = v;
+}
+/* a print's box (pmr171_font.c): x, y, w (little-endian 16 bit), h, bg, the text and a 0; s NULL ends it */
+void Pmr171Sim_Text(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const char* s, uint16_t bg)
+{
+    if (s == NULL) { put(REC_TEXT_END, 0); return; }
+    const uint8_t hd[8] = { x & 0xFF, x >> 8, (uint8_t)y, w & 0xFF, w >> 8, (uint8_t)h, bg & 0xFF, bg >> 8 };
+    for (int i = 0; i < 8; i++) { put(REC_TEXT, hd[i]); }
+    for (; *s; s++) { put(REC_TEXT, (uint8_t)*s); }
+    put(REC_TEXT, 0);
 }
 static int level(GPIO_TypeDef* port, uint32_t pin) { return (port->ODR & pin) != 0; }
 
@@ -154,7 +163,7 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "fdv", "fdvns", "fdvtx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
@@ -217,6 +226,7 @@ static void ui_scene(const char* s)
     else
     {
         steps(100);
+        if (!strcmp(s, "js8sel")) { Pmr171UiModes_Key(UK_TURN, false, 3); steps(20); }   /* the knob onto a row the list clips: shown in full on the bottom line */
     }
 }
 
@@ -276,6 +286,7 @@ int main(int argc, char** argv)
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
     pmr171_text_lost = 0;   /* each scene counts its own: the start-up screen's text is the startup and startfail scenes' (they stop above) */
+    put(REC_SCENE, 0);      /* and the covered-text check starts again here */
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */

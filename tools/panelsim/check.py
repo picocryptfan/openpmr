@@ -34,13 +34,17 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "fdv", "fdvns", "fdvtx")
+               "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
 PARAM_CMDS = {0x04, 0x09, 0x0A, 0x0C, 0xDA, 0xDB, 0xDC, 0x36, 0x3A, 0x2A, 0x2B, 0xB2, 0xB7, 0xBB, 0xC0, 0xC2, 0xC3, 0xC4, 0xC6, 0xD0, 0xE0, 0xE1}
 PLAIN_CMDS = {0x00, 0x01, 0x10, 0x11, 0x20, 0x21, 0x28, 0x29, 0x2C}
 
+
+# text later covered: listed, not failing, until the covers it finds are fixed (set-fix, 2 Dec 2026)
+COVERED_FAILS = False
+covers = set()
 
 def build():
     srcs = [SIM / "sim.c"] + [FORK / p for p in (
@@ -95,6 +99,8 @@ class Panel:
         self.sleep, self.on, self.inverted, self.backlight = True, False, False, False
         self.win = (0, W - 1, 0, H - 1)
         self.cmd, self.half, self.pos = None, None, None
+        # text later covered: each print's box; owner[i] the print whose pixel i is, cur the print drawing now
+        self.owner, self.texts, self.cur, self.tbuf, self.covered = [-1] * (W * H), [], -1, bytearray(), {}
 
     def err(self, msg):
         self.nerr += 1
@@ -152,7 +158,12 @@ class Panel:
                 self.err(f"pixel past the end of window {self.win}")
                 return
             if 0 <= x < W and 0 <= y < H:
-                self.frame[y * W + x] = pix
+                k = y * W + x
+                o = self.owner[k]
+                if o >= 0 and o != self.cur:
+                    self.cover(o, k, pix)
+                self.owner[k] = self.cur   # -1 outside a print: the pixel is no text's now
+                self.frame[k] = pix
             else:
                 self.err(f"pixel at {x},{y} outside the frame")
             self.cmds[-1][3] += 1
@@ -170,6 +181,35 @@ class Panel:
                 self.win = (a, e, ys, ye) if c == 0x2A else (xs, xe, a, e)
         else:
             self.err(f"data byte 0x{b:02X} after command {c}")
+
+    def text(self, b):
+        self.tbuf.append(b)
+        if len(self.tbuf) > 8 and b == 0:
+            t = self.tbuf
+            x, y, w, h, bg = t[0] | t[1] << 8, t[2], t[3] | t[4] << 8, t[5], t[6] | t[7] << 8
+            s = t[8:-1].decode("utf-8", "replace")
+            self.tbuf = bytearray()
+            for u in self.texts:   # a print over a whole earlier box is its redraw
+                if u[6] and x <= u[0] and u[0] + u[2] <= x + w and y <= u[1] and u[1] + u[3] <= y + h:
+                    u[6] = False
+            self.texts.append([x, y, w, h, s, bg, True])
+            self.cur = len(self.texts) - 1
+
+    def cover(self, o, k, pix):
+        # a pixel of print o drawn over: fine when the window clears o's whole box (a redraw)
+        # or the pixel was its background or keeps its colour; else o is covered in part
+        u = self.texts[o]
+        if not u[6]:
+            return
+        xs, xe, ys, ye = self.win
+        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= u[1] and u[1] + u[3] - 1 <= ye:
+            u[6] = False
+            return
+        old = self.frame[k]
+        if old == u[5] or old == pix or o in self.covered:
+            return
+        by = f"the text '{self.texts[self.cur][4]}'" if self.cur >= 0 else f"a draw in x {xs}-{xe} y {ys}-{ye}, colour 0x{pix:04X}"
+        self.covered[o] = f"text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}) covered in part at {k % W},{k // W} by {by}"
 
     def feed(self, rec):
         i, n = 0, len(rec)
@@ -193,6 +233,15 @@ class Panel:
                 if self.cmds:
                     self.cmds[-1][2] += struct.unpack_from("<I", rec, i + 1)[0]
                 i += 5
+            elif tag == 0x60:
+                self.text(rec[i + 1])
+                i += 2
+            elif tag == 0x61:
+                self.cur = -1
+                i += 2
+            elif tag == 0x62:   # the scene starts: what start-up drew is no scene's text
+                self.owner, self.texts, self.cur, self.covered = [-1] * (W * H), [], -1, {}
+                i += 2
             elif tag == 0x50:
                 self.backlight = bool(rec[i + 1])
                 i += 2
@@ -373,13 +422,15 @@ def main():
             continue
         p = Panel()
         p.feed(rec.read_bytes())
-        errs = p.errors + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
+        errs = p.errors + (list(p.covered.values()) if COVERED_FAILS else []) + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
         if not (p.on and not p.sleep and p.inverted and p.backlight):
             errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
         png(OUT / f"{scene}.png", p)
         boxes = sum(1 for _ in man.read_text().splitlines())
         print(f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
               f" -> build/panelsim/{scene}.png")
+        if p.covered and not COVERED_FAILS:
+            covers.update(p.covered.values())
         if errs:
             print(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
         for e in errs[:5]:
@@ -391,6 +442,10 @@ def main():
         failed += bool(errs)
     failed += check_differ(shown)
     n = len(SCENES) + len(MAIN_SCENES)
+    if covers:
+        print(f"text later covered (listed, not failing): {len(covers)} distinct")
+        for c in sorted(covers)[:40]:
+            print("  " + c)
     print(f"panelsim: host build {warnings} warnings, main build {len(fork_w)} new fork warnings and "
           f"{len(own_w)} in panelsim's own files, start-up {len(expected) + 1} commands from the doc, "
           f"{n - failed}/{n} scenes pass")
