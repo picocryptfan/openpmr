@@ -343,7 +343,7 @@ function strip(segs,right){R(0,0,W,16,C.strip);const r=right===undefined?clock()
 function mainSegs(){return[[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[['AGC-F','AGC-M','AGC-S','AGC off'][POP.RF.r[1].i],C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim],[['','RIT +0.00','XIT +0.00'][S.rit],C.amb],[S.tuner?'ATU':'',C.dim],['PA '+S.pa+' '+POP.PA.r[0].v+' W',C.dim]]}
 function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,28,600);T('kHz',8+tw(S.entry+'_',26,600),y,C.dim,11);return}
  const cwb=tw('0',28,600);T(fmtF(rxF()),4,y,C.fg,28,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,y+1,cwb-2,2,C.amb)}
-function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+40',-33],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,10,400,'center');R(xx,y+9,1,2,C.faint)});
+function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,10,400,'center');R(xx,y+9,1,2,C.faint)});
  R(x,y+11,w,6,C.faint);const fv=frac(S.lvl);R(x,y+11,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+11,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,11,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,11);
  T('STEP '+STEPN[S.step],128,y,C.dim,11);T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1 V  0.4 A'][S.meter],316,y,C.fg,11,600,'right')}
