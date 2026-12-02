@@ -47,3 +47,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 2 Dec 2026 09:16-09:31 UTC, freedv-screen-2 (Opus high): 38 requests, 1.8M cache reads, 25k out, 0.38M price-weighted, ended at 71k context (`usage.py`); stopped at its budget on a misread build failure.
 - 2 Dec 2026 09:44-09:49 UTC, web-settings (Opus high): 27 requests, 1.3M cache reads, 27k out, 0.36M price-weighted, ended at 81k context (`usage.py`).
 - 2 Dec 2026 09:42-10:07 UTC, set-fix (Opus high): 32 requests, 1.6M cache reads, 33k out, 0.43M price-weighted, ended at 84k context (`usage.py`); stopped at its budget with its checks script still running.
+- 2 Dec 2026 10:19-10:33 UTC, set-fix-2 (Opus high): 31 requests, 1.2M cache reads, 17k out, 0.27M price-weighted, ended at 58k context (`usage.py`); stopped at its budget, the covers unfixed.
