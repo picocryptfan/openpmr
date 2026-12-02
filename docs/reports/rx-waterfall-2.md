@@ -29,9 +29,11 @@ Not done: out of calls (Next 1).
 ## 4. Resolution today (from the code and `rx-waterfall.md`, no change)
 1024-point FFT, 512 bins of 93.75 Hz over 48 kHz, 320 columns: 1.6 bins a column at zoom 1 (150 Hz a pixel), each column the strongest of its bins; 120 rows, one data line each; 64 palette steps. Nothing cheap left: finer needs UHSDR's zoom (fewer Hz a bin) or a larger FFT.
 
-## Checks
-(filled in after the run)
+## Checks (main 6b71b5e, fork 44b00a71)
+- `make -s -C firmware check test`: 1 DONE; last line before it: make: *** [Makefile:150: test] Terminated; lines with a non-zero failure count: 0. `test_spidma` ok.
+- Panelsim `check.py`: 2/18 scenes. The main build doesn't link, from the base, not this job: mode-key-2 left `pmr171_modekey_glue.c` out of `tools/panelsim/mainbuild.py` (added, main 6b71b5e), and that glue calls `Pmr171Ft8_SetMode` (the FT8 glue, not in panelsim): a stub or the glue is still needed. So no pictures; no ARM build here.
 
 ## Next
+0. Panelsim: stub `Pmr171Ft8_SetMode` (or build the FT8 glue), then all scenes and the ARM build (`ui_lcd_hy28.c`, the keys and BK4819 glue are compiled only there).
 1. Item 3 of the brief (the rx-waterfall brief's items 4 and 5).
 2. After the device read: if 32 MHz holds, measure the trace's write time and the scheduler step; a saved setting for the panel speed (SET row and the link) if the owner wants one.
