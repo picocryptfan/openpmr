@@ -163,7 +163,9 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx" };
+extern uint32_t sim_utc_ms;
+extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
@@ -211,7 +213,7 @@ static void ui_scene(const char* s)
         Pmr171UiKeys_Double(KEY_MODE);   /* MODE twice: the Modes list, on the mode in use */
         steps(50);
     }
-    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3))
+    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
@@ -227,6 +229,14 @@ static void ui_scene(const char* s)
     {
         steps(100);
         if (!strcmp(s, "js8sel")) { Pmr171UiModes_Key(UK_TURN, false, 3); steps(20); }   /* the knob onto a row the list clips: shown in full on the bottom line */
+        if (!strcmp(s, "wsprfull"))   /* a second slot on top of the first, then â¼ three times */
+        {
+            sim_wspr_slot = 2;
+            sim_utc_ms += 120000u;
+            steps(30);
+            for (int i = 0; i < 3; i++) Pmr171UiModes_Key(UK_UD, false, -1);
+            steps(30);
+        }
     }
 }
 
@@ -292,10 +302,11 @@ int main(int argc, char** argv)
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const int fdv = ui && !strncmp(ui, "fdv", 3);
     sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
-    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3));
-    if (ft8) { pmr171_ft8_mode = strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal */
+    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
+    if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
+    if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
-    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
+    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode == 7 ? 10138700 : pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
