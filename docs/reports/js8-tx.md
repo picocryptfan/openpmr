@@ -21,7 +21,7 @@ RX image symbol check (once built): `arm-none-eabi-nm` on the rx ELF must show n
 
 ## Checks (on main `1af39f7`, fork `9e34e985`)
 
-- `make -C firmware check test`: no failures (`js8run` 88 checks, 0 failed; VOX and APRS glue, both images, pass); FT8's tests unchanged and passing. pytest in `pmr171/`: 35 passed. `node --test web/test/`: see the hand-back line. panelsim `check.py`: host build 0 warnings, 0 new fork warnings, 19/19 scenes (`js8tx` new).
+- `make -C firmware check test`: no failures (`js8run` 88 checks, 0 failed; VOX and APRS glue, both images, pass); FT8's tests unchanged and passing. pytest in `pmr171/`: 35 passed. `node --test web/test/`: 72 pass, 0 fail. panelsim `check.py`: host build 0 warnings, 0 new fork warnings, 19/19 scenes (`js8tx` new).
 - No ARM image built (the coordinator's); TX and RX glue checked with `-fsyntax-only` only.
 
 ## Device run (owner at the radio, dummy load first)
