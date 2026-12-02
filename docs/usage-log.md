@@ -48,3 +48,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 2 Dec 2026 09:44-09:49 UTC, web-settings (Opus high): 27 requests, 1.3M cache reads, 27k out, 0.36M price-weighted, ended at 81k context (`usage.py`).
 - 2 Dec 2026 09:42-10:07 UTC, set-fix (Opus high): 32 requests, 1.6M cache reads, 33k out, 0.43M price-weighted, ended at 84k context (`usage.py`); stopped at its budget with its checks script still running.
 - 2 Dec 2026 10:19-10:33 UTC, set-fix-2 (Opus high): 31 requests, 1.2M cache reads, 17k out, 0.27M price-weighted, ended at 58k context (`usage.py`); stopped at its budget, the covers unfixed.
+- 2 Dec 2026 10:44-10:55 UTC, settings-ids (Opus high): 33 requests, 1.7M cache reads, 26k out, 0.39M price-weighted, ended at 76k context (`usage.py`); six settings given ids, nothing compiled: its checks waited out the merge check's lock (guide rule 58bc03a); test_uiapps fails to link (coordinator, 11:00).
