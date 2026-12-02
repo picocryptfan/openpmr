@@ -48,6 +48,7 @@ static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "1
 static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
 static const char *const o_shift[] = {"simplex", "minus", "plus"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
+static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -95,6 +96,10 @@ static const uk_panel_t panels[UK_PANELS] = {
     [UK_P_M_PSK] = { "PSK31", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_FT8] = { "FT8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_JS8] = { "JS8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FDV] = { "FreeDV", UK_BAND, 5, {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
+        OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
+        NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
+        OPT("Clip", o_offon, 1, NONE, 0) } },
 };
 
 /* the waterfall's speed: UHSDR draws a line every speed x 10 ticks (150 / speed lines a second) */
@@ -260,7 +265,16 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV" };
+const uint8_t uk_mode_list[UK_MODES] = {
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8 };
+
+unsigned uk_mode_row(unsigned m)
+{
+    for (unsigned r = 0; r < UK_MODES; r++)
+        if (uk_mode_list[r] == m) return r;
+    return 0;
+}
 const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
     UK_MODE_KEYS_ALL,
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_CW) | (1u << UK_MD_AM) | (1u << UK_MD_FM),
@@ -270,9 +284,9 @@ const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
 unsigned uk_mode_next(unsigned cur, unsigned mask)
 {
     mask &= UK_MODE_KEYS_ALL;
-    const unsigned from = cur < UK_MODES ? cur : UK_MODES - 1u;
+    const unsigned from = cur < UK_MODES ? uk_mode_row(cur) : UK_MODES - 1u;   /* in the list's order */
     for (unsigned i = 1; i <= UK_MODES; i++) {
-        const unsigned m = (from + i) % UK_MODES;
+        const unsigned m = uk_mode_list[(from + i) % UK_MODES];
         if (mask & (1u << m))
             return m;
     }
@@ -291,7 +305,7 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     if (base == UK_MD_USB && (v523 == 1u || v523 == 2u)) return UK_MD_FT8;
     if (base == UK_MD_USB && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
     switch (base) {
-    case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM:
+    case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM: case UK_MD_FDV:
     case UK_MD_RTTY: case UK_MD_PSK: return base;
     default: return UK_MODES;
     }
@@ -308,12 +322,12 @@ unsigned uk_mode_preset_of(unsigned mask)
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;
-    s->row = s->mode_now < UK_MODES ? s->mode_now : 0;
+    s->row = (uint8_t)(s->mode_now < UK_MODES ? uk_mode_row(s->mode_now) : 0);
     s->bar_ms = UK_BAR_MS;
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8 };
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV };
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
 
@@ -329,7 +343,8 @@ void uk_panel_open(uk_state_t *s, unsigned panel)
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
-    const unsigned mp = uk_mode_panel(s->row);
+    const unsigned md = uk_mode_list[s->row < UK_MODES ? s->row : 0];   /* the row's mode */
+    const unsigned mp = uk_mode_panel(md);
     if (k == UK_LR && a > 0 && uk_panel(mp) != NULL) {   /* right on a mode: its own settings, as on CW (the owner, 2 Dec 2026) */
         uk_panel_open(s, mp);
         o->act = UK_A_PANEL;
@@ -344,17 +359,17 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         return 1;
     }
     if (k == UK_MODE && !is_long) {
-        const unsigned m = s->modes ^ (1u << s->row);
+        const unsigned m = s->modes ^ (1u << md);
         if ((m & UK_MODE_KEYS_ALL) == 0) { s->msg = UK_MSG_ONE; o->act = UK_A_NONE; return 1; }
         s->modes = (uint16_t)m;
         o->act = UK_A_MODE_TICK;
-        o->arg = s->row;
+        o->arg = (int32_t)md;
         return 1;
     }
     if ((k == UK_MENU || k == UK_ENC) && !is_long) {   /* the pick: set up as a MODE press's */
         s->panel = UK_P_NONE;
         o->act = UK_A_SET_MODE;
-        o->arg = s->row;
+        o->arg = (int32_t)md;
         o->closed = 1;
         return 1;
     }

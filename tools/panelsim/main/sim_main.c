@@ -154,9 +154,10 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
+extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
@@ -184,6 +185,12 @@ static void ui_scene(const char* s)
         for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 60 == 59) steps(2); }
         steps(100);
     }
+    else if (!strncmp(s, "fdv", 3))   /* the text channel: three senders, the last one's message shown */
+    {
+        const char* t = "CQ CQ DE Q7STU\rQ2DEF IN TEST CITY\rQ4JKL ANYONE ON 14.236? QSY 7.177 AFTER 11:00 73\r";
+        for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 30 == 29) steps(2); }
+        steps(100);
+    }
     else if (!strcmp(s, "linked"))
     {
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
@@ -191,11 +198,11 @@ static void ui_scene(const char* s)
     }
     else if (!strcmp(s, "modes"))
     {
-        pmr171_mode_keys = 0x1FB;   /* CW unticked */
+        pmr171_mode_keys = 0x3FB;   /* CW unticked */
         Pmr171UiKeys_Double(KEY_MODE);   /* MODE twice: the Modes list, on the mode in use */
         steps(50);
     }
-    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3))
+    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
@@ -272,14 +279,17 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
+    const int fdv = ui && !strncmp(ui, "fdv", 3);
+    sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
     const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3));
     if (ft8) { pmr171_ft8_mode = strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
-    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : 14200000;
+    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
-    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : DEMOD_USB;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : fdv ? DEMOD_DIGI : DEMOD_USB;
+    if (fdv) ts.digital_mode = DigitalMode_FreeDV;
     if (split)      /* VFO B 5 kHz up, split on */
     {
         vfo[v == VFO_A ? VFO_B : VFO_A].band[band->band_mode].dial_value = freq + 5000;

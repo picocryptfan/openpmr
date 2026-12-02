@@ -7,8 +7,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-enum um_mode { UM_M_OTHER = 0, UM_M_CW, UM_M_RTTY, UM_M_PSK, UM_M_FT8 };
-enum um_home { UM_H_MAIN = 0, UM_H_TEXT, UM_H_FT8 };
+enum um_mode { UM_M_OTHER = 0, UM_M_CW, UM_M_RTTY, UM_M_PSK, UM_M_FT8, UM_M_FDV };
+enum um_home { UM_H_MAIN = 0, UM_H_TEXT, UM_H_FT8, UM_H_FDV };
 unsigned um_home_of(unsigned mode);
 
 /* The text screen's lines: the decoders' characters, wrapped at a word where one fits. */
@@ -50,6 +50,20 @@ void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l);   /* " -8  512 CQ 
  * Fills up to max rows; returns the rows the whole text needs (0 for empty or spaces only). */
 typedef struct { uint16_t at, n; } um_span_t;
 unsigned um_wrap(const char *t, int maxw, int (*w)(const char *s, size_t n, void *ctx), void *ctx, um_span_t *rows, unsigned max);
+
+/* FreeDV: the text channel's messages (each ends at CR or LF) and who was heard: the first
+ * word that reads as a callsign (a digit, a letter in its first two characters, a letter
+ * last). The same callsign again on top updates its line, so the text FreeDV repeats does
+ * not fill the list. Newest on top. */
+#define UM_FDV_HEARD 8u
+#define UM_FDV_MSG   80u
+typedef struct { char at[6], call[11]; int8_t snr; } um_fdv_heard_t;
+typedef struct { um_fdv_heard_t h[UM_FDV_HEARD]; uint8_t n, len; char cur[UM_FDV_MSG], last[UM_FDV_MSG]; } um_fdv_t;
+void um_fdv_init(um_fdv_t *f);
+/* one character from the text channel, at: the clock "hh:mm", snr: the modem's now.
+ * 0 nothing shown changed, 1 the latest message changed, 2 the heard list as well */
+int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr);
+int um_fdv_call(const char *msg, char *call, size_t n);
 
 /* The keys (uikeys.h's uk_key) on the two screens; the rest do their main-screen job. */
 typedef struct {

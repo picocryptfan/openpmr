@@ -250,3 +250,10 @@ void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code;
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
 void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n > 1) { buf[0] = '-'; buf[1] = 0; } else if (n) buf[0] = 0; }
+
+/* FreeDV's state (pmr171_fdv.h; the fork's freedv_uhsdr.c on the radio): the FreeDV scenes */
+#include "pmr171_fdv.h"
+int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
+void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
+int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl == PMR171_FDV_LVL ? -2 : 1; }
+void Pmr171Fdv_PanelSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

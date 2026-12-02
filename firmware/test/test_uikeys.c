@@ -413,7 +413,8 @@ static void test_panels(void)
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
         { UK_P_M_RTTY, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_PSK, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_FT8, UK_BAND, 1, UK_LR, 0 },
-        { UK_P_M_JS8, UK_BAND, 1, UK_LR, 0 },   /* right on each Modes row (open_panel) */
+        { UK_P_M_JS8, UK_BAND, 1, UK_LR, 0 },
+        { UK_P_M_FDV, UK_BAND, 5, UK_LR, 0 },   /* right on each Modes row (open_panel) */
     };
     CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
     {   /* the Spectrum panel: bound, its defaults (magnify 0, DB_DIV_20 as drawSpec's scale, speed 10) */
@@ -555,10 +556,10 @@ static void test_panels(void)
 /* mode-key: the press list's step with skips, id 523, the view's tick, the default. */
 static void test_mode_key(void)
 {
-    CHECK(UK_MODE_KEYS_DEF == 0x1FFu && UK_MODES == 9);
+    CHECK(UK_MODE_KEYS_DEF == 0x3FFu && UK_MODES == 10);
     CHECK(UK_ID_MODE_KEYS == 553u);
     /* the default steps LSB USB CW AM FM RTTY PSK31 FT8 JS8, then LSB */
-    const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_LSB};
+    const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_LSB};
     unsigned m = UK_MD_LSB;
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { m = uk_mode_next(m, UK_MODE_KEYS_DEF); CHECK(m == want[i]); }
     const unsigned ssb = (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_FT8);
@@ -574,7 +575,32 @@ static void test_mode_key(void)
     CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
     CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
+    CHECK(uk_mode_of(UK_MD_FDV, 0) == UK_MD_FDV && strcmp(uk_mode_name[UK_MD_FDV], "FreeDV") == 0 && uk_mode_panel(UK_MD_FDV) == UK_P_M_FDV);
+    CHECK(uk_mode_next(UK_MD_FM, UK_MODE_KEYS_ALL) == UK_MD_FDV && uk_mode_next(UK_MD_FDV, UK_MODE_KEYS_ALL) == UK_MD_RTTY);
     CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
+    /* masks an older image stored (nine modes, bits 0-8) give the same modes now; FreeDV, bit 9, is off in them */
+    {
+        static const char *const old_bit[9] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8" };
+        const unsigned old_all = 0x1FFu, old_nortty = 0x1FFu & ~(1u << 5), old_dig = 0x1E3u;
+        for (unsigned b = 0; b < 9; b++) CHECK(strcmp(uk_mode_name[b], old_bit[b]) == 0);
+        CHECK(UK_MD_FDV == 9 && !((old_all >> UK_MD_FDV) & 1u) && !((old_nortty >> UK_MD_RTTY) & 1u));
+        CHECK(uk_mode_next(UK_MD_FM, old_all) == UK_MD_RTTY && uk_mode_next(UK_MD_JS8, old_all) == UK_MD_LSB);
+        CHECK(uk_mode_next(UK_MD_FM, old_nortty) == UK_MD_PSK && uk_mode_next(UK_MD_PSK, old_nortty) == UK_MD_FT8);
+        CHECK(uk_mode_preset_of(old_dig) == 2 && uk_mode_preset_of(old_all) == UK_MODE_PRESETS);
+        for (unsigned r = 0; r < UK_MODES; r++) CHECK(uk_mode_row(uk_mode_list[r]) == r);
+        CHECK(uk_mode_list[5] == UK_MD_FDV && uk_mode_list[6] == UK_MD_RTTY && uk_mode_row(UK_MD_FDV) == 5);
+        uk_state_t t;
+        uk_init(&t, 1800000u, 54000000u);
+        t.modes = (uint16_t)old_nortty; t.mode_now = UK_MD_FDV;
+        uk_modes_open(&t);
+        CHECK(t.row == 5);
+        uk_out_t q = uk_press(&t, UK_TURN, 0, 1);    /* to RTTY's row */
+        q = uk_press(&t, UK_MODE, 0, 0);             /* ticks RTTY's own bit, 5 */
+        CHECK(t.row == 6 && q.act == UK_A_MODE_TICK && q.arg == UK_MD_RTTY && t.modes == old_all);
+        q = uk_press(&t, UK_TURN, 0, -1);
+        q = uk_press(&t, UK_MODE, 0, 0);             /* FreeDV's row ticks bit 9 */
+        CHECK(q.arg == UK_MD_FDV && t.modes == 0x3FFu);
+    }
     uk_state_t s;
     uk_init(&s, 1800000u, 54000000u);
     CHECK(s.modes == UK_MODE_KEYS_DEF);
@@ -600,7 +626,7 @@ static void test_mode_key(void)
     CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_USB && s.panel == UK_P_MODES);
     for (unsigned m = 0; m < UK_MODES; m++) {   /* right on each row: that mode's own panel; in it, left and right change the value, as on CW */
         uk_modes_open(&s);
-        s.row = (uint8_t)m;
+        s.row = (uint8_t)uk_mode_row(m);   /* mode m's row */
         o = uk_press(&s, UK_LR, 0, 1);
         CHECK(o.act == UK_A_PANEL && o.panel == uk_mode_panel(m) && o.closed == 1 && s.panel == uk_mode_panel(m) && s.row == 0);
         CHECK(uk_panel(s.panel) != NULL);
@@ -624,7 +650,7 @@ static void test_mode_key(void)
     uk_press(&s, UK_TURN, 0, 99);
     CHECK(s.row == UK_MODES - 1);
     o = uk_press(&s, UK_ENC, 0, 0);   /* the knob press picks the row's mode and closes */
-    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MODES - 1 && o.closed == 1 && s.panel == UK_P_NONE);
+    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_JS8 && o.closed == 1 && s.panel == UK_P_NONE);
     uk_modes_open(&s);
     o = uk_press(&s, UK_MENU, 0, 0);   /* MENU the same */
     CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_CW && o.closed == 1 && s.panel == UK_P_NONE);
