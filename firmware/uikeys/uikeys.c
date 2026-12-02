@@ -183,6 +183,7 @@ const uk_bmode_row_t uk_bmode_rows[] = {
     /* the PMR-171's; every model and variant until the others are traced */
     { UK_BM_ANY, UK_BM_ANY, 144000000u, 148000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 420000000u, 450000000u, UK_BM_FM },
+    { UK_BM_ANY, UK_BM_ANY, 118000000u, 137000000u, UK_BM_AM },   /* the air band */
     { UK_BM_ANY, UK_BM_ANY,          0u,   9999999u, UK_BM_LSB },
     { UK_BM_ANY, UK_BM_ANY,   10000000u, 0xFFFFFFFFu, UK_BM_USB },
 };

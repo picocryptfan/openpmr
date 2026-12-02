@@ -360,3 +360,11 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 1. Power on without touching MENU. At 30 s or later, `diag --label <image>`, twice 10 s apart: waterfall lines a second (image O: 6.9 at 8 MHz), panel DMA runs (rising), fallbacks and timeouts 0, SPI2 failures 0, `bk_missed` 0.
 2. The owner looks at the screen: the frequency text, the meter, the trace and the waterfall clean (no shifted or speckled pixels, no wrong colours), and the waterfall's pace beside image O's. Then tune across a band edge and change band (the BK4819 runs on the same bus at its own 8 MHz: receive still follows).
 3. If the screen garbles: power off, hold MENU, power on and keep holding until the screen is up. Panel writes then run at 8 MHz until the next power-on; `diag` as in row 1 for the record. Report it: the fast speed then needs a step down to 16 MHz (`SPIBUS_DIV_PANEL_FAST` 4 in `firmware/spidma/spibus.h`).
+
+## Plan: mode-band (after the next flash; no TX)
+
+1. Power on. At 30 s or later, `diag --label <image>` for the record: Flash_Init 0, no `store failure`.
+2. The band list to 40 m: LSB on the screen. Then 20 m: USB. Then 2 m: FM. Each on a band not used since the store was last reset; a band showing LSB above 10 MHz may hold a mode saved by an image before rx-band (UHSDR's default was LSB for every band): note it.
+3. On 20 m, MODE to CW. The band list to 40 m (LSB), then type 121.5 MHz (121500 and MENU): AM. The band list back to 20 m: still CW.
+4. Type 21074 and MENU: 15 m in USB. Type 145500 and MENU: 2 m in FM.
+5. Power off with settings saved, power on, the band list to 20 m: CW (the band memory reached the store). `diag` as in row 1.

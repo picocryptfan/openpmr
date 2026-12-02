@@ -94,9 +94,9 @@ unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max);
 /* The mode a band starts in when its band memory holds none (a band the owner has used
  * keeps the mode last set there: UHSDR's band memory). The stock's per-band choice is
  * not traced (docs/stock-firmware.md: LSB after a settings reset), so: LSB below 10 MHz,
- * USB above, FM on 2 m and 70 cm. Rows keyed by model identity (0-7) and board variant
+ * USB above, FM on 2 m and 70 cm, AM on the air band (118-137 MHz). Rows keyed by model identity (0-7) and board variant
  * A as rxp_row is; the PMR-171's rows stand in for every model until others are traced. */
-enum { UK_BM_LSB, UK_BM_USB, UK_BM_FM };
+enum { UK_BM_LSB, UK_BM_USB, UK_BM_FM, UK_BM_AM };
 #define UK_BM_ANY 0xFFu
 typedef struct { uint8_t model, a; uint32_t lo, hi; uint8_t mode; } uk_bmode_row_t;
 extern const uk_bmode_row_t uk_bmode_rows[];
