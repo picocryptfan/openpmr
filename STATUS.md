@@ -144,6 +144,7 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
+- ui-diffs (Opus high): 22 requests, 0.8M cache reads, 22k out, 0.25M price-weighted, ended at 58k context, 01:41-01:51 UTC.
 - 2 Dec 2026 01:25-01:36 UTC, js8-tx-4 (Opus high): 30 requests, 2.1M cache reads, 59k out, 0.66M price-weighted, ended at 131k context (`usage.py`).
 - 2 Dec 2026 01:17-01:32 UTC, rx-waterfall-3 (Opus high): 30 requests, 1.7M cache reads, 37k out, 0.47M price-weighted, ended at 95k context (`usage.py`).
 - 2 Dec 2026 01:17-01:24 UTC, pictures-q (Sonnet): 22 requests, 0.8M cache reads, 13k out, 0.22M price-weighted, ended at 57k context (`usage.py`).
