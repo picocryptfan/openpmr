@@ -12,10 +12,13 @@ Brief `docs/briefs/set-fix.md`. Branch `set-fix` in both repositories. Fork: e5e
 
 ## Checks
 
-Run detached as one script, pid in Next; logs in the job folder `sf-logs/`: panelsim before the fixes (fork files at a7f322e8), panelsim after, `node tools/mockup-shot.js`, ARM build, layout, `make -s -C firmware check test`. Results: pending at the time of writing.
+One detached script, `run.sh` pid 334794 (session 334794), still running at hand-back after the merge-check lock held it about 25 min; logs in the job folder `tmp/sf-logs/`. Finished: panelsim before the fixes (fork glue files at a7f322e8, the check at e5eb127d/3e71124): `pre exit 1`, every scene but boot and test FAIL. Not yet finished: panelsim after (`ps-post.log`), `node tools/mockup-shot.js` (`ms.log`), ARM build (`arm.log`), layout (`lay.log`), `make -s -C firmware check test` (`mk.log`). No checks line is written from an unfinished log: none of items 2 and 3 is verified yet.
+
+What item 1 caught (first 15 unique in `ps-pre.log`): the start-up screen's rows, redrawn with a 12 px rect (y 84-95, 100-111, 116-127) under 16 px text ("temperature sensor", "serial EEPROM", "PA bias", the "…" at 296), and "based on UHSDR, GPLv3" at y 226 covered by "firmware changed". Likely cause of every other scene failing: the start-up draws are in each scene's recording and the check does not reset at the scene's start, as `pmr171_text_lost` does (guess, not checked). Whether the set and modes scenes show their own covers (rows, S label) is not yet read.
 
 ## Next
 
-1. Read the run's logs (`ps-pre.log`, `ps-post.log`, `ms.log`, `arm.log`, `lay.log`, `mk.log`) and write the checks lines and what item 1 caught here.
-2. Item 5: a `js8sel` scene in `sim_main.c` and `check.py`'s list, the knob turned onto a decode row ending in "…".
-3. Any scene still failing in `ps-post.log`: fix, or list here.
+1. When pid 334794 ends: read the logs above and write the checks lines; `git -C uhsdr status` must be clean (the script restored the glue files after the pre run).
+2. Item 1: reset the check at the scene's start for scenes past start-up (a marker from `sim_main.c` where `pmr171_text_lost = 0`, clearing `owner`, `texts`, `covered`); decide whether a row redrawn by a rect shorter than the font's 16 rows counts (it leaves 4 rows uncleared: a real leftover when the new text's descenders differ); then rerun pre and post and list what each scene shows.
+3. Fix the start-up rows (rect at the font's 16 rows) and whatever else the post run flags, or list it here.
+4. Item 5: a `js8sel` scene in `sim_main.c` and `check.py`'s list, the knob turned onto a decode row ending in "…".
