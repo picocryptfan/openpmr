@@ -21,4 +21,4 @@ Tests: test_uikeys 7136 checks, test_uiapps 891, test_uimodes 107, 0 failed (on 
 3. SET > MODE key > "SSB, CW, AM, FM": MODE skips the data modes; power cycle keeps it.
 
 ## Next
-Mockup Modes view (SET > MODE key opens it), then SET's row opening `uk_modes_open` on the radio (uiapps glue calls into the uikeys glue), panelsim scene, pictures; check the link reads id 553.
+The owner's latest change (coordinator, after these commits) is not built yet: a double press of MODE opens the mode list (knob moves, knob press or MENU picks and closes, a key ticks; no CW-R), a single press acts only after a ~300 ms named window, hold stays the sideband flip. The same list opens from SET. Order: (1) mockup Modes view, then a pick in \`modes_key\` (MENU/knob press: a pick action, \`UK_A_SET_MODE\` was in the first firmware commit) and the radio's handling; (2) a double event in \`firmware/keys\` only for keys whose map has a double action, with host tests (single after the window, two presses give one double and no step, hold still long, the hand mic the same); (3) SET's row opening \`uk_modes_open\`; then panelsim scene and pictures, and check the link reads id 553.
