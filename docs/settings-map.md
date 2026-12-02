@@ -37,7 +37,7 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | RTTY, PSK31, JS8 | no settings of their own yet (the radio's panel says so) | - |
 | FT8: decoding, TX watchdog, station | FT8, FT8 TX WD, FT8 STATION (read only; FT8_STATION sets it) | page |
 | FreeDV: submode, squelch level | FreeDV Mode, FreeDV Squelch threshold (MENU_DEBUG_FREEDV_*) ? | page |
-| FreeDV: squelch on or off | none: `freedv_conf` through the panel only | no |
+| FreeDV: squelch on or off | FreeDV Squelch (CONFIG_PMR171_FDV_SQL, `freedv_conf.squelch_snr_thresh` stored, 0 off) | page |
 | FreeDV: text sent, clip | none: nothing behind them on the radio | no |
 
 ## Quick panels (`firmware/uikeys` POP)
@@ -50,7 +50,7 @@ PMR-171 Lights and Fan: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PUL
 
 ## Counts
 
-The radio's own pages hold 40 settings (SET 21, the modes 16 distinct, FT8 3). Before web-settings the web app reached the 30 with item ids through the menu tree only, none on a radio page; web-settings put all 30 on their radio page, and settings-ids gave 6 more an id: 36 now. 4 have none: CW break-in, FreeDV squelch on or off, text sent, clip.
+The radio's own pages hold 40 settings (SET 21, the modes 16 distinct, FT8 3). Before web-settings the web app reached the 30 with item ids through the menu tree only, none on a radio page; web-settings put all 30 on their radio page, and settings-ids gave 7 more an id: 37 now. 3 have none: CW break-in, text sent, clip.
 
 ## Giving the rest an id
 
