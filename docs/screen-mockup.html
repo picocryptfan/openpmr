@@ -397,13 +397,16 @@ function vDec(){strip([vfoLab(),[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[
  if(S.scroll)T('▲ '+S.scroll+' back',316,125,C.amb,14,400,'right');
  if(S.send){R(0,208,W,16,C.strip);T('TX> '+sendText(),4,220,C.amb,14,600)}}
 function ftList(){const L=FTD.map((d,i)=>d.concat([i]));if(S.ft.sort===1)L.sort((a,b)=>b[0]-a[0]);if(S.ft.sort===2)L.sort((a,b)=>(b[2].startsWith('CQ')-a[2].startsWith('CQ'))||a[3]-b[3]);return L}
+function fitT(s,sz,w,maxw,mark){if(tw(s,sz,w)<=maxw)return s;const room=maxw-(mark?tw('…',sz,w):0);let a=[...s];while(a.length&&tw(a.join(''),sz,w)>room)a.pop();return mark?a.join('').trimEnd()+'…':a.join('')}   // as the radio: cut to the width, or ending in a clip mark
+function wrapPx(s,maxw){const out=[];let l='';s.split(' ').filter(Boolean).forEach(w=>{while(tw(w,14)>maxw){const h=fitT(w,14,400,maxw);if(l){out.push(l);l=''}out.push(h);w=w.slice(h.length)}if(l&&tw(l+' '+w,14)>maxw){out.push(l);l=w}else l=l?l+' '+w:w});if(l)out.push(l);return out}   // the radio's um_wrap: at word breaks, a long word broken at the edge
+// FT8 and JS8 as the radio: the strip with the clock and no sort (the list's order shows it), 216 px list pane, rows 16 px
 function vFt8(){const now=Date.now(),t=now%15000,sl=Math.floor(now/15000)%2,txing=!!S.ft.tx&&(sl===1)===S.ft.odd;
- strip([['FT8',C.amb],[fmtF(rxF()).trim()],[txing?'TX':'RX',txing?C.red:C.fg],[sl?'odd':'even',C.dim],[Math.ceil((15000-t)/1000)+' s',C.dim],[['time','SNR','CQ first'][S.ft.sort],C.dim]],'');   // no clock: the slot's seconds are this screen's time
+ strip([['FT8',C.amb],[fmtF(rxF()).trim()],[txing?'TX':'RX',txing?C.red:C.fg],[sl?'odd':'even',C.dim],[Math.ceil((15000-t)/1000)+' s',C.dim]]);
  R(0,20,W*t/15000,2,txing?C.red:C.amb);
- T(' dB   Hz  message',4,35,C.dim,14);T('QSO',214,35,C.dim,14);R(209,22,1,186,C.faint);
- ftList().slice(0,10).forEach((d,i)=>{const y=38+i*16,sel=i===S.ft.sel,me=d[2].includes('Q9YOU');if(sel)R(0,y,209,16,C.amb);
-  T(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],4,y+13,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,14,me||sel?600:400)});
- const q=S.ft.qso.length?S.ft.qso:['(none yet)'];q.slice(-10).forEach((s,i)=>T(s,214,51+i*16,S.ft.qso.length?C.fg:C.dim,14));
+ T(' dB   Hz  message',4,35,C.dim,14);T('QSO',221,35,C.dim,14);R(216,22,1,186,C.faint);
+ ftList().slice(0,10).forEach((d,i)=>{const y=38+i*16,sel=i===S.ft.sel,me=d[2].includes('Q9YOU'),wt=me||sel?600:400;if(sel)R(0,y,216,16,C.amb);
+  T(fitT(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],14,wt,210),4,y+13,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,14,wt)});
+ const q=S.ft.qso.length?S.ft.qso:['(none yet)'];q.slice(-10).forEach((s,i)=>T(fitT(s,14,400,W-223),221,51+i*16,S.ft.qso.length?C.fg:C.dim,14));
  R(0,208,W,16,C.panel);T('TX '+(S.ft.odd?'odd':'even')+': '+(S.ft.tx||'off'),4,220,S.ft.tx?C.amb:C.dim,14,600)}
 // JS8: the strip with the submode, the last slot's frames, the stations heard and the messages to us; while a message
 // from the phone or laptop sends, TX and frame n of m in the strip (red keyed, amber waiting) and the text on the air
@@ -412,67 +415,23 @@ const JSD=[[-9,1150,'CQ Q1ABC FN20'],[-12,1480,'Q2DEF: Q9YOU SNR -14'],[-18,905,
 const JSA=[['Q6PQR',-3],['Q4JKL',-6],['Q2DEF',-12],['Q3GHI',-18],['Q1ABC',-9]];   // newest first
 const JSM=[['Q2DEF','HOW COPY? 73'],['Q7STU','QTH?']];   // to us, newest first
 function vJs8(){const J=S.js8,[sn,per]=JS8SUB[J.sub],t=Date.now()%per;
- strip([['JS8',C.amb],[sn,C.amb],[fmtF(rxF()).trim()],...(J.tx?[['TX',C.red],[J.tx.fr+'/'+J.tx.n,C.red]]:[['RX']]),[Math.ceil((per-t)/1000)+' s',C.dim],J.tx?[J.tx.t]:[['time','SNR','CQ first'][J.sort],C.dim]],'');
+ strip([['JS8',C.amb],[sn,C.amb],[(rxF()/1e6).toFixed(3)],...(J.tx?[['TX',C.red],[J.tx.fr+'/'+J.tx.n,C.red]]:[['RX']]),[Math.ceil((per-t)/1000)+' s',C.dim],J.tx?[J.tx.t]:['']]);
  R(0,20,W*t/per,2,C.amb);
- T(' dB   Hz  text',4,35,C.dim,14);T('Heard',214,35,C.dim,14);R(209,22,1,186,C.faint);
+ T(' dB   Hz  text',4,35,C.dim,14);T('Heard',221,35,C.dim,14);R(216,22,1,186,C.faint);
  const L=JSD.map((d,i)=>d.concat([i]));if(J.sort===1)L.sort((a,b)=>b[0]-a[0]);if(J.sort===2)L.sort((a,b)=>(b[2].startsWith('CQ')-a[2].startsWith('CQ'))||a[3]-b[3]);
- L.slice(0,10).forEach((d,i)=>{const y=38+i*16,sel=i===J.sel,me=d[2].includes('Q9YOU');if(sel)R(0,y,209,16,C.amb);
-  T(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],4,y+13,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,14,me||sel?600:400)});
- JSA.slice(0,5).forEach((a,i)=>{T(a[0],214,51+i*16,C.fg,14);T(String(a[1]),316,51+i*16,C.dim,14,400,'right')});
- T('To Q9YOU',214,131,C.dim,14);
- JSM.slice(0,2).forEach((m,i)=>{T(m[0],214,146+i*32,C.amb,14,600);T(m[1],214,163+i*32,C.fg,14)});
- R(0,208,W,16,C.panel);if(J.tx){const m=(J.tx.auto?'AUTO ':'TX ')+J.tx.fr+'/'+J.tx.n;T(m,4,220,C.red,14,600);T(J.tx.t,4+Math.ceil(tw(m,14,600))+7,220,C.fg,14,600)}else T('Sends from the phone or laptop',4,220,C.dim,14,600)}
-function vApps(){const pg=Math.floor(S.app/12);strip([['Apps',C.amb],['page '+(pg+1)+' of 2',C.dim]]);
- for(let i=0;i<12;i++){const n=pg*12+i;if(n>=APPS.length)break;const a=APPS[n],x=(i%4)*80,y=16+Math.floor(i/4)*64,sel=n===S.app;
-  R(x+2,y+2,76,60,sel?C.amb:C.panel);if(i<9)T(String(i+1),x+7,y+13,sel?C.ink:C.dim,14);T(a[1],x+40,y+38,sel?C.ink:C.fg,17,600,'center');T(a[0],x+40,y+55,sel?C.ink:C.dim,13,400,'center')}
- const a=APPS[S.app];R(0,208,W,20,C.strip);T(a[0]+': '+a[2],4,221,C.fg,14)}
-function vSet(){strip([['SET',C.amb],['settings',C.dim]]);
- const top=clamp(S.set-4,0,Math.max(0,SETR.length-10));SETR.forEach((r,i)=>{if(i<top||i>=top+10)return;const y=16+(i-top)*14,sel=i===S.set;if(sel)R(0,y,W,14,C.amb);T(r.l,6,y+10,sel?C.ink:C.fg,14);T(val(r),314,y+10,sel?C.ink:r.l.startsWith('TX')?C.amb:C.dim,14,sel?600:400,'right')});
- R(0,172,W,56,C.panel);const r=SETR[S.set];wrap(r.hs?r.hs[r.i]:r.h,37).forEach((s,i)=>T(s,6,186+i*12,C.fg,14))}
-function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+c:'no controller',C.dim]]);
- const sec=(y,h,t,lines)=>{R(0,y+h-1,W,1,C.faint);T(t,6,y+14,C.amb,14,600);lines.forEach(([s,col],i)=>T(s,6,y+28+i*12,col||C.fg,14))};
- sec(16,64,'USB',[['Laptop app: '+(c==='laptop over USB'?'connected, in control':'connected')],['Audio: 48 kHz, 16-bit, both ways',C.dim],['Serial: CAT and full control',C.dim]]);
- sec(80,64,'Bluetooth',S.links.pairing?[['A phone wants to pair.',C.amb],['Check the code on the phone,',C.dim],['then press MENU to accept.',C.dim]]:[['Phone: paired'+(c.includes('phone')?', in control':'')],['Name on the phone: PMR-171',C.dim]]);
- if(S.links.pairing)T('482 913',314,128,C.amb,28,600,'right');
- sec(144,60,'LAN',[['http://192.168.0.50'],['Open it in a browser on the same network.',C.dim],['Same controls as the laptop app.',C.dim]]);
- R(0,204,W,24,C.strip);T('In control: '+(c||'only the radio keys'),6,214,C.fg,14);T('Only one can tune at a time; the radio keys always work.',6,224,C.dim,13)}
-function swrAt(f,c){const[lo,hi]=bandEdges(),bw=hi-lo;return Math.min(9,1.15+((f-((lo+hi)/2+c.d*bw/350000))/(bw*.25))**2*c.k)}
-function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f0=(lo+hi)/2+CUR.d*bw/350000;
- strip([['VSWR',C.amb],['last sweep, '+BANDS[S.band][0],C.dim]]);
- T('1.15',4,44,C.amb,28,600);T('best SWR',78,28,C.dim,14);T('at '+fmtF(f0).trim(),78,41,C.fg,14);
- T('marker '+fmtF(mkF).trim(),316,28,C.dim,14,400,'right');T('SWR '+swrAt(mkF,CUR).toFixed(2),316,41,C.fg,14,600,'right');
- const Y=s=>196-(Math.min(s,4)-1)/3*132;
- [1,1.5,2,3,4].forEach(s=>{R(24,Math.round(Y(s)),290,1,C.faint);T(String(s),20,Y(s)+3,C.dim,13,400,'right')});
- const curve=(c,col,lw)=>{g.beginPath();for(let i=0;i<=290;i++){const y=Y(swrAt(lo+i/290*bw,c));if(i)g.lineTo(24+i,y);else g.moveTo(24,y)}g.strokeStyle=col;g.lineWidth=lw;g.stroke()};
- const sh=S.swr.show>=0&&S.swr.slots[S.swr.show];if(sh)curve(sh,C.dim,.8);curve(CUR,C.amb,1.2);
- R(Math.round(24+(mkF-lo)/bw*290),60,1,140,C.fg);
- T((lo/1e6).toFixed(3),24,206,C.dim,13);T((hi/1e6).toFixed(3),314,206,C.dim,13,400,'right');
- R(0,210,W,18,C.strip);let x=6;for(let i=0;i<4;i++){const s=S.swr.slots[i],t=(i+1)+' '+(s?'saved':'empty');if(S.swr.show===i)R(x-3,211,tw(t,14)+6,16,C.ambD);T(t,x,222,s?C.fg:C.dim,14);x+=76}}
-function vBoot(){const F=S.bootFail;strip([[F?'Waiting 15 s: problems below':'Starting up',F?C.red:C.amb]],'PMR-171');
- [1,1,2,3,5,13,5,3,2,1,1].forEach((h,i)=>R(16+2*i,48-h,2,h,C.amb));
- T('Open firmware',44,48,C.fg,28,600);T('version 2.17.3   fork 9b6675ef',16,66,C.dim,13);R(16,76,288,1,C.faint);
- const rows=[['temperature sensor','not fitted'],['serial EEPROM','ok'],['PA bias','ok'],['flash store','ok'],['panel','ok']];
- if(F)rows.push(['Local Oscillator NOT Detected!','',1]);
- rows.forEach(([l,s,bad],i)=>{const y=94+16*i;if(bad)R(8,y-10,3,12,C.red);T(l,16,y,bad?C.red:C.fg,14);if(s)T(s,304,y,C.dim,14,400,'right')});
- T('based on UHSDR, GPLv3',16,234,C.dim,13)}
-function vSleep(){R(0,0,W,H,'#000');T(fmtF(rxF()).trim(),160,112,'#8f8a7f',53,600,'center');T(mode()+'  '+clock(),160,150,'#6b675f',15,400,'center');R(60,200,200,2,'#1e1d1a');R(60,200,200*frac(S.lvl),2,C.ambD)}
-function vLinked(){strip([['Linked',C.amb],[S.links.ctrl||'no controller',C.dim],[mode()]]);
- T(fmtF(rxF()).trim(),160,66,C.fg,53,600,'center');
- T('S',6,90,C.dim,14);R(18,82,250,8,C.faint);R(18,82,250*frac(S.lvl),8,C.amb);T(sLabel(S.lvl),314,90,C.fg,14,600,'right');
- const v=POP.AF.r[0].v;T('AF',6,106,C.dim,14);R(18,98,250,8,C.faint);R(18,98,250*v/31,8,C.dim);T(String(v),314,106,C.fg,14,600,'right');
- const L=mode()==='FT8'?FTD.map(d=>pad(d[0],3)+' '+d[2]):(DEC[mode()]||['Voice: no text to show.','The laptop has the full controls.']);L.slice(-6).forEach((s,i)=>T(s,6,128+i*13,C.fg,14));
- R(0,204,W,24,C.strip);T('The laptop has the full screen. The radio keys still work.',6,214,C.dim,13);T('Hold MENU for the apps.',6,224,C.dim,13)}
-function vApp(){strip([[S.appName,C.amb]]);T(S.appName,160,104,C.amb,28,600,'center');T('Not drawn in this mockup yet;',160,134,C.dim,14,400,'center');T('it comes later in the screen plan.',160,148,C.dim,14,400,'center')}
-function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:((S.mk>>i)&1?'on MODE':'off')+(i===S.mode?'  now':'')})):P.list?BANDS.map((b,i)=>({l:b[0],t:(b[1]/1e6).toFixed(3)+(i===S.band?'  now':'')})):P.r.map(r=>({l:r.l,t:val(r)}));
- const rh=P.list||P.md?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
- R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,14,600);T(P.md?'MODE ticks':P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,14,400,'right');
- rows.forEach((r,i)=>{const yy=y+18+i*rh,sel=i===S.popup.row;if(sel)R(x+2,yy,w-4,rh,C.ambD);T(r.l,x+8,yy+rh-4,C.fg,14,sel?600:400);T(r.t,x+w-8,yy+rh-4,sel?C.amb:C.dim,14,sel?600:400,'right')})}
-const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
-BAR.linked=BAR.main;BAR.scan=[['◀▶','skip'],['any key','stop']];BAR.chan=[['knob','channel'],['A/B','VFO'],['◀▶','hold: scan']];
+ let full='';L.slice(0,10).forEach((d,i)=>{const y=38+i*16,sel=i===J.sel,me=d[2].includes('Q9YOU'),wt=me||sel?600:400,row=pad(d[0],3)+' '+pad(d[1],4)+' '+d[2];if(sel)R(0,y,216,16,C.amb);
+  if(sel&&tw(row,14,600)>210)full=d[2];   // the selected row clipped: its text in full on the bottom line
+  T(fitT(row,14,wt,210,1),4,y+13,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,14,wt)});
+ JSA.slice(0,5).forEach((a,i)=>{T(String(a[1]),316,51+i*16,C.dim,14,400,'right');T(fitT(a[0],14,400,W-257),221,51+i*16,C.fg,14)});
+ T('To Q9YOU',221,131,C.dim,14);
+ let row=0;JSM.every((m,i)=>{const lines=wrapPx(m[1],W-223);if(i>0&&row+1+lines.length>4)return false;   // 4 rows: an older message whole or not at all
+  T(m[0],221,147+row++*16,C.amb,14,600);lines.forEach((l,r)=>{if(row>=4)return;T(row===3&&r+1<lines.length?fitT(l+' '+lines.slice(r+1).join(' '),14,400,W-223,1):l,221,147+row*16,C.fg,14);row++});return row<4});
+ R(0,208,W,16,C.panel);if(J.tx){const m=(J.tx.auto?'AUTO ':'TX ')+J.tx.fr+'/'+J.tx.n;T(m,4,220,C.red,14,600);T(J.tx.t,4+Math.ceil(tw(m,14,600))+7,220,C.fg,14,600)}
+ else if(full)T(fitT(full,14,600,W-8,1),4,220,C.fg,14,600);else T('Sends from the phone or laptop',4,220,C.dim,14,600)}
 function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['MODE','tick'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:S.sc?BAR.scan:S.cm&&S.view==='main'?BAR.chan:BAR[S.view]||[];
- R(0,224,W,16,C.strip);/* as the radio: the gap 10 down to 1 until all fit, else gap 10 and the items that fit; nothing cut */
- const end=(n,gp)=>it.slice(0,n).reduce((x,[k,t],i)=>x+(i?gp:0)+tw(k,14,600)+4+tw(t,14),4);let n=it.length,gap=10;while(gap>1&&end(n,gap)>W)gap--;if(end(n,gap)>W){gap=10;while(n&&end(n,gap)>W)n--}
- let x=4;it.slice(0,n).forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+4;T(t,x,237,C.dim,14);x+=tw(t,14)+gap})}
+ R(0,224,W,16,C.strip);/* as the radio: the gap between items 10 down to 4, then key to action 4 down to 2, until all fit; else the widest spacing and the items that fit; nothing cut */
+ const end=(n,gp,kw)=>it.slice(0,n).reduce((x,[k,t],i)=>x+(i?gp:0)+tw(k,14,600)+kw+tw(t,14),4);let n=it.length,gap=10,kw=4;while(gap>4&&end(n,gap,kw)>W)gap--;while(kw>2&&end(n,gap,kw)>W)kw--;if(end(n,gap,kw)>W){gap=10;kw=4;while(n&&end(n,gap,kw)>W)n--}
+ let x=4;it.slice(0,n).forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+kw;T(t,x,237,C.dim,14);x+=tw(t,14)+gap})}
 const VIEWS={list:vList,boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
  R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&S.view!=='list'&&labelsOn())drawBar()}
