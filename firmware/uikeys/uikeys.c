@@ -6,28 +6,27 @@
 #include "cwpanel.h"
 #include <stdio.h>
 
-#define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_NONE, UK_P_NONE }
-#define ED(s_, sp_, l_, lp_, tx_, st_, d_, dp_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_##d_, UK_P_##dp_ }
+#define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_NONE }
+#define ED(s_, sp_, l_, lp_, tx_, st_, d_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_##d_ }
 
 /* The main screen, in the mockup's ORDER. Where the mockup's MAIN differs from the stock,
  * the stock's job is here (docs/reports/ui-keys.md lists each). */
 static const uk_entry_t map_main[UK_KEYS] = {
     [UK_TURN]  = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),
-    /* keys-plan: hold locks the dial, the apps on the double press (the owner's choice: one entry) */
-    [UK_ENC]   = ED(NEXT_STEP,  NONE,  DIAL_LOCK,   NONE,  0, 0, APPS, NONE),
-    [UK_MENU]  = ED(NONE,       NONE,  DIAL_LOCK,   NONE,  0, 0, APPS, NONE),  /* short confirms: nothing to confirm here */
-    [UK_UD]    = E(TUNE10,      NONE,  TUNE10,      NONE,  0, 0),  /* hold: 10 steps each repeat while held (keys' repeat) */
-    [UK_LR]    = E(SCAN,        NONE,  PANEL,       SCAN,  0, 0),  /* press scans that way, hold: scan settings (the owner's choice) */
+    [UK_ENC]   = E(NEXT_STEP,   NONE,  APPS,        NONE,  0, 0),  /* short: the mockup's; long: the stock's menu */
+    [UK_MENU]  = E(NONE,        NONE,  APPS,        NONE,  0, 1),  /* short confirms: nothing to confirm here */
+    [UK_UD]    = E(TUNE10,      NONE,  TUNE100,     NONE,  0, 1),  /* short: the mockup's; long: the stock's fast step */
+    [UK_LR]    = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),  /* the stock: as the knob */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
-    [UK_MODE]  = ED(NEXT_MODE,  NONE,  SIDEBAND,    NONE,  0, 1, MODE_LIST, NONE),  /* short: our press list; double: the mode list (mode-key) */
-    [UK_BAND]  = E(PANEL,       BAND,  CHANNELS,    NONE,  0, 0),  /* hold: channel mode until job 2's channels list */
+    [UK_MODE]  = ED(NEXT_MODE,  NONE,  SIDEBAND,    NONE,  0, 1, MODE_LIST),  /* short: our press list; double: the mode list (mode-key) */
+    [UK_BAND]  = E(PANEL,       BAND,  PANEL,       CW,    0, 1),
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
-    [UK_SPLIT] = ED(SPLIT,      NONE,  QUICK_SPLIT, NONE,  0, 0, PANEL, SPLIT),
-    [UK_AF]    = E(PANEL,       AF,    MUTE,        NONE,  0, 0),  /* hold: mute (the owner's choice) */
-    [UK_RF]    = E(PANEL,       RF,    ATT,         NONE,  0, 0),
+    [UK_SPLIT] = E(PANEL,       SPLIT, PANEL,       CTCSS, 0, 1),
+    [UK_AF]    = E(PANEL,       AF,    VFO_MEM,     NONE,  0, 1),
+    [UK_RF]    = E(PANEL,       RF,    PANEL,       USBA,  0, 1),
     [UK_RX]    = E(RIT,         NONE,  PANEL,       RIT,   0, 1),
-    [UK_NR]    = E(NR,          NONE,  NOTCH,       NONE,  0, 0),
+    [UK_NR]    = E(NR,          NONE,  DISPLAY,     NONE,  0, 1),
     [UK_DSP]   = E(PANEL,       DSP,   NR_OFF,      NONE,  0, 1),
     [UK_PA]    = E(PANEL,       PA,    PA_RANGE,    NONE,  0, 1),
     [UK_TUNE]  = E(TUNER,       NONE,  TUNE_TX,     NONE,  1, 1),
@@ -47,8 +46,7 @@ static const char *const o_key[] = {"iambic", "iambic, reversed", "straight"};
 static const char *const o_bkin[] = {"semi", "full", "off"};
 static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
 static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
-static const char *const o_srange[] = {"the band", "two channels", "the channels list"};
-static const char *const o_sres[] = {"wait, 2 s more", "stay 5 s", "stop"};
+static const char *const o_shift[] = {"simplex", "minus", "plus"};
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -80,12 +78,8 @@ static const uk_panel_t panels[UK_PANELS] = {
     [UK_P_USBA] = { "USB audio", UK_RF, 3, {
         OPT("Format", o_fmt, 0, NONE, 0), NUM("To the laptop", "", 0, 31, 1, 20, NONE, 0),
         NUM("From the laptop", "", 0, 31, 1, 20, NONE, 0) } },
-    [UK_P_RIT] = { "RIT or XIT offset", UK_RX, 2, {   /* the repeater offset goes behind MODE (keys-plan) */
-        NUM("RIT offset", " Hz", -9990, 9990, 10, 0, NONE, 0), NUM("XIT offset", " Hz", -9990, 9990, 10, 0, NONE, 0) } },
-    [UK_P_SCAN] = { "Scan", UK_LR, 6, {   /* keys-plan defaults; stored here until their config ids */
-        OPT("Range", o_srange, 0, NONE, 0), OPT("On a signal", o_sres, 0, NONE, 0),
-        NUM("Stops at S", "", 1, 9, 1, 5, NONE, 0), NUM("Wait after it drops", " s", 0, 30, 1, 2, NONE, 0),
-        NUM("Time on a signal", " s", 1, 60, 1, 5, NONE, 0), NUM("Priority channel, 0 off", "", 0, 999, 1, 0, NONE, 0) } },
+    [UK_P_RIT] = { "Repeater offset", UK_RX, 2, {
+        OPT("Shift", o_shift, 0, NONE, 0), NUM("Offset", " kHz", 0, 10000, 10, 100, NONE, 0) } },
 };
 
 /* the waterfall's speed: UHSDR draws a line every speed x 10 ticks (150 / speed lines a second) */
@@ -209,14 +203,6 @@ uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz)
 }
 
 const uint32_t uk_steps[UK_STEPS] = {1, 10, 100, 1000, 10000, 100000, 1000000};
-
-uint32_t uk_quick_split_hz(unsigned mode)
-{
-    switch (mode) {
-    case UK_MD_CW: case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_FT8: case UK_MD_JS8: return UK_SPLIT_CW_HZ;
-    default: return UK_SPLIT_SSB_HZ;
-    }
-}
 
 int uk_step_index(uint32_t hz)
 {
@@ -467,7 +453,6 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     if (s->entry_on) { if (entry_key(s, key, is_long, arg, &o)) return o; o.closed = 2; }
     const uk_entry_t *e = uk_map(s->screen, key);
     if (e == NULL) { s->msg = UK_MSG_NONE; return o; }
-    if (s->locked && (key == UK_UD || key == UK_LR)) { s->msg = UK_MSG_LOCKED; return o; }   /* dial lock */
     o.act = is_long ? e->l : e->s;
     o.panel = is_long ? e->lp : e->sp;
     o.arg = arg;
@@ -481,14 +466,6 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_SIDEBAND:
         if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
         break;
-    case UK_A_DIAL_LOCK: s->locked = !s->locked; o.arg = s->locked; s->msg = s->locked ? UK_MSG_LOCKED : NULL; break;
-    case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
-    case UK_A_ATT:
-        s->val[UK_P_RF][UK_RF_ATT_ROW] = (int16_t)((s->val[UK_P_RF][UK_RF_ATT_ROW] + 1) % 3);
-        o.arg = s->val[UK_P_RF][UK_RF_ATT_ROW];
-        s->msg = UK_MSG_STORED;
-        break;
-    case UK_A_QUICK_SPLIT: o.arg = (int32_t)uk_quick_split_hz(s->mode_now); break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
         if (o.panel == UK_P_BAND) open_list(s, &o);
@@ -522,10 +499,6 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
     s->bar_ms = UK_BAR_MS;
     s->msg = NULL;
     o.act = e->d;
-    if (o.act == UK_A_PANEL) {
-        o.panel = e->dp;
-        if (uk_panel(o.panel)) { s->panel = o.panel; s->row = 0; }
-    }
     if (o.act == UK_A_MODE_LIST) {
         uk_modes_open(s);
         o.panel = UK_P_MODES;
@@ -533,7 +506,7 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
     return o;
 }
 
-static const uk_pair_t bar_main[] = {{"MENU", "2x: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
+static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_list[] = {{"knob", "value"}, {"^v", "row"}, {"MENU", "close"}};
 static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"MODE", "tick"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
@@ -558,7 +531,7 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
 
 uint32_t uk_chan_codes(void)
 {
-    return 1ul << KEY_BAND | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
+    return 1ul << KEY_AF | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
          | 1ul << KEY_RIGHT | 1ul << KEY_MENU;
 }
 
@@ -592,8 +565,8 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
     int a = 0;
     switch (who) {
     case UK_S_MAIN:
-        if (code == KEY_BAND && is_long)
-            return UK_R_CHAN;   /* BAND held: channel mode (keys-plan) */
+        if (code == KEY_AF && is_long)
+            return UK_R_CHAN;   /* the stock's AF held: channel mode */
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_CHAN:
         if (bit & uk_chan_codes())
@@ -601,8 +574,6 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
         return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
     case UK_S_UHSDR:
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
-    case UK_S_SCAN:
-        return UK_R_CHAN;   /* skips or stops the scan, and only that */
     default:
         return UK_R_NONE;
     }

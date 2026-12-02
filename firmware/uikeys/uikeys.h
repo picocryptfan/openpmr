@@ -39,19 +39,11 @@ enum uk_act {
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
-    UK_A_SCAN,          /* start a scan, arg the way (+1 up); channel mode's scan engine */
-    UK_A_DIAL_LOCK,     /* dial lock flipped: arg the new state (UHSDR's ts.frequency_lock) */
-    UK_A_MUTE,          /* mute flipped: arg the new state */
-    UK_A_ATT,           /* attenuator stepped 0, 10, 20 dB: arg the RF panel's row value */
-    UK_A_NOTCH,         /* auto notch on or off */
-    UK_A_SPLIT,         /* split on or off */
-    UK_A_QUICK_SPLIT,   /* copy A to B, B up arg Hz, split on */
-    UK_A_CHANNELS,      /* channel mode (routed to it, uk_route); the channels list in job 2 */
     UK_ACTS
 };
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
-    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES, UK_P_SCAN, UK_PANELS
+    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES, UK_PANELS
 };
 
 typedef struct {
@@ -60,7 +52,6 @@ typedef struct {
     uint8_t ltx;           /* long transmits: never acted on in this image */
     uint8_t stock;         /* 1: the job is the stock's; 0: the mockup's where the stock is silent */
     uint8_t d;             /* uk_act of a double press, UK_A_NONE for none (keys_double) */
-    uint8_t dp;            /* the uk_panel a double press's UK_A_PANEL opens */
 } uk_entry_t;
 /* NULL for a screen or key out of range. */
 const uk_entry_t *uk_map(unsigned screen, unsigned key);
@@ -73,15 +64,14 @@ unsigned uk_key_of_code(uint8_t code, int *arg);
 
 /* Who has the keys: the main screen (our map), channel mode, UHSDR's menu while the key
  * that opened it is still down, and UHSDR's menu after. */
-enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR, UK_S_SCAN };   /* SCAN: a scan runs, every key stops or skips it */
+enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR };
 /* The one handler a key event goes to. */
 enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_UHSDR };
 /* The stock codes channel mode acts on (pmr171_chanui_glue.c). */
 uint32_t uk_chan_codes(void);
 /* Each key event, short (is_long 0) or long, goes to exactly one handler. uhsdr_codes is
- * the codes UHSDR has a button for. On the main screen our map has every key but BAND held,
- * which opens channel mode (the channels list in job 2). While a scan runs every key goes to
- * channel mode's scan: ◀ ▶ skip that way, any other key stops it and does only that. */
+ * the codes UHSDR has a button for. On the main screen our map has every key but AF held,
+ * which opens channel mode, as the stock's does. */
 unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes);
 /* The held codes UHSDR may see as its buttons, for both its button and its raw key reads:
  * none on the main screen or in UHSDR's menu, which gets our keys (uk_menu_key). */
@@ -186,8 +176,6 @@ typedef struct {
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     uint16_t modes;                 /* the press list (UK_ID_MODE_KEYS), set by the glue before a press */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
-    uint8_t locked;                 /* dial lock: the knob and the four arrows do nothing (glue sets it) */
-    uint8_t muted;                  /* AF hold's mute */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
 } uk_state_t;
@@ -220,16 +208,10 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms);
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);
 /* A typed kHz value ("7074", "14074.5") in Hz, 0 if not a number. */
 uint32_t uk_entry_hz(const char *e);
-/* SPLIT hold's offset of B: 1 kHz in CW and the data modes, 5 kHz in SSB and the rest. */
-#define UK_SPLIT_CW_HZ  1000u
-#define UK_SPLIT_SSB_HZ 5000u
-uint32_t uk_quick_split_hz(unsigned mode);
-#define UK_RF_ATT_ROW 5u   /* the RF panel's attenuator row, stepped by RF hold */
 
 #define UK_MSG_ONE  "One mode stays on the MODE key"
 #define UK_MSG_SIDE "No other sideband in FT8 or JS8"
 #define UK_MSG_TX   "Sends: off in this receive-only image"
-#define UK_MSG_LOCKED "Locked: hold the knob"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
