@@ -135,6 +135,7 @@
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;
+        case T.JS8_TX: this.emit('js8tx', f); break;
         case T.FT8_STATION: this.emit('ft8station', f); break;
         case T.JS8_LIST: this.emit('js8list', f); break;
         case T.JS8_MSG: this.emit('js8msg', f); break;

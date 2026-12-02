@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host stub: the TX request entries the send glue calls (test_send_glue.c counts them). */
+#ifndef SENDGLUE_STUB_RM_H
+#define SENDGLUE_STUB_RM_H
+#include "uhsdr_board.h"
+typedef struct BandInfo BandInfo;   /* the VOX glue header names it */
+bool RadioManagement_IsTxDisabled(void);
+void RadioManagement_Request_TxOn(void);
+void RadioManagement_Request_TxOff(void);
+#endif

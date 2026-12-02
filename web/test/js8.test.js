@@ -80,3 +80,65 @@ test('JS8 against the demo radio: tables listen-only, the submode, frames and me
   assert.ok(t.rows(0).length >= 1 && t.rows(0).every(r => /^X\d/.test(r.call)));
   assert.deepEqual(await J.setMode(s, 0, 0), { mode: 0, offset_ms: 0 });
 });
+
+test('JS8 sending: the TX line and the refusals made here', async () => {
+  assert.equal(J.txLine({ run: 0, frame: 0, frames: 0, stop: 0, flags: 0, hz: 0, wd_s: 0, text: '' }), 'Not sending.');
+  assert.equal(J.txLine({ run: 3, frame: 2, frames: 3, stop: 0, flags: 0, hz: 1500, wd_s: 300, text: '@ALLCALL HELLO' }),
+    'Sending frame 2 of 3 at 1500 Hz. Watchdog: 5:00 left. On the air: @ALLCALL HELLO');
+  assert.equal(J.txLine({ run: 1, frame: 1, frames: 1, stop: 0, flags: J.JS8_TX_AUTO, hz: 1200, wd_s: 61, text: 'X1AB SNR -05' }),
+    'Automatic reply. Waiting for its slot, frame 1 of 1 next at 1200 Hz. Watchdog: 1:01 left. On the air: X1AB SNR -05');
+  assert.equal(J.txLine({ run: 0, frame: 2, frames: 3, stop: 2, flags: 0, hz: 1500, wd_s: 0, text: 'HI' }), 'Not sending. Last stop: TX refused. Last sent: HI');
+  const s = { request: () => Promise.resolve('sent') };
+  await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, '  '), /No message/);
+  await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, 'A'.repeat(160)), /159 characters/);
+  await assert.rejects(J.send(s, J.Js8Send.CQ, 100, ''), /200 to 2900/);
+  await assert.rejects(J.send(s, J.Js8Send.AUTO, 1500, ''), /No JS8 send action/);
+  assert.equal(await J.send(s, J.Js8Send.HB, 1500, 'ignored'), 'sent');
+});
+
+async function demo(opts) {
+  const clock = { t: 1000 };
+  const radio = new DemoRadio(opts);
+  const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
+  await s.open();
+  const run = async ms => { for (let i = 0; i < ms / 10; i++) { clock.t += 10; radio.tick(clock.t); } await flush(); };
+  s.askControl(); await flush(); radio.operatorAccept(); await flush();
+  return { radio, s, run };
+}
+const F = require('../ft8.js');
+
+test('JS8 sending against the demo radio: frames, stop at once, automatic replies, receive-only', async () => {
+  const { s, run } = await demo();
+  assert.ok(s.has(O.Cap.JS8_TX));
+  await F.setStation(s, 'X1DEMO', 'FN74');
+  await assert.rejects(J.send(s, J.Js8Send.MSG, 1500, 'hi'), e => e.code === O.Err.TX_REFUSED, 'JS8 off');
+  await J.setMode(s, 1, 0);
+  const tx = [];
+  s.on('js8tx', f => tx.push(f));
+  let f = await J.send(s, J.Js8Send.MSG, 1500, '@allcall  hello there friends');
+  assert.deepEqual([f.run, f.frame, f.frames, f.text], [1, 1, 3, '@ALLCALL HELLO THERE FRIENDS']);
+  await run(15000 * 5);
+  assert.deepEqual([...new Set(tx.filter(x => x.run === 3).map(x => x.frame + '/' + x.frames))], ['1/3', '2/3', '3/3']);
+  assert.deepEqual([tx[tx.length - 1].run, tx[tx.length - 1].stop], [0, 8]);
+  f = await J.send(s, J.Js8Send.CQ, 1200);
+  await run(15000);
+  assert.equal(tx[tx.length - 1].run, 3);
+  tx.length = 0;
+  assert.ok(J.stop(s) >= 0, 'sent at once');
+  await flush();
+  assert.deepEqual([tx[0].run, tx[0].stop], [0, 1], 'the stop answered with no wait');
+  f = await J.setAuto(s, true);
+  tx.length = 0;
+  await run(15000 * 40);
+  const auto = tx.find(x => x.flags & J.JS8_TX_AUTO);
+  assert.ok(auto && /^X\S+ SNR [+-]\d+$/.test(auto.text), 'an automatic reply to a message to us');
+  await J.setAuto(s, false);
+  await run(15000 * 3);
+  tx.length = 0;
+  await run(15000 * 40);
+  assert.ok(!tx.some(x => x.flags & J.JS8_TX_AUTO && x.run === 1 && x.frame === 1 && x.stop === 0), 'none with the setting off');
+  const ro = await demo({ rxOnly: true });
+  assert.ok(!ro.s.has(O.Cap.JS8_TX));
+  await assert.rejects(J.send(ro.s, J.Js8Send.MSG, 1500, 'hi'), e => e.code === O.Err.RX_ONLY);
+  await s.close(); await ro.s.close();
+});

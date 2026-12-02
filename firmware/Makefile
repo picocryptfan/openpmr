@@ -86,9 +86,16 @@ VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx
 APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
 APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
 APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
+# the fork's FT8 and JS8 send glue, with the link's JS8_SEND case and caps cut from its oproto glue,
+# built as is and with -DPMR171_RX_ONLY (no sign-compare: the radio's flags don't have it): skipped when they aren't there
+FT8G_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft8_glue.c
+JS8G_SRC ?= $(dir $(FT8G_SRC))pmr171_js8_glue.c
+OPG_SRC  ?= $(dir $(FT8G_SRC))pmr171_oproto_glue.c
+SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue_rx)
+SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -156,6 +163,8 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
 	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
+	$(if $(SENDG_T),timeout 120 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
+	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c spidma/spidma.c
@@ -416,6 +425,18 @@ build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
 	$(CC) $(CFLAGS) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+	cp $(FT8G_SRC) build/ft8g_src.c
+	cp $(JS8G_SRC) build/js8g_src.c
+	sed -n '/case OP_JS8_SEND:/,/case OP_PACKET:/p' $(OPG_SRC) | sed '$$d' > build/sendg_case.c
+	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
+	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
+	cp $(FT8G_SRC) build/ft8g_src_rx.c
+	cp $(JS8G_SRC) build/js8g_src_rx.c
+	sed -n '/case OP_JS8_SEND:/,/case OP_PACKET:/p' $(OPG_SRC) | sed '$$d' > build/sendg_case_rx.c
+	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps_rx.h
+	$(CC) $(CFLAGS) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
 t9-table:

@@ -364,6 +364,19 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </div>
   <p id="js8-why" role="status" aria-live="polite"></p>
   <p id="js8-state"></p>
+  <div id="js8-sendbox" hidden>
+  <h3>Send</h3>
+  <div class="row">
+    <label>Message <input id="js8-text" type="text" maxlength="159" size="36" placeholder="@ALLCALL GRID?" disabled></label>
+    <label>Offset <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" size="5" disabled> Hz</label>
+    <button id="js8-send" disabled>Send</button>
+    <button id="js8-hb" disabled>Heartbeat</button>
+    <button id="js8-cq" disabled>CQ</button>
+    <button id="js8-stop" disabled>Stop</button>
+    <label><input id="js8-auto" type="checkbox" disabled> Answer queries automatically</label>
+  </div>
+  <p id="js8-tx" role="status" aria-live="polite">Not sending.</p>
+  </div>
   <h3 id="js8-mine-head">Messages to you</h3>
   <div class="js8-list"><table class="mems js8" id="js8-mine"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">Hz</th><th>Message</th></tr></thead></table></div>
   <h3>Messages</h3>

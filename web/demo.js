@@ -54,7 +54,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8;
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -71,7 +71,8 @@
       this.out = null;
       this.random = rng(opts.seed || 171);
       this.onAsk = null; // the page shows the demo's "operator" prompt
-      this.js8 = { mode: 0, offset_ms: 0, last: null, heard: {}, inbox: [] }; // JS8 receive: JS8_CTL's mode and offset, the tables
+      this.js8 = { mode: 0, offset_ms: 0, last: null, heard: {}, inbox: [], auto: 0 };
+      this.js8tx = { run: 0, frame: 0, frames: 0, stop: 0, flags: 0, hz: 0, wd_s: 0, text: '' }; this.js8Plan = null; this.js8Op = 0; // JS8 sending // JS8 receive: JS8_CTL's mode and offset, the tables
       this.ft8 = { mode: 0, clock: 0, base: 0, last: null }; // FT8 or FT4 decoding: its slot clock is now + base
       this.reset();
     }
@@ -253,6 +254,7 @@
           this.reply(T.JS8_CTL, seq, { mode: f.mode, offset_ms: f.offset_ms });
           return this.push(T.FT8_STATE, this.ft8State(now));
         case T.JS8_TABLE: return this.js8Table(f, seq, now);
+        case T.JS8_SEND: return this.js8Send(f, seq, now);
         default: return this.error(Err.UNKNOWN_TYPE, type, seq); // log, audio: not in the demo
       }
     }
@@ -350,6 +352,8 @@
       this.push(T.JS8_LIST, { slot: done, sub, flags: O.FT8_LAST, lines: chunks.map((text, i) =>
         ({ snr: m.snr, dt_cs, hz: m.hz, bits: (i === 0 ? 1 : 0) | (i === chunks.length - 1 ? 2 : 0), text })) });
       this.push(T.JS8_MSG, m);
+      if (j.auto && !this.js8Plan && this.station.call && m.to === this.station.call && now - this.js8Op < 6 * 60000)
+        this.js8Start(m.from + ' SNR ' + (m.snr < 0 ? '' : '+') + m.snr, this.js8tx.hz || 1500, O.JS8_TX_AUTO || 1, now); // an automatic reply
       j.heard[m.from] = { snr: m.snr, hz: m.hz, t: now, grid: m.grid || (j.heard[m.from] || {}).grid || '', hb: !!(m.flags & O.Js8Flag.HEARTBEAT) };
       if (m.to === this.station.call) { j.inbox.unshift({ call: m.from, text: m.text, snr: m.snr, hz: m.hz, t: now }); j.inbox.length = Math.min(j.inbox.length, 20); }
     }
@@ -361,6 +365,43 @@
         : { flags: 0, to: kind === 3 && me ? me : pick(calls.filter(c => c !== from)), grid: '',
           text: pick(['HELLO', 'SNR -12', 'HOW COPY?', 'QTH IS MADE UP', 'TNX FOR THE CHAT 73']) };
       return Object.assign({ sub, slot, snr: -24 + Math.floor(r() * 35), hz: 300 + Math.floor(r() * 240) * 10, cmd: O.JS8_NO_CMD, num: 0, from }, m);
+    }
+    // JS8 sending: JS8_SEND as the radio takes it (a receive-only image refuses all of it, a stop too), a frame a
+    // slot from the next one, JS8_TX pushed as it changes; the watchdog 6 min from the operator's last JS8_SEND
+    js8Send(f, seq, now) {
+      const tx = this.js8tx, me = this.station.call, grid = this.station.grid, state = () => Object.assign({}, tx);
+      if (this.rxOnly) return this.error(Err.RX_ONLY, T.JS8_SEND, seq);
+      if (f.action === 0) {
+        if (this.js8Plan) Object.assign(tx, { run: 0, stop: 1, wd_s: 0 });
+        this.js8Plan = null;
+        return this.reply(T.JS8_TX, seq, state());
+      }
+      this.js8Op = now;
+      if (f.action === 4) { this.js8.auto = f.value; return this.reply(T.JS8_TX, seq, state()); }
+      if (!this.js8.mode || !(this.state.mode === 1 || this.state.mode === 7)) return this.error(Err.TX_REFUSED, T.JS8_SEND, seq);
+      if (!me || !(f.value >= 200 && f.value <= 2900) || (f.action === 1 && !f.text)) return this.error(Err.BAD_VALUE, T.JS8_SEND, seq);
+      this.js8Start(f.action === 1 ? f.text : f.action === 2 ? '@HB HEARTBEAT ' + grid : 'CQ CQ CQ ' + grid, f.value, 0, now);
+      return this.reply(T.JS8_TX, seq, state());
+    }
+    js8Start(text, hz, flags, now) {
+      this.js8Plan = { slot: this.js8Slot(now), wdEnd: this.js8Op + 6 * 60000 };
+      Object.assign(this.js8tx, { run: 1, frame: 1, frames: Math.max(1, Math.ceil(text.length / 10)), stop: 0, flags, hz, wd_s: 360, text });
+    }
+    js8Slot(now) { return Math.floor((this.ft8Utc(now) + this.js8.offset_ms) / [15000, 10000, 6000, 30000][Math.max(0, this.js8.mode - 1)]); }
+    js8TxTick(now) {
+      const p = this.js8Plan, tx = this.js8tx;
+      if (!p || !this.out) return;
+      tx.wd_s = Math.max(0, Math.ceil((p.wdEnd - now) / 1000));
+      const slot = this.js8Slot(now);
+      if (!this.js8.mode || tx.wd_s === 0) { this.js8Plan = null; Object.assign(tx, { run: 0, stop: this.js8.mode ? 6 : 9 }); }
+      else if (slot !== p.slot) {
+        p.slot = slot;
+        if (tx.run === 3 && tx.frame >= tx.frames) { this.js8Plan = null; Object.assign(tx, { run: 0, stop: 8 }); }
+        else if (tx.run === 3) tx.frame++;
+        else tx.run = 3;
+      }
+      const key = JSON.stringify([tx.run, tx.frame, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
+      if (key !== this.js8Sent) { this.js8Sent = key; this.push(T.JS8_TX, Object.assign({}, tx)); }
     }
     // JS8_TABLE: the table asked for, in two parts when it has more than one row, as the radio answers a long one
     js8Table(f, seq, now) {
@@ -440,6 +481,7 @@
       this.ft8Tick(now);
       this.js8Tick(now);
       this.ft8TxTick(now);
+      this.js8TxTick(now);
       this.decTick(now);
       for (const id of Object.keys(this.streams)) {
         const st = this.streams[id];

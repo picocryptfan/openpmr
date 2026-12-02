@@ -1,5 +1,6 @@
 /* The JS8 panel, receive only: the submode and the slot clock's offset (JS8_CTL), the messages to our callsign, the
- * joined messages (JS8_MSG), the activity, heartbeat and inbox tables (JS8_TABLE) and the frames each slot (JS8_LIST).
+ * joined messages (JS8_MSG), the activity, heartbeat and inbox tables (JS8_TABLE) and the frames each slot (JS8_LIST);
+ * sending (JS8_SEND, JS8_TX) when the radio has cap bit 18: Stop is one click, sent at once, never waiting on anything.
  * Shown when the radio has the JS8 cap. Asking for a table needs no control and starts the pushes, so a listen-only
  * link sees the decodes too. Hooks into app.js's pmrViews beside ft8-ui.js. */
 (function () {
@@ -9,6 +10,9 @@
   let session = null, table = O.Js8Table.ACTIVITY, myCall = '';
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('js8-why').textContent = t; };
+  const canSend = () => !!(session && session.connected && session.has(O.Cap.JS8_TX));
+  const sayTx = t => { $('js8-tx').textContent = t; };
+  function showTx(f) { sayTx(J.txLine(f)); $('js8-stop').classList.toggle('on', f.run !== 0); }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const row = cells => { const tr = el('tr'); for (const [cls, t] of cells) tr.append(el('td', cls, t)); return tr; };
   function body(id, rows, empty, cols) {
@@ -23,6 +27,10 @@
     const on = !!(session && session.connected && session.has(O.Cap.JS8));
     $('js8-mode').disabled = $('js8-offset').disabled = $('js8-set').disabled = !(on && control());
     $('js8-ask').disabled = !on;
+    const tx = canSend();
+    $('js8-sendbox').hidden = !tx;
+    for (const id of ['js8-text', 'js8-hz', 'js8-send', 'js8-hb', 'js8-cq', 'js8-auto']) $(id).disabled = !(tx && control());
+    $('js8-stop').disabled = !tx;   // no control needed: a refusal never blocks a stop
     draw();
   }
   function showCtl(f) {
@@ -55,6 +63,19 @@
     try { showCtl(await J.setMode(session, mode, $('js8-offset').value)); say(mode ? 'JS8 ' + O.JS8_MODES[mode] + ' on: frames and messages show here as slots end.' : 'JS8 off.'); }
     catch (e) { say(e.message); }
   };
+  async function start(action) {
+    if (!control()) { sayTx('Take control of the radio first.'); return; }
+    try { showTx(await J.send(session, action, $('js8-hz').value, $('js8-text').value)); } catch (e) { sayTx(e.message); }
+  }
+  $('js8-send').onclick = () => start(J.Js8Send.MSG);
+  $('js8-hb').onclick = () => start(J.Js8Send.HB);
+  $('js8-cq').onclick = () => start(J.Js8Send.CQ);
+  $('js8-stop').onclick = () => { if (session && J.stop(session) >= 0) sayTx('Stop sent.'); };   // one click, waits on nothing
+  $('js8-auto').onchange = async () => {
+    const on = $('js8-auto').checked;
+    try { showTx(await J.setAuto(session, on)); say(on ? 'Automatic replies on until the radio restarts.' : 'Automatic replies off.'); }
+    catch (e) { $('js8-auto').checked = !on; sayTx(e.message); }
+  };
   $('js8-table').onchange = () => { table = +$('js8-table').value; draw(); ask(); };
   $('js8-ask').onclick = ask;
   $('js8-clear').onclick = () => { frames.clear(); msgs.clear(); draw(); };
@@ -66,8 +87,9 @@
       session = s;
       $('js8').hidden = !s.has(O.Cap.JS8);
       $('js8-state').textContent = '';
+      $('js8-auto').checked = false; sayTx('Not sending.');
       say('Pick a submode and Set to start decoding; that needs control. The lists fill as the radio decodes.');
-      s.on('js8list', f => { frames.add(f); draw(); }).on('js8msg', f => { msgs.add(f); draw(); }).on('js8ctl', showCtl)
+      s.on('js8list', f => { frames.add(f); draw(); }).on('js8msg', f => { msgs.add(f); draw(); }).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', f => { if (tables.add(f) && f.table === table) draw(); }).on('access', enable)
         .on('ft8station', f => { myCall = F.parseStation(f.station).call; draw(); });
       enable();
