@@ -39,7 +39,6 @@ Next jobs: after the owner's route for AA, flash and `diag`; keys job 2 and the 
 
 ## Waiting on me
 - Image AA (built 23:27 UTC 2 Dec, merge check 10 passed): your OK to put it on, and the route. By USB stick (recommended; FAT32, 8 GB or less, `build/flash/FW-NEW-aa.bin` copied to it as `FW-NEW.bin`; the first stick run, the update key BAND or Power to find out; SWD as the net) or by SWD as before (`restore-all --write`, then AA). If you say nothing, I ask for the SWD OK. On AA: MODE press and hold, DIGI, the dim tuning line, the edge labels against a known signal, WSPR on 30 m (10.1387 MHz) for a few slots for the timing read.
-- Encryption and frequency hopping (asked about 22:08 UTC 2 Dec): `CLAUDE.md` says they are kept and improved, `docs/coverage.md` says not planned. Which is right? If you say nothing, `CLAUDE.md` stands and the coverage rows get fixed to match.
 
 - USB-C update, device test 1 (about 15 min, you there): your OK for a possible key-up, with a dummy load on the antenna socket. The chip's own updater may set PA9 high, likely the VHF/UHF TX enable. I read two words over SWD, put the radio in the updater (a RAM word and a reset, no flash write), check the laptop sees it, read PA9, and reset back. Say when.
 - A stray fork branch an agent pushed by mistake, `pmr171-birdies` (the same commit as `birdies`, c3f4ceb7, nothing else on it). Your word to delete it, then in `~/Work/pmr171-open-source/uhsdr`: `git push origin --delete pmr171-birdies`.
