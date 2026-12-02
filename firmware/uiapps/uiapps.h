@@ -35,7 +35,7 @@ extern const ua_app_t ua_apps[UA_APPS];
 /* The SET rows, in the mockup's order (SETR). */
 enum ua_row_id {
     UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
-    UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK, UA_SET_ROWS
+    UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK, UA_R_MODEKEY, UA_SET_ROWS
 };
 typedef struct {
     const char *label;

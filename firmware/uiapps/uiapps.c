@@ -36,6 +36,9 @@ static const char *const h_range[] = {
 };
 static const char *const o_region[] = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                         "Canada", "United States" };   /* txp_region_t */
+/* uikeys.h's uk_mode_preset, in order, then any other list (the glue asserts the count) */
+static const char *const o_modekey[] = { "all but CW-R", "every mode", "SSB, CW, AM, FM", "SSB and data",
+                                         "your own list" };
 static const char *const o_clock[] = { "from GPS", "from the laptop", "set by hand" };
 
 const ua_row_t ua_rows[UA_SET_ROWS] = {
@@ -56,6 +59,8 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
     { "Region", o_region, 0, 5, 0, 1, NULL, NULL, 0, "Used by the regional TX range and the band list.", NULL },
     { "Clock", o_clock, 0, 2, 0, 1, NULL, NULL, 0,
       "Where the time comes from. FT8 needs it right to within a second.", NULL },
+    { "MODE key", o_modekey, 0, 4, 0, 1, NULL, NULL, 0,
+      "The modes a press of MODE steps through. Hold MODE to tick each one.", NULL },
 };
 
 int32_t ua_row_clamp(unsigned row, int32_t v)
