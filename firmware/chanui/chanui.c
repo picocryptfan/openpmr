@@ -213,10 +213,15 @@ static enum chanui_act edit(struct chanui *u, int delta)
 
 enum chanui_act chanui_key(struct chanui *u, uint8_t key)
 {
-    if (u->scanning)
-        return key == CUI_K_UP ? CUI_A_SCAN_UP : key == CUI_K_DOWN ? CUI_A_SCAN_DOWN : CUI_A_SCAN_STOP;
+    if (u->scanning) {
+        if (key != CUI_K_LEFT && key != CUI_K_RIGHT)
+            return CUI_A_SCAN_STOP;   /* and only that */
+        u->scan_dir = key == CUI_K_RIGHT ? 1 : -1;
+        return key == CUI_K_RIGHT ? CUI_A_SCAN_UP : CUI_A_SCAN_DOWN;
+    }
     u->last_stop = SCAN_STOP_NONE;
-    const int ud = key == CUI_K_UP ? 1 : key == CUI_K_DOWN ? -1 : 0;
+    const int ud = key == CUI_K_UP || key == CUI_K_UP_LONG ? 1 : key == CUI_K_DOWN || key == CUI_K_DOWN_LONG ? -1 : 0;
+    const int lr = key == CUI_K_RIGHT_LONG ? 1 : key == CUI_K_LEFT_LONG ? -1 : 0;
     switch (u->state) {
     case CUI_VFO:
         if (key == CUI_K_AF_LONG) {
@@ -226,20 +231,14 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             u->state = CUI_CHAN;
             return CUI_A_ENTER;
         }
-        if (key == CUI_K_UP_LONG || key == CUI_K_DOWN_LONG) {
-            u->scan_dir = key == CUI_K_UP_LONG ? 1 : -1;
-            return CUI_A_SCAN_BAND;
-        }
+        if (lr) { u->scan_dir = (int8_t)lr; return CUI_A_SCAN_BAND; }
         return CUI_A_NONE;
     case CUI_CHAN:
         if (key == CUI_K_AF_LONG) { u->state = CUI_VFO; return CUI_A_LEAVE; }
         if (ud) return step(u, ud);
         if (key == CUI_K_MENU) { u->state = CUI_MENU; u->item = 0; return CUI_A_DRAW; }
-        if (key == CUI_K_LEFT_LONG || key == CUI_K_RIGHT_LONG) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
-        if (key == CUI_K_UP_LONG || key == CUI_K_DOWN_LONG) {
-            u->scan_dir = key == CUI_K_UP_LONG ? 1 : -1;
-            return CUI_A_SCAN_MEM;
-        }
+        if (key == CUI_K_LEFT || key == CUI_K_RIGHT) { u->state = CUI_PICK; u->pick = u->cur; return CUI_A_DRAW; }
+        if (lr) { u->scan_dir = (int8_t)lr; return CUI_A_SCAN_MEM; }
         return CUI_A_NONE;
     case CUI_PICK:
         if (ud) return chanui_turn(u, ud);
@@ -304,7 +303,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
 enum chanui_act chanui_turn(struct chanui *u, int delta)
 {
     if (!delta) return CUI_A_NONE;
-    if (u->scanning) return delta > 0 ? CUI_A_SCAN_UP : CUI_A_SCAN_DOWN;
+    if (u->scanning) return CUI_A_SCAN_STOP;   /* a knob turn stops a scan */
     switch (u->state) {
     case CUI_CHAN: u->last_stop = SCAN_STOP_NONE; return step(u, delta);
     case CUI_PICK: u->pick = (uint16_t)wrap(u->pick + delta, u->count); return CUI_A_DRAW;

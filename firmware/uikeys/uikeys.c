@@ -15,15 +15,15 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_TURN]  = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),
     [UK_ENC]   = E(NEXT_STEP,   NONE,  APPS,        NONE,  0, 0),  /* short: the mockup's; long: the stock's menu */
     [UK_MENU]  = E(NONE,        NONE,  APPS,        NONE,  0, 1),  /* short confirms: nothing to confirm here */
-    [UK_UD]    = E(TUNE10,      NONE,  TUNE100,     NONE,  0, 1),  /* short: the mockup's; long: the stock's fast step */
-    [UK_LR]    = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),  /* the stock: as the knob */
+    [UK_UD]    = E(TUNE10,      NONE,  TUNE10,      NONE,  0, 0),  /* hold: 10 steps each repeat while held (keys' repeat) */
+    [UK_LR]    = E(TUNE,        NONE,  SCAN,        NONE,  0, 0),  /* press: one step, as the stock; hold: scan (the owner's) */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
     [UK_MODE]  = ED(NEXT_MODE,  NONE,  SIDEBAND,    NONE,  0, 1, MODE_LIST),  /* short: our press list; double: the mode list (mode-key) */
-    [UK_BAND]  = E(PANEL,       BAND,  PANEL,       CW,    0, 1),
+    [UK_BAND]  = E(PANEL,       BAND,  CHANNELS,    NONE,  0, 0),  /* hold: channel mode; the CW keyer: Modes list, CW, ▶ */
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
     [UK_SPLIT] = E(PANEL,       SPLIT, PANEL,       CTCSS, 0, 1),
-    [UK_AF]    = E(PANEL,       AF,    VFO_MEM,     NONE,  0, 1),
+    [UK_AF]    = E(PANEL,       AF,    MUTE,        NONE,  0, 0),
     [UK_RF]    = E(PANEL,       RF,    PANEL,       USBA,  0, 1),
     [UK_RX]    = E(RIT,         NONE,  PANEL,       RIT,   0, 1),
     [UK_NR]    = E(NR,          NONE,  DISPLAY,     NONE,  0, 1),
@@ -466,6 +466,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_SIDEBAND:
         if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
         break;
+    case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
         if (o.panel == UK_P_BAND) open_list(s, &o);
@@ -531,7 +532,7 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
 
 uint32_t uk_chan_codes(void)
 {
-    return 1ul << KEY_AF | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
+    return 1ul << KEY_BAND | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
          | 1ul << KEY_RIGHT | 1ul << KEY_MENU;
 }
 
@@ -565,8 +566,8 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
     int a = 0;
     switch (who) {
     case UK_S_MAIN:
-        if (code == KEY_AF && is_long)
-            return UK_R_CHAN;   /* the stock's AF held: channel mode */
+        if (code == KEY_BAND && is_long)
+            return UK_R_CHAN;   /* BAND held: channel mode (the owner, 2 Dec) */
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_CHAN:
         if (bit & uk_chan_codes())
@@ -574,6 +575,8 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
         return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
     case UK_S_UHSDR:
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
+    case UK_S_SCAN:
+        return UK_R_CHAN;   /* skips or stops the scan, and only that */
     default:
         return UK_R_NONE;
     }

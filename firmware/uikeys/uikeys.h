@@ -39,6 +39,9 @@ enum uk_act {
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
+    UK_A_SCAN,          /* ◀ ▶ held: start a scan, arg the way (+1 up); channel mode's scan engine */
+    UK_A_MUTE,          /* AF held: mute flipped, arg the new state */
+    UK_A_CHANNELS,      /* BAND held: channel mode (routed there, uk_route); its list in job 2 */
     UK_ACTS
 };
 enum uk_panel {
@@ -64,14 +67,15 @@ unsigned uk_key_of_code(uint8_t code, int *arg);
 
 /* Who has the keys: the main screen (our map), channel mode, UHSDR's menu while the key
  * that opened it is still down, and UHSDR's menu after. */
-enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR };
+enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR, UK_S_SCAN };   /* SCAN: a scan runs */
 /* The one handler a key event goes to. */
 enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_UHSDR };
 /* The stock codes channel mode acts on (pmr171_chanui_glue.c). */
 uint32_t uk_chan_codes(void);
 /* Each key event, short (is_long 0) or long, goes to exactly one handler. uhsdr_codes is
- * the codes UHSDR has a button for. On the main screen our map has every key but AF held,
- * which opens channel mode, as the stock's does. */
+ * the codes UHSDR has a button for. On the main screen our map has every key but BAND held,
+ * which opens channel mode. While a scan runs every key goes to channel mode's scan: a ◀ ▶
+ * press skips that way, any other key stops it and does only that. */
 unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes);
 /* The held codes UHSDR may see as its buttons, for both its button and its raw key reads:
  * none on the main screen or in UHSDR's menu, which gets our keys (uk_menu_key). */
@@ -176,6 +180,7 @@ typedef struct {
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
     uint16_t modes;                 /* the press list (UK_ID_MODE_KEYS), set by the glue before a press */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
+    uint8_t muted;                  /* AF hold's mute */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
 } uk_state_t;
