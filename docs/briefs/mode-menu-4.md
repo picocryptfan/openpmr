@@ -1,6 +1,6 @@
 # mode-menu-4: SET's MODE key row out, the Modes list's ticks gone, the mockup's list matched to the radio
 
-Agent: pmr171-dev, Opus high (menu rows next to stored settings). Call budget 30, hard: about 3 for reading, 15 for items 1-5, 7 for the checks, the last 5 for the report. Items in priority order; stop an item that grows past 8 calls and put it in Next. Written 2 Dec 2026 22:42 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (menu rows next to stored settings). Call budget 30, hard: about 3 for reading, 15 for items 1-5, 7 for the checks, the last 5 for the report. Items in priority order; stop an item that grows past 8 calls and put it in Next. Written 2 Dec 2026 22:40 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
