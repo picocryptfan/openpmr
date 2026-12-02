@@ -338,13 +338,13 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 
 - `mode-key` (the owner, 23:47 UTC 1 Dec 2026, liked the mockup's MODE key): MODE steps the mockup's list LSB, USB, CW, AM, FM, RTTY, PSK31, FT8, JS8, each opening its home screen; FT8 and JS8 set USB and id 523 underneath, leaving them turns 523 off; no back step (the owner, about 00:00 UTC 2 Dec: "I don't care if there is no back option"); a mode selection for what a press shows (the owner: "there needs to be a mode selection"), a SET view with a tick per mode, also from the link; hold MODE stays the sideband flip, LSB/USB and CW reverse (the owner, about 00:12 UTC 2 Dec: on nets people flip LSB to USB on the frequency); a double press of MODE opens the mode list (pick any mode, tick what a press shows; the owner, about 00:16: "I like that idea. Is there a way we can include a double press"), the single press waiting out a window of about 300 ms on MODE only; the list also in SET. The agent was told each change. Running from 00:07.
 
-## Moved 2 Dec 2026 23:40 UTC (coordinator, Waiting on me: answered or defaulted)
+## Moved 2 Dec 2026 23:31 UTC (coordinator, Waiting on me: answered or defaulted)
 
 00. Did you hold each key after tapping it at 16:45 UTC? Each tap logged a short then a long press. If you say nothing, `rx-keys` treats it as a possible fault.
 000. The UI: you like the mockup (https://claude.ai/code/artifact/cf01a0da-902e-4d4c-a399-22a18a52bfa9, kept as `docs/screen-mockup.html`); you want it exactly as shown and will test from there (02:40 UTC); `main-view` builds it as it is. Your notes on buttons, the sensor and the stock were about UHSDR's old layout. Nothing needed from you until image G (after `ui-keys`), which you test on the radio, flashed with your OK.
 0. Settings: you don't care if they change (30 Nov 2026). `eeprom-cache` refuses on this unit (the stock's RAM copy isn't there), so the EEPROM's safety rests on the build checks; a direct read-only EEPROM check is a later job.
 
-## Moved 2 Dec 2026 23:55 UTC (coordinator, Queue: done)
+## Moved 2 Dec 2026 23:32 UTC (coordinator, Queue: done)
 
 - tune-line merged locally (7c7984e, fork 62a9ddd6): the scope's tuning line #996c24, none in the waterfall. The owner to judge it on the radio; the web app's spectrum not checked.
 - After keys-1 and keys-1b: keys job 2 (channels list on BAND hold, the five screen layouts on NR hold kept in the config store, the filter byte), then a Sonnet mockup job (scan settings, channels list, mode settings, layouts, key lines). Spectrum 2/5 to try once the top is readable (the owner, 03:34 UTC 2 Dec). SWR sweep live mode (roadmap 26).
