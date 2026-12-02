@@ -15,10 +15,10 @@ Branch `keys-1b` in both repositories, from keys-1 (main 1c3fc72, fork 0d6c9736)
 3. Checks: see below.
 
 ## Checks
-Still running at hand-back: pid 4107970, log `$CLAUDE_JOB_DIR/tmp/keys1b-checks.log` (make -C firmware check test on 9aae16f). panelsim check.py not run (budget).
+Finished by the coordinator (04:27-04:33Z): `make -C firmware check test` on 9aae16f + e5ebdff8 passes (no failures). panelsim first failed to link (9 undefined: the scan settings and `Pmr171ChanUi_KeyEvent`, the chanui glue isn't in its build); stubs added to `tools/panelsim/main/stubs.c`, then 23/23 scenes pass. No ARM build yet (the coordinator builds after the merge).
 
 ## Next
 1. Coordinator: ARM build of fork e5ebdff8 (glue unbuilt here: `Pmr171UiKeys_OpenPanel`, SET scrolling, the menu cases, the config entries).
 2. Scan engine: the range between two channels (`scan_start_memory` over 555-556), the channels list in VFO mode, and the priority channel (`scan_set_priority` from 560); then drop their " *".
-3. panelsim check.py on the final commits (not run here: budget).
+3. panelsim: done (see Checks).
 4. Device: SET's scrolling and the CW panel drawn over the home screen from SET.
