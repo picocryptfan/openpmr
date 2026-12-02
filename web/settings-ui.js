@@ -70,6 +70,10 @@
     say('Read ' + n + ' settings in ' + st.groups().length + ' groups. Changes need control; TX ones also need the radio not to be transmitting.');
   });
   $('set-search').addEventListener('input', filter);
+  $('cw-radio-set').addEventListener('click', () => {   // the radio's CW keyer settings, as its CW keyer panel has them
+    $('settings').scrollIntoView();
+    if (settings) { $('set-search').value = 'CW'; filter(); } else say('Read settings, then look under CW Mode Settings for the keyer.');
+  });
   $('set-tree').addEventListener('click', async ev => {
     const b = ev.target.closest('button[data-act]');
     if (!b || !settings) return;

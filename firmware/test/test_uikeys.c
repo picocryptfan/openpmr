@@ -378,6 +378,17 @@ static void test_route(void)
     CHECK(uk_menu_key(UK_NUM, 0, 5, &d) == UK_M_NONE);
 }
 
+/* Opens panel p as the radio does: the CW keyer from the Modes list, on CW, with right; the rest by their key. */
+static uk_out_t open_panel(uk_state_t *s, unsigned p, unsigned key, int lng)
+{
+    if (p == UK_P_CW) {
+        s->mode_now = UK_MD_CW;
+        uk_modes_open(s);
+        return uk_press(s, UK_LR, 0, 1);
+    }
+    return uk_press(s, key, lng, 0);
+}
+
 /* The quick panels: each panel's rows and ranges (the bound ones equal to rxpanel's and
  * cwpanel's), the keys inside a panel, and the closing rules. */
 static void test_panels(void)
@@ -385,7 +396,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_KEYS, 1 },   /* UK_KEYS: opened from the Modes list (keys-1 Next) */
+        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
     };
@@ -457,14 +468,14 @@ static void test_panels(void)
             continue;
         /* opened by its key; the panel's own key short, MENU and the knob press close it */
         for (unsigned c = 0; c < 3; c++) {
-            uk_out_t o = uk_press(&s, want[w].open_key, want[w].open_long, 0);
+            uk_out_t o = open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
             CHECK(o.act == UK_A_PANEL && o.panel == want[w].p && s.panel == want[w].p && s.row == 0);
             const unsigned k = c == 0 ? want[w].key : c == 1 ? UK_MENU : UK_ENC;
             o = uk_press(&s, k, 0, 0);
             CHECK(o.act == UK_A_CLOSE && o.closed == 3 && s.panel == UK_P_NONE);
         }
         /* rows: down moves on and stops at the last, up stops at the first */
-        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         uk_out_t o = uk_press(&s, UK_UD, 0, 1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
         for (unsigned i = 0; i < 8; i++) o = uk_press(&s, UK_UD, 0, -1);
@@ -480,7 +491,7 @@ static void test_panels(void)
         /* any other key closes and does its own job */
         o = uk_press(&s, UK_MODE, 0, 0);
         CHECK(o.closed == 3 && o.act == UK_A_NEXT_MODE && s.panel == UK_P_NONE);
-        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         o = uk_press(&s, UK_NUM, 0, 7);
         CHECK(o.closed == 3 && o.act == UK_A_ENTRY && s.entry_on == 1 && s.panel == UK_P_NONE);
         uk_press(&s, UK_MENU, 1, 0);
@@ -567,6 +578,13 @@ static void test_mode_key(void)
     s.mode_now = UK_MD_CW;
     uk_modes_open(&s);
     CHECK(s.panel == UK_P_MODES && s.row == UK_MD_CW);
+    o = uk_press(&s, UK_LR, 0, 1);   /* right on CW: the CW keyer panel, the list closed */
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_CW && o.closed == 1 && s.panel == UK_P_CW && s.row == 0);
+    uk_modes_open(&s);
+    o = uk_press(&s, UK_LR, 0, -1);   /* left still moves the row */
+    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_USB && s.panel == UK_P_MODES);
+    o = uk_press(&s, UK_LR, 0, 1);   /* right on another row: moves, as before */
+    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_CW && s.panel == UK_P_MODES);
     const uk_pair_t *bar;
     CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't' && bar[2].what[0] == 'p');
     o = uk_press(&s, UK_TURN, 0, 1);

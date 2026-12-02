@@ -196,6 +196,8 @@ typedef struct {
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
 /* SET opens the press list's view (UK_P_MODES) on the mode heard. */
 void uk_modes_open(uk_state_t *s);
+/* Opens a quick panel (uk_panel) at its first row; no change for a panel with no rows. */
+void uk_panel_open(uk_state_t *s, unsigned panel);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
 /* The stock codes whose key has a double action in the view shown (keys_double's codes):

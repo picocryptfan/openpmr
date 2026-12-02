@@ -297,9 +297,25 @@ void uk_modes_open(uk_state_t *s)
     s->bar_ms = UK_BAR_MS;
 }
 
+void uk_panel_open(uk_state_t *s, unsigned panel)
+{
+    if (uk_panel(panel) == NULL)
+        return;
+    s->panel = (uint8_t)panel;
+    s->row = 0;
+    s->bar_ms = UK_BAR_MS;
+}
+
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
+    if (k == UK_LR && a > 0 && s->row == UK_MD_CW) {   /* right on CW: its keyer settings (the owner, 2 Dec 2026) */
+        uk_panel_open(s, UK_P_CW);
+        o->act = UK_A_PANEL;
+        o->panel = UK_P_CW;
+        o->closed = 1;
+        return 1;
+    }
     if (k == UK_TURN || k == UK_LR || k == UK_UD) {
         s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, UK_MODES - 1);
         o->act = UK_A_LIST_ROW;
