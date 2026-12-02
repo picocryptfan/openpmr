@@ -549,7 +549,7 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
 uint32_t uk_chan_codes(void)
 {
     return 1ul << KEY_BAND | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
-         | 1ul << KEY_RIGHT | 1ul << KEY_MENU;
+         | 1ul << KEY_RIGHT | 1ul << KEY_MENU | 1ul << KEY_AB;   /* A/B pressed: back to the VFO */
 }
 
 uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes)
@@ -589,6 +589,8 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
         if (bit & uk_chan_codes())
             return UK_R_CHAN;
         return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
+    case UK_S_LIST:
+        return bit & uk_chan_codes() ? UK_R_CHAN : UK_R_NONE;   /* the rest do nothing under the list */
     case UK_S_UHSDR:
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_SCAN:

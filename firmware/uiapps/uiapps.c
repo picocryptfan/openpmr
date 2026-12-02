@@ -72,10 +72,10 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
       "The modes a press of MODE steps through. Press the knob here, or MODE twice, for the list: MODE ticks a mode, the knob picks one.", NULL },
     { "CW keyer", o_open, 0, 0, 0, 1, NULL, NULL, 0,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow.", NULL },
-    { "Scan range", o_srange, 0, 2, 0, 1, NULL, NULL, 1,
+    { "Scan range", o_srange, 0, 2, 0, 1, NULL, NULL, 0,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list.", NULL },
-    { "Scan from channel", NULL, 1, 1000, 0, 1, "", NULL, 1, "The first channel of a scan between two channels.", NULL },
-    { "Scan to channel", NULL, 1, 1000, 0, 1, "", NULL, 1, "The last channel of a scan between two channels.", NULL },
+    { "Scan from channel", NULL, 1, 1000, 0, 1, "", NULL, 0, "The first channel of a scan between two channels.", NULL },
+    { "Scan to channel", NULL, 1, 1000, 0, 1, "", NULL, 0, "The last channel of a scan between two channels.", NULL },
     { "On a signal", o_onsig, 0, 2, 0, 1, NULL, NULL, 0, NULL, h_onsig },
     { "Wait after a signal", NULL, 1, 10, 0, 1, " s", NULL, 0,
       "After a signal drops, the scan waits this long before it goes on.", NULL },
@@ -83,7 +83,7 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
       "With stay a while, the scan leaves a signal after this long.", NULL },
     { "Scan stop S-level", NULL, 1, 15, 0, 1, "", NULL, 0,
       "In SSB, CW and AM a scan stops on a signal this strong or stronger. FM uses the squelch.", NULL },
-    { "Priority channel", NULL, 0, 1000, 0, 1, "", "off", 1,
+    { "Priority channel", NULL, 0, 1000, 0, 1, "", "off", 0,
       "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy.", NULL },
 };
 

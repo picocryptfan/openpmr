@@ -67,10 +67,12 @@ unsigned uk_key_of_code(uint8_t code, int *arg);
 
 /* Who has the keys: the main screen (our map), channel mode, UHSDR's menu while the key
  * that opened it is still down, and UHSDR's menu after. */
-enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR, UK_S_SCAN };   /* SCAN: a scan runs */
+enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR, UK_S_SCAN,   /* SCAN: a scan runs */
+       UK_S_LIST };   /* the channels list is up: its codes only, every other key does nothing */
 /* The one handler a key event goes to. */
 enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_UHSDR };
-/* The stock codes channel mode acts on (pmr171_chanui_glue.c). */
+/* The stock codes channel mode acts on (pmr171_chanui_glue.c). The knob press is MENU's
+ * code 10, so it does what MENU does in the list. A/B pressed: back to the VFO. */
 uint32_t uk_chan_codes(void);
 /* Each key event, short (is_long 0) or long, goes to exactly one handler. uhsdr_codes is
  * the codes UHSDR has a button for. On the main screen our map has every key but BAND held,

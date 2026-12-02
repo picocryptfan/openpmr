@@ -13,8 +13,12 @@
  * mode. While scanning LEFT and RIGHT skip that way; any other key, the knob and PTT stop it.
  * In channel mode the encoder and UP and DOWN (held: on, the keys' repeat) step through
  * channels in use; MENU opens the channel menu; LEFT or RIGHT picks a channel to store the
- * VFO in (the number turns red; empty channels included) until job 2's channels list, MENU
- * confirms and the name entry opens.
+ * VFO in (the number turns red; empty channels included), MENU confirms and the name entry opens.
+ *
+ * The channels list (docs/keys-plan.md, BAND hold): BAND held opens it, on the channel in use or in
+ * VFO mode on the first empty one. UP, DOWN and the knob move; MENU on an empty line saves the VFO
+ * (then the name entry, MENU skips it), on a used line goes to it (channel mode); RIGHT opens a used
+ * line's menu (save over and clear ask once more); LEFT or BAND held closes it; A/B back to the VFO.
  */
 #ifndef PMR171_CHANUI_H
 #define PMR171_CHANUI_H
@@ -29,15 +33,17 @@
 #define CHANUI_EXT_DCS     3u     /* 0 none, 1..OPROTO_DCS_CODES: oproto_dcs[n - 1]   */
 #define CHANUI_EXT_DCS_INV 4u     /* bit 0: inverted (I), else normal (N)              */
 #define CHANUI_POWERS      5u
+#define CHANUI_FILTER_PATHS 87u   /* UHSDR's AUDIO_FILTER_PATH_NUM: a record's 1..86 is a path, else the mode's */
 
 #define CHANUI_NAME_CHARS " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
 #define CHANUI_LINE 40u           /* the text line: 320 px of 8 px characters           */
 
-enum chanui_state { CUI_VFO = 0, CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM };
+enum chanui_state { CUI_VFO = 0, CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM, CUI_LIST };
 enum chanui_key {
     CUI_K_AF_LONG = 0, CUI_K_UP, CUI_K_DOWN, CUI_K_UP_LONG, CUI_K_DOWN_LONG, CUI_K_LEFT, CUI_K_RIGHT,
     CUI_K_LEFT_LONG, CUI_K_RIGHT_LONG, CUI_K_MENU, CUI_K_MENU_LONG,
-    CUI_K_OTHER       /* any other key: stops a scan */
+    CUI_K_OTHER,      /* any other key: stops a scan */
+    CUI_K_AB          /* A/B: back to the VFO */
 };
 enum chanui_act {
     CUI_A_NONE = 0,   /* nothing for the glue                                         */
@@ -52,16 +58,22 @@ enum chanui_act {
     CUI_A_REFUSED     /* the store refused a write: say so                              */
 };
 enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_I_POWER, CUI_I_SKIP,
-                   CUI_I_NAME, CUI_I_CLEAR, CUI_ITEMS };
+                   CUI_I_NAME, CUI_I_CLEAR, CUI_I_SAVE /* the list's menu only */, CUI_ITEMS };
 enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 
 /* The VFO as the glue read it on entering channel mode; modes as the record's (CAT modes). */
-struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; };
+struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power; };
+/* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full. */
+struct chanui_range { uint16_t lo, hi; };   /* channel indexes, both included */
 
 struct chanui_name { char c[CHAN_NAME_LEN + 1]; uint8_t len, cur; };
 
 struct chanui {
     uint8_t  state, item, scanning, renaming, last_stop;
+    uint8_t  list, list_from, confirm;   /* the list is open; the state it came from; what CONFIRM asks */
+    uint8_t  scan_range, scan_chan;      /* SET's Scan range (0 band, 1 two channels, 2 channels); a channel scan runs */
+    uint16_t list_back;                  /* the channel in use when the list opened */
+    struct chanui_range range;           /* SET's two channels, as indexes */
     int8_t   scan_dir;
     uint16_t cur, pick, count;
     struct chanui_vfo vfo;
@@ -76,6 +88,20 @@ enum chanui_act chanui_turn(struct chanui *u, int delta);
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem);
 /* Whether the keys (MENU, LEFT, RIGHT) and the encoder are ours rather than UHSDR's. */
 bool chanui_owns_keys(const struct chanui *u);
+bool chanui_in_list(const struct chanui *u);
+/* SET's scan rows (config 555-556 are 1-based channel numbers). */
+void chanui_set_scan(struct chanui *u, uint8_t range, uint16_t from, uint16_t to);
+/* A memory scan's context (NULL all channels) and first channel. */
+const struct chanui_range *chanui_scan_ctx(const struct chanui *u);
+uint16_t chanui_scan_first(const struct chanui *u);
+/* The priority channel (config 560, 1-based, 0 off): false when off or empty. */
+bool chanui_prio(uint16_t prio, struct scan_target *t);
+uint16_t chanui_filter(uint16_t idx);                                    /* 0: the mode's */
+/* One line of the list, in columns; the first line shown for `rows` lines around `sel`. */
+struct chanui_row { char num[5], name[CHAN_NAME_LEN + 1], freq[11], mode[5], marks[6]; bool used; };
+void chanui_list_row(uint16_t idx, struct chanui_row *r);
+uint16_t chanui_list_top(uint16_t sel, uint16_t rows, uint16_t count);
+int chanui_first_empty(uint16_t count);                                  /* -1: all in use */
 
 /* Pure helpers (tested on their own). */
 bool chanui_in_use(uint16_t idx);
