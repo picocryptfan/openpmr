@@ -257,9 +257,10 @@ const DEC={
 const STATS={CW:'22 WPM   SNR 14 dB   SQL 2',RTTY:'45.45 Bd   170 Hz shift   SNR 12 dB',PSK31:'BPSK31   IMD -24 dB   SNR 18 dB'};
 
 /* ---- state ---- */
-const S={view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:0,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
+const S={mk:0x1FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:0,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
 
 const POP={
+ modes:{t:'Modes',k:'MODE',md:1,r:[]},
  AF:{t:'Audio',k:'AF',r:[{l:'Volume',v:12,min:0,max:31},{l:'Speaker',o:['on','off'],i:0},{l:'Line out',v:16,min:0,max:31},{l:'Treble',v:0,min:-6,max:6,u:' dB'},{l:'Bass',v:0,min:-6,max:6,u:' dB'}]},
  RF:{t:'RF and IF',k:'RF',r:[{l:'RF gain',v:50,min:0,max:50},{l:'AGC',o:['fast','medium','slow','off'],i:1},{l:'IF gain',v:30,min:0,max:50},{l:'Squelch',v:0,min:0,max:9},{l:'Preamp',o:['off','on'],i:0},{l:'Attenuator',o:['0 dB','10 dB','20 dB'],i:0}]},
  SPAN:{t:'Spectrum',k:'BW',r:[{l:'Span',o:['12 kHz','24 kHz','48 kHz','96 kHz'],i:2},{l:'Reference',v:-50,min:-90,max:0,u:' dBm',st:5},{l:'Range',o:['60 dB','80 dB','100 dB'],i:1},{l:'Waterfall speed',o:['slow','medium','fast'],i:1}]},
@@ -440,13 +441,13 @@ function vLinked(){strip([['Linked',C.amb],[S.links.ctrl||'no controller',C.dim]
  const L=mode()==='FT8'?FTD.map(d=>pad(d[0],3)+' '+d[2]):(DEC[mode()]||['Voice: no text to show.','The laptop has the full controls.']);L.slice(-6).forEach((s,i)=>T(s,6,128+i*13,C.fg,11));
  R(0,204,W,24,C.strip);T('The laptop has the full screen. The radio keys still work.',6,214,C.dim,10);T('Hold MENU for the apps.',6,224,C.dim,10)}
 function vApp(){strip([[S.appName,C.amb]]);T(S.appName,160,104,C.amb,28,600,'center');T('Not drawn in this mockup yet;',160,134,C.dim,11,400,'center');T('it comes later in the screen plan.',160,148,C.dim,11,400,'center')}
-function drawPop(){const P=POP[S.popup.id],rows=P.list?BANDS.map((b,i)=>({l:b[0],t:(b[1]/1e6).toFixed(3)+(i===S.band?'  now':'')})):P.r.map(r=>({l:r.l,t:val(r)}));
- const rh=P.list?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
- R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,11,600);T(P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,11,400,'right');
+function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:((S.mk>>i)&1?'on MODE':'off')+(i===S.mode?'  now':'')})):P.list?BANDS.map((b,i)=>({l:b[0],t:(b[1]/1e6).toFixed(3)+(i===S.band?'  now':'')})):P.r.map(r=>({l:r.l,t:val(r)}));
+ const rh=P.list||P.md?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
+ R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,11,600);T(P.md?'MODE ticks':P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,11,400,'right');
  rows.forEach((r,i)=>{const yy=y+18+i*rh,sel=i===S.popup.row;if(sel)R(x+2,yy,w-4,rh,C.ambD);T(r.l,x+8,yy+rh-4,C.fg,11,sel?600:400);T(r.t,x+w-8,yy+rh-4,sel?C.amb:C.dim,11,sel?600:400,'right')})}
 const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
 BAR.linked=BAR.main;
-function drawBar(){const it=S.popup?[['knob','value'],['▲▼','row'],['MENU','close']]:S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:BAR[S.view]||[];
+function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['MODE','tick'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:BAR[S.view]||[];
  R(0,228,W,12,C.strip);let x=4;it.forEach(([k,t])=>{T(k,x,237,C.amb,11,600);x+=tw(k,11,600)+4;T(t,x,237,C.dim,11);x+=tw(t,11)+10})}
 const VIEWS={boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
@@ -466,7 +467,9 @@ function setMode(i){const wasHome=S.view===S.home;S.mode=i;S.rev=false;S.filt=FD
  note('Mode '+MODES[i]+(S.home!=='main'?'. Its home screen is the '+({ft8:'FT8',js8:'JS8'}[S.home]||'text')+' screen.':'.'))}
 function flipSide(){const m=mode();if(m==='LSB'||m==='USB'){S.mode=m==='LSB'?1:0;note('Now '+mode()+'.')}else if(m==='CW'){S.rev=!S.rev;note(S.rev?'CW reverse.':'CW normal.')}else note('No other sideband in '+m+'.')}
 function nextFilter(){const l=FL[mode()];S.filt=(S.filt+1)%l.length;note('Filter '+fmtW(width())+(l.length<2?', the only one in '+mode():'')+'.')}
-function openPop(id){S.popup={id,row:POP[id].list?S.band:0};note(POP[id].list?'Band list. The knob moves, MENU tunes there.':POP[id].t+' panel. The knob or ◀ ▶ change a value, ▲ ▼ pick a row, MENU closes.')}
+function modeShort(){if(S.mt){clearTimeout(S.mt);S.mt=0;openPop('modes');ui();return}
+ S.mt=setTimeout(()=>{S.mt=0;let i=S.mode;for(let j=0;j<MODES.length;j++){i=(i+1)%MODES.length;if((S.mk>>i)&1)break}setMode(i);ui()},300)}
+function openPop(id){S.popup={id,row:POP[id].md?S.mode:POP[id].list?S.band:0};note(POP[id].md?'Modes list. The knob moves, MODE ticks whether a press steps there, MENU or the knob press picks it.':POP[id].list?'Band list. The knob moves, MENU tunes there.':POP[id].t+' panel. The knob or ◀ ▶ change a value, ▲ ▼ pick a row, MENU closes.')}
 function openApps(){if(S.entry!==null){S.entry=null;note('Typing cancelled. Hold MENU again for the apps.');return}
  if(S.send){S.send=false;note('Send line closed. Hold MENU again for the apps.');return}
  S.popup=null;S.view='apps';note('Apps. Hold MENU again to go back.')}
@@ -495,7 +498,7 @@ const MAIN={
  UD:K('tune 10 steps',a=>tune(a*10*STEPS[S.step]),null,null,'new'),
  LR:K('jump to the next signal',a=>jump(a),null,null,'new'),
  NUM:K('type a frequency in kHz',a=>startEntry(a),'1-4: auto-call (transmits)',a=>{if(a>=1&&a<=4)tx('Auto-call message '+a);else note('Only 1-4 do anything held.')},'stock plan'),
- MODE:K('next mode',()=>setMode((S.mode+1)%MODES.length),'other sideband',flipSide,'stock'),
+ MODE:K('next ticked mode; twice quickly: the Modes list',modeShort,'other sideband',flipSide,'stock'),
  BAND:K('band list',()=>openPop('BAND'),'CW keyer',()=>openPop('CW'),'stock'),
  BW:K('next filter',nextFilter,'spectrum panel',()=>openPop('SPAN'),'stock'),
  AB:K('swap A and B',()=>{const o=rxF();S.vfo^=1;const df=rxF()-o;if(Math.abs(df)>=span())wfClear();else wfShift(df);note('VFO '+'AB'[S.vfo]+' is the one you hear.')},'copy to the other VFO',()=>{S.f[1-S.vfo]=rxF();note('A=B: both on '+fmtF(rxF()).trim()+'.')},'stock'),
@@ -560,11 +563,19 @@ const VT={main:'main',dec:'text',ft8:'FT8',js8:'JS8'};
 function kname(k,a){if(k==='NUM')return'Key '+a;if(k==='UD')return a>0?'▲':'▼';if(k==='LR')return a<0?'◀':'▶';if(k==='TURN')return'Knob '+(a>0?'right':'left');return KN[k]}
 
 /* ---- dispatch ---- */
-function popKey(k,long,a){const P=POP[S.popup.id],n=P.list?BANDS.length:P.r.length;
+function popKey(k,long,a){const P=POP[S.popup.id],n=P.md?MODES.length:P.list?BANDS.length:P.r.length;
+ if(P.md)return modesKey(k,long,a,n);
  if(k==='TURN'||k==='LR'){if(P.list){S.popup.row=clamp(S.popup.row+a,0,n-1);note(BANDS[S.popup.row][0]+'. MENU tunes there.')}else{const r=P.r[S.popup.row];chg(r,a);note(r.l+': '+val(r)+'.')}return true}
  if(k==='UD'){S.popup.row=clamp(S.popup.row-a,0,n-1);return true}
  if(k==='MENU'||k==='ENC'){if(P.list&&!long)setBand(S.popup.row);else note(P.t+(P.list?' list':' panel')+' closed.');S.popup=null;return true}
  if(k===P.k&&!long){S.popup=null;note(P.t+(P.list?' list':' panel')+' closed.');return true}
+ S.popup=null;return false}
+function modesKey(k,long,a,n){const r=S.popup.row;
+ if(k==='TURN'||k==='LR'){S.popup.row=clamp(r+a,0,n-1);return true}
+ if(k==='UD'){S.popup.row=clamp(r-a,0,n-1);return true}
+ if(k==='MODE'&&!long){const b=1<<r;if((S.mk&b)&&!(S.mk&~b))note('At least one mode stays on the MODE key.');else{S.mk^=b;note(MODES[r]+((S.mk&b)?' on':' off')+' the MODE key.')}return true}
+ if((k==='MENU'||k==='ENC')&&!long){S.popup=null;setMode(r);note(MODES[r]+' picked; the list closed.');return true}
+ if(k==='MENU'||k==='ENC'){S.popup=null;note('Modes list closed.');return true}
  S.popup=null;return false}
 function entryKey(k,long,a){
  if(k==='NUM'&&!long){if(S.entry.replace('.','').length<8)S.entry+=a;note('Typed '+S.entry+' kHz. MENU tunes there.');return true}
