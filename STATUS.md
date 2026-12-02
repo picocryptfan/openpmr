@@ -123,4 +123,4 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
-- 2 Dec 2026 to 10:55 UTC: 47 jobs, 1,402 requests, 19.4M price-weighted (the coordinator not counted). Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the day's total.
+- 2 Dec 2026 to 11:07 UTC: 48 jobs, 1,430 requests, 19.7M price-weighted (the coordinator not counted). Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the day's total.
