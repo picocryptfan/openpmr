@@ -1,0 +1,25 @@
+# flash-room: room in flash bank 1 for the full image
+
+Brief `docs/briefs/flash-room.md`. Branch `flash-room` in both repositories; fork base `81c15147`.
+
+## What moved
+- The JS8 word list (`js8_jsc_blob`, `js8_jsc_off`, `js8_jsc_sorted`, about 150 KB) now sits in flash sectors 8-9 (bank 2, 0x08100000): `JS8_BANK2` in `firmware/js8/js8_tables.h` (radio builds only; host builds unchanged), emitted by `tools/js8/gen_tables.py`; master `08a3cea`.
+- Fork linker script (`b8401513`): `rom` is now bank 1 only (896 KB), so an overflow is a link error; new `rom2` (sectors 8-9, 256 KB) holds only `.bank2_ro`. No other table needed moving.
+
+## The rule and where it is checked
+- Written in the linker script above `.bank2_ro`: data in 8-9 is read only from the main loop, never from an interrupt, and so never while the store erases or programs, which also runs only in the main loop.
+- Checked by `tools/check-pmr171-layout.sh` check 5 on every build: no code in bank 2 (CODE sections or function symbols), at least 64 KB free in bank 1, and no bank-2 read (a literal or movt into 0x08100000-0x0813FFFF) and no store write (Flash_Erase, Flash_Program, the HAL's erase and program) reachable from any `*_Handler`/`*_IRQHandler` but Reset_Handler by direct calls. Misses calls through a pointer. Anything in sectors 10-15 fails check 1 as before.
+- Where the main loop is shown: the readers are only `js8_msg.c` `word_of` and the sorted search (l.317-327), reached from `Pmr171Ft8_Tick` (`ui_driver.c` l.7723, `UiDriver_TaskHandler_MainTasks`); the store saves from `UiConfiguration_SaveEepromValues` (`ui_driver.c` l.5035, 5085), also main tasks. Check 5 proves neither is reachable from a handler.
+- Negative tests: `tools/layout-negtest/bank2-negtest.sh` (small ELFs from `bank2.c`, no firmware build): 6 of 6 ok (positive case; ISR read; ISR store write; code in bank 2; data in sector 10; 860 KB in bank 1).
+- `MPU_Config` left as is. Cost of uncached reads for the JS8 join (estimate, not measured): a word costs one 4-byte index read and its few bytes, the sorted search about 14 of each; well under 10 us a frame.
+
+## Tools
+- `run.py` `flash-boot-test` (one span split at the bank line by `split_banks`), `verify-app` and `restore-all` (sectors 1-9) already cover 8-9 with `DUAL_BANK 1`: unchanged, so its tests not run.
+- `make-update.py` takes images up to 0x08140000 (sector 9); the stock bootloader erases up to the file's last sector and the stock app itself ends in sector 9 (`docs/reports/usb-update.md`): unchanged. The update file now holds the bank 1 gap (zeros from objcopy) up to 0x08100000.
+
+## Sizes
+- Before: rx text+data 916 720 B of 917 504 (784 B free); full about 40 KB over (did not link). Pre-JS8 full ELF: bank 1 801 152 B, 116 352 B free.
+- After: pending the builds.
+
+## Next
+- Builds after the coordinator's merge check (`tools/merge-check.sh`) ends: `firmware-pmr171`, then `firmware-pmr171-rx`.
