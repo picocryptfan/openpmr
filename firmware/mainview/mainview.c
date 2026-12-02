@@ -15,22 +15,23 @@ static const mv_colours_t colours_mockup = {
 
 /* vMain's top area (rows 0 to MV_TOP-1, its last row the boundary line); the spectrum takes a
  * third of the rest and the waterfall the other two thirds, as the glue splits them. */
-#define MV_TOP    60
-#define MV_SPEC_H ((240 - MV_TOP + 1) / 3)
+#define MV_TOP        67   /* ui-finish: 14 px text (was 60 with 11 px) */
+#define MV_SPEC_SHARE 3    /* the spectrum's share of the rest: one part in 3 (2/5 is the owner's next try) */
+#define MV_SPEC_H     ((240 - MV_TOP + 1) / MV_SPEC_SHARE)
 
 /* The PMR-171 (model 6), any variant: the mockup's vMain with the key labels on. */
 static const mv_layout_t layouts[] = {
     { .model = 6, .variant_a = 0,
-      .strip  = { 0, 0, 320, 16 },
-      .freq   = { 4, 16, 170, 30 },     /* bigFreq(40): P171 Mono 28 px semibold, cell rows 16-45, baseline 40 */
-      .smeter = { 178, 22, 132, 17 },   /* sMeter(186, 22): "S" at 178, scale and bar at 186, 124 wide */
-      .vfo    = { 4, 46, 312, 13 },     /* vfoLine(56): 11 px, cell rows 46-58 */
+      .strip  = { 0, 0, 320, 20 },     /* 14 px text, baseline 14 */
+      .freq   = { 4, 20, 170, 30 },     /* bigFreq(44): P171 Mono 28 px semibold, cell rows 20-49, baseline 44 */
+      .smeter = { 178, 24, 132, 22 },   /* sMeter(186, 24), 13 px labels: "S" at 178, scale and bar at 186, 124 wide */
+      .vfo    = { 4, 50, 312, 17 },     /* vfoLine(63): 14 px, cell rows 50-65 */
       .step_x = 128,
       /* vMain: the top quarter (rows 0-59), then a third spectrum and two thirds waterfall to
        * the last row; the glue recomputes the split from spec.y and the waterfall's end */
       .spec   = { 0, MV_TOP, 320, MV_SPEC_H },                                 /* drawSpec(60, 60) */
       .wfall  = { 0, MV_TOP + MV_SPEC_H, 320, 240 - MV_TOP - MV_SPEC_H },     /* drawWf(120, 120) */
-      .keybar = { 0, 228, 320, 12 },    /* drawBar, over the waterfall's last 12 rows while shown */
+      .keybar = { 0, 224, 320, 16 },    /* drawBar, over the waterfall's last 12 rows while shown */
       .pad    = 4,
       .col    = &colours_mockup },
 };

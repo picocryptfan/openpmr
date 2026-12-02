@@ -33,9 +33,10 @@ OUT = ROOT / "uhsdr" / "mchf-eclipse" / "drivers" / "pmr171"
 # (id, px, weight): the T() calls of the main view, its band list and key line
 # fonts-2 (1 Dec 2026): each size up, 2 px for 9 px and under, 1 px above, the big frequency 2 px;
 # the mockup's 9 and 10 px both became 11, so they share one table
-FONTS = [("P171_FONT_10", 10, 400),   # was 8: S-meter scale, spectrum labels
-         ("P171_FONT_11", 11, 400),   # was 9 and 10: strip, key line words, VFO line, band list rows
-         ("P171_FONT_11B", 11, 600),  # was 9 and 10 semibold: key line keys, VFO line right, band list title and chosen row
+# ui-finish (2 Dec 2026, the owner): all text but the frequencies about 30% bigger, 10 to 13 px and 11 to 14
+FONTS = [("P171_FONT_13", 13, 400),   # was 10: S-meter scale, spectrum labels
+         ("P171_FONT_14", 14, 400),   # was 11: strip, key line words, VFO line, band list rows
+         ("P171_FONT_14B", 14, 600),  # was 11 semibold: key line keys, VFO line right, band list title and chosen row
          ("P171_FONT_28B", 28, 600),  # was 26 semibold: the big frequency and the typed one
          ("P171_FONT_17B", 17, 600),  # the apps grid's tile codes
          ("P171_FONT_53B", 53, 600, 63)]  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
