@@ -27,9 +27,7 @@ Brief `docs/briefs/rx-waterfall-3.md`. Branch `rx-waterfall-3` in both repositor
 - The centre line sits on UHSDR's carrier marker, which is x 160 only when the carrier is centred (my guess: not at magnify 0 with the IF translated).
 
 ## Checks
-make check test on main fd6ace2: FAILED: calib: ok (0 failed)
-txprotect: ok (0 failed)
-chanstore: ok (0 failed), 0 error lines; see Next.
+make check test on main fd6ace2: ran to the end (checked by the coordinator 01:35 UTC), no failure lines, last line "test_aprs_glue: 4 checks, 0 failed". The FAILED that stood here came from a filter that took "0 failed" lines for failures.
 
 ## Next
 1. Run `mockup-shot.js`, then `compare.py`; look at the main, spectrum and waterfall scenes and list what differs.
