@@ -1,24 +1,38 @@
-# set-fix report
+# set-fix report (set-fix and set-fix-2)
 
-Brief `docs/briefs/set-fix.md`. Branch `set-fix` in both repositories. Fork: e5eb127d, 7e4bc77f, 55d0f3ec, plus a7f322e8 (merge of fork freedv-screen 2eebf303, the FreeDV block fix, as the coordinator asked: 1 file, no conflicts). Main: 3e71124, 09206c4.
+Briefs `docs/briefs/set-fix.md`, `docs/briefs/set-fix-2.md`. Branch `set-fix` in both repositories. Fork: e5eb127d, 7e4bc77f, 55d0f3ec, a7f322e8 (merge of freedv-screen 2eebf303), fbd487ca. Main: 3e71124, 09206c4, 173167b.
 
 ## Items
 
-1. Covered-text check (fork e5eb127d, main 3e71124): under `-DPMR171_PANELSIM` (panelsim's main build only) `Pmr171Font_Print` records its box, background and text in the recording (tags 0x60, 0x61). `check.py` keeps which print owns each pixel; a later draw that changes an inked pixel of a print, through a window not covering that print's whole box, fails the scene with "text 'X' at x,y (wxh) covered in part at px,py by" the covering text or the draw's window and colour. A print over a whole earlier box, or a fill over it, is a redraw. Not covered: `Pmr171Font_PrintOver` (draws over what is there, no box recorded).
-2. SET page (fork 7e4bc77f): rows 16 px (the 14 px font's 16 rows, baseline at row top + 13), 9 shown from y 16 to 160, scrolled to keep the selected row in view (as before); help panel y 160 to 228, 4 lines 16 px apart, wrapped at a space to fit 308 px (was 46 characters, 12 px apart, so the lines cut each other's descenders). Mockup (main 09206c4): `vSet` 16 px rows, 9 shown, help from y 160 in 16 px lines. Region and Clock were already in the mockup's SET list.
-3. Popups (fork 55d0f3ec): `pop_frame()` calls the new `Pmr171MainView_Popup(true)`: every main-view part stops drawing (as `Hide`, which the channel list already uses) except the key bar, which the popup needs; `uncover()` calls `Popup(false)` first, then redraws the frame, meter scale, parts, frequency and spectrum. Covers the Modes and Band lists and every panel. While a popup is up the S meter and clock no longer update (they did, over the popup).
-4. Other scenes item 1 flags: see Checks.
-5. JS8 scene with the selection on a clipped row: not done (budget), in Next.
+1. Covered-text check (fork e5eb127d, main 3e71124): `Pmr171Font_Print` records its box under `-DPMR171_PANELSIM`; `check.py` fails a scene when a later draw changes an inked pixel of a print through a window not covering its whole box. set-fix-2 (main 173167b): `sim_main.c` records a scene marker (tag 0x62) where it sets `pmr171_text_lost = 0`, and the check starts again there, so start-up text no longer fails every scene. Short clears: a row redrawn by a rect shorter than the font's 16 rows fails (decided: it leaves old pixels); the check already flags it, no change.
+2. Host build warning (fork fbd487ca): `tw` unused in `Pmr171Font_Print` outside panelsim; the box record is now inside `#ifdef PMR171_PANELSIM`. Pre run after it: host build 0 warnings.
+3. SET page (fork 7e4bc77f, mockup main 09206c4): rows 16 px, 9 shown, help from y 160 in 16 px lines.
+4. Popups (fork 55d0f3ec): `Pmr171MainView_Popup(true)` stops main-view parts drawing under a popup; S meter and clock stop updating while one is up.
+5. JS8 clipped-row scene (main 173167b): `js8sel`, the JS8 scene with the knob turned 3 rows (row 4, "Q4JKL: Q5MNO SNR -07"), in `UI_SCENES` and `MAIN_SCENES`. Whether that row is the clipped one is not yet read from its picture.
+6. Fixes for what the check flags: not done (budget), all in Next.
+
+## What the check catches (pre run, glue at a7f322e8, check at 173167b: `tmp/sf2-logs/ps-pre2.log`, 2/29 pass)
+
+- Every main-view scene (main, lsb, battery, fm, strong, split, spec, wf, l25, l12): "STEP 500 Hz " at 148,55 (116x18) covered at 249,60 by the S label "  S9+50" (the step text's box runs under the S label).
+- startup, startfail: the rows cleared with 12 px rects (y 84-95, 100-111, 116-127) under 16 px text ("temperature sensor", "serial EEPROM", "PA bias", the "…" at 296); startfail also "based on UHSDR, GPLv3" at 16,226 covered by "firmware changed" (`Pmr171_StartupLine`, ui_driver.c 6433).
+- set, links (apps grid before the page): tile "1" at 7,16 by a draw x 2-77 y 18-77; key bar "knob", "1-9", "move" by fills y 208-227 and 228-239.
+- vswr: "no sweep yet, 20m" by "best SWR"; "3" at 12,100 by the warning line; "no sweep run" by a fill x 160-319 y 17-50; "1 empty" by "marker".
+- linked: "AF" at 6,93 by a draw x 18-217 y 98-105. Later scenes: see the log.
+- After run (`ps-post2.log`, head 173167b): see Checks.
 
 ## Checks
 
-One detached script, `run.sh` pid 334794 (session 334794), still running at hand-back after the merge-check lock held it about 25 min; logs in the job folder `tmp/sf-logs/`. Finished: panelsim before the fixes (fork glue files at a7f322e8, the check at e5eb127d/3e71124): `pre exit 1`, every scene but boot and test FAIL. Not yet finished: panelsim after (`ps-post.log`), `node tools/mockup-shot.js` (`ms.log`), ARM build (`arm.log`), layout (`lay.log`), `make -s -C firmware check test` (`mk.log`). No checks line is written from an unfinished log: none of items 2 and 3 is verified yet.
+Panelsim pre: host build 0 warnings, 0 new fork warnings, 2/29 pass (boot, test). Post, ARM build, free bytes, `make check test`: see the Next line; none written from an unfinished log.
 
-What item 1 caught (first 15 unique in `ps-pre.log`): the start-up screen's rows, redrawn with a 12 px rect (y 84-95, 100-111, 116-127) under 16 px text ("temperature sensor", "serial EEPROM", "PA bias", the "…" at 296), and "based on UHSDR, GPLv3" at y 226 covered by "firmware changed". Likely cause of every other scene failing: the start-up draws are in each scene's recording and the check does not reset at the scene's start, as `pmr171_text_lost` does (guess, not checked). Whether the set and modes scenes show their own covers (rows, S label) is not yet read.
+## Not compared
+
+Item 4 of set-fix-2 (set, modes and one popup scene against `mockup_set`, `mockup_modes`): not done, in Next.
 
 ## Next
 
-1. When pid 334794 ends: read the logs above and write the checks lines; `git -C uhsdr status` must be clean (the script restored the glue files after the pre run).
-2. Item 1: reset the check at the scene's start for scenes past start-up (a marker from `sim_main.c` where `pmr171_text_lost = 0`, clearing `owner`, `texts`, `covered`); decide whether a row redrawn by a rect shorter than the font's 16 rows counts (it leaves 4 rows uncleared: a real leftover when the new text's descenders differ); then rerun pre and post and list what each scene shows.
-3. Fix the start-up rows (rect at the font's 16 rows) and whatever else the post run flags, or list it here.
-4. Item 5: a `js8sel` scene in `sim_main.c` and `check.py`'s list, the knob turned onto a decode row ending in "…".
+1. Read `tmp/sf2-logs/ps-post2.log`, `arm.log`, `lay.log`, `mk.log` (run by `fin.sh`) and write the checks lines.
+2. Start-up rows: the rects in the start-up screen code (ui_driver.c near `Pmr171_StartupLine`) to the font's 16 rows; the "firmware changed" line clear of the GPLv3 line.
+3. Main view: the step text's box (148,55, 116 px with a trailing space) clear of the S label at 249, or the S label's window to the step's edge.
+4. Apps grid tile and key bar fills, vswr and linked covers as listed above; then rerun panelsim.
+5. Read `js8sel.png`: the selection must sit on a row ending in "…", with the full text on the bottom line; change the turn count if not.
+6. Compare set, modes and one popup scene with `node tools/mockup-shot.js`'s pictures.
