@@ -8,13 +8,13 @@
  * what each returned action asks with UHSDR's own calls. Edits go to the store
  * here, at once, through channel_manager (the store debounces its own writes).
  *
- * Keys (as the stock where it has them): long AF switches VFO and channel mode.
- * In channel mode the encoder and UP and DOWN step through channels in use;
- * MENU opens the channel menu; long LEFT or RIGHT picks a channel to store the
- * VFO in (the number turns red; empty channels included), MENU confirms and the
- * name entry opens; long UP or DOWN starts a memory scan (a band scan in VFO
- * mode), up or down. While scanning UP and DOWN skip the signal and set the
- * direction; any other key, and PTT, stop it.
+ * Keys (keys-plan): CUI_K_AF_LONG is the channel-mode key held (BAND hold) and switches VFO
+ * and channel mode. LEFT or RIGHT scans down or up: the band in VFO mode, the channels in
+ * channel mode; while scanning they skip that way, any other key and the knob stop it.
+ * UP and DOWN held step on (the keys' repeat). PTT stops a scan too. In channel mode the
+ * encoder and UP and DOWN step through channels in use; MENU opens the channel menu; long
+ * LEFT or RIGHT picks a channel to store the VFO in (the number turns red; empty channels
+ * included), until job 2's channels list; MENU confirms and the name entry opens.
  */
 #ifndef PMR171_CHANUI_H
 #define PMR171_CHANUI_H
@@ -36,7 +36,8 @@
 enum chanui_state { CUI_VFO = 0, CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM };
 enum chanui_key {
     CUI_K_AF_LONG = 0, CUI_K_UP, CUI_K_DOWN, CUI_K_UP_LONG, CUI_K_DOWN_LONG, CUI_K_LEFT, CUI_K_RIGHT,
-    CUI_K_LEFT_LONG, CUI_K_RIGHT_LONG, CUI_K_MENU, CUI_K_MENU_LONG
+    CUI_K_LEFT_LONG, CUI_K_RIGHT_LONG, CUI_K_MENU, CUI_K_MENU_LONG,
+    CUI_K_OTHER       /* any other key: stops a scan */
 };
 enum chanui_act {
     CUI_A_NONE = 0,   /* nothing for the glue                                         */
