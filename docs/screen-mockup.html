@@ -238,6 +238,7 @@ const pad=(v,n)=>String(v).padStart(n);
 
 /* ---- data ---- */
 const MODES=['LSB','USB','CW','AM','FM','RTTY','PSK31','FT8','JS8'];
+const MPOP=['MSSB','MSSB','CW','MAM','MFM','MRTTY','MPSK','MFT8','MJS8'];   // right on a Modes row: that mode's panel (uikeys uk_mode_panel)
 const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8',JS8:'js8'};
 const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000],JS8:[3000]};
 const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0,JS8:0};
@@ -274,6 +275,13 @@ const POP={
  CTCSS:{t:'CTCSS',k:'SPLIT',r:[{l:'Tone',o:['off','67.0 Hz','88.5 Hz','100.0 Hz','123.0 Hz','141.3 Hz'],i:0},{l:'Squelch by tone',o:['off','on'],i:0}]},
  USBA:{t:'USB audio',k:'RF',r:[{l:'Format',o:['48 kHz, 16-bit','48 kHz, 24-bit','I/Q, 48 kHz'],i:0},{l:'To the laptop',v:20,min:0,max:31},{l:'From the laptop',v:20,min:0,max:31}]},
  OFFS:{t:'Repeater offset',k:'RX',r:[{l:'Shift',o:['simplex','minus','plus'],i:0},{l:'Offset',v:100,min:0,max:10000,u:' kHz',st:10}]},
+ MSSB:{t:'LSB and USB',k:'BAND',r:[{l:'AGC',o:['I','II','III','IV','V','OFF'],i:2},{l:'Compressor',v:2,min:-1,max:13},{l:'Mic gain',v:15,min:2,max:99}]},
+ MAM:{t:'AM',k:'BAND',r:[{l:'AGC',o:['I','II','III','IV','V','OFF'],i:2},{l:'Mic gain',v:15,min:2,max:99}]},
+ MFM:{t:'FM',k:'BAND',r:[{l:'Squelch',v:12,min:0,max:20},{l:'Deviation',o:['2.5 kHz','5 kHz'],i:1},{l:'TX tone',o:['off','67.0 Hz','88.5 Hz','100.0 Hz','123.0 Hz','141.3 Hz'],i:0},{l:'RX tone',o:['off','67.0 Hz','88.5 Hz','100.0 Hz','123.0 Hz','141.3 Hz'],i:0},{l:'Mic gain',v:15,min:2,max:99}]},
+ MRTTY:{t:'RTTY',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
+ MPSK:{t:'PSK31',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
+ MFT8:{t:'FT8',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
+ MJS8:{t:'JS8',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
  BAND:{t:'Band',k:'BAND',list:true}
 };
 const SETR=[
@@ -667,7 +675,7 @@ function popKey(k,long,a){const P=POP[S.popup.id],n=P.md?MODES.length:P.list?BAN
  if(k===P.k&&!long){S.popup=null;note(P.t+(P.list?' list':' panel')+' closed.');return true}
  S.popup=null;return false}
 function modesKey(k,long,a,n){const r=S.popup.row;
- if(k==='LR'&&a>0&&!long&&r===2){S.popup={id:'CW',row:0};note('The CW keyer panel.');return true}
+ if(k==='LR'&&a>0&&!long){const id=MPOP[r];S.popup={id,row:0};note(id==='CW'?'The CW keyer panel.':POP[id].t+' settings.');return true}
  if(k==='TURN'||k==='LR'){S.popup.row=clamp(r+a,0,n-1);return true}
  if(k==='UD'){S.popup.row=clamp(r-a,0,n-1);return true}
  if(k==='MODE'&&!long){const b=1<<r;if((S.mk&b)&&!(S.mk&~b))note('At least one mode stays on the MODE key.');else{S.mk^=b;note(MODES[r]+((S.mk&b)?' on':' off')+' the MODE key.')}return true}
