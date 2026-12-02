@@ -33,3 +33,15 @@ Host on 30fd47d: test_keys ok, test_uikeys 7142 checks 0 failed, test_uiapps 896
 
 ## Next
 Mockup "Modes" view (P171 Mono, the mockup's colours and key line), panelsim scene, `mockup-shot.js` and `compare.py`; read `OP_SET_VALUE` for id 553; the coordinator's ARM build of fork 867c3380.
+
+## Part 3 (job mode-key-3, budget 26)
+Fork 61ead7af, main a98e844.
+9. Link (item 3): `OP_SET_GET`, `OP_SET_STEP` and `OP_SET_VALUE` (`pmr171_oproto_glue.c` 765-781) find a UHSDR menu item by its menu number, not a store id, and the press list (store id 553) had no menu item: the link could neither read nor set it. Fork 61ead7af adds `CONFIG_PMR171_MODE_KEYS` ("MODE Key List", Configuration menu, last in the menu enum so no other number moves): 1 to 0x1FF, default 0x1FF, shown in hex. It writes `pmr171_mode_keys`, which the next MODE press and the list read; the store keeps it through the existing ConfigEntry (min 1, max 0x1FF). `mw_check_value` refuses 0 and anything above 0x1FF from the probed range. The link addresses it by the menu number `CONFIG_PMR171_MODE_KEYS`, not 553. A set goes in encoder steps (0x1FF to 0x001 is 510 steps over several passes). Uncompiled (no ARM build). No host test: the item is UHSDR menu code built only for ARM; test_menuwalk covers range refusal for every item.
+10. Mockup (item 1, a98e844): a "Modes" popup drawn as the radio's `draw_list` and `mode_row`: amber frame, "Modes" and "MODE ticks", 13 px rows of name and "on MODE" or "off", "  now" on the mode in use; key line knob move, MODE tick, MENU pick. MODE twice within 300 ms opens it; a single MODE steps after 300 ms, to the next ticked mode. Knob and arrows move, MODE ticks, MENU or the knob press picks and closes, held closes, other keys close and act. Not compared with `docs/screen-plan.md` (out of calls). The mockup keeps the last ticked mode on; whether the radio's tick (`uikeys.c` line 284) does too was not read.
+11. Pictures (item 2): not done (out of calls). panelsim `check.py` on a98e844: 2/18 scenes pass, because panelsim's main build does not link since mode-key-2; the coordinator's master fix ("panelsim: link the mode key glue") was not on origin/master when checked, so not merged.
+
+### Checks (part 3)
+Full `make -C firmware check test` on a98e844: still running at hand-back (pid 3742216, log modekey3-checks.log), no result.
+
+### Next (part 3)
+Merge master's panelsim fix and rerun `check.py`; the panelsim scene with one mode unticked, `mockup-shot.js` view and `compare.py` entry; read `uikeys.c` 284 for the last-mode rule; compare with the screen plan; the coordinator's ARM build of fork 61ead7af. Device: set "MODE Key List" to 003 over the link, MODE steps LSB and USB only; 0 and 200 refused.
