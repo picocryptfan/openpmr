@@ -15,7 +15,8 @@ Branch `ui-finish-3` in both repositories. Fork 99ef1e57 on 74d47317; main has t
 - Not done: the mockup's dB label at the scope's top left. The labels print on `SCOPE_BG`, so each one sits on its own background box over the trace. The mockup prints them over the trace with no box.
 
 ## Checks
-RESULTS
+- panelsim `check.py` on fork 99ef1e57: host build 0 warnings, main build 0 new fork warnings, 23/23 scenes pass. In `main.png` the scope now fills rows 67-124 and the waterfall starts at 125, with no band; the edge labels are in rows 116-124. On the base 74d47317 it also passed 23/23, with rows 63-66 black. The other scenes' `cmp_*.png` were not looked at.
+- `make -s -C firmware check test` on main cfa9aa3 + fork 99ef1e57: stopped unfinished after the brief's waits (about 9 min); every suite it reached passed (rxpanel, cwpanel, calib, keys, spipll, eepromcal, 0 failures), the rest were not run.
 
 ## Next
 1. The orange line: on the device, after start-up and again after a menu or apps screen and back, read rows 60-66, or photograph them. Then run `ts.graticulePowerupYpos`, `ts.spectrum_size` and the flags as the device has them, through a panelsim scene. Find which draw puts pixels there.
