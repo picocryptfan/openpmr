@@ -219,11 +219,12 @@ int main(int argc, char** argv)
     const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
+    const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -260,6 +261,7 @@ int main(int argc, char** argv)
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
     if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
+    if (spec_only || wf_only) { UiDriver_SetSpectrumMode(spec_only ? SPECTRUM_SCOPE : SPECTRUM_WATERFALL); }   /* as the NR hold's choice */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 
@@ -301,14 +303,14 @@ int main(int argc, char** argv)
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
-    area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
+    if (!wf_only) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
     region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
     (void)th;
     region("volt", 316 - 10 * 8, 47, 10 * 8, 12);   /* the VFO line's right (layout vfo): the supply on a warning */
-    area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
+    if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
 }

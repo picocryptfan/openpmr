@@ -5,7 +5,7 @@ Plain Python (zlib), 8-bit RGB or RGBA PNGs.  Run: python -I tools/panelsim/comp
 import pathlib, struct, sys, zlib
 
 OUT = pathlib.Path(__file__).resolve().parents[2] / "build" / "panelsim"
-SCENES = ("main", "lsb", "fm", "strong", "split", "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "startup", "startfail")
+SCENES = ("main", "lsb", "fm", "strong", "split", "spec", "wf", "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "startup", "startfail")
 
 
 def read_png(path):

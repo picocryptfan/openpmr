@@ -11,7 +11,7 @@ const src = fs.readFileSync(path.join(__dirname, '../docs/screen-mockup.html'), 
 const END = 'last:performance.now()};';
 const SCENES = {
   mockup_main: {}, mockup_lsb: { mode: 0 }, mockup_fm: { mode: 4, filt: 0 },
-  mockup_strong: { strong: true }, mockup_split: { split: true },
+  mockup_strong: { strong: true }, mockup_split: { split: true }, mockup_spec: { disp: 1 }, mockup_wf: { disp: 2 },
   mockup_apps: { view: 'apps' }, mockup_set: { view: 'set' }, mockup_links: { view: 'links' }, mockup_vswr: { view: 'swr' },
   mockup_linked: { view: 'linked' }, mockup_text: { view: 'dec', home: 'dec', mode: 2 }, mockup_ft8: { view: 'ft8', home: 'ft8', mode: 7 },
   mockup_js8: { view: 'js8', home: 'js8', mode: 8, f: [14078000, 14076000] },
