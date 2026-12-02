@@ -99,8 +99,7 @@ Next jobs: after the owner's route for AA, flash and `diag`; keys job 2 and the 
 ## Queue
 
 - USB updates (the owner, 2 Dec 2026 about 22:10 UTC: "And when will we be able to flash it via USB?"). Stick (USB-A, `FW-NEW.bin`, `tools/make-update.py`, `docs/install.md`): built, never run on the radio; proposed as the way image AA goes on, SWD as the net. Cable (USB-C): usb-cable's design merged locally (d4704ba, `docs/reports/usb-cable.md`): the chip's ROM updater from the web app over WebUSB, sectors 1-9 only, vectors last, read-back; rollback by a read-back copy kept by the web app. Device test 1 decides it (Waiting on me); then a fork job (SET row, command, confirm, the 0x99 reset) and a web job (`web/dfu.js`).
-- tune-line merged locally (7c7984e, fork 62a9ddd6): the scope's tuning line #996c24, none in the waterfall. The owner to judge it on the radio; the web app's spectrum not checked.
-- After keys-1 and keys-1b: keys job 2 (channels list on BAND hold, the five screen layouts on NR hold kept in the config store, the filter byte), then a Sonnet mockup job (scan settings, channels list, mode settings, layouts, key lines). Spectrum 2/5 to try once the top is readable (the owner, 03:34 UTC 2 Dec). SWR sweep live mode (roadmap 26).
+- SWR sweep live mode (roadmap 26), owed from the keys job 2 line (archived 2 Dec: keys-1, keys-1b, layouts, chan-list and mockup-chan merged).
 
 - Mic key light (the owner, 1 Dec 2026 03:58 UTC: the hand mic's button light is dim, "It was always dim" on the stock too): no job of its own; a look at what feeds the mic jack's supply during the next stock trace that passes it.
 
