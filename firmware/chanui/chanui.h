@@ -108,6 +108,9 @@ bool chanui_in_use(uint16_t idx);
 int  chanui_next(uint16_t from, int dir, uint16_t count);                 /* -1: none in use */
 bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t);    /* scan_mem_fn     */
 bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level);
+/* The scan glue's signal test, from UHSDR's values: sm.s_count, ads.fm_conf.squelched, sql_off when
+ * ts.fm_sql_threshold is 0, and SET's level in S units. */
+bool chanui_scan_signal(bool fm, bool squelched, bool sql_off, uint32_t s_count, uint8_t level);
 void chanui_name_start(struct chanui_name *n, const char *name, bool keep);
 void chanui_name_turn(struct chanui_name *n, int delta);
 void chanui_name_move(struct chanui_name *n, int dir);
