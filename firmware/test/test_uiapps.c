@@ -16,7 +16,7 @@ static const char *const m_code[] = { "DMR", "ACL", "GPS", "QCH", "FHS", "MSG", 
                                       "ABT", "LNK", "FT8", "TXT" };
 
 /* a fake store: each row's value by its config id */
-static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, 0xB1, 0,
+static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, UA_ID_LAYOUT, 0xB1, 0,
                                               UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK, 0xB5,
                                               0, UA_ID_SCAN_RANGE, UA_ID_SCAN_FROM, UA_ID_SCAN_TO, UA_ID_SCAN_ON_SIG,
                                               UA_ID_SCAN_WAIT, UA_ID_SCAN_TIME, UA_ID_SCAN_LEVEL, UA_ID_SCAN_PRIO };
@@ -177,6 +177,7 @@ static void test_set(void)
     s.row = UA_R_CWKEYER;   /* the CW keyer row opens its panel */
     o = ua_press(&s, UK_ENC, 0, 0, &io);
     CHECK(o.act == UA_A_CW_PANEL && sets == 0, "CW keyer row opens the panel");
+    CHECK(UA_ID_LAYOUT == UA_ID_SCAN_END && ua_rows[UA_R_LAYOUT].hi == 4 && ua_rows[UA_R_LAYOUT].opt != NULL, "the layout id after the scan's, five layouts");
     CHECK(UA_ID_SCAN_FIRST == UA_ID_END + 1 && UA_ID_SCAN_END - UA_ID_SCAN_FIRST == 7, "seven scan ids after the MODE key's");
     s.row = UA_R_MODEKEY;
     o = ua_press(&s, UK_LR, 0, 1, &io);

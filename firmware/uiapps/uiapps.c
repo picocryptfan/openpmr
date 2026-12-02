@@ -38,6 +38,7 @@ static const char *const o_region[] = { "not set", "IARU region 1", "IARU region
                                         "Canada", "United States" };   /* txp_region_t */
 /* uikeys.h's uk_mode_preset, in order, then any other list (the glue asserts the count) */
 static const char *const o_modekey[] = { "every mode", "SSB, CW, AM, FM", "SSB and data", "your own list" };
+static const char *const o_layout[] = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only" };   /* mainview.h mv_disp */
 static const char *const o_clock[] = { "from GPS", "from the laptop", "set by hand" };
 static const char *const o_open[] = { "press the knob" };
 static const char *const o_srange[] = { "the band", "two channels", "channels list" };
@@ -53,6 +54,8 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
       "After this long with no key, the screen sleeps. The first key only wakes it.", NULL },
     { "Key labels", o_labels, 0, 1, 0, 1, NULL, NULL, 0,
       "The bottom line names the keys that matter on the screen you are on.", NULL },
+    { "Screen layout", o_layout, 0, 4, 0, 1, NULL, NULL, 0,
+      "The spectrum's share of the screen under the frequency, or the waterfall or spectrum alone. Holding NR steps it too.", NULL },
     { "Key beep", NULL, 0, 20, 0, 1, "", "off", 0, "A short beep on each key.", NULL },
     { "Tuning step", o_step, 0, 6, 0, 1, NULL, NULL, 0,
       "The knob's step on the home screens. Pressing the knob changes it too.", NULL },

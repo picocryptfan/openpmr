@@ -36,6 +36,23 @@ static const mv_layout_t layouts[] = {
       .col    = &colours_mockup },
 };
 
+const mv_disp_t mv_disp[MV_DISP_N] = {
+    { 1, 3, "1/3" }, { 2, 5, "2/5" }, { 1, 2, "1/2" }, { 0, 1, "waterfall only" }, { 1, 1, "spectrum only" },
+};
+
+void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t *wf)
+{
+    const uint16_t top = m->spec.y, end = (uint16_t)(m->wfall.y + m->wfall.h), area = (uint16_t)(end - top);
+    const mv_disp_t *d = &mv_disp[disp < MV_DISP_N ? disp : MV_DISP_THIRD];
+    uint16_t sh;
+    if (d->num >= d->den)   /* the spectrum alone: down to the key line when it is inside the area */
+        sh = (m->keybar.y > top && m->keybar.y < end) ? (uint16_t)(m->keybar.y - top) : area;
+    else                    /* as the mockup: floor((end - top + 1) * share) */
+        sh = (uint16_t)((area + 1u) * d->num / d->den);
+    *spec = (mv_box_t){ m->spec.x, top, m->spec.w, sh };
+    *wf = (mv_box_t){ m->wfall.x, (uint16_t)(top + sh), m->wfall.w, (uint16_t)(d->num >= d->den ? 0 : area - sh) };
+}
+
 const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a)
 {
     const mv_layout_t *any = NULL;

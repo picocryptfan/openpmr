@@ -96,4 +96,17 @@ size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, u
  * terms), or 0 when even 4 px is too wide. */
 unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
 
+/* The main view's five layouts, stepped by NR hold and kept as config id 561: the spectrum's
+ * share of the rows under the top area (1/3, 2/5, 1/2), then the waterfall only and the spectrum
+ * only. One table for the radio and the mockup (docs/screen-mockup.html, DISP). */
+enum mv_disp_id { MV_DISP_THIRD = 0, MV_DISP_TWO_FIFTHS, MV_DISP_HALF, MV_DISP_WFALL, MV_DISP_SPEC, MV_DISP_N };
+typedef struct { uint8_t num, den; const char *name; } mv_disp_t;   /* the spectrum's share num/den */
+extern const mv_disp_t mv_disp[MV_DISP_N];
+/* A layout's spectrum and waterfall boxes in m's area (m->spec.y to the waterfall's end, the last
+ * row). The waterfall runs to the last row (the key line draws over its last rows while shown);
+ * the spectrum alone stops at the key line, so its edge labels stay in view. An empty box has
+ * h 0 and sits where the other ends. An unknown id gives 1/3. */
+void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t *wf);
+static inline uint8_t mv_disp_next(uint8_t d) { return (uint8_t)(d + 1u < MV_DISP_N ? d + 1u : 0u); }
+
 #endif

@@ -9,6 +9,34 @@ static int fails;
 
 int main(void)
 {
+    {   /* the five layouts: rows add up to 240 with the key line, nothing overlaps */
+        const mv_layout_t *m = mv_layout_for(6, 0);
+        CHECK(m != NULL);
+        static const uint16_t want_spec[MV_DISP_N] = { 58, 69, 87, 0, 157 };
+        for (unsigned d = 0; m && d < MV_DISP_N; d++) {
+            mv_box_t s, w;
+            mv_disp_boxes(m, d, &s, &w);
+            CHECK(s.x == 0 && s.w == 320 && w.x == 0 && w.w == 320);
+            CHECK(s.y == 67 && s.h == want_spec[d]);
+            CHECK(m->vfo.y + m->vfo.h <= s.y);              /* under the top area */
+            CHECK(w.y == s.y + s.h);                        /* no row between them, none shared */
+            if (d == MV_DISP_SPEC)                          /* 67 + 157 + the key line's 16 */
+                CHECK(w.h == 0 && w.y == m->keybar.y && m->keybar.y + m->keybar.h == 240);
+            else                                            /* 67 + spectrum + waterfall; the key line over the waterfall's last rows */
+                CHECK(w.y + w.h == 240 && m->keybar.y + m->keybar.h == 240 && w.h >= m->keybar.h);
+            if (d == MV_DISP_WFALL) CHECK(s.h == 0 && w.h == 173);
+            if (s.h) CHECK(s.h >= 24 && s.y + s.h <= m->keybar.y);   /* UHSDR's least scope; edge labels clear of the key line */
+            if (s.h && w.h) CHECK(w.h >= 16);               /* UHSDR's least waterfall */
+            CHECK(mv_disp_next((uint8_t)d) == (d + 1) % MV_DISP_N);
+        }
+        if (m) {
+            mv_box_t s, w;
+            mv_disp_boxes(m, 99, &s, &w);
+            CHECK(s.h == 58 && w.h == 115);                 /* an unknown id: 1/3 */
+            CHECK(m->spec.h == 58);                         /* the table's own split is 1/3 */
+        }
+        CHECK(mv_disp[MV_DISP_THIRD].num == 1 && mv_disp[MV_DISP_THIRD].den == 3 && mv_disp[MV_DISP_WFALL].num == 0);
+    }
     char b[16];
     CHECK(strcmp(mv_fmt_step(1, b), "1 Hz") == 0 && strcmp(mv_fmt_step(100000, b), "100 kHz") == 0);
     CHECK(strcmp(mv_fmt_step(1000000, b), "1 MHz") == 0 && strcmp(mv_fmt_step(1000, b), "1 kHz") == 0);
