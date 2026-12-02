@@ -101,7 +101,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 <button id="v-main" data-view="main">Main</button>
 <button id="v-dec" data-view="dec">Decoder text</button>
 <button id="v-ft8" data-view="ft8">FT8</button>
-<button id="v-js8" data-view="js8">JS8</button>
+<button id="v-js8" data-view="js8">JS8</button><button id="v-js8tx" data-view="js8tx">JS8 sending</button>
 <button id="v-apps" data-view="apps">Apps</button>
 <button id="v-set" data-view="set">SET</button>
 <button id="v-links" data-view="links">Links</button>
@@ -382,13 +382,14 @@ function vFt8(){const now=Date.now(),t=now%15000,sl=Math.floor(now/15000)%2,txin
   T(pad(d[0],3)+' '+pad(d[1],4)+' '+d[2],4,y+11,sel?C.ink:me?C.red:d[2].startsWith('CQ')?C.amb:C.fg,11,me||sel?600:400)});
  const q=S.ft.qso.length?S.ft.qso:['(none yet)'];q.slice(-11).forEach((s,i)=>T(s,214,40+i*14,S.ft.qso.length?C.fg:C.dim,11));
  R(0,206,W,22,C.panel);T('TX '+(S.ft.odd?'odd':'even')+': '+(S.ft.tx||'off'),4,220,S.ft.tx?C.amb:C.dim,11,600)}
-// JS8: the strip with the submode, the last slot's frames, the stations heard and the messages to us; receive only
+// JS8: the strip with the submode, the last slot's frames, the stations heard and the messages to us; while a message
+// from the phone or laptop sends, TX and frame n of m in the strip (red keyed, amber waiting) and the text on the air
 const JS8SUB=[['Normal',15000],['Fast',10000],['Turbo',6000],['Slow',30000]];
 const JSD=[[-9,1150,'CQ Q1ABC FN20'],[-12,1480,'Q2DEF: Q9YOU SNR -14'],[-18,905,'HB Q3GHI EM12'],[-6,2010,'Q4JKL: Q5MNO SNR -07'],[-11,1620,'GOOD MORNING'],[-3,640,'HB Q6PQR JO62']];
 const JSA=[['Q6PQR',-3],['Q4JKL',-6],['Q2DEF',-12],['Q3GHI',-18],['Q1ABC',-9]];   // newest first
 const JSM=[['Q2DEF','HOW COPY? 73'],['Q7STU','QTH?']];   // to us, newest first
 function vJs8(){const J=S.js8,[sn,per]=JS8SUB[J.sub],t=Date.now()%per;
- strip([['JS8',C.amb],[sn,C.amb],[fmtF(rxF()).trim()],['RX'],[Math.ceil((per-t)/1000)+' s',C.dim],['sort: '+['time','SNR','CQ first'][J.sort],C.dim]]);
+ strip([['JS8',C.amb],[sn,C.amb],[fmtF(rxF()).trim()],...(J.tx?[['TX',C.red],[J.tx.fr+'/'+J.tx.n,C.red]]:[['RX']]),[Math.ceil((per-t)/1000)+' s',C.dim],J.tx?[J.tx.t]:['sort: '+['time','SNR','CQ first'][J.sort],C.dim]]);
  R(0,14,W*t/per,2,C.amb);
  T(' dB   Hz  text',4,26,C.dim,11);T('Heard',214,26,C.dim,11);R(209,16,1,190,C.faint);
  const L=JSD.map((d,i)=>d.concat([i]));if(J.sort===1)L.sort((a,b)=>b[0]-a[0]);if(J.sort===2)L.sort((a,b)=>(b[2].startsWith('CQ')-a[2].startsWith('CQ'))||a[3]-b[3]);
@@ -397,7 +398,7 @@ function vJs8(){const J=S.js8,[sn,per]=JS8SUB[J.sub],t=Date.now()%per;
  JSA.slice(0,6).forEach((a,i)=>{T(a[0],214,40+i*12,C.fg,11);T(String(a[1]),316,40+i*12,C.dim,11,400,'right')});
  T('To Q9YOU',214,118,C.dim,11);
  JSM.slice(0,3).forEach((m,i)=>{T(m[0],214,132+i*24,C.amb,11,600);T(m[1],214,144+i*24,C.fg,11)});
- R(0,206,W,22,C.panel);T('Receive only: no heartbeat, no replies',4,220,C.dim,11,600)}
+ R(0,206,W,22,C.panel);if(J.tx){T('TX '+J.tx.fr+'/'+J.tx.n,4,220,C.red,11,600);T(J.tx.t,52,220,C.fg,11,600)}else T('Sends from the phone or laptop',4,220,C.dim,11,600)}
 function vApps(){const pg=Math.floor(S.app/12);strip([['Apps',C.amb],['page '+(pg+1)+' of 2',C.dim]]);
  for(let i=0;i<12;i++){const n=pg*12+i;if(n>=APPS.length)break;const a=APPS[n],x=(i%4)*80,y=16+Math.floor(i/4)*64,sel=n===S.app;
   R(x+2,y+2,76,60,sel?C.amb:C.panel);if(i<9)T(String(i+1),x+7,y+13,sel?C.ink:C.dim,11);T(a[1],x+40,y+38,sel?C.ink:C.fg,17,600,'center');T(a[0],x+40,y+55,sel?C.ink:C.dim,10,400,'center')}
@@ -632,7 +633,7 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
  else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
- else if(v==='js8'){if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note('JS8 screen: the home screen for JS8. Receive only.')}
+ else if(v==='js8'||v==='js8tx'){S.js8.tx=v==='js8tx'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL'}:null;if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note(S.js8.tx?'JS8 sending: a message from the phone or laptop, frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
  else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});

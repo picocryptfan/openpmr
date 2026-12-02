@@ -85,3 +85,12 @@ int32_t Pmr171Cat_CwGet(int c) { (void)c; return 0; }
 void Pmr171Cat_CwSet(int c, int32_t v) { (void)c; (void)v; }
 int UiDriver_Pmr171Action(int action) { (void)action; return 0; }
 uint8_t pmr171_gps_clock;
+
+/* the js8tx scene: a three-frame message from the link, its second frame keyed */
+int sim_js8_tx;
+bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
+{
+    if (!sim_js8_tx) return false;
+    *run = 3; *frame = 2; *frames = 3; *text = "Q2DEF SNR -12 TNX FER CALL"; *autoreply = false;
+    return true;
+}
