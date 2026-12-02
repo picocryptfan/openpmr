@@ -12,7 +12,7 @@ Host timing, the sliced decode test, base and new binaries alternated 3 times on
 
 Decode table (`wspr-table`, same seeds), 50% decoded before/after, dB: 1 pass -29.1/-29.1; 2 passes -29.0/-29.1; 2 passes with drift -29.0/-28.9. Cells change by at most one signal (drift row at -30 dB: 1/20 to 0/20; 2 passes -30 dB: 1/20 to 2/20); 0 false decodes. Time a slot 0.10-0.20 s after, 0.31-0.73 s before.
 
-Tests on 9bfe73b: test_wspr 112 passed, 0 failed (108 before); arena 222 492 B (unchanged); `struct wspr_rx` about 20 B larger. `make check test`: see the last line below.
+Tests on 9bfe73b: test_wspr 112 passed, 0 failed (108 before); arena 222 492 B (unchanged); `struct wspr_rx` about 20 B larger. `make check test` on 9bfe73b (after the merge-check lock): rc 0, no failure line (test_wspr 112/0, uikeys 9185/0).
 
 Out of date: wspr-glue-2's slice counts and times (`WSPR_SLICE_FINE`, `WSPR_SLICE_COLS`).
 
