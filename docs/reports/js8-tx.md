@@ -32,7 +32,14 @@ RX image symbol check (once built): `arm-none-eabi-nm` on the rx ELF must show n
 4. JS8_SEND action 4 SNR? from the laptop; a second station sends "<us> SNR?": one reply, AUTO 1/1, JS8_TX flag 0x01; link dropped first: no reply.
 5. RX image: JS8_SEND gives ERROR 14, cap bit 18 clear, the nm check above shows nothing.
 
+## js8-tx-3 (bank 1 room)
+
+1. **Merge** `origin/flash-room` into `js8-tx`: main `6b1ed8b`, fork `cd53344f`; no conflicts.
+2. **Table** (main, commit below "Report"): the brief and the code differ: flash-room's `gen_tables.py` already puts `js8_jsc_sorted` in `.bank2_ro` (`JS8_BANK2`), so it never landed in bank 1; sending costs bank 1 only its code. Now `js8_jsc_idx_t`: `uint16_t` in radio builds (`PMR171_BOARD && __arm__`, or `-DJS8_JSC_IDX16`), `uint32_t` on the host, whose list is the full 262 144 words (largest index 262 143, does not fit). Radio list `--words 10800`: largest index 10 799. The generated file has a `_Static_assert` on the width: the 10 800 list compiles with both widths, the full list with `-DJS8_JSC_IDX16` fails it (checked with host gcc). Readers: `jsc_find` in `js8_msg.c`, from `js8_jsc_encode`/`js8_build`, called by `js8_run_start` from `Pmr171Js8_Send` (link: `Pmr171Oproto_Poll` from `CatDriver_HandleProtocol`, `ui_driver.c` l.7704) and the auto reply in `Pmr171Js8_SendTick` (from `Pmr171Ft8_Tick`, l.7723): both `UiDriver_TaskHandler_MainTasks`, main loop, so check 5's rule holds. Host tests use uint32 as before, so they don't exercise the 16-bit path; only the image build does.
+3. **Tests**: no host glue test (budget; needs stubs for the engine, link, `ts` and RadioManagement, a job of its own). `compare.py` not given `js8tx`: it needs `mockup_js8tx` in `tools/mockup-shot.js` (the mockup's `js8tx` view exists, `docs/screen-mockup.html` l.636), else compare reports it missing and exits 1.
+4. **Size estimate** (not measured): sectors 8-9: blob 66 801 + off 43 200 + sorted 21 600 = about 131.6 KB of 256 KB in the full image (was about 153 KB with uint32), about 110 KB in rx (sorted dropped by `--gc-sections`). Bank 1: full about 91 KB free less the send code (~3.5 KB: `js8_run`, `js8_jsc_encode`, `js8_build`, glue) = about 87 KB free, over the 64 KB line; rx unchanged (about 150 KB free by flash-room's estimate).
+
 ## Next
 
-- Coordinator: build both images; measure the send's size and run the RX symbol check above.
-- `gen_tables.py`: `js8_jsc_sorted` as `uint16_t` (halves its 43 KB); a host glue test for the FT8 and JS8 send glue (stubs as `glue_stub`); `compare.py` scene for `js8tx`; a web panel for JS8 sending.
+- Coordinator: build both images; check 5 "layout ok"; measure bank 1 and 8-9; run the RX symbol check above.
+- `mockup_js8tx` in `mockup-shot.js` (option to pick the `js8tx` view) then `js8tx` in `compare.py` SCENES; a host glue test for the FT8 and JS8 send glue; a web panel for JS8 sending.
