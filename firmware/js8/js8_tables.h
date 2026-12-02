@@ -35,6 +35,13 @@ extern const char *const js8_cqs[8];
 extern const char *const js8_hbs[8];
 extern const char js8_jsc_blob[];
 extern const uint32_t js8_jsc_off[];
-extern const uint32_t js8_jsc_sorted[];    /* indices in byte order of their words */
+/* An index into the word list. The radio's list is capped (--words 10 800), so its sorted index is uint16_t (21.6 KB, not 43 KB);
+ * host builds keep the full 262 144 words. gen_tables.py adds a static assert that the type is wide enough. */
+#if defined(JS8_JSC_IDX16) || (defined(PMR171_BOARD) && defined(__arm__))
+typedef uint16_t js8_jsc_idx_t;
+#else
+typedef uint32_t js8_jsc_idx_t;
+#endif
+extern const js8_jsc_idx_t js8_jsc_sorted[];    /* indices in byte order of their words */
 extern const uint32_t js8_jsc_n, js8_jsc_maxlen, js8_jsc_blob_size;
 #endif
