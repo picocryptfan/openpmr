@@ -16,6 +16,7 @@ elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
 $py -I tools/check-pmr171-pins.py "$elf" >/dev/null 2>&1; echo "pin check on $elf rc=$? (want 0)"
 $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
 $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
+echo "flash free (B): $(for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }'; done)"
 for c in tools/panelsim/check.py tools/rfswitch/check.py tools/boardio/check.py tools/boardchips/check.py tools/pinmap/check.py; do $py -I $c >/dev/null 2>&1; echo "$c rc=$?"; done
 python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >/dev/null 2>&1; echo "swd tests rc=$?"
 make -s -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"
