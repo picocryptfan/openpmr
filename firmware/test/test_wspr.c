@@ -33,6 +33,7 @@ static double g_drift[4];      /* Hz over the message, per signal */
 /* one slot of audio from t0 (an even minute) plus start_ms, fed in 100 ms blocks */
 static int g_step, g_steps;    /* decode by wspr_rx_step: the calls it took */
 static double g_slice, g_total;  /* its longest call and the whole, s */
+static double g_kind[8];        /* the longest call by kind: tables, spectra, then a candidate's coarse, drift, fine, soft, Fano, hit */
 static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigma, struct wspr_hit *h, int maxh, double *secs)
 {
     static float blk[1200];
@@ -56,7 +57,8 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
             clock_t c = clock();
             if (g_step) {
                 int nh; g_steps = 0; g_slice = 0;
-                do { clock_t a = clock(); nh = wspr_rx_step(&R, h, maxh); double e = (double)(clock() - a) / CLOCKS_PER_SEC; if (e > g_slice) g_slice = e; g_steps++; } while (nh < 0);
+                memset(g_kind, 0, sizeof g_kind);
+                do { int k = R.stage < 2 ? R.stage : 2 + R.q.ph; clock_t a = clock(); nh = wspr_rx_step(&R, h, maxh); double e = (double)(clock() - a) / CLOCKS_PER_SEC; if (e > g_slice) g_slice = e; if (k < 8 && e > g_kind[k]) g_kind[k] = e; g_steps++; } while (nh < 0);
                 g_total = (double)(clock() - c) / CLOCKS_PER_SEC;
                 return nh;
             }
@@ -287,7 +289,7 @@ int main(int argc, char **argv)
         printf("  close pair, %d pass%s: %d of 2, %.3f s\n", p, p > 1 ? "es" : "", got2[p - 1], secs);
     }
     CHECK(got2[1] == 2, "second pass: both of a close pair (one pass: %d of 2)", got2[0]);
-    {   /* the sliced decode: the same hits as one call, a candidate a call */
+    {   /* the sliced decode: the same hits as one call, no slice past the WSPR_SLICE_ counts */
         static struct sig ss[4] = { { "K1ABC", "FN42", 37, 1450, 0.2, -22, 0, {0} }, { "VE1XYZ", "FN74", 30, 1490, -0.3, -24, 0, {0} },
                                     { "G4ABC", "IO91", 23, 1530, 0.8, -20, 0, {0} }, { "JA1AB", "PM95", 10, 1570, 1.1, -26, 0, {0} } };
         struct wspr_hit h1[16], h2[16];
@@ -300,8 +302,14 @@ int main(int argc, char **argv)
         int same = n1 == n2 && n1 == 4;
         for (int i = 0; same && i < n1; i++) same = !strcmp(h1[i].call, h2[i].call) && h1[i].hz == h2[i].hz && h1[i].snr == h2[i].snr && h1[i].dt == h2[i].dt;
         CHECK(same, "sliced decode: %d and %d hits alike %d", n1, n2, same);
-        CHECK(g_steps >= (int)R.cand + 2 && g_steps <= (int)R.cand + 3, "sliced decode: %d calls for %u candidates", g_steps, R.cand);
-        printf("test_wspr: sliced decode %d calls, the longest %.1f ms of %.1f ms\n", g_steps, g_slice * 1e3, g_total * 1e3);
+        CHECK(g_steps >= (int)R.cand + 2, "sliced decode: %d calls for %u candidates", g_steps, R.cand);
+        CHECK(R.most[0] && R.most[0] <= WSPR_SLICE_FFT, "sliced decode: at most %u spectra a slice (%u)", WSPR_SLICE_FFT, R.most[0]);
+        CHECK(R.most[1] && R.most[1] <= WSPR_SLICE_COLS, "sliced decode: at most %u coarse columns a slice (%u)", WSPR_SLICE_COLS, R.most[1]);
+        CHECK(R.most[2] && R.most[2] <= WSPR_SLICE_FINE, "sliced decode: at most %u fine trials a slice (%u)", WSPR_SLICE_FINE, R.most[2]);
+        CHECK(R.most[3] && R.most[3] <= WSPR_SLICE_FANO, "sliced decode: at most %u Fano cycles a slice (%u)", WSPR_SLICE_FANO, R.most[3]);
+        printf("test_wspr: sliced decode %d calls, the longest %.1f ms of %.1f ms; by kind", g_steps, g_slice * 1e3, g_total * 1e3);
+        for (int k = 0; k < 8; k++) printf(" %.2f", g_kind[k] * 1e3);
+        printf(" ms\n");
     }
     wspr_rx_close(&R);
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK && arena_release(&A, ARENA_FT8) == ARENA_OK, "released");

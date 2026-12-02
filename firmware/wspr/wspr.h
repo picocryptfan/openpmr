@@ -25,6 +25,11 @@
 #define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
 #define WSPR_FANO_CYC  3000          /* Fano cycles allowed a bit */
 #define WSPR_DRIFT_MAX 4             /* Hz over the message, searched either way */
+/* wspr_rx_step's work a slice, so no slice runs long (about 3 ms on a PC) */
+#define WSPR_SLICE_FFT  80           /* 512-point spectra in the band search */
+#define WSPR_SLICE_COLS 30           /* coarse columns (17 bins, half a symbol each) */
+#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 a candidate */
+#define WSPR_SLICE_FANO 100000u      /* Fano cycles */
 #define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
 #define WSPR_CALLS_N   32            /* the call hash table's entries */
 
@@ -73,6 +78,12 @@ const uint8_t *wspr_bmsg_next(struct wspr_bmsg *b);   /* this slot's message; NU
  * symbols, 128 = no idea, above = a one. 0 on success, the 81 bits in data. */
 int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cycles, uint32_t *cycles);
 #define WSPR_FANO_WORK (WSPR_NBITS + 1) * 40u
+/* the same decode in pieces: start, then run up to n more cycles a call (1 decoded, 0 not yet,
+ * -1 past max_cycles), then the bits */
+struct wspr_fano_st { int32_t np, t; uint32_t i; };
+void wspr_fano_start(const uint8_t *soft, void *work, struct wspr_fano_st *s);
+int wspr_fano_run(void *work, struct wspr_fano_st *s, uint32_t n, uint32_t max_cycles);
+void wspr_fano_bits(const void *work, uint8_t data[11]);
 
 /* Receive. */
 enum { WSPR_EV_NONE = 0, WSPR_EV_FULL = 1 };
@@ -103,6 +114,14 @@ struct wspr_rx {
     uint8_t passes;           /* 2 by default: decoded signals taken out, then searched again */
     uint8_t stage, pass;      /* wspr_rx_step's place: 0 the tables next, 1 a pass's peaks, 2 a candidate */
     int16_t c, nc, nh, fresh;
+    uint16_t col;             /* the spectra or coarse columns done so far */
+    struct {                  /* the candidate's place: 0 coarse, 1 drift, 2 fine, 3 soft, 4 Fano, 5 the hit */
+        uint8_t ph, probe;
+        float f0, dr, bf, bdr, bs;
+        int32_t lag, bl;
+        struct wspr_fano_st fano;
+    } q;
+    uint32_t most[4];         /* last decode, the most in one slice: spectra, coarse columns, fine trials, Fano cycles */
     struct wspr_calls calls;  /* filled from type 1 and 2, cleared at open */
 };
 
@@ -115,8 +134,8 @@ void wspr_rx_close(struct wspr_rx *r);
 int wspr_rx_feed(struct wspr_rx *r, const float *x, uint32_t n, int64_t utc_ms);
 /* decode a full window; hits sorted by frequency, the count returned. Then waits for the next. */
 int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max);
-/* the same decode a slice at a time, so a main loop keeps running: the tables, a pass's
- * spectrum and peaks, or one candidate a call. -1 while under way, then the hit count as
+/* the same decode a slice at a time, so a main loop keeps running: the tables, or a part
+ * of a pass's spectra or of one candidate, as the WSPR_SLICE_ counts allow. -1 while under way, then the hit count as
  * wspr_rx_decode returns it; the same hits and max each call. */
 int wspr_rx_step(struct wspr_rx *r, struct wspr_hit *hits, int max);
 

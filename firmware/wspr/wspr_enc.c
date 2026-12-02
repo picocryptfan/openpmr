@@ -354,11 +354,10 @@ static void met_init(void)
 }
 #define ENC(e) ((uint32_t)(parity32((e) & POLY1) << 1) | (uint32_t)parity32((e) & POLY2))
 
-int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cycles, uint32_t *cycles)
+void wspr_fano_start(const uint8_t *soft, void *work, struct wspr_fano_st *s)
 {
     if (!met_ready) met_init();
-    const int delta = 60;
-    struct fnode *nodes = work, *np, *last = nodes + WSPR_NBITS - 1, *tail = nodes + WSPR_NBITS - 31;
+    struct fnode *nodes = work, *np;
     for (int k = 0; k < WSPR_NBITS; k++) {
         const uint8_t a = soft[2 * k], b = soft[2 * k + 1];
         nodes[k].met[0] = (int16_t)(mettab[0][a] + mettab[0][b]);
@@ -372,8 +371,17 @@ int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cy
     if (m0 > m1) { np->tm[0] = (int16_t)m0; np->tm[1] = (int16_t)m1; }
     else { np->tm[0] = (int16_t)m1; np->tm[1] = (int16_t)m0; np->enc++; }
     np->i = 0; np->gamma = 0;
-    int32_t t = 0; uint32_t i; int done = 0;
-    for (i = 1; i <= max_cycles; i++) {
+    s->np = 0; s->t = 0; s->i = 1;
+}
+
+int wspr_fano_run(void *work, struct wspr_fano_st *s, uint32_t n, uint32_t max_cycles)
+{
+    const int delta = 60;
+    struct fnode *nodes = work, *np = nodes + s->np, *last = nodes + WSPR_NBITS - 1, *tail = nodes + WSPR_NBITS - 31;
+    int32_t t = s->t; uint32_t i, ls, end = max_cycles - s->i + 1 < n ? max_cycles + 1 : s->i + n;
+    int m0, m1, done = 0;
+    if (s->i > max_cycles) return -1;
+    for (i = s->i; i < end; i++) {
         int32_t ng = np->gamma + np->tm[np->i];
         if (ng >= t) {
             if (np->gamma < t + delta) while (ng >= t + delta) t += delta;   /* first visit: tighten */
@@ -398,10 +406,25 @@ int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cy
             if (--np < tail && np->i != 1) { np->i++; np->enc ^= 1; break; }
         }
     }
-    if (cycles) *cycles = i;
-    if (!done) return -1;
+    s->np = (int32_t)(np - nodes); s->t = t; s->i = i;
+    return done ? 1 : i > max_cycles ? -1 : 0;
+}
+
+void wspr_fano_bits(const void *work, uint8_t data[11])
+{
+    const struct fnode *nodes = work;
     memset(data, 0, 11);
     for (int k = 0; k < 11 && 8 * k + 7 < WSPR_NBITS; k++) data[k] = (uint8_t)nodes[8 * k + 7].enc;
     data[10] = 0;
+}
+
+int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cycles, uint32_t *cycles)
+{
+    struct wspr_fano_st s;
+    wspr_fano_start(soft, work, &s);
+    int rc = wspr_fano_run(work, &s, max_cycles, max_cycles);
+    if (cycles) *cycles = s.i;
+    if (rc <= 0) return -1;
+    wspr_fano_bits(work, data);
     return 0;
 }
