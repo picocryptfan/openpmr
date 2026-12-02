@@ -229,10 +229,13 @@ bool chanui_owns_keys(const struct chanui *u) { return u->state != CUI_VFO || u-
 
 bool chanui_in_list(const struct chanui *u) { return u->list != 0; }
 
+void chanui_scan_hz(struct chanui *u, uint32_t hz) { u->scan_hz = hz; }
+
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem)
 {
     u->scanning = scanning;
     u->last_stop = stop;
+    if (!scanning) u->scan_hz = 0;
     if (mem != SCAN_NO_MEM && mem < u->count) u->cur = mem;
 }
 
@@ -500,6 +503,11 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         label[0] = 0;
         if (u->scanning) {
             snprintf(t, sizeof t, "SCAN %s %s", u->scan_chan ? "channels" : "band", u->scan_dir > 0 ? "up" : "down");
+            if (u->scan_hz) {
+                const size_t n = strlen(t);
+                snprintf(t + n, sizeof t - n, " %lu.%03lu.%03lu", (unsigned long)(u->scan_hz / 1000000u),
+                         (unsigned long)(u->scan_hz / 1000u % 1000u), (unsigned long)(u->scan_hz % 1000u));
+            }
             colour = CUI_C_SCAN;
         }
         else if (*stop) snprintf(t, sizeof t, "Scan stopped: %s", stop);

@@ -139,6 +139,14 @@ def emit(fonts, licence_first):
            "/* P171 Mono, rendered from IBM Plex Mono 1.1.0: " + licence_first + " */",
            "/* SIL Open Font License 1.1: pmr171_font_OFL.txt */", ""]
     h = hdr + ["#ifndef PMR171_FONT_TABLES_H", "#define PMR171_FONT_TABLES_H", "", "#include <stdint.h>", "",
+               "/* On the radio each font's data and glyph arrays sit in flash sectors 8-9 (bank 2, 0x08100000),",
+               " * not in bank 1 with the code: the PMR-171 linker script's .bank2_ro and its rule (read only",
+               " * from the main loop). Elsewhere they are plain const data. */",
+               "#if defined(PMR171_BOARD) && defined(__arm__)",
+               "#define P171_FONT_BANK2 __attribute__((section(\".bank2_ro.font\")))",
+               "#else",
+               "#define P171_FONT_BANK2",
+               "#endif", "",
                "typedef struct { int8_t x; uint8_t y, w, h; uint16_t off; } p171_glyph_t;   /* box in the cell, 4-bit alpha at off */",
                "typedef struct", "{",
                "    uint8_t height, ascent;   /* the cell's rows, baseline at ascent */",
@@ -153,11 +161,11 @@ def emit(fonts, licence_first):
     for f in fonts:
         n = c_name(f["id"])
         c.append(f"/* {f['px']} px, weight {f['wt']}: cell {f['h']} rows, advance {f['adv16'] / 16:g} px */")
-        c.append(f"static const uint8_t {n}_data[{len(f['data'])}] =\n{{")
+        c.append(f"static const uint8_t {n}_data[{len(f['data'])}] P171_FONT_BANK2 =\n{{")
         d = f["data"]
         c += ["    " + ",".join(f"0x{v:02X}" for v in d[i:i + 16]) + "," for i in range(0, len(d), 16)]
         c.append("};")
-        c.append(f"static const p171_glyph_t {n}_glyph[{len(f['recs'])}] =\n{{")
+        c.append(f"static const p171_glyph_t {n}_glyph[{len(f['recs'])}] P171_FONT_BANK2 =\n{{")
         for x, y, w, hh, off, ch in f["recs"]:
             label = "U+%04X" % ord(ch) if ord(ch) > 126 else ("'\\\\'" if ch == "\\" else repr(ch).replace("*/", "* /"))
             c.append(f"    {{ {x}, {y}, {w}, {hh}, {off} }},   /* {label} */")

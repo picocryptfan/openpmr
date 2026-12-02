@@ -2,8 +2,8 @@
 # pre-push guard: refuse pushing master (main) or pmr171 (fork) when the push
 # carries a merge commit that the last finished merge check did not include.
 # Installed as .git/hooks/pre-push in both repositories (docs/working.md).
-# It checks that a check ran to DONE on the merge, not that it passed: the
-# coordinator still reads the result before pushing.
+# It needs the check to have run to DONE on the merge and passed ("result pass",
+# written by tools/merge-check.sh): a check that ran but failed refuses the push.
 side=${1:?main or fork}; shift
 # The hooks live in each repository's common git dir, so worktrees share them:
 # paths come from this script's own place in the main tree, never the worktree.
@@ -18,6 +18,8 @@ while read -r lref lsha rref rsha; do
   [ -z "$merges" ] && continue
   if [ ! -f "$log" ] || ! tail -1 "$log" | grep -q '^DONE'; then
     echo "merge-push-guard: no finished merge check ($log); push the merge after it" >&2; exit 1; fi
+  if ! grep -q '^result pass' "$log"; then
+    echo "merge-push-guard: the last merge check did not pass ($(grep -m1 '^result' "$log" | cut -c1-120)); fix it and run tools/merge-check.sh again" >&2; exit 1; fi
   start=$(grep -m1 '^start ' "$log")
   if [ "$side" = main ]; then checked=$(echo "$start" | awk '{print $3}'); else checked=$(echo "$start" | awk '{print $NF}'); fi
   for m in $merges; do
