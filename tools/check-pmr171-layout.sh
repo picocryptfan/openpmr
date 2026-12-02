@@ -59,6 +59,19 @@ fi
 isr=$($NM "$elf" | awk '$3 == "_linker_isr_loc" { print $1 }')
 [ "${isr:+0x$isr}" = "$(printf '0x%08x' $APP_LO)" ] || bad "_linker_isr_loc (VTOR) is ${isr:-missing}, not $(hex $APP_LO)"
 
+# 6. the startup code copies .data from _sidata: it must be .data's load address and the copied
+# length .data's size, or the RAM image starts as erased flash (image R, 2 Dec 2026: _sidata
+# pointed past .bank2_ro and the first call through .init_array jumped to 0xfffffffe)
+read -r dsz dlma < <($OBJDUMP -h "$elf" | awk '$2 == ".data" { print $3, $5 }')
+sym() { $NM "$elf" | awk -v n="$1" '$3 == n { print $1 }'; }
+sid=$(sym _sidata) sda=$(sym _sdata) eda=$(sym _edata)
+if [ -z "${dlma:-}" ] || [ -z "$sid" ] || [ -z "$sda" ] || [ -z "$eda" ]; then
+  bad "no .data section or no _sidata/_sdata/_edata"
+else
+  [ $((0x$sid)) -eq $((0x$dlma)) ] || bad "_sidata 0x$sid is not .data's load address 0x$dlma"
+  [ $((0x$eda - 0x$sda)) -eq $((0x$dsz)) ] || bad "_edata - _sdata is $((0x$eda - 0x$sda)), .data is $((0x$dsz)) bytes"
+fi
+
 # 3. config store and guard window in sectors 10-13 (or, with --no-flash-writes, no writer)
 # the mode arena (0x30008000-0x30047fff: SRAM1 from 32k, SRAM2, SRAM3) holds pmr171_fx_arena alone
 AR_LO=$((0x30008000)) AR_HI=$((0x30048000)) ar=""
