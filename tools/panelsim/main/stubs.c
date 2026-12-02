@@ -236,3 +236,6 @@ void Pmr171Expander_SpeakerAmp(void) { }
 
 #include <stdint.h>
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
+
+/* The MODE key sets FT8 or JS8 (id 523) through the FT8 glue, which panelsim doesn't build. */
+void Pmr171Ft8_SetMode(uint8_t mode) { (void)mode; }
