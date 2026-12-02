@@ -8,7 +8,7 @@ Job mode-key, 2 Dec 2026. Branch `mode-key` in both repositories. Brief changed 
 3. The setting: config id **553** (`EEPROM_PMR171_MODE_KEYS`, UInt16, a bit per `uk_mode`, default 0x1FF, all on; `EEPROM_FIRST_UNUSED` now 554). SET has a "MODE key" row: every mode, SSB/CW/AM/FM, SSB and data, or "your own list" (any other mask, kept as is).
 4. The tick view (pure, tested): `UK_P_MODES`, opened by `uk_modes_open`; knob and arrows move, MODE ticks (the last mode on can't be ticked off), MENU or the knob press closes. Its radio drawing is in the uikeys glue's list code ("Modes", "MODE ticks"), but nothing on the radio opens it yet.
 
-Full `make -C firmware check test` on 61d497f: exit 0, no FAIL lines in the log. Tests: test_uikeys 7136 checks, test_uiapps 891, test_uimodes 107, 0 failed (on 61d497f). `test_mode_key` covers the step with skips, 523 on and off, the hold in FT8/JS8, the tick, the default. The main-map test row for MODE is unchanged (hold = sideband).
+Full `make -C firmware check test` on 61d497f: still running at hand-back (pid 3637385, log ~/.claude/jobs/8d7d82b5/tmp/modekey-checks.log); 25 suites passed so far, no FAIL lines. Not a pass yet. Tests: test_uikeys 7136 checks, test_uiapps 891, test_uimodes 107, 0 failed (on 61d497f). `test_mode_key` covers the step with skips, 523 on and off, the hold in FT8/JS8, the tick, the default. The main-map test row for MODE is unchanged (hold = sideband).
 
 ## Not done (out of calls; budget 38)
 - Mockup "Modes" view in `docs/screen-mockup.html`, SET opening the tick view on the radio, the panelsim scene, `mockup-shot.js` and `compare.py` pictures.
