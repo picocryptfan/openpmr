@@ -28,6 +28,12 @@ int main(void)
     CHECK(mv_rgb565(MV_AMB) == 0xFDA7 && mv_rgb565(MV_STRIP) == 0x18C2 && mv_rgb565(MV_FG) == 0xEF5C);
     CHECK(mv_rgb565(MV_DIM) == 0x9491 && mv_rgb565(MV_RED) == 0xFBCD && mv_rgb565(0xffffff) == 0xFFFF);
     CHECK(strcmp(mv_fmt_freq(14074000, b), "14.074.000") == 0);
+    CHECK(mv_step_char(1) == 0 && mv_step_char(100) == 2 && mv_step_char(1000) == 4 && mv_step_char(1000000) == 8);
+    CHECK(mv_step_char(500) == 2 && mv_step_char(9000) == 4 && mv_step_char(5) == 0 && mv_step_char(50000) == 5);
+    CHECK(mv_step_char(9999999) == 8 && mv_step_char(10000000) == -1);
+    CHECK(strcmp(mv_fmt_pa(0, 5000, b), "PA L 5 W") == 0 && strcmp(mv_fmt_pa(1, 0, b), "PA H full") == 0);
+    CHECK(strcmp(mv_fmt_pa(0, 500, b), "PA L 0.5 W") == 0 && strcmp(mv_fmt_pa(0, 50, b), "PA L 50 mW") == 0);
+    CHECK(strcmp(mv_fmt_pa(1, 2500, b), "PA H 2.5 W") == 0 && strcmp(mv_fmt_pa(0, 20000, b), "PA L 20 W") == 0);
     CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
     CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.12") == 0 || strlen(b) == 10);
     CHECK(strcmp(mv_fmt_width(2400, b), "2.4k") == 0 && strcmp(mv_fmt_width(12000, b), "12k") == 0);
@@ -59,7 +65,7 @@ int main(void)
     CHECK(strcmp(mv_s_label_count(18, b), "S9") == 0 && strcmp(mv_s_label_count(34, b), "S9+60") == 0);
     CHECK(strcmp(mv_s_label_count(23, b), "S9+20") == 0 && strcmp(mv_s_label_count(99, b), "S9+60") == 0);
     CHECK(mv_step_char(1) == 0 && mv_step_char(1000) == 4 && mv_step_char(100000) == 6);
-    CHECK(mv_step_char(1000000) == 8 && mv_step_char(5000) == -1 && mv_step_char(0) == -1);
+    CHECK(mv_step_char(1000000) == 8 && mv_step_char(5000) == 4 && mv_step_char(0) == -1);
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;
 }

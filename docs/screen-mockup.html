@@ -101,7 +101,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 <button id="v-main" data-view="main">Main</button>
 <button id="v-dec" data-view="dec">Decoder text</button>
 <button id="v-ft8" data-view="ft8">FT8</button>
-<button id="v-js8" data-view="js8">JS8</button><button id="v-js8tx" data-view="js8tx">JS8 sending</button>
+<button id="v-js8" data-view="js8">JS8</button><button id="v-js8tx" data-view="js8tx">JS8 sending</button><button id="v-js8auto" data-view="js8auto">JS8 auto reply</button>
 <button id="v-apps" data-view="apps">Apps</button>
 <button id="v-set" data-view="set">SET</button>
 <button id="v-links" data-view="links">Links</button>
@@ -339,11 +339,11 @@ function wfShift(df){const px=-df/hzpx()+wfFrac,ip=Math.round(px);wfFrac=px-ip;i
  tg.clearRect(0,0,W,176);tg.drawImage(wf,0,0);wg.fillStyle='#000';wg.fillRect(0,0,W,176);wg.drawImage(tmp,ip,0)}
 
 /* ---- drawing pieces ---- */
-function strip(segs,right){R(0,0,W,16,C.strip);let x=4;segs.forEach(([s,c])=>{if(!s)return;T(s,x,11,c||C.fg,11);x+=tw(s,11)+7});T(right===undefined?clock():right,316,11,C.dim,11,400,'right')}
+function strip(segs,right){R(0,0,W,16,C.strip);const r=right===undefined?clock():right,end=r?316-tw(r,11)-7:W;let x=4;g.save();g.beginPath();g.rect(0,0,end,16);g.clip();segs.forEach(([s,c])=>{if(!s||x>=end)return;T(s,x,11,c||C.fg,11);x+=tw(s,11)+7});g.restore();T(r,316,11,C.dim,11,400,'right')}   // the parts stop short of the clock
 function mainSegs(){return[[S.vm?'MEM 01':'VFO '+'AB'[S.vfo]],[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[['AGC-F','AGC-M','AGC-S','AGC off'][POP.RF.r[1].i],C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim],[['','RIT +0.00','XIT +0.00'][S.rit],C.amb],[S.tuner?'ATU':'',C.dim],['PA '+S.pa+' '+POP.PA.r[0].v+' W',C.dim]]}
 function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,28,600);T('kHz',8+tw(S.entry+'_',26,600),y,C.dim,11);return}
  const cwb=tw('0',28,600);T(fmtF(rxF()),4,y,C.fg,28,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,y+1,cwb-2,2,C.amb)}
-function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+40',-33],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,10,400,'center');R(xx,y+9,1,2,C.faint)});
+function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+7,d>-73?C.red:C.dim,10,400,'center');R(xx,y+9,1,2,C.faint)});
  R(x,y+11,w,6,C.faint);const fv=frac(S.lvl);R(x,y+11,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+11,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,11,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,11);
  T('STEP '+STEPN[S.step],128,y,C.dim,11);T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1 V  0.4 A'][S.meter],316,y,C.fg,11,600,'right')}
@@ -399,7 +399,7 @@ function vJs8(){const J=S.js8,[sn,per]=JS8SUB[J.sub],t=Date.now()%per;
  JSA.slice(0,6).forEach((a,i)=>{T(a[0],214,40+i*12,C.fg,11);T(String(a[1]),316,40+i*12,C.dim,11,400,'right')});
  T('To Q9YOU',214,118,C.dim,11);
  JSM.slice(0,3).forEach((m,i)=>{T(m[0],214,132+i*24,C.amb,11,600);T(m[1],214,144+i*24,C.fg,11)});
- R(0,206,W,22,C.panel);if(J.tx){T('TX '+J.tx.fr+'/'+J.tx.n,4,220,C.red,11,600);T(J.tx.t,52,220,C.fg,11,600)}else T('Sends from the phone or laptop',4,220,C.dim,11,600)}
+ R(0,206,W,22,C.panel);if(J.tx){const m=(J.tx.auto?'AUTO ':'TX ')+J.tx.fr+'/'+J.tx.n;T(m,4,220,C.red,11,600);T(J.tx.t,4+Math.ceil(tw(m,11,600))+7,220,C.fg,11,600)}else T('Sends from the phone or laptop',4,220,C.dim,11,600)}
 function vApps(){const pg=Math.floor(S.app/12);strip([['Apps',C.amb],['page '+(pg+1)+' of 2',C.dim]]);
  for(let i=0;i<12;i++){const n=pg*12+i;if(n>=APPS.length)break;const a=APPS[n],x=(i%4)*80,y=16+Math.floor(i/4)*64,sel=n===S.app;
   R(x+2,y+2,76,60,sel?C.amb:C.panel);if(i<9)T(String(i+1),x+7,y+13,sel?C.ink:C.dim,11);T(a[1],x+40,y+38,sel?C.ink:C.fg,17,600,'center');T(a[0],x+40,y+55,sel?C.ink:C.dim,10,400,'center')}
@@ -644,7 +644,7 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
  else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
- else if(v==='js8'||v==='js8tx'){S.js8.tx=v==='js8tx'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL'}:null;if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note(S.js8.tx?'JS8 sending: a message from the phone or laptop, frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
+ else if(v==='js8'||v==='js8tx'||v==='js8auto'){S.js8.tx=v!=='js8'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL',auto:v==='js8auto'}:null;if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note(S.js8.tx?(S.js8.tx.auto?'JS8 sending an automatic reply, marked AUTO':'JS8 sending: a message from the phone or laptop')+', frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
  else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});

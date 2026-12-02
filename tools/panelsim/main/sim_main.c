@@ -154,9 +154,9 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "modes" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes" };
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
-extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air */
+extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
 static void steps(int n)
@@ -219,11 +219,12 @@ int main(int argc, char** argv)
     const int lsb = strcmp(scene, "lsb") == 0, battery = strcmp(scene, "battery") == 0;
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
+    const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -260,6 +261,7 @@ int main(int argc, char** argv)
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
     if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
+    if (spec_only || wf_only) { UiDriver_SetSpectrumMode(spec_only ? SPECTRUM_SCOPE : SPECTRUM_WATERFALL); }   /* as the NR hold's choice */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
 
@@ -267,7 +269,7 @@ int main(int argc, char** argv)
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3));
     if (ft8) { pmr171_ft8_mode = strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal */
-    sim_js8_tx = ui && !strcmp(ui, "js8tx");
+    sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
     const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
@@ -301,14 +303,14 @@ int main(int argc, char** argv)
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
-    area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
+    if (!wf_only) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
     region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
     (void)th;
     region("volt", 316 - 10 * 8, 47, 10 * 8, 12);   /* the VFO line's right (layout vfo): the supply on a warning */
-    area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
+    if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
 }

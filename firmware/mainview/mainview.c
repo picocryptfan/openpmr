@@ -78,10 +78,23 @@ const char *mv_s_label_count(unsigned count, char *out)
 
 int mv_step_char(uint32_t step_hz)
 {
+    /* the digit the step's leading figure sits on: 500 Hz under the hundreds, 9 kHz under the kHz */
     static const uint32_t st[] = { 1, 10, 100, 1000, 10000, 100000, 1000000 };
     static const int ch[] = { 0, 1, 2, 4, 5, 6, 8 };
-    for (size_t i = 0; i < sizeof st / sizeof st[0]; i++) if (st[i] == step_hz) return ch[i];
-    return -1;
+    if (step_hz == 0 || step_hz >= 10000000u) return -1;
+    size_t i = sizeof st / sizeof st[0] - 1;
+    while (st[i] > step_hz) i--;
+    return ch[i];
+}
+
+const char *mv_fmt_pa(int high, uint32_t mw, char *out)
+{
+    const char r = high ? 'H' : 'L';
+    if (mw == 0) snprintf(out, 24, "PA %c full", r);
+    else if (mw < 100) snprintf(out, 24, "PA %c %lu mW", r, (unsigned long)mw);
+    else if (mw % 1000u < 100u) snprintf(out, 24, "PA %c %lu W", r, (unsigned long)(mw / 1000u));
+    else snprintf(out, 24, "PA %c %lu.%lu W", r, (unsigned long)(mw / 1000u), (unsigned long)(mw % 1000u / 100u));
+    return out;
 }
 
 const char *mv_fmt_freq(uint32_t hz, char *out)
