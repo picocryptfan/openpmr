@@ -199,8 +199,8 @@ static void subtract(struct dec *d, int16_t *iq, const uint8_t *sym, float f0, f
     }
 }
 
-/* one pass over the band; new hits counted in *fresh */
-static int search(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, int nh, int max, int *fresh)
+/* steps 1 to 3 of a pass: the candidates, strongest first, in d->cand */
+static int peaks(struct wspr_rx *r, struct dec *d)
 {
     /* 1. the averaged spectrum, DC at bin 256 */
     memset(d->avg, 0, NFFT * sizeof(float));
@@ -234,7 +234,13 @@ static int search(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, int n
         d->cand[3 * at] = (float)b; d->cand[3 * at + 1] = snr; d->cand[3 * at + 2] = v;
     }
     r->cand += (uint32_t)nc;
-    for (int c = 0; c < nc; c++) {
+    return nc;
+}
+
+/* steps 4 to 7 for candidates c0 to c1 - 1; new hits counted in *fresh */
+static int cands(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, int nh, int max, int *fresh, int c0, int c1)
+{
+    for (int c = c0; c < c1; c++) {
         int cb = (int)d->cand[3 * c];
         /* 4. coarse: amplitudes at bins cb-8..cb+8 every half symbol, then the best bin, step and drift */
         for (int i = 0; i < NSPG; i++) {
@@ -321,15 +327,18 @@ static int search(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, int n
     return nh;
 }
 
-int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max)
+static void layout(struct wspr_rx *r, struct dec *d)
 {
-    if (!r->iq || r->state != WSPR_RX_FULL) return 0;
-    struct dec D, *d = &D; float *f = r->work;
+    float *f = r->work;
     d->iq = r->iq;
     d->tw = f; f += 1024; d->win = f; f += 512; d->fft = f; f += 1024; d->avg = f; f += 512;
     d->sm = f; f += 512; d->tmp = f; f += 512; d->spg = f; f += NSPG * NSTEP; d->W = f; f += 2048;
     d->fs = f; f += 162; d->cand = f; f += 3 * WSPR_MAX_CAND;
     d->soft = (uint8_t *)f; d->fano = (uint8_t *)f + 164;
+}
+
+static void tables(struct dec *d)
+{
     for (int k = 0; k < NFFT; k++) {
         d->tw[2 * k] = cosf(2.0f * PI_F * (float)k / NFFT); d->tw[2 * k + 1] = sinf(2.0f * PI_F * (float)k / NFFT);
         d->win[k] = sinf(PI_F * (float)k / (NFFT - 1));
@@ -339,15 +348,39 @@ int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max)
             float p = 2.0f * PI_F * ((float)t - 1.5f) / WSPR_SYM_LEN * (float)n;
             d->W[2 * (t * WSPR_SYM_LEN + n)] = cosf(p); d->W[2 * (t * WSPR_SYM_LEN + n) + 1] = -sinf(p);
         }
-    r->cand = 0; r->fano_ok = 0;
-    int nh = 0;
-    for (int p = 0; p < (r->passes ? r->passes : 1); p++) {
-        int fresh = 0;
-        nh = search(r, d, hits, nh, max, &fresh);
-        if (!fresh) break;                                /* nothing new taken out: a pass would find the same */
+}
+
+int wspr_rx_step(struct wspr_rx *r, struct wspr_hit *hits, int max)
+{
+    if (!r->iq || r->state != WSPR_RX_FULL) return 0;
+    struct dec D, *d = &D;
+    layout(r, d);
+    if (r->stage == 0) {
+        tables(d);
+        r->cand = 0; r->fano_ok = 0; r->nh = 0; r->pass = 0; r->stage = 1;
+        return -1;
     }
+    if (r->stage == 1) {                                  /* a pass's spectrum and peaks */
+        r->nc = (int16_t)peaks(r, d); r->c = 0; r->fresh = 0; r->stage = 2;
+        if (r->nc) return -1;
+    } else {                                              /* one candidate */
+        int fresh = 0;
+        r->nh = (int16_t)cands(r, d, hits, r->nh, max, &fresh, r->c, r->c + 1);
+        r->fresh = (int16_t)(r->fresh + fresh);
+        if (++r->c < r->nc) return -1;
+    }
+    /* the pass is done: another while the last took something out */
+    if (r->fresh && ++r->pass < (r->passes ? r->passes : 1)) { r->stage = 1; return -1; }
+    r->stage = 0;
     r->state = WSPR_RX_IDLE;
-    return nh;
+    return r->nh;
+}
+
+int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max)
+{
+    int n;
+    while ((n = wspr_rx_step(r, hits, max)) < 0) {}
+    return n;
 }
 
 /* slots and the beacon */

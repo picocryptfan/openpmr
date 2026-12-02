@@ -101,6 +101,8 @@ struct wspr_rx {
     float gain;               /* baseband to int16, 32768 by default */
     uint32_t cand, fano_ok;   /* last decode: candidates tried, Fano successes */
     uint8_t passes;           /* 2 by default: decoded signals taken out, then searched again */
+    uint8_t stage, pass;      /* wspr_rx_step's place: 0 the tables next, 1 a pass's peaks, 2 a candidate */
+    int16_t c, nc, nh, fresh;
     struct wspr_calls calls;  /* filled from type 1 and 2, cleared at open */
 };
 
@@ -113,6 +115,10 @@ void wspr_rx_close(struct wspr_rx *r);
 int wspr_rx_feed(struct wspr_rx *r, const float *x, uint32_t n, int64_t utc_ms);
 /* decode a full window; hits sorted by frequency, the count returned. Then waits for the next. */
 int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max);
+/* the same decode a slice at a time, so a main loop keeps running: the tables, a pass's
+ * spectrum and peaks, or one candidate a call. -1 while under way, then the hit count as
+ * wspr_rx_decode returns it; the same hits and max each call. */
+int wspr_rx_step(struct wspr_rx *r, struct wspr_hit *hits, int max);
 
 /* Slots and the beacon. */
 /* the start of the slot at or after utc_ms: an even minute plus 1 s */
