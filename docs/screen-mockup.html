@@ -570,10 +570,10 @@ function listKey(k,long,a){const L=S.ls,c=CHD[L.sel],mv=k==='TURN'||k==='UD',ok=
   if(ok){if(L.ask===8)Object.assign(c,{f:rxF(),m:modeCh(),o:S.split?Math.round((S.f[1-S.vfo]-rxF())/1000):0});else delete CHD[L.sel];L.st='list'}else L.st='menu'}}
 function fit(s,sz,max,w){while(sz>9){g.font=(w||400)+' '+sz+'px '+MONO;if(g.measureText(s).width<=max)break;sz--}return sz}
 function listLine(){const L=S.ls,c=CHD[L.sel];let t,cur=-1;
- if(L.st==='list')t=c?'MENU go to it  RIGHT its menu  LEFT close':'MENU save the VFO here  LEFT close';
+ if(L.st==='list')t=c?'MENU go to it  RIGHT menu  LEFT close':'MENU save the VFO here  LEFT close';
  else if(L.st==='menu'||L.st==='edit')t=(L.st==='edit'?'Edit ':'Menu ')+ITEMS[L.item].padEnd(8)+' '+itemVal(c,L.item);
  else if(L.st==='name'){t='Name: '+L.nm.map(x=>x===' '?'_':x).join('')+' MENU done';cur=6+L.nc}
- else t=(L.ask===8?'Save VFO over':'Clear')+' CH'+pad3(L.sel)+'? MENU yes, other key no';
+ else t=(L.ask===8?'Save over':'Clear')+' CH'+pad3(L.sel)+'? MENU yes, any key no';
  const sz=fit(t,13,312),cw=tw('0',sz);T(t,4,233,C.fg,sz);if(cur>=0){R(4+cur*cw,222,cw+1,14,C.fg);T(t[cur],4+cur*cw,233,'#000',sz)}}
 function vList(){const L=S.ls,sz=13;R(0,0,W,H,'#000');T('CHANNELS',4,13,C.fg,14,600);T('T tone  D DCS  S split  K skip',316,12,C.dim,sz,400,'right');
  const top=clamp(L.sel-7,1,CHN-13);
