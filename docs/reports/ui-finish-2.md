@@ -1,6 +1,6 @@
 # ui-finish-2 report
 
-Branch `ui-finish-2` in both repositories. Main 531b1b1 (radio table) and 6cb718f (mockup); fork 74d47317. Budget 40 reached before a clean picture run: the checks below are a gap.
+Branch `ui-finish-2` in both repositories. Main 531b1b1 (radio table) and 6cb718f (mockup); fork 74d47317. Budget 40 reached with items 3, 4 and 1b's code left.
 
 The brief has the pictures' sides swapped: `compare.py` puts the mockup on the left. The cut key line ("press step BA") and the edge labels on the trace were the mockup's; "EP 500 Hz" and the labels on a band under the spectrum were the radio's. Fixed where each one was.
 
@@ -21,10 +21,10 @@ The brief has the pictures' sides swapped: `compare.py` puts the mockup on the l
 ## Items 3, 4: not started
 
 ## Checks
-None counts. The first panelsim run was on the base, d575d0b/c72f24a9: 23/23 scenes pass. A second run, on the tree committed as 531b1b1/6cb718f + 74d47317, left an empty log and no pictures (load average 15). It most likely stopped when its call was moved to the background. `make -s -C firmware check test` not run.
+On main 6cb718f, fork 74d47317: panelsim `check.py` gave "host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 23/23 scenes pass". In the pictures (`cmp_main`, `cmp_split`, `cmp_spec`, `cmp_wf`), "STEP 500 Hz" is whole, the split TX frequency clears the step, and the mockup's key line is 16 rows and ends at "press step". `make -s -C firmware check test` was not run (out of calls): a gap. The other scenes' pictures weren't looked at.
 
 ## Next
-1. On 6cb718f + 74d47317: panelsim `check.py`, `node tools/mockup-shot.js build/panelsim`, `compare.py`, then look at `cmp_main`, `cmp_split`, `cmp_spec` and `cmp_wf`, and `make -s -C firmware check test`.
+1. `make -s -C firmware check test` on 6cb718f + 74d47317; look at the other scenes' `cmp_*.png`.
 2. 1b(a): under `PMR171_BOARD`, with the main view, `graticule.h = 0`. Move the PMR-171 branch of `DrawFrequencyBar` to `scope.y + scope.h - 11` and add "ref dBm" at the scope's top left. Redraw both after `UiSpectrum_DrawScope` in state 5, so the trace doesn't wipe them. Check the glue's split, which it works out from `spec.y`.
 3. 1b(b): find the orange line in an R3 picture or on the device.
 4. Items 3 and 4 of the brief.
