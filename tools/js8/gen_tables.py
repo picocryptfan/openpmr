@@ -100,10 +100,10 @@ def main():
         offs.append(pos)
         blob.append(s)
         pos += len(s.encode('latin-1')) + 1
-    o.append('const char js8_jsc_blob[] = ' + '\n'.join(cstr(s + '\0') for s in blob) + ';')
-    o.append('const uint32_t js8_jsc_off[] = {' + ','.join(map(str, offs)) + '};')
+    o.append('JS8_BANK2 const char js8_jsc_blob[] = ' + '\n'.join(cstr(s + '\0') for s in blob) + ';')
+    o.append('JS8_BANK2 const uint32_t js8_jsc_off[] = {' + ','.join(map(str, offs)) + '};')
     order = sorted(range(len(dic)), key=lambda i: dic[i].encode('latin-1'))
-    o.append('const uint32_t js8_jsc_sorted[] = {' + ','.join(map(str, order)) + '};')
+    o.append('JS8_BANK2 const uint32_t js8_jsc_sorted[] = {' + ','.join(map(str, order)) + '};')
     o.append('const uint32_t js8_jsc_n = %d;' % len(dic))
     o.append('const uint32_t js8_jsc_maxlen = %d;' % max(len(s) for s in dic))
     o.append('const uint32_t js8_jsc_blob_size = %d;' % pos)
