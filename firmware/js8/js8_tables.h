@@ -5,6 +5,15 @@
 #ifndef JS8_TABLES_H
 #define JS8_TABLES_H
 #include <stdint.h>
+
+/* On the radio the word list (blob and both indexes, about 150 KB) sits in flash sectors 8-9
+ * (bank 2, 0x08100000), not in bank 1 with the code: the PMR-171 linker script's .bank2_ro
+ * and its rule (read only from the main loop). Elsewhere it is plain const data. */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define JS8_BANK2 __attribute__((section(".bank2_ro.js8")))
+#else
+#define JS8_BANK2
+#endif
 extern const uint8_t js8_gen[87][11];      /* parity bit i = row i AND the 87 message bits, MSB first */
 extern const uint8_t js8_mn[174][3];       /* the checks of each codeword bit */
 extern const uint8_t js8_nm_n[87];

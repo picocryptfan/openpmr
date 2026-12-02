@@ -73,6 +73,58 @@ while read -r _ sn sz vma _; do
   lo=$((0x$vma)) hi=$((0x$vma + 0x$sz)); [ $((0x$sz)) -gt 0 ] && [ $lo -lt $AR_HI ] && [ $hi -gt $AR_LO ] && ar="$ar$sn "
 done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 [ -z "$ar" ] || bad "in the mode arena $(hex $AR_LO)-$(hex $((AR_HI - 1))): ${ar% }"
+# 5. flash sectors 8-9 (bank 2, 0x08100000-0x0813ffff) hold only read-only tables (.bank2_ro in the
+# linker script): no code there, at least 64 KB free in bank 1 (0x08020000-0x080fffff), and no
+# bank-2 read and no store write (Flash_Erase, Flash_Program, the HAL's erase and program) reachable
+# from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler) by direct calls and
+# branches. With no threads, both then run only in the main loop, one after the other: a bank-2
+# read never stalls behind a store erase. Misses calls through a pointer.
+B2_LO=$((0x08100000)) B2_HI=$((0x08140000)) B1_MIN_FREE=65536 end1=$APP_LO b2=0
+while read -r name size lma; do
+  size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
+  if [ "$lma" -lt $B2_LO ]; then [ $((lma + size)) -gt $end1 ] && end1=$((lma + size))
+  elif [ "$lma" -lt $B2_HI ]; then b2=$((b2 + size)); fi
+done < <($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; size = $3; lma = $5; next }
+                                   /LOAD/ && name != "" { print name, size, lma; name = "" }')
+echo "layout: bank 1 $((end1 - APP_LO)) B used, $((B2_LO - end1)) B free; sectors 8-9 $b2 B"
+[ $((B2_LO - end1)) -ge $B1_MIN_FREE ] ||
+  bad "$((B2_LO - end1)) B free in bank 1 (image ends at $(hex $end1)), under $B1_MIN_FREE"
+code=$($OBJDUMP -h "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
+  function h(s,  i, n, c) { n = 0; s = tolower(s)
+    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
+    return n }
+  /^ *[0-9]+ / { name = $2; size = h($3); vma = h($4); lma = h($5); next }
+  /CODE/ && name != "" && size > 0 && ((vma < hi && vma + size > lo) || (lma < hi && lma + size > lo)) { print name }
+  { name = "" }' | tr '\n' ' ')
+code=$code$($OBJDUMP -t "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
+  function h(s,  i, n, c) { n = 0; s = tolower(s)
+    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
+    return n }
+  $1 ~ /^[0-9a-f]+$/ && substr($0, 16, 1) == "F" { a = h($1); if (a >= lo && a < hi) print $NF }' | tr '\n' ' ')
+[ -z "$code" ] || bad "code in bank 2 (sectors 8-9): ${code% }"
+while IFS=$'\t' read -r what path; do
+  bad "$what reachable from an interrupt: ${path//>/ > }"
+done < <($OBJDUMP -d --no-show-raw-insn "$elf" | awk -v lo=$B2_LO -v hi=$B2_HI '
+  function h(s,  i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s)
+    for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) break; n = n * 16 + c - 1 }
+    return n }
+  /^[0-9a-f]+ <.*>:$/ { f = substr($2, 2, length($2) - 3); fn[f] = 1; next }
+  f == "" { next }
+  /\t\.word\t0x/ { v = h($NF); if (v >= lo && v < hi) rd[f] = 1 }
+  /\tmovt\t/ && /@ 0x/ { v = h($NF); if (v >= int(lo / 65536) && v < int(hi / 65536)) rd[f] = 1 }
+  /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
+  END {
+    n = 0
+    for (g in fn) if (g ~ /_(IRQ)?Handler(\.|$)/ && g !~ /^Reset_Handler(\.|$)/) { q[n++] = g; seen[g] = 1; via[g] = g }
+    for (i = 0; i < n; i++) {
+      g = q[i]
+      if (rd[g]) print "bank-2-read\t" via[g]
+      if (g ~ /^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\.|$)/) print "store-write\t" via[g]
+      m = split(e[g], c, " ")
+      for (j = 1; j <= m; j++) if (!(c[j] in seen)) { seen[c[j]] = 1; via[c[j]] = via[g] ">" c[j]; q[n++] = c[j] }
+    }
+  }' | sort -u | sed 's/^bank-2-read/a bank-2 read/; s/^store-write/a store write/' | head -20)
+
 if [ $noflash -eq 1 ]; then
   w=$($NM "$elf" | awk '$3 ~ /^(pmr171_flash_layout|Flash_Erase|Flash_Program|HAL_FLASH_Program|HAL_FLASHEx_Erase)$/ { print $3 }' | sort -u | tr '\n' ' ')
   [ -z "$w" ] || bad "flash writer in an image built without one: $w"
