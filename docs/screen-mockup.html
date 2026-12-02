@@ -257,7 +257,7 @@ const DEC={
 const STATS={CW:'22 WPM   SNR 14 dB   SQL 2',RTTY:'45.45 Bd   170 Hz shift   SNR 12 dB',PSK31:'BPSK31   IMD -24 dB   SNR 18 dB'};
 
 /* ---- state ---- */
-const S={mk:0x1FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:0,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
+const S={mk:0x1FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:1,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
 
 const YEL='#ffe24a',GRN='#5fd16a',CHN=1000;
 const SCS={range:0,from:1,to:1000,onsig:0,wait:2,time:5,level:5,prio:0};/* the SET rows' values, firmware/uiapps defaults */
@@ -352,14 +352,16 @@ function wfShift(df){const px=-df/hzpx()+wfFrac,ip=Math.round(px);wfFrac=px-ip;i
  tg.clearRect(0,0,W,176);tg.drawImage(wf,0,0);wg.fillStyle='#000';wg.fillRect(0,0,W,176);wg.drawImage(tmp,ip,0)}
 
 /* ---- drawing pieces ---- */
-function strip(segs,right){R(0,0,W,20,C.strip);const r=right===undefined?clock():right,end=r?316-tw(r,14)-7:W;let x=4;g.save();g.beginPath();g.rect(0,0,end,20);g.clip();segs.forEach(([s,c])=>{if(!s||x>=end)return;T(s,x,14,c||C.fg,14);x+=tw(s,14)+7});g.restore();T(r,316,14,C.dim,14,400,'right')}   // the parts stop short of the clock
+let TOPZ=0;const TSZ=()=>TOPZ?16:14;/* layouts-3: the main view's top panel a step up (16 px), other screens 14 */
+function strip(segs,right){R(0,0,W,TOPZ?22:20,C.strip);const r=right===undefined?clock():right,end=r?316-tw(r,TSZ())-7:W;let x=4;g.save();g.beginPath();g.rect(0,0,end,TOPZ?22:20);g.clip();segs.forEach(([s,c])=>{if(!s||x>=end)return;T(s,x,TOPZ?15:14,c||C.fg,TSZ());x+=tw(s,TSZ())+7});g.restore();T(r,316,TOPZ?15:14,C.dim,TSZ(),400,'right')}   // the parts stop short of the clock
 function mainSegs(){return[vfoLab(),[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[['AGC-F','AGC-M','AGC-S','AGC off'][POP.RF.r[1].i],C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim],[['','RIT +0.00','XIT +0.00'][S.rit],C.amb],[S.tuner?'ATU':'',C.dim],['PA '+S.pa+' '+POP.PA.r[0].v+' W',C.dim]]}
 function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,28,600);T('kHz',8+tw(S.entry+'_',26,600),y,C.dim,14);return}
  const cwb=tw('0',28,600);T(fmtF(rxF()),4,y,C.fg,28,600);R(4+(9-[0,1,2,4,5,6,8][S.step])*cwb,y+1,cwb-2,2,C.amb)}
-function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+10,d>-73?C.red:C.dim,13,400,'center');R(xx,y+12,1,2,C.faint)});
+function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+(TOPZ?11:10),d>-73?C.red:C.dim,TOPZ?14:13,400,'center');R(xx,y+12,1,2,C.faint)});
  R(x,y+14,w,6,C.faint);const fv=frac(S.lvl);R(x,y+14,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+14,(fv-.6)*w,6,C.red)}
-function vfoLine(y){if(S.msgT>Date.now()){T(S.msg,4,y,C.red,14,600);return}if(S.sc||S.cm||S.stop){chLine(y);return}const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,14,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,14);
- T('STEP '+STEPN[S.step],136,y,C.dim,14);T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1V 0.4A'][S.meter],316,y,C.fg,14,600,'right')}
+function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,TSZ(),600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,TSZ());
+function alertLine(y){if(S.msgT>Date.now()){T(S.msg,4,y,C.red,16,600);return}if(S.sc||S.cm||S.stop)chLine(y)}/* layouts-3: the alert typed over the spectrum's top grid (the waterfall's top with no spectrum), as the radio's Pmr171MainView_AlertDraw */
+ T('STEP '+STEPN[S.step],TOPZ?148:136,y,C.dim,TSZ());T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1V 0.4A'][S.meter],316,y,C.fg,TSZ(),600,'right')}
 function specY(x,y,h,ref,range){return y+h-clamp((spec[x]-(ref-range))/range,0,1)*(h-2)-1}
 function drawSpec(y,h){const hp=hzpx(),{ref,range}=scale(),[a,b]=pb(),fc=rxF(),sp=span();R(0,y,W,h,C.panel);
  for(let i=1;i<4;i++){R(0,y+Math.round(h*i/4),W,1,C.faint);R(i*80,y,1,h,C.faint)}
@@ -373,9 +375,9 @@ function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}
 
 /* ---- screens ---- */
 const DISP=[[1,3,'1/3'],[2,5,'2/5'],[1,2,'1/2'],[0,1,'waterfall only'],[1,1,'spectrum only']];/* the radio's table (firmware/mainview mv_disp): the spectrum's share of the rows under the top area, NR hold steps it */
-function vMain(){strip(mainSegs());bigFreq(44);T('S',178,43,C.dim,13);sMeter(186,24,124);vfoLine(63);
- const top=67,end=240,kb=224,[n,dn]=DISP[S.disp];/* the top area (rows 0-66); below it the layout's spectrum share and the waterfall to the bottom row (the key line draws over its last 16 rows while shown); the spectrum alone stops at the key line (mv_disp_boxes) */
- const sh=n>=dn?kb-top:Math.floor((end-top+1)*n/dn);if(sh)drawSpec(top,sh);if(n<dn)drawWf(top+sh,end-top-sh)}
+function vMain(){TOPZ=1;strip(mainSegs());bigFreq(48);T('S',178,48,C.dim,14);sMeter(186,27,124);vfoLine(69);TOPZ=0;
+ const top=80,end=240,kb=224,[n,dn]=DISP[S.disp];/* the top area (rows 0-79, a third); below it the layout's spectrum share and the waterfall to the bottom row (the key line draws over its last 16 rows while shown); the spectrum alone stops at the key line (mv_disp_boxes) */
+ const sh=n>=dn?kb-top:Math.floor((end-top+1)*n/dn);if(sh)drawSpec(top,sh);if(n<dn)drawWf(top+sh,end-top-sh);alertLine(top+15)}
 function sendText(){return S.mark?S.mark+' DE Q9YOU 599 TU':'CQ CQ DE Q9YOU K'}
 function vDec(){strip([vfoLab(),[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],['AFC '+(S.afc>=0?'+':'')+S.afc+' Hz',C.dim],[['','NR','NB','NR+NB'][S.nr],C.dim]]);
  bigFreq();T(sLabel(S.lvl),316,37,C.fg,15,600,'right');
