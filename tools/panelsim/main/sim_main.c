@@ -155,6 +155,7 @@ extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes" };
+extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 
@@ -267,6 +268,7 @@ int main(int argc, char** argv)
     if (spec_only || wf_only || l25 || l12) { Pmr171MainView_SetDisplay(spec_only ? 4 : wf_only ? 3 : l25 ? 1 : 2); }   /* as NR hold steps them (mainview.h mv_disp) */
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
+    pmr171_text_lost = 0;   /* each scene counts its own: the start-up screen's text is the startup and startfail scenes' (they stop above) */
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
@@ -320,6 +322,7 @@ int main(int argc, char** argv)
 
 static void dump(void)
 {
+    fprintf(man, "lost %u\n", (unsigned)pmr171_text_lost);   /* text cut or refused, key bar items left out */
     fclose(man);
     int fd = host_create(stream_path);
     if (fd < 0) { fprintf(stderr, "stream\n"); exit(2); }

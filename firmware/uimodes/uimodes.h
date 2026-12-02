@@ -45,6 +45,11 @@ extern const char *const um_sort_name[UM_SORTS];
  * strongest first, CQ first the CQs then the rest, each kept in the decoder's order */
 void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *idx);
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l);   /* " -8  512 CQ Q1ABC IO91" */
+/* Free text onto rows no wider than maxw: breaks at spaces (dropped), a word wider than a row
+ * breaks at the row's edge, never inside a UTF-8 character. w gives the width of n bytes.
+ * Fills up to max rows; returns the rows the whole text needs (0 for empty or spaces only). */
+typedef struct { uint16_t at, n; } um_span_t;
+unsigned um_wrap(const char *t, int maxw, int (*w)(const char *s, size_t n, void *ctx), void *ctx, um_span_t *rows, unsigned max);
 
 /* The keys (uikeys.h's uk_key) on the two screens; the rest do their main-screen job. */
 typedef struct {

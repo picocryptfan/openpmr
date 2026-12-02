@@ -153,6 +153,37 @@ void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l)
 {
     snprintf(buf, n, "%3d %4u %s", (int)l->snr, (unsigned)l->hz, l->text ? l->text : "");
 }
+unsigned um_wrap(const char *t, int maxw, int (*w)(const char *s, size_t n, void *ctx), void *ctx, um_span_t *rows, unsigned max)
+{
+    const size_t L = t ? strlen(t) : 0u;
+    unsigned r = 0;
+    size_t i = 0;
+    for (;;)
+    {
+        while (i < L && t[i] == ' ') i++;
+        if (i >= L) return r;
+        size_t k = i, fit = i, brk = i;
+        while (k < L)   /* the longest run from i that fits, and the last space after a word in it */
+        {
+            size_t k2 = k + 1u;
+            while (k2 < L && (t[k2] & 0xC0) == 0x80) k2++;
+            if (w(t + i, k2 - i, ctx) > maxw) break;
+            k = fit = k2;
+            if (k < L && t[k] == ' ') brk = k;
+        }
+        size_t end = fit >= L ? L : brk > i ? brk : fit;
+        if (end == i)   /* not even one character fits: show it alone */
+        {
+            end = i + 1u;
+            while (end < L && (t[end] & 0xC0) == 0x80) end++;
+        }
+        size_t e = end;
+        while (e > i && t[e - 1u] == ' ') e--;
+        if (r < max) rows[r] = (um_span_t){ (uint16_t)i, (uint16_t)(e - i) };
+        r++;
+        i = end;
+    }
+}
 
 void um_init(um_state_t *s)
 {
