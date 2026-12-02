@@ -74,6 +74,10 @@
     $('settings').scrollIntoView();
     if (settings) { $('set-search').value = 'CW'; filter(); } else say('Read settings, then look under CW Mode Settings for the keyer.');
   });
+  document.querySelectorAll('button[data-set-search]').forEach(b => b.addEventListener('click', () => {   // a mode's settings, as its Modes list panel has them
+    $('settings').scrollIntoView();
+    if (settings) { $('set-search').value = b.dataset.setSearch; filter(); } else say('Read settings, then search for ' + b.dataset.setSearch + '.');
+  }));
   $('set-tree').addEventListener('click', async ev => {
     const b = ev.target.closest('button[data-act]');
     if (!b || !settings) return;
