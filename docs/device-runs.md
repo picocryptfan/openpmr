@@ -387,3 +387,26 @@ Two starts, each run twice: A, the first start after `restore-all --write` and a
 2. Halt at main (0x08026268), read 64 words from 0x2403C8A4 (top of `.bss`, below _ebss 0x2403c9a4, expect 0) and 16 from 0x24000130 (`pmr171_store_state`, expect its initial value): any difference from the ELF's image rules out the copy and zero as done.
 3. After the store's first program (the existing store-13 `diag` row): PWR_D3CR and PWR_CSR1 again, FLASH_SR2 and FLASH_CR2, and 0x08140000 read twice over SWD 1 s apart. A failing on A only, with RCC_RSR showing POR and ACTVOSRDY low or VOS changing, points at the supply on a power-on; A failing with everything above as expected leaves the store's own wait (Next in `docs/reports/boot-handover.md`).
 4. Waterfall: on B with settings loaded and on a start with the store failed, the existing `diag` row's waterfall lines plus the settings words the store loaded; compare which loaded fields differ from the defaults.
+
+## Plan: rx-waterfall-4 (read rows only, image R3 stopped; no halt, no write)
+Read each twice, 1 s apart, while the waterfall is stopped; then once more after a key press. Addresses from `build/flash/rx-1572de61-m5f8207e-r3.elf` (gdb `&(name)`); the `sd.*` and glue statics were not resolved (gdb hung): get them with `gdb -batch -ex 'p &sd.state' ELF` and so on.
+
+| Symbol | R3 address, size | Waterfall runs when |
+|---|---|---|
+| `ts.waterfall.scheduler` | 0x24015e8a, 2 | counts down 1500/s to 0, then reset to speed x 10; stuck non-zero = the audio tick stopped decrementing it |
+| `ts.waterfall.speed` | 0x24015e88, 1 | 1-30 (10 default); 0 = off |
+| `ts.waterfall.vert_step_size` | 0x24015e81, 1 | small (1 default); a line every N frames |
+| `ts.scope_scheduler`, `ts.scope_speed` | 0x24015e78, 2; 0x24015e7a, 1 | as above, for the trace: tells whether the trace stopped too |
+| `ts.flags1` | 0x24015f0a, 2 | `FLAGS1_WFALL_ENABLED` set |
+| `ts.txrx_mode` | 0x24015dce, 1 | RX (0) |
+| `ts.powering_down` | 0x24015e70, 1 | 0 |
+| `ts.lcd_blanking_flag` | 0x24015f30, 4 | 0 |
+| `ts.menu_mode` | 0x24015db4, 1 | 0 |
+| `ts.mem_disp`, `ts.SpectrumResize_flag`, `ts.VirtualKeysShown_flag` | 0x24015f6c, 0x24015f38, 0x24015f3c, 4 each | all 0 |
+| `ts.ptt_req` | 0x24015dd0, 4 | 0 (else each line's draw loop exits at once) |
+| `sd.state`, `sd.RedrawType`, `sd.enabled` | not resolved | state cycles 0-5; RedrawType bit set then cleared; enabled 1 |
+| `sd.wfall_line_update`, `sd.wfall_line` | not resolved | update 0 when a line is due; wfall_line moves |
+| `pmr171_diag.wf_lines`, `pmr171_dma.inflight`, `.runs` | not resolved | wf_lines rises; inflight 0 between lines |
+| `pmr171_data_only` (ui_spectrum.c), `up` (pmr171_uimodes_glue.c, pmr171_uiapps_glue.c), `ready`, `st.panel`, `bar_shown` (pmr171_uikeys_glue.c), `keybar_on` (pmr171_mainview_glue.c) | not resolved | data_only 0, both `up` 0, `st.panel` 0 (UK_P_NONE) |
+
+Reading: whichever value sits outside its "runs when" column names the gate (report `docs/reports/rx-waterfall-4.md`).
