@@ -47,6 +47,7 @@ static const char *const o_bkin[] = {"semi", "full", "off"};
 static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
 static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
 static const char *const o_shift[] = {"simplex", "minus", "plus"};
+static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -80,6 +81,20 @@ static const uk_panel_t panels[UK_PANELS] = {
         NUM("From the laptop", "", 0, 31, 1, 20, NONE, 0) } },
     [UK_P_RIT] = { "Repeater offset", UK_RX, 2, {
         OPT("Shift", o_shift, 0, NONE, 0), NUM("Offset", " kHz", 0, 10000, 10, 100, NONE, 0) } },
+    /* each mode's own settings, right on its Modes row; the UHSDR rows take ui_menu.c's ranges */
+    [UK_P_M_SSB] = { "LSB and USB", UK_BAND, 3, {
+        OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Compressor", "", -1, 13, 1, 2, MENU, UK_MENU_COMP),
+        NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
+    [UK_P_M_AM] = { "AM", UK_BAND, 2, {
+        OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
+    [UK_P_M_FM] = { "FM", UK_BAND, 5, {
+        NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Deviation", o_fmdev, 1, MENU, UK_MENU_FMDEV),
+        NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
+        NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
+    [UK_P_M_RTTY] = { "RTTY", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_PSK] = { "PSK31", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FT8] = { "FT8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_JS8] = { "JS8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
 };
 
 /* the waterfall's speed: UHSDR draws a line every speed x 10 ticks (150 / speed lines a second) */
@@ -297,6 +312,11 @@ void uk_modes_open(uk_state_t *s)
     s->bar_ms = UK_BAR_MS;
 }
 
+static const uint8_t mode_panel[UK_MODES] = {
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8 };
+
+unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
+
 void uk_panel_open(uk_state_t *s, unsigned panel)
 {
     if (uk_panel(panel) == NULL)
@@ -309,10 +329,11 @@ void uk_panel_open(uk_state_t *s, unsigned panel)
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
-    if (k == UK_LR && a > 0 && s->row == UK_MD_CW) {   /* right on CW: its keyer settings (the owner, 2 Dec 2026) */
-        uk_panel_open(s, UK_P_CW);
+    const unsigned mp = uk_mode_panel(s->row);
+    if (k == UK_LR && a > 0 && uk_panel(mp) != NULL) {   /* right on a mode: its own settings, as on CW (the owner, 2 Dec 2026) */
+        uk_panel_open(s, mp);
         o->act = UK_A_PANEL;
-        o->panel = UK_P_CW;
+        o->panel = (uint8_t)mp;
         o->closed = 1;
         return 1;
     }

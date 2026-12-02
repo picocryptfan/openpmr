@@ -389,14 +389,15 @@ static void test_route(void)
     CHECK(uk_menu_key(UK_NUM, 0, 5, &d) == UK_M_NONE);
 }
 
-/* Opens panel p as the radio does: the CW keyer from the Modes list, on CW, with right; the rest by their key. */
+/* Opens panel p as the radio does: a mode's (the CW keyer too) from the Modes list, on its row, with right; the rest by their key. */
 static uk_out_t open_panel(uk_state_t *s, unsigned p, unsigned key, int lng)
 {
-    if (p == UK_P_CW) {
-        s->mode_now = UK_MD_CW;
-        uk_modes_open(s);
-        return uk_press(s, UK_LR, 0, 1);
-    }
+    for (unsigned m = 0; m < UK_MODES; m++)
+        if (uk_mode_panel(m) == p) {
+            s->mode_now = (uint8_t)m;
+            uk_modes_open(s);
+            return uk_press(s, UK_LR, 0, 1);
+        }
     return uk_press(s, key, lng, 0);
 }
 
@@ -410,6 +411,9 @@ static void test_panels(void)
         { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
+        { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
+        { UK_P_M_RTTY, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_PSK, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_FT8, UK_BAND, 1, UK_LR, 0 },
+        { UK_P_M_JS8, UK_BAND, 1, UK_LR, 0 },   /* right on each Modes row (open_panel) */
     };
     CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
     {   /* the Spectrum panel: bound, its defaults (magnify 0, DB_DIV_20 as drawSpec's scale, speed 10) */
@@ -594,8 +598,21 @@ static void test_mode_key(void)
     uk_modes_open(&s);
     o = uk_press(&s, UK_LR, 0, -1);   /* left still moves the row */
     CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_USB && s.panel == UK_P_MODES);
-    o = uk_press(&s, UK_LR, 0, 1);   /* right on another row: moves, as before */
-    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_CW && s.panel == UK_P_MODES);
+    for (unsigned m = 0; m < UK_MODES; m++) {   /* right on each row: that mode's own panel; in it, left and right change the value, as on CW */
+        uk_modes_open(&s);
+        s.row = (uint8_t)m;
+        o = uk_press(&s, UK_LR, 0, 1);
+        CHECK(o.act == UK_A_PANEL && o.panel == uk_mode_panel(m) && o.closed == 1 && s.panel == uk_mode_panel(m) && s.row == 0);
+        CHECK(uk_panel(s.panel) != NULL);
+        o = uk_press(&s, UK_TURN, 0, 1);   /* the knob still changes the row's value */
+        CHECK(o.act == UK_A_PANEL_SET && s.panel == uk_mode_panel(m));
+        o = uk_press(&s, UK_LR, 0, -1);
+        CHECK(o.act == UK_A_PANEL_SET && s.panel == uk_mode_panel(m));
+        o = uk_press(&s, UK_MENU, 0, 0);   /* MENU closes it, as the keyer */
+        CHECK(s.panel == UK_P_NONE);
+    }
+    CHECK(uk_mode_panel(UK_MODES) == UK_P_NONE && uk_mode_panel(UK_MD_LSB) == uk_mode_panel(UK_MD_USB));
+    uk_modes_open(&s);
     const uk_pair_t *bar;
     CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't' && bar[2].what[0] == 'p');
     o = uk_press(&s, UK_TURN, 0, 1);
