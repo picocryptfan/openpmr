@@ -180,17 +180,19 @@ static void scene_test(void)
     }
     /* our font (pmr171_font.c), each size, right column below the rectangles */
     {
-        const char* t[P171_FONT_COUNT] = { "S 1 3 5 +20", "VFO A USB", "MENU", "14.074", "SET", "7.0" };
+        const char* t[] = { "S 1 3 5 +20", "VFO A USB", "MENU", "14.074", "SET", "7.0", "STEP", "SCAN" };
+        _Static_assert(sizeof t / sizeof t[0] == P171_FONT_COUNT, "a test string for each font");
         uint16_t ty = 50;
         for (uint8_t f = 0; f < P171_FONT_COUNT; f++)
         {
             const uint16_t fg = f == 5 ? RGB(0xEE, 0xEB, 0xE2) : f & 1 ? RGB(0xE8, 0xA3, 0x3D) : White, bg = f & 2 ? RGB(0x1A, 0x19, 0x16) : Black;
             const bool big = f == P171_FONT_53B;   /* bottom left, clear of the scope test at x 100-300, y 150-214 */
-            const uint16_t tx = big ? 2 : 120, yy = big ? 186 : ty;
+            const bool col2 = f >= P171_FONT_16;   /* the 16 px pair: right of the column, clear of the scope test */
+            const uint16_t tx = big ? 2 : col2 ? 240 : 120, yy = big ? 186 : col2 ? (uint16_t)(50 + (f - P171_FONT_16) * 20) : ty;
             const uint16_t end = Pmr171Font_Print(tx, yy, t[f], fg, bg, f);
             if (end != tx + Pmr171Font_Width(t[f], f)) { fprintf(stderr, "font %u: end %u, width %u\n", f, end, Pmr171Font_Width(t[f], f)); exit(2); }
             box("blend", tx, yy, end - tx, Pmr171Font_Height(f), fg, bg);
-            if (!big) ty += Pmr171Font_Height(f) + 2;
+            if (!big && !col2) ty += Pmr171Font_Height(f) + 2;
         }
     }
     /* filled and outlined rectangles, lines, a point */
