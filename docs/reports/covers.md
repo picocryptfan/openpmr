@@ -1,22 +1,27 @@
 # covers report
 
-Brief `docs/briefs/covers.md`. Branch `covers` in both repositories.
+Briefs `docs/briefs/covers.md` and `covers-2.md`. Branch `covers` in both repositories; fork at a41f8b54.
 
 ## Items
 
-1. Start-up rows (fork 7a2a2af0): row clears 16 px (were 12); extra lines need 16 px above `SU_END` (224), so "firmware changed" no longer lands at y 212 over the GPLv3 line at 226.
-2. Step text (fork 7a2a2af0): "STEP …" printed unpadded at 148; a longer old step cleared from its end, never past the S label's first x. The S label printed unpadded, right at the VFO line's edge; a longer old value cleared from its old start, never over the step. No position changes.
+1. Start-up rows (fork 7a2a2af0): row clears 16 px; extra lines end above 224. Checked: "firmware changed" gone from startfail.png, the warning lines end above the GPLv3 line.
+2. Step text and S label (fork 7a2a2af0, a41f8b54): step unpadded at 148 in its own box. The S label's old box is now cleared whole before a value of another width is printed (7a2a2af0 cleared only the leftover, so "S9+10"/"S9+0" stayed listed). main.png against the mockup's main scene: S label right of the VFO line, "STEP 500 Hz" in place.
+3. The rest (fork a41f8b54): vswr head baselines 29/42 (off the strip's row 15), "best SWR"/"no sweep run" at x 72, the marker line clears its own old box from x 173 on (never under "no sweep run"), the no-sweep message at baseline 134 (between the 3 and 2 labels); apps tile digit at y+15, inside the tile's fill; linked bars from x 24, 244 px (the "AF" label's box ended at 22), each value's old box cleared whole at the font's rows.
+4. js8sel.png: the selection is on "Q4JKL: Q5MNO SN…" with "Q4JKL: Q5MNO SNR -07" on the bottom line. No turn count change.
+5. `COVERED_FAILS` left False: 24 covers remain (Next).
 
 ## Covers
 
-Pre run: not made; the merge-check lock was held past 590 s. Before: set-fix's list (43 distinct).
+Before 43 distinct (set-fix); after 7a2a2af0 33 (step, start-up, S-label-step gone); after a41f8b54 24 (S label, vswr head/strip/"3"/marker, tile "1", linked "AF", "S9", "24" gone).
 
-## Checks
+## Checks (fork a41f8b54)
 
-None finished. Panelsim (pid 411114, waiting on the merge-check lock from 10:56 UTC, merge check 8 done 11:09) was still running at 11:14 UTC with the call budget spent; stopped by its group, confirmed gone. No ARM build, mockup render or host suite run on fork 7a2a2af0. Items 1-2 are unverified.
+Panelsim 29/29 scenes, 0 new fork warnings, 24 covers listed. Mockup render ok. ARM build `firmware-pmr171-rx` ok; layout ok, bank 1 126928 B free. `make -s -C firmware check test` exit 0, 0 failed in every suite.
 
 ## Next
 
-1. Panelsim on fork 7a2a2af0: `check.py` all scenes, 0 new fork warnings; the step/S-label and start-up covers gone from the list; read main.png and startfail.png against the mockup (S label and step in place, "firmware changed" absent or above 224).
-2. Item 3: vswr (strip text under "best SWR", "3" under the warning line, "no sweep run" under the head fill x 160-319 y 17-50, "1 empty" under "marker"), apps grid tile and key bar fills, linked "AF": each at its draw in `pmr171_uiapps_glue.c`.
-3. Item 4: read js8sel.png. Item 5: `COVERED_FAILS = True`. Then the ARM build, layout free bytes, `make -s -C firmware check test`.
+1. Key bar (16 covers): F11 cells are 16 rows (caps reach row 226) but the bar is rows 228-239, so key labels overlap the bottom lines (204/208-227) both ways: "accept", "drop", "hold: back", "MENU", "knob", "1-9", "move", "open" x2, "press", vswr "1-4 empty", the two links/linked bottom lines. Needs a layout call: bar at 224-239 and bottom lines ending at 223, or a shorter font for the bar.
+2. Links page rows at 12 px pitch with 16-row text (6): "Laptop app" x2, "Audio", "In control" x2, "The laptop has the full screen.". Same call: row pitch 16 or a shorter font.
+3. "B 14.003.000" under an orange fill x 23-296 y 55-208 (a popup's panel over the B line) and "Starting up" under the main strip y 0-15 (the strip's 16 rows miss its box at 1-16): each at its draw.
+4. vswr marker for VHF/UHF bands ("marker 144.…") may still reach x 172; untested.
+5. Then `COVERED_FAILS = True`.
