@@ -72,7 +72,7 @@ uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsi
 typedef struct { uint16_t debounce_ms, long_ms; } keys_timing_t;
 extern const keys_timing_t keys_default_timing;
 
-typedef enum { KEYS_EV_NONE = 0, KEYS_EV_SHORT, KEYS_EV_LONG } keys_ev_kind_t;
+typedef enum { KEYS_EV_NONE = 0, KEYS_EV_SHORT, KEYS_EV_LONG, KEYS_EV_DOUBLE } keys_ev_kind_t;
 typedef struct { keys_ev_kind_t kind; uint8_t code; } keys_event_t;
 
 typedef struct {
@@ -96,6 +96,18 @@ keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, ui
 keys_event_t keys_step_src(keys_state_t *s, const keys_timing_t *t, uint32_t panel, uint32_t link,
                            uint32_t take_back, uint16_t dt_ms);
 int keys_from_panel(const keys_state_t *s, uint8_t code);
+/* The double press, after keys_step or keys_step_src, only for the codes the caller's
+ * view has a double action for (codes, a bit per code); every other key's events pass at
+ * once. A short press of such a key waits: a second press that begins within window_ms of
+ * its release and lets go within window_ms gives one KEYS_EV_DOUBLE and no short. With no
+ * second press in the window, another key pressed, or the second press held past the
+ * window, the first gives its short then; a held second press goes on to its long, as any
+ * hold. The panel's keys and the hand mic's share the key bits, so both behave the same. */
+#define KEYS_DOUBLE_MS 300u
+typedef struct { uint8_t code; uint16_t wait_ms; } keys_dbl_t;
+void keys_dbl_init(keys_dbl_t *d);
+keys_event_t keys_double(keys_dbl_t *d, const keys_state_t *s, keys_event_t ev, uint32_t codes,
+                         uint16_t window_ms, uint16_t dt_ms);
 
 /* The tuning encoder, full-state. A detent is one whole cycle of four states from
  * rest, A=1 B=1: clockwise A falls first (11, 01, 00, 10, 11, as AB), counter-clockwise

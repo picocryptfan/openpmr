@@ -59,7 +59,7 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
     { "Clock", o_clock, 0, 2, 0, 1, NULL, NULL, 0,
       "Where the time comes from. FT8 needs it right to within a second.", NULL },
     { "MODE key", o_modekey, 0, 3, 0, 1, NULL, NULL, 0,
-      "The modes a press of MODE steps through. Hold MODE to tick each one.", NULL },
+      "The modes a press of MODE steps through. Press the knob here, or MODE twice, for the list: MODE ticks a mode, the knob picks one.", NULL },
 };
 
 int32_t ua_row_clamp(unsigned row, int32_t v)
@@ -245,6 +245,8 @@ static ua_out_t set_key(ua_state_t *s, unsigned key, int is_long, int arg, const
     case UK_UD:   return set_row(s, -arg);
     case UK_LR:   return set_change(s, arg, io);
     case UK_ENC: case UK_MENU:
+        if (!is_long && s->row == UA_R_MODEKEY)
+            return out(UA_A_MODE_LIST, 0);   /* the list ticks each mode; left and right step the presets */
         return is_long ? back_to_apps(s) : set_change(s, 1, io);
     default:      return none(s);
     }

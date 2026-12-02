@@ -6,7 +6,8 @@
 #include "cwpanel.h"
 #include <stdio.h>
 
-#define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_ }
+#define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_NONE }
+#define ED(s_, sp_, l_, lp_, tx_, st_, d_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_##d_ }
 
 /* The main screen, in the mockup's ORDER. Where the mockup's MAIN differs from the stock,
  * the stock's job is here (docs/reports/ui-keys.md lists each). */
@@ -17,7 +18,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_UD]    = E(TUNE10,      NONE,  TUNE100,     NONE,  0, 1),  /* short: the mockup's; long: the stock's fast step */
     [UK_LR]    = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),  /* the stock: as the knob */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
-    [UK_MODE]  = E(NEXT_MODE,   NONE,  SIDEBAND,    NONE,  0, 1),  /* short: our press list (mode-key) */
+    [UK_MODE]  = ED(NEXT_MODE,  NONE,  SIDEBAND,    NONE,  0, 1, MODE_LIST),  /* short: our press list; double: the mode list (mode-key) */
     [UK_BAND]  = E(PANEL,       BAND,  PANEL,       CW,    0, 1),
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
@@ -287,6 +288,13 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         o->arg = s->row;
         return 1;
     }
+    if ((k == UK_MENU || k == UK_ENC) && !is_long) {   /* the pick: set up as a MODE press's */
+        s->panel = UK_P_NONE;
+        o->act = UK_A_SET_MODE;
+        o->arg = s->row;
+        o->closed = 1;
+        return 1;
+    }
     if (k == UK_MENU || k == UK_ENC || k == UK_MODE) {
         s->panel = UK_P_NONE;
         o->act = UK_A_CLOSE;
@@ -442,9 +450,39 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     return o;
 }
 
+uint32_t uk_double_codes(const uk_state_t *s)
+{
+    if (s->panel != UK_P_NONE || s->entry_on || s->asleep)
+        return 0;
+    uint32_t codes = 0;
+    for (uint8_t c = 0; c < 32u; c++) {
+        int a = 0;
+        const uk_entry_t *e = uk_map(s->screen, uk_key_of_code(c, &a));
+        if (e != NULL && e->d != UK_A_NONE)
+            codes |= 1ul << c;
+    }
+    return codes;
+}
+
+uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
+{
+    const uk_entry_t *e = uk_map(s->screen, key);
+    if (s->panel != UK_P_NONE || s->entry_on || s->asleep || e == NULL || e->d == UK_A_NONE)
+        return uk_press(s, key, 0, arg);   /* the view changed under the press: one short */
+    uk_out_t o = {0};
+    s->bar_ms = UK_BAR_MS;
+    s->msg = NULL;
+    o.act = e->d;
+    if (o.act == UK_A_MODE_LIST) {
+        uk_modes_open(s);
+        o.panel = UK_P_MODES;
+    }
+    return o;
+}
+
 static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_list[] = {{"knob", "value"}, {"^v", "row"}, {"MENU", "close"}};
-static const uk_pair_t bar_modes[] = {{"knob", "mode"}, {"MODE", "tick"}, {"MENU", "close"}};
+static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"MODE", "tick"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)

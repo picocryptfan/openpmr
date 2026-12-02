@@ -10,15 +10,26 @@ Job mode-key, 2 Dec 2026. Branch `mode-key` in both repositories. Brief changed 
 
 Full `make -C firmware check test` on 61d497f: still running at hand-back (pid 3637385, log ~/.claude/jobs/8d7d82b5/tmp/modekey-checks.log); 25 suites passed so far, no FAIL lines. Not a pass yet. Tests: test_uikeys 7136 checks, test_uiapps 891, test_uimodes 107, 0 failed (on 61d497f). `test_mode_key` covers the step with skips, 523 on and off, the hold in FT8/JS8, the tick, the default. The main-map test row for MODE is unchanged (hold = sideband).
 
-## Not done (out of calls; budget 38)
-- Mockup "Modes" view in `docs/screen-mockup.html`, SET opening the tick view on the radio, the panelsim scene, `mockup-shot.js` and `compare.py` pictures.
-- Not checked: that the link's settings read and write id 553 like other config ids (I found no per-id table in the oproto or menu glue, so it is likely generic; unverified). `tools/check-boolorder.py` needs the image's make (coordinator's build).
-- No ARM build: the fork glue is uncompiled. Watch `ts.digital_mode = dig` (type) and `RadioManagement_CalculateCWSidebandMode` no longer used.
+## Part 2 (job mode-key-2, budget 36): MODE twice opens the mode list
+Firmware 30fd47d, fork 867c3380.
+5. Double press (`firmware/keys`): `keys_double` after `keys_step_src`, only for the codes the view has a double action for; window `KEYS_DOUBLE_MS` 300 ms. A second press that starts within the window and lets go within it gives one `KEYS_EV_DOUBLE` and no short; no second press, another key, or the second press held past the window gives the first's short then; a held second press goes on to its long. `test_double` (test_keys): single after the window, double with no step, hold gives long, press then hold gives short then long, two apart give two shorts, another key gives MODE first, BAND immediate, the hand mic's MODE the same. Default chosen: window counted from the first release; a medium second press (300 ms to 1.5 s) gives two steps.
+6. The list (uikeys): MODE's map entry has a double action (`uk_entry_t.d`, `UK_A_MODE_LIST`); `uk_double_codes` gives none in a list, panel, typed frequency or asleep, so MODE is immediate in the list. In the list the knob press or MENU picks (`UK_A_SET_MODE`, the glue sets it up as a MODE press: 523, DIGI's submode), held closes, MODE ticks. Key line: knob move, MODE tick, MENU pick. test_uikeys `test_mode_key` (the old "knob press closes" check now expects the pick, as the brief asks).
+7. SET: the "MODE key" row's knob press or MENU opens the list (`UA_A_MODE_LIST`); left and right still step the presets. test_uiapps: the per-row loop sets the MODE key row with right instead of the knob press (that press now opens the list); new checks for the row.
+8. Fork glue: `keys_double` in `pmr171_keys_glue.c` with `Pmr171UiKeys_DoubleCodes` (none in channel mode, UHSDR's menu, apps, the FT8/text screens); the queue carries kind 2; `Pmr171UiKeys_OpenModes` for SET. Uncompiled (no ARM build in this job).
+
+## Not done (out of calls)
+- Mockup "Modes" view, the panelsim scene, `mockup-shot.js` and `compare.py` pictures (item 1's mockup part and item 5): none made, so nothing compared.
+- Link id 553 (item 4): not verified. UHSDR's `ConfigEntryInfo` has the id like the others; the link's `OP_SET_VALUE` handler (`pmr171_oproto_glue.c` line 777) was not read.
+- In FT8, JS8 and the text screens MODE stays immediate (no double there).
+
+## Checks
+Host on 30fd47d: test_keys ok, test_uikeys 7142 checks 0 failed, test_uiapps 896 checks 0 failed. Full `make -C firmware check test`: ran to the end on 30fd47d, 0 FAIL or error lines, last line: test_aprs_glue: 4 checks, 0 failed
 
 ## Device check for the owner
-1. MODE short from LSB: USB, CW, AM, FM, RTTY, PSK31, FT8 (FT8 screen), JS8, LSB.
-2. Hold MODE in USB flips to LSB; in FT8 shows the message and stays.
-3. SET > MODE key > "SSB, CW, AM, FM": MODE skips the data modes; power cycle keeps it.
+1. MODE short from LSB: USB after about 0.3 s, then CW, AM, FM, RTTY, PSK31, FT8 (FT8 screen), JS8, LSB.
+2. MODE twice quickly: the "Modes" list, no step. Knob moves; MODE ticks; knob press picks that mode and closes.
+3. Hold MODE in USB flips to LSB; in FT8 shows the message and stays.
+4. SET > MODE key: knob press opens the same list; right steps the presets; power cycle keeps it.
 
 ## Next
-The owner's latest change (coordinator, after these commits) is not built yet: a double press of MODE opens the mode list (knob moves, knob press or MENU picks and closes, a key ticks; no CW-R), a single press acts only after a ~300 ms named window, hold stays the sideband flip. The same list opens from SET. Order: (1) mockup Modes view, then a pick in `modes_key` (MENU/knob press: a pick action, `UK_A_SET_MODE` was in the first firmware commit) and the radio's handling; (2) a double event in `firmware/keys` only for keys whose map has a double action, with host tests (single after the window, two presses give one double and no step, hold still long, the hand mic the same); (3) SET's row opening `uk_modes_open`; then panelsim scene and pictures, and check the link reads id 553.
+Mockup "Modes" view (P171 Mono, the mockup's colours and key line), panelsim scene, `mockup-shot.js` and `compare.py`; read `OP_SET_VALUE` for id 553; the coordinator's ARM build of fork 867c3380.
