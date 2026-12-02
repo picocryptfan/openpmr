@@ -37,8 +37,10 @@ static const uk_entry_t map_main[UK_KEYS] = {
 static const char *const o_onoff[] = {"off", "on"}, *const o_spk[] = {"on", "off"};
 static const char *const o_agc[] = {"I", "II", "III", "IV", "V", "OFF"}, *const o_ab[] = {"A", "B"};
 static const char *const o_att[] = {"0 dB", "10 dB", "20 dB"};
-static const char *const o_span[] = {"12 kHz", "24 kHz", "48 kHz", "96 kHz"};
-static const char *const o_range[] = {"60 dB", "80 dB", "100 dB"}, *const o_wfs[] = {"slow", "medium", "fast"};
+/* the Spectrum panel: UHSDR's magnify (48 kHz >> c), its dB a division (DB_DIV_5 to S_3_DIV) */
+static const char *const o_span[] = {"48 kHz", "24 kHz", "12 kHz", "6 kHz", "3 kHz", "1.5 kHz"};
+static const char *const o_range[] = {"5 dB/div", "7.5 dB/div", "10 dB/div", "15 dB/div", "20 dB/div", "1 S/div", "2 S/div", "3 S/div"};
+static const char *const o_wfs[] = {"slow", "medium", "fast"};
 static const char *const o_pa[] = {"H, up to 20 W", "L, up to 5 W"};
 static const char *const o_key[] = {"iambic", "iambic, reversed", "straight"};
 static const char *const o_bkin[] = {"semi", "full", "off"};
@@ -59,9 +61,9 @@ static const uk_panel_t panels[UK_PANELS] = {
         { "IF gain", "", NULL, -20, 60, 5, 20, 20, 0, UK_SRC_RX, RXP_IFG },
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP),
         OPT("Attenuator", o_att, 0, NONE, 0) } },
-    [UK_P_SPAN] = { "Spectrum", UK_BW, 4, {
-        OPT("Span", o_span, 2, NONE, 0), NUM("Reference", " dBm", -90, 0, 5, -50, NONE, 0),
-        OPT("Range", o_range, 1, NONE, 0), OPT("Waterfall speed", o_wfs, 1, NONE, 0) } },
+    [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
+        OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 2, SPEC, UK_SPEC_RANGE),
+        OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
     [UK_P_DSP] = { "DSP", UK_DSP, 4, {
         NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
         OPT("Auto notch", o_onoff, 0, NONE, 0), OPT("AFC", o_onoff, 0, NONE, 0) } },
@@ -79,6 +81,29 @@ static const uk_panel_t panels[UK_PANELS] = {
     [UK_P_RIT] = { "Repeater offset", UK_RX, 2, {
         OPT("Shift", o_shift, 0, NONE, 0), NUM("Offset", " kHz", 0, 10000, 10, 100, NONE, 0) } },
 };
+
+/* the waterfall's speed: UHSDR draws a line every speed x 10 ticks (150 / speed lines a second) */
+static const uint8_t wf_speed[3] = { 20, 10, 5 };   /* slow, medium (UHSDR's default), fast */
+
+int32_t uk_spec_to_uhsdr(unsigned ctl, int32_t v)
+{
+    switch (ctl) {
+    case UK_SPEC_SPAN:    return v < 0 ? 0 : v > 5 ? 5 : v;
+    case UK_SPEC_RANGE:   return (v < 0 ? 0 : v > 7 ? 7 : v) + 1;
+    case UK_SPEC_WFSPEED: return wf_speed[v < 0 ? 0 : v > 2 ? 2 : v];
+    default:              return 0;
+    }
+}
+
+int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
+{
+    switch (ctl) {
+    case UK_SPEC_SPAN:    return u < 0 ? 0 : u > 5 ? 5 : u;
+    case UK_SPEC_RANGE:   return u < 1 ? 2 : u > 8 ? 7 : u - 1;   /* out of range: UHSDR's default, 10 dB */
+    case UK_SPEC_WFSPEED: return u <= 0 || u > 14 ? 0 : u > 7 ? 1 : 2;   /* 0 (off) shows as slow */
+    default:              return 0;
+    }
+}
 
 const uk_panel_t *uk_panel(unsigned panel)
 {

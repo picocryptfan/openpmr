@@ -115,7 +115,12 @@ int uk_step_index(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC };
+/* UK_SRC_SPEC rows: the spectrum's settings in UHSDR (sd.magnify, ts.spectrum_db_scale,
+ * ts.waterfall.speed), the panel's value to and from UHSDR's, each kept in range. */
+enum { UK_SPEC_SPAN = 0, UK_SPEC_RANGE, UK_SPEC_WFSPEED };
+int32_t uk_spec_to_uhsdr(unsigned ctl, int32_t v);
+int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u);
 #define UK_ROWS_MAX 6u
 typedef struct {
     const char *label, *unit;
