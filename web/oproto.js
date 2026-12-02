@@ -39,7 +39,7 @@
     MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
     FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
-    JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D,
+    JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -49,7 +49,7 @@
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -165,16 +165,18 @@
     [T.GPS]: ['BBBiiiHHHBBI', ['fix', 'flags', 'sats', 'lat_e7', 'lon_e7', 'alt_dm', 'speed_dkmh', 'course_dd',
       'year', 'month', 'day', 'utc_ms'], ['grid', 'rest', 8, true]],
     [T.JS8_CTL]: ['Bh', ['mode', 'offset_ms']],
+    [T.JS8_SEND]: ['BH', ['action', 'value'], ['text', 'rest', JS8_TEXT_MAX, true]],
+    [T.JS8_TX]: ['BBBBBHH', ['run', 'frame', 'frames', 'stop', 'flags', 'hz', 'wd_s'], ['text', 'rest', JS8_TEXT_MAX, true]],
     [T.FT8_TX]: ['BBBBHH', ['run', 'step', 'stop', 'parity', 'hz', 'wd_s'], ['text', 'rest', FT8_TEXT_MAX, true]],
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL]); // and PTT on; PACKET from a client sends it
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
-    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -424,6 +426,7 @@
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
       || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
+      || (type === T.JS8_SEND && (f.action > 4 || (f.action === 4 && f.value > 0x7F)))
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));

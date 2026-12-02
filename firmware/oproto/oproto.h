@@ -52,7 +52,7 @@ enum oproto_type {
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
     OP_PACKET = 0x98,
     OP_GPS = 0x99,
-    OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D,
+    OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
 };
 
 enum oproto_err {
@@ -196,6 +196,8 @@ struct oproto_msg {
                  uint8_t nfrom, nto, ngrid; const uint8_t *from, *to, *grid; uint16_t len; const uint8_t *text; } js8_msg;   /* JS8_MSG */
         struct { uint8_t table, flags, n; bool ask; uint16_t len; const uint8_t *rows; } js8_table;   /* JS8_TABLE (ask: a client's) */
         struct { uint8_t mode; int16_t offset_ms; } js8_ctl;   /* JS8_CTL */
+        struct { uint8_t action; uint16_t value, len; const uint8_t *text; } js8_send;   /* JS8_SEND */
+        struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
     } u;
 };
 
@@ -242,6 +244,13 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_JS8_ROW_HEAD     10u
 #define OPROTO_JS8_NO_CMD       0xFFu
 #define OPROTO_JS8_LOST         0x04u   /* JS8_MSG flags: 0x01 heartbeat, 0x02 CQ, 0x04 a frame lost; a row's 0x01 lost */
+/* JS8 sending (cap bit 18): JS8_SEND sends a message, a heartbeat or a CQ, sets the automatic replies
+ * (value: firmware/js8/js8_station.h enum js8_auto bits, 0 off) or stops; JS8_TX the sending state
+ * (firmware/js8/js8_run.h's enums, FT8_TX's numbers) */
+#define OPROTO_CAP_JS8_TX       (1u << 18)
+enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
+#define OPROTO_JS8_AUTO_MAX     0x7Fu
+#define OPROTO_JS8_TX_AUTO      0x01u   /* JS8_TX flags: an automatic reply */
 enum oproto_js8_table { OPROTO_JS8_ACTIVITY = 0, OPROTO_JS8_HEARTBEATS = 1, OPROTO_JS8_INBOX = 2 };
 struct oproto_js8_row { uint8_t cmd, flags; int8_t snr; uint16_t hz; uint32_t age_s; uint8_t ncall, ntext; const char *call, *text; };
 /* one JS8_TABLE row into p: its bytes, 0 when it doesn't fit or a field is too long */

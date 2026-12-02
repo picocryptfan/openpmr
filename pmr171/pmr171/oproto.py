@@ -44,6 +44,8 @@ PACKET_MAX = 328                                  # 10 addresses, control, PID, 
 GPS_GRID_MAX = 8
 CAP_GPS = 1 << 16                                 # GPS and stream 6 (1.4)
 CAP_JS8 = 1 << 17                                 # JS8_LIST, JS8_MSG, JS8_TABLE, JS8_CTL
+CAP_JS8_TX = 1 << 18                              # JS8_SEND, JS8_TX
+JS8_AUTO_MAX = 0x7F                               # JS8_SEND action 4: the automatic reply bits
 JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_ROW_HEAD = 12, 11, 4, 159, 5000, 10
 JS8_SUBS = ("normal", "fast", "turbo", "slow")
 JS8_TABLES = ("activity", "heartbeats", "inbox")
@@ -147,6 +149,8 @@ class T(enum.IntEnum):
     JS8_MSG = 0x9B
     JS8_TABLE = 0x9C
     JS8_CTL = 0x9D
+    JS8_SEND = 0x9E
+    JS8_TX = 0x9F
 
 
 class Err(enum.IntEnum):
@@ -231,6 +235,8 @@ _LAYOUT = {
     T.SET_VALUE: ("Hi", ("item", "value"), None),
     T.FT8_CTL: ("B", ("mode",), None),
     T.JS8_CTL: ("Bh", ("mode", "offset_ms"), None),
+    T.JS8_SEND: ("BH", ("action", "value"), ("text", "rest", JS8_TEXT_MAX, True)),
+    T.JS8_TX: ("BBBBBHH", ("run", "frame", "frames", "stop", "flags", "hz", "wd_s"), ("text", "rest", JS8_TEXT_MAX, True)),
     T.FT8_STATE: ("BBI", ("mode", "clock", "utc_ms"), None),   # then u32 slice_cycles (from ft8-fixes)
     T.FT8_CLOCK: ("I", ("utc_ms",), None),
     T.FT8_STATION: ("", (), ("station", "rest", FT8_STATION_MAX, True)),
@@ -245,7 +251,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL,
+                 T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET}   # and PTT on; PACKET from a client sends it
 
 
@@ -424,6 +430,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
            or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3)
            or (mtype == T.FT8_CTL and f["mode"] > 2)
+           or (mtype == T.JS8_SEND and (f["action"] > 4 or (f["action"] == 4 and f["value"] > JS8_AUTO_MAX)))
            or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
            or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS))
     if bad:

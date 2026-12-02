@@ -154,7 +154,8 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx" };
+extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
 static void steps(int n)
@@ -186,7 +187,7 @@ static void ui_scene(const char* s)
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
         steps(100);
     }
-    else if (strcmp(s, "ft8") && strcmp(s, "js8"))
+    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
@@ -257,8 +258,9 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
-    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strcmp(ui, "js8"));
-    if (ft8) { pmr171_ft8_mode = strcmp(ui, "js8") ? 1 : 3; }   /* js8: JS8 Normal */
+    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3));
+    if (ft8) { pmr171_ft8_mode = strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal */
+    sim_js8_tx = ui && !strcmp(ui, "js8tx");
     const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
