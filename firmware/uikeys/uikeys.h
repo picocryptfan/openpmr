@@ -34,7 +34,6 @@ enum uk_act {
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
-    UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode */
     UK_A_MODE_TICK,     /* the mode list's tick: arg the row, the press list in uk_state_t.modes */
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
@@ -129,16 +128,17 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
 
 /* The MODE key (the mockup's MODES): a press steps the press list in this order, from the
  * mode heard (uk_state_t.mode_now) to the next one on the list, wrapping; no back step.
- * Held, it opens the mode list (UK_P_MODES), every mode with CW-R as its own row: the knob
- * and the arrows move, MENU or the knob press picks the mode and closes, MODE ticks
- * whether a press steps to the row's mode, MODE held closes. FT8 and JS8 are USB with
+ * Held, it flips the sideband as before (LSB and USB, CW reversed); in FT8 and JS8 a hold
+ * changes nothing and says so. The press list's view (UK_P_MODES, opened from SET with
+ * uk_modes_open): every mode, the knob and the arrows move, MODE ticks whether a press
+ * steps to the row's mode, MENU or the knob press closes. FT8 and JS8 are USB with
  * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode. */
-enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_CWR, UK_MD_AM, UK_MD_FM, UK_MD_RTTY,
-               UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MODES };
+enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
+               UK_MD_FT8, UK_MD_JS8, UK_MODES };
 extern const char *const uk_mode_name[UK_MODES];
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
-#define UK_MODE_KEYS_DEF  (UK_MODE_KEYS_ALL & ~(1u << UK_MD_CWR))   /* every mode but CW-R */
+#define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
 /* The next mode a press steps to: after cur, the first on mask, wrapping; cur itself when
  * no other is on. cur UK_MODES (a mode not in the list, as SAM): the first on. */
 unsigned uk_mode_next(unsigned cur, unsigned mask);
@@ -146,10 +146,10 @@ unsigned uk_mode_next(unsigned cur, unsigned mask);
  * last submode (3-6; 3 when none), every other mode 0 (off). */
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
 /* The mode heard from UHSDR's: base one of LSB, USB, CW, AM, FM, RTTY, PSK (UK_MODES for
- * another), CW reversed, and id 523's value. */
-unsigned uk_mode_of(unsigned base, int cw_rev, uint8_t v523);
+ * another), and id 523's value. */
+unsigned uk_mode_of(unsigned base, uint8_t v523);
 /* SET's MODE key row: these press lists by name, then "your own list" for any other. */
-#define UK_MODE_PRESETS 4u
+#define UK_MODE_PRESETS 3u
 extern const uint16_t uk_mode_preset[UK_MODE_PRESETS];
 unsigned uk_mode_preset_of(unsigned mask);   /* the preset's index, UK_MODE_PRESETS for none */
 
@@ -181,6 +181,8 @@ typedef struct {
 } uk_out_t;
 
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
+/* SET opens the press list's view (UK_P_MODES) on the mode heard. */
+void uk_modes_open(uk_state_t *s);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
 /* The key line's pairs for the screen and list or entry shown. */
@@ -195,6 +197,7 @@ int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v
 uint32_t uk_entry_hz(const char *e);
 
 #define UK_MSG_ONE  "One mode stays on the MODE key"
+#define UK_MSG_SIDE "No other sideband in FT8 or JS8"
 #define UK_MSG_TX   "Sends: off in this receive-only image"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"

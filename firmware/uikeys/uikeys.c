@@ -17,7 +17,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_UD]    = E(TUNE10,      NONE,  TUNE100,     NONE,  0, 1),  /* short: the mockup's; long: the stock's fast step */
     [UK_LR]    = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),  /* the stock: as the knob */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
-    [UK_MODE]  = E(NEXT_MODE,   NONE,  PANEL,       MODES, 0, 0),  /* the mockup's: the press list, held the mode list (the stock: the sideband) */
+    [UK_MODE]  = E(NEXT_MODE,   NONE,  SIDEBAND,    NONE,  0, 1),  /* short: our press list (mode-key) */
     [UK_BAND]  = E(PANEL,       BAND,  PANEL,       CW,    0, 1),
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
@@ -218,9 +218,9 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "CW-R", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8" };
 const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
-    UK_MODE_KEYS_DEF, UK_MODE_KEYS_ALL,
+    UK_MODE_KEYS_ALL,
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_CW) | (1u << UK_MD_AM) | (1u << UK_MD_FM),
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_RTTY) | (1u << UK_MD_PSK) | (1u << UK_MD_FT8) | (1u << UK_MD_JS8),
 };
@@ -244,11 +244,10 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
     return 0;
 }
 
-unsigned uk_mode_of(unsigned base, int cw_rev, uint8_t v523)
+unsigned uk_mode_of(unsigned base, uint8_t v523)
 {
     if (base == UK_MD_USB && (v523 == 1u || v523 == 2u)) return UK_MD_FT8;
     if (base == UK_MD_USB && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
-    if (base == UK_MD_CW && cw_rev) return UK_MD_CWR;
     switch (base) {
     case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM:
     case UK_MD_RTTY: case UK_MD_PSK: return base;
@@ -264,7 +263,14 @@ unsigned uk_mode_preset_of(unsigned mask)
     return UK_MODE_PRESETS;
 }
 
-/* The mode list's keys: 1 when the key was the list's. */
+void uk_modes_open(uk_state_t *s)
+{
+    s->panel = UK_P_MODES;
+    s->row = s->mode_now < UK_MODES ? s->mode_now : 0;
+    s->bar_ms = UK_BAR_MS;
+}
+
+/* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
     if (k == UK_TURN || k == UK_LR || k == UK_UD) {
@@ -283,8 +289,7 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     }
     if (k == UK_MENU || k == UK_ENC || k == UK_MODE) {
         s->panel = UK_P_NONE;
-        o->act = (k != UK_MODE && !is_long) ? UK_A_SET_MODE : UK_A_CLOSE;
-        o->arg = s->row;
+        o->act = UK_A_CLOSE;
         o->closed = 1;
         return 1;
     }
@@ -424,10 +429,12 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
     case UK_A_NEXT_MODE: o.arg = (int32_t)uk_mode_next(s->mode_now, s->modes); break;
+    case UK_A_SIDEBAND:
+        if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
+        break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
         if (o.panel == UK_P_BAND) open_list(s, &o);
-        else if (o.panel == UK_P_MODES) { s->panel = UK_P_MODES; s->row = s->mode_now < UK_MODES ? s->mode_now : 0; }
         else if (uk_panel(o.panel)) { s->panel = o.panel; s->row = 0; }
         break;
     default: break;
@@ -437,7 +444,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
 
 static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_list[] = {{"knob", "value"}, {"^v", "row"}, {"MENU", "close"}};
-static const uk_pair_t bar_modes[] = {{"knob", "mode"}, {"MODE", "tick"}, {"MENU", "pick"}};
+static const uk_pair_t bar_modes[] = {{"knob", "mode"}, {"MODE", "tick"}, {"MENU", "close"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)

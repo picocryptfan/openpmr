@@ -20,7 +20,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_UD,    UK_A_TUNE10,      UK_P_NONE,  UK_A_TUNE100,   UK_P_NONE,  0},
     {UK_LR,    UK_A_TUNE,        UK_P_NONE,  UK_A_TUNE,      UK_P_NONE,  0},
     {UK_NUM,   UK_A_ENTRY,       UK_P_NONE,  UK_A_AUTOCALL,  UK_P_NONE,  1},
-    {UK_MODE,  UK_A_NEXT_MODE,   UK_P_NONE,  UK_A_PANEL,     UK_P_MODES, 0},   /* held: the mode list (mode-key) */
+    {UK_MODE,  UK_A_NEXT_MODE,   UK_P_NONE,  UK_A_SIDEBAND,  UK_P_NONE,  0},
     {UK_BAND,  UK_A_PANEL,       UK_P_BAND,  UK_A_PANEL,     UK_P_CW,    0},
     {UK_BW,    UK_A_NEXT_FILTER, UK_P_NONE,  UK_A_PANEL,     UK_P_SPAN,  0},
     {UK_AB,    UK_A_SWAP_AB,     UK_P_NONE,  UK_A_COPY_AB,   UK_P_NONE,  0},
@@ -453,19 +453,18 @@ static void test_panels(void)
     CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0);
 }
 
-/* mode-key: the press list's step with skips, id 523, the mode list's tick, the default. */
+/* mode-key: the press list's step with skips, id 523, the view's tick, the default. */
 static void test_mode_key(void)
 {
-    CHECK(UK_MODE_KEYS_DEF == 0x3F7u && !(UK_MODE_KEYS_DEF & (1u << UK_MD_CWR)));
+    CHECK(UK_MODE_KEYS_DEF == 0x1FFu && UK_MODES == 9);
     CHECK(UK_ID_MODE_KEYS == 553u);
-    /* the default steps LSB USB CW AM FM RTTY PSK31 FT8 JS8, then LSB: CW-R skipped */
+    /* the default steps LSB USB CW AM FM RTTY PSK31 FT8 JS8, then LSB */
     const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_LSB};
     unsigned m = UK_MD_LSB;
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { m = uk_mode_next(m, UK_MODE_KEYS_DEF); CHECK(m == want[i]); }
-    CHECK(uk_mode_next(UK_MD_CWR, UK_MODE_KEYS_DEF) == UK_MD_AM);      /* from a mode off the list: the next on */
-    CHECK(uk_mode_next(UK_MD_CW, UK_MODE_KEYS_ALL) == UK_MD_CWR);
     const unsigned ssb = (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_FT8);
     CHECK(uk_mode_next(UK_MD_USB, ssb) == UK_MD_FT8 && uk_mode_next(UK_MD_FT8, ssb) == UK_MD_LSB);
+    CHECK(uk_mode_next(UK_MD_CW, ssb) == UK_MD_FT8);                   /* from a mode off the list: the next on */
     CHECK(uk_mode_next(UK_MD_FM, 1u << UK_MD_FM) == UK_MD_FM);         /* alone on the list: stays */
     CHECK(uk_mode_next(UK_MODES, ssb) == UK_MD_LSB);                   /* SAM and the like: the first on */
     /* id 523: FT8 keeps FT4, JS8 its submode, every other mode off */
@@ -473,42 +472,44 @@ static void test_mode_key(void)
     CHECK(uk_mode_523(UK_MD_JS8, 2, 0) == 3 && uk_mode_523(UK_MD_JS8, 2, 5) == 5 && uk_mode_523(UK_MD_JS8, 0, 7) == 3);
     for (unsigned i = 0; i < UK_MODES; i++)
         if (i != UK_MD_FT8 && i != UK_MD_JS8) CHECK(uk_mode_523(i, 2, 5) == 0);
-    CHECK(uk_mode_of(UK_MD_USB, 0, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 0, 6) == UK_MD_JS8);
-    CHECK(uk_mode_of(UK_MD_USB, 0, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 0, 1) == UK_MD_LSB);
-    CHECK(uk_mode_of(UK_MD_CW, 1, 0) == UK_MD_CWR && uk_mode_of(UK_MD_CW, 0, 0) == UK_MD_CW);
-    CHECK(uk_mode_of(UK_MD_RTTY, 0, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0, 0) == UK_MODES);
-    CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(UK_MODE_KEYS_ALL) == 1 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
-    /* the press, through uk_press */
+    CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
+    CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
+    CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
+    CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
     uk_state_t s;
     uk_init(&s, 1800000u, 54000000u);
     CHECK(s.modes == UK_MODE_KEYS_DEF);
     s.mode_now = UK_MD_USB;
     uk_out_t o = uk_press(&s, UK_MODE, 0, 0);
     CHECK(o.act == UK_A_NEXT_MODE && o.arg == UK_MD_CW && s.panel == UK_P_NONE);
-    /* held: the list on the mode heard; the knob moves; MODE ticks; MENU picks */
-    s.mode_now = UK_MD_CW;
+    o = uk_press(&s, UK_MODE, 1, 0);   /* held: the sideband flip */
+    CHECK(o.act == UK_A_SIDEBAND && s.panel == UK_P_NONE);
+    s.mode_now = UK_MD_FT8;
+    o = uk_press(&s, UK_MODE, 1, 0);   /* in FT8 and JS8: nothing, and says so */
+    CHECK(o.act == UK_A_NONE && s.msg != NULL && s.msg[0] == 'N');
+    s.mode_now = UK_MD_JS8;
     o = uk_press(&s, UK_MODE, 1, 0);
-    CHECK(o.act == UK_A_PANEL && s.panel == UK_P_MODES && s.row == UK_MD_CW);
+    CHECK(o.act == UK_A_NONE);
+    /* the view, from SET: the knob moves, MODE ticks, MENU closes */
+    s.mode_now = UK_MD_CW;
+    uk_modes_open(&s);
+    CHECK(s.panel == UK_P_MODES && s.row == UK_MD_CW);
     const uk_pair_t *bar;
     CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't');
     o = uk_press(&s, UK_TURN, 0, 1);
-    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_CWR);
+    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_AM);
     o = uk_press(&s, UK_MODE, 0, 0);
-    CHECK(o.act == UK_A_MODE_TICK && o.arg == UK_MD_CWR && s.modes == UK_MODE_KEYS_ALL && s.panel == UK_P_MODES);
+    CHECK(o.act == UK_A_MODE_TICK && o.arg == UK_MD_AM && s.modes == (UK_MODE_KEYS_ALL & ~(1u << UK_MD_AM)) && s.panel == UK_P_MODES);
     o = uk_press(&s, UK_MODE, 0, 0);
     CHECK(o.act == UK_A_MODE_TICK && s.modes == UK_MODE_KEYS_DEF);
-    o = uk_press(&s, UK_TURN, 0, 99);
+    uk_press(&s, UK_TURN, 0, 99);
     CHECK(s.row == UK_MODES - 1);
     o = uk_press(&s, UK_ENC, 0, 0);
-    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_JS8 && o.closed == 1 && s.panel == UK_P_NONE);
-    /* the last mode on can't be ticked off */
-    s.modes = 1u << UK_MD_AM; s.mode_now = UK_MD_AM;
-    uk_press(&s, UK_MODE, 1, 0);
+    CHECK(o.act == UK_A_CLOSE && o.closed == 1 && s.panel == UK_P_NONE);
+    s.modes = 1u << UK_MD_AM; s.mode_now = UK_MD_AM;   /* the last mode on can't be ticked off */
+    uk_modes_open(&s);
     o = uk_press(&s, UK_MODE, 0, 0);
     CHECK(o.act == UK_A_NONE && s.modes == (1u << UK_MD_AM) && s.msg != NULL && s.msg[0] == 'O' && s.panel == UK_P_MODES);
-    o = uk_press(&s, UK_MODE, 1, 0);   /* held: closes, no change */
-    CHECK(o.act == UK_A_CLOSE && o.closed == 1 && s.panel == UK_P_NONE);
-    uk_press(&s, UK_MODE, 1, 0);
     o = uk_press(&s, UK_BAND, 0, 0);   /* another key: closes and does its job */
     CHECK(o.closed == 1 && o.act == UK_A_PANEL && s.panel == UK_P_BAND);
 }
