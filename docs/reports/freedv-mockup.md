@@ -1,14 +1,14 @@
-# freedv-mockup report (stopped at the call budget, unfinished)
+# freedv-mockup report (done; not merged into master)
 
-Items 1-4 are in `docs/screen-mockup.html`, but the FreeDV screen does not draw yet. Not checked by the owner; do not merge as is.
+Branch `freedv-mockup`, pushed. Only `docs/screen-mockup.html`, `tools/mockup-shot.js` and this report changed.
 
-1. Modes list: "FreeDV" after FM (MODES, MPOP, HOMEOF, FDEF, mk 0x3FF); FT8 and JS8 are now mode 8 and 9 in `setMode` calls. Written, not drawn.
-2. `vFdv`, `FDVK` keys (UD scrolls the heard list only), view buttons "FreeDV", "FreeDV no sync", "FreeDV sending", VT/VN/crumb. Written. Draws with a TypeError: `width()` (line ~319) has no entry for the mode FreeDV in its filter table (`FILT`-style table keyed by mode). Not fixed.
-3. `MFDV` settings (Submode, Squelch, Squelch level -2 to 10 dB, Text sent "Q9YOU", Clip). Text sent offers only "Q9YOU"; the "from the phone or laptop" note is not shown anywhere yet.
-4. FT8 key bar: `BAR.ft8` = knob pick, A/B slot, ◀▶ sort, MENU hold: apps; `BAR.js8` as before.
+1. Merge of master (8d1f9ce) into the branch: one conflict, the `BAR` line; kept mine (with `fdv`, new `ft8`) once. `grep -c 'function vBoot\|function alertLine'` = 2, no markers left. Master's `alertLine` and `KM[S.view]||{}` fixes kept.
+2. `width()`: it reads `FL[mode()]`; `FL` had no FreeDV entry. Added `FreeDV:[1800,2400,2700,3000]` (same as USB; FDEF 2 gives 2700). `vFdv` now draws with no error.
+3. `tools/mockup-shot.js`: FT8 and JS8 scenes use modes 8 and 9; new scenes `mockup_fdv`, `mockup_fdvns`, `mockup_fdvtx`, `mockup_fdvset` (the FreeDV settings panel).
+4. Render `timeout 200 node tools/mockup-shot.js $CLAUDE_JOB_DIR/tmp/fdm-shot`: rc 0, 24 scenes, all ok, none FAIL. Looked at fdv and ft8 PNGs: both draw as specified; the FT8 key bar fits (ends at the right edge, "apps" last).
+5. Widths at 14 px (page canvas, Plex Mono): strip "VFO A FreeDV 700D SYNC" = 42+7+50.4+7+33.6+7+33.6 = 180.6 px from x 4, the clock "04:49" 42 px, so the parts may reach 267 px: fits with 82 px to spare ("no sync" instead of SYNC: 209.8 px, fits). Status line "SNR 6 dB  BER 0.02  700D" 201.6 px plus 4: 205.6 of 320, fits. "TX  700D  mic" 109 px.
+6. Text sent: its single choice now reads "from phone or laptop" (callsign itself not shown there; the panel row has room for only about 20 characters beside the label). Left open by the spec: this wording, and FreeDV's filter widths (copied from USB).
 
-Finding (needs the coordinator): commit 9369de8 on master deleted from `docs/screen-mockup.html` the whole block from `vApps` to `BAR` (vApps, vSet, vLinks, vSwr, vBoot, vSleep, vLinked, vApp, drawPop, BAR): master's page throws "vBoot is not defined" and renders blank. I restored that block from 9369de8~1 in this branch (with the new BAR entries). The FT8, JS8 and text scenes now draw with no error; the FreeDV ones fail as above.
+Note: `mockup_modes` scene still has mk 0x1FB (older mask); not changed.
 
-Checks run: `node --check` on the script part (passes); a copy of `tools/mockup-shot.js` in the job folder (scenes fdv, fdv no sync, fdv sending, ft8, js8, text, main, modes, MFDV panel), reading Runtime exceptions. Text widths not measured yet (the width probe is in the copy; it ran no scene past the error).
-
-Next: add FreeDV to the filter table `width()` reads (look at line ~319, `FDEF`'s sibling), rerun `$CLAUDE_JOB_DIR/tmp/fdm-shot.js OUT` (needs the mode numbers 5/8/9), look at fdm_fdv, fdm_fdvtx, fdm_ft8, fdm_pop PNGs, measure the strip ("VFO A FreeDV 700D SYNC" + clock) and "SNR 6 dB  BER 0.02  700D" against 320 px. `tools/mockup-shot.js` scenes still use mode 7 and 8 for FT8 and JS8: they must become 8 and 9. Code job: nothing yet.
+Next (code job): the radio needs a FreeDV mode (700D/700E/1600 modem via the phone or laptop or on board), the FreeDV screen with SYNC/no sync, SNR and BER, a heard list from the text channel, the TX status line, FreeDV's settings (submode, squelch, level, clip), and the key bar "knob tune  ▲▼ scroll  MENU hold: apps". No press or hold changes elsewhere.
