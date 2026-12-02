@@ -93,6 +93,35 @@ static void test_apps(void)
     CHECK(ua_bar(&s, &p) == 4 && !strcmp(p[0].key, "knob") && !strcmp(p[3].what, "hold: back"), "apps bar");
 }
 
+/* The SET rows the menu shows as items: each row's range fits the menu's byte, its text the
+ * menu's 32-byte field, each choice its own text; the step's list is uikeys' step table. */
+static void test_menu_rows(void)
+{
+    const unsigned want[UA_MENU_ROWS] = { UA_R_KEYLABELS, UA_R_LINKED, UA_R_APPS, UA_R_CLOCK, UA_R_STEP };
+    const char *label[UA_MENU_ROWS] = { "Key labels", "Linked view", "Apps shown", "Clock", "Tuning step" };
+    for (unsigned i = 0; i < UA_MENU_ROWS; i++) {
+        const unsigned r = ua_menu_rows[i];
+        CHECK(r == want[i] && !strcmp(ua_rows[r].label, label[i]), "menu row %u is SET's %s", i, label[i]);
+        CHECK(ua_rows[r].lo >= 0 && ua_rows[r].hi <= 255 && ua_rows[r].opt != NULL, "menu row %u: a byte of choices", i);
+        const int32_t d = ua_menu_row_default(r);
+        CHECK(d >= ua_rows[r].lo && d <= ua_rows[r].hi, "menu row %u default %d in range", i, (int)d);
+        for (int32_t v = ua_rows[r].lo; v <= ua_rows[r].hi; v++) {
+            char t[64], u[64];
+            ua_row_text(r, v, t, sizeof t);
+            CHECK(t[0] && strlen(t) < 32, "menu row %u value %d text '%s' fits", i, (int)v, t);
+            CHECK(!strcmp(t, ua_rows[r].opt[v]), "menu row %u value %d text is the choice's", i, (int)v);
+            for (int32_t w = ua_rows[r].lo; w < v; w++) {
+                ua_row_text(r, w, u, sizeof u);
+                CHECK(strcmp(t, u) != 0, "menu row %u values %d %d differ", i, (int)w, (int)v);
+            }
+        }
+    }
+    CHECK(ua_rows[UA_R_STEP].hi + 1 == UK_STEPS && ua_rows[UA_R_STEP].lo == 0, "the step row is uikeys' step table");
+    for (unsigned i = 0; i < UK_STEPS; i++)
+        CHECK(uk_step_index(uk_steps[i]) == (int)i, "step %u", i);
+    CHECK(uk_steps[ua_menu_row_default(UA_R_STEP)] == 100u, "the step's default is 100 Hz");
+}
+
 static void test_set(void)
 {
     /* the new ids: from the first unused one up, each its own */
@@ -252,6 +281,7 @@ int main(void)
 {
     test_apps();
     test_set();
+    test_menu_rows();
     test_links_swr_linked();
     printf("test_uiapps: %d checks, %d failed\n", checks, failed);
     return failed != 0;

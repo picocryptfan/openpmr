@@ -8,16 +8,16 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 |---|---|---|
 | Brightness | BACKLIGHT (CONFIG_PMR171_BACKLIGHT) | page |
 | Screen sleep | LCD Auto Blank (CONFIG_LCD_AUTO_OFF_MODE) | page |
-| Key labels | none (config id only) | no |
+| Key labels | Key Labels (CONFIG_PMR171_KEY_LABELS) | page |
 | Screen layout | Screen Layout (CONFIG_PMR171_SCREEN_LAYOUT) | page |
 | Key beep | Key Beep Volume (CONFIG_BEEP_VOLUME) | page |
-| Tuning step | none (`df.tuning_step`, not stored as a menu item) | no |
-| Linked view | none (config id only) | no |
-| Apps shown | none (config id only) | no |
+| Tuning step | Tuning Step (CONFIG_PMR171_TUNE_STEP, `uikeys`' step table) | page |
+| Linked view | Linked View (CONFIG_PMR171_LINKED_VIEW) | page |
+| Apps shown | Apps Shown (CONFIG_PMR171_APPS_SHOWN) | page |
 | TX lock (off by default, TX-related) | TX Lock (CONFIG_TX_DISABLE) | page |
 | TX range (filters by default, TX-related) | TX Range (CONFIG_PMR171_TX_RANGE) | page |
 | Region (TX-related) | Region (CONFIG_PMR171_REGION) | page |
-| Clock | none (config id only) | no |
+| Clock | Clock Source (CONFIG_PMR171_CLOCK) | page |
 | MODE key, and the Modes list's ticks | MODE Key List (CONFIG_PMR171_MODE_KEYS; the SET row shows its presets, the menu the bits) | page |
 | CW keyer | opens the CW keyer panel, not a setting | - |
 | Scan range, from, to, on a signal, wait after, time on a signal, stop S-level, priority channel (8) | Scan Range, Scan From Channel, Scan To Channel, Scan On a Signal, Scan Wait After, Scan Time on Signal, Scan Stop Level, Scan Priority Channel (CONFIG_PMR171_SCAN_*) | page |
@@ -32,12 +32,12 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | LSB, USB, AM: AGC | AGC WDSP Mode (MENU_AGC_WDSP_MODE) ? | page |
 | LSB and USB: compressor | TX Audio Compress (MENU_TX_COMPRESSION_LEVEL) | page |
 | LSB, USB, AM, FM: mic gain | Mic Input Gain (MENU_MIC_GAIN) | page |
-| FM: squelch | none: rxpanel's RXP_SQL | no |
+| FM: squelch | FM Squelch (CONFIG_PMR171_FM_SQL, `ts.fm_sql_threshold` as RXP_SQL) | page |
 | FM: deviation, TX tone, RX tone | FM Deviation, FM Sub Tone Gen, FM Sub Tone Det (MENU_FM_*) | page |
 | RTTY, PSK31, JS8 | no settings of their own yet (the radio's panel says so) | - |
 | FT8: decoding, TX watchdog, station | FT8, FT8 TX WD, FT8 STATION (read only; FT8_STATION sets it) | page |
 | FreeDV: submode, squelch level | FreeDV Mode, FreeDV Squelch threshold (MENU_DEBUG_FREEDV_*) ? | page |
-| FreeDV: squelch on or off | none: `freedv_conf` through the panel only | no |
+| FreeDV: squelch on or off | FreeDV Squelch (CONFIG_PMR171_FDV_SQL, `freedv_conf.squelch_snr_thresh` stored, 0 off) | page |
 | FreeDV: text sent, clip | none: nothing behind them on the radio | no |
 
 ## Quick panels (`firmware/uikeys` POP)
@@ -50,8 +50,8 @@ PMR-171 Lights and Fan: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PUL
 
 ## Counts
 
-The radio's own pages hold 40 settings (SET 21, the modes 16 distinct, FT8 3). Before this job the web app reached the 30 with item ids through the menu tree only, none on a radio page; now all 30 are also on their radio page. 10 have no item id: key labels, tuning step, linked view, apps shown, clock, CW break-in, FM squelch, FreeDV squelch on or off, text sent, clip.
+The radio's own pages hold 40 settings (SET 21, the modes 16 distinct, FT8 3). Before web-settings the web app reached the 30 with item ids through the menu tree only, none on a radio page; web-settings put all 30 on their radio page, and settings-ids gave 7 more an id: 37 now. 3 have none: CW break-in, text sent, clip.
 
 ## Giving the rest an id
 
-None is only a table entry and a host test, so none got one here. Each of key labels, linked view, apps shown and clock has a config id (`UA_ID_*`, `EEPROM_PMR171_*`) but no menu item: it takes a `CONFIG_PMR171_*` enum value and a row in `ui_menu_structure.c` (the fork's menu table) plus a case in `UiMenu_UpdateItem` that steps the variable the uiapps glue reads, and a host test that the SET row and the menu agree (range, text). Tuning step takes the same, with the step table of `uikeys` as its list. CW break-in, FM squelch and FreeDV squelch on or off need a value behind them first (cwpanel, rxpanel, `freedv_uhsdr.c`), then the same; text sent and clip have nothing behind them.
+Done for key labels, linked view, apps shown, clock and tuning step (settings-ids): each menu item reads and sets its SET row through the uiapps glue (`ua_menu_rows`), so the menu and the SET page share one value, range and text; FM squelch steps `ts.fm_sql_threshold`, as the FM panel does. Left: CW break-in and FreeDV squelch on or off need a value behind them first (cwpanel, `freedv_uhsdr.c`), then the same; text sent and clip have nothing behind them.

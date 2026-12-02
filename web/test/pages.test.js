@@ -16,7 +16,9 @@ const MENU = [
   [0xC001, 0, 0, 1, 'Configuration'], [177, 0xC001, 2, 1, 'LCD Auto Blank', 8, 0, 15],
   [40, 0xC001, 3, 3, 'TX Lock', 0, 0, 1], [41, 0xC001, 1, 3, 'TX Range', 0, 0, 2], [42, 0xC001, 1, 3, 'Region', 0, 0, 5],
   [43, 0xC001, 2, 1, 'Scan Range', 0, 0, 2], [44, 0xC001, 2, 1, 'Scan From Channel', 1, 1, 1000],
-  [45, 0xC001, 1, 1, 'Screen Layout', 0, 0, 4], [46, 0xC001, 2, 1, 'MODE Key List', 0x1FF, 1, 0x1FF],
+  [45, 0xC001, 1, 1, 'Screen Layout', 0, 0, 4], [47, 0xC001, 1, 1, 'Key Labels', 0, 0, 1],
+  [48, 0xC001, 1, 1, 'Linked View', 0, 0, 1], [49, 0xC001, 1, 1, 'Apps Shown', 0, 0, 1], [50, 0xC001, 1, 1, 'Clock Source', 0, 0, 2],
+  [51, 0xC001, 1, 1, 'Tuning Step', 2, 0, 6], [52, 0xC001, 2, 1, 'FM Squelch', 12, 0, 20], [53, 0xC001, 1, 1, 'FreeDV Squelch', 0, 0, 1], [46, 0xC001, 2, 1, 'MODE Key List', 0x1FF, 1, 0x1FF],
   [0xC002, 0, 0, 1, 'CW Mode Settings'], [60, 0xC002, 2, 1, 'CW Keyer Speed', 22, 5, 48], [61, 0xC002, 1, 1, 'CW Keyer Mode', 0, 0, 2],
   [0xC003, 0, 0, 1, 'Standard Menus'], [70, 0xC003, 2, 3, 'Mic Input Gain', 15, 2, 99], [71, 0xC003, 2, 3, 'TX Audio Compress', 2, -1, 13],
   [72, 0xC003, 1, 3, 'FM Deviation', 1, 0, 1], [73, 0xC003, 2, 1, 'FreeDV Mode', 0, 0, 1],
@@ -51,11 +53,14 @@ test('the pages come in the radio\'s order and find their items by label', async
   assert.equal(row(st, 'LSB and USB', 'Mic gain').item.item, 70);
   assert.equal(row(st, 'AM', 'Mic gain').item, row(st, 'FM', 'Mic gain').item);   // one setting, on each mode's page
   assert.equal(row(st, 'FreeDV', 'Submode').item.item, 73);
-  for (const label of ['Key labels', 'Tuning step', 'Linked view', 'Apps shown', 'Clock']) {
-    const r = row(st, 'SET', label);
-    assert.equal(r.item, null, label);
-    assert.match(r.note, /no item id/, label);
+  // SET's rows with the fork's new items (settings-ids), FM's and FreeDV's squelch: each on its own id
+  for (const [page, label, id] of [['SET', 'Key labels', 47], ['SET', 'Linked view', 48], ['SET', 'Apps shown', 49],
+    ['SET', 'Clock', 50], ['SET', 'Tuning step', 51], ['FM', 'Squelch', 52], ['FreeDV', 'Squelch', 53]]) {
+    const r = row(st, page, label);
+    assert.equal(r.item && r.item.item, id, label);
+    assert.equal(r.item.tx, false, label);
   }
+  assert.equal(row(st, 'CW keyer', 'Break-in').item, null);   // still nothing behind it
   assert.equal(row(st, 'SET: scan', 'Scan to channel').item, null);   // not in this stub's menu
   assert.match(row(st, 'SET: scan', 'Scan to channel').note, /not in this radio's menu/);
   assert.deepEqual(pages.filter(p => !p.rows.length).map(p => p.title), ['RTTY', 'PSK31', 'JS8']);

@@ -48,6 +48,9 @@ static const char *const h_onsig[] = {
     "On a signal the scan stays the time below, then goes on.",
     "On a signal the scan stops there for good." };
 
+const uint8_t ua_menu_rows[UA_MENU_ROWS] = { UA_R_KEYLABELS, UA_R_LINKED, UA_R_APPS, UA_R_CLOCK, UA_R_STEP };
+int32_t ua_menu_row_default(unsigned row) { return row == UA_R_STEP ? 2 : (row < UA_SET_ROWS ? ua_rows[row].lo : 0); }
+
 const ua_row_t ua_rows[UA_SET_ROWS] = {
     { "Brightness", NULL, 0, 5, 1, 1, "", NULL, 0, "How bright the screen is.", NULL },
     { "Screen sleep", NULL, 0, 15, 0, 10, " s", "off", 0,
