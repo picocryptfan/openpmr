@@ -1,25 +1,24 @@
 # layouts-2 report
 
-Branch `layouts-2` in both repositories: main (this report), fork 735fffe6. Budget 22, used 19.
+Branch `layouts-2` in both repositories: fork 735fffe6 and 59293d02, main (this report). Budget 22, then 14 more (addendum, 05:36 UTC): used 19 and 14.
 
 ## Cause
-- Not a buffer: a NULL pointer. `disp_apply()` (`pmr171_mainview_glue.c`) called `UiSpectrum_ResetSpectrum()` before `UiSpectrum_Init()`. In DUAL mode (scope and waterfall both on: 1/3, 2/5, 1/2) the reset calls `UiSprectrum_CheckNewGraticulePos()`, which reads `sd.Slayout->draw.y`; `sd.Slayout` is set only by `UiSpectrum_CalculateLayout()`, inside `UiSpectrum_Init()`.
-- Core backtrace (sim build, scene `l25`): `CheckNewGraticulePos(new_y=136)` line 119 <- `ResetSpectrum` <- `disp_apply` <- `Pmr171MainView_DrawFrame` <- `UiDriver_CreateDesktop` <- `StartUpScreenFinish`. panelsim sets the layout with `Pmr171MainView_SetDisplay()` after the settings load, so the first frame applied it before the spectrum had ever been laid out. `wf` and `spec` take the reset's other branches (no pointer read); `main` sets no pending layout.
-- On the radio: the config load writes `pmr171_mv_disp` directly (no pending apply), and NR hold or the menu run after the first `UiSpectrum_Init()`, so today's paths don't reach it. Any `SetDisplay` before the first spectrum init would have read near address 0 (ITCM on the H7: garbage, not a fault).
-- The waterfall buffer and line indices were checked against all five layouts on the way (`InitSpectrumDisplayData`, 120 lines of 320): in bounds, as the layouts report says. No change there.
+- A NULL pointer, not a buffer. `disp_apply()` (`pmr171_mainview_glue.c`) called `UiSpectrum_ResetSpectrum()` before `UiSpectrum_Init()`. With the scope and the waterfall both on (1/3, 2/5, 1/2), the reset calls `UiSprectrum_CheckNewGraticulePos()`, which reads `sd.Slayout->draw.y`. Only `UiSpectrum_CalculateLayout()`, inside Init, sets `sd.Slayout`.
+- Backtrace from the core (`l25`): `CheckNewGraticulePos` line 119 <- `ResetSpectrum` <- `disp_apply` <- `Pmr171MainView_DrawFrame` <- `UiDriver_CreateDesktop`. panelsim calls `SetDisplay()` before `UiDriver_StartUpScreenFinish()`, so the desktop's first frame applied the layout before its own `UiSpectrum_Init()` had run.
+- NR hold on the radio would not have reached the NULL read. `UiDriver_CreateDesktop()` always calls `UiSpectrum_Init()` at start-up, and NR hold comes later (`NextDisplay` -> `SetDisplay` -> `disp_apply`), when `sd.Slayout` is already set. The config load writes `pmr171_mv_disp` directly, with nothing pending. Only a `SetDisplay` before the desktop's Init reaches it, and only panelsim's start order does that.
+- The waterfall buffer and its line indices are in bounds for all five layouts (120 lines of 320); no change there.
 
-## Fix
-- Fork 735fffe6: `disp_apply()` drops the reset; `UiSpectrum_Init()` already lays the area out (`CalculateLayout` sets `sd.Slayout`, then calls `ResetSpectrum` itself with the new area and `ts.graticulePowerupYpos`).
+## Fixes
+- 735fffe6: `disp_apply()` no longer calls the reset. Init lays the area out and then runs the same reset itself, with the new area.
+- 59293d02: the stray blue "DSP" box in `l12` came from `UiDriver_DisplayDSPMode()` -> `UiDriver_LeftBoxDisplay()`, drawn at UHSDR's left-box spot (`R320240_LEFTBOXES_IND`, y 130, 28-row boxes). The waterfall covers that spot in 1/3, 2/5 and waterfall only; the scope covers it in 1/2 and spectrum only, and the scope keeps whatever it doesn't redraw. `LeftBoxDisplay` now returns on the PMR-171 main view (as the RX/TX marks already do), so no layout gets the DSP or filter left box. The strip already shows NR/NB and the filter width.
 
 ## Check
-- panelsim `check.py` on main d9b84d4 + fork 735fffe6: 25/25 scenes pass, 0 new fork warnings (before: 23/25, `l25` and `l12` segfault, seen again here on the same base before the fix). The `l25` and `l12` scenes are the check that catches it; no host test added (the host tests stub the spectrum, so they can't see this order).
-- Host tests: not run; the fork change touches no host-tested code.
+- panelsim `check.py`, main d9b84d4 + fork 59293d02: 25/25 scenes pass, 0 new fork warnings (before: 23/25, with `l25` and `l12` segfaulting). The `l25`/`l12` scenes catch the crash; no host test was added, since the host tests stub the spectrum. Host tests not run: they don't cover the code changed. I didn't re-open the `l12` picture after 59293d02.
 
-## Pictures against the mockup (not opened: the mockup was left to mockup-chan)
-- `l25`: scope 67-135, waterfall below, key line over it: rows match the layouts table.
-- `l12`: a stray blue "DSP" box at the left edge, about rows 128-142, over the scope's lower left, above the edge label. Likely a UHSDR desktop box drawn before the layout's clear or after it; not cleared by `disp_apply`. Not fixed (not this job's fault).
-- Both: the edge labels still sit on a background box (ui-finish-3); the waterfall shows only a few lines (the sim runs few frames).
+## Against the mockup (`drawSpec`, `vMain`, read only)
+- The rows match: spectrum `floor(174*n/dn)` (69, 87), waterfall to row 240, key line over it.
+- Differences, not fixed: the mockup puts the reference level ("-NN dBm") at the scope's top left, but the radio has none. The radio's edge labels sit on a background box (mockup: plain text). The mockup shades the passband (amber, 55 %) and draws a 4 by 4 faint grid and a filled trace; the radio's grid and fill were not checked closely here. In panelsim the waterfall is mostly empty (few frames), while the mockup's is full.
 
 ## Next
-1. Find what draws the "DSP" box in `l12` (likely the DSP indicator of UHSDR's desktop at its old row) and keep it off the scope, or clear it in `disp_apply`.
-2. Compare `l25` and `l12` with the mockup's 2/5 and 1/2 steps once mockup-chan is merged.
+1. The owner or coordinator decides on the reference-level label and on the edge labels' box (ui-finish-3).
+2. Open `build/panelsim/l12.png` to confirm the "DSP" box is gone.
