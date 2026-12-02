@@ -41,7 +41,13 @@ RX image symbol check (once built): `arm-none-eabi-nm` on the rx ELF must show n
 
 - Checks on main `2370fea` (fork `cd53344f`): bank2 negtest 6 of 6 ok; pytest in `pmr171/` 35 passed; `node --test web/test/` 72 pass, 0 fail; `make -C firmware check test`: ran to the end (checked by the coordinator 00:58 UTC), no failure lines, last line "test_aprs_glue: 4 checks, 0 failed". Not run (budget): panelsim `check.py` (no panel code changed).
 
+## js8-tx-4 (send glue tests, web panel)
+
+Here `js8-tx-4` from `f16f0f5`, fork `js8-tx-4` from `1529d20d`. No device calls, no ARM builds.
+
+1. **Glue tests** (`f2061e1`): `test_send_glue` and `_rx` in `make test`: the JS8 glue included whole, the FT8 glue built beside it, the link's JS8_SEND case and `OP_CAPS` cut from `pmr171_oproto_glue.c` by sed, stubs in `test/sendglue_stub/`. TX, 46 checks: FT8 and JS8 each key once in their slot with tones out; a stop unkeys on the next pass; nothing keys with TX disabled (stop 2), nor after it is enabled again; a 1 min watchdog stops (6) by 60 s and unkeys, nothing after; a JS8 mode change unkeys (9); automatic replies off by default, none with the setting off, the link down or TX audio not USB, one with all three, its link lost stops it (5), not retried. RX, 7 checks: caps without bits 14 and 18, JS8_SEND and its stop give ERROR 14, FT8_SEND too, no key-up. Mutation: the JS8 glue without its `IsTxDisabled()` guard fails 3 checks. No glue fault found, no fork commit. Built with `-Wno-sign-compare` (FT8 glue l.229 `n - i < 32u`, a host-only warning).
+
 ## Next
 
 - Coordinator: build both images; check 5 "layout ok"; measure bank 1 and 8-9; run the RX symbol check above.
-- `mockup_js8tx` in `mockup-shot.js` (option to pick the `js8tx` view) then `js8tx` in `compare.py` SCENES; a host glue test for the FT8 and JS8 send glue; a web panel for JS8 sending.
+- `mockup_js8tx` in `mockup-shot.js` then `js8tx` in `compare.py` SCENES.
