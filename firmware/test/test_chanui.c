@@ -106,10 +106,15 @@ static void t_mode(void)
     CHECK(chanui_key(&u, CUI_K_DOWN) == CUI_A_RECALL && u.cur == 900);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_LEAVE && u.state == CUI_VFO);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_ENTER && u.cur == 900);   /* back where it was */
-    CHECK(chanui_key(&u, CUI_K_UP_LONG) == CUI_A_SCAN_MEM && u.scan_dir == 1);
+    CHECK(chanui_key(&u, CUI_K_UP_LONG) == CUI_A_RECALL && u.cur == 5);   /* held: steps on (900, then 5) */
+    CHECK(chanui_key(&u, CUI_K_DOWN_LONG) == CUI_A_RECALL && u.cur == 900);
+    CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_SCAN_MEM && u.scan_dir == 1);
     chanui_scan_state(&u, true, SCAN_STOP_NONE, 9);
     CHECK(u.cur == 9);
-    CHECK(chanui_key(&u, CUI_K_DOWN) == CUI_A_SCAN_DOWN && chanui_turn(&u, 1) == CUI_A_SCAN_UP);
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_SCAN_DOWN && u.scan_dir == -1);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_SCAN_UP && u.scan_dir == 1);
+    CHECK(chanui_turn(&u, 1) == CUI_A_SCAN_STOP && chanui_key(&u, CUI_K_UP) == CUI_A_SCAN_STOP);
+    CHECK(chanui_key(&u, CUI_K_OTHER) == CUI_A_SCAN_STOP && chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_SCAN_STOP);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_SCAN_STOP);
     chanui_scan_state(&u, false, SCAN_STOP_SIGNAL, SCAN_NO_MEM);
     char lab[9], line[CHANUI_LINE + 1];
@@ -117,7 +122,8 @@ static void t_mode(void)
     chanui_text(&u, lab, line, &cur);
     CHECK(strcmp(lab, "CH010") == 0 && strstr(line, "RPT A") && strstr(line, " SPL") && strstr(line, "stop: signal"));
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_LEAVE);
-    CHECK(chanui_key(&u, CUI_K_DOWN_LONG) == CUI_A_SCAN_BAND && u.scan_dir == -1);
+    CHECK(chanui_key(&u, CUI_K_DOWN_LONG) == CUI_A_NONE && chanui_key(&u, CUI_K_LEFT) == CUI_A_NONE);   /* VFO mode: not ours */
+    CHECK(chanui_key(&u, CUI_K_LEFT_LONG) == CUI_A_SCAN_BAND && u.scan_dir == -1);
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     CHECK(chanui_owns_keys(&u));
     CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down") == 0 && !lab[0]);
@@ -131,7 +137,7 @@ static void t_store(void)
     const struct chanui_vfo v = { 145500000, 145500000 - 600000, 5, 12, 0 };
     chanui_set_vfo(&u, &v);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_ENTER);
-    CHECK(chanui_key(&u, CUI_K_RIGHT_LONG) == CUI_A_DRAW && u.state == CUI_PICK && u.pick == 5);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_PICK && u.pick == 5);
     CHECK(chanui_turn(&u, 5) == CUI_A_DRAW && u.pick == 10);      /* empty ones too */
     char lab[9], line[CHANUI_LINE + 1];
     int cur;
@@ -151,7 +157,7 @@ static void t_store(void)
     chanui_text(&u, lab, line, &cur);
     CHECK(strstr(line, " SPL TON") != NULL);
     /* storing over a channel keeps its name when kept; a refused store leaves it as it was */
-    chanui_key(&u, CUI_K_LEFT_LONG);
+    chanui_key(&u, CUI_K_LEFT);                                   /* the pick: ◀ ▶ press since keys-1 */
     u.pick = 9;
     chanui_key(&u, CUI_K_MENU);
     CHECK(u.name.len == 5 && strcmp(u.name.c, "RPT A") == 0);
@@ -163,7 +169,7 @@ static void t_store(void)
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_REFUSED && chan_get(9)->rx_hz == 147000000);
     refuse = 0;
     /* cancel from the pick */
-    chanui_key(&u, CUI_K_RIGHT_LONG);
+    chanui_key(&u, CUI_K_RIGHT);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_CHAN);
 }
 

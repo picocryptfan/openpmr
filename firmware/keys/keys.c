@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "keys.h"
 
-const keys_timing_t keys_default_timing = { 20u, 1500u };
+const keys_timing_t keys_default_timing = { 20u, 1500u, 200u };   /* repeats about 5 a second after the hold */
 
 uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsigned n,
                        const keys_direct_key_t *dmap, unsigned nd)
@@ -40,6 +40,8 @@ void keys_init(keys_state_t *s)
     s->long_sent = 0;
     s->panel = 0;
     s->link_out = 0;
+    s->repeat = 0;
+    s->rep_ms = 0;
 }
 
 keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms)
@@ -68,8 +70,19 @@ keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, ui
         s->held_ms += dt_ms;
         if (!s->long_sent && s->held_ms >= t->long_ms) {
             s->long_sent = 1;
+            s->rep_ms = 0;
             ev.kind = KEYS_EV_LONG;
             ev.code = s->active;
+        } else if (s->long_sent && t->repeat_ms && ((s->repeat >> s->active) & 1u)) {
+            uint32_t r = (uint32_t)s->rep_ms + dt_ms;
+            if (r >= t->repeat_ms) {
+                ev.kind = KEYS_EV_REPEAT;
+                ev.code = s->active;
+                r -= t->repeat_ms;
+                if (r >= t->repeat_ms)
+                    r = 0;            /* a late scan: one repeat, never a backlog */
+            }
+            s->rep_ms = (uint16_t)r;
         }
     } else {
         if (!s->long_sent) {

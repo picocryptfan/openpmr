@@ -136,6 +136,54 @@ static void test_double(void)
     CHECK(dn == 1 && dev[0].kind == KEYS_EV_SHORT);
 }
 
+/* A key in the repeat set: one long at the hold time, then a repeat each 200 ms while it
+ * stays down, no short on its release; any other key one long only. */
+static void test_repeat(void)
+{
+    keys_state_t s;
+    keys_init(&s);
+    CHECK(s.repeat == 0 && keys_default_timing.repeat_ms == 200u);
+    s.repeat = 1ul << KEY_UP | 1ul << KEY_DOWN;
+    int lng = 0, rep = 0, other = 0;
+    unsigned t_long = 0, t_rep = 0;
+    for (unsigned t = 5; t <= 3000u; t += 5) {
+        const keys_event_t e = keys_step(&s, &keys_default_timing, 1ul << KEY_UP, 5);
+        if (e.kind == KEYS_EV_LONG && e.code == KEY_UP) { lng++; t_long = t; }
+        else if (e.kind == KEYS_EV_REPEAT && e.code == KEY_UP) { if (!rep) t_rep = t; rep++; }
+        else if (e.kind != KEYS_EV_NONE) other++;
+    }
+    CHECK(lng == 1 && other == 0 && t_long >= 1500u && t_long <= 1530u);
+    CHECK(t_rep == t_long + 200u && rep == (int)((3000u - t_long) / 200u));
+    int after = 0;
+    for (unsigned t = 0; t < 100u; t += 5)
+        after += keys_step(&s, &keys_default_timing, 0, 5).kind != KEYS_EV_NONE;
+    CHECK(after == 0 && s.active == KEYS_NONE);   /* no short after a hold */
+    /* MODE is not in the set: one long, no repeat */
+    lng = rep = 0;
+    for (unsigned t = 0; t < 3000u; t += 5) {
+        const keys_event_t e = keys_step(&s, &keys_default_timing, 1ul << KEY_MODE, 5);
+        lng += e.kind == KEYS_EV_LONG;
+        rep += e.kind == KEYS_EV_REPEAT;
+    }
+    CHECK(lng == 1 && rep == 0);
+    for (unsigned t = 0; t < 100u; t += 5) keys_step(&s, &keys_default_timing, 0, 5);
+    /* scans a second apart: at most one repeat a scan, never a backlog */
+    rep = 0;
+    for (unsigned i = 0; i < 10u; i++) {
+        const keys_event_t e = keys_step(&s, &keys_default_timing, 1ul << KEY_DOWN, 1000);
+        CHECK(e.kind == KEYS_EV_NONE || e.code == KEY_DOWN);
+        rep += e.kind == KEYS_EV_REPEAT;
+    }
+    CHECK(rep >= 6 && rep <= 8 && s.rep_ms < 200u);
+    /* with no repeat time, nothing repeats */
+    const keys_timing_t none = { 20u, 1500u, 0u };
+    keys_init(&s);
+    s.repeat = 1ul << KEY_UP;
+    rep = 0;
+    for (unsigned t = 0; t < 3000u; t += 5) rep += keys_step(&s, &none, 1ul << KEY_UP, 5).kind == KEYS_EV_REPEAT;
+    CHECK(rep == 0);
+}
+
 static void test_press(void)
 {
     keys_state_t s;
@@ -462,6 +510,7 @@ int main(void)
     test_map();
     test_scan();
     test_press();
+    test_repeat();
     test_double();
     test_quad();
     test_mic();

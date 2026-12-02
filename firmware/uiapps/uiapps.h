@@ -30,12 +30,25 @@ extern const ua_app_t ua_apps[UA_APPS];
 #define UA_ID_APPS_ORDER   551u   /* new: 0 all, 1 used ones first (stored only) */
 #define UA_ID_CLOCK        552u   /* new: 0 from GPS, 1 from the laptop, 2 set by hand */
 #define UA_ID_FIRST_NEW    549u
-#define UA_ID_END          553u   /* EEPROM_FIRST_UNUSED after this job */
+#define UA_ID_END          553u   /* the MODE key's press list (UK_ID_MODE_KEYS) is 553 */
+/* The scan settings (keys-1b); the stop level is the older EEPROM_PMR171_SCAN_SLEVEL. */
+#define UA_ID_SCAN_RANGE   554u   /* new: 0 the band, 1 between two channels, 2 the channels list */
+#define UA_ID_SCAN_FROM    555u   /* new: the range's first channel, 1-1000 */
+#define UA_ID_SCAN_TO      556u   /* new: the range's last channel, 1-1000 */
+#define UA_ID_SCAN_ON_SIG  557u   /* new: scan_resume: 0 wait until it drops, 1 stay a while, 2 stop */
+#define UA_ID_SCAN_WAIT    558u   /* new: seconds after a signal drops, 1-10 */
+#define UA_ID_SCAN_TIME    559u   /* new: seconds on a signal, 1-30 */
+#define UA_ID_SCAN_PRIO    560u   /* new: the priority channel, 0 off */
+#define UA_ID_SCAN_LEVEL   491u   /* EEPROM_PMR171_SCAN_SLEVEL: S1-S15 */
+#define UA_ID_SCAN_FIRST   554u
+#define UA_ID_SCAN_END     561u   /* EEPROM_FIRST_UNUSED after keys-1b */
 
 /* The SET rows, in the mockup's order (SETR). */
 enum ua_row_id {
     UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
-    UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK, UA_R_MODEKEY, UA_SET_ROWS
+    UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK, UA_R_MODEKEY,
+    UA_R_CWKEYER, UA_R_SCAN_RANGE, UA_R_SCAN_FROM, UA_R_SCAN_TO, UA_R_SCAN_ON_SIG, UA_R_SCAN_WAIT,
+    UA_R_SCAN_TIME, UA_R_SCAN_LEVEL, UA_R_SCAN_PRIO, UA_SET_ROWS
 };
 typedef struct {
     const char *label;
@@ -93,6 +106,7 @@ enum ua_act {
     UA_A_REFUSE,     /* links: the link code's refuse or take-back key */
     UA_A_UHSDR_MENU, /* apps: key 0 opens UHSDR's own menu (every setting not on SET yet) */
     UA_A_MSG,        /* only the bottom line's message changed */
+    UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_MODE_LIST   /* SET's MODE key row: the knob press or MENU opens the mode list (uikeys.h) */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;

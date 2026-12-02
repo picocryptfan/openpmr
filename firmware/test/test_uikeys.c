@@ -17,15 +17,15 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_TURN,  UK_A_TUNE,        UK_P_NONE,  UK_A_TUNE,      UK_P_NONE,  0},
     {UK_ENC,   UK_A_NEXT_STEP,   UK_P_NONE,  UK_A_APPS,      UK_P_NONE,  0},
     {UK_MENU,  UK_A_NONE,        UK_P_NONE,  UK_A_APPS,      UK_P_NONE,  0},
-    {UK_UD,    UK_A_TUNE10,      UK_P_NONE,  UK_A_TUNE100,   UK_P_NONE,  0},
-    {UK_LR,    UK_A_TUNE,        UK_P_NONE,  UK_A_TUNE,      UK_P_NONE,  0},
+    {UK_UD,    UK_A_TUNE10,      UK_P_NONE,  UK_A_TUNE10,    UK_P_NONE,  0},
+    {UK_LR,    UK_A_TUNE,        UK_P_NONE,  UK_A_SCAN,      UK_P_NONE,  0},
     {UK_NUM,   UK_A_ENTRY,       UK_P_NONE,  UK_A_AUTOCALL,  UK_P_NONE,  1},
     {UK_MODE,  UK_A_NEXT_MODE,   UK_P_NONE,  UK_A_SIDEBAND,  UK_P_NONE,  0},
-    {UK_BAND,  UK_A_PANEL,       UK_P_BAND,  UK_A_PANEL,     UK_P_CW,    0},
+    {UK_BAND,  UK_A_PANEL,       UK_P_BAND,  UK_A_CHANNELS,  UK_P_NONE,  0},
     {UK_BW,    UK_A_NEXT_FILTER, UK_P_NONE,  UK_A_PANEL,     UK_P_SPAN,  0},
     {UK_AB,    UK_A_SWAP_AB,     UK_P_NONE,  UK_A_COPY_AB,   UK_P_NONE,  0},
     {UK_SPLIT, UK_A_PANEL,       UK_P_SPLIT, UK_A_PANEL,     UK_P_CTCSS, 0},
-    {UK_AF,    UK_A_PANEL,       UK_P_AF,    UK_A_VFO_MEM,   UK_P_NONE,  0},
+    {UK_AF,    UK_A_PANEL,       UK_P_AF,    UK_A_MUTE,      UK_P_NONE,  0},
     {UK_RF,    UK_A_PANEL,       UK_P_RF,    UK_A_PANEL,     UK_P_USBA,  0},
     {UK_RX,    UK_A_RIT,         UK_P_NONE,  UK_A_PANEL,     UK_P_RIT,   0},
     {UK_NR,    UK_A_NR,          UK_P_NONE,  UK_A_DISPLAY,   UK_P_NONE,  0},
@@ -317,7 +317,7 @@ static void test_route(void)
                 const int n = (r == UK_R_OURS) + (r == UK_R_CHAN)
                             + ((uk_uhsdr_mask(who, uh) & bit) != 0);
                 if (who == UK_S_MAIN) {
-                    CHECK(n == (mapped || (code == KEY_AF && lg)));
+                    CHECK(n == (mapped || (code == KEY_BAND && lg)));
                     CHECK(uk_uhsdr_mask(who, uh) == 0);   /* UHSDR sees no key at all */
                 } else if (who == UK_S_OPENING) {
                     CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
@@ -344,9 +344,19 @@ static void test_route(void)
     CHECK(s.step != step0);
     o = uk_press(&s, k, 1, a);
     CHECK(o.act == UK_A_APPS);
-    /* AF held: channel mode, not our map's VFO/MEM as well */
-    CHECK(uk_route(UK_S_MAIN, KEY_AF, 1, uh) == UK_R_CHAN);
-    CHECK(uk_route(UK_S_MAIN, KEY_AF, 0, uh) == UK_R_OURS);
+    /* BAND held: channel mode, not our map's as well; AF held is ours (mute) */
+    CHECK(uk_route(UK_S_MAIN, KEY_BAND, 1, uh) == UK_R_CHAN && uk_route(UK_S_MAIN, KEY_BAND, 0, uh) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_AF, 1, uh) == UK_R_OURS);
+    /* a scan: every key goes to it, UHSDR sees none */
+    for (unsigned c = 0; c < 32u; c++) CHECK(uk_route(UK_S_SCAN, (uint8_t)c, (int)(c & 1u), uh) == UK_R_CHAN);
+    CHECK(uk_uhsdr_mask(UK_S_SCAN, uh) == 0 && (uk_chan_codes() & 1ul << KEY_BAND) && !(uk_chan_codes() & 1ul << KEY_AF));
+    uk_init(&s, 1800000u, 54000000u);
+    CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);
+    CHECK(uk_press(&s, UK_LR, 1, -1).arg == -1 && uk_press(&s, UK_LR, 0, 1).act == UK_A_TUNE);
+    for (unsigned k = 0; k < UK_KEYS; k++) {   /* only the three holds that always did send */
+        uk_init(&s, 1800000u, 54000000u);
+        CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE || k == UK_DOT));
+    }
     /* up and down held: our fast step, not channel mode's band scan as well */
     CHECK(uk_route(UK_S_MAIN, KEY_UP, 1, uh) == UK_R_OURS);
     CHECK(uk_route(UK_S_CHAN, KEY_UP, 1, uh) == UK_R_CHAN);
@@ -368,6 +378,17 @@ static void test_route(void)
     CHECK(uk_menu_key(UK_NUM, 0, 5, &d) == UK_M_NONE);
 }
 
+/* Opens panel p as the radio does: the CW keyer from the Modes list, on CW, with right; the rest by their key. */
+static uk_out_t open_panel(uk_state_t *s, unsigned p, unsigned key, int lng)
+{
+    if (p == UK_P_CW) {
+        s->mode_now = UK_MD_CW;
+        uk_modes_open(s);
+        return uk_press(s, UK_LR, 0, 1);
+    }
+    return uk_press(s, key, lng, 0);
+}
+
 /* The quick panels: each panel's rows and ranges (the bound ones equal to rxpanel's and
  * cwpanel's), the keys inside a panel, and the closing rules. */
 static void test_panels(void)
@@ -375,7 +396,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_BAND, 1 },
+        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
     };
@@ -443,16 +464,18 @@ static void test_panels(void)
                 CHECK(cwp_clamp(cw, (cwp_ctl_t)r->ctl, 30000) == r->hi);
             }
         }
+        if (want[w].open_key == UK_KEYS)
+            continue;
         /* opened by its key; the panel's own key short, MENU and the knob press close it */
         for (unsigned c = 0; c < 3; c++) {
-            uk_out_t o = uk_press(&s, want[w].open_key, want[w].open_long, 0);
+            uk_out_t o = open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
             CHECK(o.act == UK_A_PANEL && o.panel == want[w].p && s.panel == want[w].p && s.row == 0);
             const unsigned k = c == 0 ? want[w].key : c == 1 ? UK_MENU : UK_ENC;
             o = uk_press(&s, k, 0, 0);
             CHECK(o.act == UK_A_CLOSE && o.closed == 3 && s.panel == UK_P_NONE);
         }
         /* rows: down moves on and stops at the last, up stops at the first */
-        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         uk_out_t o = uk_press(&s, UK_UD, 0, 1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
         for (unsigned i = 0; i < 8; i++) o = uk_press(&s, UK_UD, 0, -1);
@@ -468,7 +491,7 @@ static void test_panels(void)
         /* any other key closes and does its own job */
         o = uk_press(&s, UK_MODE, 0, 0);
         CHECK(o.closed == 3 && o.act == UK_A_NEXT_MODE && s.panel == UK_P_NONE);
-        uk_press(&s, want[w].open_key, want[w].open_long, 0);
+        open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         o = uk_press(&s, UK_NUM, 0, 7);
         CHECK(o.closed == 3 && o.act == UK_A_ENTRY && s.entry_on == 1 && s.panel == UK_P_NONE);
         uk_press(&s, UK_MENU, 1, 0);
@@ -477,7 +500,7 @@ static void test_panels(void)
     uk_init(&s, 1800000u, 54000000u);
     uk_press(&s, UK_AF, 0, 0);
     uk_out_t o = uk_press(&s, UK_AF, 1, 0);
-    CHECK(o.closed == 3 && o.act == UK_A_VFO_MEM && s.panel == UK_P_NONE);
+    CHECK(o.closed == 3 && o.act == UK_A_MUTE && s.panel == UK_P_NONE);
     uk_press(&s, UK_AF, 0, 0);
     o = uk_press(&s, UK_DSP, 0, 0);
     CHECK(o.closed == 3 && o.act == UK_A_PANEL && o.panel == UK_P_DSP && s.panel == UK_P_DSP);
@@ -555,6 +578,13 @@ static void test_mode_key(void)
     s.mode_now = UK_MD_CW;
     uk_modes_open(&s);
     CHECK(s.panel == UK_P_MODES && s.row == UK_MD_CW);
+    o = uk_press(&s, UK_LR, 0, 1);   /* right on CW: the CW keyer panel, the list closed */
+    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_CW && o.closed == 1 && s.panel == UK_P_CW && s.row == 0);
+    uk_modes_open(&s);
+    o = uk_press(&s, UK_LR, 0, -1);   /* left still moves the row */
+    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_USB && s.panel == UK_P_MODES);
+    o = uk_press(&s, UK_LR, 0, 1);   /* right on another row: moves, as before */
+    CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_CW && s.panel == UK_P_MODES);
     const uk_pair_t *bar;
     CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't' && bar[2].what[0] == 'p');
     o = uk_press(&s, UK_TURN, 0, 1);
