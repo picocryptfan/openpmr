@@ -34,13 +34,14 @@ enum uk_act {
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
+    UK_A_MODE_TICK,     /* the mode list's tick: arg the row, the press list in uk_state_t.modes */
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_ACTS
 };
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
-    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_PANELS
+    UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES, UK_PANELS
 };
 
 typedef struct {
@@ -125,6 +126,33 @@ const uk_panel_t *uk_panel(unsigned panel);
 /* A row's value as the panel shows it, the unit included. */
 void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
 
+/* The MODE key (the mockup's MODES): a press steps the press list in this order, from the
+ * mode heard (uk_state_t.mode_now) to the next one on the list, wrapping; no back step.
+ * Held, it flips the sideband as before (LSB and USB, CW reversed); in FT8 and JS8 a hold
+ * changes nothing and says so. The press list's view (UK_P_MODES, opened from SET with
+ * uk_modes_open): every mode, the knob and the arrows move, MODE ticks whether a press
+ * steps to the row's mode, MENU or the knob press closes. FT8 and JS8 are USB with
+ * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode. */
+enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
+               UK_MD_FT8, UK_MD_JS8, UK_MODES };
+extern const char *const uk_mode_name[UK_MODES];
+#define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
+#define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
+#define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
+/* The next mode a press steps to: after cur, the first on mask, wrapping; cur itself when
+ * no other is on. cur UK_MODES (a mode not in the list, as SAM): the first on. */
+unsigned uk_mode_next(unsigned cur, unsigned mask);
+/* Config id 523 for a mode: FT8 the last FT8 or FT4 choice (1, 2; 1 when none), JS8 its
+ * last submode (3-6; 3 when none), every other mode 0 (off). */
+uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
+/* The mode heard from UHSDR's: base one of LSB, USB, CW, AM, FM, RTTY, PSK (UK_MODES for
+ * another), and id 523's value. */
+unsigned uk_mode_of(unsigned base, uint8_t v523);
+/* SET's MODE key row: these press lists by name, then "your own list" for any other. */
+#define UK_MODE_PRESETS 3u
+extern const uint16_t uk_mode_preset[UK_MODE_PRESETS];
+unsigned uk_mode_preset_of(unsigned mask);   /* the preset's index, UK_MODE_PRESETS for none */
+
 typedef struct { const char *key, *what; } uk_pair_t;
 
 #define UK_BAR_MS     5000u   /* the key line stays this long after a key */
@@ -138,6 +166,8 @@ typedef struct {
     uint32_t bar_ms;                /* the key line's time left */
     uint32_t lo, hi;                /* tuning limits */
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
+    uint16_t modes;                 /* the press list (UK_ID_MODE_KEYS), set by the glue before a press */
+    uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
 } uk_state_t;
@@ -151,6 +181,8 @@ typedef struct {
 } uk_out_t;
 
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
+/* SET opens the press list's view (UK_P_MODES) on the mode heard. */
+void uk_modes_open(uk_state_t *s);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
 /* The key line's pairs for the screen and list or entry shown. */
@@ -164,6 +196,8 @@ int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v
 /* A typed kHz value ("7074", "14074.5") in Hz, 0 if not a number. */
 uint32_t uk_entry_hz(const char *e);
 
+#define UK_MSG_ONE  "One mode stays on the MODE key"
+#define UK_MSG_SIDE "No other sideband in FT8 or JS8"
 #define UK_MSG_TX   "Sends: off in this receive-only image"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"

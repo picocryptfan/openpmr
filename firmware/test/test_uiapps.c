@@ -17,7 +17,7 @@ static const char *const m_code[] = { "DMR", "ACL", "GPS", "QCH", "FHS", "MSG", 
 
 /* a fake store: each row's value by its config id */
 static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, 0xB1, 0,
-                                              UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK };
+                                              UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK, 0xB5 };
 static int32_t store[1024];
 static int refuse_row = -1, sets;
 static int32_t get(void *ctx, unsigned row) { (void)ctx; return store[row_id[row] ? row_id[row] : 1000]; }
