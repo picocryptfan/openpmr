@@ -39,7 +39,7 @@ RX image symbol check (once built): `arm-none-eabi-nm` on the rx ELF must show n
 3. **Tests**: no host glue test (budget; needs stubs for the engine, link, `ts` and RadioManagement, a job of its own). `compare.py` not given `js8tx`: it needs `mockup_js8tx` in `tools/mockup-shot.js` (the mockup's `js8tx` view exists, `docs/screen-mockup.html` l.636), else compare reports it missing and exits 1.
 4. **Size estimate** (not measured): sectors 8-9: blob 66 801 + off 43 200 + sorted 21 600 = about 131.6 KB of 256 KB in the full image (was about 153 KB with uint32), about 110 KB in rx (sorted dropped by `--gc-sections`). Bank 1: full about 91 KB free less the send code (~3.5 KB: `js8_run`, `js8_jsc_encode`, `js8_build`, glue) = about 87 KB free, over the 64 KB line; rx unchanged (about 150 KB free by flash-room's estimate).
 
-- Checks on main `2370fea` (fork `cd53344f`): bank2 negtest 6 of 6 ok; pytest in `pmr171/` 35 passed; `node --test web/test/` 72 pass, 0 fail; `make -C firmware check test`: no failures. Not run (budget): panelsim `check.py` (no panel code changed).
+- Checks on main `2370fea` (fork `cd53344f`): bank2 negtest 6 of 6 ok; pytest in `pmr171/` 35 passed; `node --test web/test/` 72 pass, 0 fail; `make -C firmware check test`: ran to the end (checked by the coordinator 00:58 UTC), no failure lines, last line "test_aprs_glue: 4 checks, 0 failed". Not run (budget): panelsim `check.py` (no panel code changed).
 
 ## Next
 
