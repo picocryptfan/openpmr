@@ -55,6 +55,12 @@ bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level)
     return fm ? !squelched : s_units >= level;
 }
 
+bool chanui_scan_signal(bool fm, bool squelched, bool sql_off, uint32_t s_count, uint8_t level)
+{
+    (void)sql_off;
+    return chanui_carrier(fm, squelched, s_count, level);   /* as the glue did */
+}
+
 /* ---- the name entry -------------------------------------------------------------- */
 void chanui_name_start(struct chanui_name *n, const char *name, bool keep)
 {

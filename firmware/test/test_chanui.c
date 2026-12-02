@@ -61,6 +61,12 @@ static void t_next(void)
     CHECK(!chanui_scan_mem(NULL, 6, &t));            /* empty */
     CHECK(chanui_carrier(true, false, 0, 5) && !chanui_carrier(true, true, 9, 5));
     CHECK(chanui_carrier(false, true, 5, 5) && !chanui_carrier(false, false, 4, 5));
+    /* the scan glue's test: UHSDR's S count is in half S units (the meter shows S5 from 9) */
+    CHECK(!chanui_scan_signal(false, false, false, 6, 5));    /* an S3 noise floor is no S5 signal */
+    CHECK(chanui_scan_signal(false, false, false, 9, 5) && !chanui_scan_signal(false, false, false, 8, 5));
+    CHECK(chanui_scan_signal(false, false, false, 34, 15) && chanui_scan_signal(false, false, false, 1, 1));
+    CHECK(chanui_scan_signal(true, false, false, 0, 5) && !chanui_scan_signal(true, true, false, 18, 5));
+    CHECK(!chanui_scan_signal(true, false, true, 6, 5) && chanui_scan_signal(true, false, true, 10, 5)); /* FM, squelch off */
 }
 
 static void t_name(void)
