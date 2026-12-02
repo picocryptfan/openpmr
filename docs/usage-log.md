@@ -1,0 +1,47 @@
+# Usage log
+
+One line per job, from its transcript (`tools/usage.py` in the working guide). STATUS.md keeps the day's total.
+
+- 2 Dec 2026 05:30-05:41 UTC, layouts-2 (Opus high, with an addendum): 33 requests, 1.3M cache reads, 20k out, 0.30M price-weighted, ended at 62k context (`usage.py`).
+- 2 Dec 2026 05:31-05:40 UTC, mockup-chan (Sonnet): 30 requests, 2.2M cache reads, 55k out, 0.64M price-weighted, ended at 120k context (`usage.py`).
+- 2 Dec 2026 05:12-05:15 UTC, chan-list-2 (Opus high): 16 requests, 0.5M cache reads, 18k out, 0.19M price-weighted, ended at 51k context (`usage.py`).
+- 2 Dec 2026 04:56-05:09 UTC, chan-list (Opus high): 40 requests, 2.9M cache reads, 72k out, 0.81M price-weighted, ended at 136k context (`usage.py`); no panelsim or ARM build (the merge check was running).
+- 2 Dec 2026 04:56-05:05 UTC, layouts (Opus high): 35 requests, 2.2M cache reads, 52k out, 0.61M price-weighted, ended at 112k context (`usage.py`); never ran panelsim, which later found its crash.
+- 2 Dec 2026 04:17-04:48 UTC, ui-finish-3 (Opus high, with an addendum): 45 requests, 2.5M cache reads, 34k out, 0.51M price-weighted, ended at 86k context (`usage.py`).
+- 2 Dec 2026 04:10-04:26 UTC, keys-1b (Opus high): 35 requests, 2.1M cache reads, 48k out, 0.57M price-weighted, ended at 107k context (`usage.py`); its checks left for the coordinator.
+- 2 Dec 2026 03:58-04:13 UTC, ui-finish-2 (Opus high): 40 requests, 0.46M price-weighted, ended at 82k context (`usage.py`).
+- 2 Dec 2026 03:52-04:09 UTC, keys-1 (Opus high): 49 requests, 0.97M price-weighted, ended at 155k context (`usage.py`).
+- 2 Dec 2026 03:30-03:55 UTC, ui-finish (Opus high): 54 requests, 3.1M cache reads, 46k out, 0.66M price-weighted, ended at 105k context (`usage.py`).
+- 2 Dec 2026 03:46-03:50 UTC, keys-plan (Opus xhigh): 17 requests, 0.6M cache reads, 28k out, 0.28M price-weighted, ended at 68k context (`usage.py`).
+- 2 Dec 2026 03:07-03:30 UTC, store-14 (Opus high): 30 requests, 1.8M cache reads, 38k out, 0.47M price-weighted, ended at 89k context (`usage.py`).
+- 2 Dec 2026 03:05-03:11 UTC, rx-waterfall-4 (Opus high): 27 requests, 1.2M cache reads, 21k out, 0.31M price-weighted, ended at 74k context (`usage.py`).
+- 2 Dec 2026 02:49-03:04 UTC, boot-handover (Opus high): 29 requests, 1.2M cache reads, 35k out, 0.38M price-weighted, ended at 68k context (`usage.py`).
+- ui-diffs-2 (Opus high), whole job: 40 requests, 1.9M cache reads, 27k out, 0.41M price-weighted, ended at 74k context, 01:56-02:13 UTC (replaces the first-part line).
+- coverage-refresh (Sonnet): 15 requests, 0.6M cache reads, 13k out, 0.20M price-weighted, ended at 60k context, 02:00-02:02 UTC.
+- mode-band (Opus high): 19 requests, 0.6M cache reads, 20k out, 0.23M price-weighted, ended at 51k context, 01:56-01:59 UTC.
+- ui-diffs (Opus high): 22 requests, 0.8M cache reads, 22k out, 0.25M price-weighted, ended at 58k context, 01:41-01:51 UTC.
+- 2 Dec 2026 01:25-01:36 UTC, js8-tx-4 (Opus high): 30 requests, 2.1M cache reads, 59k out, 0.66M price-weighted, ended at 131k context (`usage.py`).
+- 2 Dec 2026 01:17-01:32 UTC, rx-waterfall-3 (Opus high): 30 requests, 1.7M cache reads, 37k out, 0.47M price-weighted, ended at 95k context (`usage.py`).
+- 2 Dec 2026 01:17-01:24 UTC, pictures-q (Sonnet): 22 requests, 0.8M cache reads, 13k out, 0.22M price-weighted, ended at 57k context (`usage.py`).
+- 2 Dec 2026 00:50-01:00 UTC, mode-key-3 (Opus high): 26 requests, 1.0M cache reads, 21k out, 0.28M price-weighted, ended at 64k context (`usage.py`).
+- 2 Dec 2026 00:36-00:55 UTC, rx-waterfall-2 (Opus high): 35 requests, 2.3M cache reads, 41k out, 0.54M price-weighted, ended at 100k context (`usage.py`).
+- 2 Dec 2026 00:36-00:47 UTC, js8-tx-3 (Opus high): 26 requests, 0.8M cache reads, 16k out, 0.21M price-weighted, ended at 47k context (`usage.py`).
+- 2 Dec 2026 00:15-00:34 UTC, js8-tx-2 (Opus high): 35 requests, 2.5M cache reads, 46k out, 0.60M price-weighted, ended at 111k context (`usage.py`).
+- 2 Dec 2026 00:21-00:33 UTC, mode-key-2 (Opus high): 37 requests, 2.2M cache reads, 32k out, 0.48M price-weighted, ended at 88k context (`usage.py`).
+- 2 Dec 2026 00:24-00:27 UTC, keys-review (Opus xhigh): 17 requests, 0.6M cache reads, 19k out, 0.21M price-weighted, ended at 57k context (`usage.py`).
+- 2 Dec 2026 00:07-00:20 UTC, mode-key (Opus high): 38 requests, 2.3M cache reads, 48k out, 0.59M price-weighted, ended at 106k context (`usage.py`).
+- 2 Dec 2026 05:49-06:04 UTC, layouts-3 (Opus high): 43 requests, 2.9M cache reads, 61k out, 0.74M price-weighted, ended at 117k context; left the fork uncompiled (a block copied twice), fixed by the coordinator (`usage.py`).
+- 2 Dec 2026 about 06:20 UTC, scan-fix (Opus high): 19 requests, 0.6M cache reads, 18k out, 0.22M price-weighted, ended at 57k context (`usage.py`).
+- 2 Dec 2026 about 06:20 UTC, modes-set (Opus high): 32 requests, 2.1M cache reads, 50k out, 0.59M price-weighted, ended at 107k context (`usage.py`).
+- 2 Dec 2026 06:36-06:45 UTC, flash-budget (Opus high): 20 requests, 0.8M cache reads, 31k out, 0.32M price-weighted, ended at 73k context (`usage.py`).
+- 2 Dec 2026 06:44-06:56 UTC, fonts-bank2 (Opus high): 19 requests, 0.5M cache reads, 10k out, 0.13M price-weighted, ended at 38k context (`usage.py`).
+- 2 Dec 2026 06:48-07:00 UTC, labels-over (Opus high): 24 requests, 0.9M cache reads, 18k out, 0.25M price-weighted, ended at 61k context (`usage.py`); waited 590 s on its own shell (the brief's pgrep pattern).
+- 2 Dec 2026 06:42-07:15 UTC, mode-screens (Opus high): 39 requests, 2.6M cache reads, 50k out, 0.64M price-weighted, ended at 110k context (`usage.py`); stopped at its budget, two of its panelsim runs overlapped.
+- 2 Dec 2026 07:16-07:38 UTC, mode-screens-2 (Opus high): 38 requests, 1.9M cache reads, 36k out, 0.46M price-weighted, ended at 83k context (`usage.py`); stopped at its budget.
+- 2 Dec 2026 07:38-07:54 UTC, mode-screens-3 (Opus high): 29 requests, 1.1M cache reads, 24k out, 0.30M price-weighted, ended at 59k context (`usage.py`); all but the mockup's vFt8/vJs8.
+- 2 Dec 2026 07:55-08:08 UTC, mode-screens-4 (Opus high): 23 requests, 1.0M cache reads, 20k out, 0.26M price-weighted, ended at 58k context (`usage.py`).
+- 2 Dec 2026 08:32-08:36 UTC, freedv-mockup (Sonnet): 20 requests, 0.8M cache reads, 18k out, 0.26M price-weighted, ended at 67k context (`usage.py`); stopped at its budget.
+- 2 Dec 2026 08:49-08:50 UTC, status-trim (Sonnet): 9 requests, 0.2M cache reads, 6k out, 0.08M price-weighted, ended at 30k context (`usage.py`).
+- 2 Dec 2026 08:47-08:53 UTC, freedv-mockup-2 (Sonnet): 18 requests, 0.4M cache reads, 9k out, 0.14M price-weighted, ended at 37k context (`usage.py`).
+- 2 Dec 2026 08:59-09:16 UTC, freedv-screen (Opus high): 36 requests, 2.2M cache reads, 57k out, 0.66M price-weighted, ended at 123k context (`usage.py`); stopped at its budget.
+- 2 Dec 2026 09:16-09:31 UTC, freedv-screen-2 (Opus high): 38 requests, 1.8M cache reads, 25k out, 0.38M price-weighted, ended at 71k context (`usage.py`); stopped at its budget on a misread build failure.
