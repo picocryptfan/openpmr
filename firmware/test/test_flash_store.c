@@ -91,10 +91,70 @@ static void late_land(void)
     late_dst = NULL;
     late_left = 0;
 }
+/* store-15, image Y: the D-cache as FAULTMASK leaves it. With the MPU off at priority -1 a
+ * guarded load of bank 2 is cacheable (the default map), so each line it covers is kept as
+ * read; a later erase or program reaches the flash but not the line, and a load of the line
+ * reads it until it's invalidated. Only the guarded loads allocate: the store reads bank 2
+ * no other way. A stale line is put in the window for the loads and taken out at the next
+ * barrier; a power cut's reboot starts with the cache empty. */
+static uint8_t* flash;
+static uint8_t dc_valid[NFW], dc_line[NFW][FW], dc_true[NFW][FW];
+static uint32_t dc_swap[NFW], dc_nswap;
+static void dc_unswap(void)
+{
+    while (dc_nswap > 0)
+    {
+        const uint32_t l = dc_swap[--dc_nswap];
+        memcpy(flash + l * FW, dc_true[l], FW);
+    }
+}
+static void dc_reset(void)
+{
+    dc_unswap();
+    memset(dc_valid, 0, sizeof dc_valid);
+}
+static uint32_t dc_count(void)
+{
+    uint32_t n = 0;
+    for (uint32_t l = 0; l < NFW; l++) n += dc_valid[l];
+    return n;
+}
+void stub_dcache_loads(uint32_t addr, uint32_t nfw)
+{
+    for (uint32_t f = 0; f < nfw; f++)
+    {
+        const uint32_t a = addr + f * FW;
+        if (a < WIN_BASE || a - WIN_BASE >= WIN_SIZE) continue;
+        const uint32_t l = (a - WIN_BASE) / FW;
+        uint8_t* w = flash + l * FW;
+        if (!dc_valid[l])
+        {
+            memcpy(dc_line[l], w, FW);
+            dc_valid[l] = 1;
+        }
+        else if (memcmp(dc_line[l], w, FW) != 0)
+        {
+            memcpy(dc_true[l], w, FW);
+            memcpy(w, dc_line[l], FW);
+            dc_swap[dc_nswap++] = l;
+        }
+    }
+}
+void SCB_InvalidateDCache_by_Addr(uint32_t* addr, int32_t dsize)
+{
+    dc_unswap();
+    const uintptr_t a = (uintptr_t)addr;
+    for (uintptr_t x = a & ~(uintptr_t)(FW - 1); dsize > 0 && x < a + (uintptr_t)dsize; x += FW)
+    {
+        if (x >= WIN_BASE && x - WIN_BASE < WIN_SIZE) dc_valid[(x - WIN_BASE) / FW] = 0;
+    }
+}
+
 /* At each barrier: a write to CCR2 clears those SR2 flags (write-one-to-clear), and
  * a read made while BFHFNMIGN is set raises the flags armed in ecc_on_read. */
 void stub_sync(void)
 {
+    dc_unswap();
     stub_flash_regs.SR2 &= ~stub_flash_regs.CCR2;
     stub_flash_regs.CCR2 = 0;
     if ((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) && ecc_on_read)
@@ -267,6 +327,7 @@ static int fails;
 static void flash_blank(void)
 {
     memset(flash, 0xFF, WIN_SIZE);
+    dc_reset();
     memset(programmed, 0, sizeof programmed);
     memset(has, 0, sizeof has);
     refused = programs = 0;
@@ -394,7 +455,7 @@ static void power_loss(int tornmode)
     long steps = 0;
     for (long cutat = 0; ; cutat++)     /* each case stops at its first failure */
     {
-        memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
+        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
         before = erases[10] + erases[11];
         put(11, 0x7777);                        /* fills the last slot */
         budget = cutat; torn = tornmode;
@@ -765,6 +826,21 @@ static void case_stale_past_reads(void)
     CHECK(pmr171_store_state[2] == (PMR171_ST_STALE | 15u << 26) && pmr171_store_state[3] == 0xFFFFFFFFu);
 }
 
+/* store-15, image Y: the scan before the first program leaves each line in the D-cache as
+ * erased; with no invalidate around the guarded loads every read-back of sector 10's mark
+ * hits its line (step 10 after 16384 or more reads). After each step no line is left. */
+static void case_dcache_stale_line(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK && refused == 0 && programs >= 1);
+    CHECK(pmr171_store_state[2] == 0 && dc_count() == 0);
+    put(7, 0x1234);
+    CHECK(dc_count() == 0);
+    read_all();
+    CHECK(Flash_Init() == HAL_OK && refused == 0 && dc_count() == 0);
+    read_all();
+}
+
 /* store-12, image N: every second program never runs: each such word is issued once more and
  * lands, and [2] keeps the first as a note (step 9, passed) */
 static void case_image_n_drop(void)
@@ -800,6 +876,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "read-back: reads served stale, passed on a later read", case_stale_read },
     { "read-back: held past every read, landed: no second issue", case_late_past_reads },
     { "read-back: erased throughout though the HAL saw EOP (R2, R3): step 10, no second issue", case_stale_past_reads },
+    { "D-cache at FAULTMASK: a line loaded erased is not read after the program (image Y)", case_dcache_stale_line },
     { "image N: every second program never runs, issued once more", case_image_n_drop },
     { "every program dropped: one second issue, the first failure kept", case_first_failure_kept },
     { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },
