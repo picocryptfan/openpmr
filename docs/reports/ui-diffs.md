@@ -10,7 +10,7 @@ Branch `ui-diffs` in both repositories: fork 137a0f6c; main 5226535 (panelsim), 
 - `docs/screen-plan.md` §3a: the Modes list as built (07810ee).
 
 ## Checks (on 137a0f6c + 5226535 + 3c62523; later commits are docs)
-- panelsim `check.py`: "panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 21/21 scenes pass".
+- panelsim `check.py` on 798c233: "...21/21 scenes pass"; on 83f44c5: "panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 23/23 scenes pass"
 - No host test covers `pmr171_js8_ui.c` (only panelsim's main build); `test_uikeys` and `test_mainview` files untouched, not run.
 
 ## What differs: main (and lsb, fm, strong, split alike), `cmp_main.png`
@@ -46,15 +46,14 @@ Mockup bar actions the keys don't do:
 - Text view "press: mark": marks a line (no TX). About a day: a mark list in `uimodes` and its drawing.
 - Text view "MENU: send", FT8 "press: answer", "MENU: CQ": all transmit, so not added. Each needs the send path for its mode and an owner-present key-up; days each.
 
-## Step underline (item 2): not changed
-The radio already draws it (`Pmr171MainView_StepMark`, from `mv_step_char`) for steps that are powers of ten, as the mockup's STEPS. The panelsim main scene runs at 500 Hz, which has no underline, so the picture shows none. Underlining the leading digit of 5, 50, 500 Hz, 5 kHz steps is a two-line change in `mv_step_char`, but `test_mainview` line 68 asserts `mv_step_char(5000) == -1`: a design call for the coordinator, not changed here.
-Not done (budget): item 5, spectrum-only and waterfall-only scenes in panelsim, `mockup-shot.js` and `compare.py`; no pictures compared.
+## Step underline and display scenes
+4. Step underline (798c233, coordinator's decision): `mv_step_char` puts it under the step's leading figure, so 500 Hz underlines the hundreds and 5 and 9 kHz the kHz; 0 and 10 MHz up give -1. `test_mainview` 66 now wants 4 for 5000 (it wanted -1); new checks for 500, 9000, 5, 50000. The brief's "500 gives 3" would be the dot: the code counts digits from the right as the mockup's [0,1,2,4,...], so the hundreds is 2.
+5. Display-only scenes (83f44c5): `spec` and `wf` in panelsim (UiDriver_SetSpectrumMode after the settings load; the scope or waterfall area check skipped for the part not shown), `mockup-shot.js` (disp 1, 2) and `compare.py`. Pictures not made or compared (budget).
 
-## Checks (on main e1b5e1b, fork 118d4381)
-- `test_mainview`: "test_mainview: 0 failed". `test_uimodes`: "test_uimodes: 109 checks, 0 failed".
+## Checks (main 83f44c5, fork 118d4381)
+- `test_mainview` on 798c233: "test_mainview: 0 failed". `test_uimodes`: "test_uimodes: 109 checks, 0 failed".
 - panelsim `check.py`: "panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 21/21 scenes pass"
 
 ## Next (part 2)
-1. Decide whether 5×10ⁿ steps get an underline (`mv_step_char`, `test_mainview` 68); or set the panelsim main scene to 100 Hz as the mockup.
-2. Item 5: display-only scenes on both sides and their compare.
-3. Device: look at "PA L 5 W" on the radio's strip and the FT8 bar.
+1. Run `mockup-shot.js` and `compare.py` for `spec` and `wf`, look at both pictures, list what differs.
+2. Device: "PA L 5 W" on the strip, the step underline at 500 Hz, and the FT8 bar.
