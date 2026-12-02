@@ -42,10 +42,11 @@ extern const ua_app_t ua_apps[UA_APPS];
 #define UA_ID_SCAN_LEVEL   491u   /* EEPROM_PMR171_SCAN_SLEVEL: S1-S15 */
 #define UA_ID_SCAN_FIRST   554u
 #define UA_ID_SCAN_END     561u   /* EEPROM_FIRST_UNUSED after keys-1b */
+#define UA_ID_LAYOUT       561u   /* new: the main view's layout, 0-4 (mainview.h mv_disp), also NR hold; 562 is the first unused */
 
 /* The SET rows, in the mockup's order (SETR). */
 enum ua_row_id {
-    UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
+    UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_LAYOUT, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
     UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK, UA_R_MODEKEY,
     UA_R_CWKEYER, UA_R_SCAN_RANGE, UA_R_SCAN_FROM, UA_R_SCAN_TO, UA_R_SCAN_ON_SIG, UA_R_SCAN_WAIT,
     UA_R_SCAN_TIME, UA_R_SCAN_LEVEL, UA_R_SCAN_PRIO, UA_SET_ROWS
