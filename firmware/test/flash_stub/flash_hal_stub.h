@@ -59,6 +59,11 @@ extern stub_scb_t stub_scb;
 /* the test models the registers' side effects at each barrier (stub_sync) */
 extern int stub_faultmask;
 void stub_sync(void);
+/* the D-cache (CMSIS core_cm7.h): the test models the lines the guarded loads leave (store-15) */
+#define __DCACHE_PRESENT 1U
+void SCB_InvalidateDCache_by_Addr(uint32_t* addr, int32_t dsize);
+void stub_dcache_loads(uint32_t addr, uint32_t nfw);
+#define PMR171_DCACHE_LOADS(addr, nfw) stub_dcache_loads((addr), (nfw))
 #define __DSB()               stub_sync()
 #define __ISB()               stub_sync()
 #define __disable_fault_irq() (stub_faultmask = 1, stub_sync())
