@@ -1,6 +1,6 @@
 # js8-tx: JS8 sending on the radio, through the TX check
 
-Here `js8-tx` from `c8e1713`; fork `js8-tx` from `883d47a8`, fast-forwarded to the coordinator's bool-order fix `81c15147` (no fork commits of mine). No device calls, no ARM builds. Stopped at the call budget: items 1 (glue half), 2 (glue), 4 not done.
+Here `js8-tx` from `c8e1713`; fork `js8-tx` from `883d47a8`, fast-forwarded to the coordinator's bool-order fix `81c15147` (no fork commits of mine). No device calls, no ARM builds. js8-tx-2 (glue, replies, screen, size) below.
 
 ## Items
 
@@ -8,25 +8,31 @@ Here `js8-tx` from `c8e1713`; fork `js8-tx` from `883d47a8`, fast-forwarded to t
    - Stops (FT8_TX's numbers): 1 the link, 2 refused, 3 TX ended (trip, TX timer), 4 another's TX or key, or a PTT over ours, 5 the starting link lost control, 6 watchdog, 7 late (key-up not on by the limit, or the next frame's slot missed: the rest is never sent), 8 done, 9 mode (glue). Nothing retries; a stop mid-message unkeys at once.
 2. **What it sends** (`9508d8e`): `js8_run_start` takes a message as `js8_build` does ("K1ABC SNR?", "@ALLCALL GRID?", INFO?, HEARING?, directed text, plain data), a heartbeat or a CQ (one frame each). Automatic replies: on the link as JS8_SEND action 4 (bits as `js8_station.h` enum js8_auto), held in RAM, all off at each start (default chosen: not stored). Glue not written.
 3. **Link** (`517db11`, rows `7cb4cbb`, web counts `b3c87f7`): JS8_SEND 0x9E (C; action 0 stop needs no control) and JS8_TX 0x9F (R: run, frame, frames, stop, flags 0x01 automatic, Hz, watchdog s, text up to 159); cap bit 18 `OPROTO_CAP_JS8_TX`. C codec and `t_js8_tx` round-trip and bad-input checks; Python codec (`CAP_JS8_TX`, `JS8_AUTO_MAX`), 3 good and 4 bad vectors, `vectors.json` regenerated; `web/oproto.js` types, layouts and checks, `web/test/oproto.test.js` vector counts 77→80, 54→58. ERROR 14 on the receive-only image: documented, glue not written.
-4. **Screen**: not done.
+4. **Glue** (js8-tx-2, fork `a92934a9`). `pmr171_js8_glue.c`: `Pmr171Js8_SendTick` each pass from the FT8 tick, beside `send_tick`, JS8 open or not (so closing JS8 stops with 9 and unkeys; the brief said from `Pmr171Js8_Run`, which runs only while open). Key-up only by `RadioManagement_Request_TxOn()` when `RadioManagement_IsTxDisabled()` is false; `Pmr171Ft8_Holding()` also true while `js8_run_keyed`; `Pmr171Ft8_TxAudio` takes `js8_tx_fill`'s samples at `AUDIO_SAMPLE_RATE` (FT8's path unchanged when JS8 is idle); `Pmr171Ft8_Others()` exports FT8's key and other-source checks. Link: JS8_SEND, JS8_TX on reply, on change and with FT8_STATE after HELLO and on control; cap bit 18 (`OP_CAPS` 0x7EE4F) only in the TX image; ERROR 14 and no `Pmr171Js8_Send` under `PMR171_RX_ONLY`. `js8_run.c` added to the image's sources (dropped by `--gc-sections` in rx). Checked with `arm-none-eabi-gcc -fsyntax-only` from the image's own make lines, TX and RX: 0 warnings. No host glue test: FT8's send glue has none to follow (only chan, txp, VOX and APRS glue tests exist); one needs stubs for the engine, the link, `ts` and RadioManagement, a job of its own.
+5. **Automatic replies** (fork `a92934a9`): from `js8_station_heard` returning a reply, started only when the bits are set (JS8_SEND action 4, off by default, held in RAM until restart, kept across JS8 reopen), nothing sends, USB with TX audio USB, the link that set them holds control (its loss stops the reply, 5), and the operator's watchdog has time left (counted from the last JS8_SEND, not from the reply). Flag 0x01, the last action 1-3's Hz (1500 before one). One reply a list; never queued or retried.
+6. **Screen** (fork `9e34e985`, mockup and panelsim `1af39f7`): the strip's RX becomes TX and n/m (red keyed, amber waiting for its slot) and the sort label becomes the text on the air; the bottom line shows TX n/m (AUTO for a reply) and the full text, else "Sends from the phone or laptop" (rx image: the old line). Mockup button "JS8 sending"; panelsim scene `js8tx` (frame 2 of 3). No send keys. `compare.py` not given the new scene.
 
 ## Size
 
-`js8_run.o` 2098 B text, 832 B data+bss on x86 `-Os` (ARM Thumb likely ~1.5 KB). The run struct is about 430 B (16 frames of 14 B and the 160-byte text). Risk for the flash: `js8_build` calls `js8_pack_data`, which calls `js8_jsc_encode`; on the radio that links the JSC encode path and its tables unless the dictionary is capped or the glue sends Huffman only. To measure in the image build.
+`js8_run.o` 2098 B text on x86 `-Os` (ARM ~1.5 KB). Sending pulls in one more table than receive: `js8_jsc_sorted` (only `js8_jsc_encode`'s word search uses it; decode uses `js8_jsc_blob` and `js8_jsc_off`), 10 800 × 4 B = about 43 KB, plus `js8_jsc_encode` and `js8_build` code, ~2 KB. About 47 KB on ARM by estimate. `gen_tables.py` writes it as `uint32_t`; as `uint16_t` it would be 21.6 KB (Next). Measure in the image build.
 
-## Checks (on `b3c87f7`, fork `81c15147`)
+RX image symbol check (once built): `arm-none-eabi-nm` on the rx ELF must show none of `js8_run_`, `Pmr171Js8_Send`, `Pmr171Js8_SendTick`, `js8_tx_prepare`, `js8_tx_fill`, `js8_jsc_encode`, `js8_jsc_sorted`, `js8_build`.
 
-- pytest in `pmr171/`: 35 passed. `node --test web/test/`: 72 pass, 0 fail. `test_oproto`: 80 good, 62 bad vectors, 0 failed. `test_js8run` 88/88.
-- `make -C firmware check test`: running at hand-back (pid 3615542, log /home/user/.claude/jobs/8d7d82b5/tmp/js8tx-checks.log)
-- panelsim `check.py`: not run; nothing in the fork changed.
 
-## Device run (owner at the radio, dummy load first; after the glue)
+## Checks (on main `1af39f7`, fork `9e34e985`)
 
-1. JS8 Normal, USB, TX source USB, station set; JS8_SEND "@ALLCALL GRID?" on a dummy load: key-up at :00/:15, tones 0.5 s in, unkey near 13.1 s.
-2. A three-frame text: three key-ups in consecutive slots, nothing after.
-3. TX lock on: stop 2, no carrier. Panel key mid-message: stop 4, the rest unsent. USB pulled: stop 5. Watchdog 1 min: stop 6.
+- `make -C firmware check test`: no failures (`js8run` 88 checks, 0 failed; VOX and APRS glue, both images, pass); FT8's tests unchanged and passing. pytest in `pmr171/`: 35 passed. `node --test web/test/`: see the hand-back line. panelsim `check.py`: host build 0 warnings, 0 new fork warnings, 19/19 scenes (`js8tx` new).
+- No ARM image built (the coordinator's); TX and RX glue checked with `-fsyntax-only` only.
+
+## Device run (owner at the radio, dummy load first)
+
+1. JS8 Normal, USB, TX source USB, station set; JS8_SEND "@ALLCALL GRID?": key-up at :00/:15, tones 0.5 s in, unkey near 13.1 s; the strip shows TX 1/1 red, the line the text.
+2. A three-frame text: three key-ups in consecutive slots, TX 1/3 to 3/3, nothing after.
+3. TX lock on: stop 2, no carrier. Panel key mid-message: stop 4, the rest unsent. USB pulled: stop 5. Watchdog 1 min: stop 6. Mode to FT8 mid-frame: stop 9, unkeyed.
+4. JS8_SEND action 4 SNR? from the laptop; a second station sends "<us> SNR?": one reply, AUTO 1/1, JS8_TX flag 0x01; link dropped first: no reply.
+5. RX image: JS8_SEND gives ERROR 14, cap bit 18 clear, the nm check above shows nothing.
 
 ## Next
 
-- Glue in `pmr171_js8_glue.c` (include after UHSDR's headers): a `js8_run` ticked from `Pmr171Js8_Run` beside `send_tick`'s pattern; `Pmr171Ft8_Holding()` also true while `js8_run_keyed`; `Pmr171Ft8_TxAudio` hands the samples to `js8_tx_fill` at 48 kHz while JS8 sends; JS8_SEND/JS8_TX in `pmr171_oproto_glue.c` (ERROR 14 under `PMR171_RX_ONLY`, cap bit 18 only in the TX image, JS8_TX after HELLO and on control); automatic replies from `js8_station_heard` when idle, link_up 1, flag 0x01.
-- Then item 4 (mockup, `pmr171_js8_ui.c`, panelsim `js8` sending case), and the JSC encode size question above.
+- Coordinator: build both images; measure the send's size and run the RX symbol check above.
+- `gen_tables.py`: `js8_jsc_sorted` as `uint16_t` (halves its 43 KB); a host glue test for the FT8 and JS8 send glue (stubs as `glue_stub`); `compare.py` scene for `js8tx`; a web panel for JS8 sending.
