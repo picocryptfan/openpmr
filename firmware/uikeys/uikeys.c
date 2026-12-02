@@ -96,6 +96,7 @@ static const uk_panel_t panels[UK_PANELS] = {
     [UK_P_M_PSK] = { "PSK31", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_FT8] = { "FT8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_JS8] = { "JS8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_WSPR] = { "WSPR", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_FDV] = { "FreeDV", UK_BAND, 5, {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
         OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
         NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
@@ -189,6 +190,18 @@ const uk_band_t uk_bands[] = {
     {"70cm", 433000000, 420000000, 450000000},
 };
 const unsigned uk_band_count = sizeof uk_bands / sizeof uk_bands[0];
+/* WSJT-X's WSPR dials; 60 m's 5287.2 kHz is outside the list's 60 m, so none there */
+const uint32_t uk_wspr_dial_hz[] = {
+    1836600, 3568600, 0, 7038600, 10138700, 14095600, 18104600, 21094600, 24924600, 28124600,
+    50293000, 144489000, 0,
+};
+_Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
+uint32_t uk_wspr_dial(uint32_t hz)
+{
+    for (unsigned i = 0; i < uk_band_count; i++)
+        if (hz >= uk_bands[i].lo && hz <= uk_bands[i].hi) return uk_wspr_dial_hz[i];
+    return 0;
+}
 
 unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max)
 {
@@ -265,9 +278,9 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR" };
 const uint8_t uk_mode_list[UK_MODES] = {
-    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8 };
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8 };
 
 unsigned uk_mode_row(unsigned m)
 {
@@ -297,6 +310,7 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 {
     if (mode == UK_MD_FT8) return last_ft == 2u ? 2u : 1u;
     if (mode == UK_MD_JS8) return last_js >= 3u && last_js <= 6u ? last_js : 3u;
+    if (mode == UK_MD_WSPR) return 7u;
     return 0;
 }
 
@@ -304,6 +318,7 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
 {
     if (base == UK_MD_USB && (v523 == 1u || v523 == 2u)) return UK_MD_FT8;
     if (base == UK_MD_USB && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
+    if (base == UK_MD_USB && v523 == 7u) return UK_MD_WSPR;
     switch (base) {
     case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM: case UK_MD_FDV:
     case UK_MD_RTTY: case UK_MD_PSK: return base;
@@ -327,7 +342,7 @@ void uk_modes_open(uk_state_t *s)
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV };
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR };
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
 
@@ -516,7 +531,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
     case UK_A_NEXT_MODE: o.arg = (int32_t)uk_mode_next(s->mode_now, s->modes); break;
     case UK_A_SIDEBAND:
-        if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
+        if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8 || s->mode_now == UK_MD_WSPR) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
         break;
     case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;

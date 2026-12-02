@@ -230,7 +230,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag", "key-code", "flash-state")
+             "watch", "diag", "key-code", "flash-state", "symbol")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -601,9 +601,9 @@ RSR_BITS = ((17, "CPURSTF"), (19, "D1RSTF"), (20, "D2RSTF"), (21, "BORRSTF"), (2
 MODER_NAMES = ("input", "output", "alternate", "analog")
 
 
-def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
-    """pmr171_diag's address (or sym's) from the toolchain's nm; refused without the symbol,
-    or None when need is false."""
+def nm_symbol(elf, sym):
+    """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
+    when the ELF has no such symbol."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -617,17 +617,71 @@ def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
     for line in p.stdout.splitlines():
         f = line.split()
         if len(f) == 4 and f[3] == sym:
-            addr, size = int(f[0], 16), int(f[1], 16)
-            if size < 4 * words:
-                raise Refused("%s is %d bytes in %s, not %d" % (sym, size, elf, 4 * words))
-            if addr % 4 or not any(lo <= addr and addr + 4 * words <= hi
-                                   for lo, hi in RAM_SPANS):
-                raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-            return addr
+            return int(f[0], 16), int(f[1], 16), p.returncode
+    return None, 0, p.returncode
+
+
+def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
+    """pmr171_diag's address (or sym's) from the toolchain's nm; refused without the symbol,
+    or None when need is false."""
+    addr, size, rc = nm_symbol(elf, sym)
+    if addr is not None:
+        if size < 4 * words:
+            raise Refused("%s is %d bytes in %s, not %d" % (sym, size, elf, 4 * words))
+        if addr % 4 or not any(lo <= addr and addr + 4 * words <= hi
+                               for lo, hi in RAM_SPANS):
+            raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
+        return addr
     if not need:
         return None
     raise Refused("%s has no %s symbol (nm exit %s): not an image with the diag block"
-                  % (elf, sym, p.returncode))
+                  % (elf, sym, rc))
+
+
+# symbol: one named variable of the running image, read twice 1 s apart, no halt
+SYM_DEFAULT, SYM_MAX_WORDS = "pmr171_wspr_time", 64
+WSPR_TIME_MAGIC = 0x52505357                                    # pmr171_wspr_glue.h, "WSPR"
+WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_worst_ms",
+                    "slice_us", "slice_worst_us", "hits", "cand", "bytes")
+
+
+def symbol_span(elf, sym):
+    """(address, words) of sym in elf: word-aligned RAM, at most SYM_MAX_WORDS read."""
+    elf_symbols(elf)                                        # refuses a file that is no ARM ELF
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
+        raise Refused("%r is not a symbol name" % sym)
+    addr, size, rc = nm_symbol(elf, sym)
+    if addr is None:
+        raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
+    n = min(max(size // 4, 1), SYM_MAX_WORDS)
+    if addr % 4 or not any(lo <= addr and addr + 4 * n <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
+    return addr, n
+
+
+def decode_symbol(reads, ctx, rec):
+    """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
+    a, n, sym = ctx["sym_a"], ctx["sym_n"], ctx["sym"]
+    w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
+    if w is None:
+        raise RunError("the reads of %s missing in openocd output" % sym)
+    rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
+    rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
+    head = "symbol: %s at 0x%08x, %d words" % (sym, a, n)
+    if sym != SYM_DEFAULT:
+        return 0, [head] + ["+%03x: %s" % (4 * i, hexes(w[i:i + 8])) for i in range(0, min(n, 96), 8)]
+    if n < len(WSPR_TIME_FIELDS):
+        return 3, [head, "%s is %d words, not %d: an older layout" % (sym, n, len(WSPR_TIME_FIELDS))]
+    f = dict(zip(WSPR_TIME_FIELDS, w))
+    if f["magic"] != WSPR_TIME_MAGIC:
+        return 3, [head, "no magic (0x%08x; want 0x%08x): WSPR has not been on since start, or the "
+                   "ELF is not the one in flash" % (f["magic"], WSPR_TIME_MAGIC)]
+    out = [head, "decodes since start: %d (%s in the 1 s between reads)"
+           % (f["slots"], "one ended" if w[1] != w0[1] else "none ended")]
+    out += ["%s: %d" % (k, f[k]) for k in WSPR_TIME_FIELDS[2:]]
+    if f["wall_worst_ms"] > 6000:
+        out.append("wall_worst_ms over 6000: a decode ran into the next slot's start")
+    return 0, out
 
 
 KEYLOG_SYM, KEYLOG_WORDS, KEYLOG_MAGIC = "pmr171_keylog", 4, 0x4B455953   # pmr171_keys_glue.h
@@ -1158,7 +1212,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -1261,6 +1315,11 @@ def prepare(args, tmp, dry_run):
     if row == "heartbeat":
         rd = "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS)
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
+    if row == "symbol":
+        ctx["sym"] = args.sym or SYM_DEFAULT
+        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"])
+        rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
+        return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
@@ -2607,6 +2666,8 @@ def main(argv=None):
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
+    ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
+                    "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
@@ -2695,6 +2756,8 @@ def main(argv=None):
                     code, s = decode_diag(parse_reads(out), ctx, rec)
                 elif args.row == "key-code":
                     code, s = decode_keylog(parse_reads(out), ctx, rec)
+                elif args.row == "symbol":
+                    code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
                     dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
                            "audio": decode_audio}[args.row]
