@@ -1,29 +1,29 @@
-# coverage-refresh: bring the coverage table's status column up to date
+# coverage-refresh: the coverage table's status column brought up to date
 
-Agent: pmr171-dev, Sonnet (docs only). Call budget 25, hard: about 15 for reading, the last 10 for the edits and the commit. Written 30 Nov 2026 13:35 UTC by the coordinator.
+Agent: pmr171-dev, Sonnet (docs). Call budget 18, hard: about 9 for reading, 5 for the edit, the last 4 for the report. Written 2 Dec 2026 02:00 UTC by the coordinator. Docs only: no code, no builds, no device calls.
 
 ## Why
 
-`docs/coverage.md` is the owner's measure of done ("all the ham radio protocols, features, and needs are fulfilled by this radio and a phone or laptop, without the need of any other software"). Its status column was written 29 Nov 2026 and hasn't kept up: rows read "not planned" though they have a roadmap number, and work merged since (GPS and grid squares, APRS receive, FT8 send, the decoders, the settings link, channels) isn't shown.
+`docs/coverage.md` is the owner's measure of done ("all the ham radio protocols, features, and needs are fulfilled by this radio and a phone or laptop"). Its status column and its counts line date from 30 Nov 2026; much has been built since (the web app's log with ADIF, FT8 and JS8 sending, APRS, the MODE key, settings over the link). Some rows say "planned" for work that is built.
 
-## Read only
+## Start
 
-- `docs/coverage.md` (89 lines), `docs/roadmap.md` by item number (search, don't read it all), the `## ` headings and first lines of the reports in `docs/reports/` that a row's status depends on (search by name: `ls docs/reports`, `grep -l`), `git log --oneline master | grep Merge | head -60` for what's merged.
+Worktree `/home/user/Work/pmr171-wt/coverage-refresh`, branch `coverage-refresh` (from master).
 
 ## What to do
 
-Worktree `~/Work/pmr171-wt/coverage-refresh`, branch `coverage-refresh` here from local `master` (the coordinator makes it and sets the identity). No fork worktree.
-
-1. Each row's status says one of: `done on the radio` (merged, device-tested), `built, untested on the radio` (merged, host-tested only: name the report), `in progress` (a branch or brief), `planned` (a roadmap item), `not planned` (no roadmap item). Keep `stock` and `UHSDR` where they say what the stock firmware or UHSDR already has. Short words; a report link where it helps.
-2. A row with a roadmap number never reads "not planned".
-3. Under the table's lead paragraph, one line with the counts by status, dated.
-4. Change nothing else in the doc: no rows added or removed, no other columns, the owner's words untouched. If a row looks wrong in another column, list it in the report instead.
-5. Report `docs/reports/coverage-refresh.md`, at most 25 lines: the counts before and after, rows whose status you couldn't settle and why, rows that look wrong elsewhere.
+1. For each row not "not planned": find its evidence in `docs/findings.md` (one line per job), `docs/reports/` (by name and `grep`, never whole files) and `docs/device-runs.md` (device records). Set the status to one of the table's own words, with the report it rests on:
+   - "done on the radio" only where a device record shows it working on our image on the radio;
+   - "built, untested on the radio" where host tests or the web app's tests cover it;
+   - "in progress" where a job built part of it (say which part in a few words);
+   - "planned" otherwise.
+2. Rewrite the counts line with today's date and the new counts.
+3. Change nothing else: rows, routes and wording stay; no legal commentary; your own words.
 
 ## Leave alone
 
-No code, no builds, no device. Other docs. `send-fixes` is running in code: nothing it touches is yours.
+Every file but `docs/coverage.md` and your report. Commit nothing from `vendor/` or `swd/`.
 
-## Done when
+## Report
 
-Branch `coverage-refresh` is pushed with the two files changed, in small commits, plain one-line messages, no trailers. Hand back at most 6 lines.
+`docs/reports/coverage-refresh.md`, at most 25 lines: the old and new counts, each row that changed (one line: row, old, new, evidence), anything you could not settle. Branch `coverage-refresh` pushed. Hand back at most 4 lines.
