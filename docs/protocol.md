@@ -51,7 +51,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | 0x31 | PTT_STATE | R | u8 on, u8 reason, u8 the TX check's own reason (0 = none) | |
 | 0x32 | KEY | C | u8 key, u8 action (0 press, 1 hold, 2 release, 3 turn), s8 steps (turn: encoder steps, + clockwise; else 0); answered by KEY_DONE | yes |
 | 0x33 | KEY_DONE | R | u8 key, u8 action, as done | |
-| 0x40 | SPECTRUM | R | u16 frame number, u32 centre Hz, u32 span Hz, s16 level of point value 0 in 0.1 dBm, u8 dB per step x 10, u16 n, points[n] (u8, low to high frequency), then u8 scale (sent only when not 0): bit 0 the level and steps are calibrated dBm; absent or 0, dB relative to full scale (what the radio sends today) | |
+| 0x40 | SPECTRUM | R | u16 frame number, u32 centre Hz (the frequency of the points' middle, counted as `rx_hz` is: in CW the receive point is the dial plus the CW dial offset), u32 span Hz, s16 level of point value 0 in 0.1 dBm, u8 dB per step x 10, u16 n, points[n] (u8, low to high frequency), then u8 scale (sent only when not 0): bit 0 the level and steps are calibrated dBm; absent or 0, dB relative to full scale (what the radio sends today) | |
 | 0x50 | TEXT | R | u8 source, u8 flags (bit 0: end of line), rest: text | |
 | 0x51 | TEXT_SEND | C | u8 target (1 CW keyer, 2 RTTY, 3 PSK), u8 flags (bit 0: send now; bit 1: clear the queue first, and with no text cancel the send within one keyer tick), rest: text; a radio with the text queue (bit 12) answers TEXT_STATE | yes, except the clear flag alone with no text |
 | 0x52 | TEXT_STATE | R | u8 target, u8 speed (WPM for CW, else 0), u16 queued (characters not yet sent), u16 room (characters the queue still takes); pushed when the queue empties and at most twice a second while it holds text | |
