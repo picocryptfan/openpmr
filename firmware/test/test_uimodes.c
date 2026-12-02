@@ -177,6 +177,24 @@ static void test_keys(void)
         }
 }
 
+static int w8(const char *s, size_t n, void *ctx) { (void)ctx; int c = 0; for (size_t i = 0; i < n; i++) c += (s[i] & 0xC0) != 0x80; return 8 * c; }
+static int row_is(const char *t, const um_span_t *r, const char *want) { return r->n == strlen(want) && strncmp(t + r->at, want, r->n) == 0; }
+static void test_wrap(void)
+{
+    um_span_t r[8];
+    const char *a = "HOW COPY? 73";   /* 12 characters in a pane of 8 */
+    CHECK(um_wrap(a, 64, w8, NULL, r, 8) == 2 && row_is(a, &r[0], "HOW") && row_is(a, &r[1], "COPY? 73"), "wrap: at the word break");
+    const char *b = "QTH  IS   NEAR HALIFAX";
+    CHECK(um_wrap(b, 80, w8, NULL, r, 8) == 3 && row_is(b, &r[0], "QTH  IS") && row_is(b, &r[1], "NEAR") && row_is(b, &r[2], "HALIFAX"), "wrap: spaces at a break dropped");
+    const char *c = "ABCDEFGHIJKL OK";   /* a word longer than the pane */
+    CHECK(um_wrap(c, 40, w8, NULL, r, 8) == 3 && row_is(c, &r[0], "ABCDE") && row_is(c, &r[1], "FGHIJ") && row_is(c, &r[2], "KL OK"), "wrap: a long word breaks at the pane's edge");
+    CHECK(um_wrap("", 64, w8, NULL, r, 8) == 0 && um_wrap("   ", 64, w8, NULL, r, 8) == 0 && um_wrap(NULL, 64, w8, NULL, r, 8) == 0, "wrap: an empty message has no rows");
+    const char *d = "\xe2\x96\xb2\xe2\x96\xb2\xe2\x96\xb2";   /* three 3-byte characters, two to a row */
+    CHECK(um_wrap(d, 16, w8, NULL, r, 8) == 2 && r[0].n == 6 && r[1].at == 6 && r[1].n == 3, "wrap: never inside a UTF-8 character");
+    CHECK(um_wrap("A B C D", 8, w8, NULL, r, 2) == 4 && row_is("A B C D", &r[1], "B"), "wrap: counts the rows past max");
+    CHECK(um_wrap("FITS", 64, w8, NULL, r, 8) == 1 && row_is("FITS", &r[0], "FITS"), "wrap: a short message is one row");
+}
+
 int main(void)
 {
     test_home();
@@ -184,6 +202,7 @@ int main(void)
     test_stats();
     test_ft8();
     test_keys();
+    test_wrap();
     printf("test_uimodes: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
