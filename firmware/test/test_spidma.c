@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "spidma.h"
+#include "spibus.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -97,6 +98,17 @@ int main(void)
     CHECK(wire_is(px, 60));
     f.polled_fail = 1;
     CHECK(spidma_pixels(&s, px, 5, 100) == 1 && s.fallbacks == 3);
+
+    /* rx-waterfall-2: each SPI2 user's divider; only MBR (bits 30:28) moves */
+    CHECK(spibus_div(SPIBUS_PANEL_WRITE, 0) == 2u && spibus_div(SPIBUS_PANEL_WRITE, 1) == 8u);
+    CHECK(spibus_div(SPIBUS_PANEL_READ, 0) == 8u && spibus_div(SPIBUS_BK4819, 0) == 8u);
+    CHECK(spibus_div(SPIBUS_BK4819, 1) == 8u && spibus_div(SPIBUS_PANEL_READ, 1) == 8u);
+    CHECK(spibus_mbr(2) == 0u && spibus_mbr(4) == 1u && spibus_mbr(8) == 2u && spibus_mbr(256) == 7u);
+    CHECK(spibus_mbr(3) == 1u && spibus_mbr(1000) == 7u);
+    CHECK(spibus_cfg1(0x20000007u, 2u) == 0x00000007u);             /* SPI_BAUDRATEPRESCALER_8 -> _2, DSIZE kept */
+    CHECK(spibus_cfg1(0x00008007u, 8u) == 0x20008007u);             /* TXDMAEN and DSIZE kept */
+    CHECK(spibus_cfg1(0xFFFFFFFFu, 2u) == 0x8FFFFFFFu);
+    CHECK(spibus_cfg1(spibus_cfg1(0x20000007u, 2u), 8u) == 0x20000007u);
 
     printf("spidma: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
