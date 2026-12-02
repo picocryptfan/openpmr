@@ -169,7 +169,7 @@ static void t_store(void)
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_REFUSED && chan_get(9)->rx_hz == 147000000);
     refuse = 0;
     /* cancel from the pick */
-    chanui_key(&u, CUI_K_RIGHT_LONG);
+    chanui_key(&u, CUI_K_RIGHT);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_CHAN);
 }
 
