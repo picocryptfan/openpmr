@@ -1,5 +1,4 @@
 # birdies: report (2 Dec 2026)
-
 Code read at fork 05908c8c. No code changed: the label fix is described, not made (a panelsim scene that runs a translate and checks the label text did not fit the call budget). Positions below are pixel estimates from the photo, good to about 1 kHz.
 
 ## 1. Labels and line: the labels are wrong, by the translate (12 kHz)
@@ -28,6 +27,4 @@ Trace A at LO -11.3 kHz (7.085), trace B at LO +20.0 kHz (7.116); the tuned line
 6. Translate +12k or off: they keep their place from the screen centre = baseband (cause 1-3); at 0 offset a line = DC.
 7. Look for faint mirrors at LO +11.3 and LO -20: present = coupling into I and Q unequally (baseband).
 
-## Next
-
-Make the line-1934 fix with the panelsim scene, then the owner runs tests 1-6 and the result picks the cause.
+Next: make the line-1934 fix with the panelsim scene, then the owner runs tests 1-6 and the result picks the cause.
