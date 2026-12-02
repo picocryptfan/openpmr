@@ -9,6 +9,7 @@ static const mv_colours_t colours_mockup = {
     .faint = MV_FAINT, .amb = MV_AMB, .ambd = MV_AMBD, .red = MV_RED,
     .trace_fill = 0x2e2d29,   /* mv_blend(MV_FG, MV_PANEL, 120) */
     .passband = 0x463212,     /* mv_blend(MV_AMBD, MV_PANEL, 550) */
+    .ambl = 0x996c24,         /* mv_blend(MV_AMB, 0, 600) */
     .pal_n = 5,
     .pal = { { 0, 0x000000 }, { 77, 0x3a1e08 }, { 153, 0xbe701c }, { 209, 0xffb43c }, { 255, 0xfff2d2 } },
 };
