@@ -57,8 +57,9 @@ bool chanui_carrier(bool fm, bool squelched, uint32_t s_units, uint8_t level)
 
 bool chanui_scan_signal(bool fm, bool squelched, bool sql_off, uint32_t s_count, uint8_t level)
 {
-    (void)sql_off;
-    return chanui_carrier(fm, squelched, s_count, level);   /* as the glue did */
+    /* sm.s_count counts half S units from S0.5 (the meter's label is (count + 1) / 2): S5 at 9, as shown.
+     * FM with the squelch off is never squelched, so the S level decides there too. */
+    return chanui_carrier(fm && !sql_off, squelched, (s_count + 1u) / 2u, level);
 }
 
 /* ---- the name entry -------------------------------------------------------------- */
