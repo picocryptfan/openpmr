@@ -1,6 +1,6 @@
-# mode-screens report (jobs mode-screens and mode-screens-2)
+# mode-screens report (jobs mode-screens, mode-screens-2, mode-screens-3)
 
-Briefs `docs/briefs/mode-screens.md`, `mode-screens-2.md`. Branch `mode-screens` in both repositories. The second job stopped at its call budget with work left: see Next.
+Briefs `docs/briefs/mode-screens.md`, `-2.md`, `-3.md`. Branch `mode-screens` in both repositories; last code commits fork 57ec5ef2, main f0e0acc.
 
 ## Cause
 
@@ -8,16 +8,19 @@ Briefs `docs/briefs/mode-screens.md`, `mode-screens-2.md`. Branch `mode-screens`
 
 ## Items
 
-1. Lost-text check (fork 49cfd179, main 08fb81b): `pmr171_text_lost` counts glyphs cut at the panel's edge, prints refused or cut, strip parts and key bar items left out; `check.py` fails a scene with any. Main 424c696: reset after the start-up, so each scene counts its own; the start-up screen is the startup and startfail scenes'.
-2. Start-up's 7 (fork d75734f3): real. A 43-character problem line from `UiDriver_StartupScreen_LogIfProblem` ran past x 320 at 14 px (the cap was in characters). Problem lines now wrap at a space onto a second row; any row is also cut to its pixel width with an ellipsis.
-3. Mode screens (fork 215d5a59, d75734f3): decoder rows 16 px, strip 0-20, key bar 224-240; text rows' columns from ten glyphs' width (37, not 38: the 2 lines cut); FT8 and JS8 list panes 216 wide (rows of 25 characters fit), divider at 216, right pane from 221; FT8 and JS8 strips show the clock again (only while the RTC runs, so not in panelsim), "sort" dropped from both, JS8's frequency as MHz.kHz.
-4. Apps screens (fork d75734f3): strip baseline 13 in the 16 px strip; apps, set, links, vswr, linked now lose nothing.
+1. Lost-text check (fork 49cfd179, main 08fb81b, 424c696): `pmr171_text_lost` counts glyphs cut at the edge, refused prints, strip parts and key bar items left out; `check.py` fails a scene with any, each scene counting its own.
+2. Start-up problem line (fork d75734f3): a 43-character line ran past x 320; problem lines wrap at a space onto a second row, any row cut to its pixel width with an ellipsis.
+3. Mode screens (fork 215d5a59, d75734f3): decoder rows 16 px, strip 0-20, key bar 224-240; text columns from ten glyphs' width (37); FT8 and JS8 list panes 216 wide, right pane from 221; clocks back in the strips (only while the RTC runs, so not in panelsim); JS8's frequency as MHz.kHz.
+4. Apps screens (fork d75734f3): strip baseline 13; apps, set, links, vswr, linked lose nothing.
+5. FT8 key bar (fork 57ec5ef2): every word kept; the gap between items now goes from 10 down to 1 px (was 4). The bar is 316 + 3 x gap px, so 2 px (322) failed and 1 px fits. "hold: apps" and `test_uimodes.c` lines 163, 166 unchanged. Mockup's `drawBar` rule matched (main docs commit "Mockup: key bar gap down to 1 px").
+6. JS8 free text (fork 57ec5ef2, main f0e0acc): decode rows keep SNR, offset and callsign and end in "…" at the pane's edge (drawn on purpose, not lost). Messages pane: 4 rows, sender then text wrapped at word breaks by the new `um_wrap` (a long word breaks at the edge); an older message shows whole or not at all; only the newest, past 3 rows, has its last row clipped with "…". Host test `test_wrap` in `test_uimodes` (7 checks: word break, spaces dropped, long word, empty, UTF-8, rows past max, one row); `test_uimodes` 116 checks, 0 failed.
 
-## Checks
+## Checks (fork 57ec5ef2, main f0e0acc)
 
-- panelsim `check.py` on fork d75734f3, main 424c696: 21/25 scenes pass. Fail: ft8 1 (key bar), js8, js8tx, js8auto 3 each (see Next). Was 14/25 with the reset alone, 3/25 before it.
-- `make -s -C firmware check test` on the same commits: every suite reports 0 failed (exit status not captured).
-- ARM build `tools/build-uhsdr.sh firmware-pmr171-rx` and `tools/check-pmr171-layout.sh`: not run (budget).
+- panelsim `check.py`: 25/25 scenes pass, 0 text lost (exit 0).
+- `make -s -C firmware check test`: exit 0, every suite 0 failed.
+- ARM build `tools/build-uhsdr.sh firmware-pmr171-rx` (first compile of scan-fix's and modes-set's glue): exit 0, no error or warning lines, no fix needed; eeprom and pins checks ok.
+- `tools/check-pmr171-layout.sh build/uhsdr/fw-i40h7-pmr171-rx.elf`: exit 0, bank 1 785796 B used, 131708 B free.
 
 ## What the lost-text check caught
 
@@ -25,11 +28,10 @@ Strip text refused at the top on every apps screen, decoded text and FT8/JS8 row
 
 ## Still differs from the mockup
 
-Mockup `vFt8`/`vJs8` not yet moved to the 216 px panes, the clock and no "sort". No amber smear under "(none yet)" in the FT8 or JS8 PNGs. Untested on the radio.
+`vFt8`/`vJs8` not yet moved to the 216 px panes, 16 px rows, clocks, the row clip and the message wrap (only the bar's gap rule matches). No amber smear under "(none yet)" in the PNGs. Untested on the radio.
 
 ## Next
 
-1. FT8 key bar: "knob pick, A/B slot, sort, MENU hold: apps" needs about 325 px at 14 px. Shortening "hold: apps" changes `test_uimodes.c` lines 163 and 166 (they assert it): the coordinator's call.
-2. JS8: list rows such as "-12 1480 Q2DEF: Q9YOU SNR -14" (29 characters, 243 px) and the messages pane ("HOW COPY? 73" in 97 px) are free text wider than the panes. Needs wrapping onto a second row (list selection then counts rows) or a full-width line for the selected message.
-3. Move the mockup's `vFt8`/`vJs8` strips and panes to match item 3.
-4. ARM build (`tools/build-uhsdr.sh firmware-pmr171-rx`, first compile of scan-fix's and modes-set's glue), then `tools/check-pmr171-layout.sh build/uhsdr/fw-i40h7-pmr171-rx.elf`.
+1. Move the mockup's `vFt8` and `vJs8` to the radio's rows, strips (with the clock), the clip and the wrap (brief mode-screens-3 item 3), docs only: not done (budget).
+2. The selected JS8 row's full text has no place: the messages pane shows the inbox, not the selection. Where to show it is the coordinator's call.
+3. A 1 px gap between FT8 bar items is tight; if it reads badly on the radio, the brief's fallback is "hold apps" (9 px less, gap 4), changing `test_uimodes.c` lines 163 and 166.
