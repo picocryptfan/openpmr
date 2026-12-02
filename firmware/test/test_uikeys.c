@@ -415,6 +415,7 @@ static void test_panels(void)
         { UK_P_M_RTTY, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_PSK, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_FT8, UK_BAND, 1, UK_LR, 0 },
         { UK_P_M_JS8, UK_BAND, 1, UK_LR, 0 },
         { UK_P_M_FDV, UK_BAND, 5, UK_LR, 0 },   /* right on each Modes row (open_panel) */
+        { UK_P_M_WSPR, UK_BAND, 1, UK_LR, 0 },
     };
     CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
     {   /* the Spectrum panel: bound, its defaults (magnify 0, DB_DIV_20 as drawSpec's scale, speed 10) */
@@ -556,10 +557,10 @@ static void test_panels(void)
 /* mode-key: the press list's step with skips, id 523, the view's tick, the default. */
 static void test_mode_key(void)
 {
-    CHECK(UK_MODE_KEYS_DEF == 0x3FFu && UK_MODES == 10);
+    CHECK(UK_MODE_KEYS_DEF == 0x7FFu && UK_MODES == 11);
     CHECK(UK_ID_MODE_KEYS == 553u);
     /* the default steps LSB USB CW AM FM RTTY PSK31 FT8 JS8, then LSB */
-    const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_LSB};
+    const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8, UK_MD_LSB};
     unsigned m = UK_MD_LSB;
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { m = uk_mode_next(m, UK_MODE_KEYS_DEF); CHECK(m == want[i]); }
     const unsigned ssb = (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_FT8);
@@ -571,7 +572,22 @@ static void test_mode_key(void)
     CHECK(uk_mode_523(UK_MD_FT8, 0, 0) == 1 && uk_mode_523(UK_MD_FT8, 2, 0) == 2 && uk_mode_523(UK_MD_FT8, 1, 5) == 1);
     CHECK(uk_mode_523(UK_MD_JS8, 2, 0) == 3 && uk_mode_523(UK_MD_JS8, 2, 5) == 5 && uk_mode_523(UK_MD_JS8, 0, 7) == 3);
     for (unsigned i = 0; i < UK_MODES; i++)
-        if (i != UK_MD_FT8 && i != UK_MD_JS8) CHECK(uk_mode_523(i, 2, 5) == 0);
+        if (i != UK_MD_FT8 && i != UK_MD_JS8 && i != UK_MD_WSPR) CHECK(uk_mode_523(i, 2, 5) == 0);
+    /* WSPR: id 523's 7, bit 10, after FT8 in the list, its own panel, and its dial by band */
+    CHECK(uk_mode_523(UK_MD_WSPR, 2, 5) == 7 && uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_LSB, 7) == UK_MD_LSB);
+    CHECK(UK_MD_WSPR == 10 && strcmp(uk_mode_name[UK_MD_WSPR], "WSPR") == 0 && uk_mode_panel(UK_MD_WSPR) == UK_P_M_WSPR);
+    CHECK(uk_mode_row(UK_MD_WSPR) == uk_mode_row(UK_MD_FT8) + 1 && uk_mode_list[9] == UK_MD_WSPR && uk_mode_list[10] == UK_MD_JS8);
+    CHECK(uk_mode_next(UK_MD_FT8, UK_MODE_KEYS_ALL) == UK_MD_WSPR && uk_mode_next(UK_MD_FT8, 0x3FFu) == UK_MD_JS8);
+    CHECK(uk_wspr_dial(10136000) == 10138700 && uk_wspr_dial(14074000) == 14095600 && uk_wspr_dial(1840000) == 1836600);
+    CHECK(uk_wspr_dial(50313000) == 50293000 && uk_wspr_dial(145000000) == 144489000 && uk_wspr_dial(28074000) == 28124600);
+    CHECK(uk_wspr_dial(5357000) == 0 && uk_wspr_dial(433000000) == 0 && uk_wspr_dial(9000000) == 0);
+    for (unsigned b = 0; b < uk_band_count; b++)   /* each dial in its own band, its 200 Hz too */
+        if (uk_wspr_dial_hz[b]) CHECK(uk_wspr_dial(uk_wspr_dial_hz[b]) == uk_wspr_dial_hz[b] && uk_wspr_dial(uk_wspr_dial_hz[b] + 1600) == uk_wspr_dial_hz[b]);
+    {
+        uk_state_t w; uk_init(&w, 1800000u, 54000000u); w.mode_now = UK_MD_WSPR;
+        uk_out_t o = uk_press(&w, UK_MODE, 1, 0);   /* hold MODE: no side to flip */
+        CHECK(o.act == UK_A_NONE && w.msg && strcmp(w.msg, UK_MSG_SIDE) == 0);
+    }
     CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
     CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
