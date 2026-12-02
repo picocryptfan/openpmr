@@ -18,6 +18,8 @@ Checks on main b5ba4a9 with fork 78e8819e: panelsim `check.py` 30/30 scenes, 0 h
     layout: bank 1 825564 B used, 91940 B free; sectors 8-9 0 B
     refused: /home/user/Work/pmr171-wt/wspr-glue-2/build/uhsdr/fw-i40h7.elf has no pmr171_wspr_time symbol (nm exit 0)
     record: /home/user/.claude/jobs/8d7d82b5/tmp/wg2-runs/20261202T211622Z-symbol.txt
+
+Coordinator, 21:18 UTC: the lines above used the upstream `fw-i40h7.elf`. On the rx ELF `build/uhsdr/fw-i40h7-pmr171-rx.elf` (built 21:08 UTC): `pmr171_wspr_time` is there; layout ok, bank 1 804 304 B used, 113 200 B free; `symbol --dry-run` reads 11 words at 0x2403d308 twice, 1 s apart. The `make check test` run had ended by 21:16 with no failure printed; the merge check runs it on the merge.
     
 
 Device run that settles the timing (owner's OK to flash; receive only): flash the rx image; Modes list, WSPR (dial goes to 10138.7 kHz on 30 m); set the clock; leave 4 or more even-minute slots, noting any key or screen lag; then `python3 tools/swd/run.py symbol ELF`: last_ms, worst_ms, wall_worst_ms, slice_worst_us (about 60 ms expected), hits.
