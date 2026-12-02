@@ -230,7 +230,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag", "key-code", "flash-state", "symbol")
+             "watch", "diag", "key-code", "flash-state", "symbol", "rom-check")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -295,6 +295,38 @@ RESET_ALLOWED = {
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
     "fault-ignore": set(FAULT_CMDS),
 }
+# rom-check and rom-dfu (usb-cable's device test 1): the chip's ROM updater (DFU, 0483:df11)
+# over USB-C. On 0x99 at SRAM4's start the stock bootloader clears the mark and jumps to the ROM
+# at 0x1FF09800, only when the ROM's first word (its stack pointer) is in 0x24000000-0x24100000.
+ROM_BASE, ROM_END, ROM_ENTRY = 0x1FF00000, 0x1FF20000, 0x1FF09800
+ROM_SP_LO, ROM_SP_HI = 0x24000000, 0x24100000
+ROM_MARK, ROM_GO = 0x38000000, 0x99     # SRAM4 (RAM): rom-dfu writes nothing else
+GPIOA = 0x58020000
+PA9_REGS = ((0x00, "MODER"), (0x10, "IDR"), (0x14, "ODR"), (0x24, "AFRH"))
+PA9_READS = ["mdw 0x%08x" % (GPIOA + o) for o, _ in PA9_REGS]
+ROM_CHECK_CMDS = (["init", "mdw 0x%08x 2" % ROM_ENTRY, "mdw 0x%08x" % ROM_MARK] + PA9_READS
+                  + ["shutdown"])
+ROM_SETTLE_MS = 300     # after the reset: the bootloader's check and the ROM's own start
+ROM_WAIT_S = 10         # the host watches for 0483:df11 this long, then leaves at once
+DFU_ID = ("0483", "df11")
+USB_DEVICES = "/sys/bus/usb/devices"
+RAM_ROWS = ("rom-dfu",)                 # need --write: a RAM word and resets, never flash
+ROM_LEAVE_CMDS = ["init", "halt", "mww 0x%08x 0x00000000" % ROM_MARK, "mdw 0x%08x" % ROM_MARK,
+                  "reset run", "shutdown"]
+ROM_WRITES = {"mww 0x%08x 0x%08x" % (ROM_MARK, v) for v in (ROM_GO, 0)}
+ROM_OPS = re.compile(r"init|halt|reset run|shutdown|sleep [0-9]{1,5}"
+                     r"|mdw 0x[0-9a-f]{8}( [0-9]{1,4})?")
+
+
+def rom_enter_cmds():
+    """rom-dfu's first session: halt, the mark, reset into the ROM, then at once (no 30 s:
+    these reads are inside the ROM, not our app) PA9, three PC samples and the mark."""
+    return (["init", "mdw 0x%08x 2" % ROM_ENTRY, "halt", "mdw 0x%08x" % ROM_MARK,
+             "mww 0x%08x 0x%08x" % (ROM_MARK, ROM_GO), "mdw 0x%08x" % ROM_MARK,
+             "reset run", "sleep %d" % ROM_SETTLE_MS] + PA9_READS
+            + ["mdw 0x%08x" % DWT_PCSR] * 3 + ["mdw 0x%08x" % ROM_MARK, "shutdown"])
+
+
 SYSTICK, ICSR, VTOR, SPI2_BASE = 0xE000E010, 0xE000ED04, 0xE000ED08, 0x40003800
 RCC_CR, RCC_APB1LENR, RCC_D2CCIP1R = 0x58024400, 0x580244E8, 0x58024450
 CORE_REGS = ("pc", "lr", "xPSR", "primask")
@@ -1177,6 +1209,14 @@ def check_ops(row, cmds):
             if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
                 raise Refused("internal: %r is not the poll loop in row %s" % (c[:80], row))
         return
+    if row in RAM_ROWS:
+        for c in cmds:
+            if c.startswith("mww ") and c not in ROM_WRITES:
+                raise Refused("internal: %r: row %s writes only 0x%02x or 0 at 0x%08x "
+                              "(RAM)" % (c, row, ROM_GO, ROM_MARK))
+            if c not in ROM_WRITES and not ROM_OPS.fullmatch(c):
+                raise Refused("internal: %r is not allowed in row %s" % (c, row))
+        return
     if row in RESET_ROWS:
         for c in cmds:
             if c in RESET_ALLOWED[row]:
@@ -1206,6 +1246,9 @@ def prepare(args, tmp, dry_run):
         raise Refused("only diag takes --since")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
+    if row in RAM_ROWS and not args.write and not dry_run:
+        raise Refused("%s halts, writes a RAM word and resets into the ROM: it needs "
+                      "--write" % row)
     if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
         raise Refused("%s halts and restarts the radio: it needs --reset" % row)
     if getattr(args, "reset", False) and row not in RESET_ROWS:
@@ -1368,6 +1411,10 @@ def prepare(args, tmp, dry_run):
                 raise
         ctx["names"] = key_names()
         return ["init", "mdw 0x%08x %d" % (a, ctx["keylog_n"]), "shutdown"], ctx
+    if row == "rom-check":
+        return list(ROM_CHECK_CMDS), ctx
+    if row == "rom-dfu":
+        return rom_enter_cmds(), ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -2630,15 +2677,188 @@ def run_write(row, cmds, ctx, rec):
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
 
 
+def rom_sp_line(sp, rv):
+    ok = ROM_SP_LO <= sp < ROM_SP_HI
+    return ok, ("ROM 0x%08x: stack pointer 0x%08x, reset vector 0x%08x: %s" % (
+        ROM_ENTRY, sp, rv, "SP in 0x24000000-0x24100000, so the stock bootloader jumps to the "
+        "ROM on the mark" if ok else "SP outside 0x24000000-0x24100000, so the stock "
+        "bootloader skips the jump (the fallback: our app jumps to the ROM itself)"))
+
+
+def pa9_text(moder, idr, odr, afrh):
+    """PA9's fields, and whether the chip drives it high (it may key VHF/UHF TX)."""
+    mode, af, i, o = MODES[moder >> 18 & 3], afrh >> 4 & 0xF, idr >> 9 & 1, odr >> 9 & 1
+    high = (mode == "out" and o == 1) or (mode == "af" and i == 1)
+    what = ("driven high (%s): may key VHF/UHF TX" % ("output, ODR 1" if mode == "out"
+                                                      else "af%d" % af) if high
+            else "driven low" if mode in ("out", "af")
+            else "not driven (%s), level %d" % (mode, i))
+    return high, ("PA9: mode %s, af%d%s, odr %d, idr %d: %s (GPIOA MODER 0x%08x, IDR 0x%08x, "
+                  "ODR 0x%08x, AFRH 0x%08x%s)"
+                  % (mode, af, " USART1_TX" if af == 7 else "", o, i, what, moder, idr, odr,
+                     afrh, "; all 0: GPIOA's clock may be off" if moder == 0 else ""))
+
+
+def pa9_words(reads, nth=0):
+    ws = [words_at(reads, GPIOA + o, 1, nth) for o, _ in PA9_REGS]
+    return None if None in ws else [w[0] for w in ws]
+
+
+def mark_text(v):
+    return "missing" if v is None else "0x%08x" % v[0]
+
+
+def decode_rom_check(reads, rec):
+    rom, mark, pa9 = words_at(reads, ROM_ENTRY, 2), words_at(reads, ROM_MARK, 1), pa9_words(reads)
+    if rom is None or mark is None or pa9 is None:
+        raise RunError("rom-check reads missing in openocd output")
+    ok, line = rom_sp_line(*rom)
+    s = [line, "mark 0x%08x: 0x%08x%s" % (ROM_MARK, mark[0], ", 0x99: the next reset goes to "
+                                          "the ROM" if mark[0] == ROM_GO else ""),
+         pa9_text(*pa9)[1]]
+    rec.add(*s)
+    return (0 if ok else 3), s + ["rom-check: %s; no halt, nothing written"
+                                  % ("the ROM route can be tried (rom-dfu)" if ok
+                                     else "the stock bootloader won't jump: rom-dfu would boot "
+                                     "the app; the fallback route")]
+
+
+def usb_dfu(root):
+    """The 0483:df11 devices under root (sysfs, no root needed)."""
+    found = []
+    for f in sorted(glob.glob(os.path.join(glob.escape(root), "*", "idVendor"))):
+        dev = os.path.dirname(f)
+        try:
+            ids = tuple(open(os.path.join(dev, n)).read().strip().lower()
+                        for n in ("idVendor", "idProduct"))
+        except OSError:
+            continue
+        if ids == DFU_ID:
+            found.append(dev)
+    return found
+
+
+def usb_strings(dev):
+    """The DFU device's names and its interface strings (the flash layout) from sysfs."""
+    out = []
+    for n in ("manufacturer", "product"):
+        try:
+            out.append("%s: %s" % (n, open(os.path.join(dev, n)).read().strip()[:80]))
+        except OSError:
+            out.append("%s: not readable" % n)
+    for f in sorted(glob.glob(os.path.join(glob.escape(dev), glob.escape(os.path.basename(dev)) + ":*",
+                                      "interface"))):
+        try:
+            v = open(f).read().strip()[:120]
+        except OSError:
+            v = "not readable"
+        out.append("interface %s: %s" % (os.path.basename(os.path.dirname(f)), v))
+    return out if len(out) > 2 else out + ["no interface string in sysfs"]
+
+
+def rom_enter(rec, cmds, root, s, st):
+    check_ops("rom-dfu", cmds)
+    rc, out = openocd(cmds, 60, rec, "rom-dfu enter")
+    reads = parse_reads(out)
+    rom, pa9 = words_at(reads, ROM_ENTRY, 2), pa9_words(reads)
+    m = [words_at(reads, ROM_MARK, 1, i) for i in range(3)]
+    pcs = [w[0] for w in (words_at(reads, DWT_PCSR, 1, i) for i in range(3)) if w]
+    lines = ([rom_sp_line(*rom)[1]] if rom else ["ROM's first words not read"])
+    lines.append("mark 0x%08x: %s before, %s after the write, %s %d ms after the reset (0: the "
+                 "bootloader took it)" % (ROM_MARK, mark_text(m[0]), mark_text(m[1]),
+                                         mark_text(m[2]), ROM_SETTLE_MS))
+    if pa9:
+        st["pa9_high"], line = pa9_text(*pa9)
+        lines.append("in the ROM, " + line)
+    else:
+        lines.append("PA9 not read")
+    if pcs:
+        lines.append("PC samples %s: %s" % (hexes(pcs), "in the ROM" if any(
+            ROM_BASE <= p < ROM_END for p in pcs) else "none in the ROM (0x1FF00000-0x1FF1FFFF)"))
+    rec.add(*lines)
+    s += lines
+    if rc != 0:
+        raise RunError("rom-dfu enter session failed: %s" % first_error(out))
+    t, hits = time.monotonic(), []
+    while True:
+        hits = usb_dfu(root)
+        if hits or time.monotonic() - t >= ROM_WAIT_S:
+            break
+        time.sleep(0.1)
+    if hits:
+        st["seen"] = time.monotonic() - t
+        lines = (["0483:df11 seen %.1f s after the enter session (%s)"
+                  % (st["seen"], os.path.basename(hits[0]))] + usb_strings(hits[0]))
+    else:
+        lines = ["no 0483:df11 on this PC within %d s of the enter session" % ROM_WAIT_S]
+    rec.add(*lines)
+    s += lines
+
+
+def rom_leave(rec, s):
+    """Always run: the mark back to 0, reset and run, so our app starts."""
+    try:
+        check_ops("rom-dfu", ROM_LEAVE_CMDS)
+        rc, out = openocd(ROM_LEAVE_CMDS, 60, rec, "rom-dfu leave")
+    except RunError as e:
+        rc, out = 1, getattr(e, "out", "") or ""
+        out += "\nError: %s" % e
+    reads = parse_reads(out)
+    mark = words_at(reads, ROM_MARK, 1)
+    if rc == 0 and mark == [0]:
+        line = "leave: mark 0x%08x back to 0, reset and run: our app is starting" % ROM_MARK
+    elif not reads:
+        line = ("leave: SWD could not attach (%s): the ROM may still be running; recovery: the "
+                "owner turns the radio off and on (the RAM mark does not survive it)"
+                % first_error(out))
+    else:
+        line = ("leave failed (%s; mark %s): recovery: the owner turns the radio off and on "
+                "(the RAM mark does not survive it)" % (first_error(out), mark_text(mark)))
+    rec.add(line)
+    s.append(line)
+    return line.startswith("leave: mark")
+
+
+def run_rom_dfu(rec, cmds):
+    root = os.environ.get("PMR171_USB_DEVICES", USB_DEVICES)
+    if usb_dfu(root):
+        raise Refused("a 0483:df11 device is on this PC already: unplug it, so the row can "
+                      "tell the radio's apart")
+    note = ("enter: halt, mark 0x99, reset into the ROM; PA9 read at once, with no 30 s wait: "
+            "those reads are inside the ROM, not our app")
+    rec.add(note)
+    s, st, t0 = [note], {"seen": None, "pa9_high": False}, time.monotonic()
+    err, left = None, False
+    try:
+        rom_enter(rec, cmds, root, s, st)
+    except RunError as e:
+        err = str(e)
+    finally:
+        left = rom_leave(rec, s)
+        line = ("time from the enter session's start to the leave session's end (the ROM ran "
+                "inside it): %.1f s" % (time.monotonic() - t0))
+        rec.add(line)
+        s.append(line)
+    if err:
+        s.append("error: %s" % err)
+    ans = ("0483:df11 seen" if st["seen"] is not None else "no 0483:df11") + (
+        ", PA9 driven high in the ROM" if st["pa9_high"] else "")
+    if not left:
+        return 1, s + ["rom-dfu: %s; turn the radio off and on, then wait 30 s and run diag"
+                       % ans]
+    return ((1 if err else 0 if st["seen"] is not None else 3),
+            s + ["rom-dfu: %s; wait 30 s, then run diag" % ans])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS)
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS)
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
                     "the running image's ELF, for uwTick and the PC's function and line")
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
-    ap.add_argument("--write", action="store_true", help="allow a write row to write")
+    ap.add_argument("--write", action="store_true", help="allow a write row to write, and rom-dfu its RAM mark")
     ap.add_argument("--reset", action="store_true",
                     help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore, "
                          "core-state) to halt "
@@ -2705,15 +2925,19 @@ def main(argv=None):
             if args.row == "dtcm-reset":
                 print("pass 2 (if pass 1 differs; V the app's reset vector, less 1): "
                       + "; ".join(dtcm_cmds(0)).replace("0x00000000", "V"))
+            if args.row == "rom-dfu":
+                print("then on the host: watch %s/*/idVendor, idProduct for 0483:df11 up "
+                      "to %d s, record its interface strings" % (USB_DEVICES, ROM_WAIT_S))
+                print("leave (always, whatever happened): " + "; ".join(ROM_LEAVE_CMDS))
             return 0
         g, line = run_guards(rec)
         summary.append(line)
         if cmds:
-            if args.row in FLASH_ROWS + RESET_ROWS and g["level"] != 0:
+            if args.row in FLASH_ROWS + RESET_ROWS + RAM_ROWS and g["level"] != 0:
                 raise Refused("readout protection level %d: flash and reset rows need level "
                               "0, and nothing here lowers it (that erases all flash)"
                               % g["level"])
-            if args.row in WRITE_ROWS + RESET_ROWS and (g["iwdg1_sw"], g["swap_bank"]) != (1, 0):
+            if args.row in WRITE_ROWS + RESET_ROWS + RAM_ROWS and (g["iwdg1_sw"], g["swap_bank"]) != (1, 0):
                 raise Refused("IWDG1_SW %d, SWAP_BANK %d: write and reset rows need IWDG1_SW "
                               "1 (IWDG started by software) and SWAP_BANK 0 (banks not swapped)"
                               % (g["iwdg1_sw"], g["swap_bank"]))
@@ -2722,6 +2946,8 @@ def main(argv=None):
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
             if args.row == "core-state":
                 code, s = run_core(rec, cmds, ctx)
+            elif args.row in RAM_ROWS:
+                code, s = run_rom_dfu(rec, cmds)
             elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
             elif args.row == "watch":
@@ -2756,6 +2982,8 @@ def main(argv=None):
                     code, s = decode_diag(parse_reads(out), ctx, rec)
                 elif args.row == "key-code":
                     code, s = decode_keylog(parse_reads(out), ctx, rec)
+                elif args.row == "rom-check":
+                    code, s = decode_rom_check(parse_reads(out), rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row in ("tune", "keys", "encoder", "audio"):

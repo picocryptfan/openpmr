@@ -2164,3 +2164,153 @@ def test_diag_prints_dma_through_the_rig(rig):
     assert "panel DMA: runs 7, fallbacks 2, timed out 1, waterfall lines 33" in p.stdout, p.stdout
     assert "mdw 0x2400219c 21" in rig.calls()[1], rig.calls()[1]
     assert "panel DMA fallbacks 2; panel DMA timed out 1" in p.stdout.splitlines()[-2], p.stdout
+
+
+# rom-check and rom-dfu (usb-cable's device test 1): the chip's ROM updater over USB-C
+
+ROM_CHECK = ["init", "mdw 0x1ff09800 2", "mdw 0x38000000", "mdw 0x58020000", "mdw 0x58020010",
+             "mdw 0x58020014", "mdw 0x58020024", "shutdown"]
+ROM_ENTER = ["init", "mdw 0x1ff09800 2", "halt", "mdw 0x38000000", "mww 0x38000000 0x00000099",
+             "mdw 0x38000000", "reset run", "sleep 300", "mdw 0x58020000", "mdw 0x58020010",
+             "mdw 0x58020014", "mdw 0x58020024"] + ["mdw 0xe000101c"] * 3 + [
+             "mdw 0x38000000", "shutdown"]
+ROM_LEAVE = ["init", "halt", "mww 0x38000000 0x00000000", "mdw 0x38000000", "reset run",
+             "shutdown"]
+# PA9 in the ROM as USART1_TX idles: alternate function 7, pin high
+PA9_AF7 = {"0x58020000": 0xABEBFFFF, "0x58020010": 0x00000200, "0x58020014": 0,
+           "0x58020024": 0x00000070}
+
+
+def rom_rig(rig, sp=0x24040000, usb=True):
+    rig.mem["words"].update({"0x1ff09800": sp, "0x1ff09804": 0x1FF0A001})
+    rig.mem["on"] = {"rom": dict(PA9_AF7, **{"0xe000101c": 0x1FF0A1F2})}
+    rig.env["PMR171_USB_DEVICES"] = str(rig.tmp / "usb")
+    (rig.tmp / "usb").mkdir()
+    if usb:
+        rig.env["STANDIN_USB"] = str(rig.tmp / "usb")
+
+
+def rom_writes(calls):
+    return [c for cmds in calls for c in cmds if c.startswith(("mw", "mmw", "flash", "load"))]
+
+
+@pytest.mark.parametrize("sp,code,line", [
+    (0x24040000, 0, "SP in 0x24000000-0x24100000, so the stock bootloader jumps"),
+    (0x20020000, 3, "SP outside 0x24000000-0x24100000, so the stock bootloader skips the jump")])
+def test_rom_check_reads_only(rig, sp, code, line):
+    rig.mem["words"].update({"0x1ff09800": sp, "0x1ff09804": 0x1FF0A001}, **PA9_AF7)
+    p = rig.run("rom-check")
+    assert p.returncode == code, p.stdout
+    assert rig.calls() == [GUARDS, ROM_CHECK]
+    assert line in p.stdout
+    assert "PA9: mode af, af7 USART1_TX, odr 0, idr 1: driven high (af7)" in p.stdout
+
+
+@pytest.mark.parametrize("regs,high,text", [
+    ((0xABEBFFFF, 0x200, 0, 0x70), True, "mode af, af7 USART1_TX, odr 0, idr 1: driven high (af7)"),
+    ((0x00040000, 0x200, 0x200, 0), True, "mode out, af0, odr 1, idr 1: driven high (output, ODR 1)"),
+    ((0x00040000, 0, 0, 0), False, "mode out, af0, odr 0, idr 0: driven low"),
+    ((0xABF3FFFF, 0x200, 0, 0x70), False, "mode in, af7 USART1_TX, odr 0, idr 1: not driven (in), level 1"),
+    ((0xABFFFFFF, 0, 0, 0), False, "mode analog, af0, odr 0, idr 0: not driven (analog), level 0"),
+    ((0, 0, 0, 0), False, "GPIOA's clock may be off")])
+def test_pa9_fields(regs, high, text):
+    h, line = load_run().pa9_text(*regs)
+    assert h == high and text in line, line
+
+
+def test_rom_dfu_needs_write(rig):
+    for args, why in ((["rom-dfu"], "it needs --write"),
+                      (["rom-dfu", "--write", "--reset"], "only dtcm-reset, iwdg-reset, fault-ignore, "
+                                               "core-state take --reset")):
+        p = rig.run(*args)
+        assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_rom_dfu_writes_only_the_ram_mark():
+    run = load_run()
+    run.check_ops("rom-dfu", run.rom_enter_cmds())
+    run.check_ops("rom-dfu", run.ROM_LEAVE_CMDS)
+    for bad in ("mww 0x38000004 0x00000099", "mww 0x08020000 0x00000099",
+                "mww 0x38000000 0x00000055", "mww 0x38000000 0x00000099 ", "mwh 0x38000000 0x0099",
+                "mwb 0x38000000 0x99", "mmw 0x38000000 0x00000099 0", "reset halt",
+                "flash write_image erase {/tmp/x.bin} 0x08020000 bin", "flash erase_sector 0 1 1",
+                "mdw 0x38000000; mww 0x38000004 1", "mww 0x58020018 0x00000200"):
+        with pytest.raises(run.Refused):
+            run.check_ops("rom-dfu", ["init", "halt", bad, "shutdown"])
+
+
+def test_rom_dfu_enters_sees_dfu_and_leaves(rig):
+    rom_rig(rig)
+    p = rig.run("rom-dfu", "--write")
+    assert p.returncode == 0, p.stdout
+    calls = rig.calls()
+    assert calls == [GUARDS, ROM_ENTER, ROM_LEAVE]
+    assert rom_writes(calls) == ["mww 0x38000000 0x00000099", "mww 0x38000000 0x00000000"]
+    out = p.stdout + (rig.runs / rig.records()[0]).read_text()
+    for line in ("mark 0x38000000: 0x00000000 before, 0x00000099 after the write, 0x00000000",
+                 "in the ROM, PA9: mode af, af7 USART1_TX, odr 0, idr 1: driven high",
+                 "PC samples 1ff0a1f2 1ff0a1f2 1ff0a1f2: in the ROM", "0483:df11 seen",
+                 "interface 1-2:1.0: @Internal Flash   /0x08000000/16*128Kg",
+                 "with no 30 s wait", "leave: mark 0x38000000 back to 0, reset and run",
+                 "the ROM ran inside it"):
+        assert line in out, line
+    assert p.stdout.splitlines()[-2] == ("rom-dfu: 0483:df11 seen, PA9 driven high in the ROM; "
+                                         "wait 30 s, then run diag")
+    assert not list((rig.tmp / "usb").iterdir())
+
+
+def test_rom_dfu_no_dfu_still_leaves(rig):
+    rom_rig(rig, usb=False)
+    p = rig.run("rom-dfu", "--write")
+    assert p.returncode == 3, p.stdout
+    assert rig.calls() == [GUARDS, ROM_ENTER, ROM_LEAVE]
+    assert "no 0483:df11 on this PC within 10 s" in p.stdout
+    assert p.stdout.splitlines()[-2].endswith("wait 30 s, then run diag")
+
+
+@pytest.mark.parametrize("fail", ["mww 0x38000000 0x00000099", "mdw 0x58020000"])
+def test_rom_dfu_leaves_after_a_failed_step(rig, fail):
+    rom_rig(rig)
+    rig.env["STANDIN_FAIL_AT"] = fail
+    p = rig.run("rom-dfu", "--write")
+    assert p.returncode == 1, p.stdout
+    calls = rig.calls()
+    assert calls[0] == GUARDS and calls[1] == ROM_ENTER and calls[2] == ROM_LEAVE
+    assert "error: rom-dfu enter session failed: Error: stand-in failure at " + fail in p.stdout
+    assert "leave: mark 0x38000000 back to 0, reset and run: our app is starting" in p.stdout
+    assert "0483:df11" not in p.stdout.splitlines()[-2] or "no 0483:df11" in p.stdout
+    assert p.stdout.splitlines()[-2].endswith("wait 30 s, then run diag")
+
+
+@pytest.mark.parametrize("fail,why", [("halt", "SWD could not attach"),
+                                      ("reset run", "leave failed")])
+def test_rom_dfu_leave_failure_names_the_power_cycle(rig, fail, why):
+    rom_rig(rig)
+    rig.env["STANDIN_FAIL_AT"] = fail
+    p = rig.run("rom-dfu", "--write")
+    assert p.returncode == 1, p.stdout
+    assert len(rig.calls()) == 3
+    assert why in p.stdout and "the owner turns the radio off and on" in p.stdout
+    assert p.stdout.splitlines()[-2].endswith("turn the radio off and on, then wait 30 s and "
+                                              "run diag")
+
+
+def test_rom_dfu_refuses_with_dfu_already_there(rig):
+    rom_rig(rig)
+    run_dir = rig.tmp / "usb" / "3-1"
+    run_dir.mkdir()
+    (run_dir / "idVendor").write_text("0483\n")
+    (run_dir / "idProduct").write_text("df11\n")
+    p = rig.run("rom-dfu", "--write")
+    assert p.returncode == 2 and "a 0483:df11 device is on this PC already" in p.stdout
+    assert rig.calls() == [GUARDS]
+
+
+def test_rom_rows_dry_run(rig):
+    p = rig.run("rom-check", "--dry-run")
+    assert p.returncode == 0 and dry(p, "row rom-check: ") == ROM_CHECK
+    p = rig.run("rom-dfu", "--dry-run")
+    assert p.returncode == 0 and dry(p, "row rom-dfu: ") == ROM_ENTER
+    assert dry(p, "leave (always, whatever happened): ") == ROM_LEAVE
+    assert rig.calls() == []
