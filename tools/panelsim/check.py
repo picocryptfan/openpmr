@@ -95,6 +95,8 @@ class Panel:
         self.sleep, self.on, self.inverted, self.backlight = True, False, False, False
         self.win = (0, W - 1, 0, H - 1)
         self.cmd, self.half, self.pos = None, None, None
+        # text later covered: each print's box; owner[i] the print whose pixel i is, cur the print drawing now
+        self.owner, self.texts, self.cur, self.tbuf, self.covered = [-1] * (W * H), [], -1, bytearray(), {}
 
     def err(self, msg):
         self.nerr += 1
@@ -152,7 +154,12 @@ class Panel:
                 self.err(f"pixel past the end of window {self.win}")
                 return
             if 0 <= x < W and 0 <= y < H:
-                self.frame[y * W + x] = pix
+                k = y * W + x
+                o = self.owner[k]
+                if o >= 0 and o != self.cur:
+                    self.cover(o, k, pix)
+                self.owner[k] = self.cur   # -1 outside a print: the pixel is no text's now
+                self.frame[k] = pix
             else:
                 self.err(f"pixel at {x},{y} outside the frame")
             self.cmds[-1][3] += 1
@@ -170,6 +177,35 @@ class Panel:
                 self.win = (a, e, ys, ye) if c == 0x2A else (xs, xe, a, e)
         else:
             self.err(f"data byte 0x{b:02X} after command {c}")
+
+    def text(self, b):
+        self.tbuf.append(b)
+        if len(self.tbuf) > 8 and b == 0:
+            t = self.tbuf
+            x, y, w, h, bg = t[0] | t[1] << 8, t[2], t[3] | t[4] << 8, t[5], t[6] | t[7] << 8
+            s = t[8:-1].decode("utf-8", "replace")
+            self.tbuf = bytearray()
+            for u in self.texts:   # a print over a whole earlier box is its redraw
+                if u[6] and x <= u[0] and u[0] + u[2] <= x + w and y <= u[1] and u[1] + u[3] <= y + h:
+                    u[6] = False
+            self.texts.append([x, y, w, h, s, bg, True])
+            self.cur = len(self.texts) - 1
+
+    def cover(self, o, k, pix):
+        # a pixel of print o drawn over: fine when the window clears o's whole box (a redraw)
+        # or the pixel was its background or keeps its colour; else o is covered in part
+        u = self.texts[o]
+        if not u[6]:
+            return
+        xs, xe, ys, ye = self.win
+        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= u[1] and u[1] + u[3] - 1 <= ye:
+            u[6] = False
+            return
+        old = self.frame[k]
+        if old == u[5] or old == pix or o in self.covered:
+            return
+        by = f"the text '{self.texts[self.cur][4]}'" if self.cur >= 0 else f"a draw in x {xs}-{xe} y {ys}-{ye}, colour 0x{pix:04X}"
+        self.covered[o] = f"text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}) covered in part at {k % W},{k // W} by {by}"
 
     def feed(self, rec):
         i, n = 0, len(rec)
@@ -193,6 +229,12 @@ class Panel:
                 if self.cmds:
                     self.cmds[-1][2] += struct.unpack_from("<I", rec, i + 1)[0]
                 i += 5
+            elif tag == 0x60:
+                self.text(rec[i + 1])
+                i += 2
+            elif tag == 0x61:
+                self.cur = -1
+                i += 2
             elif tag == 0x50:
                 self.backlight = bool(rec[i + 1])
                 i += 2
@@ -373,7 +415,7 @@ def main():
             continue
         p = Panel()
         p.feed(rec.read_bytes())
-        errs = p.errors + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
+        errs = p.errors + list(p.covered.values()) + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
         if not (p.on and not p.sleep and p.inverted and p.backlight):
             errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
         png(OUT / f"{scene}.png", p)
