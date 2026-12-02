@@ -23,7 +23,7 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 | ▲ ▼ | 10 steps up or down | keeps stepping while held (the same arrow, faster) | - |
 | ◀ ▶ | scan down (◀) or up (▶) | scan settings (the scan keys' own settings) | - |
 | 0-9 | type a frequency in kHz (channel mode: a channel number) | 1-4: auto-call, sends; 5-9 and 0: none | - |
-| MODE | the Modes list; MODE again closes it (settled, 2 Dec 2026) | the settings page of the mode in use (settled, 2 Dec 2026) | none |
+| MODE | the Modes list; MODE again closes it (settled, 2 Dec 2026) | the settings page of the mode in use (settled, 2 Dec 2026) | - |
 | BAND | band list | your channels list (bands and channels are both places to go) | - |
 | BW | next filter | next screen layout, see below (how much of the band you see) | spectrum settings (span, level, range, speed; was the hold) |
 | A/B | swap A and B (channel mode: back to the VFO) | copy A to B | - |
