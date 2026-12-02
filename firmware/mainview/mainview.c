@@ -26,7 +26,7 @@ static const mv_layout_t layouts[] = {
       .freq   = { 4, 20, 170, 30 },     /* bigFreq(44): P171 Mono 28 px semibold, cell rows 20-49, baseline 44 */
       .smeter = { 178, 24, 132, 22 },   /* sMeter(186, 24), 13 px labels: "S" at 178, scale and bar at 186, 124 wide */
       .vfo    = { 4, 50, 312, 17 },     /* vfoLine(63): 14 px, cell rows 50-65 */
-      .step_x = 128,
+      .step_x = 136,
       /* vMain: the top quarter (rows 0-59), then a third spectrum and two thirds waterfall to
        * the last row; the glue recomputes the split from spec.y and the waterfall's end */
       .spec   = { 0, MV_TOP, 320, MV_SPEC_H },                                 /* drawSpec(60, 60) */

@@ -346,7 +346,7 @@ function bigFreq(y=37){if(S.entry!==null){T(S.entry+(blink()?'_':' '),4,y,C.amb,
 function sMeter(x,y,w){[['1',-121],['3',-109],['5',-97],['7',-85],['9',-73],['+20',-53],['+60',-13]].forEach(([s,d])=>{const xx=x+frac(d)*w;T(s,xx,y+10,d>-73?C.red:C.dim,13,400,'center');R(xx,y+12,1,2,C.faint)});
  R(x,y+14,w,6,C.faint);const fv=frac(S.lvl);R(x,y+14,Math.min(fv,.6)*w,6,C.amb);if(fv>.6)R(x+.6*w,y+14,(fv-.6)*w,6,C.red)}
 function vfoLine(y){const o=S.f[1-S.vfo],L='AB'[1-S.vfo];if(S.split)T('TX '+L+' '+fmtF(o).trim(),4,y,C.amb,14,600);else T(L+' '+fmtF(o).trim(),4,y,C.dim,14);
- T('STEP '+STEPN[S.step],128,y,C.dim,14);T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1 V  0.4 A'][S.meter],316,y,C.fg,14,600,'right')}
+ T('STEP '+STEPN[S.step],136,y,C.dim,14);T([sLabel(S.lvl),Math.round(S.lvl)+' dBm','13.1V 0.4A'][S.meter],316,y,C.fg,14,600,'right')}
 function specY(x,y,h,ref,range){return y+h-clamp((spec[x]-(ref-range))/range,0,1)*(h-2)-1}
 function drawSpec(y,h){const hp=hzpx(),{ref,range}=scale(),[a,b]=pb(),fc=rxF(),sp=span();R(0,y,W,h,C.panel);
  for(let i=1;i<4;i++){R(0,y+Math.round(h*i/4),W,1,C.faint);R(i*80,y,1,h,C.faint)}
@@ -361,7 +361,7 @@ function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}
 /* ---- screens ---- */
 const DISP=['spectrum and waterfall','spectrum only','waterfall only','neither'];
 function vMain(){strip(mainSegs());bigFreq(44);T('S',178,43,C.dim,13);sMeter(186,24,124);vfoLine(63);
- const top=67,end=240,d=S.disp,SPEC_SHARE=1/3;/* the top area (rows 0-66 since ui-finish's bigger text); below it the spectrum a third and the waterfall two thirds, to the bottom row: the key line draws over the waterfall's last 12 rows while shown */
+ const top=67,end=240,d=S.disp,SPEC_SHARE=1/3;/* the top area (rows 0-66 since ui-finish's bigger text); below it the spectrum a third and the waterfall two thirds, to the bottom row: the key line draws over the waterfall's last 16 rows while shown */
  if(d===0){const sh=Math.floor((end-top+1)*SPEC_SHARE);drawSpec(top,sh);drawWf(top+sh,end-top-sh)}else if(d===1)drawSpec(top,end-top);else if(d===2)drawWf(top,end-top);
  else{T('Spectrum and waterfall off.',160,130,C.dim,14,400,'center');T('Hold NR to bring them back.',160,146,C.dim,14,400,'center')}}
 function sendText(){return S.mark?S.mark+' DE Q9YOU 599 TU':'CQ CQ DE Q9YOU K'}
@@ -448,7 +448,9 @@ function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:((
 const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
 BAR.linked=BAR.main;
 function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['MODE','tick'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:BAR[S.view]||[];
- R(0,228,W,12,C.strip);let x=4;it.forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+4;T(t,x,237,C.dim,14);x+=tw(t,14)+10})}
+ R(0,224,W,16,C.strip);/* as the radio: the gap 10 down to 4 until all fit, else gap 10 and the items that fit; nothing cut */
+ const end=(n,gp)=>it.slice(0,n).reduce((x,[k,t],i)=>x+(i?gp:0)+tw(k,14,600)+4+tw(t,14),4);let n=it.length,gap=10;while(gap>4&&end(n,gap)>W)gap--;if(end(n,gap)>W){gap=10;while(n&&end(n,gap)>W)n--}
+ let x=4;it.slice(0,n).forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+4;T(t,x,237,C.dim,14);x+=tw(t,14)+gap})}
 const VIEWS={boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
  R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&labelsOn())drawBar()}
