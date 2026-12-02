@@ -72,3 +72,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 2 Dec 2026 22:42-22:53 UTC, mode-menu-4 (Opus high): 28 requests, 1.4M cache reads, 23k out, 0.34M price-weighted, ended at 77k context (`usage.py`); items 1-5 done, host tests pass; panelsim cut off by its own 280 s timeout, build and make check not run.
 - 2 Dec 2026 22:45-22:59 UTC, dfu-row (Opus high): 21 requests, 1.2M cache reads, 37k out, 0.42M price-weighted, ended at 93k context (`usage.py`); rows rom-check and rom-dfu with a write-address guard; test_run 207 passed.
 - 2 Dec 2026 23:00 UTC, coordinator: rx build of mode-menu's code before the merge check, 108 740 B free, layout ok.
+- 2 Dec 2026 23:29-23:30 UTC, status-trim-3 (Sonnet): 13 requests, 0.3M cache reads, 9k out, 0.13M price-weighted, ended at 38k context (`usage.py`); STATUS 6,002 to 4,610 words, Pick up here 308, 15 lines to the archive, 0 lost.
