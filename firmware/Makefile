@@ -303,6 +303,9 @@ js8-size: $(JS8_TAB) | build
 # the decode table, ten slots of six signals a cell (a minute or two)
 wspr-table: build/test_wspr
 	timeout 900 ./build/test_wspr --table
+# what each speed setting costs in hits and takes in time (a minute or two)
+wspr-speed: build/test_wspr
+	timeout 900 ./build/test_wspr --speed
 
 build/test_wspr: $(ARN) $(WSPR) test/test_wspr.c wspr/wspr.h arena/arena.h ft8/fx_clock.c ft8/fx_clock.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ -lm

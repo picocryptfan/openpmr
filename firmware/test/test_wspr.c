@@ -34,6 +34,13 @@ static double g_drift[4];      /* Hz over the message, per signal */
 static int g_step, g_steps;    /* decode by wspr_rx_step: the calls it took */
 static double g_slice, g_total;  /* its longest call and the whole, s */
 static double g_kind[8];        /* the longest call by kind: tables, spectra, then a candidate's coarse, drift, fine, soft, Fano, hit */
+/* WSPR_HITS set: every hit printed, to compare two builds' decodes */
+static int show(const struct wspr_hit *h, int nh)
+{
+    if (getenv("WSPR_HITS")) for (int i = 0; i < nh; i++) printf("  hit %s %s %d %.2f Hz dt %+.2f snr %d drift %+.2f\n", h[i].call, h[i].grid, h[i].dbm, h[i].hz, h[i].dt, h[i].snr, h[i].drift);
+    return nh;
+}
+
 static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigma, struct wspr_hit *h, int maxh, double *secs)
 {
     static float blk[1200];
@@ -60,11 +67,11 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
                 memset(g_kind, 0, sizeof g_kind);
                 do { int k = R.stage < 2 ? R.stage : 2 + R.q.ph; clock_t a = clock(); nh = wspr_rx_step(&R, h, maxh); double e = (double)(clock() - a) / CLOCKS_PER_SEC; if (e > g_slice) g_slice = e; if (k < 8 && e > g_kind[k]) g_kind[k] = e; g_steps++; } while (nh < 0);
                 g_total = (double)(clock() - c) / CLOCKS_PER_SEC;
-                return nh;
+                return show(h, nh);
             }
             int nh = wspr_rx_decode(&R, h, maxh);
             if (secs) *secs = (double)(clock() - c) / CLOCKS_PER_SEC;
-            return nh;
+            return show(h, nh);
         }
     }
     return -2;
@@ -113,6 +120,33 @@ static void table(int passes, int drift)
     R.passes = 2;
 }
 
+/* --speed: what each speed setting costs in hits and takes in time, the same 16 slots of
+ * 4 signals drifting -4 to +4 Hz (8 at -28 dB, 8 at -26) a setting */
+static void speed(void)
+{
+    static const char *nm[] = { "defaults", "passes 1", "candidates 8", "drift 0", "Fano 300 a bit" };
+    int64_t t0 = 1800000000LL / 120 * 120 * 1000;
+    for (int v = 0; v < 5; v++) {
+        R.passes = v == 1 ? 1 : 2; R.cand_max = v == 2 ? 8 : WSPR_MAX_CAND;
+        R.drift_max = v == 3 ? 0 : WSPR_DRIFT_MAX; R.fano_cyc = v == 4 ? 300 : WSPR_FANO_CYC;
+        rs = 0x5eedu; int dec = 0, tot = 0; double tsum = 0, tmax = 0;
+        for (int sl = 0; sl < 16; sl++) {
+            struct sig s[4]; struct wspr_hit h[16]; double secs = 0;
+            for (int i = 0; i < 4; i++) {
+                int c = (sl * 4 + i) % 8;
+                s[i] = (struct sig){ calls[c], grids[c], dbms[c], 1415.0 + 45.0 * i + 20.0 * urand(), -0.5 + 2.0 * urand(), sl < 8 ? -28 : -26, 0, {0} };
+                g_drift[i] = -4.0 + 8.0 * urand();
+            }
+            int nh = run_slot(s, 4, t0, 0, 0.05, h, 16, &secs);
+            tsum += secs; if (secs > tmax) tmax = secs;
+            for (int i = 0; i < 4; i++) { tot++; dec += found(&s[i], h, nh, NULL); }
+        }
+        printf("speed %-15s %d/%d decoded, %.0f ms a slot, %.0f at most\n", nm[v], dec, tot, tsum / 16 * 1e3, tmax * 1e3);
+    }
+    for (int i = 0; i < 4; i++) g_drift[i] = 0;
+    R.passes = 2; R.cand_max = WSPR_MAX_CAND; R.drift_max = WSPR_DRIFT_MAX; R.fano_cyc = WSPR_FANO_CYC;
+}
+
 int main(int argc, char **argv)
 {
     uint8_t sym[WSPR_SYMS], data[11], back[11];
@@ -153,6 +187,7 @@ int main(int argc, char **argv)
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_BUSY, "FT8 claim while WSPR holds it");
     CHECK(A.high_by[ARENA_WSPR] <= wspr_rx_bytes(), "high-water %zu over %zu", A.high_by[ARENA_WSPR], wspr_rx_bytes());
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(1, 0); table(2, 0); table(2, 1); wspr_rx_close(&R); return fail != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--speed")) { speed(); wspr_rx_close(&R); return fail != 0; }
     /* slots and the beacon */
     int64_t m = 1800000000LL / 120 * 120 * 1000;          /* an even minute */
     CHECK(wspr_next_start(m) == m + 1000 && wspr_next_start(m + 1000) == m + 1000 && wspr_next_start(m + 1001) == m + 121000 && wspr_next_start(m - 1) == m + 1000, "next start");
@@ -310,6 +345,32 @@ int main(int argc, char **argv)
         printf("test_wspr: sliced decode %d calls, the longest %.1f ms of %.1f ms; by kind", g_steps, g_slice * 1e3, g_total * 1e3);
         for (int k = 0; k < 8; k++) printf(" %.2f", g_kind[k] * 1e3);
         printf(" ms\n");
+    }
+    {   /* the speed settings take effect (passes: the close pair above) */
+        static struct sig s4[4] = { { "K1ABC", "FN42", 37, 1450, 0.2, -22, 0, {0} }, { "VE1XYZ", "FN74", 30, 1490, -0.3, -24, 0, {0} },
+                                    { "G4ABC", "IO91", 23, 1530, 0.8, -20, 0, {0} }, { "JA1AB", "PM95", 10, 1570, 1.1, -26, 0, {0} } };
+        struct wspr_hit hh[16]; const struct wspr_hit *mm = NULL;
+        const int64_t t1 = (int64_t)WSPR_SLOT_MS * 9100;
+        CHECK(R.cand_max == WSPR_MAX_CAND && R.drift_max == WSPR_DRIFT_MAX && R.fano_cyc == WSPR_FANO_CYC && R.passes == 2, "speed: defaults");
+        R.passes = 1; R.cand_max = 1; rs = 0x1357u;
+        int n = run_slot(s4, 4, t1, 0, 1.0, hh, 16, NULL);
+        CHECK(R.cand == 1 && n == 1, "speed: 1 candidate a pass: %u tried, %d hits", R.cand, n);
+        R.cand_max = WSPR_MAX_CAND; rs = 0x1357u;
+        n = run_slot(s4, 4, t1 + 2 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
+        uint32_t ok = R.fano_ok, tried = R.cand;
+        R.fano_cyc = 1; rs = 0x1357u;
+        n = run_slot(s4, 4, t1 + 4 * WSPR_SLOT_MS, 0, 1.0, hh, 16, NULL);
+        CHECK(ok == 4 && R.cand == tried && R.fano_ok < ok, "speed: 1 Fano cycle a bit: %u decoded, %u at 3000", R.fano_ok, ok);
+        R.fano_cyc = WSPR_FANO_CYC; R.passes = 2;
+        struct sig dsig = { "W9XX", "EN52", 0, 1520.0, 0.3, -22.0, 0, {0} };
+        g_drift[0] = 4.0;
+        n = run_slot(&dsig, 1, t1 + 6 * WSPR_SLOT_MS, 0, 0.05, hh, 16, NULL);
+        int f4 = found(&dsig, hh, n, &mm) && fabsf(mm->drift - 4.0f) < 0.01f;
+        R.drift_max = 0;
+        n = run_slot(&dsig, 1, t1 + 8 * WSPR_SLOT_MS, 0, 0.05, hh, 16, NULL);
+        int f0 = found(&dsig, hh, n, &mm);
+        CHECK(f4 && (!f0 || fabsf(mm->drift) <= 0.75f), "speed: drift 0 Hz finds no 4 Hz drift (default %d; at 0: found %d, %+.2f Hz)", f4, f0, f0 ? mm->drift : 0.0f);
+        R.drift_max = WSPR_DRIFT_MAX; g_drift[0] = 0;
     }
     wspr_rx_close(&R);
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK && arena_release(&A, ARENA_FT8) == ARENA_OK, "released");
