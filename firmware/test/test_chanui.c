@@ -144,6 +144,10 @@ static void t_mode(void)
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     CHECK(chanui_owns_keys(&u));
     CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down") == 0 && !lab[0]);
+    chanui_scan_hz(&u, 14074000u);                  /* labels-over: the scan's frequency after its direction */
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000") == 0);
+    chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
+    CHECK(u.scan_hz == 0 && strcmp((chanui_text(&u, lab, line, &cur), line), "Scan stopped: key") == 0);
 }
 
 static void t_store(void)
@@ -391,6 +395,9 @@ static void t_scanrange(void)
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     chanui_text(&u, lab, line, &cur);
     CHECK(strcmp(line, "SCAN channels down") == 0);
+    chanui_scan_hz(&u, 7074000u);
+    chanui_text(&u, lab, line, &cur);
+    CHECK(strcmp(line, "SCAN channels down 7.074.000") == 0);
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     chanui_set_scan(&u, 1, 901, 7);                 /* two channels, either order */
     const struct chanui_range *g = chanui_scan_ctx(&u);
