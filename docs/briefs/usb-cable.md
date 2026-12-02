@@ -1,6 +1,6 @@
 # usb-cable: firmware updates over the USB-C cable from the web app, how it can work
 
-Agent: pmr171-dev, Opus high (design touching the bootloader and the flash). Call budget 24, hard: about 14 for reading and working it out, the last 6 for the report, the rest spare. Written 2 Dec 2026 22:22 UTC by the coordinator. Design only: no code in the fork, no build, no device. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (design touching the bootloader and the flash). Call budget 24, hard: about 14 for reading and working it out, the last 6 for the report, the rest spare. Written 2 Dec 2026 22:11 UTC by the coordinator. Design only: no code in the fork, no build, no device. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
