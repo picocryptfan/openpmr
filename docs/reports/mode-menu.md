@@ -21,3 +21,11 @@ Next
 - SET's "MODE key" row (`UA_R_MODEKEY`, the press-list presets, id 553) now sets a list nothing steps: remove it or repurpose; the coordinator decides.
 - `UK_A_NEXT_MODE`, `UK_A_SIDEBAND`, `UK_A_MODE_TICK`, `uk_mode_next` are unused by MODE now; left in place for the old mask and SET.
 - `make -s -C firmware check test` on 9bc7cb9: NOT finished; stopped at the call budget (no failure seen before the stop). Rerun it first.
+
+## mode-menu-2
+
+Stopped at the call budget (28). Branch `mode-menu` (main only; the fork is unchanged at 4e0e0506).
+- Checks: panelsim `check.py` on fork 4e0e0506 with the new scenes: 33/35 pass, 0 new fork warnings. FAIL `modes` (and `modesdigi`): the Modes list (x 23-296, y 45-224) covers the bottom of the frequency text (y 24-54); `modesdigi` also has 12 more cover errors: its rows' text is redrawn over the old row's text while scrolling (FreeDV/RTTY rows "covered by" DIGI/FreeDV text, offset 2 px). Not diagnosed: whether the list's top y was 45 before the 12th row (check the list's geometry in `pmr171_uikeys_glue.c` `draw_list`). Not rerun: the first run of `modes` before my edit failed the same way (it still used `Pmr171UiKeys_Double`).
+- Scenes added (`sim_main.c`, `check.py`, `compare.py`, `mockup-shot.js`): `modesdigi` (DIGI heard, list open, knob down 6 to JS8), `digipage` (hold MODE in DIGI: ok), `digimain` (ok); the `modes` scene now presses MODE once. Mockup scenes `mockup_modesdigi`, `mockup_digipage`, `mockup_digimain` render with no script error; the stale mode numbers of the FreeDV, FT8, WSPR and JS8 mockup scenes moved up one for the DIGI row. PNGs not read, so no picture comparison yet.
+- Not done: item 3 (SET's MODE key row; it also touches the fork's `pmr171_uiapps_glue.c` cases `UA_R_MODEKEY`, `uiapps.c` rows/help/`UA_A_MODE_LIST`, `test_uiapps.c` `row_id`, and `web/settings.js` and `docs/settings-map.md` mention it; `uk_mode_next` is used only by `test_uikeys.c`, the three actions by nothing), item 4 (docs: `keys-plan.md`, `screen-plan.md:44`, `protocol.md`), the ARM build, layout check (free flash) and `make check test`.
+Next: diagnose the list cover (first), read the new PNGs against the mockup's, then items 3 and 4, then the ARM build, layout check, `make -s -C firmware check test`.
