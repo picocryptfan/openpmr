@@ -24,7 +24,7 @@ Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their bran
 
 ## Merges
 
-The coordinator merges job branches with merge commits (CORE §3.4), into `pmr171` in the fork and `master` here, runs the merge checks once on the result, pushes the fork first, then `master`, and checks the authors after (`git log --format='%an %ae'`).
+The coordinator merges job branches with merge commits (CORE §3.4), into `pmr171` in the fork and `master` here, runs the merge checks once on the result, pushes the fork first, then `master`, and checks the authors after (`git log --format='%an %ae'`). A pre-push hook enforces the order: `tools/merge-push-guard.sh`, installed as `.git/hooks/pre-push` in both repositories (`exec /home/user/Work/pmr171-open-source/tools/merge-push-guard.sh main "$@"`, `fork` in `uhsdr/`), refuses a push of `master` or `pmr171` carrying a merge newer than the last finished merge check; it checks that the check ran, not that it passed.
 
 A brief's Checks for a job that changes fork code come from `tools/merge-check.sh`: besides the builds and tests, `tools/panelsim/check.py` (it links `ui_driver.c` and other fork files against `tools/panelsim/main/stubs.c`, so a new call needs a stub there) and the other `tools/*/check.py` it runs.
 
