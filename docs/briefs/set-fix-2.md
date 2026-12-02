@@ -13,6 +13,10 @@ Worktree `/home/user/Work/pmr171-wt/set-fix`, branch `set-fix` in both repositor
 3. **The JS8 scene with the selection on a clipped row** (report Next 4): `js8sel` in `sim_main.c` and `check.py`'s list, passing.
 4. Compare the set, modes and one other popup scene's pictures with `node tools/mockup-shot.js`'s (mockup_set, mockup_modes): say what still differs.
 
+## set-fix's checks run (logs in `tmp/sf-logs/`, ended 10:19 UTC)
+
+Panelsim after the fixes: 2/28 scenes pass, and the host build has 1 warning (it had 0): find and fix it. The mockup render passed; `make check test` passed. The rx ARM build stopped after 19 s with `cc1` killed by a signal (the machine, not the code: memory is free now); rerun it once, and if it is killed again, say so and stop the build.
+
 ## Leave alone
 
 As `docs/briefs/set-fix.md`'s Leave alone. Scratch files under `$CLAUDE_JOB_DIR/tmp/sf2-*`.
