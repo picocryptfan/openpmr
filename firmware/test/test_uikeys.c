@@ -336,12 +336,21 @@ static void test_panels(void)
 {
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
-        { UK_P_SPAN, UK_BW, 4, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
+        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
         { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_BAND, 1 },
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
     };
     CHECK(uk_panel(UK_P_NONE) == NULL && uk_panel(UK_P_BAND) == NULL && uk_panel(UK_P_SPLIT) == NULL);
+    {   /* the Spectrum panel: bound, its defaults UHSDR's (magnify 0, DB_DIV_10, speed 10) */
+        const uk_panel_t *sp = uk_panel(UK_P_SPAN);
+        CHECK(sp != NULL && sp->nrows == 3);
+        for (unsigned i = 0; sp != NULL && i < sp->nrows; i++) CHECK(sp->row[i].src == UK_SRC_SPEC);
+        CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_SPAN, sp->row[0].def) == 0);
+        CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_RANGE, sp->row[1].def) == 3);
+        CHECK(sp != NULL && uk_spec_to_uhsdr(UK_SPEC_WFSPEED, sp->row[2].def) == 10);
+        CHECK(uk_spec_from_uhsdr(UK_SPEC_WFSPEED, 0) == 0 && uk_spec_from_uhsdr(UK_SPEC_RANGE, 0) == 2);
+    }
     CHECK(uk_panel(UK_PANELS) == NULL);
     const rxp_row_t *rx = rxp_row(0, RXP_ANY);
     const cwp_row_t *cw = cwp_row(0, RXP_ANY);
@@ -376,6 +385,20 @@ static void test_panels(void)
             if (r->src == UK_SRC_RX) {
                 CHECK(rxp_clamp(rx, (rxp_ctl_t)r->ctl, RXP_AB_A, -30000) == r->lo);
                 CHECK(rxp_clamp(rx, (rxp_ctl_t)r->ctl, RXP_AB_A, 30000) == r->hi);
+            }
+            if (r->src == UK_SRC_SPEC) {   /* UHSDR's ranges: magnify 0-5, DB_DIV_5-S_3_DIV 1-8, speed 1-30 */
+                const int32_t ulo = r->ctl == UK_SPEC_RANGE ? 1 : r->ctl == UK_SPEC_WFSPEED ? 1 : 0;
+                const int32_t uhi = r->ctl == UK_SPEC_RANGE ? 8 : r->ctl == UK_SPEC_WFSPEED ? 30 : 5;
+                for (int32_t v = r->lo; v <= r->hi; v++) {
+                    const int32_t u = uk_spec_to_uhsdr(r->ctl, v);
+                    CHECK(u >= ulo && u <= uhi && uk_spec_from_uhsdr(r->ctl, u) == v);
+                }
+                for (int32_t u = -2; u <= uhi + 2; u++) {
+                    const int32_t v = uk_spec_from_uhsdr(r->ctl, u);
+                    CHECK(v >= r->lo && v <= r->hi);
+                }
+                CHECK(r->opt != NULL && uk_spec_to_uhsdr(r->ctl, -5) == uk_spec_to_uhsdr(r->ctl, r->lo));
+                CHECK(uk_spec_to_uhsdr(r->ctl, 99) == uk_spec_to_uhsdr(r->ctl, r->hi));
             }
             if (r->src == UK_SRC_CW) {
                 CHECK(cwp_clamp(cw, (cwp_ctl_t)r->ctl, -30000) == r->lo);
