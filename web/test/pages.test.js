@@ -1,0 +1,109 @@
+'use strict';
+// The settings page's radio pages (settings.js PAGES): the SET page and each mode's settings, found in the
+// radio's menu by label, read with SET_GET and written with SET_VALUE or SET_STEP. A stub link with the fork's
+// menu labels, and the demo radio; no radio.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const O = require('../oproto.js');
+const T = O.T;
+const S = require('../settings.js');
+const { Session } = require('../link.js');
+const { DemoRadio, DemoTransport } = require('../demo.js');
+
+// The fork's labels (ui_menu_structure.c), made-up ids and values. [id, parent, kind, flags, label, value, min, max]
+const MENU = [
+  [0xC000, 0, 0, 1, 'PMR-171 Lights and Fan'], [497, 0xC000, 2, 1, 'BACKLIGHT', 5, 0, 5],
+  [0xC001, 0, 0, 1, 'Configuration'], [177, 0xC001, 2, 1, 'LCD Auto Blank', 8, 0, 15],
+  [40, 0xC001, 3, 3, 'TX Lock', 0, 0, 1], [41, 0xC001, 1, 3, 'TX Range', 0, 0, 2], [42, 0xC001, 1, 3, 'Region', 0, 0, 5],
+  [43, 0xC001, 2, 1, 'Scan Range', 0, 0, 2], [44, 0xC001, 2, 1, 'Scan From Channel', 1, 1, 1000],
+  [45, 0xC001, 1, 1, 'Screen Layout', 0, 0, 4], [46, 0xC001, 2, 1, 'MODE Key List', 0x1FF, 1, 0x1FF],
+  [0xC002, 0, 0, 1, 'CW Mode Settings'], [60, 0xC002, 2, 1, 'CW Keyer Speed', 22, 5, 48], [61, 0xC002, 1, 1, 'CW Keyer Mode', 0, 0, 2],
+  [0xC003, 0, 0, 1, 'Standard Menus'], [70, 0xC003, 2, 3, 'Mic Input Gain', 15, 2, 99], [71, 0xC003, 2, 3, 'TX Audio Compress', 2, -1, 13],
+  [72, 0xC003, 1, 3, 'FM Deviation', 1, 0, 1], [73, 0xC003, 2, 1, 'FreeDV Mode', 0, 0, 1],
+].map(([item, parent, kind, flags, label, value, min, max]) => ({ item, parent, kind, flags, label, value, min, max }));
+
+function stub() {
+  const menu = MENU.map(m => Object.assign({}, m)), sent = [];
+  const err = code => Object.assign(new Error('refused'), { code });
+  const setting = m => ({ item: m.item, flags: O.SF.NUMBER, value: m.value, min: m.min, max: m.max, text: m.label + ' ' + m.value });
+  return { menu, sent, async request(type, f) {
+    sent.push([type, f]);
+    if (type === T.MENU_READ) return { items: menu.map(({ item, parent, kind, flags, label }) => ({ item, parent, kind, flags, label })) };
+    const m = menu.find(x => x.item === f.item);
+    if (!m || m.kind === 0) throw err(3);
+    if (type === T.SET_VALUE) { if (f.value < m.min || f.value > m.max) throw err(3); m.value = f.value; }
+    if (type === T.SET_STEP) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps));   // stops at the end, as the encoder
+    return setting(m);
+  } };
+}
+const row = (st, page, label) => st.pages().find(p => p.title === page).rows.find(r => r.label === label);
+
+test('the pages come in the radio\'s order and find their items by label', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  const pages = st.pages();
+  assert.deepEqual(pages.map(p => p.title), ['SET', 'SET: scan', 'CW keyer', 'LSB and USB', 'AM', 'FM', 'RTTY', 'PSK31', 'FT8', 'JS8', 'FreeDV']);
+  assert.equal(row(st, 'SET', 'Brightness').item.item, 497);
+  assert.equal(row(st, 'SET', 'Screen sleep').item.item, 177);
+  assert.equal(row(st, 'SET', 'TX lock').item.item, 40);
+  assert.equal(row(st, 'SET', 'TX lock').item.tx, true);
+  assert.equal(row(st, 'SET', 'TX range').item.tx, true);
+  assert.equal(row(st, 'LSB and USB', 'Mic gain').item.item, 70);
+  assert.equal(row(st, 'AM', 'Mic gain').item, row(st, 'FM', 'Mic gain').item);   // one setting, on each mode's page
+  assert.equal(row(st, 'FreeDV', 'Submode').item.item, 73);
+  for (const label of ['Key labels', 'Tuning step', 'Linked view', 'Apps shown', 'Clock']) {
+    const r = row(st, 'SET', label);
+    assert.equal(r.item, null, label);
+    assert.match(r.note, /no item id/, label);
+  }
+  assert.equal(row(st, 'SET: scan', 'Scan to channel').item, null);   // not in this stub's menu
+  assert.match(row(st, 'SET: scan', 'Scan to channel').note, /not in this radio's menu/);
+  assert.deepEqual(pages.filter(p => !p.rows.length).map(p => p.title), ['RTTY', 'PSK31', 'JS8']);
+  for (const p of pages) for (const r of p.rows) if (r.item) assert.notEqual(r.item.kind, 0, r.label);
+});
+
+test('a page row reads with SET_GET and writes with SET_VALUE and SET_STEP to its own item', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  assert.ok(s.sent.some(([t, f]) => t === T.SET_GET && f.item === 60));
+  const speed = row(st, 'CW keyer', 'Speed').item;
+  assert.equal(speed.value.value, 22);
+  await st.set(s, speed.item, 30);
+  assert.deepEqual(s.sent.at(-1), [T.SET_VALUE, { item: 60, value: 30 }]);
+  assert.equal(speed.value.value, 30);
+  await st.step(s, speed.item, 100);   // past the end: stops at 48, shown as stored
+  assert.deepEqual(s.sent.at(-1), [T.SET_STEP, { item: 60, steps: 100 }]);
+  assert.equal(speed.value.value, 48);
+  assert.equal(speed.value.text, 'CW Keyer Speed 48');
+});
+
+test('a value the radio refuses shows as the radio holds it', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  const layout = row(st, 'SET', 'Screen layout').item;
+  await assert.rejects(st.set(s, layout.item, 9), e => e.code === 3);
+  s.menu.find(m => m.item === layout.item).value = 2;   // changed on the radio meanwhile
+  await st.refresh(s, layout.item);
+  assert.deepEqual(s.sent.at(-1), [T.SET_GET, { item: layout.item }]);
+  assert.equal(layout.value.value, 2);
+  assert.equal(S.errorText({ code: 3 }), O.ERRORS[3]);
+});
+
+test('the TX lock and TX range rows keep the radio\'s defaults: reading changes nothing', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  assert.equal(s.sent.filter(([t]) => t === T.SET_VALUE || t === T.SET_STEP).length, 0);
+  assert.equal(row(st, 'SET', 'TX lock').item.value.value, 0);
+  assert.equal(row(st, 'SET', 'TX range').item.value.value, 0);
+});
+
+test('the pages on the demo radio', async () => {
+  const radio = new DemoRadio();
+  const s = new Session(new DemoTransport({ radio, now: () => 1000, auto: false }), { name: 'node test', now: () => 1000 });
+  await s.open();
+  const st = new S.Settings();
+  await st.read(s);
+  const b = row(st, 'SET', 'Brightness').item;   // the demo's Backlight
+  assert.ok(b && b.value, 'Brightness found on the demo');
+  for (const p of st.pages()) for (const r of p.rows) if (r.item) assert.equal(st.byId.get(r.item.item), r.item);
+});
