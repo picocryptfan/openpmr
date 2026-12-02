@@ -28,3 +28,4 @@ Branch `layouts-3` in both repositories: main 470097a (code), 27103d8 (mockup); 
 3. Split above 100 MHz: "TX B 144.390.000" (16 characters) runs past x 148 into STEP; shorten to "TX " or move STEP.
 4. SET, apps and the channels list's own screen still use 14 px (brief: later).
 5. PrintOver writes pixel by pixel: time it on the radio with a 40-character scan line.
+- Cause check (call 41): see the fork diff e1435cd7..9bdffd0b of pmr171_mainview_glue.c for the second s_dbm; not fixed (budget).
