@@ -437,7 +437,7 @@ function vWspr(){const now=Date.now(),t=(now-1000+120000)%120000,L=wsList(),top=
  if(!L.length)T('No decodes yet',4,51,C.dim,14);
  L.slice(top,top+10).forEach((d,i)=>{const y=38+i*16,fg=d[0]!==L[0][0]?C.dim:C.fg,dt=(d[2]<0?'-':'')+Math.abs(d[2]).toFixed(1);
   T(String(d[0]).padStart(4,'0')+' '+pad(d[1],3)+' '+pad(dt,4)+' '+pad(d[3],4)+' '+pad(d[4],2),4,y+13,fg,14);
-  T(fitT(d[5],14,400,xg-7-xc),xc,y+13,C.fg,14);T(d[6],xg,y+13,fg,14);T(String(d[7]),316,y+13,fg,14,400,'right')});
+  T(fitT(d[5],14,400,xg-7-xc,1),xc,y+13,C.fg,14);T(d[6],xg,y+13,fg,14);T(String(d[7]),316,y+13,fg,14,400,'right')});
  R(0,208,W,16,C.panel);T('next '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+'   decode 3.2 s   '+L.length+' heard',4,220,C.dim,14)}
 // JS8: the strip with the submode, the last slot's frames, the stations heard and the messages to us; while a message
 // from the phone or laptop sends, TX and frame n of m in the strip (red keyed, amber waiting) and the text on the air
