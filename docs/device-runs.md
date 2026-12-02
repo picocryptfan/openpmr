@@ -368,3 +368,12 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 3. On 20 m, MODE to CW. The band list to 40 m (LSB), then type 121.5 MHz (121500 and MENU): AM. The band list back to 20 m: still CW.
 4. Type 21074 and MENU: 15 m in USB. Type 145500 and MENU: 2 m in FM.
 5. Power off with settings saved, power on, the band list to 20 m: CW (the band memory reached the store). `diag` as in row 1.
+
+## Plan: boot-handover (read rows only, image R3, fork 1572de61)
+
+Two starts, each run twice: A, the first start after `restore-all --write` and a power-on; B, a start after a plain reset. Each row its own record. Addresses from `build/flash/rx-1572de61-m5f8207e-r3.elf` (Reset_Handler 0x080202f8, main 0x08026268).
+
+1. Halt at Reset_Handler (hardware breakpoint 0x080202f8), read: SCB_CCR 0xE000ED14 (expect 0x00060200: IC on, DC bit 16 off; DC set would bring the cache-drop mechanism back), MPU_CTRL 0xE000ED94 (5), RCC_RSR 0x580244D0 (A: PORRSTF bit 23 set; B: SFTRSTF bit 24 or PINRSTF bit 22 only), RCC_CR 0x58024400 (PLL1ON bit 24 clear; set means the bootloader's PLL-off write raced its clock switch), RCC_CFGR 0x58024410 (SWS bits 5:3 = 0, HSI), FLASH_ACR 0x52002000 (WRHIGHFREQ bits 5:4 = 3), FLASH_CR2 0x5200210C (0x31, locked), FLASH_SR2 0x52002110 (0), SYST_CSR 0xE000E010 (ENABLE 1, TICKINT 0), NVIC_ISER0-7 0xE000E100-0xE000E11C (all 0), PWR_D3CR 0x58024818 (VOS bits 15:14), PWR_CSR1 0x58024804 (ACTVOSRDY bit 13).
+2. Halt at main (0x08026268), read 64 words from 0x2403C8A4 (top of `.bss`, below _ebss 0x2403c9a4, expect 0) and 16 from 0x24000130 (`pmr171_store_state`, expect its initial value): any difference from the ELF's image rules out the copy and zero as done.
+3. After the store's first program (the existing store-13 `diag` row): PWR_D3CR and PWR_CSR1 again, FLASH_SR2 and FLASH_CR2, and 0x08140000 read twice over SWD 1 s apart. A failing on A only, with RCC_RSR showing POR and ACTVOSRDY low or VOS changing, points at the supply on a power-on; A failing with everything above as expected leaves the store's own wait (Next in `docs/reports/boot-handover.md`).
+4. Waterfall: on B with settings loaded and on a start with the store failed, the existing `diag` row's waterfall lines plus the settings words the store loaded; compare which loaded fields differ from the defaults.
