@@ -17,11 +17,11 @@ const SCENES = {
   mockup_js8: { view: 'js8', home: 'js8', mode: 9, f: [14078000, 14076000] },
   mockup_js8tx: { view: 'js8', home: 'js8', mode: 9, f: [14078000, 14076000], js8: { sel: 0, sort: 0, sub: 0, tx: { fr: 2, n: 3, t: 'Q2DEF SNR -12 TNX FER CALL' } } },
   mockup_js8auto: { view: 'js8', home: 'js8', mode: 9, f: [14078000, 14076000], js8: { sel: 0, sort: 0, sub: 0, tx: { fr: 2, n: 3, t: 'Q2DEF SNR -12 TNX FER CALL', auto: true } } },
-  mockup_fdv: { view: 'fdv', home: 'fdv', mode: 5, fdv: { sub: 1, nosync: false, tx: false, scroll: 0 } },
-  mockup_fdvns: { view: 'fdv', home: 'fdv', mode: 5, fdv: { sub: 1, nosync: true, tx: false, scroll: 0 } },
-  mockup_fdvtx: { view: 'fdv', home: 'fdv', mode: 5, fdv: { sub: 1, nosync: false, tx: true, scroll: 0 } },
+  mockup_fdv: { view: 'fdv', home: 'fdv', mode: 5, f: [14236000, 14236000], fdv: { sub: 1, nosync: false, tx: false, scroll: 0 } },
+  mockup_fdvns: { view: 'fdv', home: 'fdv', mode: 5, f: [14236000, 14236000], fdv: { sub: 1, nosync: true, tx: false, scroll: 0 } },
+  mockup_fdvtx: { view: 'fdv', home: 'fdv', mode: 5, f: [14236000, 14236000], fdv: { sub: 1, nosync: false, tx: true, scroll: 0 } },
   mockup_fdvset: { mode: 5, popup: { id: 'MFDV', row: 0 } },
-  mockup_modes: { mk: 0x1FB, popup: { id: 'modes', row: 1 } },
+  mockup_modes: { mk: 0x3FB, popup: { id: 'modes', row: 1 } },
   mockup_startup: { view: 'boot' }, mockup_startfail: { view: 'boot', bootFail: true },
 };
 fs.mkdirSync(out, { recursive: true });
