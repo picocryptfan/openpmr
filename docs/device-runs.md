@@ -355,6 +355,16 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 5. `verify-store` after: sectors 14 and 15 still match the backup (the guard held); 10-13 differ only where the store wrote.
 6. What splits the two causes left: EOP seen late with a pass means the wait returned early (a posted program); a pass after many reads with no EOP seen means the reads were served stale while the program had ended inside the HAL's wait.
 
+## Plan: store-14 (read rows only, after the next flash and `restore-all --write`)
+
+Rows 1-5 of "Plan: store-13" as they are, each its own record, on A (the first start after the restore) and B (a start after a plain reset). Added to row 3, in the same record: FLASH_SR2 0x52002110 and FLASH_CR2 0x5200210C, then 0x08140000 read twice over SWD 1 s apart.
+
+1. `store failure` step 10, "read back blank ... though the HAL saw the program end (EOP), not issued again": the program ran inside the HAL's wait and the core's reads were wrong (stale or from elsewhere); no second program went onto the word. Then the next job looks at the read path (the MPU region over 0x08140000 at that moment, the AXI read path), not the program.
+2. Step 9 ("still wrong after a second issue"): the HAL's wait ended without EOP, so the program had not run when it returned; with SR2 then showing WBNE (bit 1) or QW (bit 2) the word was still in the write buffer or queue.
+3. Step 8 with ", the program ended after the HAL's wait (EOP seen late)": the program ran late, after both waits.
+4. SR2 in row 3: 0 is idle with nothing pending; EOP (bit 16) left set means a program ended after the store last looked; WBNE or QW set long after means a word still pending. CR2: 0x31 locked, PSIZE x64 (as R3); PG (bit 1) or FW (bit 6) set after the store means a program left open.
+5. The two SWD reads of 0x08140000: the mark in both with the store failed points at the core's reads; blank then the mark points at a late program.
+
 ## Plan: rx-waterfall-2 (read rows only, after the next flash)
 
 1. Power on without touching MENU. At 30 s or later, `diag --label <image>`, twice 10 s apart: waterfall lines a second (image O: 6.9 at 8 MHz), panel DMA runs (rising), fallbacks and timeouts 0, SPI2 failures 0, `bk_missed` 0.

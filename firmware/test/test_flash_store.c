@@ -121,6 +121,7 @@ static jmp_buf cut;
  * polls SR2, or at the next HAL call or the lock; a read before then sees the flash as it
  * was. A HAL call while one runs is refused with PGSERR (a guess at what the H7 does). */
 FLASH_ProcessTypeDef pFlash;
+volatile uint32_t pmr171_hal_sr2;              /* the real HAL's: SR2 as its program wait ended */
 static int run_kind;                           /* 0 idle, 1 program, 2 erase */
 static uint8_t* run_dst;
 static uint8_t run_buf[32];
@@ -237,6 +238,7 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     if (drop_period && programs % drop_period == drop_period - 1)
     {
         programs++;                            /* the HAL's OK, no error bit, the word left erased */
+        pmr171_hal_sr2 = 0;                    /* and no EOP in its wait */
         return HAL_OK;
     }
     if (late_period && programs % late_period == late_period - 1)
@@ -246,9 +248,11 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
         memcpy(late_buf, src, sizeof late_buf);
         late_left = 3 * late_reads + 1;        /* three barriers with BFHFNMIGN set per guarded read */
         programmed[(addr - WIN_BASE) / FW] = 1;
+        pmr171_hal_sr2 = late_eop ? 0 : FLASH_SR_EOP;   /* without late_eop the HAL saw it end */
         return HAL_OK;
     }
     if (programs++ == program_err_at) run_err = FLASH_SR_OPERR;
+    pmr171_hal_sr2 = run_err ? run_err : FLASH_SR_EOP;
     run_start(1, d, src);
     programmed[(addr - WIN_BASE) / FW] = 1;
     return HAL_OK;
@@ -268,6 +272,7 @@ static void flash_blank(void)
     refused = programs = 0;
     late_period = late_reads = late_left = 0;
     late_eop = 0;
+    pmr171_hal_sr2 = 0;
     late_dst = NULL;
     memset(erases, 0, sizeof erases);
 }
@@ -748,6 +753,18 @@ static void case_late_past_reads(void)
     CHECK(pmr171_store_state[2] == want);
 }
 
+/* store-14, images R2 and R3: the HAL's wait saw the program end (EOP), yet every read-back
+ * read and the check after it see the word erased: its own step, no second issue */
+static void case_stale_past_reads(void)
+{
+    flash_blank();
+    late_period = 1;
+    late_reads = 2 * PMR171_READBACK_TRIES;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 1 && refused == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_STALE | 15u << 26) && pmr171_store_state[3] == 0xFFFFFFFFu);
+}
+
 /* store-12, image N: every second program never runs: each such word is issued once more and
  * lands, and [2] keeps the first as a note (step 9, passed) */
 static void case_image_n_drop(void)
@@ -782,6 +799,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "image O: every second program ends late, passed on a later read, no second issue", case_image_o_late },
     { "read-back: reads served stale, passed on a later read", case_stale_read },
     { "read-back: held past every read, landed: no second issue", case_late_past_reads },
+    { "read-back: erased throughout though the HAL saw EOP (R2, R3): step 10, no second issue", case_stale_past_reads },
     { "image N: every second program never runs, issued once more", case_image_n_drop },
     { "every program dropped: one second issue, the first failure kept", case_first_failure_kept },
     { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },

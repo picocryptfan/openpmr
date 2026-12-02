@@ -2001,6 +2001,10 @@ def test_store_state_names_the_failed_step():
         "store failure 0xbc000008 0xffffffff: read back differs after 16384 or more reads, the program"
         " ended after the HAL's wait (EOP seen late), flash word 0 of sector 10 (0x08140000); first"
         " read word 0 read 0xffffffff")
+    assert run.store_fail_line(0x3C00000A, 0xFFFFFFFF) == (
+        "store failure 0x3c00000a 0xffffffff: read back blank after 16384 or more reads though the HAL"
+        " saw the program end (EOP), not issued again, flash word 0 of sector 10 (0x08140000); first"
+        " read word 0 read 0xffffffff")
 
 
 def test_flash_state_row(rig):
