@@ -84,6 +84,16 @@ int mv_step_char(uint32_t step_hz)
     return -1;
 }
 
+const char *mv_fmt_pa(int high, uint32_t mw, char *out)
+{
+    const char r = high ? 'H' : 'L';
+    if (mw == 0) snprintf(out, 24, "PA %c full", r);
+    else if (mw < 100) snprintf(out, 24, "PA %c %lu mW", r, (unsigned long)mw);
+    else if (mw % 1000u < 100u) snprintf(out, 24, "PA %c %lu W", r, (unsigned long)(mw / 1000u));
+    else snprintf(out, 24, "PA %c %lu.%lu W", r, (unsigned long)(mw / 1000u), (unsigned long)(mw % 1000u / 100u));
+    return out;
+}
+
 const char *mv_fmt_freq(uint32_t hz, char *out)
 {
     char t[16];

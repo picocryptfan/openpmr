@@ -160,8 +160,10 @@ static void test_keys(void)
     CHECK(n == 4 && strcmp(p[0].what, "pick") == 0, "FT8 key line: the mockup's first key");
     for (size_t i = 0; i < n; i++)
         CHECK(!strstr(p[i].what, "CQ") && !strstr(p[i].what, "answer") && !strstr(p[i].what, "send"), "FT8 key line: nothing this image can't do (%s)", p[i].what);
+    CHECK(strcmp(p[n - 1].key, "MENU") == 0 && strcmp(p[n - 1].what, "hold: apps") == 0, "FT8 key line: MENU as the main bar");
     um_set_mode(&s, UM_M_RTTY);
     n = um_bar(&s, &p);
+    CHECK(strcmp(p[n - 1].key, "MENU") == 0 && strcmp(p[n - 1].what, "hold: apps") == 0, "text key line: MENU as the main bar");
     CHECK(n == 3 && strcmp(p[0].what, "tune") == 0, "text key line: the mockup's first key");
     for (size_t i = 0; i < n; i++)
         CHECK(!strstr(p[i].what, "send") && !strstr(p[i].what, "mark"), "text key line: nothing this image can't do (%s)", p[i].what);

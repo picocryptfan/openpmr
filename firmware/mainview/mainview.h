@@ -61,6 +61,10 @@ const char *mv_s_label_count(unsigned count, char *out);
 /* The step's character from the right in mv_fmt_freq's 10 (1 Hz 0, 1 kHz 4, 1 MHz 8), as
  * bigFreq's underline; -1 for a step that is not a power of ten up to 1 MHz. */
 int mv_step_char(uint32_t step_hz);
+/* The strip's PA text as the mockup's: range, then power. high: the H range (UHSDR's FULL
+ * level), else L; mw as UHSDR's ts.power, 0 for full. "PA H full", "PA L 5 W", "PA L 0.5 W",
+ * "PA L 50 mW"; out holds 24. */
+const char *mv_fmt_pa(int high, uint32_t mw, char *out);
 
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; out holds 11. */
 const char *mv_fmt_freq(uint32_t hz, char *out);
