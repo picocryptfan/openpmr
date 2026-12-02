@@ -27,7 +27,7 @@ Brief `docs/briefs/usb-cable.md`, branch `usb-cable` from `a85c919`. Design only
 - `devanlai/webdfu` (`dfu.js`, `dfuse.js`): ISC, works with GPLv3, last pushed 2021 (K, GitHub API). `betaflight-configurator`: GPL-3.0, its DFU code now TypeScript with a build step (K, repo listing), so not drop-in. The web app has no build step and loads nothing from the internet (K, `web/README.md` 3), so code would be copied in either way. Recommend our own `web/dfu.js`: DFU 1.1 requests plus the four DfuSe commands are about 400-500 lines (G), tested on the host against a mock device. webdfu serves as a reference.
 
 ## 5. Plan
-1. Device test 1 (owner there, dummy load, OK for a possible key-up): the SWD reads and `0x99` entry from item 1. About 15 min. This decides ROM versus fallback.
+1. Device test 1 (owner there, dummy load, OK for a possible key-up): the SWD reads and `0x99` entry from item 1. About 15 min. This decides ROM versus fallback. Rows: `tools/swd/run.py rom-check`, then `rom-dfu --write` (`docs/device-runs.md`, ROM updater row).
 2. Fork job (Opus high, small, about 150 lines): SET row, protocol command, confirm screen, `0x99` reset, host test of the command.
 3. Web job (Opus high, medium): `web/dfu.js`, guards, backup, write order, verify, mock-device tests.
 4. Device test 2 (owner's OK, SWD backup first): flash our image from Chrome on the laptop, then on Android. Pull the cable mid-write and recover. Then power off mid-write and recover by stick, which also covers the stick's first run.
