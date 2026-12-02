@@ -122,7 +122,8 @@ static void test_set(void)
             s.row = (uint8_t)r;
             store[row_id[r] ? row_id[r] : 1000] = v;
             const int32_t before = get(NULL, r);
-            ua_out_t o = ua_press(&s, UK_ENC, 0, 0, &io);
+            /* the knob press steps up, but on the MODE key row it opens the mode list: right there */
+            ua_out_t o = r == UA_R_MODEKEY ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
             CHECK(o.act == UA_A_VALUE && o.arg == (int32_t)r && get(NULL, r) == ua_row_step(r, before, 1), "row %u set", r);
             o = ua_press(&s, UK_LR, 0, -1, &io);
             CHECK(get(NULL, r) == ua_row_step(r, ua_row_step(r, before, 1), -1), "row %u left", r);
@@ -165,6 +166,16 @@ static void test_set(void)
     sets = 0;
     ua_press(&s, UK_MENU, 0, 0, NULL);
     CHECK(sets == 0, "no io");
+    /* the MODE key row: the knob press and MENU open the mode list; left and right step the presets */
+    s.row = UA_R_MODEKEY;
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_MODE_LIST && sets == 0, "MODE key row opens the list");
+    o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_MODE_LIST && sets == 0, "MENU too");
+    o = ua_press(&s, UK_LR, 0, 1, &io);
+    CHECK(o.act == UA_A_VALUE && sets == 1, "right steps");
+    o = ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(s.view == UA_V_APPS, "held: back");
 }
 
 static void test_links_swr_linked(void)

@@ -495,7 +495,7 @@ static void test_mode_key(void)
     uk_modes_open(&s);
     CHECK(s.panel == UK_P_MODES && s.row == UK_MD_CW);
     const uk_pair_t *bar;
-    CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't');
+    CHECK(uk_bar(&s, &bar) == 3 && bar[1].what[0] == 't' && bar[2].what[0] == 'p');
     o = uk_press(&s, UK_TURN, 0, 1);
     CHECK(o.act == UK_A_LIST_ROW && s.row == UK_MD_AM);
     o = uk_press(&s, UK_MODE, 0, 0);
@@ -504,8 +504,27 @@ static void test_mode_key(void)
     CHECK(o.act == UK_A_MODE_TICK && s.modes == UK_MODE_KEYS_DEF);
     uk_press(&s, UK_TURN, 0, 99);
     CHECK(s.row == UK_MODES - 1);
-    o = uk_press(&s, UK_ENC, 0, 0);
+    o = uk_press(&s, UK_ENC, 0, 0);   /* the knob press picks the row's mode and closes */
+    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MODES - 1 && o.closed == 1 && s.panel == UK_P_NONE);
+    uk_modes_open(&s);
+    o = uk_press(&s, UK_MENU, 0, 0);   /* MENU the same */
+    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_CW && o.closed == 1 && s.panel == UK_P_NONE);
+    uk_modes_open(&s);
+    o = uk_press(&s, UK_MENU, 1, 0);   /* held: closes, no pick */
     CHECK(o.act == UK_A_CLOSE && o.closed == 1 && s.panel == UK_P_NONE);
+    /* the double press: MODE only, on the main screen; none in the list, so MODE is immediate there */
+    int a = 0;
+    CHECK(uk_double_codes(&s) == (1ul << KEY_MODE) && uk_key_of_code(KEY_MODE, &a) == UK_MODE);
+    o = uk_double(&s, UK_MODE, 0);
+    CHECK(o.act == UK_A_MODE_LIST && s.panel == UK_P_MODES && s.row == UK_MD_CW && uk_double_codes(&s) == 0);
+    o = uk_press(&s, UK_MENU, 0, 0);
+    s.entry_on = 1;
+    CHECK(uk_double_codes(&s) == 0);
+    s.entry_on = 0;
+    o = uk_double(&s, UK_BAND, 0);   /* no double action: its short */
+    CHECK(o.act == UK_A_PANEL && s.panel == UK_P_BAND);
+    uk_press(&s, UK_MENU, 1, 0);
+    s.panel = UK_P_NONE;
     s.modes = 1u << UK_MD_AM; s.mode_now = UK_MD_AM;   /* the last mode on can't be ticked off */
     uk_modes_open(&s);
     o = uk_press(&s, UK_MODE, 0, 0);

@@ -99,6 +99,44 @@ int keys_from_panel(const keys_state_t *s, uint8_t code)
     return code < 32u && ((s->panel >> code) & 1u);
 }
 
+void keys_dbl_init(keys_dbl_t *d)
+{
+    d->code = KEYS_NONE;
+    d->wait_ms = 0;
+}
+
+keys_event_t keys_double(keys_dbl_t *d, const keys_state_t *s, keys_event_t ev, uint32_t codes,
+                         uint16_t window_ms, uint16_t dt_ms)
+{
+    if (d->code != KEYS_NONE) {
+        const uint32_t w = (uint32_t)d->wait_ms + dt_ms;
+        d->wait_ms = (uint16_t)(w > 0xffffu ? 0xffffu : w);
+        const keys_event_t first = { KEYS_EV_SHORT, d->code };
+        if (ev.kind == KEYS_EV_SHORT && ev.code == d->code) {
+            d->code = KEYS_NONE;
+            ev.kind = KEYS_EV_DOUBLE;
+            return ev;
+        }
+        const int again = s->active == d->code;   /* the second press is down */
+        if (ev.kind != KEYS_EV_NONE || (s->active != KEYS_NONE && !again)
+            || (again ? s->held_ms >= window_ms : d->wait_ms >= window_ms)) {
+            d->code = KEYS_NONE;                  /* the first press acts now */
+            if (ev.kind == KEYS_EV_SHORT && ev.code < 32u && ((codes >> ev.code) & 1u)) {
+                d->code = ev.code;                /* a press of another such key waits in turn */
+                d->wait_ms = 0;
+            }
+            return first;                         /* any other event the same step: none can come */
+        }
+        return (keys_event_t){ KEYS_EV_NONE, KEYS_NONE };
+    }
+    if (ev.kind == KEYS_EV_SHORT && ev.code < 32u && ((codes >> ev.code) & 1u)) {
+        d->code = ev.code;
+        d->wait_ms = 0;
+        return (keys_event_t){ KEYS_EV_NONE, KEYS_NONE };
+    }
+    return ev;
+}
+
 /* The position of each AB state in the clockwise cycle, rest (11) at 0. */
 static const uint8_t quad_pos[4] = { 2, 1, 3, 0 };   /* AB 00, 01, 10, 11 */
 

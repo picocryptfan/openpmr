@@ -31,12 +31,14 @@ enum uk_act {
     UK_A_PANEL, UK_A_NEXT_FILTER, UK_A_SWAP_AB, UK_A_COPY_AB, UK_A_VFO_MEM, UK_A_RIT,
     UK_A_NR, UK_A_DISPLAY, UK_A_NR_OFF, UK_A_PA_RANGE, UK_A_TUNER, UK_A_TUNE_TX,
     UK_A_DMR, UK_A_CARRIER, UK_A_METER, UK_A_POWER_OFF,
+    UK_A_MODE_LIST,     /* opens the mode list (UK_P_MODES) */
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
     UK_A_MODE_TICK,     /* the mode list's tick: arg the row, the press list in uk_state_t.modes */
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
+    UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
     UK_ACTS
 };
 enum uk_panel {
@@ -49,6 +51,7 @@ typedef struct {
     uint8_t sp, lp;        /* the uk_panel UK_A_PANEL opens */
     uint8_t ltx;           /* long transmits: never acted on in this image */
     uint8_t stock;         /* 1: the job is the stock's; 0: the mockup's where the stock is silent */
+    uint8_t d;             /* uk_act of a double press, UK_A_NONE for none (keys_double) */
 } uk_entry_t;
 /* NULL for a screen or key out of range. */
 const uk_entry_t *uk_map(unsigned screen, unsigned key);
@@ -129,9 +132,9 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
 /* The MODE key (the mockup's MODES): a press steps the press list in this order, from the
  * mode heard (uk_state_t.mode_now) to the next one on the list, wrapping; no back step.
  * Held, it flips the sideband as before (LSB and USB, CW reversed); in FT8 and JS8 a hold
- * changes nothing and says so. The press list's view (UK_P_MODES, opened from SET with
- * uk_modes_open): every mode, the knob and the arrows move, MODE ticks whether a press
- * steps to the row's mode, MENU or the knob press closes. FT8 and JS8 are USB with
+ * changes nothing and says so. A double press opens the mode list (UK_P_MODES, from SET
+ * too, uk_modes_open): every mode, the knob and the arrows move, MENU or the knob press
+ * picks the row's mode and closes, MODE ticks whether a press steps to the row's mode. FT8 and JS8 are USB with
  * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
                UK_MD_FT8, UK_MD_JS8, UK_MODES };
@@ -185,6 +188,11 @@ void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
 void uk_modes_open(uk_state_t *s);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
+/* The stock codes whose key has a double action in the view shown (keys_double's codes):
+ * none in a list, a panel, the typed frequency or asleep, so those keys stay immediate. */
+uint32_t uk_double_codes(const uk_state_t *s);
+/* A double press: the key's double action, or its short press where the view has none. */
+uk_out_t uk_double(uk_state_t *s, unsigned key, int arg);
 /* The key line's pairs for the screen and list or entry shown. */
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out);
 /* 1 while the key line shows: UK_BAR_MS after a key, or always when set (SET). */

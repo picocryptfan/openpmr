@@ -94,6 +94,48 @@ static keys_event_t run(keys_state_t *s, uint32_t raw, unsigned ms, int *nev, ke
     return e;
 }
 
+/* The double press (keys_double), MODE having a double action. */
+static keys_state_t ds; static keys_dbl_t dd;
+static keys_event_t dev[8]; static unsigned dat[8], dn, dms;
+static void dfeed(uint32_t panel, unsigned ms)
+{
+    for (unsigned t = 0; t < ms; t += 5, dms += 5) {
+        keys_event_t e = keys_step_src(&ds, &keys_default_timing, panel, 0, 0, 5);
+        e = keys_double(&dd, &ds, e, 1ul << KEY_MODE, KEYS_DOUBLE_MS, 5);
+        if (e.kind != KEYS_EV_NONE && dn < 8) { dev[dn] = e; dat[dn++] = dms; }
+    }
+}
+static void dstart(void) { keys_init(&ds); keys_dbl_init(&dd); dn = dms = 0; }
+static void test_double(void)
+{
+    const uint32_t M = 1ul << KEY_MODE, B = 1ul << KEY_BAND;
+    dstart(); dfeed(M, 80); dfeed(0, 600);           /* a single press acts after the window */
+    CHECK(dn == 1 && dev[0].kind == KEYS_EV_SHORT && dev[0].code == KEY_MODE);
+    CHECK(dat[0] >= 80 + KEYS_DOUBLE_MS && dat[0] <= 80 + 20 + KEYS_DOUBLE_MS + 10);
+    dstart(); dfeed(M, 80); dfeed(0, 120); dfeed(M, 80); dfeed(0, 600);   /* two inside it: one double */
+    CHECK(dn == 1 && dev[0].kind == KEYS_EV_DOUBLE && dev[0].code == KEY_MODE);
+    dstart(); dfeed(M, 2000); dfeed(0, 600);         /* a hold: the long press (the sideband flip) */
+    CHECK(dn == 1 && dev[0].kind == KEYS_EV_LONG && dev[0].code == KEY_MODE);
+    dstart(); dfeed(M, 80); dfeed(0, 120); dfeed(M, 2000); dfeed(0, 600);   /* a press, then a hold */
+    CHECK(dn == 2 && dev[0].kind == KEYS_EV_SHORT && dev[1].kind == KEYS_EV_LONG && dev[1].code == KEY_MODE);
+    dstart(); dfeed(M, 80); dfeed(0, 400); dfeed(M, 80); dfeed(0, 600);   /* two apart: two singles */
+    CHECK(dn == 2 && dev[0].kind == KEYS_EV_SHORT && dev[1].kind == KEYS_EV_SHORT);
+    dstart(); dfeed(M, 80); dfeed(0, 60); dfeed(B, 80); dfeed(0, 100);    /* another key: MODE first */
+    CHECK(dn == 2 && dev[0].code == KEY_MODE && dev[0].kind == KEYS_EV_SHORT && dev[1].code == KEY_BAND);
+    dstart(); dfeed(B, 80); dfeed(0, 40);            /* a key with no double action: at once */
+    CHECK(dn == 1 && dev[0].code == KEY_BAND && dat[0] < 80 + 40);
+    /* the hand mic's MODE: the same bits, so the same events */
+    uint32_t mic = 0;
+    for (unsigned a = 0; a < 4096 && !mic; a += 25)
+        for (unsigned b = 500; b < 4096 && !mic; b += 25)
+            if (keys_mic_raw((uint16_t)a, (uint16_t)b) == M) mic = M;
+    CHECK(mic == M);
+    dstart(); dfeed(mic, 80); dfeed(0, 120); dfeed(mic, 80); dfeed(0, 600);
+    CHECK(dn == 1 && dev[0].kind == KEYS_EV_DOUBLE);
+    dstart(); dfeed(mic, 80); dfeed(0, 600);
+    CHECK(dn == 1 && dev[0].kind == KEYS_EV_SHORT);
+}
+
 static void test_press(void)
 {
     keys_state_t s;
@@ -420,6 +462,7 @@ int main(void)
     test_map();
     test_scan();
     test_press();
+    test_double();
     test_quad();
     test_mic();
     printf("keys: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
