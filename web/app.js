@@ -245,7 +245,7 @@
   function drawSpectrum(f) {
     const cv = ui.spectrum, ctx = cv.getContext('2d');
     fit(cv);
-    if (!colours) colours = { trace: css('--trace'), fill: css('--trace-fill'), grid: css('--grid'), pass: css('--pass'), muted: css('--muted') };
+    if (!colours) colours = { trace: css('--trace'), fill: css('--trace-fill'), grid: css('--grid'), pass: css('--pass'), tune: css('--tune'), muted: css('--muted') };
     const w = cv.width, h = cv.height, n = f.points.length, r = window.devicePixelRatio || 1;
     ctx.clearRect(0, 0, w, h);
     const y = v => h - (Math.max(LOW, Math.min(HIGH, v)) - LOW) / (HIGH - LOW) * h;
@@ -263,7 +263,7 @@
       const hzPx = w / f.span_hz, centre = w / 2 + (state.rx_hz - f.centre_hz) * hzPx, bw = state.filter_hz * hzPx;
       const lo = state.mode === 1 || state.mode === 7 ? centre : state.mode === 0 || state.mode === 6 ? centre - bw : centre - bw / 2;
       ctx.fillStyle = colours.pass; ctx.fillRect(lo, 0, Math.max(bw, r), h);
-      ctx.fillStyle = colours.trace; ctx.fillRect(Math.round(centre), 0, Math.max(1, r), h);
+      ctx.fillStyle = colours.tune; ctx.fillRect(Math.round(centre), 0, Math.max(1, r), h);   // the tuning line: the trace at 60 %, as on the radio; none in the waterfall
     }
     ctx.beginPath(); ctx.moveTo(0, h);
     for (let i = 0; i < n; i++) ctx.lineTo((i + 0.5) * w / n, y(f.points[i]));
