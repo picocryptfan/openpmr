@@ -11,13 +11,12 @@
   // mode's settings on its Modes row). Each row: the radio's label, the menu labels that may hold it (matched
   // without case, as the ids are fixed only for a build), or null and why the link can't reach it yet.
   // docs/settings-map.md is the full list.
-  const NO_ID = 'on the radio only: no item id yet';
   const PAGES = [
     { title: 'SET', rows: [
-      ['Brightness', ['BACKLIGHT']], ['Screen sleep', ['LCD Auto Blank']], ['Key labels', null, NO_ID],
-      ['Screen layout', ['Screen Layout']], ['Key beep', ['Key Beep Volume']], ['Tuning step', null, NO_ID],
-      ['Linked view', null, NO_ID], ['Apps shown', null, NO_ID], ['TX lock', ['TX Lock', 'Transmit Disable']],
-      ['TX range', ['TX Range']], ['Region', ['Region']], ['Clock', null, NO_ID], ['MODE key', ['MODE Key List']]] },
+      ['Brightness', ['BACKLIGHT']], ['Screen sleep', ['LCD Auto Blank']], ['Key labels', ['Key Labels']],
+      ['Screen layout', ['Screen Layout']], ['Key beep', ['Key Beep Volume']], ['Tuning step', ['Tuning Step']],
+      ['Linked view', ['Linked View']], ['Apps shown', ['Apps Shown']], ['TX lock', ['TX Lock', 'Transmit Disable']],
+      ['TX range', ['TX Range']], ['Region', ['Region']], ['Clock', ['Clock Source']], ['MODE key', ['MODE Key List']]] },
     { title: 'SET: scan', rows: [
       ['Scan range', ['Scan Range']], ['Scan from channel', ['Scan From Channel']], ['Scan to channel', ['Scan To Channel']],
       ['On a signal', ['Scan On a Signal']], ['Wait after a signal', ['Scan Wait After']],
@@ -29,7 +28,7 @@
     { title: 'LSB and USB', rows: [['AGC', ['AGC WDSP Mode']], ['Compressor', ['TX Audio Compress']], ['Mic gain', ['Mic Input Gain']]] },
     { title: 'AM', rows: [['AGC', ['AGC WDSP Mode']], ['Mic gain', ['Mic Input Gain']]] },
     { title: 'FM', rows: [
-      ['Squelch', null, 'the radio\'s squelch control: no item id yet'], ['Deviation', ['FM Deviation']],
+      ['Squelch', ['FM Squelch']], ['Deviation', ['FM Deviation']],
       ['TX tone', ['FM Sub Tone Gen']], ['RX tone', ['FM Sub Tone Det']], ['Mic gain', ['Mic Input Gain']]] },
     { title: 'RTTY', rows: [] }, { title: 'PSK31', rows: [] },
     { title: 'FT8', rows: [['FT8 decoding', ['FT8']], ['TX watchdog', ['FT8 TX WD']], ['Station', ['FT8 STATION']]] },

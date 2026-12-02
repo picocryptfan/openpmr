@@ -63,6 +63,11 @@ typedef struct {
     const char *const *helps; /* one help per choice, or NULL */
 } ua_row_t;
 extern const ua_row_t ua_rows[UA_SET_ROWS];
+/* The SET rows UHSDR's menu shows as items, in the order of the fork's CONFIG_PMR171_KEY_LABELS to
+ * _TUNE_STEP (ui_menu_internal.h), so the web app reaches them; each the SET row's range and text. */
+#define UA_MENU_ROWS 5u
+extern const uint8_t ua_menu_rows[UA_MENU_ROWS];
+int32_t ua_menu_row_default(unsigned row);   /* the stored default (ui_configuration.c): 100 Hz for the step, else lo */
 
 /* Each row's value by row (the glue maps a row to its id and variable). */
 typedef struct {
