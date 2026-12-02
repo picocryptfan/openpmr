@@ -248,7 +248,7 @@ static void t_menu(void)
     chanui_turn(&u, 1);
     CHECK(u.item == CUI_I_CLEAR && chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_CONFIRM);
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(line, "Clear CH006? MENU yes, other key no") == 0);
+    CHECK(strcmp(line, "Clear CH006? MENU yes, any key no") == 0);
     CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_DRAW && u.state == CUI_MENU && chanui_in_use(5));
     chanui_key(&u, CUI_K_MENU);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_RECALL && !chanui_in_use(5) && u.cur == 9 && u.state == CUI_CHAN);
@@ -305,7 +305,7 @@ static void t_list(void)
     CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_MENU && u.item == CUI_I_SAVE);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_CONFIRM);
     chanui_text(&u, lab, line, &cur);
-    CHECK(strstr(line, "Save VFO over CH006") != NULL);
+    CHECK(strstr(line, "Save over CH006? MENU yes, any key no") != NULL);
     CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_DRAW && u.state == CUI_MENU && chan_get(5)->rx_hz != 7074000);   /* no */
     chanui_key(&u, CUI_K_MENU);
     CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && chan_get(5)->rx_hz == 7074000);

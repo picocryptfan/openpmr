@@ -525,10 +525,10 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         snprintf(t, sizeof t, "%s %-8s %s", u->state == CUI_EDIT ? "Edit" : "Menu", item_names[u->item], v);
         break;
     case CUI_CONFIRM:
-        snprintf(t, sizeof t, "%s %s? MENU yes, other key no", u->confirm == CUI_I_SAVE ? "Save VFO over" : "Clear", label);
+        snprintf(t, sizeof t, "%s %s? MENU yes, any key no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
         break;
     case CUI_LIST:
-        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go to it  RIGHT its menu  LEFT close"
+        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go to it  RIGHT menu  LEFT close"
                                                           : "MENU save the VFO here  LEFT close");
         break;
     }
