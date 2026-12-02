@@ -34,7 +34,7 @@
     { title: 'FT8', rows: [['FT8 decoding', ['FT8']], ['TX watchdog', ['FT8 TX WD']], ['Station', ['FT8 STATION']]] },
     { title: 'JS8', rows: [] },
     { title: 'FreeDV', rows: [
-      ['Submode', ['FreeDV Mode']], ['Squelch', null, 'set on the radio\'s FreeDV panel only: no item id yet'],
+      ['Submode', ['FreeDV Mode']], ['Squelch', ['FreeDV Squelch']],
       ['Squelch level', ['FreeDV Squelch threshold']], ['Text sent', null, 'nothing behind it on the radio yet'],
       ['Clip', null, 'nothing behind it on the radio yet']] },
   ];

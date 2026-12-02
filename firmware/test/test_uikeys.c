@@ -575,6 +575,11 @@ static void test_mode_key(void)
     CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
     CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
+    {   /* the menu's FreeDV Squelch (CONFIG_PMR171_FDV_SQL): 0 off, 1 on, as this panel row */
+        const uk_row_t *q = &uk_panel(UK_P_M_FDV)->row[1];
+        CHECK(strcmp(q->label, "Squelch") == 0 && q->src == UK_SRC_FDV && q->ctl == UK_FDV_SQL && q->lo == 0 && q->hi == 1
+              && strcmp(q->opt[0], "off") == 0 && strcmp(q->opt[1], "on") == 0);
+    }
     CHECK(uk_mode_of(UK_MD_FDV, 0) == UK_MD_FDV && strcmp(uk_mode_name[UK_MD_FDV], "FreeDV") == 0 && uk_mode_panel(UK_MD_FDV) == UK_P_M_FDV);
     CHECK(uk_mode_next(UK_MD_FM, UK_MODE_KEYS_ALL) == UK_MD_FDV && uk_mode_next(UK_MD_FDV, UK_MODE_KEYS_ALL) == UK_MD_RTTY);
     CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
