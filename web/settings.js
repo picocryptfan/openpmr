@@ -16,7 +16,7 @@
       ['Brightness', ['BACKLIGHT']], ['Screen sleep', ['LCD Auto Blank']], ['Key labels', ['Key Labels']],
       ['Screen layout', ['Screen Layout']], ['Key beep', ['Key Beep Volume']], ['Tuning step', ['Tuning Step']],
       ['Linked view', ['Linked View']], ['Apps shown', ['Apps Shown']], ['TX lock', ['TX Lock', 'Transmit Disable']],
-      ['TX range', ['TX Range']], ['Region', ['Region']], ['Clock', ['Clock Source']], ['MODE key', ['MODE Key List']]] },
+      ['TX range', ['TX Range']], ['Region', ['Region']], ['Clock', ['Clock Source']]] },
     { title: 'SET: scan', rows: [
       ['Scan range', ['Scan Range']], ['Scan from channel', ['Scan From Channel']], ['Scan to channel', ['Scan To Channel']],
       ['On a signal', ['Scan On a Signal']], ['Wait after a signal', ['Scan Wait After']],

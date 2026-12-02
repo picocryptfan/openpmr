@@ -555,20 +555,11 @@ static void test_panels(void)
     CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0);
 }
 
-/* mode-key: the press list's step with skips, id 523, the view's tick, the default. */
+/* mode-key: the stored press list's bits, id 523, the default. */
 static void test_mode_key(void)
 {
     CHECK(UK_MODE_KEYS_DEF == 0xFFFu && UK_MODES == 12 && UK_MD_DIGI == 11);
     CHECK(UK_ID_MODE_KEYS == 553u);
-    /* the default steps LSB USB CW AM FM RTTY PSK31 FT8 JS8, then LSB */
-    const unsigned want[] = {UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8, UK_MD_LSB};
-    unsigned m = UK_MD_LSB;
-    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) { m = uk_mode_next(m, UK_MODE_KEYS_DEF); CHECK(m == want[i]); }
-    const unsigned ssb = (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_FT8);
-    CHECK(uk_mode_next(UK_MD_USB, ssb) == UK_MD_FT8 && uk_mode_next(UK_MD_FT8, ssb) == UK_MD_LSB);
-    CHECK(uk_mode_next(UK_MD_CW, ssb) == UK_MD_FT8);                   /* from a mode off the list: the next on */
-    CHECK(uk_mode_next(UK_MD_FM, 1u << UK_MD_FM) == UK_MD_FM);         /* alone on the list: stays */
-    CHECK(uk_mode_next(UK_MODES, ssb) == UK_MD_LSB);                   /* SAM and the like: the first on */
     /* id 523: FT8 keeps FT4, JS8 its submode, every other mode off */
     CHECK(uk_mode_523(UK_MD_FT8, 0, 0) == 1 && uk_mode_523(UK_MD_FT8, 2, 0) == 2 && uk_mode_523(UK_MD_FT8, 1, 5) == 1);
     CHECK(uk_mode_523(UK_MD_JS8, 2, 0) == 3 && uk_mode_523(UK_MD_JS8, 2, 5) == 5 && uk_mode_523(UK_MD_JS8, 0, 7) == 3);
@@ -578,7 +569,6 @@ static void test_mode_key(void)
     CHECK(uk_mode_523(UK_MD_WSPR, 2, 5) == 7 && uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_LSB, 7) == UK_MD_LSB);
     CHECK(UK_MD_WSPR == 10 && strcmp(uk_mode_name[UK_MD_WSPR], "WSPR") == 0 && uk_mode_panel(UK_MD_WSPR) == UK_P_M_WSPR);
     CHECK(uk_mode_row(UK_MD_WSPR) == uk_mode_row(UK_MD_FT8) + 1 && uk_mode_list[10] == UK_MD_WSPR && uk_mode_list[11] == UK_MD_JS8);
-    CHECK(uk_mode_next(UK_MD_FT8, UK_MODE_KEYS_ALL) == UK_MD_WSPR && uk_mode_next(UK_MD_FT8, 0x3FFu) == UK_MD_JS8);
     CHECK(uk_wspr_dial(10136000) == 10138700 && uk_wspr_dial(14074000) == 14095600 && uk_wspr_dial(1840000) == 1836600);
     CHECK(uk_wspr_dial(50313000) == 50293000 && uk_wspr_dial(145000000) == 144489000 && uk_wspr_dial(28074000) == 28124600);
     CHECK(uk_wspr_dial(5357000) == 0 && uk_wspr_dial(433000000) == 0 && uk_wspr_dial(9000000) == 0);
@@ -598,7 +588,6 @@ static void test_mode_key(void)
               && strcmp(q->opt[0], "off") == 0 && strcmp(q->opt[1], "on") == 0);
     }
     CHECK(uk_mode_of(UK_MD_FDV, 0) == UK_MD_FDV && strcmp(uk_mode_name[UK_MD_FDV], "FreeDV") == 0 && uk_mode_panel(UK_MD_FDV) == UK_P_M_FDV);
-    CHECK(uk_mode_next(UK_MD_FM, UK_MODE_KEYS_ALL) == UK_MD_DIGI && uk_mode_next(UK_MD_DIGI, UK_MODE_KEYS_ALL) == UK_MD_FDV && uk_mode_next(UK_MD_FDV, UK_MODE_KEYS_ALL) == UK_MD_RTTY);
     CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
     /* masks an older image stored (nine modes, bits 0-8) give the same modes now; FreeDV, bit 9, is off in them */
     {
@@ -606,8 +595,6 @@ static void test_mode_key(void)
         const unsigned old_all = 0x1FFu, old_nortty = 0x1FFu & ~(1u << 5), old_dig = 0x1E3u;
         for (unsigned b = 0; b < 9; b++) CHECK(strcmp(uk_mode_name[b], old_bit[b]) == 0);
         CHECK(UK_MD_FDV == 9 && !((old_all >> UK_MD_FDV) & 1u) && !((old_nortty >> UK_MD_RTTY) & 1u));
-        CHECK(uk_mode_next(UK_MD_FM, old_all) == UK_MD_RTTY && uk_mode_next(UK_MD_JS8, old_all) == UK_MD_LSB);
-        CHECK(uk_mode_next(UK_MD_FM, old_nortty) == UK_MD_PSK && uk_mode_next(UK_MD_PSK, old_nortty) == UK_MD_FT8);
         CHECK(uk_mode_preset_of(old_dig) == 2 && uk_mode_preset_of(old_all) == UK_MODE_PRESETS);
         for (unsigned r = 0; r < UK_MODES; r++) CHECK(uk_mode_row(uk_mode_list[r]) == r);
         CHECK(uk_mode_list[5] == UK_MD_DIGI && uk_mode_list[6] == UK_MD_FDV && uk_mode_list[7] == UK_MD_RTTY && uk_mode_row(UK_MD_FDV) == 6);
@@ -647,7 +634,7 @@ static void test_mode_key(void)
         CHECK(d && strcmp(d->title, "DIGI") == 0 && strcmp(d->row[0].label, "Sideband") == 0 && d->row[0].src == UK_SRC_MENU
               && d->row[0].ctl == UK_MENU_DIGI_SB && strcmp(d->row[0].opt[0], "USB") == 0 && d->row[0].def == 0);
     }
-    /* the view, from SET: the knob moves, MODE ticks, MENU closes */
+    /* the view, from SET: the knob moves, right opens a mode's settings, MENU closes */
     s.mode_now = UK_MD_CW;
     uk_modes_open(&s);
     CHECK(s.panel == UK_P_MODES && s.row == UK_MD_CW);

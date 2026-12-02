@@ -27,7 +27,7 @@ enum uk_act {
     UK_A_TUNE,          /* tune arg steps (the knob: UHSDR's own dial path) */
     UK_A_TUNE10,        /* tune 10 x arg steps */
     UK_A_TUNE100,       /* tune 100 x arg steps (the stock's fast step) */
-    UK_A_NEXT_STEP, UK_A_APPS, UK_A_ENTRY, UK_A_AUTOCALL, UK_A_NEXT_MODE, UK_A_SIDEBAND,
+    UK_A_NEXT_STEP, UK_A_APPS, UK_A_ENTRY, UK_A_AUTOCALL,
     UK_A_PANEL, UK_A_NEXT_FILTER, UK_A_SWAP_AB, UK_A_COPY_AB, UK_A_VFO_MEM, UK_A_RIT,
     UK_A_NR, UK_A_DISPLAY, UK_A_NR_OFF, UK_A_PA_RANGE, UK_A_TUNER, UK_A_TUNE_TX,
     UK_A_DMR, UK_A_CARRIER, UK_A_METER, UK_A_POWER_OFF,
@@ -35,7 +35,6 @@ enum uk_act {
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
-    UK_A_MODE_TICK,     /* the mode list's tick: arg the row, the press list in uk_state_t.modes */
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
@@ -167,9 +166,6 @@ unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for 
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
 #define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
-/* The next mode a press steps to: after cur, the first on mask, wrapping; cur itself when
- * no other is on. cur UK_MODES (a mode not in the list, as SAM): the first on. */
-unsigned uk_mode_next(unsigned cur, unsigned mask);
 /* Config id 523 for a mode: FT8 the last FT8 or FT4 choice (1, 2; 1 when none), JS8 its
  * last submode (3-6; 3 when none), WSPR 7, every other mode 0 (off). */
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);

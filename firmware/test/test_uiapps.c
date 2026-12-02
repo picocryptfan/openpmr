@@ -17,7 +17,7 @@ static const char *const m_code[] = { "DMR", "ACL", "GPS", "QCH", "FHS", "MSG", 
 
 /* a fake store: each row's value by its config id */
 static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, UA_ID_LAYOUT, 0xB1, 0,
-                                              UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK, 0xB5,
+                                              UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK,
                                               0, UA_ID_SCAN_RANGE, UA_ID_SCAN_FROM, UA_ID_SCAN_TO, UA_ID_SCAN_ON_SIG,
                                               UA_ID_SCAN_WAIT, UA_ID_SCAN_TIME, UA_ID_SCAN_LEVEL, UA_ID_SCAN_PRIO };
 static int32_t store[1024];
@@ -153,8 +153,8 @@ static void test_set(void)
             s.row = (uint8_t)r;
             store[row_id[r] ? row_id[r] : 1000] = v;
             const int32_t before = get(NULL, r);
-            /* the knob press steps up, but on the MODE key row it opens the mode list: right there */
-            ua_out_t o = (r == UA_R_MODEKEY || r == UA_R_CWKEYER) ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
+            /* the knob press steps up, but on the CW keyer row it opens its panel: right there */
+            ua_out_t o = r == UA_R_CWKEYER ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
             CHECK(o.act == UA_A_VALUE && o.arg == (int32_t)r && get(NULL, r) == ua_row_step(r, before, 1), "row %u set", r);
             o = ua_press(&s, UK_LR, 0, -1, &io);
             CHECK(get(NULL, r) == ua_row_step(r, ua_row_step(r, before, 1), -1), "row %u left", r);
@@ -197,18 +197,14 @@ static void test_set(void)
     sets = 0;
     ua_press(&s, UK_MENU, 0, 0, NULL);
     CHECK(sets == 0, "no io");
-    /* the MODE key row: the knob press and MENU open the mode list; left and right step the presets */
-    s.row = UA_R_MODEKEY;
-    o = ua_press(&s, UK_ENC, 0, 0, &io);
-    CHECK(o.act == UA_A_MODE_LIST && sets == 0, "MODE key row opens the list");
-    o = ua_press(&s, UK_MENU, 0, 0, &io);
-    CHECK(o.act == UA_A_MODE_LIST && sets == 0, "MENU too");
+    for (unsigned r = 0; r < UA_SET_ROWS; r++)   /* SET has no MODE key row: the MODE key opens the Modes list itself */
+        CHECK(strcmp(ua_rows[r].label, "MODE key") != 0, "no MODE key row");
     s.row = UA_R_CWKEYER;   /* the CW keyer row opens its panel */
     o = ua_press(&s, UK_ENC, 0, 0, &io);
     CHECK(o.act == UA_A_CW_PANEL && sets == 0, "CW keyer row opens the panel");
     CHECK(UA_ID_LAYOUT == UA_ID_SCAN_END && ua_rows[UA_R_LAYOUT].hi == 4 && ua_rows[UA_R_LAYOUT].opt != NULL, "the layout id after the scan's, five layouts");
     CHECK(UA_ID_SCAN_FIRST == UA_ID_END + 1 && UA_ID_SCAN_END - UA_ID_SCAN_FIRST == 7, "seven scan ids after the MODE key's");
-    s.row = UA_R_MODEKEY;
+    s.row = UA_R_CLOCK;
     o = ua_press(&s, UK_LR, 0, 1, &io);
     CHECK(o.act == UA_A_VALUE && sets == 1, "right steps");
     o = ua_press(&s, UK_MENU, 1, 0, &io);

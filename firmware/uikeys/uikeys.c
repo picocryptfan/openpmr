@@ -296,18 +296,6 @@ const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_RTTY) | (1u << UK_MD_PSK) | (1u << UK_MD_FT8) | (1u << UK_MD_JS8),
 };
 
-unsigned uk_mode_next(unsigned cur, unsigned mask)
-{
-    mask &= UK_MODE_KEYS_ALL;
-    const unsigned from = cur < UK_MODES ? uk_mode_row(cur) : UK_MODES - 1u;   /* in the list's order */
-    for (unsigned i = 1; i <= UK_MODES; i++) {
-        const unsigned m = uk_mode_list[(from + i) % UK_MODES];
-        if (mask & (1u << m))
-            return m;
-    }
-    return cur;
-}
-
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 {
     if (mode == UK_MD_FT8) return last_ft == 2u ? 2u : 1u;
