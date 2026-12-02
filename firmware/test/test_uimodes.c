@@ -1,4 +1,5 @@
 /* test_uimodes: the mode's home screens (uimodes.h). */
+#include <string.h>
 #include <stdio.h>
 #include <string.h>
 #include "uimodes.h"
@@ -195,9 +196,51 @@ static void test_wrap(void)
     CHECK(um_wrap("FITS", 64, w8, NULL, r, 8) == 1 && row_is("FITS", &r[0], "FITS"), "wrap: a short message is one row");
 }
 
+static void run(um_fdv_t *f, const char *m, const char *at, int8_t snr, int *r) { for (; *m; m++) *r = um_fdv_put(f, *m, at, snr); }
+static void test_fdv(void)
+{
+    CHECK(um_home_of(UM_M_FDV) == UM_H_FDV, "freedv: its own home");
+    char c[11] = "";
+    CHECK(um_fdv_call("CQ CQ DE q4jkl 73", c, sizeof c) && !strcmp(c, "Q4JKL"), "callsign: %s", c);
+    CHECK(!um_fdv_call("FreeDV 700D on 14.236 73", c, sizeof c), "no callsign in %s", c);
+    CHECK(um_fdv_call("2E0ABC/P here", c, sizeof c) && !strcmp(c, "2E0ABC/P"), "digit first: %s", c);
+    um_fdv_t f;
+    um_fdv_init(&f);
+    int r = 0;
+    run(&f, "  Q2DEF test\r", "10:39", 3, &r);
+    CHECK(r == 2 && f.n == 1 && !strcmp(f.h[0].call, "Q2DEF") && !strcmp(f.h[0].at, "10:39") && f.h[0].snr == 3 && !strcmp(f.last, "Q2DEF test"), "first heard: %d %s", r, f.last);
+    run(&f, "Q4JKL ANYONE ON 14.236?\r", "10:42", 6, &r);
+    CHECK(r == 2 && f.n == 2 && !strcmp(f.h[0].call, "Q4JKL") && !strcmp(f.h[1].call, "Q2DEF"), "newest on top");
+    run(&f, "Q4JKL ANYONE ON 14.236?\n", "10:43", 8, &r);
+    CHECK(r == 2 && f.n == 2 && !strcmp(f.h[0].at, "10:43") && f.h[0].snr == 8, "the same again updates its line");
+    run(&f, "no call here\r", "10:44", 1, &r);
+    CHECK(r == 1 && f.n == 2 && !strcmp(f.last, "no call here"), "text with no callsign: the message only");
+    CHECK(um_fdv_put(&f, '\r', "10:45", 0) == 0, "an empty line changes nothing");
+    for (int i = 0; i < 20; i++) { char b[16]; snprintf(b, sizeof b, "Q%dAB%c\n", i % 10, 'A' + i); run(&f, b, "11:00", 0, &r); }
+    CHECK(f.n == UM_FDV_HEARD && !strcmp(f.h[0].call, "Q9ABT"), "the list keeps %u, newest %s", UM_FDV_HEARD, f.h[0].call);
+    for (unsigned i = 0; i < UM_FDV_MSG - 1u; i++) um_fdv_put(&f, 'X', "11:01", 0);
+    CHECK(f.len == UM_FDV_MSG - 1u && um_fdv_put(&f, 'X', "11:01", 0) == 1 && f.len == 0 && strlen(f.last) == UM_FDV_MSG - 1u, "a long message ends when full, not overrun");
+    um_state_t s;
+    um_init(&s);
+    CHECK(um_set_mode(&s, UM_M_FDV) == UM_H_FDV, "freedv mode");
+    s.max_scroll = 2;
+    um_out_t o = um_press(&s, UK_UD, 0, 1);
+    CHECK(o.act == UM_A_TEXT && s.scroll == 1, "up: one back");
+    um_press(&s, UK_UD, 0, 1); um_press(&s, UK_UD, 0, 1);
+    CHECK(s.scroll == 2, "kept to the list: %u", s.scroll);
+    o = um_press(&s, UK_TURN, 0, 1);
+    CHECK(o.act == UM_A_PASS, "the knob tunes");
+    o = um_press(&s, UK_MENU, 1, 0);
+    CHECK(o.act == UM_A_PASS && o.covers, "MENU hold: the apps");
+    const um_pair_t *p;
+    const size_t n = um_bar(&s, &p);
+    CHECK(n == 3 && !strcmp(p[0].key, "knob") && !strcmp(p[1].what, "scroll") && !strcmp(p[2].what, "hold: apps"), "the key bar");
+}
+
 int main(void)
 {
     test_home();
+    test_fdv();
     test_text();
     test_stats();
     test_ft8();

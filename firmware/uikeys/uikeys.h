@@ -47,7 +47,7 @@ enum uk_act {
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
     UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES,
-    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8,   /* each mode's settings: right on its Modes row */
+    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV,   /* each mode's settings: right on its Modes row */
     UK_PANELS
 };
 
@@ -123,7 +123,10 @@ int uk_step_index(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV };
+/* UK_SRC_FDV rows: UHSDR's FreeDV settings (freedv_conf: the submode, the squelch on or off
+ * and its SNR level), read and set through the fork's freedv_uhsdr.c. */
+enum uk_fdv_ctl { UK_FDV_SUB = 0, UK_FDV_SQL, UK_FDV_LVL };
 /* UK_SRC_MENU rows: one of UHSDR's menu items (ctl: a uk_menu_item), stepped through the
  * item's own handler as SET's UHSDR menu and the web app's Settings step it; the radio shows
  * the menu's own text. UK_SRC_NOTE: one line of text, nothing behind it to change. */
@@ -153,7 +156,7 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * too, uk_modes_open): every mode, the knob and the arrows move, MENU or the knob press
  * picks the row's mode and closes, MODE ticks whether a press steps to the row's mode. FT8 and JS8 are USB with
  * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode. */
-enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
+enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK,
                UK_MD_FT8, UK_MD_JS8, UK_MODES };
 extern const char *const uk_mode_name[UK_MODES];
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */

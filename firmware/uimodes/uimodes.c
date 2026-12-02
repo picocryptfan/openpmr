@@ -1,4 +1,7 @@
 /* The mode's home screens: see uimodes.h. */
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
 #include "uimodes.h"
 #include "uikeys.h"
 #include <stdio.h>
@@ -10,6 +13,7 @@ unsigned um_home_of(unsigned mode)
     {
     case UM_M_CW: case UM_M_RTTY: case UM_M_PSK: return UM_H_TEXT;
     case UM_M_FT8: return UM_H_FT8;
+    case UM_M_FDV: return UM_H_FDV;
     default: return UM_H_MAIN;
     }
 }
@@ -248,6 +252,16 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
         }
         return pass(key, is_long);
     }
+    if (s->home == UM_H_FDV)
+    {
+        if (key == UK_UD && !is_long)   /* the heard list, as the text screen's rows */
+        {
+            s->scroll = (uint8_t)clampi((int)s->scroll + (arg > 0 ? 1 : -1), 0, s->max_scroll);
+            o.act = UM_A_TEXT;
+            return o;
+        }
+        return pass(key, is_long);   /* the mockup's FDVK: the rest as the main screen */
+    }
     if (s->home == UM_H_FT8)
     {
         const int top = s->lines ? s->lines - 1 : 0;
@@ -315,4 +329,54 @@ size_t um_bar(const um_state_t *s, const um_pair_t **out)
     if (s->home == UM_H_FT8) { *out = bar_ft8; return sizeof bar_ft8 / sizeof bar_ft8[0]; }
     *out = bar_text;
     return sizeof bar_text / sizeof bar_text[0];
+}
+
+void um_fdv_init(um_fdv_t *f) { memset(f, 0, sizeof *f); }
+int um_fdv_call(const char *m, char *call, size_t n)
+{
+    while (*m)
+    {
+        while (*m && !isalnum((unsigned char)*m) && *m != '/') m++;
+        const char *b = m;
+        int dg = 0;
+        while (*m && (isalnum((unsigned char)*m) || *m == '/')) { if (isdigit((unsigned char)*m)) dg = 1; m++; }
+        const size_t l = (size_t)(m - b);
+        if (dg && l >= 3 && l <= 10 && l < n && (isalpha((unsigned char)b[0]) || isalpha((unsigned char)b[1])) && isalpha((unsigned char)b[l - 1]))
+        {
+            for (size_t i = 0; i < l; i++) call[i] = (char)toupper((unsigned char)b[i]);
+            call[l] = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
+{
+    if (c != '\r' && c != '\n')
+    {
+        if ((unsigned char)c < 32u) return 0;
+        if (f->len < UM_FDV_MSG - 1u) { f->cur[f->len++] = c; return 0; }   /* full: the message ends here */
+    }
+    if (f->len == 0) return 0;
+    f->cur[f->len] = 0;
+    f->len = 0;
+    const char *m = f->cur;
+    while (*m == ' ') m++;
+    if (!*m) return 0;
+    int r = strcmp(m, f->last) != 0;
+    if (r) snprintf(f->last, sizeof f->last, "%s", m);
+    char call[11];
+    if (um_fdv_call(m, call, sizeof call))
+    {
+        if (!(f->n && strcmp(f->h[0].call, call) == 0))
+        {
+            memmove(&f->h[1], &f->h[0], sizeof f->h[0] * (UM_FDV_HEARD - 1u));
+            if (f->n < UM_FDV_HEARD) f->n++;
+            memcpy(f->h[0].call, call, sizeof call);
+        }
+        snprintf(f->h[0].at, sizeof f->h[0].at, "%.5s", at ? at : "");
+        f->h[0].snr = snr;
+        r = 2;
+    }
+    return r;
 }
