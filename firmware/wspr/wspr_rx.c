@@ -1,0 +1,315 @@
+/* WSPR receive: 12 kHz audio mixed down from 1500 Hz and decimated 32:1 to a
+ * 375 Hz complex baseband held as int16 in the mode arena (114 s, 171 000 B);
+ * then the band search (averaged 512-point spectra, wsprd's layout), a coarse
+ * sync per peak, a fine sync on the exact symbols, soft symbols and Fano.
+ * The approach follows K1JT's wsprd (WSJT-X, GPLv3); the code is our own. */
+#include <math.h>
+#include <string.h>
+#include "wspr.h"
+
+#define PI_F    3.14159265358979f
+#define NFFT    512
+#define NSTEP   ((WSPR_WIN_N - NFFT) / 128 + 1)          /* 330 half-symbol steps */
+#define DF      ((float)WSPR_BB_FS / NFFT)                /* 0.732 Hz */
+#define NBAND   137                                       /* bins either side: 100 Hz */
+#define DELAY   8.6f                                      /* the filters' delay, baseband samples */
+#define MINSYNC 0.08f
+#define N_FLOATS (1024 + 512 + 1024 + 512 + 512 + 512 + 11 * NSTEP + 2048 + 162 + 3 * WSPR_MAX_CAND)
+#define WORK_BYTES (N_FLOATS * 4 + 164 + WSPR_FANO_WORK)
+#define IQ_BYTES  ((size_t)WSPR_WIN_N * 4)
+
+struct dec {
+    const int16_t *iq;
+    float *tw, *win, *fft, *avg, *sm, *tmp, *spg, *W, *fs, *cand;
+    uint8_t *soft; void *fano;
+};
+
+size_t wspr_rx_bytes(void) { return IQ_BYTES + WORK_BYTES; }
+
+static void lowpass(float *c, int n, float fc_over_fs)
+{
+    float s = 0;
+    for (int t = 0; t < n; t++) {
+        float x = (float)t - (float)(n - 1) / 2.0f, a = 2.0f * PI_F * (float)t / (float)(n - 1);
+        float h = x == 0.0f ? 2.0f * fc_over_fs : sinf(2.0f * PI_F * fc_over_fs * x) / (PI_F * x);
+        c[t] = h * (0.42f - 0.5f * cosf(a) + 0.08f * cosf(2.0f * a));
+        s += c[t];
+    }
+    for (int t = 0; t < n; t++) c[t] /= s;
+}
+
+enum wspr_rc wspr_rx_open(struct wspr_rx *r, struct arena *a)
+{
+    memset(r, 0, sizeof *r);
+    if (arena_claim(a, ARENA_WSPR) != ARENA_OK) return WSPR_BUSY;
+    r->a = a;
+    r->iq = arena_take(a, ARENA_WSPR, IQ_BYTES, 8);
+    r->work = r->iq ? arena_take(a, ARENA_WSPR, WORK_BYTES, 8) : NULL;
+    if (!r->work) { arena_release(a, ARENA_WSPR); r->a = NULL; return WSPR_NO_ROOM; }
+    lowpass(r->c1, 48, 650.0f / 12000.0f);
+    lowpass(r->c2, 64, 187.5f / 1500.0f);
+    r->gain = 32768.0f;
+    return WSPR_OK;
+}
+
+void wspr_rx_close(struct wspr_rx *r)
+{
+    if (r->a) arena_release(r->a, ARENA_WSPR);
+    r->a = NULL; r->iq = NULL; r->work = NULL;
+}
+
+static const float mc[8] = { 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f, 0, 0.70710678f };
+static const float ms[8] = { 0, -0.70710678f, -1, -0.70710678f, 0, 0.70710678f, 1, 0.70710678f };
+
+static int16_t sat16(float v) { return v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (int16_t)lrintf(v); }
+
+static void push(struct wspr_rx *r, float x)
+{
+    uint32_t ph = r->ph++, k = ph & 7, j1 = ph % 48;
+    r->h1[0][j1] = x * mc[k]; r->h1[1][j1] = x * ms[k];
+    if (k != 7) return;
+    float yi = 0, yq = 0;
+    for (uint32_t t = 0, j = j1; t < 48; t++, j = j ? j - 1 : 47) { yi += r->c1[t] * r->h1[0][j]; yq += r->c1[t] * r->h1[1][j]; }
+    uint32_t n2 = ph >> 3, j2 = n2 % 64;
+    r->h2[0][j2] = yi; r->h2[1][j2] = yq;
+    if ((n2 & 3) != 3 || r->n >= WSPR_WIN_N) return;
+    float zi = 0, zq = 0;
+    for (uint32_t t = 0, j = j2; t < 64; t++, j = j ? j - 1 : 63) { zi += r->c2[t] * r->h2[0][j]; zq += r->c2[t] * r->h2[1][j]; }
+    r->iq[2 * r->n] = sat16(zi * r->gain); r->iq[2 * r->n + 1] = sat16(zq * r->gain);
+    r->n++;
+}
+
+static int64_t floor_slot(int64_t ms) { int64_t q = ms / WSPR_SLOT_MS; if (ms % WSPR_SLOT_MS < 0) q--; return q * WSPR_SLOT_MS; }
+
+static void start(struct wspr_rx *r, int64_t w)
+{
+    memset(r->h1, 0, sizeof r->h1); memset(r->h2, 0, sizeof r->h2);
+    r->ph = 0; r->n = 0; r->win_ms = w; r->state = WSPR_RX_REC;
+}
+
+int wspr_rx_feed(struct wspr_rx *r, const float *x, uint32_t n, int64_t utc_ms)
+{
+    if (!r->iq || r->state == WSPR_RX_FULL) return WSPR_EV_NONE;
+    uint32_t i = 0;
+    if (r->state == WSPR_RX_REC) {
+        int64_t d = utc_ms - (r->win_ms + r->ph / 12);
+        if (d < -WSPR_JUMP_MS || d > WSPR_WIN_MS) r->state = WSPR_RX_IDLE;      /* a jump: start over */
+        else if (d > WSPR_JUMP_MS) for (int64_t z = d * 12; z > 0 && r->n < WSPR_WIN_N; z--) push(r, 0.0f);
+    }
+    if (r->state == WSPR_RX_IDLE) {
+        int64_t w = floor_slot(utc_ms), late = utc_ms - w;
+        if (late <= WSPR_LATE_MS) { start(r, w); for (int64_t z = late * 12; z > 0; z--) push(r, 0.0f); }
+        else {
+            w += WSPR_SLOT_MS;
+            int64_t off = (w - utc_ms) * 12;
+            if (off >= (int64_t)n) return WSPR_EV_NONE;
+            start(r, w); i = (uint32_t)off;
+        }
+    }
+    for (; i < n && r->n < WSPR_WIN_N; i++) push(r, x[i]);
+    if (r->n >= WSPR_WIN_N) { r->state = WSPR_RX_FULL; return WSPR_EV_FULL; }
+    return WSPR_EV_NONE;
+}
+
+static void fft512(float *x, const float *tw)           /* in place, complex, forward */
+{
+    for (uint32_t i = 1, j = 0; i < NFFT; i++) {
+        uint32_t b = NFFT >> 1;
+        for (; j & b; b >>= 1) j ^= b;
+        j ^= b;
+        if (i < j) { float t = x[2*i]; x[2*i] = x[2*j]; x[2*j] = t; t = x[2*i+1]; x[2*i+1] = x[2*j+1]; x[2*j+1] = t; }
+    }
+    for (uint32_t len = 2; len <= NFFT; len <<= 1) {
+        uint32_t step = NFFT / len;
+        for (uint32_t s = 0; s < NFFT; s += len)
+            for (uint32_t k = 0; k < len / 2; k++) {
+                float c = tw[2 * k * step], si = -tw[2 * k * step + 1];
+                float *a = x + 2 * (s + k), *b = x + 2 * (s + k + len / 2);
+                float br = b[0] * c - b[1] * si, bi = b[0] * si + b[1] * c;
+                b[0] = a[0] - br; b[1] = a[1] - bi; a[0] += br; a[1] += bi;
+            }
+    }
+}
+
+/* the sync metric at f0 (baseband Hz) and lag (samples from the window's start);
+ * fs, when given, gets each symbol's soft value in channel order */
+static float fine(struct dec *d, float f0, int lag, float *fs)
+{
+    for (int t = 0; t < 4; t++)
+        for (int n = 0; n < WSPR_SYM_LEN; n++) {
+            float p = 2.0f * PI_F * (f0 / WSPR_BB_FS + ((float)t - 1.5f) / WSPR_SYM_LEN) * (float)n;
+            d->W[2 * (t * WSPR_SYM_LEN + n)] = cosf(p); d->W[2 * (t * WSPR_SYM_LEN + n) + 1] = -sinf(p);
+        }
+    float ss = 0, pw = 0;
+    for (int k = 0; k < WSPR_SYMS; k++) {
+        int b = lag + k * WSPR_SYM_LEN;
+        if (fs) fs[k] = 0;
+        if (b < 0 || b + WSPR_SYM_LEN > WSPR_WIN_N) continue;
+        float a[4];
+        for (int t = 0; t < 4; t++) {
+            const float *w = d->W + 2 * t * WSPR_SYM_LEN; const int16_t *x = d->iq + 2 * b;
+            float re = 0, im = 0;
+            for (int n = 0; n < WSPR_SYM_LEN; n++) {
+                float xr = x[2 * n], xi = x[2 * n + 1];
+                re += xr * w[2 * n] - xi * w[2 * n + 1]; im += xr * w[2 * n + 1] + xi * w[2 * n];
+            }
+            a[t] = sqrtf(re * re + im * im);
+        }
+        float c = (a[1] + a[3]) - (a[0] + a[2]);
+        ss += wspr_sync[k] ? c : -c; pw += a[0] + a[1] + a[2] + a[3];
+        if (fs) fs[k] = wspr_sync[k] ? a[3] - a[1] : a[2] - a[0];
+    }
+    return pw > 0 ? ss / pw : 0;
+}
+
+static uint8_t bitrev8(uint8_t i) { uint8_t j = 0; for (int b = 0; b < 8; b++) j = (uint8_t)((j << 1) | ((i >> b) & 1)); return j; }
+
+int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max)
+{
+    if (!r->iq || r->state != WSPR_RX_FULL) return 0;
+    struct dec D, *d = &D; float *f = r->work;
+    d->iq = r->iq;
+    d->tw = f; f += 1024; d->win = f; f += 512; d->fft = f; f += 1024; d->avg = f; f += 512;
+    d->sm = f; f += 512; d->tmp = f; f += 512; d->spg = f; f += 11 * NSTEP; d->W = f; f += 2048;
+    d->fs = f; f += 162; d->cand = f; f += 3 * WSPR_MAX_CAND;
+    d->soft = (uint8_t *)f; d->fano = (uint8_t *)f + 164;
+    for (int k = 0; k < NFFT; k++) {
+        d->tw[2 * k] = cosf(2.0f * PI_F * (float)k / NFFT); d->tw[2 * k + 1] = sinf(2.0f * PI_F * (float)k / NFFT);
+        d->win[k] = sinf(PI_F * (float)k / (NFFT - 1));
+    }
+    /* 1. the averaged spectrum, DC at bin 256 */
+    memset(d->avg, 0, NFFT * sizeof(float));
+    for (int s = 0; s < NSTEP; s++) {
+        const int16_t *x = r->iq + 2 * 128 * s;
+        for (int j = 0; j < NFFT; j++) { d->fft[2 * j] = x[2 * j] * d->win[j]; d->fft[2 * j + 1] = x[2 * j + 1] * d->win[j]; }
+        fft512(d->fft, d->tw);
+        for (int b = 0; b < NFFT; b++) d->avg[(b + 256) & 511] += d->fft[2 * b] * d->fft[2 * b] + d->fft[2 * b + 1] * d->fft[2 * b + 1];
+    }
+    /* 2. smoothed over 7 bins; the noise floor at the 30th percentile of the band */
+    int lo = 256 - NBAND - 3, hi = 256 + NBAND + 3, nb = 0;
+    for (int b = lo; b <= hi; b++) {
+        float s = 0; for (int j = -3; j <= 3; j++) s += d->avg[b + j];
+        d->sm[b] = s; d->tmp[nb++] = s;
+    }
+    for (int i = 1; i < nb; i++) { float v = d->tmp[i]; int j = i - 1; while (j >= 0 && d->tmp[j] > v) { d->tmp[j + 1] = d->tmp[j]; j--; } d->tmp[j + 1] = v; }
+    float nfl = d->tmp[nb * 3 / 10];
+    if (nfl <= 0) nfl = 1e-9f;
+    /* 3. peaks, strongest first */
+    int nc = 0;
+    for (int b = 256 - NBAND; b <= 256 + NBAND; b++) {
+        float v = d->sm[b];
+        if (!(v > d->sm[b - 1] && v >= d->sm[b + 1])) continue;
+        float q = v / nfl - 1.0f;
+        if (q <= 0) continue;
+        float snr = 10.0f * log10f(q) - 26.3f;
+        if (snr < -33.0f) continue;
+        if (nc == WSPR_MAX_CAND && d->cand[3 * (nc - 1) + 2] >= v) continue;
+        int at = nc < WSPR_MAX_CAND ? nc++ : WSPR_MAX_CAND - 1;
+        while (at > 0 && d->cand[3 * (at - 1) + 2] < v) { memcpy(d->cand + 3 * at, d->cand + 3 * (at - 1), 3 * sizeof(float)); at--; }
+        d->cand[3 * at] = (float)b; d->cand[3 * at + 1] = snr; d->cand[3 * at + 2] = v;
+    }
+    r->cand = (uint32_t)nc; r->fano_ok = 0;
+    int nh = 0;
+    for (int c = 0; c < nc; c++) {
+        int cb = (int)d->cand[3 * c];
+        /* 4. coarse: amplitudes at bins cb-5..cb+5 every half symbol, then the best bin and step */
+        for (int i = 0; i < 11; i++) {
+            uint32_t kb = (uint32_t)(cb - 5 + i - 256);
+            for (int s = 0; s < NSTEP; s++) {
+                const int16_t *x = r->iq + 2 * 128 * s; float re = 0, im = 0;
+                for (uint32_t j = 0; j < NFFT; j++) {
+                    uint32_t ix = (kb * j) & 511; float c0 = d->tw[2 * ix], s0 = -d->tw[2 * ix + 1];
+                    float xr = x[2 * j] * d->win[j], xi = x[2 * j + 1] * d->win[j];
+                    re += xr * c0 - xi * s0; im += xr * s0 + xi * c0;
+                }
+                d->spg[i * NSTEP + s] = sqrtf(re * re + im * im);
+            }
+        }
+        float best = -1e30f; int bi = 0, bk = 0;
+        for (int fr = -2; fr <= 2; fr++)
+            for (int k0 = -10; k0 < 22; k0++) {
+                float ss = 0, pw = 0;
+                for (int k = 0; k < WSPR_SYMS; k++) {
+                    int st = k0 + 2 * k; if (st < 0 || st >= NSTEP) continue;
+                    const float *p = d->spg + st;
+                    float p0 = p[(fr + 2) * NSTEP], p1 = p[(fr + 4) * NSTEP], p2 = p[(fr + 6) * NSTEP], p3 = p[(fr + 8) * NSTEP];
+                    float v = (p1 + p3) - (p0 + p2);
+                    ss += wspr_sync[k] ? v : -v; pw += p0 + p1 + p2 + p3;
+                }
+                float sy = pw > 0 ? ss / pw : 0;
+                if (sy > best) { best = sy; bi = fr; bk = k0; }
+            }
+        if (best < MINSYNC) continue;
+        /* 5. fine: lag, then frequency, then both closer */
+        float f0 = (float)(cb + bi - 256) * DF; int lag = (bk + 1) * 128, bl = lag;
+        float bs = -1e30f;
+        for (int l = lag - 128; l <= lag + 128; l += 16) { float v = fine(d, f0, l, NULL); if (v > bs) { bs = v; bl = l; } }
+        float bf = f0;
+        for (int i = -4; i <= 4; i++) { float v = fine(d, f0 + 0.15f * (float)i, bl, NULL); if (v > bs) { bs = v; bf = f0 + 0.15f * (float)i; } }
+        lag = bl;
+        for (int l = lag - 8; l <= lag + 8; l += 2) { float v = fine(d, bf, l, NULL); if (v > bs) { bs = v; bl = l; } }
+        f0 = bf;
+        for (int i = -3; i <= 3; i++) { float v = fine(d, f0 + 0.04f * (float)i, bl, NULL); if (v > bs) { bs = v; bf = f0 + 0.04f * (float)i; } }
+        /* 6. soft symbols, deinterleaved, scaled to rms 50, and Fano */
+        fine(d, bf, bl, d->fs);
+        float e = 0; for (int k = 0; k < WSPR_SYMS; k++) e += d->fs[k] * d->fs[k];
+        float g = e > 0 ? 50.0f / sqrtf(e / WSPR_SYMS) : 0;
+        for (int i = 0, p = 0; i < 256 && p < WSPR_SYMS; i++) {
+            uint8_t j = bitrev8((uint8_t)i);
+            if (j >= WSPR_SYMS) continue;
+            float v = d->fs[j] * g; v = v > 127 ? 127 : v < -127 ? -127 : v;
+            d->soft[p++] = (uint8_t)(128 + (int)lrintf(v));
+        }
+        uint8_t data[11]; uint32_t cyc;
+        if (wspr_fano(d->soft, data, d->fano, WSPR_FANO_CYC * WSPR_NBITS, &cyc) != 0) continue;
+        r->fano_ok++;
+        struct wspr_hit h; int dbm;
+        if (wspr_unpack(data, h.call, h.grid, &dbm) != 0) continue;
+        int dup = 0;
+        for (int i = 0; i < nh; i++) if (!strcmp(hits[i].call, h.call) && !strcmp(hits[i].grid, h.grid) && hits[i].dbm == dbm) dup = 1;
+        if (dup || nh >= max) continue;
+        h.dbm = (int8_t)dbm; h.snr = (int8_t)lrintf(d->cand[3 * c + 1]);
+        h.hz = WSPR_CENTER_HZ + bf; h.dt = ((float)bl - DELAY) / WSPR_BB_FS - WSPR_START_MS / 1000.0f;
+        int at = nh++;
+        while (at > 0 && hits[at - 1].hz > h.hz) { hits[at] = hits[at - 1]; at--; }
+        hits[at] = h;
+    }
+    r->state = WSPR_RX_IDLE;
+    return nh;
+}
+
+/* slots and the beacon */
+int64_t wspr_utc(int64_t local_ms, int64_t offset_ms) { return local_ms + offset_ms; }
+uint32_t wspr_slot_index(int64_t utc_ms) { return (uint32_t)(floor_slot(utc_ms) / WSPR_SLOT_MS); }
+int64_t wspr_next_start(int64_t utc_ms)
+{
+    int64_t s = floor_slot(utc_ms) + WSPR_START_MS;
+    return s >= utc_ms ? s : s + WSPR_SLOT_MS;
+}
+
+enum wspr_rc wspr_beacon_set(struct wspr_beacon *b, uint8_t every, uint8_t share)
+{
+    if (every > WSPR_EVERY_MAX || share > 100) return WSPR_BAD_SETTING;
+    b->every = every; b->share = share;
+    return WSPR_OK;
+}
+
+int wspr_beacon_due(const struct wspr_beacon *b, uint32_t slot)
+{
+    if (b->every) return slot % b->every == 0;
+    if (!b->share) return 0;
+    uint32_t h = (slot ^ b->seed) * 0x9E3779B1u; h ^= h >> 15; h *= 0x85EBCA77u; h ^= h >> 13; h *= 0xC2B2AE3Du; h ^= h >> 16;
+    return h % 100u < b->share;
+}
+
+int wspr_slot_poll(struct wspr_slot *s, const struct wspr_beacon *b, int64_t utc)
+{
+    int64_t last = s->last_ms;
+    s->last_ms = utc;
+    if (!s->started || utc < last - WSPR_JUMP_MS || utc - last > WSPR_SLOT_MS) { s->started = 1; return WSPR_SLOT_NONE; }
+    int ev = 0;
+    int64_t e = floor_slot(utc), t = e + WSPR_START_MS;
+    if (e > last && e <= utc) ev |= WSPR_SLOT_RX;
+    if (t > last && t <= utc && utc - t <= 1000 && wspr_beacon_due(b, wspr_slot_index(t))) ev |= WSPR_SLOT_TX;
+    return ev;
+}
