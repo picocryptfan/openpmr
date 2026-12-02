@@ -15,13 +15,21 @@ Brief `docs/briefs/modes-set.md`. Main be09670, fork 5639d76b, branch `modes-set
 - UHSDR rows (new source `UK_SRC_MENU`) step the menu item through its own handler, one encoder step at a time, as the web app's Settings do; the radio shows the menu's own text. No change while transmitting (both are TX items).
 
 ## Items
-1. Panels: main COMMIT1 (uikeys), fork FORK1 (menu glue `Pmr171Menu_ModeGet/Set/Text`, uikeys glue). panelsim stubs in main.
-2. SET and web app: the settings stay in UHSDR's menu (SET and Settings). Web app group: NEXT.
-3. Host tests: test_uikeys opens every mode panel from its Modes row (`want` table, open_panel), and checks knob, ◀ and MENU in each.
-4. Mockup: NEXT.
+1. Panels: main 6957868 (uikeys: `UK_P_M_*`, `uk_mode_panel`, sources `UK_SRC_MENU`, `UK_SRC_NOTE`; panelsim stubs), fork 3e9a0d9a (menu glue `Pmr171Menu_ModeGet/Set/Text`, uikeys glue load, set and draw).
+2. SET and web app: the settings stay in UHSDR's menu, so SET and Settings keep them. Web app 50f446d: buttons in Settings (Mic gain, Compressor, FM) search it, as the keyer's button does. AGC and squelch have no web group of their own (they are rxpanel's).
+3. Host tests: test_uikeys opens every mode panel by ▶ on its Modes row (`want` table, `open_panel`) and checks knob, ◀ and MENU in each; the old "▶ on another row moves it" check became "▶ on each row opens its panel", as the brief asks.
+4. Mockup 30247ed: ▶ on any Modes row opens that mode's panel, the same rows.
 
-## Checks
-- Fork glue not built: no ARM build allowed, and a host syntax check needs the board's headers. The next ARM build checks it.
+## Checks, on 30247ed
+- test_uikeys 9015 checks, 0 failed; test_uiapps 25497, 0 failed; test_uimodes 109, 0 failed (on 6957868's code); web settings.test.js 5 pass.
+- Fork glue not built: no ARM build allowed, and the host has no board headers for a syntax check. The next ARM build checks it.
+
+## Device run should check
+1. MODE twice, turn to each mode, ▶: its panel; MENU closes; BAND closes.
+2. LSB: compressor and mic gain change and show UHSDR's words; SET's UHSDR menu and the web app show the same values.
+3. FM: deviation and both tones change; the tone shows in Hz.
+4. Mic gain stays still while transmitting (needs the owner there for a key-up).
 
 ## Next
-- Web app group, mockup, then the report's final counts.
+- ARM build of the fork branch; the device steps above.
+- The coordinator's call: ◀ back to the Modes list from a mode panel, if the owner wants it (it changes ◀ in the CW panel too).
