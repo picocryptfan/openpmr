@@ -131,7 +131,10 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   handler, which sends the same codes (likely): RF 0, PA 1, BAND 3, BW 4, right 6, left 7,
   AF 8, MENU 10, MODE 15, up 17, down 18; digits 0-9 are likely codes 19-28. Codes 2, 5, 9,
   11, 12, 14, 16, 29 and 30 are SPLIT, R/X, TUNE, A/B, NR, DSP, `.`, the encoder push and
-  Power in an order not found. The hand mic's keys are read on ADC channels 7 and 10
+  Power in an order not found. The hand mic supplied with this unit is a DTMF mic marked MH-48
+  (the owner's photos, 2 Dec 2026, kept local): a 4x4 pad (digits with phone letters, `*`, `#`,
+  A-D), a row P1-P4, UP and DWN on its top end, PTT on the side, and LOCK and LAMP marks
+  pointing at its side switches (likely the mic's own key lock and key light). Its keys are read on ADC channels 7 and 10
   against thresholds and join the same map (t9-text, from the stock image): two resistor
   ladders, input 10 (PC0) the column and input 7 (PF8) the row, 12-bit readings (high,
   `0x0806db50`). Input 10 under 500 is the side pair: input 7 at 601-999 is mic code 21,
