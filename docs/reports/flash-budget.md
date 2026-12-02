@@ -3,7 +3,6 @@
 2 Dec 2026, from the ELFs built 02:21 (full) and 02:27 UTC (rx) at be09670; no build, no device. Script: `build/flash-budget/attr.py` (not committed): `nm -l -S` for functions, DWARF `DW_OP_addr` through LTO abstract origins plus a definition index of the sources for data. Merge check size line: ad8ad80.
 
 **Answer to the owner.** We won't run out, but it's getting tight: today the full image leaves 51 KiB in bank 1, under our 64 KiB safety floor, so the layout check fails. Moving the fonts (`fonts-bank2`) fixes that. With T9 added, about 127 KiB is still free, and the unused sectors 12-13 plus some cheap trims could add another 300 KiB or more. A faster spectrum costs almost no flash, only main-loop time.
-
 ## 1. Where the bytes go (KiB; full 973.1, rx 924.1)
 | Part | Full | rx | How sure |
 |---|---|---|---|
@@ -20,7 +19,6 @@
 | UHSDR fonts (`GL_ASCII*`, `ui_lcd_hy28_fonts.c`) | 12.5 | 12.5 | high |
 | FT8 (ours + ft8_lib) | 12.1 | 10.1 | high |
 | Not placed: padding, exidx, symbols with no size 26.5; unknown names 8.3 | 34.8 | 34.3 | - |
-
 ## 2. What's left (KiB)
 | | bank 1 free | over the 64 KiB floor | sectors 8-9 free | total |
 |---|---|---|---|---|
@@ -30,7 +28,6 @@
 | rx now / + fonts + T9 | 79.3 / 128.0 | 15.3 / 64.0 | 148.6 / 48.0 | 227.9 / 176.1 |
 
 Growth since 29 Nov: 566.8 to 973.1 KiB (+406), mostly JS8 (140), our fork glue (115) and our fonts (53).
-
 ## 3. Where room can come from, ranked by size over cost
 1. **Sectors 12-13: 256 KiB, unused** (measured). The store uses two 128 KiB pages in sectors 10-11 (`PAGE_SIZE` 0x20000 at 0x08140000), with at most 561 of 4 094 slots a page in use (`EEPROM_FIRST_UNUSED` 562). The guard window and the probe cover 10-13. Cost: a change to the linker script, check 1 and the guard (all left alone here), plus the same bank 2 rule as 8-9 (bank 2 reads never run alongside a store erase). Owner's call.
 2. **CMSIS tables for FFT sizes we don't call: up to 62.6 KiB** (measured: the twiddle and bit-reversal tables for 1024 to 4096 points). By name we only call the 128, 256 and 512 point FFTs, but something still keeps the larger tables (guess: a generic `arm_rfft_fast_init_f32`). Cost: low once a link map shows what refers to them.
@@ -41,10 +38,8 @@ Growth since 29 Nov: 566.8 to 973.1 KiB (+406), mostly JS8 (140), our fork glue 
 7. **UHSDR code the PMR-171 never runs: 10-25 KiB** (guess; candidates: `ui_vkeybrd.c` 6.2 (mcHF touchscreen), `osc_si570.c` 2.9, parts of `ui_lcd_hy28.c` 7.6, `uhsdr_hmc1023.c` 0.3, other boards' branches). Cost: `#if` work in the fork, file by file.
 8. **Compressed fonts and word lists: 20-40 KiB** (guess: our fonts 52.7 with RLE, T9 48 with front coding). Cost: CPU per glyph and per lookup; the fonts end up in bank 2 anyway.
 9. JS8's own share (140.4) only goes if JS8 is dropped: not on the table.
-
 ## 4. The spectrum speed
 The audio interrupt fills `sd.FFT_RingBuffer` on every block whatever the speed, so a faster scope adds nothing there. The main loop runs a state machine (copy, window, 512-point `arm_cfft_f32`, magnitude, IIR average, draw) every `ts.scope_scheduler = scope_speed * 50` timer ticks (`ui_spectrum.c:2072`; speed 0 is off). Flash: a few bytes for the new constant. RAM: none at 512 points (a 1024-point FFT would add about 12 KiB to `sd` and keep larger CMSIS tables). CPU (guess): the FFT is tens of microseconds on the M7; the LCD drawing is most of each frame. Ring data: 512 IQ samples is about 10.7 ms at 48 ksps (guess on the rate), so frames faster than that only repeat data. To measure on the radio: DWT cycles for each `sd.state` step and for a whole main-loop pass, at speeds 1 to 3 and at a reduced multiplier; audio interrupt headroom (overruns, interrupt time); key and encoder latency while the scope runs.
-
 ## Next
 - A link map with `--cref` (`-Wl,-Map`) in a later build: settles item 2 and the LTO-inlined shares.
 - `fonts-bank2` first (it clears check 5), then items 2 and 4 as small jobs; item 1 needs the owner.
