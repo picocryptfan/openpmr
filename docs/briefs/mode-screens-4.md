@@ -1,6 +1,6 @@
 # mode-screens-4: a readable FT8 key bar, the JS8 selected row in full, the mockup to match
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 25, hard: about 3 for reading, 10 for the code, tests and pictures, 6 for the checks, the last 6 for the report. Items in priority order. Written 2 Dec 2026 07:58 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left in the report, stop.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 25, hard: about 3 for reading, 10 for the code, tests and pictures, 6 for the checks, the last 6 for the report. Items in priority order. Written 2 Dec 2026 07:55 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left in the report, stop.
 
 ## Start
 
