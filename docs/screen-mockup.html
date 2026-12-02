@@ -454,7 +454,7 @@ function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+
  sec(80,64,'Bluetooth',S.links.pairing?[['A phone wants to pair.',C.amb],['Check the code on the phone,',C.dim],['then press MENU to accept.',C.dim]]:[['Phone: paired'+(c.includes('phone')?', in control':'')],['Name on the phone: PMR-171',C.dim]]);
  if(S.links.pairing)T('482 913',314,128,C.amb,28,600,'right');
  sec(144,48,'LAN',[['http://192.168.0.50'],['Open it in a browser on the same network.',C.dim]]);
- R(0,192,W,32,C.strip);T('In control: '+(c||'only the radio keys'),6,205,C.fg,14);T('Only one can tune at a time; the radio keys always work.',6,221,C.dim,13)}
+ R(0,192,W,32,C.strip);T('In control: '+(c||'only the radio keys'),6,205,C.fg,14);T('One tunes at a time; radio keys work.',6,221,C.dim,13)}
 function swrAt(f,c){const[lo,hi]=bandEdges(),bw=hi-lo;return Math.min(9,1.15+((f-((lo+hi)/2+c.d*bw/350000))/(bw*.25))**2*c.k)}
 function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f0=(lo+hi)/2+CUR.d*bw/350000;
  strip([['VSWR',C.amb],['last sweep, '+BANDS[S.band][0],C.dim]]);

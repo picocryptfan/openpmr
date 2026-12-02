@@ -163,7 +163,7 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
@@ -217,7 +217,7 @@ static void ui_scene(const char* s)
         steps(50);
         if (strcmp(s, "apps"))
         {
-            if (!strcmp(s, "vswr")) { Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
+            if (!strncmp(s, "vswr", 4)) { Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
             else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10 and 12: the knob, then a press */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
@@ -295,7 +295,7 @@ int main(int argc, char** argv)
     const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3));
     if (ft8) { pmr171_ft8_mode = strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
-    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : 14200000;
+    const uint32_t freq = lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
