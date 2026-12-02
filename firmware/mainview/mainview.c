@@ -13,21 +13,20 @@ static const mv_colours_t colours_mockup = {
     .pal = { { 0, 0x000000 }, { 77, 0x3a1e08 }, { 153, 0xbe701c }, { 209, 0xffb43c }, { 255, 0xfff2d2 } },
 };
 
-/* vMain's top area (rows 0 to MV_TOP-1, its last row the boundary line); the spectrum takes a
- * third of the rest and the waterfall the other two thirds, as the glue splits them. */
-#define MV_TOP        67   /* ui-finish: 14 px text (was 60 with 11 px) */
-#define MV_SPEC_SHARE 3    /* the spectrum's share of the rest: one part in 3 (2/5 is the owner's next try) */
-#define MV_SPEC_H     ((240 - MV_TOP + 1) / MV_SPEC_SHARE)
+/* vMain's top area (rows 0 to MV_TOP-1, its last row the boundary line); the spectrum takes
+ * 2/5 of the rest by default and the waterfall the other 3/5, as the glue splits them. */
+#define MV_TOP        80   /* layouts-3 (the owner, 2 Dec 2026): a third of the screen, 16 px text (was 67) */
+#define MV_SPEC_H     ((240 - MV_TOP + 1) * 2 / 5)   /* the default layout's share: 2/5 (layouts-3) */
 
 /* The PMR-171 (model 6), any variant: the mockup's vMain with the key labels on. */
 static const mv_layout_t layouts[] = {
     { .model = 6, .variant_a = 0,
-      .strip  = { 0, 0, 320, 20 },     /* 14 px text, baseline 14 */
-      .freq   = { 4, 20, 170, 30 },     /* bigFreq(44): P171 Mono 28 px semibold, cell rows 20-49, baseline 44 */
-      .smeter = { 178, 24, 132, 22 },   /* sMeter(186, 24), 13 px labels: "S" at 178, scale and bar at 186, 124 wide */
-      .vfo    = { 4, 50, 312, 17 },     /* vfoLine(63): 14 px, cell rows 50-65 */
-      .step_x = 136,
-      /* vMain: the top quarter (rows 0-59), then a third spectrum and two thirds waterfall to
+      .strip  = { 0, 0, 320, 22 },     /* 16 px text, baseline 15 */
+      .freq   = { 4, 24, 170, 30 },     /* bigFreq(48): P171 Mono 28 px semibold, cell rows 24-53, baseline 48 */
+      .smeter = { 178, 27, 132, 22 },   /* sMeter(186, 27), 14 px labels: "S" at 178, scale and bar at 186, 124 wide */
+      .vfo    = { 4, 54, 312, 20 },     /* vfoLine(69): 16 px, baseline 69 */
+      .step_x = 148,
+      /* vMain: the top third (rows 0-79), then a third spectrum and two thirds waterfall to
        * the last row; the glue recomputes the split from spec.y and the waterfall's end */
       .spec   = { 0, MV_TOP, 320, MV_SPEC_H },                                 /* drawSpec(60, 60) */
       .wfall  = { 0, MV_TOP + MV_SPEC_H, 320, 240 - MV_TOP - MV_SPEC_H },     /* drawWf(120, 120) */
@@ -43,7 +42,7 @@ const mv_disp_t mv_disp[MV_DISP_N] = {
 void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t *wf)
 {
     const uint16_t top = m->spec.y, end = (uint16_t)(m->wfall.y + m->wfall.h), area = (uint16_t)(end - top);
-    const mv_disp_t *d = &mv_disp[disp < MV_DISP_N ? disp : MV_DISP_THIRD];
+    const mv_disp_t *d = &mv_disp[disp < MV_DISP_N ? disp : MV_DISP_TWO_FIFTHS];
     uint16_t sh;
     if (d->num >= d->den)   /* the spectrum alone: down to the key line when it is inside the area */
         sh = (m->keybar.y > top && m->keybar.y < end) ? (uint16_t)(m->keybar.y - top) : area;

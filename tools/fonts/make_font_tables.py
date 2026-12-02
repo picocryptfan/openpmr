@@ -39,7 +39,9 @@ FONTS = [("P171_FONT_13", 13, 400),   # was 10: S-meter scale, spectrum labels
          ("P171_FONT_14B", 14, 600),  # was 11 semibold: key line keys, VFO line right, band list title and chosen row
          ("P171_FONT_28B", 28, 600),  # was 26 semibold: the big frequency and the typed one
          ("P171_FONT_17B", 17, 600),  # the apps grid's tile codes
-         ("P171_FONT_53B", 53, 600, 63)]  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
+         ("P171_FONT_53B", 53, 600, 63),  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
+         ("P171_FONT_16", 16, 400),   # layouts-3 (2 Dec 2026, the owner): the main view's top panel, a step up from 14
+         ("P171_FONT_16B", 16, 600)]  # the VFO line's right at that size  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
 EXTRA = "—…›▲▶▼◀"   # the symbols the mockup draws, after ASCII 32-126
 LIMIT = 64 * 1024
 

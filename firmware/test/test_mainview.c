@@ -12,19 +12,19 @@ int main(void)
     {   /* the five layouts: rows add up to 240 with the key line, nothing overlaps */
         const mv_layout_t *m = mv_layout_for(6, 0);
         CHECK(m != NULL);
-        static const uint16_t want_spec[MV_DISP_N] = { 58, 69, 87, 0, 157 };
+        static const uint16_t want_spec[MV_DISP_N] = { 53, 64, 80, 0, 144 };
         for (unsigned d = 0; m && d < MV_DISP_N; d++) {
             mv_box_t s, w;
             mv_disp_boxes(m, d, &s, &w);
             CHECK(s.x == 0 && s.w == 320 && w.x == 0 && w.w == 320);
-            CHECK(s.y == 67 && s.h == want_spec[d]);
+            CHECK(s.y == 80 && s.h == want_spec[d]);
             CHECK(m->vfo.y + m->vfo.h <= s.y);              /* under the top area */
             CHECK(w.y == s.y + s.h);                        /* no row between them, none shared */
-            if (d == MV_DISP_SPEC)                          /* 67 + 157 + the key line's 16 */
+            if (d == MV_DISP_SPEC)                          /* 80 + 144 + the key line's 16 */
                 CHECK(w.h == 0 && w.y == m->keybar.y && m->keybar.y + m->keybar.h == 240);
-            else                                            /* 67 + spectrum + waterfall; the key line over the waterfall's last rows */
+            else                                            /* 80 + spectrum + waterfall; the key line over the waterfall's last rows */
                 CHECK(w.y + w.h == 240 && m->keybar.y + m->keybar.h == 240 && w.h >= m->keybar.h);
-            if (d == MV_DISP_WFALL) CHECK(s.h == 0 && w.h == 173);
+            if (d == MV_DISP_WFALL) CHECK(s.h == 0 && w.h == 160);
             if (s.h) CHECK(s.h >= 24 && s.y + s.h <= m->keybar.y);   /* UHSDR's least scope; edge labels clear of the key line */
             if (s.h && w.h) CHECK(w.h >= 16);               /* UHSDR's least waterfall */
             CHECK(mv_disp_next((uint8_t)d) == (d + 1) % MV_DISP_N);
@@ -32,8 +32,8 @@ int main(void)
         if (m) {
             mv_box_t s, w;
             mv_disp_boxes(m, 99, &s, &w);
-            CHECK(s.h == 58 && w.h == 115);                 /* an unknown id: 1/3 */
-            CHECK(m->spec.h == 58);                         /* the table's own split is 1/3 */
+            CHECK(s.h == 64 && w.h == 96);                  /* an unknown id: 2/5, the default */
+            CHECK(m->spec.h == 64);                         /* the table's own split is 2/5 */
         }
         CHECK(mv_disp[MV_DISP_THIRD].num == 1 && mv_disp[MV_DISP_THIRD].den == 3 && mv_disp[MV_DISP_WFALL].num == 0);
     }
@@ -44,12 +44,12 @@ int main(void)
     CHECK(!mv_cfg_has_record(false, 0, 540, 540) && !mv_cfg_has_record(true, 0, 0, 540));
     CHECK(!mv_cfg_has_record(true, 0, 0xFFFF, 540) && !mv_cfg_has_record(true, 0x00AB, 540, 540));
     const mv_layout_t *L = mv_layout_for(6, 0);
-    CHECK(L && L->strip.h == 20 && L->spec.y == 67 && L->spec.h == 58);   /* the top quarter */
-    CHECK(L->wfall.y == 125 && L->wfall.h == 115 && L->keybar.y == 224 && L->keybar.h == 16);
+    CHECK(L && L->strip.h == 22 && L->spec.y == 80 && L->spec.h == 64);   /* the top third */
+    CHECK(L->wfall.y == 144 && L->wfall.h == 96 && L->keybar.y == 224 && L->keybar.h == 16);
     CHECK(L->spec.y + L->spec.h == L->wfall.y && L->wfall.y + L->wfall.h == 240);   /* to the last row */
-    CHECK(L->spec.h == (L->spec.h + L->wfall.h + 1) / 3);   /* a third spectrum, two thirds waterfall */
+    CHECK(L->spec.h == (L->spec.h + L->wfall.h + 1) * 2 / 5);   /* a third spectrum, two thirds waterfall */
     CHECK(L->keybar.y + L->keybar.h == 240 && L->keybar.y >= L->wfall.y && L->vfo.y + L->vfo.h <= L->spec.y);
-    CHECK(L->freq.y + 24 == 44 && L->smeter.y == 24 && L->vfo.y + 13 == 63);   /* baselines 44 and 63: P171 Mono 28 and 14 px, ascents 24 and 13 */
+    CHECK(L->freq.y + 24 == 48 && L->smeter.y == 27 && L->vfo.y + 15 == 69);   /* baselines 48 and 69: P171 Mono 28 and 16 px (layouts-3) */
     CHECK(L->freq.y >= L->strip.h && L->freq.y + L->freq.h <= L->vfo.y);
     CHECK(mv_layout_for(6, 2) == L);             /* any-variant row */
     CHECK(mv_layout_for(0, 0) == NULL && mv_layout_for(7, 1) == NULL);
