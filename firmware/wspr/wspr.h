@@ -1,4 +1,4 @@
-/* WSPR: type 1 messages (call, 4-character grid, power in dBm), the 162 four-tone
+/* WSPR: type 1, 2 and 3 messages (call, grid, power in dBm), the 162 four-tone
  * symbols, a 16-bit receive window in the mode arena, the band search, the Fano
  * decoder, and the 2-minute slot timing with the beacon's schedule.
  * Host-built and tested; the radio's glue feeds audio and keys nothing itself. */
@@ -24,6 +24,9 @@
 #define WSPR_JUMP_MS   20            /* a time step over this is a jump */
 #define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
 #define WSPR_FANO_CYC  3000          /* Fano cycles allowed a bit */
+#define WSPR_DRIFT_MAX 4             /* Hz over the message, searched either way */
+#define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
+#define WSPR_CALLS_N   32            /* the call hash table's entries */
 
 enum wspr_rc { WSPR_OK = 0, WSPR_BAD_CALL, WSPR_BAD_GRID, WSPR_BAD_POWER, WSPR_NO_ROOM, WSPR_BUSY, WSPR_BAD_SETTING };
 
@@ -39,6 +42,33 @@ void wspr_tones(float audio_hz, float hz[4]);
 int wspr_unpack(const uint8_t data[7], char call[7], char grid[5], int *dbm);
 extern const uint8_t wspr_sync[WSPR_SYMS];
 
+/* Type 2: a compound call with power, no grid: a prefix of 1 to 3 letters and
+ * digits, or a suffix of one letter or digit or two digits 10 to 99, as WSJT-X
+ * numbers them. Type 3: the call's 15-bit hash (plain or compound) with a 4- or
+ * 6-character grid (AA00AA to RR99XX). */
+enum wspr_rc wspr_pack2(const char *call, int dbm, uint8_t data[11]);
+enum wspr_rc wspr_pack3(const char *call, const char *grid, int dbm, uint8_t data[11]);
+/* Bob Jenkins' lookup3 hashlittle (public domain); the call hash is it with
+ * initval 146, the low 15 bits, over the upper-cased call, as WSJT-X does */
+uint32_t wspr_lookup3(const void *key, size_t len, uint32_t init);
+uint16_t wspr_hash(const char *call);
+struct wspr_msg { uint8_t type; int8_t dbm; uint16_t hash; char call[WSPR_CALL_MAX + 1], grid[7]; };
+/* any type: 1, 2 or 3, or -1. Type 2 has no grid; type 3 no call, only its hash. */
+int wspr_unpack_msg(const uint8_t data[7], struct wspr_msg *m);
+
+/* Calls heard, by hash, to name type 3 senders: WSPR_CALLS_N entries, a hash
+ * already there updated, else the oldest entry replaced (418 B). */
+struct wspr_calls { uint16_t hash[WSPR_CALLS_N]; char call[WSPR_CALLS_N][WSPR_CALL_MAX + 1]; uint8_t next; };
+void wspr_calls_add(struct wspr_calls *t, const char *call);
+const char *wspr_calls_find(const struct wspr_calls *t, uint16_t hash);
+
+/* The beacon's messages: a plain call with a 4-character grid sends type 1 each
+ * time; with a 6-character grid, type 1 (its first 4) and type 3 in turn; a
+ * compound call, type 2 and type 3 in turn. A refused setting keeps the last. */
+struct wspr_bmsg { uint8_t data[2][11]; uint8_t n, next; };
+enum wspr_rc wspr_bmsg_set(struct wspr_bmsg *b, const char *call, const char *grid, int dbm);
+const uint8_t *wspr_bmsg_next(struct wspr_bmsg *b);   /* this slot's message; NULL when unset */
+
 /* Fano sequential decoder for the K=32, r=1/2 code. soft: 162 deinterleaved
  * symbols, 128 = no idea, above = a one. 0 on success, the 81 bits in data. */
 int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cycles, uint32_t *cycles);
@@ -49,10 +79,12 @@ enum { WSPR_EV_NONE = 0, WSPR_EV_FULL = 1 };
 enum { WSPR_RX_IDLE = 0, WSPR_RX_REC, WSPR_RX_FULL };
 
 struct wspr_hit {
-    char call[7], grid[5];
+    char call[WSPR_CALL_MAX + 3], grid[7];   /* type 3: the call in <>, <...> when not heard */
     int8_t dbm, snr;          /* snr in 2500 Hz, dB */
-    float hz;                 /* audio Hz, the tones' centre */
+    uint8_t type;             /* 1, 2 or 3 */
+    float hz;                 /* audio Hz, the tones' centre at the middle symbol */
     float dt;                 /* s, from the even minute plus 1 s */
+    float drift;              /* Hz over the message */
 };
 
 struct wspr_rx {
@@ -68,6 +100,8 @@ struct wspr_rx {
     float c1[48], c2[64];             /* the two low-pass filters */
     float gain;               /* baseband to int16, 32768 by default */
     uint32_t cand, fano_ok;   /* last decode: candidates tried, Fano successes */
+    uint8_t passes;           /* 2 by default: decoded signals taken out, then searched again */
+    struct wspr_calls calls;  /* filled from type 1 and 2, cleared at open */
 };
 
 /* the arena bytes a receiver takes */

@@ -27,12 +27,14 @@ static double urand(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; retur
 static double gauss(void) { return sqrt(-2.0 * log(urand())) * cos(6.283185307179586 * urand()); }
 
 struct sig { const char *call, *grid; int dbm; double hz, dt, snr, ph; uint8_t sym[WSPR_SYMS]; };
+static int g_pre;              /* the caller set sym (types 2 and 3) */
+static double g_drift[4];      /* Hz over the message, per signal */
 
 /* one slot of audio from t0 (an even minute) plus start_ms, fed in 100 ms blocks */
 static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigma, struct wspr_hit *h, int maxh, double *secs)
 {
     static float blk[1200];
-    for (int i = 0; i < ns; i++) { s[i].ph = 0; if (wspr_encode(s[i].call, s[i].grid, s[i].dbm, s[i].sym)) return -1; }
+    for (int i = 0; i < ns; i++) { s[i].ph = 0; if (!g_pre && wspr_encode(s[i].call, s[i].grid, s[i].dbm, s[i].sym)) return -1; }
     long n0 = (long)start_ms * 12, nend = (long)(WSPR_WIN_MS + 2000) * 12;
     for (long n = n0; n < nend; n += 1200) {
         for (int j = 0; j < 1200; j++) {
@@ -41,7 +43,7 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
                 double ts = t - 1.0 - s[i].dt;
                 if (ts < 0 || ts >= WSPR_SYMS * 8192.0 / 12000.0) continue;
                 int k = (int)(ts * 12000.0 / 8192.0);
-                double f = s[i].hz + (s[i].sym[k] - 1.5) * 12000.0 / 8192.0;
+                double f = s[i].hz + g_drift[i] * (ts / (WSPR_SYMS * 8192.0 / 12000.0) - 0.5) + (s[i].sym[k] - 1.5) * 12000.0 / 8192.0;
                 double a = sqrt(2.0 * sigma * sigma * 2500.0 / 6000.0 * pow(10.0, s[i].snr / 10.0));
                 s[i].ph += 6.283185307179586 * f / WSPR_FS;
                 x += a * cos(s[i].ph);
@@ -69,8 +71,10 @@ static const char *calls[] = { "K1ABC", "VE1XYZ", "G4ABC", "JA1AB", "W9XX", "VK2
 static const char *grids[] = { "FN42", "FN74", "IO91", "PM95", "EN52", "QF56", "GG66", "DM79" };
 static const int dbms[] = { 37, 30, 23, 10, 0, 60, 43, 7 };
 
-static void table(void)
+static void table(int passes, int drift)
 {
+    R.passes = (uint8_t)passes;
+    printf("%d pass%s, drift %s\n", passes, passes > 1 ? "es" : "", drift ? "random -4 to +4 Hz" : "none");
     printf("snr_dB decoded/total snr_err dt_err_s false s_per_slot\n");
     int64_t t0 = 1800000000LL / 120 * 120 * 1000;
     double half = 99;
@@ -82,6 +86,7 @@ static void table(void)
             for (int i = 0; i < 4; i++) {
                 int c = (sl * 4 + i) % 8;
                 s[i] = (struct sig){ calls[c], grids[c], dbms[c], 1415.0 + 45.0 * i + 20.0 * urand(), -0.5 + 2.0 * urand(), snr, 0, {0} };
+                g_drift[i] = drift ? -4.0 + 8.0 * urand() : 0.0;
             }
             int nh = run_slot(s, 4, t0, 0, 0.05, h, 16, &secs);
             tsum += secs;
@@ -94,6 +99,8 @@ static void table(void)
         prev_snr = snr; prev_share = share;
     }
     printf("50%% decoded at about %.1f dB\n", half);
+    for (int i = 0; i < 4; i++) g_drift[i] = 0;
+    R.passes = 2;
 }
 
 int main(int argc, char **argv)
@@ -135,7 +142,7 @@ int main(int argc, char **argv)
     CHECK(wspr_rx_open(&R, &A) == WSPR_OK, "open");
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_BUSY, "FT8 claim while WSPR holds it");
     CHECK(A.high_by[ARENA_WSPR] <= wspr_rx_bytes(), "high-water %zu over %zu", A.high_by[ARENA_WSPR], wspr_rx_bytes());
-    if (argc > 1 && !strcmp(argv[1], "--table")) { table(); wspr_rx_close(&R); return fail != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--table")) { table(1, 0); table(2, 0); table(2, 1); wspr_rx_close(&R); return fail != 0; }
     /* slots and the beacon */
     int64_t m = 1800000000LL / 120 * 120 * 1000;          /* an even minute */
     CHECK(wspr_next_start(m) == m + 1000 && wspr_next_start(m + 1000) == m + 1000 && wspr_next_start(m + 1001) == m + 121000 && wspr_next_start(m - 1) == m + 1000, "next start");
@@ -188,6 +195,90 @@ int main(int argc, char **argv)
     static float zero[1200];
     CHECK(nh == -2 && R.state == WSPR_RX_IDLE, "audio 2 s late waits for the next slot: %d", nh);
     CHECK(wspr_rx_feed(&R, zero, 1200, m + 5 * WSPR_SLOT_MS - 50) == 0 && R.state == WSPR_RX_REC && R.win_ms == m + 5 * WSPR_SLOT_MS, "then starts on it");
+    /* types 2 and 3: the call hash (lookup3's published vectors), hand-made vectors, refusals */
+    CHECK(wspr_lookup3("", 0, 0) == 0xdeadbeefu && wspr_lookup3("", 0, 0xdeadbeefu) == 0xbd5b7ddeu, "lookup3, empty");
+    CHECK(wspr_lookup3("Four score and seven years ago", 30, 0) == 0x17770551u && wspr_lookup3("Four score and seven years ago", 30, 1) == 0xcd628161u, "lookup3, Four score");
+    CHECK(wspr_hash("k1abc") == wspr_hash("K1ABC") && wspr_hash("K1ABC") < 32768 && wspr_hash("K1ABC") != wspr_hash("K1ABD"), "call hash");
+    uint8_t d1[11], d2[11], d3[11]; struct wspr_msg mm; char c7[7], g5[5]; int db;
+#define N28(d) (((uint32_t)(d)[0] << 20) | ((uint32_t)(d)[1] << 12) | ((uint32_t)(d)[2] << 4) | (uint32_t)((d)[3] >> 4))
+#define M22(d) (((uint32_t)((d)[3] & 15) << 18) | ((uint32_t)(d)[4] << 10) | ((uint32_t)(d)[5] << 2) | (uint32_t)((d)[6] >> 6))
+    /* PJ4: P*37^2 + J*37 + 4 = 34932, over 32768: 2164 and the extra bit; 128 * 2164 + 37 + 1 + 1 + 64 */
+    CHECK(wspr_pack("K1ABC", "FN42", 37, d1) == WSPR_OK && wspr_pack2("PJ4/K1ABC", 37, d2) == WSPR_OK && N28(d2) == N28(d1) && M22(d2) == 277095u, "type 2 PJ4/K1ABC 37: m %u", M22(d2));
+    CHECK(wspr_unpack_msg(d2, &mm) == 2 && !strcmp(mm.call, "PJ4/K1ABC") && mm.dbm == 37 && !mm.grid[0] && mm.hash == wspr_hash("PJ4/K1ABC"), "type 2 back: %s %d", mm.call, mm.dbm);
+    CHECK(wspr_pack2("k1abc/p", 30, d2) == WSPR_OK && M22(d2) == (60025u - 32768u) * 128 + 30 + 1 + 1 + 64 && wspr_unpack_msg(d2, &mm) == 2 && !strcmp(mm.call, "K1ABC/P"), "suffix /P: %s", mm.call);
+    /* FN42AX as the call N42AXF: ((N*36 + 4)*10 + 2)*27^3 + A*27^2 + X*27 + F = 163802552 */
+    CHECK(wspr_pack3("K1ABC", "FN42AX", 37, d3) == WSPR_OK && N28(d3) == 163802552u && M22(d3) == (uint32_t)wspr_hash("K1ABC") * 128 + 26, "type 3 <K1ABC> FN42AX 37: n %u", N28(d3));
+    CHECK(wspr_unpack_msg(d3, &mm) == 3 && !strcmp(mm.grid, "FN42AX") && mm.dbm == 37 && mm.hash == wspr_hash("K1ABC") && !mm.call[0], "type 3 back: %s %d", mm.grid, mm.dbm);
+    CHECK(wspr_unpack(d2, c7, g5, &db) == -1 && wspr_unpack(d3, c7, g5, &db) == -1 && wspr_unpack(d1, c7, g5, &db) == 0, "type 1 unpack takes type 1 only");
+    CHECK(wspr_pack3("PJ4/K1ABC", "fn42", 0, d3) == WSPR_OK && wspr_unpack_msg(d3, &mm) == 3 && !strcmp(mm.grid, "FN42") && mm.dbm == 0 && mm.hash == wspr_hash("PJ4/K1ABC"), "type 3, 4-character grid: %s", mm.grid);
+    static const char *cc[] = { "PJ4/K1ABC", "K1ABC/P", "K1ABC/7", "K1ABC/12", "VE1XYZ/99", "W/K1ABC", "VE/G4ABC", "3DA/JA1AB", "NYN/K1ABC", "ZZZ/W9XX" };
+    static const char *g6[] = { "FN42AX", "FN74RR", "IO91WM", "PM95AA", "EN52XX", "QF56LL", "GG66BC", "DM79MN" };
+    int okc = 0;
+    for (int i = 0; i < 10; i++) {
+        int r2 = wspr_pack2(cc[i], dbms[i % 8], d2) == WSPR_OK && wspr_unpack_msg(d2, &mm) == 2 && !strcmp(mm.call, cc[i]) && mm.dbm == dbms[i % 8];
+        int r3 = wspr_pack3(cc[i], g6[i % 8], dbms[(i + 3) % 8], d3) == WSPR_OK && wspr_unpack_msg(d3, &mm) == 3 && !strcmp(mm.grid, g6[i % 8]) && mm.hash == wspr_hash(cc[i]) && mm.dbm == dbms[(i + 3) % 8];
+        okc += r2 && r3;
+        if (!(r2 && r3)) printf("  round trip %s: type 2 %d, type 3 %d (%s)\n", cc[i], r2, r3, mm.call);
+    }
+    CHECK(okc == 10, "types 2 and 3 there and back: %d of 10", okc);
+    static const char *bad2[] = { "K1ABC", "K1ABC/", "/K1ABC", "ABCD/K1ABC", "K1ABC/PP", "K1ABC/05", "PJ4/K1ABC/P", "PJ4/K1ABC!", "PJ4/KABC", "P-4/K1ABC", "", NULL };
+    int nb2 = 0; for (int i = 0; i < 12; i++) nb2 += wspr_pack2(bad2[i], 37, d2) == WSPR_BAD_CALL;
+    CHECK(nb2 == 12 && wspr_pack2("PJ4/K1ABC", 38, d2) == WSPR_BAD_POWER, "type 2 refuses %d of 12 calls", nb2);
+    CHECK(wspr_pack3("K1ABC", "FN42A", 37, d3) == WSPR_BAD_GRID && wspr_pack3("K1ABC", "FN42AY", 37, d3) == WSPR_BAD_GRID && wspr_pack3("K1ABC", "SN42AX", 37, d3) == WSPR_BAD_GRID
+          && wspr_pack3("K1ABC", NULL, 37, d3) == WSPR_BAD_GRID && wspr_pack3("K1ABC/PP", "FN42", 37, d3) == WSPR_BAD_CALL && wspr_pack3("K1ABC", "FN42AX", 61, d3) == WSPR_BAD_POWER, "type 3 refusals");
+    /* the hash table: 40 calls into 32 entries, the last 32 named */
+    struct wspr_calls ct; memset(&ct, 0, sizeof ct); char nm[12]; int okt = 0;
+    for (int i = 0; i < 40; i++) { snprintf(nm, sizeof nm, "K%dA%c%c", i % 10, 'A' + i / 10, 'A' + i % 26); wspr_calls_add(&ct, nm); }
+    wspr_calls_add(&ct, "K9ADN");                          /* already there: no entry used */
+    for (int i = 0; i < 40; i++) {
+        snprintf(nm, sizeof nm, "K%dA%c%c", i % 10, 'A' + i / 10, 'A' + i % 26);
+        const char *f = wspr_calls_find(&ct, wspr_hash(nm));
+        okt += i >= 8 ? (f && !strcmp(f, nm)) : !f;
+    }
+    CHECK(okt == 40, "hash table keeps the last %d: %d of 40 right, %zu B", WSPR_CALLS_N, okt, sizeof ct);
+    /* the beacon's messages */
+    struct wspr_bmsg bm; memset(&bm, 0, sizeof bm);
+    CHECK(wspr_bmsg_next(&bm) == NULL && wspr_bmsg_set(&bm, "PJ4/K1ABC", "FN42AX", 37) == WSPR_OK && bm.n == 2, "compound beacon set");
+    const uint8_t *x1 = wspr_bmsg_next(&bm), *x2 = wspr_bmsg_next(&bm), *x3 = wspr_bmsg_next(&bm);
+    CHECK(wspr_unpack_msg(x1, &mm) == 2 && wspr_unpack_msg(x2, &mm) == 3 && !strcmp(mm.grid, "FN42AX") && x3 == x1, "compound call: type 2 then 3, alternating");
+    CHECK(wspr_bmsg_set(&bm, "K1ABC", "FN42AX", 37) == WSPR_OK && bm.n == 2 && wspr_unpack_msg(wspr_bmsg_next(&bm), &mm) == 1 && !strcmp(mm.grid, "FN42")
+          && wspr_unpack_msg(wspr_bmsg_next(&bm), &mm) == 3 && !strcmp(mm.grid, "FN42AX"), "6-character grid: type 1 then 3");
+    CHECK(wspr_bmsg_set(&bm, "K1ABC", "FN42", 37) == WSPR_OK && bm.n == 1 && wspr_unpack_msg(wspr_bmsg_next(&bm), &mm) == 1 && wspr_unpack_msg(wspr_bmsg_next(&bm), &mm) == 1, "plain: type 1 each time");
+    CHECK(wspr_bmsg_set(&bm, "K1ABC", "FN4", 37) == WSPR_BAD_GRID && wspr_bmsg_set(&bm, "K1ABC/PP", "FN42", 37) == WSPR_BAD_CALL && wspr_bmsg_set(&bm, "K1ABC", "FN42", 38) == WSPR_BAD_POWER && bm.n == 1,
+          "beacon refusals keep the last");
+    /* over the air: type 2, then type 3 named from it; one never heard is <...> */
+    g_pre = 1;
+    struct sig t2 = { "PJ4/K1ABC", "", 37, 1470.0, 0.3, -22.0, 0, {0} };
+    wspr_pack2("PJ4/K1ABC", 37, d2); wspr_symbols(d2, t2.sym);
+    nh = run_slot(&t2, 1, m + 6 * WSPR_SLOT_MS, 0, 0.05, h, 16, &secs); mh = NULL;
+    CHECK(nh == 1 && found(&t2, h, nh, &mh) && mh->type == 2, "type 2 over the air: %d hits, %s", nh, nh > 0 ? h[0].call : "");
+    struct sig t3[2] = { { "<PJ4/K1ABC>", "FN42AX", 37, 1450.0, 0.0, -22.0, 0, {0} }, { "<...>", "IO91WM", 23, 1540.0, 0.5, -22.0, 0, {0} } };
+    wspr_pack3("PJ4/K1ABC", "FN42AX", 37, d3); wspr_symbols(d3, t3[0].sym);
+    wspr_pack3("G9ZZZ", "IO91WM", 23, d3); wspr_symbols(d3, t3[1].sym);
+    nh = run_slot(t3, 2, m + 7 * WSPR_SLOT_MS, 0, 0.05, h, 16, &secs);
+    CHECK(nh == 2 && found(&t3[0], h, nh, NULL) && found(&t3[1], h, nh, NULL), "type 3 named from the hash, unknown <...>: %d hits, %s %s", nh, nh > 0 ? h[0].call : "", nh > 1 ? h[1].call : "");
+    g_pre = 0;
+    /* drift: four signals -4 to +4 Hz over the message */
+    struct sig dr4[4] = { { "VE1XYZ", "FN74", 30, 1420.0, 0.2, -22.0, 0, {0} }, { "G4ABC", "IO91", 23, 1465.0, 0.4, -22.0, 0, {0} },
+        { "JA1AB", "PM95", 10, 1515.0, 1.0, -22.0, 0, {0} }, { "W9XX", "EN52", 0, 1570.0, -0.3, -22.0, 0, {0} } };
+    const double dv[4] = { -4.0, -1.5, 2.5, 4.0 };
+    for (int i = 0; i < 4; i++) g_drift[i] = dv[i];
+    nh = run_slot(dr4, 4, m + 8 * WSPR_SLOT_MS, 0, 0.05, h, 16, &secs);
+    got = 0; int dok = 0;
+    for (int i = 0; i < 4; i++) if (found(&dr4[i], h, nh, &mh)) { got++; dok += fabs(mh->drift - dv[i]) <= 0.75; printf("  drift %+.1f Hz: found %+.2f\n", dv[i], mh->drift); }
+    CHECK(got == 4 && dok == 4 && nh == 4, "drifting -4 to +4 Hz at -22 dB: %d of 4, %d drifts within 0.75 Hz", got, dok);
+    printf("four drifting: %.3f s decode\n", secs);
+    for (int i = 0; i < 4; i++) g_drift[i] = 0;
+    /* the second pass: a weaker signal 4 Hz from a strong one */
+    struct sig pr[2] = { { "K1ABC", "FN42", 37, 1500.0, 0.0, -14.0, 0, {0} }, { "VK2DEF", "QF56", 60, 1504.0, 0.6, -24.0, 0, {0} } };
+    int got2[2] = { 0, 0 };
+    for (int p = 1; p <= 2; p++) {
+        R.passes = (uint8_t)p; rs = 0x2468aceu;
+        nh = run_slot(pr, 2, m + (8 + p) * WSPR_SLOT_MS, 0, 0.05, h, 16, &secs);
+        got2[p - 1] = found(&pr[0], h, nh, NULL) + found(&pr[1], h, nh, NULL);
+        printf("  close pair, %d pass%s: %d of 2, %.3f s\n", p, p > 1 ? "es" : "", got2[p - 1], secs);
+    }
+    CHECK(got2[1] == 2, "second pass: both of a close pair (one pass: %d of 2)", got2[0]);
     wspr_rx_close(&R);
     CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK && arena_release(&A, ARENA_FT8) == ARENA_OK, "released");
     static uint8_t small[200000];
