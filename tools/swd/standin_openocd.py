@@ -32,6 +32,10 @@ STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...
                  words set by reset run (at_entry: with a breakpoint set, which pc then
                  holds), by a step, and by a system reset through AIRCR (aircr_kr: after
                  the IWDG key 0xCCCC as well)
+STANDIN_MEM "on": {"rom": {...}} words set by a reset run with 0x99 at 0x38000000 (the stock
+                 bootloader's jump to the ROM): the mark goes to 0
+STANDIN_USB      a folder: a reset run into the ROM makes a 0483:df11 device there (sysfs
+                 style), and the next reset run removes it
 """
 
 import json
@@ -137,6 +141,24 @@ def poll(c, mem):
     return 0
 
 
+def rom(folder, enter):
+    """The ROM's DFU device in a sysfs-style folder while the ROM runs."""
+    dev = os.path.join(folder, "1-2")
+    if not enter:
+        if os.path.isdir(dev):
+            for root, dirs, files in os.walk(dev, topdown=False):
+                for f in files:
+                    os.remove(os.path.join(root, f))
+                os.rmdir(root)
+        return
+    os.makedirs(os.path.join(dev, "1-2:1.0"), exist_ok=True)
+    for name, v in (("idVendor", "0483"), ("idProduct", "df11"),
+                    ("manufacturer", "STMicroelectronics"), ("product", "DFU in FS Mode"),
+                    ("1-2:1.0/interface", "@Internal Flash   /0x08000000/16*128Kg")):
+        with open(os.path.join(dev, name), "w") as f:
+            f.write(v + "\n")
+
+
 def main():
     argv = sys.argv[1:]
     log = os.environ.get("STANDIN_LOG")
@@ -217,6 +239,14 @@ def main():
         elif parts[0] in ("sleep", "echo"):
             continue
         elif c in ("reset halt", "reset run"):
+            usb = os.environ.get("STANDIN_USB")
+            if c == "reset run" and usb:
+                rom(usb, words.get(0x38000000) == 0x99)
+            if c == "reset run" and words.get(0x38000000) == 0x99:
+                words[0x38000000] = 0
+                words.update(on.get("rom", {}))
+                say("[stm32h7x.cpu0] %s" % c)
+                continue
             if c == "reset run":
                 if bps:
                     words.update(on.get("at_entry", {}))
