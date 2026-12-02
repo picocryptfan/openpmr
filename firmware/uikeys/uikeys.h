@@ -155,10 +155,15 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * changes nothing and says so. A double press opens the mode list (UK_P_MODES, from SET
  * too, uk_modes_open): every mode, the knob and the arrows move, MENU or the knob press
  * picks the row's mode and closes, MODE ticks whether a press steps to the row's mode. FT8 and JS8 are USB with
- * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode. */
-enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK,
-               UK_MD_FT8, UK_MD_JS8, UK_MODES };
-extern const char *const uk_mode_name[UK_MODES];
+ * config id 523 on; RTTY and PSK31 are UHSDR's DIGI with that submode.
+ * A uk_mode is also its bit in the stored mask (id 553), so a mode's number never changes
+ * and a new mode takes the next free bit: FreeDV is bit 9, after the nine an older image
+ * stored. The list's order (FreeDV after FM) is uk_mode_list, apart from the numbers. */
+enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
+               UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MODES };
+extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
+extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
+unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
 #define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */

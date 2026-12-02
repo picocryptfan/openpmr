@@ -265,7 +265,16 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "FreeDV", "RTTY", "PSK31", "FT8", "JS8" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV" };
+const uint8_t uk_mode_list[UK_MODES] = {
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_JS8 };
+
+unsigned uk_mode_row(unsigned m)
+{
+    for (unsigned r = 0; r < UK_MODES; r++)
+        if (uk_mode_list[r] == m) return r;
+    return 0;
+}
 const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
     UK_MODE_KEYS_ALL,
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_CW) | (1u << UK_MD_AM) | (1u << UK_MD_FM),
@@ -275,9 +284,9 @@ const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
 unsigned uk_mode_next(unsigned cur, unsigned mask)
 {
     mask &= UK_MODE_KEYS_ALL;
-    const unsigned from = cur < UK_MODES ? cur : UK_MODES - 1u;
+    const unsigned from = cur < UK_MODES ? uk_mode_row(cur) : UK_MODES - 1u;   /* in the list's order */
     for (unsigned i = 1; i <= UK_MODES; i++) {
-        const unsigned m = (from + i) % UK_MODES;
+        const unsigned m = uk_mode_list[(from + i) % UK_MODES];
         if (mask & (1u << m))
             return m;
     }
@@ -313,12 +322,12 @@ unsigned uk_mode_preset_of(unsigned mask)
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;
-    s->row = s->mode_now < UK_MODES ? s->mode_now : 0;
+    s->row = (uint8_t)(s->mode_now < UK_MODES ? uk_mode_row(s->mode_now) : 0);
     s->bar_ms = UK_BAR_MS;
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_FDV, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8 };
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV };
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
 
@@ -334,7 +343,8 @@ void uk_panel_open(uk_state_t *s, unsigned panel)
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
-    const unsigned mp = uk_mode_panel(s->row);
+    const unsigned md = uk_mode_list[s->row < UK_MODES ? s->row : 0];   /* the row's mode */
+    const unsigned mp = uk_mode_panel(md);
     if (k == UK_LR && a > 0 && uk_panel(mp) != NULL) {   /* right on a mode: its own settings, as on CW (the owner, 2 Dec 2026) */
         uk_panel_open(s, mp);
         o->act = UK_A_PANEL;
@@ -349,17 +359,17 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         return 1;
     }
     if (k == UK_MODE && !is_long) {
-        const unsigned m = s->modes ^ (1u << s->row);
+        const unsigned m = s->modes ^ (1u << md);
         if ((m & UK_MODE_KEYS_ALL) == 0) { s->msg = UK_MSG_ONE; o->act = UK_A_NONE; return 1; }
         s->modes = (uint16_t)m;
         o->act = UK_A_MODE_TICK;
-        o->arg = s->row;
+        o->arg = (int32_t)md;
         return 1;
     }
     if ((k == UK_MENU || k == UK_ENC) && !is_long) {   /* the pick: set up as a MODE press's */
         s->panel = UK_P_NONE;
         o->act = UK_A_SET_MODE;
-        o->arg = s->row;
+        o->arg = (int32_t)md;
         o->closed = 1;
         return 1;
     }
