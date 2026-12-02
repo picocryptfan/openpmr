@@ -102,6 +102,7 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-si
 <button id="v-dec" data-view="dec">Decoder text</button>
 <button id="v-ft8" data-view="ft8">FT8</button>
 <button id="v-js8" data-view="js8">JS8</button><button id="v-js8tx" data-view="js8tx">JS8 sending</button><button id="v-js8auto" data-view="js8auto">JS8 auto reply</button>
+<button id="v-fdv" data-view="fdv">FreeDV</button><button id="v-fdvns" data-view="fdvns">FreeDV no sync</button><button id="v-fdvtx" data-view="fdvtx">FreeDV sending</button>
 <button id="v-apps" data-view="apps">Apps</button>
 <button id="v-set" data-view="set">SET</button>
 <button id="v-links" data-view="links">Links</button>
@@ -237,11 +238,11 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const pad=(v,n)=>String(v).padStart(n);
 
 /* ---- data ---- */
-const MODES=['LSB','USB','CW','AM','FM','RTTY','PSK31','FT8','JS8'];
-const MPOP=['MSSB','MSSB','CW','MAM','MFM','MRTTY','MPSK','MFT8','MJS8'];   // right on a Modes row: that mode's panel (uikeys uk_mode_panel)
-const HOMEOF={CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8',JS8:'js8'};
-const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000],JS8:[3000]};
-const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,RTTY:0,PSK31:0,FT8:0,JS8:0};
+const MODES=['LSB','USB','CW','AM','FM','FreeDV','RTTY','PSK31','FT8','JS8'];
+const MPOP=['MSSB','MSSB','CW','MAM','MFM','MFDV','MRTTY','MPSK','MFT8','MJS8'];   // right on a Modes row: that mode's panel (uikeys uk_mode_panel)
+const HOMEOF={FreeDV:'fdv',CW:'dec',RTTY:'dec',PSK31:'dec',FT8:'ft8',JS8:'js8'};
+const FL={LSB:[1800,2400,2700,3000],USB:[1800,2400,2700,3000],CW:[250,500,800],AM:[6000,9000],FM:[12000],FreeDV:[1800,2400,2700,3000],RTTY:[500,3000],PSK31:[500,3000],FT8:[3000],JS8:[3000]};
+const FDEF={LSB:2,USB:2,CW:1,AM:0,FM:0,FreeDV:2,RTTY:0,PSK31:0,FT8:0,JS8:0};
 const BANDS=[['160m',1840000,1800000,2000000],['80m',3573000,3500000,4000000],['60m',5357000,5330000,5410000],['40m',7074000,7000000,7300000],['30m',10136000,10100000,10150000],['20m',14074000,14000000,14350000],['17m',18100000,18068000,18168000],['15m',21074000,21000000,21450000],['12m',24915000,24890000,24990000],['10m',28074000,28000000,29700000],['6m',50313000,50000000,54000000]];
 const STEPS=[1,10,100,1000,10000,100000,1000000],STEPN=['1 Hz','10 Hz','100 Hz','1 kHz','10 kHz','100 kHz','1 MHz'];
 const FTD=[[-8,512,'CQ Q1ABC IO91'],[-15,1203,'Q4XYZ Q2DEF R-12'],[3,1820,'CQ DX Q7JKL PM95'],[-21,733,'Q9YOU Q5LMN EM12'],[-11,2240,'Q3PSK Q6GHI -09'],[-3,960,'Q8MNO Q1PQR RR73'],[-18,1515,'CQ Q2STU JN58'],[-6,2610,'Q4VWX Q3YZA 73'],[-24,350,'CQ POTA Q6BCD DM79'],[-12,1388,'Q7EFG Q8HIJ JO22'],[0,2050,'Q5KLM Q2NOP R+02']];
@@ -258,12 +259,12 @@ const DEC={
 const STATS={CW:'22 WPM   SNR 14 dB   SQL 2',RTTY:'45.45 Bd   170 Hz shift   SNR 12 dB',PSK31:'BPSK31   IMD -24 dB   SNR 18 dB'};
 
 /* ---- state ---- */
-const S={mk:0x1FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:1,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
+const S={mk:0x3FF,mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:1,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
 
 const YEL='#ffe24a',GRN='#5fd16a',CHN=1000;
 const SCS={range:0,from:1,to:1000,onsig:0,wait:2,time:5,level:5,prio:0};/* the SET rows' values, firmware/uiapps defaults */
 const CHD={1:{n:'SIMPLEX 10M',f:29600000,m:'FM'},2:{n:'REPEATER 10M',f:29640000,m:'FM',tt:3,o:-100},3:{n:'NET 40M',f:7200000,m:'LSB'},4:{n:'FT8 20M',f:14074000,m:'USB'},5:{n:'CW CALL',f:14060000,m:'CW',b:1},6:{n:'WWV 10',f:10000000,m:'AM',k:1},7:{n:'DX SPLIT',f:14195000,m:'USB',o:5},9:{n:'CB 19',f:27185000,m:'AM'},10:{n:'PSK 20M',f:14070000,m:'DIG',b:1},11:{n:'6M CALL',f:50125000,m:'USB'}};/* a few sample channels; b: a signal on it while the mockup scans */
-Object.assign(S,{cm:0,ls:null,sc:null,stop:'',msg:'',msgT:0,mute:false,vsave:null});
+Object.entries({fdv:{sub:1,nosync:false,tx:false,scroll:0},cm:0,ls:null,sc:null,stop:'',msg:'',msgT:0,mute:false,vsave:null}).forEach(([k,v])=>{if(!(k in S))S[k]=v});/* defaults: a key already in S (a scene's) is kept */
 const POP={
  modes:{t:'Modes',k:'MODE',md:1,r:[]},
  AF:{t:'Audio',k:'AF',r:[{l:'Volume',v:12,min:0,max:31},{l:'Speaker',o:['on','off'],i:0},{l:'Line out',v:16,min:0,max:31},{l:'Treble',v:0,min:-6,max:6,u:' dB'},{l:'Bass',v:0,min:-6,max:6,u:' dB'}]},
@@ -280,6 +281,7 @@ const POP={
  MFM:{t:'FM',k:'BAND',r:[{l:'Squelch',v:12,min:0,max:20},{l:'Deviation',o:['2.5 kHz','5 kHz'],i:1},{l:'TX tone',o:['off','67.0 Hz','88.5 Hz','100.0 Hz','123.0 Hz','141.3 Hz'],i:0},{l:'RX tone',o:['off','67.0 Hz','88.5 Hz','100.0 Hz','123.0 Hz','141.3 Hz'],i:0},{l:'Mic gain',v:15,min:2,max:99}]},
  MRTTY:{t:'RTTY',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
  MPSK:{t:'PSK31',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
+ MFDV:{t:'FreeDV',k:'BAND',r:[{l:'Submode',o:['1600','700D','700E'],get i(){return S.fdv.sub},set i(v){S.fdv.sub=v}},{l:'Squelch',o:['off','on'],i:0},{l:'Squelch level',v:2,min:-2,max:10,u:' dB'},{l:'Text sent',o:['from phone or laptop'],i:0},{l:'Clip',o:['off','on'],i:1}]},
  MFT8:{t:'FT8',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
  MJS8:{t:'JS8',k:'BAND',r:[{l:'Settings',o:['none of its own yet'],i:0}]},
  BAND:{t:'Band',k:'BAND',list:true}
@@ -328,7 +330,7 @@ const labelsOn=()=>SETR[2].i===1||performance.now()-S.last<5000;
 const clock=()=>{const d=new Date();return pad(d.getHours(),2).replace(' ','0')+':'+pad(d.getMinutes(),2).replace(' ','0')};
 function chg(r,d){if(r.o)r.i=(r.i+d+r.o.length*10)%r.o.length;else r.v=clamp(r.v+d*(r.st||1),r.min,r.max)}
 function wrap(s,n){const out=[];let l='';s.split(' ').forEach(w=>{if(l&&(l+' '+w).length>n){out.push(l);l=w}else l=l?l+' '+w:w});if(l)out.push(l);return out}
-function pb(){const w=width(),m=mode();if(m==='LSB')return[-200-w,-200];if(m==='USB'||m==='FT8'||m==='JS8')return[200,200+w];if(m==='RTTY'||m==='PSK31')return[1500-w/2,1500+w/2];return[-w/2,w/2]}
+function pb(){const w=width(),m=mode();if(m==='LSB')return[-200-w,-200];if(m==='USB'||m==='FreeDV'||m==='FT8'||m==='JS8')return[200,200+w];if(m==='RTTY'||m==='PSK31')return[1500-w/2,1500+w/2];return[-w/2,w/2]}
 function T(s,x,y,c,sz,w,al){g.font=(w||400)+' '+(sz||11)+'px '+MONO;g.fillStyle=c||C.fg;g.textAlign=al||'left';g.textBaseline='alphabetic';g.fillText(s,x,y)}
 function R(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
 function tw(s,sz,w){g.font=(w||400)+' '+sz+'px '+MONO;return g.measureText(s).width}
@@ -399,6 +401,17 @@ function vDec(){strip([vfoLab(),[mode()+(S.rev?'-R':''),C.amb],[fmtW(width())],[
 function ftList(){const L=FTD.map((d,i)=>d.concat([i]));if(S.ft.sort===1)L.sort((a,b)=>b[0]-a[0]);if(S.ft.sort===2)L.sort((a,b)=>(b[2].startsWith('CQ')-a[2].startsWith('CQ'))||a[3]-b[3]);return L}
 function fitT(s,sz,w,maxw,mark){if(tw(s,sz,w)<=maxw)return s;const room=maxw-(mark?tw('…',sz,w):0);let a=[...s];while(a.length&&tw(a.join(''),sz,w)>room)a.pop();return mark?a.join('').trimEnd()+'…':a.join('')}   // as the radio: cut to the width, or ending in a clip mark
 function wrapPx(s,maxw){const out=[];let l='';s.split(' ').filter(Boolean).forEach(w=>{while(tw(w,14)>maxw){const h=fitT(w,14,400,maxw);if(l){out.push(l);l=''}out.push(h);w=w.slice(h.length)}if(l&&tw(l+' '+w,14)>maxw){out.push(l);l=w}else l=l?l+' '+w:w});if(l)out.push(l);return out}   // the radio's um_wrap: at word breaks, a long word broken at the edge
+// FreeDV: the decoder text screen's rows with a status line (SNR, BER, submode) and what was heard: time, sender from the text channel, SNR
+const FDH=[['10:42','Q4JKL',6],['10:39','Q2DEF',3],['10:35','Q4JKL',8],['10:31','Q7STU',-1],['10:26','Q2DEF',4],['10:20','Q3GHI',2],['10:14','Q7STU',0]];
+const FDM='Q4JKL ANYONE ON 14.236? QSY 7.177 AFTER 11:00 73';   // the latest text-channel message, newest sender's
+function vFdv(){const F=S.fdv,sub=['1600','700D','700E'][F.sub],ns=F.nosync&&!F.tx;
+ strip([vfoLab(),['FreeDV',C.amb],[sub,C.amb],F.tx?['TX',C.red]:ns?['no sync',C.dim]:['SYNC',GRN]]);
+ bigFreq(44);T(sLabel(S.lvl),316,44,C.fg,15,600,'right');
+ const sx=140,sw=40,hp=hzpx(),[a,b]=pb(),zx=e=>(160+e/hp-sx)*W/sw;g.drawImage(wf,sx,0,sw,40,0,50,W,40);R(zx(a),50,1,40,C.amb);R(zx(b),50,1,40,C.amb);
+ R(0,90,W,16,C.strip);if(F.tx){T('TX',4,103,C.red,14,600);T('  '+sub+'  mic',4+tw('TX',14,600),103,C.fg,14)}else T('SNR 6 dB  BER 0.02  '+sub,4,103,ns?'#66635b':C.dim,14);
+ FDH.slice(F.scroll,F.scroll+5).forEach((d,i)=>{const y=125+i*16;T(d[0],4,y,C.dim,14);T(d[1],4+tw('00:00 ',14),y,C.fg,14);T(d[2]+' dB',316,y,C.dim,14,400,'right')});
+ if(F.scroll)T('▲ '+F.scroll+' back',316,109,C.amb,14,400,'right');
+ const m=wrapPx(FDM,W-8).slice(0,2);R(0,192,W,32,C.panel);m.forEach((l,i)=>T(i===1&&wrapPx(FDM,W-8).length>2?fitT(l,14,400,W-8,1):l,4,205+i*16,C.fg,14))}
 // FT8 and JS8 as the radio: the strip with the clock and no sort (the list's order shows it), 216 px list pane, rows 16 px
 function vFt8(){const now=Date.now(),t=now%15000,sl=Math.floor(now/15000)%2,txing=!!S.ft.tx&&(sl===1)===S.ft.odd;
  strip([['FT8',C.amb],[fmtF(rxF()).trim()],[txing?'TX':'RX',txing?C.red:C.fg],[sl?'odd':'even',C.dim],[Math.ceil((15000-t)/1000)+' s',C.dim]]);
@@ -473,13 +486,13 @@ function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:((
  const rh=P.list||P.md?13:14,h=18+rows.length*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
  R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,14,600);T(P.md?'MODE ticks':P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,14,400,'right');
  rows.forEach((r,i)=>{const yy=y+18+i*rh,sel=i===S.popup.row;if(sel)R(x+2,yy,w-4,rh,C.ambD);T(r.l,x+8,yy+rh-4,C.fg,14,sel?600:400);T(r.t,x+w-8,yy+rh-4,sel?C.amb:C.dim,14,sel?600:400,'right')})}
-const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],ft8:[['knob','pick'],['press','answer'],['MENU','CQ'],['A/B','slot']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
+const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],fdv:[['knob','tune'],['▲▼','scroll'],['MENU','hold: apps']],ft8:[['knob','pick'],['A/B','slot'],['◀▶','sort'],['MENU','hold: apps']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
 BAR.linked=BAR.main;BAR.scan=[['◀▶','skip'],['any key','stop']];BAR.chan=[['knob','channel'],['A/B','VFO'],['◀▶','hold: scan']];
 function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['MODE','tick'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:S.sc?BAR.scan:S.cm&&S.view==='main'?BAR.chan:BAR[S.view]||[];
  R(0,224,W,16,C.strip);/* as the radio: the gap between items 10 down to 4, then key to action 4 down to 2, until all fit; else the widest spacing and the items that fit; nothing cut */
  const end=(n,gp,kw)=>it.slice(0,n).reduce((x,[k,t],i)=>x+(i?gp:0)+tw(k,14,600)+kw+tw(t,14),4);let n=it.length,gap=10,kw=4;while(gap>4&&end(n,gap,kw)>W)gap--;while(kw>2&&end(n,gap,kw)>W)kw--;if(end(n,gap,kw)>W){gap=10;kw=4;while(n&&end(n,gap,kw)>W)n--}
  let x=4;it.slice(0,n).forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+kw;T(t,x,237,C.dim,14);x+=tw(t,14)+gap})}
-const VIEWS={list:vList,boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
+const VIEWS={fdv:vFdv,list:vList,boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
  R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&S.view!=='list'&&labelsOn())drawBar()}
 /* ---- actions ---- */
@@ -494,7 +507,7 @@ function jump(a){const an=anchor(),f=rxF(),L=[an].concat(sigs().filter(s=>s[4]!=
 function setBand(i){S.band=i;S.f[S.vfo]=BANDS[i][1];wfClear();note(BANDS[i][0]+', '+fmtF(BANDS[i][1]).trim()+'.')}
 function setPa(v){S.pa=v;const p=POP.PA.r[0];p.v=Math.min(p.v,p.max)}
 function setMode(i){const wasHome=S.view===S.home;S.mode=i;S.rev=false;S.filt=FDEF[MODES[i]];S.send=false;S.scroll=0;S.home=HOMEOF[MODES[i]]||'main';if(wasHome)S.view=S.home;
- note('Mode '+MODES[i]+(S.home!=='main'?'. Its home screen is the '+({ft8:'FT8',js8:'JS8'}[S.home]||'text')+' screen.':'.'))}
+ note('Mode '+MODES[i]+(S.home!=='main'?'. Its home screen is the '+({ft8:'FT8',js8:'JS8',fdv:'FreeDV'}[S.home]||'text')+' screen.':'.'))}
 function flipSide(){const m=mode();if(m==='LSB'||m==='USB'){S.mode=m==='LSB'?1:0;note('Now '+mode()+'.')}else if(m==='CW'){S.rev=!S.rev;note(S.rev?'CW reverse.':'CW normal.')}else note('No other sideband in '+m+'.')}
 function nextFilter(){const l=FL[mode()];S.filt=(S.filt+1)%l.length;note('Filter '+fmtW(width())+(l.length<2?', the only one in '+mode():'')+'.')}
 function modeShort(){if(S.mt){clearTimeout(S.mt);S.mt=0;openPop('modes');ui();return}
@@ -506,7 +519,7 @@ function openApps(){if(S.entry!==null){S.entry=null;note('Typing cancelled. Hold
 function back(){if(['set','links','swr','app'].includes(S.view)){S.view='apps';note('Back to the apps.')}else{S.view=S.home;note('Back to the '+VT[S.home]+' screen.')}}
 function openApp(i){S.app=i;const n=APPS[i][0];S.popup=null;
  if(n==='VSWR')S.view='swr';else if(n==='SET')S.view='set';else if(n==='LINKS')S.view='links';
- else if(n==='FT8'||n==='TEXT'){S.view=S.home;setMode(n==='FT8'?7:2);S.view=S.home}
+ else if(n==='FT8'||n==='TEXT'){S.view=S.home;setMode(n==='FT8'?8:2);S.view=S.home}
  else{S.view='app';S.appName=n}
  note(n+(n==='FT8'||n==='TEXT'?' is a home screen, picked by the mode. Hold MENU for the apps.':'. Hold MENU to go back to the apps.'))}
 function startEntry(a){S.entry=String(a);note('Typing a frequency in kHz. MENU tunes there; hold MENU to cancel.')}
@@ -629,6 +642,9 @@ const DECK=Object.assign({},MAIN,{
  MENU:K('open the send line, then send',()=>{if(!S.send){S.send=true;note('Send line open. MENU again sends it; hold MENU to close it.')}else tx('Sending this text')},'apps (closes the send line first)',openApps,'plan'),
  LR:K('nudge the AFC 10 Hz',a=>{S.afc=clamp(S.afc+10*a,-500,500)},null,null,'new')
 });
+const FDVK=Object.assign({},MAIN,{
+ UD:K('scroll the heard list',a=>{S.fdv.scroll=clamp(S.fdv.scroll-a,0,Math.max(0,FDH.length-5))},null,null,'plan')
+});
 const FTK=Object.assign({},MAIN,{
  TURN:K('pick a decode',a=>{S.ft.sel=clamp(S.ft.sel+a,0,FTD.length-1)},null,null,'plan'),
  UD:K('pick a decode',a=>{S.ft.sel=clamp(S.ft.sel-a,0,FTD.length-1)},null,null,'plan'),
@@ -666,10 +682,10 @@ const SWK={
  NUM:K('1-4: show a saved sweep',a=>{if(a<1||a>4){note('Slots are 1-4.');return}const i=a-1;if(!S.swr.slots[i]){S.swr.show=-1;note('Slot '+a+' is empty. Hold '+a+' to save this sweep there.')}else{S.swr.show=S.swr.show===i?-1:i;note(S.swr.show<0?'Slot hidden.':'Slot '+a+' in grey, under this sweep.')}},'1-4: save this sweep there',a=>{if(a<1||a>4){note('Slots are 1-4.');return}S.swr.slots[a-1]=Object.assign({},CUR);note('Saved to slot '+a+'.')},'new')
 };
 const APPK={MENU:K(null,null,'back to the apps',back,'stock'),ENC:K(null,null,'back to the apps',back,'new')};
-const KM={main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,js8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
+const KM={fdv:FDVK,main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,js8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
 const KN={PWR:'Power',BAND:'BAND',SPLIT:'SPLIT',AF:'AF',RF:'RF',RX:'R/X',MODE:'MODE',TUNE:'TUNE',AB:'A/B',BW:'BW',NR:'NR',DSP:'DSP',PA:'PA',DOT:'.',MENU:'MENU',ENC:'Knob press',TURN:'Knob turn',UD:'▲ ▼',LR:'◀ ▶',NUM:'0-9'};
 const ORDER=['TURN','ENC','MENU','UD','LR','NUM','MODE','BAND','BW','AB','SPLIT','AF','RF','RX','NR','DSP','PA','TUNE','DOT','PWR'];
-const VT={main:'main',dec:'text',ft8:'FT8',js8:'JS8'};
+const VT={fdv:'FreeDV',main:'main',dec:'text',ft8:'FT8',js8:'JS8'};
 function kname(k,a){if(k==='NUM')return'Key '+a;if(k==='UD')return a>0?'▲':'▼';if(k==='LR')return a<0?'◀':'▶';if(k==='TURN')return'Knob '+(a>0?'right':'left');return KN[k]}
 
 /* ---- dispatch ---- */
@@ -716,9 +732,9 @@ function table(){let rows,ttl='What the keys do here';
  else if(S.entry!==null){ttl+=': typing a frequency';rows=[['0-9','add a digit','—','plan'],['.','decimal point','—','new'],['MENU','tune there','cancel','plan'],['Knob press','tune there','cancel','new'],['Any other key','cancel, then do its own job','the same','new']]}
  else{const m=KM[S.view]||{};rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
-const VN={main:'Main',dec:'Text',ft8:'FT8',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
+const VN={fdv:'FreeDV',main:'Main',dec:'Text',ft8:'FT8',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
 function crumb(){if(S.view==='list')return'Main › Channels list'+(S.ls.st!=='list'?' › '+S.ls.st:'');if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
- if(!['main','dec','ft8','js8','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
+ if(!['main','dec','ft8','js8','fdv','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
  if(S.popup)p.push(POP[S.popup.id].t+(POP[S.popup.id].list?' list':' panel'));if(S.entry!==null)p.push('typing a frequency');if(S.send)p.push('send line');return p.join(' › ')}
 function ui(){render();const c=crumb();$('crumb').textContent='Where you are: '+c;cv.setAttribute('aria-label',"The radio's screen: "+c);table();
  document.querySelectorAll('.views button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===S.view)))}
@@ -757,8 +773,9 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='sleep'){if(S.view!=='sleep')S.wake=S.view;S.view='sleep';note('Sleep view. Any key wakes it.')}
  else if(v==='main'){if(S.home!=='main'){S.view=S.home;setMode(1)}S.view='main';note('Main screen: the home screen for voice modes.')}
  else if(v==='dec'){if(S.home!=='dec'){S.view=S.home;setMode(2);setF(anchor()-9200,true)}S.view='dec';note('Text screen: the home screen for CW, RTTY and PSK31.')}
- else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(7);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
- else if(v==='js8'||v==='js8tx'||v==='js8auto'){S.js8.tx=v!=='js8'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL',auto:v==='js8auto'}:null;if(S.home!=='js8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='js8';note(S.js8.tx?(S.js8.tx.auto?'JS8 sending an automatic reply, marked AUTO':'JS8 sending: a message from the phone or laptop')+', frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
+ else if(v==='ft8'){if(S.home!=='ft8'){S.view=S.home;setMode(8);setF(anchor(),true)}S.view='ft8';note('FT8 screen: the home screen for FT8.')}
+ else if(v==='js8'||v==='js8tx'||v==='js8auto'){S.js8.tx=v!=='js8'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL',auto:v==='js8auto'}:null;if(S.home!=='js8'){S.view=S.home;setMode(9);setF(anchor(),true)}S.view='js8';note(S.js8.tx?(S.js8.tx.auto?'JS8 sending an automatic reply, marked AUTO':'JS8 sending: a message from the phone or laptop')+', frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
+ else if(v==='fdv'||v==='fdvns'||v==='fdvtx'){S.fdv.nosync=v==='fdvns';S.fdv.tx=v==='fdvtx';if(S.home!=='fdv'){S.view=S.home;setMode(5)}S.view='fdv';note(v==='fdvtx'?'FreeDV sending: TX in red in the strip, the status line shows the submode and the mic.':v==='fdvns'?'FreeDV with no sync: the status line goes dim.':'FreeDV screen: the home screen for FreeDV.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
  else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});
