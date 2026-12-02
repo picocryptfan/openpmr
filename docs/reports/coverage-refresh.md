@@ -3,7 +3,7 @@
 Brief `docs/briefs/coverage-refresh.md`. Docs only: `docs/coverage.md` (status cells and the counts line) and this report; replaces the 30 Nov report of the same name.
 
 Counts (77 rows): 30 Nov line said done 0, built 17, in progress 0, planned 47, not planned 13. New: done 0, built, untested on the radio 19, in progress 8, planned 41, not planned 9.
-Counted by the status cell: ends in "not planned" = not planned; else contains "in progress"; else contains "built"; else planned. The same count on the old table gives 0, 21, 0, 47, 9, so the 30 Nov line's 17 and 13 did not match its own rows; the 30 Nov to today move is 1 row built and 8 in progress from planned (JS8Call to built; eight to in progress).
+Counted by the status cell: ends in "not planned" = not planned; else contains "in progress"; else contains "built"; else planned. The same count on the old table gives 0, 21, 0, 47, 9, so the 30 Nov line's 17 and 13 did not match its own rows. By the same count, planned fell 47 to 41, built 21 to 19 (rows that said "planned; ... built" now say in progress, JS8Call joined built) and in progress rose 0 to 8.
 
 Rows changed (row: old, new, evidence):
 - CW trainer (Koch): planned, in progress; Koch generator, grading and the web trainer built, no radio sender (cw-text).
