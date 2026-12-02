@@ -418,7 +418,7 @@ function vApps(){const pg=Math.floor(S.app/12);strip([['Apps',C.amb],['page '+(p
  const a=APPS[S.app];R(0,208,W,20,C.strip);T(a[0]+': '+a[2],4,221,C.fg,14)}
 function vSet(){strip([['SET',C.amb],['settings',C.dim]]);
  const top=clamp(S.set-4,0,Math.max(0,SETR.length-10));SETR.forEach((r,i)=>{if(i<top||i>=top+10)return;const y=16+(i-top)*14,sel=i===S.set;if(sel)R(0,y,W,14,C.amb);T(r.l,6,y+10,sel?C.ink:C.fg,14);T(val(r),314,y+10,sel?C.ink:r.l.startsWith('TX')?C.amb:C.dim,14,sel?600:400,'right')});
- R(0,172,W,56,C.panel);const r=SETR[S.set];wrap(r.hs?r.hs[r.i]:r.h,46).forEach((s,i)=>T(s,6,186+i*12,C.fg,14))}
+ R(0,172,W,56,C.panel);const r=SETR[S.set];wrap(r.hs?r.hs[r.i]:r.h,37).forEach((s,i)=>T(s,6,186+i*12,C.fg,14))}
 function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+c:'no controller',C.dim]]);
  const sec=(y,h,t,lines)=>{R(0,y+h-1,W,1,C.faint);T(t,6,y+14,C.amb,14,600);lines.forEach(([s,col],i)=>T(s,6,y+28+i*12,col||C.fg,14))};
  sec(16,64,'USB',[['Laptop app: '+(c==='laptop over USB'?'connected, in control':'connected')],['Audio: 48 kHz, 16-bit, both ways',C.dim],['Serial: CAT and full control',C.dim]]);
