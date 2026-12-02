@@ -25,4 +25,10 @@ timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc
 timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"
 echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
 echo "uhsdr dirty after: $(git -C uhsdr status --short | wc -l)"
+# the verdict the pre-push guard reads: every rc as wanted, no fx_tx symbols, the fork clean
+fails=$(awk '/\(want non-zero\)/ { if ($0 ~ / rc=0 /) { split($0, a, " rc="); print a[1] } next }
+  / rc=[0-9]+/ { match($0, / rc=[0-9]+/); if (substr($0, RSTART + 4, RLENGTH - 4) != "0") { split($0, a, " rc="); print a[1] } next }
+  /^fx_tx symbols/ { if ($7 != "0") print "fx_tx symbols"; next }
+  /^uhsdr dirty after:/ { if ($NF != "0") print "uhsdr dirty"; next }' build/merge-check.txt | paste -sd ';')
+if [ -z "$fails" ]; then echo "result pass"; else echo "result FAIL: $fails"; fi
 echo "DONE $(date -u +%H:%MZ)"
