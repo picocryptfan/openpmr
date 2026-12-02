@@ -19,6 +19,15 @@ Main `store-15` (53e3798 test), fork `store-15` (d8f43279 fix). Based on master 
 
 - `test_flash_store` gained a D-cache model (loads under the guard allocate lines; programs and erases don't update them; an invalidate drops them) and case "D-cache at FAULTMASK: a line loaded erased is not read after the program (image Y)". On the base code plus the model's hook: 5/32 passed; the new case failed at its first check (Flash_Init failed), as on the radio. With the fix: 32/32 passed.
 
+- ARM build, `tools/build-uhsdr.sh firmware-pmr171` on main 53e3798 with fork d8f43279: rc=0, 152 s, 0 errors, 37 warnings (none in `uhsdr_flash.c`); flash guard 59 checks, 0 failed; layout ok (4 sections in 0x08020000-0x0813ffff, store 0x08140000-0x0817ffff, guard 0x08140000-0x081bffff); eeprom, pins and saicheck ok.
+- `make -s -C firmware check test` on 0a23e97 with fork d8f43279: still running at hand-back: pid 35990 (detached group), log /home/user/.claude/jobs/8d7d82b5/tmp/s15-check.log; the coordinator reads its last line.
+
+## Device run that proves it (coordinator)
+
+1. Build the image from fork d8f43279 and flash it (needs the owner's OK).
+2. Start A and start B: `diag` at 30 s or later shows Flash_Init 0 and no store failure.
+3. Change the band, power off, power on: the band is kept.
+
 ## Next
 
-- ARM build (pid 26404, log in the job folder) and `make -C firmware check test`: see below once run.
+- Coordinator: read the check's result, merge, then the device run above.
