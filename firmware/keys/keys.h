@@ -21,7 +21,7 @@
 /* Stock key codes; the names are the most likely manual key (see keys_map.c). */
 enum {
     KEY_RF = 0, KEY_PA = 1, KEY_BAND = 3, KEY_BW = 4, KEY_RIGHT = 6, KEY_LEFT = 7,
-    KEY_AF = 8, KEY_MENU = 10, KEY_MODE = 15, KEY_UP = 17, KEY_DOWN = 18,
+    KEY_AF = 8, KEY_MENU = 10, KEY_AB = 12, KEY_MODE = 15, KEY_UP = 17, KEY_DOWN = 18,
     KEY_DIGIT0 = 19 /* digits 0-9 are codes 19-28 */
 };
 

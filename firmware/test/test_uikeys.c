@@ -350,6 +350,17 @@ static void test_route(void)
     /* a scan: every key goes to it, UHSDR sees none */
     for (unsigned c = 0; c < 32u; c++) CHECK(uk_route(UK_S_SCAN, (uint8_t)c, (int)(c & 1u), uh) == UK_R_CHAN);
     CHECK(uk_uhsdr_mask(UK_S_SCAN, uh) == 0 && (uk_chan_codes() & 1ul << KEY_BAND) && !(uk_chan_codes() & 1ul << KEY_AF));
+    /* A/B: pressed in channel mode or the list, back to the VFO; on the main screen swap and copy as before */
+    CHECK(uk_route(UK_S_CHAN, KEY_AB, 0, uh) == UK_R_CHAN && uk_route(UK_S_LIST, KEY_AB, 0, uh) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_MAIN, KEY_AB, 0, uh) == UK_R_OURS && uk_route(UK_S_MAIN, KEY_AB, 1, uh) == UK_R_OURS);
+    CHECK(uk_key_of_code(KEY_AB, &a) == UK_AB && uk_press(&s, UK_AB, 0, 0).act == UK_A_SWAP_AB);
+    CHECK(uk_press(&s, UK_AB, 1, 0).act == UK_A_COPY_AB);
+    /* the list: its codes (the knob press is MENU's code) go to it, every other key, press or hold, nowhere */
+    CHECK(uk_uhsdr_mask(UK_S_LIST, uh) == 0 && uk_route(UK_S_LIST, KEY_MENU, 0, uh) == UK_R_CHAN);
+    for (unsigned c = 0; c < 32u; c++)
+        for (int lg = 0; lg < 2; lg++)
+            CHECK(uk_route(UK_S_LIST, (uint8_t)c, lg, uh) == (uk_chan_codes() & 1ul << c ? UK_R_CHAN : UK_R_NONE));
+    CHECK(uk_route(UK_S_LIST, KEY_MODE, 0, uh) == UK_R_NONE && uk_route(UK_S_LIST, KEY_AF, 1, uh) == UK_R_NONE);
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);
     CHECK(uk_press(&s, UK_LR, 1, -1).arg == -1 && uk_press(&s, UK_LR, 0, 1).act == UK_A_TUNE);
