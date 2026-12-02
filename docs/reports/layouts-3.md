@@ -18,12 +18,12 @@ Branch `layouts-3` in both repositories: main 470097a (code), 27103d8 (mockup); 
 - vMain: top 80, the strip, B line, STEP and reading at 16 px (`TOPZ`, other screens unchanged at 14), S scale 14, frequency baseline 48, `alertLine()` over the spectrum's top (baseline top + 15); S.disp starts at 2/5.
 ## Checks
 - Host, main 470097a + fork 9bdffd0b: test_mainview 0 failed (two checks updated for the new rows: waterfall only 160, the table's 2/5 split), test_chanui 0 failed, test_uikeys 7339 checks 0 failed.
-- Not built: the fork's code has had no compile yet (no ARM build by the brief; panelsim below).
+- panelsim: 1/25, the glue failed to compile (Next 1). No ARM build (the brief).
 ## Still differs from the mockup
 - The mockup's key note is red; the radio's is fg (its old key-line colour). The mockup's channels line (`chLine`) stays 14 px; the radio's is 16. The mockup's right reading shows volts and amps; the radio volts only.
 - The edge labels and dB label still sit on a box (not done: calls).
 ## Next
-1. panelsim `check.py` on main 27103d8 + fork 9bdffd0b (see below), then look at `main`, `l12` and a scanning scene; add a scanning scene if there is none.
+1. panelsim ran once after DONE (06:00Z) on main 27103d8 + fork 9bdffd0b: 1/25 scenes pass. The glue does not compile: `static int16_t s_dbm` is defined twice (lines 49 and 121), and a "conflicting types" error follows at line 123; the fork base e1435cd7 already holds the line 1 time(s), so it is from this job's edit. The `test` scene also failed 2 blends. Fix the duplicate, run check.py again, then look at `main`, `l12` and a scanning scene. No pictures were looked at.
 2. Edge labels and dB label through `Pmr171Font_PrintOver()`.
 3. Split above 100 MHz: "TX B 144.390.000" (16 characters) runs past x 148 into STEP; shorten to "TX " or move STEP.
 4. SET, apps and the channels list's own screen still use 14 px (brief: later).
