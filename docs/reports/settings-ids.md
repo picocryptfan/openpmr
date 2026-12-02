@@ -12,6 +12,6 @@ Settings the web app reaches: 30 of 40 before, 36 after. Left with no item id: C
 
 Defaults chosen: reset value lo for SET's rows, 100 Hz (index 2) for the step (row_get's own fallback), 12 for FM squelch. No dependencies added, no permission changes, no TX lock or TX range default touched.
 
-Checks: (filled from finished logs)
+Checks: `node --test web/test/` 79 of 79 pass (run on the tree committed as `e321bd8`, just before the commit). Not run: host tests (`test_uiapps`, `test_menuwalk`, `test_rxpanel`), panelsim `check.py`, the ARM build and free bytes, `make check test`: the merge-check lock stayed held past the 590 s wait, and the call budget ran out. The fork code is not compiled yet.
 
-Next: item 4: a stored value behind CW break-in (cwpanel's Break-in row is UK_SRC_NONE) and FreeDV squelch on or off (`freedv_conf` through `freedv_uhsdr.c`), then a menu row each as item 1; then on a radio, check each new menu row against the SET page and the web app.
+Next: first, with the merge-check lock free, `make -C firmware build/test_uiapps build/test_menuwalk` and run them, panelsim `check.py`, `tools/build-uhsdr.sh firmware-pmr171-rx` with `tools/check-pmr171-layout.sh`, `make -s -C firmware check test`, `node --test web/test/`, on `ea23a48`-plus-this and fork `576b8627`. Then item 4: a stored value behind CW break-in (cwpanel's Break-in row is UK_SRC_NONE) and FreeDV squelch on or off (`freedv_conf` through `freedv_uhsdr.c`), then a menu row each as item 1; then on a radio, check each new menu row against the SET page and the web app.
