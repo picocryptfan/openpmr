@@ -157,7 +157,6 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 - 2 Dec 2026 04:56-05:09 UTC, chan-list (Opus high): 40 requests, 2.9M cache reads, 72k out, 0.81M price-weighted, ended at 136k context (`usage.py`); no panelsim or ARM build (the merge check was running).
 - 2 Dec 2026 04:56-05:05 UTC, layouts (Opus high): 35 requests, 2.2M cache reads, 52k out, 0.61M price-weighted, ended at 112k context (`usage.py`); never ran panelsim, which later found its crash.
 - 2 Dec 2026 04:17-04:48 UTC, ui-finish-3 (Opus high, with an addendum): 45 requests, 2.5M cache reads, 34k out, 0.51M price-weighted, ended at 86k context (`usage.py`).
-
 - 2 Dec 2026 04:10-04:26 UTC, keys-1b (Opus high): 35 requests, 2.1M cache reads, 48k out, 0.57M price-weighted, ended at 107k context (`usage.py`); its checks left for the coordinator.
 - 2 Dec 2026 03:58-04:13 UTC, ui-finish-2 (Opus high): 40 requests, 0.46M price-weighted, ended at 82k context (`usage.py`).
 - 2 Dec 2026 03:52-04:09 UTC, keys-1 (Opus high): 49 requests, 0.97M price-weighted, ended at 155k context (`usage.py`).
