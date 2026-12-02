@@ -1,6 +1,6 @@
 # ui-finish: the main view's last differences from the mockup
 
-Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 45, hard: about 6 for reading, 26 for the drawing, tests and pictures, 5 for the checks, the last 8 for the report. Items in priority order: if calls run short, the last ones go undone. Written 2 Dec 2026 03:35 UTC by the coordinator. Both repositories, no ARM builds (the coordinator builds), no device calls. `store-14` works beside you on the flash store: leave it alone.
+Agent: pmr171-dev, Opus high (code that runs on the radio). Call budget 45, hard: about 6 for reading, 26 for the drawing, tests and pictures, 5 for the checks, the last 8 for the report. Items in priority order: if calls run short, the last ones go undone. Written 2 Dec 2026 about 03:28 UTC by the coordinator. Both repositories, no ARM builds (the coordinator builds), no device calls. `store-14` works beside you on the flash store: leave it alone.
 
 ## Why
 
@@ -27,3 +27,9 @@ On the final commits: panelsim `check.py` all scenes pass (detached, waited with
 ## Report
 
 `docs/reports/ui-finish.md`, at most 40 lines: each item with commits and tests, what still differs from the mockup, Next. Branch pushed in both repositories. Hand back at most 5 lines.
+
+## Added by message (2 Dec 2026, about 03:33-03:52 UTC)
+
+- Item 0, first (the owner: "I don't need freq any bigger. Its the rest of the lettering in the ui"; "If increasing the font fucks with the layout of 25% up top you can increase it"): small text 11 to 14 px and 10 to 13, matched to the mockup's ratio to the frequency, which stays its size; the top area may grow past rows 0-59. Budget raised to 60.
+- The divider under the top area dropped (the owner: no line).
+- The spectrum's share one value (1/3, 2/5, 1/2, 0, 1), default 1/3, if cheap; the key that steps it is a later keys job.

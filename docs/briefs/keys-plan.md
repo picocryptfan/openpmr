@@ -1,6 +1,6 @@
 # keys-plan: a key map where each hold fits its key, scanning on ◀ ▶, channels on the radio
 
-Agent: pmr171-dev, Opus xhigh (design the owner will decide on). Call budget 28, hard: about 10 for reading, 10 for the plan, 3 for a check of what the code does today, the last 5 for the report. Written 2 Dec 2026 03:55 UTC by the coordinator. Docs only: no code, no builds, no device. `ui-finish` is changing the mockup and the main view: don't edit the mockup.
+Agent: pmr171-dev, Opus xhigh (design the owner will decide on). Call budget 28, hard: about 10 for reading, 10 for the plan, 3 for a check of what the code does today, the last 5 for the report. Written 2 Dec 2026 about 03:44 UTC by the coordinator. Docs only: no code, no builds, no device. `ui-finish` is changing the mockup and the main view: don't edit the mockup.
 
 ## Start
 
