@@ -7,8 +7,52 @@
   const T = O.T;
   const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
 
+  // The radio's own pages, as its screens group them (firmware/uiapps ua_rows: SET; firmware/uikeys panels: each
+  // mode's settings on its Modes row). Each row: the radio's label, the menu labels that may hold it (matched
+  // without case, as the ids are fixed only for a build), or null and why the link can't reach it yet.
+  // docs/settings-map.md is the full list.
+  const NO_ID = 'on the radio only: no item id yet';
+  const PAGES = [
+    { title: 'SET', rows: [
+      ['Brightness', ['BACKLIGHT']], ['Screen sleep', ['LCD Auto Blank']], ['Key labels', null, NO_ID],
+      ['Screen layout', ['Screen Layout']], ['Key beep', ['Key Beep Volume']], ['Tuning step', null, NO_ID],
+      ['Linked view', null, NO_ID], ['Apps shown', null, NO_ID], ['TX lock', ['TX Lock', 'Transmit Disable']],
+      ['TX range', ['TX Range']], ['Region', ['Region']], ['Clock', null, NO_ID], ['MODE key', ['MODE Key List']]] },
+    { title: 'SET: scan', rows: [
+      ['Scan range', ['Scan Range']], ['Scan from channel', ['Scan From Channel']], ['Scan to channel', ['Scan To Channel']],
+      ['On a signal', ['Scan On a Signal']], ['Wait after a signal', ['Scan Wait After']],
+      ['Time on a signal', ['Scan Time on Signal']], ['Scan stop S-level', ['Scan Stop Level']],
+      ['Priority channel', ['Scan Priority Channel']]] },
+    { title: 'CW keyer', rows: [
+      ['Speed', ['CW Keyer Speed']], ['Keyer', ['CW Keyer Mode']], ['Pitch', ['CW Side/Offset Freq']],
+      ['Break-in', null, 'kept on the radio\'s panel only, nothing behind it yet']] },
+    { title: 'LSB and USB', rows: [['AGC', ['AGC WDSP Mode']], ['Compressor', ['TX Audio Compress']], ['Mic gain', ['Mic Input Gain']]] },
+    { title: 'AM', rows: [['AGC', ['AGC WDSP Mode']], ['Mic gain', ['Mic Input Gain']]] },
+    { title: 'FM', rows: [
+      ['Squelch', null, 'the radio\'s squelch control: no item id yet'], ['Deviation', ['FM Deviation']],
+      ['TX tone', ['FM Sub Tone Gen']], ['RX tone', ['FM Sub Tone Det']], ['Mic gain', ['Mic Input Gain']]] },
+    { title: 'RTTY', rows: [] }, { title: 'PSK31', rows: [] },
+    { title: 'FT8', rows: [['FT8 decoding', ['FT8']], ['TX watchdog', ['FT8 TX WD']], ['Station', ['FT8 STATION']]] },
+    { title: 'JS8', rows: [] },
+    { title: 'FreeDV', rows: [
+      ['Submode', ['FreeDV Mode']], ['Squelch', null, 'set on the radio\'s FreeDV panel only: no item id yet'],
+      ['Squelch level', ['FreeDV Squelch threshold']], ['Text sent', null, 'nothing behind it on the radio yet'],
+      ['Clip', null, 'nothing behind it on the radio yet']] },
+  ];
+
   class Settings {
     constructor() { this.items = []; this.byId = new Map(); }
+    // PAGES against this radio's menu: [{ title, rows: [{ label, item (or null), note }] }]. A page with no rows
+    // is a mode with no settings of its own yet, as the radio's panel says.
+    pages() {
+      const find = names => (names && this.items.find(i => i.kind !== 0 && names.some(n => n.toLowerCase() === String(i.label).toLowerCase()))) || null;
+      return PAGES.map(p => ({ title: p.title, rows: p.rows.map(([label, names, note]) => {
+        const item = find(names);
+        return { label, item, note: item ? '' : note || 'not in this radio\'s menu' };
+      }) }));
+    }
+    // Reads one item again, so a refused change shows what the radio holds.
+    refresh(session, item) { return session.request(T.SET_GET, { item }, [T.SETTING]).then(s => this.apply(s)); }
     // The whole tree, then each item's value; onEach(item) after each value.
     async read(session, onEach) {
       const got = await session.request(T.MENU_READ, { first: 0, count: 0xFFFF }, [T.MENU_END], T.MENU_ITEM);
@@ -90,7 +134,7 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText };
+  const api = { Settings, Panel, PAGES, backup, readBackup, errorText };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

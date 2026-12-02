@@ -17,10 +17,10 @@
     $('set-restore').disabled = !(settings && on);
     for (const b of document.querySelectorAll('#panel button')) b.disabled = !keys;
   }
-  function row(i) {
+  function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
     tr.dataset.item = i.item;
-    const name = el('td', {}, i.label);
+    const name = el('td', label ? { title: 'In the menu: ' + settings.path(i) } : {}, label || i.label);
     if (i.tx) name.append(' ', el('span', { className: 'tx-mark', title: 'TX-related: set only while not transmitting' }, 'TX'));
     if (i.restart) name.append(' ', el('span', { className: 'note' }, '(after a restart)'));
     const val = el('td'), ctl = el('td');
@@ -37,16 +37,30 @@
     tr.append(name, val, ctl);
     return tr;
   }
-  function showValue(i) {
-    const tr = document.querySelector('#set-tree tr[data-item="' + i.item + '"]');
-    if (!tr) return;
-    tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
-    const inp = tr.querySelector('[data-act=value]');
-    if (inp && i.value && document.activeElement !== inp) inp.value = i.value.value;
+  function showValue(i) {   // every row of it: a radio page's and the menu's
+    for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
+      tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
+      const inp = tr.querySelector('[data-act=value]');
+      if (inp && i.value && document.activeElement !== inp) inp.value = i.value.value;
+    }
   }
   function draw() {
     const tree = $('set-tree');
     tree.textContent = '';
+    tree.append(el('h3', {}, 'As the radio\'s screens group them'));
+    for (const p of settings.pages()) {   // the SET page, then each mode's settings
+      const d = el('details', { open: true }), tb = el('tbody');
+      d.append(el('summary', {}, p.title));
+      for (const r of p.rows) {
+        if (r.item) { tb.append(row(r.item, r.label)); continue; }
+        const tr = el('tr', { className: 'dim page-note' });
+        tr.append(el('td', {}, r.label), el('td', {}, r.note), el('td'));
+        tb.append(tr);
+      }
+      if (!p.rows.length) { const tr = el('tr', { className: 'dim page-note' }); tr.append(el('td', { colSpan: 3 }, 'No settings of its own yet.')); tb.append(tr); }
+      const t = el('table'); t.append(tb); d.append(t); tree.append(d);
+    }
+    tree.append(el('h3', {}, 'The radio\'s whole menu'));
     for (const g of settings.groups()) {
       const d = el('details', { open: true }), tb = el('tbody');
       d.append(el('summary', {}, g.label));
@@ -58,7 +72,8 @@
   function filter() {
     const q = $('set-search').value.trim(), hits = new Set(settings.search(q).map(i => i.item));
     for (const tr of document.querySelectorAll('#set-tree tr[data-item]')) tr.hidden = !!q && !hits.has(Number(tr.dataset.item));
-    for (const d of document.querySelectorAll('#set-tree details')) d.hidden = !d.querySelector('tr[data-item]:not([hidden])');
+    for (const tr of document.querySelectorAll('#set-tree tr.page-note')) tr.hidden = !!q;
+    for (const d of document.querySelectorAll('#set-tree details')) d.hidden = !!q && !d.querySelector('tr[data-item]:not([hidden])');
   }
 
   $('set-read').addEventListener('click', async () => {
@@ -88,7 +103,10 @@
       if (b.dataset.act === 'set') await settings.set(session, id, v); else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
-    } catch (e) { showValue(i); say(settings.path(i) + ': the radio refused it (' + S.errorText(e) + ').'); }
+    } catch (e) {   // show what the radio holds now, read again
+      await settings.refresh(session, id).catch(() => null);
+      showValue(i); say(settings.path(i) + ': the radio refused it (' + S.errorText(e) + '); it holds ' + (i.value ? i.value.text : 'what it had') + '.');
+    }
   });
   function save(name, text) {
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
