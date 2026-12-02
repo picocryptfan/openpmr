@@ -233,7 +233,7 @@ const cv=$('lcd'),g=cv.getContext('2d');
 const SC=3,W=320,H=240;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MONO='"IBM Plex Mono", ui-monospace, Menlo, monospace';
-const C={bg:'#000000',strip:'#1b1a16',panel:'#141310',fg:'#eeebe2',dim:'#97938a',faint:'#34322d',amb:'#ffb43c',ambD:'#6e4b14',ink:'#1a1206',red:'#ff7b6b'};
+const C={bg:'#000000',strip:'#1b1a16',panel:'#141310',fg:'#eeebe2',dim:'#97938a',faint:'#34322d',amb:'#ffb43c',ambD:'#6e4b14',ambL:'#996c24',ink:'#1a1206',red:'#ff7b6b'};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const pad=(v,n)=>String(v).padStart(n);
 
@@ -379,7 +379,7 @@ function drawSpec(y,h){const hp=hzpx(),{ref,range}=scale(),[a,b]=pb(),fc=rxF(),s
  const x0=160+a/hp,x1=160+b/hp;g.globalAlpha=.55;R(x0,y,Math.max(1,x1-x0),h,C.ambD);g.globalAlpha=1;
  g.beginPath();g.moveTo(0,y+h);for(let x=0;x<W;x++)g.lineTo(x+.5,specY(x,y,h,ref,range));g.lineTo(W,y+h);g.closePath();g.fillStyle='rgba(238,235,226,.12)';g.fill();
  g.beginPath();for(let x=0;x<W;x++){const yy=specY(x,y,h,ref,range);if(x)g.lineTo(x+.5,yy);else g.moveTo(.5,yy)}g.strokeStyle=C.fg;g.lineWidth=.7;g.stroke();
- R(160,y,1,h,C.amb);
+ R(160,y,1,h,C.ambL);/* the tuning line: a dimmer amber of its own (2 Dec 2026), and none in the waterfall */
  if(S.split){const tx=160+(S.f[1-S.vfo]-fc)/hp;if(tx>=0&&tx<W){g.fillStyle=C.red;g.beginPath();g.moveTo(tx-4,y);g.lineTo(tx+4,y);g.lineTo(tx,y+6);g.fill();T('TX',tx+5,y+8,C.red,13)}}
  T(((fc-sp/2)/1e6).toFixed(3),3,y+h-3,C.dim,13);T(((fc+sp/2)/1e6).toFixed(3),317,y+h-3,C.dim,13,400,'right');T(ref+' dBm',3,y+9,C.dim,13)}
 function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}

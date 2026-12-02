@@ -21,6 +21,7 @@ typedef struct {
     uint32_t bg, strip, panel, fg, dim, faint, amb, ambd, red;
     uint32_t trace_fill;  /* under the trace: fg at 12 % over the panel */
     uint32_t passband;    /* the receive passband: ambD at 55 % over the panel */
+    uint32_t ambl;        /* the scope's tuning line: amb at 60 % (0x996c24), dimmer than amb (tune-line, 2 Dec 2026) */
     uint8_t  pal_n;
     struct { uint8_t at; uint32_t rgb; } pal[5];
 } mv_colours_t;

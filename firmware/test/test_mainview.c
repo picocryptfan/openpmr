@@ -84,6 +84,7 @@ int main(void)
     CHECK(L->col && L->col->bg == MV_BG && L->col->panel == MV_PANEL && L->col->pal_n == 5);
     CHECK(mv_blend(MV_FG, MV_PANEL, 120) == L->col->trace_fill);
     CHECK(mv_blend(MV_AMBD, MV_PANEL, 550) == L->col->passband);
+    CHECK(mv_blend(MV_AMB, 0, 600) == L->col->ambl);
     CHECK(mv_blend(0xffffff, 0, 1000) == 0xffffff && mv_blend(0xffffff, 0, 0) == 0);
     uint16_t pal[64];
     mv_wf_palette(L->col, pal, 64);
