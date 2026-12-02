@@ -11,10 +11,6 @@ Branch `freedv-screen` in both repositories, pushed. Main: 8fe24a7, f77d4c7 (fir
 
 Values UHSDR doesn't give, settings rows with nothing behind them, the FreeDV scenes' contents: as in the first job's notes (`git show f3c8615:docs/reports/freedv-screen.md`, items 2 and 3): no per-sender SNR, callsign parsed from the text, time from the main view's clock; Text sent and Clip have no setting behind them; 700E not in the fork's codec2.
 
-Free bytes: none yet (no ARM build).
+Coordinator, 2 Dec 09:40 UTC: the "link error" was check.py counting the 3 new `-Wenum-compare` warnings as a failed main build (mainbuild alone links); fork 36802f96 compares the enums as ints; panelsim 28/28. fdv, fdvns, fdvtx and modes checked against the mockup's: same rows, words and colours; what differs is the sim's (no RTC, so no clock and no heard times; the S label; the waterfall's content). Free bytes and `make check test`: merge check 7.
 
-Next:
-1. Find the link error: run panelsim's main link by hand (check.py prints only the elf path) to get the undefined or doubled symbol, likely a FreeDV one (`FreeDV_SetMode`, `freedv_conf`, `Pmr171Fdv_Get`), and stub it in `tools/panelsim/main/stubs.c`. Fix the `-Wenum-compare` at `pmr171_uikeys_glue.c:26` (compare as int).
-2. Rerun check.py until 28/28; check fdv, fdvns, fdvtx, modes against `node tools/mockup-shot.js` (mockup_fdv, _fdvns, _fdvtx, _fdvset, _modes).
-3. `tools/build-uhsdr.sh firmware-pmr171-rx` and `firmware-pmr171`, layout lines and free bytes; `make -s -C firmware check test`.
-4. The panelsim scene with the selection on a clipped JS8 row.
+Next: the panelsim scene with the selection on a clipped JS8 row.
