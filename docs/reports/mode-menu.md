@@ -20,3 +20,4 @@ Next
 - Docs naming MODE's double press and sideband hold: `docs/keys-plan.md`, `docs/screen-plan.md`, `docs/protocol.md` (status-archive is history, leave it).
 - SET's "MODE key" row (`UA_R_MODEKEY`, the press-list presets, id 553) now sets a list nothing steps: remove it or repurpose; the coordinator decides.
 - `UK_A_NEXT_MODE`, `UK_A_SIDEBAND`, `UK_A_MODE_TICK`, `uk_mode_next` are unused by MODE now; left in place for the old mask and SET.
+- `make -s -C firmware check test` on 9bc7cb9: 
