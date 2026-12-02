@@ -26,24 +26,24 @@ The bootloader's jump: it checks the app's stack pointer, masks interrupts, clea
 
 ## The two failures
 
-- Store, first start after a restore: not the D-cache. With DC off at the vector, the `.data` copy and `.bss` zero reached RAM, and SCB_EnableDCache had nothing of ours to drop; bank 2 is non-cacheable once MPU_Config runs. The bootloader writes nothing to bank 2 on its normal path. What splits the failing starts from a plain reset is a power-on against a warm reset: uncleared RAM (`.dmamem` 0x30000000-0x30000E00: `dma`, `pixelbuffer`, `rx_dma`; `pmr171_fx_arena` 0x30008000) differs, but none of it is store state, so weak; the supply or voltage scale settling late after a power-on fits store-13's late EOP. Confidence low; plan rows 1 and 3 tell them apart.
-- Waterfall stopping at 12 lines on starts that load settings: not the D-cache for the same reason. It tracks settings being loaded, so a loaded value (or its mapping) is the likely cause. Confidence low; plan row 4.
-- Fork 1572de61: harmless, but it fixes nothing the evidence shows.
+R3 (fork 1572de61, caches off at the vector) changed neither failure (coordinator, 02:50-02:53 UTC), and the D-cache was off at the vector anyway: the cache mechanism is dropped for both. The bootloader writes nothing to bank 2 on its normal path, so neither failure is its handover. Fork 1572de61 is harmless and fixes nothing.
+
+- Store: R3 also failed after a plain `reset run` (word 1, 0x08140020), so not power-on against reset either. What fits "blank after 16384+ reads and a second issue, our mark a minute later": the program has not started when the read-back runs. Bank 2 programs a 32-byte flash word only once its write buffer is full or FW (FLASH_CR2 bit 6) is set; a word left part-written waits (SR2 WBNE bit 1, QW bit 2) until a later write fills or forces it, then EOP comes late, as store-13 saw. Confidence medium-low; not traced in `uhsdr_flash.c` (left alone per the brief).
+- Waterfall: panel DMA runs stop moving while CPU-driven panel writes, the main loop and dim_ticks go on, so the line producer is waiting on a DMA completion it never gets (a busy or done flag left set, or a transfer never started), and no other code path clears it. Confidence medium-low; the waterfall code (rx-waterfall-2/3) not read here.
 
 ## Fixes
 
-None: nothing on the list matters that our start-up doesn't already put back.
+None in the start-up code: nothing on the list matters that it doesn't already put back.
 
 ## Device plan
 
-`docs/device-runs.md`, "Plan: boot-handover", rows 1-4, on image R3.
+`docs/device-runs.md`, "Plan: boot-handover", rows 1-4 (written before R3's results; rows 1 and 2 still confirm the handover, row 3 should add SR2 WBNE and QW, CR2 PG and FW).
 
 ## Checks
 
-Pending.
+On d06d4bc, finished: test_send_glue_rx: 7 checks, 0 failed; failures: 0 lines
 
 ## Next
 
-1. Run the plan's rows on R3 (starts A and B).
-2. If A fails with POR and the supply reads as expected: the store's wait in `uhsdr_flash.c` (`pmr171_flash_idle`) should also wait on bank 2's QW and WBNE flags, not only BSY (store job, not changed here).
-3. Waterfall: compare the loaded settings with the defaults, field by field.
+1. Store (store job): right after the failure read FLASH_SR2 (WBNE, QW) and FLASH_CR2 (PG, FW); check the store writes the whole 32-byte word per program, or sets FW, before its wait.
+2. Waterfall: when lines stop, read the panel DMA stream's CR and NDTR and the waterfall driver's busy flag; trace who clears it.
