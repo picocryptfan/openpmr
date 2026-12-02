@@ -361,7 +361,7 @@ function drawWf(y,h){g.drawImage(wf,0,0,W,h,0,y,W,h)}
 /* ---- screens ---- */
 const DISP=['spectrum and waterfall','spectrum only','waterfall only','neither'];
 function vMain(){strip(mainSegs());bigFreq(40);T('S',178,38,C.dim,10);sMeter(186,22,124);vfoLine(56);
- const top=60,end=240,d=S.disp; /* the top area is a quarter of the screen; below it the spectrum a third and the waterfall two thirds, to the bottom row: the key line draws over the waterfall's last 12 rows while shown */
+ const top=60,end=240,d=S.disp;R(0,top-1,W,1,C.faint); /* the top area is a quarter of the screen, its last row a grid line; below it the spectrum a third and the waterfall two thirds, to the bottom row: the key line draws over the waterfall's last 12 rows while shown */
  if(d===0){const sh=Math.round((end-top)/3);drawSpec(top,sh);drawWf(top+sh,end-top-sh)}else if(d===1)drawSpec(top,end-top);else if(d===2)drawWf(top,end-top);
  else{T('Spectrum and waterfall off.',160,130,C.dim,11,400,'center');T('Hold NR to bring them back.',160,146,C.dim,11,400,'center')}}
 function sendText(){return S.mark?S.mark+' DE Q9YOU 599 TU':'CQ CQ DE Q9YOU K'}
