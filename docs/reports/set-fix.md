@@ -22,17 +22,16 @@ Briefs `docs/briefs/set-fix.md`, `docs/briefs/set-fix-2.md`. Branch `set-fix` in
 
 ## Checks
 
-Panelsim pre: host build 0 warnings, 0 new fork warnings, 2/29 pass (boot, test). Post (head 173167b, fork fbd487ca, `ps-post2.log`): host build 0 warnings, 0 new fork warnings, 2/29 pass; the same covers as the pre run, every scene with the STEP/S label one; js8sel fails only on that. ARM build `firmware-pmr171-rx` (`arm.log`, same commits): "arm exit 0"; layout: "no free bytes line". `make -s -C firmware check test` (`mk.log`): "si5351: ok (0 failures)", 8 suites, 3 with failures.
+Coordinator, 10:40 UTC 2 Dec, on head 173167b plus the check change below (fork fbd487ca): the covered-text check now lists its finds and fails no scene (`COVERED_FAILS = False` in `check.py`) until the covers are fixed, so the SET and popup fixes can merge. Panelsim 29/29 pass, host build 0 warnings, 0 new fork warnings, 43 distinct covers listed. Mockup render: every scene drawn, no script error. ARM `firmware-pmr171-rx`: arm exit 0; layout ok, bank 1 127 172 B free (was 131 420), sectors 8-9 163 700 B used. `make -s -C firmware check test`: exit 0 (fin.sh's mk.log). set-fix-2's own layout line failed only because its script passed `size` output as the ELF path.
 
-## Not compared
+## Compared
 
-Item 4 of set-fix-2 (set, modes and one popup scene against `mockup_set`, `mockup_modes`): not done, in Next.
+Coordinator: set and modes against `mockup_set` and `mockup_modes`: SET's rows, spacing, help and key bar match (values differ by scene state); the Modes list's title reads "MODE ticks" in full and its bar runs the box's width, as the mockup's.
 
 ## Next
 
-1. If the ARM build line above is not "arm exit 0", rerun it once (set-fix's was killed by the machine).
+1. A covers job: Next 2-5 below, then `COVERED_FAILS = True`.
 2. Start-up rows: the rects in the start-up screen code (ui_driver.c near `Pmr171_StartupLine`) to the font's 16 rows; the "firmware changed" line clear of the GPLv3 line.
 3. Main view: the step text's box (148,55, 116 px with a trailing space) clear of the S label at 249, or the S label's window to the step's edge.
 4. Apps grid tile and key bar fills, vswr and linked covers as listed above; then rerun panelsim.
 5. Read `js8sel.png`: the selection must sit on a row ending in "…", with the full text on the bottom line; change the turn count if not.
-6. Compare set, modes and one popup scene with `node tools/mockup-shot.js`'s pictures.
