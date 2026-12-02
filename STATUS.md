@@ -53,6 +53,7 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 
 ## Waiting on me
 
+- A stray fork branch an agent pushed by mistake, `pmr171-birdies` (the same commit as `birdies`, c3f4ceb7, nothing else on it). Your word to delete it, then in `~/Work/pmr171-open-source/uhsdr`: `git push origin --delete pmr171-birdies`.
 - Image Z is on the radio (20:48 UTC 2 Dec). Try the checks from my reply of 2 Dec 17:35 UTC (scan hold ◀▶, mode settings from the Modes list with ▶, BAND hold channels, the mode screens' top strip, SET page rows and scroll, popups, waterfall and amber mark, 2 m FM audio). Then change the band, power off with Power, power on, and say whether the band kept; tell me when you're done so I can read `diag`. Also a `/usage` reading (session and weekly percentages).
 
 00. Did you hold each key after tapping it at 16:45 UTC? Each tap logged a short then a long press. If you say nothing, `rx-keys` treats it as a possible fault.
