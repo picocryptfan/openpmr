@@ -45,3 +45,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 2 Dec 2026 08:47-08:53 UTC, freedv-mockup-2 (Sonnet): 18 requests, 0.4M cache reads, 9k out, 0.14M price-weighted, ended at 37k context (`usage.py`).
 - 2 Dec 2026 08:59-09:16 UTC, freedv-screen (Opus high): 36 requests, 2.2M cache reads, 57k out, 0.66M price-weighted, ended at 123k context (`usage.py`); stopped at its budget.
 - 2 Dec 2026 09:16-09:31 UTC, freedv-screen-2 (Opus high): 38 requests, 1.8M cache reads, 25k out, 0.38M price-weighted, ended at 71k context (`usage.py`); stopped at its budget on a misread build failure.
+- 2 Dec 2026 09:44-09:49 UTC, web-settings (Opus high): 27 requests, 1.3M cache reads, 27k out, 0.36M price-weighted, ended at 81k context (`usage.py`).
