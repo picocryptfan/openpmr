@@ -1,6 +1,6 @@
 # js8-tx-4: tests for the send glue, and JS8 sending from the phone or laptop
 
-Agent: pmr171-dev, Opus high (the TX path and the link). Call budget 34, hard: about 5 for reading, 21 for code and tests, 3 for the checks, the last 5 for the report. Written 2 Dec 2026 01:33 UTC by the coordinator. Both repositories, no ARM builds (the coordinator builds the image), no device calls, no key-up. `rx-waterfall-3` works beside you on `ui_spectrum.c` and the Spectrum panel: leave those alone.
+Agent: pmr171-dev, Opus high (the TX path and the link). Call budget 34, hard: about 5 for reading, 21 for code and tests, 3 for the checks, the last 5 for the report. Written 2 Dec 2026 01:25 UTC by the coordinator. Both repositories, no ARM builds (the coordinator builds the image), no device calls, no key-up. `rx-waterfall-3` works beside you on `ui_spectrum.c` and the Spectrum panel: leave those alone.
 
 ## Start
 
