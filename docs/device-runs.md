@@ -354,3 +354,9 @@ Image: the coordinator's build of main `ui-modes` and fork `ui-modes` (receive-o
 4. `flash-state`: sector 10 word 0 the receive mark, word 1 the valid mark; SR2 without EOP (the store now takes an EOP that comes up after the HAL returns), no error bits, ECC_FA2 0.
 5. `verify-store` after: sectors 14 and 15 still match the backup (the guard held); 10-13 differ only where the store wrote.
 6. What splits the two causes left: EOP seen late with a pass means the wait returned early (a posted program); a pass after many reads with no EOP seen means the reads were served stale while the program had ended inside the HAL's wait.
+
+## Plan: rx-waterfall-2 (read rows only, after the next flash)
+
+1. Power on without touching MENU. At 30 s or later, `diag --label <image>`, twice 10 s apart: waterfall lines a second (image O: 6.9 at 8 MHz), panel DMA runs (rising), fallbacks and timeouts 0, SPI2 failures 0, `bk_missed` 0.
+2. The owner looks at the screen: the frequency text, the meter, the trace and the waterfall clean (no shifted or speckled pixels, no wrong colours), and the waterfall's pace beside image O's. Then tune across a band edge and change band (the BK4819 runs on the same bus at its own 8 MHz: receive still follows).
+3. If the screen garbles: power off, hold MENU, power on and keep holding until the screen is up. Panel writes then run at 8 MHz until the next power-on; `diag` as in row 1 for the record. Report it: the fast speed then needs a step down to 16 MHz (`SPIBUS_DIV_PANEL_FAST` 4 in `firmware/spidma/spibus.h`).
