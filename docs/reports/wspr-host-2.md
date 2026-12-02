@@ -18,6 +18,8 @@ Decode table (`make -C firmware wspr-table`; 5 slots of 4 signals per cell, 1415
 
 The 50% point is unchanged at about -29 dB: the second pass does not help signals 45 Hz apart, it helps close or overlapping ones (item 3). Drifting signals now decode as well as steady ones. The -30 to -31 dB target is **not reached**. In WSJT-X's wsprd that gain comes from block detection over 2 to 3 symbols and ordered-statistics decoding, which are not in this job. Host time (x86-64, -O2): 0.5 to 0.8 s a slot with 4 signals, 0.1 to 0.2 s on noise (0.25 s before). **Risk**: on the earlier 10 to 20 times guess for the M7, this is 5 to 16 s, past the 6 s between the window's end and the next slot. The M7 timing decides; `passes = 1`, a lighter fine search, or a second pass limited to near the subtracted signals cut the time.
 
+Checks on 4174e37 (code as fae9f95): `make -s -C firmware check test` after the merge-check lock. Make exited 0; cores compile clean; every suite reports 0 failed (test_wspr 102 passed). No ARM build.
+
 Licences: our own code. It follows the WSPR message format as K1JT's WSJT-X (GPLv3) defines it, and lookup3 (public domain). Nothing copied.
 
 Next: the M7 timing of the decode, first, given the risk above; the fork glue (audio into `wspr_rx_feed`, the arena at boot); the screen; the beacon's TX through the TX check (`firmware/txpolicy/`), sending `wspr_bmsg_next` each slot; the web app; for -31 dB, block detection and ordered-statistics decoding.
