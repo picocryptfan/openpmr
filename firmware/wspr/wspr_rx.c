@@ -52,6 +52,7 @@ enum wspr_rc wspr_rx_open(struct wspr_rx *r, struct arena *a)
     lowpass(r->c2, 64, 187.5f / 1500.0f);
     r->gain = 32768.0f;
     r->passes = 2;
+    r->cand_max = WSPR_MAX_CAND; r->drift_max = WSPR_DRIFT_MAX; r->fano_cyc = WSPR_FANO_CYC;
     return WSPR_OK;
 }
 
@@ -164,6 +165,126 @@ static float fine(struct dec *d, float f0, float drift, int lag, float *fs)
     return pw > 0 ? ss / pw : 0;
 }
 
+/* The fine search works on blocks of DEC baseband samples, mixed down at a reference
+ * frequency and drift (phase-continuous) and summed: a trial then takes 16 blocks a
+ * symbol instead of 256 samples. A trial at another frequency or drift turns each
+ * block by the difference; the tones are 16-point bins of the blocks. The blocks sit
+ * in the coarse spectrogram's place (free once the drift search is done) and their
+ * tone table in d->tmp (free once a pass's peaks are found). */
+#define DEC  16
+#define NDEC (WSPR_WIN_N / DEC)
+_Static_assert(2 * NDEC <= NSPG * NSTEP, "the fine search's blocks fit in the spectrogram's place");
+
+static int dof(int lag) { return ((lag % DEC) + DEC) % DEC; }
+
+static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag)
+{
+    __typeof__(r->q) *q = &r->q;
+    int o = dof(lag);
+    float *D = d->spg, *Wd = d->tmp, zr = 1, zi = 0, dc = 1, ds = 0;
+    for (int u = 0; u < 4; u++)
+        for (int j = 0; j < DEC; j++) {
+            /* a block's sum passes tone u at g of a sample's gain: 0.986 outer, 0.998 inner, undone here */
+            float v = PI_F * ((float)u - 1.5f) / WSPR_SYM_LEN, g = DEC * sinf(v) / sinf(DEC * v);
+            float p = 2.0f * PI_F * ((float)u - 1.5f) * (float)j / DEC;
+            Wd[2 * (u * DEC + j)] = g * cosf(p); Wd[2 * (u * DEC + j) + 1] = -g * sinf(p);
+        }
+    for (int m = 0; o + (m + 1) * DEC <= WSPR_WIN_N; m++) {
+        int t = o + m * DEC, e = t - lag;
+        if (m == 0 || e % WSPR_SYM_LEN == 0) {            /* each symbol of lag at its own frequency, as fine() */
+            int k = e >= 0 ? e / WSPR_SYM_LEN : -((-e + WSPR_SYM_LEN - 1) / WSPR_SYM_LEN);
+            float p = 2.0f * PI_F * (f0 + 0.5f * drift * ((float)k - 81.0f) / 81.0f) / WSPR_BB_FS;
+            dc = cosf(p); ds = -sinf(p);
+        }
+        const int16_t *x = d->iq + 2 * t; float sr = 0, si = 0;
+        for (int n = 0; n < DEC; n++) {
+            float xr = x[2 * n], xi = x[2 * n + 1], u = zr * dc - zi * ds;
+            sr += xr * zr - xi * zi; si += xr * zi + xi * zr;
+            zi = zr * ds + zi * dc; zr = u;
+        }
+        float g = 1.5f - 0.5f * (zr * zr + zi * zi); zr *= g; zi *= g;
+        D[2 * m] = sr; D[2 * m + 1] = si;
+    }
+    q->dof = (int8_t)o; q->rf = f0; q->rdr = drift; q->rl = lag;
+}
+
+/* fine()'s metric on the blocks, built again when lag is off their offset */
+static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag)
+{
+    __typeof__(r->q) *q = &r->q;
+    if (q->dof != dof(lag)) dbuild(r, d, f0, drift, lag);
+    const float *D = d->spg, *Wd = d->tmp;
+    float ss = 0, pw = 0, sh = (float)(lag - q->rl) / WSPR_SYM_LEN;
+    for (int k = 0; k < WSPR_SYMS; k++) {
+        int b = lag + k * WSPR_SYM_LEN;
+        if (b < 0 || b + WSPR_SYM_LEN > WSPR_WIN_N) continue;
+        float df = f0 - q->rf + 0.5f / 81.0f * (drift * ((float)k - 81.0f) - q->rdr * ((float)k + sh - 81.0f));
+        float p = 2.0f * PI_F * df * DEC / WSPR_BB_FS, dc = cosf(p), ds = -sinf(p), zr = 1, zi = 0;
+        float re[4] = { 0 }, im[4] = { 0 }, a[4];
+        const float *x = D + 2 * ((b - q->dof) / DEC);
+        for (int j = 0; j < DEC; j++) {
+            float yr = x[2 * j] * zr - x[2 * j + 1] * zi, yi = x[2 * j] * zi + x[2 * j + 1] * zr, t = zr * dc - zi * ds;
+            zi = zr * ds + zi * dc; zr = t;
+            for (int u = 0; u < 4; u++) {
+                const float *w = Wd + 2 * (u * DEC + j);
+                re[u] += yr * w[0] - yi * w[1]; im[u] += yr * w[1] + yi * w[0];
+            }
+        }
+        for (int u = 0; u < 4; u++) a[u] = sqrtf(re[u] * re[u] + im[u] * im[u]);
+        float c = (a[1] + a[3]) - (a[0] + a[2]);
+        ss += wspr_sync[k] ? c : -c; pw += a[0] + a[1] + a[2] + a[3];
+    }
+    return pw > 0 ? ss / pw : 0;
+}
+
+/* fine()'s metric at the 9 lags lag-8..lag+8 by 2 (v), each symbol's tone sums taken at the
+ * first lag, then slid 2 samples at a time: 2 out at the start, 2 in at the end. A tone's
+ * kernel 256 samples on is the mixer's turn over a symbol times -1 (half-integer tones). */
+static void lagscan(struct dec *d, float f0, float drift, int lag, float *v)
+{
+    float ss[9] = { 0 }, pw[9] = { 0 };
+    for (int k = 0; k < WSPR_SYMS; k++) {
+        int b0 = lag - 8 + k * WSPR_SYM_LEN, slide = b0 >= 0 && b0 + WSPR_SYM_LEN + 16 <= WSPR_WIN_N;
+        float p = 2.0f * PI_F * (f0 + 0.5f * drift * ((float)k - 81.0f) / 81.0f) / WSPR_BB_FS;
+        float dc = cosf(p), ds = -sinf(p), re[4], im[4], zm[16][2], ym[16][2], er = 1, ei = 0;
+        for (int j = 0; j < 9; j++) {
+            int b = b0 + 2 * j;
+            if (b < 0 || b + WSPR_SYM_LEN > WSPR_WIN_N) continue;
+            if (j == 0 || !slide) {
+                const int16_t *x = d->iq + 2 * b; float zr = 1, zi = 0;
+                for (int u = 0; u < 4; u++) re[u] = im[u] = 0;
+                for (int n = 0; n < WSPR_SYM_LEN; n++) {
+                    float xr = x[2 * n], xi = x[2 * n + 1];
+                    float yr = xr * zr - xi * zi, yi = xr * zi + xi * zr;
+                    if (n < 16) { zm[n][0] = zr; zm[n][1] = zi; ym[n][0] = yr; ym[n][1] = yi; }
+                    float t = zr * dc - zi * ds; zi = zr * ds + zi * dc; zr = t;
+                    for (int u = 0; u < 4; u++) {
+                        const float *w = d->W + 2 * (u * WSPR_SYM_LEN + n);
+                        re[u] += yr * w[0] - yi * w[1]; im[u] += yr * w[1] + yi * w[0];
+                    }
+                }
+                er = -zr; ei = -zi;
+            } else {
+                for (int m = 2 * j - 2; m < 2 * j; m++) {
+                    const int16_t *x = d->iq + 2 * (b0 + WSPR_SYM_LEN + m);
+                    float xr = x[0], xi = x[1];
+                    float cr = xr * zm[m][0] - xi * zm[m][1], ci = xr * zm[m][1] + xi * zm[m][0];
+                    float tr = cr * er - ci * ei - ym[m][0], ti = cr * ei + ci * er - ym[m][1];
+                    for (int u = 0; u < 4; u++) {
+                        const float *w = d->W + 2 * (u * WSPR_SYM_LEN + m);
+                        re[u] += tr * w[0] - ti * w[1]; im[u] += tr * w[1] + ti * w[0];
+                    }
+                }
+            }
+            float a[4];
+            for (int u = 0; u < 4; u++) a[u] = sqrtf(re[u] * re[u] + im[u] * im[u]);
+            float c = (a[1] + a[3]) - (a[0] + a[2]);
+            ss[j] += wspr_sync[k] ? c : -c; pw[j] += a[0] + a[1] + a[2] + a[3];
+        }
+    }
+    for (int j = 0; j < 9; j++) v[j] = pw[j] > 0 ? ss[j] / pw[j] : 0;
+}
+
 static uint8_t bitrev8(uint8_t i) { uint8_t j = 0; for (int b = 0; b < 8; b++) j = (uint8_t)((j << 1) | ((i >> b) & 1)); return j; }
 static int sym_in(int lag, int k) { int b = lag + k * WSPR_SYM_LEN; return b >= 0 && b + WSPR_SYM_LEN <= WSPR_WIN_N; }
 
@@ -222,6 +343,7 @@ static int peaks(struct wspr_rx *r, struct dec *d)
 {
     /* 2. smoothed over 7 bins; the noise floor at the 30th percentile of the band */
     int lo = 256 - NBAND - 3, hi = 256 + NBAND + 3, nb = 0;
+    int cap = r->cand_max && r->cand_max < WSPR_MAX_CAND ? r->cand_max : WSPR_MAX_CAND;
     for (int b = lo; b <= hi; b++) {
         float s = 0; for (int j = -3; j <= 3; j++) s += d->avg[b + j];
         d->sm[b] = s; d->tmp[nb++] = s;
@@ -238,8 +360,8 @@ static int peaks(struct wspr_rx *r, struct dec *d)
         if (q <= 0) continue;
         float snr = 10.0f * log10f(q) - 26.3f;
         if (snr < -33.0f) continue;
-        if (nc == WSPR_MAX_CAND && d->cand[3 * (nc - 1) + 2] >= v) continue;
-        int at = nc < WSPR_MAX_CAND ? nc++ : WSPR_MAX_CAND - 1;
+        if (nc == cap && d->cand[3 * (nc - 1) + 2] >= v) continue;
+        int at = nc < cap ? nc++ : cap - 1;
         while (at > 0 && d->cand[3 * (at - 1) + 2] < v) { memcpy(d->cand + 3 * at, d->cand + 3 * (at - 1), 3 * sizeof(float)); at--; }
         d->cand[3 * at] = (float)b; d->cand[3 * at + 1] = snr; d->cand[3 * at + 2] = v;
     }
@@ -254,25 +376,29 @@ static void probe(struct wspr_rx *r, struct dec *d, int p)
 {
     __typeof__(r->q) *q = &r->q;
     float v, x; int l;
-    if (p < 17) { l = q->lag - 128 + 16 * p; v = fine(d, q->f0, q->dr, l, NULL); if (v > q->bs) { q->bs = v; q->bl = l; } return; }
+    if (p < 17) { l = q->lag - 128 + 16 * p; v = dtrial(r, d, q->f0, q->dr, l); if (v > q->bs) { q->bs = v; q->bl = l; } return; }
     if (p < 26) {
         if (p == 17) q->bf = q->f0;
-        x = q->f0 + 0.15f * (float)(p - 21); v = fine(d, x, q->dr, q->bl, NULL); if (v > q->bs) { q->bs = v; q->bf = x; }
+        x = q->f0 + 0.15f * (float)(p - 21); v = dtrial(r, d, x, q->dr, q->bl); if (v > q->bs) { q->bs = v; q->bf = x; }
         return;
     }
     if (p < 32) {
         int i = p - 29; if (i >= 0) i++;
         if (p == 26) q->bdr = q->dr;
-        x = q->dr + 0.25f * (float)i; v = fine(d, q->bf, x, q->bl, NULL); if (v > q->bs) { q->bs = v; q->bdr = x; }
+        x = q->dr + 0.25f * (float)i; v = dtrial(r, d, q->bf, x, q->bl); if (v > q->bs) { q->bs = v; q->bdr = x; }
         if (p == 31) { q->dr = q->bdr; q->lag = q->bl; }
         return;
     }
-    if (p < 41) {
-        l = q->lag - 8 + 2 * (p - 32); v = fine(d, q->bf, q->dr, l, NULL); if (v > q->bs) { q->bs = v; q->bl = l; }
+    if (p < 41) {                                         /* on the samples: the 9 lags at once, at trial 32 */
+        if (p == 32) {
+            float v9[9]; lagscan(d, q->bf, q->dr, q->lag, v9); q->bs = -1e30f;
+            for (int j = 0; j < 9; j++) if (v9[j] > q->bs) { q->bs = v9[j]; q->bl = q->lag - 8 + 2 * j; }
+        }
         if (p == 40) q->f0 = q->bf;
         return;
     }
-    x = q->f0 + 0.04f * (float)(p - 44); v = fine(d, x, q->dr, q->bl, NULL); if (v > q->bs) { q->bs = v; q->bf = x; }
+    if (p == 41) q->bs = -1e30f;                          /* back on the blocks: trial 44 is the point so far */
+    x = q->f0 + 0.04f * (float)(p - 44); v = dtrial(r, d, x, q->dr, q->bl); if (v > q->bs) { q->bs = v; q->bf = x; }
 }
 
 /* steps 4 to 7 for candidate r->c, a slice a call; 1 when it's done. New hits counted in r->fresh. */
@@ -282,17 +408,15 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
     int c = r->c, cb = (int)d->cand[3 * c];
     if (q->ph == 0) {
         int s0 = r->col, s1 = s0 + WSPR_SLICE_COLS < NSTEP ? s0 + WSPR_SLICE_COLS : NSTEP;
-        /* 4. coarse: amplitudes at bins cb-8..cb+8 every half symbol, WSPR_SLICE_COLS of them a call */
-        for (int i = 0; i < NSPG; i++) {
-            uint32_t kb = (uint32_t)(cb - NSPG / 2 + i - 256);
-            for (int s = s0; s < s1; s++) {
-                const int16_t *x = r->iq + 2 * 128 * s; float re = 0, im = 0;
-                for (uint32_t j = 0; j < NFFT; j++) {
-                    uint32_t ix = (kb * j) & 511; float c0 = d->tw[2 * ix], s0 = -d->tw[2 * ix + 1];
-                    float xr = x[2 * j] * d->win[j], xi = x[2 * j + 1] * d->win[j];
-                    re += xr * c0 - xi * s0; im += xr * s0 + xi * c0;
-                }
-                d->spg[i * NSTEP + s] = sqrtf(re * re + im * im);
+        /* 4. coarse: amplitudes at bins cb-8..cb+8 every half symbol, from a 512-point
+         * spectrum each, WSPR_SLICE_COLS of them a call */
+        for (int s = s0; s < s1; s++) {
+            const int16_t *x = r->iq + 2 * 128 * s;
+            for (int j = 0; j < NFFT; j++) { d->fft[2 * j] = x[2 * j] * d->win[j]; d->fft[2 * j + 1] = x[2 * j + 1] * d->win[j]; }
+            fft512(d->fft, d->tw);
+            for (int i = 0; i < NSPG; i++) {
+                uint32_t kb = (uint32_t)(cb - NSPG / 2 + i - 256) & 511;
+                d->spg[i * NSTEP + s] = sqrtf(d->fft[2 * kb] * d->fft[2 * kb] + d->fft[2 * kb + 1] * d->fft[2 * kb + 1]);
             }
         }
         work(r, 1, (uint32_t)(s1 - s0));
@@ -302,7 +426,8 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
     }
     if (q->ph == 1) {                                     /* the best bin, step and drift */
         float best = -1e30f; int bi = 0, bk = 0, bd = 0; int8_t off[WSPR_SYMS];
-        for (int dr = -WSPR_DRIFT_MAX; dr <= WSPR_DRIFT_MAX; dr++) {
+        int dm = r->drift_max < WSPR_DRIFT_MAX ? r->drift_max : WSPR_DRIFT_MAX;
+        for (int dr = -dm; dr <= dm; dr++) {
             for (int k = 0; k < WSPR_SYMS; k++) off[k] = (int8_t)lrintf(((float)k - 81.0f) / 81.0f * (float)dr / (2.0f * DF));
             for (int fr = -2; fr <= 2; fr++)
                 for (int k0 = -10; k0 < 22; k0++) {
@@ -320,7 +445,7 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
         }
         if (best < MINSYNC) return 1;
         q->f0 = (float)(cb + bi - 256) * DF; q->dr = (float)bd; q->lag = (bk + 1) * 128; q->bl = q->lag;
-        q->bs = -1e30f; q->probe = 0; q->ph = 2;
+        q->bs = -1e30f; q->probe = 0; q->dof = -1; q->ph = 2;
         return 0;
     }
     if (q->ph == 2) {                                     /* 5. fine: lag, frequency, drift, then lag and frequency closer */
@@ -347,7 +472,7 @@ static int cand_step(struct wspr_rx *r, struct dec *d, struct wspr_hit *hits, in
     }
     if (q->ph == 4) {                                     /* and Fano, WSPR_SLICE_FANO cycles a call */
         uint32_t i0 = q->fano.i;
-        int rc = wspr_fano_run(d->fano, &q->fano, WSPR_SLICE_FANO, WSPR_FANO_CYC * WSPR_NBITS);
+        int rc = wspr_fano_run(d->fano, &q->fano, WSPR_SLICE_FANO, (uint32_t)(r->fano_cyc ? r->fano_cyc : WSPR_FANO_CYC) * WSPR_NBITS);
         work(r, 3, q->fano.i - i0 + (rc > 0));
         if (rc < 0) return 1;
         if (rc > 0) q->ph = 5;

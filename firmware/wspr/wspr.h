@@ -27,8 +27,8 @@
 #define WSPR_DRIFT_MAX 4             /* Hz over the message, searched either way */
 /* wspr_rx_step's work a slice, so no slice runs long (about 3 ms on a PC) */
 #define WSPR_SLICE_FFT  80           /* 512-point spectra in the band search */
-#define WSPR_SLICE_COLS 30           /* coarse columns (17 bins, half a symbol each) */
-#define WSPR_SLICE_FINE 2            /* fine sync trials, of 48 a candidate */
+#define WSPR_SLICE_COLS 64           /* coarse columns (a 512-point spectrum each, half a symbol apart) */
+#define WSPR_SLICE_FINE 6            /* fine sync trials, of 48 a candidate (each on 16-sample blocks) */
 #define WSPR_SLICE_FANO 100000u      /* Fano cycles */
 #define WSPR_CALL_MAX  10            /* a compound call: prefix/call or call/suffix */
 #define WSPR_CALLS_N   32            /* the call hash table's entries */
@@ -112,13 +112,19 @@ struct wspr_rx {
     float gain;               /* baseband to int16, 32768 by default */
     uint32_t cand, fano_ok;   /* last decode: candidates tried, Fano successes */
     uint8_t passes;           /* 2 by default: decoded signals taken out, then searched again */
+    /* speed settings, set at open to the defaults below; a value out of range counts as the default's bound */
+    uint8_t cand_max;         /* candidates tried a pass, 1 to WSPR_MAX_CAND (0: WSPR_MAX_CAND) */
+    uint8_t drift_max;        /* the coarse drift search, whole Hz either way, 0 to WSPR_DRIFT_MAX */
+    uint16_t fano_cyc;        /* Fano cycles allowed a bit (0: WSPR_FANO_CYC) */
     uint8_t stage, pass;      /* wspr_rx_step's place: 0 the tables next, 1 a pass's peaks, 2 a candidate */
     int16_t c, nc, nh, fresh;
     uint16_t col;             /* the spectra or coarse columns done so far */
     struct {                  /* the candidate's place: 0 coarse, 1 drift, 2 fine, 3 soft, 4 Fano, 5 the hit */
         uint8_t ph, probe;
+        int8_t dof;           /* the fine search's blocks: their offset (lag mod 16), -1 none yet */
         float f0, dr, bf, bdr, bs;
-        int32_t lag, bl;
+        float rf, rdr;        /* the blocks' reference frequency and drift */
+        int32_t lag, bl, rl;  /* rl: the blocks' reference lag */
         struct wspr_fano_st fano;
     } q;
     uint32_t most[4];         /* last decode, the most in one slice: spectra, coarse columns, fine trials, Fano cycles */

@@ -34,6 +34,13 @@ static double g_drift[4];      /* Hz over the message, per signal */
 static int g_step, g_steps;    /* decode by wspr_rx_step: the calls it took */
 static double g_slice, g_total;  /* its longest call and the whole, s */
 static double g_kind[8];        /* the longest call by kind: tables, spectra, then a candidate's coarse, drift, fine, soft, Fano, hit */
+/* WSPR_HITS set: every hit printed, to compare two builds' decodes */
+static int show(const struct wspr_hit *h, int nh)
+{
+    if (getenv("WSPR_HITS")) for (int i = 0; i < nh; i++) printf("  hit %s %s %d %.2f Hz dt %+.2f snr %d drift %+.2f\n", h[i].call, h[i].grid, h[i].dbm, h[i].hz, h[i].dt, h[i].snr, h[i].drift);
+    return nh;
+}
+
 static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigma, struct wspr_hit *h, int maxh, double *secs)
 {
     static float blk[1200];
@@ -60,11 +67,11 @@ static int run_slot(struct sig *s, int ns, int64_t t0, int start_ms, double sigm
                 memset(g_kind, 0, sizeof g_kind);
                 do { int k = R.stage < 2 ? R.stage : 2 + R.q.ph; clock_t a = clock(); nh = wspr_rx_step(&R, h, maxh); double e = (double)(clock() - a) / CLOCKS_PER_SEC; if (e > g_slice) g_slice = e; if (k < 8 && e > g_kind[k]) g_kind[k] = e; g_steps++; } while (nh < 0);
                 g_total = (double)(clock() - c) / CLOCKS_PER_SEC;
-                return nh;
+                return show(h, nh);
             }
             int nh = wspr_rx_decode(&R, h, maxh);
             if (secs) *secs = (double)(clock() - c) / CLOCKS_PER_SEC;
-            return nh;
+            return show(h, nh);
         }
     }
     return -2;
