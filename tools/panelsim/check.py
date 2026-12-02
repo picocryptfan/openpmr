@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "modes", "fdv", "fdvns", "fdvtx")
+               "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "modes", "fdv", "fdvns", "fdvtx")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -234,6 +234,9 @@ class Panel:
                 i += 2
             elif tag == 0x61:
                 self.cur = -1
+                i += 2
+            elif tag == 0x62:   # the scene starts: what start-up drew is no scene's text
+                self.owner, self.texts, self.cur, self.covered = [-1] * (W * H), [], -1, {}
                 i += 2
             elif tag == 0x50:
                 self.backlight = bool(rec[i + 1])
