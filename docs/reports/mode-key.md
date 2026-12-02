@@ -23,7 +23,7 @@ Firmware 30fd47d, fork 867c3380.
 - In FT8, JS8 and the text screens MODE stays immediate (no double there).
 
 ## Checks
-Host on 30fd47d: test_keys ok, test_uikeys 7142 checks 0 failed, test_uiapps 896 checks 0 failed. Full `make -C firmware check test`: CHECKRESULT
+Host on 30fd47d: test_keys ok, test_uikeys 7142 checks 0 failed, test_uiapps 896 checks 0 failed. Full `make -C firmware check test`: ran to the end on 30fd47d, 0 FAIL or error lines, last line: test_aprs_glue: 4 checks, 0 failed
 
 ## Device check for the owner
 1. MODE short from LSB: USB after about 0.3 s, then CW, AM, FM, RTTY, PSK31, FT8 (FT8 screen), JS8, LSB.
