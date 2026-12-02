@@ -28,3 +28,9 @@ Trace A at LO -11.3 kHz (7.085), trace B at LO +20.0 kHz (7.116); the tuned line
 7. Look for faint mirrors at LO +11.3 and LO -20: present = coupling into I and Q unequally (baseband).
 
 Next: make the line-1934 fix with the panelsim scene, then the owner runs tests 1-6 and the result picks the cause.
+
+## birdies-2
+- Fork `c3f4ceb7` (branch `birdies`): `ui_spectrum.c` edge labels centre on dial + CW offset (CW only) + translate (magnify 0 only), the sum of lines 1970-1975.
+- Scene `lsbtr` (panelsim `sim_main.c`, `check.py`): LSB 7.108.000, magnify 0, `sim_translate_hz = -12000`. The scene format has no label-text check; I read the PNG: edge labels 7.072 and 7.120, tuning line at x=239, 79 px right of the centre (12 kHz).
+- Check: panelsim `check.py` 33/33 scenes pass, 0 covers, 0 new fork warnings (after the merge-check lock). No ARM build.
+- Slip: I first pushed the fork commit to a stray remote branch `pmr171-birdies` in the fork; it is the same commit, junk, delete with `git push origin --delete pmr171-birdies` in `uhsdr/` (needs your hand).
