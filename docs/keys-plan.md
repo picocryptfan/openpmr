@@ -4,6 +4,17 @@ Written 2 Dec 2026 (keys-plan) from the owner's answers of 2 Dec 2026 and `docs/
 
 The rule: no key has its second use printed on it, so each hold should make sense for the key's own label. Where nothing fits, the hold does nothing ("none"). A "double press" is two quick presses; a key that has one waits about a third of a second after a single press, to see whether a second comes. TX holds (marked "sends") stay deliberate holds, as now.
 
+## Decisions (the owner, 2 Dec 2026): these replace the table below where they differ
+"Besides what I said or explicitly agreed to let's not change any more of the long button presses now."
+- ▲ ▼ hold: keeps stepping while held, 10 steps each repeat.
+- ◀ ▶: press tunes one step down or up (as the stock); hold scans down or up (the band in VFO mode, the channels in channel mode). While scanning, a ◀ ▶ press skips that way; any other key, a knob turn or PTT stops it and does only that. Scan settings: SET rows and the web app, no key.
+- BAND hold: channel mode, until job 2's channels list. AF hold: mute. The CW keyer panel BAND hold opened moves to the Modes list: on CW, ▶ opens it (also SET and the web app).
+- Knob and MENU unchanged: press next step, hold the apps; no double press on that code.
+- Everything else as today: BW, SPLIT, RF, R/X, NR (display), DSP, PA, TUNE, `.`, the digits, Power, A/B.
+
+## Not now
+Dial lock on the knob hold, the apps on the knob's double press, scan settings on ◀ ▶ hold, BW hold's screen layouts and spectrum settings on its double press, SPLIT press on/off, quick split and the split panel on the double press, the attenuator on RF hold, the RIT or XIT offset panel and its title, auto notch on NR hold, notch in DSP hold, the per-mode settings beyond CW.
+
 ## Every key, main screen
 | Key | Press | Hold (why it fits) | Double press |
 |---|---|---|---|
