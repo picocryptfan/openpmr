@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Igps -Imainview -Iuikeys -Iuiapps -Iuimodes -Ispidma -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Igps -Imainview -Iuikeys -Iuiapps -Iuimodes -Ispidma -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -45,6 +45,7 @@ CWT      = cwtext/cwtext.c cwtext/ita2.c
 T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c
 ARN      = arena/arena.c
+WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
 FX       = ft8/fx_engine.c ft8/fx_tx.c ft8/fx_seq.c ft8/fx_ring.c ft8/fx_clock.c
 FX_H     = ft8/fx.h ft8/fx_seq.h ft8/fx_ring.h ft8/fx_clock.h ft8/fx_search.h ft8/fx_run.h
 JS8      = js8/js8_modem.c js8/js8_msg.c js8/js8_station.c
@@ -94,8 +95,8 @@ OPG_SRC  ?= $(dir $(FT8G_SRC))pmr171_oproto_glue.c
 SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue_rx)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
-.PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma
+.PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -148,6 +149,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
 	timeout 30 ./build/test_arena
+	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
 	timeout 30 ./build/test_fxring
 	timeout 30 ./build/test_fxclock
@@ -167,7 +169,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c spidma/spidma.c
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c spidma/spidma.c
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -299,6 +301,12 @@ js8-size: $(JS8_TAB) | build
 	arm-none-eabi-size $(addprefix build/m7/,$(addsuffix .o,$(basename $(notdir $(JS8))))) build/m7/js8_tables.o
 	@cat build/m7/js8_*.su | sort -k2 -n -r | head -4
 # the decode table, ten slots of six signals a cell (a minute or two)
+wspr-table: build/test_wspr
+	timeout 900 ./build/test_wspr --table
+
+build/test_wspr: $(ARN) $(WSPR) test/test_wspr.c wspr/wspr.h arena/arena.h ft8/fx_clock.c ft8/fx_clock.h | build
+	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ -lm
+
 ft8-table: build/test_ft8
 	timeout 900 ./build/test_ft8 --table
 build/test_navtex: $(NTX) test/test_navtex.c | build

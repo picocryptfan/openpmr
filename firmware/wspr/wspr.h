@@ -1,0 +1,104 @@
+/* WSPR: type 1 messages (call, 4-character grid, power in dBm), the 162 four-tone
+ * symbols, a 16-bit receive window in the mode arena, the band search, the Fano
+ * decoder, and the 2-minute slot timing with the beacon's schedule.
+ * Host-built and tested; the radio's glue feeds audio and keys nothing itself. */
+#ifndef WSPR_H
+#define WSPR_H
+#include <stddef.h>
+#include <stdint.h>
+#include "arena.h"
+
+#define WSPR_SYMS      162
+#define WSPR_NBITS     81            /* 50 message bits and the 31-bit tail */
+#define WSPR_FS        12000         /* audio in, Hz */
+#define WSPR_BB_FS     375           /* complex baseband after the 32:1 decimation */
+#define WSPR_SYM_LEN   256           /* baseband samples a symbol: 8192/12000 s */
+#define WSPR_TONE_HZ   (12000.0f / 8192.0f)  /* tone spacing, 1.4648 Hz */
+#define WSPR_CENTER_HZ 1500          /* audio Hz at the band's middle */
+#define WSPR_HALF_BW   100           /* searched: the centre +-100 Hz */
+#define WSPR_SLOT_MS   120000        /* even UTC minutes */
+#define WSPR_START_MS  1000          /* a sender starts 1 s into the slot */
+#define WSPR_WIN_MS    114000        /* the receive window, from the even minute */
+#define WSPR_WIN_N     (WSPR_WIN_MS / 1000 * WSPR_BB_FS)  /* 42750 samples */
+#define WSPR_LATE_MS   1500          /* audio starting later than this skips the slot */
+#define WSPR_JUMP_MS   20            /* a time step over this is a jump */
+#define WSPR_MAX_CAND  32            /* spectral peaks tried a slot */
+#define WSPR_FANO_CYC  3000          /* Fano cycles allowed a bit */
+
+enum wspr_rc { WSPR_OK = 0, WSPR_BAD_CALL, WSPR_BAD_GRID, WSPR_BAD_POWER, WSPR_NO_ROOM, WSPR_BUSY, WSPR_BAD_SETTING };
+
+/* Encoder. call: 1 to 6 letters and digits with a digit third (after a leading
+ * space is added when the second is the digit); grid: AA00 to RR99; dbm: 0 to
+ * 60 ending in 0, 3 or 7. Case is ignored. */
+enum wspr_rc wspr_pack(const char *call, const char *grid, int dbm, uint8_t data[11]);
+enum wspr_rc wspr_encode(const char *call, const char *grid, int dbm, uint8_t sym[WSPR_SYMS]);
+void wspr_symbols(const uint8_t data[11], uint8_t sym[WSPR_SYMS]);
+/* the four tones in audio Hz for a signal centred on audio_hz: audio_hz + (k - 1.5) * spacing */
+void wspr_tones(float audio_hz, float hz[4]);
+/* back to text: 0 when the 50 bits are a valid type 1 message */
+int wspr_unpack(const uint8_t data[7], char call[7], char grid[5], int *dbm);
+extern const uint8_t wspr_sync[WSPR_SYMS];
+
+/* Fano sequential decoder for the K=32, r=1/2 code. soft: 162 deinterleaved
+ * symbols, 128 = no idea, above = a one. 0 on success, the 81 bits in data. */
+int wspr_fano(const uint8_t *soft, uint8_t data[11], void *work, uint32_t max_cycles, uint32_t *cycles);
+#define WSPR_FANO_WORK (WSPR_NBITS + 1) * 40u
+
+/* Receive. */
+enum { WSPR_EV_NONE = 0, WSPR_EV_FULL = 1 };
+enum { WSPR_RX_IDLE = 0, WSPR_RX_REC, WSPR_RX_FULL };
+
+struct wspr_hit {
+    char call[7], grid[5];
+    int8_t dbm, snr;          /* snr in 2500 Hz, dB */
+    float hz;                 /* audio Hz, the tones' centre */
+    float dt;                 /* s, from the even minute plus 1 s */
+};
+
+struct wspr_rx {
+    struct arena *a;
+    int16_t *iq;              /* WSPR_WIN_N complex samples, I then Q */
+    float *work;              /* the decode's scratch, the rest of the take */
+    uint32_t n;               /* samples so far */
+    uint8_t state;
+    int64_t win_ms;           /* the window's even minute, UTC ms */
+    int64_t next_ms;          /* UTC of the next sample expected */
+    uint32_t ph;              /* 12 kHz sample count: the mixer's phase and the decimators' */
+    float h1[2][48], h2[2][64];       /* stage histories, I and Q */
+    float c1[48], c2[64];             /* the two low-pass filters */
+    float gain;               /* baseband to int16, 32768 by default */
+    uint32_t cand, fano_ok;   /* last decode: candidates tried, Fano successes */
+};
+
+/* the arena bytes a receiver takes */
+size_t wspr_rx_bytes(void);
+/* claim the arena (ARENA_WSPR) and take the window and the scratch */
+enum wspr_rc wspr_rx_open(struct wspr_rx *r, struct arena *a);
+void wspr_rx_close(struct wspr_rx *r);
+/* 12 kHz audio, utc_ms the first sample's time. WSPR_EV_FULL when the window is full. */
+int wspr_rx_feed(struct wspr_rx *r, const float *x, uint32_t n, int64_t utc_ms);
+/* decode a full window; hits sorted by frequency, the count returned. Then waits for the next. */
+int wspr_rx_decode(struct wspr_rx *r, struct wspr_hit *hits, int max);
+
+/* Slots and the beacon. */
+/* the start of the slot at or after utc_ms: an even minute plus 1 s */
+int64_t wspr_next_start(int64_t utc_ms);
+/* UTC now from fx_clock's offset (GPS, link or set time) */
+int64_t wspr_utc(int64_t local_ms, int64_t offset_ms);
+uint32_t wspr_slot_index(int64_t utc_ms);   /* even minutes since the epoch */
+
+/* Beacon settings (values only, no menu rows yet). every: send in one slot of
+ * every N (1 to 30); 0 hands it to share: the percent of slots, picked at
+ * random per slot as WSJT-X does. Both 0: off, the default. */
+#define WSPR_EVERY_MAX 30
+struct wspr_beacon { uint8_t every, share; uint32_t seed; };
+enum wspr_rc wspr_beacon_set(struct wspr_beacon *b, uint8_t every, uint8_t share);
+/* 1 when the beacon sends in this slot */
+int wspr_beacon_due(const struct wspr_beacon *b, uint32_t slot_index);
+
+/* the slot engine: WSPR_SLOT_RX at each even minute (the receive window opens),
+ * WSPR_SLOT_TX at the even minute plus 1 s when the beacon is due */
+enum { WSPR_SLOT_NONE = 0, WSPR_SLOT_RX = 1, WSPR_SLOT_TX = 2 };
+struct wspr_slot { int64_t last_ms; uint8_t started; };
+int wspr_slot_poll(struct wspr_slot *s, const struct wspr_beacon *b, int64_t utc_ms);
+#endif
