@@ -41,7 +41,7 @@ Fork 61ead7af, main a98e844.
 11. Pictures (item 2): not done (out of calls). panelsim `check.py` on a98e844: 2/18 scenes pass, because panelsim's main build does not link since mode-key-2; the coordinator's master fix ("panelsim: link the mode key glue") was not on origin/master when checked, so not merged.
 
 ### Checks (part 3)
-Full `make -C firmware check test` on a98e844: still running at hand-back (pid 3742216, log modekey3-checks.log), no result.
+Full `make -C firmware check test` on a98e844: ran to the end (checked by the coordinator 01:03 UTC), no failure lines, last line "test_aprs_glue: 4 checks, 0 failed".
 
 ### Next (part 3)
 Merge master's panelsim fix and rerun `check.py`; the panelsim scene with one mode unticked, `mockup-shot.js` view and `compare.py` entry; read `uikeys.c` 284 for the last-mode rule; compare with the screen plan; the coordinator's ARM build of fork 61ead7af. Device: set "MODE Key List" to 003 over the link, MODE steps LSB and USB only; 0 and 200 refused.
