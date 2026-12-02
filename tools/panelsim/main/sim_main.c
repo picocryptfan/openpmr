@@ -154,7 +154,8 @@ enum { FEED = 25 };
 extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "linked", "text", "ft8", "js8", "js8tx", "modes" };
+extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
@@ -186,6 +187,12 @@ static void ui_scene(const char* s)
     {
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
         steps(100);
+    }
+    else if (!strcmp(s, "modes"))
+    {
+        pmr171_mode_keys = 0x1FB;   /* CW unticked */
+        Pmr171UiKeys_Double(KEY_MODE);   /* MODE twice: the Modes list, on the mode in use */
+        steps(50);
     }
     else if (strcmp(s, "ft8") && strncmp(s, "js8", 3))
     {
