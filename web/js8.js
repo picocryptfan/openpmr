@@ -1,6 +1,6 @@
 /* JS8 over the open protocol (JS8_LIST, JS8_MSG, JS8_TABLE and JS8_CTL in docs/protocol.md, cap bit 17), receive only:
  * the submode and the slot clock's offset, the frames heard each slot, the messages joined from them, and the activity,
- * heartbeat and inbox tables the radio keeps. Sending is a later job. No outside code. */
+ * heartbeat and inbox tables the radio keeps; JS8_SEND and JS8_TX (cap bit 18) for sending. No outside code. */
 (function (root) {
   'use strict';
   const O = root.Oproto || require('./oproto.js');
@@ -80,7 +80,41 @@
     rows(table) { return (this.tables[table] || { rows: [] }).rows; }
   }
 
-  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables };
+  // Sending (cap bit 18). Each call is one operator's tap: nothing here sends on its own.
+  const Js8Send = { STOP: 0, MSG: 1, HB: 2, CQ: 3, AUTO: 4 };
+  const JS8_AUTO_ALL = 0x7F, JS8_TX_AUTO = 0x01, HZ_MIN = 200, HZ_MAX = 2900;
+  const JS8_RUNS = ['idle', 'waiting for its slot', 'key-up asked', 'sending'];
+  // JS8_SEND: a message (directed, "@ALLCALL GRID?", or plain text), a heartbeat or a CQ at the audio offset in Hz;
+  // answered by JS8_TX. Needs control; the radio's TX check decides each key-up.
+  function send(s, action, hz, text) {
+    if (!(action >= Js8Send.MSG && action <= Js8Send.CQ)) return Promise.reject(new Error('No JS8 send action ' + action + '.'));
+    text = action === Js8Send.MSG ? String(text || '').trim().replace(/\s+/g, ' ').toUpperCase() : '';
+    if (action === Js8Send.MSG && !text) return Promise.reject(new Error('No message to send.'));
+    if (text.length > O.JS8_TEXT_MAX) return Promise.reject(new Error('A message is ' + O.JS8_TEXT_MAX + ' characters at most.'));
+    const v = Math.round(+hz);
+    if (!(v >= HZ_MIN && v <= HZ_MAX)) return Promise.reject(new Error('The audio offset is ' + HZ_MIN + ' to ' + HZ_MAX + ' Hz.'));
+    return s.request(T.JS8_SEND, { action, value: v, text }, [T.JS8_TX]);
+  }
+  // Stop: sent at once, waits on nothing and needs no control; the state comes back as a 'js8tx' event.
+  // The sequence number, or -1 when not connected.
+  function stop(s) { return s.send(T.JS8_SEND, { action: Js8Send.STOP, value: 0, text: '' }); }
+  // automatic replies to others' queries: all on or all off, held by the radio until it restarts (off then)
+  function setAuto(s, on) { return s.request(T.JS8_SEND, { action: Js8Send.AUTO, value: on ? JS8_AUTO_ALL : 0, text: '' }, [T.JS8_TX]); }
+  // JS8_TX as one line: what runs, frame n of m, the watchdog, why the last one stopped, the text on the air
+  function txLine(f) {
+    const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+    const parts = [];
+    if (f.run) {
+      const what = f.run === 3 ? 'Sending frame ' + f.frame + ' of ' + f.frames
+        : (JS8_RUNS[f.run] || 'run ' + f.run).replace(/^./, c => c.toUpperCase()) + ', frame ' + f.frame + ' of ' + f.frames + ' next';
+      parts.push((f.flags & JS8_TX_AUTO ? 'Automatic reply. ' : '') + what + ' at ' + f.hz + ' Hz.', 'Watchdog: ' + mmss(f.wd_s) + ' left.');
+    } else parts.push('Not sending.');
+    if (f.stop) parts.push('Last stop: ' + (O.FT8_STOPS[f.stop] || 'reason ' + f.stop) + '.');
+    if (f.text) parts.push((f.run ? 'On the air: ' : 'Last sent: ') + f.text);
+    return parts.join(' ');
+  }
+  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables,
+    Js8Send, JS8_AUTO_ALL, JS8_TX_AUTO, HZ_MIN, HZ_MAX, send, stop, setAuto, txLine };
   root.OprotoJs8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
