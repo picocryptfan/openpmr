@@ -155,9 +155,12 @@ static void test_band_mode(void)
     CHECK(uk_band_mode(m, a, 145000000) == UK_BM_FM);       /* 2 m */
     CHECK(uk_band_mode(m, a, 433000000) == UK_BM_FM);       /* 70 cm */
     CHECK(uk_band_mode(5, UK_BM_ANY, 145000000) == UK_BM_FM); /* another model: the stand-in rows */
+    CHECK(uk_band_mode(m, a, 121500000) == UK_BM_AM);       /* the air band */
+    CHECK(uk_band_mode(m, a, 118000000) == UK_BM_AM && uk_band_mode(m, a, 137000000) == UK_BM_AM);
+    CHECK(uk_band_mode(m, a, 117999999) == UK_BM_USB && uk_band_mode(m, a, 137000001) == UK_BM_USB);
     /* every band in the list gets a default from the rows */
     for (unsigned i = 0; i < uk_band_count; i++)
-        CHECK(uk_band_mode(m, a, uk_bands[i].hz) <= UK_BM_FM);
+        CHECK(uk_band_mode(m, a, uk_bands[i].hz) <= UK_BM_AM);
     /* The band memory as the radio keeps it (UHSDR's vfo band table, read from the store
      * with uk_band_mode as the default for a band it holds nothing for): a band change saves
      * the mode heard on the old band and loads the new band's. */
@@ -180,6 +183,41 @@ static void test_band_mode(void)
     CHECK(mode == UK_BM_LSB);
     mem[b20] = mode; mode = LOAD(b40);
     CHECK(mode == UK_BM_FM);
+    /* mode-band: CW set on 20 m, left for the air band (general coverage: no memory, AM on
+     * entering it) and back by the band list: still CW, as band_to keeps the old band's
+     * mode on any move off it. */
+    enum { CW = 0x10 };                     /* a mode no default row gives, as DEMOD_CW */
+    mem[b40] = mode; mode = LOAD(b20);
+    CHECK(mode == UK_BM_LSB);
+    mode = CW;
+    mem[b20] = mode; mode = uk_band_mode(m, a, 121500000);
+    CHECK(mode == UK_BM_AM);
+    mode = LOAD(b20);
+    CHECK(mode == CW);
+    /* a typed frequency goes the same way (UK_A_SET_FREQ to band_to): a new band takes its own mode */
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    static const struct { const char *keys; uint32_t hz; uint8_t mode; } typed[] = {
+        {"21074", 21074000, UK_BM_USB},    /* 15 m, new */
+        {"3700", 3700000, UK_BM_LSB},      /* 80 m, new */
+        {"145500", 145500000, UK_BM_FM},   /* 2 m, new */
+        {"14200", 14200000, CW},           /* 20 m, kept */
+        {"7100", 7100000, UK_BM_FM},       /* 40 m, kept */
+    };
+    unsigned cur = b20;
+    for (unsigned t = 0; t < sizeof typed / sizeof typed[0]; t++) {
+        for (const char *k = typed[t].keys; *k; k++)
+            uk_press(&s, UK_NUM, 0, *k - '0');
+        uk_out_t o = uk_press(&s, UK_ENC, 0, 0);
+        CHECK(o.act == UK_A_SET_FREQ && o.hz == typed[t].hz);
+        unsigned nb = UK_LIST_MAX;
+        for (unsigned i = 0; i < uk_band_count; i++)
+            if (o.hz >= uk_bands[i].lo && o.hz <= uk_bands[i].hi) nb = i;
+        CHECK(nb < uk_band_count);
+        if (nb >= uk_band_count) break;
+        mem[cur] = mode; mode = LOAD(nb); cur = nb;
+        CHECK(mode == typed[t].mode);
+    }
     #undef LOAD
 }
 
