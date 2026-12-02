@@ -1977,23 +1977,30 @@ def test_store_state_names_the_failed_step():
     assert run.store_lines(reads, {"store": 0x20001000}) == lines[:1]
     assert run.store_fail_line(0, 0) == "store failure: none since start"
     assert run.store_fail_line(8 | 2 << 8 | 1 << 22 | 2 << 26 | 1 << 30, 1 << 26) == (
-        "store note 0x48400208 0x04000000: read back passed on read 2, flash word 2 of sector 10"
+        "store note 0x48400208 0x04000000: read back passed within 2-3 reads, flash word 2 of sector 10"
         " (0x08140040); first read unreadable, SR2 DBECCERR, bus fault status 0x00")
-    assert run.store_fail_line(8 | 3 << 23 | 4 << 26, 0) == (
-        "store failure 0x11800008 0x00000000: read back differs after 4 reads, flash word 0 of sector 10"
-        " (0x08140000); first read word 3 read 0x00000000")
-
-    # image N's start (store-12): the index counts from sector 10, the label names sector 12
-    assert run.store_fail_line(0x10200208, 0xFFFFFFFF) == (
-        "store failure 0x10200208 0xffffffff: read back differs after 4 reads, flash word 2 of"
-        " sector 12 (0x08180040); first read word 0 read 0xffffffff")
-    # store-12's re-issue of a dropped program, passed and failed
-    assert run.store_fail_line(0xD0000108, 0xFFFFFFFF) == (
-        "store note 0xd0000108 0xffffffff: read back blank after 4 reads, passed after one"
-        " re-issue, flash word 1 of sector 10 (0x08140020); first read word 0 read 0xffffffff")
-    assert run.store_fail_line(0x90000008, 0xFFFFFFFF) == (
-        "store failure 0x90000008 0xffffffff: read back blank after 4 reads, still blank after"
-        " one re-issue, flash word 0 of sector 10 (0x08140000); first read word 0 read 0xffffffff")
+    assert run.store_fail_line(8 | 3 << 23 | 15 << 26, 0) == (
+        "store failure 0x3d800008 0x00000000: read back differs after 16384 or more reads, flash word 0"
+        " of sector 10 (0x08140000); first read word 3 read 0x00000000")
+    # the index counts from sector 10, the label names sector 12
+    assert run.store_fail_line(0x3C200208, 0xFFFFFFFF) == (
+        "store failure 0x3c200208 0xffffffff: read back differs after 16384 or more reads, flash word 2"
+        " of sector 12 (0x08180040); first read word 0 read 0xffffffff")
+    # store-13: a program that ended after the HAL's wait, passed and failed
+    assert run.store_fail_line(0xCC000108, 0xFFFFFFFF) == (
+        "store note 0xcc000108 0xffffffff: read back passed within 4-7 reads, the program ended after"
+        " the HAL's wait (EOP seen late), flash word 1 of sector 10 (0x08140020); first read word 0"
+        " read 0xffffffff")
+    assert run.store_fail_line(0x7C000109, 0xFFFFFFFF) == (
+        "store note 0x7c000109 0xffffffff: read back blank after 16384 or more reads, passed after a"
+        " second issue, flash word 1 of sector 10 (0x08140020); first read word 0 read 0xffffffff")
+    assert run.store_fail_line(0x3C000009, 0xFFFFFFFF) == (
+        "store failure 0x3c000009 0xffffffff: read back blank after 16384 or more reads, still wrong"
+        " after a second issue, flash word 0 of sector 10 (0x08140000); first read word 0 read 0xffffffff")
+    assert run.store_fail_line(0xBC000008, 0xFFFFFFFF) == (
+        "store failure 0xbc000008 0xffffffff: read back differs after 16384 or more reads, the program"
+        " ended after the HAL's wait (EOP seen late), flash word 0 of sector 10 (0x08140000); first"
+        " read word 0 read 0xffffffff")
 
 
 def test_flash_state_row(rig):

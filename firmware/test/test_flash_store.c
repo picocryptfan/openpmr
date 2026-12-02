@@ -75,6 +75,22 @@ static void bad_erased(const uint8_t* s)
  * land_wrong set a program lands with word 3 changed */
 static int after_program_n, land_wrong;
 
+/* store-13: every late_period-th program is held, unseen by SR2 and by reads, for late_reads
+ * guarded reads, then lands; with late_eop it sets EOP as it lands (it ended after the HAL's
+ * wait: image O), without it the HAL saw EOP and cleared it and only the reads were stale.
+ * A held program also lands at the next HAL call or the lock. */
+static long late_period, late_reads, late_left;
+static int late_eop;
+static uint8_t* late_dst;
+static uint8_t late_buf[32];
+static void late_land(void)
+{
+    if (!late_dst) return;
+    memcpy(late_dst, late_buf, sizeof late_buf);
+    if (late_eop) stub_flash_regs.SR2 |= FLASH_SR_EOP;
+    late_dst = NULL;
+    late_left = 0;
+}
 /* At each barrier: a write to CCR2 clears those SR2 flags (write-one-to-clear), and
  * a read made while BFHFNMIGN is set raises the flags armed in ecc_on_read. */
 void stub_sync(void)
@@ -91,6 +107,7 @@ void stub_sync(void)
         mprotect((void*)bad_pg, 4096, PROT_NONE);
         bad_open = 0;
     }
+    if (late_dst && (stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) && --late_left <= 0) late_land();
 }
 static uint8_t* flash;
 static uint8_t programmed[NFW];
@@ -150,7 +167,7 @@ HAL_StatusTypeDef HAL_FLASH_Unlock(void)
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = 0;
     return HAL_OK;
 }
-HAL_StatusTypeDef HAL_FLASH_Lock(void) { run_end(); stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK; return HAL_OK; }
+HAL_StatusTypeDef HAL_FLASH_Lock(void) { late_land(); run_end(); stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK; return HAL_OK; }
 HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void)
 {
     if (unlock_fails) return HAL_ERROR;
@@ -172,6 +189,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 {
     uint32_t sector = (e->Banks == FLASH_BANK_2 ? 8u : 0u) + e->Sector;
     *sectorError = 0;
+    late_land();
     if (run_busy()) return HAL_ERROR;
     if (bank2_locked()) return HAL_OK;
     if (e->TypeErase != FLASH_TYPEERASE_SECTORS || e->NbSectors != 1 || sector < 10 || sector > 13)
@@ -195,6 +213,8 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
 {
+    late_land();
+    stub_flash_regs.SR2 &= ~FLASH_SR_EOP;          /* the HAL clears EOP first */
     if (run_busy()) return HAL_ERROR;
     if (bank2_locked())
     {
@@ -219,6 +239,15 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
         programs++;                            /* the HAL's OK, no error bit, the word left erased */
         return HAL_OK;
     }
+    if (late_period && programs % late_period == late_period - 1)
+    {
+        programs++;
+        late_dst = d;
+        memcpy(late_buf, src, sizeof late_buf);
+        late_left = 3 * late_reads + 1;        /* three barriers with BFHFNMIGN set per guarded read */
+        programmed[(addr - WIN_BASE) / FW] = 1;
+        return HAL_OK;
+    }
     if (programs++ == program_err_at) run_err = FLASH_SR_OPERR;
     run_start(1, d, src);
     programmed[(addr - WIN_BASE) / FW] = 1;
@@ -237,6 +266,9 @@ static void flash_blank(void)
     memset(programmed, 0, sizeof programmed);
     memset(has, 0, sizeof has);
     refused = programs = 0;
+    late_period = late_reads = late_left = 0;
+    late_eop = 0;
+    late_dst = NULL;
     memset(erases, 0, sizeof erases);
 }
 
@@ -633,7 +665,8 @@ static void case_readback_flagged(void)
     after_program_n = 1000;
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 2u << 8 | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
+    /* the first note stays: a later one never replaces it (store-review-3) */
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
 }
 
 /* rx-readback: a word that lands wrong fails after every read, with the word and value kept */
@@ -642,7 +675,7 @@ static void case_readback_differs(void)
     flash_blank();
     land_wrong = 1;
     CHECK(Flash_Init() != HAL_OK && erases_all() == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 23 | PMR171_READBACK_TRIES << 26));
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 23 | 15u << 26));
     CHECK(pmr171_store_state[3] == (pmr171_mark_receive[3] ^ 1u));
 }
 
@@ -664,34 +697,80 @@ static void case_image_k_next_boot(void)
     CHECK(e <= 1 && Flash_Init() == HAL_OK && erases_all() == e);
 }
 
-/* store-12: image N's first start on blank sectors (sectors 10-13 as the backup), every
- * second program dropped: each dropped word is issued once more and lands, and [2] says so */
-static void case_image_n_start(void)
+/* store-13, image O: every second program ends after the HAL's wait (EOP set late) and reads
+ * blank for 5 reads: passed on a later read, never issued again, and [2] says so */
+static void case_image_o_late(void)
 {
     flash_blank();
-    drop_period = 2;
+    late_period = 2;
+    late_reads = 5;
+    late_eop = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 1u << 8 | PMR171_READBACK_TRIES << 26
-                                    | PMR171_RB_PASSED | PMR171_RB_REISSUED));
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 1u << 8 | 3u << 26 | PMR171_RB_PASSED | PMR171_RB_LATE));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
     const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 }, x[8] = { 0x9ABCDEF0u, 8, 9 };
     CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && Pmr171Flash_ChanProgram(CHAN_BASE + 2 * FW, x) == 0);
     CHECK(!memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW) && !memcmp(flash + (CHAN_BASE + 2 * FW - WIN_BASE), x, FW));
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0);
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0);
 }
 
-/* store-12: every program dropped: the start fails after one re-issue, and the channel
- * store's later failure leaves Flash_Init's, the first, in [2] */
+/* store-13: reads served stale: each program ended inside the HAL's wait (the HAL took EOP),
+ * yet the first 3 reads see the word erased: passed on a later read, no late bit */
+static void case_stale_read(void)
+{
+    flash_blank();
+    late_period = 1;
+    late_reads = 3;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 26 | PMR171_RB_PASSED));
+    CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
+}
+
+/* store-13: a program held past every read-back read, landing at the check before a second
+ * issue: that word is no longer erased, so the store refuses the second issue itself */
+static void case_late_past_reads(void)
+{
+    flash_blank();
+    late_period = 1;
+    late_reads = PMR171_READBACK_TRIES;
+    late_eop = 1;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 1 && refused == 0);
+    const uint32_t want = PMR171_ST_READBACK | 15u << 26;
+    CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
+    stub_flash_regs.CR2 = 0;
+    CHECK(!pmr171_fw_blank(WIN_BASE));
+    CHECK(Flash_Program(WIN_BASE, pmr171_mark_valid) == HAL_ERROR && programs == 1 && refused == 0);
+    CHECK(pmr171_store_state[2] == want);
+}
+
+/* store-12, image N: every second program never runs: each such word is issued once more and
+ * lands, and [2] keeps the first as a note (step 9, passed) */
+static void case_image_n_drop(void)
+{
+    flash_blank();
+    drop_period = 2;
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_REISSUE | 1u << 8 | 15u << 26 | PMR171_RB_PASSED));
+    CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
+    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
+    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && !memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW));
+}
+
+/* every program dropped: the start fails after one second issue, and the channel store's
+ * later failure leaves Flash_Init's, the first, in [2] (step 9, kept before the second issue) */
 static void case_first_failure_kept(void)
 {
     flash_blank();
     drop_period = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 2);
-    const uint32_t want = PMR171_ST_READBACK | PMR171_READBACK_TRIES << 26 | PMR171_RB_REISSUED;
+    const uint32_t want = PMR171_ST_REISSUE | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
     const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
     CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + 2 * FW, w) != 0 && programs == 4);
@@ -700,8 +779,11 @@ static void case_first_failure_kept(void)
 
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
-    { "image N's first start: every second program dropped, issued again", case_image_n_start },
-    { "every program dropped: the first failure kept", case_first_failure_kept },
+    { "image O: every second program ends late, passed on a later read, no second issue", case_image_o_late },
+    { "read-back: reads served stale, passed on a later read", case_stale_read },
+    { "read-back: held past every read, landed: no second issue", case_late_past_reads },
+    { "image N: every second program never runs, issued once more", case_image_n_drop },
+    { "every program dropped: one second issue, the first failure kept", case_first_failure_kept },
     { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },
     { "read-back: a word landed wrong, word and value kept", case_readback_differs },
     { "image K's state at the next boot: valid page, channel store", case_image_k_next_boot },
