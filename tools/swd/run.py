@@ -759,7 +759,7 @@ def decode_diag(reads, ctx, rec):
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
 STORE_STEPS = {1: "bank 2 locked", 2: "refused by the guard", 3: "erase failed", 4: "erase still busy",
                5: "word not blank", 6: "program failed", 7: "program still busy", 8: "read back differs",
-               9: "read back blank, issued again"}
+               9: "read back blank, issued again", 10: "read back blank though the program ended"}
 STORE_SR2 = ((17, "WRPERR"), (18, "PGSERR"), (19, "STRBERR"), (21, "INCERR"), (22, "OPERR"),
              (23, "RDPERR"), (24, "RDSERR"), (25, "SNECCERR"), (26, "DBECCERR"), (28, "CRCRDERR"))
 STORE_HAL = ("WRP", "PGS", "STRB", "INC", "OPE", "RDP", "RDS", "SNECC", "DBECC")   # bank 2's codes >> 12
@@ -775,7 +775,7 @@ def store_fail_line(f, e):
                                                    0x08140000 + 32 * where) if step >= 5 else
           "at %d" % where)
     sr = [n for b, n in STORE_SR2 if e >> b & 1]
-    if step in (8, 9) and f >> 22:   # rx-readback, store-13: the first bad read, the reads made, a late end
+    if step in (8, 9, 10) and f >> 22:   # rx-readback, store-13: the first bad read, the reads made, a late end
         first = ("unreadable, SR2 %s, bus fault status 0x%02x" % (" ".join(sr) or "clear", e >> 8 & 0xFF)
                  if f >> 22 & 1 else "word %d read 0x%08x" % (f >> 23 & 7, e))
         n = f >> 26 & 0xF   # the reads made, as their bit length
@@ -784,6 +784,8 @@ def store_fail_line(f, e):
         how = ("passed within %s" % reads if f >> 30 & 1 else "differs after %s" % reads)
         if step == 9:   # store-13: erased on every read, no late end: issued once more
             how = "blank after %s, %s after a second issue" % (reads, "passed" if f >> 30 & 1 else "still wrong")
+        if step == 10:   # store-14: the HAL's wait saw EOP, every read erased: not issued again
+            how = "blank after %s though the HAL saw the program end (EOP), not issued again" % reads
         if f >> 31:
             how += ", the program ended after the HAL's wait (EOP seen late)"
         return ("store %s 0x%08x 0x%08x: read back %s, %s; first read %s"
