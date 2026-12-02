@@ -306,6 +306,8 @@ def png(path, p):
 def check_areas(p, manifest):
     errs = []
     for line in manifest.read_text().splitlines():
+        if line.startswith("lost ") and int(line.split()[1]):
+            errs.append(f"text lost: {line.split()[1]} prints refused, cut or past the panel's edge, or key bar items left out")
         if not line.startswith("area "):
             continue
         _, name, x, y, w, h, least = line.split()
