@@ -232,7 +232,7 @@ build/test_mainview: $(MV) test/test_mainview.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_uikeys: $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uikeys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_uiapps: $(UIA) test/test_uiapps.c | build
+build/test_uiapps: $(UIA) $(UIK) $(KEY) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_uiapps.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_uimodes: $(UIM) uikeys/uikeys.c test/test_uimodes.c | build
