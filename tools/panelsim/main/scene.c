@@ -13,6 +13,8 @@
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
 #include "js8_station.h"
+#include "pmr171_wspr_glue.h"
+#include "wspr.h"
 #include <stdio.h>
 
 uint32_t sim_ms;
@@ -48,6 +50,41 @@ uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice
     return 1;
 }
 uint8_t pmr171_ft8_mode;
+
+/* WSPR: a slot of decodes as the receiver gives them, by frequency; wsprfull: two slots */
+int sim_wspr_slot;
+static struct wspr_hit whit[8];
+static const struct { const char *c, *g; int dbm, snr; float hz, dt, dr; } wmade[3][6] = {
+    { { "Q1ABC", "FN20", 37, -12, 1432.4f, 0.3f, 0.0f }, { "Q2DEF", "IO91", 23, -21, 1467.9f, -0.8f, 1.0f },
+      { "Q3GHI", "EM12", 30, -8, 1501.2f, 1.1f, 0.0f }, { "<Q4JKL>", "JO62", 33, -25, 1538.6f, 0.0f, -1.0f },
+      { "Q5MNO", "PM95", 40, -17, 1560.0f, 0.5f, 0.0f }, { "Q6PQR", "DM79", 20, -3, 1588.1f, -0.2f, 2.0f } },
+    { { "Q7STU", "KP20", 27, -19, 1415.3f, 0.6f, 0.0f }, { "Q1ABC", "FN20", 37, -11, 1432.5f, 0.2f, 0.0f },
+      { "Q8VWX", "QF56", 37, -27, 1470.2f, 1.9f, -1.0f }, { "Q2DEF", "IO91", 23, -22, 1467.8f, -0.9f, 1.0f },
+      { "Q9YZA", "GG66", 30, -14, 1555.0f, 0.1f, 0.0f }, { "Q4KLM", "BL11", 37, -23, 1590.3f, -1.4f, 0.0f } },
+    { { "Q3GHI", "EM12", 30, -9, 1501.1f, 1.0f, 0.0f }, { "Q6PQR", "DM79", 20, -4, 1588.0f, -0.1f, 1.0f },
+      { "Q2BCD", "JN58", 33, -16, 1520.4f, 0.4f, 0.0f }, { "Q5MNO", "PM95", 40, -18, 1560.1f, 0.4f, 0.0f },
+      { "Q1RST", "CN87", 23, -20, 1575.6f, 0.7f, -2.0f }, { "Q7STU", "KP20", 27, -18, 1415.2f, 0.5f, 0.0f } } };
+const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen)
+{
+    const int k = sim_wspr_slot;
+    int m = 0;
+    for (int i = 0; i < 6 && wmade[k][i].c[0]; i++, m++)
+    {
+        memset(&whit[m], 0, sizeof whit[m]);
+        snprintf(whit[m].call, sizeof whit[m].call, "%s", wmade[k][i].c);
+        snprintf(whit[m].grid, sizeof whit[m].grid, "%s", wmade[k][i].g);
+        whit[m].dbm = (int8_t)wmade[k][i].dbm;
+        whit[m].snr = (int8_t)wmade[k][i].snr;
+        whit[m].type = 1;
+        whit[m].hz = wmade[k][i].hz;
+        whit[m].dt = wmade[k][i].dt;
+        whit[m].drift = wmade[k][i].dr;
+    }
+    *n = m;
+    *gen = (uint32_t)k + 1u;
+    return whit;
+}
+void Pmr171Wspr_StatusText(char *out, size_t cap) { snprintf(out, cap, "decode 3.2 s"); }
 
 /* JS8: the last slot's frames as the screen shows them, the stations heard, two messages to us */
 static struct js8_rx jrx[6];
