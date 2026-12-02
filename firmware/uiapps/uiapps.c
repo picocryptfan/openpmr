@@ -36,8 +36,6 @@ static const char *const h_range[] = {
 };
 static const char *const o_region[] = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                         "Canada", "United States" };   /* txp_region_t */
-/* uikeys.h's uk_mode_preset, in order, then any other list (the glue asserts the count) */
-static const char *const o_modekey[] = { "every mode", "SSB, CW, AM, FM", "SSB and data", "your own list" };
 static const char *const o_layout[] = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only" };   /* mainview.h mv_disp */
 static const char *const o_clock[] = { "from GPS", "from the laptop", "set by hand" };
 static const char *const o_open[] = { "press the knob" };
@@ -71,8 +69,6 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
     { "Region", o_region, 0, 5, 0, 1, NULL, NULL, 0, "Used by the regional TX range and the band list.", NULL },
     { "Clock", o_clock, 0, 2, 0, 1, NULL, NULL, 0,
       "Where the time comes from. FT8 needs it right to within a second.", NULL },
-    { "MODE key", o_modekey, 0, 3, 0, 1, NULL, NULL, 0,
-      "The modes a press of MODE steps through. Press the knob here, or MODE twice, for the list: MODE ticks a mode, the knob picks one.", NULL },
     { "CW keyer", o_open, 0, 0, 0, 1, NULL, NULL, 0,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow.", NULL },
     { "Scan range", o_srange, 0, 2, 0, 1, NULL, NULL, 0,
@@ -275,8 +271,6 @@ static ua_out_t set_key(ua_state_t *s, unsigned key, int is_long, int arg, const
     case UK_ENC: case UK_MENU:
         if (!is_long && s->row == UA_R_CWKEYER)
             return out(UA_A_CW_PANEL, 0);   /* the CW keyer panel, as right on CW in the Modes list */
-        if (!is_long && s->row == UA_R_MODEKEY)
-            return out(UA_A_MODE_LIST, 0);   /* the list ticks each mode; left and right step the presets */
         return is_long ? back_to_apps(s) : set_change(s, 1, io);
     default:      return none(s);
     }

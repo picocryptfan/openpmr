@@ -18,7 +18,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_UD]    = E(TUNE10,      NONE,  TUNE10,      NONE,  0, 0),  /* hold: 10 steps each repeat while held (keys' repeat) */
     [UK_LR]    = E(TUNE,        NONE,  SCAN,        NONE,  0, 0),  /* press: one step, as the stock; hold: scan (the owner's) */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
-    [UK_MODE]  = ED(NEXT_MODE,  NONE,  SIDEBAND,    NONE,  0, 1, MODE_LIST),  /* short: our press list; double: the mode list (mode-key) */
+    [UK_MODE]  = E(MODE_LIST,   NONE,  MODE_PAGE,   NONE,  0, 1),  /* press: the Modes list; hold: the mode's settings (the owner, 2 Dec 2026) */
     [UK_BAND]  = E(PANEL,       BAND,  CHANNELS,    NONE,  0, 0),  /* hold: channel mode; the CW keyer: Modes list, CW, ▶ */
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
@@ -48,7 +48,7 @@ static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "1
 static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
 static const char *const o_shift[] = {"simplex", "minus", "plus"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
-static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"};   /* 700E: not in the fork's codec2 */
+static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -101,6 +101,8 @@ static const uk_panel_t panels[UK_PANELS] = {
         OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
         NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
         OPT("Clip", o_offon, 1, NONE, 0) } },
+    [UK_P_M_DIGI] = { "DIGI", UK_BAND, 2, {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
+        OPT("Sideband", o_side, 0, MENU, UK_MENU_DIGI_SB), OPT("AGC", o_agc, 2, RX, RXP_AGC) } },
 };
 
 /* the waterfall's speed: UHSDR draws a line every speed x 10 ticks (150 / speed lines a second) */
@@ -278,9 +280,9 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI" };
 const uint8_t uk_mode_list[UK_MODES] = {
-    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8 };
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8 };
 
 unsigned uk_mode_row(unsigned m)
 {
@@ -293,18 +295,6 @@ const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_CW) | (1u << UK_MD_AM) | (1u << UK_MD_FM),
     (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_RTTY) | (1u << UK_MD_PSK) | (1u << UK_MD_FT8) | (1u << UK_MD_JS8),
 };
-
-unsigned uk_mode_next(unsigned cur, unsigned mask)
-{
-    mask &= UK_MODE_KEYS_ALL;
-    const unsigned from = cur < UK_MODES ? uk_mode_row(cur) : UK_MODES - 1u;   /* in the list's order */
-    for (unsigned i = 1; i <= UK_MODES; i++) {
-        const unsigned m = uk_mode_list[(from + i) % UK_MODES];
-        if (mask & (1u << m))
-            return m;
-    }
-    return cur;
-}
 
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 {
@@ -321,7 +311,7 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     if (base == UK_MD_USB && v523 == 7u) return UK_MD_WSPR;
     switch (base) {
     case UK_MD_LSB: case UK_MD_USB: case UK_MD_CW: case UK_MD_AM: case UK_MD_FM: case UK_MD_FDV:
-    case UK_MD_RTTY: case UK_MD_PSK: return base;
+    case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: return base;
     default: return UK_MODES;
     }
 }
@@ -342,7 +332,7 @@ void uk_modes_open(uk_state_t *s)
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR };
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI };
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
 
@@ -371,14 +361,6 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, UK_MODES - 1);
         o->act = UK_A_LIST_ROW;
         o->arg = s->row;
-        return 1;
-    }
-    if (k == UK_MODE && !is_long) {
-        const unsigned m = s->modes ^ (1u << md);
-        if ((m & UK_MODE_KEYS_ALL) == 0) { s->msg = UK_MSG_ONE; o->act = UK_A_NONE; return 1; }
-        s->modes = (uint16_t)m;
-        o->act = UK_A_MODE_TICK;
-        o->arg = (int32_t)md;
         return 1;
     }
     if ((k == UK_MENU || k == UK_ENC) && !is_long) {   /* the pick: set up as a MODE press's */
@@ -529,10 +511,13 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     switch (o.act) {
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
-    case UK_A_NEXT_MODE: o.arg = (int32_t)uk_mode_next(s->mode_now, s->modes); break;
-    case UK_A_SIDEBAND:
-        if (s->mode_now == UK_MD_FT8 || s->mode_now == UK_MD_JS8 || s->mode_now == UK_MD_WSPR) { o.act = UK_A_NONE; s->msg = UK_MSG_SIDE; }
+    case UK_A_MODE_LIST: uk_modes_open(s); o.panel = UK_P_MODES; break;
+    case UK_A_MODE_PAGE: {   /* the page right opens from the mode's row */
+        const unsigned mp = uk_mode_panel(s->mode_now);
+        if (uk_panel(mp) != NULL) { uk_panel_open(s, mp); o.act = UK_A_PANEL; o.panel = (uint8_t)mp; }
+        else { o.act = UK_A_NONE; s->msg = UK_MSG_NONE; }
         break;
+    }
     case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
@@ -576,7 +561,7 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
 
 static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_list[] = {{"knob", "value"}, {"^v", "row"}, {"MENU", "close"}};
-static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"MODE", "tick"}, {"MENU", "pick"}};
+static const uk_pair_t bar_modes[] = {{"knob", "move"}, {">", "settings"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)

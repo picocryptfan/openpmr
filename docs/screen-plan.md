@@ -41,10 +41,10 @@ Written 29 Nov 2026 (coverage-design). The views our firmware draws on the ST778
 - Encoder turns through the decodes; short press answers the one picked; MENU short calls CQ; A/B swaps even and odd; 0 short stops sending at once; left and right change the sort (new, distance, SNR); BAND gives the band list with each band's FT8 frequency. A logged QSO goes to the logbook.
 
 ## 3a. Modes list (as built)
-- MODE pressed twice opens it over the current view; it lists the modes the MODE key steps through.
-- A popup box at x 24-296 (272 px wide), centred up and down: an 18 px head, one 13 px row a mode, 4 px below. Amber frame; the head says "Modes" left and "MODE ticks" right.
+- MODE pressed opens it over the current view, and MODE again closes it with no change; it lists every mode. MODE held opens the settings page of the mode in use instead. There is no double press and no sideband hold on MODE.
+- A popup box at x 24-296 (272 px wide), from y 56 (under the frequency) down to the key bar: an 18 px head, one 14 px row a mode, at most 10 rows shown, 4 px below. A longer list scrolls a row at a time. Amber frame; the head says "Modes" left and "MODE ticks" right.
 - Each row: the mode's name, then "on MODE" for a ticked mode or "off"; the current mode adds "now". The picked row is highlighted.
-- Knob moves; MODE ticks or unticks the picked row (the last ticked mode can't be unticked); MENU picks the mode and closes the list. The key line reads "knob move, MODE tick, MENU pick".
+- Knob moves; MENU picks the mode and closes the list; ▶ opens the picked mode's settings; MODE closes it. The key line reads "knob move, ▶ settings, MENU pick".
 - Drawn by `pop_frame`, `pop_row`, `mode_row`, `draw_list` in `pmr171_uikeys_glue.c`; the mockup's `popup` with id `modes` is the same; panelsim scene `modes`.
 
 ## 4. App launcher (in place of the stock's app list)

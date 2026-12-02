@@ -165,7 +165,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "fdv", "fdvns", "fdvtx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
@@ -207,12 +207,22 @@ static void ui_scene(const char* s)
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
         steps(100);
     }
-    else if (!strcmp(s, "modes"))
+    else if (!strncmp(s, "modes", 5))
     {
-        pmr171_mode_keys = 0x3FB;   /* CW unticked */
-        Pmr171UiKeys_Double(KEY_MODE);   /* MODE twice: the Modes list, on the mode in use */
+        Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */
+        steps(50);
+        if (!strcmp(s, "modesdigi"))   /* DIGI heard: the knob down to the last row, JS8, so the 12-row list scrolls */
+        {
+            for (int i = 0; i < 6; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); }
+            steps(50);
+        }
+    }
+    else if (!strcmp(s, "digipage"))
+    {
+        Pmr171UiKeys_Event(true, KEY_MODE);   /* hold MODE: the mode's settings page */
         steps(50);
     }
+    else if (!strcmp(s, "digimain")) { steps(50); }
     else if (strcmp(s, "ft8") && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
@@ -302,7 +312,7 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
-    const int fdv = ui && !strncmp(ui, "fdv", 3);
+    const int fdv = ui && !strncmp(ui, "fdv", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
     sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
     const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
@@ -312,8 +322,9 @@ int main(int argc, char** argv)
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
-    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : fdv ? DEMOD_DIGI : DEMOD_USB;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : (fdv || digi) ? DEMOD_DIGI : DEMOD_USB;
     if (fdv) ts.digital_mode = DigitalMode_FreeDV;
+    if (digi) ts.digital_mode = DigitalMode_None;   /* DIGI: the demodulator on, no digital mode */
     if (split)      /* VFO B 5 kHz up, split on */
     {
         vfo[v == VFO_A ? VFO_B : VFO_A].band[band->band_mode].dial_value = freq + 5000;

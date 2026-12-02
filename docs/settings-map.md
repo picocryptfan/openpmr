@@ -18,7 +18,6 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | TX range (filters by default, TX-related) | TX Range (CONFIG_PMR171_TX_RANGE) | page |
 | Region (TX-related) | Region (CONFIG_PMR171_REGION) | page |
 | Clock | Clock Source (CONFIG_PMR171_CLOCK) | page |
-| MODE key, and the Modes list's ticks | MODE Key List (CONFIG_PMR171_MODE_KEYS; the SET row shows its presets, the menu the bits) | page |
 | CW keyer | opens the CW keyer panel, not a setting | - |
 | Scan range, from, to, on a signal, wait after, time on a signal, stop S-level, priority channel (8) | Scan Range, Scan From Channel, Scan To Channel, Scan On a Signal, Scan Wait After, Scan Time on Signal, Scan Stop Level, Scan Priority Channel (CONFIG_PMR171_SCAN_*) | page |
 

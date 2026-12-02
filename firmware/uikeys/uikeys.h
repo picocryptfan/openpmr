@@ -27,7 +27,7 @@ enum uk_act {
     UK_A_TUNE,          /* tune arg steps (the knob: UHSDR's own dial path) */
     UK_A_TUNE10,        /* tune 10 x arg steps */
     UK_A_TUNE100,       /* tune 100 x arg steps (the stock's fast step) */
-    UK_A_NEXT_STEP, UK_A_APPS, UK_A_ENTRY, UK_A_AUTOCALL, UK_A_NEXT_MODE, UK_A_SIDEBAND,
+    UK_A_NEXT_STEP, UK_A_APPS, UK_A_ENTRY, UK_A_AUTOCALL,
     UK_A_PANEL, UK_A_NEXT_FILTER, UK_A_SWAP_AB, UK_A_COPY_AB, UK_A_VFO_MEM, UK_A_RIT,
     UK_A_NR, UK_A_DISPLAY, UK_A_NR_OFF, UK_A_PA_RANGE, UK_A_TUNER, UK_A_TUNE_TX,
     UK_A_DMR, UK_A_CARRIER, UK_A_METER, UK_A_POWER_OFF,
@@ -35,19 +35,19 @@ enum uk_act {
     /* outcomes of the key state (uk_press), never in a map */
     UK_A_WAKE, UK_A_ENTRY_EDIT, UK_A_ENTRY_CANCEL, UK_A_SET_FREQ, UK_A_BAD_FREQ,
     UK_A_LIST_ROW, UK_A_SET_BAND, UK_A_CLOSE,
-    UK_A_MODE_TICK,     /* the mode list's tick: arg the row, the press list in uk_state_t.modes */
     UK_A_PANEL_ROW,     /* a panel's row moved: arg the row */
     UK_A_PANEL_SET,     /* a panel's value changed: arg the row, the value in uk_state_t.val */
     UK_A_SET_MODE,      /* the mode list's pick: arg the uk_mode, set up as a MODE press's */
     UK_A_SCAN,          /* ◀ ▶ held: start a scan, arg the way (+1 up); channel mode's scan engine */
     UK_A_MUTE,          /* AF held: mute flipped, arg the new state */
     UK_A_CHANNELS,      /* BAND held: channel mode (routed there, uk_route); its list in job 2 */
+    UK_A_MODE_PAGE,     /* MODE held: the mode heard's settings page; uk_press sends it on as UK_A_PANEL */
     UK_ACTS
 };
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
     UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES,
-    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR,   /* each mode's settings: right on its Modes row */
+    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI,   /* each mode's settings: right on its Modes row */
     UK_PANELS
 };
 
@@ -130,7 +130,7 @@ enum uk_fdv_ctl { UK_FDV_SUB = 0, UK_FDV_SQL, UK_FDV_LVL };
 /* UK_SRC_MENU rows: one of UHSDR's menu items (ctl: a uk_menu_item), stepped through the
  * item's own handler as SET's UHSDR menu and the web app's Settings step it; the radio shows
  * the menu's own text. UK_SRC_NOTE: one line of text, nothing behind it to change. */
-enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_TX, UK_MENU_TONE_RX, UK_MENU_ITEMS };
+enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_TX, UK_MENU_TONE_RX, UK_MENU_DIGI_SB, UK_MENU_ITEMS };   /* DIGI_SB: ts.digi_lsb, no menu item */
 /* UK_SRC_SPEC rows: the spectrum's settings in UHSDR (sd.magnify, ts.spectrum_db_scale,
  * ts.waterfall.speed), the panel's value to and from UHSDR's, each kept in range. */
 enum { UK_SPEC_SPAN = 0, UK_SPEC_RANGE, UK_SPEC_WFSPEED };
@@ -149,28 +149,23 @@ const uk_panel_t *uk_panel(unsigned panel);
 /* A row's value as the panel shows it, the unit included. */
 void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
 
-/* The MODE key (the mockup's MODES): a press steps the press list in this order, from the
- * mode heard (uk_state_t.mode_now) to the next one on the list, wrapping; no back step.
- * Held, it flips the sideband as before (LSB and USB, CW reversed); in FT8 and JS8 a hold
- * changes nothing and says so. A double press opens the mode list (UK_P_MODES, from SET
- * too, uk_modes_open): every mode, the knob and the arrows move, MENU or the knob press
- * picks the row's mode and closes, MODE ticks whether a press steps to the row's mode. FT8, JS8 and WSPR are USB with
- * config id 523 on (WSPR is 7); RTTY and PSK31 are UHSDR's DIGI with that submode.
- * A uk_mode is also its bit in the stored mask (id 553), so a mode's number never changes
- * and a new mode takes the next free bit: FreeDV is bit 9, after the nine an older image
- * stored, and WSPR bit 10. The list's order (FreeDV after FM, WSPR after FT8) is uk_mode_list,
- * apart from the numbers. */
+/* The MODE key (the mockup's MODES): a press opens the Modes list (UK_P_MODES, from SET too,
+ * uk_modes_open) on the mode heard: the knob and the arrows move, MENU or the knob press picks
+ * the row's mode and closes, right opens the row's settings, MODE again closes with no change.
+ * Held, it opens the mode heard's settings page (uk_mode_panel), the one right opens from its
+ * row. FT8, JS8 and WSPR are USB with config id 523 on (WSPR is 7); RTTY and PSK31 are UHSDR's
+ * DIGI with that submode, DIGI is UHSDR's DIGI with none (the audio to and from the USB sound card).
+ * A uk_mode is also its bit in the stored mask (id 553, the old press list), so a mode's number
+ * never changes and a new mode takes the next free bit: FreeDV is bit 9, WSPR bit 10, DIGI bit 11.
+ * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
-               UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MODES };
+               UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI, UK_MODES };
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
 extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
 #define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
 #define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
-/* The next mode a press steps to: after cur, the first on mask, wrapping; cur itself when
- * no other is on. cur UK_MODES (a mode not in the list, as SAM): the first on. */
-unsigned uk_mode_next(unsigned cur, unsigned mask);
 /* Config id 523 for a mode: FT8 the last FT8 or FT4 choice (1, 2; 1 when none), JS8 its
  * last submode (3-6; 3 when none), WSPR 7, every other mode 0 (off). */
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
@@ -215,7 +210,7 @@ typedef struct {
 } uk_out_t;
 
 void uk_init(uk_state_t *s, uint32_t lo, uint32_t hi);
-/* SET opens the press list's view (UK_P_MODES) on the mode heard. */
+/* MODE and SET open the Modes list (UK_P_MODES) on the mode heard. */
 void uk_modes_open(uk_state_t *s);
 /* Mode m's settings panel (UK_P_M_*, UK_P_CW for CW), opened by right on its Modes row; UK_P_NONE out of range. */
 unsigned uk_mode_panel(unsigned m);
