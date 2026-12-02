@@ -7,8 +7,8 @@ Fork `web-spectrum` 5fe3181e (from 62a9ddd6), main `web-spectrum` (from 1aec79d)
 2. **Tuning line** (main, commit below): token `--tune`, the trace mixed 60 % with the page, as the radio's #996c24 is its amber at 60 % on black: light #b88e61 (trace #8f4c06 on #f5f1ea), dark #996d30 (trace #f0a845 on #171411). The waterfall draws no line (`addWaterfallRow`), unchanged; the passband stays.
 3. `docs/protocol.md`: the SPECTRUM row says what `centre_hz` is.
 
-Tests: `test_oproto` 80 good, 62 bad vectors, 0 failed; `node --test web/test/` 79 of 79 passed. ARM build: pending.
+Tests: `test_oproto` 80 good, 62 bad vectors, 0 failed; `node --test web/test/` 79 of 79 passed. ARM build `firmware-pmr171-rx` on fork 5fe3181e: passed, bank 1 106828 B free, layout, EEPROM and pin checks ok.
 
 Owner: in CW, check the line and passband sit on a carrier you hear at the sidetone pitch; in both themes, the line reads dimmer than the trace.
 
-Next: the ARM build `firmware-pmr171-rx`, then its free flash bytes here.
+Next: merge both branches, then the owner's look in the web app.
