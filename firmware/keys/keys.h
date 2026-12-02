@@ -69,10 +69,12 @@ typedef struct {
 uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsigned n,
                        const keys_direct_key_t *dmap, unsigned nd);
 
-typedef struct { uint16_t debounce_ms, long_ms; } keys_timing_t;
+/* repeat_ms: after the long, a key in keys_state_t.repeat gives KEYS_EV_REPEAT this often
+ * while it stays down (0: never). */
+typedef struct { uint16_t debounce_ms, long_ms, repeat_ms; } keys_timing_t;
 extern const keys_timing_t keys_default_timing;
 
-typedef enum { KEYS_EV_NONE = 0, KEYS_EV_SHORT, KEYS_EV_LONG, KEYS_EV_DOUBLE } keys_ev_kind_t;
+typedef enum { KEYS_EV_NONE = 0, KEYS_EV_SHORT, KEYS_EV_LONG, KEYS_EV_DOUBLE, KEYS_EV_REPEAT } keys_ev_kind_t;
 typedef struct { keys_ev_kind_t kind; uint8_t code; } keys_event_t;
 
 typedef struct {
@@ -81,11 +83,15 @@ typedef struct {
     uint8_t active, long_sent;
     uint32_t panel;        /* keys_step_src: keys whose latest press had the panel's own key down */
     uint8_t link_out;      /* keys_step_src: the link's keys left out since the take-back key */
+    uint32_t repeat;       /* the codes that repeat while held, set by the caller (keys_init: none) */
+    uint16_t rep_ms;       /* time since the long or the last repeat */
 } keys_state_t;
 
 void keys_init(keys_state_t *s);
 /* Feed one scan taken dt_ms after the last. One key is followed at a time: the
- * lowest code pressed. Long fires once while held; short on a release before it. */
+ * lowest code pressed. Long fires once while held; short on a release before it. A code in
+ * s->repeat goes on after its long: one KEYS_EV_REPEAT each repeat_ms until it is let go, and
+ * no short on that release. */
 keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms);
 /* keys_step with the panel's keys and the link's apart. While the panel holds a key in
  * take_back, and after it until the link has let go of all its keys, the link's keys are left
