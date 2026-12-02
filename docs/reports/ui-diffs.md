@@ -34,3 +34,27 @@ Branch `ui-diffs` in both repositories: fork 137a0f6c; main 5226535 (panelsim), 
 2. Decide +40 on the S-meter scale; adjust the mockup or the radio.
 3. Device: look at the JS8 strip with the real clock while sending (the clip is checked in the mockup only).
 4. The FT8 and decoder key bars' "MENU hold" pairs, if wanted as the main bar.
+
+# Part 2 (ui-diffs-2)
+
+## Done
+1. Strip PA text (main e1b5e1b, fork 118d4381): `mv_fmt_pa` gives the mockup's form, range then power: "PA L 5 W", "PA L 0.5 W", "PA L 50 mW", "PA H full". The glue passes `ts.power_level == PA_LEVEL_FULL` as the H range (as the CAT glue's high power) and `ts.power`. Default chosen: FULL has no watt figure in UHSDR's table (0 = max), so it reads "full", not a made-up 20 W. `test_mainview` covers six forms.
+2. FT8 and text key bars (e1b5e1b): `{"MENU hold","apps"}` is now `{"MENU","hold: apps"}` in both, as the main bar. The other labels already name what each key does today (text: knob tune, ▲▼ scroll; FT8: knob pick, A/B slot, ◀▶ sort). `test_uimodes` checks both bars end with the main bar's MENU pair.
+3. S-meter "+40" (2e5e41d): the mockup drops it; scale now "+20 +60", as the radio.
+
+Mockup bar actions the keys don't do:
+- Text view "press: mark": marks a line (no TX). About a day: a mark list in `uimodes` and its drawing.
+- Text view "MENU: send", FT8 "press: answer", "MENU: CQ": all transmit, so not added. Each needs the send path for its mode and an owner-present key-up; days each.
+
+## Step underline (item 2): not changed
+The radio already draws it (`Pmr171MainView_StepMark`, from `mv_step_char`) for steps that are powers of ten, as the mockup's STEPS. The panelsim main scene runs at 500 Hz, which has no underline, so the picture shows none. Underlining the leading digit of 5, 50, 500 Hz, 5 kHz steps is a two-line change in `mv_step_char`, but `test_mainview` line 68 asserts `mv_step_char(5000) == -1`: a design call for the coordinator, not changed here.
+Not done (budget): item 5, spectrum-only and waterfall-only scenes in panelsim, `mockup-shot.js` and `compare.py`; no pictures compared.
+
+## Checks (on main e1b5e1b, fork 118d4381)
+- `test_mainview`: "test_mainview: 0 failed". `test_uimodes`: "test_uimodes: 109 checks, 0 failed".
+- panelsim `check.py`: "panelsim: host build 0 warnings, main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 21/21 scenes pass"
+
+## Next (part 2)
+1. Decide whether 5×10ⁿ steps get an underline (`mv_step_char`, `test_mainview` 68); or set the panelsim main scene to 100 Hz as the mockup.
+2. Item 5: display-only scenes on both sides and their compare.
+3. Device: look at "PA L 5 W" on the radio's strip and the FT8 bar.
