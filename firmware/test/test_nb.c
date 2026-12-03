@@ -1,14 +1,14 @@
 /* test_nb: the receive noise blanker (fork drivers/pmr171/pmr171_nb.c, UHSDR's
- * LPC blanker) on made-up impulse noise at 12 kHz, over a tone and over
+ * LPC blanker) on made-up impulse noise at 6, 12 and 24 kHz (the NR frames' rates), over a tone and over
  * speech-shaped noise: pulses found, the impulse energy removed, the tone kept. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include "pmr171_nb.h"
 
-#define FS 12000
-#define N (FS * 3)            /* 3 s */
-static float clean[N], noisy[N], out[N];
+#define FS_MAX 24000
+static int FS = 12000, N = 36000;  /* the NR frames' rate (6, 12 or 24 kHz) and 3 s of it */
+static float clean[FS_MAX * 3], noisy[FS_MAX * 3], out[FS_MAX * 3];
 static int fails;
 static uint32_t rng = 12345u;
 static float urand(void) { rng = rng * 1664525u + 1013904223u; return (float)(rng >> 8) / 16777216.0f - 0.5f; }
@@ -40,9 +40,9 @@ static int impulses(int kind)  /* adds pulses to noisy[], returns how many */
     for (int i = 0; i < N; i++)
     {
         float a = 0; int hit = 0;
-        if (kind == IMP_IGN && i % 120 == 37) { a = 15000.0f; hit = 1; }        /* 100 sparks a second */
-        if (kind == IMP_LINE && (i % FS) < FS / 4 && i % 100 == 11) { a = 8000.0f; hit = 1; } /* 120/s bursts, 1/4 s in each second */
-        if (kind == IMP_FENCE && i % FS == 5000) { a = 25000.0f; hit = 1; }    /* one tick a second */
+        if (kind == IMP_IGN && i % (FS / 100) == 37 * FS / 12000) { a = 15000.0f; hit = 1; }        /* 100 sparks a second */
+        if (kind == IMP_LINE && (i % FS) < FS / 4 && i % (FS / 120) == 11) { a = 8000.0f; hit = 1; } /* 120/s bursts, 1/4 s in each second */
+        if (kind == IMP_FENCE && i % FS == 5000 * FS / 12000) { a = 25000.0f; hit = 1; }    /* one tick a second */
         if (hit && i + 2 < N) { noisy[i] += a; noisy[i + 1] -= 0.6f * a; noisy[i + 2] += 0.2f * a; n++; }
     }
     return n;
@@ -51,6 +51,7 @@ static int impulses(int kind)  /* adds pulses to noisy[], returns how many */
 static float run(uint8_t setting, uint16_t tc, uint32_t *found)  /* returns the output delay */
 {
     for (int i = 0; i < N; i++) out[i] = noisy[i];
+    pmr171_nb_fs = (uint32_t)FS;
     Pmr171Nb_Floor(0, NR_FFT_SIZE, 0);
     uint32_t before = pmr171_nb_pulses;
     for (int f = 0; f + NR_FFT_SIZE <= N; f += NR_FFT_SIZE) Pmr171Nb_Run(&out[f], NR_FFT_SIZE, setting, tc);
@@ -80,6 +81,8 @@ static void check(int ok, const char *what)
 int main(void)
 {
     const uint8_t setting = 10; const uint16_t tcs[2] = { 0, 200 };
+    const int rates[3] = { 6000, 12000, 24000 };  /* 12 kHz halved by the NR (filters to 2.7 kHz), 12 kHz, 24 kHz */
+    for (int r = 0; r < 3; r++) { FS = rates[r]; N = FS * 3; rng = 12345u;
     for (int bg = BG_TONE; bg <= BG_SPEECH; bg++)
     {
         background(bg);
@@ -90,8 +93,8 @@ int main(void)
                 uint32_t found;
                 run(setting, tcs[t], &found);
                 double in_db = err_db(noisy, NULL), out_db = err_db(out, &lag);
-                printf("nb %-6s %-10s tc %3u: pulses %4d found %4u, error %6.1f dB -> %6.1f dB (lag %d)\n",
-                       bg == BG_TONE ? "tone" : "speech", imp_name[kind], tcs[t], inj, found, in_db, out_db, lag);
+                printf("nb %2d kHz %-6s %-10s tc %3u: pulses %4d found %4u, error %6.1f dB -> %6.1f dB (lag %d)\n",
+                       FS / 1000, bg == BG_TONE ? "tone" : "speech", imp_name[kind], tcs[t], inj, found, in_db, out_db, lag);
                 if (tcs[t] != 0) continue;  /* a time constant only printed: it adds false pulses */
                 if (kind == IMP_NONE)
                 {
@@ -102,15 +105,17 @@ int main(void)
                 {
                     check(found >= (uint32_t)(inj * 9 / 10), "nine pulses in ten found");
                     check(out_db < in_db - 10.0, "impulse energy down 10 dB or more");
+                    check(found <= (uint32_t)inj + 2, "each pulse counted once");
                 }
                 else
-                {   /* the aim is 9 in 10 and 10 dB, as for the fence; UHSDR's blanker gets
-                     * 87 % and 8.6-10 dB on these (docs/reports/noise-tools.md, Next):
-                     * this floor only keeps it from getting worse */
-                    check(found >= (uint32_t)(inj * 85 / 100), "85 pulses in 100 found");
-                    check(out_db < in_db - 8.0, "impulse energy down 8 dB or more");
+                {   /* the aim, now met at every rate: UHSDR's blanker missed the pulses in each
+                     * frame's first 3 and last 10 samples (87 % found, 8.6-10 dB) */
+                    check(found >= (uint32_t)(inj * 9 / 10), "nine pulses in ten found");
+                    check(out_db < in_db - 10.0, "impulse energy down 10 dB or more");
+                    check(found <= (uint32_t)(inj * 11 / 10), "each pulse counted once");
                 }
             }
+    }
     }
     printf("test_nb: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
