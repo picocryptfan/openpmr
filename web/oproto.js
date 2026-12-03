@@ -41,6 +41,7 @@
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
+    CRYPT_STATE: 0xA5,
     TUNER_STATE: 0xA8,
   };
   const NAMES = {};
@@ -173,6 +174,8 @@
     [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
     [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
     [T.KEY_CLEAR]: ['B', ['slot']],
+    // last: 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped
+    [T.CRYPT_STATE]: ['BBHBHBII', ['on', 'slot', 'id', 'last', 'last_id', 'last_own', 'bad_tags', 'replays']],
     [T.JS8_SEND]: ['BH', ['action', 'value'], ['text', 'rest', JS8_TEXT_MAX, true]],
     [T.JS8_TX]: ['BBBBBHH', ['run', 'frame', 'frames', 'stop', 'flags', 'hz', 'wd_s'], ['text', 'rest', JS8_TEXT_MAX, true]],
     [T.FT8_TX]: ['BBBBHH', ['run', 'step', 'stop', 'parity', 'hz', 'wd_s'], ['text', 'rest', FT8_TEXT_MAX, true]],
@@ -185,6 +188,7 @@
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
+    T.CRYPT_STATE,
     T.TUNER_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {

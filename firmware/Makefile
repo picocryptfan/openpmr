@@ -411,6 +411,19 @@ crypt-size: | build
 	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
 	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
 
+# cryptdata (crypt-data): the sealed data frame, its replay window, APRS-style
+# and chat, over crypt, keyslot, rng and packet's AX.25 frame
+CDT      = cryptdata/cryptdata.c
+test: run-cryptdata
+check: check-cryptdata
+.PHONY: run-cryptdata check-cryptdata
+run-cryptdata: build/test_cryptdata
+	./build/test_cryptdata
+check-cryptdata:
+	$(CC) $(CFLAGS) -Icryptdata -Icrypt -Ikeyslot -Irng -fsyntax-only $(CDT)
+build/test_cryptdata: $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_cryptdata.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
 # txpolicy. Its own lines, so test and check gain it without touching their lists.
 HOP      = hop/hop.c
