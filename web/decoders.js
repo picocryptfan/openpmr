@@ -5,7 +5,7 @@
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, K = O.DecKind;
   const DECODER_LABEL = 'DECODER';   // its item id is the fork's menu number, found by label (O.menuItem)
-  const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']; // the setting's values, by number
+  const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV']; // the setting's values, by number
   const KEEP = 100, HELL_KEEP = 1600, TEXT_KEEP = 4000;
   // ITU-R M.493 format and category symbols, the common ones
   const DSC_FORMATS = { 102: 'geographic area', 112: 'distress', 114: 'group', 116: 'all ships', 120: 'individual', 123: 'individual, automatic' };

@@ -45,6 +45,7 @@
     TIME_SET: 0xA6,
     TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
+    SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -181,6 +182,10 @@
     [T.SAT_SET]: ['', [], ['raw', 'rest', null, false]],  // sat.js setPayload
     [T.SAT_CLEAR]: ['B', ['slot']],
     [T.SAT_CTL]: ['BBIIBiii', ['action', 'slot', 'down_hz', 'up_hz', 'pos', 'lat_e7', 'lon_e7', 'alt_dm']],
+    [T.SSTV_ROW]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
+    [T.SSTV_PUT]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
+    [T.SSTV_SEND]: ['BB', ['action', 'mode']],
+    [T.SSTV_TX]: ['BBHHH', ['state', 'mode', 'want', 'row', 'late']],
     [T.SAT_STATE]: ['BBBBHhiiiIIIIIB', ['state', 'slot', 'time_src', 'pos_src', 'az_x10', 'el_x10', 'rate_mms', 'rx_hz', 'tx_hz',
       'down_hz', 'up_hz', 'rise_s', 'peak_s', 'set_s', 'peak_el']],
     // last: 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped
@@ -198,7 +203,7 @@
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

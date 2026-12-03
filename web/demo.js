@@ -33,7 +33,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
