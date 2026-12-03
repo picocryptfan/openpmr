@@ -1,28 +1,28 @@
 # tuner: report (roadmap 25)
 
-Branch `tuner` from master 42fa23e. Static trace only: no device, no fork change. Docs b35a318, core 4b8f13c.
+Branches `tuner` (trace, core 4b8f13c, d50517d), `tuner-3` (e71e257, d669d50), `tuner-glue` (this job, main from 4e3cb9c, fork from f95a7198).
 
-## Trace (item 1, b35a318: `docs/hardware-reference.md` Tuner relays, `docs/stock-firmware.md` tuner bullet)
-- Relays: 20 latching relays on expanders 5 and 6 (AT_U8, AT_U3), two coil codes each on exp 6's three 4-bit groups; only changed relays are pulsed, 10 ms per pulse (high). 4-11 one bank (160-4000), 12-19 the other (15-1200): inductors in nH and capacitors in pF is a guess. 0-3 configuration, four patterns, bypass the first (high); which side each in-pattern puts the capacitors on: guess.
-- Stock search: each inductor alone, keep the best, then capacitors added one by one, kept when better; stops at the first reading under VSWR-TUNER; about 44 readings at most (medium). Reading: 30 ms settle, 20 samples averaged (high).
-- No match: keeps the best or bypasses, and writes the band trim as limit/SWR, so the meter shows the limit, not the real SWR (medium-low). Ours doesn't.
-- Matches: RAM only, lost at power-off; not in the serial EEPROM (medium). Auto trigger: none on SWR; VSWR-TUNER is only the accept limit (medium). A tuner on/off flag recalls the band's match (medium). Carrier during a tune: see tuner-3.
+## Trace (b35a318), core, tuner-3 (short)
+- Relays: 20 latching relays on exp 5/6, two coil codes each on exp 6's three 4-bit groups, only changed relays pulsed, 10 ms each (high); 4-11 one bank, 12-19 the other, 0-3 four configuration patterns, bypass the first; which side: guess. Stock matches RAM only.
+- Core (`firmware/tuner/`, `test_tuner` 521 checks): layout by model and variant, coarse grid, line and pattern searches, stops at 1.20; defaults accept 3.0, auto off, 160 readings, 20 s; ends on any trip (SWR included), PTT, stop, power up, unkey, limits, TOT; bypass unless within accept.
+- tuner-3: the stock's tune keyer, long TUNE's handler `0x08057618` (medium); the stock skips its SWR trip during a tune (STATUS Waiting on me 23 open: ours ends on it). TUNER_STATE 0xA8, cap bit 23, 7 bytes (`test_oproto` `t_tuner_state`).
 
-## Core (tuner 4b8f13c, tuner-2 d50517d): `firmware/tuner/`, `test_tuner`
-- Layout keyed by model id and variant (PMR-171 row; no row, no tuner). Search: coarse 5x5 grid per side (none, then geometric); when its best is above the accept limit, golden-section line searches (about 12 readings each): the inductors with no capacitor (the series resonance), each side's capacitors one inductor value above it, marching up while that helps (3 at most), then the inductors at the best and at the grid's best capacitor. Then a pattern search in 8 directions over the value-sorted combinations (from step 4 after useful lines, else 32 down to 1), single relay flips, a second start from the other side's coarse best, then ridge lines; compares reflected/forward, stops at 1.20.
-- Defaults: accept 3.0 (VSWR-TUNER 1.5-8.0), auto off, 160 readings, 20 s (2-40 s, under TOT), settle 30 ms, dwell 20 ms.
-- Keying: policy check at start and again just before the key-up; lowest power held, key only at the lowest; relays move while keyed at the lowest step. Ends: any txprotect trip or key-up refusal (SWR included), PTT, stop, power up, unkey, step or time limit, TOT; bypass unless the best is within the accept limit at a limit.
-- State byte 0/1/2 and `tun_trim_applies` (matched, in TX). Match record `tun_match_t`: 8 bytes per band, 12 bands (160-4 m).
+## tuner-glue (fork `pmr171_tuner_glue.c/.h`)
+- Relay driver: one coil at a time; a relay's code latched in its group (0-3 bits 0-3 by exp 5 bit 14, 4-11 bits 4-7 by exp 6 bit 13, 12-19 bits 8-11 by exp 5 bit 10), held one 10 ms tick, then the group's code from before latched back; only changed or unknown relays; a tune's start and bypass forget every position. Moves only in RX, or keyed by the tune at PA_LEVEL_MINIMAL. Code 2i for position 1, 2i+1 for 0: guess.
+- Conflict to settle by SWD: `expander-audit` reads exp 6's groups as the source latch (codes 4, 0xB, 0xA at rest, 5 and 7 on key); the tuner trace reads them as coil codes. Both are static readings of the same writes. The driver restores the latch's code after each pulse, so the receive codes stay; whether a held code drives a coil is not known.
+- Layout from `tun_layout(pmr171_board.model, .a)`; no row: no tuner, menu row TUNER shows NO TUNER, cap bit 23 clear, the keys say so.
+- The tune (main loop, 10 ms tick, before txprotect): TUNE long -> every relay to bypass (all pulsed), then `tun_start`; keyed through `RadioManagement_Tune` at `PA_LEVEL_MINIMAL` as the sweep; the engine asks `Pmr171TxPolicy_CheckTx` at start and before each key-up; while relays move its clock and readings are held. Ends: txprotect trip or key-up refusal (SWR included), PTT (`ptt_req`, CAT, dah line), a TUNE press, power up, unkey, step or time limit, TOT, the sweep starting, and the glue's own clock 3 s past the time limit. Bypass on a miss unless within the accept limit (engine). Refused in TX and while the sweep runs. A tune turns the tuner on. Auto (off by default): `tun_auto_want` on a normal TX, the tune after the unkey.
+- Key: long TUNE (`UK_A_TUNE_TX`) tunes, as the stock (the manual's "long TUNE to tune", high; tuner-3's handler, medium); short TUNE (`UK_A_TUNER`) tuner on/off; either stops a tune. Text on the bottom line; the end in plain words (`tun_result_text`) through the main loop's note line (`UiDriver_ShowTxProtect`).
+- Menu (SET, TX image): TUNER off/on (off), TUNER AUTO OFF/1.5-8.0 (OFF), VSWR-TUNER 1.5-8.0 (3.0), TUNER TIME 2-40 s (20), TUNER STEPS 20-1000 (160), TUNER STATE (read only). Config ids 566-570.
+- Trim: with a tuner row the meter's band trim applies only when `tun_trim_applies` (matched, in TX); no row: as before.
+- TUNER_STATE: after HELLO, on taking control (beside FT8_STATE; HOP_STATE is not in the fork), and on a change of state, band or end (readings at most every 250 ms), to every port with a session, retried until taken. Cap bit 23 from `Pmr171Tuner_Present()` at link init.
+- Match record: config ids 571-618 (4 x u16 per band: stored|side, l|c masks, SWR x100, 0), additive in UHSDR's config store (NB_OF_VAR 1023 on the PMR-171, EEPROM_FIRST_UNUSED 566 -> 619), read at the first tick, written after the unkey only when a band's value differs; never in TX, never the serial EEPROM.
 
-## tuner-2 (d50517d, 4ededfa)
-- Line searches fixed the four misses (`test_tuner` 521 checks, 0 failed). Ours: 68 of 68 matchable loads within 3.0, 58 within 1.5, readings avg 95, max 160. The stock's order, simulated: 44 within 3.0, 10 within 1.5, quicker (avg 15-28 readings). Ours kept.
+## Commits
+- Fork 4970858b (glue, hooks, menu, config, oproto); main panelsim build list.
 
-## tuner-3 (branch `tuner-3` from master a733699)
-- Item 1, the stock's tune carrier (e71e257, `docs/stock-firmware.md` tuner bullet; static, no device). The tune step's caller (`0x08050d6c`) is the VSWR scan's keyer: it sets `ts+0x142`, keys through `0x08047784` (power range `ts+0x128` swapped for `ts+0x255` unless that is 2, then the PTT handler `0x080473e8(1,1)`), runs the tune step (`0x0805d7f0`) when its argument is set and the band's PA is HF (`0x0804ee70`), then clears `ts+0x142` and unkeys. The key handler `0x08057618` (no app open) sets `ts+0x5b0` and calls the scan helper `0x08057234`: saves mode and level, sets CW (mode 2), steps the level down once from FULL, keys. Refused in mode 4 and while `ts+0x1e1` is set. High for the code; medium that `0x08057618` is long TUNE's handler.
-- Time limit: none in the keyer or the tune step (recall at once, else until under the limit or the search ends); waits of 200 ms to 1 s that unkey sit in a periodic routine (`0x08057650`): medium-low.
-- SWR trip: `ts+0x142` is the flag that skips it, set for the whole tune, so the stock's SWR trip does not act during a tune (high for the code path, medium that every tune takes it). Owner's question (STATUS Waiting on me 23): ours still ends a tune on the SWR trip, as built; the stock's behaviour is now known, the choice stays the owner's. The option: a tuner flag in txprotect, held only at the lowest step under a hard cap (say 10:1).
-- Item 2, TUNER_STATE (d669d50 code and tests, e235962 `docs/protocol.md`): id 0xA8, cap bit 23, radio to client, 7 bytes: u8 state (0/1/2), u8 band (0-11, 255 none), u16 last SWR x100, u16 readings, u8 end reason (`tun_result_t`, 0-17 accepted). Decode refuses state above 2, band 12-254, end above 17; a short payload is a length error; a longer one is accepted.
-- Tests: `test_oproto` `t_tuner_state` (11 checks: bytes, round trip, short, longer, bad state, bad band, no band, bad end, no room, cap bit): 0 failed, vectors 80 good, 62 bad. `node --test web/test/` 93 tests, 93 passed (new: "TUNER_STATE decodes ..."), both on d669d50. `make check test` and `test_tuner` not run (lock held; `firmware/tuner/` untouched).
+## Checks
+- Pending.
 
 ## Next
 - Run `make -s -C firmware check test` on this branch's head (merge check).
