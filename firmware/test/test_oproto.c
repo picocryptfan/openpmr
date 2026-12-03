@@ -919,8 +919,67 @@ static void t_keys(void)
     }
 }
 
+/* SSTV (cap bit 26): a row's part, the send's arm and stop, the send's state */
+static void t_sstv(void)
+{
+    struct oproto_msg m, d;
+    uint8_t b[400], px[OPROTO_SSTV_PART * 2u];
+    for (unsigned i = 0; i < sizeof px; i++) px[i] = (uint8_t)(i * 7u);
+    CHECK(oproto_type_from(OP_SSTV_ROW) == 2 && oproto_type_from(OP_SSTV_TX) == 2 && oproto_type_from(OP_SSTV_SEND) == 1
+          && oproto_type_from(OP_SSTV_PUT) == 1 && OPROTO_CAP_SSTV == (1u << 26), "sstv directions, cap bit 26");
+    memset(&m, 0, sizeof m); m.type = OP_SSTV_ROW; m.u.sstv_row.pic = 7; m.u.sstv_row.mode = 3; m.u.sstv_row.row = 495;
+    m.u.sstv_row.x0 = 480; m.u.sstv_row.n = 160; m.u.sstv_row.px = px;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 326, "sstv row: 6 + 320 bytes, %d", k);
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, (size_t)k, &d) == OPE_OK && d.u.sstv_row.pic == 7 && d.u.sstv_row.mode == 3
+          && d.u.sstv_row.row == 495 && d.u.sstv_row.x0 == 480 && d.u.sstv_row.n == 160 && memcmp(d.u.sstv_row.px, px, 320) == 0, "sstv row back");
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "sstv row: an odd byte");
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, 6u, &d) == OPE_BAD_LENGTH, "sstv row: no pixels");
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, 5u, &d) == OPE_BAD_LENGTH, "sstv row: short head");
+    b[4] = 0xE1; b[5] = 0x01;
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, (size_t)k, &d) == OPE_BAD_VALUE, "sstv row: x0 481 + 160 past 640");
+    b[4] = 0; b[5] = 0; b[1] = 4;
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, (size_t)k, &d) == OPE_BAD_VALUE, "sstv row: mode 4 unknown");
+    b[1] = 0; b[2] = 0xF0; b[3] = 0x01;
+    CHECK(oproto_msg_decode(OP_SSTV_ROW, b, (size_t)k, &d) == OPE_BAD_VALUE, "sstv row: row 496 past the tallest");
+    m.type = OP_SSTV_PUT; m.u.sstv_row.pic = 0;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 326 && oproto_msg_decode(OP_SSTV_PUT, b, (size_t)k, &d) == OPE_OK && d.u.sstv_row.row == 495 && oproto_needs_control(&m), "sstv put, control");
+    memset(&m, 0, sizeof m); m.type = OP_SSTV_SEND; m.u.sstv_send.action = 1; m.u.sstv_send.mode = 2;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 2 && oproto_msg_decode(OP_SSTV_SEND, b, 2u, &d) == OPE_OK && d.u.sstv_send.mode == 2 && oproto_needs_control(&m), "sstv arm, control");
+    CHECK(oproto_msg_decode(OP_SSTV_SEND, b, 1u, &d) == OPE_BAD_LENGTH, "sstv send short");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_SSTV_SEND, b, 2u, &d) == OPE_BAD_VALUE, "sstv send: action 2");
+    b[0] = 1; b[1] = 4; CHECK(oproto_msg_decode(OP_SSTV_SEND, b, 2u, &d) == OPE_BAD_VALUE, "sstv arm: mode 4");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_SSTV_SEND, b, 2u, &d) == OPE_OK, "sstv stop: any mode");
+    m.u.sstv_send.action = 0; CHECK(!oproto_needs_control(&m), "a stop needs no control");
+    memset(&m, 0, sizeof m); m.type = OP_SSTV_TX; m.u.sstv_tx.state = OPROTO_SSTV_SENDING; m.u.sstv_tx.mode = 1;
+    m.u.sstv_tx.want = 300; m.u.sstv_tx.row = 297; m.u.sstv_tx.late = 2;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 8 && oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_OK && d.u.sstv_tx.want == 300 && d.u.sstv_tx.row == 297
+          && d.u.sstv_tx.late == 2 && d.u.sstv_tx.state == 2, "sstv tx back");
+    b[0] = 5; CHECK(oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_BAD_VALUE, "sstv tx: state 5");
+    /* the send's ends: done at the last row, stopped (by a stop, an unkey or Crypt), with the late count */
+    for (uint8_t st = OPROTO_SSTV_DONE; st <= OPROTO_SSTV_STOPPED; st++) {
+        memset(&m, 0, sizeof m); m.type = OP_SSTV_TX; m.u.sstv_tx.state = st; m.u.sstv_tx.mode = 3;
+        m.u.sstv_tx.want = 496; m.u.sstv_tx.row = 496; m.u.sstv_tx.late = 65535;
+        k = oproto_msg_encode(&m, b, sizeof b);
+        CHECK(k == 8 && oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_OK && d.u.sstv_tx.state == st && d.u.sstv_tx.mode == 3
+              && d.u.sstv_tx.want == 496 && d.u.sstv_tx.late == 65535, "sstv tx state %u back", st);
+    }
+    /* a put's last pixel of the widest row, and a stop's SSTV_SEND from any link */
+    memset(&m, 0, sizeof m); m.type = OP_SSTV_PUT; m.u.sstv_row.mode = 3; m.u.sstv_row.row = 0; m.u.sstv_row.x0 = 639;
+    m.u.sstv_row.n = 1; m.u.sstv_row.px = px;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 8 && oproto_msg_decode(OP_SSTV_PUT, b, 8u, &d) == OPE_OK && d.u.sstv_row.x0 == 639 && d.u.sstv_row.n == 1
+          && d.u.sstv_row.px[0] == px[0] && d.u.sstv_row.px[1] == px[1], "sstv put: pixel 639");
+    b[4] = 0x80; b[5] = 0x02;
+    CHECK(oproto_msg_decode(OP_SSTV_PUT, b, 8u, &d) == OPE_BAD_VALUE, "sstv put: x0 640");
+}
+
 int main(void)
 {
+    t_sstv();
     t_keys();
     t_messages();
     t_ft8();

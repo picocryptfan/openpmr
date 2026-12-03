@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Igps -Imainview -Iuikeys -Iuiapps -Iuimodes -Ispidma -Iswrsweep -Iinclude
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Igps -Imainview -Iuikeys -Iuiapps -Iuimodes -Ispidma -Iswrsweep -Iinclude
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -67,7 +67,7 @@ BCN      = packet/beacon.c packet/aprs.c packet/ax25.c
 NTX      = fsk/fsk.c navtex/navtex.c
 DSCM     = fsk/fsk.c packet/afsk.c dsc/dsc.c
 HELL     = hell/hell.c
-DECRX    = decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c navtex/navtex.c dsc/dsc.c hell/hell.c
+DECRX    = decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c navtex/navtex.c dsc/dsc.c hell/hell.c sstv/sstv.c sstv/sstv_rx.c
 COD      = codec/wm8731.c codec/codec_bus.c codec/spkvol.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c
@@ -648,3 +648,15 @@ check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
+# SSTV send and receive (firmware/sstv), a block of its own like crypt's
+SSTV     = sstv/sstv.c sstv/sstv_rx.c
+test: run-sstv
+check: check-sstv
+.PHONY: run-sstv check-sstv
+run-sstv: build/test_sstv
+	timeout 300 ./build/test_sstv
+check-sstv:
+	$(CC) $(CFLAGS) -Isstv -fsyntax-only $(SSTV)
+build/test_sstv: $(SSTV) sstv/sstv.h sstv/sstv_ring.h test/test_sstv.c | build
+	$(CC) $(CFLAGS) -Isstv $(filter %.c,$^) -o $@ -lm

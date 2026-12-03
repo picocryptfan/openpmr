@@ -342,6 +342,16 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.sat_ctl.pos); w32(&w, (uint32_t)m->u.sat_ctl.lat_e7); w32(&w, (uint32_t)m->u.sat_ctl.lon_e7);
         w32(&w, (uint32_t)m->u.sat_ctl.alt_dm);
         break;
+    case OP_SSTV_ROW: case OP_SSTV_PUT:
+        w8(&w, m->u.sstv_row.pic); w8(&w, m->u.sstv_row.mode); w16(&w, m->u.sstv_row.row); w16(&w, m->u.sstv_row.x0);
+        wbytes(&w, m->u.sstv_row.px, (size_t)m->u.sstv_row.n * 2u);
+        break;
+    case OP_SSTV_SEND:
+        w8(&w, m->u.sstv_send.action); w8(&w, m->u.sstv_send.mode);
+        break;
+    case OP_SSTV_TX:
+        w8(&w, m->u.sstv_tx.state); w8(&w, m->u.sstv_tx.mode); w16(&w, m->u.sstv_tx.want); w16(&w, m->u.sstv_tx.row); w16(&w, m->u.sstv_tx.late);
+        break;
     case OP_SAT_STATE:
         w8(&w, m->u.sat_state.state); w8(&w, m->u.sat_state.slot); w8(&w, m->u.sat_state.time_src); w8(&w, m->u.sat_state.pos_src);
         w16(&w, m->u.sat_state.az_x10); w16(&w, (uint16_t)m->u.sat_state.el_x10); w32(&w, (uint32_t)m->u.sat_state.rate_mms);
@@ -795,6 +805,27 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.sat_ctl.pos && (m->u.sat_ctl.lat_e7 < -900000000 || m->u.sat_ctl.lat_e7 > 900000000
                                  || m->u.sat_ctl.lon_e7 < -1800000000 || m->u.sat_ctl.lon_e7 > 1800000000)) return OPE_BAD_VALUE;
         break;
+    case OP_SSTV_ROW: case OP_SSTV_PUT: {
+        uint16_t len;
+        m->u.sstv_row.pic = r8(&r); m->u.sstv_row.mode = r8(&r); m->u.sstv_row.row = r16(&r); m->u.sstv_row.x0 = r16(&r);
+        FIXED_OK();
+        m->u.sstv_row.px = rrest(&r, &len);
+        m->u.sstv_row.n = (uint16_t)(len / 2u);
+        if (len == 0u || (len & 1u) || m->u.sstv_row.n > OPROTO_SSTV_PART) return OPE_BAD_LENGTH;
+        if (m->u.sstv_row.mode >= OPROTO_SSTV_MODES || m->u.sstv_row.row >= OPROTO_SSTV_ROWS
+            || (uint32_t)m->u.sstv_row.x0 + m->u.sstv_row.n > OPROTO_SSTV_W) return OPE_BAD_VALUE;
+        break;
+    }
+    case OP_SSTV_SEND:
+        m->u.sstv_send.action = r8(&r); m->u.sstv_send.mode = r8(&r);
+        FIXED_OK();
+        if (m->u.sstv_send.action > 1u || (m->u.sstv_send.action && m->u.sstv_send.mode >= OPROTO_SSTV_MODES)) return OPE_BAD_VALUE;
+        break;
+    case OP_SSTV_TX:
+        m->u.sstv_tx.state = r8(&r); m->u.sstv_tx.mode = r8(&r); m->u.sstv_tx.want = r16(&r); m->u.sstv_tx.row = r16(&r); m->u.sstv_tx.late = r16(&r);
+        FIXED_OK();
+        if (m->u.sstv_tx.state > OPROTO_SSTV_STOPPED || m->u.sstv_tx.mode >= OPROTO_SSTV_MODES) return OPE_BAD_VALUE;
+        break;
     case OP_SAT_STATE:
         m->u.sat_state.state = r8(&r); m->u.sat_state.slot = r8(&r); m->u.sat_state.time_src = r8(&r); m->u.sat_state.pos_src = r8(&r);
         m->u.sat_state.az_x10 = r16(&r); m->u.sat_state.el_x10 = (int16_t)r16(&r); m->u.sat_state.rate_mms = (int32_t)r32(&r);
@@ -967,6 +998,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
+    case OP_SSTV_SEND: case OP_SSTV_PUT:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -974,6 +1006,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
+    case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
@@ -996,6 +1029,10 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
+    case OP_SSTV_PUT:
+        return true;
+    case OP_SSTV_SEND:   /* a stop needs no control */
+        return m->u.sstv_send.action != 0;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:
         return m->u.ptt.on != 0;

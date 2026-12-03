@@ -1,3 +1,4 @@
+#include <stdlib.h>
 /* decrx: the ring, the half-band stages, the records, and Feld Hell end to end at 24 kHz */
 #include <math.h>
 #include <stdio.h>
@@ -185,6 +186,42 @@ static void t_aprs(void)
     CHECK(oproto_packet_check(0, 0, 14) == OPE_BAD_LENGTH && oproto_packet_check(0, 0, 329) == OPE_BAD_LENGTH, "packet length");
 }
 
+/* SSTV through decrx: Robot 36 sent at 48 kHz, two half-band stages to 12 kHz, every row back */
+static uint16_t sst_pic(uint16_t row, uint16_t x) { return sstv_565((uint8_t)(x * 255u / 319u), (uint8_t)(row * 255u / 239u), 128u); }
+static void sst_src(void *user, uint16_t row, uint16_t *px, uint16_t w) { (void)user; for (uint16_t x = 0; x < w; x++) px[x] = sst_pic(row, x); }
+static unsigned sst_rows;
+static double sst_err;
+static uint8_t sst_mode = 0xEE;
+static void sst_row(void *user, uint8_t mode, uint16_t row, const uint16_t *px, uint16_t w)
+{
+    (void)user; sst_mode = mode; sst_rows++;
+    for (uint16_t x = 0; x < w; x++) {
+        uint8_t r, g, b, r2, g2, b2;
+        sstv_888(px[x], &r, &g, &b); sstv_888(sst_pic(row, x), &r2, &g2, &b2);
+        sst_err += abs(r - r2) + abs(g - g2) + abs(b - b2);
+    }
+}
+static void test_sstv_e2e(void)
+{
+    static struct sstv_tx tx; static struct sstv_rx rx; static struct decrx d;
+    static float buf[4096];
+    size_t n;
+    CHECK(!decrx_open(&d, DECRX_SSTV, 48000u, NULL, NULL), "SSTV needs its RAM from the caller");
+    CHECK(!decrx_open_sstv(&d, 48000u, NULL, sst_row, NULL), "and refuses none");
+    CHECK(!decrx_open_sstv(&d, 44100u, &rx, sst_row, NULL), "a rate it can't bring to 12 kHz");
+    CHECK(decrx_open_sstv(&d, 48000u, &rx, sst_row, NULL) && d.stages == 2u && d.fs == DECRX_FS_SSB, "open at 48 kHz, two stages");
+    CHECK(sstv_tx_init(&tx, SSTV_R36, 48000.0f, 0.5f, 1.0, sst_src, NULL), "tx");
+    decrx_feed(&d, buf, 4096);
+    while ((n = sstv_tx_render(&tx, buf, 4096)) > 0) decrx_feed(&d, buf, n);
+    memset(buf, 0, sizeof buf);
+    for (int i = 0; i < 30; i++) decrx_feed(&d, buf, 4096);   /* 2.5 s of silence: the last rows out */
+    const struct sstv_mode *m = sstv_mode_get(SSTV_R36);
+    CHECK(sst_mode == SSTV_R36 && sst_rows == m->rows, "Robot 36: %u rows of %u", sst_rows, (unsigned)m->rows);
+    const double mean = sst_rows ? sst_err / (3.0 * sst_rows * m->width) : 999.0;
+    CHECK(mean < 8.0, "mean error %.2f (0..255)", mean);
+    printf("sstv via decrx: %u rows, mean error %.2f\n", sst_rows, mean);
+}
+
 int main(void)
 {
     t_aprs();
@@ -192,6 +229,7 @@ int main(void)
     test_half();
     test_records();
     test_hell_e2e();
+    test_sstv_e2e();
     printf("test_decrx: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

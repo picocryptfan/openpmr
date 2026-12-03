@@ -137,7 +137,7 @@ void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS])
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate)
 {
     if (mode == DECRX_DSC_VHF) return tap_rate == DECRX_FS_VHF ? 1u : 0u;
-    if (mode < DECRX_NAVTEX || mode > DECRX_APRS) return 0;
+    if (mode < DECRX_NAVTEX || mode > DECRX_SSTV) return 0;
     for (uint32_t s = 0, r = DECRX_FS_SSB; s <= 2u; s++, r *= 2u)
         if (tap_rate == r) return s + 1u;
     return 0;
@@ -147,7 +147,7 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
 {
     memset(d, 0, sizeof *d);
     const uint32_t ok = decrx_rate_ok(mode, tap_rate);
-    if (!ok) return false;
+    if (!ok || mode == DECRX_SSTV) return false;   /* SSTV: decrx_open_sstv, with its RAM */
     d->mode = mode; d->rate = tap_rate; d->stages = (uint8_t)(ok - 1u);
     d->fs = mode == DECRX_DSC_VHF ? DECRX_FS_VHF : DECRX_FS_SSB;
     d->text = text; d->user = user;
@@ -158,6 +158,16 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
     case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs); hdlc_rx_init(&d->u.pkt.h); return afsk_demod_init(&d->u.pkt.m, &c); }
     default: { struct hell_cfg c; hell_cfg_default(&c, (float)d->fs); return hell_rx_init(&d->u.hell, &c, NULL, 0, decrx_hell_col, d); }
     }
+}
+
+bool decrx_open_sstv(struct decrx *d, uint32_t tap_rate, struct sstv_rx *rx, sstv_row_cb row, void *user)
+{
+    memset(d, 0, sizeof *d);
+    const uint32_t ok = decrx_rate_ok(DECRX_SSTV, tap_rate);
+    if (!ok || !rx) return false;
+    d->mode = DECRX_SSTV; d->rate = tap_rate; d->stages = (uint8_t)(ok - 1u); d->fs = DECRX_FS_SSB;
+    d->sstv = rx;
+    return sstv_rx_init(rx, (float)d->fs, row, user);
 }
 
 void decrx_feed(struct decrx *d, const float *x, size_t n)
@@ -174,6 +184,7 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
         case DECRX_NAVTEX: navtex_feed(&d->u.nav, y, m); break;
         case DECRX_DSC_HF: case DECRX_DSC_VHF: dsc_feed(&d->u.dsc, y, m); break;
         case DECRX_HELL: hell_rx_feed(&d->u.hell, y, m); break;
+        case DECRX_SSTV: sstv_rx_feed(d->sstv, y, m); break;
         case DECRX_APRS:
             for (size_t i = 0; i < m; i++) {
                 const int bit = afsk_demod_feed(&d->u.pkt.m, y[i]);

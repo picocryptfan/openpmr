@@ -274,3 +274,4 @@ uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
 expander_t pmr171_expanders;
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
+uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */

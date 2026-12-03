@@ -18,9 +18,10 @@
 #include "hell.h"
 #include "afsk.h"
 #include "ax25.h"
+#include "sstv.h"
 
-enum decrx_mode { DECRX_OFF = 0, DECRX_NAVTEX = 1, DECRX_DSC_HF = 2, DECRX_DSC_VHF = 3, DECRX_HELL = 4, DECRX_APRS = 5 };
-#define DECRX_MODE_MAX 5u
+enum decrx_mode { DECRX_OFF = 0, DECRX_NAVTEX = 1, DECRX_DSC_HF = 2, DECRX_DSC_VHF = 3, DECRX_HELL = 4, DECRX_APRS = 5, DECRX_SSTV = 6 };
+#define DECRX_MODE_MAX 6u
 #define DECRX_FS_SSB  12000u            /* NavTex, DSC MF/HF, Feld Hell and APRS (AFSK 1200 from FM audio, decimated by 4) */
 #define DECRX_FS_VHF  48000u            /* DSC channel 70, FM audio */
 
@@ -62,6 +63,7 @@ struct decrx {
     struct decrx_half h[2];
     union { struct navtex_rx nav; struct dsc_rx dsc; struct hell_rx hell;
             struct { struct afsk_demod m; struct hdlc_rx h; } pkt; } u;
+    struct sstv_rx *sstv;               /* SSTV (13.6 KB): the caller's RAM (the mode arena), never the union */
     struct decrx_rec cur;               /* the text or Hell record being filled (len 0: none) */
     struct decrx_rec q[DECRX_Q];
     uint8_t qh, qt;                     /* records queued and taken */
@@ -71,6 +73,8 @@ struct decrx {
 };
 /* false when the mode is off or wants another rate than the tap's can give */
 bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb text, void *user);
+/* SSTV: rx is the caller's while it is open; each row goes to row as it completes (sstv.h) */
+bool decrx_open_sstv(struct decrx *d, uint32_t tap_rate, struct sstv_rx *rx, sstv_row_cb row, void *user);
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate);   /* the stages + 1, or 0 when it can't run */
 void decrx_feed(struct decrx *d, const float *x, size_t n);
 void decrx_flush(struct decrx *d);                          /* the record being filled into the queue */

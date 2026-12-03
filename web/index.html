@@ -356,6 +356,25 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="ft8-stop" disabled>Stop sending</button>
   </div>
 </section>
+<section id="sstv" aria-label="SSTV" hidden>
+  <h2>SSTV pictures</h2>
+  <p id="sstv-none" hidden>This radio doesn't send or receive SSTV (its firmware lacks cap bit 26).</p>
+  <h3>Received</h3>
+  <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
+  <canvas id="sstv-rx" width="320" height="256"></canvas>
+  <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
+  <h3>Kept in this browser</h3>
+  <ul id="sstv-saved"></ul>
+  <h3>Send</h3>
+  <div class="row">
+    <label>Mode <select id="sstv-mode" disabled><option value="0">Martin M1</option><option value="1">Scottie S1</option><option value="2" selected>Robot 36</option><option value="3">PD120</option></select></label>
+    <label>Picture <input id="sstv-file" type="file" accept="image/*" disabled></label>
+    <button id="sstv-arm" disabled>Arm</button>
+    <button id="sstv-stop" disabled>Stop</button>
+  </div>
+  <canvas id="sstv-tx" width="320" height="240"></canvas>
+  <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
+</section>
 <section id="js8" aria-label="JS8" hidden>
   <h2>JS8</h2>
   <div class="row">
@@ -567,6 +586,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="noise-ui.js"></script>
 <script src="sat.js"></script>
 <script src="sat-ui.js"></script>
+<script src="sstv.js"></script>
+<script src="sstv-ui.js"></script>
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 </body>

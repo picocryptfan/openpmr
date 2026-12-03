@@ -60,6 +60,7 @@ enum oproto_type {
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
+    OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -73,6 +74,17 @@ enum oproto_type {
    rate mm/s (positive moving away), s32 receive and s32 transmit corrections Hz, u32 downlink and uplink Hz,
    u32 next pass rise, peak and set (Unix s, 0 none), u8 its peak elevation deg */
 #define OPROTO_CAP_SAT          (1u << 25)
+/* SSTV (cap bit 26): SSTV_ROW (0xB0, radio) a received row's part as it completes: u8 picture (counts up),
+   u8 mode (0 Martin M1, 1 Scottie S1, 2 Robot 36, 3 PD120), u16 row, u16 x0, then RGB565 pixels, u16 LE each,
+   1 to OPROTO_SSTV_PART. SSTV_PUT (0xB2, control) the same, a row to send (picture 0). SSTV_SEND (0xB1, control
+   but a stop) u8 action (0 stop, 1 arm), u8 mode. SSTV_TX (0xB3, radio) u8 state, u8 mode, u16 want (the
+   first row the radio lacks), u16 row (the next on air), u16 late (rows sent twice: the app's came late). */
+#define OPROTO_CAP_SSTV         (1u << 26)
+#define OPROTO_SSTV_MODES       4u
+#define OPROTO_SSTV_PART        160u    /* pixels a message at most: 320 B */
+#define OPROTO_SSTV_W           640u
+#define OPROTO_SSTV_ROWS        496u
+enum { OPROTO_SSTV_IDLE = 0, OPROTO_SSTV_ARMED = 1, OPROTO_SSTV_SENDING = 2, OPROTO_SSTV_DONE = 3, OPROTO_SSTV_STOPPED = 4 };
 #define OPROTO_SAT_SLOTS        16u
 #define OPROTO_SAT_ALL          0xFFu
 #define OPROTO_SAT_NAME_MAX     24u
@@ -243,6 +255,9 @@ struct oproto_msg {
         struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
         struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
                  uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */
+        struct { uint8_t pic, mode; uint16_t row, x0, n; const uint8_t *px; } sstv_row;   /* SSTV_ROW, SSTV_PUT: n pixels, 2n bytes */
+        struct { uint8_t action, mode; } sstv_send;                                       /* SSTV_SEND */
+        struct { uint8_t state, mode; uint16_t want, row, late; } sstv_tx;                /* SSTV_TX */
     } u;
 };
 

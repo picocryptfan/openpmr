@@ -4,6 +4,7 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, Err = O.Err;
+  const DEMO_SSTV = [[320, 256], [320, 256], [320, 240], [640, 496]];   // width, rows of Martin M1, Scottie S1, Robot 36, PD120
   const TONES = (root.OprotoMem || require('./memories.js')).TONES;
   const Cw = root.OprotoCw || require('./cw.js');
   // Made up for the demo: 100 memories and 12-character names (as the PMR-171's record holds).
@@ -33,7 +34,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS']],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
@@ -57,7 +58,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -98,6 +99,7 @@
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
       this.ft8Linked = false; if (this.ft8) this.ft8.last = null; // FT8_LIST goes to a link once it sent FT8_CTL or FT8_CLOCK
       this.state.flags &= ~1;
+      this.sstv = null;
     }
     connect(send) { this.reset(); this.out = send; }
     disconnect() { this.unkey(null); this.reset(); this.out = null; } // the link dropped: unkey at once
@@ -151,6 +153,19 @@
             az_x10: on ? 1350 : 0, el_x10: on ? 382 : 0, rate_mms: on ? -3200000 : 0, rx_hz: on ? 4672 : 0, tx_hz: on ? -1558 : 0,
             down_hz: f.down_hz, up_hz: f.up_hz, rise_s: on ? now - 240 : 0, peak_s: on ? now + 60 : 0, set_s: on ? now + 360 : 0, peak_el: on ? 41 : 0 };
           return this.reply(T.SAT_STATE, seq, this.satNow);
+        }
+        case T.SSTV_SEND: {   // a made-up send: a row on air each 20 ms, and a made-up picture back as SSTV_ROW
+          if (f.action && !(this.caps & O.Cap.JS8_TX)) return this.error(Err.RX_ONLY, type, seq);
+          if (!f.action) { if (this.sstv && this.sstv.state < 3) this.sstv.state = 4; }
+          else this.sstv = { state: 1, mode: f.mode, row: 0, late: 0, have: new Set(), pic: ((this.sstv && this.sstv.pic) || 0) + 1, next: 0 };
+          return this.reply(T.SSTV_TX, seq, this.sstvTx());
+        }
+        case T.SSTV_PUT: {
+          const s = this.sstv, w = DEMO_SSTV[f.mode][0];
+          if (!s || s.state > 2) return this.error(Err.TX_REFUSED, type, seq);
+          if (f.mode !== s.mode) return this.error(Err.BAD_VALUE, type, seq);
+          if (f.row >= s.row && f.row < s.row + 8 && f.x0 + (f.px.length >> 1) >= w) s.have.add(f.row);
+          return;
         }
         case T.BYE: this.unkey(null); this.reset(); return;
         case T.PING: return this.reply(T.PONG, seq, { token: f.token });
@@ -510,7 +525,32 @@
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
     operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
+    sstvTx() {
+      const s = this.sstv;
+      if (!s) return { state: 0, mode: 0, want: 0, row: 0, late: 0 };
+      let want = s.row;
+      while (want < DEMO_SSTV[s.mode][1] && want < s.row + 8 && s.have.has(want)) want++;
+      return { state: s.state, mode: s.mode, want, row: s.row, late: s.late };
+    }
+    sstvTick(now) {   // colour bars, darker down the picture; the send's row moves on whether its row came or not
+      const s = this.sstv;
+      if (!s || s.state > 2 || now < s.next) return;
+      const [w, rows] = DEMO_SSTV[s.mode];
+      s.next = now + 20; s.state = 2;
+      if (!s.have.has(s.row)) s.late++;
+      const px = new Uint8Array(w * 2), k = 1 - s.row / rows / 2;
+      for (let x = 0; x < w; x++) {
+        const bar = Math.floor(x * 8 / w), r = bar & 4 ? 31 : 0, g = bar & 2 ? 63 : 0, b = bar & 1 ? 31 : 0;
+        const c = (Math.round(r * k) << 11) | (Math.round(g * k) << 5) | Math.round(b * k);
+        px[2 * x] = c & 255; px[2 * x + 1] = c >> 8;
+      }
+      for (let x0 = 0; x0 < w; x0 += 160) this.push(T.SSTV_ROW, { pic: s.pic, mode: s.mode, row: s.row, x0, px: px.subarray(2 * x0, 2 * Math.min(x0 + 160, w)) });
+      s.have.delete(s.row);
+      if (++s.row >= rows) s.state = 3;
+      this.push(T.SSTV_TX, this.sstvTx());
+    }
     tick(now) {
+      this.sstvTick(now);
       if (this.keyed && now - this.lastPtt >= O.PTT_TIMEOUT_MS) this.unkey(3);
       this.sendCw(now);
       this.ft8Tick(now);
