@@ -18,7 +18,6 @@
 #ifndef SSTV_H
 #define SSTV_H
 
-#include "fmdisc.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -89,16 +88,15 @@ size_t sstv_tx_render(struct sstv_tx *s, float *out, size_t max);
 #ifndef SSTV_RING
 #define SSTV_RING 8192u         /* a power of 2 above the longest line and its search, at 12 kHz */
 #endif
-#define SSTV_TAPS FMDISC_TAPS
+#define SSTV_TAPS 63
 
 typedef void (*sstv_row_cb)(void *user, uint8_t mode, uint16_t row, const uint16_t *rgb565, uint16_t width);
 
 struct sstv_rx {
     sstv_row_cb cb;
     void *user;
-    struct fmdisc d;                /* the discriminator: mixed at 1700 Hz, renormalised each 1024 samples */
-    float fs, pxs, ti, tq;
-    uint16_t tn, tlen, lead, k;
+    float fs, pxs, co[SSTV_TAPS], hi[2 * SSTV_TAPS], hq[2 * SSTV_TAPS], osc[2], rot[2], pi, pq, ti, tq;
+    uint16_t hp, renorm, tn, tlen, lead, k;
     uint8_t vstate, missed;
     bool low_prev;
     uint32_t n, low_n, t0;
