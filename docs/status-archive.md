@@ -376,3 +376,7 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 ## Moved 3 Dec 2026 00:06 UTC (coordinator, Pick up here: the owner's earlier messages)
 
 - Before it, about 22:08 UTC: a write-up for a Facebook post (given in the reply). Earlier, about 22:03 UTC: "start with it dimmer and remove it from the waterfall" (the tuning line; Decisions in force). Before it, about 21:56 UTC: "Can you make the tuning lime thinner too?", about 21:55 UTC: did the next release change the spectrum, about 21:34 UTC: the birdies photo; the earlier lines are in docs/status-archive.md.
+
+## Moved 3 Dec 2026 00:33 UTC (coordinator, Waiting on me: answered, crypt-core started beside swr-sweep)
+
+- 23. A third job at once: the permission check refused a third agent beside swr-sweep and ui-tidy (crypt-core, hop-crypt's job 1, briefed and pushed on branch `crypt-core`) at 00:12 UTC 3 Dec, with no `/usage` reading since 29 Nov. A `/usage` reading (item 4), or your word, lets it start; otherwise it starts when one of the two running jobs ends and the check allows it.
