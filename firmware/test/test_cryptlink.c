@@ -130,6 +130,18 @@ int main(void)
     cryptlink_config(&b, &cb);
     CHECK(cryptlink_recv(&b, fr, nc, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_CLEAR_DROPPED, "sealed only: clear dropped");
     CHECK(cryptlink_recv(&b, fr, 3, o, sizeof o, &on, &kind) == CL_RX_DROP, "sealed only: a broken frame dropped");
+    b.keys.k[2].present = 1;                       /* glue-fix finding 8: Crypt off means all clear */
+    s[ns - 1] ^= 1u;                               /* a held key, a failed tag */
+    cb.on = 1;
+    cryptlink_config(&b, &cb);
+    CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_DROP, "Crypt on: a failed tag dropped");
+    cb.on = 0;
+    cryptlink_config(&b, &cb);
+    CHECK(cryptlink_recv(&b, fr, nc, o, sizeof o, &on, &kind) == CL_RX_PASS && on == nc, "Crypt off, sealed only set: clear kept");
+    CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_PASS && on == (size_t)ns
+          && !memcmp(o, s, on), "Crypt off: a failed tag handed on as heard");
+    cryptlink_config(&b, &cb);                     /* b as before: Crypt off */
+    b.keys.k[2].present = 0;
 
     CHECK(cryptlink_minutes(1767225600000ull) == 1u && cryptlink_minutes(1767225600000ull + 120000u) == 2u
           && cryptlink_minutes(1767225599999ull) == 0u, "minutes since the hop epoch");
