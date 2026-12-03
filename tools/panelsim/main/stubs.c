@@ -137,12 +137,10 @@ void UiMenu_RenderLastScreen(void) { }
 void UiMenu_RenderMenu(MenuProcessingMode_t mode) { }
 bool UiMenu_RenderNextScreen(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool UiMenu_RenderPrevScreen(void) { bool r; memset(&r, 0, sizeof r); return r; }
-void UiVk_BndFreqSetVirtualKeys(void) { }
-void UiVk_BndSelVirtualKeys(void) { }
-void UiVk_DSPVirtualKeys(void) { }
-void UiVk_ModSelVirtualKeys(void) { }
-bool UiVk_Process_VirtualKeypad(bool LongPress) { bool r; memset(&r, 0, sizeof r); return r; }
-void UiVk_Redraw(void) { }
+/* UiVk_*: inline in ui_vkeybrd.h on the PMR-171 build (flash-trim-2) */
+/* the CW beacon's and Koch's settings rows (pmr171_cwtext_glue.c, pmr171_koch_glue.c are not built here) */
+uint8_t pmr171_cw_beacon_mode, pmr171_cw_beacon_dot = 3;
+uint8_t pmr171_koch_lesson = 1, pmr171_koch_wpm = 20, pmr171_koch_eff;
 uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
 HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }
 HID_KEYBD_Info_TypeDef * USBH_HID_GetKeybdInfo(USBH_HandleTypeDef *phost) { return (HID_KEYBD_Info_TypeDef *)sim_zero; }
