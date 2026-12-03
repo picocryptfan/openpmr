@@ -1,4 +1,4 @@
-# Next jobs (3 Dec 2026, triage)
+# Next jobs (3 Dec 2026, triage, refreshed 13:02 UTC)
 
 Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. Radio need: none, rx (receive only), flash, TX (with the owner), owner (their word). Items 1, 3 and 6 are Done and left out. Running or merged in the last day, left out of the top eight: crypt-keys, hop-core, crypt-core, swr-sweep, swr-ui, ui-tidy.
 
@@ -14,17 +14,17 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 - 20 TX bound: 10 rows (`tx-bound`, `tx-policy`). Left: three widenings (`tx-bound-2`), band-pass override reads. Needs receive only.
 - 21 PTT and PA, 22 protection, 30 TX tests: key paths, trip, TOT built (`tx-protect`, `tx-fixes`, `protect-trace-4`). Left: PA enable and bias, real steps, CW offset, runs, range test. Needs TX, owner present.
 - 23 Lock and TX range, 24 region: built (`tx-policy`). Left: the three-way range setting (`tx-bound-2`), device run. Needs flash.
-- 25 Built-in tuner: not built. Left: trace the stock tuner and its auto trigger (`setup-trace-5`), then a host core. Needs nothing, then TX.
+- 25 Built-in tuner: planner, auto-tune core and glue built, relay writes held off (`tuner`, `setup-trace-5`). Left: SWD reads of the relay codes on exp 5 and 6, then `PMR171_TUNER_RELAYS` on and key-ups into a dummy load. Needs receive only, then TX.
 - 26 VSWR scan: sweep and screens built (`swr-sweep`, `swr-ui`). Left: saved sweeps, export, measured lowest power. Needs TX.
 - 27 CW keyer, split, fan: keyer, CW CAT, fan built (`cw-cat`, `settings-fork`). Left: TX EQ, compressor, monitor, presets. Needs nothing (host), then TX.
 - 28 Compatibility tests, 29 USB stick: stick update built, never run (`usb-update`, `install.md`). Left: a test per program, one stick run. Needs flash and TX.
 - 31-35 Modern display: scenes, key bar, mode screens, mockup (`main-view`, `swr-ui`, `ui-modes`, `layouts-3`). Left: device look, launcher polish, layout picks. Needs flash and owner.
-- 36-38 CW and RTTY decoders, presets, keyboard: host-tested (`cw-text`, `cw-cat`). Left: RTTY decoder, keyer and USB keyboard glue, Bluetooth. Needs nothing (glue), then receive.
+- 36-38 CW and RTTY decoders, presets, keyboard: host-tested, typed CW, QRSS and DFCW beacon and Koch sender glued to the keyer (`cw-text`, `cw-cat`, `cw-glue`). Left: RTTY decoder, USB keyboard glue, Bluetooth. Needs nothing (glue), then receive and TX.
 - 39 GPS, compass, time: module and web view built (`gps-trace`). Left: sensors, sun times, bearing. Needs receive only.
 - 77 SPI flash on PG3: not read. Left: id, read-only copy, file area. Needs owner OK.
 - 40 Audio player, recorder: not started. Left: Bluetooth and stick audio, recording. Needs flash.
 - 41 FM broadcast: `firmware/fmchip`, seek, presets (`broadcast-fm`). Left: chip name, device run. Needs owner photo.
-- 42 Hopping, 43 encryption: designed, core and hop pattern built (`hop-crypt-design`, `crypt-core`, `hop-core`); keys running. Left: glue, on-air test. Needs TX.
+- 42 Hopping, 43 encryption: designed, core, hop pattern, sealed packets, hop runner and sync built, seal-and-open and receive-hopping glue merged (`crypt-core`, `crypt-glue`, `hop-glue`, `hop-sync`). Left: ARM builds of the glue, Keys screen, TX hops and bursts, on-air test. Needs receive only, then TX.
 - 44 Q-CHAT, LoRa, ALE, Doppler: nothing to port; new work only if wanted. Needs owner.
 - 45 Bluetooth, 46 Ethernet: traced (`uart-trace`, `bt-link`). Left: baud test, SPP or BLE, PHY name, LAN page. Needs receive only and owner photos.
 - 48 Stock settings, 50 VOX and power: traced and forked (`settings-trace-2`, `settings-fork`, `vox-fixes`). Left: last dialogs, device check. Needs receive only.
@@ -32,13 +32,15 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 - 52-54 Apps: native toolkit not designed. Left: design, Linux app, Android app. Needs nothing, then an Android phone.
 - 55 Internet remote: designed (`link-plan`). Left: pairing, WireGuard, Opus. Needs nothing (host).
 - 86 Spots: not started. Left: POTA, SOTA, cluster in the web app, after receive. Needs nothing.
-- 57 FreeDV, 76 mode arena, 58 FT8 and FT4, 59 JS8: arena, FT8 engine, rx, tx, web, JS8 host built (`ft8-host`, `ft8-rx`, `ft8-tx`, `js8-host`). Left: glue, FreeDV check, RADE, FT2, device runs. Needs nothing (JS8 glue), then receive, TX.
-- 60 APRS, 62 WSPR: modem, rx, tx, KISS, WSPR host, glue, screen built (`aprs-modem`, `aprs-tx`, `wspr-glue`). Left: device runs, map, GPS-timed beacon. Needs TX.
-- 61 Data modes, 63 satellite, 64 emergency profile, 66 SSTV, 67 speech, 68 languages, 83 M17, 85 tracking: not started. Need nothing (63, 64, 83 the owner picks).
+- 57 FreeDV, 76 mode arena, 58 FT8 and FT4, 59 JS8: arena, FT8 and JS8 engines, rx, tx, glue, screens, web built (`ft8-rx`, `ft8-tx`, `js8-rx`, `js8-tx`, `js8-web`). Left: FreeDV check and screen, RADE, FT2, device runs. Needs receive, then TX.
+- 60 APRS, 62 WSPR: modem, rx, tx, KISS, WSPR host, glue, screen built (`aprs-modem`, `aprs-tx`, `wspr-glue-2`, `wspr-screen`). Left: device runs, the M7 decode time (`pmr171_wspr_time`), WSPR beacon, map, GPS-timed beacon. Needs receive only, then TX.
+- 61 Data modes: codec2 modes, int16 LDPC decoder and ARQ session built on the host (`datac-host`, `datac-ldpc`, `arq-host`). Left: the radio's side, the app's transfer page. Needs nothing (host), then receive.
+- 63 satellite, 66 SSTV: built with glue, host-tested (`sat-track`, `sstv`). Left: device runs, SSTV picture store. Needs receive only.
+- 64 emergency profile, 67 speech, 68 languages, 83 M17, 85 tracking: not started. Need nothing (64, 83 the owner picks).
 - 65 Logbook, 69 analyser views: web log built (`web-log`). Left: SPI flash storage, impedance (bounded by scalar detectors). Needs nothing.
-- 78 Small decoders: Hell, NavTex, DSC built with glue (`decoders-host`, `decoders-glue`). Left: WeFax. Needs nothing.
+- 78 Small decoders: Hell, NavTex, DSC built with glue; WeFax built, host-tested (`decoders-glue`, `wefax`). Left: device runs. Needs receive only.
 - 79 Browser modems, 80 Winlink, 81 QSL, 82 contest logger: not started (80 after 60 and 79). Need nothing.
-- 84 T9: module and glue built (`t9-text-2`). Left: device check. Needs flash.
+- 84 T9: module host-tested, no glue in the fork yet (`t9-text-2`). Left: a key on each keypad, device check. Needs nothing (glue), then flash.
 - 70 Release: checklist in `RELEASE.md`. Needs the owner's word.
 - 71 DMR: module seen in photos (`dmr-trace`). Left: UART driving, TX path. Needs receive, then TX.
 - 72 TBR-119 and Q900, 73 own bootloader, 74 fork submodule: later. Need a unit or the owner.
