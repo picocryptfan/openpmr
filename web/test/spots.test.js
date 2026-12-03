@@ -146,3 +146,10 @@ test('the demo radio takes a tap\'s fields through setState, refuses them listen
   assert.equal(ptt.filter(p => p.on).length, 0);
   s.close();
 });
+
+test('the page may connect to CelesTrak and the two spot feeds only', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
+  const csp = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+  assert.match(csp, /(^|; )connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co;/);
+  assert.deepEqual(Object.values(S.FEEDS).map(u => new URL(u).origin), ['https://api.pota.app', 'https://spots.wwff.co']);
+});
