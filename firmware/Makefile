@@ -415,6 +415,30 @@ crypt-size: | build
 	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
 	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
 
+# keyslot (hop-crypt job 2): the four key slots over the store's key records
+KSL      = keyslot/keyslot.c
+test: run-keyslot
+check: check-keyslot
+.PHONY: run-keyslot check-keyslot
+run-keyslot: build/test_keyslot
+	./build/test_keyslot
+check-keyslot:
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KSL)
+build/test_keyslot: $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h test/test_keyslot.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
+# rng (hop-crypt job 2): the H743's RNG behind a port, and the sealed sessions
+RNGS     = rng/rng.c
+test: run-rng
+check: check-rng
+.PHONY: run-rng check-rng
+run-rng: build/test_rng
+	./build/test_rng
+check-rng:
+	$(CC) $(CFLAGS) -Irng -fsyntax-only $(RNGS)
+build/test_rng: $(RNGS) rng/rng.h test/test_rng.c | build
+	$(CC) $(CFLAGS) -Irng $(filter %.c,$^) -o $@
+
 clean:
 	rm -rf build
 build/test_spidma: spidma/spidma.c test/test_spidma.c | build
