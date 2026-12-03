@@ -692,3 +692,34 @@ check-wefax:
 	$(CC) $(CFLAGS) -Iwefax -fsyntax-only $(WEFAX)
 build/test_wefax: $(WEFAX) wefax/wefax.h test/test_wefax.c | build
 	$(CC) $(CFLAGS) -Iwefax $(filter %.c,$^) -o $@ -lm
+
+# arq (arq-host): our ARQ's frames and session engine, docs/arq-design.md §2
+ARQ      = arq/arq.c
+test: run-arq
+check: check-arq
+.PHONY: run-arq check-arq
+run-arq: build/test_arq
+	timeout 60 ./build/test_arq
+check-arq:
+	$(CC) $(CFLAGS) -Iarq -fsyntax-only $(ARQ)
+	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng -fsyntax-only arq/arq_crypt.c
+build/test_arq: $(ARQ) arq/arq.h test/test_arq.c | build
+	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
+test: run-arqsim
+.PHONY: run-arqsim
+run-arqsim: build/test_arqsim
+	timeout 60 ./build/test_arqsim
+build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
+	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
+# arq-lean: two stations through datac's audio; slow, so by name only (not in test)
+.PHONY: arqmodem
+arqmodem: build/test_arqmodem
+	timeout 120 ./build/test_arqmodem
+build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
+test: run-arqx
+.PHONY: run-arqx
+run-arqx: build/test_arqx
+	timeout 60 ./build/test_arqx
+build/test_arqx: $(ARQ) arq/arq.h arq/arq_crypt.c arq/arq_crypt.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_arqx.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@

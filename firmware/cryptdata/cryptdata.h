@@ -139,4 +139,35 @@ size_t cryptdata_msg_add(struct cryptdata_msg *m, const struct cryptdata_out *o,
 size_t cryptdata_b91_enc(char *out, size_t max, const uint8_t *in, size_t len);
 size_t cryptdata_b91_dec(uint8_t *out, size_t max, const char *in, size_t len);
 
+/* Version 3: the ARQ's sealed messages (docs/arq-design.md §2 "Crypt and
+ * Hop"). The header is version 2's ([0] version 3 and slot, [1-2] key id,
+ * [3-10] session), carried once in the ARQ's descriptor. The message goes in
+ * 1 KiB chunks, each its ciphertext then its 16-byte tag; nonce (session,
+ * chunk number); associated data: the header, 1 on the last chunk (else 0),
+ * then the sender's and the receiver's call, 10 bytes each in capitals, zero
+ * padded, so a cut, reordered or readdressed message fails. An empty message
+ * is one empty chunk. Version 2 above is unchanged. */
+#define CRYPTDATA_V3          3u
+#define CRYPTDATA_V3_CHUNK    1024u
+#define CRYPTDATA_V3_CALL     10u
+#define CRYPTDATA_V3_AD       (CRYPTDATA_HDR + 1u + 2u * CRYPTDATA_V3_CALL)
+#define CRYPTDATA_V3_SEALED(n) ((n) + (((n) + CRYPTDATA_V3_CHUNK - 1u) / CRYPTDATA_V3_CHUNK + ((n) == 0)) * CRYPTDATA_TAG)
+enum { CD_ERR_AUTH = -5 };
+void cryptdata_v3_header(uint8_t hdr[CRYPTDATA_HDR], const struct cryptdata_key *k, uint64_t session);
+/* Chunk n: a full one unless last. Seal writes len + 16 bytes and returns
+ * that; open takes the chunk with its tag and returns the plaintext length,
+ * CD_ERR_AUTH or CD_ERR_LEN. */
+int cryptdata_v3_seal_chunk(uint8_t *out, const struct cryptdata_key *k, const uint8_t hdr[CRYPTDATA_HDR],
+                            uint32_t n, int last, const char *from, const char *to, const uint8_t *pt, size_t len);
+int cryptdata_v3_open_chunk(uint8_t *out, const struct cryptdata_key *k, const uint8_t hdr[CRYPTDATA_HDR],
+                            uint32_t n, int last, const char *from, const char *to, const uint8_t *in, size_t len);
+/* A whole message: the sealed length (CRYPTDATA_V3_SEALED) or CD_ERR_*. */
+long cryptdata_v3_seal(uint8_t *out, size_t max, const struct cryptdata_key *k, uint64_t session,
+                       const char *from, const char *to, const uint8_t *pt, size_t len);
+/* Opens with the key its header names: the plaintext length; CD_ERR_KEY when
+ * no slot holds that key (*id says which: "sealed, key N"); CD_ERR_AUTH;
+ * CD_ERR_LEN; CD_ERR_ARG for another version. */
+long cryptdata_v3_open(uint8_t *out, size_t max, const struct cryptdata_keys *ks, const uint8_t hdr[CRYPTDATA_HDR],
+                       const char *from, const char *to, const uint8_t *in, size_t len, uint16_t *id);
+
 #endif
