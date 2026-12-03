@@ -37,36 +37,75 @@ static const float tone_hz[3] = { 300.0f, 675.0f, 450.0f };   /* IOC 576, IOC 28
 
 static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-/* ---- least-squares line starts ---- */
+/* ---- least-squares line starts ----
+ * X = a + L j, plus d on the points from the picture's own bar when the lock
+ * came from phasing: the bar keeps the line time true over a long chart, and
+ * d (where the bar sits against the phasing pulse) keeps it from moving the
+ * picture. The line starts are a + L j. */
 static void fit_reset(struct wefax_fit *f) { memset(f, 0, sizeof *f); }
 
-static void fit_line(const struct wefax_fit *f, double l0, double *a, double *len)
+static double det3(const double m[3][3])
 {
-    if (f->n < 2 || (f->l1 > 0.0 && f->n < 8)) {
-        *len = f->l1 > 0.0 ? f->l1 : l0;
-        *a = f->n ? f->x0 + (f->sx - *len * f->sj) / f->n : f->x0;
-        return;
-    }
-    double d = f->n * f->sjj - f->sj * f->sj;
-    *len = (f->n * f->sjx - f->sj * f->sx) / d;
-    *a = f->x0 + (f->sx - *len * f->sj) / f->n;
+    return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
 }
 
-/* takes X if it lies within tol of the fitted line, on a line after the last */
-static bool fit_take(struct wefax_fit *f, double x, double l0, double tol)
+static void fit_line(const struct wefax_fit *f, double l0, double *a, double *len, double *d)
+{
+    double n = f->n, m = f->m, n0 = n - m;
+    *d = 0.0;
+    *len = f->l1 > 0.0 ? f->l1 : l0;
+    *a = f->x0;
+    if (f->n == 0) return;
+    bool hold = f->n < 2 || (f->l1 > 0.0 && f->n < 8);
+    if (!hold && m > 0.0 && n0 > 0.0) {
+        double A[3][3] = { { n, f->sj, m }, { f->sj, f->sjj, f->mj }, { m, f->mj, m } };
+        double b[3] = { f->sx, f->sjx, f->mx }, s[3], D = det3(A);
+        if (D != 0.0) {
+            for (int k = 0; k < 3; k++) {
+                double B[3][3];
+                memcpy(B, A, sizeof B);
+                for (int r = 0; r < 3; r++) B[r][k] = b[r];
+                s[k] = det3(B) / D;
+            }
+            *a = f->x0 + s[0]; *len = s[1]; *d = s[2];
+            return;
+        }
+        hold = true;
+    }
+    if (!hold) {                                /* one kind of point */
+        double D = n * f->sjj - f->sj * f->sj;
+        *len = (n * f->sjx - f->sj * f->sx) / D;
+        *a = f->x0 + (f->sx - *len * f->sj) / n;
+        return;
+    }
+    if (n0 > 0.0 && m > 0.0) {                  /* the line time held */
+        *a = f->x0 + ((f->sx - f->mx) - *len * (f->sj - f->mj)) / n0;
+        *d = (f->mx - *len * f->mj) / m - (*a - f->x0);
+    } else {
+        *a = f->x0 + (f->sx - *len * f->sj) / n;
+    }
+}
+
+/* takes X if it lies within tol of the fitted line, on a line after the last;
+ * pic marks a picture bar under a phasing lock */
+static bool fit_take(struct wefax_fit *f, double x, double l0, double tol, bool pic)
 {
     int32_t j = 0;
     if (f->n == 0) {
         f->x0 = x;
     } else {
-        double a, len;
-        fit_line(f, l0, &a, &len);
+        double a, len, d;
+        fit_line(f, l0, &a, &len, &d);
+        if (pic && f->m) a += d;
         j = (int32_t)lround((x - a) / len);
         if (j <= f->lastj || fabs(x - (a + len * j)) > tol) return false;
     }
     double xr = x - f->x0;
     f->n++; f->lastj = j;
     f->sj += j; f->sx += xr; f->sjj += (double)j * j; f->sjx += j * xr;
+    if (pic) { f->m++; f->mj += j; f->mx += xr; }
     return true;
 }
 
@@ -152,8 +191,8 @@ static void line_reset(struct wefax_rx *r)
 
 static void lock(struct wefax_rx *r, uint8_t how, double t)
 {
-    double a, len;
-    fit_line(&r->fit, r->l0, &a, &len);
+    double a, len, d;
+    fit_line(&r->fit, r->l0, &a, &len, &d);
     if (how == WEFAX_LOCK_PHASING && !r->tone_off && r->ph_run)
         r->offset_hz = clampf(r->offset_hz + F_SPAN * r->ph_rest / r->ph_run, -150.0f, 150.0f);
     r->len = len;
@@ -177,14 +216,14 @@ static void search_point(struct wefax_rx *r, double t)
     double x = r->so + (ctr - BAR_FRAC) * r->l0;
     bool ph = c > 0.5f && rest < 0.25f, ok = fabsf(c) >= 0.15f;
     double tol = (r->fit.n < 3 ? 0.01 : 0.004) * r->l0;
-    if (ok && fit_take(&r->fit, x, r->l0, tol)) {
+    if (ok && fit_take(&r->fit, x, r->l0, tol, false)) {
         r->misses = 0;
         if (ph) { r->ph_run++; r->ph_rest += rest; } else { r->ph_run = 0; r->ph_rest = 0.0f; }
     } else if (++r->misses >= 4) {
         fit_reset(&r->fit);
         r->misses = r->ph_run = 0;
         r->ph_rest = 0.0f;
-        if (ok && fit_take(&r->fit, x, r->l0, tol) && ph) { r->ph_run = 1; r->ph_rest = rest; }
+        if (ok && fit_take(&r->fit, x, r->l0, tol, false) && ph) { r->ph_run = 1; r->ph_rest = rest; }
     }
     if (r->ph_run >= PH_LOCK) lock(r, WEFAX_LOCK_PHASING, t);
     else if (r->fit.n >= EDGE_LOCK) lock(r, WEFAX_LOCK_EDGE, t);
@@ -194,17 +233,17 @@ static void search_point(struct wefax_rx *r, double t)
  * holding the line time found so far for 8 points: the points found before
  * the lock were measured on chunks with the bar elsewhere in the bins, and
  * their bias would tilt the fit */
-static bool line_point(struct wefax_rx *r, double x, double tol)
+static bool line_point(struct wefax_rx *r, double x, double tol, bool pic)
 {
-    if (!r->refit) return fit_take(&r->fit, x, r->l0, tol);
-    double a, len;
-    fit_line(&r->fit, r->l0, &a, &len);
+    if (!r->refit) return fit_take(&r->fit, x, r->l0, tol, pic);
+    double a, len, d;
+    fit_line(&r->fit, r->l0, &a, &len, &d);
     if (fabs(x - (a + len * r->lj)) > tol) return false;
     fit_reset(&r->fit);
     r->fit.l1 = len;
     r->lj = 0;
     r->refit = false;
-    return fit_take(&r->fit, x, r->l0, tol);
+    return fit_take(&r->fit, x, r->l0, tol, false);
 }
 
 static uint8_t c8(float x) { return x <= 0.0f ? 0 : x >= 255.0f ? 255 : (uint8_t)(x + 0.5f); }
@@ -227,18 +266,21 @@ static void line_end(struct wefax_rx *r)
     bool ph = c > 0.5f && rest < 0.25f, ok = fabsf(c) >= 0.15f;
     double tol = 0.003 * r->l0;
     if (!r->emitting) {                         /* phasing still coming */
-        if (ph) (void)line_point(r, x, tol);
+        if (ph) (void)line_point(r, x, tol, false);
         else r->emitting = true;                /* the picture's first line */
-    } else if (r->lock == WEFAX_LOCK_EDGE) {    /* follow the picture's bar */
-        if (ok && line_point(r, x, tol)) r->lost = 0;
+    }
+    if (r->emitting && r->lock == WEFAX_LOCK_EDGE) {    /* the bar is the line start */
+        if (ok && line_point(r, x, tol, false)) r->lost = 0;
         else if (++r->lost >= EDGE_LOST) { end_picture(r); return; }
+    } else if (r->emitting && ok) {             /* the bar keeps the line time */
+        (void)line_point(r, x, r->fit.m ? tol : 0.01 * r->l0, true);
     }
     if (r->emitting) {
         r->line_start = r->ls;
         r->cb(r->user, r->row++, r->line, r->width);
     }
-    double a, len;
-    fit_line(&r->fit, r->l0, &a, &len);
+    double a, len, d;
+    fit_line(&r->fit, r->l0, &a, &len, &d);
     r->len = len;
     r->rate_est = (float)(r->l0 / len - 1.0);
     r->lj++;

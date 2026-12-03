@@ -34,10 +34,10 @@ enum { WEFAX_LOCK_NONE, WEFAX_LOCK_PHASING, WEFAX_LOCK_EDGE }; /* lock */
 /* grey: 0 black .. 255 white, width values */
 typedef void (*wefax_row_cb)(void *user, uint16_t row, const uint8_t *grey, uint16_t width);
 
-struct wefax_fit {                  /* line starts X against line numbers j */
-    uint32_t n;
+struct wefax_fit {                  /* line starts X = a + L j (+ d for the picture's bar) */
+    uint32_t n, m;                  /* points; of them, picture bars under a phasing lock */
     int32_t lastj;
-    double x0, sj, sx, sjj, sjx;
+    double x0, sj, sx, sjj, sjx, mj, mx;
     double l1;                      /* the line time to hold for the first 8 points, 0 none */
 };
 
