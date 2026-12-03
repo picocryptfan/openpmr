@@ -74,3 +74,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 2 Dec 2026 23:00 UTC, coordinator: rx build of mode-menu's code before the merge check, 108 740 B free, layout ok.
 - 2 Dec 2026 23:29-23:30 UTC, status-trim-3 (Sonnet): 13 requests, 0.3M cache reads, 9k out, 0.13M price-weighted, ended at 38k context (`usage.py`); STATUS 6,002 to 4,610 words, Pick up here 308, 15 lines to the archive, 0 lost.
 - 3 Dec 2026 00:00-00:02 UTC, status-trim-4 (Sonnet): 11 requests, 0.3M cache reads, 14k out, 0.16M price-weighted, ended at 48k context (`usage.py`); STATUS 4,496 to 3,645 words, 18 lines to the archive, 0 lost.
+- 3 Dec 2026 00:00-00:09 UTC, hop-crypt (Opus xhigh): 17 requests, 0.7M cache reads, 55k out, 0.46M price-weighted, ended at 89k context (`usage.py`); `docs/hop-crypt-design.md` 153 lines, docs only.
