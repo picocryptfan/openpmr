@@ -28,9 +28,9 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 18:36 UTC)
+## Pick up here (3 Dec 2026 22:09 UTC)
 
-My last message: about 16:20 UTC 3 Dec 2026: "reboot done" (after the SET freeze). Before it, about 16:08 UTC: "Also please remove the apps from the app screen we won't carry over from stock. Also i went into the setting page and it froze the radio".
+My last message: about 22:05 UTC 3 Dec 2026: "you crashed." (the session crashed about 19:00 UTC and restarted near 22:00; its two waiters and the runners of pf2-fix-2 and usb-entry died; review-pf2b and dfu-web-3 restarted from their transcripts). Before it, about 16:20 UTC: "reboot done" (after the SET freeze). Before it, about 16:08 UTC: "Also please remove the apps from the app screen we won't carry over from stock. Also i went into the setting page and it froze the radio".
 
 Pushed: master 1a251eb5 (plus docs) and fork f049ff69 after merge check 35 (pass 18:34 UTC). Check 34 failed on three things, fixed in 618a861d (pinmap tracker learns VLDR/VSTR; boardchips expects parity-fix's clocks), 512ce800 and 1a251eb5 (panelsim key stubs; a wait moves the sim's clock) and f049ff69 (OVI40 warning). build-twice is a release step, not run for an SWD image.
 
@@ -38,8 +38,8 @@ Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in 
 
 Branches waiting:
 - `parity-fix-2` (autosave, inline channel erase with a 3-try cap, one-pass save table, autosave skips page transfers): held. pf2-fix-2 done: the store test never hung (its power-loss cases take about 3 min each), and the new table test caught a stale-table bug, fixed. review-pf2b (Opus xhigh) running: the table, the erase cap, the autosave skip and Oproto_Poll's per-call work; then image AC.
-- `dfu-web` (web/dfu.js, reviewed: 5 fixed, 196/196 web tests): ready for the next merge check. Open: a reconnect after a failed write replaces the good backup (fix before device test 2); a two-bank layout string is refused (device test 1 reads the real one).
-- `usb-entry` running: SET row and protocol command, confirm on the radio, `0x99` reset into the ROM updater.
+- `dfu-web` (web/dfu.js, reviewed: 5 fixed; dfu-web-2 done, 202/202 web tests: good backup kept, restart, rollback). dfu-web-3 running: a write leaves sectors 1-9 equal to the file, 3 backups per radio, the button that sends FW_UPDATE. Open: a two-bank layout string is refused (device test 1 reads the real one).
+- `usb-entry` (SET row and FW_UPDATE 0xB6, confirm on the radio, `0x99` reset into the ROM updater): host tests pass, but firmware-pmr171 fails to build (bool order: conflicting types in the uikeys and uiapps glue) and panelsim 2/41. usb-entry-2 (Opus high) fixing it.
 
 Next: merge check 36 with dfu-web (and usb-entry when back); a web job for the backup keep, the restart button and the command button; band-check item 2 (blend boxes); the datac DATAC0 offset; protocol.md FT8_STATE modes 7 and 8; flash-trim-3; old worktrees by wt-clean.sh (band-check's 229 MB build/panelsim goes with its worktree).
 
