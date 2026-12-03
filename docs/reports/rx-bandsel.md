@@ -27,7 +27,9 @@ Main 5b8c91cf, fork 73b321b5 (branch `rx-bandsel` in both). Static trace with `t
 - `pins check negative test ok: fails on the upstream fw-i40h7.elf`
 - `eeprom check tool test ok: a failing nm and an empty name set both fail check 2`
 - `bool order check: 159 PMR-171 files, 0 failing`
-- `tools/check-pmr171-layout.sh: line 14: 1: usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]`
+- `layout: bank 1 826916 B used, 90588 B free; sectors 8-9 217704 B`
+- warnings line: `firmware-pmr171 rc=0 137s warnings=37 errors=0`
+- (a usage line in the log is a stray extra call of the layout check with no ELF, after the build's own run)
 - `firmware-pmr171-rx`: not run, out of the call budget (Next).
 
 ## On the radio
