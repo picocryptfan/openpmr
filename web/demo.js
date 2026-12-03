@@ -69,7 +69,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
