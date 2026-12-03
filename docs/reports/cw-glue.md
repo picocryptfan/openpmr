@@ -5,8 +5,7 @@ Written 3 Dec 2026 by the cw-glue job. Branch `cw-glue` in both repositories; fo
 ## How TEXT_SEND reaches the keyer (item 1, fork cb47f8cd)
 - `drivers/pmr171/pmr171_cwtext_glue.c` (new, full image only) holds a `cwt_sender`. TEXT_SEND target 1 checks the mode is CW and `Pmr171TxPolicy_Check` passes (else ERROR 9, TX refused, as a hand key would be), then `cwt_append` under IRQs off; a full queue or text over 256 bytes answers ERROR 7 busy. The answer is TEXT_STATE. Targets 2 and 3: ERROR 3, but their plain clear is taken; their TEXT_STATE shows room 0.
 - The main loop (`Pmr171Oproto_Poll`) asks for TX with `RadioManagement_Request_TxOn` (the TX check again in SwitchTxRx). The audio interrupt (`CwGen_Process`, once a block) steps the sender only once the radio is in TX, so the send's clock starts with TX up and the first element is whole. Key down and up drive `CwGen_ProcessStraightKey` beside CAT's DTR, so shaping and break-in stay UHSDR's; the break timer is held while text is queued and runs out after the last element.
-- Flags: bit 1 cancels before the text; with no text it is the stop (any link): the next block sees the key up and the falling edge starts. Bit 0 (default chosen here): text sent without it waits, queued, until a TEXT_SEND with bit 0; the web app always sets it.
-- Speed: `ts.cw_keyer_speed` (the radio's keyer setting, clamped 5-60), taken when each send starts.
+- Flags: bit 1 cancels before the text; with no text it is the stop (any link): the next block sees the key up and the falling edge starts. Bit 0 (default chosen here): text sent without it waits, queued, until a TEXT_SEND with bit 0; the web app always sets it. Speed: `ts.cw_keyer_speed`, the radio's keyer setting, clamped 5-60, taken as each send starts.
 - TEXT_STATE answers TEXT_STATE_GET, and is pushed to the sending port at most every 500 ms while the queue holds text, and once when it empties.
 - Caps: full image `OP_CAPS` 0x1FEE4F to 0x1FFE6F (bit 5 text to send, bit 12 the text queue); receive-only unchanged, and its TEXT_SEND and TEXT_STATE_GET still fall to ERROR 1.
 
@@ -23,9 +22,7 @@ Session end, BYE, port closed, a HELLO reset or control taken back (the owning p
 1. CW mode, the web app's CW panel: send "VVV TEST"; it keys at the keyer speed with clean edges; TEXT_STATE counts down to 0.
 2. During a long send: the app's cancel (clear, no text) ends it within a dit; CONTROL 0, closing the tab and the radio's take-back each end it.
 3. Change mode to USB mid-send: keying stops. TX lock on, or a frequency outside the TX range: ERROR 9, no key-up.
-
-## Found
-- On the PMR-171, `Board_PttDahLinePressed` and `Board_DitLinePressed` return false (PE0 and PE1 aren't key lines), so "the radio's own PTT or key stops it" only takes effect once the radio's PTT and key inputs are read through them, or through a hook the glue can call. The owner should know this before testing.
+- Found: on the PMR-171, `Board_PttDahLinePressed` and `Board_DitLinePressed` return false (PE0 and PE1 aren't key lines), so "the radio's own PTT or key stops it" only takes effect once the radio's PTT and key inputs are read through them, or through a hook the glue can call. The owner should know this before testing.
 
 ## Next
 - Item 2, QRSS and DFCW beacon (coverage row 11), not started: the rows under MENU_CW in `ui_menu_structure.c`, `ui_menu_internal.h` and `ui_menu.c`, beacon mode (off, QRSS, DFCW) and dot length (1-120 s) as `EEPROM_PMR171_CW_BEACON*` at 662-663 (bump `EEPROM_FIRST_UNUSED`, add `ui_configuration.c` rows), a Start/Stop row that isn't stored (a stored "on" would key up at boot), the station call (`Pmr171Ft8_StationText`) as the text. The beacon goes through the same sender, with no owning port (-1), so the `cwt_cfg` mode and dot length are set when it starts. DFCW's dash tone needs a few Hz of offset on the CW DDS (`softdds_configRunIQ` in `cw_gen.c`) at each tone edge. The protocol has no beacon target (TEXT_SEND targets 1-3), so the app can't start it without a protocol change.
