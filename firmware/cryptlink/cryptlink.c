@@ -36,6 +36,17 @@ uint32_t cryptlink_minutes(uint64_t utc_ms)
     return m == 0u ? 1u : m > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)m;
 }
 
+uint64_t cryptlink_unix_ms(unsigned y, unsigned mo, unsigned d, unsigned h, unsigned mi, unsigned s)
+{
+    if (y < 1970u || mo < 1u || mo > 12u || d < 1u || d > 31u || h > 23u || mi > 59u || s > 59u) return 0;
+    const unsigned yy = mo <= 2u ? y - 1u : y;              /* days from civil (Hinnant) */
+    const unsigned era = yy / 400u, yoe = yy - era * 400u;
+    const unsigned doy = (153u * (mo > 2u ? mo - 3u : mo + 9u) + 2u) / 5u + d - 1u;
+    const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    const uint64_t days = (uint64_t)era * 146097u + doe - 719468u;
+    return ((days * 24u + h) * 60u + mi) * 60000u + s * 1000u;
+}
+
 void cryptlink_clock(struct cryptlink *c, int trusted, uint64_t utc_ms)
 {
     const uint32_t m = trusted ? cryptlink_minutes(utc_ms) : 0u;

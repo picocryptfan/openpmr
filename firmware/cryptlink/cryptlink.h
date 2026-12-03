@@ -39,6 +39,8 @@ int  cryptlink_keys_reload(struct cryptlink *c, const struct keyslot_io *io);
 void cryptlink_clock(struct cryptlink *c, int trusted, uint64_t utc_ms);
 /* Minutes since the hop epoch (2026-01-01) of a UTC in ms, at least 1; 0 before the epoch. */
 uint32_t cryptlink_minutes(uint64_t utc_ms);
+/* Unix ms of a UTC date and time (an RTC reading); 0 for a year before 1970 or a bad field. */
+uint64_t cryptlink_unix_ms(unsigned y, unsigned mo, unsigned d, unsigned h, unsigned mi, unsigned s);
 /* A frame to send (AX.25, no FCS): Crypt off, copied as it is; on, sealed (out may be f). The length or CL_REFUSED_*. */
 int  cryptlink_send(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out, size_t max);
 /* A received frame: CL_RX_PASS with *outn bytes to hand on (opened, or as heard), or CL_RX_DROP.

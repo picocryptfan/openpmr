@@ -146,6 +146,9 @@ int main(void)
     ns = cryptlink_send(&a, fr, mk(fr, "CQ", "N0CALL-1", NULL, "new one"), s, sizeof s);
     CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_PASS && info_is(o, on, "new one"), "1 minute old: opened");
 
+    CHECK(cryptlink_unix_ms(2026, 1, 1, 0, 0, 0) == 1767225600000ull && cryptlink_unix_ms(2028, 2, 29, 12, 30, 15) == 1835440215000ull,
+          "RTC date to Unix ms");
+    CHECK(cryptlink_unix_ms(2026, 13, 1, 0, 0, 0) == 0u && cryptlink_unix_ms(1969, 1, 1, 0, 0, 0) == 0u, "a bad RTC date: 0");
     cryptlink_state(&a, &st);
     CHECK(st.on == 1u && st.slot == 1u && st.id == id1, "state: on, slot 1, its id");
     cf.slot = 0; cf.own = 0;
