@@ -7,7 +7,7 @@
 #ifndef KEYSLOT_H
 #define KEYSLOT_H
 
-#include <stdbool.h>
+/* no stdbool.h: the fork's glue includes this after UHSDR's own int bool (mainview.h) */
 #include <stddef.h>
 #include <stdint.h>
 #include "crypt.h"
@@ -23,7 +23,7 @@ struct keyslot_io {
 };
 
 struct keyslot_info {
-    bool present;
+    uint8_t present;   /* 1 or 0 */
     uint8_t net_len;
     char net[CRYPT_NET_MAX + 1];   /* NUL-terminated */
     uint16_t id;
@@ -41,6 +41,6 @@ int keyslot_master(const struct keyslot_io *io, uint8_t slot, uint8_t master[32]
 int keyslot_clear(const struct keyslot_io *io, uint8_t slot);
 int keyslot_clear_all(const struct keyslot_io *io);
 /* A net name the slots take: 0-12 bytes, 0x20-0x7E. */
-bool keyslot_net_ok(const uint8_t *net, size_t net_len);
+int keyslot_net_ok(const uint8_t *net, size_t net_len);
 
 #endif

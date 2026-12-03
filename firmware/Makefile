@@ -424,6 +424,18 @@ check-hop:
 build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
+# keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)
+KSC      = keyscreen/keyscreen.c
+test: run-keyscreen
+check: check-keyscreen
+.PHONY: run-keyscreen check-keyscreen
+run-keyscreen: build/test_keyscreen
+	./build/test_keyscreen
+check-keyscreen:
+	$(CC) $(CFLAGS) -Ikeyscreen -Ikeyslot -Icrypt -fsyntax-only $(KSC)
+build/test_keyscreen: $(KSC) keyscreen/keyscreen.h keyslot/keyslot.c keyslot/keyslot.h $(CRY) crypt/crypt.h $(UIA) test/test_keyscreen.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # keyslot (hop-crypt job 2): the four key slots over the store's key records
 KSL      = keyslot/keyslot.c
 test: run-keyslot
@@ -434,6 +446,17 @@ run-keyslot: build/test_keyslot
 check-keyslot:
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KSL)
 build/test_keyslot: $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h test/test_keyslot.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+# keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
+KMS      = keyslot/keymsg.c
+test: run-keymsg
+check: check-keymsg
+.PHONY: run-keymsg check-keymsg
+run-keymsg: build/test_keymsg
+	./build/test_keymsg
+check-keymsg:
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KMS)
+build/test_keymsg: $(KMS) keyslot/keymsg.h $(KSL) keyslot/keyslot.h oproto/oproto.c oproto/oproto.h $(CRY) crypt/crypt.h test/test_keymsg.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # rng (hop-crypt job 2): the H743's RNG behind a port, and the sealed sessions

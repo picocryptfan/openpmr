@@ -25,6 +25,9 @@ TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txp
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c"]  # the receive tuning limits
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "uimodes")]  # the key map, apps and mode screens
+MONO = ROOT / "firmware/third_party/monocypher/src"
+KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
+        MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
 CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c"]  # the VSWR step at config load
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
@@ -67,6 +70,7 @@ def includes():
     # Every portable module the glue may include (their header names don't clash with the fork's).
     inc += ["-I" + str(d) for d in sorted((ROOT / "firmware").iterdir())
             if d.is_dir() and d.name not in ("third_party", "test") and any(d.glob("*.h"))]
+    inc += ["-I" + str(MONO), "-I" + str(MONO / "optional")]
     inc += ["-I" + str(FORK / d) for d in dirs("include.mak", "SUBDIRS")]
     inc += ["-isystem" + str(FORK / d) for d in dirs("h7-include.mak", "HAL_SUBDIRS")]  # ST and ARM headers
     return inc
@@ -77,7 +81,7 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT + KEYS] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")

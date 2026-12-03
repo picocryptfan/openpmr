@@ -1,5 +1,6 @@
 /* Host test of keyslot over a RAM store: store, load, clear one, clear all,
  * the id from the master, the master never in keyslot_info, refusals. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "keyslot.h"

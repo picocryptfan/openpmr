@@ -21,6 +21,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_NOT_BUILT },
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_NOT_BUILT },
+    { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
 };
 
 static const char *const o_labels[] = { "hide after 5 s", "always on" };
@@ -200,6 +201,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_SET:   s->view = UA_V_SET; s->row = 0; break;
     case UA_K_LINKS: s->view = UA_V_LINKS; break;
     case UA_K_SWR:   s->view = UA_V_SWR; break;
+    case UA_K_KEYS:  s->view = UA_V_KEYS; break;
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -341,6 +343,10 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_SET:   return set_key(s, key, is_long, arg, io);
     case UA_V_LINKS: return links_key(s, key, is_long, arg);
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
+    case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
+        if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
+            return back_to_apps(s);
+        return out(UA_A_KEYS, 0);
     case UA_V_APP:
         if ((key == UK_MENU || key == UK_ENC) && is_long)
             return back_to_apps(s);

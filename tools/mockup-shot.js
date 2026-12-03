@@ -12,7 +12,7 @@ const END = 'last:performance.now()};';
 const SCENES = {
   mockup_main: {}, mockup_lsb: { mode: 0 }, mockup_fm: { mode: 4, filt: 0 },
   mockup_strong: { strong: true }, mockup_split: { split: true }, mockup_spec: { disp: 1 }, mockup_wf: { disp: 2 },
-  mockup_apps: { view: 'apps' }, mockup_set: { view: 'set' }, mockup_links: { view: 'links' }, mockup_vswr: { view: 'swr' },
+  mockup_apps: { view: 'apps' }, mockup_set: { view: 'set' }, mockup_links: { view: 'links' }, mockup_keys: { view: 'keys' }, mockup_keysentry: { view: 'keys', keys: { sel: 0, page: 'entry', slots: [null, null, null, null], net: 'TESTNET', pass: 6, ch: 'k', prog: 0, id: '3F2A' } }, mockup_keysmake: { view: 'keys', keys: { sel: 0, page: 'making', slots: [null, null, null, null], net: 'TESTNET', pass: 0, ch: '', prog: 0.42, id: '3F2A' } }, mockup_vswr: { view: 'swr' },
   mockup_linked: { view: 'linked' }, mockup_text: { view: 'dec', home: 'dec', mode: 2 }, mockup_ft8: { view: 'ft8', home: 'ft8', mode: 9 },
   mockup_wspr: { view: 'wspr', home: 'wspr', mode: 10, f: [10138700, 10138700], ws: { top: 0, full: false } },
   mockup_wsprfull: { view: 'wspr', home: 'wspr', mode: 10, f: [10138700, 10138700], ws: { top: 2, full: true } },

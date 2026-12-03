@@ -13,12 +13,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
-#define UA_APPS      14u
+#define UA_APPS      15u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
 
@@ -95,6 +95,7 @@ int ua_links_holder(const ua_links_t *l);
 typedef struct {
     uint8_t view, app, row;
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
+    uint8_t keys_page;       /* Keys: keyscreen's page as the glue last set it, 0 the slot list */
     uint32_t band_lo, band_hi, mk;   /* VSWR: the band's edges and the marker's offset */
     const char *msg;         /* the bottom line's message, or NULL */
 } ua_state_t;
@@ -112,7 +113,8 @@ enum ua_act {
     UA_A_REFUSE,     /* links: the link code's refuse or take-back key */
     UA_A_UHSDR_MENU, /* apps: key 0 opens UHSDR's own menu (every setting not on SET yet) */
     UA_A_MSG,        /* only the bottom line's message changed */
-    UA_A_CW_PANEL    /* SET's CW keyer row: the CW keyer panel over the home screen */
+    UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
+    UA_A_KEYS        /* Keys: the glue hands the key to firmware/keyscreen */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 

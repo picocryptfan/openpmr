@@ -402,6 +402,20 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </dl>
   <details id="gps-pos"><summary>Position</summary><dl id="gps-pos-list"></dl></details>
 </section>
+<section id="keys" aria-label="Keys" hidden>
+  <h2>Keys</h2>
+  <p id="keys-why" class="hint" role="status" aria-live="polite">The radio's key slots.</p>
+  <table class="mems"><thead><tr><th>Slot</th><th>Net</th><th>Id</th><th></th></tr></thead><tbody id="keys-rows"></tbody></table>
+  <div class="row"><button id="keys-clear-all">Clear all</button> <button id="keys-clear-cancel" hidden>Cancel</button></div>
+  <h3>Set a key</h3>
+  <div class="row">
+    <label>Slot <select id="keys-slot"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label>
+    <label>Net name <input id="keys-net" maxlength="12" autocomplete="off" spellcheck="false"></label>
+    <label>Passphrase <input id="keys-pass" type="password" autocomplete="off"></label>
+    <button id="keys-make">Make key</button>
+  </div>
+  <div class="row" id="keys-made" hidden><span id="keys-made-text"></span> <button id="keys-send">Send</button> <button id="keys-drop">Drop</button></div>
+</section>
 <section id="dec" aria-label="NavTex, DSC and Hell" hidden>
   <h2>NavTex, DSC, Hell and APRS</h2>
   <div class="row">
@@ -497,6 +511,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="js8.js"></script>
 <script src="decoders.js"></script>
 <script src="gps.js"></script>
+<script src="keys.js"></script>
 <script src="log.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
@@ -505,6 +520,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>
 <script src="gps-ui.js"></script>
+<script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 </body>
 </html>
