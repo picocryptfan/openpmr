@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test of tools/daily-release.sh --dry-run under $CLAUDE_JOB_DIR/tmp/r2-daily, in throwaway clones of this
-# repository and its fork (committed state only): 3 passes, 10 refusals. Never builds; never a real run.
+# repository and its fork (committed state only): 4 passes, 11 refusals (the previous notes naming an unknown commit counts as one). Never builds; never a real run.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 T="${CLAUDE_JOB_DIR:?}/tmp/r2-daily"; rm -rf "${T:?}"; mkdir -p "$T/o"
