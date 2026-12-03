@@ -650,6 +650,29 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+static void t_hop_state(void)
+{
+    uint8_t b[64];
+    struct oproto_msg m = { .type = OP_HOP_STATE }, d;
+    m.u.hop_state.on = 1; m.u.hop_state.rate = 10; m.u.hop_state.n = 1000; m.u.hop_state.time = OPROTO_HOP_TIME_BURST;
+    m.u.hop_state.synced = 1; m.u.hop_state.slot = 0x0102030405060708ull; m.u.hop_state.refused = 0xA1B2C3D4u;
+    CHECK(oproto_type_from(OP_HOP_STATE) == 2, "hop state: radio to client");
+    const int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_HOP_STATE_LEN && b[0] == 1 && b[1] == 10 && b[2] == 0xE8 && b[3] == 0x03 && b[4] == 3 && b[5] == 1
+          && b[6] == 0x08 && b[13] == 0x01 && b[14] == 0xD4 && b[17] == 0xA1, "hop state bytes");
+    CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_OK && d.u.hop_state.on == 1 && d.u.hop_state.rate == 10
+          && d.u.hop_state.n == 1000 && d.u.hop_state.time == 3 && d.u.hop_state.synced == 1
+          && d.u.hop_state.slot == 0x0102030405060708ull && d.u.hop_state.refused == 0xA1B2C3D4u, "hop state round trip");
+    CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "hop state short");
+    b[18] = 0x55;
+    CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "hop state: a later field is ignored");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state on 2");
+    b[0] = 1; b[4] = 4; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state time 4");
+    b[4] = 3; b[2] = 0xE9; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state 1001 channels");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_HOP_STATE_LEN - 1u) < 0, "hop state: no room");
+    CHECK(OPROTO_CAP_HOP == (1u << 20), "hop cap bit 20");
+}
+
 int main(void)
 {
     t_messages();
@@ -660,6 +683,7 @@ int main(void)
     t_reduce();
     t_js8();
     t_js8_tx();
+    t_hop_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

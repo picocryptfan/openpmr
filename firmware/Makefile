@@ -415,6 +415,19 @@ crypt-size: | build
 	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
 	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
 
+# hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
+# txpolicy. Its own lines, so test and check gain it without touching their lists.
+HOP      = hop/hop.c
+test: run-hop
+check: check-hop
+.PHONY: run-hop check-hop
+run-hop: build/test_hop
+	./build/test_hop
+check-hop:
+	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HOP)
+build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 clean:
 	rm -rf build
 build/test_spidma: spidma/spidma.c test/test_spidma.c | build
