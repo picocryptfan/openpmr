@@ -1,12 +1,23 @@
 # sat-track: satellites from the app, and Doppler tracking on the radio (coverage rows 55 and 56)
 
-Branch `sat-track` here and in the fork. The brief's base (sat-doppler, 52c584f) lacked 32 commits of local master (NOISE_STATE 0xA9 and cap bit 24, which the fork's glue already uses): merged first, cdb3204, no conflicts.
+Branches `sat-track` in the fork (pushed first: 7ae7c9f2) and here (code 5c3901b, 4b1548d; tests 2eabb3b, 96f585e; protocol doc bd9b1da). The brief's base (sat-doppler, 52c584f) lacked 32 commits of local master, NOISE_STATE (0xA9, bit 24) among them, which the fork's glue already uses: merged first, cdb3204, no conflicts. origin/master is behind local master.
 
-**Messages** (1.3, cap bit 25; `docs/protocol.md` rows 0xAA-0xAE; 0xA3 and bits 21-22 left alone):
-- SAT_LIST (0xAA): empty asks; the radio gives u8 n then per slot present, u32 catalogue, u32 epoch (Unix s), u8 name_len, name. 16 slots, a full list (545 bytes) fits one frame.
-- SAT_SET (0xAB, control): slot, name (1-24), the two 69-byte lines. Answer SAT_LIST, or ERROR 3 with the core's `sat_err` negated as detail.
-- SAT_CLEAR (0xAC, control): slot or 255. SAT_CTL (0xAD, control but a stop): action, slot, downlink and uplink Hz, the app's position (optional), 23 bytes.
-- SAT_STATE (0xAE, 41 bytes): state (off, tracking, held while keyed, or why refused), slot, time and position sources, az, el, range rate, receive and transmit corrections, the two frequencies, the next pass's rise, peak, set and peak elevation.
+**Messages** (1.3, satellite cap bit 25; 0xA3, bits 21, 22 and 24 left alone; `docs/protocol.md` rows 0xAA-0xAE):
+- SAT_LIST (0xAA, both ways): empty asks; the radio gives u8 n (16), per slot present, u32 catalogue, u32 epoch (Unix s), u8 name_len, name. A full list is 545 bytes, one frame.
+- SAT_SET (0xAB, control): slot, name (1-24), lines 1 and 2 (69 bytes each). Answer SAT_LIST, or ERROR 3 with the core's `sat_err` negated as detail (deep space is refused here).
+- SAT_CLEAR (0xAC, control): slot or 255. SAT_CTL (0xAD, control except a stop): action, slot, downlink and uplink Hz, then an optional app position (23 bytes).
+- SAT_STATE (0xAE, 41 bytes): state (0 off, 1 tracking, 2 held while keyed, 3-7 refused: no time, no position, empty slot, no orbit, no downlink), slot, time and position sources, az and el in 0.1 deg, range rate mm/s, receive and transmit corrections Hz, both frequencies, the next pass's rise, peak and set (Unix s) and peak elevation. Sent every 250 ms while tracking, on each change, after HELLO and on taking control.
+
+**Radio** (fork 7ae7c9f2, `drivers/pmr171/pmr171_sat_glue.c`, built from the Makefile's PMR-171 list; `ui_driver.c` and `ui_menu.c` changes sit inside `#ifdef PMR171_BOARD`): 16 slots in RAM, about 2 kB. 16 keeps the list to one frame, and there is no store format change. Every 250 ms while tracking, it takes the time from the GPS fix's date, else from the hop time base when that traces to GPS or the app's TIME_SET (`hs_utc_trusted`), so no new time message. The position is the fix's, else the one sent in SAT_CTL. Receive is retuned when the correction moves by the step (FM 500 Hz, else 10 Hz). The split TX (the other VFO) is set to the uplink plus its correction, and split is turned on when an uplink is given; the TX check still applies at key-up. A dial turn moves the satellite's frequency, with the correction kept on top. While keyed nothing moves (state 2). With no time, no position, an empty slot or no orbit, tracking stops, SAT_STATE says why and the strip shows "SAT: NO TIME (GPS OR APP)" and the like. Menu SAT TRACK (next to TUNER STATE): OFF stops tracking; ON tracks the last satellite again. The next pass is searched (one day, 60 s step) at the start and after each pass ends.
+
+**Web** (4b1548d): a Satellites section takes pasted sets or a file, sends them (one SAT_SET per set, ERROR detail shown in words), lists the slots, clears them, and offers a pick with its downlink and uplink, track and stop, and an option to send the device's position. It shows SAT_STATE live: state, az/el, range rate, corrections, next pass. `sat.js` holds the pure parts. The demo answers SAT_SET, SAT_LIST and SAT_CLEAR and replies to SAT_CTL with a made-up SAT_STATE. Nothing is fetched. A later job could fetch a TLE source's GP sets in TLE form when the user asks and pass the text to `split()`.
+
+**Tests**: `test_oproto` 0 failed (t_sat, 43 checks; run on the tree committed as 2eabb3b); `test_sat` ok and `test_menuwalk` ok (on the tree of fork 7ae7c9f2 and a8094d1); `node --test web/test/` 110 tests, 110 pass (on the tree committed as 96f585e). Two expected values I had worked out wrong in my own new tests (a byte, a clock time) were corrected before commit. Syntax check (`-fsyntax-only -Wall`, compile lines from `make -B -n`): the 7 changed fork files with the full and RX-only images' flags and the 3 shared files with the generic flags. All clean. Not run: `tools/build-uhsdr.sh` for the full, RX-only and generic images (the link of libm's double functions is unchecked), `merge-check.sh`, panelsim, and `make test`.
+
+**Choices to review**: after a stop, receive stays where the last correction put it and split stays on. The uplink doesn't follow the dial (enough for FM satellites). Pushes cost about 200 bytes a second for each session. The pass search (estimated at about 30 ms) runs in the main loop once a pass. `hs_utc_trusted`'s meaning is taken from its comment.
+
+**Docs out of date**: `docs/coverage.md` rows 55 and 56, and its counts (not touched).
 
 ## Next
-- Item 2 (the fork's tracking glue), then item 3 (the web section).
+- The ARM builds (full, RX-only, generic), panelsim and a receive-only device run: none run.
+- SDP4 (deep space). The TLE fetch in the app. Full duplex for linear transponders, an open hardware question, and the uplink following the dial for them. A radio menu list of the sets with each one's next pass (wiring plan item 2).
