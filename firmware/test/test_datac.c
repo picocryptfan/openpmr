@@ -354,7 +354,6 @@ static void snr_reading(int frames, int print, int fade)
     }
 }
 
-#ifdef DATAC_RX_BURST
 /* 1 to DATAC_BURST_MAX frames on one preamble, at each step's floor plus 3 dB
  * on AWGN (docs/arq-design.md §2: DATAC4 -4, DATAC3 0, DATAC1 5): 3 bursts a
  * count, every frame heard once, CRC good and in order, no frame more */
@@ -411,7 +410,6 @@ static void burst_counts(void)
         datac_close(d);
     }
 }
-#endif
 
 int main(int argc, char **argv)
 {
@@ -423,9 +421,7 @@ int main(int argc, char **argv)
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
-#ifdef DATAC_RX_BURST
-    burst_counts();   /* the receiver for 1 to 4 frames a burst, not built by default yet */
-#endif
+    burst_counts();   /* the receiver for 1 to 4 frames a burst */
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
