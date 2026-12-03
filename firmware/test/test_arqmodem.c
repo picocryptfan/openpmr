@@ -119,8 +119,8 @@ static void hear(int s, uint32_t T, int snr_db)
             if (trace) {
                 struct arq_frame af;
                 int bad = !f.crc_ok || arq_decode(&af, f.payload, f.len);
-                fprintf(stderr, "%8.2f heard by %d: mode %d, %s type %d, st %d %d, synced %d\n", (T - t_run) / 1e3, s, (int)m,
-                        f.crc_ok ? "CRC ok" : "CRC BAD", bad ? -1 : (int)af.type, st[0].st, st[1].st, datac_find_synced(fd[s]));
+                fprintf(stderr, "%8.2f heard by %d: mode %d, %s type %d, st %d %d, synced %d, SNR %.1f, step %u want %u\n", (T - t_run) / 1e3, s, (int)m,
+                        f.crc_ok ? "CRC ok" : "CRC BAD", bad ? -1 : (int)af.type, st[0].st, st[1].st, datac_find_synced(fd[s]), f.snr_db, st[0].step, st[1].rx_want_step);
             }
             if (!f.crc_ok) { r.crc_bad++; continue; }
             double h = 2.0 * f.snr_db;
