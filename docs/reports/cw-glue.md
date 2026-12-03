@@ -27,3 +27,6 @@ Session end, BYE, port closed, a HELLO reset or control taken back (the owning p
 ## Next
 - Item 2, QRSS and DFCW beacon (coverage row 11), not started: the rows under MENU_CW in `ui_menu_structure.c`, `ui_menu_internal.h` and `ui_menu.c`, beacon mode (off, QRSS, DFCW) and dot length (1-120 s) as `EEPROM_PMR171_CW_BEACON*` at 662-663 (bump `EEPROM_FIRST_UNUSED`, add `ui_configuration.c` rows), a Start/Stop row that isn't stored (a stored "on" would key up at boot), the station call (`Pmr171Ft8_StationText`) as the text. The beacon goes through the same sender, with no owning port (-1), so the `cwt_cfg` mode and dot length are set when it starts. DFCW's dash tone needs a few Hz of offset on the CW DDS (`softdds_configRunIQ` in `cw_gen.c`) at each tone edge. The protocol has no beacon target (TEXT_SEND targets 1-3), so the app can't start it without a protocol change.
 - The Koch sender on the radio (coverage row 8); the USB keyboard into `cwt_append`.
+
+## cw-glue-2 (3 Dec 2026, branch `cw-glue-2` in both repositories)
+- Item 1, PTT hook: in progress. Next: builds after item 1, then the beacon.
