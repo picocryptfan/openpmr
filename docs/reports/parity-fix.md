@@ -30,13 +30,15 @@ A key counts only after all keys were seen up; its release is then awaited (at m
 
 ## Tests
 
-PENDING
+Host: `test_uitime` ok (note hold, wrap, stall timing and re-arm), `test_spidma` ok, `make -s -C firmware check` rc 0 "cores compile clean" (on 74a64afd's code). Fork builds on fork 66471b5e with main e6e4fc81: `firmware-pmr171` rc 0, warnings 37, errors 0. `firmware-pmr171-rx`, `-boot` and the layout check: results in the job's build log at hand-back, not confirmed in this file (see Next). The first build failed on `<stdbool.h>` in `uitime.h` (UHSDR's own bool): fixed in dad246d1 and e6e4fc81.
 
 ## SWD reads to confirm on the radio (read only)
 
 RCC_CR 0x58024400: PLL1RDY, PLL2RDY, PLL3RDY (bits 25, 27, 29) set. RCC_PLLCFGR 0x5802442C: PLL2VCOSEL (bit 5) and PLL3VCOSEL (bit 9) 1 (medium), PLL2RGE (7:6) and PLL3RGE (11:10) 0. RCC_PLL3DIVR 0x58024440: P field (15:9) 2 (P3), Q (22:16) 3, R (30:24) 1. RCC_D2CCIP1R 0x58024450: SPI123SEL (14:12) 2 (pll3_p). FLASH_ACR 0x52002000: LATENCY (3:0) 3, WRHIGHFREQ (5:4) read too. Word `pmr171_audio_stall_restarts`: 0 in normal use.
 
 ## Next
+
+- Confirm `firmware-pmr171-rx` and `firmware-pmr171-boot` builds and `tools/check-pmr171-layout.sh` on both app ELFs (warnings 37, bank 1 free): out of calls.
 
 - Check FLASH_ACR's WRHIGHFREQ: RM0433 wants 2 at 200 MHz AXI and VOS1; whether this HAL's `__HAL_FLASH_SET_LATENCY` sets it was not checked.
 - parity-ui 5-9 and parity-radio 4-6 not done (none was a one-line change without risk).
