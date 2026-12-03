@@ -216,7 +216,7 @@
   ui.mode.onchange = () => setState({ mode: +ui.mode.value });
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
   ui.power.onchange = () => { const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) }); };
-  window.pmrTune = { may: () => !!control(), set: f => setState(f) };   // spots and tune links (spots-ui.js): only with control, never PTT
+  window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
 

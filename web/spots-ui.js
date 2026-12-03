@@ -57,6 +57,35 @@
   });
   for (const id of ['spots-band', 'spots-mode', 'spots-source', 'spots-age']) $(id).addEventListener('change', draw);
 
+  // Spot me (POTA): filled from the radio and the log's call and park, shown in full, sent only on Send
+  const SPOT_MODES = ['SSB', 'SSB', 'CW', 'CW', 'AM', 'FM', '', ''];
+  let spotBody = null;
+  const stored = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  $('spotme').addEventListener('toggle', () => {
+    if (!$('spotme').open) return;
+    let st = {}; try { st = JSON.parse(stored('pmr171-log-station') || '{}'); } catch (e) { /* none */ }
+    const now = ctl().now ? ctl().now() : null;
+    if (!$('spotme-call').value) $('spotme-call').value = st.call || '';
+    if (!$('spotme-park').value) $('spotme-park').value = (stored('pmr171-log-activation').split(' ').find(t => /^(?![A-Z0-9]{1,2}FF-)[A-Z0-9]{1,4}-\d{4,5}$/.test(t)) || '');
+    if (now) { $('spotme-mhz').value = (now.hz / 1e6).toFixed(4); if (SPOT_MODES[now.mode]) $('spotme-mode').value = SPOT_MODES[now.mode]; }
+  });
+  $('spotme-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const got = S.selfSpot({ call: $('spotme-call').value, park: $('spotme-park').value, hz: parseFloat($('spotme-mhz').value) * 1e6,
+      mode: $('spotme-mode').value, comment: $('spotme-comment').value });
+    spotBody = got.body || null;
+    $('spotme-plan').hidden = !spotBody;
+    $('spotme-text').textContent = got.text || '';
+    $('spotme-note').textContent = got.why || '';
+  });
+  $('spotme-cancel').addEventListener('click', () => { spotBody = null; $('spotme-plan').hidden = true; $('spotme-note').textContent = 'Nothing was sent.'; });
+  $('spotme-go').addEventListener('click', async () => {
+    const body = spotBody; spotBody = null; $('spotme-plan').hidden = true;
+    if (!body) return;
+    $('spotme-note').textContent = 'Sending...';
+    $('spotme-note').textContent = (await S.postSpot(window.fetch.bind(window), body)).text;
+  });
+
   // the tune link: shown, refused with its reason, or tuned on the press
   function showLink() {
     link = S.parseLink(location.hash);

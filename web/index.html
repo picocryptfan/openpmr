@@ -543,7 +543,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 
 <section id="spots" aria-label="Spots">
   <h2>Spots</h2>
-  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing else is sent).
+  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing is sent unless you press Send under Spot me).
     <label><input type="checkbox" id="spots-auto"> Every minute</label></p>
   <label>Band <select id="spots-band"></select></label>
   <label>Mode <select id="spots-mode"></select></label>
@@ -553,6 +553,19 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="spots-count"></p>
   <table><thead><tr><th>UTC</th><th>Call</th><th>Ref</th><th>MHz</th><th>Mode</th><th>Source</th><th>Comment</th><th></th></tr></thead>
   <tbody id="spots-rows"></tbody></table>
+  <details id="spotme"><summary>Spot me (POTA)</summary>
+    <form id="spotme-form" class="log-form">
+      <label>Call <input id="spotme-call" size="10" autocomplete="off"></label>
+      <label>Park <input id="spotme-park" size="9" autocomplete="off"></label>
+      <label>MHz <input id="spotme-mhz" inputmode="decimal" size="10"></label>
+      <label>Mode <input id="spotme-mode" size="6" list="log-modes"></label>
+      <label>Comment <input id="spotme-comment" size="24" maxlength="80"></label>
+      <button type="submit">Check</button>
+    </form>
+    <div id="spotme-plan" hidden><p id="spotme-text"></p>
+      <button id="spotme-go" type="button" class="main">Send</button> <button id="spotme-cancel" type="button">Cancel</button></div>
+    <p id="spotme-note" role="status"></p>
+  </details>
 </section>
 
 <section id="dsp" aria-label="DSP" hidden>
