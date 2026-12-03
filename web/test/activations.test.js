@@ -107,3 +107,28 @@ test('self-spot page: postSpot only in the Send handler, after the shown text; t
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.match(html, /connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co;/);
 });
+
+test('waterfall markers: spots in the span placed by frequency, overlapping labels a lane down, the rest counted', () => {
+  const sp = (call, hz) => ({ call, ref: 'XX-9001', hz, mode: 'SSB', source: 'POTA', time_ms: 0, comment: '' });
+  const list = [sp('X1AAA', 14200000), sp('X1BBB', 14250000), sp('X1CCC', 14250500), sp('X1DDD', 14251000), sp('X1EEE', 14251500), sp('X1FFF', 14400000)];
+  const m = S.marks(list, 14250000, 100000, 1000);
+  assert.deepEqual(m.marks.map(x => [x.spot.call, +x.x.toFixed(3), x.lane]),
+    [['X1AAA', 0, 0], ['X1BBB', 0.5, 0], ['X1CCC', 0.505, 1], ['X1DDD', 0.51, 2]]);
+  assert.equal(m.hidden, 1, 'a fourth label in the same place is left out');
+  assert.deepEqual(S.marks(list, 14250000, 0, 1000), { marks: [], hidden: 0 });
+  assert.equal(S.marks(list, 14250000, 100000, 1000, 1).hidden, 3);
+});
+
+test('waterfall markers: a tap tunes through S.tune, as the list does; nothing without control', () => {
+  const set = [], ctl = may => ({ may: () => may, set: f => set.push(f) });
+  const spot = { call: 'X1AAA', ref: 'XX-9001', hz: 7185000, mode: 'SSB', source: 'POTA', time_ms: 0, comment: '' };
+  S.tune(S.marks([spot], 7200000, 96000, 800).marks[0].spot, ctl(true));
+  assert.deepEqual(set, [{ rx_hz: 7185000, mode: 0 }]);
+  S.tune(spot, ctl(false));
+  assert.equal(set.length, 1);
+  const fs = require('node:fs'), path = require('node:path');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'spots-ui.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+  assert.ok(ui.includes("b.addEventListener('click', () => say(S.tune(spot, ctl()).text));"), 'the marker tap');
+  assert.ok(!/ptt/i.test(ui.slice(ui.indexOf('function frame'), ui.indexOf('window.pmrMarks'))));
+  assert.ok(app.includes('if (window.pmrMarks) window.pmrMarks.frame(f);'));
+});

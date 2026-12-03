@@ -173,7 +173,25 @@
     } catch (e) { return { ok: false, text: 'Not sent: ' + (e.message || 'no network') + '.' }; }
   }
 
-  const api = { SPOT_URL, selfSpot, postSpot, FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
+  // --- markers on the waterfall: spots inside the span -> { marks: [{ spot, x, lane }], hidden }, x as a fraction of
+  // the width. A label that would overlap the one before it goes a lane down, up to `lanes`; the rest are counted in
+  // hidden. Run only when the span, the width or the list changes, not per frame.
+  function marks(spots, centre_hz, span_hz, width_px, lanes) {
+    const out = [], ends = [], most = lanes || 3, lo = centre_hz - span_hz / 2;
+    let hidden = 0;
+    if (!(span_hz > 0) || !(width_px > 0)) return { marks: out, hidden };
+    for (const s of spots.filter(x => x.hz >= lo && x.hz <= lo + span_hz).sort((a, b) => a.hz - b.hz)) {
+      const x = (s.hz - lo) / span_hz, px = x * width_px, half = (s.call.length * 7 + 8) / 2;
+      let lane = ends.findIndex(e => px - half >= e);
+      if (lane < 0) lane = ends.length < most ? ends.length : -1;
+      if (lane < 0) { hidden++; continue; }
+      ends[lane] = px + half + 2;
+      out.push({ spot: s, x, lane });
+    }
+    return { marks: out, hidden };
+  }
+
+  const api = { marks, SPOT_URL, selfSpot, postSpot, FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
     tuneFields, describe, tune, parseLink, tuneLink };
   root.OprotoSpots = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
