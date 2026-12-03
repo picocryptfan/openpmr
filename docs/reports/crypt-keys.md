@@ -9,7 +9,11 @@ Branch `crypt-keys` (main and fork), from master 4bab65f and fork 5d7ae9d7. 3 De
 4. **RNG** (050b22b): `firmware/rng/`: a read32 port; `rng_h7_read32` over RNG_CR/SR/DR (base 0x48021800, from the reference manual, not checked on the radio) returns a seed (SECS) or clock (CECS) fault or a timeout after 10 000 polls; `rng_session_new` takes two words, refuses a session equal to the last (stuck), counts faults, gives 0 on a fault; `rng_text` the refusal shown. `test_rng` 114 checks, 0 failed (100 distinct sessions, each fault refuses, the nonce layout, the H7 flags on fake registers). The radio's RNG clock and RNGEN set-up and the sealed TX caller are crypt-data's.
 5. **Web** (93b5027): `web/keys.js` (deriveMaster, subkey, keyId, KEY_SET payload, KEY_LIST parse), `web/test/keys.test.js` 6 tests, 0 failed: both `crypt.json` master vectors give the C's master, all six sub-keys and id; one character changed gives another id. Not wired into a page yet.
 
+## Checks (main 27af4d4, fork d3e27573)
+By name, all passing: `test_crypt` 126, `test_keyslot` 26, `test_rng` 114, `test_oproto` 0 failed, `test_flash_store` 33/33, `node --test web/test/keys.test.js` 6/6. Build lock, ARM receive build, layout check and `make -s -C firmware check test`: one detached run (pid 413217, running at hand-back), its lines so far: none yet. Panelsim `check.py`: not run (the fork's screens are untouched; only the store changed). Logs: `$CLAUDE_JOB_DIR/tmp/ck-checks-1.log`, `ck-build.log`, `ck-make.log`.
+
 ## Next
+- Read the checks run's log above for its result (rerun `make -s -C firmware check test` and the ARM build at the merge if it did not finish).
 - Item 6, the radio's Keys screen (not started): four slots, passphrase by T9, net name, PBKDF2 in slices with progress (`crypt_master_init` then `crypt_pbkdf2_step` each main loop pass), the id; a panelsim scene. Also the fork's glue: KEY_* handlers calling keyslot over Pmr171Flash_Key*, the crypt cap bit set, the RNG clock.
 - The web app's page for key entry (keys.js is ready).
 - Device check: time `crypt_pbkdf2_step` on the radio with the DWT cycle counter to pick the slice (target under 1 ms a pass) and fix the iteration count.
