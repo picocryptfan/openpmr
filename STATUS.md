@@ -28,19 +28,20 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 17:08 UTC)
+## Pick up here (3 Dec 2026 18:36 UTC)
 
 My last message: about 16:20 UTC 3 Dec 2026: "reboot done" (after the SET freeze). Before it, about 16:08 UTC: "Also please remove the apps from the app screen we won't carry over from stock. Also i went into the setting page and it froze the radio".
 
-Pushed: master f65c0bc9 and fork 4f130707 after merge check 33 (pass 17:04 UTC; build-twice not run: the waiter grepped "result PASS", the file says "result pass").
+Pushed: master 1a251eb5 (plus docs) and fork f049ff69 after merge check 35 (pass 18:34 UTC). Check 34 failed on three things, fixed in 618a861d (pinmap tracker learns VLDR/VSTR; boardchips expects parity-fix's clocks), 512ce800 and 1a251eb5 (panelsim key stubs; a wait moves the sim's clock) and f049ff69 (OVI40 warning). build-twice is a release step, not run for an SWD image.
 
-Image AA on the radio by SWD since 15:37 UTC (restore-all, verify-app, verify-store, verify-protected 0, 14, 15 match). The owner's checks: MODE hold works, DIGI stays open, the dim tuning line is there, edge labels match. Found on AA: menus flash and pages draw top to bottom, and a loud fresh start (panel-speed); opening SET hangs the radio (set_help's wrap never moved past a space; SWD records 20261203T161034Z/161036Z, fixed in set-hang); no stations on HF (rx-deaf: expander 2 bit 3 low in receive where the stock holds 0x1848; rx-bandsel drives it). Q-CHAT and MESSAGE are off the app screen (set-hang; roadmap 44).
+Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in receive), set-hang (SET freeze fixed, Q-CHAT and MESSAGE off, 15 apps to 13), panel-speed, parity-fix (PLL2/3 medium VCO, latency 3, SPI kernel 64 MHz, shorter waits), band-check and the feature branches of check 34. Offered to the owner, by SWD only on their OK, with the stock restore tested first. After it: SWD `diag` at 14.074 (expander 2 should read 0x1848) and parity-radio's read-only rows A-D.
 
-For check 34: review-fix-kbd-2, activations (holds spots), arq-burst-5 (holds arq-burst-4), nbems-forms, smoke-poll, olivia-tx-2, review-fix-olivia, parity-ui, parity-radio and rx-deaf (reports), parity-fix, rx-bandsel, set-hang (holds panel-speed and frame-diff; frame-diff: 36/41 end frames equal, 5 intended). Then image AB offered, flashed only on the owner's OK.
+Branches waiting:
+- `parity-fix-2` (autosave, inline channel erase with a 3-try cap, one-pass save table, autosave skips page transfers): held. pf2-fix-2 running (store host test hangs since parity-fix-2; table host test; Oproto_Poll's per-call work). Then an Opus xhigh review of the table, then image AC.
+- `dfu-web` (web/dfu.js, reviewed: 5 fixed, 196/196 web tests): ready for the next merge check. Open: a reconnect after a failed write replaces the good backup (fix before device test 2); a two-bank layout string is refused (device test 1 reads the real one).
+- `usb-entry` running: SET row and protocol command, confirm on the radio, `0x99` reset into the ROM updater.
 
-Running: band-check (panelsim's band rule lets erased text pass; tightening it).
-
-Next: check 34; image AB; after its flash, SWD `diag` at 14.074 (expander 2 should read 0x1848) and parity-radio's read-only rows A-D (FLASH_ACR's WRHIGHFREQ: nothing of ours sets it); parity-ui 5-9 and parity-radio 4-6; the USB fork and web dfu.js jobs; the datac DATAC0 offset; flash-trim-3.
+Next: merge check 36 with dfu-web (and usb-entry when back); a web job for the backup keep, the restart button and the command button; band-check item 2 (blend boxes); the datac DATAC0 offset; protocol.md FT8_STATE modes 7 and 8; flash-trim-3; old worktrees by wt-clean.sh (band-check's 229 MB build/panelsim goes with its worktree).
 
 ## Waiting on me
 - Receive on HF (asked 3 Dec 2026 16:20 UTC): at 14.074 USB, take the antenna off and on (the noise floor should move with it); FM 162.400-162.550 MHz weather radio (silent too fits the cause being fixed); CHU on 7.850 or 14.670 MHz USB; does the stock hear stations on that antenna, and does it show the drifting birdies?
@@ -106,4 +107,4 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
-- Summed from `docs/usage-log.md` (the coordinator not counted): 2 Dec 2026, 66 jobs, 1,924 requests, 27.5M price-weighted; 3 Dec 2026 to 15:00 UTC, 98 jobs, 3,104 requests, 50.5M. Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the days' totals.
+- Summed from `docs/usage-log.md` (the coordinator not counted): 2 Dec 2026, 66 jobs, 1,924 requests, 27.5M price-weighted; 3 Dec 2026 to 18:34 UTC, 123 jobs, 3,923 requests, 62.6M. Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the days' totals.
