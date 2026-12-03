@@ -1,0 +1,7 @@
+# arq-burst (3 Dec 2026 UTC)
+Branch `arq-burst` from arq-steps daff23d. Fork and codec2 untouched.
+## 1. The SNR reading on multipath (MPP)
+- Tool: `test_datac --snr N --mpp` (83b5086): codec2's multipath-poor model as `ch --mpp` defines it (two paths of equal mean power 2 ms apart, Gaussian Doppler 1 Hz wide, mean gain 1), our own sum-of-sinusoids generator on the analytic signal, no codec2 code copied (`ch` needs Octave-made fading files; no Octave here). Noise as before, from the clean burst's power. 10 bursts a level.
+- Corrected reading (mean, min..max) at true 2/4/6/8/10/12 dB: DATAC4 1.4/2.6/4.8/5.8/6.2/8.5 (single bursts -2.0 to 9.9); DATAC3 1.9/2.8/5.3/5.8/7.6/8.1 (-0.1 to 11.1); DATAC1 -/4.7/5.7/7.9/8.5/9.6 (7 of 10 heard at 4 dB, all from 6). So on MPP the AWGN table reads low: DATAC3 2.2 to 2.7 dB under the true SNR from 6 to 10 dB, DATAC4 1 to 4 dB, DATAC1 within 0.3 dB at 6-8 dB, 1.5-2.4 dB under at 10-12.
+- Step-ups: DATAC3 to DATAC1 (reading 8 or more) happens for 0 of 10 bursts at true 8 dB or below, 4 at 10 dB, 5 at 12; DATAC1 there is heard 10 of 10 (and at 6 dB). DATAC4 to DATAC3 (reading 3 or more): 1 of 10 bursts at 2 dB, 2 at 4, 9 at 6; DATAC3 at 2 dB heard 10 of 10. No step-up lands in a mode that fails on MPP, so the margins and §2 stay as they are. The cost is the other way: DATAC1's step-down (reading 6 or less) fires on single bursts at true 8 dB (min 5.8) where it still decodes, so MPP holds the faster step back by about 2 dB.
+- No MPP run of the rising case in test_arqmodem (see Next).
