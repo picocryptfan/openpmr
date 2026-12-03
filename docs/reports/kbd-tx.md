@@ -21,15 +21,16 @@ Written 3 Dec 2026 by the kbd-tx job. Fork `kbd-tx` 0e0d8a10 and f37539f1 (heade
 - Host: cwtext glue: 263 checks, 0 failed (before 192); cwtext glue rx-only: 1 checks, 0 failed (before 1); web node 147 pass, 0 fail (before 144); `make -s check` rc=0.
 
 ## The owner's radio test (dummy load, each key-up with the owner's OK)
-With the TX timer on as a backstop. Fixes from review-fix-kbd in: text waits in the radio's link queue until Send asks TX, and only from RX.
+With the TX timer on as a backstop. Fixes from review-fix-kbd in: text waits in the radio's link queue until Send asks TX, and only from RX. From review-fix-kbd-2: a Send while TX is up for another reason is refused as busy and never keys later.
 1. RTTY mode, app in control: send "RYRYRY CQ TEST"; TX keys, the text goes, TX drops after it; the echo fills.
 2. Same in PSK31.
 3. Mid-send, Stop: RTTY ends TX at once, PSK about 1 s later (its postamble). Mid-send, a PTT press on the Bluetooth mic (the wired mic's PTT isn't read yet): the send ends; TX stays up until the PTT is released. The box says what didn't go out ("Not sent").
 4. Change mode mid-send: TX ends, nothing re-keys; the rest shows as not sent.
 5. Queue text in RX, wait 5 s: nothing keys. Then Send: it keys, sends and ends.
 6. TX lock on, Send: refused, nothing keys.
-7. PSK: Stop mid-send, then Queue within 1 s: nothing more goes out and TX ends about 1 s after the Stop. Then Send: a new send keys and ends.
+7. PSK: Stop mid-send, then Queue within 1 s: nothing more goes out and TX ends about 1 s after the Stop. Then, once TX is down, Send: a new send keys and ends (a Send before TX is down is refused as busy).
 8. RTTY: hold the Bluetooth mic's PTT, Queue from the app: nothing goes out. Release: nothing keys.
 9. Start recording a keyer macro on the radio, then Send from the app: refused as busy, nothing keys, the macro has none of the text.
+10. RTTY: hold the Bluetooth mic's PTT, press Send from the app: refused ("TX is up: wait for receive"), nothing goes out. Release: nothing keys.
 
 Next: a device check of both modes; whether the radio's own keyboard text, left in the buffer, should block a link send.

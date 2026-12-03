@@ -283,7 +283,7 @@
   function textSendError(code, target) {
     const m = TEXT_SOURCE[target] || 'this mode';
     if (code === O.Err.TX_REFUSED) return 'The radio refused: it is not in ' + m + ', or TX lock or the TX range stops it here.';
-    if (code === O.Err.BUSY) return 'The radio is busy: another link is sending, its queue is full, or the last send is still ending. Try again in a moment.';
+    if (code === O.Err.BUSY) return 'The radio is busy. TX is up: wait for receive, then send. Or another link is sending, or its queue is full.';
     if (code === O.Err.LISTEN_ONLY) return 'Ask for control first: sending transmits.';
     return 'The radio did not take the text (error ' + code + ').';
   }
