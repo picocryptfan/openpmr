@@ -40,6 +40,8 @@ enum arq_type { ARQ_OPEN = 1, ARQ_OPEN_ACK, ARQ_DATA, ARQ_ACK, ARQ_CLOSE, ARQ_CL
 #define ARQ_CRYPT_HDR   11u
 #define ARQ_BURST_MAX   4u
 #define ARQ_WINDOW      32u  /* frames an ACK's bitmap covers */
+/* A map's bytes for messages up to cap bytes: a bit a unit, the descriptor's too. */
+#define ARQ_MAP_BYTES(cap) (((uint32_t)(cap) / ARQ_UNIT + ARQ_DESC_UNITS + 8u) / 8u)
 
 enum arq_kind { ARQ_CHAT = 1, ARQ_FILE, ARQ_MAIL };
 
@@ -109,9 +111,14 @@ struct arq_cfg {
     uint32_t seed;                  /* sessions and busy waits */
     uint8_t *rx_buf;                /* the message being received (body only) */
     uint32_t rx_cap;
-    uint8_t *rx_map;                /* a bit a unit received: rx_cap / ARQ_UNIT + 3 bits */
+    uint8_t *rx_map;                /* a bit a unit received: ARQ_MAP_BYTES(rx_cap) */
+    uint8_t *tx_map;                /* a bit a unit acked: ARQ_MAP_BYTES(tx_cap) */
+    uint32_t tx_cap;                /* the largest body arq_queue takes */
 };
 void arq_cfg_default(struct arq_cfg *c, const char *call);
+/* The caller's memory for a station that sends and receives messages up to
+ * max_len bytes: rx_buf (max_len) and both maps. struct arq itself is apart. */
+uint32_t arq_mem_bytes(uint32_t max_len);
 
 enum arq_state { ARQ_IDLE, ARQ_CALLING, ARQ_SEND, ARQ_RECV, ARQ_CLOSING };
 enum arq_end { ARQ_END_NONE, ARQ_END_DONE, ARQ_END_LOST, ARQ_END_IDLE, ARQ_END_BUSY, ARQ_END_REFUSED };
@@ -154,7 +161,6 @@ struct arq {
     const uint8_t *tx_body;
     uint8_t tx_desc[ARQ_DESC_BYTES];
     uint32_t tx_units;              /* descriptor and body */
-    uint8_t tx_map[(65536u + 7u) / 8u];   /* acked units */
     uint32_t tx_base;               /* all units below are acked */
     uint8_t step, burst, last_burst_n;
     uint32_t tx_len;

@@ -182,13 +182,13 @@ static struct arq st[2];
 
 static void session(void)
 {
-    static uint8_t buf[2][2048], map[2][16], msg[700];
+    static uint8_t buf[2][2048], map[2][16], tmap[2][ARQ_MAP_BYTES(2048)], msg[700];
     struct arq_cfg c;
     uint32_t t = 10000, evs[2] = { 0, 0 };
     for (unsigned i = 0; i < sizeof msg; i++) msg[i] = (uint8_t)(i * 31 + 5);
-    arq_cfg_default(&c, "VE1AAA"); c.rx_buf = buf[0]; c.rx_cap = sizeof buf[0]; c.rx_map = map[0]; c.seed = 11;
+    arq_cfg_default(&c, "VE1AAA"); c.rx_buf = buf[0]; c.rx_cap = sizeof buf[0]; c.rx_map = map[0]; c.tx_map = tmap[0]; c.tx_cap = sizeof buf[0]; c.seed = 11;
     arq_init(&st[0], &c);
-    arq_cfg_default(&c, "VE1BBB"); c.rx_buf = buf[1]; c.rx_cap = sizeof buf[1]; c.rx_map = map[1]; c.seed = 22;
+    arq_cfg_default(&c, "VE1BBB"); c.rx_buf = buf[1]; c.rx_cap = sizeof buf[1]; c.rx_map = map[1]; c.tx_map = tmap[1]; c.tx_cap = sizeof buf[1]; c.seed = 22;
     arq_init(&st[1], &c);
     nq = 0;
     CHECK(arq_queue(&st[0], ARQ_CHAT, 42, NULL, msg, sizeof msg) == 0);
@@ -227,11 +227,30 @@ static void session(void)
     arq_init(&st[0], &st[0].c);
 }
 
+/* The memory is the caller's: a message larger than the maps is refused. */
+static void memory(void)
+{
+    static uint8_t buf[480], rmap[ARQ_MAP_BYTES(480)], tmap[ARQ_MAP_BYTES(480)], msg[481];
+    struct arq a;
+    struct arq_cfg c;
+    arq_cfg_default(&c, "VE1AAA"); c.rx_buf = buf; c.rx_cap = sizeof buf; c.rx_map = rmap; c.tx_map = tmap; c.tx_cap = sizeof buf;
+    arq_init(&a, &c);
+    CHECK(ARQ_MAP_BYTES(480) == 3 && arq_mem_bytes(480) == 486);
+    CHECK(arq_queue(&a, ARQ_CHAT, 1, NULL, msg, 481) == -1);           /* past the maps */
+    CHECK(!a.queued);
+    CHECK(arq_queue(&a, ARQ_CHAT, 1, NULL, msg, 480) == 0 && a.tx_units == 22);
+    c.tx_map = NULL; arq_init(&a, &c);
+    CHECK(arq_queue(&a, ARQ_CHAT, 1, NULL, msg, 0) == -1);             /* no map: nothing to send */
+    printf("test_arq: struct arq %zu B; the caller's memory for 1 KB %u B, 4 KB %u B, 16 KB %u B\n",
+           sizeof(struct arq), arq_mem_bytes(1024), arq_mem_bytes(4096), arq_mem_bytes(16384));
+}
+
 int main(void)
 {
     frames();
     descriptors();
     session();
+    memory();
     printf("test_arq: %d of %d checks failed\n", fails, checks);
     return fails != 0;
 }

@@ -284,6 +284,8 @@ void arq_cfg_default(struct arq_cfg *c, const char *call)
     c->seed = 1;
 }
 
+uint32_t arq_mem_bytes(uint32_t max_len) { return max_len + 2u * ARQ_MAP_BYTES(max_len); }
+
 void arq_init(struct arq *a, const struct arq_cfg *c)
 {
     memset(a, 0, sizeof *a);
@@ -313,7 +315,7 @@ int arq_queue_hdr(struct arq *a, uint8_t kind, uint32_t id, const char *name, co
                   const uint8_t *body, uint32_t len)
 {
     struct arq_desc d;
-    if (a->queued || (!body && len)) return -1;
+    if (a->queued || (!body && len) || !a->c.tx_map || len > a->c.tx_cap) return -1;
     memset(&d, 0, sizeof d);
     d.kind = kind;
     d.length = len;
@@ -325,7 +327,7 @@ int arq_queue_hdr(struct arq *a, uint8_t kind, uint32_t id, const char *name, co
     a->tx_body = body;
     a->tx_len = len;
     a->tx_units = ARQ_DESC_UNITS + (len + ARQ_UNIT - 1) / ARQ_UNIT;
-    memset(a->tx_map, 0, sizeof a->tx_map);
+    memset(a->c.tx_map, 0, ARQ_MAP_BYTES(a->c.tx_cap));
     a->tx_base = 0;
     a->queued = 1;
     return 0;
@@ -375,7 +377,7 @@ static void rx_turn(struct arq *a)
 
 static void rx_reset_msg(struct arq *a)
 {
-    memset(a->c.rx_map, 0, (a->c.rx_cap / ARQ_UNIT + ARQ_DESC_UNITS + 8) / 8);
+    memset(a->c.rx_map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
     a->rx_base = 0;
     a->rx_done = 0;
     a->rx_units = 0;
@@ -484,11 +486,11 @@ static void got_ack(struct arq *a, uint32_t now, const struct arq_frame *f)
     unsigned k = arq_step_units(f->result);
     uint32_t F = f->seq;
     if (F > a->tx_units) return;
-    while (a->tx_base < F) set_bit(a->tx_map, a->tx_base++);
+    while (a->tx_base < F) set_bit(a->c.tx_map, a->tx_base++);
     for (unsigned i = 0; i < ARQ_WINDOW; i++)
         if (f->bitmap & (1u << i))
-            for (uint32_t u = F + (i + 1) * k; u < F + (i + 2) * k && u < a->tx_units; u++) set_bit(a->tx_map, u);
-    while (a->tx_base < a->tx_units && bit(a->tx_map, a->tx_base)) a->tx_base++;
+            for (uint32_t u = F + (i + 1) * k; u < F + (i + 2) * k && u < a->tx_units; u++) set_bit(a->c.tx_map, u);
+    while (a->tx_base < a->tx_units && bit(a->c.tx_map, a->tx_base)) a->tx_base++;
     a->peer_has_data = f->flags & ARQ_F_HAVE_DATA;
     if (!a->awaiting) return;               /* a late copy: its marks only */
     a->awaiting = 0;
@@ -508,7 +510,7 @@ static void start_send(struct arq *a, uint32_t now)
     a->tx_started = 0;
     a->misses = 0;
     a->t_due = now;
-    if (a->queued) { memset(a->tx_map, 0, sizeof a->tx_map); a->tx_base = 0; }
+    if (a->queued) { memset(a->c.tx_map, 0, ARQ_MAP_BYTES(a->c.tx_cap)); a->tx_base = 0; }
 }
 
 static void start_recv(struct arq *a)
@@ -633,7 +635,7 @@ static void build_burst(struct arq *a, struct arq_over *o)
     o->mode = arq_step_mode(a->step);
     o->n = 0;
     while (o->n < a->burst && u < a->tx_units && u < win) {
-        if (bit(a->tx_map, u)) { u++; continue; }
+        if (bit(a->c.tx_map, u)) { u++; continue; }
         struct arq_frame f;
         uint8_t data[ARQ_FRAME_MAX];
         memset(&f, 0, sizeof f);

@@ -56,7 +56,7 @@ static void v3(void)
 
 /* two stations, a channel losing loss % of frames, half duplex */
 static struct arq st[2];
-static uint8_t buf[2][8192], map[2][8192 / ARQ_UNIT / 8 + 2];
+static uint8_t buf[2][8192], map[2][8192 / ARQ_UNIT / 8 + 2], tmap[2][ARQ_MAP_BYTES(8192)];
 struct ev { uint32_t at; int to; enum arq_mode m; uint16_t len; uint8_t b[ARQ_FRAME_MAX]; };
 static struct ev q[32];
 static int nq;
@@ -68,7 +68,7 @@ static void init(uint32_t id_ms)
     struct arq_cfg c;
     for (int s = 0; s < 2; s++) {
         arq_cfg_default(&c, s ? "VE1BBB" : "VE1AAA");
-        c.rx_buf = buf[s]; c.rx_cap = sizeof buf[s]; c.rx_map = map[s]; c.seed = 3 + (uint32_t)s; c.id_ms = id_ms;
+        c.rx_buf = buf[s]; c.rx_cap = sizeof buf[s]; c.rx_map = map[s]; c.tx_map = tmap[s]; c.tx_cap = sizeof buf[s]; c.seed = 3 + (uint32_t)s; c.id_ms = id_ms;
         strcpy(c.grid, s ? "FN74" : "FN84");
         arq_init(&st[s], &c);
         keyed_to[s] = 0; nids[s] = 0;

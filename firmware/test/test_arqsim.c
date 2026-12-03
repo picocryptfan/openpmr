@@ -40,15 +40,15 @@ static int keyed(int s, uint32_t a, uint32_t b)
 }
 
 static struct arq st[2];
-static uint8_t buf[2][16384], map[2][16384 / ARQ_UNIT / 8 + 2];
+static uint8_t buf[2][16384], map[2][16384 / ARQ_UNIT / 8 + 2], tmap[2][ARQ_MAP_BYTES(16384)];
 
 static void init(uint32_t seed)
 {
     struct arq_cfg c;
-    arq_cfg_default(&c, "VE1AAA"); c.rx_buf = buf[0]; c.rx_cap = sizeof buf[0]; c.rx_map = map[0]; c.seed = seed;
+    arq_cfg_default(&c, "VE1AAA"); c.rx_buf = buf[0]; c.rx_cap = sizeof buf[0]; c.rx_map = map[0]; c.tx_map = tmap[0]; c.tx_cap = sizeof buf[0]; c.seed = seed;
     strcpy(c.grid, "FN84");
     arq_init(&st[0], &c);
-    arq_cfg_default(&c, "VE1BBB"); c.rx_buf = buf[1]; c.rx_cap = sizeof buf[1]; c.rx_map = map[1]; c.seed = seed * 7 + 1;
+    arq_cfg_default(&c, "VE1BBB"); c.rx_buf = buf[1]; c.rx_cap = sizeof buf[1]; c.rx_map = map[1]; c.tx_map = tmap[1]; c.tx_cap = sizeof buf[1]; c.seed = seed * 7 + 1;
     arq_init(&st[1], &c);
     nq = 0;
     memset(tx_from, 0, sizeof tx_from);
