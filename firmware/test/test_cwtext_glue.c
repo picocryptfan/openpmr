@@ -308,15 +308,16 @@ static void fk_tests(void)
     CHECK(dsend(0, 3, OPROTO_TS_NOW, "") == 0);
     pk_run(5000);
     CHECK(strstr(dt_out, "HELD") != NULL && tx_on == on + 1 && ts.txrx_mode == TRX_MODE_RX);
-    /* Send in the postamble: it waits for TX down, then keys and ends */
+    /* Send in the postamble: TX is still up, so it is refused; nothing more goes out, TX ends */
     pk_clean(DigitalMode_BPSK);
     CHECK(dsend(0, 3, OPROTO_TS_NOW, "CQ CQ CQ") == 0);
     pk_run(200);
     CHECK(dsend(0, 3, OPROTO_TS_CLEAR, "") == 0);
     pk_run(100);
-    CHECK(dsend(0, 3, OPROTO_TS_NOW, "NEXT") == 0);
+    CHECK(ts.txrx_mode == TRX_MODE_TX);
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "NEXT") == OPE_BUSY);
     pk_run(20000);
-    CHECK(strstr(dt_out, "NEXT") != NULL && ts.txrx_mode == TRX_MODE_RX);
+    CHECK(strstr(dt_out, "NEXT") == NULL && ts.txrx_mode == TRX_MODE_RX && !dt_on);
     /* CLEAR and text in one TEXT_SEND, no NOW, mid-send: held, TX ends */
     pk_clean(DigitalMode_BPSK);
     CHECK(dsend(0, 3, OPROTO_TS_NOW, "CQ CQ CQ DE VE1XYZ VE1XYZ") == 0);
@@ -325,18 +326,23 @@ static void fk_tests(void)
     pk_run(120000);
     CHECK(strstr(dt_out, "NEXT") == NULL && ts.txrx_mode == TRX_MODE_RX);
     pk_clean(DigitalMode_RTTY);
-    /* 2: RTTY, the operator's mic PTT holds TX; the app queues: nothing goes out; Send waits for TX down */
+    /* 2: RTTY, the operator's mic PTT holds TX; the app queues: nothing goes out; Send is refused and the
+     * text stays held, nothing keys when the PTT lets go; a Send from receive sends it */
     Pmr171Ptt_Press(); RadioManagement_Request_TxOn();
     dt_run(100);
     CHECK(dsend(0, 2, 0, "HELD") == 0);
     dt_run(2000);
     CHECK(strstr(dt_out, "HELD") == NULL && DigiModes_TxBufferHasData() == 0);
-    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == 0);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == OPE_BUSY);
     dt_run(500);
     CHECK(strstr(dt_out, "HELD") == NULL);
+    on = tx_on;
     RadioManagement_Request_TxOff();
     dt_run(2000);
-    CHECK(strstr(dt_out, "HELD") != NULL && ts.txrx_mode == TRX_MODE_RX);
+    CHECK(strstr(dt_out, "HELD") == NULL && tx_on == on && ts.txrx_mode == TRX_MODE_RX && dt_on && dt_held);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == 0);
+    dt_run(3000);
+    CHECK(strstr(dt_out, "HELD") != NULL && tx_on == on + 1 && ts.txrx_mode == TRX_MODE_RX);
     /* 3: the EOT's push comes at once (queued 0, room 0); a drop's push says so (queued 0, room 126), then
      * the real state */
     dt_reset(DigitalMode_RTTY);
@@ -381,6 +387,77 @@ static void fk_tests(void)
     CHECK(dsend(0, 2, 0, "B") == 0);
     CHECK(dsend(0, 2, OPROTO_TS_CLEAR, "") == 0);
     dt_reset(DigitalMode_RTTY);
+    CHECK(db_unsafe == 0);
+}
+/* review-kbd-2: a Send while TX is up for another reason, or a TX request is pending, is refused (BUSY)
+ * and keys nothing, then or later; held text stays held; the move checks its room */
+static void rf_clean(void)
+{
+    (void)dsend(0, 2, OPROTO_TS_CLEAR, "");
+    dt_reset(DigitalMode_RTTY); db_t = db_h; memset(dt_out, 0, sizeof dt_out);
+    dt_run(100);
+    dt_reset(DigitalMode_RTTY); memset(dt_out, 0, sizeof dt_out);
+}
+static void rf_tests(void)
+{
+    struct oproto_msg a;
+    uint32_t on;
+    /* r2a: a PTT (CAT, link, mic) asked TX and the main loop hasn't taken it yet: a Send is refused */
+    rf_clean();
+    RadioManagement_Request_TxOn();
+    on = tx_on;
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "RACE") == OPE_BUSY);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(DigiModes_TxBufferHasData() == 0 && tx_on == on && !dt_on);
+    dt_run(500);
+    RadioManagement_Request_TxOff();
+    dt_run(3000);
+    CHECK(strstr(dt_out, "RACE") == NULL && tx_on == on && ts.txrx_mode == TRX_MODE_RX);
+    /* a Send taken in receive, then a TX request before the move: dropped with the drop push, nothing keys */
+    rf_clean();
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "LATE") == 0);
+    RadioManagement_Request_TxOn();
+    on = tx_on;
+    dt_run(10);
+    CHECK(!dt_on && DigiModes_TxBufferHasData() == 0 && dt_logn >= 1 && dt_log[dt_logn - 1][0] == 0
+          && dt_log[dt_logn - 1][1] == 126);
+    RadioManagement_Request_TxOff();
+    dt_run(3000);
+    CHECK(strstr(dt_out, "LATE") == NULL && tx_on == on);
+    /* r2b: Queue in receive, the radio's own TX (a macro: no press), Send with or without text: refused,
+     * the new text not added, the held text stays held; nothing keys when that TX ends */
+    rf_clean();
+    CHECK(dsend(0, 2, 0, "OLD") == 0);
+    RadioManagement_Request_TxOn();
+    dt_run(200);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == OPE_BUSY);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "NEW") == OPE_BUSY && dt_qn == 3);
+    dt_run(500);
+    on = tx_on;
+    RadioManagement_Request_TxOff();
+    dt_run(3000);
+    CHECK(tx_on == on && strstr(dt_out, "OLD") == NULL && strstr(dt_out, "NEW") == NULL && dt_on && dt_held);
+    /* r2g: a Send while another TX is up; the TX timer or a protection drops that TX: nothing keys */
+    rf_clean();
+    RadioManagement_Request_TxOn();
+    dt_run(100);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "AFTERTOT") == OPE_BUSY);
+    dt_run(300);
+    on = tx_on;
+    ts.txrx_mode = TRX_MODE_RX;              /* the TX timer, or the SWR trip */
+    dt_run(3000);
+    CHECK(tx_on == on && strstr(dt_out, "AFTERTOT") == NULL && !dt_on);
+    /* the move's room: the radio's macro filled UHSDR's buffer since the Send: dropped whole, the drop
+     * push, nothing keys, none of it cut into the buffer */
+    rf_clean();
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "TWELVE") == 0);
+    for (int i = 0; i < 124; i++) { db[db_h] = 'M'; db_h = (db_h + 1u) & 127u; }
+    on = tx_on;
+    dt_run(10);
+    CHECK(tx_on == on && !dt_on && DigiModes_TxBufferHasData() == 124 && dt_logn >= 1
+          && dt_log[dt_logn - 1][0] == 0 && dt_log[dt_logn - 1][1] == 126);
+    db_t = db_h;
+    rf_clean();
     CHECK(db_unsafe == 0);
 }
 #endif
@@ -589,6 +666,7 @@ int main(void)
     f_lo = 0; f_hi = 0xFFFFFFFFu;
     dt_tests();
     fk_tests();
+    rf_tests();
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
