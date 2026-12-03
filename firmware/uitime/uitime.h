@@ -53,4 +53,43 @@ static inline _Bool uitime_stall(uitime_stall_t *s, uint32_t now_ms, uint32_t co
     return 0;
 }
 
+/* parity-fix-2: settings saved on change. The glue hashes the settings' RAM (the store's
+ * descriptor table, the VFOs, the frequency) every pass it looks; a save is due once the
+ * hash has stood still for quiet_ms and differs from the last one saved, and only when the
+ * caller says a save may run now (RX, no channel erase busy). A failed save waits retry_ms. */
+#define UITIME_SAVE_QUIET_MS 10000u
+#define UITIME_SAVE_RETRY_MS 60000u
+typedef struct { uint32_t saved, seen, since_ms; _Bool primed, failed; } uitime_save_t;
+
+static inline uint32_t uitime_hash(uint32_t h, const void *p, uint32_t n)   /* FNV-1a; start 2166136261u */
+{
+    const uint8_t *b = (const uint8_t *)p;
+    while (n--) { h ^= *b++; h *= 16777619u; }
+    return h;
+}
+
+/* 1: save now, then report how it went with uitime_save_done. The first call only primes:
+ * what was loaded at start is what the store holds. */
+static inline _Bool uitime_save_due(uitime_save_t *s, uint32_t now_ms, uint32_t hash, _Bool may_save)
+{
+    if (!s->primed)
+    {
+        s->primed = 1; s->saved = s->seen = hash; s->since_ms = now_ms; s->failed = 0;
+        return 0;
+    }
+    if (hash != s->seen)
+    {
+        s->seen = hash; s->since_ms = now_ms; s->failed = 0;   /* a new change: wait quiet again */
+    }
+    if (s->seen == s->saved || !may_save)
+        return 0;
+    return (uint32_t)(now_ms - s->since_ms) >= (s->failed ? UITIME_SAVE_RETRY_MS : UITIME_SAVE_QUIET_MS);
+}
+
+static inline void uitime_save_done(uitime_save_t *s, uint32_t now_ms, _Bool ok)
+{
+    if (ok) { s->saved = s->seen; s->failed = 0; }
+    else    { s->failed = 1; s->since_ms = now_ms; }
+}
+
 #endif

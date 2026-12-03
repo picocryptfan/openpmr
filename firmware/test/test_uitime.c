@@ -40,6 +40,31 @@ int main(void)
     CHECK(hits == 0u);
     CHECK(uitime_stall(&s, 3200u, c, UITIME_STALL_MS, UITIME_STALL_RETRY_MS));   /* still 100 ms after 3100 */
 
+    /* settings saved on change (parity-fix-2) */
+    uitime_save_t sv = {0};
+    const uint32_t h0 = uitime_hash(2166136261u, "abc", 3u), h1 = uitime_hash(2166136261u, "abd", 3u);
+    CHECK(h0 != h1);
+    CHECK(!uitime_save_due(&sv, 500u, h0, 1));                  /* primes: the start-up state is stored */
+    CHECK(!uitime_save_due(&sv, 60000u, h0, 1));                /* nothing changed: no save, ever */
+    CHECK(!uitime_save_due(&sv, 70000u, h1, 1));                /* changed at 70 s */
+    CHECK(!uitime_save_due(&sv, 79990u, h1, 1));                /* not quiet yet */
+    CHECK(!uitime_save_due(&sv, 75000u, h0, 1) && !uitime_save_due(&sv, 76000u, h1, 1));   /* changed again at 76 s */
+    CHECK(!uitime_save_due(&sv, 85990u, h1, 1));                /* 10 s from the last change, not the first */
+    CHECK(!uitime_save_due(&sv, 86000u, h1, 0));                /* TX up: held */
+    CHECK(uitime_save_due(&sv, 90000u, h1, 1));                 /* back in RX: saved */
+    uitime_save_done(&sv, 90000u, 1);
+    CHECK(!uitime_save_due(&sv, 200000u, h1, 1));               /* saved: no repeat */
+    CHECK(!uitime_save_due(&sv, 200010u, h0, 1));               /* changed back to the start-up value */
+    CHECK(uitime_save_due(&sv, 210010u, h0, 1));                /* differs from what was saved: due */
+    uitime_save_done(&sv, 210010u, 0);                          /* the save failed */
+    CHECK(!uitime_save_due(&sv, 260000u, h0, 1));               /* retry waits 60 s */
+    CHECK(uitime_save_due(&sv, 270010u, h0, 1));
+    uitime_save_done(&sv, 270010u, 1);
+    CHECK(!uitime_save_due(&sv, 280000u, h1, 1) && !uitime_save_due(&sv, 280010u, h0, 1));   /* changed and back before quiet */
+    CHECK(!uitime_save_due(&sv, 300000u, h0, 1));               /* same as saved: no save */
+    CHECK(!uitime_save_due(&sv, 0xFFFFF000u, h1, 1));           /* wrap: changed just before it */
+    CHECK(uitime_save_due(&sv, 0xFFFFF000u + UITIME_SAVE_QUIET_MS, h1, 1));
+
     printf("uitime: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
