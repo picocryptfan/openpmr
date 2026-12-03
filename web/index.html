@@ -106,6 +106,7 @@ table.chans tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--accent);
 #ch-errors li { color: var(--tx); }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
+.nbems-fields label { display: block; margin: var(--s1) 0; } .nbems-fields textarea { width: 100%; } .nbems-msg dd { white-space: pre-wrap; }
 .cw-rx { font: 1rem/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3);
   min-height: 4.5em; max-height: 9em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--s3); }
 .cw-send { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
@@ -251,6 +252,24 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     </form>
     <p>Sent: <span id="kbd-out" class="mono"></span><span id="kbd-pending" class="hint"></span> · Queue: <span id="kbd-queued">empty</span></p>
     <p id="kbd-why" class="hint" role="status" aria-live="polite">Send keys the radio in its RTTY or PSK mode; Queue holds the text until you press Send. Sending needs control.</p>
+  </details>
+  <details id="nbems">
+    <summary>NBEMS forms (flmsg's format, sent in PSK)</summary>
+    <p class="hint">Fill a form; the box below shows exactly what goes out, wrapped with its checksum as flmsg and fldigi read it. Send keys the radio in its PSK mode, a piece at a time as its queue takes it. Sending needs control.</p>
+    <label>Form <select id="nbems-form"></select></label>
+    <label>Your call <input id="nbems-call" autocomplete="off" spellcheck="false" maxlength="12"></label>
+    <label>File name <input id="nbems-name" autocomplete="off" spellcheck="false" maxlength="40" placeholder="form name"></label>
+    <div id="nbems-fields" class="nbems-fields"></div>
+    <h3>What goes out</h3>
+    <pre id="nbems-preview" class="cw-rx" aria-label="The wrapped form as it will be sent"></pre>
+    <p id="nbems-time" class="hint"></p>
+    <button id="nbems-send" class="main" type="button" disabled>Send</button>
+    <button id="nbems-stop" type="button" disabled>Stop</button>
+    <p id="nbems-why" class="hint" role="status" aria-live="polite">Not connected.</p>
+    <h3>Received forms</h3>
+    <p id="nbems-partial" class="hint" aria-live="polite"></p>
+    <div id="nbems-got"></div>
+    <button id="nbems-clear" type="button">Clear forms</button>
   </details>
   <details>
     <summary>CW settings</summary>
@@ -672,6 +691,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="ft8.js"></script>
 <script src="js8.js"></script>
 <script src="decoders.js"></script>
+<script src="nbems.js"></script>
 <script src="gps.js"></script>
 <script src="keys.js"></script>
 <script src="log.js"></script>
@@ -682,6 +702,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="ft8-ui.js"></script>
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>
+<script src="nbems-ui.js"></script>
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>

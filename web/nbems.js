@@ -182,13 +182,13 @@
       this.target = target; this.rest = text; this.total = text.length; this.room = room > 0 ? room : 126;
       return this.pump();
     }
-    // a TEXT_STATE pushed by the radio
+    // a TEXT_STATE pushed by the radio: false when it isn't this send's, else a promise that settles when the pieces it
+    // let in are given
     state(f) {
       if (!this.active || !f || f.target !== this.target) return false;
       this.room = f.room;
-      if (f.queued === 0 && f.room === 0 && this.rest && !this.busy) { this.fail('ended'); return true; }
-      this.pump();
-      return true;
+      if (f.queued === 0 && f.room === 0 && this.rest && !this.busy) { this.fail('ended'); return Promise.resolve(false); }
+      return this.pump();
     }
     async pump() {
       while (this.active && this.rest && !this.busy && this.room > 0) {
