@@ -292,7 +292,7 @@ static void mpp(const int16_t *in, double *out, size_t n, uint32_t seed)
 static void snr_reading(int frames, int print, int fade)
 {
     static const int lv[] = { -3, 0, 2, 4, 6, 8, 10, 12, 15, 20, 25 };
-    if (print) printf("SNR reading%s, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean (min..max), share at the step-up (DATAC4 3, DATAC3 8 dB)\n", fade ? " on MPP" : "", frames);
+    if (print == 1) printf("SNR reading%s, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean (min..max), share at the step-up (DATAC4 3, DATAC3 8 dB)\n", fade ? " on MPP" : "", frames);
     for (int m = 0; m < DATAC_MODES; m++) {
         struct datac *d = datac_open((enum datac_mode)m);
         size_t pb = datac_payload_bytes(d), bs = datac_burst_samples(d), gap = 6000;
@@ -312,7 +312,7 @@ static void snr_reading(int frames, int print, int fade)
             /* the plain run: 0, 4, 8 and 12 dB, where the steps decide (docs/arq-design.md §2);
              * DATAC1 from 4 (it needs 2); DATAC0 to 8, its estimate flat from 12 dB
              * (signalling only, no step reads it) */
-            if (!print && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
+            if (print != 1 && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
             double sigma = sqrt(p / pow(10.0, lv[l] / 10.0) * 4.0 / 3.0), raw = 0, cor = 0, lo = 99, hi = -99, clo = 99, chi = -99;
             double up_at = m == DATAC4 ? 3 : m == DATAC3 ? 8 : 999;
             int up = 0;
@@ -343,7 +343,8 @@ static void snr_reading(int frames, int print, int fade)
             datac_close(r);
             free(blk);
             if (good) { raw /= good; cor /= good; }
-            if (print) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f (%5.1f..%5.1f)  %2d\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor, clo, chi, up);
+            if (print == 2) printf("%s %d %d %.2f\n", datac_name((enum datac_mode)m), lv[l], good, cor);
+            if (print == 1) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f (%5.1f..%5.1f)  %2d\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor, clo, chi, up);
             if (!print)
                 CHECK(good == frames && fabs(cor - lv[l]) <= 1.0, "%s: %d of %d heard, SNR read %.1f dB at %d dB", datac_name((enum datac_mode)m), good, frames, cor, lv[l]);
         }
@@ -354,7 +355,6 @@ static void snr_reading(int frames, int print, int fade)
     }
 }
 
-#ifdef DATAC_RX_BURST
 /* 1 to DATAC_BURST_MAX frames on one preamble, at each step's floor plus 3 dB
  * on AWGN (docs/arq-design.md §2: DATAC4 -4, DATAC3 0, DATAC1 5): 3 bursts a
  * count, every frame heard once, CRC good and in order, no frame more */
@@ -411,7 +411,58 @@ static void burst_counts(void)
         datac_close(d);
     }
 }
-#endif
+
+/* --post B SNR [--mpp]: B bursts of DATAC_BURST_MAX frames in mode m, each
+ * frame a fresh payload, through one receiver; returns the bursts that lost
+ * a frame after their first was heard (a burst ended early, as when a data
+ * frame passes for the postamble) and counts frames heard, lost, CRC bad */
+static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade, int print)
+{
+    struct datac *d = datac_open(m), *r = datac_open(m);
+    const unsigned c = DATAC_BURST_MAX;
+    size_t pb = datac_payload_bytes(d), bs = datac_burst_samples_n(d, c), gap = 6000, tot = gap + bs;
+    size_t max = datac_rx_max(r), pos = 0, k = 0;
+    uint8_t *pay = malloc(c * pb);
+    int16_t *clean = calloc(tot, sizeof *clean), *blk = malloc(max * sizeof *blk);
+    double *fa = malloc(tot * sizeof *fa), sigma = 0;
+    unsigned early = 0, heard = 0, lost = 0, bad = 0;
+    for (unsigned b = 0; b < bursts; b++) {
+        for (unsigned i = 0; i < c; i++) payload_for((int)(7919u * b + i + 1u), pay + i * pb, pb);
+        datac_send_burst(d, pay, c, clean + gap, bs);
+        if (!b) {
+            double p = 0;
+            for (size_t i = 0; i < bs; i++) p += (double)clean[gap + i] * clean[gap + i];
+            sigma = sqrt(p / (double)bs / pow(10.0, snr / 10.0) * 4.0 / 3.0);
+        }
+        if (fade) mpp(clean, fa, tot, 4242u + 31u * b);
+        else for (size_t i = 0; i < tot; i++) fa[i] = clean[i];
+        unsigned got[DATAC_BURST_MAX] = { 0 };
+        /* this burst's samples, then the next one's gap, so its last frame is out */
+        for (size_t end = pos + tot + (b + 1 == bursts ? 4 * max : 0); pos < end;) {
+            size_t w = datac_rx_want(r);
+            for (size_t j = 0; j < w; j++, k++) {
+                double y = (k < tot ? fa[k] : 0) + sigma * gauss();
+                blk[j] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+            }
+            pos += w;
+            if (k >= tot) k -= tot;
+            struct datac_frame f;
+            if (datac_receive(r, blk, w, &f) != 1) continue;
+            if (!f.crc_ok) { bad++; continue; }
+            for (unsigned i = 0; i < c; i++) if (!memcmp(f.payload, pay + i * pb, pb)) got[i] = 1;
+        }
+        unsigned n = got[0] + got[1] + got[2] + got[3];
+        heard += n;
+        lost += c - n;
+        early += got[0] && n < c;
+    }
+    if (print) printf("%s %d dB%s: %u bursts of %u, %u frames heard, %u lost, %u CRC bad, %u bursts cut short after the first frame\n",
+                      datac_name(m), snr, fade ? " MPP" : "", bursts, c, heard, lost, bad, early);
+    datac_close(d);
+    datac_close(r);
+    free(pay); free(clean); free(blk); free(fa);
+    return early;
+}
 
 int main(int argc, char **argv)
 {
@@ -420,12 +471,24 @@ int main(int argc, char **argv)
     if (system(cmd) != 0) return 1;
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--snr")) { snr_reading(argc > 2 ? atoi(argv[2]) : 8, 1, argc > 3 && !strcmp(argv[3], "--mpp")); return 0; }
+    /* --spread N [F]: the plain run's reading check (F bursts a level, 3 by
+     * default) over N noise seeds, one line a mode and level: mode, dB, heard,
+     * corrected mean */
+    if (argc > 2 && !strcmp(argv[1], "--spread"))
+        for (int sd = 1; sd <= atoi(argv[2]); sd++) {
+            xs = 2654435761u * (uint32_t)sd + 12345u;
+            printf("seed %d\n", sd);
+            snr_reading(argc > 3 ? atoi(argv[3]) : 3, 2, 0);
+        }
+    if (argc > 2 && !strcmp(argv[1], "--spread")) return 0;
+    if (argc > 3 && !strcmp(argv[1], "--post")) {
+        early_ends(DATAC4, (unsigned)atoi(argv[2]), atoi(argv[3]), argc > 4 && !strcmp(argv[4], "--mpp"), 1);
+        return 0;
+    }
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
-#ifdef DATAC_RX_BURST
-    burst_counts();   /* the receiver for 1 to 4 frames a burst, not built by default yet */
-#endif
+    burst_counts();   /* the receiver for 1 to 4 frames a burst */
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

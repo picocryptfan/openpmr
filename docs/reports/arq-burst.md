@@ -16,3 +16,15 @@ Branch `arq-burst` from arq-steps daff23d. Fork and codec2 untouched.
 ## Next
 - The burst receiver (`DATAC_RX_BURST`): end the burst without losing a preamble that follows at once, e.g. on a UW fail re-run the search over the frames since the last packet's end, or test the next packet's preamble as codec2's search does; then test_busy whole, switch test_arqmodem to `datac_send_burst` (cdff7ef's change) and turn it on by default.
 - An MPP run of the rising case in test_arqmodem (the channel is in test_datac's `mpp()`; the harness needs it per over); the MPP readings with more bursts and on air in job 6.
+# arq-burst-2 (3 Dec 2026 UTC)
+Branch `arq-burst-2` from 52d23f3; fork and codec2 untouched. Items 2 and 3 not started: item 1 took the calls (see Next).
+- 246 (three DATAC3 bursts back to back, found 1 0 1): `datac_rx_reset`'s `ofdm_set_sync(UN_SYNC)` at the UW end clears codec2's whole buffer, burst 2's preamble with it; the end came 3 frames late, after that preamble. 162 (noise right after the -5 dB DATAC4 burst): not the noise; the receiver stayed synced 0.35 s (3 frames) past the burst, and the busy hold that sets (0.5 s) ran into the next check. Same on 3 other seeds; off, all pass. Fix (6b887ab): end the burst at the frame after a packet when 3 in 4 of its hard bits match the postamble codec2 builds (seed 3; qpsk_demod gives the pair in swapped order, so a plain match read 50 %, swapped 72/72 at 15 dB); keep the UW end for a lost postamble; set the state to search without clearing the buffer.
+- 268 (stale/fresh around a key-up, 4 other) and 246's other 25: our UW end left `modem_frame` at nuwframes, which is np-1 for DATAC0/13, so a wrong mode's receiver decoded a CRC-bad packet on every trial. Fix (6b887ab): set it to 0, as codec2 leaves it. The finder's 5-mode run went from 5 CRC bad to 0.
+- On by default (22fbaef; test_datac's burst-count test in every build, 263a7b0), `DATAC_RX_BURST` gone; test_arqmodem sends up to 4 frames a burst (14cc49d, cdff7ef again).
+- Air time, rising 0 to 15 dB: 76.2+16.5 s one frame a burst, 74.7+16.5 s now (1.5 s, 2.0 % of the sender's); falling 74.9 to 73.6 s. Frames, retries (0), CRC bad (0), collisions (0) and steps reached the same.
+- §2 unchanged.
+- Checks on 14cc49d: test_busy 1055, 0 failed (was 3 of 1055 with the flag); test_datac 149, 0 failed (98 without the burst test); test_arqmodem 0 of 7805 failed (7883 at one frame a burst, fewer bursts so fewer checks), PC 69.5 s, `make arqmodem` 102.8 s; `make -s check` passed. test_arq/arqsim/arqx/cryptdata not rerun (nothing they build changed).
+## Next (arq-burst-2)
+- Item 2: the MPP channel (`mpp()` in test_datac) in test_arqmodem's harness per over, rising and falling, beside AWGN.
+- Item 3: the 3-burst DATAC0 reading check at 4 dB: measure its spread over seeds, then more bursts or a bound from that spread (it passed on 14cc49d).
+- The postamble match (3 in 4 bits) on short frames: DATAC4 has 32 bits a frame, so a data frame passes by chance about 1 in 270 and ends a burst early (selective repeat resends); untested on MPP.

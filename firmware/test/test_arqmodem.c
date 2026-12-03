@@ -11,6 +11,7 @@
 #include "busy.h"
 #include "datac.h"
 
+#include <complex.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +59,52 @@ static double gauss(void)
     return sqrt(-2.0 * log(u1)) * cos(TWO_PI * u2);
 }
 
+/* ARQMODEM_MPP: each over through the multipath-poor channel of test_datac's
+ * mpp() (two paths of equal mean power 2 ms apart, each faded by a complex
+ * Gaussian process with a Gaussian Doppler spectrum 1 Hz wide at two sigma,
+ * mean gain 1), a fresh fade each over, from its own generator so the noise
+ * stays as on AWGN. out gets the faded copy of the real signal in. */
+#define MPP_SINES 48
+#define HILB 63
+static int mpp_on;
+static uint32_t mpp_seed = 777u;
+static uint32_t mz;
+static uint32_t mx(void) { mz ^= mz << 13; mz ^= mz >> 17; mz ^= mz << 5; return mz; }
+static void mpp(const int16_t *in, double *out, size_t n)
+{
+    double h[2 * HILB + 1];
+    for (int k = -HILB; k <= HILB; k++)   /* Hilbert FIR, Hamming window */
+        h[k + HILB] = (k & 1) ? 2.0 / ((TWO_PI / 2) * k) * (0.54 + 0.46 * cos((TWO_PI / 2) * k / (HILB + 1))) : 0.0;
+    double complex rot[2][MPP_SINES], st_[2][MPP_SINES];
+    mz = mpp_seed = mpp_seed * 2654435761u + 12345u;
+    if (!mz) mz = 1;
+    for (int p = 0; p < 2; p++)
+        for (int k = 0; k < MPP_SINES; k++) {
+            double u1 = (mx() + 1.0) / 4294967297.0, u2 = mx() / 4294967296.0;
+            double f = 0.5 * sqrt(-2.0 * log(u1)) * cos(TWO_PI * u2);   /* Hz: sigma half the 1 Hz spread */
+            rot[p][k] = cexp(I * TWO_PI * f / FS);
+            st_[p][k] = cexp(I * TWO_PI * (mx() / 4294967296.0)) / sqrt(2.0 * MPP_SINES);
+        }
+    const size_t dly = 16;   /* 2 ms at 8 kHz */
+    double complex *a = malloc(n * sizeof *a);
+    if (!a) { memset(out, 0, n * sizeof *out); return; }
+    for (size_t i = 0; i < n; i++) {
+        double q = 0;
+        for (int k = -HILB; k <= HILB; k++) {
+            long j = (long)i - k;
+            if (j >= 0 && j < (long)n && (k & 1)) q += h[k + HILB] * in[j];
+        }
+        a[i] = in[i] + I * q;
+    }
+    for (size_t i = 0; i < n; i++) {
+        double complex g[2] = { 0, 0 };
+        for (int p = 0; p < 2; p++)
+            for (int k = 0; k < MPP_SINES; k++) { g[p] += st_[p][k]; st_[p][k] *= rot[p][k]; }
+        out[i] = creal(g[0] * a[i] + (i >= dly ? g[1] * a[i - dly] : 0));
+    }
+    free(a);
+}
+
 static int keyed(int s, uint32_t a, uint32_t b)
 {
     for (int i = 0; i < 2; i++)
@@ -75,12 +122,16 @@ static void air_over(int s, uint32_t t, const struct arq_over *o, uint32_t *air_
     size_t n = 0;
     struct datac *d = dtx[o->mode];
     size_t pb = datac_payload_bytes(d);
-    for (unsigned k = 0; k < o->n; k++) {        /* datac: one frame a burst, so a burst each */
-        uint8_t pay[ARQ_FRAME_MAX];
-        CHECK(o->len[k] <= pb && pb <= sizeof pay);
+    for (unsigned k = 0; k < o->n;) {           /* up to DATAC_BURST_MAX frames on one preamble */
+        uint8_t pay[DATAC_BURST_MAX * ARQ_FRAME_MAX];
+        unsigned c = 0;
+        CHECK(pb <= ARQ_FRAME_MAX);
         memset(pay, 0, sizeof pay);
-        memcpy(pay, o->frame[k], o->len[k]);
-        long w = datac_send(d, pay, pb, audio + n, audio_cap - n);
+        for (; c < DATAC_BURST_MAX && k < o->n; c++, k++) {
+            CHECK(o->len[k] <= pb);
+            memcpy(pay + c * pb, o->frame[k], o->len[k]);
+        }
+        long w = datac_send_burst(d, pay, c, audio + n, audio_cap - n);
         CHECK(w > 0);
         if (w > 0) n += (size_t)w;
     }
@@ -91,7 +142,10 @@ static void air_over(int s, uint32_t t, const struct arq_over *o, uint32_t *air_
     int to = !s;
     uint64_t at = smp(t + TURN_MS);
     CHECK(n < RING / 2);
-    for (size_t i = 0; i < n; i++) ring[to][(at + i) & (RING - 1u)] += (float)(audio[i] * g);
+    double *fa = mpp_on ? malloc(n * sizeof *fa) : NULL;
+    if (fa) mpp(audio, fa, n);
+    for (size_t i = 0; i < n; i++) ring[to][(at + i) & (RING - 1u)] += (float)((fa ? fa[i] : audio[i]) * g);
+    free(fa);
     if (act_to[to] < at - LEAD) act_from[to] = at - LEAD;
     if (act_to[to] < at + n + TAIL) act_to[to] = at + n + TAIL;
 }
@@ -242,6 +296,8 @@ int main(void)
     clock_t c0 = clock();
     const char *only = getenv("ARQMODEM_CASE");   /* 1 to 4: that case alone */
     trace = getenv("ARQMODEM_TRACE") != NULL;
+    mpp_on = getenv("ARQMODEM_MPP") != NULL;
+    if (mpp_on) printf("test_arqmodem: every over on MPP\n");
     for (unsigned i = 0; i < sizeof msg; i++) msg[i] = (uint8_t)(i * 37 + 11);
     CHECK(ARQ_M_DATAC0 == (int)DATAC0 && ARQ_M_DATAC1 == (int)DATAC1 && ARQ_M_DATAC3 == (int)DATAC3 &&
           ARQ_M_DATAC4 == (int)DATAC4 && ARQ_M_DATAC13 == (int)DATAC13);
