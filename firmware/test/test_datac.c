@@ -232,14 +232,84 @@ static void table(void)
     }
 }
 
+/* --snr, and a few frames a level in the plain run: each mode's SNR reading
+ * (raw and corrected, CRC good frames) against the true SNR in 3 kHz, the
+ * noise set as test_arqmodem's sigma_at does from the mode's own burst power */
+static uint32_t xs = 12345u;
+static double gauss(void)
+{
+    xs ^= xs << 13; xs ^= xs >> 17; xs ^= xs << 5;
+    double u1 = (xs + 1.0) / 4294967297.0;
+    xs ^= xs << 13; xs ^= xs >> 17; xs ^= xs << 5;
+    return sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * (xs / 4294967296.0));
+}
+static void snr_reading(int frames, int print)
+{
+    static const int lv[] = { -3, 0, 2, 4, 6, 8, 10, 12, 15, 20, 25 };
+    if (print) printf("SNR reading, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean\n", frames);
+    for (int m = 0; m < DATAC_MODES; m++) {
+        struct datac *d = datac_open((enum datac_mode)m);
+        size_t pb = datac_payload_bytes(d), bs = datac_burst_samples(d), gap = 6000;
+        size_t tot = gap + (size_t)frames * (bs + gap);
+        uint8_t *pay = malloc(pb);
+        int16_t *clean = calloc(tot, sizeof *clean), *air = malloc(tot * sizeof *air);
+        double p = 0;
+        for (int k = 0; k < frames; k++) {
+            payload_for(10 * m + k, pay, pb);
+            datac_send(d, pay, pb, clean + gap + (size_t)k * (bs + gap), bs);
+        }
+        for (size_t i = 0; i < bs; i++) p += (double)clean[gap + i] * clean[gap + i];
+        p /= (double)bs;
+        datac_close(d);
+        for (unsigned l = 0; l < sizeof lv / sizeof *lv; l++) {
+            /* the plain run: 0, 4, 8 and 12 dB, where the steps decide (docs/arq-design.md §2);
+             * DATAC1 from 4 (it needs 2); DATAC0 to 8, its estimate flat from 12 dB
+             * (signalling only, no step reads it) */
+            if (!print && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
+            double sigma = sqrt(p / pow(10.0, lv[l] / 10.0) * 4.0 / 3.0), raw = 0, cor = 0, lo = 99, hi = -99;
+            for (size_t i = 0; i < tot; i++) {
+                double y = clean[i] + sigma * gauss();
+                air[i] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+            }
+            struct datac *r = datac_open((enum datac_mode)m);
+            size_t max = datac_rx_max(r), pos = 0;
+            int16_t *blk = malloc(max * sizeof *blk);
+            int good = 0;
+            while (pos < tot + 4 * max) {
+                size_t k = datac_rx_want(r);
+                for (size_t j = 0; j < k; j++) blk[j] = pos + j < tot ? air[pos + j] : 0;
+                pos += k;
+                struct datac_frame f;
+                if (datac_receive(r, blk, k, &f) != 1 || !f.crc_ok) continue;
+                good++;
+                raw += f.snr_raw_db;
+                cor += f.snr_db;
+                if (f.snr_raw_db < lo) lo = f.snr_raw_db;
+                if (f.snr_raw_db > hi) hi = f.snr_raw_db;
+            }
+            datac_close(r);
+            free(blk);
+            if (good) { raw /= good; cor /= good; }
+            if (print) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor);
+            if (!print)
+                CHECK(good == frames && fabs(cor - lv[l]) <= 1.0, "%s: %d of %d heard, SNR read %.1f dB at %d dB", datac_name((enum datac_mode)m), good, frames, cor, lv[l]);
+        }
+        free(pay);
+        free(clean);
+        free(air);
+    }
+}
+
 int main(int argc, char **argv)
 {
     char cmd[600];
     snprintf(cmd, sizeof cmd, "mkdir -p %s", TMP_DIR);
     if (system(cmd) != 0) return 1;
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "--snr")) { snr_reading(argc > 2 ? atoi(argv[2]) : 8, 1); return 0; }
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
+    snr_reading(3, 0);
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
