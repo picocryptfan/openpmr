@@ -106,35 +106,60 @@ static int cross(const struct sat_sgp4 *s, const struct sat_obs *o, double a, do
     return e;
 }
 
+void sat_pass_begin(struct sat_pass_search *q, double jd0, double jd1, double min_el, double step_s, struct sat_pass *p)
+{
+    memset(p, 0, sizeof *p);
+    q->jd1 = jd1; q->min_el = min_el; q->st = (step_s > 0.0 ? step_s : 60.0) / 86400.0;
+    q->prev = jd0; q->phase = 0;
+}
+
+static int pass_peak(const struct sat_sgp4 *s, const struct sat_obs *o, struct sat_pass *p);
+
+/* phase 0 the start, 1 stepping to the rise, 2 stepping to the set; one elevation step each */
+int sat_pass_step(struct sat_pass_search *q, const struct sat_sgp4 *s, const struct sat_obs *o, unsigned steps,
+                  struct sat_pass *p)
+{
+    double el, t;
+    int e;
+    for (unsigned n = 0; !steps || n < steps; n++) {
+        if (q->phase == 0) {
+            if ((e = el_at(s, o, q->prev, &el))) return e;
+            if (el >= q->min_el) { p->rise = q->prev; p->flags |= SAT_PASS_UP_AT_START; q->phase = 2; }
+            else q->phase = 1;
+        } else if (q->phase == 1) {
+            if (q->prev >= q->jd1) return 0;
+            t = q->prev + q->st < q->jd1 ? q->prev + q->st : q->jd1;
+            if ((e = el_at(s, o, t, &el))) return e;
+            if (el >= q->min_el) {
+                if ((e = cross(s, o, q->prev, t, q->min_el, &p->rise))) return e;
+                q->prev = p->rise; q->phase = 2;
+            } else q->prev = t;
+        } else {
+            if (q->prev >= q->jd1) { p->set = q->jd1; p->flags |= SAT_PASS_UP_AT_END; return pass_peak(s, o, p); }
+            t = q->prev + q->st < q->jd1 ? q->prev + q->st : q->jd1;
+            if ((e = el_at(s, o, t, &el))) return e;
+            if (el < q->min_el) {
+                if ((e = cross(s, o, q->prev, t, q->min_el, &p->set))) return e;
+                return pass_peak(s, o, p);
+            }
+            q->prev = t;
+        }
+    }
+    return SAT_PASS_MORE;
+}
+
 int sat_next_pass(const struct sat_sgp4 *s, const struct sat_obs *o, double jd0, double jd1,
                   double min_el, double step_s, struct sat_pass *p)
 {
-    const double st = (step_s > 0.0 ? step_s : 60.0) / 86400.0;
-    double el, prev = jd0, t;
+    struct sat_pass_search q;
+    sat_pass_begin(&q, jd0, jd1, min_el, step_s, p);
+    return sat_pass_step(&q, s, o, 0u, p);
+}
+
+static int pass_peak(const struct sat_sgp4 *s, const struct sat_obs *o, struct sat_pass *p)
+{
     struct sat_look l;
     int e;
-    memset(p, 0, sizeof *p);
-    if ((e = el_at(s, o, jd0, &el))) return e;
-    if (el >= min_el) {
-        p->rise = jd0;
-        p->flags |= SAT_PASS_UP_AT_START;
-    } else {
-        for (;;) {
-            if (prev >= jd1) return 0;
-            t = prev + st < jd1 ? prev + st : jd1;
-            if ((e = el_at(s, o, t, &el))) return e;
-            if (el >= min_el) break;
-            prev = t;
-        }
-        if ((e = cross(s, o, prev, t, min_el, &p->rise))) return e;
-    }
-    for (prev = p->rise;;) {
-        if (prev >= jd1) { p->set = jd1; p->flags |= SAT_PASS_UP_AT_END; break; }
-        t = prev + st < jd1 ? prev + st : jd1;
-        if ((e = el_at(s, o, t, &el))) return e;
-        if (el < min_el) { if ((e = cross(s, o, prev, t, min_el, &p->set))) return e; break; }
-        prev = t;
-    }
     /* the peak: golden-section search on elevation between rise and set, to 0.5 s */
     const double gr = 0.6180339887498949;
     double a = p->rise, b = p->set, x1 = b - gr * (b - a), x2 = a + gr * (b - a), f1, f2;
