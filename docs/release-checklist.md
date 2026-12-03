@@ -18,7 +18,7 @@
 
 ## 3. The stick image, twice (coordinator)
 
-- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. Record `arm-none-eabi-gcc --version` in the release record: the toolchain is not pinned (gap E). Tool: `tools/build-twice.sh $R` does 3.1 to 3.6 and writes `$R/build-twice.txt` with the toolchain line and both hashes; on a mismatch it lists the symbols and sections that differ.
+- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. The toolchain is pinned in `tools/toolchain.txt` (package versions and SHA-256 of the compiler, assembler, linker and library files); `tools/toolchain-check.sh` compares this machine with it and a difference fails the step. Tool: `tools/build-twice.sh $R` does 3.1 to 3.6 and writes `$R/build-twice.txt` with the toolchain check's result line, the toolchain line and both hashes; on a mismatch it lists the symbols and sections that differ.
 - [ ] 3.2 `python3 -I tools/make-update.py`, which writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start. Then `mkdir -p $R && cp build/uhsdr/FW-NEW.bin $R/FW-NEW.1.bin && sha256sum $R/FW-NEW.1.bin`.
 - [ ] 3.3 The same two commands again from nothing (`tools/build-uhsdr.sh firmware-pmr171`, `python3 -I tools/make-update.py`), copied to `$R/FW-NEW.2.bin`.
 - [ ] 3.4 `sha256sum $R/FW-NEW.1.bin $R/FW-NEW.2.bin`: the two SHA-256 are the same, or the step fails. A mismatch means the build is not reproducible (a date, time or path in the image): find it, fix it in a job of its own, and restart from section 1. Nobody publishes an image whose second build differs. (Not yet tried: gap B.)
@@ -68,17 +68,17 @@
 
 Each day with changes, in this order; no update on a day without changes:
 
-- [ ] D1 Merge check on the day's two commits (2.1 and 2.2).
-- [ ] D2 Build twice and compare SHA-256, size check (3.1 to 3.6); source archives and the release folder (5.1, 5.2, 5.4).
+- [ ] D1 Merge check on the day's two commits (2.1 and 2.2). `tools/daily-release.sh NAME OUTROOT` refuses unless `build/merge-check.txt` passed for both HEADs, both clean and pushed; the merge check itself is still started by the coordinator.
+- [ ] D2 Build twice and compare SHA-256, size check (3.1 to 3.6); source archives and the release folder (5.1, 5.2, 5.4). `tools/daily-release.sh` runs `tools/toolchain-check.sh`, `tools/build-twice.sh`, `tools/source-archive.sh` and `tools/release-files.sh` into `OUTROOT/NAME/` and writes `notes.md` (merge subjects since the last daily, each "tried on the radio | not tried" for the coordinator to fill).
 - [ ] D3 The no-key-up device rows of groups A and B on that exact file, by hash (4.2), on our radio. Each flash needs the owner's OK in the thread (`CLAUDE.md`), unless the owner gives a standing one for these rows. A change on the TX path waits for its TX test with the owner there, and that update goes out only after it.
 - [ ] D4 Push the source, then publish the beta build with `FW-NEW.bin`, both archives, `SHA256SUMS` and short notes (what changed, tried or not tried). Every build ships with its source and SHA-256. No tag unless the owner has said the standing OK covers one.
 - [ ] D5 Testers' bug reports become test rows. Stable, as the roadmap proposes and the owner has not yet confirmed: 2 weeks with no bug that bricks, loses settings or keys TX wrongly, and the owner says when. Then the standing OK ends: releases go back to this list, one per finished feature, each with the owner's word.
-- A daily routine does D1 to D4 and writes the notes once it is set up (gap C). It stops itself on any failed step and says why.
+- `tools/daily-release.sh` does D1, D2 and the notes, stops itself on any failed step and says why, and prints D3 and D4 as not done: each needs the owner's OK. D3 and D4 stay by hand.
 
 ## Gaps: steps whose tool does not exist yet
 
 - A. Done: `tools/release-version.sh` (1.2). What is left: the radio's menu still shows `UHSDR_VERSION` (upstream 2.12.2) and no HELLO code reads `PMR171_RELEASE_NAME`; wiring them is a job in the fork's UI and `firmware/oproto/`.
 - B. Done: `tools/build-twice.sh` (3.1 to 3.6). The build is not reproducible yet: `UHSDR_BUILD_DAT` holds `__DATE__` and `__TIME__` (`docs/reports/release-tools.md`); the fix is a job of its own.
-- C. `tools/release-files.sh` (5.4) is done. The daily routine (D1 to D4) is not written.
+- C. `tools/release-files.sh` (5.4) is done. `tools/daily-release.sh` (D1, D2, notes) is done and tested with `--dry-run` only (`tools/test-daily-release.sh`); not yet run for real. Left: D3 and D4, which need the owner's OK, and the merge check being started by the routine (it holds the build lock).
 - D. Done: `tools/release-tag-check.sh` (1.3 to 1.5) and `tools/public-tree-check.sh` (7.2). Left: the private path list is still a default in `tools/source-archive.sh` for the owner to confirm, and how the public side is kept.
-- E. The toolchain is not pinned or checked by checksum (`RELEASE.md` §4): until it is, 3.1 records its version, and another machine may not build the same image.
+- E. Done: `tools/toolchain.txt` and `tools/toolchain-check.sh` (`tools/test-toolchain-check.sh`), run first by `tools/build-twice.sh`. Left: the pin is of this machine's Arch packages (gcc 16.2.0-1, binutils 2.47-1, newlib 4.6.0.20260123-1); another machine passes only with the same packages, and a package update means a new pin (`--write`) chosen on purpose.

@@ -1,4 +1,4 @@
-# release-tools report (3 Dec 2026)
+# release-tools and release-tools-2 report (3 Dec 2026)
 
 Branch `release-tools` in main and the fork. Scripts and their tests (all pass; tests run in clones or dummy folders under the job folder, never a real tag):
 - `tools/release-version.sh NAME [SINCE_REF]` (gap A): name pattern `1.0`, `1.0-beta1`, `1.0-beta1-test.2` (also alpha, rc); refuses others, a repeat name and an unknown SINCE_REF; edits files only. `tools/test-release-version.sh`: 17 pass (6 bad names, repeat, bad ref, entry text, default since = last tag).
@@ -19,10 +19,14 @@ New `PMR171_RELEASE_NAME` in `uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h
 ## Checklist
 Steps 1.2, 1.3, 3.1, 5.4, 7.2 and gaps A to D in `docs/release-checklist.md` name the tools.
 
+## release-tools-2 (branch `release-tools-2`, main only, from 0f209a4)
+- `tools/toolchain.txt` (gap E, commit ea005ad): pkg arm-none-eabi-gcc 16.2.0-1, binutils 2.47-1, newlib 4.6.0.20260123-1, and SHA-256 of cc1, cc1plus, lto1, lto-wrapper, collect2, as, ld, gcc, g++ and libgcc, libc_nano, libg_nano, libm, libnosys, libstdc++_nano, libsupc++_nano (the H7 flags and nano/nosys specs of the Makefile). `tools/toolchain-check.sh [FILE]` names each difference (also an entry missing from the pin or the machine), exit 1; `--write FILE` makes a pin. `tools/build-twice.sh` runs it first, records its last line in `build-twice.txt`, and stops before any build on a difference. `tools/test-toolchain-check.sh`: 6 pass (1 pass, one hash changed, one version changed, entry missing from the pin, no pin file, --write over the real pin refused).
+- `tools/daily-release.sh [--dry-run] NAME OUTROOT` (gap C, D1/D2/notes): checks, then toolchain-check, build-twice, source-archive, release-files into OUTROOT/NAME/, notes.md (name, UTC day, both hashes, merge subjects since the newest earlier notes.md, "tried on the radio | not tried"); D3 and D4 printed as not done. One check beyond the brief: both repositories must be clean (the build reads the working tree, the merge check names commits). `tools/test-daily-release.sh` (dry-run, in clones): 15 pass (dry run, nothing written, notes since the last daily, none since; refusals: bad name, name exists, OUTROOT in a repository, merge check FAIL, no DONE, wrong main hash, wrong fork hash, no merge-check.txt, dirty fork, unpushed HEAD, unknown commit in the previous notes). No real run, no build.
+- Checklist: 3.1, D1, D2, D-list note, gaps C and E updated.
+
 ## Still open
-The daily routine (D1 to D4); the toolchain pin (gap E); the private path list for the owner to confirm; build-twice's time-dependent string.
+D3 and D4 by hand (owner's OK); the routine does not start the merge check; the private path list for the owner to confirm; build-twice's time-dependent string (the build is not reproducible, so a real daily run stops at build-twice until that job is done); the pin is of one machine's packages.
 
 ## Next
-1. A job to make `UHSDR_BUILD_DAT` reproducible, then run `tools/build-twice.sh` again (expect identical hashes).
-2. Wire `PMR171_RELEASE_NAME` into the menu's version line and the HELLO reply.
-3. The daily routine (D1 to D4).
+1. A job to make `UHSDR_BUILD_DAT` reproducible; wire `PMR171_RELEASE_NAME` into the menu and HELLO.
+2. The first real run of `tools/daily-release.sh NAME OUTROOT` after a merge check passes (coordinator holds the build lock; about 16 minutes of builds).
