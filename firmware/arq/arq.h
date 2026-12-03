@@ -105,6 +105,7 @@ struct arq_held {
     struct arq_desc desc;
     uint32_t units, base, used;     /* used: 0 free, else when last resumed (a count) */
     uint8_t done;
+    uint8_t handed;                 /* the app sets it once it has taken the message: evicted first */
 };
 
 

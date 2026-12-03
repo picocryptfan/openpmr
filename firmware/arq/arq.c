@@ -396,8 +396,10 @@ static void rx_reset_msg(struct arq *a)
     a->rx_units = 0;
 }
 
-/* The store: the slot of this sender's message id, else a free one, a whole
- * one, or the one least recently resumed (its partial message goes). */
+/* The store: the slot of this sender's message id, else a free one, one the
+ * app has handed over, or the one least recently resumed (its message goes,
+ * whole or partial: a whole one not handed over may be sealed, waiting for
+ * its key). */
 static void store_pick(struct arq *a, const struct arq_desc *d)
 {
     struct arq_held *h = a->rx_slot, *v = NULL;
@@ -411,16 +413,16 @@ static void store_pick(struct arq *a, const struct arq_desc *d)
         if (s->used && s->desc.id == d->id && s->desc.crc == d->crc && s->desc.length == d->length && !strcmp(s->from, a->peer))
             h = s;
         else {
-            unsigned rs = !s->used ? 0 : s->done ? 1 : 2, rv = !v ? 3 : !v->used ? 0 : v->done ? 1 : 2;
+            unsigned rs = !s->used ? 0 : s->handed ? 1 : 2, rv = !v ? 3 : !v->used ? 0 : v->handed ? 1 : 2;
             if (rs < rv || (rs == rv && rs == 2 && s->used < v->used)) v = s;
         }
     }
     if (!h) {
         h = v;
-        if (h->used && !h->done) a->s.store_evicted++;
+        if (h->used && !h->handed) a->s.store_evicted++;
         memset(h->map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
         h->desc = *d; strcpy(h->from, a->peer);
-        h->units = h->base = 0; h->done = 0;
+        h->units = h->base = 0; h->done = h->handed = 0;
     }
     h->used = ++a->store_clock;
     a->rx_slot = h; a->rx_buf = h->buf; a->rx_map = h->map;

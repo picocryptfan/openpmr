@@ -37,6 +37,8 @@ int arq_seal_feed(struct arq_sealer *s, const uint8_t *p, size_t n);
 /* Seals the last chunk and queues the message; the plaintext held is wiped. */
 int arq_queue_streamed(struct arq *a, struct arq_sealer *s, uint8_t kind, uint32_t id, const char *name);
 
-long arq_open_sealed(struct arq *a, const struct cryptdata_keys *ks, uint8_t *out, size_t max, uint16_t *key_id);
+/* h: a held message's slot (cfg.store), or NULL for the message in rx_buf */
+long arq_open_sealed(struct arq *a, const struct arq_held *h, const struct cryptdata_keys *ks, uint8_t *out, size_t max,
+                     uint16_t *key_id);
 
 #endif

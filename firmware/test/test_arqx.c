@@ -148,11 +148,45 @@ static void sealed_arq(void)
     run(&t, 3600000, 10, evs);
     CHECK(evs[1] & ARQ_EV_RECEIVED && st[1].rx_desc.sealed && st[1].rx_desc.length == CRYPTDATA_V3_SEALED(4096));
     CHECK(memcmp(buf[1], pt, 64) != 0);                             /* on air sealed */
-    CHECK(arq_open_sealed(&st[1], &other, back, sizeof back, &kid) == CD_ERR_KEY && kid == keys.k[1].id);
-    CHECK(arq_open_sealed(&st[1], &forged, back, sizeof back, &kid) == CD_ERR_AUTH);
+    CHECK(arq_open_sealed(&st[1], NULL, &other, back, sizeof back, &kid) == CD_ERR_KEY && kid == keys.k[1].id);
+    CHECK(arq_open_sealed(&st[1], NULL, &forged, back, sizeof back, &kid) == CD_ERR_AUTH);
     CHECK(st[1].s.sealed_nokey == 1 && st[1].s.sealed_bad == 1);
-    CHECK(arq_open_sealed(&st[1], &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
-    CHECK(arq_open_sealed(&st[0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* nothing received */
+    CHECK(arq_open_sealed(&st[1], NULL, &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
+    CHECK(arq_open_sealed(&st[0], NULL, &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* nothing received */
+}
+
+/* review-29 F9: a held message the app has handed over goes before a whole
+ * one waiting for its key, and arq_open_sealed opens a held slot */
+static uint8_t hbuf[2][8192], hmap[2][ARQ_MAP_BYTES(8192)];
+static struct arq_held held[2];
+static void held_sealed(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    uint16_t kid = 0;
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    memset(held, 0, sizeof held);
+    for (int i = 0; i < 2; i++) { held[i].buf = hbuf[i]; held[i].map = hmap[i]; }
+    c.store = held; c.store_n = 2;
+    CHECK(arq_init(&st[1], &c) == 0);
+    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &keys.k[1], &tx, "VE1BBB", pt, 4096, sealed, sizeof sealed) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    run(&t, 3600000, 0, evs);
+    struct arq_held *waiting = st[1].rx_slot;
+    CHECK(evs[1] & ARQ_EV_RECEIVED && waiting && st[1].rx_desc.sealed);
+    CHECK(arq_open_sealed(&st[1], NULL, &other, back, sizeof back, &kid) == CD_ERR_KEY);   /* sealed, key N: kept */
+    for (uint32_t id = 10; id <= 11; id++) {                       /* two plain ones, each handed over */
+        evs[0] = evs[1] = 0;
+        t += 60000;
+        CHECK(arq_queue(&st[0], ARQ_CHAT, id, NULL, pt, 1000) == 0);
+        CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+        run(&t, 3600000, 0, evs);
+        CHECK(evs[1] & ARQ_EV_RECEIVED && st[1].rx_slot != waiting && st[1].rx_desc.id == id && !memcmp(st[1].rx_buf, pt, 1000));
+        if (st[1].rx_slot) st[1].rx_slot->handed = 1;
+    }
+    CHECK(waiting->used && waiting->done && waiting->desc.id == 9 && st[1].s.store_evicted == 0);
+    CHECK(arq_open_sealed(&st[1], waiting, &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
+    CHECK(arq_open_sealed(&st[1], &held[waiting == held ? 1 : 0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* plain */
 }
 
 /* review-29 F1: every sealed message draws its own session, so a re-seal of an
@@ -221,7 +255,7 @@ static void streamed(void)
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     run(&t, 3600000, 10, evs);
     CHECK(evs[1] & ARQ_EV_RECEIVED);
-    CHECK(arq_open_sealed(&st[1], &keys, back, sizeof back, &kid) == 3000 && !memcmp(back, pt, 3000));
+    CHECK(arq_open_sealed(&st[1], NULL, &keys, back, sizeof back, &kid) == 3000 && !memcmp(back, pt, 3000));
 }
 
 static void id_timer(void)
@@ -284,6 +318,7 @@ int main(void)
     v3();
     sessions();
     sealed_arq();
+    held_sealed();
     streamed();
     id_timer();
     busy();
