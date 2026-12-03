@@ -126,6 +126,9 @@
     });
   });
 
+  // for the contest panel (contest-ui.js): the list, saving a record, the confirm step and the status line
+  window.pmrLog = { list: () => list, put, ask, say };
+
   // --- the store and the radio --------------------------------------------------------------------------
   L.openStore(window.indexedDB).then(async s => {
     store = s;
