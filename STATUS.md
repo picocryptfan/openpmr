@@ -28,16 +28,19 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 06:12 UTC)
+## Pick up here (3 Dec 2026 12:29 UTC)
 
-My last message: about 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
-Pushed: master 4387a12 and fork 6f16010c after merge check 20 (05:21-05:56 UTC; bank 1 free 115,000 B full, 159,268 B receive). Local, not pushed until a check passes: tuner-4 (relays held off behind `PMR171_TUNER_RELAYS`), crypt-glue (seal and open, crypt rows 619-623, the time base, CRYPT_STATE, the status strip lock), release-tools (five release scripts, `SOURCE_DATE_EPOCH` in the build), app-design (Tauri 2, `docs/app-design.md`), and the fork fix a488dd24 (merge check 21 failed: `hop.c` not built, an include after `<stdbool.h>`); master 5e095eb, fork a488dd24, bank 1 free 105,408 B full.
+My last message: 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
+Pushed: master 67586eb and fork e4b9136c after merge check 30 (11:44-12:28 UTC, pass; bank 1 free 71,132 B full, 122,376 B receive-only). Check 29 (main c0a64ef, fork 67b5be95) passed and build-twice gave two identical images: gap B closed. Check 30 added datac-rx (our LDPC decoder in `firmware/datac`'s receive), arq-fix-29 (review-29's findings but 9 and 12's first part), cw-glue (typed CW from the app on the radio's keyer) and `run-ldpc16` in `make test`.
 
-Running: merge check 22 (from 06:11 UTC), then `tools/build-twice.sh` into the job's tmp `bt-r`; on a pass push both and record whether the two images match. Agents: hop-glue (Hop rows 624-647, `firmware/hop/hoprun`, receive hopping, PTT refused while hopping, HOP_STATE) and noise-tools-2 (the NB at every filter width, manual notch and PEAK, ids 648-663, the noise state over the protocol), both Opus high, builds handed back.
+Running: review-fix-cw (review-cw's seven findings in the CW glue, two high: a send that keys nothing leaves TX on; a TX drop between beacon passes missed; from `review-cw`, which holds cw-glue-2) and data-busy-2 (the rising-SNR case's two collisions and bad frames, the harness under 60 s; from `data-busy`). Both Opus high.
+Ready to merge after them: data-busy (busy detector, mode finder, F9, F12; `arqmodem` fails 1 of 6362 until data-busy-2), cw-glue-2 (the PTT hook, QRSS and DFCW beacon, Koch sender), review-cw (the report).
 
-Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading; the toolkit (28) (Waiting on me).
+Device-test notes: typed CW on master has review-cw finding 1 until review-fix-cw merges (no blank or symbol-only text); "mic PTT" in `docs/reports/cw-glue.md`'s tests means the Bluetooth mic; TOT back on after the beacon test. Bank 1 free in the full image after cw-glue-2: 68,852 B, 3.3 KB over the 64 KiB floor.
 
-Next: the two agents' ARM builds and panelsim, then merge check 23; tuner-4's `CHECKS_PENDING` line in `docs/reports/tuner.md` and the release-tools report's reproducibility line from check 22. Then chat over many frames, `PMR171_RELEASE_NAME` into the menu and HELLO, the daily routine (D1-D4), the toolchain pin (gap E), app-shell after 28, and `docs/next-jobs.md`'s list.
+Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading; items 22-30 (Waiting on me).
+
+Next: merge the four branches and run check 31; wefax-tidy (the shared `fmdisc`, WEFAX_STATE at HELLO, the Python codec's WEFAX rows); a flash trim before bank 1 reaches the floor; datac job 3 after 30e; Koch grading by the decoder, the USB keyboard and a protocol beacon target after cw-glue-2.
 
 ## Waiting on me
 - The stick test, Beta 1's gate (3 Dec): image AA by USB stick, then the stock V3.7.6 `FW-NEW.bin` (1,134,380 bytes, clear of sectors 14 and 15) by stick, then AA again, SWD as the net, sectors 0, 14, 15 and the serial EEPROM read after each. Needs your OK for both files and you there. Image AA (built 23:27 UTC 2 Dec, merge check 10 passed): your OK to put it on, and the route. By USB stick (recommended; FAT32, 8 GB or less, `build/flash/FW-NEW-aa.bin` copied to it as `FW-NEW.bin`; the first stick run, the update key BAND or Power to find out; SWD as the net) or by SWD as before (`restore-all --write`, then AA). If you say nothing, I ask for the SWD OK. On AA: MODE press and hold, DIGI, the dim tuning line, the edge labels against a known signal, WSPR on 30 m (10.1387 MHz) for a few slots for the timing read.
@@ -98,4 +101,4 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
-- 2 Dec 2026 to 11:45 UTC: 50 jobs, 1,488 requests, 20.3M price-weighted (the coordinator not counted). Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the day's total.
+- Summed from `docs/usage-log.md` (the coordinator not counted): 2 Dec 2026, 66 jobs, 1,924 requests, 27.5M price-weighted; 3 Dec 2026 to 12:30 UTC, 81 jobs, 2,510 requests, 41.1M. Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the days' totals.
