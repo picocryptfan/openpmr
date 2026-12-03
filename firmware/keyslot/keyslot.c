@@ -1,9 +1,10 @@
 /* keyslot: see keyslot.h. */
 #include "keyslot.h"
+#include <stdbool.h>
 
 #include <string.h>
 
-bool keyslot_net_ok(const uint8_t *net, size_t net_len)
+int keyslot_net_ok(const uint8_t *net, size_t net_len)
 {
     if (net_len > CRYPT_NET_MAX || (net_len && net == NULL))
         return false;

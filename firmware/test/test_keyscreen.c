@@ -1,5 +1,6 @@
 /* test_keyscreen: the Keys screen's flow over a RAM store, and that the passphrase and
  * the master are wiped (test values only). */
+#include <stdbool.h>
 #include "keyscreen.h"
 #include "uikeys.h"
 #include <stdio.h>

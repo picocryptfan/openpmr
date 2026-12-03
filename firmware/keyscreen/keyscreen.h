@@ -11,7 +11,7 @@
  * Portable C11, no allocation, no globals. */
 #ifndef KEYSCREEN_H
 #define KEYSCREEN_H
-#include <stdbool.h>
+/* no stdbool.h: the fork's glue includes this after UHSDR's own int bool (mainview.h) */
 #include <stddef.h>
 #include <stdint.h>
 #include "keyslot.h"

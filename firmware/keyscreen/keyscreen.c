@@ -2,6 +2,7 @@
  * keyscreen: the Keys screen's state (keyscreen.h). */
 #include "keyscreen.h"
 #include "uikeys.h"
+#include <stdbool.h>
 #include <string.h>
 
 /* key 0-9: net names in capitals, passphrases in small letters */

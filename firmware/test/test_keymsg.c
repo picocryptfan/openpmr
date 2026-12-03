@@ -1,5 +1,6 @@
 /* Host test of keymsg: a KEY_SET then KEY_LIST through oproto's encoder and decoder gives
  * the net name and id back and never the master; KEY_CLEAR one and all; refusals. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "keymsg.h"
