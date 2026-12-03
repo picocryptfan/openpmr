@@ -27,5 +27,5 @@ Branch `tuner` from master 42fa23e. Static trace only: no device, no fork change
 ## Next
 - Run `make -s -C firmware check test` on this branch's head (merge check).
 - Fork glue: relay writes through exp 5/6 coil codes, menu rows, the tune key, the trim gate, sending TUNER_STATE (on change, after HELLO, on taking control) and setting cap bit 23; then the store record (config store, never the serial EEPROM).
-- Device: relay polarity and sides by SWD before any key-up; each key-up with the owner there and his OK.
+- Device: relay polarity and sides by SWD before any key-up; each key-up with the owner there and their OK.
 - Stock, if wanted: confirm `0x08057618` is long TUNE's handler (the key table), and what mode 4 and `ts+0x1e1` are.

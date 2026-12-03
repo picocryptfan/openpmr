@@ -1,6 +1,6 @@
 # Next jobs (3 Dec 2026, triage)
 
-Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. Radio need: none, rx (receive only), flash, TX (with the owner), owner (his word). Items 1, 3 and 6 are Done and left out. Running or merged in the last day, left out of the top eight: crypt-keys, hop-core, crypt-core, swr-sweep, swr-ui, ui-tidy.
+Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. Radio need: none, rx (receive only), flash, TX (with the owner), owner (their word). Items 1, 3 and 6 are Done and left out. Running or merged in the last day, left out of the top eight: crypt-keys, hop-core, crypt-core, swr-sweep, swr-ui, ui-tidy.
 
 ## Items
 

@@ -16,7 +16,7 @@ Default chosen: the close's recall is held until RX (a recall during TX would re
 1. Channel mode: A/B press goes to the VFO you left; A/B held does nothing. VFO mode: A/B press swaps, held copies A to B.
 2. List up: knob press and MENU pick a used line and save on an empty one; A/B press closes it to the VFO.
 3. List up: MODE, BW, AF, PA, RF, digits, press and hold: nothing changes (mode, filter, mute, power, attenuator).
-4. List up, then PTT (owner present, his OK): the list closes and the TX screen draws; on RX the channel in use is recalled (or the VFO), the main view whole.
+4. List up, then PTT (owner present, their OK): the list closes and the TX screen draws; on RX the channel in use is recalled (or the VFO), the main view whole.
 
 ## Next
 1. Coordinator: ARM build of fork b03ff6ae (glue not host-built) and the full suite and panelsim in the merge check.
