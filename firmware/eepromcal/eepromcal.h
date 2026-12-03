@@ -53,6 +53,19 @@ size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len);
  * marks usable) and the in-use byte. */
 eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len);
 
+/* ---- The stock's saved model (setting 63, docs/hardware-reference.md) ----
+ * The model identity the stock presents (0 Q900 ... 6 PMR-171 ... 7 MX-1000, enum
+ * cat_model), a big-endian u16 at byte 126 of the store. Its menu and CAT 0x67 change
+ * it, so it proves nothing about the board: ours only uses it to refuse TX. */
+#define EEPROMCAL_ID_MODEL       63u
+#define EEPROMCAL_MODEL_READ_LEN (2u * EEPROMCAL_ID_MODEL + 2u) /* 128: bytes 0-127 hold it */
+#define EEPROMCAL_MODEL_COUNT    8u
+#define EEPROMCAL_MODEL_NONE     0xFFu /* not readable */
+/* From the first len bytes of the store (len >= EEPROMCAL_MODEL_READ_LEN): the saved
+ * model 0-7, or EEPROMCAL_MODEL_NONE for a failed or short read (len too small), a
+ * bad header (the type or in-use byte eepromcal_check refuses) or a value above 7. */
+uint8_t eepromcal_saved_model(const uint8_t *img, size_t len);
+
 /* UHSDR's id for a stock id: the same id, except that the power ids 97-113 and
  * 115-131 go through the stock's band slots to UHSDR's band order. 0: none. */
 uint16_t eepromcal_uhsdr_id(uint16_t stock_id);

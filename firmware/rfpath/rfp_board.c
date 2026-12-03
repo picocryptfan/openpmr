@@ -30,6 +30,10 @@ int rfp_board_identify(const rfp_board_inputs_t *in, rfp_board_t *out)
         if (r->a == in->a && (in->exp_failed & r->exp_needed) == 0u) { hit = r; hits++; }
     }
     if (hits != 1) return 0;
+    /* the stock's saved model names another radio: a TBR-119 or Q900 built like this
+     * board would match its row, so receive only (the setting proves nothing, but a
+     * unit of this model set to another only loses TX) */
+    if (in->saved_model <= 7u && in->saved_model != hit->model) return 0;
     out->model = hit->model;
     out->a = hit->a;
     return 1;

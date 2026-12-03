@@ -319,6 +319,56 @@ static void test_bias(void)
     CHECK(!eepromcal_bias_dac(P6, 0, EEPROMCAL_PLAN_COUNT, &b, 3, &ch, &v));
 }
 
+/* setting 63: each model, every out-of-range value, a bad header, a failed read */
+static void test_saved_model(void)
+{
+    make_image(16);
+    for (unsigned m = 0; m < EEPROMCAL_MODEL_COUNT; m++) {
+        put(EEPROMCAL_ID_MODEL, (int32_t)m);
+        CHECK(eepromcal_saved_model(img, sizeof img) == m);
+        CHECK(eepromcal_saved_model(img, EEPROMCAL_MODEL_READ_LEN) == m);
+        load_sim();
+        memset(got, 0xEE, sizeof got);
+        CHECK(eepromcal_read(&bus, got, EEPROMCAL_MODEL_READ_LEN) == EEPROMCAL_MODEL_READ_LEN);
+        CHECK(eepromcal_saved_model(got, EEPROMCAL_MODEL_READ_LEN) == m && write_cycles == 0);
+    }
+    unsigned wrong = 0;
+    for (uint32_t v = EEPROMCAL_MODEL_COUNT; v <= 0xFFFFu; v++) {
+        put(EEPROMCAL_ID_MODEL, (int32_t)v);
+        if (eepromcal_saved_model(img, sizeof img) != EEPROMCAL_MODEL_NONE) wrong++;
+    }
+    CHECK(wrong == 0);
+    put(EEPROMCAL_ID_MODEL, 6);
+    for (unsigned t = 0; t < 256; t++) { /* the type byte: only 13 and 15-19 */
+        img[0] = (uint8_t)t;
+        int good = t == 13u || (t >= 15u && t <= 19u);
+        CHECK(eepromcal_saved_model(img, sizeof img) == (good ? 6u : EEPROMCAL_MODEL_NONE));
+    }
+    img[0] = 16;
+    for (unsigned u = 1; u < 256; u++) { /* the in-use byte: only 0x00 */
+        img[1] = (uint8_t)u;
+        CHECK(eepromcal_saved_model(img, sizeof img) == EEPROMCAL_MODEL_NONE);
+    }
+    img[1] = EEPROMCAL_IN_USE;
+    CHECK(eepromcal_saved_model(img, sizeof img) == 6u);
+    /* failed reads: short of byte 127, no chip, the chip gone part way, no buffer */
+    for (size_t n = 0; n < EEPROMCAL_MODEL_READ_LEN; n++)
+        CHECK(eepromcal_saved_model(img, n) == EEPROMCAL_MODEL_NONE);
+    CHECK(eepromcal_saved_model(NULL, sizeof img) == EEPROMCAL_MODEL_NONE);
+    load_sim();
+    devs[8].absent = 1;
+    size_t n = eepromcal_read(&bus, got, EEPROMCAL_MODEL_READ_LEN);
+    CHECK(n == 0 && eepromcal_saved_model(got, n) == EEPROMCAL_MODEL_NONE);
+    load_sim();
+    CHECK(eepromcal_read(&bus, got, EEPROMCAL_MODEL_READ_LEN) == EEPROMCAL_MODEL_READ_LEN);
+    long full = hooks;
+    load_sim();
+    sim_eeprom_gone_after = full / 2;
+    n = eepromcal_read(&bus, got, EEPROMCAL_MODEL_READ_LEN);
+    CHECK(n < EEPROMCAL_MODEL_READ_LEN && eepromcal_saved_model(got, n) == EEPROMCAL_MODEL_NONE);
+    CHECK(write_cycles == 0);
+}
+
 int main(void)
 {
     test_good();
@@ -330,6 +380,7 @@ int main(void)
     test_band_index();
     test_swr_trim();
     test_bias();
+    test_saved_model();
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

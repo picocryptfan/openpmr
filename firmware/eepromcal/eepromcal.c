@@ -74,17 +74,30 @@ size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len)
     return off;
 }
 
+static eepromcal_status_t header_check(const uint8_t *img)
+{
+    if (img[0] != 13u && (img[0] < 15u || img[0] > 19u))
+        return EEPROMCAL_BAD_TYPE;
+    if (img[1] != EEPROMCAL_IN_USE)
+        return EEPROMCAL_NOT_IN_USE;
+    return EEPROMCAL_OK;
+}
+
 eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len)
 {
     if (!img)
         return EEPROMCAL_BADARG;
     if (len < EEPROMCAL_IMAGE_LEN)
         return EEPROMCAL_SHORT;
-    if (img[0] != 13u && (img[0] < 15u || img[0] > 19u))
-        return EEPROMCAL_BAD_TYPE;
-    if (img[1] != EEPROMCAL_IN_USE)
-        return EEPROMCAL_NOT_IN_USE;
-    return EEPROMCAL_OK;
+    return header_check(img);
+}
+
+uint8_t eepromcal_saved_model(const uint8_t *img, size_t len)
+{
+    if (!img || len < EEPROMCAL_MODEL_READ_LEN || header_check(img) != EEPROMCAL_OK)
+        return EEPROMCAL_MODEL_NONE;
+    uint16_t v = (uint16_t)((img[2u * EEPROMCAL_ID_MODEL] << 8) | img[2u * EEPROMCAL_ID_MODEL + 1u]);
+    return v < EEPROMCAL_MODEL_COUNT ? (uint8_t)v : EEPROMCAL_MODEL_NONE;
 }
 
 static int in_range(const eepromcal_desc_t *d, uint16_t raw)
