@@ -368,3 +368,7 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 - 29 Nov 2026, the user: "i dont have a dummy load. so i will put it on a resonant antenna with atu". TX reads run on the owner's antenna with the owner present (Waiting on me 5, `docs/device-runs.md`).
 - 30 Nov 2026 15:28 UTC, the user: "We will have to go through the audio settings to see if they can be improved" (after finding the stock's NR watery, NB doing nothing and PEAK unclear). A session at the radio: each audio setting by ear (NR, NB, PEAK, notch, AGC, filter widths, EQ, levels), the stock as the baseline, then ours once it receives; roadmap 14.
 - 29 Nov 2026 23:07 UTC, the user: T9 on the mic's and the panel's keypads, "pre encoded with ham or radio related shortening phrases, and abreviations", for CW, JS8 and FT8 (`t9-text`, roadmap 84); and JS8 with no phone or laptop, planned on the radio alone with the web app for the full chat (roadmap 59).
+
+## Moved 3 Dec 2026 00:02 UTC (status-trim-4, Queue: done, recorded in code)
+
+- TX range Regional with region None refuses every TX (`txpolicy.c` 115-117; also an old stored region lock on with no region, `pmr171_txpolicy_glue.c` 36). Kept fail-closed (no region, no bands); both done: the Region row says "no region: TX refused" (fork 90b0feed) and the refusal reads "Pick region 1st" (`txpolicy.c` 144). UHSDR's `RadioManagement_TxPermitted` (`radio_management.c` 2193) is inverted but has no callers (ui-apps-fix, 1 Dec 2026).

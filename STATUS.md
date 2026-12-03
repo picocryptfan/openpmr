@@ -86,7 +86,6 @@ Next jobs: after the owner's route for AA, flash and `diag`; keys job 2 and the 
 
 - Mic key light (the owner, 1 Dec 2026 03:58 UTC: the hand mic's button light is dim, "It was always dim" on the stock too): no job of its own; a look at what feeds the mic jack's supply during the next stock trace that passes it.
 
-- TX range Regional with region None refuses every TX (`txpolicy.c` 115-117; also an old stored region lock on with no region, `pmr171_txpolicy_glue.c` 36). Kept fail-closed (no region, no bands); both done: the Region row says "no region: TX refused" (fork 90b0feed) and the refusal reads "Pick region 1st" (`txpolicy.c` 144). UHSDR's `RadioManagement_TxPermitted` (`radio_management.c` 2193) is inverted but has no callers (ui-apps-fix, 1 Dec 2026).
 
 - Findings so far, one line per job: `docs/findings.md` (read the line a task needs).
 - Owed from `image-review` (`docs/reports/image-review.md`): at first boot of the normal image, confirm the fan on PG12; AUTO-SLEEP id 177 now counts 10 s a unit; a dead expander bus leaves FM's close retrying with TX refused; an off-and-on inside one 10 ms link tick can be missed (VOX stays locked).
