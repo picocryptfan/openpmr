@@ -64,6 +64,34 @@ static double brute(const sim_t *s)
 
 /* Runs a tune to its end.  ev_tick: on that keyed tick, apply ev (1 trip,
  * 2 ptt, 3 stop, 4 power up, 5 unkey, 6 TX lock on). */
+/* The stock's order as traced: on each side, each inductor alone (no
+ * capacitor), keep the best; then each capacitor added in turn, kept when
+ * better; stop at the first reading at or under the limit.  Returns the best
+ * SWR, *reads the readings used.  Which sides the stock tries: not traced;
+ * both here, in the layout's order. */
+static double stock_run(const sim_t *s, double limit, int *reads)
+{
+    double best = 1e9;
+    *reads = 0;
+    for (uint8_t side = 0; side < L->n_sides; side++) {
+        double sb = 1e9; uint8_t lm = 0, cm = 0;
+        for (uint8_t i = 0; i < L->n_l; i++) {
+            double v = swr_of(zin(s->hz, s->z, side, L->l_nh[i], 0)); (*reads)++;
+            if (v < sb) { sb = v; lm = (uint8_t)(1u << i); }
+            if (v < best) best = v;
+            if (v <= limit) return best;
+        }
+        for (uint8_t i = 0; i < L->n_c; i++) {
+            uint8_t c2 = (uint8_t)(cm | (1u << i));
+            double v = swr_of(zin(s->hz, s->z, side, bank_val(L->l_nh, L->n_l, lm), bank_val(L->c_pf, L->n_c, c2))); (*reads)++;
+            if (v < sb) { sb = v; cm = c2; }
+            if (v < best) best = v;
+            if (v <= limit) return best;
+        }
+    }
+    return best;
+}
+
 typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed; } run_t;
 static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t trip, pctx_t *pc)
 {
@@ -157,6 +185,7 @@ int main(void)
         { 0.5, 0 }, { 3000, 3000 }, { 1, -800 },          /* most of these: no match */
     };
     int n_match = 0, n_fail = 0, n_le15 = 0, n_b15 = 0, rmax = 0, rsum = 0, n_border = 0;
+    int o15 = 0, o_acc = 0, k15 = 0, k_acc = 0, ks15 = 0, ks_acc = 0, kx15 = 0, kx_acc = 0;   /* ours, the stock's */
     for (size_t f = 0; f < sizeof freqs / sizeof freqs[0]; f++)
         for (size_t k = 0; k < sizeof loads / sizeof loads[0]; k++) {
             sim_t s = { freqs[f], loads[k][0] + I * loads[k][1], 1.0f };
@@ -168,6 +197,10 @@ int main(void)
             CHECK(T.reads <= cfg.step_limit && T.phase == 0, "ends within the step limit");
             if (b <= 2.5) {
                 n_match++; rsum += T.reads; if (T.reads > rmax) rmax = T.reads;
+                int sr;
+                o15 += T.best_swr <= 150; o_acc += T.best_swr <= cfg.accept_x100;
+                k15 += stock_run(&s, 1.5, &sr) <= 1.5; ks15 += sr; if (sr > kx15) kx15 = sr;
+                k_acc += stock_run(&s, cfg.accept_x100 / 100.0, &sr) <= cfg.accept_x100 / 100.0; ks_acc += sr; if (sr > kx_acc) kx_acc = sr;
                 if (b <= 1.5) { n_b15++; if (T.best_swr <= 150) n_le15++; }
                 CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= cfg.accept_x100,
                       "%.1f MHz %g%+gj: brute %.2f, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], b, T.result, T.best_swr);
@@ -184,6 +217,11 @@ int main(void)
     printf("loads: %d matchable (avg %d, max %d readings), %d of %d under 1.5 reached it, %d no match, %d borderline\n",
            n_match, n_match ? rsum / n_match : 0, rmax, n_le15, n_b15, n_fail, n_border);
     CHECK(n_match >= 40 && n_fail >= 8, "the load set covers both");
+    printf("of %d matchable: ours %d within 1.5, %d within %.1f (avg %d, max %d readings); stock's order %d within 1.5 "
+           "(limit 1.5: avg %d, max %d), %d within %.1f (limit %.1f: avg %d, max %d)\n", n_match, o15, o_acc, cfg.accept_x100 / 100.0,
+           n_match ? rsum / n_match : 0, rmax, k15, n_match ? ks15 / n_match : 0, kx15, k_acc, cfg.accept_x100 / 100.0,
+           cfg.accept_x100 / 100.0, n_match ? ks_acc / n_match : 0, kx_acc);
+    CHECK(o15 >= k15 && o_acc >= k_acc, "ours reaches at least what the stock's order does");
 
     /* recall without a search, the trim gate */
     sim_t s20 = { 14.2e6, 100.0 + I * 0, 1.0f };
