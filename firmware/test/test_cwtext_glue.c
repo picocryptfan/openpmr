@@ -23,6 +23,14 @@ void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
 void CwGen_AbortSending(void) { aborts++; }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+/* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
+uint32_t stub_primask;
+static int press_armed;
+void stub_set_primask(uint32_t x)
+{
+    stub_primask = x;
+    if (!x && press_armed) { press_armed = 0; Pmr171Ptt_Press(); }
+}
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
@@ -259,6 +267,18 @@ int main(void)
     Pmr171CwBeacon_Stop();
     CHECK(!Pmr171CwBeacon_Running());
     (void)run_ms(20);
+    /* finding 4: the EXTI's press lands at the first moment interrupts are on: in the beacon's start
+     * after its text is queued, in a send's poll before its TX request; neither carries on */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    press_armed = 1;
+    CHECK(Pmr171CwBeacon_Start() == NULL);
+    CHECK(!press_armed && !Pmr171CwBeacon_Running() && !cwt_sending(&snd));
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!ts.ptt_req && ct_state == CT_IDLE);
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
+    press_armed = 1;
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!press_armed && !ts.ptt_req && !cwt_sending(&snd) && ct_state == CT_IDLE);
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();

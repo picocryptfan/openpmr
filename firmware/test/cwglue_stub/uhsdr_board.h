@@ -14,7 +14,9 @@ extern struct stub_df df;
 uint32_t HAL_GetTick(void);
 bool Board_PttDahLinePressed(void);
 bool Board_DitLinePressed(void);
-#define __get_PRIMASK() 0u
-#define __disable_irq() do { } while (0)
-#define __set_PRIMASK(x) ((void)(x))
+extern uint32_t stub_primask;        /* 1: interrupts off; the test may hold an interrupt for the next turn-on */
+void stub_set_primask(uint32_t x);
+#define __get_PRIMASK() stub_primask
+#define __disable_irq() (stub_primask = 1u)
+#define __set_PRIMASK(x) stub_set_primask(x)
 #endif
