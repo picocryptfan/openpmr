@@ -538,6 +538,17 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </dl>
 </section>
 
+<section id="olivia" aria-label="Olivia and Contestia" hidden>
+  <h2>Olivia and Contestia</h2>
+  <fieldset id="olivia-ctl" disabled>
+    <label>Pair <select id="olivia-pair"></select></label>
+    <label>Centre, Hz <input id="olivia-centre" type="number" min="500" max="2500" step="10" value="1500"></label>
+    <button id="olivia-on" type="button">Listen</button> <button id="olivia-off" type="button">Stop</button>
+    <button id="olivia-clear" type="button">Clear</button>
+  </fieldset>
+  <p id="olivia-msg" role="status"></p>
+  <pre id="olivia-rx" aria-live="polite"></pre>
+</section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>
@@ -674,6 +685,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>
+<script src="olivia.js"></script>
+<script src="olivia-ui.js"></script>
 <script src="sat.js"></script>
 <script src="sat-ui.js"></script>
 <script src="sstv.js"></script>
