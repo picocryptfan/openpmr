@@ -28,3 +28,7 @@ Sequence in 24-byte units; the ACK's bitmap-step byte; DATA's burst-end flag; OP
 - §4 row 4 named job 1's modems on simulated channels; this job used frames as bytes per the brief. A run through `datac` audio needs nothing `datac` lacks.
 - The radio's memory for the ARQ's state: partial messages by sender and id (one held now), and chunk-by-chunk sealing as the app streams (`cryptdata_v3_seal_chunk` exists; `arq_queue_sealed` seals whole).
 - The busy check's detector (preamble, energy) and protocol messages: job 5. Margins and the lost-frame estimate: on air, job 6.
+
+## arq-lean (second part, 3 Dec 2026 UTC; in progress)
+- Memory (5fb2fc1): both maps and the receive buffer are the caller's; `arq_mem_bytes(n)` = n + 2 x ((n / 24 + 10) / 8): 1036 B for 1 KB, 4140 B for 4 KB, 16556 B for 16 KB. `struct arq` is 448 B (printed by `test_arq`, 100 checks; `test_arqsim` 66, `test_arqx` 1217 pass).
+- Next: item 2 (two stations over `datac` audio), then item 3 (held messages, chunk sealing).
