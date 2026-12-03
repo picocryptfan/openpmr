@@ -75,12 +75,16 @@ static void air_over(int s, uint32_t t, const struct arq_over *o, uint32_t *air_
     size_t n = 0;
     struct datac *d = dtx[o->mode];
     size_t pb = datac_payload_bytes(d);
-    for (unsigned k = 0; k < o->n; k++) {        /* datac: one frame a burst, so a burst each */
-        uint8_t pay[ARQ_FRAME_MAX];
-        CHECK(o->len[k] <= pb && pb <= sizeof pay);
+    for (unsigned k = 0; k < o->n;) {           /* up to DATAC_BURST_MAX frames on one preamble */
+        uint8_t pay[DATAC_BURST_MAX * ARQ_FRAME_MAX];
+        unsigned c = 0;
+        CHECK(pb <= ARQ_FRAME_MAX);
         memset(pay, 0, sizeof pay);
-        memcpy(pay, o->frame[k], o->len[k]);
-        long w = datac_send(d, pay, pb, audio + n, audio_cap - n);
+        for (; c < DATAC_BURST_MAX && k < o->n; c++, k++) {
+            CHECK(o->len[k] <= pb);
+            memcpy(pay + c * pb, o->frame[k], o->len[k]);
+        }
+        long w = datac_send_burst(d, pay, c, audio + n, audio_cap - n);
         CHECK(w > 0);
         if (w > 0) n += (size_t)w;
     }
