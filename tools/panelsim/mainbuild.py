@@ -23,7 +23,7 @@ FORK_SRC = [
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c"]  # the main view's layout table
-TUNE = [ROOT / "firmware/rfpath/rfp_tune.c"]  # the receive tuning limits
+TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c"]  # the receive tuning limits
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "uimodes")]  # the key map, apps and mode screens
 CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c"]  # the VSWR step at config load
