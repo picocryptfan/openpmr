@@ -216,6 +216,8 @@ static void streamed(void)
     CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, sizeof w2) == 0);
     for (uint32_t off = 0; off < 3000; off += 600) CHECK(arq_seal_feed(&s, pt + off, 600) == 0);
     CHECK(arq_queue_streamed(&st[0], &s, ARQ_FILE, 30, "s.bin") == 0);
+    struct arq_sealer s3;                                           /* review-29 F12: one queued already */
+    CHECK(arq_seal_begin(&s3, &st[0], &keys.k[1], &tx, "VE1BBB", w1, sizeof w1) == -1);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     run(&t, 3600000, 10, evs);
     CHECK(evs[1] & ARQ_EV_RECEIVED);

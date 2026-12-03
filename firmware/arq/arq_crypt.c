@@ -23,7 +23,7 @@ int arq_seal_begin(struct arq_sealer *s, const struct arq *a, const struct crypt
 {
     uint64_t session;
     memset(s, 0, sizeof *s);
-    if (!k || !k->present || !tx || !to || strlen(to) > CRYPTDATA_V3_CALL) return -1;
+    if (!k || !k->present || !tx || a->queued || !to || strlen(to) > CRYPTDATA_V3_CALL) return -1;
     if (cryptdata_session(tx, &session) != CD_OK) return -1;
     s->k = k;
     cryptdata_v3_header(s->hdr, k, session);
