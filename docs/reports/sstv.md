@@ -43,3 +43,12 @@ Brief `docs/briefs/sstv-glue.md`. Branches `sstv-glue` pushed in the fork (2d897
 - Item 3, not started: the radio side of SSTV_SEND and SSTV_PUT (an 8-row ring and `sstv_tx` in the arena, a late row sent twice and counted), the encoder as a TX source in `Pmr171Ft8_TxAudio`'s hook only while the operator holds TX in USB with the digital source, never keying itself, unkeying at the end; Crypt on refused with a new "Crypt: no SSTV" through `Pmr171Crypt_ClearRefuse`; RX-only refuses. Until then the radio answers the two messages as unknown. First send test (owner present, dummy load): arm, key by PTT, check the VIS and a Robot 36 picture on a second receiver, a stop and an unkey mid-picture, and the Crypt refusal.
 - The web section's page (`sstv-ui.js`, `index.html`: show the picture building, save, PNG download, pick a picture): not written; the session's message hooks need reading first.
 - The ARM builds, panelsim and the device runs above; a picture area in the SPI flash after its id is read.
+
+# SSTV send (sstv-send, 3 Dec 2026)
+
+Brief `docs/briefs/sstv-send.md`. Branches `sstv-send` pushed in the fork (ea03ffb5) and here.
+
+**Send on the radio** (fork ea03ffb5; here 9ea9b83, ad8b408): SSTV_SEND arms (decoder 6 must be on: its arena claim holds the encoder and an 8-row ring, 14 KB, taken at the first arm), SSTV_PUT fills the ring (`firmware/sstv/sstv_ring.h`, header only), SSTV_TX goes out on each change and as the arm's answer. The picture goes out through `Pmr171Ft8_TxAudio`'s hook only while the operator holds TX in USB with the digital source; it never keys or unkeys, and after its last row (or a stop) sends silence until TX drops. A row not in when its turn comes is late: the row before goes out again, counted in `late`. Refused: Crypt on ("Crypt: no SSTV", at the arm and while armed or sending), the RX-only image (OPE_RX_ONLY), TX disabled, not USB with the digital source. The operator's PTT goes through the TX check and every protection unchanged. Unkeyed mid-picture: STOPPED. Tests: `test_sstv` all passed (the ring's window, parts in order, a late row repeated and counted; Robot 36 and PD120 rendered through the ring with one row never sent: every row taken, late 1, length as `sstv_total_ms`); `test_oproto` 0 failed (4 new SSTV checks). Fork syntax, full and RX-only, 3 files each, clean; the generic image has none of them.
+
+## Next
+- Item 2, the app's picture page; item 3, protocol 1.4.
