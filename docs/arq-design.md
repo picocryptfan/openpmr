@@ -71,6 +71,7 @@ Each frame is one codec2 data frame; codec2 adds a CRC16 and the LDPC code (the 
 - Crypt's version 3 associated data is the header, a last-chunk byte (1 or 0), then the sender's and the receiver's calls, 10 bytes each in capitals, zero padded; an empty message is one empty chunk and its tag. A message without its key reports the key id it needs.
 - The ID frame goes as an over of its own, just before the station's next over, once the interval has run since the session opened or since its last ID.
 - Busy: the caller says busy or clear; the ARQ keys after 3 s clear. After the 10th wait it holds, with no idle timeout, until the operator's press. The check also covers the new sender's first burst after a turn change; CLOSE and ACKs, inside the session, aren't checked.
+- (arq-lean) A station keys no sooner than 500 ms (setting) after the last frame it heard: the decoder hands a frame over before its burst's postamble ends, and the far end needs its TX to RX turnaround (100 ms each way in the host test, an estimate until job 5).
 
 ## 3. The apps
 

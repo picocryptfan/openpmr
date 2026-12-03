@@ -31,4 +31,9 @@ Sequence in 24-byte units; the ACK's bitmap-step byte; DATA's burst-end flag; OP
 
 ## arq-lean (second part, 3 Dec 2026 UTC; in progress)
 - Memory (5fb2fc1): both maps and the receive buffer are the caller's; `arq_mem_bytes(n)` = n + 2 x ((n / 24 + 10) / 8): 1036 B for 1 KB, 4140 B for 4 KB, 16556 B for 16 KB. `struct arq` is 448 B (printed by `test_arq`, 100 checks; `test_arqsim` 66, `test_arqx` 1217 pass).
-- Next: item 2 (two stations over `datac` audio), then item 3 (held messages, chunk sealing).
+- Over the modems (e93c399 gap, a9942eb harness; `make -C firmware arqmodem`, 160 checks, 11 s PC): each frame through `datac` in the over's mode, white noise at the SNR in 3 kHz, 100 ms TX/RX turnaround each way; 1 KB chat:
+  - 0 dB (codec2 heard -0.6): DATAC4 throughout, 25+11 frames, 0 retries, 128+24 s on air, 2.8 min, PC 6.1 s.
+  - 12 dB (heard 8.3): DATAC1 from the OPEN_ACK, 5+4 frames, 0 retries, 16+4 s, 0.4 min, PC 1.3 s.
+  - 0 rising to 15 dB at 20 s: 2 steps up, 15+9 frames, 0 retries, 59+18 s, 1.5 min, PC 3.7 s.
+  - Before the gap it lost the message at both SNRs: the receiver keyed on the decoded frame, inside the sender's postamble and turnaround (5 and 9 collisions).
+- Next: item 3 (held messages, chunk sealing).
