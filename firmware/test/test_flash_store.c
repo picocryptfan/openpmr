@@ -902,6 +902,162 @@ static void case_first_failure_kept(void)
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
 }
 
+/* pf2-fix-2: the one-pass table (pmr171_tab_get) against a plain scan, one a look-up, as
+ * pmr171_find did: the last good copy wins, a torn or unreadable slot is skipped */
+static bool ref_get(uint8_t page, uint16_t va, uint16_t* v)
+{
+    bool found = false;
+    for (uint32_t s = PMR171_SLOT_FIRST; s < PMR171_SLOTS; s++)
+    {
+        uint32_t q[PMR171_FW_WORDS];
+        if (pmr171_fw_read(pmr171_slot_addr(page, s), q, 2) && (q[0] >> 16) == va && q[1] == ~q[0])
+        {
+            *v = (uint16_t)q[0];
+            found = true;
+        }
+    }
+    return found;
+}
+/* every virtual address 0-1023 */
+static void tab_cmp(const char* what)
+{
+    const uint16_t page = pmr171_valid_page();
+    CHECK(page != NO_VALID_PAGE);
+    for (uint32_t id = 0; id <= NB_OF_VAR; id++)
+    {
+        uint16_t a = 0xDEAD, b = 0xBEEF;
+        const bool r = ref_get((uint8_t)page, Flash_GetVirtAddrForId((uint16_t)id), &b);
+        const uint16_t got = Flash_ReadVariable((uint16_t)id, &a);
+        if ((got == 0) != r || (r && a != b))
+        {
+            printf("    %s: id %u table %u/%04x scan %d/%04x\n", what, (unsigned)id, got, a, r, b);
+            fails++;
+            return;
+        }
+    }
+}
+/* a boot: RAM starts over */
+static void tab_reboot(void)
+{
+    pmr171_tab_page = 0xFF;
+    pmr171_tab_next = 0;
+    pmr171_tab_stale = true;
+    (void)Flash_Init();
+}
+static void raw_slot(uint8_t page, uint32_t s, uint32_t w0, uint32_t w1)
+{
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = w0;
+    w[1] = w1;
+    const uint32_t off = pmr171_slot_addr(page, s) - WIN_BASE;
+    memcpy(flash + off, w, FW);
+    programmed[off / FW] = 1;
+}
+#define SAVE_N 668u                            /* MAX_VAR_ADDR: the values a save writes */
+/* a save as UiConfiguration's: Flash_UpdateVariable over every value, the first changes of them new;
+ * the same words as before: one program a changed value, in order, nothing else */
+static long save_reads(uint32_t changes)
+{
+    const uint8_t page = (uint8_t)pmr171_valid_page();
+    const uint32_t r0 = pmr171_tab_reads, s0 = pmr171_next_free_slot(page);
+    const long p0 = programs;
+    for (uint32_t id = 0; id < SAVE_N; id++)
+    {
+        const uint16_t v = (uint16_t)((has[id] ? model[id] : 0x4000u + id) ^ (id < changes ? 0x0101u : 0u));
+        if (Flash_UpdateVariable((uint16_t)id, v) != HAL_OK) { printf("    save: id %u\n", (unsigned)id); fails++; return -1; }
+        model[id] = v; has[id] = true;
+    }
+    if (programs - p0 != (long)changes) { printf("    save: %ld programs for %u changes\n", programs - p0, (unsigned)changes); fails++; return -1; }
+    for (uint32_t i = 0; i < changes; i++)
+    {
+        uint32_t q[PMR171_FW_WORDS];
+        const uint32_t w0 = (uint32_t)Flash_GetVirtAddrForId((uint16_t)i) << 16 | model[i];
+        if (!pmr171_fw_read(pmr171_slot_addr(page, s0 + i), q, 2) || q[0] != w0 || q[1] != ~w0)
+        {
+            printf("    save: slot %u not id %u's words\n", (unsigned)(s0 + i), (unsigned)i);
+            fails++;
+            return -1;
+        }
+    }
+    return (long)(pmr171_tab_reads - r0);
+}
+static void fill_to(uint32_t slot)
+{
+    for (uint32_t n = 0; pmr171_next_free_slot((uint8_t)pmr171_valid_page()) < slot && n < 5000 && !fails; n++)
+    {
+        put((uint16_t)(700 + n % 300), (uint16_t)n);   /* ids above the save's, high ones too */
+    }
+}
+static void case_table_vs_scan(void)
+{
+    long r[7];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    tab_cmp("empty");
+    r[0] = save_reads(SAVE_N);                  /* empty page: every value new */
+    tab_cmp("first save");
+    fill_to(2048);
+    tab_reboot();
+    r[1] = save_reads(5);                       /* mid, first save after a boot */
+    tab_cmp("mid");
+    r[2] = save_reads(5);                       /* mid, the next */
+    tab_cmp("mid saved");
+    /* torn: ids 3 and 500 with a newer copy half written, then a good copy of 4 */
+    uint8_t page = (uint8_t)pmr171_valid_page();
+    uint32_t s = pmr171_next_free_slot(page);
+    uint32_t w = (uint32_t)Flash_GetVirtAddrForId(3) << 16 | 0x7777u;
+    raw_slot(page, s, w, 0xFFFFFFFFu);
+    w = (uint32_t)Flash_GetVirtAddrForId(500) << 16 | 0x7778u;
+    raw_slot(page, s + 1, w, ~w ^ 1u);
+    w = (uint32_t)Flash_GetVirtAddrForId(4) << 16 | 0x7779u;
+    raw_slot(page, s + 2, w, ~w);
+    model[4] = 0x7779u;
+    tab_reboot();
+    tab_cmp("torn");
+    fill_to(PMR171_SLOTS - 10);
+    tab_cmp("near full");
+    r[3] = save_reads(5);                       /* near full, no boot between */
+    tab_reboot();
+    r[4] = save_reads(5);                       /* near full, first after a boot */
+    fill_page();
+    tab_cmp("full");
+    put(1, 0x1111);                             /* a transfer */
+    CHECK(pmr171_valid_page() != page);
+    tab_cmp("after transfer");
+    r[5] = save_reads(5);                       /* just after a transfer */
+    tab_cmp("after transfer, saved");
+    /* the table on one page, two transfers with no look-up between: back on that page,
+     * shrunk, then grown past where the table stopped */
+    page = (uint8_t)pmr171_valid_page();
+    fill_page();
+    put(2, 0x2222);
+    CHECK(pmr171_valid_page() != page);
+    fill_page();
+    put(3, 0x3333);
+    CHECK(pmr171_valid_page() == page);
+    tab_cmp("shrunk");
+    fill_page();
+    put(2, 0x2223);
+    fill_page();
+    put(3, 0x3334);
+    CHECK(pmr171_valid_page() == page);
+    for (uint16_t i = 0; i < 40; i++) put(900, i);   /* past where the table stopped, before a look-up */
+    tab_cmp("grown past the table");
+    for (uint16_t i = 0; i < 4 && !fails; i++)    /* the stale mark: a look-up after each program */
+    {
+        put((uint16_t)(10 + i), (uint16_t)(0x5000u + i));
+        tab_cmp("after a program");
+    }
+    /* unreadable: 128 used slots */
+    bad_set(pmr171_slot_addr((uint8_t)pmr171_valid_page(), 128));
+    tab_reboot();
+    tab_cmp("unreadable");
+    r[6] = 0;
+    printf("    slot reads a save: empty %ld; mid %ld boot, %ld next; near full %ld next, %ld boot; after transfer %ld\n",
+           r[0], r[1], r[2], r[3], r[4], r[5]);
+    CHECK(refused == 0);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "image O: every second program ends late, passed on a later read, no second issue", case_image_o_late },
@@ -937,6 +1093,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "guard refuses sectors 0-9, 14, 15", case_guard },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
+    { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },
 };
 
 int main(void)
@@ -957,7 +1114,7 @@ int main(void)
         {
             /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
              * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn ? 600 : 60);
+            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
