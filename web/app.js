@@ -606,6 +606,8 @@
     save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
     chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
   });
+  // for the repeater list import (repeaters-ui.js): the table, the radio's limits, the confirm step and the write
+  window.pmrChannels = { work: () => chWork, info: () => chInfo, showPlan, write: chWrite, say: chSay, errors: chErrors };
   ch.import.addEventListener('change', async () => {
     const file = ch.import.files[0];
     ch.import.value = '';

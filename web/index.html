@@ -271,10 +271,26 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="ch-export" disabled>Export CSV</button>
     <button id="ch-chirp" disabled>Export for CHIRP</button>
     <label class="button-like">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
+    <label class="button-like">Import repeater list <input id="ch-rep-file" type="file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
     <button id="ch-backup" disabled>Back up</button>
     <label class="button-like">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
   <p id="ch-why" role="status" aria-live="polite">Channels show here once you read them. Writing needs control.</p>
+  <div id="ch-rep" hidden>
+    <p id="ch-rep-what"></p>
+    <div class="row">
+      <label>Latitude <input id="ch-rep-lat" inputmode="decimal" size="9"></label>
+      <label>Longitude <input id="ch-rep-lon" inputmode="decimal" size="9"></label>
+      <button type="button" id="ch-rep-gps">The radio's GPS position</button>
+      <label>Within km <input id="ch-rep-km" inputmode="numeric" size="5" value="50"></label>
+      <span id="ch-rep-bands">Bands
+        <label><input type="checkbox" value="6 m"> 6 m</label> <label><input type="checkbox" value="2 m" checked> 2 m</label>
+        <label><input type="checkbox" value="70 cm" checked> 70 cm</label> <label><input type="checkbox" value="HF"> HF</label>
+        <label><input type="checkbox" value="other"> other</label></span>
+    </div>
+    <button type="button" id="ch-rep-show" class="main">Show what would be written</button>
+    <button type="button" id="ch-rep-cancel">Set the list aside</button>
+  </div>
   <div id="ch-plan" hidden>
     <p id="ch-plan-text"></p>
     <ul id="ch-plan-list"></ul>
@@ -596,6 +612,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="link.js"></script>
 <script src="memories.js"></script>
 <script src="channels.js"></script>
+<script src="repeaters.js"></script>
 <script src="settings.js"></script>
 <script src="cw.js"></script>
 <script src="ft8.js"></script>
@@ -621,5 +638,6 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
+<script src="repeaters-ui.js"></script>
 </body>
 </html>
