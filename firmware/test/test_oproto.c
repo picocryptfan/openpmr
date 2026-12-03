@@ -959,6 +959,22 @@ static void t_sstv(void)
     CHECK(k == 8 && oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_OK && d.u.sstv_tx.want == 300 && d.u.sstv_tx.row == 297
           && d.u.sstv_tx.late == 2 && d.u.sstv_tx.state == 2, "sstv tx back");
     b[0] = 5; CHECK(oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_BAD_VALUE, "sstv tx: state 5");
+    /* the send's ends: done at the last row, stopped (by a stop, an unkey or Crypt), with the late count */
+    for (uint8_t st = OPROTO_SSTV_DONE; st <= OPROTO_SSTV_STOPPED; st++) {
+        memset(&m, 0, sizeof m); m.type = OP_SSTV_TX; m.u.sstv_tx.state = st; m.u.sstv_tx.mode = 3;
+        m.u.sstv_tx.want = 496; m.u.sstv_tx.row = 496; m.u.sstv_tx.late = 65535;
+        k = oproto_msg_encode(&m, b, sizeof b);
+        CHECK(k == 8 && oproto_msg_decode(OP_SSTV_TX, b, 8u, &d) == OPE_OK && d.u.sstv_tx.state == st && d.u.sstv_tx.mode == 3
+              && d.u.sstv_tx.want == 496 && d.u.sstv_tx.late == 65535, "sstv tx state %u back", st);
+    }
+    /* a put's last pixel of the widest row, and a stop's SSTV_SEND from any link */
+    memset(&m, 0, sizeof m); m.type = OP_SSTV_PUT; m.u.sstv_row.mode = 3; m.u.sstv_row.row = 0; m.u.sstv_row.x0 = 639;
+    m.u.sstv_row.n = 1; m.u.sstv_row.px = px;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 8 && oproto_msg_decode(OP_SSTV_PUT, b, 8u, &d) == OPE_OK && d.u.sstv_row.x0 == 639 && d.u.sstv_row.n == 1
+          && d.u.sstv_row.px[0] == px[0] && d.u.sstv_row.px[1] == px[1], "sstv put: pixel 639");
+    b[4] = 0x80; b[5] = 0x02;
+    CHECK(oproto_msg_decode(OP_SSTV_PUT, b, 8u, &d) == OPE_BAD_VALUE, "sstv put: x0 640");
 }
 
 int main(void)
