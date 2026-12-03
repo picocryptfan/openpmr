@@ -8,8 +8,8 @@ Branch `keys-screen` (main and fork), from master 6ca2555 and fork 8fcf2ee2. 3 D
 4. **Receive build fix** (keys-3 item 2): fork 3b5f16e4 renames the Keys screen's `static ks` to `kscr`: UHSDR's `ui_driver.h` has `extern __IO KeypadState ks` (the "conflicting type qualifiers"). Main f479154: `keyslot.h` and `keyscreen.h` no longer include `<stdbool.h>` (it turned UHSDR's int `bool` into `_Bool` partway through `pmr171_uiapps_glue.c`, so the header and the definitions of `Pmr171UiApps_Up`, `_Key`, `_Poll` disagreed); `keyslot_info.present` is `uint8_t`, `keyslot_net_ok` returns `int`, as `mainview.h` does; the `.c` files and tests include `<stdbool.h>` themselves. `test_keyslot` 26/0, `test_keyscreen` 33/0, `test_keymsg` 18/0 after.
 
 ## Checks (keys-3 item 3)
-Not run yet: waiting for the build lock.
+Not run: `flock -w 590` on the merge-check lock timed out (03:24:32 to 03:34:22 UTC, merge check 16 held it); not waited again, as the brief says. So no ARM build of fork 3b5f16e4 yet, and no free flash bytes.
 
 ## Next
-- Item 3's checks.
+- Item 3, on main f479154 and fork 3b5f16e4, each after the lock: `tools/build-uhsdr.sh firmware-pmr171-rx` then `tools/check-pmr171-layout.sh build/uhsdr/fw-i40h7-pmr171-rx.elf` (free bytes); `firmware-pmr171` and its layout check; panelsim `check.py` (`timeout` 590: all scenes, no covers, no new fork warning) and `keys`, `keysentry`, `keysmake` Read beside `node tools/mockup-shot.js`'s keys view; `make -s -C firmware check test` (`timeout` 900). Other glue may still clash with UHSDR names at link or compile time: the build will say.
 - Device check: time `crypt_pbkdf2_step(ctx, 200)` with the DWT cycle counter and set `KS_SLICE` under 1 ms a pass; the RNG clock for crypt-data.
