@@ -32,5 +32,6 @@ With the TX timer on as a backstop. Fixes from review-fix-kbd in: text waits in 
 8. RTTY: hold the Bluetooth mic's PTT, Queue from the app: nothing goes out. Release: nothing keys.
 9. Start recording a keyer macro on the radio, then Send from the app: refused as busy, nothing keys, the macro has none of the text.
 10. RTTY: hold the Bluetooth mic's PTT, press Send from the app: refused ("TX is up: wait for receive"), nothing goes out. Release: nothing keys.
+11. Olivia (olivia-tx, olivia-tx-2): dummy load, the lowest power, the owner's OK for each key-up. USB, the digital TX source, Olivia on (Listen) at 8/250, centre 1500 Hz; fldigi on another receiver set to Olivia 8/250 at the same dial and centre. Before Send the box shows the air time ("About 12 s on air in Olivia 8/250 for 11 characters." for "CQ VE0XYZ K"). Send it: TX keys, fldigi prints the text, TX drops after Olivia's tail, the echo fills. Then a longer text: Stop mid-burst: TX ends at once and the box says what didn't go out ("Not sent"). Then hold the Bluetooth mic's PTT and press Send: refused as busy, nothing goes out; release: nothing keys. While a burst is on air, typing more and pressing Send: refused beside the box, nothing added.
 
 Next: a device check of both modes; whether the radio's own keyboard text, left in the buffer, should block a link send.
