@@ -276,21 +276,6 @@ build/test_fxring: ft8/fx_ring.c test/test_fxring.c | build
 
 build/test_power: $(PWK) test/test_power.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_vox: $(VOX) test/test_vox.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_bandpull: $(BPL) test/test_bandpull.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_opctl: $(OPC) $(OPR) test/test_opctl.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_opports: $(OPC) $(OPR) $(BTM) test/test_opports.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/test_arena: $(ARN) test/test_arena.c | build
-	$(CC) $(CFLAGS) $^ -o $@
-build/ftl/%.o: $(FTL_DIR)/%.c | build
-	@mkdir -p $(dir $@)
-	$(CC) $(FTL_CFLAGS) -c $< -o $@
-build/test_fxring: ft8/fx_ring.c test/test_fxring.c | build
-	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_fxclock: ft8/fx_clock.c test/test_fxclock.c ft8/fx_clock.h oproto/oproto.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
