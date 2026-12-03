@@ -145,7 +145,8 @@ size_t arq_encode(uint8_t *out, size_t max, const struct arq_frame *f)
         return ARQ_SIG_BYTES;
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
-        if (!f->session || f->flags > (t == ARQ_CLOSE ? 1u : 0u) || f->result > 2 || arq_call_pack(out + 2, f->call)) return 0;
+        if (!f->session || f->flags > (t == ARQ_CLOSE ? 1u : 0u) || f->result > (t == ARQ_CLOSE_ACK ? 3u : 2u) ||
+            arq_call_pack(out + 2, f->call)) return 0;
         out[10] = f->result;
         return ARQ_SIG_BYTES;
     case ARQ_ID:
@@ -204,7 +205,7 @@ int arq_decode(struct arq_frame *f, const uint8_t *in, size_t len)
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
         f->result = in[10];
-        if (!f->session || f->flags > (f->type == ARQ_CLOSE ? 1u : 0u) || f->result > 2 ||
+        if (!f->session || f->flags > (f->type == ARQ_CLOSE ? 1u : 0u) || f->result > (f->type == ARQ_CLOSE_ACK ? 3u : 2u) ||
             arq_call_unpack(f->call, in + 2) || !zeros(in + 11, 3)) return -1;
         return 0;
     case ARQ_ID:
@@ -396,8 +397,10 @@ static void rx_reset_msg(struct arq *a)
     a->rx_units = 0;
 }
 
-/* The store: the slot of this sender's message id, else a free one, a whole
- * one, or the one least recently resumed (its partial message goes). */
+/* The store: the slot of this sender's message id, else a free one, one the
+ * app has handed over, or the one least recently resumed (its message goes,
+ * whole or partial: a whole one not handed over may be sealed, waiting for
+ * its key). */
 static void store_pick(struct arq *a, const struct arq_desc *d)
 {
     struct arq_held *h = a->rx_slot, *v = NULL;
@@ -411,16 +414,16 @@ static void store_pick(struct arq *a, const struct arq_desc *d)
         if (s->used && s->desc.id == d->id && s->desc.crc == d->crc && s->desc.length == d->length && !strcmp(s->from, a->peer))
             h = s;
         else {
-            unsigned rs = !s->used ? 0 : s->done ? 1 : 2, rv = !v ? 3 : !v->used ? 0 : v->done ? 1 : 2;
+            unsigned rs = !s->used ? 0 : s->handed ? 1 : 2, rv = !v ? 3 : !v->used ? 0 : v->handed ? 1 : 2;
             if (rs < rv || (rs == rv && rs == 2 && s->used < v->used)) v = s;
         }
     }
     if (!h) {
         h = v;
-        if (h->used && !h->done) a->s.store_evicted++;
+        if (h->used && !h->handed) a->s.store_evicted++;
         memset(h->map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
         h->desc = *d; strcpy(h->from, a->peer);
-        h->units = h->base = 0; h->done = 0;
+        h->units = h->base = 0; h->done = h->handed = 0;
     }
     h->used = ++a->store_clock;
     a->rx_slot = h; a->rx_buf = h->buf; a->rx_map = h->map;
@@ -440,7 +443,12 @@ static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
     if (f->seq == 0) {
         struct arq_desc d;
         if (arq_desc_unpack(&d, f->data)) { a->s.rx_bad++; return; }
-        if (d.length > a->c.rx_cap) { end(a, ARQ_END_REFUSED); return; }
+        if (d.length > a->c.rx_cap) {               /* past our room: say so, and the sender drops it */
+            a->close_result = 3;
+            end(a, ARQ_END_REFUSED);
+            a->reply = ARQ_CLOSE_ACK;
+            return;
+        }
         int same = a->rx_have_desc && d.id == a->rx_desc.id && d.crc == a->rx_desc.crc &&
                    d.length == a->rx_desc.length && !strcmp(a->rx_from, a->peer);
         if (a->c.store_n) store_pick(a, &d);
@@ -609,6 +617,12 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
         a->reply = ARQ_CLOSE_ACK;           /* our CLOSE_ACK was lost */
         return;
     }
+    if (f.type == ARQ_DATA && a->st == ARQ_IDLE && a->end == ARQ_END_REFUSED && f.session == a->last_session &&
+        a->last_session && (f.flags & ARQ_F_BURST_END)) {
+        a->reply = ARQ_CLOSE_ACK;           /* our refusal was lost: the sender repeats its DATA */
+        a->t_heard = now;
+        return;
+    }
     if (a->st == ARQ_IDLE || f.session != a->session) return;
     switch (f.type) {
     case ARQ_OPEN_ACK:
@@ -653,6 +667,12 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
         } else if (a->st == ARQ_SEND && !a->tx_started) a->reply = ARQ_CLOSE_ACK;
         break;
     case ARQ_CLOSE_ACK:
+        if (f.result == 3 && (a->st == ARQ_SEND || a->st == ARQ_CLOSING) && a->sending) {   /* refused */
+            a->t_heard = now;
+            a->queued = 0;
+            end(a, ARQ_END_REFUSED);
+            return;
+        }
         if (a->st != ARQ_CLOSING) return;
         a->t_heard = now;
         if (a->close_turn) { a->ev |= ARQ_EV_TURN; start_recv(a); }
@@ -771,7 +791,11 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         return 1;
     }
     if (a->st == ARQ_IDLE) return 0;
-    int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due)) ||
+    /* an ACK whose burst's last frame went unheard waits while the channel is busy (the rest
+     * of the burst), up to the longest burst after the last frame heard */
+    int ack_clear = a->rx_burst_end || !a->busy_now ||
+                    after(now, a->t_heard + arq_air_ms(arq_step_mode(a->rx_bstep), ARQ_BURST_MAX));
+    int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due) && ack_clear) ||
                   (a->st == ARQ_SEND && after(now, a->t_due));      /* a repeat after a miss too */
     /* the ID goes before an over that would end past the interval since the call last went out */
     if (my_over && after(now + next_over_ms(a), a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
@@ -792,6 +816,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
     case ARQ_RECV:
         if (a->ack_pending) {
             if (!after(now, a->t_ack_due)) { *next = a->t_ack_due; return 0; }
+            if (!ack_clear) return 0;       /* the rest of the burst is on air */
             make_ack(a, &f);
             sig_over(o, arq_sig_mode(a->rx_bstep), &f);
             a->ack_pending = 0;

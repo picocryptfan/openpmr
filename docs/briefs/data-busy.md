@@ -1,0 +1,25 @@
+# data-busy: the busy detector, a mode finder, the over-the-modem harness on both, and the ARQ's last two review findings
+
+Agent: pmr171-dev, Opus high (a protocol the radio will key TX for). Call budget 46, hard: about 4 for reading, 14 for item 1, 12 for item 2, 10 for item 3, the last 6 for checks and the report. Items in this order; stop an item that grows past its share plus 3 and put it in Next. Written 3 Dec 2026 11:45 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+
+## Start
+
+Worktree `/home/user/Work/pmr171-wt/data-busy`, branch `data-busy` in main (from master 67586eb, which holds datac-rx and arq-fix-29) and the fork (`uhsdr/`; not changed). The owner's goal: every ham need met by the radio and a phone or laptop with no other software; data with our own ARQ is part of it. Read `docs/arq-design.md` §2 "ID and the busy check" (lines 54-56) and line 73, the arq-lean section's Next in `docs/reports/arq-host.md`, and `docs/reports/review-29.md` findings 9 and 12 (lines 15 and 18) with their Fixed lines (36 and 39). Search, don't read whole files: `firmware/datac/datac.h` (open, receive, what it says about sync), the ARQ's busy hook in `firmware/arq/arq.h`, `struct arq_held` and `arq_open_sealed`, and `firmware/test/test_arqmodem.c` (how it picks the mode it hears in).
+
+## What to do
+
+1. **Busy detector:** `firmware/datac/busy.{c,h}`, fed the receive audio a block at a time, fixed RAM given by the caller, saying busy or clear as §2's rule says: the passband's energy over the noise floor (tracked over the last minute, following a slow rise so a band opening doesn't hold it busy for good) plus a margin (default 6 dB, a parameter), or a DATAC preamble heard (an input the caller gives from `datac`'s receive). Host tests on seeded audio at 8 kHz: noise alone is clear once settled; an SSB-like signal and a CW carrier at +6 dB are busy; a DATAC4 burst at -5 dB in 3 kHz is busy through the preamble input; a 10 dB rise in the noise over a minute ends clear. Say its RAM and its time per block.
+2. **Mode finder and the harness:** `datac`'s receive told a set of modes (the signalling mode and the data modes) hears a burst in any of them on the same audio and says which, with the frame. On the host it may run one receiver per mode; the radio's way is job 3's (it waits on the owner's question 30e), so keep the API one the inside can change under. `test_arqmodem` hears with the finder (no mode known in advance) and keys only when the busy detector of item 1 says clear (the ARQ's busy hook fed from it, not from the harness's knowledge). Its results beside arq-lean's (frames, retries, air time, PC time), with what changed and why. Keep it under 60 s of PC time.
+3. **Findings 9 and 12:** the held-message store is the ARQ's own memory given by the caller (`struct arq_held`), not the radio's flash store, so it may change. 9: a per-slot "handed over" flag the app sets, eviction taking a handed-over or the oldest slot as the report says, and `arq_open_sealed` taking a slot; a test that a sealed message waiting for its key survives a new message. 12: a message past the receiver's room gets a CLOSE_ACK with a "refused" result, and the sender reports refused and drops it rather than lost and keeps it; a two-station test. Write each rule into §2 in a sentence. Version 2 of cryptdata and the frames' other fields stay as they are.
+
+## Leave alone
+
+The fork (`uhsdr/`), `firmware/third_party/codec2` (nothing edited in the submodule), the TX path, `firmware/oproto/` (no protocol messages yet), `firmware/cwtext/`, `web/`, the radio's flash store and its format, sectors 0, 14 and 15, the serial EEPROM, `tools/swd/`. No device, no `openocd`, no USB serial port, no key-up. Don't touch `STATUS.md` or `docs/status-archive.md`. No codec2 code copied into our files. Scratch files under `$CLAUDE_JOB_DIR/tmp/db-*`, never `/tmp`. Stop every run you start before you hand back.
+
+## Checks
+
+By-name host tests any time (`run-arq run-arqsim run-arqx run-cryptdata`, `test_datac`, the new busy test); `make -C firmware arqmodem` after item 2 and at the end; host builds of codec2 at `-j2` (the machine is shared). Skip `make test` (test_flash_store is slow), but run `make -s -C firmware check` once at the end. Another job builds the radio's images: no `tools/build-uhsdr.sh`, `merge-check.sh` or panelsim. Commit and push after each item (`git push -q -u origin data-busy` the first time). One commit per change: never a test file in the report's commit.
+
+## Report
+
+Add a "data-busy" section to `docs/reports/arq-host.md`, at most 16 lines, keeping the file at most 62: the busy detector (rule, RAM, time a block, the tests), the finder's API and what job 3 changes under it, the harness's results beside arq-lean's, findings 9 and 12 (commits, tests, the rules written into §2), the check counts before and after, Next (one frame a burst: codec2's preamble and postamble calls for a several-frame over; job 5's glue). Branch pushed. Hand back at most 4 lines.

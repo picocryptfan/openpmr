@@ -3,6 +3,7 @@
 #include "arq_crypt.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int fails, checks;
@@ -92,6 +93,9 @@ static void init(uint32_t id_ms)
 /* review-29 F6: the start of each station's last over carrying its call, and
  * the longest any over of its ran past it (from 0 at init) */
 static uint32_t call_at[2], call_gap[2];
+static int drop_mid, feed_busy;  /* a burst's second frame lost; each station's busy hook on while the other is keyed */
+static unsigned collisions;      /* a station keyed while the other was */
+static unsigned drop_type, drop_left;   /* the next drop_left frames of that type lost */
 static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
 {
     struct arq_over o;
@@ -101,8 +105,10 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
             if ((int32_t)(*t - q[i].at) >= 0) {
                 struct ev e = q[i];
                 q[i--] = q[--nq];
+                if (feed_busy && (int32_t)(*t - keyed_to[e.to]) < 0) continue;     /* half duplex: deaf while keyed */
                 arq_rx(&st[e.to], *t, e.m, e.b, e.len, 24);
             }
+        if (feed_busy) for (int s = 0; s < 2; s++) arq_busy(&st[s], *t, (int32_t)(*t - keyed_to[!s]) < 0);
         for (int s = 0; s < 2; s++) {
             if ((int32_t)(*t - keyed_to[s]) < 0) continue;
             if (arq_poll(&st[s], *t, &o, &next)) {
@@ -118,7 +124,8 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
                 }
                 for (unsigned k = 0; k < o.n && nq < 32; k++) {
                     rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-                    if (rng % 100 < loss) continue;
+                    if (rng % 100 < loss || (drop_mid && o.n >= 3 && k == 1)) continue;
+                    if (drop_left && (o.frame[k][0] >> 4) == drop_type) { drop_left--; continue; }
                     struct ev *e = &q[nq++];
                     e->at = *t + arq_air_ms(o.mode, k + 1) + 100;
                     e->to = !s; e->m = o.mode; e->len = o.len[k];
@@ -148,11 +155,105 @@ static void sealed_arq(void)
     run(&t, 3600000, 10, evs);
     CHECK(evs[1] & ARQ_EV_RECEIVED && st[1].rx_desc.sealed && st[1].rx_desc.length == CRYPTDATA_V3_SEALED(4096));
     CHECK(memcmp(buf[1], pt, 64) != 0);                             /* on air sealed */
-    CHECK(arq_open_sealed(&st[1], &other, back, sizeof back, &kid) == CD_ERR_KEY && kid == keys.k[1].id);
-    CHECK(arq_open_sealed(&st[1], &forged, back, sizeof back, &kid) == CD_ERR_AUTH);
+    CHECK(arq_open_sealed(&st[1], NULL, &other, back, sizeof back, &kid) == CD_ERR_KEY && kid == keys.k[1].id);
+    CHECK(arq_open_sealed(&st[1], NULL, &forged, back, sizeof back, &kid) == CD_ERR_AUTH);
     CHECK(st[1].s.sealed_nokey == 1 && st[1].s.sealed_bad == 1);
-    CHECK(arq_open_sealed(&st[1], &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
-    CHECK(arq_open_sealed(&st[0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* nothing received */
+    CHECK(arq_open_sealed(&st[1], NULL, &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
+    CHECK(arq_open_sealed(&st[0], NULL, &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* nothing received */
+}
+
+/* review-29 F9: a held message the app has handed over goes before a whole
+ * one waiting for its key, and arq_open_sealed opens a held slot */
+static uint8_t hbuf[2][8192], hmap[2][ARQ_MAP_BYTES(8192)];
+static struct arq_held held[2];
+static void held_sealed(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    uint16_t kid = 0;
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    memset(held, 0, sizeof held);
+    for (int i = 0; i < 2; i++) { held[i].buf = hbuf[i]; held[i].map = hmap[i]; }
+    c.store = held; c.store_n = 2;
+    CHECK(arq_init(&st[1], &c) == 0);
+    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &keys.k[1], &tx, "VE1BBB", pt, 4096, sealed, sizeof sealed) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    run(&t, 3600000, 0, evs);
+    struct arq_held *waiting = st[1].rx_slot;
+    CHECK(evs[1] & ARQ_EV_RECEIVED && waiting && st[1].rx_desc.sealed);
+    CHECK(arq_open_sealed(&st[1], NULL, &other, back, sizeof back, &kid) == CD_ERR_KEY);   /* sealed, key N: kept */
+    for (uint32_t id = 10; id <= 11; id++) {                       /* two plain ones, each handed over */
+        evs[0] = evs[1] = 0;
+        t += 60000;
+        CHECK(arq_queue(&st[0], ARQ_CHAT, id, NULL, pt, 1000) == 0);
+        CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+        run(&t, 3600000, 0, evs);
+        CHECK(evs[1] & ARQ_EV_RECEIVED && st[1].rx_slot != waiting && st[1].rx_desc.id == id && !memcmp(st[1].rx_buf, pt, 1000));
+        if (st[1].rx_slot) st[1].rx_slot->handed = 1;
+    }
+    CHECK(waiting->used && waiting->done && waiting->desc.id == 9 && st[1].s.store_evicted == 0);
+    CHECK(arq_open_sealed(&st[1], waiting, &keys, back, sizeof back, &kid) == 4096 && !memcmp(back, pt, 4096));
+    CHECK(arq_open_sealed(&st[1], &held[waiting == held ? 1 : 0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* plain */
+}
+
+/* review-29 F12: a message past the receiver's room: CLOSE_ACK "refused", and
+ * the sender reports refused and drops it */
+/* data-busy-2: a burst's middle frame lost; the receiver's ACK waits while the
+ * channel is busy with the rest of the burst, not keying over its last frame */
+static void mid_lost(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    drop_mid = feed_busy = 1;
+    collisions = 0;
+    for (unsigned i = 0; i < 4096; i++) pt[i] = (uint8_t)(i * 13 + 5);
+    CHECK(arq_queue(&st[0], ARQ_FILE, 13, "mid.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    drop_mid = feed_busy = 0;
+    CHECK((evs[0] & ARQ_EV_SENT) && (evs[1] & ARQ_EV_RECEIVED) && !memcmp(buf[1], pt, 4096));
+    CHECK(collisions == 0);
+    printf("test_arqx: middle frames lost: %s after %.1f s, %u frames, %u retries, %u collisions\n", evs[1] & ARQ_EV_RECEIVED ? "whole" : "NOT whole",
+           (t - t0) / 1e3, st[0].s.tx_frames, st[0].s.retries, collisions);
+}
+
+/* data-busy-2: the refusal lost, the sender repeats the DATA; the idle receiver
+ * answers it with the refusal again, so both ends end refused, not lost */
+static void refused_lost(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    c.rx_cap = 1024;
+    CHECK(arq_init(&st[1], &c) == 0);
+    drop_type = ARQ_CLOSE_ACK; drop_left = 1;
+    CHECK(arq_queue(&st[0], ARQ_FILE, 14, "big.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    CHECK(drop_left == 0);
+    drop_left = 0;
+    CHECK(st[1].end == ARQ_END_REFUSED && !(evs[1] & ARQ_EV_RECEIVED));
+    CHECK(st[0].end == ARQ_END_REFUSED && !st[0].queued && !(evs[0] & ARQ_EV_SENT));
+    printf("test_arqx: refusal lost once: ends %d %d after %.1f s, %u frames sent\n", st[0].end, st[1].end, (t - t0) / 1e3, st[0].s.tx_frames);
+}
+
+static void refused(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    c.rx_cap = 1024;
+    CHECK(arq_init(&st[1], &c) == 0);
+    CHECK(arq_queue(&st[0], ARQ_FILE, 12, "big.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    CHECK(st[1].end == ARQ_END_REFUSED && !(evs[1] & ARQ_EV_RECEIVED));
+    CHECK(st[0].end == ARQ_END_REFUSED && !st[0].queued && !(evs[0] & ARQ_EV_SENT));
+    CHECK(t - t0 < 120000);
+    printf("test_arqx: refused after %.1f s, %u frames sent\n", (t - t0) / 1e3, st[0].s.tx_frames);
 }
 
 /* review-29 F1: every sealed message draws its own session, so a re-seal of an
@@ -221,7 +322,7 @@ static void streamed(void)
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     run(&t, 3600000, 10, evs);
     CHECK(evs[1] & ARQ_EV_RECEIVED);
-    CHECK(arq_open_sealed(&st[1], &keys, back, sizeof back, &kid) == 3000 && !memcmp(back, pt, 3000));
+    CHECK(arq_open_sealed(&st[1], NULL, &keys, back, sizeof back, &kid) == 3000 && !memcmp(back, pt, 3000));
 }
 
 static void id_timer(void)
@@ -284,6 +385,10 @@ int main(void)
     v3();
     sessions();
     sealed_arq();
+    held_sealed();
+    mid_lost();
+    refused_lost();
+    refused();
     streamed();
     id_timer();
     busy();

@@ -194,7 +194,8 @@ static void cut_and_resume(void)
 }
 
 /* Held messages: B keeps partials by sender and id in a store of 2; the
- * oldest partial goes when the store is full. */
+ * oldest partial goes when the store is full, after a message the app has
+ * handed over. */
 static struct arq_held slots[2];
 static uint8_t sbuf[2][16384], smap[2][ARQ_MAP_BYTES(16384)];
 
@@ -226,6 +227,7 @@ static uint32_t resume(uint32_t id, const uint8_t *m, uint32_t len, uint32_t *t)
     CHECK(arq_call(&st[0], "VE1BBB", *t) == 0);
     run(&c, t, 3600000, evs);
     CHECK(evs[0] & ARQ_EV_SENT && evs[1] & ARQ_EV_RECEIVED && !memcmp(st[1].rx_buf, m, len));
+    if (st[1].rx_slot) st[1].rx_slot->handed = 1;  /* the app has taken it (review-29 F9) */
     return st[0].s.tx_frames;
 }
 
@@ -242,7 +244,7 @@ static void held(void)
     cut_half(2, msg[1], len, &t);
     uint32_t f1 = resume(1, msg[0], len, &t);       /* both held: 1 resumes past 2's partial */
     CHECK(f1 <= (held_total(len) - had1) / k + 6);
-    uint32_t had3 = cut_half(3, msg[0], len, &t);   /* takes 1's slot: 1 is whole */
+    uint32_t had3 = cut_half(3, msg[0], len, &t);   /* takes 1's slot: 1 is whole, handed over */
     CHECK(st[1].s.store_evicted == 0);
     cut_half(4, msg[1], len, &t);                   /* full: 2, the oldest, goes */
     CHECK(st[1].s.store_evicted == 1);
@@ -250,7 +252,7 @@ static void held(void)
     CHECK(f3 <= (held_total(len) - had3) / k + 6);
     uint32_t f2 = resume(2, msg[1], len, &t);       /* evicted: from the start */
     CHECK(f2 >= held_total(len) / k);
-    CHECK(st[1].s.store_evicted == 1);              /* 3 was whole: its slot went, 4 stays */
+    CHECK(st[1].s.store_evicted == 1);              /* 3 was handed over: its slot went, 4 stays */
     uint32_t f4 = resume(4, msg[1], len, &t);
     CHECK(f4 < f2);
     CHECK(secs(pc) < 5.0);

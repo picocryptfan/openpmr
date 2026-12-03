@@ -71,11 +71,15 @@ int arq_queue_streamed(struct arq *a, struct arq_sealer *s, uint8_t kind, uint32
     return r;
 }
 
-long arq_open_sealed(struct arq *a, const struct cryptdata_keys *ks, uint8_t *out, size_t max, uint16_t *key_id)
+long arq_open_sealed(struct arq *a, const struct arq_held *h, const struct cryptdata_keys *ks, uint8_t *out, size_t max,
+                     uint16_t *key_id)
 {
-    if (!a->rx_done || !a->rx_desc.sealed) return CD_ERR_ARG;
-    long n = cryptdata_v3_open(out, max, ks, a->rx_desc.crypt, a->rx_from, a->c.call, a->rx_buf,
-                               a->rx_desc.length, key_id);
+    if (h == a->rx_slot) h = NULL;              /* the slot being received: its live state is in a */
+    const struct arq_desc *d = h ? &h->desc : &a->rx_desc;
+    if (h ? !h->used || !h->done : !a->rx_done) return CD_ERR_ARG;
+    if (!d->sealed) return CD_ERR_ARG;
+    long n = cryptdata_v3_open(out, max, ks, d->crypt, h ? h->from : a->rx_from, a->c.call, h ? h->buf : a->rx_buf,
+                               d->length, key_id);
     if (n == CD_ERR_KEY) a->s.sealed_nokey++;
     else if (n < 0) a->s.sealed_bad++;
     return n;

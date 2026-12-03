@@ -286,7 +286,7 @@ build/test_opctl: $(OPC) $(OPR) test/test_opctl.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_opports: $(OPC) $(OPR) $(BTM) test/test_opports.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-DTC      = datac/datac.c datac/datac_heap.c
+DTC      = datac/datac.c datac/datac_heap.c datac/datac_find.c
 DTC_LD   = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
 build/test_datac build/test_datac_c2: $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_datac.c $(C2_LIB) $(C2_TOOLS) | build
 	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src -DC2_BIN='"$(abspath $(C2_BUILD))/src"' $(if $(findstring _c2,$@),-DDATAC_RX_CODEC2) -DTMP_DIR='"$(abspath build)/datac-tmp$(findstring _c2,$@)"' $(DTC) datac/ldpc16.c test/test_datac.c $(C2_LIB) $(DTC_LD) -o $@ -lm
@@ -349,6 +349,16 @@ datac-rx: build/test_datac_rx build/test_datac_rx_c2
 build/test_datac_rx build/test_datac_rx_c2: $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_datac_rx.c $(C2_LIB) | build
 	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src $(if $(findstring _c2,$@),-DDATAC_RX_CODEC2) $(DTC) datac/ldpc16.c test/test_datac_rx.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 
+# data-busy: the ARQ's busy detector (datac/busy.c), docs/arq-design.md §2
+test: run-busy
+check: check-busy
+.PHONY: run-busy check-busy
+run-busy: build/test_busy
+	timeout 120 ./build/test_busy
+check-busy:
+	$(CC) $(CFLAGS) -Idatac -fsyntax-only datac/busy.c
+build/test_busy: datac/busy.c datac/busy.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_busy.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src datac/busy.c $(DTC) datac/ldpc16.c test/test_busy.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 datac-table: build/test_datac
 	timeout 1800 ./build/test_datac --table
 
@@ -741,9 +751,9 @@ build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
 # arq-lean: two stations through datac's audio; slow, so by name only (not in test)
 .PHONY: arqmodem
 arqmodem: build/test_arqmodem
-	timeout 120 ./build/test_arqmodem
-build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
-	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
+	timeout 240 ./build/test_arqmodem
+build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/busy.c datac/busy.h datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) datac/ldpc16.c datac/busy.c test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 test: run-arqx
 .PHONY: run-arqx
 run-arqx: build/test_arqx
