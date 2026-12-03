@@ -92,4 +92,18 @@ static inline void uitime_save_done(uitime_save_t *s, uint32_t now_ms, _Bool ok)
     else    { s->failed = 1; s->since_ms = now_ms; }
 }
 
+/* parity-fix-2: the knob's speed for UHSDR's dynamic tune, from the SysTick ms instead of the
+ * audio interrupt it assumed ran at 4000/s (ours runs at 1500/s). 5000 per count per ms: a
+ * count every delta_ms ms at 2 counts a detent, so the thresholds 80, 160 and 300 fall at 8, 16
+ * and 30 detents/s (x10, x40, x100). A pause over UITIME_ENC_RESET_MS starts a new turn. */
+#define UITIME_ENC_K        5000
+#define UITIME_ENC_RESET_MS 300u
+static inline int uitime_enc_speed(uint32_t delta_ms, int counts)
+{
+    if (delta_ms == 0u)
+        delta_ms = 1u;
+    long v = (long)UITIME_ENC_K * counts / (long)delta_ms;
+    return v > 500 ? 500 : v < -500 ? -500 : (int)v;
+}
+
 #endif

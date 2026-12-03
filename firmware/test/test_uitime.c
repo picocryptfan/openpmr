@@ -65,6 +65,15 @@ int main(void)
     CHECK(!uitime_save_due(&sv, 0xFFFFF000u, h1, 1));           /* wrap: changed just before it */
     CHECK(uitime_save_due(&sv, 0xFFFFF000u + UITIME_SAVE_QUIET_MS, h1, 1));
 
+    /* knob speed (parity-fix-2): 2 counts a detent, one count a poll at hand speeds */
+    CHECK(uitime_enc_speed(1000u / 10u, 1) == 50);      /* 5 detents/s: x1 */
+    CHECK(uitime_enc_speed(1000u / 14u, 1) <= 80);      /* 7 detents/s: still x1 */
+    CHECK(uitime_enc_speed(1000u / 18u, 1) > 80);       /* 9 detents/s: x10 */
+    CHECK(uitime_enc_speed(1000u / 34u, 1) > 160);      /* 17 detents/s: x40 */
+    CHECK(uitime_enc_speed(10u, 2) == 500 && uitime_enc_speed(10u, -2) == -500);   /* a spin: capped */
+    CHECK(uitime_enc_speed(0u, 1) == 500);              /* no divide by zero */
+    CHECK(uitime_enc_speed(1000u / 18u, -1) < -80);     /* the other way */
+
     printf("uitime: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }
