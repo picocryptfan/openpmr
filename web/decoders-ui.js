@@ -132,7 +132,7 @@
       tx.reset(); kbdAsk(); kbdShow();
       $('dec').hidden = true;
       s.on('text', f => { if (kbd.add(f) > 1) drawKbd(); }).on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', () => { enable(); kbdShow(); })
-        .on('textstate', f => { if (tx.state(f)) kbdShow(); })
+        .on('textstate', f => { if (tx.state(f)) kbdShow(); if (tx.lost) { kbdSay('Not sent: the radio dropped "' + tx.lost + '".'); tx.lost = ''; } })
         .on('state', st => { if (st.mode !== lastMode) { lastMode = st.mode; kbdAsk(); } })
         .on('setting', f => { if (f.item === s.decoderItem) showValue(f); });
       if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
