@@ -137,7 +137,7 @@ void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS])
 uint32_t decrx_rate_ok(uint8_t mode, uint32_t tap_rate)
 {
     if (mode == DECRX_DSC_VHF) return tap_rate == DECRX_FS_VHF ? 1u : 0u;
-    if (mode < DECRX_NAVTEX || mode > DECRX_SSTV) return 0;
+    if (mode < DECRX_NAVTEX || mode > DECRX_WEFAX) return 0;
     for (uint32_t s = 0, r = DECRX_FS_SSB; s <= 2u; s++, r *= 2u)
         if (tap_rate == r) return s + 1u;
     return 0;
@@ -147,7 +147,7 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
 {
     memset(d, 0, sizeof *d);
     const uint32_t ok = decrx_rate_ok(mode, tap_rate);
-    if (!ok || mode == DECRX_SSTV) return false;   /* SSTV: decrx_open_sstv, with its RAM */
+    if (!ok || mode == DECRX_SSTV || mode == DECRX_WEFAX) return false;   /* decrx_open_sstv, _wefax, with their RAM */
     d->mode = mode; d->rate = tap_rate; d->stages = (uint8_t)(ok - 1u);
     d->fs = mode == DECRX_DSC_VHF ? DECRX_FS_VHF : DECRX_FS_SSB;
     d->text = text; d->user = user;
@@ -170,6 +170,17 @@ bool decrx_open_sstv(struct decrx *d, uint32_t tap_rate, struct sstv_rx *rx, sst
     return sstv_rx_init(rx, (float)d->fs, row, user);
 }
 
+bool decrx_open_wefax(struct decrx *d, uint32_t tap_rate, struct wefax_rx *rx, uint16_t lpm, uint16_t width,
+                      wefax_row_cb row, void *user)
+{
+    memset(d, 0, sizeof *d);
+    const uint32_t ok = decrx_rate_ok(DECRX_WEFAX, tap_rate);
+    if (!ok || !rx) return false;
+    d->mode = DECRX_WEFAX; d->rate = tap_rate; d->stages = (uint8_t)(ok - 1u); d->fs = DECRX_FS_SSB;
+    d->wefax = rx;
+    return wefax_rx_init(rx, (float)d->fs, lpm, width, row, user);
+}
+
 void decrx_feed(struct decrx *d, const float *x, size_t n)
 {
     float a[128], b[64];
@@ -185,6 +196,7 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
         case DECRX_DSC_HF: case DECRX_DSC_VHF: dsc_feed(&d->u.dsc, y, m); break;
         case DECRX_HELL: hell_rx_feed(&d->u.hell, y, m); break;
         case DECRX_SSTV: sstv_rx_feed(d->sstv, y, m); break;
+        case DECRX_WEFAX: wefax_rx_feed(d->wefax, y, m); break;
         case DECRX_APRS:
             for (size_t i = 0; i < m; i++) {
                 const int bit = afsk_demod_feed(&d->u.pkt.m, y[i]);

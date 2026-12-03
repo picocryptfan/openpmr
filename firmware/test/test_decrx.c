@@ -201,6 +201,25 @@ static void sst_row(void *user, uint8_t mode, uint16_t row, const uint16_t *px, 
         sst_err += abs(r - r2) + abs(g - g2) + abs(b - b2);
     }
 }
+static unsigned wfx_rows;
+static void wfx_row(void *user, uint16_t row, const uint8_t *grey, uint16_t w) { (void)user; (void)row; (void)grey; (void)w; wfx_rows++; }
+/* WeFax through decrx: its RAM from the caller, the rate brought to 12 kHz, the menu's lpm and widths; silence draws nothing */
+static void test_wefax_open(void)
+{
+    static struct wefax_rx rx; static struct decrx d; static float z[4800];
+    CHECK(!decrx_open(&d, DECRX_WEFAX, 48000u, NULL, NULL), "WeFax needs its RAM from the caller");
+    CHECK(!decrx_open_wefax(&d, 48000u, NULL, 120u, 1809u, wfx_row, NULL), "and refuses none");
+    CHECK(!decrx_open_wefax(&d, 44100u, &rx, 120u, 1809u, wfx_row, NULL), "a rate it can't bring to 12 kHz");
+    CHECK(!decrx_open_wefax(&d, 48000u, &rx, 100u, 1809u, wfx_row, NULL), "an lpm no fax sends");
+    static const uint16_t lpm[] = { 60u, 90u, 120u, 240u };
+    for (unsigned i = 0; i < 4u; i++)
+        CHECK(decrx_open_wefax(&d, 48000u, &rx, lpm[i], i & 1u ? 905u : 1809u, wfx_row, NULL) && d.stages == 2u && d.fs == DECRX_FS_SSB
+              && d.wefax == &rx && rx.lpm == lpm[i], "open at 48 kHz, two stages, each lpm, IOC 576 and 288 widths");
+    CHECK(decrx_open_wefax(&d, 24000u, &rx, 120u, 1809u, wfx_row, NULL) && d.stages == 1u, "24 kHz, one stage");
+    wfx_rows = 0;
+    for (unsigned i = 0; i < 20u; i++) decrx_feed(&d, z, 4800u);   /* 4 s of silence at 24 kHz */
+    CHECK(wfx_rows == 0u && rx.state == WEFAX_IDLE && rx.n == 48000u, "silence: no lines, idle, every sample at 12 kHz");
+}
 static void test_sstv_e2e(void)
 {
     static struct sstv_tx tx; static struct sstv_rx rx; static struct decrx d;
@@ -229,6 +248,7 @@ int main(void)
     test_half();
     test_records();
     test_hell_e2e();
+    test_wefax_open();
     test_sstv_e2e();
     printf("test_decrx: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

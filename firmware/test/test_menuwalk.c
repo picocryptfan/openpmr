@@ -224,6 +224,8 @@ static void test_audio_items(void)
         "EEPROM_PMR171_RX_EDGE_HI, &pmr171_rx_edge[1], PMR171_RX_EDGE_HI_DEF, 1000, 5000}",
         "EEPROM_PMR171_CW_EDGE_LO, &pmr171_rx_edge[2], PMR171_CW_EDGE_LO_DEF, 0, 1500}",
         "EEPROM_PMR171_CW_EDGE_HI, &pmr171_rx_edge[3], PMR171_CW_EDGE_HI_DEF, 200, 2000}",
+        "EEPROM_PMR171_WEFAX_LPM, &pmr171_wefax_lpm, PMR171_WEFAX_LPM_DEFAULT, 0, PMR171_WEFAX_LPM_MAX}",
+        "EEPROM_PMR171_WEFAX_IOC, &pmr171_wefax_ioc, 0, 0, PMR171_WEFAX_IOC_MAX}",
         /*ROWS*/ };
     char want[160];
     for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
