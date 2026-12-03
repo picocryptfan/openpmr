@@ -292,7 +292,7 @@ static void mpp(const int16_t *in, double *out, size_t n, uint32_t seed)
 static void snr_reading(int frames, int print, int fade)
 {
     static const int lv[] = { -3, 0, 2, 4, 6, 8, 10, 12, 15, 20, 25 };
-    if (print) printf("SNR reading%s, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean (min..max), share at the step-up (DATAC4 3, DATAC3 8 dB)\n", fade ? " on MPP" : "", frames);
+    if (print == 1) printf("SNR reading%s, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean (min..max), share at the step-up (DATAC4 3, DATAC3 8 dB)\n", fade ? " on MPP" : "", frames);
     for (int m = 0; m < DATAC_MODES; m++) {
         struct datac *d = datac_open((enum datac_mode)m);
         size_t pb = datac_payload_bytes(d), bs = datac_burst_samples(d), gap = 6000;
@@ -312,7 +312,7 @@ static void snr_reading(int frames, int print, int fade)
             /* the plain run: 0, 4, 8 and 12 dB, where the steps decide (docs/arq-design.md §2);
              * DATAC1 from 4 (it needs 2); DATAC0 to 8, its estimate flat from 12 dB
              * (signalling only, no step reads it) */
-            if (!print && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
+            if (print != 1 && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
             double sigma = sqrt(p / pow(10.0, lv[l] / 10.0) * 4.0 / 3.0), raw = 0, cor = 0, lo = 99, hi = -99, clo = 99, chi = -99;
             double up_at = m == DATAC4 ? 3 : m == DATAC3 ? 8 : 999;
             int up = 0;
@@ -343,7 +343,8 @@ static void snr_reading(int frames, int print, int fade)
             datac_close(r);
             free(blk);
             if (good) { raw /= good; cor /= good; }
-            if (print) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f (%5.1f..%5.1f)  %2d\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor, clo, chi, up);
+            if (print == 2) printf("%s %d %d %.2f\n", datac_name((enum datac_mode)m), lv[l], good, cor);
+            if (print == 1) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f (%5.1f..%5.1f)  %2d\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor, clo, chi, up);
             if (!print)
                 CHECK(good == frames && fabs(cor - lv[l]) <= 1.0, "%s: %d of %d heard, SNR read %.1f dB at %d dB", datac_name((enum datac_mode)m), good, frames, cor, lv[l]);
         }
@@ -418,6 +419,16 @@ int main(int argc, char **argv)
     if (system(cmd) != 0) return 1;
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--snr")) { snr_reading(argc > 2 ? atoi(argv[2]) : 8, 1, argc > 3 && !strcmp(argv[3], "--mpp")); return 0; }
+    /* --spread N [F]: the plain run's reading check (F bursts a level, 3 by
+     * default) over N noise seeds, one line a mode and level: mode, dB, heard,
+     * corrected mean */
+    if (argc > 2 && !strcmp(argv[1], "--spread"))
+        for (int sd = 1; sd <= atoi(argv[2]); sd++) {
+            xs = 2654435761u * (uint32_t)sd + 12345u;
+            printf("seed %d\n", sd);
+            snr_reading(argc > 3 ? atoi(argv[3]) : 3, 2, 0);
+        }
+    if (argc > 2 && !strcmp(argv[1], "--spread")) return 0;
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
