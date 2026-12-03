@@ -16,7 +16,7 @@ from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, dec
                            stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs")
+BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels")
 
 # made-up values only
 SPECS = [
@@ -122,6 +122,28 @@ SPECS = [
                        "speed_dkmh": 102, "course_dd": 547, "year": 2027, "month": 1, "day": 1, "utc_ms": 1000, "grid": "FN84ep86"}),
     ("gps_none", T.GPS, 1, {"fix": 0, "flags": 0, "sats": 0, "lat_e7": 0, "lon_e7": 0, "alt_dm": 0,
                             "speed_dkmh": 0, "course_dd": 0, "year": 0, "month": 0, "day": 0, "utc_ms": 0, "grid": ""}),
+    # 1.4, satellites and SSTV
+    ("sat_list_ask", T.SAT_LIST, 50, {"ask": True}),
+    ("sat_list", T.SAT_LIST, 0, {"ask": False, "slots": [
+        {"present": 1, "cat": 25544, "epoch_s": 1795000000, "name": "ISS (ZARYA)"},
+        {"present": 0, "cat": 0, "epoch_s": 0, "name": ""}]}),
+    ("sat_set", T.SAT_SET, 51, {"slot": 3, "name": "ISS",
+                                "line1": "1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9006",
+                                "line2": "2 25544  51.6400 208.9163 0006317  69.9862  25.2906 15.50000000    19"}),
+    ("sat_clear", T.SAT_CLEAR, 52, {"slot": 255}),
+    ("sat_ctl_track", T.SAT_CTL, 53, {"action": 1, "slot": 3, "down_hz": 145800000, "up_hz": 145200000, "pos": 1,
+                                      "lat_e7": 446500000, "lon_e7": -636000000, "alt_dm": 250}),
+    ("sat_ctl_stop", T.SAT_CTL, 54, {"action": 0, "slot": 0, "down_hz": 0, "up_hz": 0, "pos": 0,
+                                     "lat_e7": 0, "lon_e7": 0, "alt_dm": 0}),
+    ("sat_state", T.SAT_STATE, 0, {"state": 1, "slot": 3, "time_src": 1, "pos_src": 2, "az_x10": 2755, "el_x10": -35,
+                                   "rate_mms": -4200000, "rx_hz": 3100, "tx_hz": -2900, "down_hz": 145800000,
+                                   "up_hz": 145200000, "rise_s": 1795000100, "peak_s": 1795000400, "set_s": 1795000700,
+                                   "peak_el": 62}),
+    ("sstv_row", T.SSTV_ROW, 0, {"pic": 7, "mode": 3, "row": 495, "x0": 480, "pixels": bytes(i & 0xFF for i in range(320))}),
+    ("sstv_send", T.SSTV_SEND, 55, {"action": 1, "mode": 2}),
+    ("sstv_send_stop", T.SSTV_SEND, 56, {"action": 0, "mode": 0}),
+    ("sstv_put", T.SSTV_PUT, 57, {"pic": 0, "mode": 0, "row": 12, "x0": 160, "pixels": bytes((0x1F, 0xF8, 0xE0, 0x07))}),
+    ("sstv_tx", T.SSTV_TX, 0, {"state": 2, "mode": 1, "want": 40, "row": 33, "late": 2}),
     ("ft8_list_empty", T.FT8_LIST, 0, {"slot": 0, "mode": 2, "flags": 0, "lines": []}),
     ("decode_navtex_text", T.DECODE, 0, {"decoder": 1, "kind": 0, "raw": b"GALE WARNING*\n"}),
     ("decode_navtex_start", T.DECODE, 0, {"decoder": 1, "kind": 1, "raw": bytes((ord("K"), ord("A"), 42))}),
@@ -362,6 +384,23 @@ def test_stream_budget():
 def test_ptt_times():
     assert not ptt_repeat_due(1000, 1249) and ptt_repeat_due(1000, 1250)
     assert not ptt_lapsed(1000, 1999) and ptt_lapsed(1000, 2000)
+
+
+def test_sat_sstv_control_and_values():
+    assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
+    assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
+    bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
+           (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
+           (T.SSTV_ROW, bytes((0, 0, 0, 0, 0xF0, 2, 0, 0))), (T.SAT_SET, bytes((16, 1, 65)) + bytes(138))]
+    for t, p in bad:
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_VALUE, t.name
+    for t, p in ((T.SSTV_ROW, bytes(6)), (T.SSTV_PUT, bytes(7)), (T.SAT_SET, bytes((0, 1, 65))), (T.SAT_CTL, bytes(22))):
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_LENGTH, t.name
 
 
 def test_one_version():
