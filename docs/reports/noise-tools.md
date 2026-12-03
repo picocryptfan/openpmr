@@ -15,6 +15,8 @@ noise-tools-3: branches `noise-tools-3` in the fork (e483f34e) and here (d3dc65a
 
 Listen for (the owner, by ear): with NR on in SSB, the spectral NR (type 0) at 160 and 100: a gurgling, underwater floor; then the LMS NR (type 1, gain 50): a steady floor, no burble. NB: the pulse count should climb with ignition or fence noise at every filter width (2.4 kHz and wider SSB, AM) and sit still on a quiet band; at the wide filters, listen for clicks or gaps (the NR task now runs twice as often there). Notch: tuned onto a carrier it should vanish, with only the width (row 648) taken out around it.
 
+noise-tools-4 (in progress): item 1 fork be2631d9, test_menuwalk ok (new test_noise_items). Next: item 2, the web DSP section.
+
 ## Next
 - The ARM builds, layout check, panelsim and `make check test` above, on fork e483f34e and main d3dc65a; the 24 kHz NB frames' load is unmeasured. Check the new menu items' place in the web app's settings groups (`web/settings.js`).
 - The web app: decode NOISE_STATE (0xA9) in `web/oproto.js`, a DSP section showing flags, NR type, pulse count, notch Hz and width, changing type, notch and width by SET_VALUE on the three menu items by label, and a `web/test/` case. No DSP controls exist in `web/` yet.
