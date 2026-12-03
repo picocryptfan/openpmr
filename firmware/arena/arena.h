@@ -13,7 +13,7 @@
 #define ARENA_GUARD_SIZE 8u            /* bytes at each end: the word twice */
 
 enum arena_owner {
-    ARENA_FREE = 0, ARENA_FT8, ARENA_FT4, ARENA_WSPR, ARENA_FREEDV, ARENA_SSTV, ARENA_JS8,
+    ARENA_FREE = 0, ARENA_FT8, ARENA_FT4, ARENA_WSPR, ARENA_FREEDV, ARENA_SSTV, ARENA_JS8, ARENA_WEFAX,
     ARENA_OWNERS
 };
 

@@ -50,6 +50,7 @@ The radio has no page of its own for these: the menu tree, and the web app's "EQ
 | 655 | TX compressor, 0 off (0) to 10 | TX Compressor (MENU_PMR171_TX_COMP) | EQ and compressor: TX compressor; LSB and USB: Compressor |
 | 656, 657 | SSB passband low edge, Hz, 0-1000 (300); high edge, 1000-5000 (2700), 50 Hz steps, on the Custom filter path | RX Edge Low, RX Edge High (MENU_PMR171_RX_EDGE_LO, _HI) | EQ and compressor: RX low edge, RX high edge |
 | 658, 659 | CW passband low edge, 0-1500 (500); high edge, 200-2000 (1000) | CW Edge Low, CW Edge High (MENU_PMR171_CW_EDGE_LO, _HI) | EQ and compressor: CW low edge, CW high edge |
+| 660, 661 | WeFax lines a minute, 0 60, 1 90, 2 120 (2), 3 240; IOC, 0 576 (0), 1 288 | WEFAX LPM, WEFAX IOC (CONFIG_PMR171_WEFAX_LPM, _IOC) | Weather fax: Lines a minute, IOC (by label) |
 
 The EQ's bass and treble bands are UHSDR's rows 360-361 (RX) and 364-365 (TX), on the same page as RX bass, RX treble, TX bass, TX treble.
 
@@ -59,7 +60,7 @@ Bound to UHSDR through rxpanel, cwpanel or the spectrum: volume, treble, bass, R
 
 ## Menu items no radio page shows (tree only)
 
-PMR-171 Lights and Fan: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PULL, VOX_EN, VOX_THRESHOLD, DECODER, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, RX Filter Model, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
+PMR-171 Lights and Fan: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PULL, VOX_EN, VOX_THRESHOLD, DECODER, WEFAX LPM, WEFAX IOC, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, RX Filter Model, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
 
 ## Counts
 

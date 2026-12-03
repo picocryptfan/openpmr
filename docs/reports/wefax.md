@@ -28,3 +28,19 @@ Brief `docs/briefs/wefax-core.md`; coverage row "WeFax, weather fax", roadmap 78
 - Check the phasing pulse's place and the dead-sector bar against a real broadcast (needs the radio on a fax station; the owner's call when).
 - Radio glue and screen; protocol messages for lines and the web app's fax page and schedules.
 - Lines a minute found from the phasing pulse spacing; a picture with no bar and no phasing tuned in mid-way does not lock (lines would need the operator's tap on the edge). 1 to 3 lines of stop tone come out before the stop is confirmed; the 1900 Hz discriminator matches SSTV's 1700 Hz one in shape, and a shared `fmdisc` piece out of `sstv/` would serve both (sstv-glue's call).
+
+# WeFax glue (wefax-glue, 3 Dec 2026)
+
+Brief `docs/briefs/wefax-glue.md`. Branches `wefax-glue` pushed in the fork (dcb27fd4) and here. Brief against code: the core takes no IOC, so the menu's IOC sets the line width (1809 at 576, 905 at 288).
+
+**Receive** (fork 80532aab; here 62afd11): decoder 7 "WEFAX" in the DECODER menu, USB, `decrx_open_wefax` with the core's RAM from the caller; the glue takes it and a 4-line link ring (10.6 KB) from the mode arena as `ARENA_WEFAX`, so SSTV, FT8, FT4, JS8 and WSPR refuse it and it them. Menu WEFAX LPM (60, 90, 120, 240; 120) and WEFAX IOC (576, 288; 576), store rows 660-661; a change opens the decoder again. Each line box-averaged to the spectrum window's width (320 at most), one line kept in width/320 (5.65 at IOC 576), drawn from the top and over the oldest when full; the text line shows "WEFAX lpm IOC state lines" on a change and each 16 lines. Tests: `test_decrx` ok (new `test_wefax_open`: refusals, each lpm, both widths, 24 and 48 kHz, silence draws nothing), `test_menuwalk` ok (rows 660-661), `test_arena` ok.
+
+**Messages** (fork dcb27fd4; here 14b9c73, doc 3c19b6d): cap bit 27. WEFAX_LINE (0xB4, radio): picture, line, width, x0, grey 4 bits a pixel, 640 pixels a part (a 1809 line is three, 905 bytes): about 1.9 KB/s at 120 lpm, 3.7 at 240, inside Bluetooth's 8 KB/s (a byte a pixel would be 7.3 at 240). WEFAX_STATE (0xB5): state (waiting, phasing, receiving, stopped), lpm, IOC, offset 0.1 Hz, lines; on a change and each 16 lines. 1.4 entry added beside proto-14's. `test_oproto` 0 failed (`t_wefax`, 17 checks).
+
+**Fax page** (bf13173): `web/wefax.js`, `web/wefax-ui.js`, its section: the chart line by line (a missing line black), PNG named with the station and UTC time, lpm and IOC set through the WEFAX LPM and WEFAX IOC items by label, the schedule (station, kHz, UTC, lpm, IOC) in localStorage with Tune and, while the page is open with control, a tune at each entry's minute (rx_hz by STATE_SET, then lpm and IOC). Without cap bit 27 it says the radio doesn't send fax. Demo: DECODER set to WeFax pushes a made-up 120-line chart. `wefax.test.js` 3 tests (decode through the codec, state, schedule).
+
+**Tests on bf13173**: node 123 of 123 (after the 4-bit round-trip case was corrected); `make -s -C firmware check` exit 0. Fork syntax (`-fsyntax-only` from `make -B -n`): full and RX-only 6 files each, generic 3, clean. Not run: `tools/build-uhsdr.sh firmware-pmr171`, `firmware-pmr171-rx`, the generic image, panelsim, `merge-check.sh`.
+
+## Next
+- The ARM builds and panelsim (panelsim may need stubs for `pmr171_wefax_lpm`, `_ioc` if it compiles the menu). The owner's receive test: DECODER WEFAX, USB 1.9 kHz below a fax station's listed frequency; the chart on the screen, the state line, the app's chart and PNG, FT8 refused while it's on.
+- The Python codec's WEFAX_LINE and WEFAX_STATE entries; the shared `fmdisc` discriminator out of `sstv/` and `wefax/`; WEFAX_STATE at HELLO; the core's double-precision fit costs soft-float on the M4 (not measured).

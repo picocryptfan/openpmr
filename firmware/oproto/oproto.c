@@ -349,6 +349,14 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_SSTV_SEND:
         w8(&w, m->u.sstv_send.action); w8(&w, m->u.sstv_send.mode);
         break;
+    case OP_WEFAX_LINE:
+        w8(&w, m->u.wefax_line.pic); w16(&w, m->u.wefax_line.line); w16(&w, m->u.wefax_line.width); w16(&w, m->u.wefax_line.x0);
+        wbytes(&w, m->u.wefax_line.px, ((size_t)m->u.wefax_line.n + 1u) / 2u);
+        break;
+    case OP_WEFAX_STATE:
+        w8(&w, m->u.wefax_state.state); w16(&w, m->u.wefax_state.lpm); w16(&w, m->u.wefax_state.ioc);
+        w16(&w, (uint16_t)m->u.wefax_state.offset_dhz); w16(&w, m->u.wefax_state.lines);
+        break;
     case OP_SSTV_TX:
         w8(&w, m->u.sstv_tx.state); w8(&w, m->u.sstv_tx.mode); w16(&w, m->u.sstv_tx.want); w16(&w, m->u.sstv_tx.row); w16(&w, m->u.sstv_tx.late);
         break;
@@ -821,6 +829,24 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         FIXED_OK();
         if (m->u.sstv_send.action > 1u || (m->u.sstv_send.action && m->u.sstv_send.mode >= OPROTO_SSTV_MODES)) return OPE_BAD_VALUE;
         break;
+    case OP_WEFAX_LINE: {
+        uint16_t len;
+        m->u.wefax_line.pic = r8(&r); m->u.wefax_line.line = r16(&r); m->u.wefax_line.width = r16(&r); m->u.wefax_line.x0 = r16(&r);
+        FIXED_OK();
+        m->u.wefax_line.px = rrest(&r, &len);
+        if (m->u.wefax_line.width == 0u || m->u.wefax_line.width > OPROTO_WEFAX_W || (m->u.wefax_line.x0 & 1u)
+            || m->u.wefax_line.x0 >= m->u.wefax_line.width) return OPE_BAD_VALUE;
+        const uint32_t left = (uint32_t)m->u.wefax_line.width - m->u.wefax_line.x0, two = 2u * (uint32_t)len;
+        m->u.wefax_line.n = (uint16_t)(two < left ? two : left);
+        if (len == 0u || (m->u.wefax_line.n + 1u) / 2u != len || m->u.wefax_line.n > OPROTO_WEFAX_PART) return OPE_BAD_LENGTH;
+        break;
+    }
+    case OP_WEFAX_STATE:
+        m->u.wefax_state.state = r8(&r); m->u.wefax_state.lpm = r16(&r); m->u.wefax_state.ioc = r16(&r);
+        m->u.wefax_state.offset_dhz = (int16_t)r16(&r); m->u.wefax_state.lines = r16(&r);
+        FIXED_OK();
+        if (m->u.wefax_state.state > OPROTO_WEFAX_STOPPED) return OPE_BAD_VALUE;
+        break;
     case OP_SSTV_TX:
         m->u.sstv_tx.state = r8(&r); m->u.sstv_tx.mode = r8(&r); m->u.sstv_tx.want = r16(&r); m->u.sstv_tx.row = r16(&r); m->u.sstv_tx.late = r16(&r);
         FIXED_OK();
@@ -1007,6 +1033,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
+    case OP_WEFAX_LINE: case OP_WEFAX_STATE:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:

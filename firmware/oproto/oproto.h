@@ -61,6 +61,7 @@ enum oproto_type {
     OP_NOISE_STATE = 0xA9,
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
     OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
+    OP_WEFAX_LINE = 0xB4, OP_WEFAX_STATE = 0xB5,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -85,6 +86,14 @@ enum oproto_type {
 #define OPROTO_SSTV_W           640u
 #define OPROTO_SSTV_ROWS        496u
 enum { OPROTO_SSTV_IDLE = 0, OPROTO_SSTV_ARMED = 1, OPROTO_SSTV_SENDING = 2, OPROTO_SSTV_DONE = 3, OPROTO_SSTV_STOPPED = 4 };
+/* WeFax (cap bit 27), receive only. WEFAX_LINE (0xB4, radio) a received line's part as it completes: u8 picture
+   (counts up), u16 line, u16 width (1809 at IOC 576, 905 at 288), u16 x0 (even), then grey 4 bits a pixel, two a
+   byte, the first in the high nibble (0 black, 15 white): n = min(2 x bytes, width - x0) pixels, 1 to
+   OPROTO_WEFAX_PART. WEFAX_STATE (0xB5, radio) u8 state, u16 lpm, u16 IOC, s16 tuning offset 0.1 Hz, u16 lines in */
+#define OPROTO_CAP_WEFAX        (1u << 27)
+#define OPROTO_WEFAX_PART       640u    /* pixels a message at most: 320 B */
+#define OPROTO_WEFAX_W          1809u
+enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVING = 2, OPROTO_WEFAX_STOPPED = 3 };
 #define OPROTO_SAT_SLOTS        16u
 #define OPROTO_SAT_ALL          0xFFu
 #define OPROTO_SAT_NAME_MAX     24u
@@ -258,6 +267,8 @@ struct oproto_msg {
         struct { uint8_t pic, mode; uint16_t row, x0, n; const uint8_t *px; } sstv_row;   /* SSTV_ROW, SSTV_PUT: n pixels, 2n bytes */
         struct { uint8_t action, mode; } sstv_send;                                       /* SSTV_SEND */
         struct { uint8_t state, mode; uint16_t want, row, late; } sstv_tx;                /* SSTV_TX */
+        struct { uint8_t pic; uint16_t line, width, x0, n; const uint8_t *px; } wefax_line;   /* WEFAX_LINE: n pixels, (n + 1) / 2 bytes */
+        struct { uint8_t state; uint16_t lpm, ioc; int16_t offset_dhz; uint16_t lines; } wefax_state;   /* WEFAX_STATE */
     } u;
 };
 
