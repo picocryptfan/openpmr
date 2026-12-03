@@ -58,7 +58,8 @@ unsigned afx_eq_stages(const struct afx_eq *eq, float out[AFX_EQ_BANDS * 5]);
 /* TX compressor: the RMS level of each block against a threshold, a ratio
  * above it, the gain moved toward its target sample by sample with attack
  * and release time constants (63 % of a step in that time), make-up gain,
- * then a hard ceiling no sample passes.  Levels are dB of full scale, the
+ * then a soft knee from 0.75 of the ceiling: above it a sample's excess
+ * is squeezed so it approaches the ceiling and never passes it.  Levels are dB of full scale, the
  * value given as ref (1.0 on the host, 32768 in UHSDR's audio buffers).
  * Level 0 is off: the audio passes unchanged, bit for bit. */
 #define AFX_COMP_LEVEL_MAX 10u

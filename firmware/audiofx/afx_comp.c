@@ -67,12 +67,21 @@ void afx_comp_process(struct afx_comp *c, float *buf, unsigned n)
      * small steps into g would lose them to float32 rounding near 1 and
      * stretch a long release by several percent. */
     float k = target < c->g ? c->aa : c->ar;
-    float d = target - c->g, g = c->g, mk = c->makeup, hi = c->ceil;
+    float d = target - c->g, g = c->g, mk = c->makeup;
+    /* Soft knee from 0.75 of the ceiling: above it the excess a - kn is
+     * squeezed to w (a - kn) / (w + a - kn), so the output approaches the
+     * ceiling and never reaches it, with one divide only above the knee. */
+    float kn = 0.75f * c->ceil, w = c->ceil - kn;
     for (unsigned i = 0; i < n; i++) {
         d *= k;
         g = target - d;
         float y = buf[i] * (g * mk);
-        buf[i] = y > hi ? hi : y < -hi ? -hi : y;
+        float a = fabsf(y);
+        if (a > kn) {
+            a = kn + w * (a - kn) / (w + a - kn);
+            y = y < 0.0f ? -a : a;
+        }
+        buf[i] = y;
     }
     c->g = g;
 }
