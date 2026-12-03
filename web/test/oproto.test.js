@@ -145,4 +145,5 @@ test('TIME_SET: u64 UTC ms and u16 round trip, a control message', () => {
   assert.ok(O.needsControl(O.T.TIME_SET)); assert.ok(!O.RADIO_TYPES.has(O.T.TIME_SET));
   assert.throws(() => O.decodePayload(O.T.TIME_SET, p.subarray(0, 9)), /TIME_SET/);
   assert.throws(() => O.encodePayload(O.T.TIME_SET, { utc_ms: 1, rtt_ms: 70000 }), /TIME_SET/);
+  assert.throws(() => O.encodePayload(O.T.TIME_SET, { utc_ms: 1n << 64n, rtt_ms: 0 }), /TIME_SET/);   // would wrap to 0
 });

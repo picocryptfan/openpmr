@@ -387,7 +387,7 @@
   const TIME_SET_LEN = 10;
   function timeSetEncode(f) {
     const rtt = f.rtt_ms || 0;
-    if (!(typeof f.utc_ms === 'bigint' || Number.isSafeInteger(f.utc_ms)) || f.utc_ms < 0 || !Number.isInteger(rtt) || rtt < 0 || rtt > 0xFFFF)
+    if (!(typeof f.utc_ms === 'bigint' || Number.isSafeInteger(f.utc_ms)) || f.utc_ms < 0 || BigInt(f.utc_ms) >= 1n << 64n || !Number.isInteger(rtt) || rtt < 0 || rtt > 0xFFFF)
       throw new OprotoError(Err.BAD_VALUE, 'TIME_SET: utc_ms or rtt_ms out of range');
     const out = new Uint8Array(TIME_SET_LEN), dv = new DataView(out.buffer);
     dv.setBigUint64(0, BigInt(f.utc_ms), true); dv.setUint16(8, rtt, true);
