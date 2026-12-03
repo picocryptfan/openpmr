@@ -271,6 +271,24 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.js8_send.action); w16(&w, m->u.js8_send.value);
         wbytes(&w, m->u.js8_send.text, m->u.js8_send.len);
         break;
+    case OP_KEY_LIST:
+        if (m->u.key_list.ask) break;
+        if (m->u.key_list.n > OPROTO_KEY_SLOTS) return -1;
+        w8(&w, m->u.key_list.n);
+        for (uint8_t i = 0; i < m->u.key_list.n; i++) {
+            if (m->u.key_list.slot[i].net_len > OPROTO_KEY_NET_MAX) return -1;
+            w8(&w, m->u.key_list.slot[i].present); w16(&w, m->u.key_list.slot[i].id);
+            w8(&w, m->u.key_list.slot[i].net_len); wbytes(&w, m->u.key_list.slot[i].net, m->u.key_list.slot[i].net_len);
+        }
+        break;
+    case OP_KEY_SET:
+        if (m->u.key_set.slot >= OPROTO_KEY_SLOTS || m->u.key_set.net_len > OPROTO_KEY_NET_MAX) return -1;
+        w8(&w, m->u.key_set.slot); w8(&w, m->u.key_set.net_len);
+        wbytes(&w, m->u.key_set.net, m->u.key_set.net_len); wbytes(&w, m->u.key_set.master, 32);
+        break;
+    case OP_KEY_CLEAR:
+        w8(&w, m->u.key_clear.slot);
+        break;
     case OP_JS8_TX:
         if (m->u.js8_tx.len > OPROTO_JS8_TEXT_MAX) return -1;
         w8(&w, m->u.js8_tx.run); w8(&w, m->u.js8_tx.frame); w8(&w, m->u.js8_tx.frames); w8(&w, m->u.js8_tx.stop);
@@ -613,6 +631,33 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.js8_send.action > OPROTO_JS8_AUTO || m->u.js8_send.len > OPROTO_JS8_TEXT_MAX
             || (m->u.js8_send.action == OPROTO_JS8_AUTO && m->u.js8_send.value > OPROTO_JS8_AUTO_MAX)) return OPE_BAD_VALUE;
         break;
+    case OP_KEY_LIST:
+        m->u.key_list.ask = n == 0;
+        m->u.key_list.n = 0;
+        if (n == 0) break;
+        m->u.key_list.n = r8(&r);
+        if (m->u.key_list.n > OPROTO_KEY_SLOTS) return OPE_BAD_VALUE;
+        for (uint8_t i = 0; i < m->u.key_list.n; i++) {
+            m->u.key_list.slot[i].present = r8(&r); m->u.key_list.slot[i].id = r16(&r);
+            m->u.key_list.slot[i].net_len = r8(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            if (m->u.key_list.slot[i].net_len > OPROTO_KEY_NET_MAX || m->u.key_list.slot[i].present > 1) return OPE_BAD_VALUE;
+            m->u.key_list.slot[i].net = rbytes(&r, m->u.key_list.slot[i].net_len);
+        }
+        if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
+        break;
+    case OP_KEY_SET:
+        m->u.key_set.slot = r8(&r); m->u.key_set.net_len = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (n != 2u + m->u.key_set.net_len + 32u) return OPE_BAD_LENGTH;
+        if (m->u.key_set.slot >= OPROTO_KEY_SLOTS || m->u.key_set.net_len > OPROTO_KEY_NET_MAX) return OPE_BAD_VALUE;
+        m->u.key_set.net = rbytes(&r, m->u.key_set.net_len); m->u.key_set.master = rbytes(&r, 32);
+        break;
+    case OP_KEY_CLEAR:
+        m->u.key_clear.slot = r8(&r);
+        if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
+        if (m->u.key_clear.slot >= OPROTO_KEY_SLOTS && m->u.key_clear.slot != OPROTO_KEY_ALL) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_TX:
         m->u.js8_tx.run = r8(&r); m->u.js8_tx.frame = r8(&r); m->u.js8_tx.frames = r8(&r); m->u.js8_tx.stop = r8(&r);
         m->u.js8_tx.flags = r8(&r); m->u.js8_tx.hz = r16(&r); m->u.js8_tx.wd_s = r16(&r);
@@ -772,6 +817,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO_GET: case OP_CHAN_READ: case OP_CHAN_SET:
     case OP_MENU_READ: case OP_SET_GET: case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_TEXT_STATE_GET:
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
+    case OP_KEY_SET: case OP_KEY_CLEAR:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -780,6 +826,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
+    case OP_KEY_LIST:
         return 3;
     default:
         return 0;
@@ -792,7 +839,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
     case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
-    case OP_JS8_CTL:
+    case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
         return true;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:
@@ -936,6 +983,14 @@ bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq
     return oproto_link_offer(l, m, seq) == OPL_SENT;
 }
 
+/* A KEY_SET's master is zeroed in the link's frame buffer once handled or refused. */
+static void key_set_wipe(const struct oproto_msg *m)
+{
+    if (m->type != OP_KEY_SET || m->u.key_set.master == NULL) return;
+    volatile uint8_t *v = (volatile uint8_t *)(uintptr_t)m->u.key_set.master;
+    for (unsigned i = 0; i < 32; i++) v[i] = 0;
+}
+
 static void link_error(struct oproto_link *l, uint8_t code, uint8_t type, uint8_t seq, uint8_t detail)
 {
     if (type == OP_ERROR) return;             /* never an error about an error */
@@ -1017,7 +1072,12 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
     }
     if (oproto_needs_control(&m) && l->access != OPA_CONTROL) {
         if (type == OP_PTT) link_ptt_state(l, seq, 0, OPP_LISTEN_ONLY, 0);
-        else link_error(l, OPE_LISTEN_ONLY, type, seq, 0);
+        else { key_set_wipe(&m); link_error(l, OPE_LISTEN_ONLY, type, seq, 0); }
+        return;
+    }
+    if (type == OP_KEY_SET && l->kind != OPL_USB && l->kind != OPL_BT) {   /* never over an open LAN link */
+        key_set_wipe(&m);
+        link_error(l, OPE_LINK_REFUSED, type, seq, 0);
         return;
     }
     if (type == OP_PTT) {
@@ -1025,6 +1085,7 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         if (!m.u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
     }
     if (l->h->on_msg) l->h->on_msg(l->ctx, l, seq, &m);
+    key_set_wipe(&m);
 }
 
 void oproto_link_rx(struct oproto_link *l, const uint8_t *p, size_t n, uint32_t now_ms)

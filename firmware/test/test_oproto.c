@@ -650,8 +650,68 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+/* KEY_LIST, KEY_SET, KEY_CLEAR: both ways, refusals, and KEY_SET only over USB or Bluetooth */
+static void t_keys(void)
+{
+    static const uint8_t master[32] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+                                        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 };
+    uint8_t b[256];
+    struct oproto_msg m, d;
+    int k;
+    CHECK(oproto_type_from(OP_KEY_LIST) == 3 && oproto_type_from(OP_KEY_SET) == 1 && oproto_type_from(OP_KEY_CLEAR) == 1, "key directions");
+    memset(&m, 0, sizeof m); m.type = OP_KEY_LIST; m.u.key_list.ask = true;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 0 && oproto_msg_decode(OP_KEY_LIST, b, 0, &d) == OPE_OK && d.u.key_list.ask, "key list ask");
+    memset(&m, 0, sizeof m); m.type = OP_KEY_LIST; m.u.key_list.n = 4;
+    m.u.key_list.slot[0].present = 1; m.u.key_list.slot[0].id = 0x3F2A; m.u.key_list.slot[0].net_len = 7;
+    m.u.key_list.slot[0].net = (const uint8_t *)"TESTNET";
+    m.u.key_list.slot[2].present = 1; m.u.key_list.slot[2].id = 0xD789;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 + 4 * 4 + 7 && oproto_msg_decode(OP_KEY_LIST, b, (size_t)k, &d) == OPE_OK && !d.u.key_list.ask && d.u.key_list.n == 4 &&
+          d.u.key_list.slot[0].id == 0x3F2A && d.u.key_list.slot[0].net_len == 7 && !memcmp(d.u.key_list.slot[0].net, "TESTNET", 7) &&
+          d.u.key_list.slot[1].present == 0 && d.u.key_list.slot[2].id == 0xD789, "key list both ways");
+    CHECK(oproto_msg_decode(OP_KEY_LIST, b, (size_t)k - 1, &d) == OPE_BAD_LENGTH, "key list cut short");
+    b[0] = 5; CHECK(oproto_msg_decode(OP_KEY_LIST, b, (size_t)k, &d) == OPE_BAD_VALUE, "key list of 5");
+    m.u.key_list.slot[3].net_len = 13; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "key list net of 13 not encoded");
+    memset(&m, 0, sizeof m); m.type = OP_KEY_SET; m.u.key_set.slot = 3; m.u.key_set.net_len = 4;
+    m.u.key_set.net = (const uint8_t *)"TEST"; m.u.key_set.master = master;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 38 && oproto_msg_decode(OP_KEY_SET, b, (size_t)k, &d) == OPE_OK && d.u.key_set.slot == 3 && d.u.key_set.net_len == 4 &&
+          !memcmp(d.u.key_set.net, "TEST", 4) && !memcmp(d.u.key_set.master, master, 32), "key set both ways");
+    CHECK(oproto_msg_decode(OP_KEY_SET, b, 37, &d) == OPE_BAD_LENGTH && oproto_msg_decode(OP_KEY_SET, b, 39, &d) == OPE_BAD_LENGTH, "key set length");
+    b[0] = 4; CHECK(oproto_msg_decode(OP_KEY_SET, b, 38, &d) == OPE_BAD_VALUE, "key set slot 4");
+    m.u.key_set.slot = 4; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "key set slot 4 not encoded");
+    memset(&m, 0, sizeof m); m.type = OP_KEY_CLEAR; m.u.key_clear.slot = OPROTO_KEY_ALL;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 && oproto_msg_decode(OP_KEY_CLEAR, b, 1, &d) == OPE_OK && d.u.key_clear.slot == 0xFF, "key clear all");
+    b[0] = 4; CHECK(oproto_msg_decode(OP_KEY_CLEAR, b, 1, &d) == OPE_BAD_VALUE && oproto_msg_decode(OP_KEY_CLEAR, b, 0, &d) == OPE_BAD_LENGTH, "key clear refusals");
+    /* the links */
+    memset(&m, 0, sizeof m); m.type = OP_KEY_SET; m.u.key_set.slot = 0; m.u.key_set.net_len = 4;
+    m.u.key_set.net = (const uint8_t *)"TEST"; m.u.key_set.master = master;
+    m.type = OP_KEY_CLEAR; CHECK(oproto_needs_control(&m), "key clear needs control");
+    m.type = OP_KEY_SET; CHECK(oproto_needs_control(&m), "key set needs control");
+    const uint8_t kinds[] = { OPL_USB, OPL_BT, OPL_LAN };
+    for (unsigned i = 0; i < 3; i++) {
+        struct oproto_link l;
+        memset(&A, 0, sizeof A);
+        oproto_link_init(&l, kinds[i], 6, 0, 0x1FFu | OPROTO_CAP_CRYPT, &H, &A);
+        l.hello = 1; l.access = OPA_LISTEN;
+        client(&l, &m, 9, 10);
+        CHECK(A.msgs == 0 && A.sn > 6 && A.sent[4] == OP_ERROR && A.sent[6] == OPE_LISTEN_ONLY, "key set listen-only on link %u", i);
+        A.sn = 0; l.access = OPA_CONTROL;
+        client(&l, &m, 10, 20);
+        if (kinds[i] == OPL_LAN)
+            CHECK(A.msgs == 0 && A.sn > 6 && A.sent[4] == OP_ERROR && A.sent[6] == OPE_LINK_REFUSED, "key set refused on LAN");
+        else
+            CHECK(A.msgs == 1 && A.last_type == OP_KEY_SET, "key set taken on link %u", i);
+        uint8_t z = 0;
+        for (unsigned j = 0; j < 32; j++) z |= l.dec.buf[OPROTO_HEADER + 6 + j];
+        CHECK(z == 0, "master wiped from the frame buffer on link %u", i);
+    }
+}
+
 int main(void)
 {
+    t_keys();
     t_messages();
     t_ft8();
     t_decoder();
