@@ -30,10 +30,10 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (29 Nov 2026)
 
-My last message: about 02:29 UTC 3 Dec 2026: "You can have agents working on features getting them ready while we put effort into tx tests and USB flashing. As long as its safe to recover to stock via USB we will release it" (with "We will keep and improve it", of hopping and encryption; both in `docs/release-1-roadmap.md`). The lines before it are in docs/status-archive.md.
+My last message: about 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
 Master: 8bec06a pushed after merge check 13 passed (01:36 UTC 3 Dec: crypt-core, Monocypher 4.0.3, `firmware/crypt/` 7 323 B, `test_crypt` 108); fork 5d7ae9d7 pushed after check 12. Image AA unchanged (`build/flash/rx-96ead058-m501feac-aa.elf`, stick file `build/flash/FW-NEW-aa.bin`): merge check 10, master 501feac, fork 96ead058; image Z is on the radio.
 
-Running: merge check 16 (from 03:18 UTC, master 25580c1: the NB fix, tuner-2, board-check, the doubled Makefile block removed); on a pass push master and the fork. Agents: `keys-3` (from 03:20 UTC: the web key page, then the fork's receive build, which fails in `pmr171_uiapps_glue.c`, and every keys-screen check after check 16) and `test-record` (Sonnet, from 03:22 UTC). Then merge keys-screen and run check 17.
+Running: merge check 17 (from 03:21 UTC; check 16 stopped: board-check's header broke the upstream build, fixed in fork ff5fc282), covering the NB fix, tuner-2, board-check, the doubled Makefile block removed; on a pass push master and the fork. Agent: `keys-3` (from 03:20 UTC: the web key page, then the fork's receive build and every keys-screen check). `test-record` done (ddb9d34, not merged): merge it with keys-screen, then check 18.
 
 Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading (Waiting on me).
 
