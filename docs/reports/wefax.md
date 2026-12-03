@@ -31,4 +31,4 @@ Brief `docs/briefs/wefax-core.md`; coverage row "WeFax, weather fax", roadmap 78
 
 # WeFax glue (wefax-glue, 3 Dec 2026)
 
-Brief `docs/briefs/wefax-glue.md`. Running record. Item 1: fork 80532aab, here (see log). Next: item 2 (WEFAX_LINE, WEFAX_STATE, cap bit 27).
+Brief `docs/briefs/wefax-glue.md`. Running record. Item 1: fork 80532aab, here 62afd11. Item 2: fork (see log), here (see log). Next: item 3 (the fax page).
