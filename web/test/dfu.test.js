@@ -50,7 +50,8 @@ class MockRom {
         else if (this.pending.fail) { this.status = 3; this.state = 10; this.pending = null; }
         else { this.run(this.pending); this.pending = null; this.state = 5; }
       }
-      return this.ok([this.status, this.state === 4 ? 50 : 0, 0, 0, this.state, 0]);
+      const poll = this.state !== 4 ? 0 : this.pending && this.pending.hang && this.o.hangPollMs ? this.o.hangPollMs : 50;
+      return this.ok([this.status, poll & 0xFF, (poll >> 8) & 0xFF, (poll >> 16) & 0xFF, this.state, 0]);
     }
     if (s.request === D.REQ.UPLOAD) {
       if (this.state !== 2 && this.state !== 9) { this.state = 10; return { status: 'stall' }; }
@@ -308,4 +309,14 @@ test('review: a failure while the vectors go in, or in the restart, says what th
   await dfu.write(image(8192));
   await assert.rejects(dfu.leave(), e => e.phase === 'written' && /read back the same/.test(e.state) &&
     /off and on/.test(e.state) && e.recover === '');
+});
+
+test('review: a huge poll timeout from the updater is still held to the cap', async () => {
+  const rom = new MockRom({ hangWriteAt: 2, hangPollMs: 0xFFFFFF });
+  let t = 0;
+  const dfu = await connect(rom, { busyCapMs: 3000, sleep: ms => { t += ms; return Promise.resolve(); }, now: () => t });
+  await dfu.takeBackup();
+  const t0 = t;
+  await assert.rejects(dfu.write(image(8192)), e => /stayed busy for over 3 s/.test(e.message) && e.phase === 'erased');
+  assert.ok(t - t0 < 10000, 'waited ' + (t - t0) + ' ms');
 });

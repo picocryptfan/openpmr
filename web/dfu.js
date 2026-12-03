@@ -220,7 +220,8 @@
         }
         if (this.o.now() - start > this.o.busyCapMs)
           throw new DfuError(what + ': the updater stayed busy for over ' + this.o.busyCapMs / 1000 + ' s', this.phase);
-        await this.o.sleep(Math.max(s.poll, 1));
+        // the device's poll timeout, but never past the cap: a huge bwPollTimeout must not hold the page
+        await this.o.sleep(Math.max(Math.min(s.poll, this.o.busyCapMs - (this.o.now() - start)), 1));
       }
     }
 
