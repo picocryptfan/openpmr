@@ -78,3 +78,9 @@ Written 29 Nov 2026 (coverage-design). The views our firmware draws on the ST778
 ## What panelsim renders, and what it needs
 - Now (`tools/panelsim/README.md`): `boot`, `test` and UHSDR's real main screen (`main`, `lsb`, `battery`) under qemu. That is UHSDR's main view, not view 1 above.
 - For the rest: a scene per view in `sim_main.c` and `MAIN_SCENES` with `area` lines; data set by hand per scene (decoder text, FT8 decodes, link state, sweep points, a GPS fix); a scripted list of key presses and encoder turns in place of today's stubs, so a scene can move between views; the doubled font for views 7 and the linked view.
+
+## Owner's answers on text size and the main screen (2 Dec 2026)
+
+- The mode screens keep the mockup's top strip (mode, width, time and the rest) at the larger text size (the owner, 2 Dec 2026, about 06:15-06:40 UTC, on image U).
+- The frequency stays its size and the rest of the text grows to the mockup's ratio. The top area may grow past 25% of the screen so the text is readable. No line under the top area (the owner, 2 Dec 2026, about 03:34-03:52 UTC).
+- No break between the spectrum and the waterfall, as in the mockup, and no orange line above the spectrum (the owner, 2 Dec 2026, about 04:05 UTC).

@@ -40,3 +40,9 @@ A brief's Checks for a job that changes fork code come from `tools/merge-check.s
 - `make -C firmware check test`; `python -m pytest -q` in `pmr171/`; `~/Work/.venv/bin/python -I tools/panelsim/check.py`; `tools/pinmap/check.py`.
 - One heavy build at a time: the machine is shared. `tools/build-uhsdr.sh` waits for load, memory and our other builds, then builds at low priority; any other heavy job checks the same first.
 - UHSDR's `bool` is `int` (`uhsdr_types.h`, skipped when `bool` is already defined). In a fork file, include our headers that bring `<stdbool.h>` (`gps.h`, `fx.h`, `oproto.h` and the like) after every UHSDR header, and keep `<stdbool.h>` out of the glue headers UHSDR files include: otherwise UHSDR's structs get a 1-byte `bool` in that file only and the image reads them at the wrong offsets. The merge check's warning count catches it as `-Wlto-type-mismatch` (30 Nov 2026, the `gps` merge: 7 of them).
+
+## Standing answers
+
+- The fork's Makefile points at this repository's `firmware/` modules instead of copying them (the user, 27 Nov 2026: the UHSDR fork is its own repository, `uhsdr/`, branch `pmr171`).
+- Image letters (the owner, 2 Dec 2026, on image U): there is no image W; the next flash after U is X.
+- No Hamlib report goes upstream (the user, 29 Nov 2026, 23:06 UTC).

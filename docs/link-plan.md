@@ -48,3 +48,7 @@ document.getElementById('b').onclick = async () => {
 };
 </script>
 ```
+
+## Web app code rule (the user, 29 Nov 2026, 23:06 UTC)
+
+The web app comes first, "if it will be easy to port our work over to an app in the future": its logic stays in plain JS files with no page code mixed in, so an Android or desktop app wraps the same files. The USB accept prompt on each connect stays; it doesn't touch remote pairing (roadmap 55).
