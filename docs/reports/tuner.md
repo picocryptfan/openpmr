@@ -16,13 +16,10 @@ Branch `tuner` from master 42fa23e. Static trace only: no device, no fork change
 - Keying: policy check at start and again just before the key-up (refusal: nothing moves, no key); lowest power held, key only at the lowest; relays move while keyed at the lowest step (as the stock appears to). Ends: any txprotect trip or key-up refusal (SWR included, no scan flag), PTT, stop, power up, unkey, step or time limit, TOT; bypass unless the best is within the accept limit at a limit.
 - State byte 0/1/2 and `tun_trim_applies` (matched, in TX). Match record `tun_match_t`: stored, side, L mask, C mask, SWR x100, 2 reserved: 8 bytes per band, 12 bands (160-4 m).
 
-## Checks on 4b8f13c
-- `make -k check test` (after the merge-check lock): check clean; test_crypt 108/0, test_hop 77/0, test_tuner 520/8 failed; the main test list did not run (its recipe waits on run-tuner). By name: test_txpolicy, test_txprotect, test_oproto pass.
+- Checks on 4b8f13c: `make -k check test` (after the merge-check lock): check clean; test_crypt 108/0, test_hop 77/0, test_tuner 520/8 failed; the main test list did not run (its recipe waits on run-tuner). By name: test_txpolicy, test_txprotect, test_oproto pass.
 
 ## Next
 - Fix the 4 misses (above), then simulate the stock's order for a step-count comparison.
 - SWR trip at the lowest step: a load worse than VSWR-THRESHOLD trips at the first reading and the tune ends bypassed. Stock: not read. Ours should: let txprotect take a tuner flag like the sweep's scan flag, held only at the lowest step and under a hard cap (say 10:1), owner's call.
-- TUNER_STATE (oproto 0xA8, capability bit 23): not done (budget).
-- Fork glue: relay writes through exp 5/6 coil codes, settle counted after the pulses; menu rows VSWR-TUNER and the auto trigger; the tune key; the trim gate in the meter.
-- Store record: 12 x `tun_match_t` in the config store, never the serial EEPROM.
-- Device: confirm relay polarity and sides by SWD before any key-up; each tune's key-up with the owner there.
+- TUNER_STATE (oproto 0xA8, capability bit 23): not done (budget). Fork glue: relay writes through exp 5/6 coil codes, settle counted after the pulses; menu rows VSWR-TUNER and the auto trigger; the tune key; the trim gate in the meter.
+- Store record: 12 x `tun_match_t` in the config store, never the serial EEPROM. Device: confirm relay polarity and sides by SWD before any key-up; each tune's key-up with the owner there.
