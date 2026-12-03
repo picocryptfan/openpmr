@@ -704,7 +704,8 @@ const LNK={
 const SWK={
  TURN:K('move the marker 5 kHz',mkMove,null,null,'new'),
  LR:K('move the marker 5 kHz',mkMove,null,null,'new'),
- MENU:K('sweep the band (transmits)',()=>tx('The SWR sweep'),'back to the apps',back,'new'),
+ MENU:K('sweep the band once (transmits); again: stop',()=>tx('The SWR sweep'),'back to the apps',back,'new'),
+ DOT:K('live sweep: repeats until MENU (transmits)',()=>tx('The live SWR sweep'),null,null,'new'),
  ENC:K(null,null,'back to the apps',back,'new'),
  NUM:K('1-4: show a saved sweep',a=>{if(a<1||a>4){note('Slots are 1-4.');return}const i=a-1;if(!S.swr.slots[i]){S.swr.show=-1;note('Slot '+a+' is empty. Hold '+a+' to save this sweep there.')}else{S.swr.show=S.swr.show===i?-1:i;note(S.swr.show<0?'Slot hidden.':'Slot '+a+' in grey, under this sweep.')}},'1-4: save this sweep there',a=>{if(a<1||a>4){note('Slots are 1-4.');return}S.swr.slots[a-1]=Object.assign({},CUR);note('Saved to slot '+a+'.')},'new')
 };
