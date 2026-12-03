@@ -1,0 +1,227 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the SWR sweep (portable C11, no hardware).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ */
+#include "swrsweep.h"
+#include <math.h>
+#include <string.h>
+
+enum { PH_IDLE = 0, PH_TUNE, PH_KEY, PH_SETTLE, PH_DWELL };
+
+void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
+{
+    c->lo_hz = lo_hz;
+    c->hi_hz = hi_hz;
+    c->points = SWS_POINTS_DEFAULT;
+    c->settle_ms = SWS_SETTLE_DEFAULT_MS;
+    c->dwell_ms = SWS_DWELL_DEFAULT_MS;
+    c->live = 0;
+}
+
+static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
+{
+    return c->lo_hz + (uint32_t)((uint64_t)(c->hi_hz - c->lo_hz) * i / (c->points - 1u));
+}
+
+sws_err_t sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port)
+{
+    if (!port || !port->check || !port->select) return SWS_ERR_PORT;
+    if (c->lo_hz == 0 || c->hi_hz <= c->lo_hz) return SWS_ERR_RANGE;
+    if (c->points < SWS_POINTS_MIN || c->points > SWS_POINTS_MAX) return SWS_ERR_POINTS;
+    if (c->settle_ms < SWS_SETTLE_MIN_MS || c->settle_ms > SWS_SETTLE_MAX_MS) return SWS_ERR_SETTLE;
+    if (c->dwell_ms < SWS_DWELL_MIN_MS || c->dwell_ms > SWS_DWELL_MAX_MS) return SWS_ERR_DWELL;
+    txp_sel_t first, sel;
+    if (!port->select(port->ctx, c->lo_hz, &first)) return SWS_ERR_FILTER_EDGE;
+    for (uint16_t i = 1; i < c->points; i++)
+    {
+        if (!port->select(port->ctx, point_hz(c, i), &sel)
+            || sel.bpf_entry != first.bpf_entry || sel.lpf != first.lpf)
+            return SWS_ERR_FILTER_EDGE;
+    }
+    return SWS_OK;
+}
+
+void sws_init(sws_t *s)
+{
+    memset(s, 0, sizeof *s);
+}
+
+_Bool sws_running(const sws_t *s) { return s->phase != PH_IDLE; }
+
+uint32_t sws_freq(const sws_t *s, uint16_t i)
+{
+    if (s->cfg.points < SWS_POINTS_MIN) return 0;
+    if (i >= s->cfg.points) i = (uint16_t)(s->cfg.points - 1u);
+    return point_hz(&s->cfg, i);
+}
+
+uint16_t sws_swr_x100(float fwd_w, float rev_w)
+{
+    if (!(fwd_w >= SWS_MIN_CALC_W)) return SWS_UNREAD;   /* NaN too */
+    if (!(rev_w > 0.0f)) rev_w = 0.0f;
+    const float rho = sqrtf(rev_w / fwd_w);
+    if (rho >= 1.0f) return SWS_SWR_INF;
+    const float x = (1.0f + rho) / (1.0f - rho) * 100.0f + 0.5f;
+    if (!(x < (float)SWS_SWR_INF)) return SWS_SWR_INF;
+    return x < 100.0f ? 100u : (uint16_t)x;
+}
+
+static void best_update(sws_t *s)
+{
+    s->best_swr = SWS_UNREAD;
+    s->best_idx = 0;
+    for (uint16_t i = 0; i < s->cfg.points; i++)
+    {
+        const uint16_t v = s->swr[i];
+        if (v != SWS_UNREAD && (s->best_swr == SWS_UNREAD || v < s->best_swr))
+        {
+            s->best_swr = v;
+            s->best_idx = i;
+        }
+    }
+}
+
+sws_err_t sws_start(sws_t *s, const sws_cfg_t *c, const sws_port_t *port)
+{
+    if (sws_running(s)) return SWS_ERR_BUSY;
+    const sws_err_t e = sws_check_cfg(c, port);
+    if (e != SWS_OK) return e;
+    const uint16_t marker = s->marker;
+    sws_init(s);
+    s->cfg = *c;
+    s->port = *port;
+    s->marker = marker < c->points ? marker : (uint16_t)(c->points - 1u);
+    s->best_swr = SWS_UNREAD;
+    s->phase = PH_TUNE;
+    return SWS_OK;
+}
+
+static void stop(sws_t *s, sws_stop_t why, sws_out_t *o)
+{
+    s->stop = why;
+    s->phase = PH_IDLE;
+    best_update(s);
+    o->key = 0;
+    o->swr_scan = 0;
+    o->power_lowest = 0;
+    o->freq_hz = 0;
+    o->changed = 1;
+}
+
+/* Ask the policy for point idx; tune it when allowed.  0: stopped. */
+static int tune(sws_t *s, sws_out_t *o)
+{
+    const uint32_t hz = point_hz(&s->cfg, s->idx);
+    const txp_result_t r = s->port.check(s->port.ctx, hz);
+    if (r != TXP_OK)
+    {
+        s->refused = r;
+        stop(s, SWS_STOP_POLICY, o);
+        return 0;
+    }
+    o->freq_hz = hz;
+    s->phase_ms = 0;
+    s->fwd_sum = s->rev_sum = 0.0f;
+    s->n_read = 0;
+    return 1;
+}
+
+void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
+{
+    memset(o, 0, sizeof *o);
+    if (!sws_running(s)) return;
+    const _Bool keyed_phase = s->phase == PH_SETTLE || s->phase == PH_DWELL;
+    if (keyed_phase) s->keyed_ms += in->dt_ms;
+    o->key = keyed_phase;
+    o->swr_scan = keyed_phase;
+    o->power_lowest = 1;
+
+    if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
+    if (in->ptt) { stop(s, SWS_STOP_PTT, o); return; }
+    if (in->tripped != TXPR_OK && in->tripped != TXPR_VSWR_HIGH)
+    {
+        s->tripped = in->tripped;
+        stop(s, SWS_STOP_PROTECT, o);
+        return;
+    }
+    if (keyed_phase)
+    {
+        const uint8_t tot = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX
+                            ? in->tot_s : SWS_KEY_CAP_S;
+        if (s->keyed_ms >= (uint32_t)tot * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
+        if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
+        if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+    }
+
+    switch (s->phase)
+    {
+    case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
+        if (tune(s, o)) { s->phase = PH_KEY; o->changed = 1; }
+        return;
+    case PH_KEY:    /* key only at the lowest power */
+        if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+        s->phase = PH_SETTLE;
+        s->phase_ms = 0;
+        o->key = o->swr_scan = 1;
+        return;
+    case PH_SETTLE:
+        s->phase_ms += in->dt_ms;
+        if (s->phase_ms >= s->cfg.settle_ms) { s->phase = PH_DWELL; s->phase_ms = 0; }
+        return;
+    case PH_DWELL:
+        if (in->reading)
+        {
+            s->fwd_sum += in->fwd_w;
+            s->rev_sum += in->rev_w;
+            s->n_read++;
+        }
+        s->phase_ms += in->dt_ms;
+        if (s->phase_ms < s->cfg.dwell_ms) return;
+        s->swr[s->idx] = s->n_read ? sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read)
+                                   : SWS_UNREAD;
+        o->changed = 1;
+        if (++s->idx >= s->cfg.points)
+        {
+            s->sweeps++;
+            best_update(s);
+            if (!s->cfg.live) { stop(s, SWS_STOP_DONE, o); return; }
+            s->idx = 0;
+        }
+        if (tune(s, o)) s->phase = PH_SETTLE;
+        return;
+    default:
+        return;
+    }
+}
+
+void sws_marker_move(sws_t *s, int delta)
+{
+    if (s->cfg.points < SWS_POINTS_MIN) return;
+    int m = (int)s->marker + delta;
+    if (m < 0) m = 0;
+    if (m >= (int)s->cfg.points) m = (int)s->cfg.points - 1;
+    s->marker = (uint16_t)m;
+}
+
+uint16_t sws_marker_swr(const sws_t *s)
+{
+    return s->marker < SWS_POINTS_MAX ? s->swr[s->marker] : SWS_UNREAD;
+}
+
+const char *sws_err_text(sws_err_t e)
+{
+    static const char *const t[SWS_ERR_COUNT] = {
+        "OK", "Bad range", "Bad points", "Bad settle", "Bad dwell",
+        "Crosses a filter edge", "Not wired", "Sweep running",
+    };
+    return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
+}
+
+const char *sws_stop_text(sws_stop_t r)
+{
+    static const char *const t[SWS_STOP_COUNT] = {
+        "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
+        "TX refused", "TOT", "Power not lowest", "TX dropped",
+    };
+    return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
+}

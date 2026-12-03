@@ -1,0 +1,130 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the SWR sweep (portable C11, no hardware).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ *
+ * Roadmap 26.  A range, a number of points, and for each point: tune, wait a
+ * settle time, read forward and reflected power over a dwell, work out SWR by
+ * UHSDR's formula (radio_management.c), keep it.  Live mode repeats until
+ * stopped.  Driven by sws_tick() from the main loop; the glue does the tuning,
+ * keying and reading the engine asks for, through the TX policy and txprotect.
+ *
+ * Every point is asked of the TX policy (port.check) before it is tuned; a
+ * refusal stops the sweep and unkeys.  The whole range must sit on one filter
+ * selection (port.select gives the band-pass entry and low-pass setting for a
+ * frequency): a range that crosses a relay edge is refused at the start, never
+ * split, so no relay switches while keyed.  Power: the lowest step, asked for
+ * before the key-up and checked every keyed tick.  The SWR trip is off only
+ * while keyed (out.swr_scan); every other protection stops the sweep.
+ */
+#ifndef PMR171_SWRSWEEP_H
+#define PMR171_SWRSWEEP_H
+
+#include <stdint.h>
+#include "txpolicy.h"
+#include "txprotect.h"
+
+#define SWS_POINTS_MAX        256u
+#define SWS_POINTS_MIN        2u
+#define SWS_POINTS_DEFAULT    59u    /* one point every 5 px of the mockup's 290-px curve */
+#define SWS_SETTLE_DEFAULT_MS 10u    /* synthesizer; no relay moves inside one selection */
+#define SWS_SETTLE_MIN_MS     2u
+#define SWS_SETTLE_MAX_MS     200u
+#define SWS_DWELL_DEFAULT_MS  20u
+#define SWS_DWELL_MIN_MS      5u
+#define SWS_DWELL_MAX_MS      500u
+#define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */
+#define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
+#define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
+#define SWS_SWR_INF           0xFFFFu/* swr[] value: reflected at or above forward */
+
+typedef enum {
+    SWS_OK = 0,
+    SWS_ERR_RANGE,        /* start 0, or end not above start */
+    SWS_ERR_POINTS,
+    SWS_ERR_SETTLE,
+    SWS_ERR_DWELL,
+    SWS_ERR_FILTER_EDGE,  /* the range crosses a filter relay edge, or a selection is unknown */
+    SWS_ERR_PORT,         /* no check or select function */
+    SWS_ERR_BUSY,         /* a sweep is running */
+    SWS_ERR_COUNT
+} sws_err_t;
+
+typedef enum {
+    SWS_STOP_NONE = 0,    /* running, or never started */
+    SWS_STOP_DONE,        /* one sweep finished */
+    SWS_STOP_KEY,         /* the stop key */
+    SWS_STOP_PTT,
+    SWS_STOP_PROTECT,     /* a txprotect trip or refusal other than SWR (sws_t.tripped) */
+    SWS_STOP_POLICY,      /* the TX policy refused a point (sws_t.refused) */
+    SWS_STOP_TOT,         /* keyed past TOT-TIMER, or past SWS_KEY_CAP_S with TOT off */
+    SWS_STOP_POWER,       /* the power is not the lowest step */
+    SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed */
+    SWS_STOP_COUNT
+} sws_stop_t;
+
+typedef struct {
+    uint32_t lo_hz, hi_hz;   /* both ends are points */
+    uint16_t points;
+    uint16_t settle_ms, dwell_ms;
+    _Bool    live;           /* repeat until stopped */
+} sws_cfg_t;
+
+typedef struct {
+    /* The TX policy's key-up answer for a point (the glue: txp_check_tx with
+     * the switch's selection, in the mode the sweep keys). */
+    txp_result_t (*check)(void *ctx, uint32_t hz);
+    /* The filter selection the switch picks for hz; 0: unknown. */
+    _Bool (*select)(void *ctx, uint32_t hz, txp_sel_t *sel);
+    void *ctx;
+} sws_port_t;
+
+typedef struct {
+    uint32_t      dt_ms;            /* since the last tick */
+    _Bool         stop_key, ptt;    /* pressed since the last tick */
+    _Bool         keyed;            /* the radio is in TX now */
+    _Bool         power_is_lowest;  /* the power level is the lowest step now */
+    txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
+    uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
+    _Bool         reading;          /* a new forward and reflected reading this tick */
+    float         fwd_w, rev_w;
+} sws_in_t;
+
+typedef struct {
+    _Bool    key;           /* keyed now */
+    _Bool    swr_scan;      /* txprotect's scan flag: set only while keyed */
+    _Bool    power_lowest;  /* hold the lowest power step */
+    uint32_t freq_hz;       /* tune here now; 0: no change */
+    _Bool    changed;       /* a point, the best match or the state changed: redraw */
+} sws_out_t;
+
+typedef struct {
+    sws_cfg_t     cfg;
+    sws_port_t    port;
+    uint8_t       phase;
+    uint16_t      idx;          /* the point being read */
+    uint32_t      phase_ms, keyed_ms;
+    float         fwd_sum, rev_sum;
+    uint16_t      n_read;
+    uint16_t      swr[SWS_POINTS_MAX];   /* SWR x100; SWS_UNREAD, SWS_SWR_INF */
+    uint32_t      sweeps;       /* sweeps finished since the start */
+    uint16_t      best_idx, best_swr;    /* best_swr SWS_UNREAD: none read */
+    uint16_t      marker;
+    sws_stop_t    stop;
+    txp_result_t  refused;
+    txpr_reason_t tripped;
+} sws_t;
+
+void        sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz);
+sws_err_t   sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port);
+void        sws_init(sws_t *s);
+sws_err_t   sws_start(sws_t *s, const sws_cfg_t *c, const sws_port_t *port);
+void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
+_Bool       sws_running(const sws_t *s);
+uint32_t    sws_freq(const sws_t *s, uint16_t i);
+uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
+void        sws_marker_move(sws_t *s, int delta);
+uint16_t    sws_marker_swr(const sws_t *s);
+const char *sws_err_text(sws_err_t e);
+const char *sws_stop_text(sws_stop_t r);
+
+#endif
