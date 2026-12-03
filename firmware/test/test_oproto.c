@@ -108,6 +108,18 @@ static void t_messages(void)
 #define M(T) memset(&m, 0, sizeof m); m.type = (T)
     M(OP_HELLO); m.u.hello.major = 1; m.u.hello.max_payload = 1024; m.u.hello.name_len = 7; m.u.hello.name = name; roundtrip(&m, 1);
     M(OP_HELLO_ACK); m.u.hello_ack.major = 1; m.u.hello_ack.max_payload = 1024; m.u.hello_ack.model = 6; m.u.hello_ack.caps = 0x1FF; roundtrip(&m, 1);
+    {   /* 1.3: HELLO_ACK's release name after the 1.2 fields, absent from older radios */
+        static const uint8_t rel[] = "1.0-beta1";
+        uint8_t rb[64]; struct oproto_msg rd;
+        memset(&m, 0, sizeof m); m.type = OP_HELLO_ACK; m.u.hello_ack.major = 1; m.u.hello_ack.name_len = 9; m.u.hello_ack.name = rel;
+        int rn = oproto_msg_encode(&m, rb, sizeof rb);
+        CHECK(rn == 21 && rb[11] == 9 && oproto_msg_decode(OP_HELLO_ACK, rb, (size_t)rn, &rd) == 0 && rd.u.hello_ack.name_len == 9
+              && rd.u.hello_ack.name && !memcmp(rd.u.hello_ack.name, rel, 9), "HELLO_ACK release name");
+        CHECK(oproto_msg_decode(OP_HELLO_ACK, rb, 11, &rd) == 0 && !rd.u.hello_ack.name && !rd.u.hello_ack.name_len, "HELLO_ACK of a 1.2 radio: no name");
+        CHECK(oproto_msg_decode(OP_HELLO_ACK, rb, 15, &rd) != 0, "HELLO_ACK release name cut short");
+        m.u.hello_ack.name_len = 33; CHECK(oproto_msg_encode(&m, rb, sizeof rb) < 0, "HELLO_ACK release name too long");
+        m.u.hello_ack.name = NULL; m.u.hello_ack.name_len = 0; CHECK(oproto_msg_encode(&m, rb, sizeof rb) == 11, "HELLO_ACK with no name: the 1.2 layout");
+    }
     M(OP_BYE); roundtrip(&m, 2);
     M(OP_PING); m.u.ping.token = 0xDEADBEEFu; roundtrip(&m, 3);
     M(OP_PONG); m.u.ping.token = 7; roundtrip(&m, 3);
@@ -252,9 +264,11 @@ static void t_link(void)
     /* HELLO: the ack carries model, caps and listen-only */
     static const uint8_t nm[] = "test";
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    l.release = "1.0-beta1";        /* 1.3: the ack ends in the link's release name */
     client(&l, &m, 1, 0);
     sent_frames();
     CHECK(S.n == 1 && S.type[0] == OP_HELLO_ACK && S.seq[0] == 1 && S.pay[0][4] == 6 && S.pay[0][6] == 0xFF && S.pay[0][10] == OPA_LISTEN, "HELLO_ACK");
+    CHECK(S.pay[0][11] == 9 && !memcmp(&S.pay[0][12], "1.0-beta1", 9), "HELLO_ACK release name from the link");
     CHECK(l.hello && l.client_max == 512 && A.msgs == 1 && A.last_type == OP_HELLO, "after HELLO");
 
     /* unknown type, and a radio message sent to the radio */
