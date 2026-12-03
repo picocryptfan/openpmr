@@ -276,8 +276,11 @@
     // ---- the job ----
     // 1. the backup: sectors 1-9 as they are now, kept by the caller (IndexedDB) before anything changes
     async takeBackup(progress) {
-      this.phase = 'none';
-      this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress);
+      this.phase = 'none'; this.backup = null;
+      try { this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress); } catch (e) {
+        throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so there is no backup ' +
+          'and nothing was erased. A read-protected chip refuses reads this way.');
+      }
       return this.backup;
     }
     // 2. erase what the image covers, write all but the vector block, read back, vectors last, read back

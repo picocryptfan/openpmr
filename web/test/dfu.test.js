@@ -54,11 +54,11 @@ class MockRom {
       return this.ok([this.status, poll & 0xFF, (poll >> 8) & 0xFF, (poll >> 16) & 0xFF, this.state, 0]);
     }
     if (s.request === D.REQ.UPLOAD) {
-      if (this.state !== 2 && this.state !== 9) { this.state = 10; return { status: 'stall' }; }
+      if (this.o.rdp || (this.state !== 2 && this.state !== 9)) { this.state = 10; return { status: 'stall' }; }
       this.state = 9;
       const addr = this.ptr + (s.value - 2) * (this.o.addrByLength ? len : this.ts);
       this.touch('read', addr, len);
-      return this.ok(this.flash.subarray(addr - FLASH, addr - FLASH + len));
+      return this.ok(this.flash.subarray(addr - FLASH, addr - FLASH + len - (this.o.shortRead ? 1 : 0)));
     }
     return { status: 'stall' };
   }
@@ -319,4 +319,23 @@ test('review: a huge poll timeout from the updater is still held to the cap', as
   const t0 = t;
   await assert.rejects(dfu.write(image(8192)), e => /stayed busy for over 3 s/.test(e.message) && e.phase === 'erased');
   assert.ok(t - t0 < 10000, 'waited ' + (t - t0) + ' ms');
+});
+
+test('review: a refused or short read stops the backup with a plain message, and nothing is erased', async () => {
+  for (const o of [{ rdp: true }, { shortRead: true }]) {
+    const rom = new MockRom(o);
+    const dfu = await connect(rom);
+    await assert.rejects(dfu.takeBackup(), e => /no backup and nothing was erased/.test(e.message) && e.phase === 'none' &&
+      /Nothing on the radio has changed/.test(e.state));
+    await assert.rejects(dfu.write(image(8192)), /no backup/);
+    assert.equal(ops(rom, 'erase').length, 0);
+  }
+  const rom = new MockRom();
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  rom.o.rdp = true;
+  await assert.rejects(dfu.takeBackup(), /no backup/);
+  rom.o.rdp = false;
+  await assert.rejects(dfu.write(image(8192)), /no backup/);
+  assert.equal(ops(rom, 'erase').length, 0);
 });
