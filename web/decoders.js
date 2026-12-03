@@ -236,6 +236,54 @@
     clear() { this.text = { 1: '', 2: '', 3: '' }; }
   }
 
+  // The RTTY and PSK send box (TEXT_SEND targets 2 and 3). Which target the radio's mode takes: a TEXT_STATE
+  // with room or text queued says so; room 0 with nothing queued says it isn't, except for the send's own
+  // target while it ends (the radio holds its end-of-text mark then). The echo: the text given to the radio,
+  // less what its queue still holds, has gone out.
+  const SEND_ROOM = 126;
+  class TextSend {
+    constructor(keep) { this.keep = keep || KBD_KEEP; this.live = { 2: false, 3: false }; this.target = 0; this.pending = ''; this.out = ''; this.queued = 0; }
+    get mode() { return this.live[2] ? 2 : this.live[3] ? 3 : 0; }
+    // a TEXT_STATE; true when it changed what shows
+    state(f) {
+      if (!f || (f.target !== 2 && f.target !== 3)) return false;
+      const mine = this.target === f.target && this.pending.length > 0;
+      const was = this.live[f.target], before = this.out.length + '/' + this.pending.length;
+      if (f.room > 0 || f.queued > 0) this.live[f.target] = true;
+      else if (!mine) this.live[f.target] = false;
+      if (this.target === f.target) {
+        this.queued = f.queued;
+        const go = Math.max(0, this.pending.length - f.queued);
+        if (go) { this.out = (this.out + this.pending.slice(0, go)).slice(-this.keep); this.pending = this.pending.slice(go); }
+      }
+      return was !== this.live[f.target] || before !== this.out.length + '/' + this.pending.length;
+    }
+    // text the radio took (its reply wasn't an ERROR)
+    add(target, text) {
+      if (this.target !== target) { this.pending = ''; this.target = target; }
+      this.pending += text;
+    }
+    // the radio's queue was cleared: what it held won't go out
+    clear() { this.pending = ''; this.queued = 0; }
+    reset() { this.live = { 2: false, 3: false }; this.clear(); }
+    // why the box is off ('' when it's on): the link, control, the radio's mode
+    why(o) {
+      if (!o || !o.connected) return 'Not connected.';
+      if (!o.textSend) return 'This radio takes no RTTY or PSK text to send.';
+      if (!o.control) return 'Ask for control first: sending RTTY or PSK transmits.';
+      if (!this.mode) return 'Put the radio in RTTY or PSK (a digital mode) to send.';
+      return '';
+    }
+  }
+  // what an ERROR answer to TEXT_SEND means here
+  function textSendError(code, target) {
+    const m = TEXT_SOURCE[target] || 'this mode';
+    if (code === O.Err.TX_REFUSED) return 'The radio refused: it is not in ' + m + ', or TX lock or the TX range stops it here.';
+    if (code === O.Err.BUSY) return 'The radio is busy: another link is sending, its queue is full, or the last send is still ending. Try again in a moment.';
+    if (code === O.Err.LISTEN_ONLY) return 'Ask for control first: sending transmits.';
+    return 'The radio did not take the text (error ' + code + ').';
+  }
+
   class Records {
     constructor(opts) { opts = opts || {}; this.keep = opts.keep || KEEP; this.list = []; this.navtex = null; this.hell = null; }
     add(f) {
@@ -263,7 +311,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

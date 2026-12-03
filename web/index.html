@@ -242,6 +242,15 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <h3>PSK</h3>
     <pre id="kbd-psk" class="cw-rx" aria-live="polite" aria-label="Decoded PSK"></pre>
     <button id="kbd-clear" type="button">Clear text</button>
+    <h3>Send RTTY or PSK</h3>
+    <form id="kbd-form" class="cw-send">
+      <input id="kbd-text" autocomplete="off" spellcheck="false" maxlength="126" placeholder="Type, then Send" aria-label="Text to send in RTTY or PSK" disabled>
+      <button id="kbd-send" class="main" type="submit" disabled>Send</button>
+      <button id="kbd-queue" type="button" disabled>Queue</button>
+      <button id="kbd-stop" type="button" disabled>Clear queue</button>
+    </form>
+    <p>Sent: <span id="kbd-out" class="mono"></span><span id="kbd-pending" class="hint"></span> · Queue: <span id="kbd-queued">empty</span></p>
+    <p id="kbd-why" class="hint" role="status" aria-live="polite">Send keys the radio in its RTTY or PSK mode; Queue holds the text until you press Send. Sending needs control.</p>
   </details>
   <details>
     <summary>CW settings</summary>

@@ -12,7 +12,40 @@
   }
   $('kbd').ontoggle = drawKbd;
   $('kbd-clear').onclick = () => { kbd.clear(); drawKbd(); };
-  let session = null, value = null;
+  // the RTTY and PSK send box: off with the reason unless connected, in control and the radio in RTTY or PSK
+  const tx = new D.TextSend();
+  const kbdSay = t => { $('kbd-why').textContent = t; };
+  function kbdShow() {
+    const s = session, why = tx.why({ connected: !!(s && s.connected), textSend: !!(s && s.has(O.Cap.TEXT_SEND) && s.has(O.Cap.TEXT_STATE)), control: control() });
+    for (const id of ['kbd-text', 'kbd-send', 'kbd-queue']) $(id).disabled = !!why;
+    $('kbd-stop').disabled = !(s && s.connected && s.has(O.Cap.TEXT_STATE) && tx.mode);
+    $('kbd-text').placeholder = why || 'Type, then Send (' + D.TEXT_SOURCE[tx.mode] + ')';
+    $('kbd-out').textContent = tx.out.slice(-200);
+    $('kbd-pending').textContent = tx.pending;
+    $('kbd-queued').textContent = tx.queued ? tx.queued + ' characters' : 'empty';
+    if (why) kbdSay(why);
+  }
+  function kbdAsk() { if (session && session.connected && session.has(O.Cap.TEXT_STATE)) for (const t of [2, 3]) session.send(O.T.TEXT_STATE_GET, { target: t }); }
+  async function kbdSend(now) {
+    const target = tx.mode, text = $('kbd-text').value;
+    if (!target || tx.why({ connected: true, textSend: true, control: control() })) { kbdShow(); return; }
+    if (!text && !now) return;
+    try {
+      const a = await session.request(O.T.TEXT_SEND, { target, flags: now ? O.TS.NOW : 0, text }, [O.T.TEXT_STATE]);
+      if (text) { tx.add(target, text); $('kbd-text').value = ''; }
+      tx.state(a);
+      kbdSay(now ? 'Sending in ' + D.TEXT_SOURCE[target] + '.' : 'Queued: press Send to start.');
+    } catch (e) { kbdSay(D.textSendError(e && e.code, target)); }
+    kbdShow();
+  }
+  $('kbd-form').addEventListener('submit', e => { e.preventDefault(); kbdSend(true); });
+  $('kbd-queue').onclick = () => kbdSend(false);
+  $('kbd-stop').onclick = () => {   // a stop: any link may send it, control or not
+    if (!session || !tx.mode) return;
+    session.send(O.T.TEXT_SEND, { target: tx.mode, flags: O.TS.CLEAR, text: '' });
+    tx.clear(); kbdShow(); kbdSay('Cleared, and the radio stopped sending.');
+  };
+  let session = null, value = null, lastMode = -1;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('dec-why').textContent = t; };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -95,9 +128,12 @@
   window.pmrViews = Object.assign({}, views, {
     async connected(s) {
       if (views.connected) views.connected(s);
-      session = s; value = null;
+      session = s; value = null; lastMode = -1;
+      tx.reset(); kbdAsk(); kbdShow();
       $('dec').hidden = true;
-      s.on('text', f => { if (kbd.add(f) > 1) drawKbd(); }).on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
+      s.on('text', f => { if (kbd.add(f) > 1) drawKbd(); }).on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', () => { enable(); kbdShow(); })
+        .on('textstate', f => { if (tx.state(f)) kbdShow(); })
+        .on('state', st => { if (st.mode !== lastMode) { lastMode = st.mode; kbdAsk(); } })
         .on('setting', f => { if (f.item === s.decoderItem) showValue(f); });
       if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
         if (st && st.grid && session === s) { $('dec-grid').value = st.grid; drawStations(); }
@@ -106,6 +142,6 @@
       try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); drawStations(); say('The decoder needs control to change; the list needs none.'); }
       catch (e) { /* no DECODER on this radio */ }
     },
-    closed() { if (views.closed) views.closed(); session = null; enable(); say('Not connected. The list stays until you clear it.'); },
+    closed() { if (views.closed) views.closed(); session = null; enable(); tx.reset(); kbdShow(); say('Not connected. The list stays until you clear it.'); },
   });
 })();
