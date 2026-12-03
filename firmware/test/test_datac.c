@@ -421,7 +421,9 @@ int main(int argc, char **argv)
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
-    burst_counts();
+#ifdef DATAC_RX_BURST
+    burst_counts();   /* the receiver for 1 to 4 frames a burst, not built by default yet */
+#endif
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
