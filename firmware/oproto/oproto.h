@@ -53,6 +53,7 @@ enum oproto_type {
     OP_PACKET = 0x98,
     OP_GPS = 0x99,
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
+    OP_HOP_STATE = 0xA4,
 };
 
 enum oproto_err {
@@ -198,6 +199,7 @@ struct oproto_msg {
         struct { uint8_t mode; int16_t offset_ms; } js8_ctl;   /* JS8_CTL */
         struct { uint8_t action; uint16_t value, len; const uint8_t *text; } js8_send;   /* JS8_SEND */
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
+        struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
     } u;
 };
 
@@ -248,6 +250,11 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
  * (value: firmware/js8/js8_station.h enum js8_auto bits, 0 off) or stops; JS8_TX the sending state
  * (firmware/js8/js8_run.h's enums, FT8_TX's numbers) */
 #define OPROTO_CAP_JS8_TX       (1u << 18)
+/* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */
+#define OPROTO_CAP_HOP          (1u << 20)
+#define OPROTO_HOP_STATE_LEN    18u
+#define OPROTO_HOP_CH_MAX       1000u
+enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO_HOP_TIME_APP = 2, OPROTO_HOP_TIME_BURST = 3 };
 enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
 #define OPROTO_JS8_AUTO_MAX     0x7Fu
 #define OPROTO_JS8_TX_AUTO      0x01u   /* JS8_TX flags: an automatic reply */

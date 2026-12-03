@@ -277,6 +277,12 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.js8_tx.flags); w16(&w, m->u.js8_tx.hz); w16(&w, m->u.js8_tx.wd_s);
         wbytes(&w, m->u.js8_tx.text, m->u.js8_tx.len);
         break;
+    case OP_HOP_STATE:
+        w8(&w, m->u.hop_state.on); w8(&w, m->u.hop_state.rate); w16(&w, m->u.hop_state.n);
+        w8(&w, m->u.hop_state.time); w8(&w, m->u.hop_state.synced);
+        w32(&w, (uint32_t)m->u.hop_state.slot); w32(&w, (uint32_t)(m->u.hop_state.slot >> 32));
+        w32(&w, m->u.hop_state.refused);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -620,6 +626,15 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.js8_tx.text = rrest(&r, &m->u.js8_tx.len);
         if (m->u.js8_tx.len > OPROTO_JS8_TEXT_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_HOP_STATE:
+        m->u.hop_state.on = r8(&r); m->u.hop_state.rate = r8(&r); m->u.hop_state.n = r16(&r);
+        m->u.hop_state.time = r8(&r); m->u.hop_state.synced = r8(&r);
+        m->u.hop_state.slot = r32(&r); m->u.hop_state.slot |= (uint64_t)r32(&r) << 32;
+        m->u.hop_state.refused = r32(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_BURST
+            || m->u.hop_state.rate > 50u || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -778,6 +793,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
+    case OP_HOP_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
         return 3;
