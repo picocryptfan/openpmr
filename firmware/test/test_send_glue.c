@@ -32,6 +32,8 @@ int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
+static int crypt_on, crypt_refused;
+int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
 static struct { bool ft8_on; } ports[2], *P = ports;
@@ -207,6 +209,31 @@ static void test_js8(void)
 }
 #endif
 
+#ifndef PMR171_RX_ONLY
+/* Crypt on (glue-fix): JS8 and FT8 free text aren't sealed, so they're refused and nothing keys */
+static void test_crypt(void)
+{
+    pmr171_ft8_mode = 3;
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    crypt_on = 1; crypt_refused = 0; replied = 0;
+    int r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && replied == 0, "Crypt on: JS8_SEND refused, ERROR 9");
+    CHECK(js8_send(0, OPROTO_JS8_HB, 1500, "") == OPE_TX_REFUSED, "Crypt on: a JS8 heartbeat refused");
+    CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_TEXT, 0, 1500, (const uint8_t *)"HELLO", 5) == OPE_TX_REFUSED, "Crypt on: FT8 free text refused");
+    pass(16000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX && crypt_refused == 3, "Crypt on: nothing keys (%d refused)", crypt_refused);
+    crypt_on = 0;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == 0, "Crypt off: JS8 send taken");
+    crypt_on = 1;                           /* turned on before the slot: the key-up itself is refused */
+    pass(16000);
+    CHECK(requests == r0 && crypt_refused >= 4, "Crypt on at the slot: no key-up");
+    crypt_on = 0;
+    CHECK(js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "JS8 stop taken");
+    pass(10);
+}
+#endif
+
 int main(void)
 {
     ts.dmod_mode = DEMOD_USB;
@@ -230,6 +257,7 @@ int main(void)
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == 0, "station set");
     test_ft8();
     test_js8();
+    test_crypt();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY
