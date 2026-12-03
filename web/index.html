@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>PMR-171 web app</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
@@ -167,6 +167,9 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
 </section>
 
+<section id="tune-link" class="notice" hidden aria-label="Tune link">
+  <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
+</section>
 <section id="access" class="notice" hidden>
   <p id="access-text"></p>
   <div class="row">
@@ -538,6 +541,20 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </dl>
 </section>
 
+<section id="spots" aria-label="Spots">
+  <h2>Spots</h2>
+  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing else is sent).
+    <label><input type="checkbox" id="spots-auto"> Every minute</label></p>
+  <label>Band <select id="spots-band"></select></label>
+  <label>Mode <select id="spots-mode"></select></label>
+  <label>Source <select id="spots-source"></select></label>
+  <label>Age <select id="spots-age"></select></label>
+  <p id="spots-note" role="status"></p>
+  <p id="spots-count"></p>
+  <table><thead><tr><th>UTC</th><th>Call</th><th>Ref</th><th>MHz</th><th>Mode</th><th>Source</th><th>Comment</th><th></th></tr></thead>
+  <tbody id="spots-rows"></tbody></table>
+</section>
+
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>
@@ -676,6 +693,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="noise-ui.js"></script>
 <script src="sat.js"></script>
 <script src="sat-ui.js"></script>
+<script src="spots.js"></script>
+<script src="spots-ui.js"></script>
 <script src="sstv.js"></script>
 <script src="sstv-ui.js"></script>
 <script src="wefax.js"></script>
