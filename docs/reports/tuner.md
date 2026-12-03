@@ -19,13 +19,16 @@ Branches `tuner` (trace, core 4b8f13c, d50517d), `tuner-3` (e71e257, d669d50), `
 - Match record: config ids 571-618 (4 x u16 per band: stored|side, l|c masks, SWR x100, 0), additive in UHSDR's config store (NB_OF_VAR 1023 on the PMR-171, EEPROM_FIRST_UNUSED 566 -> 619), read at the first tick, written after the unkey only when a band's value differs; never in TX, never the serial EEPROM.
 
 ## Commits
-- Fork 4970858b (glue, hooks, menu, config, oproto); main panelsim build list.
+- Fork `tuner-glue` 4970858b (glue, hooks, menu, config, oproto); main 43d328b (panelsim build list), report docs-only.
 
-## Checks
-- Pending.
+## Checks (fork 4970858b, main 43d328b)
+- Builds not run: `flock -w 590` on the merge-check lock timed out at 04:50 UTC (the brief: hand back, no second wait). So `firmware-pmr171`, `firmware-pmr171-rx`, the layout check (bank 1 free bytes), panelsim `check.py` and `make -s -C firmware check test`: not run; the glue has never been compiled.
+- By name, host: `test_tuner` 521 checks, 0 failed; `test_oproto` 0 failed (both untouched code; this job changed no host source).
 
 ## Next
-- Run `make -s -C firmware check test` on this branch's head (merge check).
-- Fork glue: relay writes through exp 5/6 coil codes, menu rows, the tune key, the trim gate, sending TUNER_STATE (on change, after HELLO, on taking control) and setting cap bit 23; then the store record (config store, never the serial EEPROM).
-- Device: relay polarity and sides by SWD before any key-up; each key-up with the owner there and their OK.
-- Stock, if wanted: confirm `0x08057618` is long TUNE's handler (the key table), and what mode 4 and `ts+0x1e1` are.
+- Build both images through `tools/build-uhsdr.sh` with the layout check (bank 1 free bytes, floor 64 KiB); fix compile errors and new warnings in the changed files. Risks to check first: the SET group's row order (`ui_menu_internal.h` says uiapps `ua_menu_rows` follows it: the six tuner rows may need adding there), the ids' guards in `ui_menu.c` against the upstream build, panelsim's stubs (`softi2c_write`, `ConfigStorage_*`, `Pmr171Codec_BusFree`) and include path for `firmware/tuner`.
+- Whether `pmr171_board` is known when `oproto_link_init` runs (cap bit 23 is set there); else set the caps after board detection.
+- Panelsim: a scene for the tuner's menu rows and the tuning text; the mockup has no tuner view checked (not run: `node tools/mockup-shot.js`).
+- A host test of the relay planner (codes, one coil at a time, only changed relays), moved out of the glue into `firmware/tuner/`.
+- Device, in order: relay polarity, code-to-position and the configuration sides by SWD reads of exp 5/6 with the tuner switched (no key-up); settle the source-latch versus coil-code conflict above; then each key-up with the owner there and their OK, into a dummy load, at the lowest step.
+- STATUS Waiting on me 23 (the SWR trip during a tune) stays the owner's.
