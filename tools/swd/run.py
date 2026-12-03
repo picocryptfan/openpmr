@@ -230,11 +230,13 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
-             "watch", "diag", "key-code", "flash-state", "symbol", "rom-check")
+             "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
+             "verify-protected")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
-FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state") + WRITE_ROWS     # need RDP level 0
+FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
+              "verify-protected") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -255,6 +257,7 @@ SUMMARY_MAX = 20
 DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
 DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
 S14_LO = 0x08000000 + 14 * 0x20000
+PROTECTED = (0, 14, 15)   # verify-protected: the sectors no row ever writes (bootloader, store, calibration)
 DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
 
 
@@ -1446,6 +1449,12 @@ def prepare(args, tmp, dry_run):
         ctx["store_dir"] = args.store_dir
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), STORE_LO,
                                                        STORE_HI - STORE_LO), "shutdown"], ctx
+    if row == "verify-protected":
+        ctx["dumps"] = [(n, os.path.join(tmp, "sector%d-readback.bin" % n)) for n in PROTECTED]
+        ctx["store_dir"] = args.store_dir
+        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), FLASH_BASE + n * SECTOR,
+                                                           SECTOR) for n, d in ctx["dumps"]]
+                + ["shutdown"]), ctx
     if row == "restore-app":
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
     elif row == "restore-store":  # the config and channel stores our image writes
@@ -2283,6 +2292,31 @@ def newest_copy(store_dir):
     return os.path.basename(os.path.dirname(found[-1])), data
 
 
+def decode_protected(ctx, rec):
+    """Sectors 0, 14, 15 against the backup (14 may equal the newest save-store copy)."""
+    s, bad = [], []
+    for n, path in ctx["dumps"]:
+        got = read_file(path)
+        if got is None or len(got) != SECTOR:
+            raise RunError("readback of sector %d missing or short" % n)
+        want = ctx["backup"][n * SECTOR:(n + 1) * SECTOR]
+        g, w = hashlib.sha256(got).hexdigest(), hashlib.sha256(want).hexdigest()
+        rec.add("sector %d: device %s backup %s %s" % (n, g, w, "ok" if g == w else "DIFFERS"))
+        s.append("sector %d: %s" % (n, "match" if g == w else "differs"))
+        if g != w and n == 14:
+            cp = newest_copy(ctx["store_dir"])
+            if cp and cp[1] == got:
+                s[-1] = "sector 14: differs from the backup, matches the saved copy %s" % cp[0]
+                rec.add("sector 14 matches saved copy %s" % cp[0])
+                continue
+        if g != w:
+            bad.append(str(n))
+    if bad:
+        return 3, s + ["verify-protected: sectors %s differ from the backup: stop, the install "
+                       "touched a protected sector" % ", ".join(bad)]
+    return 0, s + ["verify-protected: sectors 0, 14, 15 match the backup"]
+
+
 def decode_save(ctx, rec):
     a, b = read_file(ctx["dumps"][0]), read_file(ctx["dumps"][1])
     if a is None or b is None or len(a) != SECTOR or len(b) != SECTOR:
@@ -2994,6 +3028,8 @@ def main(argv=None):
                     code, s = decode_save(ctx, rec)
                 elif args.row == "verify-store":
                     code, s = decode_store(ctx, rec)
+                elif args.row == "verify-protected":
+                    code, s = decode_protected(ctx, rec)
                 else:
                     code, s = decode_verify(ctx, rec)
             summary += s
