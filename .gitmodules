@@ -4,3 +4,6 @@
 [submodule "firmware/third_party/js8call"]
 	path = firmware/third_party/js8call
 	url = https://github.com/js8call/js8call.git
+[submodule "firmware/third_party/monocypher"]
+	path = firmware/third_party/monocypher
+	url = https://github.com/LoupVaillant/Monocypher.git
