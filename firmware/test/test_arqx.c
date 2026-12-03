@@ -89,6 +89,9 @@ static void init(uint32_t id_ms)
     nq = 0;
 }
 
+/* review-29 F6: the start of each station's last over carrying its call, and
+ * the longest any over of its ran past it (from 0 at init) */
+static uint32_t call_at[2], call_gap[2];
 static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
 {
     struct arq_over o;
@@ -104,6 +107,9 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
             if ((int32_t)(*t - keyed_to[s]) < 0) continue;
             if (arq_poll(&st[s], *t, &o, &next)) {
                 keyed_to[s] = *t + arq_air_ms(o.mode, o.n);
+                unsigned ty = o.frame[0][0] >> 4;
+                if (ty == ARQ_OPEN || ty == ARQ_OPEN_ACK || ty == ARQ_CLOSE || ty == ARQ_CLOSE_ACK || ty == ARQ_ID) call_at[s] = *t;
+                else if (call_at[s] && keyed_to[s] - call_at[s] > call_gap[s]) call_gap[s] = keyed_to[s] - call_at[s];
                 if ((o.frame[0][0] >> 4) == ARQ_ID && nids[s] < 64) {
                     struct arq_frame f;
                     CHECK(arq_decode(&f, o.frame[0], o.len[0]) == 0 && !strcmp(f.call, st[s].c.call) &&
@@ -222,14 +228,18 @@ static void id_timer(void)
     arq_busy(&st[0], 1, 0);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     st[1].c.steps = 1;                                              /* B takes step 0 only: a long session */
+    call_at[0] = call_at[1] = call_gap[0] = call_gap[1] = 0;
     run(&t, 3600000, 0, evs);
+    CHECK(call_gap[0] <= 30000 && call_gap[1] <= 30000);           /* never an over past the ID interval */
     uint32_t took = t - 10000;
     CHECK(evs[1] & ARQ_EV_RECEIVED && !memcmp(buf[1], pt, 4096));
     for (int s = 0; s < 2; s++) {
-        CHECK(nids[s] >= took / 30000 / 2 && nids[s] <= took / 30000 + 1);
+        /* review-29 F6: the ID goes before an over that would end past the interval, so up to one over early */
+        uint32_t early = st[s].c.over_max_ms;
+        CHECK(nids[s] >= took / 30000 / 2 && nids[s] <= took / (30000 - early) + 1);
         CHECK(nids[s] == st[s].s.ids && st[!s].s.ids_heard == st[s].s.ids);
-        for (unsigned i = 1; i < nids[s]; i++) CHECK(ids_at[s][i] - ids_at[s][i - 1] >= 30000);
-        if (nids[s]) CHECK(ids_at[s][0] - 10000 >= 30000);
+        for (unsigned i = 1; i < nids[s]; i++) CHECK(ids_at[s][i] - ids_at[s][i - 1] >= 30000 - early);
+        if (nids[s]) CHECK(ids_at[s][0] - 10000 >= 30000 - early);
     }
     printf("ID: %.1f min session, %u IDs from A, %u from B\n", took / 60e3, (unsigned)nids[0], (unsigned)nids[1]);
 }

@@ -615,7 +615,6 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
             if (((a->peer_steps >> s) & 1u) &&
                 f.snr >= 2 * (arq_mode_info(arq_step_mode(s))->floor_db + a->c.up_db)) { a->step = (uint8_t)s; break; }
         a->burst = 1;
-        a->t_id = now;
         a->ev |= ARQ_EV_OPENED;
         start_send(a, now);
         break;
@@ -714,6 +713,16 @@ static void sent(struct arq *a, uint32_t now, const struct arq_over *o)
     a->t_sent = now;
 }
 
+/* the longest the station's next over can be, for the ID timer */
+static uint32_t next_over_ms(const struct arq *a)
+{
+    if (a->st == ARQ_RECV) return arq_air_ms(arq_sig_mode(a->rx_bstep), 1);
+    uint32_t ms = arq_air_ms(arq_step_mode(a->step), a->burst ? a->burst : 1u);
+    if (a->awaiting && a->step > 0 && arq_air_ms(arq_step_mode(a->step - 1u), 1) > ms)
+        ms = arq_air_ms(arq_step_mode(a->step - 1u), 1);            /* a repeat may step down */
+    return ms;
+}
+
 /* the busy check before OPEN, BEACON or a turn: 1 when clear to key */
 static int busy_ok(struct arq *a, uint32_t now)
 {
@@ -748,6 +757,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         if (a->reply == ARQ_CLOSE_ACK) f.result = a->close_result;
         sig_over(o, arq_sig_mode(a->reply == ARQ_OPEN_ACK ? 0 : a->rx_want_step), &f);
         a->reply = 0;
+        a->t_id = now;                      /* OPEN_ACK and CLOSE_ACK carry the call */
         sent(a, now, o);
         if (a->close_now) { a->close_now = 0; end(a, ARQ_END_DONE); }
         else if (a->st == ARQ_SEND) a->t_due = now + arq_air_ms(o->mode, 1) + a->c.turn_ms;
@@ -755,8 +765,9 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
     }
     if (a->st == ARQ_IDLE) return 0;
     int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due)) ||
-                  (a->st != ARQ_RECV && !a->awaiting && after(now, a->t_due));
-    if (my_over && a->st != ARQ_CALLING && after(now, a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
+                  (a->st == ARQ_SEND && after(now, a->t_due));      /* a repeat after a miss too */
+    /* the ID goes before an over that would end past the interval since the call last went out */
+    if (my_over && after(now + next_over_ms(a), a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
         f.type = ARQ_ID;
         f.session = a->session;
         strcpy(f.call, a->c.call);
@@ -811,6 +822,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
             f.steps = a->c.steps;
             strcpy(f.call, a->c.call);
             sig_over(o, arq_sig_mode(0), &f);
+            a->t_id = now;
             a->t_due = now + reply_wait(a, o->mode, 1, o->mode);
         } else {
             if (a->st == ARQ_SEND && (!a->queued || a->tx_base >= a->tx_units)) {
@@ -824,6 +836,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
                 f.flags = a->close_turn ? ARQ_F_YOUR_TURN : 0;
                 strcpy(f.call, a->c.call);
                 sig_over(o, arq_sig_mode(a->step), &f);
+                a->t_id = now;
                 a->t_due = now + reply_wait(a, o->mode, 1, o->mode);
             } else {
                 build_burst(a, o);
