@@ -106,8 +106,92 @@ static void t_epoch(void)
     (void)r1; (void)r2; (void)v1; (void)v2;
 }
 
+static void t_geometry(void)
+{
+    struct sat_obs o;
+    struct sat_look l;
+    /* Vallado, Fundamentals of Astrodynamics, example 3-5: 20 Aug 1992 12:14 UT1 */
+    const double g = sat_gmst(sat_jd(1992, 8, 20, (12 * 3600 + 14 * 60) * 1000u)) * 180.0 / 3.14159265358979323846;
+    CHECK(fabs(g - 152.578787810) < 1e-5, "gmst %.9f", g);
+    /* straight overhead: 500 km along the local vertical, moving east */
+    sat_obs_set(&o, 450000000, 300000000, 1000);
+    const double up[3] = { cos(o.lat) * cos(o.lon), cos(o.lat) * sin(o.lon), sin(o.lat) };
+    const double east[3] = { -sin(o.lon), cos(o.lon), 0.0 };
+    const double north[3] = { -sin(o.lat) * cos(o.lon), -sin(o.lat) * sin(o.lon), cos(o.lat) };
+    double r[3], v[3];
+    for (int i = 0; i < 3; i++) { r[i] = o.r[i] + 500.0 * up[i]; v[i] = 7.5 * east[i]; }
+    sat_look_ecef(&o, r, v, &l);
+    CHECK(l.el > 89.99999 && fabs(l.range - 500.0) < 1e-9 && fabs(l.rate) < 1e-9,
+          "overhead: el %.6f range %.9f rate %.3g", l.el, l.range, l.rate);
+    for (int i = 0; i < 3; i++) r[i] = o.r[i] + 500.0 * up[i] + 100.0 * north[i];
+    sat_look_ecef(&o, r, v, &l);
+    CHECK((l.az < 1e-6 || l.az > 360.0 - 1e-6) && fabs(l.el - atan2(500.0, 100.0) * 180.0 / 3.14159265358979323846) < 1e-6,
+          "north: az %.6f el %.6f", l.az, l.el);
+    for (int i = 0; i < 3; i++) { r[i] = o.r[i] + 100.0 * east[i]; v[i] = -1.0 * east[i]; }
+    sat_look_ecef(&o, r, v, &l);
+    CHECK(fabs(l.az - 90.0) < 1e-6 && fabs(l.el) < 0.01 && fabs(l.rate + 1.0) < 1e-12,
+          "east, approaching at 1 km/s: az %.6f el %.6f rate %.6f", l.az, l.el, l.rate);
+}
+
+static void t_doppler(void)
+{
+    /* approaching at 1 km/s: hear 435 MHz higher, send 145.9 MHz lower */
+    CHECK(sat_rx_hz(435000000, -1.0) - 435000000 == 1451, "rx approach %lld", (long long)(sat_rx_hz(435000000, -1.0) - 435000000));
+    CHECK(sat_tx_hz(145900000, -1.0) - 145900000 == -487, "tx approach %lld", (long long)(sat_tx_hz(145900000, -1.0) - 145900000));
+    CHECK(sat_rx_hz(435000000, 1.0) - 435000000 == -1451, "rx depart");
+    CHECK(sat_tx_hz(145900000, 1.0) - 145900000 == 487, "tx depart");
+    CHECK(sat_rx_hz(435000000, 0.0) == 435000000 && sat_tx_hz(145900000, 0.0) == 145900000, "no motion");
+}
+
+/* a made-up ISS-like orbit from a public reference point (Greenwich): the finder's pass
+ * against a plain scan of elevation every second over the same day */
+static void t_pass(void)
+{
+    struct sat_tle t;
+    struct sat_sgp4 s;
+    struct sat_obs o;
+    struct sat_pass p, q;
+    struct sat_look l;
+    char a[80], b[80];
+    fix("1 99999U 24001A   24336.50000000  .00010000  00000-0  18000-3 0  9990", a);
+    fix("2 99999  51.6400 200.0000 0005000  90.0000 270.0000 15.50000000100000", b);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK && sat_init(&s, &t) == SAT_OK, "pass TLE");
+    sat_obs_set(&o, 514769000, 0, 460);
+    const double jd0 = t.jd, jd1 = t.jd + 1.0, sec = 1.0 / 86400.0;
+    CHECK(sat_next_pass(&s, &o, jd0, jd1, 10.0, 60.0, &p) == 1, "a pass in a day");
+    double rise = 0, set = 0, peak = 0, top = -90;
+    int up = 0;
+    for (double jd = jd0; jd < jd1 && !set; jd += sec) {
+        CHECK(sat_look_at(&s, &o, jd, &l) == SAT_OK, "scan");
+        if (!up && l.el >= 10.0) { up = 1; rise = jd; }
+        if (up && l.el > top) { top = l.el; peak = jd; }
+        if (up && l.el < 10.0) set = jd;
+    }
+    const double dr = (p.rise - rise) / sec, ds = (p.set - set) / sec, dp = (p.peak - peak) / sec;
+    CHECK(fabs(dr) < 1.5 && fabs(ds) < 1.5 && fabs(dp) < 5.0 && fabs(p.el_max - top) < 0.01,
+          "rise %.2f s, set %.2f s, peak %.2f s, el %.4f deg off", dr, ds, dp, p.el_max - top);
+    printf("sat: pass %.0f s long, peak %.1f deg; finder vs 1 s scan: rise %+.2f s, set %+.2f s, peak %+.2f s, el %+.5f deg\n",
+           (p.set - p.rise) / sec, p.el_max, dr, ds, dp, p.el_max - top);
+    CHECK(p.flags == 0, "flags %u", p.flags);
+    sat_look_at(&s, &o, p.rise, &l);
+    CHECK(l.rate < 0 && sat_rx_hz(435000000, l.rate) > 435000000 && sat_tx_hz(145900000, l.rate) < 145900000,
+          "approaching at rise: rate %.3f", l.rate);
+    sat_look_at(&s, &o, p.set, &l);
+    CHECK(l.rate > 0 && sat_rx_hz(435000000, l.rate) < 435000000 && sat_tx_hz(145900000, l.rate) > 145900000,
+          "departing at set: rate %.3f", l.rate);
+    CHECK(sat_next_pass(&s, &o, p.peak, jd1, 10.0, 60.0, &q) == 1 && q.flags == SAT_PASS_UP_AT_START
+          && fabs(q.set - p.set) < 0.5 * sec, "in progress at the peak");
+    CHECK(sat_next_pass(&s, &o, p.set + sec, jd1, 10.0, 60.0, &q) == 1 && q.rise > p.set + 1800 * sec, "the next pass");
+    CHECK(sat_next_pass(&s, &o, p.rise - 600 * sec, p.rise - 300 * sec, 10.0, 60.0, &q) == 0, "none in the gap");
+    CHECK(sat_next_pass(&s, &o, p.peak - 30 * sec, p.peak + 30 * sec, 10.0, 60.0, &q) == 1
+          && q.flags == (SAT_PASS_UP_AT_START | SAT_PASS_UP_AT_END), "window inside a pass");
+}
+
 int main(void)
 {
+    t_geometry();
+    t_doppler();
+    t_pass();
     t_verify();
     t_refused();
     t_epoch();

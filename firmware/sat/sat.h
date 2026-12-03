@@ -53,4 +53,29 @@ int sat_prop(const struct sat_sgp4 *s, double tsince, double r[3], double v[3]);
 /* a UTC date and time as a Julian date (valid 1901-2099) */
 double sat_jd(int year, int month, int day, uint32_t utc_ms);
 
+/* the observer, from the GPS fix; r is earth-fixed (ECEF) km on WGS-84 */
+struct sat_obs { double lat, lon, h, r[3]; };          /* radians, radians, km */
+/* azimuth and elevation in degrees, range km, range rate km/s (positive moving away) */
+struct sat_look { double az, el, range, rate; };
+#define SAT_PASS_UP_AT_START 0x01u      /* already above min_el at the window's start */
+#define SAT_PASS_UP_AT_END   0x02u      /* still above at its end: set is the window's end */
+struct sat_pass { double rise, peak, set; double el_max, az_rise, az_set; uint8_t flags; };
+
+/* lat, lon degrees x 1e7 and height above sea level in dm, as struct gps_fix holds them */
+void sat_obs_set(struct sat_obs *o, int32_t lat_e7, int32_t lon_e7, int32_t alt_dm);
+double sat_gmst(double jd);             /* radians */
+void sat_teme_ecef(double jd, const double rt[3], const double vt[3], double re[3], double ve[3]);
+void sat_look_ecef(const struct sat_obs *o, const double re[3], const double ve[3], struct sat_look *l);
+/* the satellite seen from o at Julian date jd (UTC); 0 or a sat_err */
+int sat_look_at(const struct sat_sgp4 *s, const struct sat_obs *o, double jd, struct sat_look *l);
+/* the frequency to receive a downlink on and to transmit an uplink on, hertz, at a range
+ * rate: receive higher and transmit lower while it approaches */
+int64_t sat_rx_hz(int64_t down_hz, double rate);
+int64_t sat_tx_hz(int64_t up_hz, double rate);
+/* the first pass above min_el degrees between jd0 and jd1, stepped every step_s seconds
+ * (60 if 0) then refined: crossings to 0.1 s, the peak to 0.5 s. A pass shorter than the
+ * step can be missed. 1 found, 0 none, or a sat_err */
+int sat_next_pass(const struct sat_sgp4 *s, const struct sat_obs *o, double jd0, double jd1,
+                  double min_el, double step_s, struct sat_pass *p);
+
 #endif

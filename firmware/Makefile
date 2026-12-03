@@ -182,7 +182,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c sat/sat.c menuwalk/menuwalk.c spidma/spidma.c
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c sat/sat.c sat/sat_look.c menuwalk/menuwalk.c spidma/spidma.c
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -325,8 +325,8 @@ build/test_hell: $(HELL) hell/font.inc test/test_hell.c | build
 build/test_gps: gps/gps.c test/test_gps.c | build
 	$(CC) $(CFLAGS) gps/gps.c test/test_gps.c -o $@
 
-build/test_sat: sat/sat.c sat/sat.h test/test_sat.c | build
-	$(CC) $(CFLAGS) -Isat sat/sat.c test/test_sat.c -o $@ -lm
+build/test_sat: sat/sat.c sat/sat_look.c sat/sat.h test/test_sat.c | build
+	$(CC) $(CFLAGS) -Isat sat/sat.c sat/sat_look.c test/test_sat.c -o $@ -lm
 
 build/test_decrx: $(DECRX) $(OPR) hell/font.inc test/test_decrx.c | build
 	$(CC) $(CFLAGS) $(DECRX) $(OPR) test/test_decrx.c -o $@ -lm
