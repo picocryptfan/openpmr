@@ -298,6 +298,19 @@ bool Pmr171Wspr_IsOpen(void) { return false; }
 void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
 void Pmr171Wspr_Run(bool tx) { (void)tx; }
 
+/* Olivia (pmr171_olivia_glue.c): not opened or sent in these tests */
+#include "pmr171_olivia_glue.h"
+uint8_t Pmr171Olivia_Open(struct arena *a, uint32_t rate) { (void)a; (void)rate; return OLIVIA_BUSY; }
+void Pmr171Olivia_Close(void) {}
+_Bool Pmr171Olivia_IsOpen(void) { return 0; }
+_Bool Pmr171Olivia_Retry(void) { return 0; }
+_Bool Pmr171Olivia_Stale(void) { return 0; }
+void Pmr171Olivia_Feed(const float *x, uint32_t n) { (void)x; (void)n; }
+void Pmr171Olivia_Run(void) {}
+_Bool Pmr171Olivia_Keyed(void) { return 0; }
+uint8_t Pmr171Olivia_TxAudio(void) { return 0; }
+uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n) { (void)out; return n; }
+
 /* SSTV send (pmr171_dec_glue.c): armed in test_sstv_tune only */
 #ifndef PMR171_RX_ONLY
 uint8_t Pmr171Sstv_TxAudio(void) { return sv_ret; }   /* 2 in test_sstv_tune only */
