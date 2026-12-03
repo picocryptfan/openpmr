@@ -62,3 +62,60 @@ rfp_status_t rfp_exp4_rx(uint32_t hz, const rfp_variant_t *v, uint16_t *mask, ui
     }
     return RFP_BAD_VARIANT;
 }
+
+/* Expander 2's rows, keyed by variant A and model identity (rfp_exp4.h). */
+enum { EXP2_SPLIT = 1, EXP2_CODE4 = 2 };
+typedef struct { uint8_t a_lo, a_hi, b_lo, b_hi, kind; } exp2_key_t;
+static const exp2_key_t exp2_keys[] = {
+    { 2, 3, 0, 2, EXP2_SPLIT },
+    { 1, 3, 3, 3, EXP2_CODE4 },
+    { 1, 3, 4, 7, EXP2_SPLIT },
+};
+
+/* Model 3's code by range: below 71 MHz 0, 71-134 0xA, 135-174 9, 175-299 5, 300 up 6. */
+static uint16_t exp2_code4(uint32_t hz)
+{
+    static const struct { uint32_t below; uint8_t code; } r[] = {
+        { 71000000u, 0x0 }, { 135000000u, 0xA }, { 175000000u, 0x9 }, { 300000000u, 0x5 },
+    };
+    unsigned c = 0x6;
+    for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++)
+    {
+        if (hz < r[i].below)
+        {
+            c = r[i].code;
+            break;
+        }
+    }
+    /* code bit 3 on pin 2, bit 2 on pin 1, bit 1 on pin 4, bit 0 on pin 3 */
+    return (uint16_t)((c & 8u ? 1u << 2 : 0u) | (c & 4u ? 1u << 1 : 0u) | (c & 2u ? 1u << 4 : 0u)
+                      | (c & 1u ? 1u << 3 : 0u));
+}
+
+rfp_status_t rfp_exp2_rx(uint32_t hz, const rfp_variant_t *v, uint16_t *mask, uint16_t *value)
+{
+    if (!v || !rfp_variant_known(v))
+    {
+        return RFP_BAD_VARIANT;
+    }
+    for (unsigned k = 0; k < sizeof exp2_keys / sizeof exp2_keys[0]; k++)
+    {
+        const exp2_key_t *key = &exp2_keys[k];
+        if (v->a < key->a_lo || v->a > key->a_hi || v->b < key->b_lo || v->b > key->b_hi)
+        {
+            continue;
+        }
+        if (key->kind == EXP2_CODE4)
+        {
+            *mask = RFP_EXP2_CODE;
+            *value = exp2_code4(hz);
+        }
+        else
+        {
+            *mask = RFP_EXP2_BAND;
+            *value = (uint16_t)(hz < RFP_EXP2_UP_HZ ? 1u << 3 : 1u << 4);
+        }
+        return RFP_OK;
+    }
+    return RFP_BAD_VARIANT;
+}

@@ -218,7 +218,7 @@ build/test_txpath: $(TXP) $(EXP) $(RFP) test/test_txpath.c | build
 build/test_calib: $(CAL) test/test_calib.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_expander: $(EXP) $(RFP) test/test_expander.c | build
+build/test_expander: $(EXP) $(RFP) $(RX4) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_fmchip: $(FMC) $(EXP) $(EEC) $(BTM) test/test_fmchip.c | build

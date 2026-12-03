@@ -41,4 +41,15 @@ extern const unsigned rfp_exp4_key_count;
 /* The mask and value for expander_set(ex, 4, mask, value) in receive at hz. */
 rfp_status_t rfp_exp4_rx(uint32_t hz, const rfp_variant_t *v, uint16_t *mask, uint16_t *value);
 
+/* Expander 2 bits 1-4 in receive, as the stock's select routine (0x0806cfc4) sets them on
+ * each frequency set (docs/reports/rx-bandsel.md). Model identity 3: a 4-bit code on bits
+ * 2, 1, 4, 3 by range. Other models (variant A 2-3, or model 4-7): bit 3 below 175 MHz,
+ * bit 4 from it, never both. Model 0-2 on variant A 1 picks by band index: no row. */
+#define RFP_EXP2_BAND   ((1u << 3) | (1u << 4))
+#define RFP_EXP2_CODE   ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 4))
+#define RFP_EXP2_UP_HZ  175000000u   /* bit 4 from here, bit 3 below */
+
+/* The mask and value for expander_set(ex, 2, mask, value) in receive at hz. */
+rfp_status_t rfp_exp2_rx(uint32_t hz, const rfp_variant_t *v, uint16_t *mask, uint16_t *value);
+
 #endif
