@@ -33,7 +33,7 @@
   function showState(f) {
     ft8 = f;
     $('ft8-mode').value = String(f.mode);
-    const parts = [f.mode ? 'Decoding ' + O.FT8_MODES[f.mode] + '.' : 'Not decoding.',
+    const parts = [f.mode ? 'Decoding ' + F.modeName(f.mode) + '.' : 'Not decoding.',
       'Slot clock: ' + (O.FT8_CLOCKS[f.clock] || 'source ' + f.clock) + ', ' + F.timeOfDay(f.utc_ms) + ' UTC when read.'];
     if (f.slice_cycles) parts.push('Longest decode step: ' + f.slice_cycles.toLocaleString() + ' CPU cycles.');
     $('ft8-state').textContent = parts.join(' ');

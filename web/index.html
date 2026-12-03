@@ -548,6 +548,14 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </fieldset>
   <p id="olivia-msg" role="status"></p>
   <pre id="olivia-rx" aria-live="polite"></pre>
+  <form id="olivia-form" class="cw-send">
+    <input id="olivia-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Olivia or Contestia" disabled>
+    <button id="olivia-send" class="main" type="submit" disabled>Send</button>
+    <button id="olivia-stop" type="button" disabled>Stop</button>
+  </form>
+  <p id="olivia-air" class="hint" aria-live="polite"></p>
+  <p>Sent: <span id="olivia-out" class="mono"></span><span id="olivia-pending" class="hint"></span></p>
+  <p id="olivia-why" class="hint" role="status" aria-live="polite">Send keys one burst with the text, in the pair and centre above. Sending needs control.</p>
 </section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>

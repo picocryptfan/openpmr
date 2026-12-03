@@ -115,7 +115,10 @@
     return s.stationRead;
   }
 
-  const api = { STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+  // FT8_STATE's mode by name: FT8_CTL's, JS8's submodes while JS8 runs, WSPR (7) and Olivia (8)
+  const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia'];
+  const modeName = m => MODE_NAMES[m] || 'mode ' + m;
+  const api = { MODE_NAMES, modeName, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
