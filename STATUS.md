@@ -28,22 +28,23 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 15:00 UTC)
+## Pick up here (3 Dec 2026 17:08 UTC)
 
-My last message: 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
-Pushed: master 4e4f2a5 and fork 7a9a0cf7 after merge check 32 (13:50-14:40 UTC, pass; build-twice gave identical images; bank 1 free 96,636 B full, 149,356 B receive-only). Check 32 added data-busy-2, review-fix-cw, flash-trim-2, psim-fix, arq-steps, kbd-rx, tidy-1, coverage-sync, kbd-tx (RTTY and PSK sends from the app) and arq-burst.
+My last message: about 16:20 UTC 3 Dec 2026: "reboot done" (after the SET freeze). Before it, about 16:08 UTC: "Also please remove the apps from the app screen we won't carry over from stock. Also i went into the setting page and it froze the radio".
 
-Merged locally for check 33 (main c865460, fork 4f130707): review-fix-kbd (review-kbd's six findings fixed), review-kbd-2 (its review: one high, one medium, two low), arq-burst-3 (holds arq-burst-2: the burst receiver on by default, 4-frame bursts, `make arqmodem-mpp`), olivia-glue-2 (holds olivia-glue and olivia-host: Olivia and Contestia received on the radio as the FT8 setting's value 8, the web page). Olivia costs 9,840 B of bank 1 in the full image.
+Pushed: master f65c0bc9 and fork 4f130707 after merge check 33 (pass 17:04 UTC; build-twice not run: the waiter grepped "result PASS", the file says "result pass").
 
-Running: review-fix-kbd-2 (a Send while TX is up for another reason refused with BUSY, my call, plus review-kbd-2's findings), arq-burst-4 (DATAC4 bursts on multipath: lost frames or a miscounting tool; the reading check by mode), spots (POTA, SOTA, WWFF spots in the web app, tap to tune, tune links). All Opus high.
+Image AA on the radio by SWD since 15:37 UTC (restore-all, verify-app, verify-store, verify-protected 0, 14, 15 match). The owner's checks: MODE hold works, DIGI stays open, the dim tuning line is there, edge labels match. Found on AA: menus flash and pages draw top to bottom, and a loud fresh start (panel-speed); opening SET hangs the radio (set_help's wrap never moved past a space; SWD records 20261203T161034Z/161036Z, fixed in set-hang); no stations on HF (rx-deaf: expander 2 bit 3 low in receive where the stock holds 0x1848; rx-bandsel drives it). Q-CHAT and MESSAGE are off the app screen (set-hang; roadmap 44).
 
-Device-test notes: until review-fix-kbd-2 merges, never press Send (Queue is fine) while a PTT, CAT or the radio's macro holds TX, or as the PTT is pressed (review-kbd-2 finding 1, high). "Mic PTT" in `docs/reports/cw-glue.md`'s tests means the Bluetooth mic; TOT back on after the beacon test. `web/ft8-ui.js` shows "undefined" for FT8_STATE modes 7 and 8.
+For check 34: review-fix-kbd-2, activations (holds spots), arq-burst-5 (holds arq-burst-4), nbems-forms, smoke-poll, olivia-tx-2, review-fix-olivia, parity-ui, parity-radio and rx-deaf (reports), parity-fix, rx-bandsel, set-hang (holds panel-speed and frame-diff; frame-diff: 36/41 end frames equal, 5 intended). Then image AB offered, flashed only on the owner's OK.
 
-Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading; items 22-30 (Waiting on me); the CW tests; the RTTY and PSK test after review-fix-kbd-2.
+Running: band-check (panelsim's band rule lets erased text pass; tightening it).
 
-Next: check 33 (push with its pass, this commit included); review-fix-kbd-2, arq-burst-4 and spots into check 34; Olivia TX (a TEXT_SEND target) after the send glue settles, with the ft8-ui label fix; a flash trim before bank 1 nears the 64 KiB floor (about 87 KB free after Olivia); activation logging and self-spots after spots; FST4 and Q65, spoken menus, QSL; datac job 3 after 30e; Koch grading, the USB keyboard; old worktrees through wt-clean.sh.
+Next: check 34; image AB; after its flash, SWD `diag` at 14.074 (expander 2 should read 0x1848) and parity-radio's read-only rows A-D (FLASH_ACR's WRHIGHFREQ: nothing of ours sets it); parity-ui 5-9 and parity-radio 4-6; the USB fork and web dfu.js jobs; the datac DATAC0 offset; flash-trim-3.
 
 ## Waiting on me
+- Receive on HF (asked 3 Dec 2026 16:20 UTC): at 14.074 USB, take the antenna off and on (the noise floor should move with it); FM 162.400-162.550 MHz weather radio (silent too fits the cause being fixed); CHU on 7.850 or 14.670 MHz USB; does the stock hear stations on that antenna, and does it show the drifting birdies?
+- Read-only ST-Link reads while you're using the radio (asked 3 Dec 2026 16:22 UTC): if you say nothing, none while you're on it.
 - The stick test, Beta 1's gate (3 Dec): image AA by USB stick, then the stock V3.7.6 `FW-NEW.bin` (1,134,380 bytes, clear of sectors 14 and 15) by stick, then AA again, SWD as the net, sectors 0, 14, 15 and the serial EEPROM read after each. Needs your OK for both files and you there. Image AA (built 23:27 UTC 2 Dec, merge check 10 passed): your OK to put it on, and the route. By USB stick (recommended; FAT32, 8 GB or less, `build/flash/FW-NEW-aa.bin` copied to it as `FW-NEW.bin`; the first stick run, the update key BAND or Power to find out; SWD as the net) or by SWD as before (`restore-all --write`, then AA). If you say nothing, I ask for the SWD OK. On AA: MODE press and hold, DIGI, the dim tuning line, the edge labels against a known signal, WSPR on 30 m (10.1387 MHz) for a few slots for the timing read.
 
 - USB-C update, device test 1 (about 15 min, you there): your OK for a possible key-up, with a dummy load on the antenna socket. The chip's own updater may set PA9 high, likely the VHF/UHF TX enable. I read two words over SWD, put the radio in the updater (a RAM word and a reset, no flash write), check the laptop sees it, read PA9, and reset back. Say when.
@@ -73,6 +74,9 @@ Next: check 33 (push with its pass, this commit included); review-fix-kbd-2, arq
 ## Decisions in force
 
 Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `docs/working.md`, `docs/keys-plan.md`, `docs/screen-plan.md`, `docs/link-plan.md` or `docs/roadmap.md`.
+
+- SOTA spots left out (the owner, 3 Dec 2026 15:29 UTC: "Yeah leave sota out").
+- USB stick flashing held until flashing from the app works (the owner, about 15:53 UTC 3 Dec: "I think we will hold off on USB flashing until we can do it via an app on the phone or PC").
 
 ## Parked
 
