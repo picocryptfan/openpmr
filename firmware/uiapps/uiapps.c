@@ -313,6 +313,15 @@ static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
             s->msg = UA_MSG_SWEEP;
             return o;
         }
+    case UK_DOT:
+        if (is_long)
+            return none(s);
+        {
+            ua_out_t o = out(UA_A_MSG, 1);   /* live: repeats until stopped */
+            o.tx = 1;
+            s->msg = UA_MSG_SWEEP;
+            return o;
+        }
     case UK_ENC:
         return is_long ? back_to_apps(s) : none(s);
     case UK_NUM:
