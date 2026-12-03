@@ -9,6 +9,7 @@
 #include GLUE_SRC
 
 struct stub_ts ts;
+struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found at start-up */
 static int fails, variant_known = 1;
 static int rechecks;
 void RadioManagement_Pmr171TxRecheck(void) { rechecks++; }
@@ -40,6 +41,11 @@ int main(void)
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_WIDE) == TXP_OK);
     CHECK(Pmr171TxPolicy_Check(14200000u, DEMOD_USB) == TXP_REFUSED_FILTER_UNKNOWN);
     variant_known = 1;
+    /* An unknown board: receive only, in every TX range, before any other rule. */
+    pmr171_board.model = RFP_BOARD_UNKNOWN;
+    CHECK(Pmr171TxPolicy_Check(14200000u, DEMOD_USB) == TXP_REFUSED_BOARD_UNKNOWN);
+    CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_REFUSED_BOARD_UNKNOWN && pmr171_tx_pa == TXP_PA_NONE);
+    pmr171_board.model = 6;
     /* Wide open: outside the bound, ALL table PA; TX lock holds. */
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_KeyUp(60000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
