@@ -4,28 +4,28 @@ Design only, no code (arq-design job, 3 Dec 2026). What it's for: chat, files an
 
 ## 1. The modems
 
-| waveform | net bit/s | payload a frame | frame | bandwidth | floor, AWGN, dB in 3 kHz | use here |
+| waveform | net bit/s | payload a frame | frame | bandwidth | floor, dB in 3 kHz | use here |
 |---|---|---|---|---|---|---|
-| codec2 DATAC0 | 291 | 14 B | 0.44 s | 500 Hz | 0 | signalling at step 2 |
-| codec2 DATAC13 | 64 | 14 B | 2.0 s | 200 Hz | about -4 | signalling at steps 0-1 |
-| codec2 DATAC4 | 87 | 54 B | 5.2 s | 250 Hz | -4 | step 0 |
-| codec2 DATAC3 | 321 | 126 B | 3.2 s | 500 Hz | 0 | step 1 |
-| codec2 DATAC1 | 980 | 510 B | 4.2 s | 1700 Hz | +5 | step 2 |
+| codec2 DATAC0 | 291 | 14 B | 0.44 s (burst 0.66 s) | 500 Hz | MPP 0 (70 %) | signalling at step 2 |
+| codec2 DATAC13 | 64 | 14 B | 2.0 s (burst 2.20 s) | 200 Hz | MPP -4 (90 %) | signalling at steps 0-1 |
+| codec2 DATAC4 | 87 | 54 B | 5.17 s (burst 5.39 s) | 250 Hz | AWGN -7.4; MPP -4 (90 %) | step 0 |
+| codec2 DATAC3 | 321 | 126 B | 3.19 s (burst 3.41 s) | 500 Hz | AWGN -3.5; MPP 0 (74 %) | step 1 |
+| codec2 DATAC1 | 980 | 510 B | 4.18 s (burst 4.40 s) | 1700 Hz | AWGN +1.3; MPP +5 (92 %) | step 2 |
 | our AFSK, Bell 103 300 baud (`packet/afsk.c`) | 300, no FEC | up to 256 B | | about 500 Hz | about +10 (guess) | stays for HF packet |
 | our FSK, 100 baud 170 Hz (`fsk/fsk.c`) | 100, no FEC | | | about 300 Hz | about -10 (estimate from its header) | stays for NAVTEX, DSC |
 | FreeDV 700D OFDM (in the image) | 25 bit/s of text bits | | 0.16 s | about 1100 Hz | about -2 (guess) | voice, not data |
 
-- codec2 rows are published figures; on a multipath channel each mode needs roughly 3-5 dB more (published, from memory). Durations are the payload bits over the rate (estimate).
+- codec2 rows (checked 3 Dec 2026, `docs/reports/datac-host.md`): rate, bandwidth, frame and the MPP figures are published (codec2 1.2.0's `README_data.md`: its SNR is each mode's operating point on a multipath-poor channel, 1 Hz Doppler and 2 ms delay, with the share of packets received, not an AWGN floor). Payload a frame and burst length (frame with preamble and postamble) are measured; README_data's 56 B for DATAC4 counts the 2-byte CRC. AWGN is measured through codec2's `ch`, 20 bursts a point, 2 dB steps (1 dB for DATAC1): the lowest SNR with no more than 1 lost packet in 20; DATAC4 lost 19 of 20 at -9.4, DATAC3 20 of 20 at -5.5, DATAC1 20 of 20 at +0.3. DATAC0 and DATAC13 on AWGN: not measured yet.
 - **Waveforms:** codec2's OFDM data modes (LGPL-2.1, fine in the GPLv3 fork), not a modem of our own. They reach 0 dB at 321 bit/s and -4 dB at 87 bit/s with LDPC and burst sync, and have years on air; a PSK or MFSK of ours would take months to match and talk to nobody. Our AFSK and FSK stay for packet, APRS, NAVTEX and DSC; VHF data keeps AX.25 at 1200 baud (`docs/reports/aprs-modem.md`, IL2P and FX.25 later).
 - **The fork's codec2 is the 700D-era copy** (static reading: `freedv_api.h` ends at mode 7, 700D; codes `HRA_112_112` and `HRAb_396_504`; no DATAC modes, no burst mode). The data modes come from upstream codec2 pinned as a submodule (as ft8_lib is), built into a new `firmware/datac/`; the fork's 700D stays as it is.
 - **Where:** on the radio. Only the radio's modem serves every link (Bluetooth carries no audio, `docs/link-plan.md`) and the radio alone. A browser modem (codec2 in WebAssembly on USB audio) reaches USB and the LAN only, so it isn't built: it's the fallback if DATAC1 misses the RAM, and a test bench. Audio as FreeDV's: the 48 kHz SSB path at 8 kHz, upper sideband on every band; codec2's clipper holds the peak-to-average near 8 dB (static reading, `OFDM_CLIP`).
 
 ### RAM and CPU on the H743
 - The data modes are one more owner of the mode arena (256 KiB in SRAM1-3, `docs/reports/ft8-rx.md`): data, FT8 and FT4, JS8, WSPR, FreeDV and SSTV run one at a time. Idle listening runs the two signalling demodulators; a session runs its signalling mode and its data mode, since both ends know the step. The ARQ's own state and buffers, about 12 KiB (estimate), sit outside the arena.
-- DATAC1's demodulator holds a whole packet of symbols: 38 modem frames of 5 symbols on 27 carriers, 5130 complex floats, 41 KB, plus about 20 KB of samples (estimate from codec2's DATAC1 settings as I recall them).
+- codec2 1.2.0 as it stands is over the arena in every mode but DATAC0 (measured on the host: the heap's high-water mark over open, one burst sent and one received, stack arrays not counted): DATAC0 262 KB (100 % of 256 KiB, 230 KB of it taken at open), DATAC13 382 KB, DATAC3 659 KB, DATAC4 782 KB, DATAC1 1265 KB. So job 2 has the receiver's buffers to fit as well as the LDPC decoder, in every mode, not only DATAC1.
 - codec2's LDPC decoder keeps two 12-byte records per edge in RAM (static reading of its design in the fork's `mpdecode_core`): DATAC1's 8192-bit code has about 24 600 edges, so about 590 KB, over the arena. `firmware/datac` gets its own layered min-sum decoder with int16 messages and the code's index tables in flash: about 100 KB of RAM (estimate), checked bit for bit against codec2's decoder on the host. DATAC1 with signalling: about 180 KB; DATAC3: about 60 KB (estimates). If DATAC1 misses 256 KiB, the radio stops at DATAC3 (question for the owner).
 - Flash: codec2's OFDM and the code tables, about 120 KB of the 585 KiB free (estimate).
-- CPU: the M7 runs at 400 MHz (hardware reference). The 700D OFDM demodulator already runs in the image; the data modes are the same code with 5-27 carriers instead of 17: under 10 % of the core (guess, measured in job 3). LDPC is bursty: 24 600 edges, two passes, 50 iterations, about 10 cycles each is 25 M cycles, 60 ms a DATAC1 frame (estimate), in the main loop, never the audio interrupt.
+- CPU: the M7 runs at 400 MHz (hardware reference). Measured on the host (x86 PC, `-O3`): receiving costs 69-164 ms of CPU a second of audio (DATAC4 least, DATAC0 most), silence included, since burst acquisition searches every block; sending 7-54 ms a burst. The M7 is several times slower than the PC, so codec2's receiver as it stands may not keep up (guess); the 700D demodulator that already runs in the image has no burst search. Measured on the radio in job 3. LDPC is bursty: 24 600 edges, two passes, 50 iterations, about 10 cycles each is 25 M cycles, 60 ms a DATAC1 frame (estimate), in the main loop, never the audio interrupt.
 
 ### On air with FreeDATA and ARDOP
 - **FreeDATA** (GPL-3.0) uses these same codec2 modes, so our radio would already speak its waveforms. Talking to it also needs its frame layer: frame types, callsign checksums, the session handshake, burst and ack layouts and speed levels, from its published protocol docs, pinned to one release, since its on-air frames have changed between releases (from memory: check). Cost: a frame adapter about the size of our frame code (M) and host tests on recordings from that release. Worth it later, not now: few stations, a moving target, and FreeDATA itself on a laptop already works through USB audio (the compatibility row, job 28). Our type byte is a table entry, so an adapter can be added without touching the session code.
