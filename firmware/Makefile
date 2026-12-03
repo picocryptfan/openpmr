@@ -702,6 +702,7 @@ run-arq: build/test_arq
 	timeout 60 ./build/test_arq
 check-arq:
 	$(CC) $(CFLAGS) -Iarq -fsyntax-only $(ARQ)
+	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng -fsyntax-only arq/arq_crypt.c
 build/test_arq: $(ARQ) arq/arq.h test/test_arq.c | build
 	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
 test: run-arqsim
@@ -710,3 +711,9 @@ run-arqsim: build/test_arqsim
 	timeout 60 ./build/test_arqsim
 build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
 	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
+test: run-arqx
+.PHONY: run-arqx
+run-arqx: build/test_arqx
+	timeout 60 ./build/test_arqx
+build/test_arqx: $(ARQ) arq/arq.h arq/arq_crypt.c arq/arq_crypt.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_arqx.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@

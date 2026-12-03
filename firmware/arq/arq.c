@@ -306,6 +306,12 @@ static void end(struct arq *a, enum arq_end why)
 
 int arq_queue(struct arq *a, uint8_t kind, uint32_t id, const char *name, const uint8_t *body, uint32_t len)
 {
+    return arq_queue_hdr(a, kind, id, name, NULL, body, len);
+}
+
+int arq_queue_hdr(struct arq *a, uint8_t kind, uint32_t id, const char *name, const uint8_t hdr[ARQ_CRYPT_HDR],
+                  const uint8_t *body, uint32_t len)
+{
     struct arq_desc d;
     if (a->queued || (!body && len)) return -1;
     memset(&d, 0, sizeof d);
@@ -314,6 +320,7 @@ int arq_queue(struct arq *a, uint8_t kind, uint32_t id, const char *name, const 
     d.crc = arq_crc32(0, body, len);
     d.id = id;
     if (name) { if (strlen(name) > ARQ_NAME_MAX) return -1; strcpy(d.name, name); }
+    if (hdr) { d.sealed = 1; memcpy(d.crypt, hdr, ARQ_CRYPT_HDR); }
     if (arq_desc_pack(a->tx_desc, &d)) return -1;
     a->tx_body = body;
     a->tx_len = len;
@@ -518,7 +525,7 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
     if (arq_decode(&f, p, n)) { a->s.rx_bad++; return; }
     f.snr = f.type == ARQ_OPEN_ACK ? f.snr : snr;
     a->s.rx_frames++;
-    if (f.type == ARQ_ID || f.type == ARQ_BEACON) return;
+    if (f.type == ARQ_ID || f.type == ARQ_BEACON) { a->s.ids_heard++; return; }
     if (f.type == ARQ_OPEN) {
         if (a->st == ARQ_IDLE && f.target == arq_crc24(a->c.call)) {
             a->session = f.session;

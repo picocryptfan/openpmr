@@ -387,3 +387,119 @@ size_t cryptdata_b91_dec(uint8_t *out, size_t max, const char *in, size_t len)
     }
     return o;
 }
+
+/* ---- version 3: the ARQ's sealed messages ---- */
+
+static void v3_ad(uint8_t ad[CRYPTDATA_V3_AD], const uint8_t hdr[CRYPTDATA_HDR], int last, const char *from, const char *to)
+{
+    memcpy(ad, hdr, CRYPTDATA_HDR);
+    ad[CRYPTDATA_HDR] = last ? 1u : 0u;
+    memset(ad + CRYPTDATA_HDR + 1, 0, 2u * CRYPTDATA_V3_CALL);
+    for (unsigned w = 0; w < 2; w++) {
+        const char *s = w ? to : from;
+        for (unsigned i = 0; s && i < CRYPTDATA_V3_CALL && s[i]; i++)
+            ad[CRYPTDATA_HDR + 1 + w * CRYPTDATA_V3_CALL + i] =
+                (uint8_t)(s[i] >= 'a' && s[i] <= 'z' ? s[i] - 32 : s[i]);
+    }
+}
+
+static uint64_t v3_session(const uint8_t hdr[CRYPTDATA_HDR])
+{
+    uint64_t s = 0;
+    for (unsigned j = 3; j < CRYPTDATA_HDR; j++)
+        s = s << 8 | hdr[j];
+    return s;
+}
+
+void cryptdata_v3_header(uint8_t hdr[CRYPTDATA_HDR], const struct cryptdata_key *k, uint64_t session)
+{
+    hdr[0] = (uint8_t)(CRYPTDATA_V3 << 4 | (k->slot & 15u));
+    hdr[1] = (uint8_t)(k->id >> 8);
+    hdr[2] = (uint8_t)k->id;
+    for (unsigned j = 0; j < 8; j++)
+        hdr[3 + j] = (uint8_t)(session >> (56 - 8 * j));
+}
+
+int cryptdata_v3_seal_chunk(uint8_t *out, const struct cryptdata_key *k, const uint8_t hdr[CRYPTDATA_HDR],
+                            uint32_t n, int last, const char *from, const char *to, const uint8_t *pt, size_t len)
+{
+    uint8_t ad[CRYPTDATA_V3_AD];
+    if (!k || !k->present || (hdr[0] >> 4) != CRYPTDATA_V3)
+        return CD_ERR_ARG;
+    if (len > CRYPTDATA_V3_CHUNK || (!last && len != CRYPTDATA_V3_CHUNK))
+        return CD_ERR_LEN;
+    v3_ad(ad, hdr, last, from, to);
+    cryptdata_aead(out, out + len, k->key, v3_session(hdr), n, ad, sizeof ad, pt, len);
+    return (int)(len + CRYPTDATA_TAG);
+}
+
+int cryptdata_v3_open_chunk(uint8_t *out, const struct cryptdata_key *k, const uint8_t hdr[CRYPTDATA_HDR],
+                            uint32_t n, int last, const char *from, const char *to, const uint8_t *in, size_t len)
+{
+    uint8_t ad[CRYPTDATA_V3_AD], nonce[12];
+    if (len < CRYPTDATA_TAG || len - CRYPTDATA_TAG > CRYPTDATA_V3_CHUNK ||
+        (!last && len - CRYPTDATA_TAG != CRYPTDATA_V3_CHUNK))
+        return CD_ERR_LEN;
+    v3_ad(ad, hdr, last, from, to);
+    rng_nonce(nonce, v3_session(hdr), n);
+    if (crypt_open(out, in + len - CRYPTDATA_TAG, k->key, nonce, ad, sizeof ad, in, len - CRYPTDATA_TAG)) {
+        crypt_wipe(out, len - CRYPTDATA_TAG);
+        return CD_ERR_AUTH;
+    }
+    return (int)(len - CRYPTDATA_TAG);
+}
+
+long cryptdata_v3_seal(uint8_t *out, size_t max, const struct cryptdata_key *k, uint64_t session,
+                       const char *from, const char *to, const uint8_t *pt, size_t len)
+{
+    uint8_t hdr[CRYPTDATA_HDR];
+    size_t o = 0, i = 0;
+    uint32_t n = 0;
+    if (!k || !k->present)
+        return CD_ERR_KEY;
+    if (max < CRYPTDATA_V3_SEALED(len))
+        return CD_ERR_LEN;
+    cryptdata_v3_header(hdr, k, session);
+    do {
+        size_t c = len - i > CRYPTDATA_V3_CHUNK ? CRYPTDATA_V3_CHUNK : len - i;
+        int r = cryptdata_v3_seal_chunk(out + o, k, hdr, n++, i + c == len, from, to, pt + i, c);
+        if (r < 0)
+            return r;
+        o += (size_t)r;
+        i += c;
+    } while (i < len);
+    return (long)o;
+}
+
+long cryptdata_v3_open(uint8_t *out, size_t max, const struct cryptdata_keys *ks, const uint8_t hdr[CRYPTDATA_HDR],
+                       const char *from, const char *to, const uint8_t *in, size_t len, uint16_t *id)
+{
+    const struct cryptdata_key *k = NULL;
+    size_t o = 0, i = 0;
+    uint32_t n = 0;
+    uint16_t kid = (uint16_t)(hdr[1] << 8 | hdr[2]);
+    if (id)
+        *id = kid;
+    if ((hdr[0] >> 4) != CRYPTDATA_V3)
+        return CD_ERR_ARG;
+    for (unsigned s = 0; s < KEYSLOT_COUNT; s++)
+        if (ks->k[s].present && ks->k[s].id == kid) {
+            k = &ks->k[s];
+            break;
+        }
+    if (!k)
+        return CD_ERR_KEY;
+    do {
+        size_t c = len - i > CRYPTDATA_V3_CHUNK + CRYPTDATA_TAG ? CRYPTDATA_V3_CHUNK + CRYPTDATA_TAG : len - i;
+        if (c >= CRYPTDATA_TAG && o + c - CRYPTDATA_TAG > max)
+            return CD_ERR_LEN;
+        int r = cryptdata_v3_open_chunk(out + o, k, hdr, n++, i + c == len, from, to, in + i, c);
+        if (r < 0) {
+            crypt_wipe(out, o);
+            return r;
+        }
+        o += (size_t)r;
+        i += c;
+    } while (i < len);
+    return (long)o;
+}

@@ -134,7 +134,7 @@ struct arq_over {               /* what to send now: n frames in one mode, one p
 
 struct arq_stats {
     uint32_t tx_frames, tx_overs, tx_air_ms, rx_frames, rx_bad, retries, step_ups, step_downs,
-             dup_units, ids, busy_waits;
+             dup_units, ids, ids_heard, busy_waits, sealed_nokey, sealed_bad;
 };
 
 struct arq {
@@ -173,6 +173,9 @@ void arq_init(struct arq *a, const struct arq_cfg *c);
 /* Queue one message (the body stays the caller's until ARQ_EV_SENT or the
  * session ends). -1 when one is queued already or a field is bad. */
 int arq_queue(struct arq *a, uint8_t kind, uint32_t id, const char *name, const uint8_t *body, uint32_t len);
+/* The same with Crypt's version 3 header in the descriptor (body sealed). */
+int arq_queue_hdr(struct arq *a, uint8_t kind, uint32_t id, const char *name, const uint8_t hdr[ARQ_CRYPT_HDR],
+                  const uint8_t *body, uint32_t len);
 /* Call a station: OPEN, after the busy check. -1 when not idle. */
 int arq_call(struct arq *a, const char *target, uint32_t now);
 /* A frame decoded in mode m, at snr (0.5 dB steps). */
