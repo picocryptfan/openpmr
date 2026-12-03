@@ -422,6 +422,38 @@ static void case_every_variable(void)
     CHECK(refused == 0);
 }
 
+/* key records among the variables: every setting back unchanged, keys back,
+ * a clear, an update, and transfers both ways keep both */
+static void key_rec(uint8_t* rec, uint8_t v) { memset(rec, v, 48); rec[0] = 1; }
+static void case_keys(void)
+{
+    uint8_t rec[48], got[48];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 7u + 3u));
+    for (uint8_t k = 0; k < 4; k++) { key_rec(rec, (uint8_t)(0x11 * (k + 1))); CHECK(Pmr171Flash_KeyPut(k, rec) == 0); }
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    for (uint8_t k = 0; k < 4; k++) CHECK(Pmr171Flash_KeyGet(k, got) == 1 && got[0] == 1 && got[5] == 0x11 * (k + 1) && got[47] == 0x11 * (k + 1));
+    CHECK(Pmr171Flash_KeyPut(1, NULL) == 0 && Pmr171Flash_KeyGet(1, got) == 0 && got[47] == 0);
+    key_rec(rec, 0x99);
+    CHECK(Pmr171Flash_KeyPut(2, rec) == 0 && Pmr171Flash_KeyGet(2, got) == 1 && got[30] == 0x99);
+    CHECK(Pmr171Flash_KeyGet(4, got) == -1 && Pmr171Flash_KeyPut(4, rec) == -1);
+    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    {
+        long before = erases[10] + erases[11];
+        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
+        CHECK(erases[10] + erases[11] == before + 1);
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+        CHECK(Pmr171Flash_KeyGet(0, got) == 1 && got[47] == 0x11 && Pmr171Flash_KeyGet(1, got) == 0);
+        CHECK(Pmr171Flash_KeyGet(2, got) == 1 && got[47] == 0x99 && Pmr171Flash_KeyGet(3, got) == 1 && got[47] == 0x44);
+    }
+    CHECK(refused == 0);
+}
+
 static void case_transfer(void)
 {
     flash_blank();
@@ -898,6 +930,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "page transfer, both ways", case_transfer },
     { "ids above 511 survive transfers both ways", case_high_ids },
     { "a store with ids 1-494 boots unchanged", case_old_store },
+    { "key records: settings unchanged, keys kept through transfers", case_keys },
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
