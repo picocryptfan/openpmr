@@ -23,6 +23,8 @@ void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
 void CwGen_AbortSending(void) { aborts++; }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
+int Pmr171Oproto_MenuPort(void) { return menu_port; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
 static const char *station = "VE1XYZ FN84";
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", station); }
@@ -226,6 +228,37 @@ int main(void)
     (void)Pmr171CwText_Poll(now_ms, &a);
     CHECK(tx_on == tx0 && !Pmr171CwBeacon_Running() && !cwt_sending(&snd));
     CHECK(Pmr171CwText_Tick() == -1);
+    /* finding 3: a beacon started over the link is that port's: its session end, its take-back and
+     * its TEXT_SEND stop end it; another port's stop is BUSY; one from the radio's menu has no owner */
+    for (int how = 0; how < 3; how++) {
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+        menu_port = 1;
+        CHECK(Pmr171CwBeacon_Start() == NULL);
+        menu_port = -1;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        ts.txrx_mode = TRX_MODE_TX;
+        CHECK(run_ms(3000) > 0 && Pmr171CwBeacon_Running());
+        if (how == 2) {
+            CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_CLEAR, NULL, 0) == OPE_BUSY && Pmr171CwBeacon_Running());
+            CHECK(Pmr171CwText_Send(1, 1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+        } else {
+            ctl = 0;
+        }
+        (void)run_ms(20);
+        CHECK(!Pmr171CwBeacon_Running() && !cwt_sending(&snd));
+        ctl = 1;
+        CHECK(Pmr171CwText_Tick() == -1);
+    }
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171CwBeacon_Start() == NULL);     /* the radio's own menu: a session's end leaves it */
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    ts.txrx_mode = TRX_MODE_TX;
+    ctl = 0;
+    CHECK(run_ms(3000) > 0 && Pmr171CwBeacon_Running());
+    ctl = 1;
+    Pmr171CwBeacon_Stop();
+    CHECK(!Pmr171CwBeacon_Running());
+    (void)run_ms(20);
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
