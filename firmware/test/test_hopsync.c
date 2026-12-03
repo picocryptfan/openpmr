@@ -81,6 +81,12 @@ static void t_app(void)
     CHECK(hs_time_set(&g.c, U0 / 1000u, 0, loc(&g, 5 * SEC)) == 1, "time set taken once GPS is stale");
     hs_init(&g.c, HOP_TIME_BURSTS, 4, 30);
     CHECK(hs_time_set(&g.c, U0 / 1000u, 0, 1000) == 0 && gps_second(&g, 0, 0, 0) == 0 && gps_second(&g, 1, 0, 0) == 0, "bursts only: app and GPS refused");
+    /* a time before the hop epoch or past 2100 (or one whose us overflow) is refused */
+    radio_t z = { .base = 7, .ppm = 0 };
+    hs_init(&z.c, HOP_TIME_AUTO, 4, 30);
+    CHECK(hs_time_set(&z.c, 0, 0, 1000) == 0 && hs_time_set(&z.c, HOP_EPOCH_MS - 1u, 0, 1000) == 0 && z.c.src == HS_SRC_NONE, "time set before 2026 refused");
+    CHECK(hs_time_set(&z.c, UINT64_MAX / 1000u + 1u, 0, 1000) == 0 && hs_time_set(&z.c, UINT64_MAX, 0, 1000) == 0 && z.c.src == HS_SRC_NONE, "time set past 2100 refused");
+    CHECK(hs_time_set(&z.c, HOP_EPOCH_MS, 0, 1000) == 1 && hs_utc_ms(&z.c, 1000) == HOP_EPOCH_MS, "time set at the hop epoch taken");
 }
 
 static void app_sync(radio_t *r, int64_t t) { hs_time_set(&r->c, (U0 + (uint64_t)t) / 1000u, 0, loc(r, t)); }

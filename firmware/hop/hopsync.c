@@ -104,6 +104,7 @@ int hs_gps_nmea(hs_clock_t *c, uint64_t unix_s, uint64_t tick_us)
 
 int hs_time_set(hs_clock_t *c, uint64_t utc_ms, uint16_t rtt_ms, uint64_t tick_us)
 {
+    if (utc_ms < HOP_EPOCH_MS || utc_ms > HS_UTC_MAX_MS) return 0;   /* also keeps utc_ms * 1000 in range */
     if (!allowed(c, HS_SRC_APP, tick_us)) return 0;
     int64_t utc = (int64_t)(utc_ms * 1000u) + (int64_t)rtt_ms * 500;
     set_clock(c, HS_SRC_APP, utc - (int64_t)tick_us, tick_us);

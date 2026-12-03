@@ -37,6 +37,7 @@ enum hs_state { HS_NONE = 0, HS_SYNCED, HS_HOLD, HS_PARKED };
 #define HS_LOST_APP_US      60000000u  /* the app resends TIME_SET within a minute */
 #define HS_LOST_BURST_US    11000000u  /* two bursts missed: the over has ended */
 #define HS_BURST_PERIOD_US  5000000u   /* at key-up, then every 5 s */
+#define HS_UTC_MAX_MS       4102444800000ull   /* 2100-01-01: TIME_SET past it (or before HOP_EPOCH_MS) is refused */
 #define HS_BURST_PRE        16u        /* flags before the frame (107 ms, for DCD) */
 #define HS_BURST_TAIL       2u
 #define HS_BURST_BAUD       1200u
