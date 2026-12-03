@@ -1,0 +1,25 @@
+# sat-track: satellites from the app, and Doppler tracking on the radio (coverage rows 55 and 56)
+
+Agent: pmr171-dev, Opus high (protocol, the fork's main loop and the dial). Call budget 45, hard: about 6 for reading, 14 for item 1, 14 for item 2, 7 for item 3, the last 4 for the report. Items in this order; stop an item that grows past its share plus 3 and put it in Next. Written 3 Dec 2026 07:34 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+
+## Start
+
+Worktree `/home/user/Work/pmr171-wt/sat-track`, branch `sat-track` in main (from `sat-doppler`, 52c584f) and the fork (`uhsdr/`, from the coordinator's local pmr171, 36af983c). The owner's goal: control of the radio and every setting from a phone or laptop, and every ham need met with no other software. Read `docs/reports/sat-doppler.md` (short; its wiring plan is this job). Search, don't read whole files: `firmware/sat/` headers; in `firmware/oproto/oproto.h` and `docs/protocol.md` how NOISE_STATE (0xA9, cap bit 24) and TUNER_STATE were added (the type, the cap bit, the encode, the decode, the fork glue's send on change), the free type ids and cap bits; how the fork's main loop runs a periodic glue (the hop glue's or the tuner glue's tick, `pmr171_ms64`); how the fork sets the receive frequency and the split TX frequency (`RadioManagement_` calls the CAT glue uses for a VFO set); `firmware/gps/gps.h` and where the fork keeps the last fix; how `web/` adds a section (the DSP section noise-tools-4 added) and how `web/oproto.js` encodes a message the app sends.
+
+## What to do
+
+1. **The protocol:** a SAT_TLE message the app sends (a name and the two lines; set, clear and list, as KEY_SET and KEY_LIST work), held in RAM (say how many and why, not stored), refused with an ERROR and the core's reason when bad; a SAT_STATE the radio sends while tracking (the satellite, azimuth, elevation, range rate, the receive and transmit corrections in hertz, the next pass's rise, peak and set) at the tracking rate and on each change of satellite; a control message (track a slot or stop, the downlink and uplink frequencies). A cap bit. `docs/protocol.md` rows, `test_oproto` cases for each.
+2. **Tracking on the radio:** in the fork, a glue that every 250 ms, with a GPS fix (or the time and position the app sent with TIME_SET or the smallest addition; say which), runs the core and retunes receive by the correction when it moves past the mode's step, and sets the split TX frequency pre-shifted the other way; the dial moves the satellite's frequency, not the corrected one. Never during TX: a correction due while keyed waits for receive. No fix and no time from the app: tracking refuses and says why on the strip. A menu item to stop tracking. PMR-171 code inside `#ifdef PMR171_BOARD`, UHSDR's code kept in the `#else` wherever a shared file changes: the generic image must still link.
+3. **The web app:** a Satellites section: paste TLEs (or pick a file), send them, list what the radio holds, choose one and its downlink and uplink, start and stop, and show SAT_STATE live (az, el, the corrections, the next pass). No fetch from the internet in this job (say how a later one would fetch from a TLE source). `web/test/` cases for the encode and the decode; the demo mode answers with a made-up SAT_STATE.
+
+## Leave alone
+
+The TX path beyond setting the split frequency, PTT, the store's format, sectors 0, 14 and 15, the serial EEPROM, `tools/swd/`. No device, no `openocd`, no USB serial port, no key-up. Another job works in `firmware/audiofx/` only. Don't touch `STATUS.md` or `docs/status-archive.md`. Scratch files under `$CLAUDE_JOB_DIR/tmp/st-*`.
+
+## Checks
+
+By-name host tests any time (`test_sat`, `test_oproto`, `test_menuwalk`, any you touch) and `node --test web/test/`; skip `make test` (test_flash_store is slow). The coordinator's merge checks hold the build lock: don't run `tools/build-uhsdr.sh`, `merge-check.sh` or panelsim. A syntax check of the changed fork files is allowed without the lock: each file's compile command from the image's `make -B -n` (as `tools/check-boolorder.py` gets them; its `main` shows how) with `-fsyntax-only`, with the full and the RX-only image's flags, all files in one script call, never a full make. PMR-171 includes inside `#ifdef PMR171_BOARD`, UHSDR headers before any firmware header that takes `<stdbool.h>`. Hand back the build commands as not run. Commit and push after each item, the fork first (`git push -q -u origin sat-track` the first time in each). One commit per change: never a test file in the report's commit.
+
+## Report
+
+`docs/reports/sat-track.md`, at most 30 lines: the messages and their layouts in short, the cap bit, what the radio does while tracking and when it refuses, the web section, commits and tests (by name, with counts), and Next (the ARM builds, panelsim and a receive-only device run, not run; SDP4; the TLE fetch; full duplex for linear transponders, an open hardware question). Branches pushed (the fork first). Hand back at most 4 lines.
