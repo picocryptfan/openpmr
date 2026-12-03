@@ -17,7 +17,7 @@ Brief `docs/briefs/datac-host.md`, branch `datac-host` from master 85b109c. Fork
 | DATAC4 | 782 284 B | 298 % | 69 | 54 | 5.39 s |
 | DATAC1 | 1 265 120 B | 483 % | 73 | 54 | 4.40 s |
 
-Heap peak: over open, one burst sent and one received; stack arrays (codec2 uses many) not counted. CPU is wall-clock-free `clock()` time on this PC; RX includes silence, which burst acquisition searches as hard as signal. Not compared with `test_ft8` (its decode isn't timed per frame).
+Heap peak: over open, one burst sent and one received; stack arrays (codec2 uses many) not counted. CPU is process time (`clock()`) on this PC; RX includes silence, which burst acquisition searches as hard as signal. Not compared with `test_ft8` (its decode isn't timed per frame).
 
 AWGN through `ch` (default SSB filter), 20 bursts a point, SNR in 3 kHz corrected for the bursts' on:off ratio, packet error rate: DATAC4 -9.4 dB 0.95, -7.4 0.00, -5.4 0.00; DATAC3 -5.5 1.00, -3.5 0.00, -1.5 0.00; DATAC1 +0.3 1.00, +1.3 0.05, +2.3 0.00.
 
