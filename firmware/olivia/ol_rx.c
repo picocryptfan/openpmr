@@ -96,13 +96,16 @@ static float decode(struct ol_rx *r, unsigned p, unsigned o, uint8_t *c)
     unsigned spb = r->g.spb, bps = r->g.bps, shift = r->g.kind == OL_CONTESTIA ? 5u : 13u;
     const float *s = r->soft + (size_t)(p * r->noff + o) * spb * bps;
     unsigned first = r->nsym[p] % spb;   /* oldest slot, once the ring is full */
+    uint64_t code = r->g.kind == OL_CONTESTIA ? OL_SCR_CONTESTIA : OL_SCR_OLIVIA;
+    unsigned wrap = spb - 1u;
     float w[OL_SPB_MAX], snr = 0.0f;
     for (unsigned i = 0; i < bps; i++) {
-        unsigned rot = i;
+        unsigned rot = i, cb = (i * shift) & wrap, slot = first;
         for (unsigned t = 0; t < spb; t++) {
-            float v = s[((first + t) % spb) * bps + rot];
-            w[t] = ol_scr_bit(r->g.kind, i * shift + t) ? -v : v;
+            float v = s[slot * bps + rot];
+            w[t] = ((code >> cb) & 1u) ? -v : v;
             if (++rot >= bps) rot = 0;
+            cb = (cb + 1u) & wrap; slot = (slot + 1u) & wrap;
         }
         ol_fht(w, spb);
         float peak = 0.0f, sq = 0.0f; unsigned pos = 0;
