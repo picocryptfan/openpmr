@@ -410,3 +410,10 @@ static void dump(void)
     host_write(fd, rec, rec_len);
     host_close(fd);
 }
+
+/* pmr171_crypt_glue.c, not built here: Crypt off, so the strip shows no lock and no receive line */
+void Pmr171Crypt_Words(char *lock, size_t nl, char *rx, size_t nr)
+{
+    if (nl) { lock[0] = 0; }
+    if (nr) { rx[0] = 0; }
+}
