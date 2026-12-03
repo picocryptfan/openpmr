@@ -22,6 +22,7 @@
     $('dfu-backup').disabled = busy || !dfu;
     $('dfu-ok').disabled = busy || !dfu || !dfu.backup;
     if ($('dfu-ok').disabled) $('dfu-ok').checked = false;
+    $('dfu-restart').disabled = busy || !dfu;
     $('dfu-write').disabled = busy || !store || !dfu || !dfu.backup || !img || !$('dfu-ok').checked;
   }
   function progress(text, done, total) {
@@ -131,6 +132,18 @@
       await dfu.leave();
       why('Done: written and read back the same. The radio should now restart through its bootloader into the new ' +
         'image; if it hasn\'t within a minute, turn it off and on.');
+      dfu = null;
+    } catch (e) { why('Stopped: ' + e.message + '.'); recover(e); }
+    busy = false; update();
+  });
+
+  $('dfu-restart').addEventListener('click', async () => {
+    busy = true; update(); recover(null);
+    try {
+      await dfu.restart();
+      why('Restart sent; nothing was written. The radio should start as before; if it doesn\'t, turn it off and on.' +
+        (markHere() ? ' A write that didn\'t finish is still marked, so its flash may be part written and only the ' +
+          'bootloader may start.' : ''));
       dfu = null;
     } catch (e) { why('Stopped: ' + e.message + '.'); recover(e); }
     busy = false; update();

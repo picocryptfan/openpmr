@@ -408,3 +408,17 @@ test('dfu-web-2: after an unfinished write, a kept startable backup stands in fo
   await dfu.write(good);
   assert.deepEqual(await dfu.takeBackup(), good);
 });
+
+test('dfu-web-2: restart without writing sends the same leave and nothing else; refused after an unfinished write', async () => {
+  let rom = new MockRom();
+  let dfu = await connect(rom);
+  await dfu.restart();
+  assert.deepEqual(ops(rom, 'leave').map(e => e.addr), [0x08000000]);
+  assert.equal(ops(rom, 'erase').length + ops(rom, 'write').length + ops(rom, 'read').length, 0);
+  rom = new MockRom({ failWriteAt: 3 }); dfu = await connect(rom); await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192)), e => e.phase === 'erased');
+  await assert.rejects(dfu.restart(), e => /didn't finish/.test(e.message) && e.phase === 'erased');
+  assert.equal(ops(rom, 'leave').length, 0);
+  rom = new MockRom({ failLeave: true }); dfu = await connect(rom);
+  await assert.rejects(dfu.restart(), e => /restart failed/.test(e.message) && /Nothing on the radio has changed/.test(e.state));
+});

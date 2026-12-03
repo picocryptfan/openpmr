@@ -344,15 +344,21 @@
     async leave() {
       if (!this.verified) throw new DfuError('refused: leave before the read-back matched', this.phase);
       this.phase = 'written';                               // a failure from here leaves a whole, verified image
-      try {
-        await this.toIdle();
-        const b = new Uint8Array([CMD.SET_ADDRESS, 0x00, 0x00, 0x00, 0x08]);
-        await this._out(this._req(REQ.DNLOAD, 0), b);
-        await this._wait('set address for leave', ST.DNLOAD_IDLE);
-        await this._out(this._req(REQ.DNLOAD, 0), new Uint8Array(0));
-      } catch (e) { throw new DfuError('the restart failed: ' + e.message, 'written'); }
-      try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
+      try { await this._leave(); } catch (e) { throw new DfuError('the restart failed: ' + e.message, 'written'); }
       this.verified = false; this.phase = 'none';
+    }
+    // restart without writing: the same leave, refused after a write on this connection that didn't finish
+    async restart() {
+      if (this.phase !== 'none') throw new DfuError('refused: a write on this connection didn\'t finish', this.phase);
+      try { await this._leave(); } catch (e) { throw new DfuError('the restart failed: ' + e.message); }
+    }
+    async _leave() {
+      await this.toIdle();
+      const b = new Uint8Array([CMD.SET_ADDRESS, 0x00, 0x00, 0x00, 0x08]);
+      await this._out(this._req(REQ.DNLOAD, 0), b);
+      await this._wait('set address for leave', ST.DNLOAD_IDLE);
+      await this._out(this._req(REQ.DNLOAD, 0), new Uint8Array(0));
+      try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
     }
   }
   function firstDiff(a, b) {
