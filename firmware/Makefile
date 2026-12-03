@@ -704,3 +704,9 @@ check-arq:
 	$(CC) $(CFLAGS) -Iarq -fsyntax-only $(ARQ)
 build/test_arq: $(ARQ) arq/arq.h test/test_arq.c | build
 	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
+test: run-arqsim
+.PHONY: run-arqsim
+run-arqsim: build/test_arqsim
+	timeout 60 ./build/test_arqsim
+build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
+	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@

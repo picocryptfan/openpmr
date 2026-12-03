@@ -381,7 +381,7 @@ static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
     a->rx_burst_got++;
     if (2 * (int16_t)f->snr < 2 * a->rx_snr) a->rx_snr = f->snr;
     a->ack_pending = 1;
-    a->t_ack_due = f->flags & ARQ_F_BURST_END ? now : now + arq_mode_info(arq_step_mode(f->step))->frame_ms + 1000u;
+    a->t_ack_due = f->flags & ARQ_F_BURST_END ? now : now + arq_mode_info(arq_step_mode(f->step))->frame_ms + a->c.ldpc_ms;
     if (f->flags & ARQ_F_BURST_END) a->rx_burst_end = 1;
     if (f->seq == 0) {
         struct arq_desc d;
