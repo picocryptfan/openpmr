@@ -26,7 +26,7 @@ typedef struct {
     uint8_t exp_failed;
 } rfp_board_inputs_t;
 
-typedef struct {
+typedef struct rfp_board {
     uint8_t model;   /* model id 0-7 (enum cat_model), or RFP_BOARD_UNKNOWN */
     uint8_t a;       /* board variant A 1-3, or RFP_BOARD_UNKNOWN */
 } rfp_board_t;
