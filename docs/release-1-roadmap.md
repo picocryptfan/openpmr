@@ -24,7 +24,7 @@ A second gate, recommended, which holds unless the owner says otherwise: the TX 
 
 Must pass on the radio before release:
 
-1. **Install and the way back:** our image by USB stick, and the stock back by the same stick from Guohetec's own `FW-NEW.bin` (kept locally), each done twice. Sectors 0, 14 and 15 and the serial EEPROM unchanged after each (read over SWD). On a board it doesn't know (TBR-119, Q900, an unknown variant), our image runs receive only.
+1. **Install and the way back:** our image by USB stick, and the stock back by the same stick from Guohetec's own `FW-NEW.bin` (kept locally), each done twice. Sectors 0, 14 and 15 and the serial EEPROM unchanged after each (read over SWD). On a board it doesn't know (an unknown variant, an expander missing), our image runs receive only. The stock is one firmware for all three models (`docs/reports/board-check.md`), so a TBR-119 or Q900 built like a PMR-171 reads as one: Waiting on me 24.
 2. **TX protections, unlocked by default:** the TX range's three choices (filters as the default), TX lock and region; the filter relays matching the stock's; power per band at each step from the unit's calibration; the SWR, temperature, battery and TOT trips each seen to act.
 
 Ships as ready, each marked tried on the radio or not:
