@@ -448,8 +448,10 @@ static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade
         if (fade) mpp(clean, fa, tot, 4242u + 31u * b);
         else for (size_t i = 0; i < tot; i++) fa[i] = clean[i];
         unsigned got[DATAC_BURST_MAX] = { 0 };
-        /* the gap and this burst, and after the last one 4 blocks of noise */
-        for (size_t end = pos + tot + (b + 1 == bursts ? 4 * max : 0); pos < end;) {
+        /* the gap and this burst, and after the last one 4 blocks of noise;
+         * the end is fixed, so a block past one window's end shortens the next
+         * (pos + tot drifted a block a burst into the next burst's samples) */
+        for (size_t end = (b + 1) * tot + (b + 1 == bursts ? 4 * max : 0); pos < end;) {
             size_t w = datac_rx_want(r);
             for (size_t j = 0; j < w; j++, k++) {
                 double y = (k < tot ? fa[k] : 0) + sigma * gauss();
