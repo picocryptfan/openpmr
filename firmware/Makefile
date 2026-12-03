@@ -680,7 +680,8 @@ build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 # ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
 # modes, checked against codec2's; a block of its own like crypt's
 LDP      = datac/ldpc16.c
-# not in test yet: DATAC4 misses the 0.3 dB target (docs/reports/datac-ldpc.md)
+# not in test yet: every code within 0.3 dB since self-corrected min-sum, but the
+# quick run takes over 5 s, codec2's own decoder most of it (docs/reports/datac-ldpc.md)
 check: check-ldpc16
 .PHONY: run-ldpc16 check-ldpc16 ldpc16-table
 run-ldpc16: build/test_ldpc16
