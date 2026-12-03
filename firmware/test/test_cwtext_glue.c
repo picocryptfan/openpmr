@@ -14,18 +14,21 @@
 
 struct stub_ts ts;
 struct stub_df df;
-static uint32_t now_ms, tx_on, aborts;
+static uint32_t now_ms, tx_on, tx_off, aborts;
 static int ctl = 1, policy = TXP_OK;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
 bool Board_DitLinePressed(void) { return false; }
 void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
-void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
+void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
 void CwGen_AbortSending(void) { aborts++; }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
 static const char *station = "VE1XYZ FN84";
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", station); }
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 #ifndef PMR171_RX_ONLY
 /* run the audio blocks (10 ms apart here) and main loop polls until the pass ends; counts what it saw */
@@ -45,10 +48,34 @@ static int run_pass(int max_ms, int *tone2)
     }
     return downs;
 }
+
+/* audio blocks and main loop polls, 10 ms apart, for ms; key-downs seen */
+static int run_ms(int ms)
+{
+    struct oproto_msg a;
+    int downs = 0, was = 0;
+    for (int i = 0; i < ms; i += 10) {
+        now_ms += 10;
+        const int k = Pmr171CwText_Tick();
+        if (k > 0 && !was) downs++;
+        was = k > 0;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+    }
+    return downs;
+}
+
+/* a send asked TX and it came up */
+static void send_up(const char *s)
+{
+    struct oproto_msg a;
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tx_stop_req = false;
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)s, (uint16_t)strlen(s)) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+}
 #endif
 
-static int fails, checks;
-#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 int main(void)
 {
@@ -143,6 +170,42 @@ int main(void)
     run_pass(200000, NULL);
     CHECK(!Pmr171CwBeacon_Running());
     policy = TXP_OK;
+    /* finding 1: a send that keys nothing lets its TX go itself (the break timer starts only at a
+     * key-down), with any TOT; one that keys leaves it to the break timer; the operator's PTT keeps it */
+    uint32_t off0 = tx_off;
+    CHECK(cwt_code(' ') == 0 && cwt_code('#') == 0);
+    send_up(" ");
+    CHECK(run_ms(3000) == 0 && !cwt_sending(&snd) && tx_off == off0 + 1 && ts.tx_stop_req);
+    send_up("#");
+    CHECK(run_ms(3000) == 0 && tx_off == off0 + 2);
+    send_up("   CQ");                              /* the app's stop in the leading gap */
+    CHECK(run_ms(100) == 0);
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    CHECK(tx_off == off0 + 3 && !cwt_sending(&snd));
+    send_up("   CQ");                              /* session end or take-back in the leading gap */
+    CHECK(run_ms(100) == 0);
+    ctl = 0;
+    CHECK(run_ms(20) == 0 && tx_off == off0 + 4 && !cwt_sending(&snd));
+    ctl = 1;
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;  /* take-back before TX came up: the request goes */
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req);
+    ctl = 0;
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!ts.ptt_req && tx_off == off0 + 5 && !cwt_sending(&snd));
+    ctl = 1;
+    send_up("E");                                 /* keyed: the break timer's job */
+    CHECK(run_ms(3000) == 1 && tx_off == off0 + 5);
+    send_up("   CQ");                              /* the operator's PTT: their TX, not ours */
+    CHECK(run_ms(100) == 0);
+    Pmr171Ptt_Press();
+    CHECK(run_ms(100) == 0 && tx_off == off0 + 5);
+    station = "# FN84";                           /* a beacon call with nothing to key */
+    const char *why = Pmr171CwBeacon_Start();
+    CHECK(why && strcmp(why, "NO CALL") == 0 && !Pmr171CwBeacon_Running());
+    Pmr171CwBeacon_Stop();
+    station = "K1 FN84";
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
