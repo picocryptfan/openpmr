@@ -32,4 +32,4 @@ D. Ours and the stock, a new read-only row of `mdw` (`core-state` needs a reset)
 
 ## Checks
 
-`make -s -C firmware check` on this commit: see the commit's push message line in the hand-back.
+`make -s -C firmware check` on 270d1fd3 (this report's first commit, no code changed): rc 0, "cores compile clean", no error or FAIL lines.
