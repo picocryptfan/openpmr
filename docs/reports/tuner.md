@@ -25,7 +25,7 @@ Branches `tuner` (trace, core 4b8f13c, d50517d), `tuner-3` (e71e257, d669d50), `
 - `firmware-pmr171-rx` and `both` (fork 7482a128, main 4b1aac2): rx rc 0, 37 warnings, bank 1 159860 B free; bootloader rc 0, upstream firmware rc 0, 38 warnings, none in changed files.
 - `test_tuner` 555 checks, 0 failed (main 4b1aac2).
 - panelsim `check.py` (fork c39e2c12, main 4a41648): main build 0 new fork warnings and 0 in panelsim's own files, start-up 20 commands from the doc, 38/41 scenes pass; failing besides keys, keysentry, keysmake (known, coordinator's check 19): none
-- `make -s -C firmware check test` (main 4b1aac2, before the stubs commit): panelsim exit 1; 26 suites with 0 failed; failures: calib: ok (0 failed);txprotect: ok (0 failed);chanstore: ok (0 failed);
+- `make -s -C firmware check test` (main 4b1aac2): still running at hand-back (pid 698258, log `/home/user/.claude/jobs/8d7d82b5/tmp/tg-mk.log`); 26 suites passed so far, failures so far: none.
 
 ## Exp 6 question (item 3): not done, out of calls. The conflict above stands; static reading still to do.
 
