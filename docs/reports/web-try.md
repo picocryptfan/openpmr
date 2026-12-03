@@ -31,3 +31,10 @@ Not faults, the walk's own doing: the file inputs (Import CSV, Import repeater l
 ## Next
 - Decide on items 1 and 2 (owner's choice: add the key and GPS commands to the demo, or leave them for the real radio).
 - Optional: a dark-theme pass (`Theme` button) and a press-and-hold PTT walk step.
+
+## demo-caps (branch `demo-caps`, 3 Dec 2026)
+1. Keys: demo claims crypt and hop caps; KEY_LIST, KEY_SET (net name and key id kept, master dropped), KEY_CLEAR; Settings group "Crypt and hop" (items 140-143) drives CRYPT_STATE and HOP_STATE. Tests `web/test/demo-caps.test.js` (4: set, list, Crypt on and off, clear, refusals, KeysPage on the demo). `settings.test.js` counts changed 41 to 46 items, 6 to 7 groups (the demo menu grew).
+2. GPS: demo claims the GPS cap; stream 6 gives a fix each second (made-up spot in the Atlantic, moving time, 7 to 10 satellites), rate 0 one fix. Tests `web/test/demo-gps.test.js` (2).
+3. `addWaterfallRow` returns when width is 0 or height under 2. Not reachable from a test (needs a page canvas).
+Finding: `oproto.js` CONTROL_TYPES lacks KEY_SET and KEY_CLEAR (protocol.md says control); the demo checks control itself. Not changed.
+Node: 140 tests, 140 pass (134 before). Walk at 1280 and 390: NOT run (call budget spent). Next: run `timeout 400 node tools/web-walk.js $CLAUDE_JOB_DIR/tmp/dc-walk chromium 1280` and 390.
