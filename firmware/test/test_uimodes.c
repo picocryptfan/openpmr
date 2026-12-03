@@ -189,6 +189,10 @@ static void test_wrap(void)
     CHECK(um_wrap(b, 80, w8, NULL, r, 8) == 3 && row_is(b, &r[0], "QTH  IS") && row_is(b, &r[1], "NEAR") && row_is(b, &r[2], "HALIFAX"), "wrap: spaces at a break dropped");
     const char *c = "ABCDEFGHIJKL OK";   /* a word longer than the pane */
     CHECK(um_wrap(c, 40, w8, NULL, r, 8) == 3 && row_is(c, &r[0], "ABCDE") && row_is(c, &r[1], "FGHIJ") && row_is(c, &r[2], "KL OK"), "wrap: a long word breaks at the pane's edge");
+    const char *e = "AB CD EFGH IJ";   /* the pane ends on a space: 5 characters fit, the 6th is ' ' (the SET help hung here, 3 Dec 2026) */
+    CHECK(um_wrap(e, 40, w8, NULL, r, 8) == 3 && row_is(e, &r[0], "AB CD") && row_is(e, &r[1], "EFGH") && row_is(e, &r[2], "IJ"), "wrap: a break that falls on a space moves on");
+    const char *f = "A VERYLONGWORDINDEED B";   /* a word wider than the pane, after a short one */
+    CHECK(um_wrap(f, 40, w8, NULL, r, 8) == 5 && row_is(f, &r[0], "A") && row_is(f, &r[1], "VERYL") && row_is(f, &r[2], "ONGWO") && row_is(f, &r[3], "RDIND") && row_is(f, &r[4], "EED B"), "wrap: a word wider than the pane is cut hard");
     CHECK(um_wrap("", 64, w8, NULL, r, 8) == 0 && um_wrap("   ", 64, w8, NULL, r, 8) == 0 && um_wrap(NULL, 64, w8, NULL, r, 8) == 0, "wrap: an empty message has no rows");
     const char *d = "\xe2\x96\xb2\xe2\x96\xb2\xe2\x96\xb2";   /* three 3-byte characters, two to a row */
     CHECK(um_wrap(d, 16, w8, NULL, r, 8) == 2 && r[0].n == 6 && r[1].at == 6 && r[1].n == 3, "wrap: never inside a UTF-8 character");

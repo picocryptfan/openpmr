@@ -414,8 +414,13 @@ def main():
     for scene in SCENES + (MAIN_SCENES if ok and not fork_w else ()):
         rec, man = OUT / f"{scene}.rec", OUT / f"{scene}.man"
         sim = [str(OUT / "sim")] if scene in SCENES else ["qemu-arm-static", msg]
-        r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL)
+        try:   # a scene that hangs (a draw loop that never ends) fails, never stops the check
+            r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=120)
+        except subprocess.TimeoutExpired:
+            print(f"{scene}: sim failed: no end in 120 s (a hang)")
+            failed += 1
+            continue
         if r.returncode:
             print(f"{scene}: sim failed: {r.stderr.strip()[:200]}")
             failed += 1

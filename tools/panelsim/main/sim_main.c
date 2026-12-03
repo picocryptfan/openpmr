@@ -24,6 +24,8 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "uimodes.h"
+#include "pmr171_font.h"
 #include "pmr171_swrsweep_glue.h"
 #include "audio_filter.h"
 #include "spi.h"
@@ -171,6 +173,35 @@ extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
 static txp_result_t sim_sw_check(void* ctx, uint32_t hz) { (void)ctx; (void)hz; return TXP_OK; }
+/* the SET help's wrap as the glue does it (um_wrap, 308 px of the 14 px font) */
+static int help_w(const char* t, size_t n, void* ctx)
+{
+    char b[48];
+    (void)ctx;
+    snprintf(b, sizeof b, "%.*s", (int)n, t);
+    return Pmr171Font_Width(b, P171_FONT_14);
+}
+
+/* "set": every row's help for stored values -1 to 40 wraps into the panel's 4 lines of 308 px,
+ * then the knob walks every row down and back up, so each row's help is drawn (3 Dec 2026: the
+ * old wrap hung when its cut fell on a space) */
+static void steps(int n);
+static void set_help_walk(void)
+{
+    for (unsigned i = 0; i < UA_SET_ROWS; i++)
+        for (int32_t v = -1; v <= 40; v++)
+        {
+            um_span_t r[8];
+            const char* h = ua_row_help(i, v);
+            const unsigned n = um_wrap(h, 308, help_w, NULL, r, 8);
+            if (n > 4) { fprintf(stderr, "SET row %u value %ld: help needs %u lines of 4\n", i, (long)v, n); host_exit(2); }
+            for (unsigned k = 0; k < n; k++)
+                if (help_w(h + r[k].at, r[k].n, NULL) > 308) { fprintf(stderr, "SET row %u: help line %u past 308 px\n", i, k); host_exit(2); }
+        }
+    for (unsigned i = 1; i < UA_SET_ROWS; i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
+    for (unsigned i = 1; i < UA_SET_ROWS; i++) { Pmr171UiApps_Key(UK_TURN, false, -1); steps(2); }
+}
+
 static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
 static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of the way up the band */
 {
@@ -267,6 +298,7 @@ static void ui_scene(const char* s)
                 for (int k = 8; k > 3; k--) Pmr171UiApps_Key(UK_NUM, false, k);
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
+            if (!strcmp(s, "set")) set_help_walk();
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
         }
