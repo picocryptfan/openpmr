@@ -89,7 +89,7 @@
   // the TX check's refusals (firmware/txpolicy/txpolicy.h txp_result_t), shown with a PTT refusal
   const TX_CHECKS = ['', 'outside the filters and PA', 'TX lock on', 'no region selected', 'outside the region\'s bands',
     'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',
-    'low-pass mismatch', 'DMR TX path not traced', 'receive-only image'];
+    'low-pass mismatch', 'DMR TX path not traced', 'receive-only image', 'unknown board: receive only'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
     'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX'];
 

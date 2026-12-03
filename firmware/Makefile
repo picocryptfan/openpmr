@@ -22,6 +22,7 @@ EEC      = eepromcal/eepromcal.c
 BK       = bk4819/bk4819.c
 RX4      = rfpath/rfp_exp4.c
 TUN      = rfpath/rfp_tune.c
+BRD      = rfpath/rfp_board.c
 USBID    = usbid/usb_ident.c
 MTR      = meters/meters.c
 TXPR     = txprotect/txprotect.c
@@ -101,7 +102,7 @@ SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -114,6 +115,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_bk4819
 	./build/test_exp4
 	./build/test_tune
+	./build/test_board
 	./build/test_usbid
 	./build/test_meters
 	./build/test_codec
@@ -177,7 +179,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 
 check:
-	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c spidma/spidma.c
+	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c menuwalk/menuwalk.c spidma/spidma.c
 	@echo "cores compile clean"
 
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
@@ -217,6 +219,9 @@ build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_tune: $(EXP) $(RFP) $(TUN) $(SPL) $(TXP) test/test_tune.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_board: $(BRD) $(EXP) $(RFP) test/test_board.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_usbid: $(USBID) test/test_usbid.c | build

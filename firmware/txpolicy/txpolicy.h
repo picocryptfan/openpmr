@@ -42,6 +42,7 @@ typedef enum {
     TXP_REFUSED_LPF_MISMATCH,   /* low-pass setting not the row's               */
     TXP_REFUSED_DMR_PATH,       /* DMR: the module's TX path is not traced      */
     TXP_REFUSED_RX_ONLY,        /* the receive-only image (PMR171_RX_ONLY)      */
+    TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
     TXP_RESULT_COUNT
 } txp_result_t;
 
@@ -150,6 +151,11 @@ txp_result_t txp_check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mod
  * pa isn't NULL, is the PA to key, or TXP_PA_NONE on a refusal. */
 txp_result_t txp_check_tx(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t mode,
                           const txp_sel_t *sel, uint8_t *pa);
+/* The key-up check on a board: board_known 0 (firmware/rfpath/rfp_board.h found no
+ * known board) refuses every key-up with TXP_REFUSED_BOARD_UNKNOWN before any other
+ * rule, in every TX range choice and with TX lock off; otherwise txp_check_tx. */
+txp_result_t txp_check_tx_board(int board_known, const txp_settings_t *s, uint32_t freq_hz,
+                                txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa);
 
 /* True when [lo, hi] sits inside one row of the table. */
 _Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);
