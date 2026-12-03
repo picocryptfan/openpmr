@@ -520,3 +520,16 @@ ft8-size: | build
 	arm-none-eabi-size -t $(addprefix build/m7/,$(addsuffix .o,$(basename $(notdir $(FX) $(ARN))))) | tail -1
 	arm-none-eabi-size -t build/m7/ftl_*.o | tail -1
 	@cat build/m7/*.su | sort -k2 -n -r | head -5
+
+# tuner: the built-in tuner's core (relay layout per model, search, TX check,
+# stored matches). Its own lines, so test and check gain it without touching their lists.
+ATU      = tuner/tuner.c
+test: run-tuner
+check: check-tuner
+.PHONY: run-tuner check-tuner
+run-tuner: build/test_tuner
+	./build/test_tuner
+check-tuner:
+	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
+build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm

@@ -1,0 +1,274 @@
+/* test_tuner: the tuner core on simulated loads, the TX policy and the trips. */
+#include <complex.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "tuner.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+typedef struct { txp_settings_t pol; int calls; } pctx_t;
+static txp_result_t pcheck(void *ctx, uint32_t hz)
+{
+    pctx_t *p = ctx; p->calls++;
+    return txp_check(&p->pol, hz, TXP_MODE_CW);
+}
+
+/* The simulated network: side 0 shunt C at the antenna, then series L; side 1
+ * series L at the antenna, then shunt C at the radio.  L in nH, C in pF. */
+static double complex zin(double hz, double complex z, int side, double l_nh, double c_pf)
+{
+    double w = 2 * 3.14159265358979 * hz;
+    double complex jl = I * w * l_nh * 1e-9, yc = I * w * c_pf * 1e-12;
+    if (side == 0) return 1.0 / (1.0 / z + yc) + jl;
+    return 1.0 / (1.0 / (z + jl) + yc);
+}
+static double swr_of(double complex zi)
+{
+    double g = cabs((zi - 50.0) / (zi + 50.0));
+    return g >= 0.999999 ? 1e6 : (1 + g) / (1 - g);
+}
+static double bank_val(const uint16_t *v, uint8_t n, uint8_t m)
+{
+    double s = 0;
+    for (uint8_t i = 0; i < n; i++) if (m & (1u << i)) s += v[i];
+    return s;
+}
+
+typedef struct { double hz; double complex z; float fwd; } sim_t;
+static const tun_layout_t *L;
+
+static void sim_read(const sim_t *s, uint32_t relays, float *fwd, float *rev)
+{
+    uint8_t side, lm, cm;
+    double complex zi = s->z;
+    if (tun_decode(L, relays, &side, &lm, &cm))
+        zi = zin(s->hz, s->z, side, bank_val(L->l_nh, L->n_l, lm), bank_val(L->c_pf, L->n_c, cm));
+    double g = cabs((zi - 50.0) / (zi + 50.0));
+    *fwd = s->fwd; *rev = (float)(s->fwd * g * g);
+}
+
+static double brute(const sim_t *s)
+{
+    double best = 1e9;
+    for (uint8_t side = 0; side < L->n_sides; side++)
+        for (unsigned lm = 0; lm < (1u << L->n_l); lm++)
+            for (unsigned cm = 0; cm < (1u << L->n_c); cm++) {
+                double v = swr_of(zin(s->hz, s->z, side, bank_val(L->l_nh, L->n_l, (uint8_t)lm),
+                                      bank_val(L->c_pf, L->n_c, (uint8_t)cm)));
+                if (v < best) best = v;
+            }
+    return best;
+}
+
+/* Runs a tune to its end.  ev_tick: on that keyed tick, apply ev (1 trip,
+ * 2 ptt, 3 stop, 4 power up, 5 unkey, 6 TX lock on). */
+typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed; } run_t;
+static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t trip, pctx_t *pc)
+{
+    run_t r = { 0, 0, 0, 0, 0 };
+    tun_in_t in; tun_out_t out;
+    memset(&in, 0, sizeof in);
+    memset(&out, 0, sizeof out);
+    out.relays = t->relays;
+    int keyed_ticks = 0;
+    in.tot_s = 61;
+    while (r.ticks < 20000) {
+        in.dt_ms = 10;
+        in.keyed = out.key;
+        in.power_is_lowest = out.power_lowest;
+        in.reading = in.keyed;
+        if (in.keyed) sim_read(s, out.relays, &in.fwd_w, &in.rev_w);
+        in.tripped = TXPR_OK; in.ptt = 0; in.stop_key = 0;
+        if (in.keyed && ++keyed_ticks == ev_tick) {
+            if (ev == 1) in.tripped = trip;
+            if (ev == 2) in.ptt = 1;
+            if (ev == 3) in.stop_key = 1;
+            if (ev == 4) in.power_is_lowest = 0;
+            if (ev == 5) in.keyed = 0;
+        }
+        if (ev == 6 && pc && r.ticks == 0) txp_set_tx_lock(&pc->pol, 1);
+        uint32_t before = out.relays;
+        tun_tick(t, &in, &out);
+        if (out.key) r.key_seen = 1;
+        if (in.keyed && out.relays_changed && out.relays != before) r.moved_keyed++;
+        r.ticks++;
+        if (out.state != TUN_TUNING) break;
+    }
+    return r;
+}
+
+static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
+{
+    memset(pc, 0, sizeof *pc);
+    txp_settings_default(&pc->pol);
+    tun_port_t port = { pcheck, pc };
+    tun_init(t, L, c, &port);
+}
+
+static tun_t T;   /* big: keep it off the stack */
+
+int main(void)
+{
+    pctx_t pc;
+    tun_cfg_t cfg;
+    tun_out_t out;
+
+    /* layout and settings */
+    L = tun_layout(TUN_PMR171, 1);
+    CHECK(L && L->known && L->n_l == 8 && L->n_c == 8, "PMR-171 row");
+    CHECK(tun_layout(TUN_PMR171, 3) == L, "any variant");
+    CHECK(tun_layout(7, 0) == NULL, "no row: no tuner");
+    tun_init(&T, NULL, NULL, NULL);
+    CHECK(tun_start(&T, 14200000u) == TUN_RES_NO_TUNER, "no tuner refuses");
+    CHECK(tun_recall(&T, 14200000u, &out) == TUN_RES_NO_TUNER, "no tuner recall");
+    CHECK(!tun_auto_want(&T, 14200000u, 900) && !tun_trim_applies(&T, 1), "no tuner: no auto, no trim");
+    tun_cfg_default(&cfg);
+    CHECK(cfg.accept_x100 == 300 && cfg.auto_x100 == TUN_AUTO_OFF && tun_cfg_check(&cfg) == TUN_RES_NONE, "defaults");
+    tun_cfg_t c2 = cfg; c2.accept_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "accept 1.4");
+    c2 = cfg; c2.accept_x100 = 810; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "accept 8.1");
+    c2 = cfg; c2.accept_x100 = 155; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "0.1 steps");
+    c2 = cfg; c2.auto_x100 = 150; CHECK(tun_cfg_check(&c2) == TUN_RES_NONE, "auto 1.5");
+    c2 = cfg; c2.auto_x100 = 800; CHECK(tun_cfg_check(&c2) == TUN_RES_NONE, "auto 8.0");
+    c2 = cfg; c2.auto_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "auto 1.4");
+    c2 = cfg; c2.step_limit = 5; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "steps");
+    c2 = cfg; c2.time_limit_ms = 60000; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "time");
+
+    setup(&T, &pc, &cfg);
+    int sorted = 1;
+    for (unsigned i = 1; i < 256; i++) {
+        if (bank_val(L->l_nh, 8, T.l_sort[i]) < bank_val(L->l_nh, 8, T.l_sort[i - 1])) sorted = 0;
+        if (bank_val(L->c_pf, 8, T.c_sort[i]) < bank_val(L->c_pf, 8, T.c_sort[i - 1])) sorted = 0;
+    }
+    CHECK(sorted && T.l_sort[0] == 0 && T.c_sort[0] == 0, "banks sorted by value");
+    uint8_t sd, lm, cm;
+    CHECK(!tun_decode(L, T.relays, &sd, &lm, &cm) && T.state == TUN_BYPASSED, "starts bypassed");
+    CHECK(tun_decode(L, tun_pattern(L, 1, 0xA5, 0x3C), &sd, &lm, &cm) && sd == 1 && lm == 0xA5 && cm == 0x3C, "pattern round trip");
+    CHECK(tun_band(1900000u) == 0 && tun_band(28500000u) == 9 && tun_band(70200000u) == 11 && tun_band(15000000u) == TUN_NO_BAND, "bands");
+    CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
+    CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
+
+    /* simulated loads */
+    static const double freqs[] = { 1.9e6, 3.6e6, 7.1e6, 14.2e6, 21.2e6, 28.5e6, 50.2e6 };
+    static const double loads[][2] = {
+        { 12.5, 0 }, { 25, -25 }, { 50, 60 }, { 100, 0 }, { 150, 75 }, { 300, -150 },
+        { 35, -120 }, { 600, 300 }, { 50, 0 },
+        { 0.5, 0 }, { 3000, 3000 }, { 1, -800 },          /* most of these: no match */
+    };
+    int n_match = 0, n_fail = 0, n_le15 = 0, n_b15 = 0, rmax = 0, rsum = 0, n_border = 0;
+    for (size_t f = 0; f < sizeof freqs / sizeof freqs[0]; f++)
+        for (size_t k = 0; k < sizeof loads / sizeof loads[0]; k++) {
+            sim_t s = { freqs[f], loads[k][0] + I * loads[k][1], 1.0f };
+            double b = brute(&s);
+            setup(&T, &pc, &cfg);
+            CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "start %g", s.hz);
+            run_t r = run(&T, &s, 0, 0, TXPR_OK, &pc);
+            uint8_t band = tun_band((uint32_t)s.hz);
+            CHECK(T.reads <= cfg.step_limit && T.phase == 0, "ends within the step limit");
+            if (b <= 2.5) {
+                n_match++; rsum += T.reads; if (T.reads > rmax) rmax = T.reads;
+                if (b <= 1.5) { n_b15++; if (T.best_swr <= 150) n_le15++; }
+                CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= cfg.accept_x100,
+                      "%.1f MHz %g%+gj: brute %.2f, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], b, T.result, T.best_swr);
+                CHECK(T.match[band].stored && T.relays == tun_pattern(L, T.match[band].side, T.match[band].l_mask, T.match[band].c_mask),
+                      "stored and switched in");
+            } else if (b > 3.0) {
+                n_fail++;
+                CHECK((T.result == TUN_RES_NO_MATCH || T.result == TUN_RES_STEPS) && T.state == TUN_BYPASSED
+                      && !tun_decode(L, T.relays, &sd, &lm, &cm) && !T.match[band].stored,
+                      "%.1f MHz %g%+gj: no match bypasses, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
+            } else n_border++;
+            CHECK(r.key_seen, "keyed");
+        }
+    printf("loads: %d matchable (avg %d, max %d readings), %d of %d under 1.5 reached it, %d no match, %d borderline\n",
+           n_match, n_match ? rsum / n_match : 0, rmax, n_le15, n_b15, n_fail, n_border);
+    CHECK(n_match >= 40 && n_fail >= 8, "the load set covers both");
+
+    /* recall without a search, the trim gate */
+    sim_t s20 = { 14.2e6, 100.0 + I * 0, 1.0f };
+    setup(&T, &pc, &cfg);
+    tun_start(&T, 14200000u); run(&T, &s20, 0, 0, TXPR_OK, &pc);
+    uint32_t matched = T.relays;
+    CHECK(T.state == TUN_MATCHED && tun_trim_applies(&T, 1) && !tun_trim_applies(&T, 0), "trim only matched, in TX");
+    tun_bypass(&T, &out);
+    CHECK(out.state == TUN_BYPASSED && !tun_trim_applies(&T, 1) && T.match[5].stored, "bypass keeps the stored match");
+    uint16_t reads = T.reads; int calls = pc.calls;
+    CHECK(tun_recall(&T, 14100000u, &out) == TUN_RES_RECALLED && out.relays == matched && out.state == TUN_MATCHED
+          && !out.key && T.reads == reads && pc.calls == calls, "recalled without a search or a key-up");
+    CHECK(tun_recall(&T, 7100000u, &out) == TUN_RES_NO_MATCH && out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm),
+          "no match stored: bypass");
+
+    /* the TX policy */
+    setup(&T, &pc, &cfg);
+    txp_set_tx_lock(&pc.pol, 1);
+    CHECK(tun_start(&T, 14200000u) == TUN_RES_POLICY && T.refused == TXP_REFUSED_TX_LOCK && T.state == TUN_BYPASSED, "TX lock refuses");
+    tun_in_t in0; memset(&in0, 0, sizeof in0); in0.dt_ms = 10; in0.power_is_lowest = 1;
+    tun_tick(&T, &in0, &out);
+    CHECK(!out.key && !out.relays_changed && !out.power_lowest, "a refusal tunes nothing");
+    static const uint32_t probe[] = { 1850000u, 3700000u, 5000000u, 5350000u, 7150000u, 11000000u, 14200000u, 27000000u, 29000000u, 51000000u, 70100000u };
+    for (uint8_t range = 0; range < TXP_RANGE_COUNT; range++)
+        for (int lock = 0; lock < 2; lock++)
+            for (size_t i = 0; i < sizeof probe / sizeof probe[0]; i++) {
+                setup(&T, &pc, &cfg);
+                txp_set_tx_range(&pc.pol, range);
+                txp_set_tx_lock(&pc.pol, (_Bool)lock);
+                txp_result_t want = txp_check(&pc.pol, probe[i], TXP_MODE_CW);
+                tun_result_t got = tun_start(&T, probe[i]);
+                CHECK((want == TXP_OK) == (got == TUN_RES_NONE) && (got != TUN_RES_POLICY || T.refused == want),
+                      "range %u lock %d %u Hz: policy %d, tuner %d", range, lock, probe[i], want, got);
+            }
+    setup(&T, &pc, &cfg);
+    tun_start(&T, 14200000u);
+    run_t r = run(&T, &s20, 0, 6, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_POLICY && !r.key_seen && T.state == TUN_BYPASSED, "refused again at the key-up: never keyed");
+
+    /* every trip and stop ends the tune and bypasses */
+    static const txpr_reason_t trips[] = { TXPR_VSWR_HIGH, TXPR_TOT, TXPR_HIGH_TEMP, TXPR_LOW_VOLTAGE, TXPR_HIGH_VOLTAGE, TXPR_NO_CLOCK, TXPR_NO_SWR };
+    sim_t hard = { 7.1e6, 600.0 + I * 300, 1.0f };
+    for (size_t i = 0; i < sizeof trips / sizeof trips[0]; i++) {
+        setup(&T, &pc, &cfg);
+        tun_start(&T, 7100000u);
+        run(&T, &hard, 7, 1, trips[i], &pc);
+        CHECK(T.result == TUN_RES_PROTECT && T.tripped == trips[i] && T.state == TUN_BYPASSED
+              && !tun_decode(L, T.relays, &sd, &lm, &cm) && !T.match[3].stored, "trip %d ends and bypasses", trips[i]);
+    }
+    static const struct { int ev; tun_result_t want; } stops[] = {
+        { 2, TUN_RES_PTT }, { 3, TUN_RES_STOP }, { 4, TUN_RES_POWER }, { 5, TUN_RES_UNKEYED } };
+    for (size_t i = 0; i < 4; i++) {
+        setup(&T, &pc, &cfg);
+        tun_start(&T, 7100000u);
+        run(&T, &hard, 7, stops[i].ev, TXPR_OK, &pc);
+        CHECK(T.result == stops[i].want && T.state == TUN_BYPASSED && !tun_decode(L, T.relays, &sd, &lm, &cm), "stop %d", stops[i].ev);
+    }
+    tun_out_t o2; tun_in_t in1; memset(&in1, 0, sizeof in1); in1.dt_ms = 10;
+    setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
+    for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);
+    CHECK(T.result == TUN_RES_POWER && !o2.key, "lowest power never came: no key-up");
+
+    /* limits, no reading */
+    sim_t none = { 0, 0, 0 };
+    none = (sim_t){ 7.1e6, 1.0 - I * 800, 1.0f };
+    c2 = cfg; c2.step_limit = 20; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_STEPS && T.reads == 20 && T.state == TUN_BYPASSED, "step limit bypasses");
+    c2 = cfg; c2.time_limit_ms = 2000; setup(&T, &pc, &c2); tun_start(&T, 7100000u); run(&T, &none, 0, 0, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_TIME && T.keyed_ms <= 2000 && T.state == TUN_BYPASSED, "time limit bypasses");
+    sim_t weak = { 14.2e6, 100.0 + I * 0, 0.1f };
+    setup(&T, &pc, &cfg); tun_start(&T, 14200000u); run(&T, &weak, 0, 0, TXPR_OK, &pc);
+    CHECK(T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED, "no forward power");
+
+    /* the auto trigger */
+    setup(&T, &pc, &cfg);
+    CHECK(!tun_auto_want(&T, 14200000u, 900), "off by default");
+    c2 = cfg; c2.auto_x100 = 200; setup(&T, &pc, &c2);
+    CHECK(!tun_auto_want(&T, 14200000u, 190), "under the setting");
+    CHECK(tun_auto_want(&T, 14200000u, 250) && !tun_auto_want(&T, 14200000u, 250), "once per band");
+    CHECK(tun_auto_want(&T, 7100000u, 250), "another band");
+    CHECK(!tun_auto_want(&T, 144000000u, 900) && !tun_auto_want(&T, 15000000u, 900), "outside the bands");
+    tun_start(&T, 3600000u);
+    CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
+    CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
+
+    printf("test_tuner: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

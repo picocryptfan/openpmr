@@ -1,0 +1,185 @@
+/* tuner: the built-in antenna tuner's core (roadmap 25).  Host-tested, no
+ * hardware access: the glue moves the relays, keys the radio and feeds the
+ * forward and reflected readings each tick.
+ *
+ * Layout: a table keyed by model id and board variant.  A model with no row has
+ * no tuner, and every call answers TUN_RES_NO_TUNER.  The PMR-171's row is the
+ * stock's (docs/hardware-reference.md, Tuner relays): 8 inductor relays, 8
+ * capacitor relays, 4 configuration relays.  Which configuration pattern puts
+ * the capacitors on which side, and each relay's polarity, are guesses until
+ * confirmed by SWD.
+ *
+ * Search: coarse then fine (the stock tries each inductor alone, then adds
+ * capacitors one by one).  Coarse: a grid of TUN_COARSE_N inductance levels by
+ * TUN_COARSE_N capacitance levels (none, then geometric) on each side.  Fine: a
+ * pattern search (8 directions, diagonals included) from the best point over
+ * the combinations sorted by value,
+ * steps 32, 16, ... 1, then single relay flips from the best until none
+ * helps.  It compares reflected over forward power, not the SWR, so a load far
+ * off still has a slope.  It stops early at TUN_GOOD_X100.  Matched: the best
+ * SWR at or under the accept limit (VSWR-TUNER).  Otherwise it bypasses.
+ *
+ * TX safety: the frequency goes through the TX policy (the port) at the start
+ * and again just before the key-up; a refusal tunes nothing.  The carrier is the
+ * lowest power step, keyed through the radio's normal key-up (txprotect
+ * included); the SWR trip stays armed (no scan flag).  Any trip, the stop key,
+ * PTT, power not the lowest step, the radio leaving TX, the step limit, the time
+ * limit or TOT ends the tune; it then bypasses unless the best so far is within
+ * the accept limit and the end was a limit (steps or time). */
+#ifndef TUNER_H
+#define TUNER_H
+#include <stdint.h>
+#include "txpolicy.h"
+#include "txprotect.h"
+
+#define TUN_PMR171          6u      /* the stock's model id (txprotect, eepromcal) */
+#define TUN_BANK_MAX        8u      /* relays per bank (inductors, capacitors) */
+#define TUN_SIDES_MAX       3u
+#define TUN_BANDS           12u     /* 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 m */
+#define TUN_NO_BAND         0xFFu
+#define TUN_COARSE_N        5u
+#define TUN_GOOD_X100       120u    /* stop searching at or under 1.20 */
+#define TUN_ACCEPT_MIN      150u    /* VSWR-TUNER: 1.5-8.0 in 0.1 steps, x100 */
+#define TUN_ACCEPT_MAX      800u
+#define TUN_ACCEPT_DEFAULT  300u    /* the stock's code default */
+#define TUN_AUTO_OFF        0u      /* auto trigger: off, or an SWR 1.5-8.0 x100 */
+#define TUN_STEPS_DEFAULT   160u    /* readings */
+#define TUN_STEPS_MIN       20u
+#define TUN_STEPS_MAX       1000u
+#define TUN_TIME_DEFAULT_MS 20000u
+#define TUN_TIME_MIN_MS     2000u
+#define TUN_TIME_MAX_MS     40000u  /* under TOT-TIMER's lowest, 40 s */
+#define TUN_SETTLE_DEFAULT_MS 30u   /* the stock's wait after the relays move */
+#define TUN_DWELL_DEFAULT_MS  20u
+#define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
+#define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
+#define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
+
+enum { TUN_BYPASSED = 0, TUN_MATCHED = 1, TUN_TUNING = 2 };   /* the state byte */
+
+typedef struct {
+    uint8_t  model, variant;        /* variant 0: any */
+    uint8_t  known;                 /* 1: traced in that model's stock image */
+    uint32_t lo_hz, hi_hz;          /* the tuner is in the TX path here */
+    uint8_t  n_l, n_c;
+    uint8_t  l_relay[TUN_BANK_MAX]; /* relay numbers, in the stock's table order */
+    uint8_t  c_relay[TUN_BANK_MAX];
+    uint16_t l_nh[TUN_BANK_MAX];    /* values: units a guess (nH, pF) */
+    uint16_t c_pf[TUN_BANK_MAX];
+    uint32_t bypass;                /* configuration relays' pattern for bypass */
+    uint8_t  n_sides;
+    uint32_t side[TUN_SIDES_MAX];   /* configuration patterns with the network in */
+    uint32_t config_mask;           /* the configuration relays */
+    uint32_t invert;                /* relays whose 1 means the element is out */
+} tun_layout_t;
+
+typedef struct {
+    uint16_t accept_x100;           /* VSWR-TUNER */
+    uint16_t auto_x100;             /* TUN_AUTO_OFF or 150-800 */
+    uint16_t step_limit;
+    uint16_t time_limit_ms;
+    uint16_t settle_ms, dwell_ms;
+} tun_cfg_t;
+
+/* One band's stored match.  For the config store later: 8 bytes per band. */
+typedef struct {
+    uint8_t  stored;                /* 1: a match is stored */
+    uint8_t  side;                  /* index into the layout's side[] */
+    uint8_t  l_mask, c_mask;        /* bit i: bank relay i in */
+    uint16_t swr_x100;              /* the SWR when it was stored */
+    uint16_t reserved;
+} tun_match_t;
+
+typedef enum {
+    TUN_RES_NONE = 0,     /* running, or never started */
+    TUN_RES_MATCHED,      /* stored for the band, switched in */
+    TUN_RES_RECALLED,     /* a stored match switched in, no search */
+    TUN_RES_NO_MATCH,     /* the search ended above the accept limit: bypassed */
+    TUN_RES_STEPS,        /* the step limit, above the accept limit: bypassed */
+    TUN_RES_TIME,         /* the time limit or TOT, above the accept limit: bypassed */
+    TUN_RES_POLICY,       /* the TX policy refused the frequency (tun_t.refused) */
+    TUN_RES_PROTECT,      /* a txprotect trip or key-up refusal (tun_t.tripped) */
+    TUN_RES_STOP,         /* the stop key */
+    TUN_RES_PTT,
+    TUN_RES_POWER,        /* not the lowest power step */
+    TUN_RES_UNKEYED,      /* the radio left TX, or never keyed */
+    TUN_RES_NO_READING,   /* forward power never reached TUN_MIN_CALC_W */
+    TUN_RES_NO_TUNER,     /* no layout row for this model and variant */
+    TUN_RES_RANGE,        /* the frequency is outside the tuner's range */
+    TUN_RES_BUSY,         /* a tune is running */
+    TUN_RES_BAD_CFG,
+    TUN_RES_COUNT
+} tun_result_t;
+
+typedef struct {
+    /* The TX policy's key-up answer for hz (the glue: txp_check_tx with the
+     * switch's selection, in the mode the tune keys). */
+    txp_result_t (*check)(void *ctx, uint32_t hz);
+    void *ctx;
+} tun_port_t;
+
+typedef struct {
+    uint32_t      dt_ms;
+    _Bool         stop_key, ptt;    /* pressed since the last tick */
+    _Bool         keyed;            /* the radio is in TX now */
+    _Bool         power_is_lowest;
+    txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
+    uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
+    _Bool         reading;
+    float         fwd_w, rev_w;
+} tun_in_t;
+
+typedef struct {
+    _Bool    key;                   /* ask for the carrier now */
+    _Bool    power_lowest;          /* hold the lowest power step */
+    uint32_t relays;                /* wanted relay positions, bit = relay number */
+    _Bool    relays_changed;        /* move them this tick */
+    uint8_t  state;                 /* the state byte */
+    _Bool    changed;               /* redraw */
+} tun_out_t;
+
+typedef struct {
+    const tun_layout_t *lay;
+    tun_cfg_t     cfg;
+    tun_port_t    port;
+    tun_match_t   match[TUN_BANDS];
+    uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];
+    uint8_t       state, phase, band;
+    uint32_t      hz, relays;
+    _Bool         relays_dirty, was_keyed;
+    uint32_t      phase_ms, keyed_ms;
+    float         fwd_sum, rev_sum;
+    uint16_t      n_read, reads;
+    /* the search */
+    uint8_t       stage, side, li, ci, grid, step, dir, got_reading;
+    uint8_t       best_side, best_li, best_ci, base_li, base_ci;
+    uint16_t      best_swr, base_swr;
+    float         best_rho, base_rho;   /* reflected over forward: the search compares these */
+    tun_result_t  result;
+    txp_result_t  refused;
+    txpr_reason_t tripped;
+    uint8_t       auto_band;        /* the band the auto trigger last fired on */
+} tun_t;
+
+const tun_layout_t *tun_layout(uint8_t model, uint8_t variant);
+void         tun_cfg_default(tun_cfg_t *c);
+tun_result_t tun_cfg_check(const tun_cfg_t *c);
+/* lay NULL: no tuner. */
+void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
+uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
+tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
+void         tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out);
+/* A band change, or the tuner switched on: the band's match, else bypass. */
+tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out);
+void         tun_bypass(tun_t *t, tun_out_t *out);
+/* The meter's trim gate: the band's trim applies only matched, in TX. */
+_Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
+/* The auto trigger: true once per band when it is on, no tune is running and a
+ * normal TX's SWR went over it.  The glue starts the tune after the unkey. */
+_Bool        tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100);
+uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
+_Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
+                        uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
+uint16_t     tun_swr_x100(float fwd_w, float rev_w);
+const char  *tun_result_text(tun_result_t r);
+#endif
