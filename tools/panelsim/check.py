@@ -106,7 +106,7 @@ class Panel:
         self.band_rows, self.pending = {}, {}
         # prints made while a band is open (record 0x63): [print, first row, rows, the pixels it drew
         # into the band]; the band's window must send exactly those, else "band sent other pixels"
-        self.band_texts, self.bbuf = [], bytearray()
+        self.band_texts, self.bbuf, self.drawn = [], bytearray(), {}
 
     def err(self, msg):
         self.nerr += 1
@@ -210,15 +210,16 @@ class Panel:
         if not u[6]:
             return
         xs, xe, ys, ye = self.win
-        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= u[1] and u[1] + u[3] - 1 <= ye:
+        ry0, ry1 = self.drawn.get(o, (u[1], u[1] + u[3] - 1))   # a print made in a band drew only its rows there
+        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= ry0 and ry1 <= ye:
             u[6] = False
             return
         old = self.frame[k]
         band = xs == 0 and xe == W - 1 and self.cur < 0
         if band:
             rows = self.band_rows.setdefault(o, set())
-            rows.update(range(max(ys, u[1]), min(ye, u[1] + u[3] - 1) + 1))
-            if len(rows) >= u[3]:   # bands have now redrawn every row of its box
+            rows.update(range(max(ys, ry0), min(ye, ry1) + 1))
+            if len(rows) >= ry1 - ry0 + 1:   # bands have now redrawn every row of its box
                 u[6] = False
                 self.pending.pop(o, None)
                 return
@@ -258,11 +259,13 @@ class Panel:
             u = self.texts[o]
             cw = len(px) // n
             ks = [(r0 + j) * W + u[0] + i for j in range(n) for i in range(cw)]
-            bad = [k for k, v in zip(ks, px) if self.frame[k] != v]
+            # a pixel it left as its background may be drawn over later, as the covered-text rule allows
+            bad = [k for k, v in zip(ks, px) if self.frame[k] != v and v != u[5]]
             if bad:
                 self.err(f"band sent other pixels for text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}): "
                          f"{len(bad)} of {len(ks)} differ, the first at {bad[0] % W},{bad[0] // W}")
                 continue
+            self.drawn[o] = (r0, r0 + n - 1)
             for k in ks:
                 self.owner[k] = o   # the print's pixels again: a later draw over them covers it
         self.band_texts = keep
@@ -298,7 +301,7 @@ class Panel:
             elif tag == 0x62:   # the scene starts: what start-up drew is no scene's text
                 self.owner, self.texts, self.cur, self.covered = [-1] * (W * H), [], -1, {}
                 self.band_rows, self.pending = {}, {}
-                self.band_texts, self.bbuf = [], bytearray()
+                self.band_texts, self.bbuf, self.drawn = [], bytearray(), {}
                 i += 2
             elif tag == 0x63:
                 self.band_text(rec[i + 1])
