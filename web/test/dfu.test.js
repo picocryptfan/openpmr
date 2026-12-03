@@ -1,0 +1,275 @@
+'use strict';
+// web/dfu.js against a mock of the STM32H7's ROM updater (DfuSe over WebUSB): the guards, the layout cross-check,
+// the image checks, the write order, the read-back and failures mid-write. No device, no USB.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const D = require('../dfu.js');
+
+const H7 = '@Internal Flash   /0x08000000/16*128Kg';
+const MB = 1 << 20, FLASH = 0x08000000, TS = 1024;
+
+// The mock: 2 MB of flash that only clears bits on a write (as real flash does), the DFU 1.1 state machine, the
+// DfuSe commands, and a record of every erase, write, read and alt setting. Anything outside sectors 1-9, a mass
+// erase or a read-unprotect lands in `bad`.
+class MockRom {
+  constructor(o = {}) {
+    this.o = o;
+    this.flash = new Uint8Array(2 * MB);
+    for (let i = 0; i < this.flash.length; i++) this.flash[i] = (i * 7 + 3) & 0xFF;     // the old contents
+    this.names = o.names || [H7, '@Option Bytes  /0x5200201C/01*128 e', '@OTP Memory /0x08FFF000/01*1Ke'];
+    this.ts = o.ts || TS;
+    this.configuration = { interfaces: [{ interfaceNumber: 0,
+      alternates: this.names.map((n, i) => ({ alternateSetting: i, interfaceName: n })) }] };
+    this.opened = false; this.alt = null; this.state = 2; this.status = 0; this.ptr = 0;
+    this.pending = null; this.busy = 0; this.log = []; this.bad = []; this.writes = 0; this.statuses = 0;
+  }
+  async open() { this.opened = true; }
+  async selectConfiguration() {}
+  async claimInterface() {}
+  async selectAlternateInterface(i, a) { this.alt = a; this.log.push({ op: 'alt', alt: a }); }
+  touch(op, addr, len) {
+    this.log.push({ op, addr, len });
+    if (this.alt !== 0 || addr < 0x08020000 || addr + len > 0x08140000) this.bad.push(op + ' ' + addr.toString(16));
+  }
+  configDesc() {
+    const b = [9, 2, 0, 0, 1, 1, 0, 0x80, 50];
+    this.names.forEach((_, i) => b.push(9, 4, 0, i, 0, 0xFE, 0x01, 0x02, 4 + i));
+    b.push(9, 0x21, 0x0B, 0xFF, 0x00, this.ts & 0xFF, this.ts >> 8, 0x1A, 0x01);
+    b[2] = b.length & 0xFF; b[3] = b.length >> 8;
+    return new Uint8Array(b);
+  }
+  ok(bytes) { const u = Uint8Array.from(bytes); return { status: 'ok', data: new DataView(u.buffer) }; }
+  async controlTransferIn(s, len) {
+    if (s.requestType === 'standard') return this.ok(this.configDesc().subarray(0, len));
+    if (s.request === D.REQ.GETSTATUS) {
+      this.statuses++;
+      if (this.o.hangStatusAt && this.statuses === this.o.hangStatusAt) return new Promise(() => {});
+      if (this.pending && this.state === 3) { this.state = 4; this.busy = 0; }
+      else if (this.pending && this.state === 4) {
+        if (this.pending.hang) this.busy++;
+        else if (this.pending.fail) { this.status = 3; this.state = 10; this.pending = null; }
+        else { this.run(this.pending); this.pending = null; this.state = 5; }
+      }
+      return this.ok([this.status, this.state === 4 ? 50 : 0, 0, 0, this.state, 0]);
+    }
+    if (s.request === D.REQ.UPLOAD) {
+      if (this.state !== 2 && this.state !== 9) { this.state = 10; return { status: 'stall' }; }
+      this.state = 9;
+      const addr = this.ptr + (s.value - 2) * this.ts;
+      this.touch('read', addr, len);
+      return this.ok(this.flash.subarray(addr - FLASH, addr - FLASH + len));
+    }
+    return { status: 'stall' };
+  }
+  async controlTransferOut(s, data) {
+    if (s.request === D.REQ.ABORT) { this.state = 2; this.pending = null; return { status: 'ok' }; }
+    if (s.request === D.REQ.CLRSTATUS) { this.state = 2; this.status = 0; return { status: 'ok' }; }
+    if (s.request !== D.REQ.DNLOAD) return { status: 'stall' };
+    const d = data ? Uint8Array.from(data) : new Uint8Array(0);
+    if (s.value === 0) {
+      if (d.length === 0) { this.log.push({ op: 'leave', addr: this.ptr }); this.state = 7; return { status: 'ok' }; }
+      const addr = d.length === 5 ? (d[1] | d[2] << 8 | d[3] << 16 | d[4] << 24) >>> 0 : null;
+      if (d[0] === 0x21 && addr !== null) this.pending = { op: 'ptr', addr };
+      else if (d[0] === 0x41 && addr !== null) this.pending = { op: 'erase', addr };
+      else { this.bad.push('command ' + Array.from(d).join(',')); this.pending = { op: 'none' }; }
+    } else {
+      this.writes++;
+      const w = { op: 'write', addr: this.ptr + (s.value - 2) * this.ts, bytes: d };
+      if (this.o.failWriteAt === this.writes) w.fail = true;
+      if (this.o.hangWriteAt === this.writes) w.hang = true;
+      this.pending = w;
+    }
+    this.state = 3;
+    return { status: 'ok' };
+  }
+  run(p) {
+    if (p.op === 'ptr') this.ptr = p.addr;
+    if (p.op === 'erase') { this.touch('erase', p.addr, 0x20000); this.flash.fill(0xFF, p.addr - FLASH, p.addr - FLASH + 0x20000); }
+    if (p.op === 'write') {
+      this.touch('write', p.addr, p.bytes.length);
+      p.bytes.forEach((v, i) => { this.flash[p.addr - FLASH + i] &= v; });
+      if (this.o.corrupt !== undefined && this.o.corrupt >= p.addr && this.o.corrupt < p.addr + p.bytes.length)
+        this.flash[this.o.corrupt - FLASH] ^= 0x10;
+    }
+  }
+}
+
+// a made-up image that passes make-update.py's checks: SP in AXI SRAM, reset vector inside, Thumb bit set
+function image(len, o = {}) {
+  const img = new Uint8Array(len);
+  for (let i = 8; i < len; i++) img[i] = (i * 13 + 1) & 0xFF;
+  const dv = new DataView(img.buffer);
+  dv.setUint32(0, o.sp !== undefined ? o.sp : 0x24080000, true);
+  dv.setUint32(4, o.reset !== undefined ? o.reset : 0x08020199, true);
+  return img;
+}
+function fakeClock() { let t = 0; return { sleep: ms => { t += ms; return Promise.resolve(); }, now: () => t }; }
+const connect = (rom, o) => new D.Dfu(rom, Object.assign(fakeClock(), o || {})).open();
+const ops = (rom, op) => rom.log.filter(e => e.op === op);
+const sector = (rom, n) => rom.flash.subarray(n * 0x20000, (n + 1) * 0x20000);
+
+test('the layout string: the H7 ROM\'s forms parse to 16 sectors of 128 KB', () => {
+  for (const s of [H7, '@Internal Flash  /0x08000000/08*128Kg,08*128Kg']) {
+    const l = D.parseLayout(s);
+    assert.equal(l.regions[0].sectors.length, 16);
+    assert.ok(D.checkLayout(l));
+  }
+});
+
+test('a wrong layout string is refused before any alt setting is selected', async () => {
+  const wrong = ['@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg', '@Internal Flash  /0x08000000/8*128Kg',
+    '@Internal Flash  /0x08100000/16*128Kg', '@Internal Flash  /0x08000000/01*128Kg,09*128Ka,06*128Kg',
+    '@Internal Flash  /0x08000000/16*128Kg/0x08100000/1*128Kg', '@Internal Flash  /0x08000000', '@Internal Flash  /zz/16*128Kg'];
+  for (const s of wrong) {
+    const rom = new MockRom({ names: [s] });
+    await assert.rejects(connect(rom), D.DfuError, s);
+    assert.equal(ops(rom, 'alt').length, 0, s);
+  }
+});
+
+test('only the internal flash alt setting is ever selected', async () => {
+  const rom = new MockRom({ names: ['@Option Bytes  /0x5200201C/01*128 e', H7] });
+  const dfu = await connect(rom);
+  assert.deepEqual(ops(rom, 'alt'), [{ op: 'alt', alt: 1 }]);
+  assert.equal(dfu.transferSize, TS);
+  const none = new MockRom({ names: ['@Option Bytes  /0x5200201C/01*128 e'] });
+  await assert.rejects(connect(none), /no "@Internal Flash" alt setting/);
+  assert.equal(ops(none, 'alt').length, 0);
+});
+
+test('the guards refuse sector 0, sectors 10-15, other commands and addresses outside sectors 1-9', async () => {
+  const rom = new MockRom();
+  const dfu = await connect(rom);
+  for (const n of [0, 10, 11, 14, 15, -1, 1.5]) await assert.rejects(dfu.eraseSector(n), /refused: erase of sector/);
+  await assert.rejects(dfu._command(0x41, FLASH), /outside sectors 1-9/);              // sector 0 by address
+  await assert.rejects(dfu._command(0x41, 0x08140000), /outside sectors 1-9/);         // sector 10
+  await assert.rejects(dfu._command(0x41, 0x08020100), /not a sector start/);
+  await assert.rejects(dfu._command(0x41), /outside sectors 1-9/);                     // mass erase: no address
+  await assert.rejects(dfu._command(0x92, 0x08020000), /refused: DfuSe command/);      // read unprotect
+  await assert.rejects(dfu._command(0x21, 0x1FF09800), /outside sectors 1-9/);
+  await assert.rejects(dfu.read(FLASH, 32), /refused: read/);
+  await assert.rejects(dfu.read(0x0813FFF0, 32), /refused: read/);
+  await assert.rejects(dfu._writeBlocks(0x08020000, [{ addr: 0x08140000, bytes: new Uint8Array(32) }]), /refused: write/);
+  await assert.rejects(dfu._writeBlocks(0x08020000, [{ addr: 0x0801FC00, bytes: new Uint8Array(32) }]), /refused: write/);
+  await assert.rejects(dfu.leave(), /refused: leave before the read-back matched/);
+  assert.deepEqual(rom.bad, []);
+  assert.equal(ops(rom, 'erase').length + ops(rom, 'write').length + ops(rom, 'leave').length, 0);
+});
+
+test('a bad image is refused before anything is erased, with make-update.py\'s reasons', async () => {
+  const cases = [
+    [new Uint8Array(4), /too short/],
+    [image(4096, { sp: 0x20010000 }), /stack pointer 0x20010000 outside/],
+    [image(4096, { sp: 0x24100000 }), /stack pointer/],
+    [image(4096, { reset: 0x08020198 }), /not a Thumb address/],
+    [image(4096, { reset: 0x08030001 }), /outside the image/],
+    [image(0x08140000 - 0x08020000 + 1), /past sector 9/],
+  ];
+  for (const [img, why] of cases) {
+    assert.match(D.checkImage(img).errs.join(';'), why);
+    const rom = new MockRom();
+    const dfu = await connect(rom);
+    await dfu.takeBackup();
+    await assert.rejects(dfu.write(img), e => why.test(e.message) && e.phase === 'none' && /Nothing on the radio/.test(e.state));
+    assert.equal(ops(rom, 'erase').length, 0);
+  }
+  const ok = D.checkImage(image(1000));
+  assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
+  assert.equal(D.checkImage(image(0x08140000 - 0x08020000)).ok, true);
+});
+
+test('no write without a backup taken on this connection', async () => {
+  const rom = new MockRom();
+  const dfu = await connect(rom);
+  await assert.rejects(dfu.write(image(4096)), /no backup/);
+  assert.equal(ops(rom, 'erase').length, 0);
+});
+
+test('the order: backup first, only the sectors the image covers, vectors last, read back, then leave', async () => {
+  const rom = new MockRom();
+  const before = rom.flash.slice();
+  const dfu = await connect(rom);
+  const img = image(0x20000 + 3000);                    // reaches into sector 2
+  const backup = await dfu.takeBackup();
+  assert.deepEqual(backup, before.subarray(0x20000, 0x140000));
+  const steps = [];
+  await dfu.write(img, p => steps.push(p.step));
+  const firstErase = rom.log.findIndex(e => e.op === 'erase');
+  assert.ok(firstErase > 0);
+  const backupReads = rom.log.slice(0, firstErase).filter(e => e.op === 'read').reduce((s, e) => s + e.len, 0);
+  assert.equal(backupReads, 9 * 0x20000, 'all of sectors 1-9 read before the first erase');
+  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2]);
+  const writes = ops(rom, 'write');
+  assert.equal(writes[writes.length - 1].addr, 0x08020000, 'the vector block is written last');
+  assert.equal(writes.filter(w => w.addr === 0x08020000).length, 1);
+  const vecAt = rom.log.findIndex(e => e.op === 'write' && e.addr === 0x08020000);
+  assert.ok(rom.log.slice(firstErase, vecAt).some(e => e.op === 'read'), 'the body is read back before the vectors go in');
+  assert.ok(rom.log.slice(vecAt).some(e => e.op === 'read' && e.addr === 0x08020000), 'the vectors are read back');
+  assert.deepEqual(steps.filter((s, i) => s !== steps[i - 1]), ['erase', 'write', 'verify', 'vectors']);
+  const padded = D.checkImage(img).padded;
+  assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + padded.length), padded);
+  for (const n of [0, 3, 9, 10, 11, 14, 15]) assert.deepEqual(sector(rom, n), before.subarray(n * 0x20000, (n + 1) * 0x20000), 'sector ' + n);
+  await dfu.leave();
+  const leave = ops(rom, 'leave');
+  assert.equal(leave.length, 1); assert.equal(leave[0].addr, FLASH);
+  assert.ok(rom.log.indexOf(leave[0]) > vecAt);
+  assert.deepEqual(rom.bad, []);
+});
+
+test('verify catches a wrong byte: in the body the vectors stay blank; in the vectors, no leave', async () => {
+  const img = image(8192);
+  let rom = new MockRom({ corrupt: 0x08020000 + 5000 });
+  let dfu = await connect(rom);
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(img), e => /read-back differs at 0x08021388/.test(e.message) && e.phase === 'erased' &&
+    /vector table is blank/.test(e.state) && /backup file/.test(e.recover) && /docs\/install.md/.test(e.recover));
+  assert.ok(rom.flash.subarray(0x20000, 0x20000 + TS).every(b => b === 0xFF), 'vector block still erased');
+  await assert.rejects(dfu.leave(), /refused/);
+
+  rom = new MockRom({ corrupt: 0x08020000 + 4 });
+  dfu = await connect(rom);
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(img), e => /vector table differs/.test(e.message) && e.phase === 'vectors');
+  await assert.rejects(dfu.leave(), /refused/);
+  assert.equal(ops(rom, 'leave').length, 0);
+  assert.deepEqual(rom.bad, []);
+});
+
+test('a status error mid-write stops the job and says what state the flash is in', async () => {
+  const rom = new MockRom({ failWriteAt: 3 });
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192)), e => /write at 0x08020C00 failed: write error/.test(e.message) &&
+    e.phase === 'erased' && /bootloader will not start/.test(e.state));
+  assert.equal(ops(rom, 'write').length, 2);
+  assert.ok(rom.flash.subarray(0x20000, 0x20000 + TS).every(b => b === 0xFF));
+});
+
+test('a poll timeout mid-write: the updater stays busy, the job stops at the cap', async () => {
+  const rom = new MockRom({ hangWriteAt: 2 });
+  const dfu = await connect(rom, { busyCapMs: 3000 });
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192)), e => /stayed busy for over 3 s/.test(e.message) && e.phase === 'erased');
+  assert.ok(rom.busy > 10 && rom.busy < 100);
+});
+
+test('a status request that never answers times out', async () => {
+  const rom = new MockRom();
+  const dfu = await connect(rom, { xferTimeoutMs: 30 });
+  await dfu.takeBackup();
+  rom.o.hangStatusAt = rom.statuses + 12;               // during the erases
+  await assert.rejects(dfu.write(image(8192)), e => /no answer in 30 ms/.test(e.message) && e.phase === 'erased');
+});
+
+test('a backup file can be written back, and its name carries the UTC time', async () => {
+  const rom = new MockRom();
+  const dfu = await connect(rom);
+  const img = image(0x08140000 - 0x08020000);
+  await dfu.takeBackup();
+  await dfu.write(img);
+  assert.deepEqual(await dfu.takeBackup(), img);
+  assert.equal(D.backupName(new Date(Date.UTC(2026, 11, 3, 18, 5, 9, 250))), 'pmr171-backup-20261203T180509Z.bin');
+  const s = D.memoryStore();
+  await s.add({ name: 'a', bytes: new Uint8Array(4) });
+  assert.equal((await s.all()).length, 1);
+});
