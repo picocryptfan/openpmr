@@ -18,7 +18,7 @@ test('wefax: a chart from WEFAX_LINE parts through the codec, 4 bits a pixel, a 
   const done = rx.onLine({ pic: 6, line: 0, width: 905, x0: 0, px: new Uint8Array(320) });
   assert.equal(done, c, 'a new picture hands back the one before');
   assert.equal(rx.cur.width, 905);
-  assert.deepEqual(Array.from(W.unpack(W.pack(Uint8Array.from([0, 17, 34, 255, 128])), 5)), [0, 17, 34, 255, 128]);
+  assert.deepEqual(Array.from(W.unpack(W.pack(Uint8Array.from([0, 17, 34, 255, 128])), 5)), [0, 17, 34, 255, 136], '128 keeps its top 4 bits, level 8');
 });
 
 test('wefax: WEFAX_STATE round trip, a negative offset', () => {
