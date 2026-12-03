@@ -10,7 +10,7 @@ Goals, in the owner's words (27 Nov 2026):
 - "freedv, js8call and ft8 full functionality, aprs, and free data."
 - Done (29 Nov 2026): "This project will be 100% successful when all the ham radio protocols, features, and needs are fulfilled by this radio and a phone or laptop, without the need of any other software." The list it is measured against: `docs/coverage.md`.
 
-Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX always stays inside what the filters and PA cover, and that bound is never a setting. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT, as compatibility; 0.7 brings them onto the radio and into our web app, with no other software. Routes, budget and screens: `docs/coverage.md` (column "our route"), `docs/reports/coverage-design.md`, `docs/screen-plan.md`, `docs/link-plan.md`.
+Rules for the order: what a feature builds on comes first; every release is tested on the radio; TX stays inside what the filters and PA cover unless the TX range setting is wide open (the owner, 30 Nov 2026: "regional, what's covered by the filters, and wide open", filters by default); the SWR trip and every other protection hold in all three. FT8, JS8Call and FreeDATA work from 0.3 with their usual PC programs over USB audio and CAT, as compatibility; 0.7 brings them onto the radio and into our web app, with no other software. Routes, budget and screens: `docs/coverage.md` (column "our route"), `docs/reports/coverage-design.md`, `docs/screen-plan.md`, `docs/link-plan.md`.
 
 | release | what it proves | items | needs from the owner |
 |---|---|---|---|
