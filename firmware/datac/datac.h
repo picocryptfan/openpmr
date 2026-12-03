@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * codec2's OFDM data modes (DATAC0, 1, 3, 4, 13) in burst mode, one frame a
- * burst: bytes to 8 kHz int16 samples with preamble and postamble, and
+ * codec2's OFDM data modes (DATAC0, 1, 3, 4, 13) in burst mode, 1 to 4 frames
+ * a burst: bytes to 8 kHz int16 samples with preamble and postamble, and
  * samples in blocks to frames out. A thin layer over codec2's raw-data API
  * (the submodule in third_party/codec2, LGPL-2.1); no codec2 code here.
  * State: codec2 takes it with malloc; the host test counts that (datac_heap.h),
@@ -31,6 +31,16 @@ void datac_close(struct datac *d);
 size_t datac_payload_bytes(const struct datac *d);
 /* samples datac_send writes: preamble, one frame, postamble */
 size_t datac_burst_samples(const struct datac *d);
+/* the most frames a burst: the receiver stays in a burst for up to this many
+ * and leaves it at the first frame whose unique word fails (the postamble),
+ * so it needs no count in advance */
+#define DATAC_BURST_MAX 4
+/* samples datac_send_burst writes for frames frames on one preamble */
+size_t datac_burst_samples_n(const struct datac *d, unsigned frames);
+/* frames (1 to DATAC_BURST_MAX) payloads of datac_payload_bytes each, back to
+ * back in payload, sent on one preamble and postamble; cap at least
+ * datac_burst_samples_n; returns the samples written, or -1 refused */
+long datac_send_burst(struct datac *d, const uint8_t *payload, unsigned frames, int16_t *out, size_t cap);
 /* n must be datac_payload_bytes and cap at least datac_burst_samples;
  * returns the samples written, or -1 refused */
 long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap);

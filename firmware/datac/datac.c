@@ -68,7 +68,13 @@ struct datac *datac_open(enum datac_mode m)
     d->fdv = freedv_open(c2_mode[m]);
     if (!d->fdv) { free(d); return NULL; }
     d->mode = m;
+#ifdef DATAC_RX_CODEC2
     freedv_set_frames_per_burst(d->fdv, 1); /* burst mode, as freedv_data_raw_rx */
+#else
+    /* burst mode, held for up to DATAC_BURST_MAX frames; rx_block ends a
+     * burst early at a frame whose unique word fails */
+    freedv_set_frames_per_burst(d->fdv, DATAC_BURST_MAX);
+#endif
     d->frame_bytes = (size_t)freedv_get_bits_per_modem_frame(d->fdv) / 8;
     d->n_pre = (size_t)freedv_get_n_tx_preamble_modem_samples(d->fdv);
     d->n_frame = (size_t)freedv_get_n_tx_modem_samples(d->fdv);
@@ -102,6 +108,7 @@ void datac_close(struct datac *d)
 
 size_t datac_payload_bytes(const struct datac *d) { return d->frame_bytes - 2; }
 size_t datac_burst_samples(const struct datac *d) { return d->n_pre + d->n_frame + d->n_post; }
+size_t datac_burst_samples_n(const struct datac *d, unsigned frames) { return d->n_pre + frames * d->n_frame + d->n_post; }
 size_t datac_rx_want(const struct datac *d) { return (size_t)freedv_nin(d->fdv); }
 int datac_rx_state(const struct datac *d)
 {
@@ -117,18 +124,27 @@ void datac_rx_reset(struct datac *d)
 }
 size_t datac_rx_max(const struct datac *d) { return (size_t)freedv_get_n_max_modem_samples(d->fdv); }
 
-long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap)
+long datac_send_burst(struct datac *d, const uint8_t *payload, unsigned frames, int16_t *out, size_t cap)
 {
-    if (!d || !payload || !out || n != datac_payload_bytes(d) || cap < datac_burst_samples(d)) return -1;
-    memcpy(d->buf, payload, n);
-    uint16_t crc = freedv_gen_crc16(d->buf, (int)n);
-    d->buf[n] = (uint8_t)(crc >> 8);
-    d->buf[n + 1] = (uint8_t)crc;
+    if (!d || !payload || !out || frames < 1 || frames > DATAC_BURST_MAX || cap < datac_burst_samples_n(d, frames))
+        return -1;
+    size_t n = datac_payload_bytes(d);
     size_t k = (size_t)freedv_rawdatapreambletx(d->fdv, out);
-    freedv_rawdatatx(d->fdv, out + k, d->buf);
-    k += d->n_frame;
+    for (unsigned i = 0; i < frames; i++) {
+        memcpy(d->buf, payload + i * n, n);
+        uint16_t crc = freedv_gen_crc16(d->buf, (int)n);
+        d->buf[n] = (uint8_t)(crc >> 8);
+        d->buf[n + 1] = (uint8_t)crc;
+        freedv_rawdatatx(d->fdv, out + k, d->buf);
+        k += d->n_frame;
+    }
     k += (size_t)freedv_rawdatapostambletx(d->fdv, out + k);
     return (long)k;
+}
+long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap)
+{
+    if (!d || n != datac_payload_bytes(d) || cap < datac_burst_samples(d)) return -1;
+    return datac_send_burst(d, payload, 1, out, cap);
 }
 
 #ifndef DATAC_RX_CODEC2
@@ -196,6 +212,17 @@ static int rx_block(struct datac *d, const int16_t *in, size_t n)
     }
     fdv->nin = ofdm_get_nin(o);
     ofdm_sync_state_machine(o, uw);
+    /* a burst's later frame: its unique word is in once nuwframes of it are;
+     * a failed one is the postamble or the burst lost, so the burst ends
+     * there, as codec2 ends one at its count (the buffer cleared so the
+     * postamble can't sync it again) */
+    if (o->sync_state == synced && o->packet_count > 0 && o->modem_frame == o->nuwframes &&
+        o->uw_errors >= o->bad_uw_errors) {
+        ofdm_set_sync(o, UN_SYNC);
+        o->rxbufst = o->nrxbufhistory;
+        memset(o->rxbuf, 0, (size_t)o->nrxbuf * sizeof *o->rxbuf);
+        fdv->nin = ofdm_get_nin(o);
+    }
     return ret;
 }
 #endif
