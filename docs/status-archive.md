@@ -348,3 +348,27 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 
 - tune-line merged locally (7c7984e, fork 62a9ddd6): the scope's tuning line #996c24, none in the waterfall. The owner to judge it on the radio; the web app's spectrum not checked.
 - After keys-1 and keys-1b: keys job 2 (channels list on BAND hold, the five screen layouts on NR hold kept in the config store, the filter byte), then a Sonnet mockup job (scan settings, channels list, mode settings, layouts, key lines). Spectrum 2/5 to try once the top is readable (the owner, 03:34 UTC 2 Dec). SWR sweep live mode (roadmap 26).
+
+## Moved 3 Dec 2026 00:02 UTC (status-trim-4, Decisions in force: recorded elsewhere)
+
+- 2 Dec 2026, the owner (about 22:03 UTC), on the tuning line (already 1 px wide): "start with it dimmer and remove it from the waterfall". The scope's line is a dimmer amber; no line in the waterfall; every marker the same. Job: tune-line.
+- 2 Dec 2026, the owner (about 21:31 UTC, on image Z): "quick press mode should just open the mode selection screen and long press mode on main screen opens that modes specific settings page. but make sure digi is in the mode menu it currenty isnt. also when you try to go to digi it skips out of it and goes to freedv". MODE press opens the Modes list (pressed again it closes), MODE hold opens the current mode's settings page; the double press, the press list and the sideband hold go; DIGI gets its own row. Job: mode-menu.
+- 2 Dec 2026, the owner (05:46-05:54 UTC, on image U): the top panel a third of the screen; the spectrum 2/5 by default, 1/2 on the display key; alerts (scan, channels, notes) typed over the spectrum's grid space above the trace, no box; the small text a size larger, the frequency unchanged.
+- 30 Nov 2026 04:53 UTC, the user: "the encoder is a known problem on this radio. it hops back sometimes when your going the other way. fixing that would be awesome" (brief `encoder-2`).
+- 30 Nov 2026 01:58 UTC, the user: "I want three tx settings , regional, what's covered by the filters, and wide open". TX range is a setting: Regional (the region's bands inside the filter bound), Filters (the default) and Wide open; it replaces "the bound is not a setting" (`CLAUDE.md`). Built in `tx-bound-2` item 5.
+- 30 Nov 2026 02:20 UTC, the user, on wide open's range: "1-520 to start. But we may as well test it all". Wide open is 1-520 MHz; a range test of 100 kHz-2 GHz at the lowest power, on a test image, decides whether it grows (roadmap 30).
+- 28 Nov 2026, the user: "this firmware should be flashable on the tbr-119 and q900 in the future". Per-model facts (filter tables, TX bounds, pins that differ) go in tables keyed by the model id (setting 63, the stock's eight names) and the board variant, never hard-coded; the stock already runs one image for all eight and picks its tables that way. Flash layout and bootloader on those units: unknown until one is read.
+- 27 Nov 2026, the user: "we will emulate the functionality, and make heavy improvements" (of the stock firmware). Every stock feature gets a place in ours; `docs/stock-firmware.md` is the list.
+- 27 Nov 2026, the user: both repositories private on GitHub ("create the git repos. but private").
+- 27 Nov 2026, the user: "opensource firmware working with tx lock and unlock in the settings page, and a region select." Region select is roadmap item 24.
+- 27 Nov 2026, the user: the feature list in `docs/roadmap.md` § Goals. Encryption and frequency hopping "are features we will keep and improve on"; "i dont want a lecture about legalities" (`CLAUDE.md`).
+- 27 Nov 2026, the user: "add these features to the roadmap ... in the order you think is best." `docs/roadmap.md` is the numbered list, merged.
+- 29 Nov 2026, the user: "ok you are project number 1. continue". Rank 1 in `PRIORITIES.md`: agents as needed once a `/usage` reading says Allowed; until then one at a time (`RESOURCES.md` §2).
+- 29 Nov 2026, the user: "when its setup you can use it 24/7." Device runs at any hour once the owner says the radio is set up; flash writes and each TX key-up still need an OK in the thread (`CLAUDE.md`).
+- 29 Nov 2026, the user: "i dont have a dummy load. so i will put it on a resonant antenna with atu". TX reads run on the owner's antenna with the owner present (Waiting on me 5, `docs/device-runs.md`).
+- 30 Nov 2026 15:28 UTC, the user: "We will have to go through the audio settings to see if they can be improved" (after finding the stock's NR watery, NB doing nothing and PEAK unclear). A session at the radio: each audio setting by ear (NR, NB, PEAK, notch, AGC, filter widths, EQ, levels), the stock as the baseline, then ours once it receives; roadmap 14.
+- 29 Nov 2026 23:07 UTC, the user: T9 on the mic's and the panel's keypads, "pre encoded with ham or radio related shortening phrases, and abreviations", for CW, JS8 and FT8 (`t9-text`, roadmap 84); and JS8 with no phone or laptop, planned on the radio alone with the web app for the full chat (roadmap 59).
+
+## Moved 3 Dec 2026 00:02 UTC (status-trim-4, Queue: done, recorded in code)
+
+- TX range Regional with region None refuses every TX (`txpolicy.c` 115-117; also an old stored region lock on with no region, `pmr171_txpolicy_glue.c` 36). Kept fail-closed (no region, no bands); both done: the Region row says "no region: TX refused" (fork 90b0feed) and the refusal reads "Pick region 1st" (`txpolicy.c` 144). UHSDR's `RadioManagement_TxPermitted` (`radio_management.c` 2193) is inverted but has no callers (ui-apps-fix, 1 Dec 2026).
