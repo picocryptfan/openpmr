@@ -40,6 +40,7 @@ A brief's Checks for a job that changes fork code come from `tools/merge-check.s
 - `make -C firmware check test`; `python -m pytest -q` in `pmr171/`; `~/Work/.venv/bin/python -I tools/panelsim/check.py`; `tools/pinmap/check.py`.
 - One heavy build at a time: the machine is shared. `tools/build-uhsdr.sh` waits for load, memory and our other builds, then builds at low priority; any other heavy job checks the same first.
 - UHSDR's `bool` is `int` (`uhsdr_types.h`, skipped when `bool` is already defined). In a fork file, include our headers that bring `<stdbool.h>` (`gps.h`, `fx.h`, `oproto.h` and the like) after every UHSDR header, and keep `<stdbool.h>` out of the glue headers UHSDR files include: otherwise UHSDR's structs get a 1-byte `bool` in that file only and the image reads them at the wrong offsets. The merge check's warning count catches it as `-Wlto-type-mismatch` (30 Nov 2026, the `gps` merge: 7 of them).
+- A shared UHSDR file that calls a PMR-171 symbol keeps the call inside `#ifdef PMR171_BOARD` with UHSDR's own code in the `#else`, or the symbol's source goes in the generic image's `SRC` too. An agent's syntax-only check can't see a link error: briefs that change shared fork files say this, and the merge check's `both` build is what catches it (check 23, 3 Dec 2026: the manual notch's width broke `fw-i40h7`'s link). A new fork symbol the panel shows needs a stub in `tools/panelsim/main/stubs.c` (check 24).
 
 ## Standing answers
 
