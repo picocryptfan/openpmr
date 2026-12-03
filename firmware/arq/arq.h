@@ -67,6 +67,7 @@ struct arq_frame {
     uint32_t bitmap;                /* ACK */
     uint8_t step, burst;            /* ACK: wanted next */
     uint8_t result;                 /* CLOSE, CLOSE_ACK: 0 none, 1 CRC good, 2 CRC bad */
+    uint8_t msg;                    /* ACK: the message's CRC32, low byte (0 before its descriptor) */
     char grid[5];                   /* ID, BEACON */
     const uint8_t *data;            /* DATA: the payload (in the decoded buffer) */
     uint16_t data_len;

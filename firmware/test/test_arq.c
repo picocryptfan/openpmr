@@ -101,8 +101,7 @@ static void frames(void)
     BAD(c[10] = 0, n);
     BAD(c[10] = 5, n);
     BAD(c[11] = 3, n);
-    BAD(c[12] = 1, n);
-    BAD(c[13] = 1, n);
+    BAD(c[13] = 1, n);                  /* c[12] is the message's CRC byte now (review-29 F11) */
     f = fr(ARQ_CLOSE); f.result = 1; n = arq_encode(b, sizeof b, &f);
     BAD(c[10] = 3, n);
     BAD(c[0] = 0x52, n);
@@ -368,8 +367,40 @@ static void seed0(void)
     CHECK(arq_init(&a, &c) == 0 && arq_call(&a, "VE1BBB", 1000) == 0);
 }
 
+/* review-29 F11: the ACK names its message by a byte of its CRC, so a late
+ * copy of message N's ACK never marks message N+1's units */
+static void ack_names_msg(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    static uint8_t m[1000];
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    struct arq_frame f, g;
+    mk(&a, "VE1AAA", 3);
+    CHECK(arq_queue(&a, ARQ_CHAT, 1, NULL, m, sizeof m) == 0 && arq_call(&a, "VE1BBB", t) == 0);
+    CHECK(arq_poll(&a, t + 600, &o, &next) == 1);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_OPEN_ACK; f.session = a.session; f.target = arq_crc24("VE1AAA"); strcpy(f.call, "VE1BBB");
+    f.flags = 7; f.snr = 0;
+    arq_rx(&a, t + 2000, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    int p = 0;
+    for (t += 2600; t < 40000 && !p; t += 100) p = arq_poll(&a, t, &o, &next);
+    CHECK(p == 1 && a.tx_units > 5);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_ACK; f.session = a.session; f.seq = 5; f.result = a.step; f.step = a.step; f.burst = 1;
+    f.msg = (uint8_t)(a.tx_desc[9] ^ 1);                            /* another message's ACK */
+    CHECK(round_trip(&f, &g, fr) == 14 && g.msg == f.msg);
+    arq_rx(&a, t + 500, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    CHECK(a.tx_base == 0);
+    f.msg = a.tx_desc[9];
+    arq_rx(&a, t + 900, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    CHECK(a.tx_base == 5);
+}
+
 int main(void)
 {
+    ack_names_msg();
     seed0();
     close_busy();
     id_gap();

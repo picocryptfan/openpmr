@@ -140,6 +140,7 @@ size_t arq_encode(uint8_t *out, size_t max, const struct arq_frame *f)
         out[9] = f->step;
         out[10] = f->burst;
         out[11] = f->result;            /* the step the bitmap counts frames of */
+        out[12] = f->msg;
         if (f->result >= ARQ_STEPS) return 0;
         return ARQ_SIG_BYTES;
     case ARQ_CLOSE:
@@ -196,8 +197,9 @@ int arq_decode(struct arq_frame *f, const uint8_t *in, size_t len)
         f->step = in[9];
         f->burst = in[10];
         f->result = in[11];
+        f->msg = in[12];
         if (!f->session || f->flags > 1 || f->step >= ARQ_STEPS || f->burst < 1 || f->burst > ARQ_BURST_MAX ||
-            f->result >= ARQ_STEPS || in[12] || in[13]) return -1;
+            f->result >= ARQ_STEPS || in[13]) return -1;
         return 0;
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
@@ -481,6 +483,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
     f->session = a->session;
     f->seq = (uint16_t)(F > 65535u ? 65535u : F);
     f->result = (uint8_t)bs;
+    f->msg = a->rx_sess_desc ? (uint8_t)a->rx_desc.crc : 0;   /* names the message: a late copy can't mark the next */
     if (a->rx_sess_desc)
         for (unsigned i = 0; i < ARQ_WINDOW; i++) {
             uint32_t lo = F + (i + 1) * k, h = lo + k, all = 1;
@@ -529,7 +532,9 @@ static void got_ack(struct arq *a, uint32_t now, const struct arq_frame *f)
 {
     unsigned k = arq_step_units(f->result);
     uint32_t F = f->seq;
-    if (F > a->tx_units) return;
+    /* the ACK names its message by its CRC's low byte: another's (a late copy) is
+     * dropped; one with no marks (no descriptor heard yet) still answers */
+    if (F > a->tx_units || (f->msg != a->tx_desc[9] && (F || f->bitmap))) return;
     while (a->tx_base < F) set_bit(a->c.tx_map, a->tx_base++);
     for (unsigned i = 0; i < ARQ_WINDOW; i++)
         if (f->bitmap & (1u << i))
