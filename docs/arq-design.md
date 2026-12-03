@@ -68,6 +68,9 @@ Each frame is one codec2 data frame; codec2 adds a CRC16 and the LDPC code (the 
 - The wait for an ACK adds 3 s (setting) for a weak frame's LDPC (`docs/reports/datac-fit.md` §2: 2.8 s at codec2's 100 iterations).
 - Step floors are §1's MPP figures (DATAC4 -4, DATAC3 0, DATAC1 +5 dB); the session starts at the highest step whose floor plus the up margin the OPEN_ACK's SNR reaches, among the steps the receiver can take.
 - The 60 s idle timeout counts frames sent as well as heard, so a sender ends through its tries, not the timeout. Body frames heard before this session's descriptor are not kept: the descriptor decides between resume and a new message. A CLOSE still unanswered after the tries ends the session as done (its message was acked).
+- Crypt's version 3 associated data is the header, a last-chunk byte (1 or 0), then the sender's and the receiver's calls, 10 bytes each in capitals, zero padded; an empty message is one empty chunk and its tag. A message without its key reports the key id it needs.
+- The ID frame goes as an over of its own, just before the station's next over, once the interval has run since the session opened or since its last ID.
+- Busy: the caller says busy or clear; the ARQ keys after 3 s clear. After the 10th wait it holds, with no idle timeout, until the operator's press. The check also covers the new sender's first burst after a turn change; CLOSE and ACKs, inside the session, aren't checked.
 
 ## 3. The apps
 
