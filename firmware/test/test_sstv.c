@@ -2,6 +2,19 @@
  * Host tests for firmware/sstv. Send: the VIS bytes and tones of each mode,
  * the pixel tones, a continuous phase, each row asked for once, and the total
  * time of each mode against the published line time (within 1 ms).
+ * Receive: a VIS with a bad parity refused (and the same VIS with a good one
+ * taken); each mode sent and received clean, with white noise at 10 dB SNR in
+ * a 3 kHz band, and with the sender's clock 0.1 % fast and 0.2 % slow, fed in
+ * blocks of 1 to 512 samples. Measured: every row back, the mean error per
+ * channel (0..255) against the picture sent, and the slant left (how far the
+ * line time still wrong moves the last line, in pixels).
+ * Limits: clean and clock cases 3 for the RGB modes (RGB565 rounding and the
+ * 700 Hz filter blurring the two blocks' edges; 1.5 measured) and 8 for Robot
+ * 36 and PD120 (their colour is shared by two rows, and Robot's by two
+ * columns too, so the blocks' edges smear; 5.6 measured). With noise 20 and
+ * 45, about 1.3 times what was measured (14.9 and 34.0): the floor there is
+ * the FM noise at 13 dB in the filter, raised for the YUV modes by the colour
+ * matrix (2.017 on blue) and their shorter pixels. Slant at most half a pixel.
  */
 #include <math.h>
 #include <stdio.h>
@@ -101,11 +114,119 @@ static void test_total(void)
     }
 }
 
+/* ---- receive ---- */
+static uint64_t rng = 0xD1B54A32D192ED03ull;
+static uint32_t rnd32(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (uint32_t)(rng >> 32); }
+static float unif(void) { return (float)(rnd32() >> 8) * (1.0f / 16777216.0f); }
+static float gauss(void)
+{
+    float u, v, q;
+    do { u = 2.0f * unif() - 1.0f; v = 2.0f * unif() - 1.0f; q = u * u + v * v; } while (q >= 1.0f || q == 0.0f);
+    return u * sqrtf(-2.0f * logf(q) / q);
+}
+
+static struct sstv_rx rx;
+static uint32_t rows_got;
+static double err[3];
+static void row_cb(void *user, uint8_t mode, uint16_t row, const uint16_t *px, uint16_t w)
+{
+    (void)user;
+    rows_got++;
+    for (uint16_t x = 0; x < w; x++) {
+        uint8_t a[3], b[3];
+        sstv_888(px[x], &a[0], &a[1], &a[2]);
+        sstv_888(pic(mode, x, row), &b[0], &b[1], &b[2]);
+        for (int c = 0; c < 3; c++) err[c] += abs((int)a[c] - (int)b[c]);
+    }
+}
+
+#define AMP 0.5f
+/* feeds x with noise (sigma, 0 for none) in blocks of 1..512 samples */
+static void feed(const float *x, size_t n, float sigma)
+{
+    static float b[512];
+    while (n) {
+        size_t k = 1 + rnd32() % 512u;
+        if (k > n) k = n;
+        for (size_t i = 0; i < k; i++) b[i] = x[i] + sigma * gauss();
+        sstv_rx_feed(&rx, b, k);
+        x += k; n -= k;
+    }
+}
+static void quiet(float seconds, float sigma)
+{
+    static float z[1200];
+    for (int i = 0; i < (int)(seconds * 10.0f); i++) feed(z, 1200, sigma);
+}
+
+/* a picture sent and received; returns the worst channel's mean error */
+static double roundtrip(uint8_t mo, const char *name, float snr_db, double rate, double *slant_px)
+{
+    const struct sstv_mode *m = sstv_mode_get(mo);
+    /* noise in 3 kHz of the 6 kHz band: sigma^2 / 2 = (AMP^2 / 2) / snr */
+    const float sigma = snr_db > 90.0f ? 0.0f : AMP * powf(10.0f, -snr_db / 20.0f);
+    sstv_rx_init(&rx, FS, row_cb, NULL);
+    sstv_tx_init(&tx, mo, FS, AMP, rate, src, &mo);
+    rows_got = 0; err[0] = err[1] = err[2] = 0.0;
+    quiet(0.5f, sigma);
+    size_t k;
+    while ((k = sstv_tx_render(&tx, blk, 4096)) > 0) feed(blk, k, sigma);
+    quiet(1.0f, sigma);
+    const double px = (double)rows_got * m->width;
+    double worst = 0;
+    for (int c = 0; c < 3; c++) { err[c] = px ? err[c] / px : 255.0; if (err[c] > worst) worst = err[c]; }
+    /* slant: what the line time left over moves the last line, in pixels */
+    const double per = sstv_period_ms(m), pix = m->seg[0][m->sync + 2].ms / m->width;   /* the scan after the sync */
+    *slant_px = fabs(per / rx.rate_est - per / rate) * m->periods / pix;
+    printf("recv %-10s %-7s rows %3u/%3u  mean error R %5.2f G %5.2f B %5.2f  rate %.5f  slant %.2f px\n",
+           m->name, name, (unsigned)rows_got, (unsigned)m->rows, err[0], err[1], err[2], rx.rate_est, *slant_px);
+    CHECK(rows_got == m->rows && rx.pictures == 1, "%s %s rows %u pictures %u", m->name, name, (unsigned)rows_got, (unsigned)rx.pictures);
+    return worst;
+}
+
+static void test_roundtrip(void)
+{
+    double s, e;
+    for (uint8_t mo = 0; mo < SSTV_NMODES; mo++) {
+        const bool yuv = sstv_mode_get(mo)->yuv != 0;
+        const double lc = yuv ? 8.0 : 3.0, ln = yuv ? 45.0 : 20.0;
+        e = roundtrip(mo, "clean", 99.0f, 1.0, &s);    CHECK(e <= lc && s <= 0.5, "%u clean %.2f %.2f", mo, e, s);
+        e = roundtrip(mo, "10 dB", 10.0f, 1.0, &s);    CHECK(e <= ln && s <= 0.5, "%u noise %.2f %.2f", mo, e, s);
+        e = roundtrip(mo, "+0.1 %", 99.0f, 1.001, &s); CHECK(e <= lc && s <= 0.5, "%u rate %.2f %.2f", mo, e, s);
+        e = roundtrip(mo, "-0.2 %", 99.0f, 0.998, &s); CHECK(e <= lc && s <= 0.5, "%u rate 0.2 %.2f %.2f", mo, e, s);
+    }
+    printf("RAM: sstv_rx %u bytes, sstv_tx %u bytes (SSTV_MAXW %u, SSTV_RING %u)\n",
+           (unsigned)sizeof(struct sstv_rx), (unsigned)sizeof(struct sstv_tx), (unsigned)SSTV_MAXW, (unsigned)SSTV_RING);
+}
+
+/* a VIS of our own, its parity bit flipped or not, then 2 s of 1500 Hz */
+static void test_parity(void)
+{
+    for (int bad = 0; bad < 2; bad++) {
+        sstv_rx_init(&rx, FS, row_cb, NULL);
+        rows_got = 0;
+        uint8_t byte = sstv_vis_byte(SSTV_M1) ^ (bad ? 0x80u : 0u);
+        float hz[14] = { 1900, 1200, 1900, 1200 }, ms[14] = { 300, 10, 300, 30 };
+        for (int i = 0; i < 8; i++) { hz[4 + i] = (byte >> i) & 1u ? 1100.0f : 1300.0f; ms[4 + i] = 30.0f; }
+        hz[12] = 1200.0f; ms[12] = 30.0f; hz[13] = 1500.0f; ms[13] = 2000.0f;
+        float ph = 0.0f;
+        quiet(0.3f, 0.0f);
+        for (int i = 0; i < 14; i++) {
+            const int n = (int)(ms[i] * FS / 1000.0f + 0.5f);
+            for (int j = 0; j < n; j++) { ph += hz[i] / FS; if (ph >= 1.0f) ph -= 1.0f; blk[j % 1000] = AMP * sinf(6.2831853f * ph); if (j % 1000 == 999 || j == n - 1) feed(blk, (size_t)(j % 1000 + 1), 0.0f); }
+        }
+        if (bad) CHECK(rx.vis_bad == 1 && rx.mode == SSTV_NONE && rows_got == 0, "bad parity taken: bad %u mode %u", (unsigned)rx.vis_bad, rx.mode);
+        else CHECK(rx.vis_bad == 0 && rx.mode == SSTV_M1, "good VIS missed: mode %u", rx.mode);
+    }
+}
+
 int main(void)
 {
     test_vis();
     test_pixels();
     test_total();
+    test_parity();
+    test_roundtrip();
     if (fails) { printf("test_sstv: %d FAILED\n", fails); return 1; }
     printf("test_sstv: all passed\n");
     return 0;

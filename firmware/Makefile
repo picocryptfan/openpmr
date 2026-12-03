@@ -636,7 +636,7 @@ build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
 # SSTV send and receive (firmware/sstv), a block of its own like crypt's
-SSTV     = sstv/sstv.c
+SSTV     = sstv/sstv.c sstv/sstv_rx.c
 test: run-sstv
 check: check-sstv
 .PHONY: run-sstv check-sstv

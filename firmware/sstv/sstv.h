@@ -76,4 +76,49 @@ bool sstv_tx_tone(struct sstv_tx *s, float *hz, float *ms);
 /* fills up to max samples; returns how many, 0 once the picture is sent */
 size_t sstv_tx_render(struct sstv_tx *s, float *out, size_t max);
 
+/* Receive: the audio mixed down by 1700 Hz, a 63-tap low-pass at 700 Hz (so 1000..2400 Hz),
+ * and the frequency from the phase step of each sample, kept 8 bits a sample
+ * (1100..2300 Hz) in a ring of SSTV_RING samples: the line buffer, never the
+ * whole picture. The VIS is read a millisecond at a time and refused on a bad
+ * parity. Each line's sync is found near where the last ones predict, and a
+ * least-squares line through the syncs gives the sender's line time, so a
+ * clock error (slant, tested to 0.2 %) is followed. Rows go to a callback as
+ * RGB565 as each line (two for Robot 36 and PD120) is complete.
+ */
+#ifndef SSTV_RING
+#define SSTV_RING 8192u         /* a power of 2 above the longest line and its search, at 12 kHz */
+#endif
+#define SSTV_TAPS 63
+
+typedef void (*sstv_row_cb)(void *user, uint8_t mode, uint16_t row, const uint16_t *rgb565, uint16_t width);
+
+struct sstv_rx {
+    sstv_row_cb cb;
+    void *user;
+    float fs, pxs, co[SSTV_TAPS], hi[2 * SSTV_TAPS], hq[2 * SSTV_TAPS], osc[2], rot[2], pi, pq, ti, tq;
+    uint16_t hp, renorm, tn, tlen, lead, k;
+    uint8_t vstate, missed;
+    bool low_prev;
+    uint32_t n, low_n, t0;
+    float bacc[10];
+    uint8_t bcnt[10];
+    /* the picture */
+    const struct sstv_mode *m;
+    uint8_t mode;               /* SSTV_NONE while waiting for a VIS */
+    uint16_t p;                 /* the next period to decode */
+    double t_img, per, sync_off, sync_len, start_rel, end_rel, pred, win;
+    double sp, se, spp, spe, fa, fc;
+    uint16_t nfit;
+    uint32_t need;
+    /* counters for the caller */
+    uint32_t vis_bad, pictures, aborted;
+    double rate_est;            /* the sender's clock against ours, 1.001 for 0.1 % fast */
+    uint8_t ring[SSTV_RING];
+    uint8_t chan[4][SSTV_MAXW];
+    uint16_t row[SSTV_MAXW];
+};
+/* fs 8000..16000 Hz (12000 from the decoder glue); cb may be NULL */
+bool sstv_rx_init(struct sstv_rx *r, float fs, sstv_row_cb cb, void *user);
+void sstv_rx_feed(struct sstv_rx *r, const float *x, size_t n);
+
 #endif
