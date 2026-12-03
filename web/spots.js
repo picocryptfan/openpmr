@@ -144,7 +144,36 @@
     return { ok: true, fields: link.fields, text: 'Tuned to ' + describe(link.fields) + '.' };
   }
 
-  const api = { FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
+  // --- self-spot, POTA only: the request pota.app's own spot form sends (its SpotForm posts this JSON to
+  // api.pota.app/spot), built here and sent only by spots-ui.js on the operator's press after the text is shown.
+  // api.pota.app answers a preflight from another origin with Access-Control-Allow-Origin * and POST allowed.
+  const SPOT_URL = 'https://api.pota.app/spot';
+  const CALL = /^(?=.*[0-9])[A-Z0-9/]{3,15}$/, PARK = /^(?![A-Z0-9]{1,2}FF-)[A-Z0-9]{1,4}-\d{4,5}$/;   // not WWFF's KFF-1234
+  // { call, park, hz, mode, comment } -> { body, text } or { why }
+  function selfSpot(f) {
+    const call = str(f.call).trim().toUpperCase(), park = str(f.park).trim().toUpperCase(), mode = str(f.mode).trim().toUpperCase();
+    const hz = Math.round(Number(f.hz) || 0), comments = clip(str(f.comment).replace(/[\u0000-\u001f]/g, ' ').trim(), 80);
+    if (!CALL.test(call)) return { why: 'Type your call.' };
+    if (!PARK.test(park)) return { why: 'Type the park as POTA writes it, such as US-0001.' };
+    if (!(hz >= LIMITS.min_hz && hz <= LIMITS.max_hz)) return { why: 'The frequency is missing or out of range.' };
+    if (!/^[A-Z0-9-]{1,8}$/.test(mode)) return { why: 'Type the mode, such as SSB, CW or FT8.' };
+    const khz = (hz / 1000).toFixed(1).replace(/\.0$/, '');
+    const body = { activator: call, spotter: call, frequency: khz, reference: park, mode, source: 'Web', comments };
+    return { body, text: 'Goes to api.pota.app, shown on POTA\'s public spot list: ' + call + ' at ' + park + ', ' + khz + ' kHz ' + mode
+      + (comments ? ', "' + comments + '"' : '') + '. Nothing else is sent: no sign-in, no cookies.' };
+  }
+  // one POST; -> { ok, text }
+  async function postSpot(fetchFn, body) {
+    try {
+      const r = await fetchFn(SPOT_URL, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) return { ok: true, text: 'Spotted ' + body.activator + ' at ' + body.reference + ', ' + body.frequency + ' kHz ' + body.mode + '.' };
+      let why = ''; try { why = clip(await r.text(), 200); } catch (e) { /* no body */ }
+      return { ok: false, text: 'POTA refused the spot (' + r.status + ')' + (why ? ': ' + why : '.') };
+    } catch (e) { return { ok: false, text: 'Not sent: ' + (e.message || 'no network') + '.' }; }
+  }
+
+  const api = { SPOT_URL, selfSpot, postSpot, FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
     tuneFields, describe, tune, parseLink, tuneLink };
   root.OprotoSpots = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

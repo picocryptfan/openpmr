@@ -74,3 +74,36 @@ test('page: the activation inputs and the spot list\'s Log button are wired', ()
   const ui = fs.readFileSync(path.join(__dirname, '..', 'spots-ui.js'), 'utf8');
   assert.ok(ui.includes('window.pmrLog.fromSpot(s)'));
 });
+
+const S = require('../spots.js');
+test('self-spot: the request pota.app\'s own form sends, refused when a field is wrong, no fetch while building', async () => {
+  const got = S.selfSpot({ call: 'x9zz', park: 'xx-9001', hz: 14285000, mode: 'ssb', comment: 'QRT at 18z\n' });
+  assert.deepEqual(got.body, { activator: 'X9ZZ', spotter: 'X9ZZ', frequency: '14285', reference: 'XX-9001', mode: 'SSB', source: 'Web', comments: 'QRT at 18z' });
+  assert.match(got.text, /api\.pota\.app.*X9ZZ at XX-9001, 14285 kHz SSB/);
+  assert.equal(S.selfSpot({ call: 'X9ZZ', park: 'XX-9001', hz: 7074500, mode: 'FT8' }).body.frequency, '7074.5');
+  for (const [f, why] of [[{ park: 'XX-9001', hz: 14e6, mode: 'CW' }, /call/], [{ call: 'X9ZZ', park: 'XXFF-0001', hz: 14e6, mode: 'CW' }, /park/],
+    [{ call: 'X9ZZ', park: 'XX-9001', hz: 0, mode: 'CW' }, /frequency/], [{ call: 'X9ZZ', park: 'XX-9001', hz: 14e6, mode: '<b>' }, /mode/]])
+    assert.match(S.selfSpot(f).why, why);
+  const calls = [];
+  const fake = async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, text: async () => '' }; };
+  const r = await S.postSpot(fake, got.body);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.pota.app/spot');
+  assert.equal(calls[0].init.method, 'POST'); assert.equal(calls[0].init.credentials, 'omit'); assert.equal(calls[0].init.referrerPolicy, 'no-referrer');
+  assert.deepEqual(JSON.parse(calls[0].init.body), got.body);
+  assert.ok(r.ok); assert.match(r.text, /Spotted X9ZZ/);
+  const no = await S.postSpot(async () => ({ ok: false, status: 400, text: async () => 'bad park' }), got.body);
+  assert.deepEqual(no, { ok: false, text: 'POTA refused the spot (400): bad park' });
+  assert.match((await S.postSpot(async () => { throw new Error('offline'); }, got.body)).text, /Not sent: offline/);
+});
+
+test('self-spot page: postSpot only in the Send handler, after the shown text; the CSP gains no host', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const ui = fs.readFileSync(path.join(__dirname, '..', 'spots-ui.js'), 'utf8');
+  assert.equal(ui.split('postSpot(').length, 2, 'one call site');
+  const go = ui.indexOf("$('spotme-go').addEventListener('click'"), at = ui.indexOf('postSpot(');
+  assert.ok(go > 0 && at > go && at < ui.indexOf('});', go), 'the post is inside the Send press');
+  assert.ok(ui.indexOf("spotBody = got.body") < go, 'Check builds and shows the request first');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co;/);
+});
