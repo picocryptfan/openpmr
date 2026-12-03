@@ -28,3 +28,7 @@ Brief `docs/briefs/wefax-core.md`; coverage row "WeFax, weather fax", roadmap 78
 - Check the phasing pulse's place and the dead-sector bar against a real broadcast (needs the radio on a fax station; the owner's call when).
 - Radio glue and screen; protocol messages for lines and the web app's fax page and schedules.
 - Lines a minute found from the phasing pulse spacing; a picture with no bar and no phasing tuned in mid-way does not lock (lines would need the operator's tap on the edge). 1 to 3 lines of stop tone come out before the stop is confirmed; the 1900 Hz discriminator matches SSTV's 1700 Hz one in shape, and a shared `fmdisc` piece out of `sstv/` would serve both (sstv-glue's call).
+
+# WeFax glue (wefax-glue, 3 Dec 2026)
+
+Brief `docs/briefs/wefax-glue.md`. Running record. Item 1: fork 80532aab, here (see log). Next: item 2 (WEFAX_LINE, WEFAX_STATE, cap bit 27).
