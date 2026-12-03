@@ -282,17 +282,17 @@ void arq_cfg_default(struct arq_cfg *c, const char *call)
     c->id_ms = 600000;
     c->listen_ms = 3000;
     c->busy_tries = 10;
-    c->seed = 1;
+    c->seed = 0;                            /* none: the caller seeds from its RNG */
 }
 
 uint32_t arq_mem_bytes(uint32_t max_len) { return max_len + 2u * ARQ_MAP_BYTES(max_len); }
 
-void arq_init(struct arq *a, const struct arq_cfg *cfg)
+int arq_init(struct arq *a, const struct arq_cfg *cfg)
 {
     const struct arq_cfg cc = *cfg, *c = &cc;  /* cfg may be a->c */
     memset(a, 0, sizeof *a);
     a->c = *c;
-    a->rng = c->seed ? c->seed : 1;
+    a->rng = c->seed;                       /* 0: unseeded, never keys */
     a->busy_left = c->busy_tries;
     a->rx_buf = c->rx_buf;
     a->rx_map = c->rx_map;
@@ -302,6 +302,7 @@ void arq_init(struct arq *a, const struct arq_cfg *cfg)
         h->done = 0;
         h->from[0] = 0;
     }
+    return a->rng ? 0 : -1;
 }
 
 uint32_t arq_events(struct arq *a) { uint32_t e = a->ev; a->ev = 0; return e; }
@@ -348,7 +349,7 @@ static void busy_arm(struct arq *a) { a->busy_check = 1; a->busy_left = a->c.bus
 int arq_call(struct arq *a, const char *target, uint32_t now)
 {
     uint8_t tmp[8];
-    if (a->st != ARQ_IDLE || arq_call_pack(tmp, target)) return -1;
+    if (!a->rng || a->st != ARQ_IDLE || arq_call_pack(tmp, target)) return -1;
     do a->session = (uint8_t)rnd(a); while (!a->session || a->session == a->last_session);
     strcpy(a->peer, target);
     a->st = ARQ_CALLING;
@@ -743,6 +744,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
 {
     struct arq_frame f;
     *next = now + 1000u;
+    if (!a->rng) return 0;                  /* unseeded (arq_init refused) */
     if (a->t_heard && !after(now, a->t_heard + a->c.gap_ms)) { *next = a->t_heard + a->c.gap_ms; return 0; }
     memset(&f, 0, sizeof f);
     if (a->st != ARQ_IDLE && !a->held) {

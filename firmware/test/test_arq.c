@@ -352,8 +352,25 @@ static void close_busy(void)
     CHECK(arq_poll(&a, due + 3100, &o, &next) == 1 && !arq_decode(&g, o.frame[0], o.len[0]) && g.type == ARQ_CLOSE);
 }
 
+/* review-29 F10: no default seed (radios that don't seed would draw the same
+ * sessions and busy waits); an unseeded station never keys */
+static void seed0(void)
+{
+    static struct arq a;
+    struct arq_cfg c;
+    arq_cfg_default(&c, "VE1AAA");
+    c.rx_buf = u_rbuf; c.rx_cap = sizeof u_rbuf; c.rx_map = u_rmap; c.tx_map = u_tmap; c.tx_cap = sizeof u_rbuf;
+    CHECK(c.seed == 0);
+    static struct arq_over o;
+    uint32_t next;
+    CHECK(arq_init(&a, &c) == -1 && arq_call(&a, "VE1BBB", 1000) == -1 && arq_poll(&a, 2000, &o, &next) == 0);
+    c.seed = 9;
+    CHECK(arq_init(&a, &c) == 0 && arq_call(&a, "VE1BBB", 1000) == 0);
+}
+
 int main(void)
 {
+    seed0();
     close_busy();
     id_gap();
     unit_cap();
