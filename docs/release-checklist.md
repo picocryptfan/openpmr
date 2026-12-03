@@ -5,8 +5,8 @@
 ## 1. The candidate (coordinator, with the owner's word for the tags)
 
 - [ ] 1.1 Every job for this release is merged in both repositories, and the status file lists the docs each one made out of date.
-- [ ] 1.2 The version and changelog commit: one commit that sets the version and adds its changelog entry; docs go in commits of their own. A build for testers gets its label in the version name here, before the build (as in `1.0-beta1-test.2`, `RELEASE.md` §7), so the radio shows which build it runs. No script does this yet (gap A below); until one does, the coordinator makes it by hand and 6.6 looks for the old version number in every doc.
-- [ ] 1.3 Record the two commits: `git -C ~/Work/pmr171-open-source rev-parse HEAD` and `git -C ~/Work/pmr171-open-source/uhsdr rev-parse HEAD`. Both worktrees are clean (`git status --porcelain` prints nothing) and both are pushed.
+- [ ] 1.2 The version and changelog commit: one commit that sets the version and adds its changelog entry; docs go in commits of their own. A build for testers gets its label in the version name here, before the build (as in `1.0-beta1-test.2`, `RELEASE.md` §7), so the radio shows which build it runs. No script does this yet (gap A below); until one does, the coordinator makes it by hand and 6.6 looks for the old version number in every doc. Tool: `tools/release-version.sh NAME [SINCE_REF]` writes the name into `PMR171_RELEASE_NAME` (the fork's `drivers/pmr171/pmr171_release.h`) and the `CHANGELOG.md` entry; it edits files only, so the commit is the coordinator's.
+- [ ] 1.3 Record the two commits: `git -C ~/Work/pmr171-open-source rev-parse HEAD` and `git -C ~/Work/pmr171-open-source/uhsdr rev-parse HEAD`. Both worktrees are clean (`git status --porcelain` prints nothing) and both are pushed. Tool: `tools/release-tag-check.sh TAG` checks 1.3 to 1.5 in both repositories (clean, pushed, annotated tag, HEAD is the tagged commit); it never tags, and prints the `git tag -a` commands to run once the owner says so.
 - [ ] 1.4 Tags: the owner's word is needed. Ask in the thread with the two commit hashes, then tag the same name in both (`git tag -a rc1 <hash>` in each repository, `git push origin rc1`). Tags stay in the private repositories until the owner says public.
 - [ ] 1.5 The build below runs from the tagged commits only: `git describe --tags --exact-match` in both, and the same hashes as 1.3.
 
@@ -18,7 +18,7 @@
 
 ## 3. The stick image, twice (coordinator)
 
-- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. Record `arm-none-eabi-gcc --version` in the release record: the toolchain is not pinned (gap E).
+- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. Record `arm-none-eabi-gcc --version` in the release record: the toolchain is not pinned (gap E). Tool: `tools/build-twice.sh $R` does 3.1 to 3.6 and writes `$R/build-twice.txt` with the toolchain line and both hashes; on a mismatch it lists the symbols and sections that differ.
 - [ ] 3.2 `python3 -I tools/make-update.py`, which writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start. Then `mkdir -p $R && cp build/uhsdr/FW-NEW.bin $R/FW-NEW.1.bin && sha256sum $R/FW-NEW.1.bin`.
 - [ ] 3.3 The same two commands again from nothing (`tools/build-uhsdr.sh firmware-pmr171`, `python3 -I tools/make-update.py`), copied to `$R/FW-NEW.2.bin`.
 - [ ] 3.4 `sha256sum $R/FW-NEW.1.bin $R/FW-NEW.2.bin`: the two SHA-256 are the same, or the step fails. A mismatch means the build is not reproducible (a date, time or path in the image): find it, fix it in a job of its own, and restart from section 1. Nobody publishes an image whose second build differs. (Not yet tried: gap B.)
@@ -39,7 +39,7 @@
 - [ ] 5.1 `tools/source-archive.sh <main tag> <fork tag> $R/source` makes `pmr171-open-source-<hash>.tar.gz`, `pmr171-uhsdr-<hash>.tar.gz` and `SHA256SUMS`. It needs an output folder that is new or empty and outside every repository, leaves the internal paths out of the main archive (its PRIVATE list: `CLAUDE.md`, `STATUS.md`, the handoff, `.claude/`, `docs/briefs/`, `docs/reports/`, the status archive; the owner's to confirm, gap D), fails if an archive holds a top-level `vendor/` or `swd/` path, a private path, a flash dump, a key or a build output, and removes what it wrote on any failure.
 - [ ] 5.2 `cd $R/source && sha256sum -c SHA256SUMS` passes. Nothing under `vendor/` or `swd/`, no key, dump or build output, and no file holding this unit's calibration or the owner's personal details is in either (`tar -tzf` each and look; `tools/swd/` is our own tooling and is expected).
 - [ ] 5.3 Every released bundle is kept in `~/Work/rc/` with its notes, so a later release can reuse an upstream archive that has gone.
-- [ ] 5.4 The release folder, one checksum file for all: `mkdir $R/out && cp $R/FW-NEW.bin $R/source/*.tar.gz $R/out/ && cd $R/out && sha256sum FW-NEW.bin *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS`. Its `FW-NEW.bin` line equals 3.6's hash. This is the `SHA256SUMS` of 6.1, 7.1 and 7.3 (by hand until gap C's script).
+- [ ] 5.4 The release folder, one checksum file for all: `mkdir $R/out && cp $R/FW-NEW.bin $R/source/*.tar.gz $R/out/ && cd $R/out && sha256sum FW-NEW.bin *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS`. Its `FW-NEW.bin` line equals 3.6's hash. This is the `SHA256SUMS` of 6.1, 7.1 and 7.3 (by hand until gap C's script). Tool: `tools/release-files.sh $R` does this, with the size and extra-file refusals.
 
 ## 6. The release notes (coordinator, under `STYLE.md`)
 
@@ -53,7 +53,7 @@
 ## 7. Publish (PUBLIC steps: the owner's word first, in the thread)
 
 - [ ] 7.1 Test builds go to testers (phase F) only with the owner's word in the thread, to the testers the owner picks, as a private pre-release with `$R/out` (`FW-NEW.bin`, the archives, `SHA256SUMS`) and the notes. Its version name carries the label set in 1.2. Never into git.
-- [ ] 7.2 PUBLIC: the owner says go (`LAUNCH.md`): name, repositories or a source mirror, README, bug form. A new public repository gets a description, topics, the licence, `SECURITY.md`, a privacy note and a social preview image first (`RELEASE.md` §6). `master` holds private paths (5.1's PRIVATE list), so it can't be pushed as it is: how the public side is kept (a public branch that never held those paths, kept by fast-forwards, or a source mirror) is the owner's choice before the first push (gap D). Push the fork's side first, then the main one; before each push, the public tree equals the release commit minus the private paths, file for file. A commit mixing private and public paths needs the owner's word.
+- [ ] 7.2 PUBLIC: the owner says go (`LAUNCH.md`): name, repositories or a source mirror, README, bug form. A new public repository gets a description, topics, the licence, `SECURITY.md`, a privacy note and a social preview image first (`RELEASE.md` §6). `master` holds private paths (5.1's PRIVATE list), so it can't be pushed as it is: how the public side is kept (a public branch that never held those paths, kept by fast-forwards, or a source mirror) is the owner's choice before the first push (gap D). Push the fork's side first, then the main one; before each push, the public tree equals the release commit minus the private paths, file for file. A commit mixing private and public paths needs the owner's word. Tool: `tools/public-tree-check.sh <main tag> <public checkout>` lists every file added, missing or changed against `git archive` minus the PRIVATE list.
 - [ ] 7.3 PUBLIC: the release on the public repository, with exactly the files users need (`FW-NEW.bin`, the two archives, `SHA256SUMS`, the notes), marked latest; a private tag on the release commit.
 - [ ] 7.4 As a stranger: download each file, `sha256sum -c`, the sizes match, the tag points at the right commit, the latest release is the new one. The firmware has no updater, so `RELEASE.md` §7.3's update offer does not apply.
 
@@ -77,8 +77,8 @@ Each day with changes, in this order; no update on a day without changes:
 
 ## Gaps: steps whose tool does not exist yet
 
-- A. A version and changelog script (1.2).
-- B. No tool compares two builds; 3.2 to 3.4 are by hand. Whether the build is reproducible has not been shown.
-- C. The daily routine (D1 to D4) is not written, and no script collects the release files into `$R` with their SHA256SUMS (the archive script covers the source only).
-- D. Tagging both repositories at once; the private path list (a default in `tools/source-archive.sh`, the owner's to confirm), how the public side is kept, and the public-tree equals release-minus-private-paths check of 7.2.
+- A. Done: `tools/release-version.sh` (1.2). What is left: the radio's menu still shows `UHSDR_VERSION` (upstream 2.12.2) and no HELLO code reads `PMR171_RELEASE_NAME`; wiring them is a job in the fork's UI and `firmware/oproto/`.
+- B. Done: `tools/build-twice.sh` (3.1 to 3.6). The build is not reproducible yet: `UHSDR_BUILD_DAT` holds `__DATE__` and `__TIME__` (`docs/reports/release-tools.md`); the fix is a job of its own.
+- C. `tools/release-files.sh` (5.4) is done. The daily routine (D1 to D4) is not written.
+- D. Done: `tools/release-tag-check.sh` (1.3 to 1.5) and `tools/public-tree-check.sh` (7.2). Left: the private path list is still a default in `tools/source-archive.sh` for the owner to confirm, and how the public side is kept.
 - E. The toolchain is not pinned or checked by checksum (`RELEASE.md` §4): until it is, 3.1 records its version, and another machine may not build the same image.

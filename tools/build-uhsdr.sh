@@ -20,6 +20,10 @@ what=${1:-both}
 [ -d "$SRC" ] || { echo "missing $SRC: git clone --filter=blob:none https://github.com/df8oe/UHSDR uhsdr"; exit 2; }
 command -v arm-none-eabi-gcc >/dev/null || { echo "arm-none-eabi-gcc not found"; exit 2; }
 mkdir -p "$OUT"
+# Reproducible builds: GCC takes __DATE__ and __TIME__ (UHSDR_BUILD_DAT) from SOURCE_DATE_EPOCH, set
+# here to the fork commit's time unless the caller set it, so two builds of one commit match.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$SRC" log -1 --format=%ct)}"
+export TZ=UTC
 # One build at a time on this machine, from any worktree, held for the whole run (30 Nov 2026:
 # two builds in one tree deleted each other's objects mid-link). The busy check below only paces.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock"
