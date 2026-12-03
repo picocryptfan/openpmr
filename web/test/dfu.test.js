@@ -55,7 +55,7 @@ class MockRom {
     if (s.request === D.REQ.UPLOAD) {
       if (this.state !== 2 && this.state !== 9) { this.state = 10; return { status: 'stall' }; }
       this.state = 9;
-      const addr = this.ptr + (s.value - 2) * this.ts;
+      const addr = this.ptr + (s.value - 2) * (this.o.addrByLength ? len : this.ts);
       this.touch('read', addr, len);
       return this.ok(this.flash.subarray(addr - FLASH, addr - FLASH + len));
     }
@@ -74,7 +74,7 @@ class MockRom {
       else { this.bad.push('command ' + Array.from(d).join(',')); this.pending = { op: 'none' }; }
     } else {
       this.writes++;
-      const w = { op: 'write', addr: this.ptr + (s.value - 2) * this.ts, bytes: d };
+      const w = { op: 'write', addr: this.ptr + (s.value - 2) * (this.o.addrByLength ? d.length : this.ts), bytes: d };
       if (this.o.failWriteAt === this.writes) w.fail = true;
       if (this.o.hangWriteAt === this.writes) w.hang = true;
       this.pending = w;
@@ -281,4 +281,17 @@ test('review: the transfer size comes from the updater; missing or odd refuses b
     assert.equal(ops(rom, 'alt').length, 0);
   }
   assert.equal((await connect(new MockRom({ ts: 2048 }))).transferSize, 2048);
+});
+
+test('review: only whole transfer blocks go out, so an updater that addresses a block by its length still lands right', async () => {
+  const rom = new MockRom({ addrByLength: true });
+  const before = rom.flash.slice();
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  const img = image(5000);
+  await dfu.write(img);
+  assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + 5000), img);
+  assert.ok(ops(rom, 'write').every(w => w.len === TS));
+  assert.deepEqual(sector(rom, 2), before.subarray(0x40000, 0x60000));
+  assert.deepEqual(rom.bad, []);
 });

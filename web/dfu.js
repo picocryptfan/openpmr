@@ -283,7 +283,10 @@
       this.phase = 'none'; this.verified = false;
       if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.');
       if (!this.backup || this.backup.length !== APP_END - APP_BASE) throw new DfuError('refused: no backup of sectors 1-9 taken on this connection');
-      const img = chk.padded, ts = this.transferSize, p = progress || (() => {});
+      // whole transfer blocks only (0xFF past the image), so no block's address can depend on its length
+      const ts = this.transferSize, p = progress || (() => {});
+      const img = new Uint8Array(Math.ceil(chk.padded.length / ts) * ts).fill(0xFF);
+      img.set(chk.padded);
       const last = chk.info.lastSector;
       try {
         for (let n = 1; n <= last; n++) {
