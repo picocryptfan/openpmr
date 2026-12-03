@@ -19,3 +19,8 @@ The ROM's real alt names and layout string (the guard refuses anything but 16 x 
 ## Out of date
 `docs/coverage.md` line 84 ("rollback needs our own bootloader"), per `usb-cable.md` § 3.
 Next: coordinator review; the fork job (update command, `usb-cable.md` plan item 2); then device test 1.
+
+## dfu-web-2
+Brief `docs/briefs/dfu-web-2.md`. No device, no USB.
+- 1. Good backup never lost: d85f7363. Verdict per backup (image checks on sectors 1-9; one read while a "write started" mark is set is never startable); mark set before the first erase, cleared after the vectors verify; the page offers this radio's newest startable backup, lists the rest with time and verdict, other radios' apart; at most 4 kept, only not-startable ones dropped, oldest first; with the mark set the kept backup stands in for a fresh one. Tests: 4 new `dfu-web-2:`; `node --test web/test/` 200 pass, 0 fail.
+- Next: item 2 (restart without writing), item 3 (rollback from a backup file).
