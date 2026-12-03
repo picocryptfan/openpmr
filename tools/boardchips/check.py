@@ -19,11 +19,11 @@ import boardchips  # noqa: E402
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OSC = {"HSEState": 0x50000, "PLLState": 2, "PLLSource": 2, "PLLM": 8, "PLLN": 400, "PLLP": 2,
        "PLLQ": 2, "PLLR": 2, "PLLFRACN": 0}
-PER = {"PLL2M": 10, "PLL2N": 192, "PLL2P": 25, "PLL2Q": 100, "PLL2R": 2, "PLL3M": 16, "PLL3N": 192,
-       "PLL3P": 2, "PLL3Q": 4, "PLL3R": 2, "FMC": "D1HCLK", "SAI1": "PLL2P", "SAI23": "PLL2P",
+PER = {"PLL2M": 10, "PLL2N": 192, "PLL2P": 25, "PLL2Q": 100, "PLL2R": 2, "PLL2VCOSEL": 0x20, "PLL3M": 16, "PLL3N": 192,
+       "PLL3P": 3, "PLL3Q": 4, "PLL3R": 2, "PLL3VCOSEL": 0x200, "FMC": "D1HCLK", "SAI1": "PLL2P", "SAI23": "PLL2P",
        "SPI123": "PLL3P", "I2C4": "HSI", "ADC": "PLL3R", "SPI6": "APB4", "RTC": "LSE"}
 DIV = {"SW": 3, "D1CPRE": 0, "HPRE": 8, "D1PPRE": 4, "D2PPRE1": 4, "D2PPRE2": 4, "D3PPRE": 4,
-       "LATENCY": 2}
+       "LATENCY": 3}
 
 
 def main():

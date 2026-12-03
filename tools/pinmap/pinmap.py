@@ -29,13 +29,18 @@ RCC = 0x58024400
 CANON = {"sb": "r9", "sl": "r10", "fp": "r11", "ip": "r12"}
 _N = ("UBFX TST B BL BLX BX CBZ CBNZ TBB TBH POP PUSH LDR LDRB LDRH LDRSB LDRSH LDRD STR STRB "
       "STRH STRD STM STMDB LDM LDMDB MOV MOVW MOVT MVN ADD ADDW SUB SUBW ORR AND BIC EOR "
-      "LSL LSR UXTH UXTB ADR RSB ORN UDF BKPT").split()
+      "LSL LSR UXTH UXTB ADR RSB ORN UDF BKPT VLDR VSTR").split()
 I = type("I", (), {n: getattr(A, "ARM_INS_" + n, -1000 - i) for i, n in enumerate(_N)})
 LOADS = {I.LDR: 4, I.LDRB: 1, I.LDRH: 2, I.LDRSB: 1, I.LDRSH: 2}
 STORES = {I.STR: 4, I.STRB: 1, I.STRH: 2}
 ALU = {I.ADD: "add", I.ADDW: "add", I.SUB: "sub", I.SUBW: "sub", I.ORR: "orr", I.AND: "and",
        I.BIC: "bic", I.EOR: "eor", I.LSL: "lsl", I.LSR: "lsr", I.RSB: "rsb", I.ORN: "orn"}
 GPR = {"r%d" % i for i in range(13)} | {"sp", "lr"}
+
+
+def isfp(n):
+    """An FP register name (s0-s31, d0-d31, q0-q15), not sp."""
+    return n[:1] in ("s", "d", "q") and n[1:].isdigit()
 
 # RCC enable registers (offset from RCC) and the bit of each peripheral (RM0433).
 RCC_EN = {
@@ -472,8 +477,24 @@ class Image:
             if iid == I.BL and ops and ops[0].type == A.ARM_OP_IMM:
                 self.on_call(st, a, f, ops[0].imm)
                 clob = self.clobbers(ops[0].imm)
-            for r in clob:
+            for r in list(clob) + [k for k in R if isfp(k)]:
                 R[r] = None
+            return
+        if iid in (I.VLDR, I.VSTR):
+            # an FP register as one word (s) or two (d): a constant from the pool copied to the stack
+            mop = [o for o in ops if o.type == A.ARM_OP_MEM][0]
+            ad = self.memaddr(st, ins, mop)
+            r = self.rn(ins, ops[0].reg)
+            n = 2 if r.startswith("d") else 1
+            if iid == I.VLDR:
+                v = tuple(self.load(st, vadd(ad, 4 * k) if ad is not None else None, 4) for k in range(n))
+                for k in [k for k in R if isfp(k)]:
+                    R[k] = None
+                R[r] = None if cond else v
+            else:
+                v = R.get(r) or (None,) * n
+                for k in range(n):
+                    self.store(st, vadd(ad, 4 * k) if ad is not None else None, v[k], 4, ins, f, cond)
             return
         if iid in LOADS or iid == I.LDRD:
             mop = [o for o in ops if o.type == A.ARM_OP_MEM][0]
@@ -541,6 +562,9 @@ class Image:
             n = self.rn(ins, r)
             if n in GPR:
                 R[n] = None
+            elif isfp(n):  # an FP write: forget every FP register (d, s and q overlap)
+                for k in [k for k in R if isfp(k)]:
+                    R[k] = None
 
     def clobbers(self, t):
         """Caller-saved registers a leaf callee really writes (LTO builds rely on this)."""
