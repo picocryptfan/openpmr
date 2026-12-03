@@ -617,6 +617,12 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
         a->reply = ARQ_CLOSE_ACK;           /* our CLOSE_ACK was lost */
         return;
     }
+    if (f.type == ARQ_DATA && a->st == ARQ_IDLE && a->end == ARQ_END_REFUSED && f.session == a->last_session &&
+        a->last_session && (f.flags & ARQ_F_BURST_END)) {
+        a->reply = ARQ_CLOSE_ACK;           /* our refusal was lost: the sender repeats its DATA */
+        a->t_heard = now;
+        return;
+    }
     if (a->st == ARQ_IDLE || f.session != a->session) return;
     switch (f.type) {
     case ARQ_OPEN_ACK:

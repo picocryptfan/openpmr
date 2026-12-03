@@ -95,6 +95,7 @@ static void init(uint32_t id_ms)
 static uint32_t call_at[2], call_gap[2];
 static int drop_mid, feed_busy;  /* a burst's second frame lost; each station's busy hook on while the other is keyed */
 static unsigned collisions;      /* a station keyed while the other was */
+static unsigned drop_type, drop_left;   /* the next drop_left frames of that type lost */
 static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
 {
     struct arq_over o;
@@ -124,6 +125,7 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
                 for (unsigned k = 0; k < o.n && nq < 32; k++) {
                     rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
                     if (rng % 100 < loss || (drop_mid && o.n >= 3 && k == 1)) continue;
+                    if (drop_left && (o.frame[k][0] >> 4) == drop_type) { drop_left--; continue; }
                     struct ev *e = &q[nq++];
                     e->at = *t + arq_air_ms(o.mode, k + 1) + 100;
                     e->to = !s; e->m = o.mode; e->len = o.len[k];
@@ -214,6 +216,27 @@ static void mid_lost(void)
     CHECK(collisions == 0);
     printf("test_arqx: middle frames lost: %s after %.1f s, %u frames, %u retries, %u collisions\n", evs[1] & ARQ_EV_RECEIVED ? "whole" : "NOT whole",
            (t - t0) / 1e3, st[0].s.tx_frames, st[0].s.retries, collisions);
+}
+
+/* data-busy-2: the refusal lost, the sender repeats the DATA; the idle receiver
+ * answers it with the refusal again, so both ends end refused, not lost */
+static void refused_lost(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    c.rx_cap = 1024;
+    CHECK(arq_init(&st[1], &c) == 0);
+    drop_type = ARQ_CLOSE_ACK; drop_left = 1;
+    CHECK(arq_queue(&st[0], ARQ_FILE, 14, "big.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    CHECK(drop_left == 0);
+    drop_left = 0;
+    CHECK(st[1].end == ARQ_END_REFUSED && !(evs[1] & ARQ_EV_RECEIVED));
+    CHECK(st[0].end == ARQ_END_REFUSED && !st[0].queued && !(evs[0] & ARQ_EV_SENT));
+    printf("test_arqx: refusal lost once: ends %d %d after %.1f s, %u frames sent\n", st[0].end, st[1].end, (t - t0) / 1e3, st[0].s.tx_frames);
 }
 
 static void refused(void)
@@ -364,6 +387,7 @@ int main(void)
     sealed_arq();
     held_sealed();
     mid_lost();
+    refused_lost();
     refused();
     streamed();
     id_timer();
