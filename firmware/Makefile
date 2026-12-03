@@ -648,3 +648,15 @@ check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
+# SSTV send and receive (firmware/sstv), a block of its own like crypt's
+SSTV     = sstv/sstv.c sstv/sstv_rx.c
+test: run-sstv
+check: check-sstv
+.PHONY: run-sstv check-sstv
+run-sstv: build/test_sstv
+	timeout 300 ./build/test_sstv
+check-sstv:
+	$(CC) $(CFLAGS) -Isstv -fsyntax-only $(SSTV)
+build/test_sstv: $(SSTV) sstv/sstv.h test/test_sstv.c | build
+	$(CC) $(CFLAGS) -Isstv $(filter %.c,$^) -o $@ -lm
