@@ -116,3 +116,13 @@ test('TX check refusal 14 is the receive-only image', () => {
   assert.equal(O.TX_CHECKS[14], 'receive-only image');
   assert.equal(O.TX_CHECKS.length, 16);   // txp_result_t up to TXP_REFUSED_BOARD_UNKNOWN
 });
+
+test('TUNER_STATE decodes state, band, SWR, readings and end reason', () => {
+  const p = Uint8Array.from([1, 11, 0x02, 0x01, 0xE8, 0x03, 1]);
+  const m = O.decodePayload(O.T.TUNER_STATE, p);
+  assert.equal(O.T.TUNER_STATE, 0xA8);
+  assert.equal(O.Cap.TUNER, 1 << 23);
+  assert.ok(O.RADIO_TYPES.has(O.T.TUNER_STATE));
+  assert.deepEqual([m.state, m.band, m.swr_x100, m.readings, m.end], [1, 11, 0x0102, 1000, 1]);
+  assert.throws(() => O.decodePayload(O.T.TUNER_STATE, p.slice(0, 6)));
+});

@@ -301,6 +301,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w32(&w, (uint32_t)m->u.hop_state.slot); w32(&w, (uint32_t)(m->u.hop_state.slot >> 32));
         w32(&w, m->u.hop_state.refused);
         break;
+    case OP_TUNER_STATE:
+        w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
+        w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -680,6 +684,13 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_BURST
             || m->u.hop_state.rate > 50u || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_TUNER_STATE:
+        m->u.tuner_state.state = r8(&r); m->u.tuner_state.band = r8(&r);
+        m->u.tuner_state.swr_x100 = r16(&r); m->u.tuner_state.readings = r16(&r); m->u.tuner_state.end = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.tuner_state.state > 2u || m->u.tuner_state.end > OPROTO_TUNER_END_MAX
+            || (m->u.tuner_state.band >= OPROTO_TUNER_BANDS && m->u.tuner_state.band != OPROTO_TUNER_BAND_NONE)) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -839,7 +850,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
     case OP_KEY_LIST:

@@ -650,6 +650,29 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+static void t_tuner_state(void)
+{
+    uint8_t b[32];
+    int k;
+    struct oproto_msg m = { .type = OP_TUNER_STATE }, d;
+    m.u.tuner_state.state = 1; m.u.tuner_state.band = 11; m.u.tuner_state.swr_x100 = 0x0102; m.u.tuner_state.readings = 1000;
+    m.u.tuner_state.end = 1;
+    CHECK(oproto_type_from(OP_TUNER_STATE) == 2, "tuner state: radio to client");
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TUNER_STATE_LEN && b[0] == 1 && b[1] == 11 && b[2] == 0x02 && b[3] == 0x01 && b[4] == 0xE8 && b[5] == 0x03
+          && b[6] == 1, "tuner state bytes");
+    CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_OK && d.u.tuner_state.state == 1 && d.u.tuner_state.band == 11
+          && d.u.tuner_state.swr_x100 == 0x0102 && d.u.tuner_state.readings == 1000 && d.u.tuner_state.end == 1, "tuner state round trip");
+    CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "tuner state short");
+    CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "tuner state: a later field is ignored");
+    b[0] = 3; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner state 3");
+    b[0] = 2; b[1] = 12; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner band 12");
+    b[1] = 0xFF; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_OK && d.u.tuner_state.band == 0xFF, "tuner no band");
+    b[6] = 18; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner end 18");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_TUNER_STATE_LEN - 1u) < 0, "tuner state: no room");
+    CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
+}
+
 static void t_hop_state(void)
 {
     uint8_t b[64];
@@ -744,6 +767,7 @@ int main(void)
     t_js8();
     t_js8_tx();
     t_hop_state();
+    t_tuner_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;
