@@ -1,6 +1,6 @@
 # tuner-2: the search's four misses, the stock's order compared, the stock's tune carrier and trip, TUNER_STATE
 
-Agent: pmr171-dev, Opus high (TX keying and protections). Call budget 36, hard: about 4 for reading, 12 for item 1, 6 for item 2, 6 for item 3, 4 for item 4, the last 4 for the report. Items in priority order; stop an item that grows past its share plus 4 and put it in Next. Written 3 Dec 2026 02:21 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (TX keying and protections). Call budget 36, hard: about 4 for reading, 12 for item 1, 6 for item 2, 6 for item 3, 4 for item 4, the last 4 for the report. Items in priority order; stop an item that grows past its share plus 4 and put it in Next. Written 3 Dec 2026 02:21 UTC by the coordinator; restarted 3 Dec 2026 02:35 UTC: the first run was stopped part way through item 1, and its uncommitted changes to `firmware/tuner/tuner.c` and `tuner.h` (a second start, coarse sizes) are in the worktree: read `git diff` first and keep what works. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
@@ -17,7 +17,7 @@ The trip during a tune stays as built (the SWR trip ends a tune) until the owner
 
 ## Leave alone
 
-As `docs/briefs/tuner.md` says. Another job, sweep-head, works in the fork's screens and the mockup. Scratch files under `$CLAUDE_JOB_DIR/tmp/tu-*`.
+As `docs/briefs/tuner.md` says. Another job, keys-screen, works in the fork, `web/` and `firmware/oproto/` (the KEY messages): add to shared lists so a merge keeps theirs too. Scratch files under `$CLAUDE_JOB_DIR/tmp/tu-*`.
 
 ## Checks
 
