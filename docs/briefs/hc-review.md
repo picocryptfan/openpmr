@@ -1,6 +1,6 @@
 # hc-review: review crypt-data and hop-sync before they reach master
 
-Agent: pmr171-dev, Opus xhigh (a security review). Call budget 40, hard: about 14 for reading, 8 for crypt-data's findings, 8 for hop-sync's, 6 for fixes and their tests, the last 4 for the report. Written 3 Dec 2026 04:52 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus xhigh (a security review). Call budget 40, hard: about 14 for reading, 8 for crypt-data's findings, 8 for hop-sync's, 6 for fixes and their tests, the last 4 for the report. Written 3 Dec 2026 04:43 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
