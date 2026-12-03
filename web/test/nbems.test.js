@@ -71,8 +71,8 @@ test('nbems: a bad checksum and a cut-short block show as such', () => {
   assert.deepEqual(s.push(3, w.slice(0, 120), 0), []);
   assert.deepEqual(s.flush(3).map(x => x.state), ['short'], 'the stream ended');
   assert.equal(N.unwrap(w.replace(/\[WRAP:chksum [0-9A-F]{4}\]/, '')).state, 'short', 'no checksum');
-  const big = new N.Scanner(500);
-  assert.deepEqual(big.push(3, w.slice(0, 510), 0).map(x => x.state), ['short'], 'no end mark past what a stream holds');
+  const big = new N.Scanner(100);
+  assert.deepEqual(big.push(3, w.slice(0, 150), 0).map(x => x.state), ['short'], 'no end mark past what a stream holds');
 });
 
 test('nbems: which modes carry a form, and its time on the air', () => {
