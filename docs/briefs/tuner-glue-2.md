@@ -1,6 +1,6 @@
 # tuner-glue-2: build the tuner glue, fix it, its tests and scene, and the exp 6 question
 
-Agent: pmr171-dev, Opus high (a TX key-up and the protections). Call budget 40, hard: about 4 for reading, 14 for item 1, 8 for item 2, 7 for item 3, the last 7 for the checks and the report. Items in priority order; stop an item that grows past its share plus 4 and put it in Next. Written 3 Dec 2026 04:53 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (a TX key-up and the protections). Call budget 40, hard: about 4 for reading, 14 for item 1, 8 for item 2, 7 for item 3, the last 7 for the checks and the report. Items in priority order; stop an item that grows past its share plus 4 and put it in Next. Written 3 Dec 2026 04:52 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
