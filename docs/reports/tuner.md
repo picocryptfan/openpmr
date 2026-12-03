@@ -19,7 +19,7 @@ Branch `tuner` from master 42fa23e. Static trace only: no device, no fork change
 - Checks on 4b8f13c: `make -k check test` (after the merge-check lock): check clean; test_crypt 108/0, test_hop 77/0, test_tuner 520/8 failed; the main test list did not run (its recipe waits on run-tuner). By name: test_txpolicy, test_txprotect, test_oproto pass.
 
 ## Next
-- tuner-2 (running): item 1 done (test_tuner 520/0, avg 95, max 160); next item 2, the stock's order simulated.
+- tuner-2 (running): item 1 d50517d (test_tuner 520/0, avg 95, max 160); item 2: stock order 10/68 within 1.5, 44/68 within 3.0 (max 32 readings), ours 58 and 68: ours kept. Next: item 3.
 - Fix the 4 misses (above), then simulate the stock's order for a step-count comparison.
 - SWR trip at the lowest step: a load worse than VSWR-THRESHOLD trips at the first reading and the tune ends bypassed. Stock: not read. Ours should: let txprotect take a tuner flag like the sweep's scan flag, held only at the lowest step and under a hard cap (say 10:1), owner's call.
 - TUNER_STATE (oproto 0xA8, capability bit 23): not done (budget). Fork glue: relay writes through exp 5/6 coil codes, settle counted after the pulses; menu rows VSWR-TUNER and the auto trigger; the tune key; the trim gate in the meter.
