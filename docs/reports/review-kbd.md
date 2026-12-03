@@ -26,6 +26,14 @@ Safe to run as written on a dummy load, with them there and the TOT on (the only
 
 Next: a fix job for findings 1-3 (one change for 1 and 2), then 4-6; rk A-C and rk.test.js are its failing tests.
 
-## Fixed (review-fix-kbd, in progress)
-- 1 and 2: fixed, fork 0abeee62; main tests 17487a6 (fk_tests in test_cwtext_glue.c, PSK's stop modelled as pk_run: psk.c doesn't build on the host).
-Next: findings 3 to 6, then builds and checks.
+## Fixed (review-fix-kbd, 3 Dec 2026; fork review-fix-kbd bde1671e, main tests 17487a6)
+- 1 and 2: fixed, fork 0abeee62. Text waits in the glue's own queue (dt_q) and goes into UHSDR's buffer only when the send asks TX, and only from RX (a Send while TX is up for another reason waits for TX down, then keys). Tests: fk_tests in test_cwtext_glue.c (PSK's stop modelled as pk_run: psk.c doesn't build on the host), lines 306, 326, 333, 336 failed before.
+- 3: fixed, fork 2a5fe7b5, main 078ff2c. The EOT's push goes out at once (queued 0, room 0); after a stop that dropped text the glue pushes queued 0 with room 126, then the real state. The app moves pending text to sent only on the EOT's push and shows the rest as "Not sent". No change to the message format. Tests: fk_tests 347, 354; kbdtx.test.js "text the radio dropped".
+- 4: fixed, fork 37980b39 and bde1671e (UHSDR's consumer getter built outside unit tests). BUSY while the buffer's reader isn't RTTY or BPSK; held text dropped at Send. Tests: fk_tests 360, 362, 369.
+- 5: fixed with 3 (main 078ff2c): the box stays on through the end mark and PSK's postamble, off when the radio leaves the mode. Test: kbdtx.test.js "the box stays on".
+- 6: fixed, fork 570b488e: dt_on rechecked inside the section. Test: fk_tests 379, 381 (a press landed at the section's __get_PRIMASK, a new stub hook).
+- Reviewer's tests on the fixes: test_rk.c (two stubs added for the new hooks) 0 of 6 failed; rk.test.js 1 of 2 failed: its second case answers a send of "HI" with queued 0, room 126, which the glue never does (its answer counts the new text) and which now means dropped. The kbdtx test uses the glue's sequence.
+- Builds: firmware-pmr171 on bde1671e rc=0, warnings 37, bank 1 96860 B free, bool order 0 failing. firmware-pmr171-rx on 570b488e rc=0, warnings 37, bank 1 149340 B free; its rerun on bde1671e (header only) was still running at hand-back (pid 1568657, log $CLAUDE_JOB_DIR/tmp/fk-kbd/b4.log).
+- Layout: `layout ok: 4 sections in 0x08020000-0x0813ffff, reset 0x080202f9, store 0x08140000-0x0817ffff, guard 0x08140000-0x081bffff`.
+- Checks: test_cwtext_glue 263 before, 299 checks 0 failed after (12 of the new failed on the old glue); web 147 before, 149 pass 0 fail after; `make -s -C firmware check` rc=0 before and after. Owner's radio test rewritten in kbd-tx.md (1b931a7).
+- Next: read b4.log's rc and warnings; review whether `docs/protocol.md` should state the drop push (queued 0, room 126 with no end-mark push before it), left alone per the brief.
