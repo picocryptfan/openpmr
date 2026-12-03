@@ -85,7 +85,7 @@ int main(void)
     int ns = cryptlink_send(&a, fr, n, s, sizeof s);
     CHECK(ns > (int)n && !info_is(s, (size_t)ns, "hello net"), "plain: sealed, not in clear");
     CHECK(!has(s, (size_t)ns, "hello"), "plain: no clear text on air");
-    struct cryptlink_cfg cb = { 0, 1, 0, 7, 0 };
+    struct cryptlink_cfg cb = { 1, 1, 0, 7, 0 };    /* b with Crypt on: the drops below need it (glue-fix finding 8) */
     cryptlink_config(&b, &cb);
     CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_PASS && kind == CD_RX_SEALED
           && info_is(o, on, "hello net"), "plain: opened on receive");
@@ -140,7 +140,8 @@ int main(void)
     CHECK(cryptlink_recv(&b, fr, nc, o, sizeof o, &on, &kind) == CL_RX_PASS && on == nc, "Crypt off, sealed only set: clear kept");
     CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_PASS && on == (size_t)ns
           && !memcmp(o, s, on), "Crypt off: a failed tag handed on as heard");
-    cryptlink_config(&b, &cb);                     /* b as before: Crypt off */
+    cb.on = 1;
+    cryptlink_config(&b, &cb);                     /* b as before: Crypt on */
     b.keys.k[2].present = 0;
 
     CHECK(cryptlink_minutes(1767225600000ull) == 1u && cryptlink_minutes(1767225600000ull + 120000u) == 2u
