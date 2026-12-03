@@ -39,7 +39,7 @@ Brief `docs/briefs/wefax-glue.md`. Branches `wefax-glue` pushed in the fork (dcb
 
 **Fax page** (bf13173): `web/wefax.js`, `web/wefax-ui.js`, its section: the chart line by line (a missing line black), PNG named with the station and UTC time, lpm and IOC set through the WEFAX LPM and WEFAX IOC items by label, the schedule (station, kHz, UTC, lpm, IOC) in localStorage with Tune and, while the page is open with control, a tune at each entry's minute (rx_hz by STATE_SET, then lpm and IOC). Without cap bit 27 it says the radio doesn't send fax. Demo: DECODER set to WeFax pushes a made-up 120-line chart. `wefax.test.js` 3 tests (decode through the codec, state, schedule).
 
-**Tests on bf13173**: node ; `make -s -C firmware check` exit 0. Fork syntax (`-fsyntax-only` from `make -B -n`): full and RX-only 6 files each, generic 3, clean. Not run: `tools/build-uhsdr.sh firmware-pmr171`, `firmware-pmr171-rx`, the generic image, panelsim, `merge-check.sh`.
+**Tests on bf13173**: node 123 of 123 (after the 4-bit round-trip case was corrected); `make -s -C firmware check` exit 0. Fork syntax (`-fsyntax-only` from `make -B -n`): full and RX-only 6 files each, generic 3, clean. Not run: `tools/build-uhsdr.sh firmware-pmr171`, `firmware-pmr171-rx`, the generic image, panelsim, `merge-check.sh`.
 
 ## Next
 - The ARM builds and panelsim (panelsim may need stubs for `pmr171_wefax_lpm`, `_ioc` if it compiles the menu). The owner's receive test: DECODER WEFAX, USB 1.9 kHz below a fax station's listed frequency; the chart on the screen, the state line, the app's chart and PNG, FT8 refused while it's on.
