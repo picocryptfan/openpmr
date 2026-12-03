@@ -287,6 +287,7 @@
     const cv = ui.waterfall, ctx = cv.getContext('2d');
     if (fit(cv)) { ctx.fillStyle = 'rgb(18,15,12)'; ctx.fillRect(0, 0, cv.width, cv.height); }
     const w = cv.width, h = cv.height, n = f.points.length;
+    if (!w || h < 2) return; // a hidden section: a canvas of 0 size draws nothing
     ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
     const row = ctx.createImageData(w, 1);
     for (let x = 0; x < w; x++) {

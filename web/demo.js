@@ -7,6 +7,7 @@
   const DEMO_SSTV = [[320, 256], [320, 256], [320, 240], [640, 496]];   // width, rows of Martin M1, Scottie S1, Robot 36, PD120
   const TONES = (root.OprotoMem || require('./memories.js')).TONES;
   const Cw = root.OprotoCw || require('./cw.js');
+  const Keys = root.Keys || require('./keys.js');
   // Made up for the demo: 100 memories and 12-character names (as the PMR-171's record holds).
   const DEMO_MEMS = 100, DEMO_NAME_MAX = 12, TONES_ALL = O.TONES;
   // Made up for the demo: every tag but raw, one range, four power levels.
@@ -20,6 +21,14 @@
   // Made up for the demo: the ranges the demo's "PA and filters" cover. TX outside them is refused.
   const DEMO_TX_RANGES = [[1800000, 54000000], [144000000, 148000000], [420000000, 450000000]];
   const SPAN_HZ = 48000, FLOOR_X10 = -1400, STEP_X10 = 5;
+
+  function gridOf(lat, lon) {   // the 8-character Maidenhead locator
+    let a = lon + 180, b = lat + 90, out = '';
+    out += String.fromCharCode(65 + Math.floor(a / 20), 65 + Math.floor(b / 10)); a %= 20; b %= 10;
+    out += Math.floor(a / 2) + '' + Math.floor(b); a %= 2; b %= 1;
+    out += String.fromCharCode(97 + Math.floor(a * 12), 97 + Math.floor(b * 24)); a = (a * 12) % 1; b = (b * 24) % 1;
+    return out + Math.floor(a * 10) + Math.floor(b * 10);
+  }
 
   function rng(seed) { // small deterministic generator, so tests see the same noise
     let s = seed >>> 0 || 1;
@@ -45,6 +54,8 @@
     [42, 4, 3, ON, 'S-meter in dBm', 1], [43, 4, 2, ON, 'Spectrum speed', 10, 1, 30, ' a second'],
     [50, 5, 4, ON, 'Firmware', 'demo 1.1'], [51, 5, 1, RS, 'USB mode', 0, ['serial and audio', 'serial only']],
     [52, 5, 5, ON, 'Save settings now'], [53, 5, 2, RS, 'Bluetooth name number', 1, 0, 99], [54, 5, 4, ON, 'Battery', '12.1 V'],
+    [7, 0, 0, ON, 'Crypt and hop'], [140, 7, 3, ON, 'Crypt', 0], [141, 7, 2, ON, 'Crypt key', 1, 1, 4], [142, 7, 3, ON, 'Hop', 0],
+    [143, 7, 1, ON, 'Hop rate', 5, ['1', '2', '4', '5', '8', '10', '20', '25', '40', '50']],
     [6, 0, 0, ON, 'DSP'], [120, 6, 1, ON, 'DSP Mode', 0, ['OFF', 'NR', 'NOTCH', 'NR+NOTCH', 'MAN NOTCH', 'TONE']], [121, 6, 3, ON, 'DSP NB', 0],
     [122, 6, 1, ON, 'DSP NR Type', 0, ['SPECTRAL', 'LMS']], [123, 6, 2, ON, 'DSP Notch Freq', 800, 200, 5000, ' Hz'],
     [124, 6, 2, ON, 'DSP Notch Width', 80, 10, 600, ' Hz'], [125, 6, 2, ON, 'DSP LMS Gain', 50, 1, 1000], [126, 6, 2, ON, 'DSP NB Time', 0, 0, 1000, ' ms'],
@@ -58,7 +69,8 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+      this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -129,8 +141,10 @@
           if (f.major !== O.VERSION.major) { this.hello = false; return this.error(Err.VERSION, type, seq); }
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
           this.push(T.NOISE_STATE, this.noiseState());
+          this.pushCrypt();
           return;
         }
+        case T.KEY_LIST: case T.KEY_SET: case T.KEY_CLEAR: return this.keyMessage(type, f, seq);
         case T.SAT_LIST: case T.SAT_SET: case T.SAT_CLEAR: {   // made-up slots: the name and catalogue number only
           this.sats = this.sats || [];
           const p = f.raw || new Uint8Array(0);
@@ -194,9 +208,12 @@
         }
         case T.SUBSCRIBE: {
           let [rate, points] = O.streamClamp(this.link, f.stream, f.rate, f.points);
-          if (f.stream > O.Stream.TEXT) rate = 0; // the demo has no audio; its decoder text echoes what it sends
+          if (f.stream === O.Stream.GPS) rate = Math.min(rate, 1); // once a second at most; rate 0 asks for one fix and stops
+          else if (f.stream > O.Stream.TEXT) rate = 0; // the demo has no audio; its decoder text echoes what it sends
           this.streams[f.stream] = { rate, points, next: now, sent: null };
-          return this.reply(T.SUBSCRIBED, seq, { stream: f.stream, rate, points });
+          this.reply(T.SUBSCRIBED, seq, { stream: f.stream, rate, points });
+          if (f.stream === O.Stream.GPS && !rate) this.push(T.GPS, this.gpsFix(Date.now()));
+          return;
         }
         case T.PTT:
           if (!f.on) { this.unkey(null); return this.reply(T.PTT_STATE, seq, { on: 0, reason: 0, txcheck: 0 }); }
@@ -271,6 +288,7 @@
             m.value = f.value;
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
+          if (m.item >= 140 && m.item <= 143 && type !== T.SET_GET) this.pushCrypt();
           this.reply(T.SETTING, seq, this.setting(m, 0));
           if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());
           if (m.item === 272 && type !== T.SET_GET && m.value === 7) this.wefaxDemo();   // decoder WeFax: a made-up chart   // as the radio: a change pushes it
@@ -503,6 +521,50 @@
     tune(hz) { this.state.rx_hz += hz; this.state.tx_hz += hz; this.stateChanged(); }
     stateChanged() { if (this.streams[O.Stream.STATE] && this.streams[O.Stream.STATE].rate) this.push(T.STATE, this.state); }
     // A made-up NOISE_STATE from the DSP items 120-124; the pulse count climbs while the NB is on.
+    // GPS: a made-up fix on a fixed spot in the open Atlantic; the time follows the clock and the satellite count wanders 7 to 10.
+    gpsFix(ms) {
+      const d = new Date(ms), lat = 30.5, lon = -40.6;
+      return { fix: 1, flags: 0x3F, sats: 7 + Math.floor(ms / 7000) % 4, lat_e7: Math.round(lat * 1e7), lon_e7: Math.round(lon * 1e7),
+        alt_dm: 0, speed_dkmh: 0, course_dd: 0, year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(),
+        utc_ms: ms % 86400000, grid: gridOf(lat, lon) };
+    }
+    // KEY_LIST, KEY_SET, KEY_CLEAR as docs/protocol.md says. A slot keeps its net name and key id (worked out from the
+    // master as the radio does); the master is dropped at once. Any answer is KEY_LIST.
+    keyList() {
+      const parts = [4];
+      for (const k of this.keySlots) {
+        if (!k) { parts.push(0, 0, 0, 0); continue; }
+        const net = new TextEncoder().encode(k.net);
+        parts.push(1, k.id & 0xFF, k.id >> 8, net.length, ...net);
+      }
+      return { raw: Uint8Array.from(parts) };
+    }
+    keyMessage(type, f, seq) {
+      const send = () => this.reply(T.KEY_LIST, seq, this.keyList());
+      if (type === T.KEY_LIST) return send();
+      if (this.access !== O.Access.CONTROL) return this.error(Err.LISTEN_ONLY, type, seq); // as oproto.js's needsControl says
+      if (this.link !== O.Link.USB && this.link !== O.Link.BT) return this.error(Err.NOT_ON_LINK, type, seq);
+      if (this.keyed) return this.error(Err.BUSY, type, seq);
+      if (type === T.KEY_CLEAR) {
+        if (f.slot !== Keys.KEY_ALL && !(f.slot >= 0 && f.slot < 4)) return this.error(Err.BAD_VALUE, type, seq);
+        for (let i = 0; i < 4; i++) if (f.slot === Keys.KEY_ALL || f.slot === i) this.keySlots[i] = null;
+        send(); this.pushCrypt(); return;
+      }
+      const p = f.raw || new Uint8Array(0);
+      if (p.length < 2 || p.length !== 2 + p[1] + 32) return this.error(Err.BAD_LENGTH, type, seq);
+      const slot = p[0], net = p.subarray(2, 2 + p[1]), master = p.slice(2 + p[1]);
+      if (slot > 3 || p[1] > 12 || net.some(b => b < 0x20 || b > 0x7E)) return this.error(Err.BAD_VALUE, type, seq);
+      const name = new TextDecoder().decode(net);
+      Keys.keyId(master).then(id => { master.fill(0); this.keySlots[slot] = { net: name, id }; send(); this.pushCrypt(); },
+        () => { master.fill(0); this.error(Err.NOT_STORED, type, seq); });
+    }
+    // CRYPT_STATE and HOP_STATE from what the Settings rows say (Crypt, Crypt key, Hop, Hop rate); pushed when they change.
+    pushCrypt() {
+      const val = i => this.menu.find(x => x.item === i).value, k = this.keySlots[val(141) - 1];
+      this.push(T.CRYPT_STATE, { on: val(140), slot: val(141) - 1, id: k ? k.id : 0, last: 0, last_id: 0, last_own: 0, bad_tags: 0, replays: 0 });
+      const rate = +this.menu.find(x => x.item === 143).list[val(143)];
+      this.push(T.HOP_STATE, { on: val(142), rate, n: 20, time: 2, synced: 1, slot: Math.max(0, Math.floor((Date.now() - Date.UTC(2026, 0, 1)) * rate / 1000)), refused: 0 });
+    }
     noiseState() {
       const v = id => this.menu.find(x => x.item === id).value;
       this.nbPulses = (this.nbPulses || 1200) + (v(121) ? 37 : 0);
@@ -572,6 +634,7 @@
         st.next = Math.max(st.next + 1000 / st.rate, now - 1000 / st.rate);
         if (+id === O.Stream.SPECTRUM) this.push(T.SPECTRUM, Object.assign(this.spectrum(now, st.points), { scale: O.SCALE_DBM })); // its made-up levels are dBm
         else if (+id === O.Stream.METERS) this.push(T.METERS, this.meters(now));
+        else if (+id === O.Stream.GPS) this.push(T.GPS, this.gpsFix(Date.now()));
         else if (+id === O.Stream.STATE) {
           const key = JSON.stringify(this.state);
           if (key !== st.sent) { st.sent = key; this.push(T.STATE, this.state); }

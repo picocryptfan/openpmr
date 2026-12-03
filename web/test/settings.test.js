@@ -22,8 +22,8 @@ test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 41); // with DECODER (send-web) and the DSP group's 7 items (noise-tools-4)
-  assert.equal(st.groups().length, 6);
+  assert.equal(st.items.length, 46); // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
+  assert.equal(st.groups().length, 7);
   assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));
   assert.equal(st.byId.get(11).value.text, '50%');
