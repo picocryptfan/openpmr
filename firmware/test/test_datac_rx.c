@@ -82,9 +82,9 @@ static void row(enum datac_mode m, double snr_db)
 int main(void)
 {
     static const struct { enum datac_mode m; double snr[3]; } rows[] = {
-        {DATAC4, {-5.0, -4.0, -3.0}},
-        {DATAC3, {-1.0, 0.0, 1.0}},
-        {DATAC1, {4.0, 5.0, 6.0}},
+        {DATAC4, {-9.0, -8.0, -7.0}},
+        {DATAC3, {-5.0, -4.0, -3.0}},
+        {DATAC1, {0.0, 1.0, 2.0}},
     };
     for (size_t r = 0; r < sizeof rows / sizeof rows[0]; r++)
         for (int i = 0; i < 3; i++) row(rows[r].m, rows[r].snr[i]);
