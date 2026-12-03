@@ -10,9 +10,8 @@ OPEN, OPEN_ACK, DATA (flags last, burst end), ACK ("I have data"), CLOSE ("your 
 
 ## Tests (by name, on 228eb2f)
 - `test_arq` 95 checks: every type round trip, 49 bad frames and descriptors refused, a session opened, a 700 B chat carried and closed, a call to nobody lost after 5 tries, the idle timeout at 60 s.
-- `test_arqsim` 66 checks, under 0.01 s of PC time each: the results below, lost ACKs, a cut message resumed, turns both ways on one OPEN, steps down in a fade and up after.
-- `test_arqx` 1217 checks (most from per-poll loops): version 3 round trips (0 B to 4 KB), wrong key id and forged key refused and counted, cut, reordered, readdressed and other-session messages refused; a sealed 4 KB message through the ARQ; no key, nothing sent; the ID timer; the busy waits, the hold after 10 and the operator's press.
-- `test_cryptdata` 157 and `test_cryptlink` 44, unchanged, pass.
+- `test_arqsim` 66 checks, under 0.01 s of PC time each: the results below, lost ACKs, a cut message resumed, turns both ways on one OPEN, steps down in a fade and up after. Its first runs found the receiver answering before a burst's last frame cleared LDPC (now it waits a frame and 3 s).
+- `test_arqx` 1217 checks (most from per-poll loops): version 3 round trips (0 B to 4 KB), wrong key id and forged key refused and counted (`test_cryptdata` 157, `test_cryptlink` 44, unchanged, pass), cut, reordered, readdressed and other-session messages refused; a sealed 4 KB message through the ARQ; no key, nothing sent; the ID timer; the busy waits, the hold after 10 and the operator's press.
 
 ## Simulated (4 KB, 12 dB, LDPC delay 0-2.8 s, 2 % header corruption, half duplex; A+B)
 - 0 % loss: whole, 11+6 frames, 41+6 s on air, 0.9 min, 0 retries.
@@ -20,7 +19,6 @@ OPEN, OPEN_ACK, DATA (flags last, burst end), ACK ("I have data"), CLOSE ("your 
 - 30 %: whole, 17+9 frames, 60+7 s, 1.8 min, 5 retries (one seed: a lucky run, faster than 10 %'s).
 - 60 %: lost in all 4 seeds (3 at the OPEN, one after 5.3 min and 27+12 frames); the message stays queued.
 - Cut at 105 of 173 units, resumed: 6 frames, 20 s. A 12 KB fade (-1 dB): 5.3 min, 2 steps down, 2 up. ID at 30 s over a 10 min session: 14 each.
-- Found by the first runs: the receiver answered before a burst's last frame cleared LDPC (now waits a frame and 3 s).
 
 ## Choices written into `docs/arq-design.md` §2 ("Choices made in job 4")
 Sequence in 24-byte units; the ACK's bitmap-step byte; DATA's burst-end flag; OPEN_ACK's steps; call and grid coding; CRC24 and CRC32; 3 s for LDPC in the ACK wait; MPP floors; idle counts frames sent; version 3's associated data; the ID's own over; the busy hold.
