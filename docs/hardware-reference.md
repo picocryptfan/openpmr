@@ -405,6 +405,21 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   entry 12; else the table, with variant A above 1 turning 219-320 MHz into entry 12.
   Exp 3 bit 2 is high above 74 MHz (A above 1) or from 70 MHz, bits 2-3 not written at
   all for models 0-2 with A 1.
+- **Tuner relays** (tuner job, static reading of the stock). The tuner is 20 latching relays
+  behind expanders 5 and 6, the two the start-up log names AT_U8 and AT_U3 (high: the
+  exp 5 and 6 rows below are the tuner's coil drivers). Each relay has two coil codes
+  (code and code + 1, one per position) on one of exp 6's three 4-bit groups: relays 0-3
+  on bits 0-3, 4-11 on bits 4-7, 12-19 on bits 8-11, each group latched by its exp 5 or
+  exp 6 strobe (high). A write pulses only the relays whose wanted position differs from
+  the last one latched, with 5 ms before the batch and 10 ms after each pulse; bypass and
+  a tune's start clear the latched copy, so every relay is pulsed to a known position
+  (high). The stock's relay table gives relays 4-11 the values 160, 200, 260, 320, 620,
+  1100, 2100, 4000 and relays 12-19 the values 15, 25, 45, 88, 155, 330, 660, 1200; relays
+  0-3 have none. Guess: 4-11 the series inductors in nH (about 8.9 uH in all), 12-19 the
+  shunt capacitors in pF (about 2.5 nF in all), 0-3 the network's configuration. The
+  configuration has four patterns of relays 0-3 (0 0 1 0, 1 1 1 0, 1 1 1 1, 1 1 0 0);
+  bypass uses the first (high). Which of the others puts the capacitors on the antenna side
+  and which on the radio side: not read (guess: the second and fourth). Confirm by SWD.
 - **Expander output bits** (functions with one anchor unless noted):
   Expanders are numbered as the stock's objects in memory; their 7-bit bus addresses, read
   from the running stock (`panel-diag-run.md`), are 0x26, 0x25, 0x22, 0x23, 0x24, 0x20,
