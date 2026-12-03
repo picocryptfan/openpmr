@@ -106,9 +106,15 @@ static const char* stream_path;
 static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
+extern uint32_t sim_ms;
 void HAL_Delay(uint32_t ms)
 {
-    if (startup_stop && ms >= 3000)
+    /* The start-up hold polls the keys every 10 ms until HAL_GetTick passes its time, so a
+     * wait moves the sim's clock, and 300 ms of back-to-back short waits is that hold. */
+    static uint32_t held;
+    held = ms <= 20u ? held + ms : 0u;
+    sim_ms += ms;
+    if (startup_stop && (ms >= 3000 || held >= 300u))
     {
         fprintf(man, "area title 0 0 320 40 100\n");
         dump();
