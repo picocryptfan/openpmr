@@ -67,6 +67,7 @@ CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
+HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
 TUNER_BANDS, TUNER_BAND_NONE, TUNER_END_MAX, TUNER_STATE_MAX = 12, 255, 17, 2
 NOISE_FLAGS, NOISE_NR_MAX = 0x1F, 1
 WEFAX_W, WEFAX_PART, WEFAX_STATE_MAX = 1809, 640, 3
@@ -489,7 +490,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS)
            or (mtype == T.KEY_CLEAR and f["slot"] >= KEY_SLOTS and f["slot"] != KEY_ALL)
            or (mtype == T.HOP_STATE and (f["on"] > 1 or f["synced"] > 1 or f["time"] > HOP_TIME_MAX
-                                         or f["rate"] > HOP_RATE_MAX or f["n"] > HOP_CH_MAX))
+                                         or f["rate"] not in HOP_RATES or f["n"] > HOP_CH_MAX))
            or (mtype == T.CRYPT_STATE and (f["on"] > 1 or f["slot"] >= KEY_SLOTS or f["last"] > CRYPT_RX_MAX))
            or (mtype == T.TUNER_STATE and (f["state"] > TUNER_STATE_MAX or f["end"] > TUNER_END_MAX
                                            or (f["band"] >= TUNER_BANDS and f["band"] != TUNER_BAND_NONE)))
@@ -925,8 +926,8 @@ def _key_list_encode(f: dict) -> bytes:
     if f.get("ask"):
         return b""
     slots = f.get("slots", [])
-    if len(slots) > KEY_SLOTS:
-        _bad(Err.BAD_VALUE, f"KEY_LIST: {len(slots)} slots")
+    if len(slots) != KEY_SLOTS:
+        _bad(Err.BAD_VALUE, f"KEY_LIST: {len(slots)} slots, the radio lists all {KEY_SLOTS}")
     out = bytes((len(slots),))
     for s in slots:
         net = s.get("net", "").encode("utf-8")
@@ -939,8 +940,8 @@ def _key_list_encode(f: dict) -> bytes:
 def _key_list_decode(p: bytes) -> dict:
     if not p:
         return {"ask": True}
-    if p[0] > KEY_SLOTS:
-        _bad(Err.BAD_VALUE, f"KEY_LIST: {p[0]} slots")
+    if p[0] != KEY_SLOTS:
+        _bad(Err.BAD_VALUE, f"KEY_LIST: {p[0]} slots, the radio lists all {KEY_SLOTS}")
     at, slots = 1, []
     for _ in range(p[0]):
         if len(p) < at + 4:
@@ -959,7 +960,8 @@ def _key_list_decode(p: bytes) -> dict:
 
 def _key_set_encode(f: dict) -> bytes:
     net, master = f.get("net", "").encode("utf-8"), bytes(f.get("master", b""))
-    if f.get("slot", 0) >= KEY_SLOTS or len(net) > KEY_NET_MAX or len(master) != KEY_MASTER:
+    if (f.get("slot", 0) >= KEY_SLOTS or len(net) > KEY_NET_MAX or len(master) != KEY_MASTER
+            or any(c < 0x20 or c > 0x7E for c in net)):
         _bad(Err.BAD_VALUE, "KEY_SET: slot, net name or master")
     return bytes((f.get("slot", 0), len(net))) + net + master
 
@@ -968,7 +970,9 @@ def _key_set_decode(p: bytes) -> dict:
     if len(p) < 2 or len(p) != 2 + p[1] + KEY_MASTER:
         _bad(Err.BAD_LENGTH, f"KEY_SET: {len(p)} bytes")
     if p[0] >= KEY_SLOTS or p[1] > KEY_NET_MAX:
-        _bad(Err.BAD_VALUE, "KEY_SET: slot or net name length")   # the C decoder, like this, doesn't check printable ASCII
+        _bad(Err.BAD_VALUE, "KEY_SET: slot or net name length")
+    if any(c < 0x20 or c > 0x7E for c in p[2:2 + p[1]]):
+        _bad(Err.BAD_VALUE, "KEY_SET: the net name is printable ASCII")
     n = p[1]
     return {"slot": p[0], "net": p[2:2 + n].decode("utf-8", "replace"), "master": p[2 + n:]}
 
