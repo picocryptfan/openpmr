@@ -33,7 +33,7 @@ Outside decisions read to: 27 Nov 2026
 My last message: about 22:10 UTC 2 Dec 2026: "And when will we be able to flash it via USB?" (Queue). The lines before it are in docs/status-archive.md.
 Master: 3317bff pushed after merge check 11 passed (23:55 UTC 2 Dec, docs only). Local, unpushed: the status-trim-4 merge (bedb5ce, 4,496 to 3,645 words), the roadmap's TX bound line (e29c25f), `docs/working.md`'s wt-clean order (f244b0f); they go up with the next merge check. Image AA unchanged (`build/flash/rx-96ead058-m501feac-aa.elf`, stick file `build/flash/FW-NEW-aa.bin`): merge check 10, master 501feac, fork 96ead058; image Z is on the radio.
 
-Running (started 00:00 UTC 3 Dec, from 3317bff and fork 96ead058): `swr-sweep` (Opus high: roadmap 26's sweep and live mode, host-tested, refused in the receive image) `hop-crypt` (Opus xhigh: `docs/hop-crypt-design.md`, roadmap 42 and 43) and, from 00:07 UTC, `ui-tidy` (Opus high: the font arrows ▶ ▲▼, mode-menu-4's unused code and the MODE Key List row, the picture checks owed for modes, modesdigi, main, linked, ft8 and wspr). Merge all three, then one merge check, then push.
+Running: `swr-sweep` (Opus high, from 00:00 UTC 3 Dec, 3317bff and fork 96ead058: roadmap 26's sweep and live mode, host-tested, refused in the receive image). Merged locally, not pushed: `hop-crypt` (2f0494d) and `ui-tidy` (fork 6966eff6, main 1f96317: ▶ ▲▼ in the font, the preset code and MODE Key List row out, id 553 reserved; Next: the linked screen's last line is cut, and whether the Modes list's ticks mean anything). Merge swr-sweep, then one merge check, then push both trunks.
 
 Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading (Waiting on me).
 
