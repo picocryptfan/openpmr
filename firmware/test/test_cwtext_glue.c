@@ -12,6 +12,14 @@
 #include "pmr171_oproto_glue.h"
 #include "uhsdr_digi_buffer.h"
 #include CWG_SRC
+#ifndef PMR171_RX_ONLY
+/* Olivia's send (pmr171_olivia_glue.c, test_olivia_glue): target 4 handed there */
+static int olv_sends, olv_presses;
+int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len) { (void)port; (void)flags; (void)text; (void)len; olv_sends++; return 0; }
+void Pmr171Olivia_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->type = OP_TEXT_STATE; a->u.text_state.target = 4; }
+int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; (void)a; return -1; }
+void Pmr171Olivia_PttPress(void) { olv_presses++; }
+#endif
 
 struct stub_ts ts;
 struct stub_df df;

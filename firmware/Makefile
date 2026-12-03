@@ -793,6 +793,17 @@ check-olivia:
 build/test_olivia: $(ARN) $(OLV) olivia/olivia.h test/test_olivia.c | build
 	$(CC) $(CFLAGS) -Iolivia $(filter %.c,$^) -lm -o $@
 
+# olivia glue: the Olivia send, TEXT_SEND target 4 (olivia-tx); its own lines
+OLG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_olivia_glue.c
+OLG_T = $(if $(wildcard $(OLG_SRC)),build/test_olivia_glue)
+test: run-olivia-glue
+.PHONY: run-olivia-glue
+run-olivia-glue: $(OLG_T)
+	$(if $(OLG_T),timeout 120 ./build/test_olivia_glue,@echo "olivia glue: skipped, no $(OLG_SRC)")
+build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) | build
+	cp $(OLG_SRC) build/olg_src.c
+	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
+
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 RSM      = rsmp/rsmp.c
 test: run-rsmp
