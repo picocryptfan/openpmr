@@ -1,0 +1,27 @@
+# crypt-glue: sealed data on the radio, its settings, the time base, CRYPT_STATE
+
+Agent: pmr171-dev, Opus high (key handling and what goes on air). Call budget 50, hard: about 6 for reading, 12 for item 1, 7 for item 2, 7 for item 3, 6 for item 4, 6 for item 5, the last 6 for the checks and the report. Items in priority order; stop an item that grows past its share plus 4 and put it in Next. Written 3 Dec 2026 05:18 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+
+## Start
+
+Worktree `/home/user/Work/pmr171-wt/crypt-glue`, branch `crypt-glue` in main (e08c1c0) and the fork (`uhsdr/`, 382a93d1). Read `docs/hop-crypt-design.md` §2 (search "Data frame", "Late entry" for its end) and §4's settings table (lines 110-125); `docs/reports/crypt-data.md` Next; `docs/reports/hc-review.md` lines 22-35. Search, don't read whole files: `firmware/cryptdata/cryptdata.h`, `firmware/hop/hopsync.h` (the clock: `hs_time_set`, `hs_rtc_set`, `hs_utc_trusted`), `firmware/rng/` (`rng_h7_read32`, its fault flags), the fork's `pmr171_crypt_glue.c`, `pmr171_aprs_glue.c` (the send and receive paths, `Pmr171Aprs_SendFrame`), `pmr171_oproto_glue.c` (KEY_SET, KEY_CLEAR, OP_PACKET 0x98, how a push is sent), `pmr171_menu_glue.c` (how a PMR-171 row gets its id and is kept), `pmr171_gps_glue.c` (UTC from a fix), the RTC read at start-up, `web/link.js` (HELLO, PING).
+
+## What to do
+
+1. **Seal on send, open on receive** (fork): with Crypt on, every frame the APRS glue sends goes out sealed (`cryptdata_ax25_seal`, `cryptdata_aprs_seal` for APRS-style, `cryptdata_chat_seal` for OP_PACKET chat text); on receive, `cryptdata_open` with the Target ID filter, and Crypt receive "sealed only" drops clear frames. Keys: `cryptdata_keys_load` at start-up and after each KEY_SET or KEY_CLEAR; the RNG's clock and RNGEN on, so the session comes from the hardware RNG. Never in clear by mistake: with Crypt on and no key in the slot, an RNG fault or a seal error, the send is refused with an error to the sender and nothing keys. Host tests for any logic you move out of the glue.
+2. **The settings** (fork, design §4): Crypt (off, on; off), Crypt key (slot 1-4; 1), Crypt receive (clear and sealed, sealed only), OWN ID (1-255; 1), Target ID (0-255, 0 everyone; 0), as menu rows with ids the web settings page reads, kept after power-off the way the other PMR-171 rows are. Hop rows are a later job.
+3. **The time base** (fork, then web): one `hs_clock_t` in the glue; the TIME_SET handler (0xA6) into `hs_time_set`; the RTC into `hs_rtc_set` at start-up and when it's set; a GPS fix's UTC as its own source if `hopsync.h` takes one; `hs_utc_trusted` minutes into `cryptdata_tx.now_min` and `cryptdata_rx.now_min` (no trusted time: the window alone, as cryptdata does). Web: `web/link.js` sends TIME_SET after HELLO and every 30 s when the radio has cap bit 20, with half its last PING round trip; a `web/test/` case.
+4. **CRYPT_STATE** (0xA5) pushed on each change and on request; the status bar's lock with the key id when Crypt is on, and the receive line ("sealed 3F2A, OWN 12", "key not held", the failed-tag count), drawn as the screen mockup's status bar does (`docs/screen-mockup.html`, search "lock"); if the mockup has no place for it, the smallest change, and say so.
+5. **Web:** `web/oproto.js` decodes HOP_STATE (it doesn't yet) and shows CRYPT_STATE and HOP_STATE on the app's status line in plain words; a `web/test/` case for each.
+
+## Leave alone
+
+`firmware/cryptdata/`, `firmware/hop/` and `firmware/crypt/` but small API additions with tests; the hop timer, retune and bursts (later jobs); the TX path and PTT beyond refusing a send; `firmware/txpolicy/`, `firmware/txprotect/`; the flash, sectors 0, 14 and 15, the serial EEPROM; `tools/swd/`. No device, no `openocd`, no USB serial port. No values from this unit, no keys or passphrases in tests but made-up ones. Other jobs: tuner-glue works in the fork's tuner files and adds menu rows (add yours beside, so a merge keeps both); release-tools works in `tools/` and `docs/release-checklist.md`. Don't touch `STATUS.md` or `docs/status-archive.md`. Scratch files under `$CLAUDE_JOB_DIR/tmp/cg-*`.
+
+## Checks
+
+By-name host tests any time (`make -s -C firmware run-cryptdata run-hopsync run-crypt`, `test_oproto`, any you touch) and `node --test web/test/`. The ARM builds wait in the same command for the merge check's lock: `flock -w 590 ~/Work/pmr171-open-source/build/merge-check.lock true`, once; if it times out, don't wait again: commit, push, hand back with the checks listed as not run. Then `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx` (it waits for other builds by itself), each with `tools/check-pmr171-layout.sh` on its ELF and the receive image's free bytes; panelsim `check.py` (a `timeout` of 590 s) for the status bar, all scenes passing. Each in the foreground with a `timeout` above its length. Commit and push after each item, the fork first (`git push -q -u origin crypt-glue` the first time in each).
+
+## Report
+
+`docs/reports/crypt-glue.md`, at most 25 lines: each item with its commits and tests (by name, with counts), what refuses a send and how the sender hears it, the settings' ids, the time sources in order, the status bar change, free flash bytes of the receive image, Next (the hop glue; the on-air check with the owner there, Waiting on me 22). Branches pushed. Hand back at most 4 lines.
