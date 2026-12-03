@@ -339,3 +339,72 @@ test('review: a refused or short read stops the backup with a plain message, and
   await assert.rejects(dfu.write(image(8192)), /no backup/);
   assert.equal(ops(rom, 'erase').length, 0);
 });
+
+test('dfu-web-2: each backup gets a verdict from the image checks; one read after an unfinished write is never startable', async () => {
+  const rom = new MockRom();
+  const dfu = await connect(rom);
+  const old = await dfu.takeBackup();
+  assert.equal(D.backupVerdict(old).bootable, false);                 // the mock's old contents hold no vector table
+  await dfu.write(image(8192));
+  const good = await dfu.takeBackup();
+  assert.deepEqual(D.backupVerdict(good), { bootable: true, why: 'holds a startable image' });
+  assert.equal(D.backupVerdict(good, true).bootable, false);
+  const erased = good.slice(); erased.fill(0xFF, 0, 1024);
+  assert.match(D.backupVerdict(erased).why, /vector table is erased/);
+  assert.equal(D.backupVerdict(good.subarray(1)).bootable, false);
+});
+
+test('dfu-web-2: the "write started" mark goes in before the first erase and comes out only after the vectors verify', async () => {
+  const s = D.memoryStore(), seen = [];
+  const hooks = rom => ({ started: async () => { seen.push(['set', ops(rom, 'erase').length]); await s.setMark({ time: 1, serial: 'A', backup: 1 }); },
+    verified: async () => { seen.push(['clear', ops(rom, 'write').at(-1).addr]); await s.clearMark(); } });
+  let rom = new MockRom({ failWriteAt: 3 });
+  let dfu = await connect(rom);
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192), null, hooks(rom)), e => e.phase === 'erased');
+  assert.deepEqual(seen, [['set', 0]]);
+  assert.deepEqual(await s.getMark(), { time: 1, serial: 'A', backup: 1 });
+  rom = new MockRom(); dfu = await connect(rom); await dfu.takeBackup();
+  await dfu.write(image(8192), null, hooks(rom));
+  assert.deepEqual(seen.slice(1), [['set', 0], ['clear', 0x08020000]]);
+  assert.equal(await s.getMark(), null);
+  rom = new MockRom(); dfu = await connect(rom); await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192), null, { started: () => Promise.reject(new Error('quota')) }),
+    e => /nothing was erased/.test(e.message) && e.phase === 'none');
+  assert.equal(ops(rom, 'erase').length, 0);
+});
+
+test('dfu-web-2: the page offers this radio\'s newest startable backup; pruning never drops a startable one', () => {
+  const ok = { bootable: true, why: 'x' }, no = { bootable: false, why: 'y' };
+  const rs = [Object.assign({ id: 1, time: 10, serial: 'A' }, ok), Object.assign({ id: 2, time: 20, serial: 'A' }, no),
+    Object.assign({ id: 3, time: 30, serial: 'B' }, ok), Object.assign({ id: 4, time: 5, serial: 'A' }, no),
+    Object.assign({ id: 5, time: 40, serial: 'A' }, ok)];
+  const p = D.planBackups(rs, 'A');
+  assert.equal(p.offer.id, 5);
+  assert.deepEqual(p.others.map(r => r.id), [2, 1, 4]);
+  assert.deepEqual(p.foreign.map(r => r.id), [3]);
+  assert.equal(D.planBackups(rs.filter(r => r.id !== 5), 'A').offer.id, 1);      // the newer, broken one is not offered
+  assert.equal(D.planBackups(rs, null).offer.id, 5);
+  assert.equal(D.planBackups(rs, null).foreign.length, 0);
+  assert.deepEqual(D.pruneBackups(rs), [4]);
+  assert.deepEqual(D.pruneBackups([1, 2, 3, 4, 5, 6].map(i => Object.assign({ id: i, time: i }, ok))), []);
+  const blank = new Uint8Array(D.APP_END - D.APP_BASE).fill(0xFF);              // a record from before verdicts
+  assert.equal(D.planBackups([{ id: 1, time: 1, bytes: blank }], null).offer, null);
+});
+
+test('dfu-web-2: after an unfinished write, a kept startable backup stands in for a fresh one', async () => {
+  const rom = new MockRom();
+  let dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(8192));
+  const good = await dfu.takeBackup();
+  rom.o.failWriteAt = rom.writes + 3;
+  await assert.rejects(dfu.write(image(8192, { sp: 0x24070000 })), e => e.phase === 'erased');
+  dfu = await connect(rom);
+  await assert.rejects(dfu.write(image(8192)), /no backup/);
+  assert.throws(() => dfu.useKeptBackup(new Uint8Array(D.APP_END - D.APP_BASE).fill(0xFF)), /not a whole, startable/);
+  assert.throws(() => dfu.useKeptBackup(good.subarray(0, 1024)), /not a whole, startable/);
+  dfu.useKeptBackup(good);
+  await dfu.write(good);
+  assert.deepEqual(await dfu.takeBackup(), good);
+});

@@ -5,9 +5,12 @@
   const D = window.PmrDfu;
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
-  let img = null, dfu = null, busy = false, store = null;
+  let img = null, dfu = null, busy = false, store = null, mark = null, kept = [], usedBackup = null;
 
   const why = t => { $('dfu-why').textContent = t; };
+  const when = t => new Date(t).toLocaleString();
+  // the mark belongs to the radio on the cable unless both serial numbers are known and differ
+  const markHere = () => mark && !(mark.serial && dfu && dfu.serial && mark.serial !== dfu.serial) ? mark : null;
   function recover(e) {
     const n = $('dfu-recover');
     n.hidden = !e;
@@ -19,19 +22,37 @@
     $('dfu-backup').disabled = busy || !dfu;
     $('dfu-ok').disabled = busy || !dfu || !dfu.backup;
     if ($('dfu-ok').disabled) $('dfu-ok').checked = false;
-    $('dfu-write').disabled = busy || !dfu || !dfu.backup || !img || !$('dfu-ok').checked;
+    $('dfu-write').disabled = busy || !store || !dfu || !dfu.backup || !img || !$('dfu-ok').checked;
   }
   function progress(text, done, total) {
     const p = $('dfu-progress');
     p.hidden = false; p.max = total || 1; p.value = done;
     why(text + ': ' + Math.round(100 * done / (total || 1)) + '%');
   }
-  function offer(rec, where) {
+  function link(rec) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([rec.bytes], { type: 'application/octet-stream' }));
     a.download = rec.name; a.textContent = 'Download ' + rec.name;
-    where.replaceChildren(a, document.createTextNode(D.checkImage(rec.bytes).ok ? ' (holds a startable image)' :
-      ' (no startable image in it: the vector table is blank or not ours)'));
+    return a;
+  }
+  function row(rec, lead) {
+    const e = document.createElement('li');
+    e.append(lead + ': ', link(rec), ' (' + when(rec.time) + '; ' + (rec.bootable ? 'startable' : 'not startable: ' + rec.why) +
+      (rec.serial ? '; radio ' + rec.serial : '') + ')');
+    return e;
+  }
+  // the kept backups: the newest startable one of this radio first, its others, then other radios' (not offered)
+  async function drawKept() {
+    if (!store) return null;
+    kept = await store.all();
+    mark = await store.getMark();
+    const plan = D.planBackups(kept, dfu && dfu.serial);
+    const rows = [];
+    if (plan.offer) rows.push(row(plan.offer, 'Newest startable backup, the one to keep'));
+    for (const r of plan.others) rows.push(row(r, 'Older, or not startable'));
+    for (const r of plan.foreign) rows.push(row(r, 'From another radio, not offered for this one'));
+    $('dfu-kept').replaceChildren(...rows);
+    return plan;
   }
 
   $('dfu-file').addEventListener('change', async ev => {
@@ -51,11 +72,24 @@
   });
 
   $('dfu-connect').addEventListener('click', async () => {
-    busy = true; update(); recover(null);
+    busy = true; update(); recover(null); usedBackup = null;
     try {
       const dev = await navigator.usb.requestDevice({ filters: [{ vendorId: D.VID, productId: D.PID }] });
       dfu = await new D.Dfu(dev).open();
-      why('Connected to the updater: internal flash, 16 sectors of 128 KB. Back up the radio next.');
+      const plan = await drawKept();
+      const m = markHere();
+      if (m) {
+        const before = kept.find(r => r.id === m.backup && D.backupVerdict(r.bytes).bootable) || (plan && plan.offer);
+        if (before) { dfu.useKeptBackup(before.bytes); usedBackup = before.id; }
+        why('A write started ' + when(m.time) + ' didn\'t finish, so sectors 1-9 are part written. ' + (before ?
+          'The backup from before it, ' + before.name + ', is the one to keep: it stands in for a new backup, and a new one ' +
+          'would only hold the part-written flash. Save it, then write it back (pick it as the file) or write the update again.' :
+          'No startable backup of this radio is kept in this browser: write the backup file you saved, or the update again. ' +
+          'If the updater is gone, use the stock file on a USB stick (docs/install.md).'));
+      } else {
+        why('Connected to the updater: internal flash, 16 sectors of 128 KB' +
+          (dfu.serial ? ', serial number ' + dfu.serial : ', no serial number given') + '. Back up the radio next.');
+      }
     } catch (e) {
       dfu = null;
       why(e.name === 'NotFoundError' ? 'No updater picked. Is the radio in its updater, with the cable in?' : 'Can\'t use the updater: ' + e.message);
@@ -67,10 +101,14 @@
     busy = true; update(); recover(null);
     try {
       const bytes = await dfu.takeBackup((d, t) => progress('Reading sectors 1 to 9', d, t));
-      const rec = { time: Date.now(), name: D.backupName(new Date()), bytes };
-      await store.add(rec);
-      offer(rec, $('dfu-saved'));
+      const rec = Object.assign({ time: Date.now(), name: D.backupName(new Date()), bytes, serial: dfu.serial },
+        D.backupVerdict(bytes, !!markHere()));
+      usedBackup = await store.add(rec);
+      for (const id of D.pruneBackups(await store.all())) if (id !== usedBackup) await store.remove(id);
+      $('dfu-saved').replaceChildren(link(rec));
+      await drawKept();
       why('Backup read and kept in this browser' + (store.persistent ? '' : ' until the tab closes (no storage here)') +
+        (rec.bootable ? '' : '; it is not startable (' + rec.why + '), so the page keeps offering the last startable one') +
         '. Save the file, then tick the box and write.');
     } catch (e) { dfu.backup = null; why('Backup failed: ' + e.message); recover(e); }
     busy = false; update();
@@ -82,7 +120,13 @@
     busy = true; update(); recover(null);
     const names = { erase: 'Erasing sectors', write: 'Writing', verify: 'Reading back', vectors: 'Writing the vector table' };
     try {
-      await dfu.write(img, p => progress(names[p.step], p.done, p.total));
+      const m = markHere();
+      await dfu.write(img, p => progress(names[p.step], p.done, p.total), {
+        // a mark already there keeps pointing at the backup from before the write that never finished
+        started: () => store.setMark(m || { time: Date.now(), serial: dfu.serial, backup: usedBackup }),
+        verified: () => store.clearMark(),
+      });
+      mark = null;
       why('Written and read back the same. Restarting the radio.');
       await dfu.leave();
       why('Done: written and read back the same. The radio should now restart through its bootloader into the new ' +
@@ -99,8 +143,10 @@
 
   D.openStore(window.indexedDB).then(async s => {
     store = s;
-    const all = await s.all();
-    if (all.length) offer(all[all.length - 1], $('dfu-saved'));      // the last backup survives a closed tab
+    await drawKept();                                    // the kept backups survive a closed tab
+    if (mark) why('A write started ' + when(mark.time) + ' didn\'t finish: the radio\'s flash is part written. Keep the ' +
+      'startable backup from before it (listed below), then connect and write it back or write the update again.');
+    update();
   });
   update();
 })();

@@ -137,7 +137,8 @@
       this.dev = dev;
       this.o = Object.assign({ sleep: delay, now: () => Date.now(), xferTimeoutMs: 5000, busyCapMs: 20000 }, opts || {});
       this.iface = null; this.alt = null; this.layout = null; this.transferSize = 0;
-      this.backup = null; this.verified = false; this.phase = 'none';
+      this.backup = null; this.backupKept = false; this.verified = false; this.phase = 'none';
+      this.serial = dev.serialNumber || null;               // ST's ROM derives one from the chip's id (a guess until device test 1)
     }
 
     async open() {
@@ -276,15 +277,24 @@
     // ---- the job ----
     // 1. the backup: sectors 1-9 as they are now, kept by the caller (IndexedDB) before anything changes
     async takeBackup(progress) {
-      this.phase = 'none'; this.backup = null;
+      this.phase = 'none'; this.backup = null; this.backupKept = false;
       try { this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress); } catch (e) {
         throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so there is no backup ' +
           'and nothing was erased. A read-protected chip refuses reads this way.');
       }
       return this.backup;
     }
+    // After a write that didn't finish (the store's mark), a startable backup kept from before stands in for a fresh
+    // one: a backup read now would hold the part-written flash. Only a whole, startable copy of sectors 1-9.
+    useKeptBackup(bytes) {
+      const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+      if (!backupVerdict(b).bootable) throw new DfuError('refused: the kept backup is not a whole, startable copy of sectors 1-9');
+      this.backup = b; this.backupKept = true;
+    }
     // 2. erase what the image covers, write all but the vector block, read back, vectors last, read back
-    async write(image, progress) {
+    // hooks.started runs before the first erase (the caller's "write started" mark), hooks.verified after the vector
+    // table reads back the same (the mark cleared); a failure in started stops the job with nothing erased.
+    async write(image, progress, hooks) {
       const chk = checkImage(image);
       this.phase = 'none'; this.verified = false;
       if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.');
@@ -293,7 +303,10 @@
       const ts = this.transferSize, p = progress || (() => {});
       const img = new Uint8Array(Math.ceil(chk.padded.length / ts) * ts).fill(0xFF);
       img.set(chk.padded);
-      const last = chk.info.lastSector;
+      const last = chk.info.lastSector, h = hooks || {};
+      if (h.started) {
+        try { await h.started(); } catch (e) { throw new DfuError('the "write started" mark could not be kept (' + e.message + '), so nothing was erased'); }
+      }
       try {
         for (let n = 1; n <= last; n++) {
           if (n === 1) this.phase = 'erased';               // from the first erase on, the flash has changed
@@ -319,11 +332,12 @@
         const bad = firstDiff(vback, vec);
         if (bad >= 0) throw new DfuError('read-back of the vector table differs at ' + hex(APP_BASE + bad), this.phase);
         this.verified = true; this.phase = 'none';
-        return { bytes: img.length, sectors: last };
       } catch (e) {
         if (e instanceof DfuError) { if (e.phase === 'none' && this.phase !== 'none') throw new DfuError(e.message, this.phase); throw e; }
         throw new DfuError(e.message, this.phase);
       }
+      if (h.verified) { try { await h.verified(); } catch (e) { /* the mark stays: the next connect warns, the safe side */ } }
+      return { bytes: img.length, sectors: last };
     }
     // 3. leave: only after a matching read-back. Points the updater at 0x08000000 (the bootloader, which then starts
     // the image) and sends the zero-length DNLOAD; nothing is erased or written there.
@@ -347,25 +361,67 @@
     return -1;
   }
 
-  // ---- backups in the browser (IndexedDB), or in memory with a warning ----
+  // ---- backup verdicts: the image checks on sectors 1-9 ----
+  function backupVerdict(bytes, afterFailedWrite) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+    if (b.length !== APP_END - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9' };
+    if (afterFailedWrite) return { bootable: false, why: 'read after a write that didn\'t finish, so it holds part-written flash' };
+    const c = checkImage(b);
+    if (c.ok) return { bootable: true, why: 'holds a startable image' };
+    return { bootable: false, why: b.subarray(0, 8).every(x => x === 0xFF) ? 'the vector table is erased' :
+      'the vector table is not a startable one (' + c.errs.join('; ') + ')' };
+  }
+  const withVerdict = r => (typeof r.bootable === 'boolean' ? r : Object.assign({}, r, backupVerdict(r.bytes)));
+  // What the page offers: the newest startable backup of this radio first, then its others, newest first, then the
+  // ones from another radio (or one that gave no serial number). With no serial known, every backup counts as this radio's.
+  function planBackups(records, serial) {
+    const rs = records.map(withVerdict).sort((a, b) => b.time - a.time);
+    const mine = serial ? rs.filter(r => r.serial === serial) : rs;
+    const foreign = serial ? rs.filter(r => r.serial !== serial) : [];
+    const offer = mine.find(r => r.bootable) || null;
+    return { offer, others: mine.filter(r => r !== offer), foreign };
+  }
+  // Ids to drop to keep at most `max` (4): the oldest not-startable first; a startable one is never dropped.
+  function pruneBackups(records, max) {
+    const m = max || 4, drop = [];
+    let n = records.length;
+    for (const r of records.map(withVerdict).sort((a, b) => a.time - b.time)) {
+      if (n <= m) break;
+      if (!r.bootable) { drop.push(r.id); n--; }
+    }
+    return drop;
+  }
+
+  // ---- backups and the "write started" mark in the browser (IndexedDB), or in memory with a warning ----
   function memoryStore() {
-    const rows = []; let id = 1;
+    const rows = []; let id = 1, mark = null;
     return { persistent: false, add: r => { rows.push(Object.assign({ id: id }, r)); return Promise.resolve(id++); },
-      all: () => Promise.resolve(rows.slice()) };
+      all: () => Promise.resolve(rows.slice()),
+      remove: k => { const i = rows.findIndex(r => r.id === k); if (i >= 0) rows.splice(i, 1); return Promise.resolve(); },
+      getMark: () => Promise.resolve(mark), setMark: m => { mark = Object.assign({}, m); return Promise.resolve(); },
+      clearMark: () => { mark = null; return Promise.resolve(); } };
   }
   function openStore(idb) {
     if (!idb) return Promise.resolve(memoryStore());
     return new Promise(res => {
-      const q = idb.open('pmr171-dfu', 1);
-      q.onupgradeneeded = () => q.result.createObjectStore('backups', { keyPath: 'id', autoIncrement: true });
+      const q = idb.open('pmr171-dfu', 2);
+      q.onupgradeneeded = () => {
+        const db = q.result;
+        if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups', { keyPath: 'id', autoIncrement: true });
+        if (!db.objectStoreNames.contains('marks')) db.createObjectStore('marks');
+      };
       q.onerror = () => res(memoryStore());
       q.onsuccess = () => {
         const db = q.result;
-        const run = (mode, fn) => new Promise((ok, bad) => {
-          const t = db.transaction('backups', mode), r = fn(t.objectStore('backups'));
-          t.oncomplete = () => ok(r.result); t.onerror = () => bad(t.error);
+        const run = (mode, fn, name) => new Promise((ok, bad) => {
+          const t = db.transaction(name || 'backups', mode), r = fn(t.objectStore(name || 'backups'));
+          t.oncomplete = () => ok(r.result); t.onerror = () => bad(t.error); t.onabort = () => bad(t.error);
         });
-        res({ persistent: true, add: rec => run('readwrite', s => s.add(rec)), all: () => run('readonly', s => s.getAll()) });
+        res({ persistent: true, add: rec => run('readwrite', s => s.add(rec)), all: () => run('readonly', s => s.getAll()),
+          remove: k => run('readwrite', s => s.delete(k)),
+          getMark: () => run('readonly', s => s.get('write'), 'marks').then(m => m || null),
+          setMark: m => run('readwrite', s => s.put(m, 'write'), 'marks'),
+          clearMark: () => run('readwrite', s => s.delete('write'), 'marks') });
       };
     });
   }
@@ -375,7 +431,8 @@
   }
 
   const api = { VID, PID, FLASH, SECTOR, APP_BASE, APP_END, REQ, ST, STATUS, CMD, STATE, RECOVER, DfuError, Dfu,
-    checkImage, parseLayout, checkLayout, parseConfig, memoryStore, openStore, backupName, hex };
+    checkImage, parseLayout, checkLayout, parseConfig, memoryStore, openStore, backupName, hex, backupVerdict, planBackups,
+    pruneBackups };
   root.PmrDfu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
