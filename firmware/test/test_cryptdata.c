@@ -69,6 +69,27 @@ static struct ax25_frame air(const struct ax25_frame *f)   /* through the wire f
     return g;
 }
 
+/* chunks back into a message: the plaintext is wiped when a message is dropped */
+static void t_msg_wipe(void)
+{
+    static struct cryptdata_msg m;
+    static const uint8_t zero[CRYPTDATA_PT_MAX];
+    struct cryptdata_out o;
+    uint8_t text[4];
+    memset(&m, 0, sizeof m);
+    memset(&o, 0, sizeof o);
+    o.kind = CD_RX_SEALED; o.session = 1; o.id = 0x3F2A; o.own = 1; o.chunks = 1; o.chunk = 0; o.len = 6;
+    memcpy(o.pt, "secret", 6);
+    CHECK(cryptdata_msg_add(&m, &o, text, sizeof text) == 0 && m.have == 0 && !memcmp(m.buf[0], zero, sizeof zero),
+          "msg: a message too long for the buffer is dropped and wiped");
+    o.session = 2; o.chunks = 2; o.chunk = 0;
+    CHECK(cryptdata_msg_add(&m, &o, text, sizeof text) == 0 && m.have == 1u, "msg: first chunk of two held");
+    o.session = 3; o.chunk = 1; o.len = 2;
+    memcpy(o.pt, "BB", 2);
+    CHECK(cryptdata_msg_add(&m, &o, text, sizeof text) == 0 && m.have == 2u && !memcmp(m.buf[0], zero, sizeof zero),
+          "msg: a new session wipes the unfinished message");
+}
+
 int main(int argc, char **argv)
 {
     const char *vec = argc > 1 ? argv[1] : "test/vectors/crypt.json";
@@ -272,6 +293,8 @@ int main(int argc, char **argv)
 
     cryptdata_keys_wipe(&K);
     CHECK(!K.k[0].present && K.k[0].key[0] == 0, "keys wiped");
+
+    t_msg_wipe();
 
     printf("test_cryptdata: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

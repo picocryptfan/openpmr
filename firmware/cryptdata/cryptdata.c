@@ -301,6 +301,7 @@ size_t cryptdata_msg_add(struct cryptdata_msg *m, const struct cryptdata_out *o,
     if (o->kind != CD_RX_SEALED)
         return 0;
     if (!m->have || o->session != m->session || o->id != m->id) {
+        crypt_wipe(m->buf, sizeof m->buf);   /* an unfinished message is dropped */
         m->session = o->session;
         m->id = o->id;
         m->own = o->own;
@@ -318,8 +319,11 @@ size_t cryptdata_msg_add(struct cryptdata_msg *m, const struct cryptdata_out *o,
     size_t total = 0;
     for (unsigned i = 0; i < m->chunks; i++)
         total += m->len[i];
-    if (total > max)
+    if (total > max) {
+        m->have = 0;
+        crypt_wipe(m->buf, sizeof m->buf);
         return 0;
+    }
     for (unsigned i = 0, off = 0; i < m->chunks; off += m->len[i], i++)
         memcpy(text + off, m->buf[i], m->len[i]);
     m->have = 0;
