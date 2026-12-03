@@ -94,6 +94,7 @@ SPECS = [
     ("set_value", T.SET_VALUE, 26, {"item": 12, "value": 5}),
     # 1.2, ft8-rx
     ("ft8_ctl", T.FT8_CTL, 27, {"mode": 1}),
+    ("ft8_ctl_olivia", T.FT8_CTL, 27, {"mode": 8}),
     ("ft8_clock", T.FT8_CLOCK, 28, {"utc_ms": FT8_DAY_MS - 1}),
     ("ft8_state", T.FT8_STATE, 28, {"mode": 2, "clock": 2, "utc_ms": 45000, "slice_cycles": 9600000}),
     ("ft8_list", T.FT8_LIST, 0, {"slot": 5759, "mode": 1, "flags": FT8_LAST,
@@ -178,6 +179,8 @@ BAD_PAYLOAD = [
     ("key_turn_zero", "bad_value", T.KEY, bytes((0x20, 3, 0))),
     ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((4,))),
     ("ft8_ctl_mode", "bad_value", T.FT8_CTL, bytes((3,))),
+    ("ft8_ctl_mode_7", "bad_value", T.FT8_CTL, bytes((7,))),
+    ("ft8_ctl_mode_9", "bad_value", T.FT8_CTL, bytes((9,))),
     ("ft8_clock_day", "bad_value", T.FT8_CLOCK, struct.pack("<I", FT8_DAY_MS)),
     ("ft8_state_half_count", "bad_length", T.FT8_STATE, struct.pack("<BBIH", 1, 0, 45000, 7)),
     ("pong_counts_short", "bad_length", T.PONG, struct.pack("<III", 7, 2, 1)),
