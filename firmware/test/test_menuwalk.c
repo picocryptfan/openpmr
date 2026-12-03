@@ -188,6 +188,7 @@ static void test_audio_items(void)
         { "MENU_PMR171_EQ_RX_500", "RX EQ 500Hz" }, { "MENU_PMR171_EQ_RX_1K", "RX EQ 1kHz" }, { "MENU_PMR171_EQ_RX_2K", "RX EQ 2kHz" },
         { "MENU_PMR171_EQ_TX_BASS", "TX EQ Bass" }, { "MENU_PMR171_EQ_TX_TREBLE", "TX EQ Treble" },
         { "MENU_PMR171_EQ_TX_500", "TX EQ 500Hz" }, { "MENU_PMR171_EQ_TX_1K", "TX EQ 1kHz" }, { "MENU_PMR171_EQ_TX_2K", "TX EQ 2kHz" },
+        { "MENU_PMR171_TX_COMP", "TX Compressor" },
         /*ITEMS*/ };
     static const char *const row[] = {
         "EEPROM_PMR171_EQ_RX_500, &pmr171_eq_rx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
@@ -196,6 +197,7 @@ static void test_audio_items(void)
         "EEPROM_PMR171_EQ_TX_500, &pmr171_eq_tx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
         "EEPROM_PMR171_EQ_TX_1K, &pmr171_eq_tx[1], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
         "EEPROM_PMR171_EQ_TX_2K, &pmr171_eq_tx[2], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_TX_COMP, &pmr171_tx_comp, 0, 0, PMR171_TX_COMP_MAX}",
         /*ROWS*/ };
     char want[160];
     for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
