@@ -1,0 +1,56 @@
+/* firmware/sat: a satellite's two-line element set, propagated with SGP4 (near-earth),
+ * written here from the published model: Spacetrack Report 3 (Hoots and Roehrich, 1980)
+ * as revised by Vallado, Crawford, Hujsak and Kelso, "Revisiting Spacetrack Report #3"
+ * (AIAA 2006-6753), WGS-72 constants as the element sets are made with. Deep-space orbits
+ * (period 225 minutes or more) are refused, not propagated. Doubles throughout: single
+ * precision loses metres in the mean motion alone. */
+#ifndef SAT_H
+#define SAT_H
+
+#include <stdint.h>
+
+enum sat_err {
+    SAT_OK = 0,
+    SAT_ELINE = -1,     /* a line too short, wrong line number, or a stray character */
+    SAT_ESUM = -2,      /* a line's checksum (column 69) wrong */
+    SAT_EFIELD = -3,    /* a field that doesn't read as a number */
+    SAT_ECAT = -4,      /* the two lines name different satellites */
+    SAT_EELEM = -5,     /* elements out of range (eccentricity, mean motion) */
+    SAT_EDEEP = -6,     /* a deep-space orbit (period >= 225 min): SDP4, not here */
+    SAT_EDECAY = -7,    /* propagation gave no orbit (decayed, eccentricity out of range) */
+};
+
+struct sat_tle {
+    uint32_t cat;               /* catalogue number */
+    uint16_t year;              /* epoch year, 1957-2056 */
+    double day;                 /* epoch day of the year, 1.0 = 1 January 0h UTC */
+    double jd;                  /* epoch as a Julian date, UTC */
+    double ndot, nddot;         /* rev/day^2, rev/day^3 (read, not used by SGP4) */
+    double bstar;               /* 1/earth radii */
+    double incl, raan, ecc, argp, ma;   /* degrees (ecc plain) */
+    double n;                   /* mean motion, rev/day */
+    uint32_t rev;               /* revolution number at epoch */
+};
+
+/* SGP4's state after init; read only by sat_prop */
+struct sat_sgp4 {
+    double jd;                                  /* epoch, Julian date UTC */
+    double bstar, inclo, nodeo, ecco, argpo, mo, no;
+    int isimp;
+    double aycof, con41, cc1, cc4, cc5, d2, d3, d4, delmo, eta, argpdot, omgcof,
+           sinmao, t2cof, t3cof, t4cof, t5cof, x1mth2, x7thm1, mdot, nodedot,
+           xlcof, xmcof, nodecf;
+};
+
+/* the checksum digit of a line's first 68 columns (digits summed, '-' as 1, mod 10) */
+int sat_tle_sum(const char *line);
+/* both lines, NUL-terminated, 69 columns (a trailing CR or LF allowed); 0 or a sat_err */
+int sat_tle_parse(const char *l1, const char *l2, struct sat_tle *t);
+/* SGP4 set up from the elements; 0 or a sat_err (deep space refused) */
+int sat_init(struct sat_sgp4 *s, const struct sat_tle *t);
+/* position (km) and velocity (km/s) in TEME, tsince minutes from the epoch; 0 or SAT_EDECAY */
+int sat_prop(const struct sat_sgp4 *s, double tsince, double r[3], double v[3]);
+/* a UTC date and time as a Julian date (valid 1901-2099) */
+double sat_jd(int year, int month, int day, uint32_t utc_ms);
+
+#endif
