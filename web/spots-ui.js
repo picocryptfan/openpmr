@@ -28,7 +28,10 @@
       const td = document.createElement('td'), b = document.createElement('button');
       b.type = 'button'; b.textContent = 'Tune'; b.title = S.describe(S.tuneFields(s.mode, s.hz));
       b.addEventListener('click', () => say(S.tune(s, ctl()).text));
-      td.appendChild(b); tr.appendChild(td);
+      const lg = document.createElement('button');
+      lg.type = 'button'; lg.textContent = 'Log'; lg.title = 'A new QSO with ' + s.call + ', ' + s.ref;
+      lg.addEventListener('click', () => { if (window.pmrLog && window.pmrLog.fromSpot) window.pmrLog.fromSpot(s); });
+      td.append(b, ' ', lg); tr.appendChild(td);
       return tr;
     }));
     $('spots-count').textContent = spots.length ? shown.length + ' of ' + spots.length + ' spots, read at ' + hhmm(last) + ' UTC.' : '';
