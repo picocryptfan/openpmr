@@ -372,3 +372,7 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 ## Moved 3 Dec 2026 00:02 UTC (status-trim-4, Queue: done, recorded in code)
 
 - TX range Regional with region None refuses every TX (`txpolicy.c` 115-117; also an old stored region lock on with no region, `pmr171_txpolicy_glue.c` 36). Kept fail-closed (no region, no bands); both done: the Region row says "no region: TX refused" (fork 90b0feed) and the refusal reads "Pick region 1st" (`txpolicy.c` 144). UHSDR's `RadioManagement_TxPermitted` (`radio_management.c` 2193) is inverted but has no callers (ui-apps-fix, 1 Dec 2026).
+
+## Moved 3 Dec 2026 00:06 UTC (coordinator, Pick up here: the owner's earlier messages)
+
+- Before it, about 22:08 UTC: a write-up for a Facebook post (given in the reply). Earlier, about 22:03 UTC: "start with it dimmer and remove it from the waterfall" (the tuning line; Decisions in force). Before it, about 21:56 UTC: "Can you make the tuning lime thinner too?", about 21:55 UTC: did the next release change the spectrum, about 21:34 UTC: the birdies photo; the earlier lines are in docs/status-archive.md.
