@@ -7,4 +7,5 @@ typedef enum { RTTY = 1, BPSK = 2, CW = 4, UI = 8, KeyBoard = 16 } digi_buff_con
 uint8_t DigiModes_TxBufferHasData(void);
 int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source);
 void    DigiModes_TxBufferReset(void);
+uint32_t DigiModes_TxBufferGetCurrentConsumer(void);
 #endif

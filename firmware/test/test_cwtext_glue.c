@@ -33,6 +33,12 @@ void stub_set_primask(uint32_t x)
     stub_primask = x;
     if (!x && press_armed) { press_armed = 0; Pmr171Ptt_Press(); }
 }
+static int press_at_get;                     /* the press just before a section turns interrupts off */
+uint32_t stub_get_primask(void)
+{
+    if (press_at_get && !stub_primask) { press_at_get = 0; Pmr171Ptt_Press(); }
+    return stub_primask;
+}
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
 static uint32_t f_lo = 0, f_hi = 0xFFFFFFFFu;  /* a TX range for the policy stub */
@@ -106,6 +112,10 @@ int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t s)
     return 1;
 }
 void DigiModes_TxBufferReset(void) { if (!stub_primask) db_unsafe++; db_t = db_h; }
+static uint32_t db_cons = RTTY;              /* the buffer's consumer: the mode's modulator, or the macro recorder (UI) */
+uint32_t DigiModes_TxBufferGetCurrentConsumer(void) { return db_cons; }
+static uint16_t dt_log[512][2];              /* each TEXT_STATE push of targets 2 and 3: queued, room */
+static uint32_t dt_logn;
 static int ml_ok = 1, mod_ok = 1;            /* the radio takes a TX request; the modulator reads the buffer */
 static uint32_t dt_sent, dt_pushes, dt_step;
 static uint16_t dt_last_q = 0xFFFFu;
@@ -128,6 +138,7 @@ static void dt_run(int ms)
         if (Pmr171CwText_Poll(now_ms, &a) >= 0 && a.type == OP_TEXT_STATE && a.u.text_state.target >= 2) {
             dt_pushes++;
             dt_last_q = a.u.text_state.queued;
+            if (dt_logn < 512) { dt_log[dt_logn][0] = a.u.text_state.queued; dt_log[dt_logn++][1] = a.u.text_state.room; }
         }
     }
 }
@@ -140,6 +151,7 @@ static void dt_reset(uint8_t mode)
     ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = mode;
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = ts.tx_stop_req = false;
     ctl = 1; policy = TXP_OK; ml_ok = 1; mod_ok = 1; op_line = 0; dt_sent = 0;
+    db_cons = mode == DigitalMode_RTTY ? RTTY : BPSK; dt_logn = 0;
 }
 
 /* each stop rule mid-send: the queue emptied, TX let go (not for the operator's own PTT or key), and no
@@ -245,6 +257,131 @@ static void dt_tests(void)
     CHECK(!ts.ptt_req && tx_off == off + 1);
     for (int c = 0; c < 8; c++) dt_stop(c);
     CHECK(db_unsafe == 0);                  /* every write to the buffer with interrupts off */
+}
+
+/* review-fix-kbd's tests. PSK's stop as UHSDR makes it, modelled: radio_management.c's HandlePttOnOff and
+ * psk.c's postamble need the audio path, which doesn't build on the host. A stop in PSK becomes a 1 s
+ * postamble with TX up, and the postamble goes back to sending if the buffer holds data. */
+static int pk_psk, pk_post;                  /* 0 off, 1 active, 2 postamble */
+static void pk_run(int ms)
+{
+    struct oproto_msg a;
+    for (int i = 0; i < ms; i += 10) {
+        now_ms += 10;
+        if (ts.ptt_req) {
+            if (ts.txrx_mode == TRX_MODE_RX && ml_ok) { ts.txrx_mode = TRX_MODE_TX; pk_psk = 1; }
+            ts.ptt_req = false; ts.tx_stop_req = false;
+        } else if (ts.tx_stop_req) {
+            if (pk_psk == 1 && ts.txrx_mode == TRX_MODE_TX) { pk_psk = 2; pk_post = 1000; }
+            else ts.txrx_mode = TRX_MODE_RX;
+            ts.tx_stop_req = false;
+        }
+        if (ts.txrx_mode == TRX_MODE_TX && pk_psk && ++dt_step % 3 == 0) {
+            if (db_h != db_t) {
+                const uint8_t c = db[db_t]; db_t = (db_t + 1u) & 127u;
+                pk_psk = 1;
+                if (c == 4) { pk_psk = 2; pk_post = 1000; }
+                else if (dt_sent < sizeof dt_out - 1) dt_out[dt_sent++] = (char)c;
+            } else if (pk_psk == 2 && (pk_post -= 30) <= 0) { pk_psk = 0; RadioManagement_Request_TxOff(); }
+        }
+        (void)Pmr171CwText_Poll(now_ms, &a);
+    }
+}
+static void pk_clean(uint8_t mode)
+{
+    (void)dsend(0, 3, OPROTO_TS_CLEAR, "");
+    dt_reset(mode); pk_psk = 0; db_t = db_h; memset(dt_out, 0, sizeof dt_out);
+}
+static void fk_tests(void)
+{
+    /* 1: PSK, the app's Stop, then Queue 100 ms later (in the postamble): nothing goes out, TX ends */
+    pk_clean(DigitalMode_BPSK);
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "CQ CQ CQ DE VE1XYZ VE1XYZ") == 0);
+    pk_run(300);
+    CHECK(ts.txrx_mode == TRX_MODE_TX);
+    CHECK(dsend(0, 3, OPROTO_TS_CLEAR, "") == 0);
+    pk_run(100);
+    CHECK(dsend(0, 3, 0, "HELD") == 0);
+    pk_run(120000);
+    CHECK(strstr(dt_out, "HELD") == NULL && ts.txrx_mode == TRX_MODE_RX);
+    uint32_t on = tx_on;                     /* then Send: a send of its own, which ends */
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "") == 0);
+    pk_run(5000);
+    CHECK(strstr(dt_out, "HELD") != NULL && tx_on == on + 1 && ts.txrx_mode == TRX_MODE_RX);
+    /* Send in the postamble: it waits for TX down, then keys and ends */
+    pk_clean(DigitalMode_BPSK);
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "CQ CQ CQ") == 0);
+    pk_run(200);
+    CHECK(dsend(0, 3, OPROTO_TS_CLEAR, "") == 0);
+    pk_run(100);
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "NEXT") == 0);
+    pk_run(20000);
+    CHECK(strstr(dt_out, "NEXT") != NULL && ts.txrx_mode == TRX_MODE_RX);
+    /* CLEAR and text in one TEXT_SEND, no NOW, mid-send: held, TX ends */
+    pk_clean(DigitalMode_BPSK);
+    CHECK(dsend(0, 3, OPROTO_TS_NOW, "CQ CQ CQ DE VE1XYZ VE1XYZ") == 0);
+    pk_run(300);
+    CHECK(dsend(0, 3, OPROTO_TS_CLEAR, "NEXT") == 0);
+    pk_run(120000);
+    CHECK(strstr(dt_out, "NEXT") == NULL && ts.txrx_mode == TRX_MODE_RX);
+    pk_clean(DigitalMode_RTTY);
+    /* 2: RTTY, the operator's mic PTT holds TX; the app queues: nothing goes out; Send waits for TX down */
+    Pmr171Ptt_Press(); RadioManagement_Request_TxOn();
+    dt_run(100);
+    CHECK(dsend(0, 2, 0, "HELD") == 0);
+    dt_run(2000);
+    CHECK(strstr(dt_out, "HELD") == NULL && DigiModes_TxBufferHasData() == 0);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == 0);
+    dt_run(500);
+    CHECK(strstr(dt_out, "HELD") == NULL);
+    RadioManagement_Request_TxOff();
+    dt_run(2000);
+    CHECK(strstr(dt_out, "HELD") != NULL && ts.txrx_mode == TRX_MODE_RX);
+    /* 3: the EOT's push comes at once (queued 0, room 0); a drop's push says so (queued 0, room 126), then
+     * the real state */
+    dt_reset(DigitalMode_RTTY);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "CQ CQ") == 0);
+    dt_run(2000);
+    int eot = 0;
+    for (uint32_t i = 1; i < dt_logn; i++) eot |= dt_log[i][0] == 0 && dt_log[i][1] == 0 && dt_log[i - 1][0] > 0;
+    CHECK(eot && ts.txrx_mode == TRX_MODE_RX && dt_sent == 5);
+    dt_reset(DigitalMode_RTTY);
+    mod_ok = 0;
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "HELLO") == 0);
+    dt_run(600);
+    ts.digital_mode = DigitalMode_BPSK;      /* the mode changed: dropped */
+    dt_run(100);
+    CHECK(dt_logn >= 2 && dt_log[dt_logn - 2][0] == 0 && dt_log[dt_logn - 2][1] == 126);
+    CHECK(dt_logn >= 2 && dt_log[dt_logn - 1][0] == 0 && dt_log[dt_logn - 1][1] == 0);
+    /* 4: the radio records a keyer macro (the recorder holds the buffer): BUSY, nothing keys */
+    dt_reset(DigitalMode_RTTY);
+    on = tx_on;
+    db_cons = UI;
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "A") == OPE_BUSY);
+    dt_run(200);
+    CHECK(tx_on == on && DigiModes_TxBufferHasData() == 0);
+    db_cons = RTTY;                          /* held before the recording started, then Send: dropped */
+    CHECK(dsend(0, 2, 0, "A") == 0);
+    db_cons = UI;
+    CHECK(DigiModes_TxBufferHasData() == 0);
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "") == 0);
+    dt_run(200);
+    CHECK(tx_on == on && !dt_on && DigiModes_TxBufferHasData() == 0);
+    /* 6: the PTT's press between the EOT check and its interrupts-off section: no EOT, a new send taken */
+    dt_reset(DigitalMode_RTTY);
+    mod_ok = 0;
+    CHECK(dsend(0, 2, OPROTO_TS_NOW, "A") == 0);
+    dt_run(70);
+    CHECK(ts.txrx_mode == TRX_MODE_TX);
+    db_t = db_h;                             /* the modulator took the last character */
+    press_at_get = 1;
+    dt_run(10);
+    CHECK(!press_at_get && !dt_on && !dt_eot && DigiModes_TxBufferHasData() == 0);
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(dsend(0, 2, 0, "B") == 0);
+    CHECK(dsend(0, 2, OPROTO_TS_CLEAR, "") == 0);
+    dt_reset(DigitalMode_RTTY);
+    CHECK(db_unsafe == 0);
 }
 #endif
 
@@ -451,6 +588,7 @@ int main(void)
     }
     f_lo = 0; f_hi = 0xFFFFFFFFu;
     dt_tests();
+    fk_tests();
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
