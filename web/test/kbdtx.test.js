@@ -46,6 +46,7 @@ test('kbd-tx: the echo, the sent characters as TEXT_STATE\'s queue counts down',
 test('kbd-tx: the radio\'s answers say why it refused', () => {
   assert.match(D.textSendError(O.Err.TX_REFUSED, 3), /not in PSK/);
   assert.match(D.textSendError(O.Err.BUSY, 2), /busy/);
+  assert.match(D.textSendError(O.Err.BUSY, 2), /TX is up: wait for receive/);
   assert.equal(D.SEND_ROOM, 126);
 });
 
