@@ -186,7 +186,7 @@ test('no write without a backup taken on this connection', async () => {
   assert.equal(ops(rom, 'erase').length, 0);
 });
 
-test('the order: backup first, only the sectors the image covers, vectors last, read back, then leave', async () => {
+test('the order: backup first, the image\'s sectors and the ones past it that hold data, vectors last, read back, then leave', async () => {
   const rom = new MockRom();
   const before = rom.flash.slice();
   const dfu = await connect(rom);
@@ -199,7 +199,7 @@ test('the order: backup first, only the sectors the image covers, vectors last, 
   assert.ok(firstErase > 0);
   const backupReads = rom.log.slice(0, firstErase).filter(e => e.op === 'read').reduce((s, e) => s + e.len, 0);
   assert.equal(backupReads, 9 * 0x20000, 'all of sectors 1-9 read before the first erase');
-  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2]);
+  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2, 3, 4, 5, 6, 7, 8, 9]);   // dfu-web-3
   const writes = ops(rom, 'write');
   assert.equal(writes[writes.length - 1].addr, 0x08020000, 'the vector block is written last');
   assert.equal(writes.filter(w => w.addr === 0x08020000).length, 1);
@@ -209,7 +209,8 @@ test('the order: backup first, only the sectors the image covers, vectors last, 
   assert.deepEqual(steps.filter((s, i) => s !== steps[i - 1]), ['erase', 'write', 'verify', 'vectors']);
   const padded = D.checkImage(img).padded;
   assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + padded.length), padded);
-  for (const n of [0, 3, 9, 10, 11, 14, 15]) assert.deepEqual(sector(rom, n), before.subarray(n * 0x20000, (n + 1) * 0x20000), 'sector ' + n);
+  assert.ok(rom.flash.subarray(0x20000 + padded.length, 0x140000).every(b => b === 0xFF), 'blank past the image (dfu-web-3)');
+  for (const n of [0, 10, 11, 14, 15]) assert.deepEqual(sector(rom, n), before.subarray(n * 0x20000, (n + 1) * 0x20000), 'sector ' + n);
   await dfu.leave();
   const leave = ops(rom, 'leave');
   assert.equal(leave.length, 1); assert.equal(leave[0].addr, FLASH);
@@ -374,7 +375,7 @@ test('dfu-web-2: the "write started" mark goes in before the first erase and com
   assert.equal(ops(rom, 'erase').length, 0);
 });
 
-test('dfu-web-2: the page offers this radio\'s newest startable backup; pruning never drops a startable one', () => {
+test('dfu-web-2: the page offers this radio\'s newest startable backup', () => {
   const ok = { bootable: true, why: 'x' }, no = { bootable: false, why: 'y' };
   const rs = [Object.assign({ id: 1, time: 10, serial: 'A' }, ok), Object.assign({ id: 2, time: 20, serial: 'A' }, no),
     Object.assign({ id: 3, time: 30, serial: 'B' }, ok), Object.assign({ id: 4, time: 5, serial: 'A' }, no),
@@ -386,8 +387,7 @@ test('dfu-web-2: the page offers this radio\'s newest startable backup; pruning 
   assert.equal(D.planBackups(rs.filter(r => r.id !== 5), 'A').offer.id, 1);      // the newer, broken one is not offered
   assert.equal(D.planBackups(rs, null).offer.id, 5);
   assert.equal(D.planBackups(rs, null).foreign.length, 0);
-  assert.deepEqual(D.pruneBackups(rs), [4]);
-  assert.deepEqual(D.pruneBackups([1, 2, 3, 4, 5, 6].map(i => Object.assign({ id: i, time: i }, ok))), []);
+  assert.deepEqual(D.pruneBackups(rs), []);                                     // dfu-web-3: 2 not startable kept
   const blank = new Uint8Array(D.APP_END - D.APP_BASE).fill(0xFF);              // a record from before verdicts
   assert.equal(D.planBackups([{ id: 1, time: 1, bytes: blank }], null).offer, null);
 });
@@ -448,4 +448,67 @@ test('dfu-web-2: a backup file goes back like an update; its blank trailing sect
   await assert.rejects(dfu.write(broken), e => /refused/.test(e.message) && e.phase === 'none');
   assert.equal(ops(rom, 'erase').length, 0);
   assert.equal(D.checkImage(image(8192)).info.blankTail, 0);               // an image with no blank sector is not cut
+});
+
+test('dfu-web-3: a long image, then a shorter one, reads back as the short one plus blank; blank sectors are not erased', async () => {
+  const rom = new MockRom();
+  rom.flash.fill(0xFF, 0x20000, 0x140000);
+  rom.flash.fill(0x5A, 0x100000, 0x100010);                                // stray data in sector 8 only
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(0x70000));                                          // sectors 1-4
+  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2, 3, 4, 8]);
+  rom.log.length = 0;
+  const short = image(0x20000 + 100, { sp: 0x24070000 });                   // sectors 1-2
+  const r = await dfu.write(short);
+  assert.deepEqual(r.erased, [1, 2, 3, 4]);                                // 5-9 are blank now, so left alone
+  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2, 3, 4]);
+  const reads = ops(rom, 'read'), readEnd = Math.max(...reads.map(e => e.addr + e.len));
+  assert.equal(readEnd, 0x080A0000, 'the read-back reaches the end of sector 4');
+  const want = new Uint8Array(0x120000).fill(0xFF); want.set(short);
+  assert.deepEqual(await dfu.takeBackup(), want);
+  assert.deepEqual(rom.bad, []);
+  // the read-back catches a sector past the image that did not come back blank
+  rom.log.length = 0;
+  await dfu.write(image(0x70000));
+  const fill = rom.flash.fill.bind(rom.flash);                              // sector 4's erase fails silently
+  rom.flash.fill = (v, a, b) => (a === 0x80000 ? rom.flash : fill(v, a, b));
+  await assert.rejects(dfu.write(short), e => /read-back differs at 0x08080000/.test(e.message));
+});
+
+test('dfu-web-3: a rollback from a backup file reads back equal to that backup across all 9 sectors', async () => {
+  const rom = new MockRom();
+  rom.flash.fill(0xFF, 0x20000, 0x140000);
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(0x30000));                                          // sectors 1-2
+  const backup = await dfu.takeBackup();
+  await dfu.write(image(0x110000, { sp: 0x24070000 }));                     // a later, longer update: sectors 1-9
+  await dfu.takeBackup();                                                   // a fresh connection's backup, as the page takes
+  rom.log.length = 0;
+  await dfu.write(backup);
+  assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual(rom.flash.subarray(0x20000, 0x140000), backup);
+  // after an unfinished write, a kept backup stands in: every sector of 1-9 is erased, since any may hold data
+  rom.o.failWriteAt = rom.writes + 3;
+  await assert.rejects(dfu.write(image(0x110000)), e => e.phase === 'erased');
+  const d2 = await connect(rom);
+  d2.useKeptBackup(backup);
+  delete rom.o.failWriteAt; rom.log.length = 0;
+  await d2.write(backup);
+  assert.equal(ops(rom, 'erase').length, 9);
+  assert.deepEqual(rom.flash.subarray(0x20000, 0x140000), backup);
+});
+
+test('dfu-web-3: at most 3 startable backups per radio, 2 not startable in all, and the marked one always kept', () => {
+  const ok = { bootable: true, why: 'x' }, no = { bootable: false, why: 'y' };
+  const r = (id, serial, v) => Object.assign({ id, time: id, serial }, v);
+  const rs = [r(1, 'A', ok), r(2, 'A', ok), r(3, 'A', ok), r(4, 'A', ok), r(5, 'A', ok),
+    r(6, 'B', ok), r(7, 'B', ok), r(8, null, ok), r(9, undefined, ok), r(10, null, ok), r(11, null, ok),
+    r(12, 'A', no), r(13, 'B', no), r(14, null, no)];
+  assert.deepEqual(D.pruneBackups(rs).sort((a, b) => a - b), [1, 2, 8, 12]);
+  assert.deepEqual(D.pruneBackups(rs, 1).sort((a, b) => a - b), [2, 8, 12]);      // the mark's backup stays
+  assert.deepEqual(D.pruneBackups(rs, 12).sort((a, b) => a - b), [1, 2, 8]);      // even a not-startable one
+  const blank = new Uint8Array(D.APP_END - D.APP_BASE).fill(0xFF);                // no verdict stored: worked out
+  assert.deepEqual(D.pruneBackups([1, 2, 3].map(i => ({ id: i, time: i, bytes: blank }))), [1]);
 });

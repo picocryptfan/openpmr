@@ -62,7 +62,7 @@
     const padded = new Uint8Array(img.length + pad).fill(0xFF);
     padded.set(img);
     // Trailing sectors left blank (0xFF), as in a backup file's unused ones, are cut: only the used sectors are
-    // erased and written, and the blank ones on the radio are left as they are.
+    // written. Sectors past them that still hold data on the radio are erased by write(), so 1-9 end up as the file.
     let used = padded.length;
     while (used > 0 && padded[used - 1] === 0xFF) used--;
     const keep = Math.min(padded.length, Math.max(SECTOR, Math.ceil(used / SECTOR) * SECTOR));
@@ -284,10 +284,12 @@
     // 1. the backup: sectors 1-9 as they are now, kept by the caller (IndexedDB) before anything changes
     async takeBackup(progress) {
       this.phase = 'none'; this.backup = null; this.backupKept = false;
+      this.held = null;
       try { this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress); } catch (e) {
         throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so there is no backup ' +
           'and nothing was erased. A read-protected chip refuses reads this way.');
       }
+      this.held = heldSectors(this.backup);
       return this.backup;
     }
     // After a write that didn't finish (the store's mark), a startable backup kept from before stands in for a fresh
@@ -296,6 +298,7 @@
       const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
       if (!backupVerdict(b).bootable) throw new DfuError('refused: the kept backup is not a whole, startable copy of sectors 1-9');
       this.backup = b; this.backupKept = true;
+      this.held = new Array(10).fill(true);                // the flash is part written: any of 1-9 may hold data
     }
     // 2. erase what the image covers, write all but the vector block, read back, vectors last, read back
     // hooks.started runs before the first erase (the caller's "write started" mark), hooks.verified after the vector
@@ -310,14 +313,24 @@
       const img = new Uint8Array(Math.ceil(chk.padded.length / ts) * ts).fill(0xFF);
       img.set(chk.padded);
       const last = chk.info.lastSector, h = hooks || {};
+      // erase the image's sectors, and past them every sector of 1-9 that still holds data (from the backup, and
+      // what this connection has written since), so 1-9 end up as the file with 0xFF past it; blank ones are left
+      const held = this.held || new Array(10).fill(true);
+      const erase = [];
+      for (let n = 1; n <= 9; n++) if (n <= last || held[n]) erase.push(n);
+      const end = Math.max(img.length, erase[erase.length - 1] * SECTOR);   // the read-back covers every erased sector
+      const want = new Uint8Array(end).fill(0xFF);
+      want.set(img);
       if (h.started) {
         try { await h.started(); } catch (e) { throw new DfuError('the "write started" mark could not be kept (' + e.message + '), so nothing was erased'); }
       }
       try {
-        for (let n = 1; n <= last; n++) {
-          if (n === 1) this.phase = 'erased';               // from the first erase on, the flash has changed
-          await this.eraseSector(n);
-          p({ step: 'erase', done: n, total: last });
+        this.phase = 'erased';                              // from the first erase on, the flash has changed
+        for (const n of erase) held[n] = true;              // unknown until the read-back matches
+        this.held = held;
+        for (let i = 0; i < erase.length; i++) {
+          await this.eraseSector(erase[i]);
+          p({ step: 'erase', done: i + 1, total: erase.length });
         }
         const body = [];
         for (let off = ts; off < img.length; off += ts) {
@@ -326,9 +339,9 @@
         }
         const bodyLen = body.reduce((s, b) => s + b.bytes.length, 0);
         if (body.length) await this._writeBlocks(APP_BASE, body, done => p({ step: 'write', done, total: bodyLen }));
-        if (img.length > ts) {
-          const back = await this.read(APP_BASE + ts, img.length - ts, (d, t) => p({ step: 'verify', done: d, total: t }));
-          const bad = firstDiff(back, img.subarray(ts));
+        if (want.length > ts) {
+          const back = await this.read(APP_BASE + ts, want.length - ts, (d, t) => p({ step: 'verify', done: d, total: t }));
+          const bad = firstDiff(back, want.subarray(ts));
           if (bad >= 0) throw new DfuError('read-back differs at ' + hex(APP_BASE + ts + bad) + ', before the vector table was written', this.phase);
         }
         const vec = img.subarray(0, Math.min(ts, img.length));
@@ -338,12 +351,14 @@
         const bad = firstDiff(vback, vec);
         if (bad >= 0) throw new DfuError('read-back of the vector table differs at ' + hex(APP_BASE + bad), this.phase);
         this.verified = true; this.phase = 'none';
+        const now = heldSectors(want);
+        for (const n of erase) held[n] = now[n];
       } catch (e) {
         if (e instanceof DfuError) { if (e.phase === 'none' && this.phase !== 'none') throw new DfuError(e.message, this.phase); throw e; }
         throw new DfuError(e.message, this.phase);
       }
       if (h.verified) { try { await h.verified(); } catch (e) { /* the mark stays: the next connect warns, the safe side */ } }
-      return { bytes: img.length, sectors: last };
+      return { bytes: img.length, sectors: last, erased: erase };
     }
     // 3. leave: only after a matching read-back. Points the updater at 0x08000000 (the bootloader, which then starts
     // the image) and sends the zero-length DNLOAD; nothing is erased or written there.
@@ -366,6 +381,15 @@
       await this._out(this._req(REQ.DNLOAD, 0), new Uint8Array(0));
       try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
     }
+  }
+  // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
+  function heldSectors(bytes) {
+    const h = new Array(10).fill(false);
+    for (let n = 1; n <= 9; n++) {
+      const s = bytes.subarray((n - 1) * SECTOR, n * SECTOR);
+      h[n] = s.some(x => x !== 0xFF);
+    }
+    return h;
   }
   function firstDiff(a, b) {
     if (a.length !== b.length) return Math.min(a.length, b.length);
@@ -393,13 +417,15 @@
     const offer = mine.find(r => r.bootable) || null;
     return { offer, others: mine.filter(r => r !== offer), foreign };
   }
-  // Ids to drop to keep at most `max` (4): the oldest not-startable first; a startable one is never dropped.
-  function pruneBackups(records, max) {
-    const m = max || 4, drop = [];
-    let n = records.length;
-    for (const r of records.map(withVerdict).sort((a, b) => a.time - b.time)) {
-      if (n <= m) break;
-      if (!r.bootable) { drop.push(r.id); n--; }
+  // Ids to drop: keep the newest 3 startable backups of each radio (by USB serial number; those without one are one
+  // group), the newest 2 not-startable ones across all radios, and always `keepId`, the backup from before a write
+  // that didn't finish (the "write started" mark's).
+  function pruneBackups(records, keepId) {
+    const drop = [], seen = new Map();
+    let broken = 0;
+    for (const r of records.map(withVerdict).sort((a, b) => b.time - a.time)) {
+      const keep = r.bootable ? (seen.set(r.serial || '', (seen.get(r.serial || '') || 0) + 1).get(r.serial || '') <= 3) : ++broken <= 2;
+      if (!keep && r.id !== keepId) drop.push(r.id);
     }
     return drop;
   }

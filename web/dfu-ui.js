@@ -66,9 +66,9 @@
         ' inside the image, Thumb bit set; ends before sector 10.'));
       if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup file of sectors 1-9: it goes back with the ' +
         'same checks and the same order as an update (vector table last, all read back).'));
-      if (c.ok && c.info.blankTail) list.push(li('The file\'s last ' + c.info.blankTail + ' bytes are blank (0xFF), so only ' +
-        'sectors 1 to ' + c.info.lastSector + ' are erased and written; sectors ' + (c.info.lastSector + 1) + ' to 9 are ' +
-        'left as they are, since the bootloader only needs the used ones.'));
+      if (c.ok && c.info.blankTail) list.push(li('The file\'s last ' + c.info.blankTail + ' bytes are blank (0xFF), so ' +
+        'sectors 1 to ' + c.info.lastSector + ' are written; of sectors ' + (c.info.lastSector + 1) + ' to 9, those that ' +
+        'still hold data on the radio are erased and read back blank, so sectors 1-9 end up equal to the file.'));
       for (const e of c.errs) list.push(li(e, true));
       $('dfu-checks').replaceChildren(...list);
       if (c.ok) img = c.padded;
@@ -110,7 +110,7 @@
       const rec = Object.assign({ time: Date.now(), name: D.backupName(new Date()), bytes, serial: dfu.serial },
         D.backupVerdict(bytes, !!markHere()));
       usedBackup = await store.add(rec);
-      for (const id of D.pruneBackups(await store.all())) if (id !== usedBackup) await store.remove(id);
+      for (const id of D.pruneBackups(await store.all(), mark && mark.backup)) if (id !== usedBackup) await store.remove(id);
       $('dfu-saved').replaceChildren(link(rec));
       await drawKept();
       why('Backup read and kept in this browser' + (store.persistent ? '' : ' until the tab closes (no storage here)') +
