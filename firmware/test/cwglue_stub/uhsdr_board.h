@@ -16,7 +16,8 @@ bool Board_PttDahLinePressed(void);
 bool Board_DitLinePressed(void);
 extern uint32_t stub_primask;        /* 1: interrupts off; the test may hold an interrupt for the next turn-on */
 void stub_set_primask(uint32_t x);
-#define __get_PRIMASK() stub_primask
+uint32_t stub_get_primask(void);    /* the test may land a press just before a section */
+#define __get_PRIMASK() stub_get_primask()
 #define __disable_irq() (stub_primask = 1u)
 #define __set_PRIMASK(x) stub_set_primask(x)
 #endif

@@ -48,3 +48,35 @@ test('kbd-tx: the radio\'s answers say why it refused', () => {
   assert.match(D.textSendError(O.Err.BUSY, 2), /busy/);
   assert.equal(D.SEND_ROOM, 126);
 });
+
+test('review-fix-kbd: text the radio dropped is shown as dropped, not as sent', () => {
+  const s = new D.TextSend();
+  s.state(st({ target: 2, queued: 0, room: 126 }));
+  s.add(2, 'HELLO');
+  s.state(st({ target: 2, queued: 5, room: 121 }));
+  s.state(st({ target: 2, queued: 3, room: 123 }));
+  assert.equal(s.out, 'HE');
+  assert.equal(s.state(st({ target: 2, queued: 0, room: 126 })), true, 'the drop\'s push: queued 0 with room, no end mark before it');
+  assert.equal(s.out, 'HE');
+  assert.equal(s.pending, '');
+  assert.equal(s.lost, 'LLO');
+  s.state(st({ target: 2, queued: 0, room: 0 }));
+  assert.equal(s.mode, 0, 'then the radio out of RTTY');
+});
+
+test('review-fix-kbd: the box stays on while the end mark goes out, and goes off when the radio leaves the mode', () => {
+  const s = new D.TextSend();
+  s.state(st({ target: 3, queued: 0, room: 126 }));
+  s.add(3, 'HI');
+  s.state(st({ target: 3, queued: 2, room: 124 }));
+  s.state(st({ target: 3, queued: 0, room: 0 }));
+  assert.equal(s.out, 'HI');
+  assert.equal(s.mode, 3, 'the end mark\'s push');
+  s.state(st({ target: 3, queued: 0, room: 0 }));
+  assert.equal(s.mode, 3, 'PSK\'s postamble');
+  s.state(st({ target: 3, queued: 0, room: 126 }));
+  assert.equal(s.mode, 3);
+  assert.equal(s.lost, '');
+  s.state(st({ target: 3, queued: 0, room: 0 }));
+  assert.equal(s.mode, 0, 'out of PSK');
+});

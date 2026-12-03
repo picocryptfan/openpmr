@@ -242,19 +242,23 @@
   // less what its queue still holds, has gone out.
   const SEND_ROOM = 126;
   class TextSend {
-    constructor(keep) { this.keep = keep || KBD_KEEP; this.live = { 2: false, 3: false }; this.target = 0; this.pending = ''; this.out = ''; this.queued = 0; }
+    constructor(keep) { this.keep = keep || KBD_KEEP; this.live = { 2: false, 3: false }; this.target = 0; this.pending = ''; this.out = ''; this.queued = 0; this.ending = false; this.lost = ''; }
     get mode() { return this.live[2] ? 2 : this.live[3] ? 3 : 0; }
-    // a TEXT_STATE; true when it changed what shows
+    // a TEXT_STATE; true when it changed what shows. The radio pushes queued 0, room 0 at once when its end
+    // mark goes in (the text went out), and queued 0 with room after a stop that dropped text; queued 0,
+    // room 0 otherwise means the radio is out of the mode.
     state(f) {
       if (!f || (f.target !== 2 && f.target !== 3)) return false;
-      const mine = this.target === f.target && this.pending.length > 0;
+      const mine = this.target === f.target;
       const was = this.live[f.target], before = this.out.length + '/' + this.pending.length;
-      if (f.room > 0 || f.queued > 0) this.live[f.target] = true;
-      else if (!mine) this.live[f.target] = false;
-      if (this.target === f.target) {
-        this.queued = f.queued;
+      const ending = mine && f.queued === 0 && f.room === 0 && (this.pending.length > 0 || this.queued > 0 || this.ending);
+      this.live[f.target] = f.room > 0 || f.queued > 0 || ending;
+      if (mine) {
+        if (f.queued === 0 && f.room > 0 && this.pending.length > 0) { this.lost = this.pending; this.pending = ''; }
         const go = Math.max(0, this.pending.length - f.queued);
         if (go) { this.out = (this.out + this.pending.slice(0, go)).slice(-this.keep); this.pending = this.pending.slice(go); }
+        this.queued = f.queued;
+        this.ending = ending;
       }
       return was !== this.live[f.target] || before !== this.out.length + '/' + this.pending.length;
     }
@@ -264,7 +268,7 @@
       this.pending += text;
     }
     // the radio's queue was cleared: what it held won't go out
-    clear() { this.pending = ''; this.queued = 0; }
+    clear() { this.pending = ''; this.queued = 0; this.ending = false; this.lost = ''; }
     reset() { this.live = { 2: false, 3: false }; this.clear(); }
     // why the box is off ('' when it's on): the link, control, the radio's mode
     why(o) {
