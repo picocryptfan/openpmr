@@ -147,3 +147,13 @@ test('TIME_SET: u64 UTC ms and u16 round trip, a control message', () => {
   assert.throws(() => O.encodePayload(O.T.TIME_SET, { utc_ms: 1, rtt_ms: 70000 }), /TIME_SET/);
   assert.throws(() => O.encodePayload(O.T.TIME_SET, { utc_ms: 1n << 64n, rtt_ms: 0 }), /TIME_SET/);   // would wrap to 0
 });
+
+test('HOP_STATE decodes on, rate, channels, time source, synced, slot and refused hops', () => {
+  assert.equal(O.T.HOP_STATE, 0xA4); assert.equal(O.NAMES[0xA4], 'HOP_STATE'); assert.equal(O.Cap.HOP, 1 << 20);
+  assert.ok(O.RADIO_TYPES.has(O.T.HOP_STATE));
+  const p = Uint8Array.of(1, 10, 0xE8, 0x03, 1, 1, 0x00, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 7, 0, 0, 0);
+  assert.deepEqual(O.decodePayload(O.T.HOP_STATE, p),
+    { on: 1, rate: 10, n: 1000, time: 1, synced: 1, slot: 0x0403020100, refused: 7 });
+  assert.deepEqual(Array.from(O.encodePayload(O.T.HOP_STATE, O.decodePayload(O.T.HOP_STATE, p))), Array.from(p));
+  assert.throws(() => O.decodePayload(O.T.HOP_STATE, p.subarray(0, 17)), /HOP_STATE/);
+});

@@ -1,11 +1,11 @@
 /* The page: wires the session (link.js) to the controls, the meters and the scope. */
 (function () {
   'use strict';
-  const O = window.Oproto, { Session, SerialTransport, dropsLine, dropsNews } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const O = window.Oproto, { Session, SerialTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
-    'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'freq', 'txfreq', 'mode',
+    'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
     'lo', 'span', 'hi', 'ptt', 'ptt-why']) ui[id] = $(id);
 
@@ -67,6 +67,8 @@
       .on('ptt', showPtt)
       .on('text', cwText)
       .on('drops', showDrops)
+      .on('crypt', showSecure)
+      .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('close', ({ why }) => closed(why));
     say('Connecting to the ' + transport.label + '...');
@@ -102,9 +104,16 @@
     const news = dropsNews(grew);
     if (news) say(news);
   }
+  // CRYPT_STATE and HOP_STATE: one small line under the status while the radio sends either.
+  function showSecure() {
+    const line = session ? [cryptLine(session.crypt), hopLine(session.hop)].filter(Boolean).join('. ') : '';
+    ui.secure.textContent = line;
+    ui.secure.hidden = !line;
+  }
   function closed(why) {
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
+    ui.secure.textContent = ''; ui.secure.hidden = true;
     if (window.pmrViews) window.pmrViews.closed();
     showPttButton(false);
     ui['ptt-why'].textContent = '';

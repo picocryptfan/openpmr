@@ -41,7 +41,7 @@
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
-    CRYPT_STATE: 0xA5,
+    HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
     TIME_SET: 0xA6,
     TUNER_STATE: 0xA8,
   };
@@ -54,7 +54,7 @@
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, TUNER: 1 << 23 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -189,7 +189,7 @@
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
-    T.CRYPT_STATE,
+    T.CRYPT_STATE, T.HOP_STATE,
     T.TUNER_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
@@ -399,6 +399,24 @@
   }
   CONTROL_TYPES.add(T.TIME_SET);
 
+  // HOP_STATE (0xA4, radio, hop cap bit 20): u8 on, u8 rate, u16 channels, u8 time source, u8 synced,
+  // u64 slot (a safe-integer Number), u32 refused TX dwells
+  const HOP_STATE_LEN = 18;
+  function hopStateEncode(f) {
+    const slot = f.slot || 0;
+    if (!Number.isSafeInteger(slot) || slot < 0) throw new OprotoError(Err.BAD_VALUE, 'HOP_STATE: slot out of range');
+    const out = new Uint8Array(HOP_STATE_LEN), dv = new DataView(out.buffer);
+    dv.setUint8(0, f.on & 0xFF); dv.setUint8(1, f.rate & 0xFF); dv.setUint16(2, f.n & 0xFFFF, true);
+    dv.setUint8(4, f.time & 0xFF); dv.setUint8(5, f.synced & 0xFF);
+    dv.setBigUint64(6, BigInt(slot), true); dv.setUint32(14, (f.refused || 0) >>> 0, true);
+    return out;
+  }
+  function hopStateDecode(p, dv) {
+    if (p.length < HOP_STATE_LEN) throw new OprotoError(Err.BAD_LENGTH, 'HOP_STATE: ' + p.length + ' bytes');
+    return { on: dv.getUint8(0), rate: dv.getUint8(1), n: dv.getUint16(2, true), time: dv.getUint8(4),
+      synced: dv.getUint8(5), slot: Number(dv.getBigUint64(6, true)), refused: dv.getUint32(14, true) };
+  }
+
   function encodePayload(type, fields) {
     fields = fields || {};
     if (type === T.CHAN || type === T.CHAN_SET) {
@@ -408,6 +426,7 @@
     }
     if (type === T.CHAN_INFO) return infoEncode(fields);
     if (type === T.TIME_SET) return timeSetEncode(fields);
+    if (type === T.HOP_STATE) return hopStateEncode(fields);
     if (type === T.FT8_LIST) return ft8ListEncode(fields);
     if (type === T.JS8_LIST) return ft8ListEncode(fields, true);
     if (type === T.JS8_MSG) return js8MsgEncode(fields);
@@ -472,6 +491,7 @@
     }
     if (type === T.CHAN_INFO) return infoDecode(p, dv);
     if (type === T.TIME_SET) return timeSetDecode(p, dv);
+    if (type === T.HOP_STATE) return hopStateDecode(p, dv);
     if (type === T.FT8_LIST) return ft8ListDecode(p, dv);
     if (type === T.JS8_LIST) return ft8ListDecode(p, dv, true);
     if (type === T.JS8_MSG) return js8MsgDecode(p, dv);
