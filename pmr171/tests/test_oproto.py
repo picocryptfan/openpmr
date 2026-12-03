@@ -470,7 +470,7 @@ def test_keys_hop_noise_wefax_control_and_values():
             decode_payload(t, p)
         assert e.value.code == Err.BAD_VALUE, (t.name, p.hex())
     wl = struct.pack("<BHHH", 0, 0, 100, 0)
-    for t, p in ((T.KEY_LIST, bytes((1, 1, 0))), (T.KEY_LIST, bytes((0, 0))), (T.KEY_SET, bytes((0, 1)) + bytes(32)),
+    for t, p in ((T.KEY_LIST, bytes((4, 1, 0))), (T.KEY_LIST, bytes((4,)) + bytes(17)), (T.KEY_SET, bytes((0, 1)) + bytes(32)),
                  (T.KEY_CLEAR, b""), (T.HOP_STATE, bytes(17)), (T.CRYPT_STATE, bytes(15)), (T.TIME_SET, bytes(9)),
                  (T.TUNER_STATE, bytes(6)), (T.NOISE_STATE, bytes(9)), (T.WEFAX_STATE, bytes(8)), (T.WEFAX_LINE, wl[:6]),
                  (T.WEFAX_LINE, wl), (T.WEFAX_LINE, wl + bytes(51)), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 1809, 0) + bytes(321))):
@@ -495,10 +495,15 @@ BAD_PAYLOAD_14 = [
     ("sstv_row_past_end", "bad_value", T.SSTV_ROW, bytes((0, 0, 0, 0, 0xF0, 2, 0, 0))),
     ("sstv_row_short", "bad_length", T.SSTV_ROW, bytes(6)),
     ("key_list_slots", "bad_value", T.KEY_LIST, bytes((5,))),
-    ("key_list_present", "bad_value", T.KEY_LIST, bytes((1, 2, 0, 0, 0))),
-    ("key_list_net", "bad_value", T.KEY_LIST, bytes((1, 1, 0, 0, 13)) + bytes(13)),
-    ("key_list_cut", "bad_length", T.KEY_LIST, bytes((1, 1, 0))),
-    ("key_list_extra", "bad_length", T.KEY_LIST, bytes((0, 0))),
+    ("key_list_present", "bad_value", T.KEY_LIST, bytes((4, 2, 0, 0, 0))),
+    ("key_list_net", "bad_value", T.KEY_LIST, bytes((4, 1, 0, 0, 13)) + bytes(13)),
+    ("key_list_cut", "bad_length", T.KEY_LIST, bytes((4, 1, 0))),
+    ("key_list_three", "bad_value", T.KEY_LIST, bytes((3,)) + bytes(12)),        # the radio lists all four
+    ("key_set_net_control", "bad_value", T.KEY_SET, bytes((0, 3)) + b"A\x01B" + bytes(32)),   # printable ASCII
+    ("key_set_net_high", "bad_value", T.KEY_SET, bytes((0, 1)) + b"\xe9" + bytes(32)),
+    ("hop_state_rate_3", "bad_value", T.HOP_STATE, bytes((1, 3)) + (1000).to_bytes(2, "little") + bytes((2, 1)) + bytes(12)),
+    ("hop_state_rate_0", "bad_value", T.HOP_STATE, bytes((0, 0)) + bytes(16)),
+    ("key_list_extra", "bad_length", T.KEY_LIST, bytes((4,)) + bytes(17)),   # four empty slots and a byte past them
     ("key_set_slot", "bad_value", T.KEY_SET, bytes((4, 0)) + bytes(32)),
     ("key_set_net", "bad_value", T.KEY_SET, bytes((0, 13)) + bytes(45)),
     ("key_set_short", "bad_length", T.KEY_SET, bytes((0, 1)) + bytes(32)),

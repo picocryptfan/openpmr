@@ -48,7 +48,7 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 58 + 48);
+  assert.equal(all.length, 58 + 53);
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
   assert.equal(bad.length, 58 + 8);
   for (const v of bad) {
