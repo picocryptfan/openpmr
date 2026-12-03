@@ -239,8 +239,39 @@ static void test_audio_items(void)
     }
 }
 
+static void test_sat_list(void)   /* SAT LIST (sat-2): after SAT TRACK, an id after the rest, DEFLT tracks, no interrupt */
+{
+    static char st[262144], mn[262144], ih[65536], au[524288];
+    if (!read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c", st, sizeof st)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu.c", mn, sizeof mn)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_internal.h", ih, sizeof ih)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/audio/audio_driver.c", au, sizeof au)) {
+        printf("menuwalk sat list: skipped, no fork\n");
+        return;
+    }
+    const char *tr = strstr(st, "CONFIG_PMR171_SAT_TRACK, NULL, \"SAT TRACK\"");
+    const char *ls = strstr(st, "CONFIG_PMR171_SAT_LIST, NULL, \"SAT LIST\"");
+    CHECK(tr && ls && ls > tr && strchr(tr, '\n') && strchr(tr, '\n') + 1 == strstr(tr, "    { MENU_PMR171_SET, MENU_ITEM, CONFIG_PMR171_SAT_LIST"));
+    const char *hold = strstr(ih, "CONFIG_PMR171_HOP_HOLD,"), *id = strstr(ih, "CONFIG_PMR171_SAT_LIST,");
+    CHECK(hold && id && id > hold && strstr(ih, "CONFIG_PMR171_SAT_TRACK,") < hold);   /* the ids before it keep their numbers */
+    const char *c = strstr(mn, "case CONFIG_PMR171_SAT_LIST:");
+    const char *end = c ? strstr(c, "break;\n    }\n#endif") : NULL;
+    CHECK(c && end);
+    if (c && end) {
+        const char *def = strstr(c, "mode == MENU_PROCESS_VALUE_SETDEFAULT"), *pick = strstr(c, "Pmr171Sat_Pick(sat_row)");
+        const char *txt = strstr(c, "Pmr171Sat_RowText(sat_row, options, 32)");
+        CHECK(def && pick && txt && def < pick && pick < txt && txt < end);
+        CHECK(strstr(c, "Pmr171Sat_Count()") && strstr(c, "Pmr171Sat_Count()") < end);
+        const char *g = c;   /* inside the BOARD and CAT guard: the glue is in the CAT list */
+        while (g > mn && strncmp(g, "#if", 3)) g--;
+        CHECK(!strncmp(g, "#if defined(PMR171_BOARD) && defined(PMR171_CAT)", 48));
+    }
+    CHECK(strstr(au, "Pmr171Sat_") == NULL && strstr(au, "sat_next_pass") == NULL);   /* never in the audio interrupt */
+}
+
 int main(void)
 {
+    test_sat_list();
     test_flood();
     test_steps();
     test_lists();

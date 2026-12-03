@@ -187,8 +187,39 @@ static void t_pass(void)
           && q.flags == (SAT_PASS_UP_AT_START | SAT_PASS_UP_AT_END), "window inside a pass");
 }
 
+static void t_row(void)   /* SAT LIST's row text on the radio */
+{
+    struct sat_pass p;
+    char b[32];
+    const char *nm = "ISS (ZARYA)";
+    const double min = 1.0 / 1440.0;
+    memset(&p, 0, sizeof p);
+    p.rise = sat_jd(2026, 12, 3, (14u * 3600u + 32u * 60u + 40u) * 1000u); p.set = p.rise + 10 * min; p.el_max = 44.6;
+    CHECK(sat_row_text(b, sizeof b, nm, 11, SAT_ROW_PASS, &p, p.rise - 60 * min) == 21 && !strcmp(b, "ISS (ZAR 14:32Z 45deg"), "ahead: %s", b);
+    sat_row_text(b, sizeof b, nm, 11, SAT_ROW_PASS, &p, p.rise + min);
+    CHECK(!strcmp(b, "ISS (ZAR now 45deg"), "up: %s", b);
+    sat_row_text(b, sizeof b, nm, 11, SAT_ROW_PASS, &p, p.set);
+    CHECK(!strcmp(b, "ISS (ZAR ..."), "over: %s", b);
+    sat_row_text(b, sizeof b, "SO-50", 5, SAT_ROW_NO_POS, &p, 0);
+    CHECK(!strcmp(b, "SO-50 no position"), "no position: %s", b);
+    sat_row_text(b, sizeof b, "SO-50", 5, SAT_ROW_NO_TIME, NULL, 0);
+    CHECK(!strcmp(b, "SO-50 no time"), "no time: %s", b);
+    sat_row_text(b, sizeof b, "SO-50", 5, SAT_ROW_NONE, &p, 0);
+    CHECK(!strcmp(b, "SO-50 none 24h"), "none: %s", b);
+    sat_row_text(b, sizeof b, "SO-50", 5, SAT_ROW_NO_ORBIT, &p, 0);
+    CHECK(!strcmp(b, "SO-50 no orbit"), "no orbit: %s", b);
+    memset(&p, 0, sizeof p);
+    CHECK(sat_row_text(b, sizeof b, "SO-50", 5, SAT_ROW_WAIT, &p, 0) == 9 && !strcmp(b, "SO-50 ..."), "zeroed row: %s", b);
+    p.rise = sat_jd(2026, 12, 3, 86399900u); p.set = p.rise + min; p.el_max = -0.4;
+    sat_row_text(b, sizeof b, "AO-7", 4, SAT_ROW_PASS, &p, p.rise - min);
+    CHECK(!strcmp(b, "AO-7 23:59Z 0deg"), "a minute not rounded up, no negative peak: %s", b);
+    CHECK(sat_row_text(b, 6, nm, 11, SAT_ROW_PASS, &p, p.rise - min) == 5 && !strcmp(b, "ISS ("), "cut to the buffer: %s", b);
+    CHECK(sat_row_text(b, 0, nm, 11, SAT_ROW_PASS, &p, 0) == 0 && sat_row_text(b, sizeof b, "X", 1, 99, &p, 0) == 3 && !strcmp(b, "X ?"), "edges");
+}
+
 int main(void)
 {
+    t_row();
     t_geometry();
     t_doppler();
     t_pass();
