@@ -130,7 +130,7 @@
   }
 
   class Dfu {
-    // dev: a WebUSB USBDevice (or the test's mock). opts: transferSize, sleep(ms), now(), xferTimeoutMs, busyCapMs
+    // dev: a WebUSB USBDevice (or the test's mock). opts: sleep(ms), now(), xferTimeoutMs, busyCapMs
     constructor(dev, opts) {
       this.dev = dev;
       this.o = Object.assign({ sleep: delay, now: () => Date.now(), xferTimeoutMs: 5000, busyCapMs: 20000 }, opts || {});
@@ -157,10 +157,17 @@
       const pick = flash[0];
       const layout = parseLayout(pick.name);
       checkLayout(layout);
+      // A block's address is the pointer plus (block - 2) times the device's own transfer size, so a missing or odd
+      // one is refused, never guessed: a power of two from 32 to 32768 is whole 32-byte flash words, divides a
+      // sector and sectors 1-9, and keeps block numbers inside 16 bits.
+      const ts = (cfg.func || {}).transferSize;
+      if (!(ts >= 32 && ts <= 32768 && (ts & (ts - 1)) === 0))
+        throw new DfuError('The updater\'s transfer size is ' + (ts === undefined ? 'missing' : ts + ' bytes') +
+          ', not a power of two from 32 to 32768, so it stops here.');
       await d.claimInterface(pick.iface);
       await d.selectAlternateInterface(pick.iface, pick.alt);
       this.iface = pick.iface; this.alt = pick.alt; this.layout = layout; this.altName = pick.name;
-      this.transferSize = this.o.transferSize || (cfg.func || {}).transferSize || 1024;
+      this.transferSize = ts;
       await this.toIdle();
       return this;
     }

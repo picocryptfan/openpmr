@@ -34,7 +34,7 @@ class MockRom {
   configDesc() {
     const b = [9, 2, 0, 0, 1, 1, 0, 0x80, 50];
     this.names.forEach((_, i) => b.push(9, 4, 0, i, 0, 0xFE, 0x01, 0x02, 4 + i));
-    b.push(9, 0x21, 0x0B, 0xFF, 0x00, this.ts & 0xFF, this.ts >> 8, 0x1A, 0x01);
+    if (!this.o.noFunc) b.push(9, 0x21, 0x0B, 0xFF, 0x00, this.ts & 0xFF, this.ts >> 8, 0x1A, 0x01);
     b[2] = b.length & 0xFF; b[3] = b.length >> 8;
     return new Uint8Array(b);
   }
@@ -272,4 +272,13 @@ test('a backup file can be written back, and its name carries the UTC time', asy
   const s = D.memoryStore();
   await s.add({ name: 'a', bytes: new Uint8Array(4) });
   assert.equal((await s.all()).length, 1);
+});
+
+test('review: the transfer size comes from the updater; missing or odd refuses before any alt setting', async () => {
+  for (const o of [{ noFunc: true }, { ts: 1000 }, { ts: 48 }, { ts: 16 }]) {
+    const rom = new MockRom(o);
+    await assert.rejects(connect(rom), e => e instanceof D.DfuError && /transfer size/.test(e.message), JSON.stringify(o));
+    assert.equal(ops(rom, 'alt').length, 0);
+  }
+  assert.equal((await connect(new MockRom({ ts: 2048 }))).transferSize, 2048);
 });
