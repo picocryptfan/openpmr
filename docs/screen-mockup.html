@@ -259,7 +259,7 @@ const DEC={
 const STATS={CW:'22 WPM   SNR 14 dB   SQL 2',RTTY:'45.45 Bd   170 Hz shift   SNR 12 dB',PSK31:'BPSK31   IMD -24 dB   SNR 18 dB'};
 
 /* ---- state ---- */
-const S={ws:{top:0,full:false},mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:1,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},last:performance.now()};
+const S={ws:{top:0,full:false},mt:0,view:'main',home:'main',wake:'main',f:[14074000,14076000],vfo:0,split:false,vm:false,rev:false,mode:1,filt:2,step:2,band:5,nr:0,rit:0,pa:'H',tuner:false,meter:0,disp:1,strong:false,popup:null,entry:null,app:0,appName:'',set:0,scroll:0,mark:'',afc:0,send:false,lvl:-120,typed:0,ft:{sel:0,sort:0,odd:false,tx:'',qso:[]},js8:{sel:0,sort:0,sub:0},swr:{mk:290000,show:-1,slots:[{d:-60000,k:1.2},null,null,null]},links:{ctrl:'laptop over USB',pairing:true},keys:{sel:0,page:'',slots:[{net:'TESTNET',id:'3F2A'},null,{net:'FIELD DAY',id:'91C4'},null],net:'TESTNET',pass:6,ch:'k',prog:0.42,id:'3F2A'},last:performance.now()};
 
 const YEL='#ffe24a',GRN='#5fd16a',CHN=1000;
 const SCS={range:0,from:1,to:1000,onsig:0,wait:2,time:5,level:5,prio:0};/* the SET rows' values, firmware/uiapps defaults */
@@ -310,7 +310,7 @@ const SETR=[
  {l:'Scan stop S-level',get v(){return SCS.level},set v(x){SCS.level=x},min:1,max:15,h:'In SSB, CW and AM a scan stops on a signal this strong or stronger. FM uses the squelch.'},
  {l:'Priority channel',get v(){return SCS.prio},set v(x){SCS.prio=x},min:0,max:1000,z:'off',h:'When set, a scan checks this channel every 3 s for a moment and stops there if it is busy.'}
 ];
-const APPS=[['DMR','DMR','Digital voice on DMR. The stock app, kept.'],['A-CALL','ACL','Auto-call messages, sent from keys 1-4.'],['GPS','GPS','Position, compass and time.'],['Q-CHAT','QCH','Text chat between radios.'],['HFSS','FHS','Frequency hopping, kept from the stock.'],['MESSAGE','MSG','Messages. Reserved in the stock.'],['MUSIC','MUS','Plays audio files.'],['VSWR','SWR','SWR sweep across the band.'],['APRS','APR','APRS. Reserved in the stock.'],['SET','SET','Settings.'],['ABOUT','ABT','Version, serial number, licences.'],['LINKS','LNK','USB, Bluetooth and LAN: who is in control.'],['FT8','FT8','The FT8 screen. Sets the mode to FT8.'],['TEXT','TXT','The CW, RTTY and PSK31 text screen.']];
+const APPS=[['DMR','DMR','Digital voice on DMR. The stock app, kept.'],['A-CALL','ACL','Auto-call messages, sent from keys 1-4.'],['GPS','GPS','Position, compass and time.'],['Q-CHAT','QCH','Text chat between radios.'],['HFSS','FHS','Frequency hopping, kept from the stock.'],['MESSAGE','MSG','Messages. Reserved in the stock.'],['MUSIC','MUS','Plays audio files.'],['VSWR','SWR','SWR sweep across the band.'],['APRS','APR','APRS. Reserved in the stock.'],['SET','SET','Settings.'],['ABOUT','ABT','Version, serial number, licences.'],['LINKS','LNK','USB, Bluetooth and LAN: who is in control.'],['FT8','FT8','The FT8 screen. Sets the mode to FT8.'],['TEXT','TXT','The CW, RTTY and PSK31 text screen.'],['KEYS','KEY','Crypt keys: four slots, net name and id.']];
 const CUR={d:-20000,k:1};
 
 /* ---- helpers ---- */
@@ -475,6 +475,24 @@ function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+
  sec(144,48,'LAN',[['http://192.168.0.50'],['Open it in a browser on the same network.',C.dim]]);
  R(0,192,W,32,C.strip);T('In control: '+(c||'only the radio keys'),6,205,C.fg,14);T('One tunes at a time; radio keys work.',6,221,C.dim,13)}
 function swrAt(f,c){const[lo,hi]=bandEdges(),bw=hi-lo;return Math.min(9,1.15+((f-((lo+hi)/2+c.d*bw/350000))/(bw*.25))**2*c.k)}
+/* Keys (hop-crypt §2): four slots; a slot's page takes the net name and passphrase by T9, then
+ * "Making key" with progress, then the id. The passphrase shows only the letter being typed. */
+function vKeys(){const K=S.keys,n=K.sel+1;
+ if(!K.page){strip([['Keys',C.amb],['crypt key slots',C.dim]]);
+  K.slots.forEach((k,i)=>{const y=16+i*40,sel=i===K.sel;if(sel)R(0,y,W,40,C.amb);else R(0,y+39,W,1,C.faint);
+   T(String(i+1),10,y+28,sel?C.ink:C.amb,28,600);
+   T(k?(k.net||'(no net name)'):'empty',44,y+25,sel?C.ink:k?C.fg:C.dim,14,sel?600:400);
+   if(k)T(k.id,314,y+28,sel?C.ink:C.amb,28,600,'right')});
+  R(0,176,W,52,C.panel);T('Press: set slot '+n+' from a passphrase.',6,195,C.fg,14);T('0: clear it. The id shows the key, never',6,211,C.dim,13);T('the passphrase. Compare ids across radios.',6,225,C.dim,13);return}
+ strip([['Key '+n,C.amb],[K.page==='entry'?'net name and passphrase':K.page==='making'?'making key':'key made',C.dim]]);
+ if(K.page==='entry'){T('Net name',6,40,C.dim,14);R(0,46,W,24,C.panel);T(K.net,8,63,C.fg,14);
+  T('Passphrase',6,96,C.amb,14,600);R(0,102,W,24,C.strip);T('*'.repeat(K.pass)+K.ch,8,119,C.fg,14);R(8+K.pass*8+1,122,7,2,C.amb);
+  T('Never shown in full, never stored.',6,148,C.dim,13);
+  R(0,176,W,52,C.panel);T('2-9: letters, 0: space, 1: . - /',6,195,C.fg,14);T('Five random words make a strong one.',6,211,C.dim,13);T('MENU: make the key.',6,225,C.dim,13);return}
+ if(K.page==='making'){T('Making key',160,80,C.amb,28,600,'center');R(20,104,280,16,C.faint);R(20,104,Math.round(280*K.prog),16,C.amb);
+  T(Math.round(K.prog*100)+' %',160,144,C.fg,14,400,'center');T('200 000 rounds of PBKDF2. Audio keeps',6,195,C.dim,13);T('playing. MENU hold: stop and wipe.',6,211,C.dim,13);return}
+ T('Key id',160,60,C.dim,14,400,'center');T(K.id,160,104,C.amb,28,600,'center');T((K.net||'(no net name)')+', slot '+n,160,132,C.fg,14,400,'center');
+ T('Stored. The passphrase is wiped.',6,195,C.fg,14);T('Compare this id with the other radios.',6,211,C.dim,13)}
 function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f0=(lo+hi)/2+CUR.d*bw/350000;
  strip([['VSWR',C.amb],['last sweep, '+BANDS[S.band][0],C.dim]]);
  T('1.15',4,44,C.amb,28,600);T('best SWR',78,28,C.dim,14);T('at '+fmtF(f0).trim(),78,42,C.fg,14);
@@ -507,13 +525,13 @@ function drawPop(){const P=POP[S.popup.id],rows=P.md?MODES.map((m,i)=>({l:m,t:i=
  const h=18+vis*rh+4,y=Math.max(18,Math.min(56,228-h)),x=24,w=272;
  R(x-1,y-1,w+2,h+2,C.amb);R(x,y,w,h,C.panel);R(x,y,w,16,C.amb);T(P.t,x+6,y+12,C.ink,14,600);T(P.md?'':P.list?'MENU tunes there':'MENU closes',x+w-6,y+12,C.ink,14,400,'right');
  rows.slice(top,top+vis).forEach((r,j)=>{const i=top+j,yy=y+18+j*rh,sel=i===S.popup.row;if(sel)R(x+2,yy,w-4,rh,C.ambD);T(r.l,x+8,yy+rh-4,C.fg,14,sel?600:400);T(r.t,x+w-8,yy+rh-4,sel?C.amb:C.dim,14,sel?600:400,'right')})}
-const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],fdv:[['knob','tune'],['▲▼','scroll'],['MENU','hold: apps']],ft8:[['knob','pick'],['A/B','slot'],['◀▶','sort'],['MENU','hold: apps']],wspr:[['▲▼','scroll'],['MENU','hold: apps']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
+const BAR={main:[['MENU','hold: apps'],['knob','tune'],['press','step'],['BAND','bands']],dec:[['knob','tune'],['▲▼','scroll'],['press','mark'],['MENU','send']],fdv:[['knob','tune'],['▲▼','scroll'],['MENU','hold: apps']],ft8:[['knob','pick'],['A/B','slot'],['◀▶','sort'],['MENU','hold: apps']],wspr:[['▲▼','scroll'],['MENU','hold: apps']],js8:[['knob','pick'],['◀▶','sort'],['MENU','hold: apps']],apps:[['knob','move'],['press','open'],['1-9','open'],['MENU','hold: back']],set:[['knob','move'],['press','change'],['MENU','hold: back']],links:[['MENU','accept'],['.','drop'],['MENU','hold: back']],keys:[['knob','slot'],['press','set'],['0','clear'],['MENU','hold: back']],keysentry:[['2-9','letters'],['▲▼','field'],['MENU','make key'],['MENU','hold: back']],swr:[['knob','marker'],['MENU','sweep'],['1-4','slots'],['MENU','hold: back']],app:[['MENU','hold: back']]};
 BAR.linked=BAR.main;BAR.scan=[['◀▶','skip'],['any key','stop']];BAR.chan=[['knob','channel'],['A/B','VFO'],['◀▶','hold: scan']];
-function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['▶','settings'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:S.sc?BAR.scan:S.cm&&S.view==='main'?BAR.chan:BAR[S.view]||[];
+function drawBar(){const it=S.popup?(POP[S.popup.id].md?[['knob','move'],['▶','settings'],['MENU','pick']]:[['knob','value'],['▲▼','row'],['MENU','close']]):S.entry!==null?[['0-9','digits'],['.','point'],['MENU','go'],['MENU','hold: cancel']]:S.sc?BAR.scan:S.cm&&S.view==='main'?BAR.chan:BAR[S.view==='keys'&&S.keys.page==='entry'?'keysentry':S.view]||[];
  R(0,224,W,16,C.strip);/* as the radio: the gap between items 10 down to 4, then key to action 4 down to 2, until all fit; else the widest spacing and the items that fit; nothing cut */
  const end=(n,gp,kw)=>it.slice(0,n).reduce((x,[k,t],i)=>x+(i?gp:0)+tw(k,14,600)+kw+tw(t,14),4);let n=it.length,gap=10,kw=4;while(gap>4&&end(n,gap,kw)>W)gap--;while(kw>2&&end(n,gap,kw)>W)kw--;if(end(n,gap,kw)>W){gap=10;kw=4;while(n&&end(n,gap,kw)>W)n--}
  let x=4;it.slice(0,n).forEach(([k,t])=>{T(k,x,237,C.amb,14,600);x+=tw(k,14,600)+kw;T(t,x,237,C.dim,14);x+=tw(t,14)+gap})}
-const VIEWS={fdv:vFdv,list:vList,boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,wspr:vWspr,js8:vJs8,apps:vApps,set:vSet,links:vLinks,swr:vSwr,sleep:vSleep,app:vApp};
+const VIEWS={fdv:vFdv,list:vList,boot:vBoot,main:vMain,linked:vLinked,dec:vDec,ft8:vFt8,wspr:vWspr,js8:vJs8,apps:vApps,set:vSet,links:vLinks,keys:vKeys,swr:vSwr,sleep:vSleep,app:vApp};
 function render(){g.setTransform(SC,0,0,SC,0,0);g.imageSmoothingEnabled=false;const sp=span();if(sp!==lastSpan){wfClear();lastSpan=sp}
  R(0,0,W,H,C.bg);VIEWS[S.view]();if(S.popup)drawPop();if(S.view!=='sleep'&&S.view!=='boot'&&S.view!=='list'&&labelsOn())drawBar()}
 /* ---- actions ---- */
@@ -537,9 +555,9 @@ function openPop(id){S.popup={id,row:POP[id].md?S.mode:POP[id].list?S.band:0};no
 function openApps(){if(S.entry!==null){S.entry=null;note('Typing cancelled. Hold MENU again for the apps.');return}
  if(S.send){S.send=false;note('Send line closed. Hold MENU again for the apps.');return}
  S.popup=null;S.view='apps';note('Apps. Hold MENU again to go back.')}
-function back(){if(['set','links','swr','app'].includes(S.view)){S.view='apps';note('Back to the apps.')}else{S.view=S.home;note('Back to the '+VT[S.home]+' screen.')}}
+function back(){if(S.view==='keys'&&S.keys.page){S.keys.page='';S.keys.pass=0;note('Back to the slots. The passphrase is wiped.')}else if(['set','links','keys','swr','app'].includes(S.view)){S.view='apps';note('Back to the apps.')}else{S.view=S.home;note('Back to the '+VT[S.home]+' screen.')}}
 function openApp(i){S.app=i;const n=APPS[i][0];S.popup=null;
- if(n==='VSWR')S.view='swr';else if(n==='SET')S.view='set';else if(n==='LINKS')S.view='links';
+ if(n==='VSWR')S.view='swr';else if(n==='SET')S.view='set';else if(n==='LINKS')S.view='links';else if(n==='KEYS')S.view='keys';
  else if(n==='FT8'||n==='TEXT'){S.view=S.home;setMode(n==='FT8'?8:2);S.view=S.home}
  else{S.view='app';S.appName=n}
  note(n+(n==='FT8'||n==='TEXT'?' is a home screen, picked by the mode. Hold MENU for the apps.':'. Hold MENU to go back to the apps.'))}
@@ -701,6 +719,12 @@ const LNK={
  DOT:K('drop the controller',()=>{S.links.ctrl='';note('Controller dropped. Only the radio keys work now.')},null,null,'new'),
  ENC:K(null,null,'back to the apps',back,'new')
 };
+const KYK={
+ TURN:K('pick a slot',a=>{const K=S.keys;if(!K.page)K.sel=clamp(K.sel+(a>0?1:-1),0,3)},null,null,'new'),
+ ENC:K('set this slot',()=>{const K=S.keys;if(!K.page){K.page='entry';K.pass=0;K.ch='';note('Type the net name, then the passphrase.')}},'back',back,'new'),
+ MENU:K('make the key',()=>{const K=S.keys;if(K.page==='entry'){K.page='making';K.prog=0;note('Making key: 200 000 rounds, in slices from the main loop.')}else if(K.page==='making'){K.page='done';K.slots[K.sel]={net:K.net,id:K.id};K.pass=0;note('Key made. The passphrase is wiped.')}else if(K.page==='done')K.page=''},'back',back,'new'),
+ NUM:K('0: clear the slot',a=>{const K=S.keys;if(!K.page&&a===0){K.slots[K.sel]=null;note('Slot '+(K.sel+1)+' cleared.')}else if(K.page==='entry'){K.pass++;K.ch='abcdefghijklmnopqrstuvwxyz'[(a*3)%26]}},null,null,'new')
+};
 const SWK={
  TURN:K('move the marker 5 kHz',mkMove,null,null,'new'),
  LR:K('move the marker 5 kHz',mkMove,null,null,'new'),
@@ -710,7 +734,7 @@ const SWK={
  NUM:K('1-4: show a saved sweep',a=>{if(a<1||a>4){note('Slots are 1-4.');return}const i=a-1;if(!S.swr.slots[i]){S.swr.show=-1;note('Slot '+a+' is empty. Hold '+a+' to save this sweep there.')}else{S.swr.show=S.swr.show===i?-1:i;note(S.swr.show<0?'Slot hidden.':'Slot '+a+' in grey, under this sweep.')}},'1-4: save this sweep there',a=>{if(a<1||a>4){note('Slots are 1-4.');return}S.swr.slots[a-1]=Object.assign({},CUR);note('Saved to slot '+a+'.')},'new')
 };
 const APPK={MENU:K(null,null,'back to the apps',back,'stock'),ENC:K(null,null,'back to the apps',back,'new')};
-const KM={fdv:FDVK,main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,wspr:WSK,js8:FTK,apps:APK,set:SETK,links:LNK,swr:SWK,app:APPK};
+const KM={fdv:FDVK,main:MAIN,linked:MAIN,dec:DECK,ft8:FTK,wspr:WSK,js8:FTK,apps:APK,set:SETK,links:LNK,keys:KYK,swr:SWK,app:APPK};
 const KN={PWR:'Power',BAND:'BAND',SPLIT:'SPLIT',AF:'AF',RF:'RF',RX:'R/X',MODE:'MODE',TUNE:'TUNE',AB:'A/B',BW:'BW',NR:'NR',DSP:'DSP',PA:'PA',DOT:'.',MENU:'MENU',ENC:'Knob press',TURN:'Knob turn',UD:'▲ ▼',LR:'◀ ▶',NUM:'0-9'};
 const ORDER=['TURN','ENC','MENU','UD','LR','NUM','MODE','BAND','BW','AB','SPLIT','AF','RF','RX','NR','DSP','PA','TUNE','DOT','PWR'];
 const VT={fdv:'FreeDV',main:'main',dec:'text',ft8:'FT8',wspr:'WSPR',js8:'JS8'};
@@ -760,7 +784,7 @@ function table(){let rows,ttl='What the keys do here';
  else if(S.entry!==null){ttl+=': typing a frequency';rows=[['0-9','add a digit','—','plan'],['.','decimal point','—','new'],['MENU','tune there','cancel','plan'],['Knob press','tune there','cancel','new'],['Any other key','cancel, then do its own job','the same','new']]}
  else{const m=KM[S.view]||{};rows=ORDER.filter(k=>m[k]).map(k=>[KN[k],m[k].s||'—',m[k].l||(m[k].s&&k!=='TURN'?'the same':'—'),m[k].src])}
  kh.textContent=ttl;tb.innerHTML=rows.map(r=>'<tr><th scope="row">'+esc(r[0])+'</th><td>'+esc(r[1])+'</td><td>'+esc(r[2])+'</td><td>'+tag(r[3])+'</td></tr>').join('')}
-const VN={fdv:'FreeDV',main:'Main',dec:'Text',ft8:'FT8',wspr:'WSPR',js8:'JS8',apps:'Apps',set:'SET',links:'Links',swr:'VSWR'};
+const VN={fdv:'FreeDV',main:'Main',dec:'Text',ft8:'FT8',wspr:'WSPR',js8:'JS8',apps:'Apps',set:'SET',links:'Links',keys:'Keys',swr:'VSWR'};
 function crumb(){if(S.view==='list')return'Main › Channels list'+(S.ls.st!=='list'?' › '+S.ls.st:'');if(S.view==='sleep')return'Sleep (any key wakes it)';if(S.view==='boot')return'Start-up (3 s, or 15 s when a check fails)';const p=[S.view==='linked'?'Linked view':VN[S.home]];
  if(!['main','dec','ft8','js8','fdv','linked'].includes(S.view)){p.push('Apps');if(S.view!=='apps')p.push(S.view==='app'?S.appName:VN[S.view])}
  if(S.popup)p.push(POP[S.popup.id].t+(POP[S.popup.id].list?' list':' panel'));if(S.entry!==null)p.push('typing a frequency');if(S.send)p.push('send line');return p.join(' › ')}
@@ -806,7 +830,7 @@ document.querySelector('.views').addEventListener('click',e=>{const b=e.target.c
  else if(v==='js8'||v==='js8tx'||v==='js8auto'){S.js8.tx=v!=='js8'?{fr:2,n:3,t:'Q2DEF SNR -12 TNX FER CALL',auto:v==='js8auto'}:null;if(S.home!=='js8'){S.view=S.home;setMode(10);setF(anchor(),true)}S.view='js8';note(S.js8.tx?(S.js8.tx.auto?'JS8 sending an automatic reply, marked AUTO':'JS8 sending: a message from the phone or laptop')+', frame 2 of 3 on the air. No send keys on the radio.':'JS8 screen: the home screen for JS8. Messages are sent from the phone or laptop.')}
  else if(v==='fdv'||v==='fdvns'||v==='fdvtx'){S.fdv.nosync=v==='fdvns';S.fdv.tx=v==='fdvtx';if(S.home!=='fdv'){S.view=S.home;setMode(5)}S.view='fdv';note(v==='fdvtx'?'FreeDV sending: TX in red in the strip, the status line shows the submode and the mic.':v==='fdvns'?'FreeDV with no sync: the status line goes dim.':'FreeDV screen: the home screen for FreeDV.')}
  else if(v==='linked'){S.view='linked';note('What the radio shows while a laptop or phone is in control. The keys work as on the main screen.')}
- else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
+ else{S.view=v;if(v!=='apps')S.app=APPS.findIndex(x=>x[0]===({set:'SET',links:'LINKS',keys:'KEYS',swr:'VSWR'})[v]);note(v==='apps'?'Apps. Hold MENU to go back.':'Hold MENU to go back to the apps.')}
  ui()});
 $('strong').addEventListener('change',e=>{S.strong=e.target.checked;note(S.strong?'A strong SSB signal is on, 6 kHz up. Hold ▶ to scan up to it and watch the S-meter.':'Strong signal off.');ui()});
 
