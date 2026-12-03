@@ -1,6 +1,6 @@
 # review-kbd: review of RTTY and PSK sends from the app (kbd-tx), which key TX
 
-Agent: pmr171-dev, Opus xhigh (a review of fork code that keys the transmitter, before the owner's first TX test of it). Call budget 28, hard: about 5 for reading, 15 for the review, 4 for checks, the last 4 for the report. Written 3 Dec 2026 13:55 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus xhigh (a review of fork code that keys the transmitter, before the owner's first TX test of it). Call budget 28, hard: about 5 for reading, 15 for the review, 4 for checks, the last 4 for the report. Written 3 Dec 2026 13:48 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
