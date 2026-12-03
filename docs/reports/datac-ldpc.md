@@ -28,7 +28,15 @@ Inner loop about 53 instructions an edge-iteration (32 gathering, 21 updating; r
 1. DATAC4's loss (above), then `run-ldpc16` into `make test`. 2. `firmware/datac`'s receive on ours, through codec2's lower-level OFDM API (`ofdm_demod`, `symbols_to_llrs`, then ours), `test_datac`'s loopbacks passing.
 2. The FFT acquisition and the lean receiver state wait on the owner's choice between our own receiver and a patched codec2 (STATUS Waiting on me 30e).
 
-# datac-rx (job 2, second part; in progress)
-- DATAC4 tries: self-corrected min-sum (b5b32db), scale 14/16: loss 0.08 dB (codec2 1.22, ours 1.29; the base on this sweep 0.44); with scale 16/16: 0.20. Full table for the other modes running.
-- `firmware/datac` receives on ours by default (2b1ae6f); `-DDATAC_RX_CODEC2` builds codec2's path. `test_datac` 80 checks pass on both.
-- Next: the full table, `make datac-rx`'s two-path figures, `run-ldpc16` into `make test` if under 5 s.
+## datac-rx (job 2, second part; branch `datac-rx`, from 5a18e2e)
+- **DATAC4's loss, closed by the first try:** self-corrected min-sum (b5b32db: a bit-to-check value whose sign flipped since the row's last pass goes as 0). Two bits an edge (sign and erased), four a byte: DATAC4 +1 655 B, DATAC1 +6 369 B. On DATAC4 alone (`--mode 3`, 0.2 dB steps): base 0.44 dB, self-corrected with the code's 12/16 scale 0.08, with 16/16 0.20; the scale table and a cap of 100 were not needed. Full `ldpc16-table` on b5b32db, loss at 10 % FER: DATAC0 -0.28, DATAC1 0.02, DATAC3 0.04, DATAC4 0.14 (codec2 1.19, ours 1.33), DATAC13 0.01; no wrong frame passing parity. `run-ldpc16` passes but stays out of `make test`: 7.7 s CPU on a loaded machine (the old decoder 7.0 there, 4.7 s idle), over 5 s, mostly codec2's own decoder; trimming its points is the coordinator's call (db1ee50 says why in the Makefile).
+- **The receive path (2b1ae6f):** `datac_receive` makes freedv_rawdatarx's lower-level calls itself (sync search, `ofdm_demod`, the packet buffer, `ofdm_extract_uw`, disassemble, deinterleave, `symbols_to_llrs`), then `ldpc16_decode` (cap 50) and the CRC16 over the packed bytes; freedv's nin, sync and SNR kept, through `freedv_api_internal.h` (the submodule unchanged). `-DDATAC_RX_CODEC2` builds freedv_rawdatarx instead (`build/test_datac_c2`). Send stays codec2's; `datac.h` unchanged. `test_datac` 80 checks pass on both paths.
+- **Two paths, `make datac-rx`** (test 64c6413, 9f356a2; ran on 9f356a2): 20 seeded bursts a row, white noise, SNR in 3 kHz; frames heard (CRC good, payload right) ours/codec2, PC CPU s ours/codec2 (machine at load 13: noisy), heap peak from open ours/codec2.
+
+| mode | SNR dB: heard, CPU s | heap peak B ours / codec2 |
+|---|---|---|
+| DATAC4 | -9: 16/11, 20.4/20.1; -8: 20/19, 15.3/17.4; -7: 20/20, 8.9/11.3 | 559 341 / 775 244 |
+| DATAC3 | -5: 0/0, 17.1/19.5; -4: 14/4, 10.1/11.8; -3: 20/20, 5.8/6.3 | 442 789 / 652 356 |
+| DATAC1 | 0: 0/0, 9.4/15.9; 1: 16/11, 7.6/13.1; 2: 20/20, 7.0/11.7 | 601 133 / 1 258 080 |
+- **RAM:** codec2's decoder graph (730 664 B for DATAC1, built every frame) is gone on our path; ours holds 73 701 B of messages from open (DATAC1), so the peak falls 657 KB. Left for DATAC1: 527 KB of codec2's freedv and OFDM state from open, and, on the stack while a packet decodes, about 132 KB of symbols, amplitudes and LLRs (codec2's path has the same).
+- **Next:** job 3, the lean receiver state and the FFT acquisition, wait on the owner's choice in STATUS Waiting on me 30e. `run-ldpc16` into `make test` once its quick points fit 5 s.
