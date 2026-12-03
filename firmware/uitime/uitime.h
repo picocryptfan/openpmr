@@ -21,7 +21,7 @@ static inline void uitime_note_show(uitime_note_t *n, uint32_t now_ms, uint32_t 
 /* True once, when a shown note's time is up: the caller clears it from the screen. */
 static inline _Bool uitime_note_due(uitime_note_t *n, uint32_t now_ms)
 {
-    if (n->up && (int32_t)(now_ms - n->until) >= 0) { n->up = false; return 1; }
+    if (n->up && (int32_t)(now_ms - n->until) >= 0) { n->up = 0; return 1; }
     return 0;
 }
 
