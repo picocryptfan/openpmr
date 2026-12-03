@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "txpolicy.h"
+#include "rfp_board.h"
+#include "rfpath.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -330,6 +332,23 @@ static void t_settings_same(void)
 /* An unknown board: every key-up refused with its own reason, in all three TX range
  * choices, TX lock off, whatever the frequency, mode and filter selection; a known
  * board gives what txp_check_tx gives. */
+/* the stock's saved model names another radio (Q900): the identity is unknown and
+ * every key-up is refused, as on any unknown board */
+static void t_board_saved_other(void)
+{
+    rfp_board_inputs_t in = { RFP_OK, 2, 0, 0 };
+    rfp_board_t b;
+    txp_settings_t s;
+    txp_sel_t sel = { 1, TXP_LPF_NONE };
+    uint8_t pa = 0x5A;
+    txp_settings_default(&s);
+    CHECK(txp_set_tx_lock(&s, 0) == TXP_OK);
+    CHECK(rfp_board_identify(&in, &b) == 0 && !rfp_board_known(&b));
+    CHECK(txp_check_tx_board(rfp_board_known(&b), &s, 14200000u, TXP_MODE_USB, &sel, &pa) == TXP_REFUSED_BOARD_UNKNOWN && pa == 0x5A);
+    in.saved_model = 6;
+    CHECK(rfp_board_identify(&in, &b) == 1 && rfp_board_known(&b));
+}
+
 static void t_board_unknown(void)
 {
     static const uint32_t f[] = { 0u, 100000u, 1900000u, 7100000u, 14200000u, 28500000u, 50100000u,
@@ -358,7 +377,7 @@ static void t_board_unknown(void)
 
 int main(void)
 {
-    t_settings_same(); t_board_unknown();
+    t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }

@@ -24,6 +24,8 @@ typedef struct {
     int     a_status;
     uint8_t a;
     uint8_t exp_failed;
+    uint8_t saved_model; /* the stock's saved model 0-7 (eepromcal_saved_model), or
+                          * RFP_BOARD_UNKNOWN when not readable (any value above 7 reads so) */
 } rfp_board_inputs_t;
 
 typedef struct rfp_board {
