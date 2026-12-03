@@ -32,6 +32,8 @@ The PNG shows colours as the panel does with inversion on (the stock setting); u
 
 Two bytes per record: `0x10 | flags, byte` for an SPI2 byte (flags: 1 data, 2 panel select high, 4 another select low, 8 not mode 0); `0x30, 0` select rise; `0x50, level` backlight; `0x40` then 4 bytes little-endian for a delay in ms.
 
+The main build (`sim_main.c`) adds `0x60, byte` for a print's box and text (x, y, w, h, background, the text, a 0), `0x61, 0` its end and `0x62, 0` the scene's start, and `0x63, byte` for a print made while a band is open (`UiLcdHy28_BandBegin/End`, read through `main/sim_lcd.c`, which builds the fork's `ui_lcd_hy28.c` whole): its first row and row count in the band, then its box's pixels in those rows as drawn into the band, high byte first. When the band's full-width window is complete, each such box must hold exactly those pixels, else the scene fails "band sent other pixels for text ..."; a print made outside a band keeps the covered-text rule. `check.py` first runs the rule on five hand-made cases (`band_selftest`: a band that sends the print as drawn passes; one that erases it, sends other pixels, or sends old pixels after a new print fails, as does a narrow window over half a text).
+
 ## Main scenes (`main`, `lsb`, `battery`)
 
 UHSDR's own main screen, built by `mainbuild.py` with the firmware's compiler and flags (`arm-none-eabi-gcc`, Cortex-M7, `-O2`, `-DPMR171_BOARD`, the H7 HAL and CMSIS headers) and run as a Linux program under `qemu-arm-static`. Needs both on the PATH.

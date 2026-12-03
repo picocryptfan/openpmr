@@ -37,7 +37,7 @@ void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
 
 /* ---- the recorder, as sim.c's ---- */
-enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50, REC_TEXT = 0x60, REC_TEXT_END = 0x61, REC_SCENE = 0x62 };
+enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50, REC_TEXT = 0x60, REC_TEXT_END = 0x61, REC_SCENE = 0x62, REC_BAND = 0x63 };
 enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
 
 static uint8_t rec[24u << 20];
@@ -49,9 +49,36 @@ static void put(uint8_t tag, uint8_t v)
     rec[rec_len++] = v;
 }
 /* a print's box (pmr171_font.c): x, y, w (little-endian 16 bit), h, bg, the text and a 0; s NULL ends it */
+const uint16_t* Pmr171Sim_Band(uint16_t* y0, uint16_t* h);   /* sim_lcd.c */
+/* a print made while a band is open: before its end, record 0x63 with its first row and row
+ * count in the band, then its box's pixels in those rows as drawn into the band, high byte first */
 void Pmr171Sim_Text(uint16_t x, uint16_t y, uint16_t w, uint16_t h, const char* s, uint16_t bg)
 {
-    if (s == NULL) { put(REC_TEXT_END, 0); return; }
+    static uint16_t bx, by, bw, bh;   /* the box of the print being drawn */
+    if (s == NULL)
+    {
+        uint16_t y0, n;
+        const uint16_t* band = Pmr171Sim_Band(&y0, &n);
+        if (band != NULL)
+        {
+            const int r0 = by > y0 ? by : y0, r1 = by + bh < y0 + n ? by + bh : y0 + n;
+            const int cw = bx < 320 ? (bw < 320 - bx ? bw : 320 - bx) : 0;
+            put(REC_BAND, r1 > r0 ? (uint8_t)r0 : 0);
+            put(REC_BAND, r1 > r0 ? (uint8_t)(r1 - r0) : 0);
+            for (int yy = r0; yy < r1; yy++)
+            {
+                for (int xx = bx; xx < bx + cw; xx++)
+                {
+                    const uint16_t p = band[(yy - y0) * 320 + xx];
+                    put(REC_BAND, (uint8_t)(p >> 8));
+                    put(REC_BAND, (uint8_t)(p & 0xFF));
+                }
+            }
+        }
+        put(REC_TEXT_END, 0);
+        return;
+    }
+    bx = x; by = y; bw = w; bh = h;
     const uint8_t hd[8] = { x & 0xFF, x >> 8, (uint8_t)y, w & 0xFF, w >> 8, (uint8_t)h, bg & 0xFF, bg >> 8 };
     for (int i = 0; i < 8; i++) { put(REC_TEXT, hd[i]); }
     for (; *s; s++) { put(REC_TEXT, (uint8_t)*s); }
