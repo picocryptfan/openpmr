@@ -23,5 +23,4 @@ Written 3 Dec 2026 by the kbd-tx job. Fork `kbd-tx` 0e0d8a10 and f37539f1 (heade
 ## The owner's radio test (dummy load, each key-up with the owner's OK)
 1. RTTY mode, app in control: send "RYRYRY CQ TEST"; TX keys, the text goes, TX drops after it; the echo fills. 2. Same in PSK31. 3. Mid-send: Clear queue, then a mic PTT press: each ends TX at once. 4. Change mode mid-send: TX ends, nothing re-keys.
 
-## Next
-- A device check of both modes; whether the radio's own keyboard text, left in the buffer, should block a link send.
+Next: a device check of both modes; whether the radio's own keyboard text, left in the buffer, should block a link send.
