@@ -274,6 +274,7 @@ void arq_cfg_default(struct arq_cfg *c, const char *call)
     c->tries = 5;
     c->idle_ms = 60000;
     c->turn_ms = 2000;
+    c->gap_ms = 500;
     c->ldpc_ms = 3000;
     c->over_max_ms = 20000;
     c->up_db = 3;
@@ -682,6 +683,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
 {
     struct arq_frame f;
     *next = now + 1000u;
+    if (a->t_heard && !after(now, a->t_heard + a->c.gap_ms)) { *next = a->t_heard + a->c.gap_ms; return 0; }
     memset(&f, 0, sizeof f);
     if (a->st != ARQ_IDLE && !a->held) {
         uint32_t last = (int32_t)(a->t_sent - a->t_heard) > 0 ? a->t_sent : a->t_heard;

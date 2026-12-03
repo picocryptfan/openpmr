@@ -102,6 +102,7 @@ struct arq_cfg {
     uint8_t tries;                  /* 5: misses at step 0 that end a session */
     uint32_t idle_ms;               /* 60 000 */
     uint32_t turn_ms;               /* 2 000: two key-ups and sync */
+    uint32_t gap_ms;                /* 500: no key-up sooner after a frame heard (its postamble, the far end's TX to RX) */
     uint32_t ldpc_ms;               /* 3 000: a weak frame's LDPC (datac-fit §2) */
     uint32_t over_max_ms;           /* 20 000: a burst grows while its over stays under */
     int8_t up_db, down_db;          /* 3, 1: margins over a step's floor */
