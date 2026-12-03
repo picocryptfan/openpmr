@@ -25,3 +25,18 @@ Code `git diff 1b2c0f9..6117c5f -- firmware/`, read in full, 3 Dec 2026 UTC. No 
 - Radio: `arq_poll` and `build_burst` use about 0.7 KB of stack; `struct arq_over` (2.1 KB) and `arq_sealer` (1.1 KB) are the caller's; per frame work is byte copies and a 32 x 21 bit scan; no globals, main loop only.
 
 Checks on the final commit: `test_arq` 100, `test_arqsim` 102, `test_arqx` 1284, `test_cryptdata` 157 checks, 0 failed.
+
+## Fixed (arq-fix-29, 3 Dec 2026 UTC)
+1. Fixed 7eaa1ee: `arq_queue_sealed` and `arq_seal_begin` take a `struct cryptdata_tx *` and draw the session inside (test_arqx `sessions`). The nonce rule now: every seal draws a new 64-bit session from the TRNG through `cryptdata_session`, refused on a fault or a repeat of the last 8 (both tested); retries and resumes send the bytes sealed once, so a nonce only ever carries the same plaintext; chunks count up within a message. Nothing is stored across a reboot: there uniqueness rests on the TRNG's 64-bit draw (a repeat becomes likely only near 2^32 messages under one key).
+2. Fixed 0836a6e: at most 65535 units in pack and unpack (test_arq `unit_cap`). 3. Fixed ce75af3 (test_arq `step_down`).
+4. Fixed 56296b2: the peer's ID in the session sets `t_heard` and moves an awaited reply on by one signalling over (test_arq `id_gap`).
+5. Fixed 3f9bfa6: the CLOSE repeat waits while busy (test_arq `close_busy`).
+6. Fixed 2906683: the ID goes before an over that would end past `t_id + id_ms`; `t_id` is set when OPEN, OPEN_ACK, CLOSE, CLOSE_ACK or ID goes out; repeats after a miss included (test_arqx `id_timer`, `call_gap`). For the coordinator: `id_timer`'s three ID spacing checks moved from 30 s to 30 s less `over_max_ms`, since an ID now comes up to one over early by design. `r29_sim` still reports 603 and 619 s: it counts silent time between two calls, not an over past the interval.
+7. Fixed d3b0d8f (test_cryptdata `v3_short`). 8. Fixed 9a9e304: plaintext wiped and the sealer ended (test_arqx `streamed`).
+9. Left: the fix needs a handed-over flag in `struct arq_held`, the store's format, which the brief leaves alone; not shown by a test.
+10. Fixed fdea008: no default seed; `arq_init` returns -1 for seed 0 and that station never keys (test_arq `seed0`; the base's default of 1 shown by a probe, since the first test run hit a compile error).
+11. Fixed ecd4f67: ACK byte 12 carries the message CRC's low byte; another message's ACK with marks is dropped, one with none still answers (test_arq `ack_names_msg`). For the coordinator: test_arq's check that byte 12 is zero went, since the byte is no longer spare.
+12. Second part fixed 965c62e (test_arqx `streamed`). First part left: a "refused" CLOSE_ACK needs the sender to handle a refusal while sending, a protocol choice no test showed.
+- §2 (388ffec, f62cac7): the session draw, the 0.5 dB step-down, the ID before an over, an ID heard, the CLOSE repeat held while busy, the ACK's message byte, 65535 units, no default seed.
+- Checks on ecd4f67, before → after: test_arq 100 → 122, test_arqsim 102 → 102, test_arqx 1284 → 1327, test_cryptdata 157 → 158, all 0 failed; arqmodem 160, 0 failed; `make check` clean. Reviewer's `r29_unit` 0 of 6 failed; `r29_crypt` no longer builds (the old API).
+- Next: F12's refused CLOSE_ACK and F9's handed-over flag (design calls); a re-review of F6's ID timing and F11's ACK byte.
