@@ -25,7 +25,7 @@
     { title: 'CW keyer', rows: [
       ['Speed', ['CW Keyer Speed']], ['Keyer', ['CW Keyer Mode']], ['Pitch', ['CW Side/Offset Freq']],
       ['Break-in', null, 'kept on the radio\'s panel only, nothing behind it yet']] },
-    { title: 'LSB and USB', rows: [['AGC', ['AGC WDSP Mode']], ['Compressor', ['TX Audio Compress']], ['Mic gain', ['Mic Input Gain']]] },
+    { title: 'LSB and USB', rows: [['AGC', ['AGC WDSP Mode']], ['Compressor', ['TX Compressor']], ['Mic gain', ['Mic Input Gain']]] },
     { title: 'AM', rows: [['AGC', ['AGC WDSP Mode']], ['Mic gain', ['Mic Input Gain']]] },
     { title: 'FM', rows: [
       ['Squelch', ['FM Squelch']], ['Deviation', ['FM Deviation']],
@@ -37,6 +37,13 @@
       ['Submode', ['FreeDV Mode']], ['Squelch', ['FreeDV Squelch']],
       ['Squelch level', ['FreeDV Squelch threshold']], ['Text sent', null, 'nothing behind it on the radio yet'],
       ['Clip', null, 'nothing behind it on the radio yet']] },
+    // The five-band EQ each way (bass and treble are UHSDR's shelves) and our TX compressor, row 655, which holds
+    // UHSDR's "TX Audio Compress" at its gentlest while on (audio-eq-2, review-25).
+    { title: 'EQ and compressor', rows: [
+      ['RX bass', ['RX EQ Bass']], ['RX treble', ['RX EQ Treble']], ['RX 500 Hz', ['RX EQ 500Hz']],
+      ['RX 1 kHz', ['RX EQ 1kHz']], ['RX 2 kHz', ['RX EQ 2kHz']],
+      ['TX bass', ['TX EQ Bass']], ['TX treble', ['TX EQ Treble']], ['TX 500 Hz', ['TX EQ 500Hz']],
+      ['TX 1 kHz', ['TX EQ 1kHz']], ['TX 2 kHz', ['TX EQ 2kHz']], ['TX compressor', ['TX Compressor']]] },
   ];
 
   class Settings {
