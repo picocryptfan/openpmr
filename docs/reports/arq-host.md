@@ -41,3 +41,8 @@ Branch `arq-lean` from `arq-host` 398796b. Code: 5fb2fc1 memory, e93c399 reply g
 - Streamed sealing: `arq_seal_begin`, `arq_seal_feed`, `arq_queue_streamed` hold one 1 KiB plain chunk at most; the bytes match `cryptdata_v3_seal` for 0 B to 4 KB, and a 3000 B message fed in 600 B pieces opens the same at the far end.
 - Written into §2: the 500 ms reply gap; the store's order (free, whole, least recently resumed); streaming holds one chunk.
 - Next: `datac` sends one frame a burst (a 4-frame over carries 4 preambles), has no mode finder (the harness demodulates the over's mode; the radio must listen in the signalling and data modes at once) and no busy flag. codec2's SNR reads 3-4 dB under the set SNR at 12 dB: the step margins, job 6. Job 5: the busy detector, protocol messages, the app taking a message from `rx_buf` (the slot's with a store).
+
+## data-busy (third part, 3 Dec 2026 UTC)
+Branch `data-busy` from master 67586eb.
+- Busy detector (`firmware/datac/busy.{c,h}`, d326166): busy when the 300-3000 Hz energy of a 250 ms window is over the floor plus 6 dB (setting), or the caller's "preamble heard" (`datac_rx_synced`) on the block; busy holds 500 ms after either. Floor: the least window energy of the last minute, kept a second at a time, so it falls at once and follows a rise a minute late. State 368 B, the caller's; 7.6 us a 20 ms block on the PC. `test_busy` (16 checks): 70 s of noise clear after 2 s, DATAC4's receiver never synced on it; SSB-like and CW at +6 dB in 3 kHz busy 100 % of blocks, CW at 0 dB never; a DATAC4 burst at -5 dB busy in all 48 blocks with energy never over (and decoded); a 10 dB rise over 60 s busy 27 s of it and 26 s after, then clear.
+- Next: item 2 (mode finder, harness), then findings 9 and 12.
