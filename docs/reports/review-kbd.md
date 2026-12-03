@@ -25,3 +25,7 @@ test_cwtext_glue 263 checks, 0 failed; `node --test web/test/` 147 pass, 0 fail;
 Safe to run as written on a dummy load, with them there and the TOT on (the only backstop for finding 1): it never presses Queue. Add to it: in test 3, PSK's Clear ends TX about 1 s later (postamble), and the PTT press ends the send but TX stays up until release; use the Bluetooth mic (the wired mic's PTT isn't read yet). Until findings 1 and 2 are fixed, don't press Queue within 2 s of a Clear in PSK or while holding the PTT. New test 5: Queue text in RX, wait 5 s (nothing keys), then Send. New test 6: TX lock on, Send: refused, nothing keys.
 
 Next: a fix job for findings 1-3 (one change for 1 and 2), then 4-6; rk A-C and rk.test.js are its failing tests.
+
+## Fixed (review-fix-kbd, in progress)
+- 1 and 2: fixed, fork 0abeee62; main tests 17487a6 (fk_tests in test_cwtext_glue.c, PSK's stop modelled as pk_run: psk.c doesn't build on the host).
+Next: findings 3 to 6, then builds and checks.
