@@ -53,6 +53,7 @@ enum oproto_type {
     OP_PACKET = 0x98,
     OP_GPS = 0x99,
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
+    OP_KEY_LIST = 0xA0, OP_KEY_SET = 0xA1, OP_KEY_CLEAR = 0xA2,
     OP_HOP_STATE = 0xA4,
 };
 
@@ -60,6 +61,7 @@ enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
     OPE_RX_ONLY = 14,
+    OPE_LINK_REFUSED = 15,
 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
@@ -197,6 +199,9 @@ struct oproto_msg {
                  uint8_t nfrom, nto, ngrid; const uint8_t *from, *to, *grid; uint16_t len; const uint8_t *text; } js8_msg;   /* JS8_MSG */
         struct { uint8_t table, flags, n; bool ask; uint16_t len; const uint8_t *rows; } js8_table;   /* JS8_TABLE (ask: a client's) */
         struct { uint8_t mode; int16_t offset_ms; } js8_ctl;   /* JS8_CTL */
+        struct { bool ask; uint8_t n; struct { uint8_t present, net_len; uint16_t id; const uint8_t *net; } slot[4]; } key_list;   /* KEY_LIST (ask: a client's) */
+        struct { uint8_t slot, net_len; const uint8_t *net, *master; } key_set;   /* KEY_SET: master 32 bytes */
+        struct { uint8_t slot; } key_clear;   /* KEY_CLEAR */
         struct { uint8_t action; uint16_t value, len; const uint8_t *text; } js8_send;   /* JS8_SEND */
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
@@ -250,6 +255,13 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
  * (value: firmware/js8/js8_station.h enum js8_auto bits, 0 off) or stops; JS8_TX the sending state
  * (firmware/js8/js8_run.h's enums, FT8_TX's numbers) */
 #define OPROTO_CAP_JS8_TX       (1u << 18)
+/* Key slots (cap bit 19, crypt): KEY_LIST (0xA0) asks (empty) or gives u8 n, then per slot u8 present,
+ * u16 id, u8 net_len, net; KEY_SET (0xA1, control, USB or Bluetooth only) u8 slot, u8 net_len, net,
+ * master[32]; KEY_CLEAR (0xA2, control) u8 slot or OPROTO_KEY_ALL. No message carries a master back. */
+#define OPROTO_CAP_CRYPT        (1u << 19)
+#define OPROTO_KEY_SLOTS        4u
+#define OPROTO_KEY_NET_MAX      12u
+#define OPROTO_KEY_ALL          0xFFu
 /* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */
 #define OPROTO_CAP_HOP          (1u << 20)
 #define OPROTO_HOP_STATE_LEN    18u
