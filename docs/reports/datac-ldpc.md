@@ -28,3 +28,7 @@ Inner loop about 53 instructions an edge-iteration (32 gathering, 21 updating; r
 1. DATAC4's loss (above), then `run-ldpc16` into `make test`. 2. `firmware/datac`'s receive on ours, through codec2's lower-level OFDM API (`ofdm_demod`, `symbols_to_llrs`, then ours), `test_datac`'s loopbacks passing.
 2. The FFT acquisition and the lean receiver state wait on the owner's choice between our own receiver and a patched codec2 (STATUS Waiting on me 30e).
 
+# datac-rx (job 2, second part; in progress)
+- DATAC4 tries: self-corrected min-sum (b5b32db), scale 14/16: loss 0.08 dB (codec2 1.22, ours 1.29; the base on this sweep 0.44); with scale 16/16: 0.20. Full table for the other modes running.
+- `firmware/datac` receives on ours by default (2b1ae6f); `-DDATAC_RX_CODEC2` builds codec2's path. `test_datac` 80 checks pass on both.
+- Next: the full table, `make datac-rx`'s two-path figures, `run-ldpc16` into `make test` if under 5 s.
