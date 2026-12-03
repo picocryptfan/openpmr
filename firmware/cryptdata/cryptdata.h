@@ -2,17 +2,22 @@
  * and its two uses over firmware/packet's AX.25 UI frame: an APRS-style
  * sealed info field and the apps' chat.
  *
- * Frame: [0] version (high nibble, 1) and slot (low nibble, 0-3), [1-2] key
+ * Frame: [0] version (high nibble, 2) and slot (low nibble, 0-3), [1-2] key
  * id big-endian, [3-10] session big-endian, ciphertext, tag 16: 27 bytes
  * more. Key = HKDF(master, "data"); nonce = session then the chunk counter
  * (rng_nonce). The tag covers the 11 header bytes and, on AX.25, the source
  * and destination (call and SSID, not the digipeater path, which digipeaters
- * rewrite), so a frame moved to other addresses fails.
+ * rewrite) and the control and PID bytes, so a frame moved to other addresses
+ * or another frame type fails. Version 1 frames aren't sealed frames here.
  * Plaintext: [0] OWN ID (1-255), [1] Target ID (0 everyone), [2] the
- * message's chunk count (1-16), then the payload. The chunk number is the
- * nonce's counter: the receiver finds it by trying 0-15 until the tag holds.
- * Receive keeps the last 64 sessions per key, with the chunks seen of each,
- * and drops a repeat. Portable C11, no allocation, no globals. */
+ * message's chunk count (1-16), [3-6] the send time, minutes since the hop
+ * epoch big-endian (0: the sender's clock isn't valid), then the payload. The
+ * chunk number is the nonce's counter: the receiver finds it by trying 0-15
+ * until the tag holds. Receive keeps the last 64 sessions per key, with the
+ * chunks seen of each, and drops a repeat; with a valid clock (rx.now_min) it
+ * also drops a frame more than CRYPTDATA_OLD_MIN minutes old or
+ * CRYPTDATA_AHEAD_MIN ahead (counted in stale, returned as a replay). Both
+ * clocks come from hs_utc_trusted. Portable C11, no allocation, no globals. */
 #ifndef CRYPTDATA_H
 #define CRYPTDATA_H
 
@@ -23,22 +28,24 @@
 
 struct ax25_frame;
 
-#define CRYPTDATA_VERSION     1u
+#define CRYPTDATA_VERSION     2u
 #define CRYPTDATA_HDR         11u
 #define CRYPTDATA_TAG         16u
 #define CRYPTDATA_OVERHEAD    (CRYPTDATA_HDR + CRYPTDATA_TAG)   /* 27 */
-#define CRYPTDATA_PT_HDR      3u     /* OWN ID, Target ID, chunk count */
+#define CRYPTDATA_PT_HDR      7u     /* OWN ID, Target ID, chunk count, send minute */
 #define CRYPTDATA_FRAME_MAX   256u   /* AX25_INFO_MAX */
-#define CRYPTDATA_PT_MAX      (CRYPTDATA_FRAME_MAX - CRYPTDATA_OVERHEAD - CRYPTDATA_PT_HDR)  /* 226 */
+#define CRYPTDATA_PT_MAX      (CRYPTDATA_FRAME_MAX - CRYPTDATA_OVERHEAD - CRYPTDATA_PT_HDR)  /* 222 */
 #define CRYPTDATA_CHUNKS_MAX  16u
-#define CRYPTDATA_MSG_MAX     (CRYPTDATA_CHUNKS_MAX * CRYPTDATA_PT_MAX)  /* 3616 */
+#define CRYPTDATA_MSG_MAX     (CRYPTDATA_CHUNKS_MAX * CRYPTDATA_PT_MAX)  /* 3552 */
 #define CRYPTDATA_REPLAY      64u
-#define CRYPTDATA_AD_ADDR     14u    /* destination and source: call (space padded) and SSID */
+#define CRYPTDATA_AD_ADDR     16u    /* destination and source: call (space padded) and SSID; control, PID */
+#define CRYPTDATA_OLD_MIN     10u    /* with a valid clock: a frame sent longer ago is dropped */
+#define CRYPTDATA_AHEAD_MIN   2u     /* ... and one sent further ahead (the sender's clock error) */
 /* APRS-style: "{{S" (APRS's user-defined format, experimental id) and the
  * frame in base91, 4 bytes to 5 characters (+25 %). */
 #define CRYPTDATA_APRS_PREFIX "{{S"
 #define CRYPTDATA_APRS_SEALED_MAX 202u   /* 3 + 250 + 3 characters = 256 */
-#define CRYPTDATA_APRS_PT_MAX (CRYPTDATA_APRS_SEALED_MAX - CRYPTDATA_OVERHEAD - CRYPTDATA_PT_HDR)  /* 172 */
+#define CRYPTDATA_APRS_PT_MAX (CRYPTDATA_APRS_SEALED_MAX - CRYPTDATA_OVERHEAD - CRYPTDATA_PT_HDR)  /* 168 */
 
 /* Seal results: >= 0 a length or count. */
 enum { CD_OK = 0, CD_ERR_RNG = -1, CD_ERR_KEY = -2, CD_ERR_LEN = -3, CD_ERR_ARG = -4 };
@@ -60,7 +67,8 @@ int  cryptdata_keys_load(struct cryptdata_keys *ks, const struct keyslot_io *io)
 void cryptdata_keys_wipe(struct cryptdata_keys *ks);
 
 /* Sending: the RNG and the last session (rng_session_new). */
-struct cryptdata_tx { struct rng_port rng; struct rng_sessions sess; };
+/* now_min: the send time, minutes since the hop epoch (0: no valid clock). */
+struct cryptdata_tx { struct rng_port rng; struct rng_sessions sess; uint32_t now_min; };
 /* A new session for one message: CD_OK or CD_ERR_RNG (refused, counted in sess.faults). */
 int cryptdata_session(struct cryptdata_tx *tx, uint64_t *session);
 
@@ -72,7 +80,7 @@ void cryptdata_aead(uint8_t *ct, uint8_t tag[16], const uint8_t key[32],
 /* One frame of a message: its length or CD_ERR_*. len <= CRYPTDATA_PT_MAX. */
 int cryptdata_seal(uint8_t *out, size_t max, const struct cryptdata_key *k,
                    uint64_t session, uint32_t chunk, uint8_t chunks,
-                   uint8_t own, uint8_t target,
+                   uint8_t own, uint8_t target, uint32_t sent_min,
                    const uint8_t *addr_ad, size_t addr_len,
                    const uint8_t *pt, size_t len);
 
@@ -85,7 +93,8 @@ struct cryptdata_rx {
     uint8_t last;          /* enum cryptdata_kind */
     uint16_t last_id;
     uint8_t last_own;
-    uint32_t bad_tags, replays, unknown, clear_dropped;
+    uint32_t bad_tags, replays, unknown, clear_dropped, stale;
+    uint32_t now_min;      /* minutes since the hop epoch from a valid clock, 0 none */
 };
 struct cryptdata_out {
     uint8_t kind, slot, own, target, chunk, chunks, for_us;

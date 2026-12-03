@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 {
     const char *vec = argc > 1 ? argv[1] : "test/vectors/crypt.json";
     struct stub st = { 0x9E3779B9u, 0 };
-    struct cryptdata_tx tx = { { stub_read, &st }, { 0 } };
+    struct cryptdata_tx tx = { { stub_read, &st }, { 0 }, 0 };
     struct keyslot_io io = { st_put, st_get, NULL };
     static struct cryptdata_keys K, C;
     static struct cryptdata_rx rx, rs;
@@ -123,8 +123,8 @@ int main(int argc, char **argv)
 
     /* 1. plain frame round trip, through the AX.25 wire format */
     CHECK(ax25_ui(&f, "CQ", "N0CALL", NULL, (const uint8_t *)"", 0), "ui");
-    CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 40) == CD_OK && f.info_len == 27 + 3 + 40, "plain seal: 30 bytes more");
-    CHECK(f.info[0] == 0x10 && f.info[1] == (id1 >> 8) && f.info[2] == (id1 & 0xFF), "header: version, slot, key id");
+    CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 40) == CD_OK && f.info_len == 27 + 7 + 40, "plain seal: 34 bytes more");
+    CHECK(f.info[0] == 0x20 && f.info[1] == (id1 >> 8) && f.info[2] == (id1 & 0xFF), "header: version, slot, key id");
     g = air(&f);
     CHECK(cryptdata_ax25_open(&rx, &K, &g, &o) == CD_RX_SEALED && o.own == 7 && o.target == 0 && o.for_us &&
           o.len == 40 && !memcmp(o.pt, text, 40) && o.id == id1 && o.slot == 0 && rx.last_own == 7 &&
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     int printable = 1;
     for (size_t i = 0; i < f.info_len; i++)
         printable &= f.info[i] >= 33 && f.info[i] <= 123;
-    CHECK(printable && f.info_len == 3 + 90 / 4 * 5 + 3, "aprs info printable, %u characters", f.info_len);
+    CHECK(printable && f.info_len == 3 + 94 / 4 * 5 + 3, "aprs info printable, %u characters", f.info_len);
     g = air(&f);
     g.digi[0].bit7 = true;
     strcpy(g.digi[0].call, "WIDE1");
@@ -207,6 +207,33 @@ int main(int argc, char **argv)
     CHECK(cryptdata_ax25_open(&rx, &C, &f, &o) == CD_RX_UNKNOWN && o.id == id1 && rx.last_id == id1 &&
           rx.unknown == unk0 + 1 && o.len == 0, "unknown id");
 
+    /* hc-fix, finding 5 and nit 7: frame version 2; control and PID in the tag */
+    {
+        struct cryptdata_rx r2; struct ax25_frame h;
+        CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 20) == CD_OK && (f.info[0] >> 4) == 2u, "v2: version 2");
+        h = f; h.pid = 0xCF; cryptdata_rx_init(&r2, 9, 0);
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_BADTAG, "v2: another PID fails the tag");
+        h = f; h.control = 0x13; cryptdata_rx_init(&r2, 9, 0);
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_BADTAG, "v2: another control fails the tag");
+        h = f; h.info[0] = (uint8_t)(0x10u | (h.info[0] & 0x0Fu)); cryptdata_rx_init(&r2, 9, 0);
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) != CD_RX_SEALED, "v2: a version 1 frame refused");
+        tx.now_min = 500000u;
+        CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 20) == CD_OK, "v2: sealed at minute 500000");
+        cryptdata_rx_init(&r2, 9, 0); r2.now_min = 500011u; h = f;
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_REPLAY && r2.stale == 1u, "v2: 11 minutes old dropped");
+        r2.now_min = 499997u;
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_REPLAY && r2.stale == 2u, "v2: 3 minutes ahead dropped");
+        r2.now_min = 499998u;
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_SEALED && o.len == 20, "v2: 2 minutes ahead taken");
+        cryptdata_rx_init(&r2, 9, 0); r2.now_min = 500010u;
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_SEALED, "v2: 10 minutes old taken");
+        cryptdata_rx_init(&r2, 9, 0);
+        CHECK(cryptdata_ax25_open(&r2, &K, &h, &o) == CD_RX_SEALED, "v2: no clock, the window alone");
+        tx.now_min = 0;
+        CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 20) == CD_OK, "v2: sealed with no clock");
+        cryptdata_rx_init(&r2, 9, 0); r2.now_min = 900000u;
+        CHECK(cryptdata_ax25_open(&r2, &K, &f, &o) == CD_RX_SEALED, "v2: a sender with no clock, the window alone");
+    }
     /* 8. replays: a repeat dropped; the window holds the last 64 sessions */
     CHECK(cryptdata_ax25_seal(&f, &tx, k1, 7, 0, text, 20) == CD_OK, "replay seal");
     uint32_t rep0 = rx.replays;

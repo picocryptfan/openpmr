@@ -53,7 +53,7 @@ void cryptdata_aead(uint8_t *ct, uint8_t tag[16], const uint8_t key[32],
 
 int cryptdata_seal(uint8_t *out, size_t max, const struct cryptdata_key *k,
                    uint64_t session, uint32_t chunk, uint8_t chunks,
-                   uint8_t own, uint8_t target,
+                   uint8_t own, uint8_t target, uint32_t sent_min,
                    const uint8_t *addr_ad, size_t addr_len,
                    const uint8_t *pt, size_t len)
 {
@@ -74,6 +74,8 @@ int cryptdata_seal(uint8_t *out, size_t max, const struct cryptdata_key *k,
     ct[0] = own;
     ct[1] = target;
     ct[2] = chunks;
+    for (unsigned j = 0; j < 4; j++)
+        ct[3 + j] = (uint8_t)(sent_min >> (24 - 8 * j));
     if (len)
         memmove(ct + CRYPTDATA_PT_HDR, pt, len);
     memcpy(ad, out, CRYPTDATA_HDR);
@@ -142,6 +144,14 @@ int cryptdata_open(struct cryptdata_rx *rx, const struct cryptdata_keys *ks,
         rx->bad_tags++;
         goto wipe;
     }
+    /* with a valid clock, a frame sent too long ago or too far ahead is old */
+    uint32_t sent = (uint32_t)pt[3] << 24 | (uint32_t)pt[4] << 16 | (uint32_t)pt[5] << 8 | pt[6];
+    if (rx->now_min && sent && ((uint64_t)sent + CRYPTDATA_OLD_MIN < rx->now_min ||
+                                sent > (uint64_t)rx->now_min + CRYPTDATA_AHEAD_MIN)) {
+        kind = CD_RX_REPLAY;
+        rx->stale++;
+        goto wipe;
+    }
     struct cryptdata_window *w = &rx->win[k - ks->k];
     if (w->id != id) {
         memset(w, 0, sizeof *w);
@@ -194,6 +204,8 @@ void cryptdata_ax25_ad(const struct ax25_frame *f, uint8_t ad[CRYPTDATA_AD_ADDR]
 {
     addr_ad(&f->dest, ad);
     addr_ad(&f->src, ad + 7);
+    ad[14] = f->control;
+    ad[15] = f->has_pid ? f->pid : 0;
 }
 
 int cryptdata_ax25_seal(struct ax25_frame *f, struct cryptdata_tx *tx, const struct cryptdata_key *k,
@@ -210,7 +222,7 @@ int cryptdata_ax25_seal(struct ax25_frame *f, struct cryptdata_tx *tx, const str
     if (cryptdata_session(tx, &s) != CD_OK)
         return CD_ERR_RNG;
     cryptdata_ax25_ad(f, ad);
-    int n = cryptdata_seal(f->info, sizeof f->info, k, s, 0, 1, own, target, ad, sizeof ad, pt, len);
+    int n = cryptdata_seal(f->info, sizeof f->info, k, s, 0, 1, own, target, tx->now_min, ad, sizeof ad, pt, len);
     if (n < 0)
         return n;
     f->info_len = (uint16_t)n;
@@ -235,7 +247,7 @@ int cryptdata_aprs_seal(struct ax25_frame *f, const char *mycall, const char *pa
     if (cryptdata_session(tx, &s) != CD_OK)
         return CD_ERR_RNG;
     cryptdata_ax25_ad(f, ad);
-    int n = cryptdata_seal(buf, sizeof buf, k, s, 0, 1, own, target, ad, sizeof ad, pt, len);
+    int n = cryptdata_seal(buf, sizeof buf, k, s, 0, 1, own, target, tx->now_min, ad, sizeof ad, pt, len);
     if (n < 0)
         return n;
     memcpy(f->info, CRYPTDATA_APRS_PREFIX, pre);
@@ -269,7 +281,7 @@ int cryptdata_chat_seal(struct ax25_frame *f, size_t nmax, const char *dest, con
         size_t off = i * CRYPTDATA_PT_MAX, n = len - off < CRYPTDATA_PT_MAX ? len - off : CRYPTDATA_PT_MAX;
         cryptdata_ax25_ad(&f[i], ad);
         int r = cryptdata_seal(f[i].info, sizeof f[i].info, k, s, (uint32_t)i, (uint8_t)chunks,
-                               own, target, ad, sizeof ad, (const uint8_t *)text + off, len ? n : 0);
+                               own, target, tx->now_min, ad, sizeof ad, (const uint8_t *)text + off, len ? n : 0);
         if (r < 0)
             return r;
         f[i].info_len = (uint16_t)r;
