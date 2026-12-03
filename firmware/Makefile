@@ -110,7 +110,7 @@ SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -169,6 +169,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
 	timeout 30 ./build/test_arena
+	timeout 300 ./build/test_datac
 	timeout 300 ./build/test_wspr
 	timeout 300 ./build/test_ft8
 	timeout 30 ./build/test_fxring
@@ -285,6 +286,10 @@ build/test_opctl: $(OPC) $(OPR) test/test_opctl.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_opports: $(OPC) $(OPR) $(BTM) test/test_opports.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+DTC      = datac/datac.c datac/datac_heap.c
+DTC_LD   = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
+build/test_datac: $(DTC) datac/datac.h datac/datac_heap.h test/test_datac.c $(C2_LIB) $(C2_TOOLS) | build
+	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src -DC2_BIN='"$(abspath $(C2_BUILD))/src"' -DTMP_DIR='"$(abspath build)/datac-tmp"' $(DTC) test/test_datac.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 build/test_arena: $(ARN) test/test_arena.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/ftl/%.o: $(FTL_DIR)/%.c | build
