@@ -920,6 +920,47 @@ static void t_keys(void)
 }
 
 /* SSTV (cap bit 26): a row's part, the send's arm and stop, the send's state */
+/* WeFax: a line's parts packed 4 bits a pixel (the last part odd), the state, the refusals */
+static void t_wefax(void)
+{
+    struct oproto_msg m, d;
+    uint8_t b[400], px[OPROTO_WEFAX_PART / 2u];
+    for (unsigned i = 0; i < sizeof px; i++) px[i] = (uint8_t)(i * 13u);
+    CHECK(oproto_type_from(OP_WEFAX_LINE) == 2 && oproto_type_from(OP_WEFAX_STATE) == 2 && OPROTO_CAP_WEFAX == (1u << 27)
+          && OP_WEFAX_LINE == 0xB4 && OP_WEFAX_STATE == 0xB5, "wefax directions, cap bit 27");
+    memset(&m, 0, sizeof m); m.type = OP_WEFAX_LINE; m.u.wefax_line.pic = 3; m.u.wefax_line.line = 1200;
+    m.u.wefax_line.width = 1809; m.u.wefax_line.x0 = 640; m.u.wefax_line.n = 640; m.u.wefax_line.px = px;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 327, "wefax line: 7 + 320 bytes, %d", k);
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_OK && d.u.wefax_line.pic == 3 && d.u.wefax_line.line == 1200
+          && d.u.wefax_line.width == 1809 && d.u.wefax_line.x0 == 640 && d.u.wefax_line.n == 640
+          && memcmp(d.u.wefax_line.px, px, 320) == 0, "wefax line back");
+    m.u.wefax_line.x0 = 1280; m.u.wefax_line.n = 529;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 7 + 265 && oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_OK && d.u.wefax_line.n == 529,
+          "wefax line: the last part, 529 pixels in 265 bytes");
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k - 1u, &d) == OPE_OK && d.u.wefax_line.n == 528, "wefax line: a short last part is its bytes");
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k + 1u, &d) == OPE_BAD_LENGTH, "wefax line: a byte past the width");
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, 7u, &d) == OPE_BAD_LENGTH, "wefax line: no pixels");
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, 6u, &d) == OPE_BAD_LENGTH, "wefax line: short head");
+    b[5] = 0x01; b[6] = 0x05;
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_BAD_VALUE, "wefax line: x0 odd");
+    b[5] = 0x12; b[6] = 0x07;
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_BAD_VALUE, "wefax line: x0 at the width");
+    b[5] = 0; b[6] = 0; b[3] = 0x12; b[4] = 0x07;
+    CHECK(oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_BAD_VALUE, "wefax line: width 1810");
+    m.u.wefax_line.width = 905; m.u.wefax_line.x0 = 0; m.u.wefax_line.n = 640;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 327 && oproto_msg_decode(OP_WEFAX_LINE, b, (size_t)k, &d) == OPE_OK && d.u.wefax_line.n == 640, "wefax line: IOC 288's first part");
+    memset(&m, 0, sizeof m); m.type = OP_WEFAX_STATE; m.u.wefax_state.state = OPROTO_WEFAX_RECEIVING; m.u.wefax_state.lpm = 120;
+    m.u.wefax_state.ioc = 576; m.u.wefax_state.offset_dhz = -623; m.u.wefax_state.lines = 1350;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 9 && oproto_msg_decode(OP_WEFAX_STATE, b, (size_t)k, &d) == OPE_OK && d.u.wefax_state.state == 2 && d.u.wefax_state.lpm == 120
+          && d.u.wefax_state.ioc == 576 && d.u.wefax_state.offset_dhz == -623 && d.u.wefax_state.lines == 1350, "wefax state back");
+    CHECK(oproto_msg_decode(OP_WEFAX_STATE, b, 8u, &d) == OPE_BAD_LENGTH, "wefax state: short");
+    b[0] = 4;
+    CHECK(oproto_msg_decode(OP_WEFAX_STATE, b, 9u, &d) == OPE_BAD_VALUE, "wefax state: state 4 unknown");
+}
 static void t_sstv(void)
 {
     struct oproto_msg m, d;
@@ -980,6 +1021,7 @@ static void t_sstv(void)
 int main(void)
 {
     t_sstv();
+    t_wefax();
     t_keys();
     t_messages();
     t_ft8();
