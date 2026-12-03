@@ -100,6 +100,47 @@ static void dropped(int line, int want_off)
     checks += 3;
 }
 
+/* review-olivia-tx case A (finding 1): the owner's TEXT_SEND with clear and text (no send now) while a burst is on air */
+static void case_a(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    CHECK(ov_state == OV_RUN && ov_audio == 2u);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, U("HI"), 2) == 0);
+    CHECK(toff == 1);
+    int q = -1, r = -1;
+    for (int i = 0; i < 60 && q < 0; i++)
+        if (poll(&m) == 1) { q = m.u.text_state.queued; r = m.u.text_state.room; }
+    CHECK(q == 0 && r == (int)OV_ROOM);            /* A4: the drop push for the cut burst */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_audio == 0u);                         /* A1: the interrupt off once TX is down */
+    CHECK(T == NULL && O != NULL);                 /* A2: the sender freed, the receiver back */
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, NULL, 0) == 0);
+    (void)poll(&m);
+    CHECK(ton == 2 && ov_state == OV_WAIT);        /* A3: the held text keys */
+    ts.ptt_req = false;
+}
+
+/* review-olivia-tx case B (finding 2): the app's Stop, the next pass, text typed ahead (no send now) while TX comes down, then a CAT PTT */
+static void case_b(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    (void)poll(&m);                                /* the drop push; TX still up */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_audio == 0u);                         /* B1: the interrupt off once TX is down */
+    Pmr171Olivia_PttPress();                       /* CAT's, the link's or the mic's PTT */
+    ts.txrx_mode = TRX_MODE_TX;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(Pmr171Olivia_TxAudio() == 0u);           /* B2: else Pmr171Ft8_TxAudio zeroes the operator's audio */
+    ts.txrx_mode = TRX_MODE_RX;
+    (void)poll(&m);
+}
+
 int main(void)
 {
     struct oproto_msg m;
@@ -195,6 +236,8 @@ int main(void)
     reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); (void)poll(&m);
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 0); /* held text cleared */
     reset();
+    case_a();
+    case_b();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
