@@ -752,7 +752,7 @@ build/test_arqx: $(ARQ) arq/arq.h arq/arq_crypt.c arq/arq_crypt.h $(CDT) cryptda
 	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # olivia: Olivia and Contestia (coverage row 34), host-tested; its own lines
-OLV      = olivia/ol_core.c olivia/ol_tx.c
+OLV      = olivia/ol_core.c olivia/ol_tx.c olivia/ol_rx.c
 test: run-olivia
 check: check-olivia
 .PHONY: run-olivia check-olivia

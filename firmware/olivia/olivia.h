@@ -98,4 +98,37 @@ uint32_t ol_tx_total(const struct ol_tx *t);   /* samples in the burst */
 /* up to n samples into out; returns how many, 0 at the end */
 uint32_t ol_tx_fill(struct ol_tx *t, float *out, uint32_t n);
 
+/* ---- receiver ----
+ * Knows only the pair and the nominal centre. Every quarter symbol
+ * length (two looks a symbol) it takes a Hann-windowed FFT of the last
+ * symbol length, and for each frequency offset (one bin = half a tone,
+ * +-margin tones) turns the tone powers into soft bits (max-log, scaled
+ * by the symbol's total power). Each look's latest block of symbols is
+ * de-scrambled and Walsh-decoded; its S/N (peak over the other Walsh
+ * outputs' rms, averaged over the characters) feeds a leaky integrator
+ * per offset, look and block alignment. A block prints when its
+ * candidate leads every integrator and its own S/N passes the threshold,
+ * and the next block, a block later (+-1 look, +-1 bin), does the same: a
+ * block of latency that keeps partial blocks and noise from printing. A
+ * last block with no successor prints when its S/N passes
+ * OL_RX_THRESH_END. */
+#define OL_RX_MARGIN  4u      /* tones each side: +-125 Hz at 31.25 Hz tones */
+#ifndef OL_RX_THRESH
+#define OL_RX_THRESH  3.2f    /* block S/N to print; fldigi's default sync threshold */
+#endif
+#ifndef OL_RX_THRESH_END
+#define OL_RX_THRESH_END 6.0f /* an unconfirmed last block prints above this */
+#endif
+struct ol_rx;
+struct ol_rx_stats { uint32_t slices, blocks, chars; float snr, offset_hz; size_t arena_used; };
+/* claims the arena for owner and lays the working set out in it; NULL
+ * with *rc set when the arena is held or too small, NULL with ARENA_OK
+ * when the pair, centre or margin is refused. margin 0: OL_RX_MARGIN */
+struct ol_rx *ol_rx_open(struct arena *a, uint8_t owner, uint8_t kind, uint16_t tones,
+                         uint16_t bw, float centre_hz, uint8_t margin, enum arena_rc *rc);
+enum arena_rc ol_rx_close(struct ol_rx *r);
+void ol_rx_feed(struct ol_rx *r, const float *x, uint32_t n);
+uint32_t ol_rx_read(struct ol_rx *r, char *buf, uint32_t max);   /* decoded text */
+void ol_rx_stats(const struct ol_rx *r, struct ol_rx_stats *s);
+
 #endif

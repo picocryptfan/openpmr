@@ -130,10 +130,191 @@ static void t_burst(void)
     float big[8]; CHECK(ol_tx_fill(&T, big, 8) == 8);
 }
 
+/* ---- loopback: sender, channel (time offset, true frequency shift,
+ * white noise), receiver ---- */
+#include <time.h>
+#define MAXS (1u << 21)
+static float X[MAXS], Y[MAXS];
+static uint64_t mem[256 * 1024 / 8];   /* the 256 KiB arena plan */
+static struct arena A;
+#define OWNER ARENA_FREEDV   /* stand-in: arena.h has no Olivia owner yet */
+static uint32_t rs = 1;
+static float urand(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return ((float)rs + 0.5f) / 4294967296.0f; }
+static float grand(void) { return sqrtf(-2.0f * logf(urand())) * cosf(6.2831853f * urand()); }
+
+/* x (n samples) shifted up by hz through a 255-tap Hilbert pair, into y */
+static void shift(const float *x, float *y, uint32_t n, float hz)
+{
+    enum { NT = 255, D = 127 };
+    static float h[NT];
+    for (int k = 0; k < NT; k++) {
+        int m = k - D;
+        float w = 0.42f - 0.5f * cosf(6.2831853f * k / (NT - 1)) + 0.08f * cosf(12.566371f * k / (NT - 1));
+        h[k] = (m & 1) ? w * 2.0f / (3.14159265f * (float)m) : 0.0f;
+    }
+    double ph = 0, dph = 2.0 * 3.14159265358979 * hz / OL_RATE;
+    for (uint32_t i = 0; i < n; i++) {
+        float q = 0.0f;
+        for (int k = 0; k < NT; k += 1) { int j = (int)i - k; if (j >= 0 && h[k] != 0.0f) q += h[k] * x[j]; }
+        float d = i >= (uint32_t)D ? x[i - D] : 0.0f;
+        y[i] = d * (float)cos(ph) - q * (float)sin(ph);
+        ph += dph; if (ph > 6.283185307179586) ph -= 6.283185307179586;
+    }
+}
+
+static int lcs(const char *a, const char *b)
+{
+    static int row[1024], prev[1024];
+    int na = (int)strlen(a), nb = (int)strlen(b);
+    if (na > 1000 || nb > 1000) return 0;
+    memset(prev, 0, sizeof prev);
+    for (int i = 1; i <= na; i++) {
+        row[0] = 0;
+        for (int j = 1; j <= nb; j++)
+            row[j] = a[i - 1] == b[j - 1] ? prev[j - 1] + 1 : (row[j - 1] > prev[j] ? row[j - 1] : prev[j]);
+        memcpy(prev, row, sizeof(int) * (size_t)(nb + 1));
+    }
+    return prev[nb];
+}
+
+static double rx_secs, rx_audio;
+/* one burst through the channel; snr in dB in 2500 Hz (> 90: none);
+ * returns the share of characters decoded, text into got */
+static float loop(uint8_t kind, uint16_t tones, uint16_t bw, const char *text, float snr,
+                  float hz, float lead_s, uint32_t seed, char *got, size_t gotmax, struct ol_rx_stats *st)
+{
+    rs = seed * 2654435761u + 7u;
+    if (ol_tx_prepare(&T, kind, tones, bw, 1500, text, 1)) return -1.0f;
+    uint32_t lead = (uint32_t)(lead_s * OL_RATE), n = ol_tx_total(&T), tail = 2u * OL_RATE, all = lead + n + tail;
+    if (all > MAXS) return -1.0f;
+    memset(X, 0, sizeof(float) * all);
+    ol_tx_fill(&T, X + lead, n);
+    double ps = 0; for (uint32_t i = lead; i < lead + n; i++) ps += (double)X[i] * X[i];
+    ps /= n;
+    if (hz != 0.0f) shift(X, Y, all, hz); else memcpy(Y, X, sizeof(float) * all);
+    if (snr < 90.0f) {
+        float sd = (float)sqrt(ps / (0.625 * pow(10.0, snr / 10.0)));   /* 2500 of the 4000 Hz */
+        for (uint32_t i = 0; i < all; i++) Y[i] += sd * grand();
+    }
+    enum arena_rc rc;
+    struct ol_rx *r = ol_rx_open(&A, OWNER, kind, tones, bw, 1500, 0, &rc);
+    if (!r) return -1.0f;
+    clock_t c0 = clock();
+    for (uint32_t i = 0; i < all; i += 160u) ol_rx_feed(r, Y + i, all - i < 160u ? all - i : 160u);
+    rx_secs += (double)(clock() - c0) / CLOCKS_PER_SEC; rx_audio += (double)all / OL_RATE;
+    uint32_t k = ol_rx_read(r, got, (uint32_t)gotmax - 1u); got[k] = 0;
+    if (st) ol_rx_stats(r, st);
+    ol_rx_close(r);
+    return (float)lcs(text, got) / (float)strlen(text);
+}
+
+static const char *MSG = "CQ CQ DE VE1ABC VE1ABC K 73 THE QUICK BROWN FOX 0123";
+
+static void t_loop_clean(void)
+{
+    static const uint16_t pairs[8][2] = {{4,125},{4,250},{8,250},{8,500},{16,500},{16,1000},{32,1000},{64,2000}};
+    char got[600]; int ok = 1; struct ol_rx_stats st;
+    for (int i = 0; i < 8; i++)
+        for (int k = 0; k < 2; k++) {
+            if (k == 1 && i % 3) continue;   /* Contestia on 4/125, 8/500, 32/1000 */
+            float hz = (i & 1) ? -50.0f : 50.0f;
+            float a = loop((uint8_t)k, pairs[i][0], pairs[i][1], MSG, 99.0f, hz, 0.37f, (uint32_t)i, got, sizeof got, &st);
+            if (strcmp(got, MSG)) { ok = 0; printf("clean %s %u/%u %+.0f Hz: %.2f \"%s\"\n", k ? "contestia" : "olivia", pairs[i][0], pairs[i][1], hz, a, got); }
+            else if (fabsf(st.offset_hz - hz) > 0.5f * 1.001f * (float)OL_RATE / 512.0f * (pairs[i][0] * 125 / pairs[i][1] >= 4 ? 1 : 2) + 1.0f) {
+                ok = 0; printf("offset %u/%u: %.1f for %.0f\n", pairs[i][0], pairs[i][1], st.offset_hz, hz);
+            }
+        }
+    CHECK(ok);
+    float a = loop(OL_OLIVIA, 32, 1000, MSG, 99.0f, 53.7f, 1.13f, 9, got, sizeof got, NULL);
+    CHECK(a == 1.0f);
+}
+
+static void t_loop_noise(void)
+{
+    char got[600];
+    float a = loop(OL_OLIVIA, 32, 1000, MSG, -8.0f, -31.0f, 0.71f, 3, got, sizeof got, NULL);
+    printf("32/1000 at -8 dB: %.2f\n", a);
+    CHECK(a >= 0.9f);
+    a = loop(OL_OLIVIA, 8, 250, MSG, -10.0f, 20.0f, 0.2f, 4, got, sizeof got, NULL);
+    printf("8/250 at -10 dB: %.2f\n", a);
+    CHECK(a >= 0.9f);
+    /* noise alone for a minute prints next to nothing */
+    rs = 99; enum arena_rc rc; uint32_t n = 60u * OL_RATE;
+    for (uint32_t i = 0; i < n; i++) Y[i] = 0.1f * grand();
+    struct ol_rx *r = ol_rx_open(&A, OWNER, OL_OLIVIA, 32, 1000, 1500, 0, &rc);
+    CHECK(r != NULL);
+    if (r) {
+        ol_rx_feed(r, Y, n);
+        uint32_t k = ol_rx_read(r, got, 599); got[k] = 0;
+        printf("noise alone: %u characters\n", k);
+        CHECK(k <= 5u);
+        ol_rx_close(r);
+    }
+}
+
+static void t_arena(void)
+{
+    enum arena_rc rc;
+    struct ol_rx *r = ol_rx_open(&A, OWNER, OL_OLIVIA, 3, 1000, 1500, 0, &rc);
+    CHECK(r == NULL && rc == ARENA_OK && A.owner == ARENA_FREE);
+    CHECK(arena_claim(&A, ARENA_FT8) == ARENA_OK);
+    r = ol_rx_open(&A, OWNER, OL_OLIVIA, 32, 1000, 1500, 0, &rc);
+    CHECK(r == NULL && rc == ARENA_BUSY);
+    CHECK(arena_release(&A, ARENA_FT8) == ARENA_OK);
+    static uint64_t small[512];
+    struct arena S; CHECK(arena_init(&S, small, sizeof small) == ARENA_OK);
+    r = ol_rx_open(&S, OWNER, OL_OLIVIA, 32, 1000, 1500, 0, &rc);
+    CHECK(r == NULL && rc == ARENA_TOO_SMALL && S.owner == ARENA_FREE);
+    r = ol_rx_open(&A, OWNER, OL_OLIVIA, 32, 1000, 1500, 0, &rc);
+    CHECK(r != NULL && ol_rx_close(r) == ARENA_OK && A.owner == ARENA_FREE);
+}
+
+/* working set per pair, and the decoder's time a second of audio */
+static void t_cost(void)
+{
+    static const uint16_t pairs[8][2] = {{4,125},{4,250},{8,250},{8,500},{16,500},{16,1000},{32,1000},{64,2000}};
+    enum arena_rc rc; size_t most = 0; struct ol_rx_stats st;
+    for (int i = 0; i < 8; i++) {
+        struct ol_rx *r = ol_rx_open(&A, OWNER, OL_OLIVIA, pairs[i][0], pairs[i][1], 1500, 0, &rc);
+        if (!r) { CHECK(0); continue; }
+        ol_rx_stats(r, &st); ol_rx_close(r);
+        rs = 5; for (uint32_t k = 0; k < 20u * OL_RATE; k++) Y[k] = grand();
+        r = ol_rx_open(&A, OWNER, OL_OLIVIA, pairs[i][0], pairs[i][1], 1500, 0, &rc);
+        clock_t c0 = clock();
+        for (uint32_t k = 0; k < 20u * OL_RATE; k += 160u) ol_rx_feed(r, Y + k, 160u);
+        double ms = 1000.0 * (double)(clock() - c0) / CLOCKS_PER_SEC / 20.0;
+        ol_rx_close(r);
+        printf("cost %u/%u: arena %zu B, %.2f ms a second of audio\n", pairs[i][0], pairs[i][1], st.arena_used, ms);
+        if (st.arena_used > most) most = st.arena_used;
+    }
+    CHECK(most < 128u * 1024u);
+    printf("sender struct: %zu B\n", sizeof(struct ol_tx));
+}
+
+/* --table: the SNR where 90% of characters decode */
+static void table(void)
+{
+    static const uint16_t pairs[3][2] = {{8,250},{16,500},{32,1000}};
+    char got[600];
+    for (int i = 0; i < 3; i++) {
+        float last90 = 99.0f;
+        for (int snr = -7; snr >= -20; snr--) {
+            float sum = 0.0f; int n = 8;
+            for (int t = 0; t < n; t++)
+                sum += loop(OL_OLIVIA, pairs[i][0], pairs[i][1], MSG, (float)snr, -40.0f + 11.0f * t, 0.1f + 0.13f * t, (uint32_t)(1000 * i + 37 * t - snr), got, sizeof got, NULL);
+            printf("table %u/%u %d dB: %.3f\n", pairs[i][0], pairs[i][1], snr, sum / n);
+            if (sum / n >= 0.9f) last90 = (float)snr; else if (sum / n < 0.5f) break;
+        }
+        printf("table %u/%u: 90%% at %.0f dB\n", pairs[i][0], pairs[i][1], last90);
+    }
+}
+
 int main(int argc, char **argv)
 {
-    (void)argc; (void)argv;
+    arena_init(&A, mem, sizeof mem);
+    if (argc > 1 && !strcmp(argv[1], "--table")) { table(); printf("rx %.3f s for %.0f s of audio\n", rx_secs, rx_audio); return 0; }
     t_gray(); t_walsh(); t_scrambler(); t_chars(); t_blocks(); t_geom(); t_burst();
+    t_arena(); t_loop_clean(); t_loop_noise(); t_cost();
     printf("test_olivia: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
