@@ -7,6 +7,7 @@
 #ifndef SAT_H
 #define SAT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum sat_err {
@@ -77,5 +78,12 @@ int64_t sat_tx_hz(int64_t up_hz, double rate);
  * step can be missed. 1 found, 0 none, or a sat_err */
 int sat_next_pass(const struct sat_sgp4 *s, const struct sat_obs *o, double jd0, double jd1,
                   double min_el, double step_s, struct sat_pass *p);
+
+/* SAT LIST's row on the radio: a set's name (its first SAT_ROW_NAME characters) and its next pass, the rise
+ * in UTC as hh:mm and the peak elevation in whole degrees, or "now" while it is up; else what stops it.
+ * Returns the length written (snprintf's, cut to the buffer). WAIT is 0, so a zeroed row is "not searched". */
+enum { SAT_ROW_WAIT, SAT_ROW_PASS, SAT_ROW_NONE, SAT_ROW_NO_ORBIT, SAT_ROW_NO_TIME, SAT_ROW_NO_POS };
+#define SAT_ROW_NAME 8
+size_t sat_row_text(char *buf, size_t n, const char *name, unsigned name_len, int row, const struct sat_pass *p, double jd);
 
 #endif

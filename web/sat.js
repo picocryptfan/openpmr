@@ -1,7 +1,7 @@
 /* Satellites over the open protocol (SAT_LIST 0xAA, SAT_SET 0xAB, SAT_CLEAR 0xAC, SAT_CTL 0xAD, SAT_STATE 0xAE,
  * satellite cap bit 25 in docs/protocol.md): TLE text split into sets, SAT_SET's payload, the radio's list, and
- * SAT_STATE in plain words. No fetch here: the sets are pasted or read from a file. A later job could fetch a
- * TLE source (a GP element set in TLE form) when the user asks, and pass its text to split(). No outside code. */
+ * SAT_STATE in plain words. The sets are pasted, read from a file, or fetched (when the user asks) from CelesTrak's
+ * GP data for the amateur group in TLE form, the one outside address the app reads. No outside code. */
 (function (root) {
   'use strict';
   const SLOTS = 16, NAME_MAX = 24, LINE = 69, ALL = 0xFF;
@@ -12,6 +12,8 @@
     3: 'a field is not a number', 4: 'the two lines name different satellites', 5: 'elements out of range',
     6: 'a deep-space orbit (period of 225 min or more), not tracked yet', 7: 'no orbit (decayed)' };
   const SRC = ['none', 'GPS', 'the app'];
+  const FETCH_URL = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle';
+  const STALE_DAYS = 7, DAY_MS = 86400000, DEEP_MIN = 225;
 
   // pasted text or a file: sets of a name line (optional) then lines 1 and 2
   function split(text) {
@@ -27,6 +29,23 @@
       }
     }
     return out;
+  }
+
+  // a fetched group: split()'s sets with the catalogue number and period (line 2's mean motion, columns 53-63);
+  // a period of 225 min or more is deep space, which the radio refuses today
+  function group(text) {
+    return split(text).map(t => {
+      const mm = Number(t.l2.slice(52, 63)), period = mm > 0 ? 1440 / mm : 0;
+      return Object.assign({}, t, { cat: t.l1.slice(2, 7).trim(), period_min: period, deep: !(period > 0) || period >= DEEP_MIN });
+    });
+  }
+
+  // the sets' age from the fetch time kept in the browser (ms); past 7 days the section asks for a fetch
+  function age(fetched_ms, now_ms) {
+    if (!(fetched_ms > 0)) return { days: null, stale: true, text: 'Never fetched here: fetch the sets, or paste them.' };
+    const ms = Math.max(0, now_ms - fetched_ms), days = Math.floor(ms / DAY_MS), stale = ms > STALE_DAYS * DAY_MS;
+    return { days, stale, text: 'Sets fetched ' + (days === 0 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago') +
+      (stale ? ': older than 7 days, fetch them again.' : '.') };
   }
 
   function setPayload(slot, name, l1, l2) {
@@ -75,7 +94,7 @@
   }
   const reason = d => REASONS[d] || 'reason ' + d;
 
-  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, split, setPayload, listPayload, listParse, summary, reason };
+  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, FETCH_URL, STALE_DAYS, split, group, age, setPayload, listPayload, listParse, summary, reason };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoSat = api;
 })(typeof window !== 'undefined' ? window : this);
