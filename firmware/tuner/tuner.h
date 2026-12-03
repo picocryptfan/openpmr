@@ -192,4 +192,29 @@ _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
 const char  *tun_result_text(tun_result_t r);
+
+/* ---- the relay planner (the glue drives the expanders) ----------------------
+ * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
+ * 0-3 in group 0, 4-11 in group 1, 12-19 in group 2; code 2i sets relay i of its
+ * group, 2i+1 clears it (which is which: a guess, see the hardware reference).
+ * One coil at a time: a pulse latches a coil's code for one 10 ms tick, the next
+ * tick latches the group's code from before back.  Only relays whose position
+ * differs from the wanted one, or is not known, are pulsed. */
+#define TUN_RLY_N       20u
+#define TUN_RLY_HOLD_MS 10u
+typedef enum { TUN_RLY_NONE, TUN_RLY_PULSE, TUN_RLY_RELEASE } tun_rly_kind_t;
+typedef struct { uint8_t kind, group, code, relay, on; } tun_rly_act_t;
+typedef struct {
+    uint32_t want, latched, known;   /* bit = relay number */
+    uint8_t  hold, g, prev;          /* hold: a coil's code is latched in group g; prev: its code before */
+    uint32_t pulses, fails;
+} tun_rly_t;
+unsigned tun_rly_group(unsigned relay);
+_Bool    tun_rly_busy(const tun_rly_t *r);
+/* The next step, at most one per tick: the release of the coil held since the
+ * last tick, or the next relay's pulse (allowed 0: only the release).  cur is
+ * each group's code now.  The glue latches act->code in act->group, then reports
+ * with tun_rly_done. */
+void     tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act);
+void     tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok);
 #endif
