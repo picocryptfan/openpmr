@@ -6,7 +6,7 @@
  * radio's TX/RX turnaround counted in. Each station's busy detector
  * (datac/busy.c) hears the same audio, noise between overs included, with the
  * finder's sync as its preamble input, and alone feeds the ARQ's busy hook.
- * A 1 KB message at 0 dB, at 12 dB, and at 0 dB rising to 15 dB. Slow: by name only (make arqmodem). */
+ * A 1 KB message at 0 dB and at 12 dB, 4 KB at 0 dB rising to 15 dB, 2 KB at 15 dB falling to 0 dB. Slow: by name only (make arqmodem). */
 #include "arq.h"
 #include "busy.h"
 #include "datac.h"
@@ -38,13 +38,13 @@ static struct datac_finder *fd[2];
 static struct busy bd[2];
 static uint32_t tx_from[2][2], tx_to[2][2];     /* each station's last two keyed spans */
 static struct arq st[2];
-static uint8_t buf[2][4096], map[2][ARQ_MAP_BYTES(4096)], tmap[2][ARQ_MAP_BYTES(4096)], msg[1024];
+static uint8_t buf[2][4096], map[2][ARQ_MAP_BYTES(4096)], tmap[2][ARQ_MAP_BYTES(4096)], msg[4096];
 static struct datac *dtx[DATAC_MODES];
 static int16_t *audio;
 static size_t audio_cap;
 static uint32_t rng;
 
-struct res { uint32_t air_ms[2], overs_by_mode[ARQ_MODES], heard, crc_bad, collisions, busy_ticks[2]; double snr_sum; };
+struct res { uint32_t air_ms[2], overs_by_mode[ARQ_MODES], heard, crc_bad, collisions, busy_ticks[2], down_ms; double snr_sum; };
 static int snr_from, snr_to;     /* the SNR in 3 kHz before and after snr_at ms into the run */
 static uint32_t snr_at;
 static struct res r;
@@ -151,6 +151,8 @@ static uint32_t run(uint32_t *t, uint32_t cap, uint32_t evs[2])
             if (arq_poll(&st[s], *t, &o, &next)) {
                 uint32_t air;
                 r.overs_by_mode[o.mode]++;
+                if (!r.down_ms && snr_from > snr_to && *t - t0 >= snr_at && (o.mode == ARQ_M_DATAC4 || o.mode == ARQ_M_DATAC3))
+                    r.down_ms = *t - t0 - snr_at;   /* the first over at a lower step after the fall */
                 air_over(s, *t, &o, &air);
                 datac_find_reset(fd[s]);                                 /* deaf from here: a burst it was in can't finish */
                 r.air_ms[s] += air;
@@ -204,29 +206,33 @@ static void init(uint32_t seed, uint32_t t)
     memset(r.busy_ticks, 0, sizeof r.busy_ticks);
 }
 
-static void at_snr(int from, int to, uint32_t at_ms, uint32_t seed, unsigned want_top_step)
+/* the fall's first lower over comes within an over at step 2 (20 s), the ACK's
+ * wait and the sender's timeout, about 30 s in all */
+#define DOWN_MS 30000u
+static void at_snr(int from, int to, uint32_t at_ms, uint32_t seed, unsigned want_top_step, size_t len)
 {
     uint32_t t = 100000, evs[2] = { 0, 0 };
     clock_t c0 = clock();
     snr_from = from; snr_to = to; snr_at = at_ms;
     init(seed, t);
     t_run = t;
-    CHECK(arq_queue(&st[0], ARQ_CHAT, 7, NULL, msg, sizeof msg) == 0);
+    CHECK(arq_queue(&st[0], ARQ_CHAT, 7, NULL, msg, len) == 0);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     uint32_t took = run(&t, 20u * 60000u, evs);
     double pc = (double)(clock() - c0) / CLOCKS_PER_SEC;
-    int whole = (evs[0] & ARQ_EV_SENT) && (evs[1] & ARQ_EV_RECEIVED) && !memcmp(buf[1], msg, sizeof msg);
+    int whole = (evs[0] & ARQ_EV_SENT) && (evs[1] & ARQ_EV_RECEIVED) && !memcmp(buf[1], msg, len);
     unsigned top = r.overs_by_mode[ARQ_M_DATAC1] || r.overs_by_mode[ARQ_M_DATAC0] ? 2 : r.overs_by_mode[ARQ_M_DATAC3] ? 1 : 0;
     CHECK(whole);
     CHECK(top == want_top_step);
     CHECK(pc < 60.0);
-    if (from != to) CHECK(st[0].s.step_ups + st[1].s.step_ups >= 2);
-    printf("test_arqmodem: %+d to %+d dB at %u s: %s, heard at %.1f dB, step reached %u, ups %u (overs DATAC4 %u, DATAC3 %u, DATAC1 %u, DATAC13 %u, DATAC0 %u), "
-           "frames %u+%u, retries %u, air %.1f+%.1f s, session %.1f min, frames heard %u, CRC bad %u, collisions %u, busy %.1f+%.1f s, busy waits %u, PC %.1f s\n",
-           from, to, (unsigned)(at_ms / 1000u), whole ? "whole" : "NOT whole", r.heard ? r.snr_sum / r.heard : 0.0, top,
+    if (from < to) CHECK(st[0].s.step_ups + st[1].s.step_ups >= 2);
+    if (from > to) CHECK(r.down_ms > 0 && r.down_ms <= DOWN_MS && st[0].s.step_downs + st[1].s.step_downs >= 1);
+    printf("test_arqmodem: %+d to %+d dB at %u s, %zu B: %s, heard at %.1f dB, step reached %u, ups %u (overs DATAC4 %u, DATAC3 %u, DATAC1 %u, DATAC13 %u, DATAC0 %u), "
+           "downs %u (first lower over %.1f s after the fall), frames %u+%u, retries %u, air %.1f+%.1f s, session %.1f min, frames heard %u, CRC bad %u, collisions %u, busy %.1f+%.1f s, busy waits %u, PC %.1f s\n",
+           from, to, (unsigned)(at_ms / 1000u), len, whole ? "whole" : "NOT whole", r.heard ? r.snr_sum / r.heard : 0.0, top,
            st[0].s.step_ups + st[1].s.step_ups, r.overs_by_mode[ARQ_M_DATAC4], r.overs_by_mode[ARQ_M_DATAC3],
            r.overs_by_mode[ARQ_M_DATAC1], r.overs_by_mode[ARQ_M_DATAC13], r.overs_by_mode[ARQ_M_DATAC0],
-           st[0].s.tx_frames, st[1].s.tx_frames, st[0].s.retries + st[1].s.retries, r.air_ms[0] / 1e3, r.air_ms[1] / 1e3,
+           st[0].s.step_downs + st[1].s.step_downs, r.down_ms / 1e3, st[0].s.tx_frames, st[1].s.tx_frames, st[0].s.retries + st[1].s.retries, r.air_ms[0] / 1e3, r.air_ms[1] / 1e3,
            took / 60e3, r.heard, r.crc_bad, r.collisions, r.busy_ticks[0] * TICK / 1e3, r.busy_ticks[1] * TICK / 1e3,
            st[0].s.busy_waits + st[1].s.busy_waits, pc);
 }
@@ -234,7 +240,7 @@ static void at_snr(int from, int to, uint32_t at_ms, uint32_t seed, unsigned wan
 int main(void)
 {
     clock_t c0 = clock();
-    const char *only = getenv("ARQMODEM_CASE");   /* 1, 2 or 3: that case alone */
+    const char *only = getenv("ARQMODEM_CASE");   /* 1 to 4: that case alone */
     trace = getenv("ARQMODEM_TRACE") != NULL;
     for (unsigned i = 0; i < sizeof msg; i++) msg[i] = (uint8_t)(i * 37 + 11);
     CHECK(ARQ_M_DATAC0 == (int)DATAC0 && ARQ_M_DATAC1 == (int)DATAC1 && ARQ_M_DATAC3 == (int)DATAC3 &&
@@ -257,9 +263,10 @@ int main(void)
         for (long i = 0; i < w; i++) p_ref += (double)audio[i] * audio[i];
         p_ref /= w > 0 ? (double)w : 1.0;
     }
-    if (!only || *only == '1') at_snr(0, 0, 0, 1, 0);         /* DATAC4 gets through; DATAC3 needs 3 dB */
-    if (!only || *only == '2') at_snr(12, 12, 0, 2, 2);       /* DATAC1 from the OPEN_ACK on */
-    if (!only || *only == '3') at_snr(0, 15, 20000, 3, 2);    /* starts at DATAC4, the steps climb */
+    if (!only || *only == '1') at_snr(0, 0, 0, 1, 0, 1024);          /* DATAC4 gets through; DATAC3 needs 3 dB */
+    if (!only || *only == '2') at_snr(12, 12, 0, 2, 2, 1024);        /* DATAC1 from the OPEN_ACK on */
+    if (!only || *only == '3') at_snr(0, 15, 20000, 3, 2, 4096);     /* starts at DATAC4, the steps climb to DATAC1 */
+    if (!only || *only == '4') at_snr(15, 0, 20000, 4, 2, 2048);     /* starts at DATAC1, steps down at once */
     for (int m = 0; m < DATAC_MODES; m++) { datac_close(dtx[m]); }
     datac_find_close(fd[0]);
     datac_find_close(fd[1]);
