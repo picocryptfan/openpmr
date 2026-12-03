@@ -137,6 +137,40 @@ static void sealed_arq(void)
 }
 
 /* the ID timer: every id_ms within a session, each station at its next over */
+/* Streamed chunk by chunk as the app sends it: the same bytes as sealed whole,
+ * and the same message at the far end. */
+static void streamed(void)
+{
+    static uint8_t w1[CRYPTDATA_V3_SEALED(4096)], w2[CRYPTDATA_V3_SEALED(4096)], back[4096];
+    static const uint32_t lens[] = { 0, 1, 1024, 2048, 2500, 4096 };
+    struct arq_sealer s;
+    init(600000);
+    for (unsigned i = 0; i < sizeof lens / sizeof lens[0]; i++) {
+        uint32_t len = lens[i];
+        long whole = cryptdata_v3_seal(w1, sizeof w1, &keys.k[1], 0x1234ull + i, "VE1AAA", "VE1BBB", pt, len);
+        CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 0x1234ull + i, "VE1BBB", w2, sizeof w2) == 0);
+        for (uint32_t off = 0, step = 1; off < len; off += step, step = step * 3 + 100)
+            CHECK(arq_seal_feed(&s, pt + off, step < len - off ? step : len - off) == 0);
+        CHECK(s.fill <= CRYPTDATA_V3_CHUNK);                       /* one chunk of plaintext at most */
+        CHECK(arq_queue_streamed(&st[0], &s, ARQ_FILE, 20 + i, NULL) == 0);
+        CHECK(whole == (long)CRYPTDATA_V3_SEALED(len) && (long)s.out == whole && !memcmp(w1, w2, (size_t)whole));
+        arq_init(&st[0], &st[0].c);
+    }
+    struct cryptdata_key none; memset(&none, 0, sizeof none);
+    CHECK(arq_seal_begin(&s, &st[0], &none, 1, "VE1BBB", w2, sizeof w2) == -1);    /* no key */
+    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 1, "VE1BBB", w2, 100) == 0);
+    CHECK(arq_seal_feed(&s, pt, 1024) == 0 && arq_seal_feed(&s, pt, 1) == -1);     /* work too short */
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    uint16_t kid = 0;
+    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 0xABCDull, "VE1BBB", w2, sizeof w2) == 0);
+    for (uint32_t off = 0; off < 3000; off += 600) CHECK(arq_seal_feed(&s, pt + off, 600) == 0);
+    CHECK(arq_queue_streamed(&st[0], &s, ARQ_FILE, 30, "s.bin") == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    run(&t, 3600000, 10, evs);
+    CHECK(evs[1] & ARQ_EV_RECEIVED);
+    CHECK(arq_open_sealed(&st[1], &keys, back, sizeof back, &kid) == 3000 && !memcmp(back, pt, 3000));
+}
+
 static void id_timer(void)
 {
     uint32_t t = 10000, evs[2] = { 0, 0 };
@@ -192,6 +226,7 @@ int main(void)
 {
     v3();
     sealed_arq();
+    streamed();
     id_timer();
     busy();
     printf("test_arqx: %d of %d checks failed\n", fails, checks);
