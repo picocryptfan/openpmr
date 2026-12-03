@@ -28,44 +28,122 @@ void crypt_hmac_sha512(uint8_t out[64], const uint8_t *key, size_t key_len,
     crypto_sha512_hmac(out, key, key_len, msg, len);
 }
 
+/* PBKDF2's HMAC with its inner and outer SHA-512 states hashed once from
+ * the padded key, so each iteration costs 2 compressions, not the 3 of
+ * Monocypher's HMAC (which hashes the outer pad again each time). */
+struct pbkdf2_state {
+    crypto_sha512_ctx inner, outer, c;
+    uint8_t u[64], t[64];
+    uint32_t left;
+};
+_Static_assert(sizeof(struct pbkdf2_state) <= sizeof(crypt_pbkdf2_ctx), "crypt_pbkdf2_ctx too small");
+_Static_assert(_Alignof(struct pbkdf2_state) <= _Alignof(crypt_pbkdf2_ctx), "crypt_pbkdf2_ctx alignment");
+
+static void pbkdf2_keys(struct pbkdf2_state *s, const uint8_t *pass, size_t pass_len)
+{
+    uint8_t key[128], pad[128];
+    memset(key, 0, sizeof key);
+    if (pass_len > sizeof key)
+        crypto_sha512(key, pass, pass_len);
+    else if (pass_len)
+        memcpy(key, pass, pass_len);
+    for (int i = 0; i < 128; i++)
+        pad[i] = key[i] ^ 0x36;
+    crypto_sha512_init(&s->inner);
+    crypto_sha512_update(&s->inner, pad, sizeof pad);
+    for (int i = 0; i < 128; i++)
+        pad[i] = key[i] ^ 0x5c;
+    crypto_sha512_init(&s->outer);
+    crypto_sha512_update(&s->outer, pad, sizeof pad);
+    crypto_wipe(key, sizeof key);
+    crypto_wipe(pad, sizeof pad);
+}
+
+/* u = HMAC(key, a || b) from the two keyed states */
+static void pbkdf2_mac(struct pbkdf2_state *s, const uint8_t *a, size_t a_len,
+                       const uint8_t *b, size_t b_len)
+{
+    s->c = s->inner;
+    if (a_len)
+        crypto_sha512_update(&s->c, a, a_len);
+    if (b_len)
+        crypto_sha512_update(&s->c, b, b_len);
+    crypto_sha512_final(&s->c, s->u);
+    s->c = s->outer;
+    crypto_sha512_update(&s->c, s->u, 64);
+    crypto_sha512_final(&s->c, s->u);
+}
+
+/* U1 of a block, and its count of further iterations */
+static void pbkdf2_block(struct pbkdf2_state *s, const uint8_t *salt, size_t salt_len,
+                         uint32_t block, uint32_t iter)
+{
+    const uint8_t be[4] = { (uint8_t)(block >> 24), (uint8_t)(block >> 16),
+                            (uint8_t)(block >> 8), (uint8_t)block };
+    pbkdf2_mac(s, salt, salt_len, be, 4);
+    memcpy(s->t, s->u, 64);
+    s->left = iter - 1;
+}
+
+static uint32_t pbkdf2_run(struct pbkdf2_state *s, uint32_t n)
+{
+    for (; n > 0 && s->left > 0; n--, s->left--) {
+        pbkdf2_mac(s, s->u, 64, NULL, 0);
+        for (int j = 0; j < 64; j++)
+            s->t[j] ^= s->u[j];
+    }
+    return s->left;
+}
+
 int crypt_pbkdf2_sha512(uint8_t *out, size_t out_len,
                         const uint8_t *pass, size_t pass_len,
                         const uint8_t *salt, size_t salt_len, uint32_t iter)
 {
     if (iter == 0)
         return -1;
-    /* The keyed context is set up once and copied for each HMAC, which
-     * saves hashing the padded key 2 * iter times. */
-    crypto_sha512_hmac_ctx keyed, ctx;
-    uint8_t u[64], t[64], be[4];
-    crypto_sha512_hmac_init(&keyed, pass, pass_len);
+    struct pbkdf2_state s;
+    pbkdf2_keys(&s, pass, pass_len);
     for (uint32_t block = 1; out_len > 0; block++) {
-        be[0] = (uint8_t)(block >> 24);
-        be[1] = (uint8_t)(block >> 16);
-        be[2] = (uint8_t)(block >> 8);
-        be[3] = (uint8_t)block;
-        ctx = keyed;
-        crypto_sha512_hmac_update(&ctx, salt, salt_len);
-        crypto_sha512_hmac_update(&ctx, be, 4);
-        crypto_sha512_hmac_final(&ctx, u);
-        memcpy(t, u, 64);
-        for (uint32_t i = 1; i < iter; i++) {
-            ctx = keyed;
-            crypto_sha512_hmac_update(&ctx, u, 64);
-            crypto_sha512_hmac_final(&ctx, u);
-            for (int j = 0; j < 64; j++)
-                t[j] ^= u[j];
-        }
+        pbkdf2_block(&s, salt, salt_len, block, iter);
+        pbkdf2_run(&s, iter);
         size_t n = out_len < 64 ? out_len : 64;
-        memcpy(out, t, n);
+        memcpy(out, s.t, n);
         out += n;
         out_len -= n;
     }
-    crypto_wipe(&keyed, sizeof keyed);
-    crypto_wipe(&ctx, sizeof ctx);
-    crypto_wipe(u, sizeof u);
-    crypto_wipe(t, sizeof t);
+    crypto_wipe(&s, sizeof s);
     return 0;
+}
+
+int crypt_pbkdf2_init(crypt_pbkdf2_ctx *ctx, const uint8_t *pass, size_t pass_len,
+                      const uint8_t *salt, size_t salt_len, uint32_t iter)
+{
+    struct pbkdf2_state *s = (struct pbkdf2_state *)ctx;
+    crypto_wipe(ctx, sizeof *ctx);
+    if (iter == 0)
+        return -1;
+    pbkdf2_keys(s, pass, pass_len);
+    pbkdf2_block(s, salt, salt_len, 1, iter);
+    return 0;
+}
+
+uint32_t crypt_pbkdf2_step(crypt_pbkdf2_ctx *ctx, uint32_t n)
+{
+    return pbkdf2_run((struct pbkdf2_state *)ctx, n);
+}
+
+int crypt_pbkdf2_finish(crypt_pbkdf2_ctx *ctx, uint8_t *out, size_t out_len)
+{
+    struct pbkdf2_state *s = (struct pbkdf2_state *)ctx;
+    int r = -1;
+    if (s->left == 0 && out_len > 0 && out_len <= 64) {
+        memcpy(out, s->t, out_len);
+        r = 0;
+    } else if (out_len > 0) {
+        crypto_wipe(out, out_len < 64 ? out_len : 64);
+    }
+    crypto_wipe(ctx, sizeof *ctx);
+    return r;
 }
 
 int crypt_hkdf_sha512(uint8_t *out, size_t out_len,
@@ -145,20 +223,31 @@ int crypt_open(uint8_t *pt, const uint8_t tag[16],
     return 0;
 }
 
-int crypt_master(uint8_t master[32], const uint8_t *pass, size_t pass_len,
-                 const uint8_t *net, size_t net_len)
+int crypt_master_init(crypt_pbkdf2_ctx *ctx, const uint8_t *pass, size_t pass_len,
+                      const uint8_t *net, size_t net_len)
 {
     enum { PREFIX = sizeof CRYPT_SALT_PREFIX - 1 };
     uint8_t salt[PREFIX + CRYPT_NET_MAX];
     if (pass_len == 0 || net_len > CRYPT_NET_MAX) {
-        crypto_wipe(master, 32);
+        crypto_wipe(ctx, sizeof *ctx);
         return -1;
     }
     memcpy(salt, CRYPT_SALT_PREFIX, PREFIX);
     if (net_len)
         memcpy(salt + PREFIX, net, net_len);
-    return crypt_pbkdf2_sha512(master, 32, pass, pass_len,
-                               salt, PREFIX + net_len, CRYPT_ITERATIONS);
+    return crypt_pbkdf2_init(ctx, pass, pass_len, salt, PREFIX + net_len, CRYPT_ITERATIONS);
+}
+
+int crypt_master(uint8_t master[32], const uint8_t *pass, size_t pass_len,
+                 const uint8_t *net, size_t net_len)
+{
+    crypt_pbkdf2_ctx ctx;
+    if (crypt_master_init(&ctx, pass, pass_len, net, net_len) != 0) {
+        crypto_wipe(master, 32);
+        return -1;
+    }
+    crypt_pbkdf2_step(&ctx, CRYPT_ITERATIONS);
+    return crypt_pbkdf2_finish(&ctx, master, 32);
 }
 
 const char *crypt_sub_label(crypt_sub which)

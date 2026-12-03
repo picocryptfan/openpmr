@@ -127,6 +127,32 @@ static void master_vector(const char *line, int *count)
     (*count)++;
 }
 
+/* the sliced form gives the one-shot output at any slice size */
+static void test_slices(void)
+{
+    static const uint8_t pass[] = "test passphrase", salt[] = "pmr171-hc1/test";
+    uint8_t one[64], part[64], m1[32], m2[32];
+    crypt_pbkdf2_ctx ctx;
+    crypt_pbkdf2_sha512(one, 64, pass, sizeof pass - 1, salt, sizeof salt - 1, 5000);
+    const uint32_t sizes[] = { 1, 7, 997, 4999, 5000, 100000 };
+    for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; k++) {
+        CHECK(crypt_pbkdf2_init(&ctx, pass, sizeof pass - 1, salt, sizeof salt - 1, 5000) == 0, "slice init %u", k);
+        uint32_t left = 4999, calls = 0;
+        while (left > 0 && calls < 10000) { left = crypt_pbkdf2_step(&ctx, sizes[k]); calls++; }
+        CHECK(crypt_pbkdf2_finish(&ctx, part, 64) == 0 && !memcmp(one, part, 64), "slices of %u", (unsigned)sizes[k]);
+    }
+    CHECK(crypt_pbkdf2_init(&ctx, pass, sizeof pass - 1, salt, sizeof salt - 1, 10) == 0 &&
+          crypt_pbkdf2_step(&ctx, 3) == 6, "step returns what's left");
+    memset(part, 0xAA, sizeof part);
+    CHECK(crypt_pbkdf2_finish(&ctx, part, 64) == -1 && part[0] == 0 && part[63] == 0, "finish too early refused, zeroed");
+    CHECK(crypt_pbkdf2_init(&ctx, pass, sizeof pass - 1, salt, sizeof salt - 1, 0) == -1, "0 iterations refused");
+    crypt_master(m1, pass, sizeof pass - 1, (const uint8_t *)"test", 4);
+    CHECK(crypt_master_init(&ctx, pass, sizeof pass - 1, (const uint8_t *)"test", 4) == 0, "master init");
+    while (crypt_pbkdf2_step(&ctx, 20000) > 0) {}
+    CHECK(crypt_pbkdf2_finish(&ctx, m2, 32) == 0 && !memcmp(m1, m2, 32), "master in slices of 20000");
+    CHECK(crypt_master_init(&ctx, pass, 0, NULL, 0) == -1, "master init: empty passphrase refused");
+}
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "test/vectors/crypt.json";
@@ -232,6 +258,7 @@ int main(int argc, char **argv)
               crypt_hkdf_sha512(sub, 255 * 64 + 1, NULL, 0, m, 32, NULL, 0) == -1, "hkdf length");
         CHECK(crypt_sub_label(CRYPT_SUB_COUNT) == NULL, "label range");
     }
+    test_slices();
     printf("test_crypt: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

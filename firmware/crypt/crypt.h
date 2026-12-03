@@ -39,6 +39,17 @@ int crypt_pbkdf2_sha512(uint8_t *out, size_t out_len,
                         const uint8_t *pass, size_t pass_len,
                         const uint8_t *salt, size_t salt_len, uint32_t iter);
 
+/* PBKDF2 in slices, so the radio can spread it over its main loop: init
+ * (one output block, 64 bytes at most), step n iterations at a time (it
+ * returns how many are left), finish (0 and out, or -1 and out zeroed when
+ * iterations are left or out_len is 0 or over 64). Finish wipes the context;
+ * a caller that gives up wipes it with crypt_wipe. */
+typedef struct { uint64_t opaque[104]; } crypt_pbkdf2_ctx;
+int crypt_pbkdf2_init(crypt_pbkdf2_ctx *ctx, const uint8_t *pass, size_t pass_len,
+                      const uint8_t *salt, size_t salt_len, uint32_t iter);
+uint32_t crypt_pbkdf2_step(crypt_pbkdf2_ctx *ctx, uint32_t n);
+int crypt_pbkdf2_finish(crypt_pbkdf2_ctx *ctx, uint8_t *out, size_t out_len);
+
 /* RFC 5869 with SHA-512; an empty salt means 64 zero bytes.
  * 0 on success, -1 if out_len is 0 or above 255 * 64. */
 int crypt_hkdf_sha512(uint8_t *out, size_t out_len,
@@ -69,6 +80,10 @@ int crypt_open(uint8_t *pt, const uint8_t tag[16],
 /* Master key: PBKDF2-HMAC-SHA-512 of the passphrase, salt
  * CRYPT_SALT_PREFIX + net name, CRYPT_ITERATIONS, 32 bytes.
  * -1 (master zeroed) for an empty passphrase or a net name over 12 bytes. */
+/* crypt_master's init: -1 (ctx wiped) on the same bad input; then
+ * crypt_pbkdf2_step and crypt_pbkdf2_finish(ctx, master, 32). */
+int crypt_master_init(crypt_pbkdf2_ctx *ctx, const uint8_t *pass, size_t pass_len,
+                      const uint8_t *net, size_t net_len);
 int crypt_master(uint8_t master[32], const uint8_t *pass, size_t pass_len,
                  const uint8_t *net, size_t net_len);
 /* Sub-key: HKDF-SHA-512, empty salt, IKM the master, info the label
