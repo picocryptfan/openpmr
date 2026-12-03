@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 {
     const char *vec = argc > 1 ? argv[1] : "test/vectors/crypt.json";
     struct stub st = { 0x9E3779B9u, 0 };
-    struct cryptdata_tx tx = { { stub_read, &st }, { 0, 0 } };
+    struct cryptdata_tx tx = { { stub_read, &st }, { 0 } };
     struct keyslot_io io = { st_put, st_get, NULL };
     static struct cryptdata_keys K, C;
     static struct cryptdata_rx rx, rs;

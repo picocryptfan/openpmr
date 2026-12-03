@@ -27,14 +27,17 @@ int rng_session_new(const struct rng_port *p, struct rng_sessions *s, uint64_t *
     if (st == RNG_OK)
         st = p->read32(p->ctx, &lo);
     const uint64_t v = ((uint64_t)hi << 32) | lo;
-    if (st == RNG_OK && v == s->last)
-        st = RNG_STUCK;
+    for (unsigned i = 0; st == RNG_OK && i < RNG_RECENT; i++)
+        if (v == s->recent[i] || v == s->last)
+            st = RNG_STUCK;
     if (st != RNG_OK) {
         s->faults++;
         *session = 0;
         return st;
     }
     s->last = v;
+    s->recent[s->pos] = v;
+    s->pos = (uint8_t)((s->pos + 1u) % RNG_RECENT);
     *session = v;
     return RNG_OK;
 }
