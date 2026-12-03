@@ -711,6 +711,12 @@ run-arqsim: build/test_arqsim
 	timeout 60 ./build/test_arqsim
 build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
 	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
+# arq-lean: two stations through datac's audio; slow, so by name only (not in test)
+.PHONY: arqmodem
+arqmodem: build/test_arqmodem
+	timeout 120 ./build/test_arqmodem
+build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 test: run-arqx
 .PHONY: run-arqx
 run-arqx: build/test_arqx
