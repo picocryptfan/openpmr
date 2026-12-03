@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            3u
+#define OPROTO_MINOR            4u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
