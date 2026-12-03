@@ -36,6 +36,7 @@ static int run_pass(int max_ms, int *tone2)
 {
     struct oproto_msg a;
     int downs = 0, was = 0;
+    uint16_t n = snd.count;
     for (int ms = 0; ms < max_ms; ms += 10) {
         now_ms += 10;
         const int k = Pmr171CwText_Tick();
@@ -44,7 +45,9 @@ static int run_pass(int max_ms, int *tone2)
         was = k > 0;
         const uint32_t before = tx_on;
         (void)Pmr171CwText_Poll(now_ms, &a);
-        if (tx_on != before && ms > 0) break;   /* the next pass asked for TX */
+        if (tx_on != before && ms > 0) break;   /* something asked for TX again */
+        if (snd.count > n) break;               /* the next pass was queued */
+        n = snd.count;
     }
     return downs;
 }
@@ -135,7 +138,7 @@ int main(void)
     CHECK(tx_on == tx0 + 1 && snd.tm.dit == 1000u && snd.mode == CWT_QRSS);
     ts.txrx_mode = TRX_MODE_TX;
     CHECK(run_pass(200000, NULL) == 8);      /* K (-.-) and 1 (.----): QRSS keys each element */
-    CHECK(Pmr171CwBeacon_Running() && tx_on == tx0 + 2);
+    CHECK(Pmr171CwBeacon_Running() && tx_on == tx0 + 1);   /* the passes share one TX request */
     /* the PTT stops it, between elements or not, and it doesn't come back */
     Pmr171Ptt_Press();
     CHECK(!Pmr171CwBeacon_Running() && Pmr171CwText_Tick() == -1);
@@ -206,6 +209,23 @@ int main(void)
     CHECK(why && strcmp(why, "NO CALL") == 0 && !Pmr171CwBeacon_Running());
     Pmr171CwBeacon_Stop();
     station = "K1 FN84";
+    /* finding 2: a TX drop (a trip, the TOT, a take-back) between two beacon passes ends the beacon */
+    pmr171_cw_beacon_mode = 1; ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    CHECK(Pmr171CwBeacon_Start() == NULL);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    tx0 = tx_on;
+    ts.txrx_mode = TRX_MODE_TX;
+    for (int i = 0; i < 30000 && cwt_sending(&snd); i++) { now_ms += 10; (void)Pmr171CwText_Tick(); }
+    CHECK(!cwt_sending(&snd));
+    now_ms += 10;
+    CHECK(Pmr171CwText_Tick() <= 0);           /* key up between passes */
+    ts.txrx_mode = TRX_MODE_RX;                /* the drop, before the main loop's next poll */
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    now_ms += 10;
+    (void)Pmr171CwText_Tick();
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(tx_on == tx0 && !Pmr171CwBeacon_Running() && !cwt_sending(&snd));
+    CHECK(Pmr171CwText_Tick() == -1);
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
