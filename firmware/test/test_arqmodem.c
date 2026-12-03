@@ -48,6 +48,8 @@ struct res { uint32_t air_ms[2], overs_by_mode[ARQ_MODES], heard, crc_bad, colli
 static int snr_from, snr_to;     /* the SNR in 3 kHz before and after snr_at ms into the run */
 static uint32_t snr_at;
 static struct res r;
+static uint32_t t_run;           /* the call's time, for the trace */
+static int trace;                /* ARQMODEM_TRACE: each over and frame heard */
 
 static uint32_t xr(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 static double gauss(void)
@@ -114,6 +116,12 @@ static void hear(int s, uint32_t T, int snr_db)
         enum datac_mode m;
         CHECK(datac_find_feed(fd[s], x, TICK_N) >= 0);
         while (datac_find_next(fd[s], &f, &m)) {
+            if (trace) {
+                struct arq_frame af;
+                int bad = !f.crc_ok || arq_decode(&af, f.payload, f.len);
+                fprintf(stderr, "%8.2f heard by %d: mode %d, %s type %d, st %d %d, synced %d\n", (T - t_run) / 1e3, s, (int)m,
+                        f.crc_ok ? "CRC ok" : "CRC BAD", bad ? -1 : (int)af.type, st[0].st, st[1].st, datac_find_synced(fd[s]));
+            }
             if (!f.crc_ok) { r.crc_bad++; continue; }
             double h = 2.0 * f.snr_db;
             r.heard++;
@@ -144,10 +152,19 @@ static uint32_t run(uint32_t *t, uint32_t cap, uint32_t evs[2])
                 uint32_t air;
                 r.overs_by_mode[o.mode]++;
                 air_over(s, *t, &o, &air);
+                datac_find_reset(fd[s]);                                 /* deaf from here: a burst it was in can't finish */
                 r.air_ms[s] += air;
                 tx_from[s][0] = tx_from[s][1]; tx_to[s][0] = tx_to[s][1];
                 tx_from[s][1] = *t; tx_to[s][1] = *t + 2 * TURN_MS + air;
-                if (keyed(!s, *t, tx_to[s][1])) r.collisions++;          /* both deaf: the overs are lost */
+                int col = keyed(!s, *t, tx_to[s][1]);
+                if (col) r.collisions++;          /* both deaf: the overs are lost */
+                if (trace) {
+                    struct arq_frame af;
+                    int bad = arq_decode(&af, o.frame[0], o.len[0]);
+                    fprintf(stderr, "%8.2f keyed by %d: mode %d, %u frames, type %d, %u ms%s; busy %d, other keyed %u-%u\n", (*t - t_run) / 1e3, s,
+                            (int)o.mode, o.n, bad ? -1 : (int)af.type, air, col ? ", COLLISION" : "", busy_now(&bd[s]),
+                            tx_from[!s][1] - t_run, tx_to[!s][1] - t_run);
+                }
             }
             evs[s] |= arq_events(&st[s]);
         }
@@ -193,6 +210,7 @@ static void at_snr(int from, int to, uint32_t at_ms, uint32_t seed, unsigned wan
     clock_t c0 = clock();
     snr_from = from; snr_to = to; snr_at = at_ms;
     init(seed, t);
+    t_run = t;
     CHECK(arq_queue(&st[0], ARQ_CHAT, 7, NULL, msg, sizeof msg) == 0);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
     uint32_t took = run(&t, 20u * 60000u, evs);
@@ -216,6 +234,8 @@ static void at_snr(int from, int to, uint32_t at_ms, uint32_t seed, unsigned wan
 int main(void)
 {
     clock_t c0 = clock();
+    const char *only = getenv("ARQMODEM_CASE");   /* 1, 2 or 3: that case alone */
+    trace = getenv("ARQMODEM_TRACE") != NULL;
     for (unsigned i = 0; i < sizeof msg; i++) msg[i] = (uint8_t)(i * 37 + 11);
     CHECK(ARQ_M_DATAC0 == (int)DATAC0 && ARQ_M_DATAC1 == (int)DATAC1 && ARQ_M_DATAC3 == (int)DATAC3 &&
           ARQ_M_DATAC4 == (int)DATAC4 && ARQ_M_DATAC13 == (int)DATAC13);
@@ -237,9 +257,9 @@ int main(void)
         for (long i = 0; i < w; i++) p_ref += (double)audio[i] * audio[i];
         p_ref /= w > 0 ? (double)w : 1.0;
     }
-    at_snr(0, 0, 0, 1, 0);         /* DATAC4 gets through; DATAC3 needs 3 dB */
-    at_snr(12, 12, 0, 2, 2);       /* DATAC1 from the OPEN_ACK on */
-    at_snr(0, 15, 20000, 3, 2);    /* starts at DATAC4, the steps climb */
+    if (!only || *only == '1') at_snr(0, 0, 0, 1, 0);         /* DATAC4 gets through; DATAC3 needs 3 dB */
+    if (!only || *only == '2') at_snr(12, 12, 0, 2, 2);       /* DATAC1 from the OPEN_ACK on */
+    if (!only || *only == '3') at_snr(0, 15, 20000, 3, 2);    /* starts at DATAC4, the steps climb */
     for (int m = 0; m < DATAC_MODES; m++) { datac_close(dtx[m]); }
     datac_find_close(fd[0]);
     datac_find_close(fd[1]);
