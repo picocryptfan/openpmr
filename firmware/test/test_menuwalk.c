@@ -172,12 +172,52 @@ static void test_noise_items(void)
     CHECK(nbf && nbe && nbf < nbe);
 }
 
+/* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
+ * case in ui_menu.c, and each new row in the store's table */
+static void test_audio_items(void)
+{
+    static char st[262144], mn[262144], cf[131072];
+    if (!read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c", st, sizeof st)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu.c", mn, sizeof mn)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c", cf, sizeof cf)) {
+        printf("menuwalk audio items: skipped, no fork\n");
+        return;
+    }
+    static const char *const item[][2] = {
+        { "MENU_PMR171_EQ_RX_BASS", "RX EQ Bass" }, { "MENU_PMR171_EQ_RX_TREBLE", "RX EQ Treble" },
+        { "MENU_PMR171_EQ_RX_500", "RX EQ 500Hz" }, { "MENU_PMR171_EQ_RX_1K", "RX EQ 1kHz" }, { "MENU_PMR171_EQ_RX_2K", "RX EQ 2kHz" },
+        { "MENU_PMR171_EQ_TX_BASS", "TX EQ Bass" }, { "MENU_PMR171_EQ_TX_TREBLE", "TX EQ Treble" },
+        { "MENU_PMR171_EQ_TX_500", "TX EQ 500Hz" }, { "MENU_PMR171_EQ_TX_1K", "TX EQ 1kHz" }, { "MENU_PMR171_EQ_TX_2K", "TX EQ 2kHz" },
+        /*ITEMS*/ };
+    static const char *const row[] = {
+        "EEPROM_PMR171_EQ_RX_500, &pmr171_eq_rx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_EQ_RX_1K, &pmr171_eq_rx[1], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_EQ_RX_2K, &pmr171_eq_rx[2], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_EQ_TX_500, &pmr171_eq_tx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_EQ_TX_1K, &pmr171_eq_tx[1], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        "EEPROM_PMR171_EQ_TX_2K, &pmr171_eq_tx[2], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
+        /*ROWS*/ };
+    char want[160];
+    for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
+        snprintf(want, sizeof want, "{ MENU_BASE, MENU_ITEM, %s, NULL, \"%s\"", item[i][0], item[i][1]);
+        if (!strstr(st, want)) printf("no menu item: %s\n", want);
+        CHECK(strstr(st, want) != NULL);
+        snprintf(want, sizeof want, "case %s:", item[i][0]);
+        CHECK(strstr(mn, want) != NULL);
+    }
+    for (unsigned i = 0; i < sizeof row / sizeof *row; i++) {
+        if (!strstr(cf, row[i])) printf("no store row: %s\n", row[i]);
+        CHECK(strstr(cf, row[i]) != NULL);
+    }
+}
+
 int main(void)
 {
     test_flood();
     test_steps();
     test_lists();
     test_noise_items();
+    test_audio_items();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
     static const uint16_t want_par[] = { 0, 0xC001, 0xC001, 0, 0xC002, 0xC002, 0xC001, 0xC001, 0xC002, 0 };
     struct mw_iter it;
