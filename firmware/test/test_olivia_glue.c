@@ -57,6 +57,7 @@ static uint32_t air(uint32_t max, float *pk)
     uint32_t tot = 0;
     while (tot < max && Pmr171Olivia_TxAudio() == 2u) {
         struct timespec a, b;
+        ov_ahead();                      /* the main loop's pass between interrupts: the next block encoded */
         clock_gettime(CLOCK_MONOTONIC, &a);
         const uint32_t g = Pmr171Olivia_TxFill(f, 32);
         clock_gettime(CLOCK_MONOTONIC, &b);
@@ -139,6 +140,18 @@ static void case_b(void)
     CHECK(Pmr171Olivia_TxAudio() == 0u);           /* B2: else Pmr171Ft8_TxAudio zeroes the operator's audio */
     ts.txrx_mode = TRX_MODE_RX;
     (void)poll(&m);
+}
+
+/* item 2: a block not encoded in time (the main loop late) ends the burst: TX let go, the drop push */
+static void case_starve(void)
+{
+    float f[32];
+    uint32_t n = 0, g;
+    reset(); keyup("CQ CQ DE VE1ABC VE1ABC");
+    while ((g = Pmr171Olivia_TxFill(f, 32)) == 32u && n < 4000000u) n += g;   /* no Poll: nothing encoded ahead */
+    CHECK(T && T->starved && T->block == 2u && n < 3u * 6u * T->g.spb * T->g.symsep && ov_done);
+    CHECK(Pmr171Olivia_TxFill(f, 32) == 0u && toff == 0);
+    dropped(__LINE__, 1);
 }
 
 int main(void)
@@ -238,6 +251,7 @@ int main(void)
     reset();
     case_a();
     case_b();
+    case_starve();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
