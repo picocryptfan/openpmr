@@ -189,6 +189,25 @@ static void held_sealed(void)
     CHECK(arq_open_sealed(&st[1], &held[waiting == held ? 1 : 0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* plain */
 }
 
+/* review-29 F12: a message past the receiver's room: CLOSE_ACK "refused", and
+ * the sender reports refused and drops it */
+static void refused(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    struct arq_cfg c = st[1].c;
+    c.rx_cap = 1024;
+    CHECK(arq_init(&st[1], &c) == 0);
+    CHECK(arq_queue(&st[0], ARQ_FILE, 12, "big.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    CHECK(st[1].end == ARQ_END_REFUSED && !(evs[1] & ARQ_EV_RECEIVED));
+    CHECK(st[0].end == ARQ_END_REFUSED && !st[0].queued && !(evs[0] & ARQ_EV_SENT));
+    CHECK(t - t0 < 120000);
+    printf("test_arqx: refused after %.1f s, %u frames sent\n", (t - t0) / 1e3, st[0].s.tx_frames);
+}
+
 /* review-29 F1: every sealed message draws its own session, so a re-seal of an
  * edited message never reuses a keystream; a TRNG fault or a stuck TRNG refuses */
 static void sessions(void)
@@ -319,6 +338,7 @@ int main(void)
     sessions();
     sealed_arq();
     held_sealed();
+    refused();
     streamed();
     id_timer();
     busy();

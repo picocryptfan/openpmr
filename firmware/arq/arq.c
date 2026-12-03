@@ -145,7 +145,8 @@ size_t arq_encode(uint8_t *out, size_t max, const struct arq_frame *f)
         return ARQ_SIG_BYTES;
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
-        if (!f->session || f->flags > (t == ARQ_CLOSE ? 1u : 0u) || f->result > 2 || arq_call_pack(out + 2, f->call)) return 0;
+        if (!f->session || f->flags > (t == ARQ_CLOSE ? 1u : 0u) || f->result > (t == ARQ_CLOSE_ACK ? 3u : 2u) ||
+            arq_call_pack(out + 2, f->call)) return 0;
         out[10] = f->result;
         return ARQ_SIG_BYTES;
     case ARQ_ID:
@@ -204,7 +205,7 @@ int arq_decode(struct arq_frame *f, const uint8_t *in, size_t len)
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
         f->result = in[10];
-        if (!f->session || f->flags > (f->type == ARQ_CLOSE ? 1u : 0u) || f->result > 2 ||
+        if (!f->session || f->flags > (f->type == ARQ_CLOSE ? 1u : 0u) || f->result > (f->type == ARQ_CLOSE_ACK ? 3u : 2u) ||
             arq_call_unpack(f->call, in + 2) || !zeros(in + 11, 3)) return -1;
         return 0;
     case ARQ_ID:
@@ -442,7 +443,12 @@ static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
     if (f->seq == 0) {
         struct arq_desc d;
         if (arq_desc_unpack(&d, f->data)) { a->s.rx_bad++; return; }
-        if (d.length > a->c.rx_cap) { end(a, ARQ_END_REFUSED); return; }
+        if (d.length > a->c.rx_cap) {               /* past our room: say so, and the sender drops it */
+            a->close_result = 3;
+            end(a, ARQ_END_REFUSED);
+            a->reply = ARQ_CLOSE_ACK;
+            return;
+        }
         int same = a->rx_have_desc && d.id == a->rx_desc.id && d.crc == a->rx_desc.crc &&
                    d.length == a->rx_desc.length && !strcmp(a->rx_from, a->peer);
         if (a->c.store_n) store_pick(a, &d);
@@ -655,6 +661,12 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
         } else if (a->st == ARQ_SEND && !a->tx_started) a->reply = ARQ_CLOSE_ACK;
         break;
     case ARQ_CLOSE_ACK:
+        if (f.result == 3 && (a->st == ARQ_SEND || a->st == ARQ_CLOSING) && a->sending) {   /* refused */
+            a->t_heard = now;
+            a->queued = 0;
+            end(a, ARQ_END_REFUSED);
+            return;
+        }
         if (a->st != ARQ_CLOSING) return;
         a->t_heard = now;
         if (a->close_turn) { a->ev |= ARQ_EV_TURN; start_recv(a); }
