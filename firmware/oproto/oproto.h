@@ -54,7 +54,9 @@ enum oproto_type {
     OP_GPS = 0x99,
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
     OP_KEY_LIST = 0xA0, OP_KEY_SET = 0xA1, OP_KEY_CLEAR = 0xA2,
+    OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
+    OP_TIME_SET = 0xA6,
     OP_TUNER_STATE = 0xA8,
 };
 
@@ -203,9 +205,11 @@ struct oproto_msg {
         struct { bool ask; uint8_t n; struct { uint8_t present, net_len; uint16_t id; const uint8_t *net; } slot[4]; } key_list;   /* KEY_LIST (ask: a client's) */
         struct { uint8_t slot, net_len; const uint8_t *net, *master; } key_set;   /* KEY_SET: master 32 bytes */
         struct { uint8_t slot; } key_clear;   /* KEY_CLEAR */
+        struct { uint8_t on, slot; uint16_t id; uint8_t last; uint16_t last_id; uint8_t last_own; uint32_t bad_tags, replays; } crypt_state;   /* CRYPT_STATE */
         struct { uint8_t action; uint16_t value, len; const uint8_t *text; } js8_send;   /* JS8_SEND */
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
+        struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
     } u;
 };
@@ -264,10 +268,17 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_KEY_SLOTS        4u
 #define OPROTO_KEY_NET_MAX      12u
 #define OPROTO_KEY_ALL          0xFFu
+/* CRYPT_STATE (0xA5, crypt cap bit 19) pushed when it changes, after HELLO and on taking control:
+   u8 on, u8 slot (0-3), u16 key id, u8 last receive (OPROTO_CRYPT_RX_*: cryptdata.h's kinds),
+   u16 its key id, u8 its OWN ID (sealed only), u32 failed tags, u32 replays dropped */
+#define OPROTO_CRYPT_STATE_LEN  16u
+#define OPROTO_CRYPT_RX_MAX     6u   /* 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped */
 /* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */
 #define OPROTO_CAP_HOP          (1u << 20)
 #define OPROTO_HOP_STATE_LEN    18u
 #define OPROTO_HOP_CH_MAX       1000u
+/* TIME_SET (0xA6, control, cap bit 20): u64 UTC ms, u16 round trip ms; the radio takes UTC + rtt / 2 */
+#define OPROTO_TIME_SET_LEN     10u
 /* Tuner (cap bit 23): TUNER_STATE (0xA8) pushed when it changes, after HELLO and on taking control.
    state as tuner.h's state byte (0 bypassed, 1 matched, 2 tuning); band 0-11 (160-4 m) or 0xFF none;
    end as tuner.h's tun_result_t (0 running or none ... 17 bad config) */
@@ -276,7 +287,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_BANDS      12u
 #define OPROTO_TUNER_BAND_NONE  0xFFu
 #define OPROTO_TUNER_END_MAX    17u
-enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO_HOP_TIME_APP = 2, OPROTO_HOP_TIME_BURST = 3 };
+enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO_HOP_TIME_APP = 2, OPROTO_HOP_TIME_BURST = 3, OPROTO_HOP_TIME_OWN = 4 };
 enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
 #define OPROTO_JS8_AUTO_MAX     0x7Fu
 #define OPROTO_JS8_TX_AUTO      0x01u   /* JS8_TX flags: an automatic reply */

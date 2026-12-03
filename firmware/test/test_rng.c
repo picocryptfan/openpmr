@@ -18,13 +18,22 @@ static int stub_read(void *c, uint32_t *out)
     *out = s->x;
     return RNG_OK;
 }
+static unsigned cyc_n;   /* a source cycling through cyc_n sessions */
+static int cyc_read(void *c, uint32_t *out) { unsigned *k = c; *out = 0x9E3779B9u * (1u + (*k)++ / 2u % cyc_n); return RNG_OK; }
+static int cyc_run(unsigned n, unsigned calls)   /* the call that first faults, 0 none */
+{
+    unsigned k = 0; uint64_t v; struct rng_port c = { .read32 = cyc_read, .ctx = &k }; struct rng_sessions s = { 0 };
+    cyc_n = n;
+    for (unsigned i = 1; i <= calls; i++) if (rng_session_new(&c, &s, &v) != RNG_OK) return (int)i;
+    return 0;
+}
 static int stuck_read(void *c, uint32_t *out) { (void)c; *out = 0x12345678u; return RNG_OK; }
 
 int main(void)
 {
     struct stub st = { 7, 0, 0, 0 };
     const struct rng_port p = { stub_read, &st };
-    struct rng_sessions s = { 0, 0 };
+    struct rng_sessions s = { 0 };
     uint64_t prev = 0, v;
     int distinct = 1;
     for (int i = 0; i < 100; i++) {   /* 100 key-ups and messages */
@@ -42,9 +51,12 @@ int main(void)
     st.fault_at = 0;
     CHECK(rng_session_new(&p, &s, &v) == RNG_OK, "back after a fault");
     const struct rng_port q = { stuck_read, NULL };
-    struct rng_sessions s2 = { 0, 0 };
+    struct rng_sessions s2 = { 0 };
     CHECK(rng_session_new(&q, &s2, &v) == RNG_OK, "first from a stuck source");
     CHECK(rng_session_new(&q, &s2, &v) == RNG_STUCK && v == 0 && strstr(rng_text(RNG_STUCK), "refused"), "a repeat refuses");
+    CHECK(cyc_run(2, 3) == 3, "a source cycling between two sessions refuses the third");
+    CHECK(cyc_run(8, 9) == 9, "a cycle of 8 refuses the ninth");
+    CHECK(cyc_run(9, 10) == 0, "a cycle of 9 passes (the last 8 are kept)");
     CHECK(rng_text(RNG_OK) == NULL, "no text when fine");
     uint8_t n[12];
     rng_nonce(n, 0x0102030405060708ull, 0x0A0B0C0Du);

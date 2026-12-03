@@ -301,6 +301,15 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w32(&w, (uint32_t)m->u.hop_state.slot); w32(&w, (uint32_t)(m->u.hop_state.slot >> 32));
         w32(&w, m->u.hop_state.refused);
         break;
+    case OP_CRYPT_STATE:
+        w8(&w, m->u.crypt_state.on); w8(&w, m->u.crypt_state.slot); w16(&w, m->u.crypt_state.id);
+        w8(&w, m->u.crypt_state.last); w16(&w, m->u.crypt_state.last_id); w8(&w, m->u.crypt_state.last_own);
+        w32(&w, m->u.crypt_state.bad_tags); w32(&w, m->u.crypt_state.replays);
+        break;
+    case OP_TIME_SET:
+        w32(&w, (uint32_t)m->u.time_set.utc_ms); w32(&w, (uint32_t)(m->u.time_set.utc_ms >> 32));
+        w16(&w, m->u.time_set.rtt_ms);
+        break;
     case OP_TUNER_STATE:
         w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
         w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
@@ -681,8 +690,21 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hop_state.slot = r32(&r); m->u.hop_state.slot |= (uint64_t)r32(&r) << 32;
         m->u.hop_state.refused = r32(&r);
         if (r.bad) return OPE_BAD_LENGTH;
-        if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_BURST
+        if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_OWN
             || m->u.hop_state.rate > 50u || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
+        break;
+    case OP_CRYPT_STATE:
+        m->u.crypt_state.on = r8(&r); m->u.crypt_state.slot = r8(&r); m->u.crypt_state.id = r16(&r);
+        m->u.crypt_state.last = r8(&r); m->u.crypt_state.last_id = r16(&r); m->u.crypt_state.last_own = r8(&r);
+        m->u.crypt_state.bad_tags = r32(&r); m->u.crypt_state.replays = r32(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.crypt_state.on > 1u || m->u.crypt_state.slot >= OPROTO_KEY_SLOTS
+            || m->u.crypt_state.last > OPROTO_CRYPT_RX_MAX) return OPE_BAD_VALUE;
+        break;
+    case OP_TIME_SET:
+        m->u.time_set.utc_ms = r32(&r); m->u.time_set.utc_ms |= (uint64_t)r32(&r) << 32;
+        m->u.time_set.rtt_ms = r16(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
         break;
     case OP_TUNER_STATE:
         m->u.tuner_state.state = r8(&r); m->u.tuner_state.band = r8(&r);
@@ -844,6 +866,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_MENU_READ: case OP_SET_GET: case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_TEXT_STATE_GET:
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
+    case OP_TIME_SET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -851,6 +874,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE:
+    case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
     case OP_KEY_LIST:
@@ -867,6 +891,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
+    case OP_TIME_SET:
         return true;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:

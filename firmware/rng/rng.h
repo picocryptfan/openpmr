@@ -1,8 +1,8 @@
 /* rng: the H743's true random number generator (RM0433, RNG) behind a port,
  * so the host tests stub it, and the 64-bit session of each sealed key-up
  * or message (docs/hop-crypt-design.md §2 "Nonces"). A seed or clock error
- * flag, a generator that never gets ready, or a session equal to the last
- * one is a fault: no session, and sealed TX is refused with rng_text's
+ * flag, a generator that never gets ready, or a session equal to one of
+ * the last RNG_RECENT (8) is a fault: no session, and sealed TX is refused with rng_text's
  * words. Portable C11, no allocation, no globals. */
 #ifndef RNG_H
 #define RNG_H
@@ -30,7 +30,9 @@ struct rng_h7_regs { volatile uint32_t cr, sr, dr; };
 int rng_h7_read32(void *ctx, uint32_t *out);
 
 /* The sessions of one key: last is the previous session (0 before any). */
-struct rng_sessions { uint64_t last; uint32_t faults; };
+#define RNG_RECENT 8u
+/* ... recent the last RNG_RECENT sessions (a source cycling through a few repeats too). */
+struct rng_sessions { uint64_t last; uint32_t faults; uint64_t recent[RNG_RECENT]; uint8_t pos; };
 /* A new session for a key-up or a message: RNG_OK and *session, or a fault
  * (counted, *session 0): sealed TX is then refused. */
 int rng_session_new(const struct rng_port *p, struct rng_sessions *s, uint64_t *session);

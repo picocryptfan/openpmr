@@ -673,6 +673,31 @@ static void t_tuner_state(void)
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }
 
+static void t_crypt_state(void)
+{
+    uint8_t b[32];
+    struct oproto_msg m = { .type = OP_CRYPT_STATE }, d;
+    m.u.crypt_state.on = 1; m.u.crypt_state.slot = 3; m.u.crypt_state.id = 0x3F2A; m.u.crypt_state.last = 2;
+    m.u.crypt_state.last_id = 0x1234; m.u.crypt_state.last_own = 12;
+    m.u.crypt_state.bad_tags = 0x01020304u; m.u.crypt_state.replays = 0xA1B2C3D4u;
+    CHECK(oproto_type_from(OP_CRYPT_STATE) == 2, "crypt state: radio to client");
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_CRYPT_STATE_LEN && b[0] == 1 && b[1] == 3 && b[2] == 0x2A && b[3] == 0x3F && b[4] == 2
+          && b[5] == 0x34 && b[6] == 0x12 && b[7] == 12 && b[8] == 0x04 && b[11] == 0x01 && b[12] == 0xD4 && b[15] == 0xA1,
+          "crypt state encode");
+    CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k, &d) == OPE_OK && d.u.crypt_state.on == 1 && d.u.crypt_state.slot == 3
+          && d.u.crypt_state.id == 0x3F2A && d.u.crypt_state.last == 2 && d.u.crypt_state.last_id == 0x1234
+          && d.u.crypt_state.last_own == 12 && d.u.crypt_state.bad_tags == 0x01020304u
+          && d.u.crypt_state.replays == 0xA1B2C3D4u, "crypt state round trip");
+    CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "crypt state short");
+    b[k] = 0;
+    CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "crypt state: a later field is ignored");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "crypt state on 2");
+    b[0] = 1; b[1] = 4; CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "crypt state slot 4");
+    b[1] = 3; b[4] = 7; CHECK(oproto_msg_decode(OP_CRYPT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "crypt state last 7");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_CRYPT_STATE_LEN - 1u) < 0, "crypt state: no room");
+}
+
 static void t_hop_state(void)
 {
     uint8_t b[64];
@@ -690,10 +715,25 @@ static void t_hop_state(void)
     b[18] = 0x55;
     CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "hop state: a later field is ignored");
     b[0] = 2; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state on 2");
-    b[0] = 1; b[4] = 4; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state time 4");
+    b[0] = 1; b[4] = 4; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_OK && d.u.hop_state.time == OPROTO_HOP_TIME_OWN, "hop state time 4, own clock");
+    b[4] = 5; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state time 5");
     b[4] = 3; b[2] = 0xE9; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state 1001 channels");
     CHECK(oproto_msg_encode(&m, b, OPROTO_HOP_STATE_LEN - 1u) < 0, "hop state: no room");
     CHECK(OPROTO_CAP_HOP == (1u << 20), "hop cap bit 20");
+}
+
+/* TIME_SET (0xA6): client to radio, control, u64 UTC ms and u16 round trip */
+static void t_time_set(void)
+{
+    uint8_t b[16]; int k;
+    struct oproto_msg m = { .type = OP_TIME_SET }, d;
+    m.u.time_set.utc_ms = 1796256000123ull; m.u.time_set.rtt_ms = 80;
+    CHECK(oproto_type_from(OP_TIME_SET) == 1 && oproto_needs_control(&m), "time set: client to radio, needs control");
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TIME_SET_LEN && memcmp(b, "\x7B\x68\x33\x39\xA2\x01\x00\x00\x50\x00", 10) == 0, "time set bytes");
+    CHECK(oproto_msg_decode(OP_TIME_SET, b, (size_t)k, &d) == OPE_OK && d.u.time_set.utc_ms == 1796256000123ull && d.u.time_set.rtt_ms == 80, "time set round trip");
+    CHECK(oproto_msg_decode(OP_TIME_SET, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "time set short");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_TIME_SET_LEN - 1u) < 0, "time set: no room");
 }
 
 /* KEY_LIST, KEY_SET, KEY_CLEAR: both ways, refusals, and KEY_SET only over USB or Bluetooth */
@@ -767,6 +807,8 @@ int main(void)
     t_js8();
     t_js8_tx();
     t_hop_state();
+    t_crypt_state();
+    t_time_set();
     t_tuner_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);

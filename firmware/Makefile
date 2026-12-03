@@ -411,6 +411,19 @@ crypt-size: | build
 	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
 	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
 
+# cryptdata (crypt-data): the sealed data frame, its replay window, APRS-style
+# and chat, over crypt, keyslot, rng and packet's AX.25 frame
+CDT      = cryptdata/cryptdata.c
+test: run-cryptdata
+check: check-cryptdata
+.PHONY: run-cryptdata check-cryptdata
+run-cryptdata: build/test_cryptdata
+	./build/test_cryptdata
+check-cryptdata:
+	$(CC) $(CFLAGS) -Icryptdata -Icrypt -Ikeyslot -Irng -fsyntax-only $(CDT)
+build/test_cryptdata: $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_cryptdata.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
 # txpolicy. Its own lines, so test and check gain it without touching their lists.
 HOP      = hop/hop.c
@@ -422,6 +435,19 @@ run-hop: build/test_hop
 check-hop:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HOP)
 build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
+# hopsync (hop-sync): the time base, sync bursts, the hold and parking, over hop,
+# crypt and packet's AX.25. Its own lines, so test and check gain it.
+HSY      = hop/hopsync.c
+test: run-hopsync
+check: check-hopsync
+.PHONY: run-hopsync check-hopsync
+run-hopsync: build/test_hopsync
+	./build/test_hopsync
+check-hopsync:
+	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HSY)
+build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)
