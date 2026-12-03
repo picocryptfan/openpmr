@@ -25,3 +25,11 @@ Limits (reasons in the test's header): clean and clock cases 3 (RGB modes) and 8
 - Glue and screen (above); picture slots in flash; the protocol messages and the web app's picture page.
 - Start a picture with no VIS (a mode chosen by hand, or found from the line time) and catch a new VIS during a picture; more modes (Martin M2, Scottie S2 and DX, Robot 72, PD90, PD180).
 - Below 10 dB: average the phase step over a pixel (a complex ring, twice the RAM) or a narrower filter for the slow modes.
+
+# SSTV glue (sstv-glue, 3 Dec 2026, in progress)
+
+Brief `docs/briefs/sstv-glue.md`. Hell's send has no fork glue (the brief's model for the TX source): the send follows FT8 and JS8's TX audio hook in `tx_processor.c` instead.
+
+**Receive** (item 1, fork FORK1, main MAIN1): decoder 6 "SSTV" in the DECODER menu, USB only, auto mode by VIS. `decrx_open_sstv` takes the 13.6 KB receive from the caller, never the union: the glue takes it, with a 4-row ring for the links (5.1 KB), from the mode arena as `ARENA_SSTV`, so it is held only while SSTV is on, and SSTV and FT8, FT4, JS8 or WSPR refuse each other (the second one on fails until its setting changes). Rows are drawn into the spectrum window as they arrive, at the largest size with the picture's shape, the nearest line and column kept and the rest dropped (no blending; M1 256 rows into the window's height); the spectrum's redraw holds off while SSTV is on (`Pmr171Dec_Covers`, stubbed in panelsim) and comes back on close. The text line shows "SSTV <mode> <row>/<rows>" every 8 rows. Not drawn while a menu is up. Test: `test_decrx` `test_sstv_e2e` (Robot 36 at 48 kHz through two half-band stages: 240 of 240 rows, mean error 2.81).
+
+Next: item 2 (protocol and web), item 3 (send).
