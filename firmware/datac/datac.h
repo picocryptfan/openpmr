@@ -32,8 +32,8 @@ size_t datac_payload_bytes(const struct datac *d);
 /* samples datac_send writes: preamble, one frame, postamble */
 size_t datac_burst_samples(const struct datac *d);
 /* the most frames a burst: the receiver stays in a burst for up to this many
- * and leaves it at the first frame whose unique word fails (the postamble),
- * so it needs no count in advance */
+ * and leaves it at the first frame whose unique word fails (the postamble;
+ * built with DATAC_RX_BURST only, not yet by default), so it needs no count */
 #define DATAC_BURST_MAX 4
 /* samples datac_send_burst writes for frames frames on one preamble */
 size_t datac_burst_samples_n(const struct datac *d, unsigned frames);

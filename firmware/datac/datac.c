@@ -68,7 +68,7 @@ struct datac *datac_open(enum datac_mode m)
     d->fdv = freedv_open(c2_mode[m]);
     if (!d->fdv) { free(d); return NULL; }
     d->mode = m;
-#ifdef DATAC_RX_CODEC2
+#ifndef DATAC_RX_BURST
     freedv_set_frames_per_burst(d->fdv, 1); /* burst mode, as freedv_data_raw_rx */
 #else
     /* burst mode, held for up to DATAC_BURST_MAX frames; rx_block ends a
@@ -212,17 +212,18 @@ static int rx_block(struct datac *d, const int16_t *in, size_t n)
     }
     fdv->nin = ofdm_get_nin(o);
     ofdm_sync_state_machine(o, uw);
-    /* a burst's later frame: its unique word is in once nuwframes of it are;
+#ifdef DATAC_RX_BURST
+    /* not built by default yet: it loses a burst sent right after another
+     * (test_busy fails 3, docs/reports/arq-burst.md). A burst's later frame: its unique word is in once nuwframes of it are;
      * a failed one is the postamble or the burst lost, so the burst ends
-     * there, as codec2 ends one at its count (the buffer cleared so the
-     * postamble can't sync it again) */
+     * there, as codec2 ends one at its count; the buffer is kept, so a
+     * burst sent right after this one is found by its preamble */
     if (o->sync_state == synced && o->packet_count > 0 && o->modem_frame == o->nuwframes &&
         o->uw_errors >= o->bad_uw_errors) {
         ofdm_set_sync(o, UN_SYNC);
-        o->rxbufst = o->nrxbufhistory;
-        memset(o->rxbuf, 0, (size_t)o->nrxbuf * sizeof *o->rxbuf);
         fdv->nin = ofdm_get_nin(o);
     }
+#endif
     return ret;
 }
 #endif
