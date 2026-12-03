@@ -61,6 +61,12 @@ FTL_DIR  = third_party/ft8_lib
 FTL_CFLAGS = -std=gnu11 -O2 -I$(FTL_DIR)
 FTL      = $(addprefix $(FTL_DIR)/,ft8/constants.c ft8/crc.c ft8/decode.c ft8/encode.c ft8/ldpc.c ft8/message.c ft8/text.c fft/kiss_fft.c fft/kiss_fftr.c)
 FTL_OBJ  = $(patsubst $(FTL_DIR)/%.c,build/ftl/%.o,$(FTL))
+# codec2 (submodule, LGPL-2.1, tag 1.2.0): its library and host tools built
+# from source with its own cmake into build/codec2-host, -j2 (shared machine)
+C2_DIR   = third_party/codec2
+C2_BUILD = build/codec2-host
+C2_LIB   = $(C2_BUILD)/src/libcodec2.a
+C2_TOOLS = $(C2_BUILD)/src/freedv_data_raw_tx $(C2_BUILD)/src/freedv_data_raw_rx $(C2_BUILD)/src/ch
 PKT      = packet/afsk.c packet/ax25.c packet/kiss.c packet/aprs.c
 KPT      = packet/kiss.c packet/kissport.c
 BCN      = packet/beacon.c packet/aprs.c packet/ax25.c
@@ -103,7 +109,7 @@ OPG_SRC  ?= $(dir $(FT8G_SRC))pmr171_oproto_glue.c
 SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue_rx)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
-.PHONY: test check clean hamlib decoders-table decoders-size ft8-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
+.PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
 test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
 	./build/test_cat
 	./build/test_txpolicy
@@ -323,6 +329,12 @@ wspr-speed: build/test_wspr
 
 build/test_wspr: $(ARN) $(WSPR) test/test_wspr.c wspr/wspr.h arena/arena.h ft8/fx_clock.c ft8/fx_clock.h | build
 	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@ -lm
+
+$(C2_LIB) $(C2_TOOLS) &:
+	cmake -S $(C2_DIR) -B $(C2_BUILD) -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DUNITTEST=OFF > /dev/null
+	$(MAKE) -s -C $(C2_BUILD) -j2 codec2 freedv_data_raw_tx freedv_data_raw_rx ch > /dev/null
+
+codec2-host: $(C2_LIB) $(C2_TOOLS)
 
 ft8-table: build/test_ft8
 	timeout 900 ./build/test_ft8 --table
