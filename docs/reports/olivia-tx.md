@@ -13,3 +13,9 @@ Stopped at the call budget (46): item 1 done, item 2 done but one web test faili
 - Owner's radio test in `kbd-tx.md`: not added.
 - Next: (1) trace "every good vector both ways" in `web/test` against the two new vectors (likely the web codec's TEXT_STATE_GET or TEXT_SEND path), (2) item 3 (`web/olivia-ui.js` send box with the kbdtx rules; `web/ft8-ui.js` label for FT8_STATE modes 7 and 8), (3) builds through `tools/build-uhsdr.sh` (firmware-pmr171, -rx), 37 warnings each, bank 1 free and the sender's bytes (`nm` for Pmr171Olivia_*), layout check, (4) `run-olivia` and `make -s -C firmware check`, (5) the Olivia test in `kbd-tx.md`.
 - Not checked: whether `ol_rx_close` then `arena_claim` on the device behaves as on the host (the host test passes); an Olivia burst at 32/1000 with 255 characters runs about 3.5 minutes, so the TX timer may end it.
+
+## olivia-tx-2 (3 Dec 2026)
+
+- Item 1, main aac167ca: the Olivia section's send box (`web/olivia-ui.js`, `index.html`): text, Send (NOW) and Stop (CLEAR, any link). `OprotoOlivia.Send` extends `TextSend` (target 4's states handed to it as 2, since TextSend keeps 2 and 3; nothing changed in `decoders.js`): echo only what the radio says went out, "Not sent" on the drop push, Olivia's own BUSY and TX_REFUSED text. A burst on air (queued > 0 or its EOT) refuses more text beside the box; before Send the box shows the air time from `ol_tx_total`'s count and warns past TOT-TIMER (read by label, 40-60 s, above 60 off). `ft8-ui.js` names FT8_STATE modes by `OprotoFt8.modeName` (3-6 JS8, 7 WSPR, 8 Olivia). Node: 3 new tests (air time against the C sender's sample counts, the box's states, the mode names).
+- Found: a 255-character burst at 32/1000 runs 868608 samples, 1 min 49 s, not 3.5 minutes (the glue's `OV_ROOM` comment and the briefs say 3.5). Still past the TX timer at every setting.
+- Next: item 2 (builds), item 3 (`kbd-tx.md`).
