@@ -424,6 +424,19 @@ check-hop:
 build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
+# hopsync (hop-sync): the time base, sync bursts, the hold and parking, over hop,
+# crypt and packet's AX.25. Its own lines, so test and check gain it.
+HSY      = hop/hopsync.c
+test: run-hopsync
+check: check-hopsync
+.PHONY: run-hopsync check-hopsync
+run-hopsync: build/test_hopsync
+	./build/test_hopsync
+check-hopsync:
+	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HSY)
+build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)
 KSC      = keyscreen/keyscreen.c
 test: run-keyscreen
