@@ -288,8 +288,8 @@ build/test_opports: $(OPC) $(OPR) $(BTM) test/test_opports.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 DTC      = datac/datac.c datac/datac_heap.c
 DTC_LD   = -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free
-build/test_datac: $(DTC) datac/datac.h datac/datac_heap.h test/test_datac.c $(C2_LIB) $(C2_TOOLS) | build
-	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src -DC2_BIN='"$(abspath $(C2_BUILD))/src"' -DTMP_DIR='"$(abspath build)/datac-tmp"' $(DTC) test/test_datac.c $(C2_LIB) $(DTC_LD) -o $@ -lm
+build/test_datac build/test_datac_c2: $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_datac.c $(C2_LIB) $(C2_TOOLS) | build
+	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src -DC2_BIN='"$(abspath $(C2_BUILD))/src"' $(if $(findstring _c2,$@),-DDATAC_RX_CODEC2) -DTMP_DIR='"$(abspath build)/datac-tmp$(findstring _c2,$@)"' $(DTC) datac/ldpc16.c test/test_datac.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 build/test_arena: $(ARN) test/test_arena.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/ftl/%.o: $(FTL_DIR)/%.c | build
@@ -340,6 +340,14 @@ $(C2_LIB) $(C2_TOOLS) &:
 	$(MAKE) -s -C $(C2_BUILD) -j2 codec2 freedv_data_raw_tx freedv_data_raw_rx ch > /dev/null
 
 codec2-host: $(C2_LIB) $(C2_TOOLS)
+
+# datac-rx: the same noisy bursts received on our decoder's path and codec2's
+.PHONY: datac-rx
+datac-rx: build/test_datac_rx build/test_datac_rx_c2
+	timeout 1200 ./build/test_datac_rx
+	timeout 1200 ./build/test_datac_rx_c2
+build/test_datac_rx build/test_datac_rx_c2: $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_datac_rx.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src $(if $(findstring _c2,$@),-DDATAC_RX_CODEC2) $(DTC) datac/ldpc16.c test/test_datac_rx.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 
 datac-table: build/test_datac
 	timeout 1800 ./build/test_datac --table
@@ -668,6 +676,23 @@ check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
+# ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
+# modes, checked against codec2's; a block of its own like crypt's
+LDP      = datac/ldpc16.c
+# not in test yet: every code within 0.3 dB since self-corrected min-sum, but the
+# quick run takes over 5 s, codec2's own decoder most of it (docs/reports/datac-ldpc.md)
+check: check-ldpc16
+.PHONY: run-ldpc16 check-ldpc16 ldpc16-table
+run-ldpc16: build/test_ldpc16
+	timeout 60 ./build/test_ldpc16
+check-ldpc16:
+	$(CC) $(CFLAGS) -Idatac -fsyntax-only $(LDP)
+# the 0.2 dB sweep and the loss at 10 % frame error (a few minutes)
+ldpc16-table: build/test_ldpc16
+	timeout 1800 ./build/test_ldpc16 --table
+build/test_ldpc16: $(LDP) datac/ldpc16.h datac/datac.h test/test_ldpc16.c $(C2_LIB) | build
+	$(CC) $(CFLAGS) -Idatac -isystem $(C2_DIR)/src $(LDP) test/test_ldpc16.c $(C2_LIB) -o $@ -lm
 
 # SSTV send and receive (firmware/sstv), a block of its own like crypt's
 SSTV     = sstv/sstv.c sstv/sstv_rx.c
