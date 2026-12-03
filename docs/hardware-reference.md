@@ -621,3 +621,7 @@ Since `settings-link` the setting's default comes from the model table in `pmr17
 - PD2 (display backlight): UHSDR's 16-step dimming from the audio interrupt (1500 Hz), level from BACKLIGHT (id 497), forced off by the screen blanking (AUTO-SLEEP, id 177, 10 s per unit).
 - PB9 (green LED): the same patterns and tick, level from LED_BRIGHTNESS (id 496), lit in receive only (`pmr171_lights_glue.c`).
 - PG12 (fan): set up as an output by `pmr171_lights_glue.c` only; the same patterns at row 3 - level, from the fan rule on the PA temperature (FAN-EN-TEMP id 498, FAN-AUTO id 499), full when the temperature is unknown.
+
+## Photos still wanted
+
+From the owner's photos so far (four on 28 Nov 2026, six on 30 Nov 2026; findings above). Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge, the back of the board and the RF/PA board.
