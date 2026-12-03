@@ -2314,3 +2314,104 @@ def test_rom_rows_dry_run(rig):
     assert p.returncode == 0 and dry(p, "row rom-dfu: ") == ROM_ENTER
     assert dry(p, "leave (always, whatever happened): ") == ROM_LEAVE
     assert rig.calls() == []
+
+
+# verify-protected: sectors 0, 14 and 15 read back for A8, nothing written
+
+PROT = {0: "0x08000000", 14: "0x081c0000", 15: "0x081e0000"}
+
+
+def only_reads(rig):
+    """Every session the row sent holds reads only: no write, erase, halt or reset."""
+    for cmds in rig.calls():
+        for c in cmds:
+            verb = c.split(" {")[0].split()[0]
+            assert verb in ("init", "mdw", "dump_image", "shutdown"), c
+            assert not any(f in c.split(" {")[0] for f in FORBIDDEN), c
+
+
+def test_verify_protected_all_match(rig):
+    rig.flash.write_bytes(pattern(0))
+    p = rig.run("verify-protected")
+    assert p.returncode == 0, p.stdout
+    assert all("sector %d: match" % n in p.stdout for n in PROT)
+    assert "verify-protected: sectors 0, 14, 15 match the backup" in p.stdout
+    cmds = rig.calls()[1]
+    assert [c.split(" {")[0] for c in cmds] == ["init"] + ["dump_image"] * 3 + ["shutdown"]
+    assert [c.split("} ")[1] for c in cmds[1:4]] == ["%s 0x20000" % PROT[n] for n in (0, 14, 15)]
+    assert not re.search(r"[0-9a-f]{16}", p.stdout)            # no bytes, no hashes
+    rec = (rig.runs / rig.records()[-1]).read_text()
+    assert all(re.search(r"sector %d: device [0-9a-f]{64} backup [0-9a-f]{64} ok" % n, rec)
+               for n in PROT)
+    only_reads(rig)
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_verify_protected_sector0_differs(rig):
+    dev = bytearray(pattern(0))
+    dev[3] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-protected")
+    assert p.returncode == 3, p.stdout
+    assert "sector 0: differs" in p.stdout and "sector 15: match" in p.stdout
+    assert "verify-protected: sectors 0 differ from the backup" in p.stdout
+    rec = (rig.runs / rig.records()[-1]).read_text()
+    assert re.search(r"sector 0: device [0-9a-f]{64} backup [0-9a-f]{64} DIFFERS", rec)
+    only_reads(rig)
+    assert rig.flash.read_bytes() == bytes(dev)
+
+
+def test_verify_protected_sector14_equals_saved_copy(rig):
+    sd = str(rig.tmp / "stores")
+    dev = bytearray(pattern(0))
+    dev[S14 + 7] ^= 1
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-protected", "--store-dir", sd)
+    assert p.returncode == 3 and "sector 14: differs" in p.stdout      # no copy yet
+    assert rig.run("save-store", "--store-dir", sd).returncode == 0
+    p = rig.run("verify-protected", "--store-dir", sd)
+    assert p.returncode == 0, p.stdout
+    assert "sector 14: differs from the backup, matches the saved copy store-" in p.stdout
+    dev[15 * SEC] ^= 1                     # sector 15 still has to match the backup
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("verify-protected", "--store-dir", sd)
+    assert p.returncode == 3 and "sectors 15 differ" in p.stdout
+    only_reads(rig)
+
+
+def test_verify_protected_short_read(rig):
+    rig.flash.write_bytes(pattern(0)[:15 * SEC + 100])     # sector 15 comes back short
+    p = rig.run("verify-protected")
+    assert p.returncode == 1 and "error: readback of sector 15 missing or short" in p.stdout
+    rig.flash.write_bytes(pattern(0))
+    rig.env["STANDIN_FAIL_AT"] = "dump_image"
+    p = rig.run("verify-protected")
+    assert p.returncode == 1 and "error: openocd failed" in p.stdout
+    only_reads(rig)
+
+
+def test_verify_protected_refused_at_level1(rig):
+    rig.flash.write_bytes(pattern(0))
+    rig.mem["words"][OPTSR] = 0x0BC6BBF0
+    p = rig.run("verify-protected")
+    assert p.returncode == 2 and "refused: readout protection level 1" in p.stdout
+    assert rig.calls() == [GUARDS]
+    rig.mem["words"][OPTSR] = 0x0BC6AAF0
+    p = rig.run("verify-protected", "--reset")
+    assert p.returncode == 2 and "take --reset" in p.stdout
+    assert rig.calls() == [GUARDS]
+    p = rig.run("verify-protected", "--write")      # ignored, as on every read row: still reads only
+    assert p.returncode == 0, p.stdout
+    only_reads(rig)
+    assert rig.flash.read_bytes() == pattern(0)
+
+
+def test_verify_protected_backup_hash_guard(rig):
+    record_hash(rig)
+    b = bytearray(rig.backup.read_bytes())
+    b[0] ^= 1
+    rig.backup.write_bytes(bytes(b))
+    p = rig.run("verify-protected")
+    assert p.returncode == 2 and "differs from" in p.stdout and "recorded at its first read" in p.stdout
+    only_reads(rig)
+    assert rig.flash.read_bytes() == pattern(0)
