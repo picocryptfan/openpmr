@@ -1,6 +1,6 @@
 # keys-screen: the radio's Keys screen, the fork's KEY_* glue, the web app's key page
 
-Agent: pmr171-dev, Opus high (key handling on the radio and the apps). Call budget 44, hard: about 7 for reading, 25 for the code, mockup and scenes, 6 for the checks, the last 6 for the report. Items in priority order; stop an item that grows past 12 calls and put it in Next. Written 3 Dec 2026 02:35 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (key handling on the radio and the apps). Call budget 40, hard: about 4 for reading, 24 for items 2 and 3, 8 for the checks, the last 4 for the report. Items in priority order; stop an item that grows past 12 calls and put it in Next. Written 3 Dec 2026 02:35 UTC by the coordinator; continued 3 Dec 2026 02:50 UTC: the first run did item 1 (fork a4406169, `test_keymsg` 18/0) and the mockup's `keys` view (fea5627), and its lock checks timed out because a merge check held the lock. Read `docs/reports/keys-screen.md` first and don't redo item 1. This run writes item 2's fork screen and item 3 first, then runs every lock check once at the end, item 1's included. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
