@@ -34,7 +34,7 @@
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV']],
+    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV', 'WeFax']],
     [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
     [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
     [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
@@ -58,7 +58,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -272,7 +272,8 @@
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
           this.reply(T.SETTING, seq, this.setting(m, 0));
-          if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());   // as the radio: a change pushes it
+          if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());
+          if (m.item === 272 && type !== T.SET_GET && m.value === 7) this.wefaxDemo();   // decoder WeFax: a made-up chart   // as the radio: a change pushes it
           return;
         }
         case T.KEY: {
@@ -525,6 +526,13 @@
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
     operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
+    wefaxDemo() {   // a made-up 120-line chart at IOC 576, as the radio would stream it
+      const W = (typeof window !== 'undefined' && window.PmrWefax) || require('./wefax.js');
+      this.wefaxPic = ((this.wefaxPic || 0) + 1) & 255;
+      this.push(T.WEFAX_STATE, { state: 2, lpm: 120, ioc: 576, offset_dhz: 0, lines: 0 });
+      for (const f of W.demoLines(this.wefaxPic, 576, 120)) this.push(T.WEFAX_LINE, f);
+      this.push(T.WEFAX_STATE, { state: 3, lpm: 120, ioc: 576, offset_dhz: 0, lines: 120 });
+    }
     sstvTx() {
       const s = this.sstv;
       if (!s) return { state: 0, mode: 0, want: 0, row: 0, late: 0 };

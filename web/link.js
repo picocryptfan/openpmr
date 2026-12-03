@@ -153,6 +153,8 @@
         case T.JS8_TX: this.emit('js8tx', f); break;
         case T.SSTV_ROW: this.emit('sstvrow', f); break;
         case T.SSTV_TX: this.emit('sstvtx', f); break;
+        case T.WEFAX_LINE: this.emit('wefaxline', f); break;
+        case T.WEFAX_STATE: this.emit('wefaxstate', f); break;
         case T.FT8_STATION: this.emit('ft8station', f); break;
         case T.JS8_LIST: this.emit('js8list', f); break;
         case T.JS8_MSG: this.emit('js8msg', f); break;

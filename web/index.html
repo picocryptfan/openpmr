@@ -375,6 +375,29 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <canvas id="sstv-tx" width="320" height="240"></canvas>
   <p id="sstv-tx-state" role="status" aria-live="polite">Not sending.</p>
 </section>
+<section id="wefax" aria-label="Weather fax" hidden>
+  <h2>Weather fax</h2>
+  <p id="wefax-none" hidden>This radio doesn't send weather fax (its firmware lacks cap bit 27).</p>
+  <p id="wefax-state" role="status" aria-live="polite">No chart yet. Set DECODER to WEFAX on the radio, in USB, to receive.</p>
+  <div class="row">
+    <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+    <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
+    <button id="wefax-save" disabled>Save as PNG</button>
+  </div>
+  <canvas id="wefax-rx" width="1809" height="1350" style="width:100%;height:auto"></canvas>
+  <h3>Schedule</h3>
+  <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
+  <div class="row">
+    <label>Station <input id="wefax-st" size="10"></label>
+    <label>kHz <input id="wefax-khz" size="8" inputmode="decimal"></label>
+    <label>UTC <input id="wefax-utc" size="5" placeholder="HH:MM"></label>
+    <label>LPM <select id="wefax-slpm"><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
+    <label>IOC <select id="wefax-sioc"><option selected>576</option><option>288</option></select></label>
+    <button id="wefax-add">Add</button>
+  </div>
+  <p id="wefax-msg" role="alert"></p>
+  <ul id="wefax-list"></ul>
+</section>
 <section id="js8" aria-label="JS8" hidden>
   <h2>JS8</h2>
   <div class="row">
@@ -588,6 +611,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="sat-ui.js"></script>
 <script src="sstv.js"></script>
 <script src="sstv-ui.js"></script>
+<script src="wefax.js"></script>
+<script src="wefax-ui.js"></script>
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 </body>
