@@ -499,7 +499,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
     if (!a->rx_burst_end) lost++;
     if (!a->rx_sess_desc) lost = lost ? lost : 1;
     int floor2 = 2 * arq_mode_info(arq_step_mode(bs))->floor_db;
-    if (3 * lost >= burst || 2 * a->rx_snr <= floor2 + 2 * a->c.down_db) {
+    if (3 * lost >= burst || a->rx_snr <= floor2 + 2 * a->c.down_db) {
         if (want > 0) { want--; a->s.step_downs++; }
         a->rx_clean = 0;
     } else if (!lost) {

@@ -262,9 +262,52 @@ static void unit_cap(void)
     CHECK(arq_desc_unpack(&g, b) == -1);
 }
 
+static uint8_t u_tmap[4096], u_rbuf[8192], u_rmap[4096];
+static void mk(struct arq *a, const char *call, uint32_t seed)
+{
+    struct arq_cfg c;
+    arq_cfg_default(&c, call);
+    c.rx_buf = u_rbuf; c.rx_cap = sizeof u_rbuf; c.rx_map = u_rmap; c.tx_map = u_tmap; c.tx_cap = sizeof u_rbuf; c.seed = seed;
+    arq_init(a, &c);
+}
+
+/* review-29 F3: the SNR is in 0.5 dB steps; a clean DATAC1 burst at the floor
+ * (5 dB) plus the down margin (1 dB) or less asks to step down */
+static void step_down(void)
+{
+    static struct arq b;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX], pay[506];
+    uint32_t next;
+    for (int snr2 = 6; snr2 <= 14; snr2 += 2) {
+        mk(&b, "VE1BBB", 5);
+        uint32_t t = 10000;
+        struct arq_frame f, ack;
+        struct arq_desc d;
+        memset(&f, 0, sizeof f);
+        f.type = ARQ_OPEN; f.session = 9; f.target = arq_crc24("VE1BBB"); strcpy(f.call, "VE1AAA"); f.steps = 7;
+        size_t n = arq_encode(fr, sizeof fr, &f);
+        arq_rx(&b, t, ARQ_M_DATAC13, fr, n, 20);
+        int p = arq_poll(&b, t + 600, &o, &next);
+        t += 5000;
+        memset(&d, 0, sizeof d);
+        d.kind = ARQ_CHAT; d.length = 1000; d.id = 1;
+        memset(pay, 0, sizeof pay);
+        arq_desc_pack(pay, &d);
+        memset(&f, 0, sizeof f);
+        f.type = ARQ_DATA; f.session = 9; f.flags = ARQ_F_BURST_END; f.data = pay; f.data_len = 506; f.step = 2;
+        n = arq_encode(fr, sizeof fr, &f);
+        arq_rx(&b, t, ARQ_M_DATAC1, fr, n, (int8_t)snr2);
+        int p2 = arq_poll(&b, t + 600, &o, &next);
+        int want = p && p2 && !arq_decode(&ack, o.frame[0], o.len[0]) && ack.type == ARQ_ACK ? ack.step : -1;
+        CHECK(want == (snr2 <= 12 ? 1 : 2));
+    }
+}
+
 int main(void)
 {
     unit_cap();
+    step_down();
     frames();
     descriptors();
     session();
