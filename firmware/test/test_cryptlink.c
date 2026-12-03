@@ -155,6 +155,22 @@ int main(void)
     cryptlink_config(&a, &cf);
     CHECK(a.cfg.slot == 1u && a.cfg.own == 1u, "slot 0 and OWN 0 fall back to the defaults");
 
+    {
+        struct cryptlink_state w = { 1, 2, 0x3F2A, 2, 0x3F2A, 12, 0, 0 };
+        char lk[16], rl[40];
+        cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
+        CHECK(!strcmp(lk, "Crypt 3F2A") && !strcmp(rl, "sealed 3F2A, OWN 12"), "words: the lock and a sealed receive");
+        w.last = 3; w.last_id = 0x00AB; w.bad_tags = 2;
+        cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
+        CHECK(!strcmp(rl, "key 00AB not held, 2 failed tags"), "words: key not held and the failed tags");
+        w.on = 0; w.last = 0; w.bad_tags = 1;
+        cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
+        CHECK(lk[0] == 0 && !strcmp(rl, "1 failed tag"), "words: Crypt off, no lock; a count alone");
+        w.on = 1; w.last = 2; w.last_own = 255; w.bad_tags = 4000000000u;
+        cryptlink_words(&w, lk, 5, rl, 12);
+        CHECK(!strcmp(lk, "Cryp") && strlen(rl) == 11u, "words: cut to fit");
+    }
+
     printf("test_cryptlink: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

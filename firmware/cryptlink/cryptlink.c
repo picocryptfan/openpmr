@@ -1,4 +1,5 @@
 /* cryptlink: see cryptlink.h. */
+#include <stdio.h>
 #include <string.h>
 #include "cryptlink.h"
 #include "ax25.h"
@@ -129,6 +130,27 @@ int cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
     memset(&o, 0, sizeof o);
     memset(d.info, 0, sizeof d.info);
     return pass ? CL_RX_PASS : CL_RX_DROP;
+}
+
+void cryptlink_words(const struct cryptlink_state *s, char *lock, size_t nl, char *rx, size_t nr)
+{
+    if (nl) { if (s->on) { snprintf(lock, nl, "Crypt %04X", (unsigned)s->id); } else { lock[0] = 0; } }
+    if (!nr) { return; }
+    char last[24];
+    switch (s->last) {
+    case 1: snprintf(last, sizeof last, "clear"); break;
+    case 2: snprintf(last, sizeof last, "sealed %04X, OWN %u", (unsigned)s->last_id, (unsigned)s->last_own); break;
+    case 3: snprintf(last, sizeof last, "key %04X not held", (unsigned)s->last_id); break;
+    case 4: snprintf(last, sizeof last, "failed tag"); break;
+    case 5: snprintf(last, sizeof last, "replay dropped"); break;
+    case 6: snprintf(last, sizeof last, "clear dropped"); break;
+    default: last[0] = 0; break;
+    }
+    if (s->bad_tags) {
+        snprintf(rx, nr, "%s%s%lu failed tag%s", last, last[0] ? ", " : "", (unsigned long)s->bad_tags, s->bad_tags == 1u ? "" : "s");
+    } else {
+        snprintf(rx, nr, "%s", last);
+    }
 }
 
 void cryptlink_state(const struct cryptlink *c, struct cryptlink_state *s)
