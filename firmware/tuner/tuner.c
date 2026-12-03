@@ -581,3 +581,55 @@ const char *tun_result_text(tun_result_t r)
     };
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
+
+/* ---- the relay planner ------------------------------------------------------ */
+static const uint8_t rly_first[3] = { 0u, 4u, 12u };
+
+unsigned tun_rly_group(unsigned relay) { return relay < 4u ? 0u : relay < 12u ? 1u : 2u; }
+
+static uint32_t rly_todo(const tun_rly_t *r)
+{
+    return ((r->want ^ r->latched) | ~r->known) & ((1u << TUN_RLY_N) - 1u);
+}
+
+_Bool tun_rly_busy(const tun_rly_t *r) { return r->hold || rly_todo(r) != 0u; }
+
+void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act)
+{
+    memset(act, 0, sizeof *act);
+    if (r->hold) {
+        act->kind = TUN_RLY_RELEASE;
+        act->group = r->g;
+        act->code = r->prev;
+        r->hold = 0;
+        return;
+    }
+    const uint32_t todo = rly_todo(r);
+    if (!allowed || !todo)
+        return;
+    unsigned n = 0;
+    while (!(todo & (1u << n)))
+        n++;
+    const unsigned g = tun_rly_group(n);
+    act->kind = TUN_RLY_PULSE;
+    act->group = (uint8_t)g;
+    act->relay = (uint8_t)n;
+    act->on = (uint8_t)((r->want >> n) & 1u);
+    act->code = (uint8_t)(2u * (n - rly_first[g]) + (act->on ? 0u : 1u));
+    r->g = (uint8_t)g;
+    r->prev = (uint8_t)(cur[g] & 0xFu);
+    r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
+}
+
+void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
+{
+    if (!ok) {
+        r->fails++;
+        return;
+    }
+    if (act->kind != TUN_RLY_PULSE)
+        return;
+    r->latched = (r->latched & ~(1u << act->relay)) | ((uint32_t)act->on << act->relay);
+    r->known |= 1u << act->relay;
+    r->pulses++;
+}

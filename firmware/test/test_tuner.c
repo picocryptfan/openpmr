@@ -307,6 +307,66 @@ int main(void)
     CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
 
+    /* the relay planner: coil codes, one coil at a time, only changed relays, 10 ms */
+    {
+        CHECK(tun_rly_group(0) == 0 && tun_rly_group(3) == 0 && tun_rly_group(4) == 1 && tun_rly_group(11) == 1 &&
+              tun_rly_group(12) == 2 && tun_rly_group(19) == 2, "groups");
+        tun_rly_t R; memset(&R, 0, sizeof R);
+        uint8_t cur[3] = { 4, 0xB, 0xA };   /* each group's code at rest */
+        tun_rly_act_t a;
+        int pulses = 0, held = 0, ms = 0, bad_code = 0, bad_restore = 0, hold_ms = 0, min_hold = 1000;
+        uint32_t seen = 0;
+        R.want = 0x5A5A5u & ((1u << TUN_RLY_N) - 1u);
+        for (int tick = 0; tick < 100 && tun_rly_busy(&R); tick++, ms += TUN_RLY_HOLD_MS) {
+            tun_rly_step(&R, 1, cur, &a);
+            if (a.kind == TUN_RLY_PULSE) {
+                CHECK(!held, "one coil at a time (tick %d)", tick);
+                const unsigned first = a.group == 0 ? 0u : a.group == 1 ? 4u : 12u;
+                if (a.code != 2u * (a.relay - first) + (a.on ? 0u : 1u) || a.code > 15u || a.on != ((R.want >> a.relay) & 1u))
+                    bad_code++;
+                seen |= 1u << a.relay; held = 1; hold_ms = ms; pulses++;
+            } else if (a.kind == TUN_RLY_RELEASE) {
+                if (a.code != cur[a.group]) bad_restore++;
+                if (ms - hold_ms < min_hold) min_hold = ms - hold_ms;
+                held = 0;
+            }
+            tun_rly_done(&R, &a, 1);
+        }
+        CHECK(!tun_rly_busy(&R) && pulses == (int)TUN_RLY_N && seen == (1u << TUN_RLY_N) - 1u, "unknown relays: each pulsed once (%d)", pulses);
+        CHECK(bad_code == 0, "coil codes: 2i on, 2i+1 off, in its group (%d bad)", bad_code);
+        CHECK(bad_restore == 0, "the group's code from before latched back (%d bad)", bad_restore);
+        CHECK(min_hold >= (int)TUN_RLY_HOLD_MS, "each coil held at least 10 ms (%d)", min_hold);
+        CHECK(R.latched == R.want && R.known == (1u << TUN_RLY_N) - 1u && R.pulses == TUN_RLY_N, "positions known");
+        /* only changed relays */
+        R.want ^= (1u << 2) | (1u << 9) | (1u << 17);
+        pulses = 0; seen = 0;
+        for (int tick = 0; tick < 20 && tun_rly_busy(&R); tick++) {
+            tun_rly_step(&R, 1, cur, &a);
+            if (a.kind == TUN_RLY_PULSE) { pulses++; seen |= 1u << a.relay; }
+            tun_rly_done(&R, &a, 1);
+        }
+        CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 9) | (1u << 17)), "only the changed relays (%d)", pulses);
+        tun_rly_step(&R, 1, cur, &a);
+        CHECK(a.kind == TUN_RLY_NONE, "nothing to do");
+        /* not allowed: no pulse, but a held coil is still released */
+        R.want ^= 1u << 5;
+        tun_rly_step(&R, 0, cur, &a);
+        CHECK(a.kind == TUN_RLY_NONE && tun_rly_busy(&R), "not allowed: no pulse");
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_PULSE && a.relay == 5 && a.group == 1 && !a.on && a.code == 3, "relay 5 off: group 1 code 3");
+        tun_rly_step(&R, 0, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_RELEASE && a.group == 1 && a.code == 0xB, "released while not allowed");
+        /* a failed pulse leaves the relay unknown and is retried */
+        R.want ^= 1u << 0;
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0);
+        CHECK(R.fails == 1 && ((R.latched ^ R.want) & 1u), "a failed pulse: not counted as moved");
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0 && a.code == 1 && tun_rly_busy(&R), "retried, held a tick");
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(!tun_rly_busy(&R), "then done");
+    }
+
     printf("test_tuner: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

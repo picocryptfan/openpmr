@@ -257,3 +257,18 @@ int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
 int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl == PMR171_FDV_LVL ? -2 : 1; }
 void Pmr171Fdv_PanelSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
+
+/* the tuner glue's relay driver: no expanders in the sim (none started, so no relay moves) */
+#include "expander.h"
+#include "pmr171_expander_glue.h"
+#include "softi2c.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
+                               const uint8_t *data, size_t len) { return SOFTI2C_OK; }
+int Pmr171Codec_BusFree(void) { return 0; }
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { return EXP_OK; }
+uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
+expander_t pmr171_expanders;
+const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
+#pragma GCC diagnostic pop
