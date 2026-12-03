@@ -658,5 +658,5 @@ run-sstv: build/test_sstv
 	timeout 300 ./build/test_sstv
 check-sstv:
 	$(CC) $(CFLAGS) -Isstv -fsyntax-only $(SSTV)
-build/test_sstv: $(SSTV) sstv/sstv.h test/test_sstv.c | build
+build/test_sstv: $(SSTV) sstv/sstv.h sstv/sstv_ring.h test/test_sstv.c | build
 	$(CC) $(CFLAGS) -Isstv $(filter %.c,$^) -o $@ -lm

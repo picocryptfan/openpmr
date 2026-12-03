@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sstv.h"
+#include "sstv_ring.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -220,6 +221,56 @@ static void test_parity(void)
     }
 }
 
+/* the send's ring: the window, parts in order, a late row repeated and counted, and the encoder through it */
+static struct sstv_ring ring;
+static void put_row(uint16_t row, uint16_t w)
+{
+    uint8_t b[SSTV_MAXW * 2];
+    for (uint16_t x = 0; x < w; x++) { const uint16_t c = (uint16_t)(row * 7u + x); b[2 * x] = (uint8_t)c; b[2 * x + 1] = (uint8_t)(c >> 8); }
+    for (uint16_t x0 = 0; x0 < w; x0 = (uint16_t)(x0 + 160u)) sstv_ring_put(&ring, row, x0, b + 2 * x0, (uint16_t)((unsigned)(w - x0) < 160u ? (unsigned)(w - x0) : 160u));
+}
+static void test_ring(void)
+{
+    uint8_t b[320 * 2] = { 0 };
+    uint16_t out[SSTV_MAXW];
+    sstv_ring_reset(&ring, 320, 240);
+    CHECK(sstv_ring_want(&ring) == 0, "empty: want 0");
+    CHECK(sstv_ring_put(&ring, 0, 160, b, 160) == 1, "a part before x0 0 dropped");
+    CHECK(sstv_ring_put(&ring, 0, 0, b, 160) == 0 && !sstv_ring_ready(&ring, 0) && sstv_ring_want(&ring) == 0, "half a row: not ready");
+    CHECK(sstv_ring_put(&ring, 0, 200, b, 160) == 1, "past the width dropped");
+    for (uint16_t r = 0; r < 8; r++) put_row(r, 320);
+    CHECK(sstv_ring_want(&ring) == 8, "8 rows in: want %u", sstv_ring_want(&ring));
+    CHECK(sstv_ring_put(&ring, 8, 0, b, 160) == 1, "row 8 past the window");
+    sstv_ring_take(&ring, 0, out, 320);
+    CHECK(ring.next == 1 && ring.late == 0 && out[5] == 5, "row 0 taken");
+    CHECK(sstv_ring_put(&ring, 0, 0, b, 160) == 1, "row 0 again: behind the window");
+    put_row(8, 320);
+    CHECK(sstv_ring_ready(&ring, 8) && sstv_ring_want(&ring) == 9, "row 8 in the freed slot");
+    for (uint16_t r = 1; r < 9; r++) sstv_ring_take(&ring, r, out, 320);
+    CHECK(ring.late == 0 && out[0] == 56, "rows 1 to 8: none late, row 8 last");
+    sstv_ring_take(&ring, 9, out, 320);
+    CHECK(ring.late == 1 && out[0] == 56 && ring.next == 10, "row 9 late: row 8 kept, counted");
+
+    /* Robot 36 and PD120 through the encoder: the app keeps the ring full but for one row it never sends */
+    const uint8_t modes[2] = { SSTV_R36, SSTV_PD120 };
+    static float a[4096];
+    for (int k = 0; k < 2; k++) {
+        const struct sstv_mode *m = sstv_mode_get(modes[k]);
+        sstv_ring_reset(&ring, m->width, m->rows);
+        CHECK(sstv_tx_init(&tx, modes[k], FS, 0.5f, 1.0, sstv_ring_src, &ring), "%s init", m->name);
+        size_t total = 0, got;
+        do {
+            for (uint16_t r = sstv_ring_want(&ring); r < ring.next + SSTV_RING_ROWS && r < m->rows; r++)
+                if (r != 101) put_row(r, m->width);
+            got = sstv_tx_render(&tx, a, 4096);
+            total += got;
+        } while (got);
+        const double want_n = sstv_total_ms(modes[k]) * FS / 1000.0;
+        CHECK(fabs((double)total - want_n) < FS / 100.0, "%s %zu samples, %.0f expected", m->name, total, want_n);
+        CHECK(ring.next == m->rows && ring.late == 1, "%s: next %u, late %u", m->name, ring.next, ring.late);
+    }
+}
+
 int main(void)
 {
     test_vis();
@@ -227,6 +278,7 @@ int main(void)
     test_total();
     test_parity();
     test_roundtrip();
+    test_ring();
     if (fails) { printf("test_sstv: %d FAILED\n", fails); return 1; }
     printf("test_sstv: all passed\n");
     return 0;
