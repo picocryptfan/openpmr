@@ -9,6 +9,19 @@ static int fails, checks;
 #define CHECK(x) do { checks++; if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
 
 static struct cryptdata_keys keys, other, forged;
+/* the TRNG: xorshift, or a fault (1), or stuck on one value (2) */
+static int rng_mode;
+static uint32_t rng_x = 0x9E3779B9u;
+static int rd32(void *ctx, uint32_t *out)
+{
+    (void)ctx;
+    if (rng_mode == 1) return -1;
+    if (rng_mode == 0) { rng_x ^= rng_x << 13; rng_x ^= rng_x >> 17; rng_x ^= rng_x << 5; }
+    *out = rng_x;
+    return 0;
+}
+static struct cryptdata_tx tx = { { rd32, NULL }, { 0 }, 0 };
+static uint64_t hdr_session(const uint8_t *h) { uint64_t s = 0; for (int i = 3; i < 11; i++) s = s << 8 | h[i]; return s; }
 static uint8_t pt[4096], sealed[CRYPTDATA_V3_SEALED(4096)], back[4096];
 
 static void v3(void)
@@ -118,11 +131,11 @@ static void sealed_arq(void)
     uint32_t t = 10000, evs[2] = { 0, 0 };
     uint16_t kid = 0;
     init(600000);
-    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", NULL, 1, "VE1BBB", pt, 4096, sealed, sizeof sealed) == -1);
+    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", NULL, &tx, "VE1BBB", pt, 4096, sealed, sizeof sealed) == -1);
     struct cryptdata_key none; memset(&none, 0, sizeof none);
-    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &none, 1, "VE1BBB", pt, 4096, sealed, sizeof sealed) == -1);
+    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &none, &tx, "VE1BBB", pt, 4096, sealed, sizeof sealed) == -1);
     CHECK(!st[0].queued);                                           /* no key: nothing goes, not even clear */
-    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &keys.k[1], 0xABCDEFull, "VE1BBB", pt, 4096, sealed,
+    CHECK(arq_queue_sealed(&st[0], ARQ_FILE, 9, "s.bin", &keys.k[1], &tx, "VE1BBB", pt, 4096, sealed,
                            sizeof sealed) == 0);
     arq_busy(&st[1], t, 1);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
@@ -136,6 +149,35 @@ static void sealed_arq(void)
     CHECK(arq_open_sealed(&st[0], &keys, back, sizeof back, &kid) == CD_ERR_ARG);   /* nothing received */
 }
 
+/* review-29 F1: every sealed message draws its own session, so a re-seal of an
+ * edited message never reuses a keystream; a TRNG fault or a stuck TRNG refuses */
+static void sessions(void)
+{
+    static uint8_t w1[CRYPTDATA_V3_SEALED(100)], w2[CRYPTDATA_V3_SEALED(100)], w3[CRYPTDATA_V3_SEALED(100)];
+    uint8_t p1[100], p2[100];
+    struct arq_sealer s, s2;
+    memset(p1, 'A', sizeof p1); memset(p2, 'B', sizeof p2);
+    init(600000);
+    CHECK(arq_queue_sealed(&st[0], ARQ_CHAT, 1, NULL, &keys.k[1], &tx, "VE1BBB", p1, 100, w1, sizeof w1) == 0);
+    arq_init(&st[0], &st[0].c);
+    CHECK(arq_queue_sealed(&st[0], ARQ_CHAT, 1, NULL, &keys.k[1], &tx, "VE1BBB", p2, 100, w2, sizeof w2) == 0);
+    int reuse = 1;
+    for (int i = 0; i < 100; i++) if ((w1[i] ^ w2[i]) != (p1[i] ^ p2[i])) reuse = 0;
+    CHECK(!reuse);
+    arq_init(&st[0], &st[0].c);
+    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w3, sizeof w3) == 0);
+    CHECK(arq_seal_begin(&s2, &st[0], &keys.k[1], &tx, "VE1BBB", w3, sizeof w3) == 0);
+    CHECK(hdr_session(s.hdr) != hdr_session(s2.hdr));
+    rng_mode = 1;                                                   /* a TRNG fault: refused */
+    CHECK(arq_queue_sealed(&st[0], ARQ_CHAT, 1, NULL, &keys.k[1], &tx, "VE1BBB", p1, 100, w1, sizeof w1) == -1);
+    CHECK(!st[0].queued && arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w3, sizeof w3) == -1);
+    rng_mode = 2;                                                   /* stuck: the second draw repeats */
+    CHECK(arq_queue_sealed(&st[0], ARQ_CHAT, 1, NULL, &keys.k[1], &tx, "VE1BBB", p1, 100, w1, sizeof w1) == 0);
+    arq_init(&st[0], &st[0].c);
+    CHECK(arq_queue_sealed(&st[0], ARQ_CHAT, 1, NULL, &keys.k[1], &tx, "VE1BBB", p2, 100, w2, sizeof w2) == -1);
+    rng_mode = 0;
+}
+
 /* the ID timer: every id_ms within a session, each station at its next over */
 /* Streamed chunk by chunk as the app sends it: the same bytes as sealed whole,
  * and the same message at the far end. */
@@ -147,8 +189,8 @@ static void streamed(void)
     init(600000);
     for (unsigned i = 0; i < sizeof lens / sizeof lens[0]; i++) {
         uint32_t len = lens[i];
-        long whole = cryptdata_v3_seal(w1, sizeof w1, &keys.k[1], 0x1234ull + i, "VE1AAA", "VE1BBB", pt, len);
-        CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 0x1234ull + i, "VE1BBB", w2, sizeof w2) == 0);
+        CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, sizeof w2) == 0);
+        long whole = cryptdata_v3_seal(w1, sizeof w1, &keys.k[1], hdr_session(s.hdr), "VE1AAA", "VE1BBB", pt, len);
         for (uint32_t off = 0, step = 1; off < len; off += step, step = step * 3 + 100)
             CHECK(arq_seal_feed(&s, pt + off, step < len - off ? step : len - off) == 0);
         CHECK(s.fill <= CRYPTDATA_V3_CHUNK);                       /* one chunk of plaintext at most */
@@ -157,12 +199,12 @@ static void streamed(void)
         arq_init(&st[0], &st[0].c);
     }
     struct cryptdata_key none; memset(&none, 0, sizeof none);
-    CHECK(arq_seal_begin(&s, &st[0], &none, 1, "VE1BBB", w2, sizeof w2) == -1);    /* no key */
-    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 1, "VE1BBB", w2, 100) == 0);
+    CHECK(arq_seal_begin(&s, &st[0], &none, &tx, "VE1BBB", w2, sizeof w2) == -1);    /* no key */
+    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, 100) == 0);
     CHECK(arq_seal_feed(&s, pt, 1024) == 0 && arq_seal_feed(&s, pt, 1) == -1);     /* work too short */
     uint32_t t = 10000, evs[2] = { 0, 0 };
     uint16_t kid = 0;
-    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], 0xABCDull, "VE1BBB", w2, sizeof w2) == 0);
+    CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, sizeof w2) == 0);
     for (uint32_t off = 0; off < 3000; off += 600) CHECK(arq_seal_feed(&s, pt + off, 600) == 0);
     CHECK(arq_queue_streamed(&st[0], &s, ARQ_FILE, 30, "s.bin") == 0);
     CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
@@ -225,6 +267,7 @@ static void busy(void)
 int main(void)
 {
     v3();
+    sessions();
     sealed_arq();
     streamed();
     id_timer();
