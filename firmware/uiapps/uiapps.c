@@ -6,13 +6,13 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Q-CHAT and MESSAGE removed from the app screen, 3 Dec 2026 (the owner: not carried over from the stock).
+ * Nothing stores or sends an app's position, so the shift moves no number on the wire or in the store. */
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
     { "A-CALL", "ACL", "Auto-call messages, sent from keys 1-4.", UA_K_NOT_BUILT },
     { "GPS", "GPS", "Position, compass and time.", UA_K_NOT_BUILT },
-    { "Q-CHAT", "QCH", "Text chat between radios.", UA_K_NOT_BUILT },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_NOT_BUILT },
-    { "MESSAGE", "MSG", "Messages. Reserved in the stock.", UA_K_NOT_BUILT },
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },

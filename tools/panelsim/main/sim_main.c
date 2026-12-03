@@ -289,8 +289,8 @@ static void ui_scene(const char* s)
         steps(50);
         if (strcmp(s, "apps"))
         {
-            if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
-            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : !strncmp(s, "keys", 4) ? 14 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10, 15 and 12: the knob, then a press */
+            if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
+            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 7 : !strncmp(s, "keys", 4) ? 12 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);

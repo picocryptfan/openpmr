@@ -9,10 +9,10 @@
 static int failed, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-/* the mockup's APPS, in its order */
-static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "Q-CHAT", "HFSS", "MESSAGE", "MUSIC", "VSWR",
+/* the mockup's APPS, in its order, less Q-CHAT and MESSAGE (removed 3 Dec 2026) */
+static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "HFSS", "MUSIC", "VSWR",
                                       "APRS", "SET", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
-static const char *const m_code[] = { "DMR", "ACL", "GPS", "QCH", "FHS", "MSG", "MUS", "SWR", "APR", "SET",
+static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", "APR", "SET",
                                       "ABT", "LNK", "FT8", "TXT", "KEY" };
 
 /* a fake store: each row's value by its config id */
@@ -66,10 +66,11 @@ static void test_apps(void)
             CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG, "digit %u", d);
         s.view = UA_V_APPS;
     }
-    /* page 2 has apps 13 to 15 only */
+    /* page 2 has app 13 only */
+    CHECK(sizeof m_name / sizeof *m_name == UA_APPS && sizeof m_code / sizeof *m_code == UA_APPS, "the list's length");
     s.app = 12;
-    ua_out_t o = ua_press(&s, UK_NUM, 0, 4, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 4 on page 2");
+    ua_out_t o = ua_press(&s, UK_NUM, 0, 2, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 2 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
     CHECK(o.act == UA_A_UHSDR_MENU && s.view == UA_V_APPS, "0: UHSDR's menu");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */

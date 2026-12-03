@@ -18,7 +18,7 @@ enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_AP
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
 enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
-#define UA_APPS      15u
+#define UA_APPS      13u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
 
