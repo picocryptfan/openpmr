@@ -6,7 +6,7 @@
  *   c2v_rv = sign(prod of the other t) * alpha * min(|other t|)
  *   app_v = t_v + c2v_rv
  * so a row's update is seen by the next row at once, which converges in about
- * half the iterations of flooding. Normalized rather than offset min-sum:
+ * half the iterations of flooding. Self-corrected (see SC_BYTES). Normalized rather than offset min-sum:
  * min-sum overstates a check's message more as its degree grows, and these
  * codes' rows hold 4 to 14 bits; a scale tracks that, a fixed offset doesn't.
  * Messages live in edge order (row by row, a row's data bits in table order,
@@ -42,6 +42,12 @@ static const struct ldpc16_mode modes[] = {
 #define ALPHA(c) ((c)->alpha_q4)
 #endif
 
+/* Self-corrected min-sum: a bit-to-check value whose sign flipped since the
+ * row's last pass is sent as 0 (erased), which stops min-sum's overconfident
+ * messages feeding back on short cycles. Two bits an edge, four a byte: 0 none
+ * or erased, 1 positive, 2 negative. */
+#define SC_BYTES(e) (((e) + 3u) / 4u)
+
 #define MAX_DEG 32 /* row_w + 2 parity bits; the largest code here has 14 */
 
 const struct ldpc16_mode *ldpc16_datac(int m) {
@@ -65,7 +71,7 @@ size_t ldpc16_edges(const struct ldpc16_mode *md) {
 }
 
 size_t ldpc16_work_bytes(const struct ldpc16_mode *md) {
-    return sizeof(int16_t) * (ldpc16_coded_bits(md) + ldpc16_edges(md));
+    return sizeof(int16_t) * (ldpc16_coded_bits(md) + ldpc16_edges(md)) + SC_BYTES(ldpc16_edges(md));
 }
 
 static int16_t sat16(int32_t x) {
@@ -104,6 +110,8 @@ int ldpc16_decode(const struct ldpc16_mode *md, const float *llr, uint8_t *bits,
     const size_t edges = ldpc16_edges(md);
     const int32_t alpha = ALPHA(c);
     int ok, it = 0;
+    uint8_t *sc = (uint8_t *)(c2v + edges);
+    for (size_t e = 0; e < SC_BYTES(edges); e++) sc[e] = 0;
 
     for (unsigned i = 0; i < n; i++) app[i] = quant(llr[i]);
     for (size_t e = 0; e < edges; e++) c2v[e] = 0;
@@ -113,6 +121,7 @@ int ldpc16_decode(const struct ldpc16_mode *md, const float *llr, uint8_t *bits,
         int16_t *msg = c2v;
         for (unsigned r = 0; r < m; r++) {
             int32_t t[MAX_DEG];
+            uint8_t neg[MAX_DEG];
             uint16_t vi[MAX_DEG];
             unsigned deg = 0, sgn = 0, pos = 0;
             int32_t min1 = INT32_MAX, min2 = INT32_MAX;
@@ -133,8 +142,17 @@ int ldpc16_decode(const struct ldpc16_mode *md, const float *llr, uint8_t *bits,
                     v = used + r;
                 }
                 int32_t x = (int32_t)app[v] - msg[deg];
-                int32_t a = x < 0 ? -x : x;
-                sgn ^= x < 0;
+                int32_t xe = x;
+                {
+                    size_t e = (size_t)(msg - c2v) + deg;
+                    unsigned sh = 2u * (e & 3u), old = (sc[e >> 2] >> sh) & 3u;
+                    if (old && (old == 2u) != (x < 0)) xe = 0;
+                    unsigned now = xe > 0 ? 1u : xe < 0 ? 2u : 0u;
+                    sc[e >> 2] = (uint8_t)((sc[e >> 2] & ~(3u << sh)) | (now << sh));
+                }
+                int32_t a = xe < 0 ? -xe : xe;
+                neg[deg] = xe < 0;
+                sgn ^= xe < 0;
                 if (a < min1) {
                     min2 = min1;
                     min1 = a;
@@ -149,7 +167,7 @@ int ldpc16_decode(const struct ldpc16_mode *md, const float *llr, uint8_t *bits,
             int32_t m2 = ((min2 > 32767 ? 32767 : min2) * alpha + 8) >> 4;
             for (unsigned d = 0; d < deg; d++) {
                 int32_t mag = d == pos ? m2 : m1;
-                int32_t out = (sgn ^ (t[d] < 0)) ? -mag : mag;
+                int32_t out = (sgn ^ neg[d]) ? -mag : mag;
                 msg[d] = (int16_t)out;
                 app[vi[d]] = sat16(t[d] + out);
             }
