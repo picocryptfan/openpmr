@@ -631,7 +631,10 @@ refuses to run or to transmit on another board, or code for a chip only one mode
 (sure). The stock knows the model only from setting 63 as saved on the unit, which its menu
 and CAT 0x67 change, so it is no proof of the board. Our image therefore identifies the
 board from variant A and the expanders that answer at start-up (`firmware/rfpath/rfp_board`),
-and runs receive only on anything else. The vendor PMR-171 file is not the build on our
+and runs receive only on anything else. It also reads setting 63 as saved, read only, at each
+start-up: a known model other than the PMR-171 means receive only too, whatever the board
+reads (`docs/reports/board-model.md`). The stock's default for it is 0 (Q900), so a PMR-171
+whose setting was never saved reads as unknown. The vendor PMR-171 file is not the build on our
 unit (the dump differs from it throughout), so addresses traced on the dump don't carry over.
 
 ## Known gaps

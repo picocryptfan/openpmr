@@ -5,7 +5,7 @@ Brief `docs/briefs/board-check.md`. Branch `board-check` in main (from 10f1be5) 
 ## Trace (the three stock files, Guohetec's V3.7.6 `FW-NEW.bin`)
 - One firmware. PMR-171 and TBR-119: same size, 12 bytes differ: build time, the model name in the USB product string and the USB audio interface name, one byte of the USB device descriptor's id. Sure (every difference placed).
 - Q900: 8 bytes shorter (its shorter name). Before the USB strings every differing word is an address moved by 4 or 8; after them the file lines up 8 bytes along. Sure for the code; the 3462 data differences after the strings not each checked (likely the same moves).
-- So no per-model default for setting 63, variant A read or mapping, refusal to run or transmit, or code for a chip one model lacks. Sure. The stock knows the model only from setting 63 as saved, which its menu and CAT 0x67 change: not proof of the board, so ours doesn't read it.
+- So no per-model default for setting 63, variant A read or mapping, refusal to run or transmit, or code for a chip one model lacks. Sure. The stock knows the model only from setting 63 as saved, which its menu and CAT 0x67 change: not proof of the board, so this job didn't read it; board-model does since (`docs/reports/board-model.md`).
 - The vendor PMR-171 file is not the build on our unit (the dump differs throughout).
 - Written up in `docs/hardware-reference.md`, model identity section.
 
