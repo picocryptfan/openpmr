@@ -39,6 +39,10 @@ Rows that read or write flash (`verify-app`, `verify-store`, `restore-app`, `fla
 
 Every `openocd` session also turns off its GDB, Tcl and telnet ports, and the runner checks each row's commands against the row's allowed list before sending.
 
+## Before an image is offered
+
+A parity check comes first (3 Dec 2026, after image AA): what changed since the last image is checked against the stock for what the owner would feel (draw times, waits, anything that blocks the main loop, defaults), from the code, panelsim and the parity reports (`docs/reports/parity-ui.md`, `parity-radio.md`); panelsim's end frames are compared with the last image's and each difference is explained.
+
 ## Rows
 
 Read rows never halt the core: their sessions use only `init`, `mdw`, `mdb`, `sleep`, `dump_image` and `shutdown`, and each command must match its plain form whole, so no `;`, `[` or line break can carry a second command. The one exception is `save-poll`'s loop: a fixed Tcl text that reads with `read_memory` and `dump_image` only, checked whole against the runner's copy with only its folder, cap and pair count free. Rows that need the radio in a state print `set:` and what to set before anything else.
