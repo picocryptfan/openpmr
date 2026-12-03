@@ -81,16 +81,23 @@ test('a fetched group (made-up answer): names, catalogue numbers, periods, deep 
   assert.equal(S.FETCH_URL, 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle');
 });
 
-test('the sets\' age: never fetched asks for one, 7 days is still fresh, past 7 days asks again', () => {
+test('the sets\' age: from each set\'s epoch (line 1, columns 19-32), the oldest shown; none asks for sets, past 7 days asks again', () => {
   const t0 = Date.UTC(2026, 11, 1, 12), day = 86400000;
-  assert.deepEqual([S.age(0, t0).stale, S.age(0, t0).days], [true, null]);
-  assert.match(S.age(0, t0).text, /^Never fetched/);
-  assert.equal(S.age(t0, t0 + 3600000).text, 'Sets fetched today.');
-  assert.equal(S.age(t0, t0 + day).text, 'Sets fetched 1 day ago.');
-  assert.deepEqual([S.age(t0, t0 + 7 * day).stale, S.age(t0, t0 + 7 * day).days], [false, 7]);
-  assert.equal(S.age(t0, t0 + 7 * day + 1).stale, true);
-  assert.equal(S.age(t0, t0 + 9 * day).text, 'Sets fetched 9 days ago: older than 7 days, fetch them again.');
-  assert.equal(S.age(t0 + day, t0).days, 0);   // a clock set back reads as today
+  const l1 = e => '1 25544U 98067A   ' + e + ' .00016717  00000-0  10270-3 0  9000';   // made up
+  assert.equal(S.epochMs(l1('26335.50000000')), t0);
+  assert.equal(S.epochMs(l1('99001.00000000')), Date.UTC(1999, 0, 1));
+  assert.equal(S.epochMs(l1('56001.00000000')), Date.UTC(2056, 0, 1));
+  assert.equal(S.epochMs(l1('26x35.50000000')), null);
+  assert.equal(S.epochMs('short'), null);
+  assert.deepEqual([S.age([], t0).stale, S.age([], t0).days], [true, null]);
+  assert.match(S.age([null], t0).text, /^No sets listed/);
+  assert.equal(S.age([t0], t0 + 3600000).text, 'Oldest set\'s epoch: today.');
+  assert.equal(S.age([t0, t0 - day, t0 + day], t0).text, 'Oldest set\'s epoch: 1 day ago.');
+  assert.deepEqual([S.age([t0], t0 + 7 * day).stale, S.age([t0], t0 + 7 * day).days], [false, 7]);
+  assert.equal(S.age([t0], t0 + 7 * day + 1).stale, true);
+  assert.equal(S.age([t0 + 5 * day, null, S.epochMs(l1('26335.50000000'))], t0 + 9 * day).text,
+    'Oldest set\'s epoch: 9 days ago, older than 7 days: fetch the sets again.');
+  assert.equal(S.age([t0 + day], t0).days, 0);   // a clock set back reads as today
 });
 
 test('the page may connect to CelesTrak only, the fetch address\'s origin', () => {
