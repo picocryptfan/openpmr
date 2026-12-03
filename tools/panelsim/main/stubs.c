@@ -245,6 +245,16 @@ void Pmr171Ft8_SetMode(uint8_t mode) { (void)mode; }
 volatile uint32_t pmr171_nb_pulses;    /* pmr171_nb.c, not built here: the DSP pop-up shows 0 pulses */
 uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
 const char *Pmr171Sat_Tick(uint32_t ms) { (void)ms; return NULL; }   /* pmr171_sat_glue.c, not built here: no tracking on the panel */
+uint8_t Pmr171Sat_Count(void) { return 0; }   /* SAT LIST: no sets on the panel */
+void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
+    static const char t[] = "No sets (the app)";
+    uint8_t k = 0;
+    (void)row;
+    if (n == 0) return;
+    for (; k + 1 < n && t[k]; k++) buf[k] = t[k];
+    buf[k] = 0;
+}
+void Pmr171Sat_Pick(uint8_t row) { (void)row; }
 uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }

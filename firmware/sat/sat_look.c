@@ -3,6 +3,7 @@
  * and a refine. The observer is on the WGS-84 ellipsoid; polar motion and the gap between
  * UTC and UT1 (under 0.9 s) are left out, both well under a metre's worth here. */
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "sat.h"
 
@@ -151,4 +152,25 @@ int sat_next_pass(const struct sat_sgp4 *s, const struct sat_obs *o, double jd0,
     if ((e = sat_look_at(s, o, p->set, &l))) return e;
     p->az_set = l.az;
     return 1;
+}
+
+size_t sat_row_text(char *buf, size_t n, const char *name, unsigned name_len, int row, const struct sat_pass *p, double jd)
+{
+    static const char *const why[] = { [SAT_ROW_WAIT] = "...", [SAT_ROW_NONE] = "none 24h", [SAT_ROW_NO_ORBIT] = "no orbit",
+        [SAT_ROW_NO_TIME] = "no time", [SAT_ROW_NO_POS] = "no position" };
+    const int nl = (int)(name_len < SAT_ROW_NAME ? name_len : SAT_ROW_NAME);
+    int k;
+    if (n == 0) return 0;
+    if (row == SAT_ROW_PASS && p && jd >= p->set) row = SAT_ROW_WAIT;   /* over: the next search finds the next one */
+    if (row == SAT_ROW_PASS && p) {
+        const unsigned el = p->el_max > 0.0 ? (unsigned)(p->el_max + 0.5) : 0u;
+        if (jd >= p->rise) k = snprintf(buf, n, "%.*s now %udeg", nl, name, el);
+        else {
+            const double d = p->rise + 0.5;   /* the day starts at midnight UTC */
+            const long m = (long)floor((d - floor(d)) * 1440.0 + 1e-6) % 1440;   /* the minute, not rounded up */
+            k = snprintf(buf, n, "%.*s %02ld:%02ldZ %udeg", nl, name, m / 60, m % 60, el);
+        }
+    } else
+        k = snprintf(buf, n, "%.*s %s", nl, name, row >= 0 && row < (int)(sizeof why / sizeof why[0]) && why[row] ? why[row] : "?");
+    return k < 0 ? 0 : (size_t)k < n ? (size_t)k : n - 1;
 }
