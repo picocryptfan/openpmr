@@ -618,6 +618,22 @@ so our firmware keeps it as the setting "RX Filter Model", unset by default, and
 receive filter until it is set. A unit sold as a PMR-171 is most likely index 6.
 Since `settings-link` the setting's default comes from the model table in `pmr171_rfpath_glue.h`: 6 on the PMR-171 (the owner's word), so a fresh unit switches its receive filters.
 
+**The three stock files** (board-check, 3 Dec 2026; static, Guohetec's `FW-NEW.bin` for each
+model, V3.7.6, built the same day). They are one firmware. The PMR-171 and TBR-119 files are
+the same size and differ in 12 bytes: the build time, the model name in the USB product
+string and in the USB audio interface's name, and one byte of the USB device descriptor's id
+(sure: byte compare, every difference placed). The Q900 file is 8 bytes shorter because its
+name is: before those strings every differing word is an address moved by 4 or 8, and after
+them the file lines up 8 bytes along (sure for the code; the 3462 differences in the data
+after the strings are not each checked, likely the same moved addresses). So no model has a
+different default for setting 63, a different variant A read or mapping, a check that
+refuses to run or to transmit on another board, or code for a chip only one model has
+(sure). The stock knows the model only from setting 63 as saved on the unit, which its menu
+and CAT 0x67 change, so it is no proof of the board. Our image therefore identifies the
+board from variant A and the expanders that answer at start-up (`firmware/rfpath/rfp_board`),
+and runs receive only on anything else. The vendor PMR-171 file is not the build on our
+unit (the dump differs from it throughout), so addresses traced on the dump don't carry over.
+
 ## Known gaps
 
 - Pin map: `docs/pin-map.md`, from the stock image (97 pins, 43 with two anchors). The
