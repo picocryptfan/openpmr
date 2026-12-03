@@ -19,3 +19,5 @@ Nonce: a fresh 64-bit RNG session per message, the chunk number as counter, a su
 test_cryptdata 145 checks 0 failed; test_hopsync 36, 0; test_hop 77, 0; test_crypt 126, 0; test_oproto 0 failed (80 good, 62 bad); node --test web/test/ 95 of 95. `make check test` not run (build lock).
 ## For the owner
 Findings 1-5 change the design or a format: pick a bound for 1, a burst schedule for 2, an order for 3, own-clock TX for 4, frame version 2 for 5.
+## hc-fix (in progress, 3 Dec 2026)
+Done: hopsync items 1-3 and the TIME_SET half of 5, rng half of 5 (commits below). Next: HOP_STATE value 4 (oproto, web, protocol.md), sealed frame version 2, design doc, this section.
