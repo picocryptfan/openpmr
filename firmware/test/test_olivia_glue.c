@@ -22,6 +22,8 @@ void RadioManagement_Request_TxOff(void) { toff++; }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
+static uint32_t keys;
+uint32_t Pmr171Keys_Physical(void) { return keys; }
 #include OLG_SRC
 
 static int fails, checks;
@@ -57,6 +59,7 @@ static uint32_t air(uint32_t max, float *pk)
     uint32_t tot = 0;
     while (tot < max && Pmr171Olivia_TxAudio() == 2u) {
         struct timespec a, b;
+        ov_ahead();                      /* the main loop's pass between interrupts: the next block encoded */
         clock_gettime(CLOCK_MONOTONIC, &a);
         const uint32_t g = Pmr171Olivia_TxFill(f, 32);
         clock_gettime(CLOCK_MONOTONIC, &b);
@@ -98,6 +101,88 @@ static void dropped(int line, int want_off)
     (void)poll(&m);
     if (T || ov_audio) { fails++; printf("FAIL %d: sender left\n", line); }
     checks += 3;
+}
+
+/* review-olivia-tx case A (finding 1): the owner's TEXT_SEND with clear and text (no send now) while a burst is on air */
+static void case_a(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    CHECK(ov_state == OV_RUN && ov_audio == 2u);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, U("HI"), 2) == 0);
+    CHECK(toff == 1);
+    int q = -1, r = -1;
+    for (int i = 0; i < 60 && q < 0; i++)
+        if (poll(&m) == 1) { q = m.u.text_state.queued; r = m.u.text_state.room; }
+    CHECK(q == 0 && r == (int)OV_ROOM);            /* A4: the drop push for the cut burst */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_audio == 0u);                         /* A1: the interrupt off once TX is down */
+    CHECK(T == NULL && O != NULL);                 /* A2: the sender freed, the receiver back */
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, NULL, 0) == 0);
+    (void)poll(&m);
+    CHECK(ton == 2 && ov_state == OV_WAIT);        /* A3: the held text keys */
+    ts.ptt_req = false;
+}
+
+/* review-olivia-tx case B (finding 2): the app's Stop, the next pass, text typed ahead (no send now) while TX comes down, then a CAT PTT */
+static void case_b(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    (void)poll(&m);                                /* the drop push; TX still up */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_audio == 0u);                         /* B1: the interrupt off once TX is down */
+    Pmr171Olivia_PttPress();                       /* CAT's, the link's or the mic's PTT */
+    ts.txrx_mode = TRX_MODE_TX;
+    (void)poll(&m); (void)poll(&m);
+    CHECK(Pmr171Olivia_TxAudio() == 0u);           /* B2: else Pmr171Ft8_TxAudio zeroes the operator's audio */
+    ts.txrx_mode = TRX_MODE_RX;
+    (void)poll(&m);
+}
+
+/* item 2: a block not encoded in time (the main loop late) ends the burst: TX let go, the drop push */
+static void case_starve(void)
+{
+    float f[32];
+    uint32_t n = 0, g;
+    reset(); keyup("CQ CQ DE VE1ABC VE1ABC");
+    while ((g = Pmr171Olivia_TxFill(f, 32)) == 32u && n < 4000000u) n += g;   /* no Poll: nothing encoded ahead */
+    CHECK(T && T->starved && T->block == 2u && n < 3u * 6u * T->g.spb * T->g.symsep && ov_done);
+    CHECK(Pmr171Olivia_TxFill(f, 32) == 0u && toff == 0);
+    dropped(__LINE__, 1);
+}
+
+/* finding 4: a panel key stops a send (TX let go, the drop push); held type-ahead stays */
+static void case_key(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    keys = 1u;
+    dropped(__LINE__, 1);
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_on && ov_held);
+    keys = 0u;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    (void)poll(&m);
+}
+
+/* finding 5: the claim let go when the take fails; the receiver reopens */
+static void case_take(void)
+{
+    struct oproto_msg m;
+    reset();
+    const size_t sz = A.size;
+    A.size = 1024u;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("HI"), 2) == 0);
+    (void)poll(&m);
+    CHECK(!T && !O && ton == 0 && A.owner == ARENA_FREE && !ov_on);
+    A.size = sz;
+    CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK && A.owner == ARENA_OLIVIA);
 }
 
 int main(void)
@@ -195,6 +280,11 @@ int main(void)
     reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); (void)poll(&m);
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 0); /* held text cleared */
     reset();
+    case_a();
+    case_b();
+    case_starve();
+    case_key();
+    case_take();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
