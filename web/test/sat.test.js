@@ -68,3 +68,34 @@ test('split: named and unnamed sets, CR LF, stray lines skipped', () => {
   assert.deepEqual(S.split(L1 + '\n' + L2).map(x => x.name), ['25544']);
   assert.equal(S.reason(2), 'a line\'s checksum is wrong');
 });
+
+test('a fetched group (made-up answer): names, catalogue numbers, periods, deep space marked, stray lines skipped', () => {
+  const geo = L2.slice(0, 52) + ' 1.00270000' + L2.slice(63);
+  const text = 'TESTSAT-1 (XO-99)   \r\n' + L1 + '\r\n' + L2 + '\r\n' + 'not a set\r\n' + 'GEOSAT\r\n' + L1 + '\r\n' + geo + '\r\n\r\n';
+  const g = S.group(text);
+  assert.equal(g.length, 2);
+  assert.deepEqual([g[0].name, g[0].cat, g[0].deep, g[1].name, g[1].deep], ['TESTSAT-1 (XO-99)', '25544', false, 'GEOSAT', true]);
+  assert.equal(g[0].period_min.toFixed(2), '92.90');
+  assert.equal(Math.round(g[1].period_min), 1436);
+  assert.deepEqual(S.group('No GP data found\n'), []);
+  assert.equal(S.FETCH_URL, 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle');
+});
+
+test('the sets\' age: never fetched asks for one, 7 days is still fresh, past 7 days asks again', () => {
+  const t0 = Date.UTC(2026, 11, 1, 12), day = 86400000;
+  assert.deepEqual([S.age(0, t0).stale, S.age(0, t0).days], [true, null]);
+  assert.match(S.age(0, t0).text, /^Never fetched/);
+  assert.equal(S.age(t0, t0 + 3600000).text, 'Sets fetched today.');
+  assert.equal(S.age(t0, t0 + day).text, 'Sets fetched 1 day ago.');
+  assert.deepEqual([S.age(t0, t0 + 7 * day).stale, S.age(t0, t0 + 7 * day).days], [false, 7]);
+  assert.equal(S.age(t0, t0 + 7 * day + 1).stale, true);
+  assert.equal(S.age(t0, t0 + 9 * day).text, 'Sets fetched 9 days ago: older than 7 days, fetch them again.');
+  assert.equal(S.age(t0 + day, t0).days, 0);   // a clock set back reads as today
+});
+
+test('the page may connect to CelesTrak only, the fetch address\'s origin', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
+  const csp = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
+  assert.match(csp, /(^|; )connect-src https:\/\/celestrak\.org;/);
+  assert.equal(new URL(S.FETCH_URL).origin, 'https://celestrak.org');
+});
