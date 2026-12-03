@@ -1,4 +1,4 @@
-# The open protocol, version 1.2
+# The open protocol, version 1.3
 
 Written 29 Nov 2026 (open-protocol). One framed, versioned protocol between the radio and our apps (the web app first), with the same bytes on USB serial (CDC-ACM), Bluetooth SPP and the LAN, where each frame rides in one binary WebSocket message. The stock CAT (A5 A5 frames) stays beside it on the same ports, for Hamlib, PanCAT and the stock PC software. Plan: [link plan](link-plan.md), roadmap 51 and 75. Code: `firmware/oproto` (the radio's side) and `pmr171/pmr171/oproto.py` (a client codec). Both test against `firmware/oproto/vectors.json`; the web app's codec reads the same file. Version 1.1 (channels-proto, 29 Nov 2026) adds the channel messages (§3, 0x63-0x67 and 0x6C, capability bit 9); MEM stays as it is for 1.0 clients. settings-proto (30 Nov 2026) adds the menu and its settings, the keys and the text queue (§3, 0x32-0x33, 0x52-0x53, 0x80-0x86, bits 10-12) and SPECTRUM's scale byte. Version 1.2 (link-tidy, 30 Nov 2026) names everything added since 1.1: §7.
 
