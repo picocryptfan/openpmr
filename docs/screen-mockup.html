@@ -483,12 +483,12 @@ function vKeys(){const K=S.keys,n=K.sel+1;
    T(String(i+1),10,y+28,sel?C.ink:C.amb,28,600);
    T(k?(k.net||'(no net name)'):'empty',44,y+25,sel?C.ink:k?C.fg:C.dim,14,sel?600:400);
    if(k)T(k.id,314,y+28,sel?C.ink:C.amb,28,600,'right')});
-  R(0,176,W,52,C.panel);T('Press: set slot '+n+' from a passphrase.',6,195,C.fg,14);T('0: clear it. The id shows the key, never',6,211,C.dim,13);T('the passphrase. Compare ids across radios.',6,225,C.dim,13);return}
+  R(0,176,W,48,C.panel);T('Press: set slot '+n+' from a passphrase.',6,191,C.fg,14);T('0: clear it. The id shows the key, never',6,207,C.dim,13);T('the passphrase. Compare ids across radios.',6,221,C.dim,13);return}
  strip([['Key '+n,C.amb],[K.page==='entry'?'net name and passphrase':K.page==='making'?'making key':'key made',C.dim]]);
  if(K.page==='entry'){T('Net name',6,40,C.dim,14);R(0,46,W,24,C.panel);T(K.net,8,63,C.fg,14);
   T('Passphrase',6,96,C.amb,14,600);R(0,102,W,24,C.strip);T('*'.repeat(K.pass)+K.ch,8,119,C.fg,14);R(8+K.pass*8+1,122,7,2,C.amb);
   T('Never shown in full, never stored.',6,148,C.dim,13);
-  R(0,176,W,52,C.panel);T('2-9: letters, 0: space, 1: . - /',6,195,C.fg,14);T('Five random words make a strong one.',6,211,C.dim,13);T('MENU: make the key.',6,225,C.dim,13);return}
+  R(0,176,W,48,C.panel);T('2-9: letters, 0: space, 1: . - /',6,191,C.fg,14);T('Five random words make a strong one.',6,207,C.dim,13);T('MENU: make the key.',6,221,C.dim,13);return}
  if(K.page==='making'){T('Making key',160,80,C.amb,28,600,'center');R(20,104,280,16,C.faint);R(20,104,Math.round(280*K.prog),16,C.amb);
   T(Math.round(K.prog*100)+' %',160,144,C.fg,14,400,'center');T('200 000 rounds of PBKDF2. Audio keeps',6,195,C.dim,13);T('playing. MENU hold: stop and wipe.',6,211,C.dim,13);return}
  T('Key id',160,60,C.dim,14,400,'center');T(K.id,160,104,C.amb,28,600,'center');T((K.net||'(no net name)')+', slot '+n,160,132,C.fg,14,400,'center');
