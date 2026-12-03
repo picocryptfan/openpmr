@@ -18,6 +18,10 @@ Branches `sat-track` in the fork (pushed first: 7ae7c9f2) and here (code 5c3901b
 
 **Docs out of date**: `docs/coverage.md` rows 55 and 56, and its counts (not touched).
 
+## sat-2 (3 Dec 2026)
+
+**Fetch** (code bd6f281, tests 399f52c): a Fetch button gets CelesTrak's amateur group (`gp.php?GROUP=amateur&FORMAT=tle`, no cookies, no referrer), lists each set with a tick box, its catalogue number and period (deep space shown and not tickable), and sends the ticked ones with SAT_SET as a paste does. The fetch time is kept in the browser (`sat-fetched-ms`); the section says the sets' age and asks for a fetch past 7 days. The page's CSP now allows `connect-src https://celestrak.org` only (was `'none'`). The `curl -sI` cross-origin check could not run: this machine's connection to celestrak.org was reset, so whether it answers with `Access-Control-Allow-Origin` is unchecked; a failed fetch says so and points to the paste and the file. `node --test web/test/` 123 of 123 pass (on 399f52c's tree).
+
 ## Next
 - The ARM builds (full, RX-only, generic), panelsim and a receive-only device run: none run.
 - SDP4 (deep space). The TLE fetch in the app. Full duplex for linear transponders, an open hardware question, and the uplink following the dial for them. A radio menu list of the sets with each one's next pass (wiring plan item 2).
