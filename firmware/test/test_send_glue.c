@@ -276,3 +276,9 @@ void Pmr171Wspr_Close(void) {}
 bool Pmr171Wspr_IsOpen(void) { return false; }
 void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
 void Pmr171Wspr_Run(bool tx) { (void)tx; }
+
+/* SSTV send (pmr171_dec_glue.c): never armed in these tests */
+#ifndef PMR171_RX_ONLY
+uint8_t Pmr171Sstv_TxAudio(void) { return 0; }
+uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n) { (void)out; (void)n; return 0; }
+#endif
