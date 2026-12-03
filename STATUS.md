@@ -31,9 +31,9 @@ Outside decisions read to: 27 Nov 2026
 ## Pick up here (29 Nov 2026)
 
 My last message: about 22:10 UTC 2 Dec 2026: "And when will we be able to flash it via USB?" (Queue). The lines before it are in docs/status-archive.md.
-Master: 3317bff pushed after merge check 11 passed (23:55 UTC 2 Dec, docs only). Local, unpushed: the status-trim-4 merge (bedb5ce, 4,496 to 3,645 words), the roadmap's TX bound line (e29c25f), `docs/working.md`'s wt-clean order (f244b0f); they go up with the next merge check. Image AA unchanged (`build/flash/rx-96ead058-m501feac-aa.elf`, stick file `build/flash/FW-NEW-aa.bin`): merge check 10, master 501feac, fork 96ead058; image Z is on the radio.
+Master: 1987271 pushed after merge check 12 passed (01:09 UTC 3 Dec: hop-crypt, ui-tidy, swr-sweep, status-trim-4; fork 5d7ae9d7 pushed). Local, unpushed: the crypt-core merge (44226fb; Monocypher 4.0.3, `firmware/crypt/` 7 323 B, `test_crypt` 108) and the design's HKDF and PBKDF2 lines (09d2324); merge check 13 runs on 44226fb from 01:10 UTC, push on a pass. Image AA unchanged (`build/flash/rx-96ead058-m501feac-aa.elf`, stick file `build/flash/FW-NEW-aa.bin`): merge check 10, master 501feac, fork 96ead058; image Z is on the radio.
 
-Running: from 00:33 UTC, `crypt-core` (Opus high: Monocypher, `firmware/crypt/`, `test_crypt`; hop-crypt's job 1). Merged locally, not pushed: `swr-sweep` (fork 5d7ae9d7, main dc283f3; sweep engine and live mode through txpolicy and the scan flag, `test_swrsweep` 65; Next: its three scenes, the key bar's "sweep: off", the range setter, the apps' part), `hop-crypt` (2f0494d) and `ui-tidy` (fork 6966eff6, main 1f96317: ▶ ▲▼ in the font, the preset code and MODE Key List row out, id 553 reserved; Next: the linked screen's last line is cut, and whether the Modes list's ticks mean anything). Merge check 12 started 00:34 UTC on 064cbb5 and fork 5d7ae9d7; on a pass push both trunks; crypt-core merges after with its own check.
+Running from 01:12 UTC 3 Dec, from 44226fb and fork 5d7ae9d7: `hop-core` (Opus high, main only: `firmware/hop/`, the pattern, cells, TX check per hop, HOP_STATE, tests 6-7) and `swr-ui` (Opus high, both: the sweep's three scenes, the key bar's "sweep: off", the linked screen's cut text, the Modes list's id 553 ticks). Next after them: crypt-keys (hop-crypt job 2; PBKDF2 with HMAC's states computed once, my call: same output, the vectors prove it; keys write-only per item 22's recommendation unless you say otherwise). If swr-ui changes `docs/screen-mockup.html`, republish the mockup artifact.
 
 Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading (Waiting on me).
 
@@ -85,7 +85,6 @@ Next jobs: after device test 1: the usb-cable fork job and `web/dfu.js`. After A
 ## Queue
 
 - USB updates (the owner, 2 Dec 2026 about 22:10 UTC: "And when will we be able to flash it via USB?"). Stick (USB-A, `FW-NEW.bin`, `tools/make-update.py`, `docs/install.md`): built, never run on the radio; proposed as the way image AA goes on, SWD as the net. Cable (USB-C): usb-cable's design merged locally (d4704ba, `docs/reports/usb-cable.md`): the chip's ROM updater from the web app over WebUSB, sectors 1-9 only, vectors last, read-back; rollback by a read-back copy kept by the web app. Device test 1 decides it (Waiting on me); then a fork job (SET row, command, confirm, the 0x99 reset) and a web job (`web/dfu.js`).
-- SWR sweep live mode (roadmap 26), owed from the keys job 2 line (archived 2 Dec: keys-1, keys-1b, layouts, chan-list and mockup-chan merged).
 
 - Mic key light (the owner, 1 Dec 2026 03:58 UTC: the hand mic's button light is dim, "It was always dim" on the stock too): no job of its own; a look at what feeds the mic jack's supply during the next stock trace that passes it.
 
