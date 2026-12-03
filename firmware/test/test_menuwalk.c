@@ -170,6 +170,26 @@ static void test_noise_items(void)
     const char *nbe = nb ? strstr(nb, "break;") : NULL;
     const char *nbf = nb ? strstr(nb, "DSP_NB_ENABLE") : NULL;
     CHECK(nbf && nbe && nbf < nbe);
+    /* review-25 finding 1: stepping "DSP LMS Gain" runs the LMS/NB block, not the EQ's,
+     * so no EQ band moves: its run of case labels holds NB_TC and no EQ case */
+    const char *lg = strstr(mn, "case MENU_PMR171_LMS_GAIN:");
+    const char *body = lg;
+    while (body) {                                   /* past the run of case labels and their comments */
+        const char *nl = strchr(body, '\n');
+        if (!nl) break;
+        const char *q = nl + 1;
+        while (*q == ' ') q++;
+        if (strncmp(q, "case ", 5)) { body = nl; break; }
+        body = q;
+    }
+    char run[512] = "";
+    if (lg && body && body > lg && (size_t)(body - lg) < sizeof run) memcpy(run, lg, (size_t)(body - lg));
+    CHECK(strstr(run, "case MENU_PMR171_NB_TC:") != NULL);
+    CHECK(strstr(run, "MENU_PMR171_EQ_") == NULL);
+    const char *nt = strstr(mn, "case MENU_PMR171_NB_TC:");
+    const char *nte = nt ? strstr(nt, "break;") : NULL;
+    const char *ng = nt ? strstr(nt, "select == MENU_PMR171_LMS_GAIN") : NULL;
+    CHECK(ng && nte && ng < nte);                    /* the block reads LMS gain for that row */
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its

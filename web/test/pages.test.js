@@ -22,6 +22,10 @@ const MENU = [
   [0xC002, 0, 0, 1, 'CW Mode Settings'], [60, 0xC002, 2, 1, 'CW Keyer Speed', 22, 5, 48], [61, 0xC002, 1, 1, 'CW Keyer Mode', 0, 0, 2],
   [0xC003, 0, 0, 1, 'Standard Menus'], [70, 0xC003, 2, 3, 'Mic Input Gain', 15, 2, 99], [71, 0xC003, 2, 3, 'TX Audio Compress', 2, -1, 13],
   [72, 0xC003, 1, 3, 'FM Deviation', 1, 0, 1], [73, 0xC003, 2, 1, 'FreeDV Mode', 0, 0, 1],
+  [0xC004, 0, 0, 1, 'Audio'], [80, 0xC004, 2, 1, 'RX EQ Bass', 2, -20, 20], [81, 0xC004, 2, 1, 'RX EQ Treble', 0, -20, 20],
+  [82, 0xC004, 2, 1, 'RX EQ 500Hz', 0, -20, 20], [83, 0xC004, 2, 1, 'RX EQ 1kHz', 0, -20, 20], [84, 0xC004, 2, 1, 'RX EQ 2kHz', 0, -20, 20],
+  [85, 0xC004, 2, 3, 'TX EQ Bass', 4, -20, 5], [86, 0xC004, 2, 3, 'TX EQ Treble', 4, -20, 5], [87, 0xC004, 2, 3, 'TX EQ 500Hz', 0, -20, 20],
+  [88, 0xC004, 2, 3, 'TX EQ 1kHz', 0, -20, 20], [89, 0xC004, 2, 3, 'TX EQ 2kHz', 0, -20, 20], [90, 0xC004, 2, 3, 'TX Compressor', 0, 0, 10],
 ].map(([item, parent, kind, flags, label, value, min, max]) => ({ item, parent, kind, flags, label, value, min, max }));
 
 function stub() {
@@ -44,7 +48,7 @@ test('the pages come in the radio\'s order and find their items by label', async
   const s = stub(), st = new S.Settings();
   await st.read(s);
   const pages = st.pages();
-  assert.deepEqual(pages.map(p => p.title), ['SET', 'SET: scan', 'CW keyer', 'LSB and USB', 'AM', 'FM', 'RTTY', 'PSK31', 'FT8', 'JS8', 'FreeDV']);
+  assert.deepEqual(pages.map(p => p.title), ['SET', 'SET: scan', 'CW keyer', 'LSB and USB', 'AM', 'FM', 'RTTY', 'PSK31', 'FT8', 'JS8', 'FreeDV', 'EQ and compressor']);
   assert.equal(row(st, 'SET', 'Brightness').item.item, 497);
   assert.equal(row(st, 'SET', 'Screen sleep').item.item, 177);
   assert.equal(row(st, 'SET', 'TX lock').item.item, 40);
@@ -111,4 +115,24 @@ test('the pages on the demo radio', async () => {
   const b = row(st, 'SET', 'Brightness').item;   // the demo's Backlight
   assert.ok(b && b.value, 'Brightness found on the demo');
   for (const p of st.pages()) for (const r of p.rows) if (r.item) assert.equal(st.byId.get(r.item.item), r.item);
+});
+
+test('the EQ and compressor page: each band and the compressor by label, sent as SET_VALUE and SET_STEP', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  const want = [['RX bass', 80], ['RX treble', 81], ['RX 500 Hz', 82], ['RX 1 kHz', 83], ['RX 2 kHz', 84], ['TX bass', 85],
+    ['TX treble', 86], ['TX 500 Hz', 87], ['TX 1 kHz', 88], ['TX 2 kHz', 89], ['TX compressor', 90]];
+  assert.deepEqual(st.pages().find(p => p.title === 'EQ and compressor').rows.map(r => [r.label, r.item && r.item.item]), want);
+  // the mode page's Compressor is ours (row 655), not UHSDR's TX Audio Compress, held at its gentlest while ours is on
+  assert.equal(row(st, 'LSB and USB', 'Compressor').item.item, 90);
+  for (const [label, id] of want) {
+    s.sent.length = 0;
+    assert.equal((await st.set(s, row(st, 'EQ and compressor', label).item.item, 3)).value.value, 3, label);
+    assert.deepEqual(s.sent, [[T.SET_VALUE, { item: id, value: 3 }]], label);
+  }
+  s.sent.length = 0;
+  assert.equal((await st.step(s, 89, 30)).value.value, 20, 'TX 2 kHz stops at +20 dB');
+  assert.deepEqual(s.sent, [[T.SET_STEP, { item: 89, steps: 30 }]]);
+  await assert.rejects(st.set(s, 90, 11), e => e.code === 3, 'the compressor stops at 10');
+  assert.equal(s.menu.find(m => m.item === 71).value, 2, 'UHSDR\'s TX Audio Compress is not sent');
 });
