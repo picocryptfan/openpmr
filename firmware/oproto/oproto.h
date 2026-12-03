@@ -55,6 +55,7 @@ enum oproto_type {
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
     OP_KEY_LIST = 0xA0, OP_KEY_SET = 0xA1, OP_KEY_CLEAR = 0xA2,
     OP_HOP_STATE = 0xA4,
+    OP_TUNER_STATE = 0xA8,
 };
 
 enum oproto_err {
@@ -205,6 +206,7 @@ struct oproto_msg {
         struct { uint8_t action; uint16_t value, len; const uint8_t *text; } js8_send;   /* JS8_SEND */
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
+        struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
     } u;
 };
 
@@ -266,6 +268,14 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_CAP_HOP          (1u << 20)
 #define OPROTO_HOP_STATE_LEN    18u
 #define OPROTO_HOP_CH_MAX       1000u
+/* Tuner (cap bit 23): TUNER_STATE (0xA8) pushed when it changes, after HELLO and on taking control.
+   state as tuner.h's state byte (0 bypassed, 1 matched, 2 tuning); band 0-11 (160-4 m) or 0xFF none;
+   end as tuner.h's tun_result_t (0 running or none ... 17 bad config) */
+#define OPROTO_CAP_TUNER        (1u << 23)
+#define OPROTO_TUNER_STATE_LEN  7u
+#define OPROTO_TUNER_BANDS      12u
+#define OPROTO_TUNER_BAND_NONE  0xFFu
+#define OPROTO_TUNER_END_MAX    17u
 enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO_HOP_TIME_APP = 2, OPROTO_HOP_TIME_BURST = 3 };
 enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
 #define OPROTO_JS8_AUTO_MAX     0x7Fu
