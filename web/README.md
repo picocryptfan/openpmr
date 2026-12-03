@@ -49,6 +49,16 @@ When the radio has the DECODER setting (config id 540), this view picks the deco
 ## NBEMS forms
 The NBEMS forms section (`nbems.js`, `nbems-ui.js`) fills an ICS-213, a radiogram or a plain-text form in flmsg's file format and shows exactly what goes out: the form wrapped as flmsg and fldigi read it, with its 16-bit checksum, and its time on the air in PSK31, PSK63 and PSK125. Send gives it to the radio's PSK sender (TEXT_SEND target 3) a piece at a time as the queue has room; nothing goes out until you press Send, and Stop clears the rest. RTTY can't carry a form (no lower case or brackets). Wrapped forms found in any decoder's text show as the form, marked checksum good, bad or cut short, and Save file keeps flmsg's file. Not yet tried against flmsg itself.
 
+## Update firmware (USB, not yet tried on the radio)
+The Update firmware section writes our image over the USB cable through the chip's own updater (the STM32H7's ROM, DfuSe, USB id 0483:df11), with WebUSB: desktop Chrome or Edge, or Chrome on Android. The radio's update command arrives in a later image; until then only the SWD steps in `docs/device-runs.md` reach the updater.
+
+1. **Pick the image file**: the page shows its size, the sectors it covers and the same checks as `tools/make-update.py`, and refuses an image that fails one.
+2. **Connect to the updater**: the page uses only the alt setting named internal flash, and stops unless its layout reads 16 sectors of 128 KB.
+3. **Back up the radio**: sectors 1 to 9 read back, kept in this browser and offered as a file. Save it.
+4. Tick the box, then **Write and verify**: it erases only the sectors the image covers, writes all but the vector table, reads that back, writes the vector table last and reads it back. Only after a match does the radio restart.
+
+It never erases or writes sector 0 (the bootloader), sectors 10 to 15 (settings and the radio's calibration) or the option bytes. If a step fails the page says what state the flash is in: write the backup file (it passes the same checks), or use the stock file on a USB stick (`docs/install.md`). The code is `dfu.js` (requests, guards, the write) and `dfu-ui.js` (the section); `test/dfu.test.js` runs it against a mock updater.
+
 ## Keys
 | key | does |
 |---|---|
@@ -101,6 +111,8 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
 - `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.
+- `dfu.js`: firmware updates through the chip's ROM updater: DFU and DfuSe requests, the guards, backup, write order and read-back.
+- `dfu-ui.js`: the Update firmware section.
 - `log-ui.js`: the Log section: the list, add and edit by hand, delete with a confirm step, ADIF files; FT8 and FT4 QSOs logged by themselves.
 
 ## Tests
