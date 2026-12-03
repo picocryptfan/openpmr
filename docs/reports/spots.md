@@ -1,11 +1,12 @@
 # spots: POTA, SOTA and WWFF spots in the web app (roadmap 86)
-
-Branch `spots`, from master 4e4f2a5. Checked 3 Dec 2026 with GET only, an `Origin: https://example.org` header, no sign-in.
-
-## 1. Can the page reach them
-- POTA: `https://api.pota.app/spot/activator` (the list pota.app's spots page reads), `Access-Control-Allow-Origin: *`. Page.
-- WWFF: `https://spots.wwff.co/static/spots.json`, `Access-Control-Allow-Origin: *`. Page.
-- SOTA: `api2.sota.org.uk/api/spots/...` now answers one "deprecated" record; `api-db2.sota.org.uk` gives the same record, CORS `*`. Its terms (`https://api-db2.sota.org.uk/docs`) ask each developer to join the SOTA reflector's API-consumers group, name a point of contact, and write no code with AI. Left out of this job: it needs the owner (join and agree, or not), then a person-written parser.
-
-## Next
-- Item 2, the spots page (`web/spots.js`, `web/spots-ui.js`).
+Branch `spots` from master 4e4f2a5; fork untouched. Feeds checked 3 Dec 2026, GET only, `Origin: https://example.org`, no sign-in.
+- **1. Reach.** POTA `https://api.pota.app/spot/activator`, `Access-Control-Allow-Origin: *`: page. WWFF `https://spots.wwff.co/static/spots.json`, `*`: page. SOTA: `api2.sota.org.uk/api/spots/...` and `api-db2.sota.org.uk` (CORS `*`) both return just one "deprecated" record now. The terms at `https://api-db2.sota.org.uk/docs` ask each developer to join the SOTA reflector's API-consumers group, name a contact, and write no code with AI. Left out: it needs the owner (agree or not). If the owner agrees, a person writes the parser.
+- **2. Page.** `web/spots.js` (feeds parsed into `{call, ref, hz, mode, time_ms, comment, source}`; filters by band, mode class, source and age; fetch with `credentials: omit`, no referrer) and `web/spots-ui.js` (commits fedfca8, d24ce52). Hooks: `index.html` gets a Spots section, a tune-link notice and two script tags; `app.js` gets one line, `window.pmrTune = { may: control, set: setState }`. Nothing is fetched until **Refresh**. A press refreshes at most every 15 s. **Every minute** refreshes once a minute while the page is visible. Feed text is shown with textContent.
+- **CSP.** `connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co`.
+- **What a tap tunes** (receive only, with control, never PTT; TX keeps the radio's range check): CW→CW; SSB→LSB below 10 MHz, USB on 60 m and up; USB/LSB as named; AM→AM; FM→FM; FT8/FT4→DIG-U, on the band's dial when the spot is 0 to 3 kHz above it; RTTY→DIG-L; other data (PSK, JS8, digi and so on)→DIG-U; an unknown mode changes the frequency only.
+- **3. Tune links** (in the same spots.js and spots-ui.js commits): `#tune=<Hz>&mode=<m>` shows the frequency, the mode and a Tune button. The frequency is digits only, 100 kHz to 1 GHz. The mode is optional: a radio mode or a spot mode, `[A-Za-z0-9-]{1,8}`. Bad or unreadable values are refused with the reason. Nothing tunes before the press, or without control.
+- **Tests.** `web/test/spots.test.js` uses made-up spots and has 9 tests: parse, fetch, filters, limits, modes, tap with and without control, tune link, demo radio by setState (no PTT), CSP. Node on 571576c: before 147/147; after 156 tests, 155 pass, 1 fail.
+- **Finding.** `web/test/sat.test.js:106` asserts that connect-src is CelesTrak only, so the CSP the brief asked for fails it. The test is out of date, not the code. For the coordinator: widen that regex, or drop the line, since spots.test.js now pins the full list. Not changed here.
+- **Checks.** `make -s -C firmware check` on 0855e8e: cores compile clean (no firmware change after). `tools/web-smoke.js` hits its 120 s timeout with "demo connects" failing, and it does the same on base 4e4f2a5, so the failure predates this job. Not run on the radio.
+- **Docs made out of date.** roadmap 86 still says "whether the page can reach them directly is to check".
+- **Next.** The owner decides on SOTA's terms. After that: activation logging and self-spots (potacat § 4, second row), the DX cluster and RBN from the radio on the LAN or our app, and spot markers on the waterfall.
