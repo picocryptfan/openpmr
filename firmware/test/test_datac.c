@@ -422,11 +422,22 @@ static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade
     const unsigned c = DATAC_BURST_MAX;
     size_t pb = datac_payload_bytes(d), bs = datac_burst_samples_n(d, c), gap = 6000, tot = gap + bs;
     size_t max = datac_rx_max(r), pos = 0, k = 0;
-    uint8_t *pay = malloc(c * pb);
+    uint8_t *pay = malloc(c * pb), *prev = calloc(c, pb);
     int16_t *clean = calloc(tot, sizeof *clean), *blk = malloc(max * sizeof *blk);
     double *fa = malloc(tot * sizeof *fa), sigma = 0;
-    unsigned early = 0, heard = 0, lost = 0, bad = 0;
+    unsigned early = 0, heard = 0, lost = 0, bad = 0, pgot[DATAC_BURST_MAX] = { 0 };
+    int trace = getenv("DATAC_POST_TRACE") != NULL;
+    if (trace) printf("tot %zu, gap %zu, burst %zu, pre %zu, frame %zu\n", tot, gap, bs, datac_burst_samples_n(d, 0), (datac_burst_samples_n(d, 2) - datac_burst_samples_n(d, 1)));
+    /* a frame is the burst's whose payload it carries, so the last frame of a
+     * burst, decoded in the next one's window, still counts; a burst is
+     * tallied after the next one's window (the last after its noise) */
+#define TALLY(B) do { \
+        unsigned n_ = pgot[0] + pgot[1] + pgot[2] + pgot[3]; \
+        heard += n_; lost += c - n_; early += pgot[0] && n_ < c; \
+        if (trace && n_ < c) printf("  b%u: %u of %u heard\n", (B), n_, c); \
+    } while (0)
     for (unsigned b = 0; b < bursts; b++) {
+        memcpy(prev, pay, c * pb);
         for (unsigned i = 0; i < c; i++) payload_for((int)(7919u * b + i + 1u), pay + i * pb, pb);
         datac_send_burst(d, pay, c, clean + gap, bs);
         if (!b) {
@@ -437,7 +448,7 @@ static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade
         if (fade) mpp(clean, fa, tot, 4242u + 31u * b);
         else for (size_t i = 0; i < tot; i++) fa[i] = clean[i];
         unsigned got[DATAC_BURST_MAX] = { 0 };
-        /* this burst's samples, then the next one's gap, so its last frame is out */
+        /* the gap and this burst, and after the last one 4 blocks of noise */
         for (size_t end = pos + tot + (b + 1 == bursts ? 4 * max : 0); pos < end;) {
             size_t w = datac_rx_want(r);
             for (size_t j = 0; j < w; j++, k++) {
@@ -445,22 +456,35 @@ static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade
                 blk[j] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
             }
             pos += w;
-            if (k >= tot) k -= tot;
+            if (k >= tot && b + 1 < bursts) k -= tot;
             struct datac_frame f;
-            if (datac_receive(r, blk, w, &f) != 1) continue;
+            int st0 = trace ? datac_rx_state(r) : 0, rv = datac_receive(r, blk, w, &f);
+            if (trace && datac_rx_state(r) != st0) printf("  b%u k%zu state %d->%d\n", b, k, st0, datac_rx_state(r));
+            if (rv != 1) continue;
+            if (trace) {
+                int which = -1;
+                for (unsigned i = 0; f.crc_ok && i < c; i++) {
+                    if (!memcmp(f.payload, pay + i * pb, pb)) which = (int)i;
+                    if (b && !memcmp(f.payload, prev + i * pb, pb)) which = 10 + (int)i;   /* the previous burst's */
+                }
+                printf("  b%u k%zu frame crc %d payload %d snr %.1f\n", b, k, f.crc_ok, which, f.snr_db);
+            }
             if (!f.crc_ok) { bad++; continue; }
-            for (unsigned i = 0; i < c; i++) if (!memcmp(f.payload, pay + i * pb, pb)) got[i] = 1;
+            for (unsigned i = 0; i < c; i++) {
+                if (!memcmp(f.payload, pay + i * pb, pb)) got[i] = 1;
+                if (b && !memcmp(f.payload, prev + i * pb, pb)) pgot[i] = 1;
+            }
         }
-        unsigned n = got[0] + got[1] + got[2] + got[3];
-        heard += n;
-        lost += c - n;
-        early += got[0] && n < c;
+        if (b) TALLY(b - 1);
+        memcpy(pgot, got, sizeof pgot);
     }
+    TALLY(bursts - 1);
+#undef TALLY
     if (print) printf("%s %d dB%s: %u bursts of %u, %u frames heard, %u lost, %u CRC bad, %u bursts cut short after the first frame\n",
                       datac_name(m), snr, fade ? " MPP" : "", bursts, c, heard, lost, bad, early);
     datac_close(d);
     datac_close(r);
-    free(pay); free(clean); free(blk); free(fa);
+    free(pay); free(prev); free(clean); free(blk); free(fa);
     return early;
 }
 
