@@ -14,7 +14,7 @@ import struct
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 3
+MAJOR, MINOR = 1, 4
 # PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
 PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
@@ -58,6 +58,11 @@ FT8_DAY_MS = 86400000
 FT8_CLOCK_LOCAL, FT8_CLOCK_RTC, FT8_CLOCK_LINK, FT8_CLOCK_GPS = 0, 1, 2, 3   # FT8_STATE clock
 FT8_CLOCKS = ("local", "rtc", "link", "gps")
 FT8_LAST = 0x01                                  # FT8_LIST flags: the slot's last part
+CAP_SAT = 1 << 25                                 # SAT_LIST, SAT_SET, SAT_CLEAR, SAT_CTL, SAT_STATE (1.4)
+CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PUT, SSTV_TX (1.4)
+SAT_SLOTS, SAT_ALL, SAT_NAME_MAX, SAT_LINE = 16, 255, 24, 69
+SAT_STATE_MAX = 7
+SSTV_MODES, SSTV_PART, SSTV_W, SSTV_ROWS, SSTV_STATE_MAX = 4, 160, 640, 496, 4
 # settings, keys and the text queue (1.1, settings-proto)
 CAP_SETTINGS, CAP_KEYS, CAP_TEXT_STATE = 1 << 10, 1 << 11, 1 << 12
 LABEL_MAX = 32
@@ -151,6 +156,15 @@ class T(enum.IntEnum):
     JS8_CTL = 0x9D
     JS8_SEND = 0x9E
     JS8_TX = 0x9F
+    SAT_LIST = 0xAA
+    SAT_SET = 0xAB
+    SAT_CLEAR = 0xAC
+    SAT_CTL = 0xAD
+    SAT_STATE = 0xAE
+    SSTV_ROW = 0xB0
+    SSTV_SEND = 0xB1
+    SSTV_PUT = 0xB2
+    SSTV_TX = 0xB3
 
 
 class Err(enum.IntEnum):
@@ -243,6 +257,14 @@ _LAYOUT = {
     T.FT8_SEND: ("BBH", ("action", "parity", "hz"), ("text", "rest", FT8_TEXT_MAX, True)),
     T.GPS: ("BBBiiiHHHBBI", ("fix", "flags", "sats", "lat_e7", "lon_e7", "alt_dm", "speed_dkmh", "course_dd",
                               "year", "month", "day", "utc_ms"), ("grid", "rest", GPS_GRID_MAX, True)),
+    T.SAT_CLEAR: ("B", ("slot",), None),
+    T.SAT_CTL: ("BBIIBiii", ("action", "slot", "down_hz", "up_hz", "pos", "lat_e7", "lon_e7", "alt_dm"), None),
+    T.SAT_STATE: ("BBBBHhiiiIIIIIB", ("state", "slot", "time_src", "pos_src", "az_x10", "el_x10", "rate_mms", "rx_hz",
+                                      "tx_hz", "down_hz", "up_hz", "rise_s", "peak_s", "set_s", "peak_el"), None),
+    T.SSTV_ROW: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
+    T.SSTV_PUT: ("BBHH", ("pic", "mode", "row", "x0"), ("pixels", "rest", None, False)),
+    T.SSTV_SEND: ("BB", ("action", "mode"), None),
+    T.SSTV_TX: ("BBHHH", ("state", "mode", "want", "row", "late"), None),
     T.FT8_TX: ("BBBBHH", ("run", "step", "stop", "parity", "hz", "wd_s"), ("text", "rest", FT8_TEXT_MAX, True)),
 }
 
@@ -252,7 +274,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
-                 T.FT8_STATION, T.FT8_SEND, T.PACKET}   # and PTT on; PACKET from a client sends it
+                 T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -300,6 +322,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         return _ft8_list_encode(fields)
     if mtype in _JS8_CODEC:
         return _JS8_CODEC[mtype][0](fields)
+    if mtype in (T.SSTV_ROW, T.SSTV_PUT):
+        _sstv_check(fields, len(fields.get("pixels", b"")))
     if mtype == T.PACKET:
         raw = bytes(fields.get("raw", b""))
         _packet_check(fields.get("port", 0), fields.get("flags", 0), len(raw))
@@ -381,6 +405,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         return out
     fmt, names, tail = _LAYOUT[mtype]
     size = struct.calcsize("<" + fmt)
+    if mtype in (T.SSTV_ROW, T.SSTV_PUT) and len(p) >= size:
+        _sstv_check(dict(zip(names, struct.unpack_from("<" + fmt, p, 0))), len(p) - size)
     if len(p) < size:
         raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: {len(p)} bytes, needs {size}")
     vals = struct.unpack_from("<" + fmt, p, 0)
@@ -432,7 +458,15 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.FT8_CTL and f["mode"] > 2)
            or (mtype == T.JS8_SEND and (f["action"] > 4 or (f["action"] == 4 and f["value"] > JS8_AUTO_MAX)))
            or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
-           or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS))
+           or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS)
+           or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
+           or (mtype == T.SAT_CTL and (f["action"] > 1 or f["pos"] > 1
+                                       or (f["action"] == 1 and (f["slot"] >= SAT_SLOTS or f["down_hz"] == 0))
+                                       or (f["pos"] and (abs(f["lat_e7"]) > 900000000 or abs(f["lon_e7"]) > 1800000000))))
+           or (mtype == T.SAT_STATE and (f["state"] > SAT_STATE_MAX or f["time_src"] > 2 or f["pos_src"] > 2
+                                         or f["az_x10"] >= 3600 or abs(f["el_x10"]) > 900 or f["peak_el"] > 90))
+           or (mtype == T.SSTV_SEND and (f["action"] > 1 or (f["action"] and f["mode"] >= SSTV_MODES)))
+           or (mtype == T.SSTV_TX and (f["state"] > SSTV_STATE_MAX or f["mode"] >= SSTV_MODES)))
     if bad:
         raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {f}")
 
@@ -569,6 +603,8 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
+    if mtype in (T.SAT_CTL, T.SSTV_SEND):               # a stop needs no control
+        return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 
 
@@ -781,3 +817,69 @@ def _js8_table_decode(p: bytes) -> dict:
 
 _JS8_CODEC = {T.JS8_LIST: (_js8_list_encode, _js8_list_decode), T.JS8_MSG: (_js8_msg_encode, _js8_msg_decode),
               T.JS8_TABLE: (_js8_table_encode, _js8_table_decode)}
+
+
+def _sstv_check(f: dict, nbytes: int) -> None:
+    """SSTV_ROW and SSTV_PUT: 1 to 160 RGB565 pixels, a known mode, a row and a part inside the picture."""
+    if nbytes == 0 or nbytes & 1 or nbytes // 2 > SSTV_PART:
+        _bad(Err.BAD_LENGTH, f"SSTV row: {nbytes} bytes of pixels")
+    if f.get("mode", 0) >= SSTV_MODES or f.get("row", 0) >= SSTV_ROWS or f.get("x0", 0) + nbytes // 2 > SSTV_W:
+        _bad(Err.BAD_VALUE, f"SSTV row: {f}")
+
+
+def _sat_list_encode(f: dict) -> bytes:
+    if f.get("ask"):
+        return b""
+    slots = f.get("slots", [])
+    if len(slots) > SAT_SLOTS:
+        _bad(Err.BAD_VALUE, f"SAT_LIST: {len(slots)} slots")
+    out = bytes((len(slots),))
+    for s in slots:
+        name = s.get("name", "").encode("utf-8")
+        if len(name) > SAT_NAME_MAX:
+            _bad(Err.BAD_VALUE, f"name: {len(name)} bytes, at most {SAT_NAME_MAX}")
+        out += struct.pack("<BIIB", s.get("present", 0), s.get("cat", 0), s.get("epoch_s", 0), len(name)) + name
+    return out
+
+
+def _sat_list_decode(p: bytes) -> dict:
+    if not p:
+        return {"ask": True}
+    if p[0] > SAT_SLOTS:
+        _bad(Err.BAD_VALUE, f"SAT_LIST: {p[0]} slots")
+    at, slots = 1, []
+    for _ in range(p[0]):
+        if len(p) < at + 10:
+            _bad(Err.BAD_LENGTH, f"SAT_LIST: slot {len(slots)}")
+        present, cat, epoch, n = struct.unpack_from("<BIIB", p, at)
+        if n > SAT_NAME_MAX or present > 1:
+            _bad(Err.BAD_VALUE, f"SAT_LIST: slot {len(slots)}")
+        if len(p) < at + 10 + n:
+            _bad(Err.BAD_LENGTH, f"SAT_LIST: slot {len(slots)}")
+        slots.append({"present": present, "cat": cat, "epoch_s": epoch,
+                      "name": p[at + 10:at + 10 + n].decode("utf-8", "replace")})
+        at += 10 + n
+    if at != len(p):
+        _bad(Err.BAD_LENGTH, f"SAT_LIST: {len(p) - at} bytes past the slots")
+    return {"ask": False, "slots": slots}
+
+
+def _sat_set_encode(f: dict) -> bytes:
+    name, l1, l2 = (f.get(k, "").encode("ascii") for k in ("name", "line1", "line2"))
+    if f.get("slot", 0) >= SAT_SLOTS or not 1 <= len(name) <= SAT_NAME_MAX or len(l1) != SAT_LINE or len(l2) != SAT_LINE:
+        _bad(Err.BAD_VALUE, "SAT_SET: slot, name or lines")
+    return bytes((f["slot"], len(name))) + name + l1 + l2
+
+
+def _sat_set_decode(p: bytes) -> dict:
+    if len(p) < 2 or len(p) != 2 + p[1] + 2 * SAT_LINE:
+        _bad(Err.BAD_LENGTH, f"SAT_SET: {len(p)} bytes")
+    if p[0] >= SAT_SLOTS or not 1 <= p[1] <= SAT_NAME_MAX:
+        _bad(Err.BAD_VALUE, "SAT_SET: slot or name length")
+    n = p[1]
+    return {"slot": p[0], "name": p[2:2 + n].decode("utf-8", "replace"),
+            "line1": p[2 + n:2 + n + SAT_LINE].decode("latin-1"), "line2": p[2 + n + SAT_LINE:].decode("latin-1")}
+
+
+_JS8_CODEC[T.SAT_LIST] = (_sat_list_encode, _sat_list_decode)
+_JS8_CODEC[T.SAT_SET] = (_sat_set_encode, _sat_set_decode)

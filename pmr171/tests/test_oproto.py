@@ -255,7 +255,7 @@ def test_vectors_both_ways():
         got = Decoder().feed(fr)
         assert len(got) == 1 and got[0][:2] == (v["type"], v["seq"]), v["name"]
         assert decode_payload(v["type"], got[0][2]) == fields, v["name"]
-    assert {v["type"] for v in ok} == {int(t) for t in T}
+    assert {v["type"] for v in ok} == {int(t) for t in T} - {int(t) for _, t, *_ in SPECS_14}   # 1.4: SPECS_14, below
 
 
 def test_bad_vectors_make_no_frame():
@@ -362,6 +362,59 @@ def test_stream_budget():
 def test_ptt_times():
     assert not ptt_repeat_due(1000, 1249) and ptt_repeat_due(1000, 1250)
     assert not ptt_lapsed(1000, 1999) and ptt_lapsed(1000, 2000)
+
+
+# 1.4: name, type, seq, the frame (checked once against the C codec: the vectors file held these, 92 good), fields
+SPECS_14 = [
+    ("sat_list_ask", T.SAT_LIST, 50, "c35a0000aa326460", {"ask": True}),
+    ("sat_list", T.SAT_LIST, 0, "c35a2000aa000201c8630000c086fd6a0b49535320285a415259412900000000000000000000c747", {"ask": False, "slots": [
+        {"present": 1, "cat": 25544, "epoch_s": 1795000000, "name": "ISS (ZARYA)"},
+        {"present": 0, "cat": 0, "epoch_s": 0, "name": ""}]}),
+    ("sat_set", T.SAT_SET, 51, "c35a8f00ab33030349535331203235353434552039383036374120202032343030312e353030303030303020202e3030303136373137202030303030302d30202031303237302d33203020203930303632203235353434202035312e36343030203230382e393136332030303036333137202036392e39383632202032352e323930362031352e353030303030303020202020313995e7", {"slot": 3, "name": "ISS",
+                                "line1": "1 25544U 98067A   24001.50000000  .00016717  00000-0  10270-3 0  9006",
+                                "line2": "2 25544  51.6400 208.9163 0006317  69.9862  25.2906 15.50000000    19"}),
+    ("sat_clear", T.SAT_CLEAR, 52, "c35a0100ac34ff01a4", {"slot": 255}),
+    ("sat_ctl_track", T.SAT_CTL, 53, "c35a1700ad35010340bbb0088093a70801a00c9d1a006917dafa000000ca84", {"action": 1, "slot": 3, "down_hz": 145800000, "up_hz": 145200000, "pos": 1,
+                                      "lat_e7": 446500000, "lon_e7": -636000000, "alt_dm": 250}),
+    ("sat_ctl_stop", T.SAT_CTL, 54, "c35a1700ad360000000000000000000000000000000000000000000000d081", {"action": 0, "slot": 0, "down_hz": 0, "up_hz": 0, "pos": 0,
+                                     "lat_e7": 0, "lon_e7": 0, "alt_dm": 0}),
+    ("sat_state", T.SAT_STATE, 0, "c35a2900ae0001030102c30addffc0e9bfff1c0c0000acf4ffff40bbb0088093a7082487fd6a5088fd6a7c89fd6a3e05c8", {"state": 1, "slot": 3, "time_src": 1, "pos_src": 2, "az_x10": 2755, "el_x10": -35,
+                                   "rate_mms": -4200000, "rx_hz": 3100, "tx_hz": -2900, "down_hz": 145800000,
+                                   "up_hz": 145200000, "rise_s": 1795000100, "peak_s": 1795000400, "set_s": 1795000700,
+                                   "peak_el": 62}),
+    ("sstv_row", T.SSTV_ROW, 0, "c35a4601b0000703ef01e001000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fe2d7", {"pic": 7, "mode": 3, "row": 495, "x0": 480, "pixels": bytes(i & 0xFF for i in range(320))}),
+    ("sstv_send", T.SSTV_SEND, 55, "c35a0200b13701027351", {"action": 1, "mode": 2}),
+    ("sstv_send_stop", T.SSTV_SEND, 56, "c35a0200b1380000316e", {"action": 0, "mode": 0}),
+    ("sstv_put", T.SSTV_PUT, 57, "c35a0a00b23900000c00a0001ff8e00788d1", {"pic": 0, "mode": 0, "row": 12, "x0": 160, "pixels": bytes((0x1F, 0xF8, 0xE0, 0x07))}),
+    ("sstv_tx", T.SSTV_TX, 0, "c35a0800b3000201280021000200244f", {"state": 2, "mode": 1, "want": 40, "row": 33, "late": 2}),
+]
+
+
+def test_sat_sstv_round_trip():
+    for n, t, s, hexframe, f in SPECS_14:
+        assert encode(t, s, f).hex() == hexframe, n
+        got = Decoder().feed(bytes.fromhex(hexframe))
+        assert len(got) == 1 and got[0][:2] == (int(t), s), n
+        assert decode_payload(t, got[0][2]) == f, n
+    assert {t for _, t, *_ in SPECS_14} == {T.SAT_LIST, T.SAT_SET, T.SAT_CLEAR, T.SAT_CTL, T.SAT_STATE,
+                                            T.SSTV_ROW, T.SSTV_SEND, T.SSTV_PUT, T.SSTV_TX}
+
+
+def test_sat_sstv_control_and_values():
+    assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
+    assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
+    bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
+           (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
+           (T.SSTV_ROW, bytes((0, 0, 0, 0, 0xF0, 2, 0, 0))), (T.SAT_SET, bytes((16, 1, 65)) + bytes(138))]
+    for t, p in bad:
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_VALUE, t.name
+    for t, p in ((T.SSTV_ROW, bytes(6)), (T.SSTV_PUT, bytes(7)), (T.SAT_SET, bytes((0, 1, 65))), (T.SAT_CTL, bytes(22))):
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_LENGTH, t.name
 
 
 def test_one_version():
