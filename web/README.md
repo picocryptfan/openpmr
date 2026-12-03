@@ -57,8 +57,10 @@ When the radio has the DECODER setting (config id 540), this view picks the deco
 | C | ask for control |
 | Esc | stop transmitting |
 
-## Tune links
-A link ending `#tune=<Hz>&mode=<m>` (for example from a spot list) opens the page, shows the frequency and mode, and asks before it tunes. It never keys the radio. Planned, not built; from POTACAT's idea (`docs/reports/potacat.md` § 4).
+## Spots and tune links
+The Spots section lists POTA and WWFF activators from their public lists. Nothing is fetched until you press **Refresh**; **Every minute** then reads them once a minute while the page is in view. Filter by band, mode, source and age. **Tune** sets the spot's frequency and mode for receive, only once you have control, and never keys: CW to CW, SSB to LSB below 10 MHz (60 m and above to USB), AM and FM to themselves, FT8 and FT4 to DIG-U on the band's dial when the spot is within 3 kHz above it, RTTY to DIG-L, other data to DIG-U, an unknown mode to the frequency only. Transmit still passes the radio's TX range check. SOTA is left out for now (`docs/reports/spots.md`).
+
+A link ending `#tune=<Hz>&mode=<m>` shows the frequency and mode and a **Tune** button; nothing changes until you press it. The frequency is a whole number of Hz from 100 kHz to 1 GHz; the mode is optional, one of the radio's modes or a spot mode. A bad value is refused and the reason shown. From POTACAT's idea (`docs/reports/potacat.md` § 4).
 
 ## What needs our firmware on the radio
 **Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
@@ -89,6 +91,8 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `gps.js`: the GPS summary, the position kept apart.
 - `gps-ui.js`: the GPS section.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
+- `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links.
+- `spots-ui.js`: the Spots section and the tune link notice.
 - `log-ui.js`: the Log section: the list, add and edit by hand, delete with a confirm step, ADIF files; FT8 and FT4 QSOs logged by themselves.
 
 ## Tests
