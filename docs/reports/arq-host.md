@@ -10,9 +10,10 @@ OPEN, OPEN_ACK, DATA (flags last, burst end), ACK (flag "I have data"), CLOSE (f
 
 ## Done
 1. Frames and the session, 50f4f60: `test_arq` 95 checks (every type round trip, 49 bad frames and descriptors refused, a session opened, a 700 B chat carried and closed, a call to another station lost after 5 tries, the idle timeout at 60 s).
+2. Two stations on a simulated channel, e20ea51: `test_arqsim` 66 checks (4 KB at 0, 10, 30 and 60 % loss, lost ACKs, a cut message resumed, turns both ways in one session, steps down in a fade and up after). Its first run caught the receiver answering before a burst's last frame had cleared LDPC: the burst-end wait is now a frame and 3 s (was a frame and 1 s).
 
 ## Choices written into `docs/arq-design.md` §2
 Units of 24 B for the sequence; the ACK's bitmap step byte; DATA's burst-end flag; OPEN_ACK's steps; 3 s for LDPC in the ACK wait; MPP floors; idle counts frames sent. Listed in §2 "Choices made in job 4".
 
 ## Next
-Item 2: two stations on a simulated channel (`test/test_arqsim.c`).
+Item 3: Crypt (cryptdata version 3), the ID timer, the busy hook.
