@@ -367,7 +367,8 @@ static void t_link(void)
     m.u.text.flags = OPROTO_TS_CLEAR;
     CHECK(!oproto_needs_control(&m), "the plain clear needs no control");
     m.u.text.source = 0; CHECK(oproto_needs_control(&m), "clear to target 0 needs control");
-    m.u.text.source = 4; CHECK(oproto_needs_control(&m), "clear to target 4 needs control");
+    m.u.text.source = 5; CHECK(oproto_needs_control(&m), "clear to target 5 needs control");
+    m.u.text.source = 4; CHECK(!oproto_needs_control(&m), "the plain clear to Olivia (4) needs no control");
     m.u.text.source = 1; m.u.text.flags = OPROTO_TS_CLEAR | OPROTO_TS_NOW; CHECK(oproto_needs_control(&m), "clear plus send-now needs control");
     m.u.text.flags = OPROTO_TS_CLEAR | 0x80u; CHECK(oproto_needs_control(&m), "clear plus an unknown bit needs control");
 

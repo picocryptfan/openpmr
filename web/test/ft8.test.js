@@ -143,3 +143,11 @@ test('the station at connect: found by label, the page field only when the read 
   assert.equal(await F.readStation(fake(0, menu, () => ({}))), null);
   assert.equal(asked, 5);
 });
+
+test('FT8_STATE modes by name: WSPR is 7, Olivia 8, none undefined', () => {
+  const F8 = require('../ft8.js');
+  assert.equal(F8.modeName(7), 'WSPR');
+  assert.equal(F8.modeName(8), 'Olivia or Contestia');
+  for (let m = 0; m <= 8; m++) assert.equal(typeof F8.modeName(m), 'string');
+  assert.equal(F8.modeName(9), 'mode 9');
+});

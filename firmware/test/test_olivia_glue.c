@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * test_olivia_glue: the Olivia send (TEXT_SEND target 4) in the fork's pmr171_olivia_glue.c, with UHSDR
+ * stubbed (test/olvglue_stub): the arena swap, the 8 to 48 kHz audio decoded back, BUSY, every stop. */
+#define _POSIX_C_SOURCE 199309L
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#include "uhsdr_board.h"
+struct stub_ts ts;
+struct stub_df df;
+struct stub_dwt stub_dwt;
+uint32_t stub_primask;
+static uint32_t now_ms;
+uint32_t HAL_GetTick(void) { return now_ms; }
+static bool ptt;
+bool Board_PttDahLinePressed(void) { return ptt; }
+bool Board_DitLinePressed(void) { return false; }
+static int ton, toff, ctl = 1, pol;
+void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
+void RadioManagement_Request_TxOff(void) { toff++; }
+int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
+void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
+#include OLG_SRC
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %d: %s\n", __LINE__, #c); } } while (0)
+static struct arena A, A2;
+static uint8_t mem[256u * 1024u] __attribute__((aligned(32))), mem2[256u * 1024u] __attribute__((aligned(32)));
+static float dec[8000u * 40u];          /* the burst back at 8 kHz */
+static uint32_t ndec, out6;
+static double blk_ns, blk_max;
+static uint32_t blk_n;
+static const uint8_t *U(const char *s) { return (const uint8_t *)s; }
+static int poll(struct oproto_msg *m) { now_ms += 10; return Pmr171Olivia_Poll(now_ms, m); }
+
+static void reset(void)
+{
+    struct oproto_msg m;
+    Pmr171Olivia_Close();
+    memset(&ts, 0, sizeof ts);
+    ts.dmod_mode = DEMOD_USB;
+    ts.tx_audio_source = TX_AUDIO_DIG;
+    (void)poll(&m);
+    ptt = false; ctl = 1; pol = 0; ton = toff = 0;
+    ov_owner = -1; ov_drop = 0; ov_had = 0; ov_audio = 0;
+    pmr171_olivia_pair = 6; pmr171_olivia_centre = 1500;
+    arena_init(&A, mem, sizeof mem);
+    CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK);
+}
+
+/* the audio interrupt while TX is up, 32 samples a block; every sixth kept */
+static uint32_t air(uint32_t max, float *pk)
+{
+    float f[32];
+    uint32_t tot = 0;
+    while (tot < max && Pmr171Olivia_TxAudio() == 2u) {
+        struct timespec a, b;
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        const uint32_t g = Pmr171Olivia_TxFill(f, 32);
+        clock_gettime(CLOCK_MONOTONIC, &b);
+        const double ns = (b.tv_sec - a.tv_sec) * 1e9 + (b.tv_nsec - a.tv_nsec);
+        blk_ns += ns; blk_n++; if (ns > blk_max) blk_max = ns;
+        for (uint32_t i = 0; i < g; i++) {
+            if (fabsf(f[i]) > *pk) *pk = fabsf(f[i]);
+            if (out6++ % 6u == 0u && ndec < sizeof dec / sizeof dec[0]) dec[ndec++] = f[i];
+        }
+        tot += g;
+        if (g < 32) break;
+    }
+    return tot;
+}
+
+static void keyup(const char *s)
+{
+    struct oproto_msg m;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U(s), (uint16_t)strlen(s)) == 0);
+    (void)poll(&m);
+    CHECK(ton == 1 && ov_state == OV_WAIT && T && !O);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    (void)poll(&m);
+    CHECK(ov_state == OV_RUN);
+    float pk = 0;
+    CHECK(air(4800, &pk) == 4800);
+}
+
+/* after a stop: TX let go (or the operator's), the drop push, the interrupt off the sender, then it goes */
+static void dropped(int line, int want_off)
+{
+    struct oproto_msg m;
+    const int p = poll(&m);
+    if (!(p == 1 && m.u.text_state.target == 4 && m.u.text_state.queued == 0 && m.u.text_state.room == OV_ROOM))
+        { fails++; printf("FAIL %d: no drop push (p %d q %u r %u)\n", line, p, m.u.text_state.queued, m.u.text_state.room); }
+    if (!(toff == want_off && !ov_on && ov_audio != 2u && !Pmr171Olivia_Keyed()))
+        { fails++; printf("FAIL %d: toff %d audio %u on %u\n", line, toff, ov_audio, ov_on); }
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ptt = false;
+    (void)poll(&m);
+    if (T || ov_audio) { fails++; printf("FAIL %d: sender left\n", line); }
+    checks += 3;
+}
+
+int main(void)
+{
+    struct oproto_msg m;
+    /* 1: a whole burst, decoded back */
+    reset();
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("CQ TEST DE VE1ABC"), 17) == 0);
+    Pmr171Olivia_TextState(&m);
+    CHECK(m.type == OP_TEXT_STATE && m.u.text_state.target == 4 && m.u.text_state.queued == 17 && m.u.text_state.room == OV_ROOM - 17);
+    (void)poll(&m);
+    CHECK(ton == 1 && !O && T && A.owner == ARENA_OLIVIA && Pmr171Olivia_Keyed() && Pmr171Olivia_IsOpen() && Pmr171Olivia_TxAudio() == 2u);
+    const uint32_t total = T ? ol_tx_total(T) : 0u;
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    (void)poll(&m);
+    Pmr171Olivia_TextState(&m);
+    CHECK(ov_state == OV_RUN && m.u.text_state.room == 0 && m.u.text_state.queued > 0);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("X"), 1) == OPE_BUSY);   /* a burst takes its text whole */
+    float pk = 0;
+    const uint32_t out = air(100000000u, &pk);
+    CHECK(out + 48u >= total * 6u && out <= total * 6u + 48u);
+    CHECK(pk > 0.1f && pk <= 1.05f);   /* the resampler's ripple; x 16384 in the TX path, far from full scale */
+    int p = poll(&m);
+    CHECK(p == 1 && m.u.text_state.queued == 0 && m.u.text_state.room == 0 && toff == 1 && !Pmr171Olivia_Keyed() && Pmr171Olivia_TxAudio() == 1u);
+    ts.txrx_mode = TRX_MODE_RX;
+    (void)poll(&m);
+    CHECK(O && !T && Pmr171Olivia_TxAudio() == 0u && Pmr171Olivia_IsOpen());
+    {
+        enum arena_rc rc;
+        arena_init(&A2, mem2, sizeof mem2);
+        struct ol_rx *r = ol_rx_open(&A2, 1, OL_OLIVIA, 32, 1000, 1500.0f, 0u, &rc);
+        char t[128] = {0};
+        uint32_t n = 0;
+        static float pad[8000u * 4u];
+        if (r) { ol_rx_feed(r, dec, ndec); ol_rx_feed(r, pad, sizeof pad / sizeof pad[0]); n = ol_rx_read(r, t, sizeof t - 1u); }
+        t[n] = 0;
+        for (uint32_t i = 0; i < n; i++) if (!t[i]) t[i] = '.';
+        CHECK(strstr(t, "CQ TEST DE VE1ABC") != NULL);
+        printf("decoded back: \"%s\"\n", t);
+    }
+    /* 2: BUSY and held */
+    reset();
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_BUSY && !ov_on);
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = true;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_BUSY && !ov_on);
+    ts.ptt_req = false;
+    CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0);
+    (void)poll(&m); now_ms += 2000; (void)poll(&m);
+    CHECK(ton == 0 && ov_on && ov_held);                 /* held: nothing keys */
+    CHECK(Pmr171Olivia_Send(2, OPROTO_TS_NOW, U("X"), 1) == OPE_BUSY);   /* another link's */
+    ts.txrx_mode = TRX_MODE_TX;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, NULL, 0) == OPE_BUSY && ov_held && ov_qn == 2);
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, NULL, 0) == 0);
+    (void)poll(&m);
+    CHECK(ton == 1 && ov_state == OV_WAIT);
+    reset();                                             /* TX asked by another between the Send and the move */
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0);
+    ts.ptt_req = true;
+    dropped(__LINE__, 0);
+    CHECK(ton == 0);
+    reset();
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0);
+    pol = 1;                                             /* the TX check refuses at the move */
+    dropped(__LINE__, 0);
+    CHECK(ton == 0);
+    /* 3: refused */
+    reset(); pol = 1;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
+    reset(); ts.tx_audio_source = TX_AUDIO_MIC;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
+    reset(); ts.dmod_mode = DEMOD_LSB;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
+    reset(); Pmr171Olivia_Close();
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);
+    /* 4: every stop, on air */
+    reset(); keyup("HELLO"); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 1);   /* the app's Stop */
+    reset(); keyup("HELLO"); CHECK(Pmr171Olivia_Send(2, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 1);   /* any link's */
+    reset(); keyup("HELLO"); ptt = true; dropped(__LINE__, 0);                       /* the radio's PTT */
+    reset(); keyup("HELLO"); Pmr171Olivia_PttPress(); dropped(__LINE__, 0);           /* the EXTI's press */
+    reset(); keyup("HELLO"); ctl = 0; dropped(__LINE__, 1);                          /* session end, control taken */
+    reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_LSB; dropped(__LINE__, 1);          /* a mode change */
+    reset(); keyup("HELLO"); ts.tx_audio_source = TX_AUDIO_MIC; dropped(__LINE__, 1); /* the source */
+    reset(); keyup("HELLO"); pmr171_olivia_pair = 2; dropped(__LINE__, 1);           /* a pair change */
+    reset(); keyup("HELLO"); pmr171_olivia_centre = 1000; dropped(__LINE__, 1);      /* the centre */
+    reset(); keyup("HELLO"); ts.tune = true; dropped(__LINE__, 1);                   /* TUNE */
+    reset(); keyup("HELLO"); ts.txrx_mode = TRX_MODE_RX; dropped(__LINE__, 1);       /* a protection, the TX timer */
+    reset(); keyup("HELLO"); Pmr171Olivia_Close(); dropped(__LINE__, 1);             /* Olivia off (pmr171_ft8_glue.c) */
+    /* 5: stops before TX is up */
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
+    now_ms += OV_WAIT_MS; dropped(__LINE__, 1);                                      /* TX refused */
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
+    Pmr171Olivia_PttPress(); CHECK(!ts.ptt_req); dropped(__LINE__, 0);               /* the press takes back the request */
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); (void)poll(&m);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 0); /* held text cleared */
+    reset();
+    printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
+    printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

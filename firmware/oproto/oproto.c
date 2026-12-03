@@ -484,7 +484,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_TEXT: case OP_TEXT_SEND:
         m->u.text.source = r8(&r); m->u.text.flags = r8(&r);
         FIXED_OK();
-        if (type == OP_TEXT_SEND && (m->u.text.source < 1 || m->u.text.source > 3)) return OPE_BAD_VALUE;
+        if (type == OP_TEXT_SEND && (m->u.text.source < 1 || m->u.text.source > 4)) return OPE_BAD_VALUE;
         m->u.text.text = rrest(&r, &m->u.text.len);
         break;
     case OP_MEM_GET:
@@ -885,7 +885,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_TEXT_STATE_GET:
         m->u.text_state.target = r8(&r);
         FIXED_OK();
-        if (m->u.text_state.target < 1 || m->u.text_state.target > 3) return OPE_BAD_VALUE;
+        if (m->u.text_state.target < 1 || m->u.text_state.target > 4) return OPE_BAD_VALUE;
         break;
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
@@ -1071,7 +1071,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_JS8_SEND:
         return m->u.js8_send.action != OPROTO_JS8_STOP;
     case OP_TEXT_SEND:   /* only the plain clear, no other flag, no text, a real target: it cancels the send */
-        return !(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 3);
+        return !(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 4);
     default:
         return false;
     }

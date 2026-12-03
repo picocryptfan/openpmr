@@ -49,3 +49,50 @@ test('find, send and run use the menu items and FT8_CTL mode 8', async () => {
   assert.equal(sent.length, 4);
   assert.deepEqual(O.decodePayload(O.T.FT8_CTL, O.encodePayload ? O.encodePayload(O.T.FT8_CTL, { mode: 8 }) : Uint8Array.from([8])), { mode: 8 });
 });
+
+test('the air time is the sender\'s samples at 8 kHz, with the TX timer\'s warning', () => {
+  // ol_tx_total's figures from firmware/olivia (one nul block first, one after, half a symbol)
+  assert.equal(V.airTime(2, 1) * 8000, 49408);       // Olivia 8/250, 1 character
+  assert.equal(V.airTime(2, 5) * 8000, 65792);
+  assert.equal(V.airTime(2, 17) * 8000, 131328);
+  assert.equal(V.airTime(6, 255) * 8000, 868608);    // Olivia 32/1000, a full burst: about 1 min 49 s
+  assert.equal(V.airTime(8, 1) * 8000, 24832);       // Contestia 4/125
+  assert.equal(V.airTime(6, 0), 0);
+  assert.equal(V.airLine(2, 0, 60), '');
+  assert.equal(V.airLine(2, 7, 60), 'About 10 s on air in Olivia 8/250 for 7 characters.');
+  const long = V.airLine(6, 255, 60);
+  assert.match(long, /^About 1 min 49 s on air in Olivia 32\/1000 for 255 characters\. Warning: the TX timer \(60 s\)/);
+  assert.doesNotMatch(V.airLine(6, 255, 0), /Warning/);    // TOT-TIMER off: no warning
+  assert.equal(V.totSeconds(40), 40); assert.equal(V.totSeconds(61), 0); assert.equal(V.totSeconds(undefined), 0);
+  assert.equal(V.findTot([{ item: 9, kind: 1, label: 'TOT-TIMER' }]).item, 9);
+  assert.equal(V.findTot([{ item: 9, kind: 1, label: 'TUNER TIME' }]), null);
+});
+
+test('the send box: the echo is what the radio says went out, a drop is "Not sent", a burst on air is busy', () => {
+  const tx = new V.Send(), on = { connected: true, textSend: true, control: true };
+  assert.match(tx.why(on), /Turn Olivia on/);
+  assert.equal(tx.state({ target: 2, queued: 0, room: 126 }), false);   // RTTY's state is not Olivia's
+  assert.equal(tx.mode, 0);
+  assert.equal(tx.state({ target: 4, queued: 0, room: 255 }), true);
+  assert.equal(tx.mode, 4); assert.equal(tx.why(on), ''); assert.equal(tx.busy(), '');
+  assert.match(tx.why({ connected: true, textSend: true, control: false }), /control/);
+  tx.add(4, 'CQ VE0XYZ');
+  tx.state({ target: 4, queued: 9, room: 0 });                          // on air, nothing out yet
+  assert.equal(tx.out, ''); assert.equal(tx.pending, 'CQ VE0XYZ');
+  assert.ok(tx.onAir); assert.match(tx.busy(), /^Busy: a burst is on air/);
+  tx.state({ target: 4, queued: 4, room: 0 });
+  assert.equal(tx.out, 'CQ VE'); assert.equal(tx.pending, '0XYZ');
+  tx.state({ target: 4, queued: 0, room: 0 });                          // the EOT push: all of it went out
+  assert.equal(tx.out, 'CQ VE0XYZ'); assert.equal(tx.mode, 4); assert.ok(tx.onAir);
+  tx.state({ target: 4, queued: 0, room: 255 });                        // back to idle
+  assert.equal(tx.busy(), ''); assert.equal(tx.lost, '');
+  tx.add(4, 'TEST 123');
+  tx.state({ target: 4, queued: 8, room: 0 });
+  tx.state({ target: 4, queued: 5, room: 0 });
+  tx.state({ target: 4, queued: 0, room: 255 });                        // stopped: the drop push
+  assert.equal(tx.out, 'CQ VE0XYZTES'); assert.equal(tx.lost, 'T 123');
+  tx.state({ target: 4, queued: 0, room: 0 });                          // out of the mode
+  assert.equal(tx.mode, 0);
+  assert.match(V.sendError(O.Err.BUSY), /^Busy: a burst is on air .*a PTT is held/);
+  assert.match(V.sendError(O.Err.TX_REFUSED), /digital TX source/);
+});
