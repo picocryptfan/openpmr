@@ -690,7 +690,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hop_state.slot = r32(&r); m->u.hop_state.slot |= (uint64_t)r32(&r) << 32;
         m->u.hop_state.refused = r32(&r);
         if (r.bad) return OPE_BAD_LENGTH;
-        if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_BURST
+        if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_OWN
             || m->u.hop_state.rate > 50u || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
         break;
     case OP_CRYPT_STATE:

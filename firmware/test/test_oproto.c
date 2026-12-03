@@ -715,7 +715,8 @@ static void t_hop_state(void)
     b[18] = 0x55;
     CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "hop state: a later field is ignored");
     b[0] = 2; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state on 2");
-    b[0] = 1; b[4] = 4; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state time 4");
+    b[0] = 1; b[4] = 4; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_OK && d.u.hop_state.time == OPROTO_HOP_TIME_OWN, "hop state time 4, own clock");
+    b[4] = 5; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state time 5");
     b[4] = 3; b[2] = 0xE9; CHECK(oproto_msg_decode(OP_HOP_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "hop state 1001 channels");
     CHECK(oproto_msg_encode(&m, b, OPROTO_HOP_STATE_LEN - 1u) < 0, "hop state: no room");
     CHECK(OPROTO_CAP_HOP == (1u << 20), "hop cap bit 20");
