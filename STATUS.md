@@ -37,7 +37,7 @@ Pushed: master 1a251eb5 (plus docs) and fork f049ff69 after merge check 35 (pass
 Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in receive), set-hang (SET freeze fixed, Q-CHAT and MESSAGE off, 15 apps to 13), panel-speed, parity-fix (PLL2/3 medium VCO, latency 3, SPI kernel 64 MHz, shorter waits), band-check and the feature branches of check 34. Offered to the owner, by SWD only on their OK, with the stock restore tested first. After it: SWD `diag` at 14.074 (expander 2 should read 0x1848) and parity-radio's read-only rows A-D.
 
 Branches waiting:
-- `parity-fix-2` (autosave, inline channel erase with a 3-try cap, one-pass save table, autosave skips page transfers): held. pf2-fix-2 running (store host test hangs since parity-fix-2; table host test; Oproto_Poll's per-call work). Then an Opus xhigh review of the table, then image AC.
+- `parity-fix-2` (autosave, inline channel erase with a 3-try cap, one-pass save table, autosave skips page transfers): held. pf2-fix-2 done: the store test never hung (its power-loss cases take about 3 min each), and the new table test caught a stale-table bug, fixed. review-pf2b (Opus xhigh) running: the table, the erase cap, the autosave skip and Oproto_Poll's per-call work; then image AC.
 - `dfu-web` (web/dfu.js, reviewed: 5 fixed, 196/196 web tests): ready for the next merge check. Open: a reconnect after a failed write replaces the good backup (fix before device test 2); a two-bank layout string is refused (device test 1 reads the real one).
 - `usb-entry` running: SET row and protocol command, confirm on the radio, `0x99` reset into the ROM updater.
 
