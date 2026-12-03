@@ -434,6 +434,18 @@ check-hop:
 build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
+# keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)
+KSC      = keyscreen/keyscreen.c
+test: run-keyscreen
+check: check-keyscreen
+.PHONY: run-keyscreen check-keyscreen
+run-keyscreen: build/test_keyscreen
+	./build/test_keyscreen
+check-keyscreen:
+	$(CC) $(CFLAGS) -Ikeyscreen -Ikeyslot -Icrypt -fsyntax-only $(KSC)
+build/test_keyscreen: $(KSC) keyscreen/keyscreen.h keyslot/keyslot.c keyslot/keyslot.h $(CRY) crypt/crypt.h $(UIA) test/test_keyscreen.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ikeyscreen -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # keyslot (hop-crypt job 2): the four key slots over the store's key records
 KSL      = keyslot/keyslot.c
 test: run-keyslot

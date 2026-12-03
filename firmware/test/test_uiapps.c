@@ -11,9 +11,9 @@ static int failed, checks;
 
 /* the mockup's APPS, in its order */
 static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "Q-CHAT", "HFSS", "MESSAGE", "MUSIC", "VSWR",
-                                      "APRS", "SET", "ABOUT", "LINKS", "FT8", "TEXT" };
+                                      "APRS", "SET", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
 static const char *const m_code[] = { "DMR", "ACL", "GPS", "QCH", "FHS", "MSG", "MUS", "SWR", "APR", "SET",
-                                      "ABT", "LNK", "FT8", "TXT" };
+                                      "ABT", "LNK", "FT8", "TXT", "KEY" };
 
 /* a fake store: each row's value by its config id */
 static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, UA_ID_LAYOUT, 0xB1, 0,
@@ -47,7 +47,7 @@ static void test_apps(void)
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
         const uint8_t want = !strcmp(m_name[i], "SET") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
-                           : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : UA_V_APP;
+                           : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -66,16 +66,16 @@ static void test_apps(void)
             CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG, "digit %u", d);
         s.view = UA_V_APPS;
     }
-    /* page 2 has apps 13 and 14 only */
+    /* page 2 has apps 13 to 15 only */
     s.app = 12;
-    ua_out_t o = ua_press(&s, UK_NUM, 0, 3, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 3 on page 2");
+    ua_out_t o = ua_press(&s, UK_NUM, 0, 4, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 4 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
     CHECK(o.act == UA_A_UHSDR_MENU && s.view == UA_V_APPS, "0: UHSDR's menu");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
     s.app = 0;
     o = ua_press(&s, UK_LR, 0, -1, &io);
-    CHECK(s.app == 13 && o.act == UA_A_DRAW, "left wraps %u", s.app);
+    CHECK(s.app == UA_APPS - 1 && o.act == UA_A_DRAW, "left wraps %u", s.app);
     o = ua_press(&s, UK_LR, 0, 1, &io);
     CHECK(s.app == 0 && o.act == UA_A_DRAW, "right wraps");
     o = ua_press(&s, UK_TURN, 0, 2, &io);

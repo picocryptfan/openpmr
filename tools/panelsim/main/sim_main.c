@@ -166,7 +166,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -259,7 +259,14 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
-            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10 and 12: the knob, then a press */
+            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : !strncmp(s, "keys", 4) ? 14 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10, 15 and 12: the knob, then a press */
+            if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
+            {
+                Pmr171UiApps_Key(UK_ENC, false, 0);
+                Pmr171UiApps_Key(UK_UD, false, -1);
+                for (int k = 8; k > 3; k--) Pmr171UiApps_Key(UK_NUM, false, k);
+                if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
+            }
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
         }

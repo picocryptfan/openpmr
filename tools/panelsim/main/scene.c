@@ -18,6 +18,26 @@
 #include <stdio.h>
 
 uint32_t sim_ms;
+/* the key slots: a RAM store with two made-up test keys, as the mockup's keys view */
+#include "keyslot.h"
+#include "pmr171_crypt_glue.h"
+static uint8_t sim_keys[KEYSLOT_COUNT][KEYSLOT_REC];
+static int sim_kput(void *ctx, uint8_t slot, const uint8_t rec[KEYSLOT_REC]) { (void)ctx; memcpy(sim_keys[slot], rec, KEYSLOT_REC); return 0; }
+static int sim_kget(void *ctx, uint8_t slot, uint8_t rec[KEYSLOT_REC]) { (void)ctx; memcpy(rec, sim_keys[slot], KEYSLOT_REC); return sim_keys[slot][0] ? 1 : 0; }
+static const struct keyslot_io sim_kio = { sim_kput, sim_kget, NULL };
+const struct keyslot_io *Pmr171Crypt_Io(void)
+{
+    static int seeded;
+    if (!seeded) {
+        uint8_t m[32];
+        seeded = 1;
+        memset(m, 0x5a, sizeof m);
+        (void)keyslot_set(&sim_kio, 0, (const uint8_t *)"TESTNET", 7, m, NULL);
+        memset(m, 0xa5, sizeof m);
+        (void)keyslot_set(&sim_kio, 2, (const uint8_t *)"FIELD DAY", 9, m, NULL);
+    }
+    return &sim_kio;
+}
 uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in control, 4 asking */
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
