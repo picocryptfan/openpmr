@@ -95,6 +95,18 @@ int arq_desc_unpack(struct arq_desc *d, const uint8_t in[ARQ_DESC_BYTES]);
 
 /* ---- the session ---- */
 
+/* A held message: the receiving side keeps partial messages by sender and
+ * message id to resume them (§2). Memory the caller's: buf rx_cap bytes, map
+ * ARQ_MAP_BYTES(rx_cap); the rest is the ARQ's. */
+struct arq_held {
+    uint8_t *buf, *map;
+    char from[ARQ_CALL_MAX + 1];
+    struct arq_desc desc;
+    uint32_t units, base, used;     /* used: 0 free, else when last resumed (a count) */
+    uint8_t done;
+};
+
+
 struct arq_cfg {
     char call[ARQ_CALL_MAX + 1];
     char grid[5];
@@ -115,6 +127,8 @@ struct arq_cfg {
     uint8_t *rx_map;                /* a bit a unit received: ARQ_MAP_BYTES(rx_cap) */
     uint8_t *tx_map;                /* a bit a unit acked: ARQ_MAP_BYTES(tx_cap) */
     uint32_t tx_cap;                /* the largest body arq_queue takes */
+    struct arq_held *store;         /* store_n held messages; 0: one, in rx_buf and rx_map */
+    uint8_t store_n;
 };
 void arq_cfg_default(struct arq_cfg *c, const char *call);
 /* The caller's memory for a station that sends and receives messages up to
@@ -142,7 +156,7 @@ struct arq_over {               /* what to send now: n frames in one mode, one p
 
 struct arq_stats {
     uint32_t tx_frames, tx_overs, tx_air_ms, rx_frames, rx_bad, retries, step_ups, step_downs,
-             dup_units, ids, ids_heard, busy_waits, sealed_nokey, sealed_bad;
+             dup_units, ids, ids_heard, busy_waits, sealed_nokey, sealed_bad, store_evicted;
 };
 
 struct arq {
@@ -168,6 +182,9 @@ struct arq {
     uint8_t queued;
     /* receiving */
     struct arq_desc rx_desc;
+    uint8_t *rx_buf, *rx_map;       /* the message being received: the store's slot, or the cfg's */
+    struct arq_held *rx_slot;
+    uint32_t store_clock;
     uint8_t rx_have_desc, rx_done, rx_desc_buf[ARQ_DESC_BYTES], rx_peer_crc_ok;
     uint32_t rx_units, rx_base, rx_peer_crc;
     uint8_t rx_bstep, rx_clean, rx_want_step, rx_want_burst, rx_burst_got, rx_burst_end, rx_sess_desc;

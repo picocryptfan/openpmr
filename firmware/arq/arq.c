@@ -287,12 +287,21 @@ void arq_cfg_default(struct arq_cfg *c, const char *call)
 
 uint32_t arq_mem_bytes(uint32_t max_len) { return max_len + 2u * ARQ_MAP_BYTES(max_len); }
 
-void arq_init(struct arq *a, const struct arq_cfg *c)
+void arq_init(struct arq *a, const struct arq_cfg *cfg)
 {
+    const struct arq_cfg cc = *cfg, *c = &cc;  /* cfg may be a->c */
     memset(a, 0, sizeof *a);
     a->c = *c;
     a->rng = c->seed ? c->seed : 1;
     a->busy_left = c->busy_tries;
+    a->rx_buf = c->rx_buf;
+    a->rx_map = c->rx_map;
+    for (unsigned i = 0; i < c->store_n; i++) {
+        struct arq_held *h = &c->store[i];
+        h->used = h->units = h->base = 0;
+        h->done = 0;
+        h->from[0] = 0;
+    }
 }
 
 uint32_t arq_events(struct arq *a) { uint32_t e = a->ev; a->ev = 0; return e; }
@@ -378,10 +387,42 @@ static void rx_turn(struct arq *a)
 
 static void rx_reset_msg(struct arq *a)
 {
-    memset(a->c.rx_map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
+    memset(a->rx_map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
     a->rx_base = 0;
     a->rx_done = 0;
     a->rx_units = 0;
+}
+
+/* The store: the slot of this sender's message id, else a free one, a whole
+ * one, or the one least recently resumed (its partial message goes). */
+static void store_pick(struct arq *a, const struct arq_desc *d)
+{
+    struct arq_held *h = a->rx_slot, *v = NULL;
+    if (h) {
+        h->desc = a->rx_desc; strcpy(h->from, a->rx_from);
+        h->units = a->rx_units; h->base = a->rx_base; h->done = a->rx_done;
+    }
+    h = NULL;
+    for (unsigned i = 0; i < a->c.store_n && !h; i++) {
+        struct arq_held *s = &a->c.store[i];
+        if (s->used && s->desc.id == d->id && s->desc.crc == d->crc && s->desc.length == d->length && !strcmp(s->from, a->peer))
+            h = s;
+        else {
+            unsigned rs = !s->used ? 0 : s->done ? 1 : 2, rv = !v ? 3 : !v->used ? 0 : v->done ? 1 : 2;
+            if (rs < rv || (rs == rv && rs == 2 && s->used < v->used)) v = s;
+        }
+    }
+    if (!h) {
+        h = v;
+        if (h->used && !h->done) a->s.store_evicted++;
+        memset(h->map, 0, ARQ_MAP_BYTES(a->c.rx_cap));
+        h->desc = *d; strcpy(h->from, a->peer);
+        h->units = h->base = 0; h->done = 0;
+    }
+    h->used = ++a->store_clock;
+    a->rx_slot = h; a->rx_buf = h->buf; a->rx_map = h->map;
+    a->rx_desc = h->desc; strcpy(a->rx_from, h->from);
+    a->rx_base = h->base; a->rx_done = h->done; a->rx_have_desc = 1;
 }
 
 static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
@@ -399,7 +440,8 @@ static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
         if (d.length > a->c.rx_cap) { end(a, ARQ_END_REFUSED); return; }
         int same = a->rx_have_desc && d.id == a->rx_desc.id && d.crc == a->rx_desc.crc &&
                    d.length == a->rx_desc.length && !strcmp(a->rx_from, a->peer);
-        if (!same) {
+        if (a->c.store_n) store_pick(a, &d);
+        else if (!same) {
             rx_reset_msg(a);
             a->rx_desc = d;
             strcpy(a->rx_from, a->peer);
@@ -412,17 +454,17 @@ static void got_data(struct arq *a, uint32_t now, const struct arq_frame *f)
     for (unsigned i = 0; i < k; i++) {
         uint32_t u = (uint32_t)f->seq + i;
         if (u >= a->rx_units) break;
-        if (bit(a->c.rx_map, u)) { a->s.dup_units++; continue; }
+        if (bit(a->rx_map, u)) { a->s.dup_units++; continue; }
         if (u >= ARQ_DESC_UNITS) {
             uint32_t off = (u - ARQ_DESC_UNITS) * ARQ_UNIT, n = a->rx_desc.length - off;
-            memcpy(a->c.rx_buf + off, f->data + i * ARQ_UNIT, n < ARQ_UNIT ? n : ARQ_UNIT);
+            memcpy(a->rx_buf + off, f->data + i * ARQ_UNIT, n < ARQ_UNIT ? n : ARQ_UNIT);
         }
-        set_bit(a->c.rx_map, u);
+        set_bit(a->rx_map, u);
     }
-    while (a->rx_base < a->rx_units && bit(a->c.rx_map, a->rx_base)) a->rx_base++;
+    while (a->rx_base < a->rx_units && bit(a->rx_map, a->rx_base)) a->rx_base++;
     if (!a->rx_done && a->rx_base >= a->rx_units) {
         a->rx_done = 1;
-        int ok = arq_crc32(0, a->c.rx_buf, a->rx_desc.length) == a->rx_desc.crc;
+        int ok = arq_crc32(0, a->rx_buf, a->rx_desc.length) == a->rx_desc.crc;
         a->ev |= ok ? ARQ_EV_RECEIVED : ARQ_EV_BADCRC;
         a->close_result = ok ? 1 : 2;
     }
@@ -443,7 +485,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
             uint32_t lo = F + (i + 1) * k, h = lo + k, all = 1;
             if (lo >= a->rx_units) break;
             if (h > a->rx_units) h = a->rx_units;
-            for (uint32_t u = lo; u < h; u++) if (!bit(a->c.rx_map, u)) { all = 0; break; }
+            for (uint32_t u = lo; u < h; u++) if (!bit(a->rx_map, u)) { all = 0; break; }
             if (all) { f->bitmap |= 1u << i; hi = h; }
         }
     /* frames lost: gaps below the highest unit held, and a missing burst end */
@@ -451,7 +493,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
     if (a->rx_sess_desc && F < a->rx_units)
         for (uint32_t u = F; u < hi; u += k) {
             int gap = 0;
-            for (uint32_t v = u; v < u + k && v < hi; v++) if (!bit(a->c.rx_map, v)) gap = 1;
+            for (uint32_t v = u; v < u + k && v < hi; v++) if (!bit(a->rx_map, v)) gap = 1;
             lost += (unsigned)gap;
         }
     if (!a->rx_burst_end) lost++;

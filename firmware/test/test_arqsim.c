@@ -23,6 +23,7 @@ struct chan {
     uint32_t fade_from, fade_to;    /* SNR fade_db inside, snr_db outside */
     int snr_db, fade_db;
     uint32_t stop_units;            /* stop when station 1 holds this many units (0: run on) */
+    uint32_t stop_id;               /* ... of this message id (0: any) */
 };
 struct ev { uint32_t at, start, end; int to; enum arq_mode m; uint16_t len; int8_t snr; uint8_t b[ARQ_FRAME_MAX]; };
 static struct ev q[256];
@@ -102,7 +103,7 @@ static uint32_t run(struct chan *c, uint32_t *t, uint32_t cap, uint32_t evs[2])
             evs[s] |= arq_events(&st[s]);
         }
         for (int i = 0; i < nq; i++) if (q[i].to == 2) q[i--] = q[--nq];
-        if (c->stop_units && st[1].rx_base >= c->stop_units) break;
+        if (c->stop_units && st[1].rx_base >= c->stop_units && (!c->stop_id || st[1].rx_desc.id == c->stop_id)) break;
         if (st[0].st == ARQ_IDLE && st[1].st == ARQ_IDLE && !nq && !st[0].reply && !st[1].reply) break;
     }
     return *t - t0;
@@ -192,6 +193,70 @@ static void cut_and_resume(void)
            (st[0].s.tx_air_ms - a0) / 1e3);
 }
 
+/* Held messages: B keeps partials by sender and id in a store of 2; the
+ * oldest partial goes when the store is full. */
+static struct arq_held slots[2];
+static uint8_t sbuf[2][16384], smap[2][ARQ_MAP_BYTES(16384)];
+
+static uint32_t held_total(uint32_t len) { return ARQ_DESC_UNITS + (len + ARQ_UNIT - 1) / ARQ_UNIT; }
+
+static uint32_t cut_half(uint32_t id, const uint8_t *m, uint32_t len, uint32_t *t)
+{
+    struct chan c = { .rng = 5 + id, .snr_db = 12, .fade_db = 12 };
+    uint32_t evs[2] = { 0, 0 };
+    arq_init(&st[0], &st[0].c);                     /* A: a new message */
+    CHECK(arq_queue(&st[0], ARQ_MAIL, id, NULL, m, len) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", *t) == 0);
+    c.stop_units = held_total(len) / 2; c.stop_id = id;
+    run(&c, t, 3600000, evs);
+    uint32_t had = st[1].rx_base;
+    c.stop_units = 0; c.cut_from = *t; c.cut_to = *t + 3600000;
+    run(&c, t, 3600000, evs);
+    CHECK(had >= held_total(len) / 2 && had < held_total(len));
+    CHECK(st[0].end == ARQ_END_LOST && !(evs[1] & ARQ_EV_RECEIVED));
+    return had;
+}
+
+static uint32_t resume(uint32_t id, const uint8_t *m, uint32_t len, uint32_t *t)
+{
+    struct chan c = { .rng = 77 + id, .snr_db = 12, .fade_db = 12 };
+    uint32_t evs[2] = { 0, 0 };
+    arq_init(&st[0], &st[0].c);
+    CHECK(arq_queue(&st[0], ARQ_MAIL, id, NULL, m, len) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", *t) == 0);
+    run(&c, t, 3600000, evs);
+    CHECK(evs[0] & ARQ_EV_SENT && evs[1] & ARQ_EV_RECEIVED && !memcmp(st[1].rx_buf, m, len));
+    return st[0].s.tx_frames;
+}
+
+static void held(void)
+{
+    clock_t pc = clock();
+    uint32_t t = 10000, len = sizeof msg[0], k = arq_step_units(2);
+    init(13);
+    struct arq_cfg c = st[1].c;
+    for (int i = 0; i < 2; i++) { slots[i].buf = sbuf[i]; slots[i].map = smap[i]; }
+    c.store = slots; c.store_n = 2;
+    arq_init(&st[1], &c);
+    uint32_t had1 = cut_half(1, msg[0], len, &t);
+    cut_half(2, msg[1], len, &t);
+    uint32_t f1 = resume(1, msg[0], len, &t);       /* both held: 1 resumes past 2's partial */
+    CHECK(f1 <= (held_total(len) - had1) / k + 6);
+    uint32_t had3 = cut_half(3, msg[0], len, &t);   /* takes 1's slot: 1 is whole */
+    CHECK(st[1].s.store_evicted == 0);
+    cut_half(4, msg[1], len, &t);                   /* full: 2, the oldest, goes */
+    CHECK(st[1].s.store_evicted == 1);
+    uint32_t f3 = resume(3, msg[0], len, &t);
+    CHECK(f3 <= (held_total(len) - had3) / k + 6);
+    uint32_t f2 = resume(2, msg[1], len, &t);       /* evicted: from the start */
+    CHECK(f2 >= held_total(len) / k);
+    CHECK(st[1].s.store_evicted == 1);              /* 3 was whole: its slot went, 4 stays */
+    uint32_t f4 = resume(4, msg[1], len, &t);
+    CHECK(f4 < f2);
+    CHECK(secs(pc) < 5.0);
+    printf("held: store of 2, 12 KB each: resumed with %u, %u and %u frames, the evicted one %u\n", f1, f3, f4, f2);
+}
+
 /* turns: B has data while it receives; A's CLOSE gives it the turn in the same session */
 static void turns(void)
 {
@@ -231,6 +296,7 @@ int main(int argc, char **argv)
 {
     fill();
     if (argc > 1) { trace = 1; (void)argv; at_loss(0, 1, 0); return 0; }
+    held();
     at_loss(0, 1, 0);
     at_loss(10, 1, 0);
     at_loss(30, 1, 0);
