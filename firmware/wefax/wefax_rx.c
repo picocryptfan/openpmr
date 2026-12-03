@@ -386,14 +386,12 @@ bool wefax_rx_init(struct wefax_rx *r, float fs, uint16_t lpm, uint16_t width,
     for (int i = 0; i < WEFAX_TAPS; i++) {
         int k = i - h;
         float s = k ? sinf(2.0f * PI_F * fc * k) / (PI_F * k) : 2.0f * fc;
-        r->co[i] = s * (0.54f - 0.46f * cosf(2.0f * PI_F * i / (WEFAX_TAPS - 1)));
-        sum += r->co[i];
+        r->d.co[i] = s * (0.54f - 0.46f * cosf(2.0f * PI_F * i / (WEFAX_TAPS - 1)));
+        sum += r->d.co[i];
     }
-    for (int i = 0; i < WEFAX_TAPS; i++) r->co[i] /= sum;
-    r->rc = 1.0f;
-    r->dc = cosf(2.0f * PI_F * F_MID / fs);
-    r->ds = sinf(2.0f * PI_F * F_MID / fs);
-    r->pi = 1.0f;
+    for (int i = 0; i < WEFAX_TAPS; i++) r->d.co[i] /= sum;
+    fmdisc_init(&r->d, F_MID, fs, 1u);
+    r->d.pi = 1.0f;
     r->hz_per_rad = fs / (2.0f * PI_F);
     for (int k = 0; k < 3; k++) r->gco[k] = 2.0f * cosf(2.0f * PI_F * tone_hz[k] / fs);
     r->wlen = (uint32_t)(fs / 4.0f);
@@ -406,17 +404,7 @@ bool wefax_rx_init(struct wefax_rx *r, float fs, uint16_t lpm, uint16_t width,
 void wefax_rx_feed(struct wefax_rx *r, const float *x, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        float xi = x[i] * r->rc, xq = -x[i] * r->rs;
-        float c = r->rc * r->dc - r->rs * r->ds, s = r->rs * r->dc + r->rc * r->ds;
-        float k = 1.5f - 0.5f * (c * c + s * s);
-        r->rc = c * k; r->rs = s * k;
-        r->hi[r->hp] = r->hi[r->hp + WEFAX_TAPS] = xi;
-        r->hq[r->hp] = r->hq[r->hp + WEFAX_TAPS] = xq;
-        if (++r->hp == WEFAX_TAPS) r->hp = 0;
-        float yi = 0.0f, yq = 0.0f;
-        for (int t = 0; t < WEFAX_TAPS; t++) { yi += r->co[t] * r->hi[r->hp + t]; yq += r->co[t] * r->hq[r->hp + t]; }
-        float pr = yi * r->pi + yq * r->pq, pm = yq * r->pi - yi * r->pq;
-        r->pi = yi; r->pq = yq;
-        sample(r, F_MID + atan2f(pm, pr) * r->hz_per_rad);
+        float pr, pm;
+        sample(r, F_MID + fmdisc_step(&r->d, x[i], &pr, &pm) * r->hz_per_rad);
     }
 }

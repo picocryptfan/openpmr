@@ -22,12 +22,11 @@ bool sstv_rx_init(struct sstv_rx *r, float fs, sstv_row_cb cb, void *user)
     for (int i = 0; i < SSTV_TAPS; i++) {
         const float t = (float)(i - h);
         const float sinc = i == h ? wc : sinf(3.14159265f * wc * t) / (3.14159265f * t);
-        r->co[i] = sinc * (0.54f + 0.46f * cosf(3.14159265f * t / (float)h));
-        sum += r->co[i];
+        r->d.co[i] = sinc * (0.54f + 0.46f * cosf(3.14159265f * t / (float)h));
+        sum += r->d.co[i];
     }
-    for (int i = 0; i < SSTV_TAPS; i++) r->co[i] /= sum;
-    r->osc[0] = 1.0f;
-    r->rot[0] = cosf(TWO_PI * MIX_HZ / fs); r->rot[1] = -sinf(TWO_PI * MIX_HZ / fs);
+    for (int i = 0; i < SSTV_TAPS; i++) r->d.co[i] /= sum;
+    fmdisc_init(&r->d, MIX_HZ, fs, 1024u);
     r->tlen = (uint16_t)(r->pxs + 0.5f);
     return true;
 }
@@ -233,22 +232,8 @@ void sstv_rx_feed(struct sstv_rx *r, const float *x, size_t n)
 {
     const float hz_per_rad = r->fs / TWO_PI;
     for (size_t j = 0; j < n; j++) {
-        const float xi = x[j] * r->osc[0], xq = x[j] * r->osc[1];
-        const float o0 = r->osc[0] * r->rot[0] - r->osc[1] * r->rot[1];
-        r->osc[1] = r->osc[0] * r->rot[1] + r->osc[1] * r->rot[0];
-        r->osc[0] = o0;
-        if (++r->renorm == 1024) {
-            const float g = 1.0f / sqrtf(r->osc[0] * r->osc[0] + r->osc[1] * r->osc[1]);
-            r->osc[0] *= g; r->osc[1] *= g; r->renorm = 0;
-        }
-        r->hi[r->hp] = r->hi[r->hp + SSTV_TAPS] = xi;
-        r->hq[r->hp] = r->hq[r->hp + SSTV_TAPS] = xq;
-        if (++r->hp == SSTV_TAPS) r->hp = 0;
-        float yi = 0.0f, yq = 0.0f;
-        for (int t = 0; t < SSTV_TAPS; t++) { yi += r->co[t] * r->hi[r->hp + t]; yq += r->co[t] * r->hq[r->hp + t]; }
-        const float pr = yi * r->pi + yq * r->pq, pm = yq * r->pi - yi * r->pq;
-        r->pi = yi; r->pq = yq;
-        float f = MIX_HZ + atan2f(pm, pr) * hz_per_rad;
+        float pr, pm;
+        float f = MIX_HZ + fmdisc_step(&r->d, x[j], &pr, &pm) * hz_per_rad;
         if (f < 1100.0f) f = 1100.0f;
         if (f > 2300.0f) f = 2300.0f;
         r->ring[r->n & MASK] = (uint8_t)((f - 1100.0f) * Q_PER_HZ + 0.5f);

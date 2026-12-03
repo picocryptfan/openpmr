@@ -17,6 +17,7 @@
 #ifndef WEFAX_H
 #define WEFAX_H
 
+#include "fmdisc.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -24,7 +25,7 @@
 #ifndef WEFAX_MAXW
 #define WEFAX_MAXW 1809u        /* pi x 576: the full IOC 576 line */
 #endif
-#define WEFAX_TAPS 63           /* the 1 kHz low-pass after the 1900 Hz mix */
+#define WEFAX_TAPS FMDISC_TAPS           /* the 1 kHz low-pass after the 1900 Hz mix */
 #define WEFAX_BINS 600          /* the line's profile, for finding its start */
 #define WEFAX_BAR  30           /* 5 % of WEFAX_BINS: the phasing pulse */
 
@@ -48,10 +49,8 @@ struct wefax_rx {
     void *user;
     double l0;                      /* the nominal line, in samples */
     /* the discriminator */
-    float co[WEFAX_TAPS];
-    float hi[2 * WEFAX_TAPS], hq[2 * WEFAX_TAPS];
-    int hp;
-    float rc, rs, dc, ds, pi, pq, hz_per_rad;
+    struct fmdisc d;                /* mixed at 1900 Hz, renormalised each sample */
+    float hz_per_rad;
     uint64_t n;                     /* samples in */
     /* start (300, 675 Hz) and stop (450 Hz) tones, in 250 ms windows */
     float gco[3], g1[3], g2[3];
