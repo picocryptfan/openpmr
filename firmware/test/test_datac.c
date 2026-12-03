@@ -412,6 +412,58 @@ static void burst_counts(void)
     }
 }
 
+/* --post B SNR [--mpp]: B bursts of DATAC_BURST_MAX frames in mode m, each
+ * frame a fresh payload, through one receiver; returns the bursts that lost
+ * a frame after their first was heard (a burst ended early, as when a data
+ * frame passes for the postamble) and counts frames heard, lost, CRC bad */
+static unsigned early_ends(enum datac_mode m, unsigned bursts, int snr, int fade, int print)
+{
+    struct datac *d = datac_open(m), *r = datac_open(m);
+    const unsigned c = DATAC_BURST_MAX;
+    size_t pb = datac_payload_bytes(d), bs = datac_burst_samples_n(d, c), gap = 6000, tot = gap + bs;
+    size_t max = datac_rx_max(r), pos = 0, k = 0;
+    uint8_t *pay = malloc(c * pb);
+    int16_t *clean = calloc(tot, sizeof *clean), *blk = malloc(max * sizeof *blk);
+    double *fa = malloc(tot * sizeof *fa), sigma = 0;
+    unsigned early = 0, heard = 0, lost = 0, bad = 0;
+    for (unsigned b = 0; b < bursts; b++) {
+        for (unsigned i = 0; i < c; i++) payload_for((int)(7919u * b + i + 1u), pay + i * pb, pb);
+        datac_send_burst(d, pay, c, clean + gap, bs);
+        if (!b) {
+            double p = 0;
+            for (size_t i = 0; i < bs; i++) p += (double)clean[gap + i] * clean[gap + i];
+            sigma = sqrt(p / (double)bs / pow(10.0, snr / 10.0) * 4.0 / 3.0);
+        }
+        if (fade) mpp(clean, fa, tot, 4242u + 31u * b);
+        else for (size_t i = 0; i < tot; i++) fa[i] = clean[i];
+        unsigned got[DATAC_BURST_MAX] = { 0 };
+        /* this burst's samples, then the next one's gap, so its last frame is out */
+        for (size_t end = pos + tot + (b + 1 == bursts ? 4 * max : 0); pos < end;) {
+            size_t w = datac_rx_want(r);
+            for (size_t j = 0; j < w; j++, k++) {
+                double y = (k < tot ? fa[k] : 0) + sigma * gauss();
+                blk[j] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+            }
+            pos += w;
+            if (k >= tot) k -= tot;
+            struct datac_frame f;
+            if (datac_receive(r, blk, w, &f) != 1) continue;
+            if (!f.crc_ok) { bad++; continue; }
+            for (unsigned i = 0; i < c; i++) if (!memcmp(f.payload, pay + i * pb, pb)) got[i] = 1;
+        }
+        unsigned n = got[0] + got[1] + got[2] + got[3];
+        heard += n;
+        lost += c - n;
+        early += got[0] && n < c;
+    }
+    if (print) printf("%s %d dB%s: %u bursts of %u, %u frames heard, %u lost, %u CRC bad, %u bursts cut short after the first frame\n",
+                      datac_name(m), snr, fade ? " MPP" : "", bursts, c, heard, lost, bad, early);
+    datac_close(d);
+    datac_close(r);
+    free(pay); free(clean); free(blk); free(fa);
+    return early;
+}
+
 int main(int argc, char **argv)
 {
     char cmd[600];
@@ -429,6 +481,10 @@ int main(int argc, char **argv)
             snr_reading(argc > 3 ? atoi(argv[3]) : 3, 2, 0);
         }
     if (argc > 2 && !strcmp(argv[1], "--spread")) return 0;
+    if (argc > 3 && !strcmp(argv[1], "--post")) {
+        early_ends(DATAC4, (unsigned)atoi(argv[2]), atoi(argv[3]), argc > 4 && !strcmp(argv[4], "--mpp"), 1);
+        return 0;
+    }
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
