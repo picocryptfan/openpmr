@@ -22,7 +22,7 @@ Brief `docs/briefs/board-check.md`. Branch `board-check` in main (from 10f1be5) 
 ## Tests (on main 84062ad, fork 096fe1f2)
 - test_board passed; test_txpolicy passed (with `t_board_unknown`); test_tune passed; web oproto.test.js 10 of 10.
 - On fork 096fe1f2: firmware-pmr171 and firmware-pmr171-rx FAILED (expander glue lacked the rfpath and rfp_board includes; bool order check 1 of 123 failing for the same file); panelsim FAILED (a panelsim compile lacks firmware/rfpath for the rfpath glue header). Free flash of the receive image: not measured.
-- Fix in fork 972f4888 and main (none needed in main) (the header forward-declares the board; each reader includes rfp_board.h): NOT built or run yet.
+- Fix in fork 972f4888 and main main 62c3388 (the header forward-declares the board; each reader includes rfp_board.h): NOT built or run yet.
 - make check test on main 84062ad with fork 096fe1f2: FAILED at the link of build/test_txp_glue (the glue now needs `pmr171_board` and `rfp_board_known`: the rule needs $(BRD) and the test a `pmr171_board` definition); the tests after it not run.
 
 ## Next
