@@ -54,7 +54,13 @@ static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", 
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
  * ranges and the stock's names (AGC I-V, A/B) in place of the mockup's. */
-static const uk_panel_t panels[UK_PANELS] = {
+/* On the radio, read only from the main loop: flash sectors 8-9 (the PMR-171 linker script's .bank2_ro, layout check 5). */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define UK_BANK2 __attribute__((section(".bank2_ro.uikeys")))
+#else
+#define UK_BANK2
+#endif
+static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_AF] = { "Audio", UK_AF, 5, {
         NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL), OPT("Speaker", o_spk, 0, NONE, 0),
         NUM("Line out", "", 0, 31, 1, 16, NONE, 0),
