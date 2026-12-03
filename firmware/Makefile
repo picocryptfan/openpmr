@@ -381,6 +381,40 @@ hamlib: build/catsim
 build:
 	@mkdir -p build
 
+# crypt (hop-crypt): over Monocypher (submodule, CC0 or BSD-2-Clause), built
+# from source with its own flags. Its own lines, so test and check gain it
+# without touching their lists.
+CRY      = crypt/crypt.c
+MONO_DIR = third_party/monocypher/src
+MONO_INC = -I$(MONO_DIR) -I$(MONO_DIR)/optional
+MONO_OBJ = build/mono/monocypher.o build/mono/monocypher-ed25519.o
+test: run-crypt
+check: check-crypt
+.PHONY: run-crypt check-crypt crypt-size
+run-crypt: build/test_crypt
+	./build/test_crypt
+check-crypt:
+	$(CC) $(CFLAGS) -Icrypt $(MONO_INC) -fsyntax-only $(CRY)
+build/mono/%.o: $(MONO_DIR)/%.c | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=c99 -O2 $(MONO_INC) -c $< -o $@
+build/mono/%.o: $(MONO_DIR)/optional/%.c | build
+	@mkdir -p $(dir $@)
+	$(CC) -std=c99 -O2 $(MONO_INC) -c $< -o $@
+build/test_crypt: $(CRY) crypt/crypt.h test/test_crypt.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+# flash bytes at the fork's H7 flags (-O2), objects only: a partial link
+# keeps the sections the crypt_ calls reach and drops the rest of Monocypher
+CRY_API = crypt_wipe crypt_sha512 crypt_hmac_sha512 crypt_pbkdf2_sha512 crypt_hkdf_sha512 crypt_chacha20 crypt_poly1305 crypt_seal crypt_open crypt_master crypt_subkey crypt_sub_label crypt_key_id
+crypt-size: | build
+	@mkdir -p build/m7
+	$(M7) -O2 -std=c11 -Wall -Wextra -Werror -Icrypt $(MONO_INC) -c $(CRY) -o build/m7/crypt.o
+	$(M7) -O2 -std=c99 $(MONO_INC) -c $(MONO_DIR)/monocypher.c -o build/m7/mono.o
+	$(M7) -O2 -std=c99 $(MONO_INC) -c $(MONO_DIR)/optional/monocypher-ed25519.c -o build/m7/mono_ed.o
+	arm-none-eabi-ld -r --gc-sections $(addprefix -u ,$(CRY_API)) build/m7/crypt.o build/m7/mono.o build/m7/mono_ed.o -o build/m7/crypt_all.o
+	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
+	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
+
 clean:
 	rm -rf build
 build/test_spidma: spidma/spidma.c test/test_spidma.c | build
