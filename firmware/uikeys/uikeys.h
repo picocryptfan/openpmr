@@ -176,10 +176,6 @@ unsigned uk_mode_of(unsigned base, uint8_t v523);
  * (70 cm) or a frequency in no band. uk_wspr_dial_hz is by uk_bands' index. */
 extern const uint32_t uk_wspr_dial_hz[];
 uint32_t uk_wspr_dial(uint32_t hz);
-/* SET's MODE key row: these press lists by name, then "your own list" for any other. */
-#define UK_MODE_PRESETS 3u
-extern const uint16_t uk_mode_preset[UK_MODE_PRESETS];
-unsigned uk_mode_preset_of(unsigned mask);   /* the preset's index, UK_MODE_PRESETS for none */
 
 typedef struct { const char *key, *what; } uk_pair_t;
 

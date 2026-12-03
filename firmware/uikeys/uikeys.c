@@ -290,12 +290,6 @@ unsigned uk_mode_row(unsigned m)
         if (uk_mode_list[r] == m) return r;
     return 0;
 }
-const uint16_t uk_mode_preset[UK_MODE_PRESETS] = {
-    UK_MODE_KEYS_ALL,
-    (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_CW) | (1u << UK_MD_AM) | (1u << UK_MD_FM),
-    (1u << UK_MD_LSB) | (1u << UK_MD_USB) | (1u << UK_MD_RTTY) | (1u << UK_MD_PSK) | (1u << UK_MD_FT8) | (1u << UK_MD_JS8),
-};
-
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 {
     if (mode == UK_MD_FT8) return last_ft == 2u ? 2u : 1u;
@@ -314,14 +308,6 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: return base;
     default: return UK_MODES;
     }
-}
-
-unsigned uk_mode_preset_of(unsigned mask)
-{
-    for (unsigned i = 0; i < UK_MODE_PRESETS; i++)
-        if (uk_mode_preset[i] == mask)
-            return i;
-    return UK_MODE_PRESETS;
 }
 
 void uk_modes_open(uk_state_t *s)
@@ -560,8 +546,8 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
 }
 
 static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
-static const uk_pair_t bar_list[] = {{"knob", "value"}, {"^v", "row"}, {"MENU", "close"}};
-static const uk_pair_t bar_modes[] = {{"knob", "move"}, {">", "settings"}, {"MENU", "pick"}};
+static const uk_pair_t bar_list[] = {{"knob", "value"}, {"▲▼", "row"}, {"MENU", "close"}};
+static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"▶", "settings"}, {"MENU", "pick"}};
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)

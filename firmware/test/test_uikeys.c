@@ -552,7 +552,8 @@ static void test_panels(void)
     CHECK(s.val[UK_P_PA][1] == 0 && s.val[UK_P_PA][0] == 8);
     /* the key line names the panel's keys */
     const uk_pair_t *bp;
-    CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0);
+    CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0 && strcmp(bp[1].key, "▲▼") == 0);   /* the font's ▲▼, not ASCII */
+    { uk_state_t m = s; m.panel = UK_P_MODES; const uk_pair_t *mp; CHECK(uk_bar(&m, &mp) == 3 && strcmp(mp[1].key, "▶") == 0); }
 }
 
 /* mode-key: the stored press list's bits, id 523, the default. */
@@ -588,14 +589,12 @@ static void test_mode_key(void)
               && strcmp(q->opt[0], "off") == 0 && strcmp(q->opt[1], "on") == 0);
     }
     CHECK(uk_mode_of(UK_MD_FDV, 0) == UK_MD_FDV && strcmp(uk_mode_name[UK_MD_FDV], "FreeDV") == 0 && uk_mode_panel(UK_MD_FDV) == UK_P_M_FDV);
-    CHECK(uk_mode_preset_of(UK_MODE_KEYS_DEF) == 0 && uk_mode_preset_of(0x1u) == UK_MODE_PRESETS);
     /* masks an older image stored (nine modes, bits 0-8) give the same modes now; FreeDV, bit 9, is off in them */
     {
         static const char *const old_bit[9] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8" };
-        const unsigned old_all = 0x1FFu, old_nortty = 0x1FFu & ~(1u << 5), old_dig = 0x1E3u;
+        const unsigned old_all = 0x1FFu, old_nortty = 0x1FFu & ~(1u << 5);
         for (unsigned b = 0; b < 9; b++) CHECK(strcmp(uk_mode_name[b], old_bit[b]) == 0);
         CHECK(UK_MD_FDV == 9 && !((old_all >> UK_MD_FDV) & 1u) && !((old_nortty >> UK_MD_RTTY) & 1u));
-        CHECK(uk_mode_preset_of(old_dig) == 2 && uk_mode_preset_of(old_all) == UK_MODE_PRESETS);
         for (unsigned r = 0; r < UK_MODES; r++) CHECK(uk_mode_row(uk_mode_list[r]) == r);
         CHECK(uk_mode_list[5] == UK_MD_DIGI && uk_mode_list[6] == UK_MD_FDV && uk_mode_list[7] == UK_MD_RTTY && uk_mode_row(UK_MD_FDV) == 6);
         uk_state_t t;
