@@ -110,10 +110,13 @@ SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue
 # the fork's typed CW glue (uhsdr/, gitignored): skipped when it isn't there
 CWG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cwtext_glue.c
 CWG_T = $(if $(wildcard $(CWG_SRC)),build/test_cwtext_glue build/test_cwtext_glue_rx)
+# the fork's decoder text glue (uhsdr/, gitignored): skipped when it isn't there
+KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
+KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -196,6 +199,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
+	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(MMP) $(CWT) $(CHS) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c sat/sat.c sat/sat_look.c menuwalk/menuwalk.c spidma/spidma.c $(AFX)
@@ -658,6 +662,8 @@ build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h)
 build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) | build
 	cp $(CWG_SRC) build/cwg_src_rx.c
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src_rx.c)"' test/test_cwtext_glue.c $(CWT) -o $@
+build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
+	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
 build/test_send_glue_rx: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c

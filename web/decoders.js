@@ -222,6 +222,20 @@
     clear() { this.map.clear(); }
   }
 
+  // TEXT (0x50) from the radio's CW, RTTY and PSK decoders (stream 4): the text by source, a line end where the
+  // decoder ends one (flag bit 0), the last KBD_KEEP characters of each
+  const TEXT_SOURCE = { 1: 'CW', 2: 'RTTY', 3: 'PSK' }, KBD_KEEP = 2000;
+  class TextLog {
+    constructor(keep) { this.keep = keep || KBD_KEEP; this.text = { 1: '', 2: '', 3: '' }; }
+    // the source it went to, 0 for one this log doesn't keep
+    add(f) {
+      if (!f || !TEXT_SOURCE[f.source]) return 0;
+      this.text[f.source] = (this.text[f.source] + (f.text || '') + (f.flags & 1 ? '\n' : '')).slice(-this.keep);
+      return f.source;
+    }
+    clear() { this.text = { 1: '', 2: '', 3: '' }; }
+  }
+
   class Records {
     constructor(opts) { opts = opts || {}; this.keep = opts.keep || KEEP; this.list = []; this.navtex = null; this.hell = null; }
     add(f) {
@@ -249,7 +263,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

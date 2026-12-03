@@ -235,6 +235,14 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <div class="cw-presets" id="cw-presets"></div>
   <p>Queue: <span id="cw-queue">empty</span></p>
   <p id="cw-why" class="hint" role="status" aria-live="polite">The decoder’s text shows here as it arrives. Sending needs control, as transmit does. The radio keys it with its own keyer.</p>
+  <details id="kbd" open>
+    <summary>RTTY and PSK from the radio's decoders</summary>
+    <h3>RTTY</h3>
+    <pre id="kbd-rtty" class="cw-rx" aria-live="polite" aria-label="Decoded RTTY"></pre>
+    <h3>PSK</h3>
+    <pre id="kbd-psk" class="cw-rx" aria-live="polite" aria-label="Decoded PSK"></pre>
+    <button id="kbd-clear" type="button">Clear text</button>
+  </details>
   <details>
     <summary>CW settings</summary>
     <div class="controls">

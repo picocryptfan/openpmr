@@ -4,7 +4,14 @@
 (function () {
   const O = window.Oproto, D = window.OprotoDecoders;
   const $ = id => document.getElementById(id);
-  const recs = new D.Records(), stations = new D.Stations(), GRID_KEY = 'aprs-grid';
+  const recs = new D.Records(), stations = new D.Stations(), kbd = new D.TextLog(), GRID_KEY = 'aprs-grid';
+  // RTTY and PSK text from the radio's decoders, beside the CW panel's decoded CW; drawn while it's open
+  function drawKbd() {
+    if (!$('kbd').open) return;
+    for (const [src, id] of [[2, 'kbd-rtty'], [3, 'kbd-psk']]) { const e = $(id); e.textContent = kbd.text[src]; e.scrollTop = e.scrollHeight; }
+  }
+  $('kbd').ontoggle = drawKbd;
+  $('kbd-clear').onclick = () => { kbd.clear(); drawKbd(); };
   let session = null, value = null;
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('dec-why').textContent = t; };
@@ -90,7 +97,7 @@
       if (views.connected) views.connected(s);
       session = s; value = null;
       $('dec').hidden = true;
-      s.on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
+      s.on('text', f => { if (kbd.add(f) > 1) drawKbd(); }).on('decode', f => { recs.add(f); draw(); }).on('packet', f => { stations.add(recs.addPacket(f)); draw(); drawStations(); }).on('access', enable)
         .on('setting', f => { if (f.item === s.decoderItem) showValue(f); });
       if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
         if (st && st.grid && session === s) { $('dec-grid').value = st.grid; drawStations(); }
