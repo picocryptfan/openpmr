@@ -3,6 +3,7 @@
 #include "arq_crypt.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int fails, checks;
@@ -92,6 +93,8 @@ static void init(uint32_t id_ms)
 /* review-29 F6: the start of each station's last over carrying its call, and
  * the longest any over of its ran past it (from 0 at init) */
 static uint32_t call_at[2], call_gap[2];
+static int drop_mid, feed_busy;  /* a burst's second frame lost; each station's busy hook on while the other is keyed */
+static unsigned collisions;      /* a station keyed while the other was */
 static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
 {
     struct arq_over o;
@@ -101,8 +104,10 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
             if ((int32_t)(*t - q[i].at) >= 0) {
                 struct ev e = q[i];
                 q[i--] = q[--nq];
+                if (feed_busy && (int32_t)(*t - keyed_to[e.to]) < 0) continue;     /* half duplex: deaf while keyed */
                 arq_rx(&st[e.to], *t, e.m, e.b, e.len, 24);
             }
+        if (feed_busy) for (int s = 0; s < 2; s++) arq_busy(&st[s], *t, (int32_t)(*t - keyed_to[!s]) < 0);
         for (int s = 0; s < 2; s++) {
             if ((int32_t)(*t - keyed_to[s]) < 0) continue;
             if (arq_poll(&st[s], *t, &o, &next)) {
@@ -118,7 +123,7 @@ static void run(uint32_t *t, uint32_t cap, unsigned loss, uint32_t evs[2])
                 }
                 for (unsigned k = 0; k < o.n && nq < 32; k++) {
                     rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-                    if (rng % 100 < loss) continue;
+                    if (rng % 100 < loss || (drop_mid && o.n >= 3 && k == 1)) continue;
                     struct ev *e = &q[nq++];
                     e->at = *t + arq_air_ms(o.mode, k + 1) + 100;
                     e->to = !s; e->m = o.mode; e->len = o.len[k];
@@ -191,6 +196,26 @@ static void held_sealed(void)
 
 /* review-29 F12: a message past the receiver's room: CLOSE_ACK "refused", and
  * the sender reports refused and drops it */
+/* data-busy-2: a burst's middle frame lost; the receiver's ACK waits while the
+ * channel is busy with the rest of the burst, not keying over its last frame */
+static void mid_lost(void)
+{
+    uint32_t t = 10000, evs[2] = { 0, 0 };
+    init(600000);
+    drop_mid = feed_busy = 1;
+    collisions = 0;
+    for (unsigned i = 0; i < 4096; i++) pt[i] = (uint8_t)(i * 13 + 5);
+    CHECK(arq_queue(&st[0], ARQ_FILE, 13, "mid.bin", pt, 4096) == 0);
+    CHECK(arq_call(&st[0], "VE1BBB", t) == 0);
+    uint32_t t0 = t;
+    run(&t, 3600000, 0, evs);
+    drop_mid = feed_busy = 0;
+    CHECK((evs[0] & ARQ_EV_SENT) && (evs[1] & ARQ_EV_RECEIVED) && !memcmp(buf[1], pt, 4096));
+    CHECK(collisions == 0);
+    printf("test_arqx: middle frames lost: %s after %.1f s, %u frames, %u retries, %u collisions\n", evs[1] & ARQ_EV_RECEIVED ? "whole" : "NOT whole",
+           (t - t0) / 1e3, st[0].s.tx_frames, st[0].s.retries, collisions);
+}
+
 static void refused(void)
 {
     uint32_t t = 10000, evs[2] = { 0, 0 };
@@ -338,6 +363,7 @@ int main(void)
     sessions();
     sealed_arq();
     held_sealed();
+    mid_lost();
     refused();
     streamed();
     id_timer();

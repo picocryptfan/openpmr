@@ -785,7 +785,11 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         return 1;
     }
     if (a->st == ARQ_IDLE) return 0;
-    int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due)) ||
+    /* an ACK whose burst's last frame went unheard waits while the channel is busy (the rest
+     * of the burst), up to the longest burst after the last frame heard */
+    int ack_clear = a->rx_burst_end || !a->busy_now ||
+                    after(now, a->t_heard + arq_air_ms(arq_step_mode(a->rx_bstep), ARQ_BURST_MAX));
+    int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due) && ack_clear) ||
                   (a->st == ARQ_SEND && after(now, a->t_due));      /* a repeat after a miss too */
     /* the ID goes before an over that would end past the interval since the call last went out */
     if (my_over && after(now + next_over_ms(a), a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
@@ -806,6 +810,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
     case ARQ_RECV:
         if (a->ack_pending) {
             if (!after(now, a->t_ack_due)) { *next = a->t_ack_due; return 0; }
+            if (!ack_clear) return 0;       /* the rest of the burst is on air */
             make_ack(a, &f);
             sig_over(o, arq_sig_mode(a->rx_bstep), &f);
             a->ack_pending = 0;
