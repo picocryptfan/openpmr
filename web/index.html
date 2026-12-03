@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>PMR-171 web app</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
@@ -459,6 +459,9 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <label>TLE sets: a name line, then lines 1 and 2 <textarea id="sat-tle" rows="6" cols="70" spellcheck="false"></textarea></label>
     <label>Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
     <button id="sat-send" type="button">Send to the radio</button>
+    <p><button id="sat-fetch" type="button">Fetch</button> the amateur group from CelesTrak (nothing else is sent). <span id="sat-age"></span></p>
+    <ul id="sat-fetched"></ul>
+    <button id="sat-send-ticked" type="button" hidden>Send the ticked sets</button>
     <button id="sat-list-btn" type="button">List</button>
     <button id="sat-clear" type="button">Clear all</button>
     <ol id="sat-list" start="0"></ol>

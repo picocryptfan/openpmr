@@ -1,10 +1,13 @@
-/* The Satellites section: TLE sets pasted or from a file, sent with SAT_SET; the radio's list (SAT_LIST); a
+/* The Satellites section: TLE sets pasted, from a file, or fetched from CelesTrak's amateur group and ticked, sent with SAT_SET; the radio's list (SAT_LIST); a
  * satellite with its downlink and uplink tracked or stopped (SAT_CTL); SAT_STATE live. Sending, clearing and
  * tracking need control; a stop doesn't. */
 (function () {
   const O = window.Oproto, S = window.OprotoSat;
   const $ = id => document.getElementById(id);
-  let session = null, list = [];
+  let session = null, list = [], fetched = [];
+  const FETCH_KEY = 'sat-fetched-ms';
+  const fetchedAt = () => { try { return Number(localStorage.getItem(FETCH_KEY)) || 0; } catch (e) { return 0; } };
+  const drawAge = () => { $('sat-age').textContent = S.age(fetchedAt(), Date.now()).text; };
   const say = t => { $('sat-note').textContent = t; };
   const ctl = () => session && session.access === O.Access.CONTROL;
 
@@ -25,10 +28,37 @@
     $('sat-pass').textContent = s.tracking ? s.pass : '-';
   }
   async function refresh() { list = S.listParse((await session.request(O.T.SAT_LIST, { raw: new Uint8Array(0) }, [O.T.SAT_LIST])).raw) || []; drawList(); }
-  async function sendAll(text) {
-    if (!ctl()) { say('Ask for control first: the sets change the radio.'); return; }
+  function drawFetched() {
+    $('sat-fetched').textContent = '';
+    fetched.forEach((t, i) => {
+      const li = document.createElement('li'), lab = document.createElement('label'), cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.dataset.i = i; cb.disabled = t.deep;
+      lab.append(cb, ' ' + t.name + ' (' + t.cat + ', ' + Math.round(t.period_min) + ' min' + (t.deep ? ', deep space: not tracked yet' : '') + ')');
+      li.appendChild(lab); $('sat-fetched').appendChild(li);
+    });
+    $('sat-send-ticked').hidden = !fetched.length;
+  }
+  // the one outside request: no cookies, no referrer, nothing about the operator
+  async function fetchGroup() {
+    say('Fetching the amateur group from CelesTrak...');
+    try {
+      const r = await fetch(S.FETCH_URL, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors' });
+      if (!r.ok) throw new Error('CelesTrak answered ' + r.status);
+      const sets = S.group(await r.text());
+      if (!sets.length) throw new Error('no TLE sets in the answer');
+      fetched = sets;
+      try { localStorage.setItem(FETCH_KEY, String(Date.now())); } catch (e) { /* storage off */ }
+      drawFetched(); drawAge();
+      say(sets.length + ' sets fetched: tick the ones to send (the radio holds 16).');
+    } catch (e) { say('Fetch failed (' + e.message + '): paste the sets or open a file instead.'); }
+  }
+  function sendAll(text) {
     const sets = S.split(text);
     if (!sets.length) { say('No TLE sets found: each needs line 1 and line 2, a name line before them if you like.'); return; }
+    return sendSets(sets);
+  }
+  async function sendSets(sets) {
+    if (!ctl()) { say('Ask for control first: the sets change the radio.'); return; }
     let sent = 0;
     for (const [i, t] of sets.slice(0, S.SLOTS).entries()) {
       try {
@@ -55,6 +85,12 @@
     try { drawState(await session.request(O.T.SAT_CTL, f, [O.T.SAT_STATE])); say(''); } catch (e) { say(e.message); }
   }
   $('sat-send').addEventListener('click', () => sendAll($('sat-tle').value));
+  $('sat-fetch').addEventListener('click', fetchGroup);
+  $('sat-send-ticked').addEventListener('click', () => {
+    const sets = [...$('sat-fetched').querySelectorAll('input:checked')].map(cb => fetched[Number(cb.dataset.i)]);
+    if (!sets.length) { say('Tick a set first.'); return; }
+    sendSets(sets);
+  });
   $('sat-file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('sat-tle').value = await f.text(); } });
   $('sat-list-btn').addEventListener('click', () => refresh().catch(e => say(e.message)));
   $('sat-clear').addEventListener('click', async () => {
@@ -68,7 +104,7 @@
   window.pmrViews = Object.assign({}, views, {
     connected(s) {
       if (views.connected) views.connected(s);
-      session = s; list = []; $('sats').hidden = false; drawList();
+      session = s; list = []; $('sats').hidden = false; drawList(); drawAge();
       if (!s.has(O.Cap.SAT)) { $('sat-ctl').disabled = true; say("This radio doesn't track satellites (satellite cap bit 25)."); return; }
       $('sat-ctl').disabled = false; say('');
       s.on('sat', drawState);
