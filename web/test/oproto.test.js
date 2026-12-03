@@ -182,3 +182,14 @@ test('HELLO_ACK: the release name (1.3) after the 1.2 fields, and the line the a
   assert.throws(() => O.decodePayload(O.T.HELLO_ACK, p.subarray(0, 15)), e => e.code === O.Err.BAD_LENGTH);
   assert.throws(() => O.encodePayload(O.T.HELLO_ACK, { ...base, release: 'x'.repeat(33) }), e => e.code === O.Err.BAD_VALUE);
 });
+
+test('needsControl matches the control column of docs/protocol.md', () => {
+  const doc = fs.readFileSync(path.join(__dirname, '../../docs/protocol.md'), 'utf8').split('\n');
+  const want = [];
+  for (const l of doc) {
+    const m = l.match(/^\| 0x[0-9A-F]{2} \| ([A-Z0-9_]+) \|.*\| ([^|]*) \|\s*$/);
+    if (m && /^(yes|from C: yes|control)/.test(m[2].trim())) want.push(m[1]);
+  }
+  assert.ok(want.length >= 19, 'rows found: ' + want.length);
+  for (const n of want) assert.ok(O.needsControl(O.T[n], { on: true }), n + ' needs control');
+});

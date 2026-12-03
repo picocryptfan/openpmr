@@ -542,7 +542,7 @@
     keyMessage(type, f, seq) {
       const send = () => this.reply(T.KEY_LIST, seq, this.keyList());
       if (type === T.KEY_LIST) return send();
-      if (this.access !== O.Access.CONTROL) return this.error(Err.LISTEN_ONLY, type, seq); // oproto.js's needsControl leaves KEY_SET and KEY_CLEAR out
+      if (this.access !== O.Access.CONTROL) return this.error(Err.LISTEN_ONLY, type, seq); // as oproto.js's needsControl says
       if (this.link !== O.Link.USB && this.link !== O.Link.BT) return this.error(Err.NOT_ON_LINK, type, seq);
       if (this.keyed) return this.error(Err.BUSY, type, seq);
       if (type === T.KEY_CLEAR) {
