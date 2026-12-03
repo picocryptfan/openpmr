@@ -7,3 +7,6 @@
 [submodule "firmware/third_party/monocypher"]
 	path = firmware/third_party/monocypher
 	url = https://github.com/LoupVaillant/Monocypher.git
+[submodule "firmware/third_party/codec2"]
+	path = firmware/third_party/codec2
+	url = https://github.com/drowe67/codec2
