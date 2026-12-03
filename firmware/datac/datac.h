@@ -40,4 +40,7 @@ size_t datac_rx_max(const struct datac *d);
 /* n must be datac_rx_want: -1 refused, 0 nothing yet, 1 a frame decoded
  * (its CRC good or bad, in *f) */
 int datac_receive(struct datac *d, const int16_t *in, size_t n, struct datac_frame *f);
+/* a preamble found and a burst being received (sync trial or synced): the
+ * busy check's "preamble heard" (docs/arq-design.md §2, datac/busy.h) */
+bool datac_rx_synced(const struct datac *d);
 #endif

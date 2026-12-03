@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "freedv_api.h"
+#include "freedv_api_internal.h"
+#include "ofdm_internal.h"
 
 /* The receive path. By default codec2's OFDM demodulator and our LDPC decoder
  * (ldpc16): freedv_rawdatarx's lower-level calls made here, so codec2's
@@ -78,6 +80,7 @@ void datac_close(struct datac *d)
 size_t datac_payload_bytes(const struct datac *d) { return d->frame_bytes - 2; }
 size_t datac_burst_samples(const struct datac *d) { return d->n_pre + d->n_frame + d->n_post; }
 size_t datac_rx_want(const struct datac *d) { return (size_t)freedv_nin(d->fdv); }
+bool datac_rx_synced(const struct datac *d) { return d && d->fdv->ofdm->sync_state != search; }
 size_t datac_rx_max(const struct datac *d) { return (size_t)freedv_get_n_max_modem_samples(d->fdv); }
 
 long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap)
