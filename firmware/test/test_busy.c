@@ -3,7 +3,8 @@
  * clear once settled (DATAC4's receiver giving the preamble input too); an
  * SSB-like signal and a CW carrier at +6 dB in 3 kHz are busy, a carrier at
  * 0 dB is not; a DATAC4 burst at -5 dB is busy through the preamble input
- * alone; a 10 dB rise in the noise over a minute ends clear. */
+ * alone; a 10 dB rise in the noise over a minute ends clear. The mode finder
+ * (datac_find_*) hears a burst in each mode at 10 dB and says which. */
 #include "busy.h"
 #include "datac.h"
 
@@ -169,6 +170,52 @@ int main(void)
     printf("test_busy: 10 dB rise over 60 s: busy %.1f s of the rise, %.1f s after it, last busy %.1f s after it\n",
            during * (double)BLK / FS, after_ramp * (double)BLK / FS, (last_busy + 1) * (double)BLK / FS);
     CHECK(noise(5.0, SIGMA * sqrt(10.0), 0) == 0);
+
+    /* the mode finder: a burst in each mode, 1 s of noise between, one finder of all five */
+    static const enum datac_mode all[DATAC_MODES] = { DATAC13, DATAC4, DATAC3, DATAC1, DATAC0 };
+    struct datac_finder *fd = datac_find_open(all, DATAC_MODES);
+    CHECK(fd != NULL);
+    CHECK(datac_find_open(all, 0) == NULL);
+    enum datac_mode twice[2] = { DATAC4, DATAC4 };
+    CHECK(datac_find_open(twice, 2) == NULL);
+    int16_t blk[400];
+    unsigned right = 0, wrong = 0, bad = 0;
+    double pc_find = 0, s_find = 0;
+    for (int m = 0; m < DATAC_MODES && fd; m++) {
+        struct datac *tx = datac_open((enum datac_mode)m);
+        CHECK(tx != NULL);
+        if (!tx) break;
+        size_t pbm = datac_payload_bytes(tx), bsm = datac_burst_samples(tx), nn = FS + bsm + FS;
+        int16_t *y = calloc(nn, sizeof *y);
+        uint8_t pm[512];
+        if (!y || pbm > sizeof pm) return 1;
+        for (size_t i = 0; i < pbm; i++) pm[i] = (uint8_t)xr();
+        CHECK(datac_send(tx, pm, pbm, y + FS, bsm) == (long)bsm);
+        double pw = 0;
+        for (size_t i = FS; i < FS + bsm; i++) pw += (double)y[i] * y[i];
+        double gm = sqrt(sig_power(10.0, SIGMA) / (pw / bsm));
+        for (size_t i = 0; i < nn; i++) y[i] = clip(y[i] * gm + SIGMA * gauss());
+        clock_t c0 = clock();
+        for (size_t pos = 0; pos + 400 <= nn; pos += 400) {
+            struct datac_frame fr;
+            enum datac_mode got;
+            memcpy(blk, y + pos, sizeof blk);
+            CHECK(datac_find_feed(fd, blk, 400) >= 0);
+            while (datac_find_next(fd, &fr, &got)) {
+                if (!fr.crc_ok) bad++;
+                else if (got == (enum datac_mode)m && fr.len == pbm && !memcmp(fr.payload, pm, pbm)) right++;
+                else wrong++;
+            }
+        }
+        pc_find += (double)(clock() - c0) / CLOCKS_PER_SEC;
+        s_find += (double)nn / FS;
+        free(y);
+        datac_close(tx);
+    }
+    printf("test_busy: finder of 5 modes, a burst each at 10 dB: %u found in their mode, %u wrong, %u CRC bad; PC %.2f s a second of audio\n",
+           right, wrong, bad, pc_find / s_find);
+    CHECK(right == DATAC_MODES && wrong == 0);
+    datac_find_close(fd);
 
     printf("test_busy: %.2f us a 20 ms block (160 samples; %u blocks of all sizes fed, %.0f s)\n",
            t_blk / n_smp * BLK * 1e6, n_blk, n_smp / FS);

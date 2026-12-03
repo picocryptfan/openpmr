@@ -40,7 +40,28 @@ size_t datac_rx_max(const struct datac *d);
 /* n must be datac_rx_want: -1 refused, 0 nothing yet, 1 a frame decoded
  * (its CRC good or bad, in *f) */
 int datac_receive(struct datac *d, const int16_t *in, size_t n, struct datac_frame *f);
-/* a preamble found and a burst being received (sync trial or synced): the
- * busy check's "preamble heard" (docs/arq-design.md §2, datac/busy.h) */
+/* 0 searching, 1 a preamble found and on trial, 2 in a burst (synced) */
+int datac_rx_state(const struct datac *d);
+/* datac_rx_state not 0: the busy check's "preamble heard" (docs/arq-design.md
+ * §2, datac/busy.h) */
 bool datac_rx_synced(const struct datac *d);
+
+/* The mode finder: told a set of modes (the signalling mode and the data
+ * modes), hears a burst in any of them on the same audio and says which, with
+ * the frame. On the host one receiver a mode; the radio's shared receive
+ * (ARQ design job 3) changes the inside, not this API. */
+#define DATAC_FIND_BLOCK 2000u  /* the most samples a feed */
+#define DATAC_FIND_QUEUE 8u     /* the most frames a feed */
+struct datac_finder;
+/* NULL when a mode is out of range or twice, or memory runs out */
+struct datac_finder *datac_find_open(const enum datac_mode *modes, unsigned n);
+void datac_find_close(struct datac_finder *f);
+/* n samples, at most DATAC_FIND_BLOCK: the frames heard (CRC good or bad),
+ * -1 refused; datac_find_next gives them */
+int datac_find_feed(struct datac_finder *f, const int16_t *in, size_t n);
+/* 1 and the next frame heard with its mode, 0 none; the payload holds until
+ * the next feed */
+int datac_find_next(struct datac_finder *f, struct datac_frame *fr, enum datac_mode *m);
+/* a receiver in a burst: the busy check's "preamble heard" */
+bool datac_find_synced(const struct datac_finder *f);
 #endif

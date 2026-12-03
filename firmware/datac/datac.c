@@ -80,7 +80,12 @@ void datac_close(struct datac *d)
 size_t datac_payload_bytes(const struct datac *d) { return d->frame_bytes - 2; }
 size_t datac_burst_samples(const struct datac *d) { return d->n_pre + d->n_frame + d->n_post; }
 size_t datac_rx_want(const struct datac *d) { return (size_t)freedv_nin(d->fdv); }
-bool datac_rx_synced(const struct datac *d) { return d && d->fdv->ofdm->sync_state != search; }
+int datac_rx_state(const struct datac *d)
+{
+    if (!d) return 0;
+    return d->fdv->ofdm->sync_state == synced ? 2 : d->fdv->ofdm->sync_state == search ? 0 : 1;
+}
+bool datac_rx_synced(const struct datac *d) { return datac_rx_state(d) != 0; }
 size_t datac_rx_max(const struct datac *d) { return (size_t)freedv_get_n_max_modem_samples(d->fdv); }
 
 long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap)
