@@ -1,5 +1,7 @@
 # noise-tools report (roadmap 14), with noise-tools-2 and noise-tools-3
 
+noise-tools-4: branches `noise-tools-4` in the fork (be2631d9) and here (6dceb64 web, 7bb92cc test), both pushed, fork first. Items 1 and 2 done, item 3 not started (budget).
+
 noise-tools-3: branches `noise-tools-3` in the fork (e483f34e) and here (d3dc65a code, 9e877ce protocol.md), both pushed, fork first. 3 Dec 2026 06:50 UTC. Item 1 done for the radio and the protocol, not the web app; item 3 done; item 2 not started (budget).
 
 1. **NB** (noise-tools, fork 73f07889; every filter width: noise-tools-2, fork a873576a, main 27ba094): UHSDR's LPC blanker in `pmr171_nb.c`, pulse count `pmr171_nb_pulses`, its time constant following the frames' rate; runs at 6, 12 and 24 kHz (not FM's 48 kHz). `test_nb` PASS (48 rows): ignition 299-301 of 300, power line 90/90, fence 3-5 of 3, clean 0-2 false; error over the tone at 12 kHz 7.2 -> -9.9 dB, power line -4.3 -> -31.6; speech 7.9 -> -11.8.
@@ -15,11 +17,11 @@ noise-tools-3: branches `noise-tools-3` in the fork (e483f34e) and here (d3dc65a
 
 Listen for (the owner, by ear): with NR on in SSB, the spectral NR (type 0) at 160 and 100: a gurgling, underwater floor; then the LMS NR (type 1, gain 50): a steady floor, no burble. NB: the pulse count should climb with ignition or fence noise at every filter width (2.4 kHz and wider SSB, AM) and sit still on a quiet band; at the wide filters, listen for clicks or gaps (the NR task now runs twice as often there). Notch: tuned onto a carrier it should vanish, with only the width (row 648) taken out around it.
 
-noise-tools-4 (in progress): item 1 fork be2631d9, test_menuwalk ok (new test_noise_items). Next: item 2, the web DSP section.
+7. **The on/off states from the app** (noise-tools-4, fork be2631d9, main 7bb92cc): four MENU_BASE items beside DSP Notch Width, reached by SET_VALUE (smaller than a control message: the menu walk, SETTING replies and pushes come free): DSP Mode (the DSP key's states OFF, NR, NOTCH, NR+NOTCH, MAN NOTCH, TONE, through `UiDriver_UpdateDSPmode`, so its permitted modes hold, none in FM), DSP NB (DSP_NB_ENABLE on/off, as the NB key), DSP LMS Gain (row 564, 1-1000, step 1), DSP NB Time (row 565, 0-1000 ms, step 10). They change `ts.dsp.active`, so `noise_poll` pushes NOISE_STATE as for a change at the radio. NR, auto notch, manual notch and TONE are one mode on the radio (NR and auto notch together, the rest alone): the app's five boxes map onto DSP Mode. `test_menuwalk` ok (new `test_noise_items`: 7 labels and cases, 16 checks, failed before the fork change). Syntax check of ui_menu.c and ui_menu_structure.c (image flags as below): ok, no diagnostics.
+8. **The web app's DSP section** (main 6dceb64): `oproto.js` decodes NOISE_STATE (cap `NOISE`, bit 24); `noise.js` (plain words, `modeWith`, find by label, `send`), `noise-ui.js` and a DSP section in `index.html`: the five boxes, NR type, notch Hz and width, LMS gain, NB time, the DSP key's mode and the pulse count; changes by SET_VALUE need control; with no cap bit 24 it says the radio doesn't send it. The demo has the cap, a DSP group (items 120-126) and pushes a made-up NOISE_STATE after HELLO and on a change. `web/test/noise.test.js` (3: decode, sends, demo). `settings.test.js`'s count of the demo's menu went 33 to 41 items, 5 to 6 groups (the new DSP group; not a weakened check). `node --test web/test/` 103 pass, 0 fail.
 
 ## Next
-- The ARM builds, layout check, panelsim and `make check test` above, on fork e483f34e and main d3dc65a; the 24 kHz NB frames' load is unmeasured. Check the new menu items' place in the web app's settings groups (`web/settings.js`).
-- The web app: decode NOISE_STATE (0xA9) in `web/oproto.js`, a DSP section showing flags, NR type, pulse count, notch Hz and width, changing type, notch and width by SET_VALUE on the three menu items by label, and a `web/test/` case. No DSP controls exist in `web/` yet.
-- The on/off states from the app: a control message or menu items for the DSP key's states; menu items for rows 564-565.
-- Item 2, the DSP panel: NB count, NR type and notch where `docs/screen-mockup.html` draws them, with a panelsim scene (not started).
+- Not run (the build lock): `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx`, `check-pmr171-layout.sh`, panelsim, `make -s -C firmware check test`, on fork be2631d9 and main 6dceb64; the 24 kHz NB frames' load is unmeasured.
+- Item 3 not started (budget): the DSP panel on the radio, NB count, NR type and notch where `docs/screen-mockup.html` draws its DSP pop-up (line 273), with a panelsim scene written, not run.
+- Check on the radio that a DSP Mode or DSP NB change from the app redraws the main view's DSP box (the menu path calls no draw; the main view reads `ts.dsp.active`).
 - Per-mode copies of rows 563-565 and 648; PEAK following the CW pitch, if the owner wants it; a host test of the spectral NR; the owner's ear in phase C.
