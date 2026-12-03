@@ -407,7 +407,7 @@ static void test_panels(void)
 {
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
-        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 4, UK_DSP, 0 },
+        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 9, UK_DSP, 0 },
         { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
@@ -632,6 +632,20 @@ static void test_mode_key(void)
         const uk_panel_t *d = uk_panel(UK_P_M_DIGI);
         CHECK(d && strcmp(d->title, "DIGI") == 0 && strcmp(d->row[0].label, "Sideband") == 0 && d->row[0].src == UK_SRC_MENU
               && d->row[0].ctl == UK_MENU_DIGI_SB && strcmp(d->row[0].opt[0], "USB") == 0 && d->row[0].def == 0);
+    }
+    {   /* the DSP panel: the noise tools' menu items, the RX rows, no AFC (no setting yet) */
+        static const struct { const char *l; uint8_t src, ctl; } dw[] = {
+            { "NR type", UK_SRC_MENU, UK_MENU_NR_TYPE }, { "NR strength", UK_SRC_RX, RXP_NR },
+            { "NB", UK_SRC_MENU, UK_MENU_NB_ON }, { "NB threshold", UK_SRC_RX, RXP_NB },
+            { "Auto notch", UK_SRC_MENU, UK_MENU_ANOTCH }, { "Manual notch", UK_SRC_MENU, UK_MENU_MNOTCH },
+            { "Notch", UK_SRC_MENU, UK_MENU_NOTCH_F }, { "Notch width", UK_SRC_MENU, UK_MENU_NOTCH_W },
+            { "TONE", UK_SRC_MENU, UK_MENU_PEAK } };
+        const uk_panel_t *d = uk_panel(UK_P_DSP);
+        CHECK(d && d->nrows == sizeof dw / sizeof dw[0] && d->nrows <= UK_ROWS_MAX);
+        for (unsigned i = 0; d && i < d->nrows; i++)
+            CHECK(strcmp(d->row[i].label, dw[i].l) == 0 && d->row[i].src == dw[i].src && d->row[i].ctl == dw[i].ctl);
+        CHECK(d && d->row[6].lo == 200 && d->row[6].hi == 5000 && d->row[6].step == 5 && d->row[7].lo == 10 && d->row[7].hi == 600 && d->row[7].step == 10);
+        CHECK(d && strcmp(d->row[0].opt[1], "LMS") == 0);
     }
     /* the view, from SET: the knob moves, right opens a mode's settings, MENU closes */
     s.mode_now = UK_MD_CW;

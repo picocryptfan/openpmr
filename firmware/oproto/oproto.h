@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            2u
+#define OPROTO_MINOR            3u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -58,6 +58,7 @@ enum oproto_type {
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
     OP_TUNER_STATE = 0xA8,
+    OP_NOISE_STATE = 0xA9,
 };
 
 enum oproto_err {
@@ -154,7 +155,8 @@ struct oproto_msg {
     uint8_t type;
     union {
         struct { uint8_t major, minor; uint16_t max_payload; uint8_t name_len; const uint8_t *name; } hello;
-        struct { uint8_t major, minor; uint16_t max_payload; uint8_t model, variant; uint32_t caps; uint8_t access; } hello_ack;
+        struct { uint8_t major, minor; uint16_t max_payload; uint8_t model, variant; uint32_t caps; uint8_t access;
+                 uint8_t name_len; const uint8_t *name; } hello_ack;   /* name: the release name (1.3), NULL from an older radio */
         struct { uint32_t token; uint8_t counts; uint32_t too_big, bad_crc, bad_len, idle_drops; } ping;  /* PING, PONG; counts: PONG's 1.2 tail */
         struct { uint8_t code, about_type, about_seq, detail; } error;
         struct { uint8_t want; } control;
@@ -211,6 +213,7 @@ struct oproto_msg {
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
+        struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
     } u;
 };
 
@@ -287,6 +290,18 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_BANDS      12u
 #define OPROTO_TUNER_BAND_NONE  0xFFu
 #define OPROTO_TUNER_END_MAX    17u
+/* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
+   a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
+   u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */
+#define OPROTO_CAP_NOISE        (1u << 24)
+#define OPROTO_NOISE_STATE_LEN  10u
+#define OPROTO_NOISE_NR         0x01u
+#define OPROTO_NOISE_NB         0x02u
+#define OPROTO_NOISE_AUTO_NOTCH 0x04u
+#define OPROTO_NOISE_NOTCH      0x08u   /* the manual notch */
+#define OPROTO_NOISE_TONE       0x10u   /* UHSDR's PEAK */
+#define OPROTO_NOISE_FLAGS      0x1Fu
+#define OPROTO_NOISE_NR_MAX     1u
 enum oproto_hop_time { OPROTO_HOP_TIME_NONE = 0, OPROTO_HOP_TIME_GPS = 1, OPROTO_HOP_TIME_APP = 2, OPROTO_HOP_TIME_BURST = 3, OPROTO_HOP_TIME_OWN = 4 };
 enum oproto_js8_send { OPROTO_JS8_STOP = 0, OPROTO_JS8_MSG = 1, OPROTO_JS8_HB = 2, OPROTO_JS8_CQ = 3, OPROTO_JS8_AUTO = 4 };
 #define OPROTO_JS8_AUTO_MAX     0x7Fu
@@ -358,6 +373,7 @@ struct oproto_link {
     uint8_t kind, model, variant, access, hello, client_minor, push_seq;
     uint32_t caps;
     uint16_t client_max;
+    const char *release;                /* the firmware's release name for HELLO_ACK (1.3); NULL: the 1.2 layout */
     uint32_t too_big;                   /* messages dropped: bigger than this client's max payload; in PONG to a 1.2 client */
     uint32_t now_ms;
     struct oproto_ka ka;

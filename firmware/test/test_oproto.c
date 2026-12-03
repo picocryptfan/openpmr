@@ -108,6 +108,18 @@ static void t_messages(void)
 #define M(T) memset(&m, 0, sizeof m); m.type = (T)
     M(OP_HELLO); m.u.hello.major = 1; m.u.hello.max_payload = 1024; m.u.hello.name_len = 7; m.u.hello.name = name; roundtrip(&m, 1);
     M(OP_HELLO_ACK); m.u.hello_ack.major = 1; m.u.hello_ack.max_payload = 1024; m.u.hello_ack.model = 6; m.u.hello_ack.caps = 0x1FF; roundtrip(&m, 1);
+    {   /* 1.3: HELLO_ACK's release name after the 1.2 fields, absent from older radios */
+        static const uint8_t rel[] = "1.0-beta1";
+        uint8_t rb[64]; struct oproto_msg rd;
+        memset(&m, 0, sizeof m); m.type = OP_HELLO_ACK; m.u.hello_ack.major = 1; m.u.hello_ack.name_len = 9; m.u.hello_ack.name = rel;
+        int rn = oproto_msg_encode(&m, rb, sizeof rb);
+        CHECK(rn == 21 && rb[11] == 9 && oproto_msg_decode(OP_HELLO_ACK, rb, (size_t)rn, &rd) == 0 && rd.u.hello_ack.name_len == 9
+              && rd.u.hello_ack.name && !memcmp(rd.u.hello_ack.name, rel, 9), "HELLO_ACK release name");
+        CHECK(oproto_msg_decode(OP_HELLO_ACK, rb, 11, &rd) == 0 && !rd.u.hello_ack.name && !rd.u.hello_ack.name_len, "HELLO_ACK of a 1.2 radio: no name");
+        CHECK(oproto_msg_decode(OP_HELLO_ACK, rb, 15, &rd) != 0, "HELLO_ACK release name cut short");
+        m.u.hello_ack.name_len = 33; CHECK(oproto_msg_encode(&m, rb, sizeof rb) < 0, "HELLO_ACK release name too long");
+        m.u.hello_ack.name = NULL; m.u.hello_ack.name_len = 0; CHECK(oproto_msg_encode(&m, rb, sizeof rb) == 11, "HELLO_ACK with no name: the 1.2 layout");
+    }
     M(OP_BYE); roundtrip(&m, 2);
     M(OP_PING); m.u.ping.token = 0xDEADBEEFu; roundtrip(&m, 3);
     M(OP_PONG); m.u.ping.token = 7; roundtrip(&m, 3);
@@ -252,9 +264,11 @@ static void t_link(void)
     /* HELLO: the ack carries model, caps and listen-only */
     static const uint8_t nm[] = "test";
     memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    l.release = "1.0-beta1";        /* 1.3: the ack ends in the link's release name */
     client(&l, &m, 1, 0);
     sent_frames();
     CHECK(S.n == 1 && S.type[0] == OP_HELLO_ACK && S.seq[0] == 1 && S.pay[0][4] == 6 && S.pay[0][6] == 0xFF && S.pay[0][10] == OPA_LISTEN, "HELLO_ACK");
+    CHECK(S.pay[0][11] == 9 && !memcmp(&S.pay[0][12], "1.0-beta1", 9), "HELLO_ACK release name from the link");
     CHECK(l.hello && l.client_max == 512 && A.msgs == 1 && A.last_type == OP_HELLO, "after HELLO");
 
     /* unknown type, and a radio message sent to the radio */
@@ -673,6 +687,27 @@ static void t_tuner_state(void)
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }
 
+static void t_noise_state(void)
+{
+    uint8_t b[32];
+    struct oproto_msg m = { .type = OP_NOISE_STATE }, d;
+    m.u.noise_state.flags = OPROTO_NOISE_NB | OPROTO_NOISE_NOTCH; m.u.noise_state.nr_type = 1;
+    m.u.noise_state.nb_pulses = 0x01020304u; m.u.noise_state.notch_hz = 800; m.u.noise_state.notch_bw_hz = 80;
+    CHECK(oproto_type_from(OP_NOISE_STATE) == 2, "noise state: radio to client");
+    const int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_NOISE_STATE_LEN && b[0] == 0x0A && b[1] == 1 && b[2] == 0x04 && b[5] == 0x01
+          && b[6] == 0x20 && b[7] == 0x03 && b[8] == 80 && b[9] == 0, "noise state bytes");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_OK && d.u.noise_state.flags == 0x0A && d.u.noise_state.nr_type == 1
+          && d.u.noise_state.nb_pulses == 0x01020304u && d.u.noise_state.notch_hz == 800 && d.u.noise_state.notch_bw_hz == 80, "noise state round trip");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "noise state short");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "noise state: a later field is ignored");
+    b[0] = 0x20; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "noise flag bit 5");
+    b[0] = 0x1F; b[1] = 2; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "noise NR type 2");
+    b[1] = 0; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_OK && d.u.noise_state.flags == 0x1F, "noise all flags");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_NOISE_STATE_LEN - 1u) < 0, "noise state: no room");
+    CHECK(OPROTO_CAP_NOISE == (1u << 24), "noise cap bit 24");
+}
+
 static void t_crypt_state(void)
 {
     uint8_t b[32];
@@ -810,6 +845,7 @@ int main(void)
     t_crypt_state();
     t_time_set();
     t_tuner_state();
+    t_noise_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

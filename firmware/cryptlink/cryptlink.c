@@ -21,7 +21,7 @@ void cryptlink_config(struct cryptlink *c, const struct cryptlink_cfg *cfg)
     if (c->cfg.slot < 1u || c->cfg.slot > KEYSLOT_COUNT) c->cfg.slot = CRYPTLINK_SLOT_DEFAULT;
     if (c->cfg.own == 0u) c->cfg.own = CRYPTLINK_OWN_DEFAULT;
     c->rx.own_id = c->cfg.own;
-    c->rx.sealed_only = c->cfg.sealed_only ? 1u : 0u;
+    c->rx.sealed_only = c->cfg.on && c->cfg.sealed_only ? 1u : 0u;   /* Crypt off: all clear */
 }
 
 int cryptlink_keys_reload(struct cryptlink *c, const struct keyslot_io *io)
@@ -127,6 +127,7 @@ int cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
         *outn = ax25_encode(&d, out, max);
         pass = *outn != 0u;
     }
+    if (!pass && !c->cfg.on && n <= max) { memcpy(out, f, n); *outn = n; pass = 1; }   /* Crypt off: as heard, as master */
     memset(&o, 0, sizeof o);
     memset(d.info, 0, sizeof d.info);
     return pass ? CL_RX_PASS : CL_RX_DROP;

@@ -157,3 +157,17 @@ test('HOP_STATE decodes on, rate, channels, time source, synced, slot and refuse
   assert.deepEqual(Array.from(O.encodePayload(O.T.HOP_STATE, O.decodePayload(O.T.HOP_STATE, p))), Array.from(p));
   assert.throws(() => O.decodePayload(O.T.HOP_STATE, p.subarray(0, 17)), /HOP_STATE/);
 });
+
+test('HELLO_ACK: the release name (1.3) after the 1.2 fields, and the line the app shows', () => {
+  const base = { major: 1, minor: 2, max_payload: 1024, model: 6, variant: 0, caps: 511, access: 1 };
+  const p = O.encodePayload(O.T.HELLO_ACK, { ...base, release: '1.0-beta1' });
+  assert.equal(p.length, 21);
+  const ack = O.decodePayload(O.T.HELLO_ACK, p);
+  assert.equal(ack.release, '1.0-beta1');
+  assert.equal(O.helloText(ack), 'protocol 1.2, firmware 1.0-beta1');
+  const old = O.decodePayload(O.T.HELLO_ACK, p.subarray(0, 11));
+  assert.equal(old.release, undefined);
+  assert.equal(O.helloText(old), 'protocol 1.2');
+  assert.throws(() => O.decodePayload(O.T.HELLO_ACK, p.subarray(0, 15)), e => e.code === O.Err.BAD_LENGTH);
+  assert.throws(() => O.encodePayload(O.T.HELLO_ACK, { ...base, release: 'x'.repeat(33) }), e => e.code === O.Err.BAD_VALUE);
+});

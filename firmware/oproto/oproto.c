@@ -76,6 +76,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.hello_ack.major); w8(&w, m->u.hello_ack.minor); w16(&w, m->u.hello_ack.max_payload);
         w8(&w, m->u.hello_ack.model); w8(&w, m->u.hello_ack.variant); w32(&w, m->u.hello_ack.caps);
         w8(&w, m->u.hello_ack.access);
+        if (m->u.hello_ack.name) {      /* 1.3: the radio's release name */
+            if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return -1;
+            w8(&w, m->u.hello_ack.name_len); wbytes(&w, m->u.hello_ack.name, m->u.hello_ack.name_len);
+        }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
@@ -314,6 +318,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
         w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
         break;
+    case OP_NOISE_STATE:
+        w8(&w, m->u.noise_state.flags); w8(&w, m->u.noise_state.nr_type); w32(&w, m->u.noise_state.nb_pulses);
+        w16(&w, m->u.noise_state.notch_hz); w16(&w, m->u.noise_state.notch_bw_hz);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -353,6 +361,12 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hello_ack.major = r8(&r); m->u.hello_ack.minor = r8(&r); m->u.hello_ack.max_payload = r16(&r);
         m->u.hello_ack.model = r8(&r); m->u.hello_ack.variant = r8(&r); m->u.hello_ack.caps = r32(&r);
         m->u.hello_ack.access = r8(&r);
+        if (!r.bad && r.i < r.n) {      /* 1.3: the radio's release name, absent from older radios */
+            m->u.hello_ack.name_len = r8(&r);
+            if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return OPE_BAD_VALUE;
+            m->u.hello_ack.name = rbytes(&r, m->u.hello_ack.name_len);
+            FIXED_OK();
+        }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
@@ -713,6 +727,12 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.tuner_state.state > 2u || m->u.tuner_state.end > OPROTO_TUNER_END_MAX
             || (m->u.tuner_state.band >= OPROTO_TUNER_BANDS && m->u.tuner_state.band != OPROTO_TUNER_BAND_NONE)) return OPE_BAD_VALUE;
         break;
+    case OP_NOISE_STATE:
+        m->u.noise_state.flags = r8(&r); m->u.noise_state.nr_type = r8(&r); m->u.noise_state.nb_pulses = r32(&r);
+        m->u.noise_state.notch_hz = r16(&r); m->u.noise_state.notch_bw_hz = r16(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if ((m->u.noise_state.flags & ~OPROTO_NOISE_FLAGS) || m->u.noise_state.nr_type > OPROTO_NOISE_NR_MAX) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -873,7 +893,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE: case OP_TUNER_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
@@ -1057,6 +1077,10 @@ static void link_ack(struct oproto_link *l, uint8_t seq)
     a.u.hello_ack.major = OPROTO_MAJOR; a.u.hello_ack.minor = OPROTO_MINOR;
     a.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX; a.u.hello_ack.model = l->model;
     a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.access = l->access;
+    if (l->release) {
+        size_t n = strlen(l->release);
+        a.u.hello_ack.name_len = (uint8_t)(n > OPROTO_NAME_MAX ? OPROTO_NAME_MAX : n); a.u.hello_ack.name = (const uint8_t *)l->release;
+    }
     oproto_link_send(l, &a, seq);
 }
 

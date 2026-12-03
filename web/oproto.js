@@ -7,7 +7,7 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 2 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 3 };
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   // the eight modes, then the channel-only ones
@@ -43,7 +43,7 @@
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
     TIME_SET: 0xA6,
-    TUNER_STATE: 0xA8,
+    TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -54,7 +54,7 @@
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -172,6 +172,7 @@
       'year', 'month', 'day', 'utc_ms'], ['grid', 'rest', 8, true]],
     [T.JS8_CTL]: ['Bh', ['mode', 'offset_ms']],
     [T.TUNER_STATE]: ['BBHHB', ['state', 'band', 'swr_x100', 'readings', 'end']],   // band 255: none
+    [T.NOISE_STATE]: ['BBIHH', ['flags', 'nr_type', 'nb_pulses', 'notch_hz', 'notch_bw_hz']],   // noise.js reads it
     [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
     [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
     [T.KEY_CLEAR]: ['B', ['slot']],
@@ -190,7 +191,7 @@
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.TUNER_STATE, T.NOISE_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -464,6 +465,11 @@
     if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
       const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
     }
+    if (type === T.HELLO_ACK && fields.release !== undefined) { // 1.3: the radio's release name
+      const v = Uint8Array.from(String(fields.release), ch => ch.charCodeAt(0) & 0xFF);
+      if (v.length > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + v.length + ' bytes, at most ' + NAME_MAX);
+      return concat([out, Uint8Array.of(v.length), v]);
+    }
     return out;
   }
 
@@ -536,6 +542,12 @@
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));
       PONG_COUNTS.forEach((k, i) => { out[k] = dv.getUint32(size + 4 * i, true); });
     }
+    if (type === T.HELLO_ACK && p.length > size) { // 1.3: the radio's release name, absent from older radios
+      const n = p[size];
+      if (n > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + n + ', at most ' + NAME_MAX);
+      if (size + 1 + n > p.length) throw new OprotoError(Err.BAD_LENGTH, 'release: ' + n + ' bytes, ' + (p.length - size - 1) + ' there');
+      out.release = fromUtf8.decode(p.subarray(size + 1, size + 1 + n));
+    }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
     if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
@@ -543,6 +555,11 @@
       if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);
     }
     return out;
+  }
+
+  // What the app says of a HELLO_ACK: the protocol, and the radio's release name when it sends one (1.3)
+  function helloText(ack) {
+    return 'protocol ' + ack.major + '.' + ack.minor + (ack.release ? ', firmware ' + ack.release : '');
   }
 
   // DECODE's decoder, kind and the rest's length agree, or an OprotoError (as firmware/oproto oproto_decode_check)
@@ -680,7 +697,7 @@
   }
 
   const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
-    SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
+    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,

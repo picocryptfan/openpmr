@@ -82,7 +82,7 @@
       if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
       cwSpeed();
       if (window.pmrViews) window.pmrViews.connected(session);
-      say('Connected to the ' + transport.label + ', protocol ' + ack.major + '.' + ack.minor + '.');
+      say('Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);

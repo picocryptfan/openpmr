@@ -132,11 +132,52 @@ static void test_steps(void)
     CHECK(!s.steps && mw_set_next(&s, 0) == 1);   /* a SET_VALUE after a SET_STEP: by value again */
 }
 
+/* noise-tools-4: the DSP key's states and rows 564-565 as MENU_BASE items SET_VALUE reaches */
+static int read_src(const char *path, char *buf, size_t n)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    buf[fread(buf, 1, n - 1, f)] = 0;
+    fclose(f);
+    return 1;
+}
+
+static void test_noise_items(void)
+{
+    static char st[262144], mn[262144];
+    if (!read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c", st, sizeof st)
+        || !read_src("../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu.c", mn, sizeof mn)) {
+        printf("menuwalk noise items: skipped, no fork\n");
+        return;
+    }
+    static const char *const item[][2] = { { "MENU_PMR171_NR_TYPE", "DSP NR Type" }, { "MENU_PMR171_NOTCH_FREQ", "DSP Notch Freq" },
+        { "MENU_PMR171_NOTCH_BW", "DSP Notch Width" }, { "MENU_PMR171_DSP_MODE", "DSP Mode" }, { "MENU_PMR171_DSP_NB", "DSP NB" },
+        { "MENU_PMR171_LMS_GAIN", "DSP LMS Gain" }, { "MENU_PMR171_NB_TC", "DSP NB Time" } };
+    char want[128];
+    for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
+        snprintf(want, sizeof want, "{ MENU_BASE, MENU_ITEM, %s, NULL, \"%s\"", item[i][0], item[i][1]);
+        if (!strstr(st, want)) printf("no menu item: %s\n", want);
+        CHECK(strstr(st, want) != NULL);
+        snprintf(want, sizeof want, "case %s:", item[i][0]);
+        CHECK(strstr(mn, want) != NULL);
+    }
+    /* the mode goes the DSP key's way, so ts.dsp.active changes and NOISE_STATE follows */
+    const char *m = strstr(mn, "case MENU_PMR171_DSP_MODE:");
+    const char *e = m ? strstr(m, "break;") : NULL;
+    const char *u = m ? strstr(m, "UiDriver_UpdateDSPmode(") : NULL;
+    CHECK(u && e && u < e);
+    const char *nb = strstr(mn, "case MENU_PMR171_DSP_NB:");
+    const char *nbe = nb ? strstr(nb, "break;") : NULL;
+    const char *nbf = nb ? strstr(nb, "DSP_NB_ENABLE") : NULL;
+    CHECK(nbf && nbe && nbf < nbe);
+}
+
 int main(void)
 {
     test_flood();
     test_steps();
     test_lists();
+    test_noise_items();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
     static const uint16_t want_par[] = { 0, 0xC001, 0xC001, 0, 0xC002, 0xC002, 0xC001, 0xC001, 0xC002, 0 };
     struct mw_iter it;
