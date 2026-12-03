@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The mode finder (datac.h) on the host: one datac receiver a mode, each fed
  * the same audio through its own buffer, since each takes its own block size.
- * One station keys at a time, so while a receiver is synced in a burst the others
- * pause and drop what they hold: one demodulator runs, not five searches. */
+ * One station keys at a time, so while a receiver is synced in a burst the
+ * searching ones pause and drop what they hold; one that synced too (a wrong
+ * mode on the same burst) runs on, so it can't pause the right one, and a good
+ * frame sends every other receiver back to searching. */
 #include "datac.h"
 #include <stdlib.h>
 #include <string.h>
@@ -53,17 +55,22 @@ int datac_find_feed(struct datac_finder *f, const int16_t *in, size_t n)
     for (unsigned i = 0; i < f->n; i++) {
         struct rxm *r = &f->r[i];
         size_t k;
-        if (lock < f->n && i != lock) { r->fill = 0; continue; }
+        if (lock < f->n && i != lock && datac_rx_state(r->d) == 0) { r->fill = 0; continue; }
         memcpy(r->buf + r->fill, in, n * sizeof *in);
         r->fill += n;
         while (r->fill >= (k = datac_rx_want(r->d))) {
             struct datac_frame fr;
             int got = datac_receive(r->d, r->buf, k, &fr);
+            bool other = false;                                  /* another mode's receiver in a burst */
+            for (unsigned j = 0; j < f->n; j++) if (j != i && datac_rx_state(f->r[j].d) == 2) other = true;
+            if (got == 1 && !fr.crc_ok && other) got = 0;          /* this mode synced on that burst: no frame */
             if (got == 1 && f->qn < DATAC_FIND_QUEUE) {
                 struct heard *h = &f->q[f->qn++];
                 h->m = r->m;
                 h->f = fr;
                 if (fr.payload) { memcpy(h->p, fr.payload, fr.len); h->f.payload = h->p; }
+                for (unsigned j = 0; fr.crc_ok && j < f->n; j++)      /* the burst was this mode's */
+                    if (j != i && datac_rx_state(f->r[j].d)) { datac_rx_reset(f->r[j].d); f->r[j].fill = 0; }
             }
             r->fill -= k;
             memmove(r->buf, r->buf + k, r->fill * sizeof *r->buf);
@@ -78,6 +85,11 @@ int datac_find_next(struct datac_finder *f, struct datac_frame *fr, enum datac_m
     *fr = f->q[f->qat].f;
     *m = f->q[f->qat++].m;
     return 1;
+}
+
+void datac_find_reset(struct datac_finder *f)
+{
+    for (unsigned i = 0; f && i < f->n; i++) { datac_rx_reset(f->r[i].d); f->r[i].fill = 0; }
 }
 
 bool datac_find_synced(const struct datac_finder *f)

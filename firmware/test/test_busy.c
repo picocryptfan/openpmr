@@ -215,8 +215,61 @@ int main(void)
     printf("test_busy: finder of 5 modes, a burst each at 10 dB: %u found in their mode, %u wrong, %u CRC bad; PC %.2f s a second of audio\n",
            right, wrong, bad, pc_find / s_find);
     CHECK(right == DATAC_MODES && wrong == 0);
-    datac_find_close(fd);
 
+    /* an over of three DATAC3 bursts back to back at 15 dB: each found, in its mode, and nothing else */
+    {
+        struct datac *tx = datac_open(DATAC3);
+        size_t pbm = datac_payload_bytes(tx), bsm = datac_burst_samples(tx), nn = FS + 3 * bsm + 2 * FS;
+        int16_t *y = calloc(nn, sizeof *y);
+        uint8_t pm[3][512];
+        if (!y || pbm > sizeof pm[0]) return 1;
+        for (int k = 0; k < 3; k++) {
+            for (size_t i = 0; i < pbm; i++) pm[k][i] = (uint8_t)xr();
+            CHECK(datac_send(tx, pm[k], pbm, y + FS + k * bsm, bsm) == (long)bsm);
+        }
+        double pw = 0;
+        for (size_t i = FS; i < FS + 3 * bsm; i++) pw += (double)y[i] * y[i];
+        double gm = sqrt(sig_power(15.0, SIGMA) / (pw / (3 * bsm)));
+        for (size_t i = 0; i < nn; i++) y[i] = clip(y[i] * gm + SIGMA * gauss());
+        unsigned got3[3] = { 0, 0, 0 }, other = 0;
+        for (size_t pos = 0; pos + 400 <= nn; pos += 400) {
+            struct datac_frame fr;
+            enum datac_mode got;
+            CHECK(datac_find_feed(fd, y + pos, 400) >= 0);
+            while (datac_find_next(fd, &fr, &got)) {
+                int k = 0;
+                while (k < 3 && !(fr.crc_ok && got == DATAC3 && fr.len == pbm && !memcmp(fr.payload, pm[k], pbm))) k++;
+                if (k < 3) got3[k]++; else other++;
+            }
+        }
+        printf("test_busy: a 3-burst DATAC3 over at 15 dB: found %u %u %u, %u other (CRC bad or wrong mode)\n", got3[0], got3[1], got3[2], other);
+        CHECK(got3[0] == 1 && got3[1] == 1 && got3[2] == 1 && other == 0);
+
+        /* a key-up cuts a burst's last 550 ms: after datac_find_reset only the next burst comes out, not a stale frame */
+        datac_find_reset(fd);
+        memset(y, 0, nn * sizeof *y);
+        CHECK(datac_send(tx, pm[0], pbm, y, bsm) == (long)bsm);
+        CHECK(datac_send(tx, pm[1], pbm, y + FS + bsm, bsm) == (long)bsm);
+        for (size_t i = 0; i < nn; i++) y[i] = clip(y[i] * gm + SIGMA * gauss());
+        size_t cut = (bsm - 4400) / 400 * 400;
+        unsigned stale = 0, fresh = 0, junk = 0;
+        for (size_t pos = 0; pos + 400 <= nn; pos += 400) {
+            if (pos == cut) { datac_find_reset(fd); pos = bsm + FS - 400 - 400; continue; }   /* deaf, then 400 ms before the next */
+            struct datac_frame fr;
+            enum datac_mode got;
+            CHECK(datac_find_feed(fd, y + pos, 400) >= 0);
+            while (datac_find_next(fd, &fr, &got)) {
+                if (fr.crc_ok && fr.len == pbm && !memcmp(fr.payload, pm[0], pbm)) stale++;
+                else if (fr.crc_ok && got == DATAC3 && fr.len == pbm && !memcmp(fr.payload, pm[1], pbm)) fresh++;
+                else junk++;
+            }
+        }
+        printf("test_busy: a burst cut by a key-up, then the next: %u stale, %u found, %u other\n", stale, fresh, junk);
+        CHECK(stale == 0 && fresh == 1 && junk == 0);
+        free(y);
+        datac_close(tx);
+    }
+    datac_find_close(fd);
     printf("test_busy: %.2f us a 20 ms block (160 samples; %u blocks of all sizes fed, %.0f s)\n",
            t_blk / n_smp * BLK * 1e6, n_blk, n_smp / FS);
     printf("test_busy: %d of %d checks failed\n", fails, checks);

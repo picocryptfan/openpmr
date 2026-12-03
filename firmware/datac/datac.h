@@ -45,6 +45,8 @@ int datac_rx_state(const struct datac *d);
 /* datac_rx_state not 0: the busy check's "preamble heard" (docs/arq-design.md
  * §2, datac/busy.h) */
 bool datac_rx_synced(const struct datac *d);
+/* back to searching: what the receiver holds of a burst goes */
+void datac_rx_reset(struct datac *d);
 
 /* The mode finder: told a set of modes (the signalling mode and the data
  * modes), hears a burst in any of them on the same audio and says which, with
@@ -64,4 +66,7 @@ int datac_find_feed(struct datac_finder *f, const int16_t *in, size_t n);
 int datac_find_next(struct datac_finder *f, struct datac_frame *fr, enum datac_mode *m);
 /* a receiver in a burst: the busy check's "preamble heard" */
 bool datac_find_synced(const struct datac_finder *f);
+/* at each key-up (half duplex): a burst cut by our own TX can't finish, so
+ * what the receivers hold of it goes rather than ending in a stale frame */
+void datac_find_reset(struct datac_finder *f);
 #endif

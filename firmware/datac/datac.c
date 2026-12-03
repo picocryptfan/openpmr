@@ -86,6 +86,12 @@ int datac_rx_state(const struct datac *d)
     return d->fdv->ofdm->sync_state == synced ? 2 : d->fdv->ofdm->sync_state == search ? 0 : 1;
 }
 bool datac_rx_synced(const struct datac *d) { return datac_rx_state(d) != 0; }
+void datac_rx_reset(struct datac *d)
+{
+    if (!d) return;
+    ofdm_set_sync(d->fdv->ofdm, UN_SYNC);
+    d->fdv->nin = ofdm_get_nin(d->fdv->ofdm);
+}
 size_t datac_rx_max(const struct datac *d) { return (size_t)freedv_get_n_max_modem_samples(d->fdv); }
 
 long datac_send(struct datac *d, const uint8_t *payload, size_t n, int16_t *out, size_t cap)
