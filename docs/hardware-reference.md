@@ -420,6 +420,28 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   configuration has four patterns of relays 0-3 (0 0 1 0, 1 1 1 0, 1 1 1 1, 1 1 0 0);
   bypass uses the first (high). Which of the others puts the capacitors on the antenna side
   and which on the radio side: not read (guess: the second and fourth). Confirm by SWD.
+- **Exp 6: source latch and tuner coils share it** (tuner-4, static reading of the stock).
+  One writer moves the tuner: for each relay whose wanted position differs from the latched
+  copy, it puts a coil code in that relay's group and waits 10 ms (5 ms before the batch),
+  then copies the wanted positions into the latched copy (high). Group 0 (relays 0-3): exp 6
+  bit 12 high, code in bits 0-3, exp 5 bit 14 low, 10 ms, bit 14 high (high). Group 2 (12-19):
+  exp 6 bit 14 high, code in bits 8-11, exp 5 bit 10 low, 10 ms, bit 10 high (high). Group 1
+  (4-11): exp 6 bit 13 high, code in bits 4-7, exp 5 bit 10 low, bit 13 low; bit 10 stays low
+  until the next group-2 pulse (high for the writes, guess for the effect). Nothing puts a
+  group's earlier code back after a pulse (high). Polarity: groups 0 and 2 take the table's
+  code for position 0 and code + 1 for position 1; group 1 the reverse (medium: read from the
+  literal pool, not run). The receive/TX source state pulses group 0 through the same strobe:
+  code 5 on its first case (held, strobe left low, while the tuner state is 2, a tune, unless a
+  setting is 1), code 6 then code 4 on the other three (high for the writes). So relays 2 and
+  3 (codes 4-7 if the table gives 2i) are likely the path's own relays as well as the
+  tuner's: relay 2 position 1 on key, 0 in receive (medium). The receive codes 4, 0xB, 0xA are
+  the last codes written, likely idle while the strobes are high; whether a strobe low drives
+  the coil (enable) or latches it (edge) is not settled (guess: enable, since every relay has
+  two codes and a group of 8 has no spare one). Exp 5 bits 9 and 13: the source code only.
+  Our firmware: the tuner glue's relay writes are held off unless built with
+  `PMR171_TUNER_RELAYS` (tuner-4): with them off it writes neither exp 5 nor exp 6 after
+  start-up, and no tune starts. Start-up still pulses exp 5 bits 14 and 10 once, about 8
+  bus half-bits each, with codes 4 and 0xA. Confirm by SWD before turning them on.
 - **Expander output bits** (functions with one anchor unless noted):
   Expanders are numbered as the stock's objects in memory; their 7-bit bus addresses, read
   from the running stock (`panel-diag-run.md`), are 0x26, 0x25, 0x22, 0x23, 0x24, 0x20,
