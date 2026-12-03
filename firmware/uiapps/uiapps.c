@@ -357,7 +357,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 static const ua_pair_t b_apps[] = { { "knob", "move" }, { "press", "open" }, { "1-9", "open" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_set[] = { { "knob", "move" }, { "press", "change" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_links[] = { { "\xe2\x96\xb6", "accept" }, { "\xe2\x97\x80", "drop" }, { "MENU", "hold: back" } };
-static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep: off" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)

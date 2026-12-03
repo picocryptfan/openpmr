@@ -24,6 +24,7 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #include "audio_filter.h"
 #include "spi.h"
 #include "pmr171_boot_pins.h"
@@ -165,9 +166,37 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
-extern uint16_t pmr171_mode_keys;   /* pmr171_modekey_glue.c: the MODE key list */
+/* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
+ * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
+static txp_result_t sim_sw_check(void* ctx, uint32_t hz) { (void)ctx; (void)hz; return TXP_OK; }
+static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
+static void sim_sweep(int live)
+{
+    sws_t* w = (sws_t*)Pmr171SwrSweep_State();
+    if (w == NULL)
+        return;
+    sws_cfg_t c;
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    c.live = live;
+    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
+    if (sws_start(w, &c, &p) != SWS_OK)
+        return;
+    _Bool keyed = 0;
+    uint32_t hz = c.lo_hz;
+    for (int i = 0; i < 20000 && sws_running(w) && !(live && w->sweeps >= 2u && w->idx >= c.points / 2u); i++)
+    {
+        const float d = ((float)hz - 14180000.0f) / 175000.0f;   /* a dip at 14.180 MHz: SWR 1.2, about 3 at the ends */
+        const float swr = 1.2f + 1.8f * d * d, g = (swr - 1.0f) / (swr + 1.0f);
+        const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g };
+        sws_out_t o;
+        sws_tick(w, &in, &o);
+        if (o.freq_hz)
+            hz = o.freq_hz;
+        keyed = o.key;
+    }
+}
 extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
 extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for js8auto's automatic reply */
 
@@ -229,7 +258,7 @@ static void ui_scene(const char* s)
         steps(50);
         if (strcmp(s, "apps"))
         {
-            if (!strncmp(s, "vswr", 4)) { Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
+            if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive")); Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
             else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10 and 12: the knob, then a press */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);

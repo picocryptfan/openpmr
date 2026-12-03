@@ -190,7 +190,7 @@ typedef struct {
     uint32_t bar_ms;                /* the key line's time left */
     uint32_t lo, hi;                /* tuning limits */
     uint32_t hz_now;                /* the frequency heard, set by the glue before a press */
-    uint16_t modes;                 /* the press list (UK_ID_MODE_KEYS), set by the glue before a press */
+    uint16_t modes;                 /* the press list: unread; id 553 is read by nothing since swr-ui */
     uint8_t mode_now;               /* the uk_mode heard, set by the glue before a press */
     uint8_t muted;                  /* AF hold's mute */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
