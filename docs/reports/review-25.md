@@ -24,3 +24,7 @@ Review only, no code changed. Main f54e7ad (`firmware/audiofx`, `firmware/sat`, 
 - Menu: EQ peaks ±20 step 1, the shelves keep UHSDR's bounds, TX Compressor 0-10 step 1, SAT TRACK on/off; row 655 re-runs `AudioManagement_CalcTxCompLevel`.
 - Generic image: each new call in a shared file is under `PMR171_BOARD` (or `PMR171_HOP_MUTE` 0). RX-only image: no TX code added; the sat glue only sets the split VFO, refused at key-up. `UHSDR_VERSION+4` as UHSDR's own rows (`ui_menu.c:677`).
 - Not read: `pmr171_js8_glue.c`, `pmr171_ft8_glue.c`, `pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`, the control-only test for SAT_SET and SAT_CTL.
+
+## Fixed (review-fix-25, 3 Dec 2026; fork and main branch `review-fix-25`)
+
+1. Fork b5b9be4a: `case MENU_PMR171_LMS_GAIN:` back beside `NB_TC`. `test_menuwalk` (main TESTC1) checks its case run holds NB_TC and no EQ case, and that the block reads LMS gain: 2 checks failed on a9506df4, pass now. A source check: the host can't run `ui_menu.c`.
