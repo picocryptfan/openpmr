@@ -13,3 +13,10 @@ Branch `arq-burst-4` from arq-burst-3 52d59a9; fork, codec2 and datac.c untouche
 ## Next
 - Item 2: apply the draft, run `test_datac --spread 24 F` for F 3, 6, 8 (each mode independent with the reseed), pick each mode's bursts and bound from the max error with DATAC13's single-burst tail, run the plain test_datac, commit.
 - Optional: full 400-burst MPP counts at 6 and 15 dB (about 20 min each on a loaded PC).
+## arq-burst-5 (3 Dec 2026 UTC)
+- Change (de395b50): item 2's draft (bursts and bound by mode, each mode's noise from its own seed) plus `DATAC_SPREAD_MODES=mask` to run `--spread` by mode. Spread, 24 seeds, worst |corrected mean - true| (rows over 1 dB): DATAC0 3 bursts 1.79 (14 of 72), 6 bursts 1.77 (10 of 72); DATAC13 1 burst 1.78 (17 of 96), 3 bursts 1.55 (2 of 96), 6 bursts 0.87 (0); DATAC1 3 bursts 0.31, DATAC3 0.81, DATAC4 0.61 (0 each). Every burst heard in every run.
+- DATAC0: 3 bursts within 2.0 dB. More bursts don't shrink its worst error (an offset by level, e.g. 4 dB read 5.8, not noise); "sensible" was at most 2 dB, as DATAC0 is signalling only and no step reads it. Margin 0.21 dB.
+- DATAC13: 6 bursts within 1.5 dB: worst 0.87 plus one burst of arq-burst-3's 2.63 dB tail over 6 (0.44) is 1.31. DATAC1, 3, 4: 3 bursts within 1.0 dB, unchanged.
+- Plain run on de395b50: test_datac 149 checks, 0 failed (the 9-of-24 DATAC0 seeds and the DATAC13 8-burst failure no longer apply: per-mode noise). test_busy 0 of 1055 failed. `make -s check` passed, 6 s.
+- PC time (load about 24): DATAC0+13 at 3 250 s, at 6 436 s; DATAC13 at 1 85 s; DATAC1/3/4 at 3 442 s. 8 bursts not run (6 already covered both modes).
+- Next: DATAC0's reading offset by level is the receiver's correction (firmware/datac/, not touched here); a datac job could fit it, then DATAC0's bound could come back to 1 dB.
