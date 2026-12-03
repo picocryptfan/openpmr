@@ -4,7 +4,7 @@
 #include "tuner.h"
 
 enum { P_IDLE = 0, P_PREP, P_KEY, P_SETTLE, P_DWELL };
-enum { ST_COARSE = 0, ST_FINE, ST_POLISH };
+enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE };
 
 /* PMR-171 (model 6, any variant): the stock's relay table (tuner job).  Relays
  * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Bypass: configuration
@@ -148,6 +148,175 @@ static unsigned index_of(const uint8_t *sorted, unsigned count, uint8_t mask)
     return 0;
 }
 
+/* A fine search from (sd, li, ci), first step `step`. */
+static void begin_at(tun_t *t, uint8_t sd, uint8_t li, uint8_t ci, float rho, uint8_t step)
+{
+    t->stage = ST_FINE;
+    t->step = step;
+    t->dir = 0;
+    t->started |= (uint8_t)(1u << sd);
+    t->base_side = t->run_side = sd;
+    t->base_li = t->run_li = li; t->base_ci = t->run_ci = ci;
+    t->base_rho = t->run_rho = rho;
+}
+
+/* A fine search from side sd's coarse best (one start per side). */
+static void begin_start(tun_t *t, uint8_t sd)
+{
+    unsigned nl = 1u << t->lay->n_l, nc = 1u << t->lay->n_c, big = nl > nc ? nl : nc;
+    begin_at(t, sd, t->cs_li[sd], t->cs_ci[sd], t->cs_rho[sd], (uint8_t)(big >= 64 ? 32 : (big / 4 ? big / 4 : 1)));
+}
+
+/* Line searches, when the coarse grid's best is above the accept limit: a
+ * narrow resonance (a short whip, a big reactance) hides between grid points.
+ * Line 0: the inductors with no capacitor (the series resonance, the same on
+ * every side).  Then each side's capacitors one inductor value above it (at
+ * the resonance itself a capacitor only adds mismatch).  If the best side beat
+ * the coarse grid: its capacitors again one inductor value further up while
+ * that helps (at most 3 more).  Then its inductors at its best capacitor, and
+ * the grid's best side's inductors at the grid's best capacitor.
+ * Each line is a golden section over the bank's value-sorted index, about 12
+ * readings. */
+#define LN_MARCH 20u
+#define LN_LAST  30u
+static int next_value(const uint8_t *sorted, const uint16_t *v, uint8_t n, unsigned count, int i, int d);
+
+static _Bool line_point(tun_t *t, uint8_t x)
+{
+    t->side = t->g_side;
+    if (t->g_bank) { t->li = t->g_fixed; t->ci = x; } else { t->li = x; t->ci = t->g_fixed; }
+    return 1;
+}
+
+static _Bool line_go(tun_t *t, uint8_t bank, uint8_t side, uint8_t fixed)
+{
+    t->g_bank = bank; t->g_side = side; t->g_fixed = fixed;
+    unsigned hi = (1u << (bank ? t->lay->n_c : t->lay->n_l)) - 1u;
+    t->g_lo = 0; t->g_hi = (uint8_t)hi;
+    t->g_x1 = (uint8_t)(hi * 382u / 1000u); t->g_x2 = (uint8_t)(hi * 618u / 1000u);
+    t->g_pend = 0; t->lb_rho = 2.0f; t->lb_idx = t->g_x1;
+    return line_point(t, t->g_x1);
+}
+
+static int l_up(const tun_t *t, uint8_t li)
+{
+    return next_value(t->l_sort, t->lay->l_nh, t->lay->n_l, 1u << t->lay->n_l, li, 1);
+}
+
+/* A line has ended: the next one, or 0 when the lines are done. */
+static _Bool line_done(tun_t *t)
+{
+    uint8_t ns = t->lay->n_sides, s = t->g_side;
+    int up;
+    if (t->line == 0) {
+        up = l_up(t, t->lb_idx);
+        t->l0 = (uint8_t)(up < 0 ? t->lb_idx : up);
+        t->line = 1;
+        return line_go(t, 1, 0, t->l0);
+    }
+    if (t->line <= ns) {
+        t->sc_ci[s] = t->lb_idx; t->sc_rho[s] = t->lb_rho;
+        if (t->line < ns) { t->line++; return line_go(t, 1, t->line - 1u, t->l0); }
+        s = 0;
+        for (uint8_t i = 1; i < ns; i++) if (t->sc_rho[i] < t->sc_rho[s]) s = i;
+        t->g_side = s; t->m_rho = t->sc_rho[s];
+        t->line = t->sc_rho[s] < t->coarse_rho ? LN_MARCH : LN_MARCH + 4u;   /* no better than the grid: no march */
+    } else if (t->line < LN_LAST) {
+        if (t->lb_rho < t->m_rho) { t->m_rho = t->lb_rho; t->sc_ci[s] = t->lb_idx; t->line++; }
+        else { t->l0 = t->sc_li; t->line = LN_MARCH + 4u; }   /* worse: back one */
+    } else {
+        /* last: the inductors at the grid's best capacitor, when not done yet */
+        uint8_t cs = t->coarse_side;
+        if (t->line > LN_LAST || (cs == s && t->cs_ci[cs] == t->sc_ci[s])) return 0;
+        t->line++;
+        return line_go(t, 0, cs, t->cs_ci[cs]);
+    }
+    if (t->line < LN_MARCH + 4u && (up = l_up(t, t->l0)) >= 0) {
+        t->sc_li = t->l0; t->l0 = (uint8_t)up;
+        return line_go(t, 1, s, t->l0);
+    }
+    t->line = LN_LAST;
+    return line_go(t, 0, s, t->sc_ci[s]);
+}
+
+static _Bool line_next(tun_t *t)
+{
+    float f = t->last_rho;
+    uint8_t x = t->g_bank ? t->ci : t->li;
+    if (f < t->lb_rho) { t->lb_rho = f; t->lb_idx = x; }
+    if (t->g_pend == 0) { t->g_f1 = f; t->g_pend = 1; return line_point(t, t->g_x2); }
+    if (t->g_pend == 3 || t->g_pend == 1) t->g_f2 = f; else t->g_f1 = f;
+    unsigned lo = t->g_lo, hi = t->g_hi, x1 = t->g_x1, x2 = t->g_x2;
+    if (t->g_f1 <= t->g_f2) {   /* the minimum is in [lo, x2] */
+        hi = x2; x2 = x1; t->g_f2 = t->g_f1;
+        x1 = lo + (hi - lo) * 382u / 1000u;
+        if (x1 >= x2) x1 = x2 - 1u;
+        t->g_pend = 2;
+        if (hi - lo > 2u && x2 > lo) {
+            t->g_lo = (uint8_t)lo; t->g_hi = (uint8_t)hi; t->g_x1 = (uint8_t)x1; t->g_x2 = (uint8_t)x2;
+            return line_point(t, (uint8_t)x1);
+        }
+    } else {                    /* in [x1, hi] */
+        lo = x1; x1 = x2; t->g_f1 = t->g_f2;
+        x2 = lo + (hi - lo) * 618u / 1000u;
+        if (x2 <= x1) x2 = x1 + 1u;
+        t->g_pend = 3;
+        if (hi - lo > 2u && x1 < hi) {
+            t->g_lo = (uint8_t)lo; t->g_hi = (uint8_t)hi; t->g_x1 = (uint8_t)x1; t->g_x2 = (uint8_t)x2;
+            return line_point(t, (uint8_t)x2);
+        }
+    }
+    return line_done(t);
+}
+
+/* Ridge lines: from the best, one relay index over on one bank (lines 1-2 the
+ * inductors, 3-4 the capacitors), a line search on the other bank.  A narrow
+ * resonance makes a valley one inductor step wide that the pattern search's
+ * equal steps can't follow. */
+static unsigned bank_sum(const uint16_t *v, uint8_t n, uint8_t mask)
+{
+    unsigned s = 0;
+    for (uint8_t i = 0; i < n; i++) if (mask & (1u << i)) s += v[i];
+    return s;
+}
+
+/* The next index from i in direction d whose bank value differs (-1: none). */
+static int next_value(const uint8_t *sorted, const uint16_t *v, uint8_t n, unsigned count, int i, int d)
+{
+    unsigned s0 = bank_sum(v, n, sorted[i]);
+    for (int j = i + d; j >= 0 && j < (int)count; j += d)
+        if (bank_sum(v, n, sorted[j]) != s0) return j;
+    return -1;
+}
+
+static _Bool start_ridge(tun_t *t, unsigned nl, unsigned nc)
+{
+    static const int8_t rl[4] = { 1, -1, 0, 0 }, rc[4] = { 0, 0, 1, -1 };
+    for (;;) {
+        if (t->ridge >= 4) {
+            if (!(t->best_rho < t->ridge_rho)) break;
+            t->ridge = 0; t->ridge_rho = t->best_rho;   /* the best moved: the lines again from it */
+        }
+        int r = t->ridge++, li = t->best_li, ci = t->best_ci;
+        if (rl[r]) li = next_value(t->l_sort, t->lay->l_nh, t->lay->n_l, nl, li, rl[r]);
+        else ci = next_value(t->c_sort, t->lay->c_pf, t->lay->n_c, nc, ci, rc[r]);
+        if (li < 0 || ci < 0) continue;
+        begin_start(t, t->best_side);
+        t->started = 0xFF;
+        t->base_li = t->run_li = (uint8_t)li; t->base_ci = t->run_ci = (uint8_t)ci;
+        t->base_rho = t->run_rho = 2.0f;   /* unread: the line's first reading sets it */
+        t->side = t->best_side; t->li = (uint8_t)li; t->ci = (uint8_t)ci;
+        return 1;
+    }
+    t->ridge = 5;
+    t->stage = ST_POLISH;
+    t->dir = 0;
+    t->base_side = t->run_side = t->best_side;
+    t->base_li = t->run_li = t->best_li; t->base_ci = t->run_ci = t->best_ci;
+    t->base_rho = t->run_rho = t->best_rho;
+    return 0;
+}
+
 static _Bool next_cand(tun_t *t)
 {
     unsigned nl = 1u << t->lay->n_l, nc = 1u << t->lay->n_c;
@@ -158,43 +327,62 @@ static _Bool next_cand(tun_t *t)
             t->ci = level(nc, t->grid % TUN_COARSE_N);
             return 1;
         }
-        t->stage = ST_FINE;
-        unsigned big = nl > nc ? nl : nc;
-        t->step = (uint8_t)(big >= 64 ? 32 : (big / 4 ? big / 4 : 1));
-        t->dir = 0;
-        t->base_li = t->best_li; t->base_ci = t->best_ci; t->base_rho = t->best_rho;
+        if (t->best_swr > t->cfg.accept_x100) {
+            t->stage = ST_LINE; t->line = 0; t->coarse_rho = t->best_rho; t->coarse_side = t->best_side;
+            return line_go(t, 0, 0, 0);
+        }
+        begin_start(t, t->best_side);
+    }
+    if (t->stage == ST_LINE) {
+        if (line_next(t)) return 1;
+        if (t->best_rho < t->coarse_rho) begin_at(t, t->best_side, t->best_li, t->best_ci, t->best_rho, 4);
+        else begin_start(t, t->best_side);   /* the lines found nothing better: as without them */
     }
     while (t->stage == ST_FINE) {
         if (t->dir >= 8) {
-            if (t->best_rho < t->base_rho) {
-                t->base_li = t->best_li; t->base_ci = t->best_ci; t->base_rho = t->best_rho;
+            if (t->run_rho < t->base_rho) {
+                t->base_li = t->run_li; t->base_ci = t->run_ci; t->base_rho = t->run_rho;
             } else if ((t->step >>= 1) == 0) {
+                if (t->ridge >= 1 && t->ridge <= 4) { if (start_ridge(t, nl, nc)) return 1; break; }
                 t->stage = ST_POLISH;
-                t->base_li = t->best_li; t->base_ci = t->best_ci; t->base_rho = t->best_rho;
+                t->base_li = t->run_li; t->base_ci = t->run_ci; t->base_rho = t->run_rho;
             }
             t->dir = 0;
             continue;
         }
         int li = t->base_li, ci = t->base_ci, d = t->dir++;
+        if (t->ridge >= 1 && t->ridge <= 2 && d != 2 && d != 3) continue;   /* the capacitors only */
+        if (t->ridge >= 3 && t->ridge <= 4 && d > 1) continue;              /* the inductors only */
         static const int8_t dl[8] = { 1, -1, 0, 0, 1, -1, 1, -1 }, dc[8] = { 0, 0, 1, -1, 1, -1, -1, 1 };
         li += dl[d] * t->step; ci += dc[d] * t->step;   /* the diagonals follow a narrow valley */
         if (li < 0 || ci < 0 || li >= (int)nl || ci >= (int)nc) continue;
-        t->side = t->best_side; t->li = (uint8_t)li; t->ci = (uint8_t)ci;
+        t->side = t->base_side; t->li = (uint8_t)li; t->ci = (uint8_t)ci;
         return 1;
     }
     /* polish: flip one bank relay at a time from the best, again while it helps */
     uint8_t nb = (uint8_t)(t->lay->n_l + t->lay->n_c);
     for (;;) {
         if (t->dir >= nb) {
-            if (!(t->best_rho < t->base_rho)) return 0;
-            t->base_li = t->best_li; t->base_ci = t->best_ci; t->base_rho = t->best_rho;
+            if (!(t->run_rho < t->base_rho)) {
+                if (t->best_swr <= TUN_ACCEPT_MIN) return 0;
+                /* a local minimum above 1.5: start again from the next side's coarse best */
+                uint8_t sd = TUN_SIDES_MAX;
+                for (uint8_t i = 0; i < t->lay->n_sides; i++)
+                    if (!(t->started & (1u << i)) && t->cs_rho[i] < 2.0f
+                        && (sd == TUN_SIDES_MAX || t->cs_rho[i] < t->cs_rho[sd])) sd = i;
+                if (sd != TUN_SIDES_MAX) { begin_start(t, sd); return next_cand(t); }
+                /* then the ridge lines from the best, once */
+                if (t->ridge == 0) { t->ridge_rho = t->best_rho; if (start_ridge(t, nl, nc)) return 1; }
+                return 0;
+            }
+            t->base_li = t->run_li; t->base_ci = t->run_ci; t->base_rho = t->run_rho;
             t->dir = 0;
         }
         uint8_t d = t->dir++;
         unsigned li = t->base_li, ci = t->base_ci;
         if (d < t->lay->n_l) li = index_of(t->l_sort, nl, (uint8_t)(t->l_sort[li] ^ (1u << d)));
         else ci = index_of(t->c_sort, nc, (uint8_t)(t->c_sort[ci] ^ (1u << (d - t->lay->n_l))));
-        t->side = t->best_side; t->li = (uint8_t)li; t->ci = (uint8_t)ci;
+        t->side = t->base_side; t->li = (uint8_t)li; t->ci = (uint8_t)ci;
         return 1;
     }
 }
@@ -253,6 +441,8 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     t->was_keyed = 0;
     t->stage = ST_COARSE; t->side = 0; t->grid = 0; t->li = 0; t->ci = 0;
     t->best_side = 0; t->best_li = 0; t->best_ci = 0; t->best_swr = TUN_SWR_INF; t->best_rho = 2.0f;
+    t->started = 0; t->ridge = 0; t->run_rho = 2.0f;
+    for (uint8_t i = 0; i < TUN_SIDES_MAX; i++) { t->cs_li[i] = t->cs_ci[i] = 0; t->cs_rho[i] = 2.0f; }
     set_cand(t);
     return TUN_RES_NONE;
 }
@@ -312,9 +502,14 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
             float rho = t->n_read && t->fwd_sum >= TUN_MIN_CALC_W * t->n_read
                         ? t->rev_sum / t->fwd_sum : 2.0f;
             t->reads++;
+            t->last_rho = rho;
             if (s != TUN_SWR_INF) t->got_reading = 1;
             if (rho < t->best_rho) {
                 t->best_rho = rho; t->best_swr = s; t->best_side = t->side; t->best_li = t->li; t->best_ci = t->ci; }
+            if (t->stage == ST_COARSE && rho < t->cs_rho[t->side]) {
+                t->cs_rho[t->side] = rho; t->cs_li[t->side] = t->li; t->cs_ci[t->side] = t->ci; }
+            else if (t->stage != ST_COARSE && rho < t->run_rho) {
+                t->run_rho = rho; t->run_side = t->side; t->run_li = t->li; t->run_ci = t->ci; }
             if (t->best_swr <= TUN_GOOD_X100) end_search(t, TUN_RES_NO_MATCH);
             else if (t->reads >= t->cfg.step_limit) end_search(t, TUN_RES_STEPS);
             else if (next_cand(t)) { set_cand(t); t->phase = P_SETTLE; t->phase_ms = 0; }

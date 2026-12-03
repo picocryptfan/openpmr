@@ -37,7 +37,9 @@
 #define TUN_SIDES_MAX       3u
 #define TUN_BANDS           12u     /* 160, 80, 60, 40, 30, 20, 17, 15, 12, 10, 6, 4 m */
 #define TUN_NO_BAND         0xFFu
+#ifndef TUN_COARSE_N
 #define TUN_COARSE_N        5u
+#endif
 #define TUN_GOOD_X100       120u    /* stop searching at or under 1.20 */
 #define TUN_ACCEPT_MIN      150u    /* VSWR-TUNER: 1.5-8.0 in 0.1 steps, x100 */
 #define TUN_ACCEPT_MAX      800u
@@ -155,6 +157,14 @@ typedef struct {
     uint8_t       best_side, best_li, best_ci, base_li, base_ci;
     uint16_t      best_swr, base_swr;
     float         best_rho, base_rho;   /* reflected over forward: the search compares these */
+    uint8_t       base_side, run_side, run_li, run_ci, started, ridge; /* this start's best; sides started from */
+    float         run_rho, ridge_rho;
+    uint8_t       cs_li[TUN_SIDES_MAX], cs_ci[TUN_SIDES_MAX];   /* each side's coarse best */
+    float         cs_rho[TUN_SIDES_MAX];
+    /* line searches (golden section over one bank's sorted index) */
+    uint8_t       line, g_bank, g_side, g_fixed, g_lo, g_hi, g_x1, g_x2, g_pend, lb_idx, l0;
+    uint8_t       sc_ci[TUN_SIDES_MAX], sc_li, coarse_side;
+    float         g_f1, g_f2, lb_rho, last_rho, sc_rho[TUN_SIDES_MAX], m_rho, coarse_rho;
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
