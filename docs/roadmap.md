@@ -130,6 +130,8 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 1.0 public
 
+The first public release is a beta before 1.0, proposed 3 Dec 2026: `docs/release-1-roadmap.md` (its scope, phases and jobs).
+
 70. Release checklist (`RELEASE.md`), source with every binary (GPLv3), on the owner's word only.
 
 ## Later

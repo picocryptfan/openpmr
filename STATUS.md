@@ -37,7 +37,7 @@ Running: `tuner-2` (Opus high, from 02:21 UTC, on branch `tuner`: its first job 
 
 Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading (Waiting on me).
 
-Next jobs: after device test 1: the usb-cable fork job and `web/dfu.js`. After AA: flash, `diag`, the WSPR timing run.
+Next jobs: Beta 1's, in `docs/release-1-roadmap.md`'s order (proposed 3 Dec 02:25 UTC, the owner's yes asked). After device test 1: the usb-cable fork job and `web/dfu.js`. After AA: flash, `diag`, the WSPR timing run.
 
 ## Waiting on me
 - Image AA (built 23:27 UTC 2 Dec, merge check 10 passed): your OK to put it on, and the route. By USB stick (recommended; FAT32, 8 GB or less, `build/flash/FW-NEW-aa.bin` copied to it as `FW-NEW.bin`; the first stick run, the update key BAND or Power to find out; SWD as the net) or by SWD as before (`restore-all --write`, then AA). If you say nothing, I ask for the SWD OK. On AA: MODE press and hold, DIGI, the dim tuning line, the edge labels against a known signal, WSPR on 30 m (10.1387 MHz) for a few slots for the timing read.

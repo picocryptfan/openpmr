@@ -45,6 +45,9 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 
 ## The eight jobs that need nothing from the radio or the owner
 
+Beta 1's jobs (`docs/release-1-roadmap.md`) go before these eight.
+
+
 1. Native app design (52-54): the toolkit choice with reasons, what a page can't do. The goal is full control from a phone or laptop. Small.
 2. Tuner trace and core (25): static read of the stock's tuner and its SWR trigger, then a host-tested core. The tuner is on the done list. Small to medium.
 3. Passband filters, receive EQ and TX EQ with compressor, as host cores (15, 27): improves receive and TX audio, unblocks the screens. Medium.
