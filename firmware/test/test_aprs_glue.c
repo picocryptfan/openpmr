@@ -41,6 +41,15 @@ bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
 static int refusals, refused_port = -1, refused_seq = -1;
 void env_refused(int port, uint8_t seq) { refusals++; refused_port = port; refused_seq = seq; }
+static int seal_refuse;                         /* Crypt on and the seal refused (no key, RNG fault) */
+uint16_t Pmr171Crypt_Seal(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t max, uint8_t *err)
+{
+    if (seal_refuse) { *err = OPE_TX_REFUSED; return 0; }
+    if (n > max) { *err = OPE_BAD_VALUE; return 0; }
+    memmove(out, f, n);                         /* Crypt off: the frame as it is */
+    *err = 0;
+    return n;
+}
 
 /* the main loop's PTT handler, then the glue's tick; then 10 ms of TX audio, demodulated */
 static struct afsk_demod D;
@@ -240,6 +249,13 @@ int main(void)
     CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_LISTEN_ONLY && requests == r4 && !Pmr171Aprs_Holding(),
           "link: no control, refused");
     in_ctl = 1;
+
+    /* Crypt on and the seal refused: the send is refused and nothing keys */
+    seal_refuse = 1;
+    const int rs = requests;
+    CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == OPE_TX_REFUSED && requests == rs && !Pmr171Aprs_Holding(),
+          "link: seal refused, no request");
+    seal_refuse = 0;
 
     /* a frequency change while keyed ends it */
     CHECK(Pmr171Aprs_SendFrame(2, 5, want, (uint16_t)wn) == 0 && until_keyed(100), "freq: keyed");
