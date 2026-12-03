@@ -22,7 +22,7 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
@@ -142,6 +142,7 @@
           break;
         case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
+        case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
         case T.GPS: this.emit('gps', f); break;

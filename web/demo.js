@@ -44,6 +44,9 @@
     [42, 4, 3, ON, 'S-meter in dBm', 1], [43, 4, 2, ON, 'Spectrum speed', 10, 1, 30, ' a second'],
     [50, 5, 4, ON, 'Firmware', 'demo 1.1'], [51, 5, 1, RS, 'USB mode', 0, ['serial and audio', 'serial only']],
     [52, 5, 5, ON, 'Save settings now'], [53, 5, 2, RS, 'Bluetooth name number', 1, 0, 99], [54, 5, 4, ON, 'Battery', '12.1 V'],
+    [6, 0, 0, ON, 'DSP'], [120, 6, 1, ON, 'DSP Mode', 0, ['OFF', 'NR', 'NOTCH', 'NR+NOTCH', 'MAN NOTCH', 'TONE']], [121, 6, 3, ON, 'DSP NB', 0],
+    [122, 6, 1, ON, 'DSP NR Type', 0, ['SPECTRAL', 'LMS']], [123, 6, 2, ON, 'DSP Notch Freq', 800, 200, 5000, ' Hz'],
+    [124, 6, 2, ON, 'DSP Notch Width', 80, 10, 600, ' Hz'], [125, 6, 2, ON, 'DSP LMS Gain', 50, 1, 1000], [126, 6, 2, ON, 'DSP NB Time', 0, 0, 1000, ' ms'],
   ];
   const DEMO_KEYS = new Set(Object.values(O.KEYS));
 
@@ -54,7 +57,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -123,6 +126,7 @@
           this.reply(T.HELLO_ACK, seq, ack);
           if (f.major !== O.VERSION.major) { this.hello = false; return this.error(Err.VERSION, type, seq); }
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
+          this.push(T.NOISE_STATE, this.noiseState());
           return;
         }
         case T.BYE: this.unkey(null); this.reset(); return;
@@ -229,7 +233,9 @@
             m.value = f.value;
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
-          return this.reply(T.SETTING, seq, this.setting(m, 0));
+          this.reply(T.SETTING, seq, this.setting(m, 0));
+          if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());   // as the radio: a change pushes it
+          return;
         }
         case T.KEY: {
           if (!DEMO_KEYS.has(f.key) || (f.action === 3) !== (f.key === O.KEYS.ENCODER)) return this.error(Err.BAD_VALUE, type, seq);
@@ -457,6 +463,12 @@
     }
     tune(hz) { this.state.rx_hz += hz; this.state.tx_hz += hz; this.stateChanged(); }
     stateChanged() { if (this.streams[O.Stream.STATE] && this.streams[O.Stream.STATE].rate) this.push(T.STATE, this.state); }
+    // A made-up NOISE_STATE from the DSP items 120-124; the pulse count climbs while the NB is on.
+    noiseState() {
+      const v = id => this.menu.find(x => x.item === id).value;
+      this.nbPulses = (this.nbPulses || 1200) + (v(121) ? 37 : 0);
+      return { flags: [0, 1, 4, 5, 8, 16][v(120)] | (v(121) ? 2 : 0), nr_type: v(122), nb_pulses: this.nbPulses, notch_hz: v(123), notch_bw_hz: v(124) };
+    }
     // The operator changes a setting on the radio's own menu: the radio pushes it.
     operatorSet(item, value) {
       const m = this.menu.find(x => x.item === item);

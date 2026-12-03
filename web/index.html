@@ -433,6 +433,23 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
   <div class="dec-stations" id="dec-stations"></div>
 </section>
+<section id="dsp" aria-label="DSP" hidden>
+  <h2>DSP</h2>
+  <p id="dsp-note"></p>
+  <fieldset id="dsp-ctl" disabled>
+    <label><input type="checkbox" id="dsp-nr"> NR</label>
+    <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label><input type="checkbox" id="dsp-auto"> Auto notch</label>
+    <label><input type="checkbox" id="dsp-manual"> Manual notch</label>
+    <label><input type="checkbox" id="dsp-tone"> TONE</label>
+    <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>Notch <input type="number" id="dsp-hz" min="200" max="5000" step="5"> Hz</label>
+    <label>Width <input type="number" id="dsp-width" min="10" max="600" step="10"> Hz</label>
+    <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
+    <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
+  </fieldset>
+  <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
+</section>
 <section id="log" aria-label="Log">
   <h2>Log</h2>
   <p id="log-warn" class="notice" hidden></p>
@@ -521,6 +538,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>
 <script src="gps-ui.js"></script>
+<script src="noise.js"></script>
+<script src="noise-ui.js"></script>
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 </body>
