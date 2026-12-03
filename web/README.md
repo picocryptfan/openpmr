@@ -46,6 +46,9 @@ The demo radio has the cap: with a submode set it makes up one message a slot (a
 
 When the radio has the DECODER setting (config id 540), this view picks the decoder (off, NavTex, DSC HF, DSC VHF, Hell; it needs control) and lists what comes in, newest first: NavTex messages with their header and the characters lost, DSC calls by field (format, category, from, to, position, time), Hell as a strip of its columns. The demo radio sends a made-up record every 20 seconds once a decoder is on.
 
+## NBEMS forms
+The NBEMS forms section (`nbems.js`, `nbems-ui.js`) fills an ICS-213, a radiogram or a plain-text form in flmsg's file format and shows exactly what goes out: the form wrapped as flmsg and fldigi read it, with its 16-bit checksum, and its time on the air in PSK31, PSK63 and PSK125. Send gives it to the radio's PSK sender (TEXT_SEND target 3) a piece at a time as the queue has room; nothing goes out until you press Send, and Stop clears the rest. RTTY can't carry a form (no lower case or brackets). Wrapped forms found in any decoder's text show as the form, marked checksum good, bad or cut short, and Save file keeps flmsg's file. Not yet tried against flmsg itself.
+
 ## Keys
 | key | does |
 |---|---|
