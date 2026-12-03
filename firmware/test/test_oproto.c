@@ -673,6 +673,27 @@ static void t_tuner_state(void)
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }
 
+static void t_noise_state(void)
+{
+    uint8_t b[32];
+    struct oproto_msg m = { .type = OP_NOISE_STATE }, d;
+    m.u.noise_state.flags = OPROTO_NOISE_NB | OPROTO_NOISE_NOTCH; m.u.noise_state.nr_type = 1;
+    m.u.noise_state.nb_pulses = 0x01020304u; m.u.noise_state.notch_hz = 800; m.u.noise_state.notch_bw_hz = 80;
+    CHECK(oproto_type_from(OP_NOISE_STATE) == 2, "noise state: radio to client");
+    const int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_NOISE_STATE_LEN && b[0] == 0x0A && b[1] == 1 && b[2] == 0x04 && b[5] == 0x01
+          && b[6] == 0x20 && b[7] == 0x03 && b[8] == 80 && b[9] == 0, "noise state bytes");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_OK && d.u.noise_state.flags == 0x0A && d.u.noise_state.nr_type == 1
+          && d.u.noise_state.nb_pulses == 0x01020304u && d.u.noise_state.notch_hz == 800 && d.u.noise_state.notch_bw_hz == 80, "noise state round trip");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "noise state short");
+    CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "noise state: a later field is ignored");
+    b[0] = 0x20; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "noise flag bit 5");
+    b[0] = 0x1F; b[1] = 2; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "noise NR type 2");
+    b[1] = 0; CHECK(oproto_msg_decode(OP_NOISE_STATE, b, (size_t)k, &d) == OPE_OK && d.u.noise_state.flags == 0x1F, "noise all flags");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_NOISE_STATE_LEN - 1u) < 0, "noise state: no room");
+    CHECK(OPROTO_CAP_NOISE == (1u << 24), "noise cap bit 24");
+}
+
 static void t_crypt_state(void)
 {
     uint8_t b[32];
@@ -810,6 +831,7 @@ int main(void)
     t_crypt_state();
     t_time_set();
     t_tuner_state();
+    t_noise_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;
