@@ -11,4 +11,5 @@ Fork `review-fix-olivia` from olivia-tx 83d676fe; main from review-olivia-tx 7d8
 - Finding 5 (fixed): `ov_move` lets the claim go when `arena_take` fails after it; the receiver opens again. `case_take`.
 - Finding 6 (fixed): `Pmr171CwText_Poll` keeps Olivia's push until a pass without a CW or RTTY/PSK push sends it. `case_olv_push` in test_cwtext_glue (fails on the old glue, passes now).
 - Comment: a 255-character burst at 32/1000 is 53 blocks of 2.05 s, 1 min 49 s, not 3.5 minutes (OV_ROOM's comment).
-- Next: final checks and the build.
+- Checks on fork 8e57bb34, main 0e325cf2: test_olivia_glue 203 checks, 0 failed (156 before; A, B, starve, key, take added); test_cwtext_glue 322, 0 failed; rx-only 1, 0 failed; run-olivia (test_olivia) 57, 0 failed; `make -s -C firmware check` rc=0. Build `firmware-pmr171 rc=0 165s warnings=37 errors=0`; `layout: bank 1 831508 B used, 85996 B free`, layout ok; `pmr171_olivia_fill_cyc` in the ELF.
+- Next: on the first key-up, read `pmr171_olivia_fill_cyc` over SWD after a burst (the block's budget is 0.67 ms, 320 000 cycles at 480 MHz). olivia-tx-2's send box can merge on this branch.
