@@ -45,7 +45,7 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 | B. features, beside A to D | the agent jobs below | agents, no owner | each merge check passes |
 | C. receive | each band and mode, the noise tools by ear, power off and on | owner listening, about 2 sessions | the receive rows pass |
 | D. transmit | relays checked over SWD with no key-up; then at the lowest power, the stock first and ours after, each key-up with the owner's OK: power per band, each trip, the tuner, the sweep | owner there for every key-up, about 3 sessions | the TX rows pass |
-| E. candidate | a build from tagged commits, the stick file with its SHA-256, source archives of both repositories, the must-pass set run on that exact file | coordinator; the owner's OK to flash it | every must-pass row passes |
+| E. candidate | a build from tagged commits, the stick file with its SHA-256, source archives of both repositories, the must-pass set run on that exact file (steps: `docs/release-checklist.md`) | coordinator; the owner's OK to flash it | every must-pass row passes |
 | F. testers | the candidate and its source to 5 to 10 owners from the interest, for 1 to 2 weeks; each bug becomes a test row | the owner picks them | no open bug that bricks, loses settings or keys TX wrongly |
 | G. public | a name, public repositories or a source mirror, README, install and back-to-stock guide, known issues, a bug form, the post | the owner's word (`LAUNCH.md`) | the owner says go |
 
