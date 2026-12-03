@@ -477,8 +477,8 @@ function vLinks(){const c=S.links.ctrl;strip([['Links',C.amb],[c?'in control: '+
 function swrAt(f,c){const[lo,hi]=bandEdges(),bw=hi-lo;return Math.min(9,1.15+((f-((lo+hi)/2+c.d*bw/350000))/(bw*.25))**2*c.k)}
 function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f0=(lo+hi)/2+CUR.d*bw/350000;
  strip([['VSWR',C.amb],['last sweep, '+BANDS[S.band][0],C.dim]]);
- T('1.15',4,44,C.amb,28,600);T('best SWR',78,28,C.dim,14);T('at '+fmtF(f0).trim(),78,41,C.fg,14);
- T('marker '+fmtF(mkF).trim(),316,28,C.dim,14,400,'right');T('SWR '+swrAt(mkF,CUR).toFixed(2),316,41,C.fg,14,600,'right');
+ T('1.15',4,44,C.amb,28,600);T('best SWR',78,28,C.dim,14);T('at '+fmtF(f0).trim(),78,42,C.fg,14);
+ T('marker '+fmtF(mkF).trim(),316,28,C.dim,14,400,'right');T('SWR '+swrAt(mkF,CUR).toFixed(2),316,42,C.fg,14,600,'right');
  const Y=s=>196-(Math.min(s,4)-1)/3*132;
  [1,1.5,2,3,4].forEach(s=>{R(24,Math.round(Y(s)),290,1,C.faint);T(String(s),23,Y(s)+3,C.dim,13,400,'right')});
  const curve=(c,col,lw)=>{g.beginPath();for(let i=0;i<=290;i++){const y=Y(swrAt(lo+i/290*bw,c));if(i)g.lineTo(24+i,y);else g.moveTo(24,y)}g.strokeStyle=col;g.lineWidth=lw;g.stroke()};
