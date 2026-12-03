@@ -445,6 +445,17 @@ check-keyslot:
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KSL)
 build/test_keyslot: $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h test/test_keyslot.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+# keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
+KMS      = keyslot/keymsg.c
+test: run-keymsg
+check: check-keymsg
+.PHONY: run-keymsg check-keymsg
+run-keymsg: build/test_keymsg
+	./build/test_keymsg
+check-keymsg:
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KMS)
+build/test_keymsg: $(KMS) keyslot/keymsg.h $(KSL) keyslot/keyslot.h oproto/oproto.c oproto/oproto.h $(CRY) crypt/crypt.h test/test_keymsg.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # rng (hop-crypt job 2): the H743's RNG behind a port, and the sealed sessions
 RNGS     = rng/rng.c
