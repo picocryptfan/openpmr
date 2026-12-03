@@ -83,3 +83,23 @@ test('store: the memory fallback adds, lists and removes', async () => {
   await st.remove(id);
   assert.equal((await st.all()).length, 0);
 });
+
+test('send pacing: rows go from want to 8 past the row on air, none dropped by the radio, none late', () => {
+  for (const mode of [2, 3]) {
+    const m = V.MODES[mode], rgba = new Uint8Array(m.width * m.rows * 4);
+    const s = new V.Sender(mode, rgba), have = new Set();
+    let row = 0, late = 0, dropped = 0, sent = 0;
+    const tx = state => { let want = row; while (want < m.rows && want < row + 8 && have.has(want)) want++; return { state, mode, want, row, late }; };
+    const put = msgs => { for (const p of msgs) { sent++; if (p.row < row || p.row >= row + 8) dropped++; else if (p.x0 + (p.px.length >> 1) >= m.width) have.add(p.row); } };
+    put(s.onTx(tx(1)));
+    assert.equal(have.size, 8, 'armed: 8 rows ahead');
+    while (row < m.rows) {   // the radio takes a row, then answers SSTV_TX
+      if (!have.has(row)) late++;
+      have.delete(row); row++;
+      put(s.onTx(tx(row < m.rows ? 2 : 3)));
+    }
+    assert.equal(dropped, 0, m.name + ': nothing past the ring');
+    assert.equal(late, 0, m.name + ': no row late');
+    assert.equal(sent, m.rows * Math.ceil(m.width / V.PART), m.name + ': each part once');
+  }
+});

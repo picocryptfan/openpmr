@@ -58,7 +58,8 @@
     return { x: Math.floor((dw - w) / 2), y: Math.floor((dh - h) / 2), w, h };
   }
 
-  // a picture already in the mode's size (RGBA) out as SSTV_PUT payloads, as SSTV_TX asks for them
+  // a picture already in the mode's size (RGBA) out as SSTV_PUT payloads, as SSTV_TX asks for them: from want up to
+  // AHEAD rows past the one on air, the radio's ring (firmware/sstv/sstv_ring.h); a row past it would be dropped
   class Sender {
     constructor(mode, rgba) { this.mode = mode; this.m = MODES[mode]; this.rgba = rgba; this.next = 0; }
     row(r) {
@@ -72,7 +73,7 @@
     onTx(s) {
       if (s.mode !== this.mode || s.state > 2) return [];
       if (s.want < this.next - AHEAD || s.want > this.next) this.next = s.want;   // the radio started over or skipped
-      const msgs = [], end = Math.min(s.want + AHEAD, this.m.rows);
+      const msgs = [], end = Math.min(s.row + AHEAD, this.m.rows);
       for (; this.next < end; this.next++) {
         const px = this.row(this.next);
         for (let x0 = 0; x0 < this.m.width; x0 += PART)
