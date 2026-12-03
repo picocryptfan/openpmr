@@ -29,7 +29,7 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | CW: pitch | CW Side/Offset Freq (MENU_SIDETONE_FREQUENCY) | page |
 | CW: break-in | none: stored on the panel only, nothing behind it | no |
 | LSB, USB, AM: AGC | AGC WDSP Mode (MENU_AGC_WDSP_MODE) ? | page |
-| LSB and USB: compressor | TX Audio Compress (MENU_TX_COMPRESSION_LEVEL) | page |
+| LSB and USB: compressor | TX Compressor (MENU_PMR171_TX_COMP, row 655; UHSDR's TX Audio Compress held at 0 while it is on) | page |
 | LSB, USB, AM, FM: mic gain | Mic Input Gain (MENU_MIC_GAIN) | page |
 | FM: squelch | FM Squelch (CONFIG_PMR171_FM_SQL, `ts.fm_sql_threshold` as RXP_SQL) | page |
 | FM: deviation, TX tone, RX tone | FM Deviation, FM Sub Tone Gen, FM Sub Tone Det (MENU_FM_*) | page |
@@ -38,6 +38,20 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | FreeDV: submode, squelch level | FreeDV Mode, FreeDV Squelch threshold (MENU_DEBUG_FREEDV_*) ? | page |
 | FreeDV: squelch on or off | FreeDV Squelch (CONFIG_PMR171_FDV_SQL, `freedv_conf.squelch_snr_thresh` stored, 0 off) | page |
 | FreeDV: text sent, clip | none: nothing behind them on the radio | no |
+
+## EQ, compressor and passband edges (store rows 649-659)
+
+The radio has no page of its own for these: the menu tree, and the web app's "EQ and compressor" page by label.
+
+| Row | Setting | Menu label (item) | Web |
+|---|---|---|---|
+| 649, 650, 651 | RX EQ peaks at 500 Hz, 1 kHz, 2 kHz, dB -20..20 (0) | RX EQ 500Hz, RX EQ 1kHz, RX EQ 2kHz (MENU_PMR171_EQ_RX_500, _1K, _2K) | EQ and compressor: RX 500 Hz, RX 1 kHz, RX 2 kHz |
+| 652, 653, 654 | TX EQ peaks, the same | TX EQ 500Hz, TX EQ 1kHz, TX EQ 2kHz (MENU_PMR171_EQ_TX_500, _1K, _2K) | EQ and compressor: TX 500 Hz, TX 1 kHz, TX 2 kHz |
+| 655 | TX compressor, 0 off (0) to 10 | TX Compressor (MENU_PMR171_TX_COMP) | EQ and compressor: TX compressor; LSB and USB: Compressor |
+| 656, 657 | SSB passband low edge, Hz, 0-1000 (300); high edge, 1000-5000 (2700), 50 Hz steps, on the Custom filter path | RX Edge Low, RX Edge High (MENU_PMR171_RX_EDGE_LO, _HI) | EQ and compressor: RX low edge, RX high edge |
+| 658, 659 | CW passband low edge, 0-1500 (500); high edge, 200-2000 (1000) | CW Edge Low, CW Edge High (MENU_PMR171_CW_EDGE_LO, _HI) | EQ and compressor: CW low edge, CW high edge |
+
+The EQ's bass and treble bands are UHSDR's rows 360-361 (RX) and 364-365 (TX), on the same page as RX bass, RX treble, TX bass, TX treble.
 
 ## Quick panels (`firmware/uikeys` POP)
 
