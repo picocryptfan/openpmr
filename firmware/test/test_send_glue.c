@@ -234,8 +234,29 @@ static void test_crypt(void)
 }
 #endif
 
+#ifndef PMR171_RX_ONLY
+static uint8_t sv_ret;
+static unsigned sv_fills;
+/* review-26 finding 3: TUNE with an SSTV send armed renders none of it and leaves the tune tone's samples */
+static void test_sstv_tune(void)
+{
+    AudioSample_t a[8];
+    for (int i = 0; i < 8; i++) a[i].l = a[i].r = 1000;
+    ts.txrx_mode = TRX_MODE_TX; ts.tune = true; sv_ret = 2; sv_fills = 0;
+    Pmr171Ft8_TxAudio(a, 8);
+    CHECK(sv_fills == 0 && a[3].l == 1000 && a[7].r == 1000, "tune: the picture untouched, the tone kept");
+    ts.tune = false;
+    Pmr171Ft8_TxAudio(a, 8);
+    CHECK(sv_fills > 0 && a[3].l == 0, "a key-up sends it");
+    ts.txrx_mode = TRX_MODE_RX; sv_ret = 0;
+}
+#endif
+
 int main(void)
 {
+#ifndef PMR171_RX_ONLY
+    test_sstv_tune();
+#endif
     ts.dmod_mode = DEMOD_USB;
     ts.tx_audio_source = TX_AUDIO_DIG;
     const uint8_t station[] = "VE1ABC FN74";
@@ -277,8 +298,8 @@ bool Pmr171Wspr_IsOpen(void) { return false; }
 void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms) { (void)x; (void)n; (void)utc_ms; }
 void Pmr171Wspr_Run(bool tx) { (void)tx; }
 
-/* SSTV send (pmr171_dec_glue.c): never armed in these tests */
+/* SSTV send (pmr171_dec_glue.c): armed in test_sstv_tune only */
 #ifndef PMR171_RX_ONLY
-uint8_t Pmr171Sstv_TxAudio(void) { return 0; }
-uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n) { (void)out; (void)n; return 0; }
+uint8_t Pmr171Sstv_TxAudio(void) { return sv_ret; }   /* 2 in test_sstv_tune only */
+uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n) { sv_fills++; for (uint32_t i = 0; i < n; i++) out[i] = 0.0f; return n; }
 #endif

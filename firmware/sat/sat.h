@@ -78,6 +78,14 @@ int64_t sat_tx_hz(int64_t up_hz, double rate);
  * step can be missed. 1 found, 0 none, or a sat_err */
 int sat_next_pass(const struct sat_sgp4 *s, const struct sat_obs *o, double jd0, double jd1,
                   double min_el, double step_s, struct sat_pass *p);
+/* the same search in slices, for a main loop that can't wait for a whole day's steps: begin, then
+ * step with at most `steps` elevation steps a call (0: no limit) until it returns other than
+ * SAT_PASS_MORE; the crossings and the peak go in the call that finds the set. The same p each call. */
+enum { SAT_PASS_MORE = 2 };
+struct sat_pass_search { double jd1, min_el, st, prev; uint8_t phase; };
+void sat_pass_begin(struct sat_pass_search *q, double jd0, double jd1, double min_el, double step_s, struct sat_pass *p);
+int sat_pass_step(struct sat_pass_search *q, const struct sat_sgp4 *s, const struct sat_obs *o, unsigned steps,
+                  struct sat_pass *p);
 
 /* SAT LIST's row on the radio: a set's name (its first SAT_ROW_NAME characters) and its next pass, the rise
  * in UTC as hh:mm and the peak elevation in whole degrees, or "now" while it is up; else what stops it.

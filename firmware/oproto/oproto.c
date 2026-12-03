@@ -718,7 +718,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.key_list.n = 0;
         if (n == 0) break;
         m->u.key_list.n = r8(&r);
-        if (m->u.key_list.n > OPROTO_KEY_SLOTS) return OPE_BAD_VALUE;
+        if (m->u.key_list.n != OPROTO_KEY_SLOTS) return OPE_BAD_VALUE;   /* the radio lists all four (protocol.md) */
         for (uint8_t i = 0; i < m->u.key_list.n; i++) {
             m->u.key_list.slot[i].present = r8(&r); m->u.key_list.slot[i].id = r16(&r);
             m->u.key_list.slot[i].net_len = r8(&r);
@@ -734,6 +734,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (n != 2u + m->u.key_set.net_len + 32u) return OPE_BAD_LENGTH;
         if (m->u.key_set.slot >= OPROTO_KEY_SLOTS || m->u.key_set.net_len > OPROTO_KEY_NET_MAX) return OPE_BAD_VALUE;
         m->u.key_set.net = rbytes(&r, m->u.key_set.net_len); m->u.key_set.master = rbytes(&r, 32);
+        for (uint8_t i = 0; i < m->u.key_set.net_len; i++)   /* printable ASCII: the LCD's font */
+            if (m->u.key_set.net[i] < 0x20u || m->u.key_set.net[i] > 0x7Eu) return OPE_BAD_VALUE;
         break;
     case OP_KEY_CLEAR:
         m->u.key_clear.slot = r8(&r);
@@ -754,7 +756,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hop_state.refused = r32(&r);
         if (r.bad) return OPE_BAD_LENGTH;
         if (m->u.hop_state.on > 1u || m->u.hop_state.synced > 1u || m->u.hop_state.time > OPROTO_HOP_TIME_OWN
-            || m->u.hop_state.rate > 50u || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
+            || m->u.hop_state.rate == 0u || m->u.hop_state.rate > 50u || 1000u % m->u.hop_state.rate != 0u   /* 1 2 4 5 8 10 20 25 40 50 */
+            || m->u.hop_state.n > OPROTO_HOP_CH_MAX) return OPE_BAD_VALUE;
         break;
     case OP_CRYPT_STATE:
         m->u.crypt_state.on = r8(&r); m->u.crypt_state.slot = r8(&r); m->u.crypt_state.id = r16(&r);

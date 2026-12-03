@@ -16,7 +16,7 @@ function fakeRadio(caps, access) {
       for (const fr of dec.feed(bytes, 0)) {
         const f = O.decodePayload(fr.type, fr.payload);
         if (fr.type === O.T.HELLO) queueMicrotask(() => tr.onData(O.encode(O.T.HELLO_ACK, fr.seq,
-          { major: 1, minor: 3, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0, caps, access })));
+          { major: 1, minor: 4, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0, caps, access })));
         else if (fr.type === O.T.PING) tr.pingSeq = fr.seq, tr.pingToken = f.token;
         else if (fr.type === O.T.TIME_SET) times.push(f);
       }

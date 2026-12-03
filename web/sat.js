@@ -40,12 +40,23 @@
     });
   }
 
-  // the sets' age from the fetch time kept in the browser (ms); past 7 days the section asks for a fetch
-  function age(fetched_ms, now_ms) {
-    if (!(fetched_ms > 0)) return { days: null, stale: true, text: 'Never fetched here: fetch the sets, or paste them.' };
-    const ms = Math.max(0, now_ms - fetched_ms), days = Math.floor(ms / DAY_MS), stale = ms > STALE_DAYS * DAY_MS;
-    return { days, stale, text: 'Sets fetched ' + (days === 0 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago') +
-      (stale ? ': older than 7 days, fetch them again.' : '.') };
+  // a set's epoch (ms) from line 1, columns 19-32: the year's last two digits (57-99 the 1900s), then the day of
+  // the year with its fraction (1.0 is 1 January at 00:00 UTC); null when they don't read as one
+  function epochMs(l1) {
+    const f = typeof l1 === 'string' ? l1.slice(18, 32) : '';
+    if (!/^\d{2}[ \d]{2}\d\.\d+$/.test(f)) return null;
+    const yy = Number(f.slice(0, 2)), day = Number(f.slice(2));
+    if (!(day >= 1 && day < 367)) return null;
+    return Date.UTC(yy < 57 ? 2000 + yy : 1900 + yy, 0, 1) + (day - 1) * DAY_MS;
+  }
+
+  // the sets' age from their epochs (ms), the oldest shown; past 7 days the section asks for a fetch
+  function age(epochs_ms, now_ms) {
+    const e = (epochs_ms || []).filter(x => Number.isFinite(x));
+    if (!e.length) return { days: null, stale: true, text: 'No sets listed: fetch the sets, or paste them.' };
+    const ms = Math.max(0, now_ms - Math.min(...e)), days = Math.floor(ms / DAY_MS), stale = ms > STALE_DAYS * DAY_MS;
+    return { days, stale, text: 'Oldest set\'s epoch: ' + (days === 0 ? 'today' : days === 1 ? '1 day ago' : days + ' days ago') +
+      (stale ? ', older than 7 days: fetch the sets again.' : '.') };
   }
 
   function setPayload(slot, name, l1, l2) {
@@ -94,7 +105,7 @@
   }
   const reason = d => REASONS[d] || 'reason ' + d;
 
-  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, FETCH_URL, STALE_DAYS, split, group, age, setPayload, listPayload, listParse, summary, reason };
+  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, FETCH_URL, STALE_DAYS, split, group, epochMs, age, setPayload, listPayload, listParse, summary, reason };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoSat = api;
 })(typeof window !== 'undefined' ? window : this);

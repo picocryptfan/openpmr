@@ -60,6 +60,17 @@ FT8_CLOCKS = ("local", "rtc", "link", "gps")
 FT8_LAST = 0x01                                  # FT8_LIST flags: the slot's last part
 CAP_SAT = 1 << 25                                 # SAT_LIST, SAT_SET, SAT_CLEAR, SAT_CTL, SAT_STATE (1.4)
 CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PUT, SSTV_TX (1.4)
+CAP_CRYPT = 1 << 19                               # KEY_LIST, KEY_SET, KEY_CLEAR, CRYPT_STATE
+CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
+CAP_TUNER = 1 << 23                               # TUNER_STATE
+CAP_NOISE = 1 << 24                               # NOISE_STATE
+CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
+HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
+HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
+TUNER_BANDS, TUNER_BAND_NONE, TUNER_END_MAX, TUNER_STATE_MAX = 12, 255, 17, 2
+NOISE_FLAGS, NOISE_NR_MAX = 0x1F, 1
+WEFAX_W, WEFAX_PART, WEFAX_STATE_MAX = 1809, 640, 3
 SAT_SLOTS, SAT_ALL, SAT_NAME_MAX, SAT_LINE = 16, 255, 24, 69
 SAT_STATE_MAX = 7
 SSTV_MODES, SSTV_PART, SSTV_W, SSTV_ROWS, SSTV_STATE_MAX = 4, 160, 640, 496, 4
@@ -156,6 +167,14 @@ class T(enum.IntEnum):
     JS8_CTL = 0x9D
     JS8_SEND = 0x9E
     JS8_TX = 0x9F
+    KEY_LIST = 0xA0
+    KEY_SET = 0xA1
+    KEY_CLEAR = 0xA2
+    HOP_STATE = 0xA4
+    CRYPT_STATE = 0xA5
+    TIME_SET = 0xA6
+    TUNER_STATE = 0xA8
+    NOISE_STATE = 0xA9
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
     SAT_CLEAR = 0xAC
@@ -165,6 +184,8 @@ class T(enum.IntEnum):
     SSTV_SEND = 0xB1
     SSTV_PUT = 0xB2
     SSTV_TX = 0xB3
+    WEFAX_LINE = 0xB4
+    WEFAX_STATE = 0xB5
 
 
 class Err(enum.IntEnum):
@@ -257,6 +278,13 @@ _LAYOUT = {
     T.FT8_SEND: ("BBH", ("action", "parity", "hz"), ("text", "rest", FT8_TEXT_MAX, True)),
     T.GPS: ("BBBiiiHHHBBI", ("fix", "flags", "sats", "lat_e7", "lon_e7", "alt_dm", "speed_dkmh", "course_dd",
                               "year", "month", "day", "utc_ms"), ("grid", "rest", GPS_GRID_MAX, True)),
+    T.KEY_CLEAR: ("B", ("slot",), None),
+    T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
+    T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
+    T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
+    T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
+    T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
     T.SAT_CLEAR: ("B", ("slot",), None),
     T.SAT_CTL: ("BBIIBiii", ("action", "slot", "down_hz", "up_hz", "pos", "lat_e7", "lon_e7", "alt_dm"), None),
     T.SAT_STATE: ("BBBBHhiiiIIIIIB", ("state", "slot", "time_src", "pos_src", "az_x10", "el_x10", "rate_mms", "rx_hz",
@@ -274,7 +302,8 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
-                 T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT}   # and PTT on; PACKET from a client sends it
+                 T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT,
+                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -459,6 +488,14 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.JS8_SEND and (f["action"] > 4 or (f["action"] == 4 and f["value"] > JS8_AUTO_MAX)))
            or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
            or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS)
+           or (mtype == T.KEY_CLEAR and f["slot"] >= KEY_SLOTS and f["slot"] != KEY_ALL)
+           or (mtype == T.HOP_STATE and (f["on"] > 1 or f["synced"] > 1 or f["time"] > HOP_TIME_MAX
+                                         or f["rate"] not in HOP_RATES or f["n"] > HOP_CH_MAX))
+           or (mtype == T.CRYPT_STATE and (f["on"] > 1 or f["slot"] >= KEY_SLOTS or f["last"] > CRYPT_RX_MAX))
+           or (mtype == T.TUNER_STATE and (f["state"] > TUNER_STATE_MAX or f["end"] > TUNER_END_MAX
+                                           or (f["band"] >= TUNER_BANDS and f["band"] != TUNER_BAND_NONE)))
+           or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
+           or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
            or (mtype == T.SAT_CTL and (f["action"] > 1 or f["pos"] > 1
                                        or (f["action"] == 1 and (f["slot"] >= SAT_SLOTS or f["down_hz"] == 0))
@@ -883,3 +920,88 @@ def _sat_set_decode(p: bytes) -> dict:
 
 _JS8_CODEC[T.SAT_LIST] = (_sat_list_encode, _sat_list_decode)
 _JS8_CODEC[T.SAT_SET] = (_sat_set_encode, _sat_set_decode)
+
+
+def _key_list_encode(f: dict) -> bytes:
+    if f.get("ask"):
+        return b""
+    slots = f.get("slots", [])
+    if len(slots) != KEY_SLOTS:
+        _bad(Err.BAD_VALUE, f"KEY_LIST: {len(slots)} slots, the radio lists all {KEY_SLOTS}")
+    out = bytes((len(slots),))
+    for s in slots:
+        net = s.get("net", "").encode("utf-8")
+        if len(net) > KEY_NET_MAX:
+            _bad(Err.BAD_VALUE, f"net: {len(net)} bytes, at most {KEY_NET_MAX}")
+        out += struct.pack("<BHB", s.get("present", 0), s.get("id", 0), len(net)) + net
+    return out
+
+
+def _key_list_decode(p: bytes) -> dict:
+    if not p:
+        return {"ask": True}
+    if p[0] != KEY_SLOTS:
+        _bad(Err.BAD_VALUE, f"KEY_LIST: {p[0]} slots, the radio lists all {KEY_SLOTS}")
+    at, slots = 1, []
+    for _ in range(p[0]):
+        if len(p) < at + 4:
+            _bad(Err.BAD_LENGTH, f"KEY_LIST: slot {len(slots)}")
+        present, kid, n = struct.unpack_from("<BHB", p, at)
+        if n > KEY_NET_MAX or present > 1:
+            _bad(Err.BAD_VALUE, f"KEY_LIST: slot {len(slots)}")
+        if len(p) < at + 4 + n:
+            _bad(Err.BAD_LENGTH, f"KEY_LIST: slot {len(slots)}")
+        slots.append({"present": present, "id": kid, "net": p[at + 4:at + 4 + n].decode("utf-8", "replace")})
+        at += 4 + n
+    if at != len(p):
+        _bad(Err.BAD_LENGTH, f"KEY_LIST: {len(p) - at} bytes past the slots")
+    return {"ask": False, "slots": slots}
+
+
+def _key_set_encode(f: dict) -> bytes:
+    net, master = f.get("net", "").encode("utf-8"), bytes(f.get("master", b""))
+    if (f.get("slot", 0) >= KEY_SLOTS or len(net) > KEY_NET_MAX or len(master) != KEY_MASTER
+            or any(c < 0x20 or c > 0x7E for c in net)):
+        _bad(Err.BAD_VALUE, "KEY_SET: slot, net name or master")
+    return bytes((f.get("slot", 0), len(net))) + net + master
+
+
+def _key_set_decode(p: bytes) -> dict:
+    if len(p) < 2 or len(p) != 2 + p[1] + KEY_MASTER:
+        _bad(Err.BAD_LENGTH, f"KEY_SET: {len(p)} bytes")
+    if p[0] >= KEY_SLOTS or p[1] > KEY_NET_MAX:
+        _bad(Err.BAD_VALUE, "KEY_SET: slot or net name length")
+    if any(c < 0x20 or c > 0x7E for c in p[2:2 + p[1]]):
+        _bad(Err.BAD_VALUE, "KEY_SET: the net name is printable ASCII")
+    n = p[1]
+    return {"slot": p[0], "net": p[2:2 + n].decode("utf-8", "replace"), "master": p[2 + n:]}
+
+
+def _wefax_line_check(f: dict, nbytes: int) -> None:
+    """WEFAX_LINE: a part of 1 to 640 pixels, two to a byte, from an even x0 inside the line."""
+    w, x0 = f.get("width", 0), f.get("x0", 0)
+    if not 0 < w <= WEFAX_W or x0 & 1 or x0 >= w:
+        _bad(Err.BAD_VALUE, f"WEFAX_LINE: width {w}, x0 {x0}")
+    n = min(2 * nbytes, w - x0)
+    if nbytes == 0 or (n + 1) // 2 != nbytes or n > WEFAX_PART:
+        _bad(Err.BAD_LENGTH, f"WEFAX_LINE: {nbytes} bytes for {n} pixels")
+
+
+def _wefax_line_encode(f: dict) -> bytes:
+    px = bytes(f.get("pixels", b""))
+    _wefax_line_check(f, len(px))
+    return struct.pack("<BHHH", f.get("pic", 0), f.get("line", 0), f["width"], f.get("x0", 0)) + px
+
+
+def _wefax_line_decode(p: bytes) -> dict:
+    if len(p) < 7:
+        _bad(Err.BAD_LENGTH, f"WEFAX_LINE: {len(p)} bytes")
+    pic, line, width, x0 = struct.unpack_from("<BHHH", p, 0)
+    f = {"pic": pic, "line": line, "width": width, "x0": x0, "pixels": p[7:]}
+    _wefax_line_check(f, len(p) - 7)
+    return f
+
+
+_JS8_CODEC[T.KEY_LIST] = (_key_list_encode, _key_list_decode)
+_JS8_CODEC[T.KEY_SET] = (_key_set_encode, _key_set_decode)
+_JS8_CODEC[T.WEFAX_LINE] = (_wefax_line_encode, _wefax_line_decode)

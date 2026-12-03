@@ -6,12 +6,15 @@
   const $ = id => document.getElementById(id);
   let session = null, list = [], fetched = [];
   const FETCH_KEY = 'sat-fetched-ms';
-  const fetchedAt = () => { try { return Number(localStorage.getItem(FETCH_KEY)) || 0; } catch (e) { return 0; } };
-  const drawAge = () => { $('sat-age').textContent = S.age(fetchedAt(), Date.now()).text; };
+  // the radio's sets' epochs (SAT_LIST, read from line 1 there); none listed, the sets in the box
+  const epochs = () => { const r = list.filter(x => x.present).map(x => x.epoch_s * 1000);
+    return r.length ? r : S.split($('sat-tle').value).map(t => S.epochMs(t.l1)); };
+  const drawAge = () => { $('sat-age').textContent = S.age(epochs(), Date.now()).text; };
   const say = t => { $('sat-note').textContent = t; };
   const ctl = () => session && session.access === O.Access.CONTROL;
 
   function drawList() {
+    drawAge();
     $('sat-list').textContent = ''; $('sat-pick').textContent = '';
     for (const s of list.filter(x => x.present)) {
       const li = document.createElement('li'), op = document.createElement('option');
@@ -91,7 +94,7 @@
     if (!sets.length) { say('Tick a set first.'); return; }
     sendSets(sets);
   });
-  $('sat-file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('sat-tle').value = await f.text(); } });
+  $('sat-file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) { $('sat-tle').value = await f.text(); drawAge(); } });
   $('sat-list-btn').addEventListener('click', () => refresh().catch(e => say(e.message)));
   $('sat-clear').addEventListener('click', async () => {
     if (!ctl()) { say('Ask for control first.'); return; }

@@ -183,6 +183,24 @@ static void t_pass(void)
           && fabs(q.set - p.set) < 0.5 * sec, "in progress at the peak");
     CHECK(sat_next_pass(&s, &o, p.set + sec, jd1, 10.0, 60.0, &q) == 1 && q.rise > p.set + 1800 * sec, "the next pass");
     CHECK(sat_next_pass(&s, &o, p.rise - 600 * sec, p.rise - 300 * sec, 10.0, 60.0, &q) == 0, "none in the gap");
+    {   /* the search in slices (the radio's SAT LIST) gives the one-shot result, down to one step a call */
+        static const unsigned sl[] = { 1u, 7u, 120u, 0u };
+        const double from[] = { jd0, p.peak, p.set + sec, p.rise - 600 * sec }, to[] = { jd1, jd1, jd1, p.rise - 300 * sec };
+        for (unsigned a = 0; a < 4; a++) {
+            struct sat_pass one, cut;
+            const int r1 = sat_next_pass(&s, &o, from[a], to[a], 10.0, 60.0, &one);
+            for (unsigned k = 0; k < 4; k++) {
+                struct sat_pass_search sq;
+                int r, calls = 1;
+                sat_pass_begin(&sq, from[a], to[a], 10.0, 60.0, &cut);
+                while ((r = sat_pass_step(&sq, &s, &o, sl[k], &cut)) == SAT_PASS_MORE) calls++;
+                CHECK(r == r1 && cut.rise == one.rise && cut.peak == one.peak && cut.set == one.set && cut.el_max == one.el_max
+                      && cut.az_rise == one.az_rise && cut.az_set == one.az_set && cut.flags == one.flags,
+                      "slices of %u from %u: %d, one-shot %d", sl[k], a, r, r1);
+                CHECK(sl[k] != 1u || a == 1u || calls > 5, "one step a call from %u: %d calls", a, calls);
+            }
+        }
+    }
     CHECK(sat_next_pass(&s, &o, p.peak - 30 * sec, p.peak + 30 * sec, 10.0, 60.0, &q) == 1
           && q.flags == (SAT_PASS_UP_AT_START | SAT_PASS_UP_AT_END), "window inside a pass");
 }

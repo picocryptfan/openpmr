@@ -16,7 +16,7 @@ from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, dec
                            stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs")
+BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels", "master")
 
 # made-up values only
 SPECS = [
@@ -233,9 +233,11 @@ def vectors_text():
     lines = [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                          "fields": _to_json(f)}) for n, t, s, f in SPECS]
     lines += [json.dumps({"name": n, "expect": n, "frame": fr.hex()}) for n, fr in BAD]
+    lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
+                          "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD]
-    return ('{"protocol": "1.1", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14]
+    return ('{"protocol": "1.4", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
 def _vectors():
@@ -248,14 +250,14 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
         got = Decoder().feed(fr)
         assert len(got) == 1 and got[0][:2] == (v["type"], v["seq"]), v["name"]
         assert decode_payload(v["type"], got[0][2]) == fields, v["name"]
-    assert {v["type"] for v in ok} == {int(t) for t in T} - {int(t) for _, t, *_ in SPECS_14}   # 1.4: SPECS_14, below
+    assert {v["type"] for v in ok} == {int(t) for t in T}   # 1.4: every message has a good vector
 
 
 def test_bad_vectors_make_no_frame():
@@ -267,7 +269,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -415,6 +417,127 @@ def test_sat_sstv_control_and_values():
         with pytest.raises(OprotoError) as e:
             decode_payload(t, p)
         assert e.value.code == Err.BAD_LENGTH, t.name
+
+
+# 1.4's catch-up: the key slots, the hop, crypt, tuner and noise states, TIME_SET, and WeFax. Frames checked by the C test through vectors.json.
+SPECS_A = [
+    ('key_list_ask', T.KEY_LIST, 60, 'c35a0000a03c616e', {'ask': True}),
+    ('key_list', T.KEY_LIST, 0, 'c35a2600a00004012b1a094e45542d414c5048410000000001ffff0c313233343536373839303132000000004d5e', {'ask': False, 'slots': [{'present': 1, 'id': 6699, 'net': 'NET-ALPHA'}, {'present': 0, 'id': 0, 'net': ''}, {'present': 1, 'id': 65535, 'net': '123456789012'}, {'present': 0, 'id': 0, 'net': ''}]}),
+    ('key_set', T.KEY_SET, 61, 'c35a2b00a13d02094e45542d414c504841000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fd88e', {'slot': 2, 'net': 'NET-ALPHA', 'master': b'\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f'}),
+    ('key_clear', T.KEY_CLEAR, 62, 'c35a0100a23e011a5e', {'slot': 1}),
+    ('key_clear_all', T.KEY_CLEAR, 63, 'c35a0100a23ffffa63', {'slot': 255}),
+    ('hop_state', T.HOP_STATE, 0, 'c35a1200a400010ae8030201bc8a67452301000007000000690d', {'on': 1, 'rate': 10, 'n': 1000, 'time': 2, 'synced': 1, 'slot': 1250999896764, 'refused': 7}),
+    ('crypt_state', T.CRYPT_STATE, 0, 'c35a1000a5000103efbe02efbe090400000002000000cc0e', {'on': 1, 'slot': 3, 'id': 48879, 'last': 2, 'last_id': 48879, 'last_own': 9, 'bad_tags': 4, 'replays': 2}),
+    ('time_set', T.TIME_SET, 64, 'c35a0a00a6407b5e56eea10100005000de05', {'utc_ms': 1795000000123, 'rtt_ms': 80}),
+    ('tuner_state', T.TUNER_STATE, 0, 'c35a0700a80001047d00260001786a', {'state': 1, 'band': 4, 'swr_x100': 125, 'readings': 38, 'end': 1}),
+    ('tuner_state_none', T.TUNER_STATE, 0, 'c35a0700a80000ff0000000000bc98', {'state': 0, 'band': 255, 'swr_x100': 0, 'readings': 0, 'end': 0}),
+    ('noise_state', T.NOISE_STATE, 0, 'c35a0a00a900150140e20100b0049600f681', {'flags': 21, 'nr_type': 1, 'nb_pulses': 123456, 'notch_hz': 1200, 'notch_bw_hz': 150}),
+    ('wefax_line', T.WEFAX_LINE, 0, 'c35a4701b400052c011107000000070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b97855', {'pic': 5, 'line': 300, 'width': 1809, 'x0': 0, 'pixels': b'\x00\x07\x0e\x15\x1c#*18?FMT[bipw~\x85\x8c\x93\x9a\xa1\xa8\xaf\xb6\xbd\xc4\xcb\xd2\xd9\xe0\xe7\xee\xf5\xfc\x03\n\x11\x18\x1f&-4;BIPW^elsz\x81\x88\x8f\x96\x9d\xa4\xab\xb2\xb9\xc0\xc7\xce\xd5\xdc\xe3\xea\xf1\xf8\xff\x06\r\x14\x1b")07>ELSZahov}\x84\x8b\x92\x99\xa0\xa7\xae\xb5\xbc\xc3\xca\xd1\xd8\xdf\xe6\xed\xf4\xfb\x02\t\x10\x17\x1e%,3:AHOV]dkry\x80\x87\x8e\x95\x9c\xa3\xaa\xb1\xb8\xbf\xc6\xcd\xd4\xdb\xe2\xe9\xf0\xf7\xfe\x05\x0c\x13\x1a!(/6=DKRY`gnu|\x83\x8a\x91\x98\x9f\xa6\xad\xb4\xbb\xc2\xc9\xd0\xd7\xde\xe5\xec\xf3\xfa\x01\x08\x0f\x16\x1d$+29@GNU\\cjqx\x7f\x86\x8d\x94\x9b\xa2\xa9\xb0\xb7\xbe\xc5\xcc\xd3\xda\xe1\xe8\xef\xf6\xfd\x04\x0b\x12\x19 \'.5<CJQX_fmt{\x82\x89\x90\x97\x9e\xa5\xac\xb3\xba\xc1\xc8\xcf\xd6\xdd\xe4\xeb\xf2\xf9\x00\x07\x0e\x15\x1c#*18?FMT[bipw~\x85\x8c\x93\x9a\xa1\xa8\xaf\xb6\xbd\xc4\xcb\xd2\xd9\xe0\xe7\xee\xf5\xfc\x03\n\x11\x18\x1f&-4;BIPW^elsz\x81\x88\x8f\x96\x9d\xa4\xab\xb2\xb9'}),
+    ('wefax_line_last', T.WEFAX_LINE, 0, 'c35a1001b400052c011107000501060b10151a1f24292e33383d42474c51565b60656a6f74797e83888d92979ca1a6abb0b5babfc4c9ced3d8dde2e7ecf1f6fb00050a0f14191e23282d32373c41464b50555a5f64696e73787d82878c91969ba0a5aaafb4b9bec3c8cdd2d7dce1e6ebf0f5faff04090e13181d22272c31363b40454a4f54595e63686d72777c81868b90959a9fa4a9aeb3b8bdc2c7ccd1d6dbe0e5eaeff4f9fe03080d12171c21262b30353a3f44494e53585d62676c71767b80858a8f94999ea3a8adb2b7bcc1c6cbd0d5dadfe4e9eef3f8fd02070c11161b20252a2f34393e43484d52575c61666b70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f7fc01060b10151a1f242984f3', {'pic': 5, 'line': 300, 'width': 1809, 'x0': 1280, 'pixels': b'\x01\x06\x0b\x10\x15\x1a\x1f$).38=BGLQV[`ejoty~\x83\x88\x8d\x92\x97\x9c\xa1\xa6\xab\xb0\xb5\xba\xbf\xc4\xc9\xce\xd3\xd8\xdd\xe2\xe7\xec\xf1\xf6\xfb\x00\x05\n\x0f\x14\x19\x1e#(-27<AFKPUZ_dinsx}\x82\x87\x8c\x91\x96\x9b\xa0\xa5\xaa\xaf\xb4\xb9\xbe\xc3\xc8\xcd\xd2\xd7\xdc\xe1\xe6\xeb\xf0\xf5\xfa\xff\x04\t\x0e\x13\x18\x1d"\',16;@EJOTY^chmrw|\x81\x86\x8b\x90\x95\x9a\x9f\xa4\xa9\xae\xb3\xb8\xbd\xc2\xc7\xcc\xd1\xd6\xdb\xe0\xe5\xea\xef\xf4\xf9\xfe\x03\x08\r\x12\x17\x1c!&+05:?DINSX]bglqv{\x80\x85\x8a\x8f\x94\x99\x9e\xa3\xa8\xad\xb2\xb7\xbc\xc1\xc6\xcb\xd0\xd5\xda\xdf\xe4\xe9\xee\xf3\xf8\xfd\x02\x07\x0c\x11\x16\x1b %*/49>CHMRW\\afkpuz\x7f\x84\x89\x8e\x93\x98\x9d\xa2\xa7\xac\xb1\xb6\xbb\xc0\xc5\xca\xcf\xd4\xd9\xde\xe3\xe8\xed\xf2\xf7\xfc\x01\x06\x0b\x10\x15\x1a\x1f$)'}),
+    ('wefax_state', T.WEFAX_STATE, 0, 'c35a0900b5000278004002ddff30008784', {'state': 2, 'lpm': 120, 'ioc': 576, 'offset_dhz': -35, 'lines': 48}),
+]
+
+
+def test_keys_hop_noise_wefax_round_trip():
+    for n, t, s, hexframe, f in SPECS_A:
+        assert encode(t, s, f).hex() == hexframe, n
+        got = Decoder().feed(bytes.fromhex(hexframe))
+        assert len(got) == 1 and got[0][:2] == (int(t), s), n
+        assert decode_payload(t, got[0][2]) == f, n
+    assert {t for _, t, *_ in SPECS_A} == {T.KEY_LIST, T.KEY_SET, T.KEY_CLEAR, T.HOP_STATE, T.CRYPT_STATE, T.TIME_SET,
+                                          T.TUNER_STATE, T.NOISE_STATE, T.WEFAX_LINE, T.WEFAX_STATE}
+
+
+def test_keys_hop_noise_wefax_control_and_values():
+    from pmr171.oproto import CAP_CRYPT, CAP_HOP, CAP_TUNER, CAP_NOISE, CAP_WEFAX
+    assert (CAP_CRYPT, CAP_HOP, CAP_TUNER, CAP_NOISE, CAP_WEFAX) == (1 << 19, 1 << 20, 1 << 23, 1 << 24, 1 << 27)
+    assert all(needs_control(t, {}) for t in (T.KEY_SET, T.KEY_CLEAR, T.TIME_SET))
+    assert not any(needs_control(t, {}) for t in (T.KEY_LIST, T.HOP_STATE, T.CRYPT_STATE, T.TUNER_STATE, T.NOISE_STATE,
+                                                   T.WEFAX_LINE, T.WEFAX_STATE))
+    hop = lambda **k: struct.pack("<BBHBBQI", *({"on": 1, "rate": 10, "n": 5, "time": 1, "synced": 1, "slot": 0, "refused": 0} | k).values())
+    bad = [(T.KEY_LIST, bytes((5,))), (T.KEY_LIST, bytes((1, 2, 0, 0, 0))), (T.KEY_LIST, bytes((1, 1, 0, 0, 13)) + bytes(13)),
+           (T.KEY_SET, bytes((4, 0)) + bytes(32)), (T.KEY_SET, bytes((0, 13)) + bytes(45)), (T.KEY_CLEAR, b"\x04"),
+           (T.HOP_STATE, hop(on=2)), (T.HOP_STATE, hop(synced=2)), (T.HOP_STATE, hop(time=5)), (T.HOP_STATE, hop(rate=51)),
+           (T.HOP_STATE, hop(n=1001)), (T.CRYPT_STATE, struct.pack("<BBHBHBII", 2, 0, 0, 0, 0, 0, 0, 0)),
+           (T.CRYPT_STATE, struct.pack("<BBHBHBII", 0, 4, 0, 0, 0, 0, 0, 0)), (T.CRYPT_STATE, struct.pack("<BBHBHBII", 0, 0, 0, 7, 0, 0, 0, 0)),
+           (T.TUNER_STATE, struct.pack("<BBHHB", 3, 0, 0, 0, 0)), (T.TUNER_STATE, struct.pack("<BBHHB", 0, 12, 0, 0, 0)),
+           (T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 18)), (T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
+           (T.NOISE_STATE, struct.pack("<BBIHH", 0, 2, 0, 0, 0)), (T.WEFAX_STATE, struct.pack("<BHHhH", 4, 0, 0, 0, 0)),
+           (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 0, 0) + b"\x00"), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 1810, 0) + b"\x00"),
+           (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 100, 1) + b"\x00"), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 100, 100) + b"\x00")]
+    for t, p in bad:
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_VALUE, (t.name, p.hex())
+    wl = struct.pack("<BHHH", 0, 0, 100, 0)
+    for t, p in ((T.KEY_LIST, bytes((4, 1, 0))), (T.KEY_LIST, bytes((4,)) + bytes(17)), (T.KEY_SET, bytes((0, 1)) + bytes(32)),
+                 (T.KEY_CLEAR, b""), (T.HOP_STATE, bytes(17)), (T.CRYPT_STATE, bytes(15)), (T.TIME_SET, bytes(9)),
+                 (T.TUNER_STATE, bytes(6)), (T.NOISE_STATE, bytes(9)), (T.WEFAX_STATE, bytes(8)), (T.WEFAX_LINE, wl[:6]),
+                 (T.WEFAX_LINE, wl), (T.WEFAX_LINE, wl + bytes(51)), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 1809, 0) + bytes(321))):
+        with pytest.raises(OprotoError) as e:
+            decode_payload(t, p)
+        assert e.value.code == Err.BAD_LENGTH, (t.name, p.hex())
+
+
+_HOP = lambda **k: struct.pack("<BBHBBQI", *({"on": 1, "rate": 10, "n": 5, "time": 1, "synced": 1, "slot": 0, "refused": 0} | k).values())
+_CR = lambda *a: struct.pack("<BBHBHBII", *a)
+_WL = lambda w, x0: struct.pack("<BHHH", 0, 0, w, x0)
+# 1.4's bad payloads, the C decoder's refusals: (name, error, type, payload)
+BAD_PAYLOAD_14 = [
+    ("sat_clear_slot", "bad_value", T.SAT_CLEAR, b"\x10"),
+    ("sat_set_slot", "bad_value", T.SAT_SET, bytes((16, 1, 65)) + bytes(138)),
+    ("sat_set_short", "bad_length", T.SAT_SET, bytes((0, 1, 65))),
+    ("sat_ctl_short", "bad_length", T.SAT_CTL, bytes(22)),
+    ("sstv_send_mode", "bad_value", T.SSTV_SEND, b"\x02\x00"),
+    ("sstv_tx_state", "bad_value", T.SSTV_TX, bytes((5, 0)) + bytes(6)),
+    ("sstv_put_mode", "bad_value", T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))),
+    ("sstv_row_row", "bad_value", T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
+    ("sstv_row_past_end", "bad_value", T.SSTV_ROW, bytes((0, 0, 0, 0, 0xF0, 2, 0, 0))),
+    ("sstv_row_short", "bad_length", T.SSTV_ROW, bytes(6)),
+    ("key_list_slots", "bad_value", T.KEY_LIST, bytes((5,))),
+    ("key_list_present", "bad_value", T.KEY_LIST, bytes((4, 2, 0, 0, 0))),
+    ("key_list_net", "bad_value", T.KEY_LIST, bytes((4, 1, 0, 0, 13)) + bytes(13)),
+    ("key_list_cut", "bad_length", T.KEY_LIST, bytes((4, 1, 0))),
+    ("key_list_three", "bad_value", T.KEY_LIST, bytes((3,)) + bytes(12)),        # the radio lists all four
+    ("key_set_net_control", "bad_value", T.KEY_SET, bytes((0, 3)) + b"A\x01B" + bytes(32)),   # printable ASCII
+    ("key_set_net_high", "bad_value", T.KEY_SET, bytes((0, 1)) + b"\xe9" + bytes(32)),
+    ("hop_state_rate_3", "bad_value", T.HOP_STATE, bytes((1, 3)) + (1000).to_bytes(2, "little") + bytes((2, 1)) + bytes(12)),
+    ("hop_state_rate_0", "bad_value", T.HOP_STATE, bytes((0, 0)) + bytes(16)),
+    ("key_list_extra", "bad_length", T.KEY_LIST, bytes((4,)) + bytes(17)),   # four empty slots and a byte past them
+    ("key_set_slot", "bad_value", T.KEY_SET, bytes((4, 0)) + bytes(32)),
+    ("key_set_net", "bad_value", T.KEY_SET, bytes((0, 13)) + bytes(45)),
+    ("key_set_short", "bad_length", T.KEY_SET, bytes((0, 1)) + bytes(32)),
+    ("key_clear_slot", "bad_value", T.KEY_CLEAR, b"\x04"),
+    ("key_clear_empty", "bad_length", T.KEY_CLEAR, b""),
+    ("hop_state_on", "bad_value", T.HOP_STATE, _HOP(on=2)),
+    ("hop_state_synced", "bad_value", T.HOP_STATE, _HOP(synced=2)),
+    ("hop_state_time", "bad_value", T.HOP_STATE, _HOP(time=5)),
+    ("hop_state_rate", "bad_value", T.HOP_STATE, _HOP(rate=51)),
+    ("hop_state_channels", "bad_value", T.HOP_STATE, _HOP(n=1001)),
+    ("hop_state_short", "bad_length", T.HOP_STATE, bytes(17)),
+    ("crypt_state_on", "bad_value", T.CRYPT_STATE, _CR(2, 0, 0, 0, 0, 0, 0, 0)),
+    ("crypt_state_slot", "bad_value", T.CRYPT_STATE, _CR(0, 4, 0, 0, 0, 0, 0, 0)),
+    ("crypt_state_last", "bad_value", T.CRYPT_STATE, _CR(0, 0, 0, 7, 0, 0, 0, 0)),
+    ("crypt_state_short", "bad_length", T.CRYPT_STATE, bytes(15)),
+    ("time_set_short", "bad_length", T.TIME_SET, bytes(9)),
+    ("tuner_state_state", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 3, 0, 0, 0, 0)),
+    ("tuner_state_band", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 12, 0, 0, 0)),
+    ("tuner_state_end", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 18)),
+    ("tuner_state_short", "bad_length", T.TUNER_STATE, bytes(6)),
+    ("noise_state_flags", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
+    ("noise_state_nr", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0, 2, 0, 0, 0)),
+    ("noise_state_short", "bad_length", T.NOISE_STATE, bytes(9)),
+    ("wefax_state_state", "bad_value", T.WEFAX_STATE, struct.pack("<BHHhH", 4, 0, 0, 0, 0)),
+    ("wefax_state_short", "bad_length", T.WEFAX_STATE, bytes(8)),
+    ("wefax_line_width_0", "bad_value", T.WEFAX_LINE, _WL(0, 0) + b"\x00"),
+    ("wefax_line_width_big", "bad_value", T.WEFAX_LINE, _WL(1810, 0) + b"\x00"),
+    ("wefax_line_x0_odd", "bad_value", T.WEFAX_LINE, _WL(100, 1) + b"\x00"),
+    ("wefax_line_x0_end", "bad_value", T.WEFAX_LINE, _WL(100, 100) + b"\x00"),
+    ("wefax_line_no_pixels", "bad_length", T.WEFAX_LINE, _WL(100, 0)),
+    ("wefax_line_too_many", "bad_length", T.WEFAX_LINE, _WL(100, 0) + bytes(51)),
+    ("wefax_line_past_640", "bad_length", T.WEFAX_LINE, _WL(1809, 0) + bytes(321)),
+    ("wefax_line_short", "bad_length", T.WEFAX_LINE, bytes(6)),
+]
 
 
 def test_one_version():
