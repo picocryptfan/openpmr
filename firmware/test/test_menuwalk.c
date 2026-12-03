@@ -209,6 +209,8 @@ static void test_audio_items(void)
         { "MENU_PMR171_EQ_TX_BASS", "TX EQ Bass" }, { "MENU_PMR171_EQ_TX_TREBLE", "TX EQ Treble" },
         { "MENU_PMR171_EQ_TX_500", "TX EQ 500Hz" }, { "MENU_PMR171_EQ_TX_1K", "TX EQ 1kHz" }, { "MENU_PMR171_EQ_TX_2K", "TX EQ 2kHz" },
         { "MENU_PMR171_TX_COMP", "TX Compressor" },
+        { "MENU_PMR171_RX_EDGE_LO", "RX Edge Low" }, { "MENU_PMR171_RX_EDGE_HI", "RX Edge High" },
+        { "MENU_PMR171_CW_EDGE_LO", "CW Edge Low" }, { "MENU_PMR171_CW_EDGE_HI", "CW Edge High" },
         /*ITEMS*/ };
     static const char *const row[] = {
         "EEPROM_PMR171_EQ_RX_500, &pmr171_eq_rx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
@@ -218,6 +220,10 @@ static void test_audio_items(void)
         "EEPROM_PMR171_EQ_TX_1K, &pmr171_eq_tx[1], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
         "EEPROM_PMR171_EQ_TX_2K, &pmr171_eq_tx[2], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
         "EEPROM_PMR171_TX_COMP, &pmr171_tx_comp, 0, 0, PMR171_TX_COMP_MAX}",
+        "EEPROM_PMR171_RX_EDGE_LO, &pmr171_rx_edge[0], PMR171_RX_EDGE_LO_DEF, 0, 1000}",
+        "EEPROM_PMR171_RX_EDGE_HI, &pmr171_rx_edge[1], PMR171_RX_EDGE_HI_DEF, 1000, 5000}",
+        "EEPROM_PMR171_CW_EDGE_LO, &pmr171_rx_edge[2], PMR171_CW_EDGE_LO_DEF, 0, 1500}",
+        "EEPROM_PMR171_CW_EDGE_HI, &pmr171_rx_edge[3], PMR171_CW_EDGE_HI_DEF, 200, 2000}",
         /*ROWS*/ };
     char want[160];
     for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
