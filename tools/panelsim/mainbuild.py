@@ -16,7 +16,7 @@ OUT = ROOT / "build" / "panelsim" / "main"
 FORK_COMMIT = subprocess.run(["git", "-C", str(FORK), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True,
                              stdin=subprocess.DEVNULL).stdout.strip()  # as the Makefile's PMR171_FORK_COMMIT
 FORK_SRC = [
-    "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c", "drivers/ui/lcd/ui_lcd_hy28.c",
+    "drivers/ui/ui_driver.c", "drivers/ui/lcd/ui_spectrum.c",   # ui_lcd_hy28.c: through main/sim_lcd.c
     "drivers/ui/lcd/ui_lcd_st7789.c", "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/ui/lcd/ui_lcd_layouts.c",
     "drivers/ui/ui_configuration.c", "drivers/ui/radio_management.c", "drivers/audio/audio_filter.c",
     "drivers/pmr171/pmr171_txpolicy_glue.c", "drivers/pmr171/pmr171_mainview_glue.c", "drivers/pmr171/pmr171_uikeys_glue.c", "drivers/pmr171/pmr171_uiapps_glue.c", "drivers/pmr171/pmr171_swrsweep_glue.c", "drivers/pmr171/pmr171_tuner_glue.c", "drivers/pmr171/pmr171_uimodes_glue.c", "drivers/pmr171/pmr171_modekey_glue.c", "drivers/pmr171/pmr171_js8_ui.c", "drivers/pmr171/pmr171_wspr_ui.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "src/uhsdr_main.c", "drivers/ui/oscillator/osc_interface.c", "misc/uhsdr_math.c",
@@ -81,7 +81,7 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT + KEYS] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT + KEYS] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")

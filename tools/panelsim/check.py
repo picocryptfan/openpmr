@@ -104,6 +104,9 @@ class Panel:
         # bands (UiLcdHy28_BandBegin/End): each goes out as one full-width window; a print a band cuts
         # waits in pending until bands have redrawn all its rows (a redraw), else it is covered at the end
         self.band_rows, self.pending = {}, {}
+        # prints made while a band is open (record 0x63): [print, first row, rows, the pixels it drew
+        # into the band]; the band's window must send exactly those, else "band sent other pixels"
+        self.band_texts, self.bbuf, self.drawn = [], bytearray(), {}
 
     def err(self, msg):
         self.nerr += 1
@@ -170,6 +173,8 @@ class Panel:
             else:
                 self.err(f"pixel at {x},{y} outside the frame")
             self.cmds[-1][3] += 1
+            if xs == 0 and xe == W - 1 and self.cur < 0 and x == xe and y == ye:
+                self.band_end(ys, ye)   # a band's window is complete
             self.pos = (x + 1, y) if x < xe else (xs, y + 1)
         elif c in PARAM_CMDS:
             p = self.cmds[-1][1]
@@ -205,15 +210,16 @@ class Panel:
         if not u[6]:
             return
         xs, xe, ys, ye = self.win
-        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= u[1] and u[1] + u[3] - 1 <= ye:
+        ry0, ry1 = self.drawn.get(o, (u[1], u[1] + u[3] - 1))   # a print made in a band drew only its rows there
+        if xs <= u[0] and u[0] + u[2] - 1 <= xe and ys <= ry0 and ry1 <= ye:
             u[6] = False
             return
         old = self.frame[k]
         band = xs == 0 and xe == W - 1 and self.cur < 0
         if band:
             rows = self.band_rows.setdefault(o, set())
-            rows.update(range(max(ys, u[1]), min(ye, u[1] + u[3] - 1) + 1))
-            if len(rows) >= u[3]:   # bands have now redrawn every row of its box
+            rows.update(range(max(ys, ry0), min(ye, ry1) + 1))
+            if len(rows) >= ry1 - ry0 + 1:   # bands have now redrawn every row of its box
                 u[6] = False
                 self.pending.pop(o, None)
                 return
@@ -221,6 +227,48 @@ class Panel:
             return
         by = f"the text '{self.texts[self.cur][4]}'" if self.cur >= 0 else f"a draw in x {xs}-{xe} y {ys}-{ye}, colour 0x{pix:04X}"
         (self.pending if band else self.covered)[o] = f"text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}) covered in part at {k % W},{k // W} by {by}"
+
+    def band_text(self, b):
+        # record 0x63 at the end of a print made in a band: its first row, its row count, then
+        # its box's pixels in those rows as the band holds them, high byte first
+        if self.cur < 0:
+            self.err("band pixels outside a print")
+            return
+        self.bbuf.append(b)
+        u = self.texts[self.cur]
+        cw = max(0, min(u[2], W - u[0]))
+        if len(self.bbuf) < 2 or len(self.bbuf) < 2 + 2 * cw * self.bbuf[1]:
+            return
+        r0, n, d = self.bbuf[0], self.bbuf[1], self.bbuf[2:]
+        self.bbuf = bytearray()
+        # a print over a whole earlier band print's box is its redraw
+        x0, x1, y0, y1 = u[0], u[0] + u[2], u[1], u[1] + u[3]
+        inside = lambda v: x0 <= v[0] and v[0] + v[2] <= x1 and y0 <= v[1] and v[1] + v[3] <= y1
+        self.band_texts = [e for e in self.band_texts if not inside(self.texts[e[0]])]
+        if n:
+            self.band_texts.append([self.cur, r0, n, [(d[2 * k] << 8) | d[2 * k + 1] for k in range(cw * n)]])
+
+    def band_end(self, ys, ye):
+        # a band's window is sent: each print made in it must be there as it drew it
+        keep = []
+        for e in self.band_texts:
+            o, r0, n, px = e
+            if not (ys <= r0 and r0 + n - 1 <= ye):
+                keep.append(e)
+                continue
+            u = self.texts[o]
+            cw = len(px) // n
+            ks = [(r0 + j) * W + u[0] + i for j in range(n) for i in range(cw)]
+            # a pixel it left as its background may be drawn over later, as the covered-text rule allows
+            bad = [k for k, v in zip(ks, px) if self.frame[k] != v and v != u[5]]
+            if bad:
+                self.err(f"band sent other pixels for text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}): "
+                         f"{len(bad)} of {len(ks)} differ, the first at {bad[0] % W},{bad[0] // W}")
+                continue
+            self.drawn[o] = (r0, r0 + n - 1)
+            for k in ks:
+                self.owner[k] = o   # the print's pixels again: a later draw over them covers it
+        self.band_texts = keep
 
     def feed(self, rec):
         i, n = 0, len(rec)
@@ -253,6 +301,10 @@ class Panel:
             elif tag == 0x62:   # the scene starts: what start-up drew is no scene's text
                 self.owner, self.texts, self.cur, self.covered = [-1] * (W * H), [], -1, {}
                 self.band_rows, self.pending = {}, {}
+                self.band_texts, self.bbuf, self.drawn = [], bytearray(), {}
+                i += 2
+            elif tag == 0x63:
+                self.band_text(rec[i + 1])
                 i += 2
             elif tag == 0x50:
                 self.backlight = bool(rec[i + 1])
@@ -262,6 +314,42 @@ class Panel:
                 return
         self.covered.update(self.pending)   # a band's cut that no later band redrew
         self.pending = {}
+        for o, r0, n, _ in self.band_texts:
+            u = self.texts[o]
+            self.err(f"band never sent text '{u[4]}' at {u[0]},{u[1]} (rows {r0}-{r0 + n - 1})")
+        self.band_texts = []
+
+
+def band_selftest():
+    """The band rule on hand-made records (frame-diff's cases); returns the cases not as expected."""
+    def c(b): return [0x10, b]
+    def d(*bs): return [v for b in bs for v in (0x11, b)]
+    def win(xs, xe, ys, ye): return c(0x2A) + d(xs >> 8, xs & 255, xe >> 8, xe & 255) + c(0x2B) + d(ys >> 8, ys & 255, ye >> 8, ye & 255) + c(0x2C)
+    def pix(ps): return [v for p in ps for v in (0x11, p >> 8, 0x11, p & 255)]
+    BX, BY, BW, BH, R0, RN = 10, 10, 6, 8, 8, 12   # the print's box, the band's rows
+    def text(s): return [v for b in (BX & 255, BX >> 8, BY, BW & 255, BW >> 8, BH, 0, 0, *s.encode(), 0) for v in (0x60, b)]
+    def made(ps): return [0x63, BY, 0x63, BH] + [v for p in ps for v in (0x63, p >> 8, 0x63, p & 255)]
+    def band(box):   # the band's window: black, but for box at the print's place
+        f = [0] * (W * RN)
+        for j in range(BH if box else 0):
+            f[(BY - R0 + j) * W + BX:(BY - R0 + j) * W + BX + BW] = box[j * BW:(j + 1) * BW]
+        return win(0, W - 1, R0, R0 + RN - 1) + pix(f)
+    pa = [0xFFFF if (i + j) % 3 == 0 else 0 for j in range(BH) for i in range(BW)]
+    pb = [0xFFFF if (i * j) % 4 == 1 else 0 for j in range(BH) for i in range(BW)]
+    start, end = c(0x11) + c(0x36) + d(0x60) + c(0x3A) + d(0x05) + [0x62, 0], [0x61, 0]
+    direct_a = text("A") + win(BX, BX + BW - 1, BY, BY + BH - 1) + pix(pa) + end
+    cases = [("a band that sends a print as drawn", False, text("A") + made(pa) + end + band(pa)),
+             ("a band that erases a text", True, text("A") + made(pa) + end + band(None)),
+             ("a band that sends other pixels", True, text("A") + made(pa) + end + band(pb)),
+             ("a band that sends old pixels after a new print", True, direct_a + text("B") + made(pb) + end + band(pa)),
+             ("a narrow window over half a text", True, direct_a + win(BX, BX + 2, BY, BY + BH - 1) + pix([0x1234] * 3 * BH))]
+    bad = []
+    for name, must_fail, r in cases:
+        p = Panel()
+        p.feed(bytes(start + r))
+        if bool(p.errors or p.covered) != must_fail:
+            bad.append(f"{name}: {'passed' if must_fail else 'failed: ' + '; '.join(p.errors + list(p.covered.values()))[:200]}")
+    return bad
 
 
 def check_startup(p, expected):
@@ -420,6 +508,8 @@ def main():
     warnings = build()
     expected = doc_startup()
     failed, shown = 0, {}
+    bad = band_selftest()
+    print(f"band rule: {5 - len(bad)} of 5 hand-made cases as expected" + "".join("\n  " + b for b in bad))
     ok, fork_w, own_w, msg = mainbuild.build()
     fork_w = [w for w in fork_w if not any(f in w and m in w for f, m in KNOWN_FORK_WARNINGS)]
     if not ok or fork_w:
@@ -468,7 +558,7 @@ def main():
     print(f"panelsim: host build {warnings} warnings, main build {len(fork_w)} new fork warnings and "
           f"{len(own_w)} in panelsim's own files, start-up {len(expected) + 1} commands from the doc, "
           f"{n - failed}/{n} scenes pass")
-    return 1 if failed else 0
+    return 1 if failed or bad else 0
 
 
 if __name__ == "__main__":
