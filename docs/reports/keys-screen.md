@@ -7,8 +7,9 @@ Branch `keys-screen` (main and fork), from master 6ca2555 and fork 8fcf2ee2. 3 D
 3. **Web key page**: not started (out of calls).
 
 ## Checks (main 5177bfb, fork b050b776)
-By name: `test_keyscreen` 33/0, `test_uiapps` 25563/0, `test_keyslot` 26/0, `test_keymsg` 18/0. Lock checks: see below.
+By name: `test_keyscreen` 33/0, `test_uiapps` 25563/0, `test_keyslot` 26/0, `test_keymsg` 18/0. The lock was free after about 5 minutes' wait. `node tools/mockup-shot.js`: every scene `ok`, no script error (PNGs not compared by eye: out of calls). Receive build FAILED (rc=2, 1 error, 26 warnings): `pmr171_crypt_glue.c` (item 1, first run, never built before) stops at `uhsdr_flash.h:65 #error "PMR171_BOARD needs an STM32H7 build"`; its includes are `pmr171_crypt_glue.h` then `uhsdr_flash.h` with no `uhsdr_board.h` first (my guess at the cause, unchecked). So no layout check and no free flash bytes, and the Keys glue is unbuilt on ARM. `make -s -C firmware check test`: cut off by its 290 s timeout, no failure printed before it. Panelsim `check.py` and `node --test web/test/`: not run (out of calls; web unchanged).
 
 ## Next
+- Fix the receive build: include `uhsdr_board.h` (or what the other flash glue includes) before `uhsdr_flash.h` in `pmr171_crypt_glue.c`, rebuild, then the layout check (free bytes, Monocypher's size and warnings), panelsim `check.py` for `keys`, `keysentry`, `keysmake` with the mockup PNGs compared by eye, and `make check test` with a longer timeout.
 - Item 3: the web page over `web/keys.js` (four slots from KEY_LIST, KEY_SET with the id shown first, clear per slot and all with a confirm, ERROR 15 and 7 in plain words) as a `pmrViews` page like `web/gps-ui.js`, and its `web/test/` test.
 - Device check: time `crypt_pbkdf2_step(ctx, 200)` with the DWT cycle counter and set `KS_SLICE` under 1 ms a pass; the RNG clock for crypt-data.
