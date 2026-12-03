@@ -433,6 +433,31 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="dec-grid-why" class="hint">With your grid, each station with a position shows its distance and bearing. It stays in this browser; your location is never asked for.</p>
   <div class="dec-stations" id="dec-stations"></div>
 </section>
+<section id="sats" aria-label="Satellites" hidden>
+  <h2>Satellites</h2>
+  <p id="sat-note"></p>
+  <fieldset id="sat-ctl" disabled>
+    <label>TLE sets: a name line, then lines 1 and 2 <textarea id="sat-tle" rows="6" cols="70" spellcheck="false"></textarea></label>
+    <label>Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
+    <button id="sat-send" type="button">Send to the radio</button>
+    <button id="sat-list-btn" type="button">List</button>
+    <button id="sat-clear" type="button">Clear all</button>
+    <ol id="sat-list" start="0"></ol>
+    <label>Satellite <select id="sat-pick"></select></label>
+    <label>Downlink MHz <input id="sat-down" type="number" step="0.001"></label>
+    <label>Uplink MHz, empty for none <input id="sat-up" type="number" step="0.001"></label>
+    <label><input type="checkbox" id="sat-here"> Send this device's position (for a radio with no GPS fix)</label>
+    <button id="sat-start" type="button">Track</button>
+    <button id="sat-stop" type="button">Stop</button>
+  </fieldset>
+  <dl>
+    <dt>State</dt><dd id="sat-state">-</dd>
+    <dt>Azimuth / elevation</dt><dd id="sat-azel">-</dd>
+    <dt>Receive / transmit correction</dt><dd id="sat-corr">-</dd>
+    <dt>Next pass</dt><dd id="sat-pass">-</dd>
+  </dl>
+</section>
+
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>
@@ -540,6 +565,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>
+<script src="sat.js"></script>
+<script src="sat-ui.js"></script>
 <script src="keys-ui.js"></script>
 <script src="log-ui.js"></script>
 </body>
