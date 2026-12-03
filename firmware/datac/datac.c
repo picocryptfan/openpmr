@@ -68,13 +68,9 @@ struct datac *datac_open(enum datac_mode m)
     d->fdv = freedv_open(c2_mode[m]);
     if (!d->fdv) { free(d); return NULL; }
     d->mode = m;
-#ifndef DATAC_RX_BURST
-    freedv_set_frames_per_burst(d->fdv, 1); /* burst mode, as freedv_data_raw_rx */
-#else
     /* burst mode, held for up to DATAC_BURST_MAX frames; rx_block ends a
-     * burst early at a frame whose unique word fails */
+     * burst early at its postamble or a frame whose unique word fails */
     freedv_set_frames_per_burst(d->fdv, DATAC_BURST_MAX);
-#endif
     d->frame_bytes = (size_t)freedv_get_bits_per_modem_frame(d->fdv) / 8;
     d->n_pre = (size_t)freedv_get_n_tx_preamble_modem_samples(d->fdv);
     d->n_frame = (size_t)freedv_get_n_tx_modem_samples(d->fdv);
@@ -175,7 +171,6 @@ static int decode_packet(struct datac *d)
     return freedv_gen_crc16(d->buf, (int)n) == (uint16_t)(d->buf[n] << 8 | d->buf[n + 1]);
 }
 
-#ifdef DATAC_RX_BURST
 /* 1 when the modem frame just demodulated is the postamble: 3 in 4 of its
  * hard bits match the ones codec2 builds it from (ofdm_generate_preamble,
  * seed 3); a data frame matches about half. */
@@ -192,7 +187,6 @@ static int postamble_seen(struct OFDM *o)
     }
     return 4 * same >= 3 * nbits;
 }
-#endif
 
 /* One block of samples through the demodulator: 0 nothing, 1 a packet whose
  * CRC failed, 2 a good packet in d->buf. Keeps freedv's nin, sync and SNR. */
@@ -231,7 +225,6 @@ static int rx_block(struct datac *d, const int16_t *in, size_t n)
     }
     fdv->nin = ofdm_get_nin(o);
     ofdm_sync_state_machine(o, uw);
-#ifdef DATAC_RX_BURST
     /* A burst's end: the frame after a packet is the postamble, or, when that
      * is lost, the next packet's unique word fails once nuwframes are in. The
      * buffer is kept (ofdm_set_sync would clear it), so a burst sent right
@@ -243,7 +236,6 @@ static int rx_block(struct datac *d, const int16_t *in, size_t n)
         o->modem_frame = 0; /* as codec2 leaves it at its count: no packet decoded in the next trial */
         fdv->nin = ofdm_get_nin(o);
     }
-#endif
     return ret;
 }
 #endif
