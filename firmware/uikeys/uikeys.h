@@ -130,13 +130,17 @@ enum uk_fdv_ctl { UK_FDV_SUB = 0, UK_FDV_SQL, UK_FDV_LVL };
 /* UK_SRC_MENU rows: one of UHSDR's menu items (ctl: a uk_menu_item), stepped through the
  * item's own handler as SET's UHSDR menu and the web app's Settings step it; the radio shows
  * the menu's own text. UK_SRC_NOTE: one line of text, nothing behind it to change. */
-enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_TX, UK_MENU_TONE_RX, UK_MENU_DIGI_SB, UK_MENU_ITEMS };   /* DIGI_SB: ts.digi_lsb, no menu item */
+enum uk_menu_item { UK_MENU_COMP = 0, UK_MENU_MIC, UK_MENU_FMDEV, UK_MENU_TONE_TX, UK_MENU_TONE_RX, UK_MENU_DIGI_SB,
+                   UK_MENU_NR_TYPE, UK_MENU_NB_ON, UK_MENU_NOTCH_F, UK_MENU_NOTCH_W, UK_MENU_DSP_MODE,
+                   UK_MENU_ANOTCH, UK_MENU_MNOTCH, UK_MENU_PEAK, UK_MENU_ITEMS };
+/* DIGI_SB: ts.digi_lsb, no menu item. ANOTCH, MNOTCH, PEAK (TONE): one of the DSP key's states on
+ * or off, set through the DSP Mode item (DSP_MODE), as the key steps it. */
 /* UK_SRC_SPEC rows: the spectrum's settings in UHSDR (sd.magnify, ts.spectrum_db_scale,
  * ts.waterfall.speed), the panel's value to and from UHSDR's, each kept in range. */
 enum { UK_SPEC_SPAN = 0, UK_SPEC_RANGE, UK_SPEC_WFSPEED };
 int32_t uk_spec_to_uhsdr(unsigned ctl, int32_t v);
 int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u);
-#define UK_ROWS_MAX 6u
+#define UK_ROWS_MAX 9u   /* the DSP panel's 9 */
 typedef struct {
     const char *label, *unit;
     const char *const *opt;            /* the choices' names, NULL for a number */

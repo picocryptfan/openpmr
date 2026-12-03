@@ -47,6 +47,7 @@ static const char *const o_bkin[] = {"semi", "full", "off"};
 static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
 static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
 static const char *const o_shift[] = {"simplex", "minus", "plus"};
+static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
@@ -66,9 +67,13 @@ static const uk_panel_t panels[UK_PANELS] = {
     [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
         OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
-    [UK_P_DSP] = { "DSP", UK_DSP, 4, {
-        NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
-        OPT("Auto notch", o_onoff, 0, NONE, 0), OPT("AFC", o_onoff, 0, NONE, 0) } },
+    [UK_P_DSP] = { "DSP", UK_DSP, 9, {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
+        OPT("NR type", o_nrt, 0, MENU, UK_MENU_NR_TYPE), NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR),
+        OPT("NB", o_onoff, 0, MENU, UK_MENU_NB_ON), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
+        OPT("Auto notch", o_onoff, 0, MENU, UK_MENU_ANOTCH), OPT("Manual notch", o_onoff, 0, MENU, UK_MENU_MNOTCH),
+        NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
+        NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
+        OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
     [UK_P_PA] = { "Power", UK_PA, 3, {   /* stored only: no TX call is reached */
         NUM("Power", " W", 1, 20, 1, 5, NONE, 0), OPT("Range", o_pa, 0, NONE, 0),
         NUM("Drive", "%", 0, 100, 1, 80, NONE, 0) } },
