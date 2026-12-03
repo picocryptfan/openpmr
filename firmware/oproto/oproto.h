@@ -62,6 +62,7 @@ enum oproto_type {
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
     OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
     OP_WEFAX_LINE = 0xB4, OP_WEFAX_STATE = 0xB5,
+    OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -257,6 +258,7 @@ struct oproto_msg {
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
+        struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */

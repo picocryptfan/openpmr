@@ -1,0 +1,73 @@
+/* The restart into the ROM's USB updater: refusals, the confirm, its cancel and timeout, the order. */
+#include "fwupdate.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static char order[16];
+static uint32_t word_seen;
+static void add(char c) { size_t n = strlen(order); if (n + 1 < sizeof order) { order[n] = c; order[n + 1] = 0; } }
+static void h_save(void *x) { (void)x; add('S'); }
+static void h_word(void *x, uint32_t v) { (void)x; word_seen = v; add('W'); }
+static void h_dsb(void *x) { (void)x; add('B'); }
+static void h_clean(void *x) { (void)x; add('C'); }
+static void h_reset(void *x) { (void)x; add('R'); }
+static const fu_hooks_t hooks = { h_save, h_word, h_dsb, h_clean, h_reset, NULL };
+
+/* the glue's path: a key on the confirm, and the restart only on GO */
+static uint8_t key(fu_t *f, int confirm, const fu_env_t *e)
+{
+    uint8_t why;
+    const uint8_t k = fu_key(f, confirm, e, &why);
+    if (k == FU_K_GO)
+        fu_enter(e, &hooks);
+    return k;
+}
+
+int main(void)
+{
+    const fu_env_t ok = { 0, 0, 0 }, tx = { 1, 0, 0 }, pend = { 0, 1, 0 }, low = { 0, 0, 1 };
+    fu_t f = { 0, 0 };
+    uint8_t why;
+
+    /* refused while TX, with TX pending, on a low battery: no confirm, no restart */
+    CHECK(fu_request(&f, &tx, 0, &why) == FU_REFUSED && why == FU_W_TX && !f.up, "TX refused");
+    CHECK(fu_request(&f, &pend, 0, &why) == FU_REFUSED && why == FU_W_TX_PENDING && !f.up, "TX pending refused");
+    CHECK(fu_request(&f, &low, 0, &why) == FU_REFUSED && why == FU_W_BATTERY && !f.up, "low battery refused");
+    CHECK(fu_enter(&tx, &hooks) == FU_W_TX && fu_enter(&pend, &hooks) == FU_W_TX_PENDING && order[0] == 0, "enter refuses");
+    CHECK(fu_why_text(FU_W_TX)[0] && fu_why_text(FU_W_TX_PENDING)[0] && fu_why_text(FU_W_BATTERY)[0], "reasons have text");
+
+    /* a request alone restarts nothing: the confirm is up, a second request is BUSY, time passes */
+    CHECK(fu_request(&f, &ok, 1000, &why) == FU_OK && f.up && why == 0, "confirm up");
+    CHECK(fu_request(&f, &ok, 1001, &why) == FU_BUSY && f.up, "second request busy");
+    CHECK(fu_poll(&f, 1000 + FU_TIMEOUT_MS - 1) == 0 && f.up && order[0] == 0, "nothing before the key");
+
+    /* any other key cancels */
+    CHECK(key(&f, 0, &ok) == FU_K_CANCEL && !f.up && order[0] == 0, "other key cancels");
+    CHECK(key(&f, 1, &ok) == FU_K_NONE && order[0] == 0, "a confirm key with no confirm up does nothing");
+
+    /* 30 s cancels */
+    CHECK(fu_request(&f, &ok, 0xFFFFF000u, &why) == FU_OK, "up again, near the tick's wrap");
+    CHECK(fu_poll(&f, 0xFFFFF000u + FU_TIMEOUT_MS) == 1 && !f.up && order[0] == 0, "timeout cancels");
+    CHECK(fu_poll(&f, 0xFFFFF000u + 2 * FU_TIMEOUT_MS) == 0, "timeout once");
+    CHECK(key(&f, 1, &ok) == FU_K_NONE && order[0] == 0, "no restart after the timeout");
+
+    /* TX keyed while the confirm was up: the key is refused */
+    fu_request(&f, &ok, 0, &why);
+    CHECK(key(&f, 1, &tx) == FU_K_REFUSED && !f.up && order[0] == 0, "TX during the confirm refused");
+
+    /* the key press: save, word 0x99, barrier, cache clean, reset */
+    fu_request(&f, &ok, 0, &why);
+    CHECK(key(&f, 1, &ok) == FU_K_GO && !f.up, "confirm key goes");
+    CHECK(strcmp(order, "SWBCR") == 0, "order %s", order);
+    CHECK(word_seen == 0x99u, "word %#x", (unsigned)word_seen);
+
+    for (unsigned i = 0; i < FU_LINES; i++)
+        CHECK(fu_lines[i] && fu_lines[i][0] && strlen(fu_lines[i]) <= 40, "line %u", i);
+
+    printf("test_fwupdate: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
+    return fails != 0;
+}

@@ -49,7 +49,7 @@ enum ua_row_id {
     UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_LAYOUT, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
     UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK,
     UA_R_CWKEYER, UA_R_SCAN_RANGE, UA_R_SCAN_FROM, UA_R_SCAN_TO, UA_R_SCAN_ON_SIG, UA_R_SCAN_WAIT,
-    UA_R_SCAN_TIME, UA_R_SCAN_LEVEL, UA_R_SCAN_PRIO, UA_SET_ROWS
+    UA_R_SCAN_TIME, UA_R_SCAN_LEVEL, UA_R_SCAN_PRIO, UA_R_FWUPDATE, UA_SET_ROWS
 };
 typedef struct {
     const char *label;
@@ -114,7 +114,8 @@ enum ua_act {
     UA_A_UHSDR_MENU, /* apps: key 0 opens UHSDR's own menu (every setting not on SET yet) */
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
-    UA_A_KEYS        /* Keys: the glue hands the key to firmware/keyscreen */
+    UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
+    UA_A_FWUPDATE    /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
