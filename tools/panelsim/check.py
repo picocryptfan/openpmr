@@ -101,6 +101,9 @@ class Panel:
         self.cmd, self.half, self.pos = None, None, None
         # text later covered: each print's box; owner[i] the print whose pixel i is, cur the print drawing now
         self.owner, self.texts, self.cur, self.tbuf, self.covered = [-1] * (W * H), [], -1, bytearray(), {}
+        # bands (UiLcdHy28_BandBegin/End): each goes out as one full-width window; a print a band cuts
+        # waits in pending until bands have redrawn all its rows (a redraw), else it is covered at the end
+        self.band_rows, self.pending = {}, {}
 
     def err(self, msg):
         self.nerr += 1
@@ -206,10 +209,18 @@ class Panel:
             u[6] = False
             return
         old = self.frame[k]
-        if old == u[5] or old == pix or o in self.covered:
+        band = xs == 0 and xe == W - 1 and self.cur < 0
+        if band:
+            rows = self.band_rows.setdefault(o, set())
+            rows.update(range(max(ys, u[1]), min(ye, u[1] + u[3] - 1) + 1))
+            if len(rows) >= u[3]:   # bands have now redrawn every row of its box
+                u[6] = False
+                self.pending.pop(o, None)
+                return
+        if old == u[5] or old == pix or o in self.covered or o in self.pending:
             return
         by = f"the text '{self.texts[self.cur][4]}'" if self.cur >= 0 else f"a draw in x {xs}-{xe} y {ys}-{ye}, colour 0x{pix:04X}"
-        self.covered[o] = f"text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}) covered in part at {k % W},{k // W} by {by}"
+        (self.pending if band else self.covered)[o] = f"text '{u[4]}' at {u[0]},{u[1]} ({u[2]}x{u[3]}) covered in part at {k % W},{k // W} by {by}"
 
     def feed(self, rec):
         i, n = 0, len(rec)
@@ -241,6 +252,7 @@ class Panel:
                 i += 2
             elif tag == 0x62:   # the scene starts: what start-up drew is no scene's text
                 self.owner, self.texts, self.cur, self.covered = [-1] * (W * H), [], -1, {}
+                self.band_rows, self.pending = {}, {}
                 i += 2
             elif tag == 0x50:
                 self.backlight = bool(rec[i + 1])
@@ -248,6 +260,8 @@ class Panel:
             else:
                 self.err(f"bad record 0x{tag:02X}")
                 return
+        self.covered.update(self.pending)   # a band's cut that no later band redrew
+        self.pending = {}
 
 
 def check_startup(p, expected):
@@ -414,8 +428,13 @@ def main():
     for scene in SCENES + (MAIN_SCENES if ok and not fork_w else ()):
         rec, man = OUT / f"{scene}.rec", OUT / f"{scene}.man"
         sim = [str(OUT / "sim")] if scene in SCENES else ["qemu-arm-static", msg]
-        r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL)
+        try:   # a scene that hangs (a draw loop that never ends) fails, never stops the check
+            r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, timeout=120)
+        except subprocess.TimeoutExpired:
+            print(f"{scene}: sim failed: no end in 120 s (a hang)")
+            failed += 1
+            continue
         if r.returncode:
             print(f"{scene}: sim failed: {r.stderr.strip()[:200]}")
             failed += 1

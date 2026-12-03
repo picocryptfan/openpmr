@@ -17,6 +17,7 @@
 
 #define SPKVOL_STEPS        30u    /* the top step, UHSDR's AUDIO_GAIN_MAX */
 #define SPKVOL_DEFAULT      24u    /* the owner's HVOL 50 (14 dB under the top) */
+#define SPKVOL_FRESH        8u     /* a fresh or blank store: about a quarter of the steps, quiet (panel-speed) */
 #define SPKVOL_REG_MUTE     0x2Fu  /* WM8731 headphone out: 0x2F and below mute */
 #define SPKVOL_REG_0DB      0x79u  /* 0 dB; 1 dB a count, 0x7F is +6 dB */
 #define SPKVOL_TOP_SPK_DB   6      /* register 2 at the top: the stock's SVOL 16-30 */

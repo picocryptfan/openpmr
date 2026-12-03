@@ -58,6 +58,13 @@ int main(void)
     spkvol_map(SPKVOL_DEFAULT, &v);
     CHECK(v.line_reg == hvol50, "default: handset 0x%02X, not HVOL 50", v.line_reg);
 
+    /* A fresh store starts quiet: about a quarter of the steps, audible, under HVOL 50 on both outputs. */
+    spkvol_t fresh;
+    spkvol_map(SPKVOL_FRESH, &fresh);
+    CHECK(SPKVOL_FRESH * 4u >= SPKVOL_STEPS - 4u && SPKVOL_FRESH * 4u <= SPKVOL_STEPS + 4u, "fresh: step %u, not about a quarter of %u", SPKVOL_FRESH, SPKVOL_STEPS);
+    CHECK(fresh.line_reg > SPKVOL_REG_MUTE && fresh.spk_reg > SPKVOL_REG_MUTE, "fresh: muted");
+    CHECK(fresh.line_reg < v.line_reg && spk_db(&fresh) < spk_db(&v), "fresh: not under the HVOL 50 default");
+
     printf("spkvol: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }
