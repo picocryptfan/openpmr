@@ -28,7 +28,7 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 06:20 UTC)
+## Pick up here (3 Dec 2026 06:12 UTC)
 
 My last message: about 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
 Pushed: master 4387a12 and fork 6f16010c after merge check 20 (05:21-05:56 UTC; bank 1 free 115,000 B full, 159,268 B receive). Local, not pushed until a check passes: tuner-4 (relays held off behind `PMR171_TUNER_RELAYS`), crypt-glue (seal and open, crypt rows 619-623, the time base, CRYPT_STATE, the status strip lock), release-tools (five release scripts, `SOURCE_DATE_EPOCH` in the build), app-design (Tauri 2, `docs/app-design.md`), and the fork fix a488dd24 (merge check 21 failed: `hop.c` not built, an include after `<stdbool.h>`); master 5e095eb, fork a488dd24, bank 1 free 105,408 B full.
@@ -61,7 +61,7 @@ Next: the two agents' ARM builds and panelsim, then merge check 23; tuner-4's `C
 25. The public side (asked 3 Dec 2026 03:58 UTC, `docs/release-checklist.md` 5.1 and 7.2): `master` holds internal files that the source archive now leaves out: `CLAUDE.md`, `STATUS.md`, the handoff, `.claude/`, `docs/briefs/`, `docs/reports/`, `docs/status-archive.md`. Confirm that list, and how the public code is kept. I recommend new public repositories fed one commit per update from the source archives, so the private history and internal notes never go out. If you say nothing, nothing changes: going public needs your word anyway.
 26. Your commit email (asked 3 Dec 2026 03:58 UTC): it is written in `docs/working.md` and `tools/wt-new.sh`, so it would be in every source archive, and it is on every commit. I recommend taking it out of those two files (they would read it from `git config`) and using GitHub's private noreply address on the public side. If you say nothing, I take it out of the two files and leave the public side to item 25.
 27. The daily updates after release (asked 3 Dec 2026 03:58 UTC): does your standing OK cover a flash of our radio and a tag each day? I recommend a standing OK for the no-key-up device rows on each day's build (only with the stock restore tested), and no daily tags (builds named by date and hash); every key-up still needs you there. If you say nothing, each daily flash asks you in the thread and there are no daily tags.
-28. The app toolkit (asked 3 Dec 2026 06:20 UTC, `docs/app-design.md`): Tauri 2 around the web app, one app for Linux and Android; only a native app closes coverage rows 33 (APRS-IS), 44 (QSL), 45 (DX cluster), 46 (RBN, PSK Reporter), 65 (internet remote) and 74 (linked repeaters). It needs Rust (rustup) and the Android SDK and NDK installed on this PC. I recommend yes. If you say nothing, nothing is installed and the web app work carries on.
+28. The app toolkit (asked 3 Dec 2026 06:12 UTC, `docs/app-design.md`): Tauri 2 around the web app, one app for Linux and Android; only a native app closes coverage rows 33 (APRS-IS), 44 (QSL), 45 (DX cluster), 46 (RBN, PSK Reporter), 65 (internet remote) and 74 (linked repeaters). It needs Rust (rustup) and the Android SDK and NDK installed on this PC. I recommend yes. If you say nothing, nothing is installed and the web app work carries on.
 
 ## Decisions in force
 
