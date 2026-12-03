@@ -480,7 +480,7 @@ function vSwr(){const[lo,hi]=bandEdges(),bw=hi-lo,mkF=lo+Math.min(S.swr.mk,bw),f
  T('1.15',4,44,C.amb,28,600);T('best SWR',78,28,C.dim,14);T('at '+fmtF(f0).trim(),78,41,C.fg,14);
  T('marker '+fmtF(mkF).trim(),316,28,C.dim,14,400,'right');T('SWR '+swrAt(mkF,CUR).toFixed(2),316,41,C.fg,14,600,'right');
  const Y=s=>196-(Math.min(s,4)-1)/3*132;
- [1,1.5,2,3,4].forEach(s=>{R(24,Math.round(Y(s)),290,1,C.faint);T(String(s),20,Y(s)+3,C.dim,13,400,'right')});
+ [1,1.5,2,3,4].forEach(s=>{R(24,Math.round(Y(s)),290,1,C.faint);T(String(s),23,Y(s)+3,C.dim,13,400,'right')});
  const curve=(c,col,lw)=>{g.beginPath();for(let i=0;i<=290;i++){const y=Y(swrAt(lo+i/290*bw,c));if(i)g.lineTo(24+i,y);else g.moveTo(24,y)}g.strokeStyle=col;g.lineWidth=lw;g.stroke()};
  const sh=S.swr.show>=0&&S.swr.slots[S.swr.show];if(sh)curve(sh,C.dim,.8);curve(CUR,C.amb,1.2);
  R(Math.round(24+(mkF-lo)/bw*290),60,1,140,C.fg);

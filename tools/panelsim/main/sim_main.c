@@ -172,13 +172,13 @@ extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
 static txp_result_t sim_sw_check(void* ctx, uint32_t hz) { (void)ctx; (void)hz; return TXP_OK; }
 static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
-static void sim_sweep(int live)
+static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of the way up the band */
 {
     sws_t* w = (sws_t*)Pmr171SwrSweep_State();
     if (w == NULL)
         return;
     sws_cfg_t c;
-    sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_cfg_default(&c, lo, hi);
     c.live = live;
     const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
     if (sws_start(w, &c, &p) != SWS_OK)
@@ -187,7 +187,7 @@ static void sim_sweep(int live)
     uint32_t hz = c.lo_hz;
     for (int i = 0; i < 20000 && sws_running(w) && !(live && w->sweeps >= 2u && w->idx >= c.points / 2u); i++)
     {
-        const float d = ((float)hz - 14180000.0f) / 175000.0f;   /* a dip at 14.180 MHz: SWR 1.2, about 3 at the ends */
+        const float d = ((float)hz - (float)(lo + (hi - lo) / 35u * 18u)) / (float)((hi - lo) / 2u);   /* 20 m: a dip at 14.180 MHz, SWR 1.2, about 3 at the ends */
         const float swr = 1.2f + 1.8f * d * d, g = (swr - 1.0f) / (swr + 1.0f);
         const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g };
         sws_out_t o;
@@ -258,7 +258,7 @@ static void ui_scene(const char* s)
         steps(50);
         if (strcmp(s, "apps"))
         {
-            if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive")); Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
+            if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 8); }   /* the grid's number key 8 */
             else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 9 : 11); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 10 and 12: the knob, then a press */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
