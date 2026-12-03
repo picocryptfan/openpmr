@@ -97,4 +97,19 @@ void afx_comp_process(struct afx_comp *c, float *buf, unsigned n);
  * power a block); 0 when off. */
 unsigned afx_comp_mults(const struct afx_comp *c, unsigned n);
 
+/* Passband edges in 50 Hz steps: a linear-phase FIR band-pass by windowed
+ * sinc (Kaiser, beta 5.2, 56 dB), the receive path's filter in place of a
+ * fixed width.  Edges round to the nearest 50 Hz; low 0 is a low-pass; the
+ * width is at least 100 Hz and high under fs/2.  The transition is 560 Hz
+ * wide (its -6 dB point mid-way, the stopband 280 Hz out) or 0.8 of the
+ * width when that is narrower, so the two edges never merge; the tap count
+ * follows from it, odd, at most AFX_BP_TAPS_MAX.  Symmetric, so the order
+ * suits arm_fir_f32 as it is. */
+#define AFX_BP_TAPS_MAX 255u
+#define AFX_BP_STEP     50
+
+/* Writes the taps to h (AFX_BP_TAPS_MAX room) and returns their count;
+ * the edges used go to *lo and *hi.  Cost: the count, in multiplies a sample. */
+unsigned afx_bp_design(int *lo, int *hi, float fs, float h[AFX_BP_TAPS_MAX]);
+
 #endif
