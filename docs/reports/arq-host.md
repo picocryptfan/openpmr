@@ -1,19 +1,32 @@
 # arq-host: our ARQ on the host, first part (ARQ design job 4)
 
-Branch `arq-host` (from `datac-fit` 1b2c0f9). Written 3 Dec 2026 UTC.
+Branch `arq-host` (from `datac-fit` 1b2c0f9), 3 Dec 2026 UTC. Code: 50f4f60 (frames, session), e20ea51 (simulated channel), 228eb2f (Crypt, ID, busy). `make -s -C firmware check` passed on 4ec7bca (same code as 228eb2f).
 
-## API (`firmware/arq/arq.h`)
-Pure C, no allocation, no clock: `arq_init(cfg)`, `arq_queue(kind, id, name, body, len)`, `arq_call(target, now)`, `arq_rx(now, mode, bytes, snr)` per decoded frame, `arq_poll(now, &over, &next)` hands back the over to key now (1-4 frames, one mode) and when to poll again, `arq_busy(now, busy)`, `arq_send_anyway`, `arq_events`. Frames: `arq_encode`, `arq_decode`, descriptor pack/unpack.
+## API (`firmware/arq/arq.h`, `arq_crypt.h`)
+Pure C, no allocation, no clock. `arq_init(cfg)`; `arq_queue` / `arq_queue_sealed`; `arq_call(target, now)`; `arq_rx(now, mode, bytes, snr)` per decoded frame; `arq_poll(now, &over, &next)` hands back the over to key now (1-4 frames in one mode) and when to poll again; `arq_busy(now, busy)`, `arq_send_anyway`; `arq_events`; `arq_open_sealed(keys)`. `arq_encode` / `arq_decode`, descriptor pack and unpack. cryptdata gains version 3 (`cryptdata_v3_*`, chunk and whole message); version 2 unchanged.
 
 ## Frame types
-OPEN, OPEN_ACK, DATA (flags last, burst end), ACK (flag "I have data"), CLOSE (flag "your turn"), CLOSE_ACK, ID, BEACON; 15 held for adapters and refused, as are 0 and 9-14.
+OPEN, OPEN_ACK, DATA (flags last, burst end), ACK ("I have data"), CLOSE ("your turn"), CLOSE_ACK, ID, BEACON. 0, 9-14 and 15 (held for adapters) are refused.
 
-## Done
-1. Frames and the session, 50f4f60: `test_arq` 95 checks (every type round trip, 49 bad frames and descriptors refused, a session opened, a 700 B chat carried and closed, a call to another station lost after 5 tries, the idle timeout at 60 s).
-2. Two stations on a simulated channel, e20ea51: `test_arqsim` 66 checks (4 KB at 0, 10, 30 and 60 % loss, lost ACKs, a cut message resumed, turns both ways in one session, steps down in a fade and up after). Its first run caught the receiver answering before a burst's last frame had cleared LDPC: the burst-end wait is now a frame and 3 s (was a frame and 1 s).
+## Tests (by name, on 228eb2f)
+- `test_arq` 95 checks: every type round trip, 49 bad frames and descriptors refused, a session opened, a 700 B chat carried and closed, a call to nobody lost after 5 tries, the idle timeout at 60 s.
+- `test_arqsim` 66 checks, under 0.01 s of PC time each: the results below, lost ACKs, a cut message resumed, turns both ways on one OPEN, steps down in a fade and up after.
+- `test_arqx` 1217 checks (most from per-poll loops): version 3 round trips (0 B to 4 KB), wrong key id and forged key refused and counted, cut, reordered, readdressed and other-session messages refused; a sealed 4 KB message through the ARQ; no key, nothing sent; the ID timer; the busy waits, the hold after 10 and the operator's press.
+- `test_cryptdata` 157 and `test_cryptlink` 44, unchanged, pass.
 
-## Choices written into `docs/arq-design.md` §2
-Units of 24 B for the sequence; the ACK's bitmap step byte; DATA's burst-end flag; OPEN_ACK's steps; 3 s for LDPC in the ACK wait; MPP floors; idle counts frames sent. Listed in §2 "Choices made in job 4".
+## Simulated (4 KB, 12 dB, LDPC delay 0-2.8 s, 2 % header corruption, half duplex; A+B)
+- 0 % loss: whole, 11+6 frames, 41+6 s on air, 0.9 min, 0 retries.
+- 10 %: whole, 18+12 frames, 70+14 s, 2.1 min, 7 retries.
+- 30 %: whole, 17+9 frames, 60+7 s, 1.8 min, 5 retries (one seed: a lucky run, faster than 10 %'s).
+- 60 %: lost in all 4 seeds (3 at the OPEN, one after 5.3 min and 27+12 frames); the message stays queued.
+- Cut at 105 of 173 units, resumed: 6 frames, 20 s. A 12 KB fade (-1 dB): 5.3 min, 2 steps down, 2 up. ID at 30 s over a 10 min session: 14 each.
+- Found by the first runs: the receiver answered before a burst's last frame cleared LDPC (now waits a frame and 3 s).
+
+## Choices written into `docs/arq-design.md` §2 ("Choices made in job 4")
+Sequence in 24-byte units; the ACK's bitmap-step byte; DATA's burst-end flag; OPEN_ACK's steps; call and grid coding; CRC24 and CRC32; 3 s for LDPC in the ACK wait; MPP floors; idle counts frames sent; version 3's associated data; the ID's own over; the busy hold.
 
 ## Next
-Item 3: Crypt (cryptdata version 3), the ID timer, the busy hook.
+- RAM: `tx_map` (8 KB) sits in `struct arq`; make it the caller's, like `rx_map`, before the radio.
+- §4 row 4 named job 1's modems on simulated channels; this job used frames as bytes per the brief. A run through `datac` audio needs nothing `datac` lacks.
+- The radio's memory for the ARQ's state: partial messages by sender and id (one held now), and chunk-by-chunk sealing as the app streams (`cryptdata_v3_seal_chunk` exists; `arq_queue_sealed` seals whole).
+- The busy check's detector (preamble, energy) and protocol messages: job 5. Margins and the lost-frame estimate: on air, job 6.
