@@ -465,6 +465,11 @@
     if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
       const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
     }
+    if (type === T.HELLO_ACK && fields.release !== undefined) { // 1.3: the radio's release name
+      const v = Uint8Array.from(String(fields.release), ch => ch.charCodeAt(0) & 0xFF);
+      if (v.length > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + v.length + ' bytes, at most ' + NAME_MAX);
+      return concat([out, Uint8Array.of(v.length), v]);
+    }
     return out;
   }
 
@@ -537,6 +542,12 @@
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));
       PONG_COUNTS.forEach((k, i) => { out[k] = dv.getUint32(size + 4 * i, true); });
     }
+    if (type === T.HELLO_ACK && p.length > size) { // 1.3: the radio's release name, absent from older radios
+      const n = p[size];
+      if (n > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + n + ', at most ' + NAME_MAX);
+      if (size + 1 + n > p.length) throw new OprotoError(Err.BAD_LENGTH, 'release: ' + n + ' bytes, ' + (p.length - size - 1) + ' there');
+      out.release = fromUtf8.decode(p.subarray(size + 1, size + 1 + n));
+    }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
     if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
@@ -544,6 +555,11 @@
       if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);
     }
     return out;
+  }
+
+  // What the app says of a HELLO_ACK: the protocol, and the radio's release name when it sends one (1.3)
+  function helloText(ack) {
+    return 'protocol ' + ack.major + '.' + ack.minor + (ack.release ? ', firmware ' + ack.release : '');
   }
 
   // DECODE's decoder, kind and the rest's length agree, or an OprotoError (as firmware/oproto oproto_decode_check)
@@ -681,7 +697,7 @@
   }
 
   const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
-    SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
+    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,

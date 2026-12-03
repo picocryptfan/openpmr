@@ -76,6 +76,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.hello_ack.major); w8(&w, m->u.hello_ack.minor); w16(&w, m->u.hello_ack.max_payload);
         w8(&w, m->u.hello_ack.model); w8(&w, m->u.hello_ack.variant); w32(&w, m->u.hello_ack.caps);
         w8(&w, m->u.hello_ack.access);
+        if (m->u.hello_ack.name) {      /* 1.3: the radio's release name */
+            if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return -1;
+            w8(&w, m->u.hello_ack.name_len); wbytes(&w, m->u.hello_ack.name, m->u.hello_ack.name_len);
+        }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
@@ -357,6 +361,12 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.hello_ack.major = r8(&r); m->u.hello_ack.minor = r8(&r); m->u.hello_ack.max_payload = r16(&r);
         m->u.hello_ack.model = r8(&r); m->u.hello_ack.variant = r8(&r); m->u.hello_ack.caps = r32(&r);
         m->u.hello_ack.access = r8(&r);
+        if (!r.bad && r.i < r.n) {      /* 1.3: the radio's release name, absent from older radios */
+            m->u.hello_ack.name_len = r8(&r);
+            if (m->u.hello_ack.name_len > OPROTO_NAME_MAX) return OPE_BAD_VALUE;
+            m->u.hello_ack.name = rbytes(&r, m->u.hello_ack.name_len);
+            FIXED_OK();
+        }
         break;
     case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
         break;
@@ -1067,6 +1077,10 @@ static void link_ack(struct oproto_link *l, uint8_t seq)
     a.u.hello_ack.major = OPROTO_MAJOR; a.u.hello_ack.minor = OPROTO_MINOR;
     a.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX; a.u.hello_ack.model = l->model;
     a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.access = l->access;
+    if (l->release) {
+        size_t n = strlen(l->release);
+        a.u.hello_ack.name_len = (uint8_t)(n > OPROTO_NAME_MAX ? OPROTO_NAME_MAX : n); a.u.hello_ack.name = (const uint8_t *)l->release;
+    }
     oproto_link_send(l, &a, seq);
 }
 
