@@ -652,6 +652,7 @@
     $('cw-clear').disabled = !cwSender.queued;
   }
   function cwStop() { cwSender.clear(); cwShowQueue(); }
+  window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
   function cwText(f) {
     if (f.source !== 1) return;
     const el = $('cw-rx');
