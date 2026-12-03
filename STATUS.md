@@ -28,19 +28,20 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (3 Dec 2026 12:29 UTC)
+## Pick up here (3 Dec 2026 15:00 UTC)
 
 My last message: 03:20 UTC 3 Dec 2026: "Where are we at? What apps and features are you working on and what's left"
-Pushed: master 67586eb and fork e4b9136c after merge check 30 (11:44-12:28 UTC, pass; bank 1 free 71,132 B full, 122,376 B receive-only). Check 29 (main c0a64ef, fork 67b5be95) passed and build-twice gave two identical images: gap B closed. Check 30 added datac-rx (our LDPC decoder in `firmware/datac`'s receive), arq-fix-29 (review-29's findings but 9 and 12's first part), cw-glue (typed CW from the app on the radio's keyer) and `run-ldpc16` in `make test`.
+Pushed: master 4e4f2a5 and fork 7a9a0cf7 after merge check 32 (13:50-14:40 UTC, pass; build-twice gave identical images; bank 1 free 96,636 B full, 149,356 B receive-only). Check 32 added data-busy-2, review-fix-cw, flash-trim-2, psim-fix, arq-steps, kbd-rx, tidy-1, coverage-sync, kbd-tx (RTTY and PSK sends from the app) and arq-burst.
 
-Running: review-fix-cw (review-cw's seven findings in the CW glue, two high: a send that keys nothing leaves TX on; a TX drop between beacon passes missed; from `review-cw`, which holds cw-glue-2) and data-busy-2 (the rising-SNR case's two collisions and bad frames, the harness under 60 s; from `data-busy`). Both Opus high.
-Ready to merge after them: data-busy (busy detector, mode finder, F9, F12; `arqmodem` fails 1 of 6362 until data-busy-2), cw-glue-2 (the PTT hook, QRSS and DFCW beacon, Koch sender), review-cw (the report).
+Merged locally for check 33 (main c865460, fork 4f130707): review-fix-kbd (review-kbd's six findings fixed), review-kbd-2 (its review: one high, one medium, two low), arq-burst-3 (holds arq-burst-2: the burst receiver on by default, 4-frame bursts, `make arqmodem-mpp`), olivia-glue-2 (holds olivia-glue and olivia-host: Olivia and Contestia received on the radio as the FT8 setting's value 8, the web page). Olivia costs 9,840 B of bank 1 in the full image.
 
-Device-test notes: typed CW on master has review-cw finding 1 until review-fix-cw merges (no blank or symbol-only text); "mic PTT" in `docs/reports/cw-glue.md`'s tests means the Bluetooth mic; TOT back on after the beacon test. Bank 1 free in the full image after cw-glue-2: 68,852 B, 3.3 KB over the 64 KiB floor.
+Running: review-fix-kbd-2 (a Send while TX is up for another reason refused with BUSY, my call, plus review-kbd-2's findings), arq-burst-4 (DATAC4 bursts on multipath: lost frames or a miscounting tool; the reading check by mode), spots (POTA, SOTA, WWFF spots in the web app, tap to tune, tune links). All Opus high.
 
-Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading; items 22-30 (Waiting on me).
+Device-test notes: until review-fix-kbd-2 merges, never press Send (Queue is fine) while a PTT, CAT or the radio's macro holds TX, or as the PTT is pressed (review-kbd-2 finding 1, high). "Mic PTT" in `docs/reports/cw-glue.md`'s tests means the Bluetooth mic; TOT back on after the beacon test. `web/ft8-ui.js` shows "undefined" for FT8_STATE modes 7 and 8.
 
-Next: merge the four branches and run check 31; wefax-tidy (the shared `fmdisc`, WEFAX_STATE at HELLO, the Python codec's WEFAX rows); a flash trim before bank 1 reaches the floor; datac job 3 after 30e; Koch grading by the decoder, the USB keyboard and a protocol beacon target after cw-glue-2.
+Waiting on the owner: image AA's OK and route (stick or SWD); a time for device test 1; the Image Z checks; a `/usage` reading; items 22-30 (Waiting on me); the CW tests; the RTTY and PSK test after review-fix-kbd-2.
+
+Next: check 33 (push with its pass, this commit included); review-fix-kbd-2, arq-burst-4 and spots into check 34; Olivia TX (a TEXT_SEND target) after the send glue settles, with the ft8-ui label fix; a flash trim before bank 1 nears the 64 KiB floor (about 87 KB free after Olivia); activation logging and self-spots after spots; FST4 and Q65, spoken menus, QSL; datac job 3 after 30e; Koch grading, the USB keyboard; old worktrees through wt-clean.sh.
 
 ## Waiting on me
 - The stick test, Beta 1's gate (3 Dec): image AA by USB stick, then the stock V3.7.6 `FW-NEW.bin` (1,134,380 bytes, clear of sectors 14 and 15) by stick, then AA again, SWD as the net, sectors 0, 14, 15 and the serial EEPROM read after each. Needs your OK for both files and you there. Image AA (built 23:27 UTC 2 Dec, merge check 10 passed): your OK to put it on, and the route. By USB stick (recommended; FAT32, 8 GB or less, `build/flash/FW-NEW-aa.bin` copied to it as `FW-NEW.bin`; the first stick run, the update key BAND or Power to find out; SWD as the net) or by SWD as before (`restore-all --write`, then AA). If you say nothing, I ask for the SWD OK. On AA: MODE press and hold, DIGI, the dim tuning line, the edge labels against a known signal, WSPR on 30 m (10.1387 MHz) for a few slots for the timing read.
@@ -101,4 +102,4 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 ## Usage
 
 Limits: the user, about 18:30 UTC 27 Nov 2026, "usage is good". The 5-hour limit was reached about 19:56 UTC 27 Nov 2026, resets 22:40 UTC. Read as allowed then. Rank 1 since 29 Nov 2026, but no reading since 27 Nov and a fresh `/login` on 29 Nov, so one agent at a time until a `/usage` reading. Reading, the owner, 16:59 UTC 29 Nov 2026: "15% used and 3h20 left for reset", read as the 5-hour limit, 15% used, resetting about 20:19 UTC (16:19 Halifax); the weekly share not given. Allowed, rank 1: two agents at a time where they don't share files or builds. Before that no reading; the owner paused the session 03:17-04:02 UTC 28 Nov 2026 (23:17-00:02 Halifax).
-- Summed from `docs/usage-log.md` (the coordinator not counted): 2 Dec 2026, 66 jobs, 1,924 requests, 27.5M price-weighted; 3 Dec 2026 to 12:30 UTC, 81 jobs, 2,510 requests, 41.1M. Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the days' totals.
+- Summed from `docs/usage-log.md` (the coordinator not counted): 2 Dec 2026, 66 jobs, 1,924 requests, 27.5M price-weighted; 3 Dec 2026 to 15:00 UTC, 98 jobs, 3,104 requests, 50.5M. Each job's line is in `docs/usage-log.md`; new ones go there, and this line keeps the days' totals.
