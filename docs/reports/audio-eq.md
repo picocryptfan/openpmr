@@ -1,23 +1,29 @@
 # audio-eq report
-
 Branch `audio-eq` (main repo), from master 5e5d1c5. Host cores in `firmware/audiofx/`, float32, one call per audio block. The fork was read, not changed.
-
 ## 1. EQ (`afx_eq.c`, test `test_audiofx`)
-
 - API: `afx_eq_init(eq, AFX_RX|AFX_TX, fs)`, `afx_eq_set_gain(eq, band, dB)` (-20 to +20, clamped; recomputes only that band, only on a change), `afx_eq_process(eq, buf, n)` in place, `afx_eq_mults(eq, n)`, `afx_eq_stages(eq, out)` packs the active bands for `arm_biquad_cascade_df1_f32`.
 - Band plan, five RBJ biquads: 0 low shelf and 1 high shelf with UHSDR's own corners and slopes (RX 250 Hz S 0.7 and 3500 Hz S 0.9; TX 300 Hz S 0.7 and 1700 Hz S 0.9), so `bass_gain`, `treble_gain`, `tx_bass_gain`, `tx_treble_gain` and the stock's BAS and TRB keep their meaning; 2 to 4 peaks at 500, 1000 and 2000 Hz, Q 1 (about 1.4 octaves, so octave neighbours join smoothly): body, nasal and presence inside a 300-2700 Hz voice band. Five, not more: a sixth band inside 2.4 kHz of voice adds cost, not control.
 - A band at 0 dB is skipped: all at 0 is bit-exact, and costs nothing.
 - Tests (256 checks, 0 failed): `test_centre` (every band at -20, -12, -6, 6, 12, 20 dB, a sine at its centre through the core, RX and TX at 48 kHz and RX at 12 kHz: worst error 0.006 dB; a shelf's centre is half its gain, its plateau at DC or Nyquist the full gain, worst 0.005 dB), `test_flat` (bit-exact at 0, and after 8 dB back to 0; within 0.01 dB), `test_settings` (clamps, no recompute on the same value, packing, UHSDR's corners), `test_extremes` (all bands at -20 and at +20, 48 and 12 kHz: poles inside the unit circle, a second of noise then silence: finite, under 1e-6 within a second), `test_cost`.
 - Cost: 5 multiplies a sample per active band: a 32-sample block at 48 kHz costs 320 with bass and treble, 800 with all five.
-
 ## 2. TX compressor (`afx_comp.c`, test `test_afxcomp`)
-
 - API: `afx_comp_init(c, fs, ref)` (ref is full scale: 1.0, or 32768 in UHSDR's buffers), `afx_comp_set_level(c, 0..10)` (0 off; 1-10 presets: threshold -3 dB a step, 3:1, 5 ms, 150 ms, make-up half the reduction at 0 dBFS, ceiling -1 dBFS), `afx_comp_set(c, cfg)` for a custom row (threshold -50..0 dBFS, ratio 1..20, attack 1..200 ms, release 10..3000 ms, make-up 0..30 dB, ceiling -20..0 dBFS), `afx_comp_process(c, buf, n)`, `afx_comp_mults`.
 - Each block's RMS sets a target gain; the gain moves to it sample by sample, the distance decaying by a fixed factor (adding small steps to the gain lost them to float32 rounding and stretched a 1 s release by 8 %, found by the test), then make-up and a hard clip at the ceiling.
 - Against UHSDR's ALC: it sits after `TxProcessor_FilterAudio` (band-pass and bass/treble) and before `TxProcessor_VoiceCompressor` (post-filter gain, then the ALC, knee 30000). With ours on, the fork forces `tx_comp_level` 0 (post-filter gain 1.0, the slowest ALC decay) so UHSDR's own compression is off, and our -1 dBFS ceiling (29205) stays under the ALC knee: the ALC then never acts on steady speech and is left as the last-ditch limiter for the IIR's overshoot. The two never regulate the same level.
 - Tests (21 checks, 0 failed): `test_times` (a -40 to -6 dBFS step and back, threshold -20, at 5/150 ms 3:1, 2/50 2:1, 20/500 10:1, 1/1000 20:1: worst time error 0.2 %, static curve within 0.020 dB), `test_ceiling` (noise bursts at full scale, 30 dB make-up, 200 ms attack: never past -3 dBFS, reaches it), `test_off` (fresh and after level 0: bit-exact, cost 0; presets; clamps; back on from unity).
 - Cost: 4 multiplies a sample plus one `log10f` and one `powf` a block: 128 and two calls for a 32-sample block at 48 kHz.
+## 3. Passband edges (`afx_bp.c`, test `test_afxbp`)
+- API: `afx_bp_design(&lo, &hi, fs, h)` rounds the edges to 50 Hz (low 0 is a low-pass, width at least 100 Hz), writes the taps, returns their count (odd, at most 255); called only when an edge setting changes.
+- FIR by Kaiser-windowed sinc (56 dB, beta 5.2), not a biquad cascade: the edges come straight from the formula (the -6 dB point sits on the asked edge), linear phase (no group-delay skew across a CW note or a data tone), always stable, and the design is a short loop the radio can run; an elliptic cascade would cost fewer multiplies but needs a pole design on the radio and moves its edges with the order. Transition 560 Hz, or 0.8 of the width when narrower, so the stopband starts 280 Hz out and the two edges never merge.
+- Cost at UHSDR's 12 kHz decimated rate (8-sample blocks): SSB 73 taps (584 multiplies a block), CW 500 Hz 103, 300 Hz 169, 200 Hz 253 (2024 a block, 3 M a second). Widths under 200 Hz hit the 255-tap cap at 12 kHz and lose edge accuracy; they need the 8 kHz rate or more taps (Next).
+- Tests (40 checks, 0 failed), cases `ssb` 300-2700, `ssb-wide` (210-3040 rounds to 200-3050), `ssb-low` 0-2400, `am` 0-5000, `cw-500`, `cw-300`, `cw-200`, `ssb-24k`: -6 dB edges within 0.3 Hz, stopband 300 Hz out at most -54.1 dB, passband ripple at most 0.022 dB.
+## Into the fork
+- RX EQ: one `afx_eq` per audio channel at 48 kHz in place of `IIR_biquad_2` (treble) at `audio_driver.c` 2788/2792, its bass stage taken out of `IIR_biquad_1` (line 974); settings rows `bass_gain`, `treble_gain` (bands 0, 1, range widened to the stock's -20..20 step 2 where it isn't already) plus three new rows for the peaks. TX EQ: in place of `IIR_TX_biquad` in `TxProcessor_FilterAudio` (tx_processor.c 430), rows `tx_bass_gain`, `tx_treble_gain` (UHSDR caps these at +5; the stock goes to +20) plus three new. Menu: AF › BAS, TRB as now, three new items for the peaks.
+- Compressor: between `TxProcessor_FilterAudio` and `TxProcessor_VoiceCompressor` in `TxProcessor_PrepareVoice`, ref 32768; the stock's AF › CMP maps to the level 0-10; the custom row's six values as new rows; `tx_comp_level` forced to 0 while it is on. UHSDR's `tx_comp_level` row and its "SV"/"CUS" items are not taken: one compressor, one menu.
+- Passband: the taps through `arm_fir_f32` at FSdec in place of the IIR audio filter for the selected filter, two new rows (low and high edge, 50 Hz steps, per mode); UHSDR's fixed filter table stays for the modes that keep it.
+- Not taken: the fork's own `dsp.bass_gain` meaning at FSdec (ours runs every band at one rate), and per-filter lattice IIRs for user edges.
 
+Tests on acdb17f: test_audiofx 256, test_afxcomp 21, test_afxbp 40 checks, 0 failed; full `make -s -C firmware check test` (host): every suite passed, no failures, no errors (the first try hit my own 280 s timeout mid-build; the detached rerun finished).
 ## Next
-
-Item 3 (passband edges).
+- Widths under 200 Hz: design at the 8 kHz decimated rate or allow 511 taps; a per-sample FIR runner core if the fork's `arm_fir_f32` state sizing doesn't fit 255 taps.
+- A glue job in the fork: the three cores into `audio_driver.c` and `tx_processor.c`, the settings rows and menu items above, then a device listen.
