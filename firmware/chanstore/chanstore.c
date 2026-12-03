@@ -67,10 +67,23 @@ static int erase(struct chanstore *s, int i)
         s->dirty[i] = false;
         return CHS_OK;
     }
-    if (s->fl->erase(s->fl->ctx, s->sector[i]))
+    if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
+        return CHS_ERR_FLASH;       /* pf2-fix: given up until the next boot */
+    if (s->fl->erase(s->fl->ctx, s->sector[i])) {
+        s->erase_fails[i]++;
         return CHS_ERR_FLASH;
+    }
+    s->erase_fails[i] = 0;
     s->dirty[i] = false;
     return CHS_OK;
+}
+
+unsigned chanstore_erase_stuck(const struct chanstore *s)
+{
+    for (int i = 0; s && i < 2; i++)
+        if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
+            return s->sector[i];
+    return 0;
 }
 
 static bool blank(const uint8_t *p, size_t n)
