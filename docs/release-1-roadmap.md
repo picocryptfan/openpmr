@@ -67,6 +67,13 @@ Later betas: updates by cable from the web app (device test 1 decides); Bluetoot
 - Whether to have a tester round before going public (recommended), and who is in it.
 - At phase G: the name, going public and the post (`LAUNCH.md`, STYLE.md).
 
+## After release
+
+The owner, 3 Dec 2026: "push daily updates on the github after release until the project is stabilized".
+- Each day with changes: the source pushed and a beta build published, after the merge check and the no-key-up device rows pass on our radio. A TX path change waits for its TX test with the owner there. No update on a day without changes. Every build with its source and SHA-256 (GPLv3).
+- A daily routine, set up at release, does the build, the checks and the notes; testers' bug reports become test rows.
+- Stable, as proposed: 2 weeks with no bug that bricks, loses settings or keys TX wrongly. Then releases go back to `RELEASE.md`'s pace, one per finished feature.
+
 ## When
 
 No date until the first key-ups, which will find things. A guess, labelled as one: with a device session every day or two, a candidate in about 3 weeks, and public about 2 weeks after the tester round starts.
