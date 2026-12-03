@@ -136,3 +136,13 @@ test('TUNER_STATE decodes state, band, SWR, readings and end reason', () => {
   assert.deepEqual([m.state, m.band, m.swr_x100, m.readings, m.end], [1, 11, 0x0102, 1000, 1]);
   assert.throws(() => O.decodePayload(O.T.TUNER_STATE, p.slice(0, 6)));
 });
+
+test('TIME_SET: u64 UTC ms and u16 round trip, a control message', () => {
+  assert.equal(O.T.TIME_SET, 0xA6); assert.equal(O.NAMES[0xA6], 'TIME_SET');
+  const p = O.encodePayload(O.T.TIME_SET, { utc_ms: 1796256000123, rtt_ms: 80 });
+  assert.deepEqual(Array.from(p), [0x7B, 0x68, 0x33, 0x39, 0xA2, 0x01, 0x00, 0x00, 0x50, 0x00]);
+  assert.deepEqual(O.decodePayload(O.T.TIME_SET, p), { utc_ms: 1796256000123, rtt_ms: 80 });
+  assert.ok(O.needsControl(O.T.TIME_SET)); assert.ok(!O.RADIO_TYPES.has(O.T.TIME_SET));
+  assert.throws(() => O.decodePayload(O.T.TIME_SET, p.subarray(0, 9)), /TIME_SET/);
+  assert.throws(() => O.encodePayload(O.T.TIME_SET, { utc_ms: 1, rtt_ms: 70000 }), /TIME_SET/);
+});
