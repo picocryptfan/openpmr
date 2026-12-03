@@ -5,7 +5,7 @@
 ## 1. The candidate (coordinator, with the owner's word for the tags)
 
 - [ ] 1.1 Every job for this release is merged in both repositories, and the status file lists the docs each one made out of date.
-- [ ] 1.2 The version and changelog commit: one commit that sets the version and adds its changelog entry. No script does this yet (gap A below); until one does, the coordinator makes it by hand and the checks in section 5 look for the old version number in every doc.
+- [ ] 1.2 The version and changelog commit: one commit that sets the version and adds its changelog entry; docs go in commits of their own. A build for testers gets its label in the version name here, before the build (as in `1.0-beta1-test.2`, `RELEASE.md` §7), so the radio shows which build it runs. No script does this yet (gap A below); until one does, the coordinator makes it by hand and 6.6 looks for the old version number in every doc.
 - [ ] 1.3 Record the two commits: `git -C ~/Work/pmr171-open-source rev-parse HEAD` and `git -C ~/Work/pmr171-open-source/uhsdr rev-parse HEAD`. Both worktrees are clean (`git status --porcelain` prints nothing) and both are pushed.
 - [ ] 1.4 Tags: the owner's word is needed. Ask in the thread with the two commit hashes, then tag the same name in both (`git tag -a rc1 <hash>` in each repository, `git push origin rc1`). Tags stay in the private repositories until the owner says public.
 - [ ] 1.5 The build below runs from the tagged commits only: `git describe --tags --exact-match` in both, and the same hashes as 1.3.
@@ -18,27 +18,28 @@
 
 ## 3. The stick image, twice (coordinator)
 
-- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`.
+- [ ] 3.1 `tools/build-uhsdr.sh firmware-pmr171` (waits for the build lock; it cleans first). Rc 0, 0 errors, and the layout, eeprom, pin and SAI checks ok. Its warnings are at or below `tools/warnings-baseline`. Record `arm-none-eabi-gcc --version` in the release record: the toolchain is not pinned (gap E).
 - [ ] 3.2 `python3 -I tools/make-update.py`, which writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start. Then `mkdir -p $R && cp build/uhsdr/FW-NEW.bin $R/FW-NEW.1.bin && sha256sum $R/FW-NEW.1.bin`.
 - [ ] 3.3 The same two commands again from nothing (`tools/build-uhsdr.sh firmware-pmr171`, `python3 -I tools/make-update.py`), copied to `$R/FW-NEW.2.bin`.
 - [ ] 3.4 `sha256sum $R/FW-NEW.1.bin $R/FW-NEW.2.bin`: the two SHA-256 are the same, or the step fails. A mismatch means the build is not reproducible (a date, time or path in the image): find it, fix it in a job of its own, and restart from section 1. Nobody publishes an image whose second build differs. (Not yet tried: gap B.)
-- [ ] 3.5 Size: `stat -c %s $R/FW-NEW.1.bin` is under 1,703,936 bytes, the point past which the bootloader's erase reaches sectors 14 and 15, which hold the unit's own store (`docs/install.md`). `make-update.py` is stricter and refuses an image past sector 9 (1,179,648 bytes from `0x08020000`), which keeps our config store in sectors 10 and 11 safe too. Record the size.
-- [ ] 3.6 The file is named exactly `FW-NEW.bin` when it goes on a stick or into a release. Keep `$R/FW-NEW.bin` as the one copy the tests and the release use; its SHA-256 goes in every record below.
-- [ ] 3.7 The package check, as the nearest of `RELEASE.md` §3 for a firmware image: no keys, calibration or model files in the image or the archives of section 5 (no dump, no `vendor/` or `swd/` paths); `tools/check-pmr171-layout.sh build/uhsdr/fw-i40h7-pmr171.elf` and `tools/check-pmr171-eeprom.sh` on its ELF pass. There is no signing step: the stock bootloader checks no signature, so the SHA-256 is what a user compares.
+- [ ] 3.5 Size: `stat -c %s $R/FW-NEW.1.bin` is under 1,703,936 bytes, the point past which the bootloader's erase reaches sectors 14 and 15, which hold the unit's own store (`docs/install.md`). `make-update.py` is stricter and refuses an image past sector 9 (1,179,648 bytes from `0x08020000`), which keeps our config store in sectors 10 and 11 safe too. The bootloader writes from `0x08020000` (sector 1) whatever the size, so sector 0 is never in range. Record the size and the "erases sectors 1-N" line `make-update.py` prints.
+- [ ] 3.6 The file is named exactly `FW-NEW.bin` when it goes on a stick or into a release. Once 3.4 and 3.5 pass, `cp $R/FW-NEW.1.bin $R/FW-NEW.bin`: the one copy the tests and the release use. Its SHA-256 (the same as 3.4's) goes in every record below.
+- [ ] 3.7 The package check, as the nearest of `RELEASE.md` §3 for a firmware image: no keys, calibration or model files in the image (the archives are checked in 5.1 and 5.2); `tools/check-pmr171-layout.sh build/uhsdr/fw-i40h7-pmr171.elf` and `tools/check-pmr171-eeprom.sh` on its ELF pass. There is no signing step: the stock bootloader checks no signature, so the SHA-256 is what a user compares.
 
 ## 4. The must-pass rows, on that exact file (owner there)
 
 - [ ] 4.1 The owner's OK in the thread to flash this file, and agreed device hours (`CLAUDE.md`). A tested restore from the stock backup (`~/Work/pmr171-re/swd/dump-*/flash_2M.bin`, local only) is in hand first.
-- [ ] 4.2 Every row of `docs/test-record.md` groups A (install and the way back) and B (TX protections) runs on `$R/FW-NEW.bin`, by the rules in its top section: SWD rows through `python3 -I tools/swd/run.py <row> ...`, each key-up with the owner there and their OK for it. Each result line has the date (UTC), the commit, the size and SHA-256 of the file, pass or fail, and the SWD record's name.
+- [ ] 4.2 Every row of `docs/test-record.md` groups A (install and the way back) and B (TX protections) runs on `$R/FW-NEW.bin`, by the rules in its top section: SWD rows through `python3 -I tools/swd/run.py <row> ...`, each key-up with the owner there and their OK for it. Each result line has the date (UTC), the commit, the size and SHA-256 of the file, pass or fail, and the SWD record's name. Before each flash, `sha256sum` of the `FW-NEW.bin` on the stick equals 3.6's; any other hash stops the row. Group A's SWD reads of sectors 0, 14 and 15 and the serial EEPROM match the stock backup after each install and each way back.
 - [ ] 4.3 Groups A and B all pass. A fail is never edited out: it stays, the fix gets a new row, and a fix means a new candidate from section 1.
 - [ ] 4.4 Open, skipped, partial and failed rows of group C and every row from earlier runs move to the notes as "not yet tried". The test record moves to this build.
 - [ ] 4.5 The user's own way of using it: one pass with the radio set up as the owner uses it (modes left on, nothing connected). Each bug found becomes a row.
 
 ## 5. The source archives (coordinator; GPLv3 needs them beside any binary given out)
 
-- [ ] 5.1 `tools/source-archive.sh <main tag> <fork tag> $R/source` makes `pmr171-open-source-<hash>.tar.gz`, `pmr171-uhsdr-<hash>.tar.gz` and `SHA256SUMS`. It refuses an output folder inside a repository and fails if an archive holds a top-level `vendor/` or `swd/` path.
-- [ ] 5.2 `cd $R/source && sha256sum -c SHA256SUMS` passes. Nothing under `vendor/` or `swd/` is in either (`tar -tzf` each and look; `tools/swd/` is our own tooling and is expected).
+- [ ] 5.1 `tools/source-archive.sh <main tag> <fork tag> $R/source` makes `pmr171-open-source-<hash>.tar.gz`, `pmr171-uhsdr-<hash>.tar.gz` and `SHA256SUMS`. It needs an output folder that is new or empty and outside every repository, leaves the internal paths out of the main archive (its PRIVATE list: `CLAUDE.md`, `STATUS.md`, the handoff, `.claude/`, `docs/briefs/`, `docs/reports/`, the status archive; the owner's to confirm, gap D), fails if an archive holds a top-level `vendor/` or `swd/` path, a private path, a flash dump, a key or a build output, and removes what it wrote on any failure.
+- [ ] 5.2 `cd $R/source && sha256sum -c SHA256SUMS` passes. Nothing under `vendor/` or `swd/`, no key, dump or build output, and no file holding this unit's calibration or the owner's personal details is in either (`tar -tzf` each and look; `tools/swd/` is our own tooling and is expected).
 - [ ] 5.3 Every released bundle is kept in `~/Work/rc/` with its notes, so a later release can reuse an upstream archive that has gone.
+- [ ] 5.4 The release folder, one checksum file for all: `mkdir $R/out && cp $R/FW-NEW.bin $R/source/*.tar.gz $R/out/ && cd $R/out && sha256sum FW-NEW.bin *.tar.gz > SHA256SUMS && sha256sum -c SHA256SUMS`. Its `FW-NEW.bin` line equals 3.6's hash. This is the `SHA256SUMS` of 6.1, 7.1 and 7.3 (by hand until gap C's script).
 
 ## 6. The release notes (coordinator, under `STYLE.md`)
 
@@ -51,26 +52,27 @@
 
 ## 7. Publish (PUBLIC steps: the owner's word first, in the thread)
 
-- [ ] 7.1 Test builds go to testers (phase F, the owner picks them) as a private pre-release: `FW-NEW.bin`, the archives, `SHA256SUMS`, the notes. Its version name carries a label (`1.0-beta1-test.2`). Never into git.
-- [ ] 7.2 PUBLIC: the owner says go (`LAUNCH.md`): name, repositories or a source mirror, README, bug form. Push the fork first, then `master`, as plain fast-forwards of the release branch with the private paths left out; before each push, the public tree equals the release branch minus those paths, file for file. A commit mixing private and public paths needs the owner's word.
+- [ ] 7.1 Test builds go to testers (phase F) only with the owner's word in the thread, to the testers the owner picks, as a private pre-release with `$R/out` (`FW-NEW.bin`, the archives, `SHA256SUMS`) and the notes. Its version name carries the label set in 1.2. Never into git.
+- [ ] 7.2 PUBLIC: the owner says go (`LAUNCH.md`): name, repositories or a source mirror, README, bug form. A new public repository gets a description, topics, the licence, `SECURITY.md`, a privacy note and a social preview image first (`RELEASE.md` §6). `master` holds private paths (5.1's PRIVATE list), so it can't be pushed as it is: how the public side is kept (a public branch that never held those paths, kept by fast-forwards, or a source mirror) is the owner's choice before the first push (gap D). Push the fork's side first, then the main one; before each push, the public tree equals the release commit minus the private paths, file for file. A commit mixing private and public paths needs the owner's word.
 - [ ] 7.3 PUBLIC: the release on the public repository, with exactly the files users need (`FW-NEW.bin`, the two archives, `SHA256SUMS`, the notes), marked latest; a private tag on the release commit.
-- [ ] 7.4 As a stranger: download each file, `sha256sum -c`, the sizes match, the tag points at the right commit, the latest release is the new one.
+- [ ] 7.4 As a stranger: download each file, `sha256sum -c`, the sizes match, the tag points at the right commit, the latest release is the new one. The firmware has no updater, so `RELEASE.md` §7.3's update offer does not apply.
 
 ## 8. Around the release
 
 - [ ] 8.1 Backups: push every branch in both repositories, then bundle them (`GUIDE.md` §4), and export any test record kept outside git.
 - [ ] 8.2 The status file: "Pick up here", a Usage line, and what shipped. The hand-off for the public site and listings, one per release (even when nothing changes), and the launch kit refreshed from the notes.
 - [ ] 8.3 Send the owner what's new and what to test.
+- [ ] 8.4 At 1.0 and each x.y.0 after it (not at a beta): the whole-code clean on the code changed since the last one, or the full pass if it has come due (`GUIDE.md` §4).
 
-## After the first public release (standing OK: "push daily updates on the github after release until the project is stabilized", 3 Dec 2026)
+## After the first public release, which needs the owner's word (standing OK: "push daily updates on the github after release until the project is stabilized", 3 Dec 2026)
 
 Each day with changes, in this order; no update on a day without changes:
 
 - [ ] D1 Merge check on the day's two commits (2.1 and 2.2).
-- [ ] D2 The no-key-up device rows of groups A and B on the day's image, on our radio. A change on the TX path waits for its TX test with the owner there, and that update goes out only after it.
-- [ ] D3 Build twice and compare SHA-256, size check (3.1 to 3.5); source archives (5.1, 5.2).
-- [ ] D4 Push the source, then publish the beta build with `FW-NEW.bin`, both archives, `SHA256SUMS` and short notes (what changed, tried or not tried). Every build ships with its source and SHA-256.
-- [ ] D5 Testers' bug reports become test rows. Stable is 2 weeks with no bug that bricks, loses settings or keys TX wrongly; after that, releases go back to this list at one per finished feature.
+- [ ] D2 Build twice and compare SHA-256, size check (3.1 to 3.6); source archives and the release folder (5.1, 5.2, 5.4).
+- [ ] D3 The no-key-up device rows of groups A and B on that exact file, by hash (4.2), on our radio. Each flash needs the owner's OK in the thread (`CLAUDE.md`), unless the owner gives a standing one for these rows. A change on the TX path waits for its TX test with the owner there, and that update goes out only after it.
+- [ ] D4 Push the source, then publish the beta build with `FW-NEW.bin`, both archives, `SHA256SUMS` and short notes (what changed, tried or not tried). Every build ships with its source and SHA-256. No tag unless the owner has said the standing OK covers one.
+- [ ] D5 Testers' bug reports become test rows. Stable, as the roadmap proposes and the owner has not yet confirmed: 2 weeks with no bug that bricks, loses settings or keys TX wrongly, and the owner says when. Then the standing OK ends: releases go back to this list, one per finished feature, each with the owner's word.
 - A daily routine does D1 to D4 and writes the notes once it is set up (gap C). It stops itself on any failed step and says why.
 
 ## Gaps: steps whose tool does not exist yet
@@ -78,4 +80,5 @@ Each day with changes, in this order; no update on a day without changes:
 - A. A version and changelog script (1.2).
 - B. No tool compares two builds; 3.2 to 3.4 are by hand. Whether the build is reproducible has not been shown.
 - C. The daily routine (D1 to D4) is not written, and no script collects the release files into `$R` with their SHA256SUMS (the archive script covers the source only).
-- D. Tagging both repositories at once, and the public-tree equals release-minus-private-paths check of 7.2.
+- D. Tagging both repositories at once; the private path list (a default in `tools/source-archive.sh`, the owner's to confirm), how the public side is kept, and the public-tree equals release-minus-private-paths check of 7.2.
+- E. The toolchain is not pinned or checked by checksum (`RELEASE.md` §4): until it is, 3.1 records its version, and another machine may not build the same image.
