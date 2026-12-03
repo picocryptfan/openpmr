@@ -16,7 +16,7 @@ from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, dec
                            stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs")
+BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels", "master")
 
 # made-up values only
 SPECS = [
@@ -233,9 +233,11 @@ def vectors_text():
     lines = [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                          "fields": _to_json(f)}) for n, t, s, f in SPECS]
     lines += [json.dumps({"name": n, "expect": n, "frame": fr.hex()}) for n, fr in BAD]
+    lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
+                          "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD]
-    return ('{"protocol": "1.1", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14]
+    return ('{"protocol": "1.4", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
 def _vectors():
@@ -248,14 +250,14 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
         got = Decoder().feed(fr)
         assert len(got) == 1 and got[0][:2] == (v["type"], v["seq"]), v["name"]
         assert decode_payload(v["type"], got[0][2]) == fields, v["name"]
-    assert {v["type"] for v in ok} == {int(t) for t in T} - {int(t) for _, t, *_ in SPECS_14 + SPECS_A}   # 1.4: SPECS_14 and SPECS_A, below
+    assert {v["type"] for v in ok} == {int(t) for t in T}   # 1.4: every message has a good vector
 
 
 def test_bad_vectors_make_no_frame():
@@ -267,7 +269,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -475,6 +477,62 @@ def test_keys_hop_noise_wefax_control_and_values():
         with pytest.raises(OprotoError) as e:
             decode_payload(t, p)
         assert e.value.code == Err.BAD_LENGTH, (t.name, p.hex())
+
+
+_HOP = lambda **k: struct.pack("<BBHBBQI", *({"on": 1, "rate": 10, "n": 5, "time": 1, "synced": 1, "slot": 0, "refused": 0} | k).values())
+_CR = lambda *a: struct.pack("<BBHBHBII", *a)
+_WL = lambda w, x0: struct.pack("<BHHH", 0, 0, w, x0)
+# 1.4's bad payloads, the C decoder's refusals: (name, error, type, payload)
+BAD_PAYLOAD_14 = [
+    ("sat_clear_slot", "bad_value", T.SAT_CLEAR, b"\x10"),
+    ("sat_set_slot", "bad_value", T.SAT_SET, bytes((16, 1, 65)) + bytes(138)),
+    ("sat_set_short", "bad_length", T.SAT_SET, bytes((0, 1, 65))),
+    ("sat_ctl_short", "bad_length", T.SAT_CTL, bytes(22)),
+    ("sstv_send_mode", "bad_value", T.SSTV_SEND, b"\x02\x00"),
+    ("sstv_tx_state", "bad_value", T.SSTV_TX, bytes((5, 0)) + bytes(6)),
+    ("sstv_put_mode", "bad_value", T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))),
+    ("sstv_row_row", "bad_value", T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
+    ("sstv_row_past_end", "bad_value", T.SSTV_ROW, bytes((0, 0, 0, 0, 0xF0, 2, 0, 0))),
+    ("sstv_row_short", "bad_length", T.SSTV_ROW, bytes(6)),
+    ("key_list_slots", "bad_value", T.KEY_LIST, bytes((5,))),
+    ("key_list_present", "bad_value", T.KEY_LIST, bytes((1, 2, 0, 0, 0))),
+    ("key_list_net", "bad_value", T.KEY_LIST, bytes((1, 1, 0, 0, 13)) + bytes(13)),
+    ("key_list_cut", "bad_length", T.KEY_LIST, bytes((1, 1, 0))),
+    ("key_list_extra", "bad_length", T.KEY_LIST, bytes((0, 0))),
+    ("key_set_slot", "bad_value", T.KEY_SET, bytes((4, 0)) + bytes(32)),
+    ("key_set_net", "bad_value", T.KEY_SET, bytes((0, 13)) + bytes(45)),
+    ("key_set_short", "bad_length", T.KEY_SET, bytes((0, 1)) + bytes(32)),
+    ("key_clear_slot", "bad_value", T.KEY_CLEAR, b"\x04"),
+    ("key_clear_empty", "bad_length", T.KEY_CLEAR, b""),
+    ("hop_state_on", "bad_value", T.HOP_STATE, _HOP(on=2)),
+    ("hop_state_synced", "bad_value", T.HOP_STATE, _HOP(synced=2)),
+    ("hop_state_time", "bad_value", T.HOP_STATE, _HOP(time=5)),
+    ("hop_state_rate", "bad_value", T.HOP_STATE, _HOP(rate=51)),
+    ("hop_state_channels", "bad_value", T.HOP_STATE, _HOP(n=1001)),
+    ("hop_state_short", "bad_length", T.HOP_STATE, bytes(17)),
+    ("crypt_state_on", "bad_value", T.CRYPT_STATE, _CR(2, 0, 0, 0, 0, 0, 0, 0)),
+    ("crypt_state_slot", "bad_value", T.CRYPT_STATE, _CR(0, 4, 0, 0, 0, 0, 0, 0)),
+    ("crypt_state_last", "bad_value", T.CRYPT_STATE, _CR(0, 0, 0, 7, 0, 0, 0, 0)),
+    ("crypt_state_short", "bad_length", T.CRYPT_STATE, bytes(15)),
+    ("time_set_short", "bad_length", T.TIME_SET, bytes(9)),
+    ("tuner_state_state", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 3, 0, 0, 0, 0)),
+    ("tuner_state_band", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 12, 0, 0, 0)),
+    ("tuner_state_end", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 18)),
+    ("tuner_state_short", "bad_length", T.TUNER_STATE, bytes(6)),
+    ("noise_state_flags", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
+    ("noise_state_nr", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0, 2, 0, 0, 0)),
+    ("noise_state_short", "bad_length", T.NOISE_STATE, bytes(9)),
+    ("wefax_state_state", "bad_value", T.WEFAX_STATE, struct.pack("<BHHhH", 4, 0, 0, 0, 0)),
+    ("wefax_state_short", "bad_length", T.WEFAX_STATE, bytes(8)),
+    ("wefax_line_width_0", "bad_value", T.WEFAX_LINE, _WL(0, 0) + b"\x00"),
+    ("wefax_line_width_big", "bad_value", T.WEFAX_LINE, _WL(1810, 0) + b"\x00"),
+    ("wefax_line_x0_odd", "bad_value", T.WEFAX_LINE, _WL(100, 1) + b"\x00"),
+    ("wefax_line_x0_end", "bad_value", T.WEFAX_LINE, _WL(100, 100) + b"\x00"),
+    ("wefax_line_no_pixels", "bad_length", T.WEFAX_LINE, _WL(100, 0)),
+    ("wefax_line_too_many", "bad_length", T.WEFAX_LINE, _WL(100, 0) + bytes(51)),
+    ("wefax_line_past_640", "bad_length", T.WEFAX_LINE, _WL(1809, 0) + bytes(321)),
+    ("wefax_line_short", "bad_length", T.WEFAX_LINE, bytes(6)),
+]
 
 
 def test_one_version():
