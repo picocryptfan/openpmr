@@ -13,6 +13,7 @@
 #include "softi2c.h"
 #include "expander.h"
 #include "rfpath.h"
+#include "rfp_exp4.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -214,6 +215,58 @@ static void test_fuzz(void)
     printf("fuzz: %ld calls, %ld write cycles, %ld TX glitches\n", ops, write_cycles, glitches);
 }
 
+/* Expander 2 bits 3-4 in receive (rx-bandsel): the stock's records at 7.1, 70, 145 MHz
+ * (0x1848) and 435, 1296 MHz (0x1850); the rest from its select routine's 175 MHz edge. */
+static void test_exp2_band(void)
+{
+    static const struct { uint32_t hz; uint16_t out; } f[] = {
+        { 1900000u, 0x1848 }, { 7100000u, 0x1848 }, { 14074000u, 0x1848 }, { 28500000u, 0x1848 },
+        { 50100000u, 0x1848 }, { 70000000u, 0x1848 }, { 145000000u, 0x1848 }, { 174000000u, 0x1848 },
+        { 174999999u, 0x1848 }, { 175000000u, 0x1850 }, { 435000000u, 0x1850 }, { 1296000000u, 0x1850 },
+        { 7100000u, 0x1848 },
+    };
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start(&ex, &bus) == 0);
+    uint16_t before[EXPANDER_COUNT];
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        before[n] = r16(&devs[n], 2);
+    CHECK(before[2] == 0x1840);
+    const long g0 = glitches;
+    for (unsigned a = 1; a <= 3; a++) {
+        for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++) {
+            const rfp_variant_t v = { (uint8_t)a, 6, 0 };
+            uint16_t m = 0, val = 0;
+            CHECK(rfp_exp2_rx(f[i].hz, &v, &m, &val) == RFP_OK && m == RFP_EXP2_BAND);
+            CHECK((val & RFP_EXP2_BAND) != RFP_EXP2_BAND);
+            CHECK(expander_set(&ex, 2, m, val) == EXP_OK);
+            CHECK(r16(&devs[2], 2) == f[i].out && expander_output(&ex, 2) == f[i].out);
+            for (unsigned n = 0; n < EXPANDER_COUNT; n++)   /* every other TX-side bit stays */
+                CHECK(((r16(&devs[n], 2) ^ before[n]) & expander_startup[n].tx_side
+                       & ~expander_rx_band[n]) == 0);
+        }
+    }
+    CHECK(glitches == g0);
+    /* bits 1-2 stay refused in receive: model 3's code doesn't reach them yet */
+    CHECK(expander_set_bit(&ex, 2, 1, 1) == EXP_REFUSED_TX && expander_set(&ex, 2, 0x001E, 0x0012) == EXP_REFUSED_TX);
+    CHECK(r16(&devs[2], 2) == 0x1848);
+    /* model 3: the 4-bit code on bits 2, 1, 4, 3 */
+    static const struct { uint32_t hz; uint16_t v; } c[] = {
+        { 14074000u, 0x00 }, { 70999999u, 0x00 }, { 71000000u, 0x14 }, { 145000000u, 0x0C },
+        { 174999999u, 0x0C }, { 175000000u, 0x0A }, { 299999999u, 0x0A }, { 435000000u, 0x12 },
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const rfp_variant_t v = { 2, 3, 0 };
+        uint16_t m = 0, val = 0;
+        CHECK(rfp_exp2_rx(c[i].hz, &v, &m, &val) == RFP_OK && m == RFP_EXP2_CODE && val == c[i].v);
+    }
+    /* model 0-2 on variant A 1 (band index), unknown variants: no row */
+    { const rfp_variant_t v = { 1, 2, 0 }; uint16_t m, val; CHECK(rfp_exp2_rx(14074000u, &v, &m, &val) == RFP_BAD_VARIANT); }
+    { const rfp_variant_t v = { 2, 2, 0 }; uint16_t m, val; CHECK(rfp_exp2_rx(14074000u, &v, &m, &val) == RFP_OK && val == 0x08); }
+    { const rfp_variant_t v = { 4, 6, 0 }; uint16_t m, val; CHECK(rfp_exp2_rx(14074000u, &v, &m, &val) == RFP_BAD_VARIANT); }
+    CHECK(rfp_exp2_rx(14074000u, NULL, &(uint16_t){0}, &(uint16_t){0}) == RFP_BAD_VARIANT);
+}
+
 int main(void)
 {
     test_models_catch();
@@ -221,6 +274,7 @@ int main(void)
     test_eeprom_read();
     test_startup();
     test_tx_refused();
+    test_exp2_band();
     test_fuzz();
     if (failures) {
         printf("test_expander: %d failure(s)\n", failures);
