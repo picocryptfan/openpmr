@@ -41,6 +41,7 @@
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
+    TIME_SET: 0xA6,
     TUNER_STATE: 0xA8,
   };
   const NAMES = {};
@@ -378,6 +379,22 @@
     return crc;
   }
 
+  // TIME_SET (0xA6, control, hop cap bit 20): u64 UTC ms (a safe-integer Number or a BigInt), u16 round trip ms
+  const TIME_SET_LEN = 10;
+  function timeSetEncode(f) {
+    const rtt = f.rtt_ms || 0;
+    if (!(typeof f.utc_ms === 'bigint' || Number.isSafeInteger(f.utc_ms)) || f.utc_ms < 0 || !Number.isInteger(rtt) || rtt < 0 || rtt > 0xFFFF)
+      throw new OprotoError(Err.BAD_VALUE, 'TIME_SET: utc_ms or rtt_ms out of range');
+    const out = new Uint8Array(TIME_SET_LEN), dv = new DataView(out.buffer);
+    dv.setBigUint64(0, BigInt(f.utc_ms), true); dv.setUint16(8, rtt, true);
+    return out;
+  }
+  function timeSetDecode(p, dv) {
+    if (p.length < TIME_SET_LEN) throw new OprotoError(Err.BAD_LENGTH, 'TIME_SET: ' + p.length + ' bytes');
+    return { utc_ms: Number(dv.getBigUint64(0, true)), rtt_ms: dv.getUint16(8, true) };
+  }
+  CONTROL_TYPES.add(T.TIME_SET);
+
   function encodePayload(type, fields) {
     fields = fields || {};
     if (type === T.CHAN || type === T.CHAN_SET) {
@@ -386,6 +403,7 @@
       return concat([head, chanTags(fields)]);
     }
     if (type === T.CHAN_INFO) return infoEncode(fields);
+    if (type === T.TIME_SET) return timeSetEncode(fields);
     if (type === T.FT8_LIST) return ft8ListEncode(fields);
     if (type === T.JS8_LIST) return ft8ListEncode(fields, true);
     if (type === T.JS8_MSG) return js8MsgEncode(fields);
@@ -449,6 +467,7 @@
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
     }
     if (type === T.CHAN_INFO) return infoDecode(p, dv);
+    if (type === T.TIME_SET) return timeSetDecode(p, dv);
     if (type === T.FT8_LIST) return ft8ListDecode(p, dv);
     if (type === T.JS8_LIST) return ft8ListDecode(p, dv, true);
     if (type === T.JS8_MSG) return js8MsgDecode(p, dv);

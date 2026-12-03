@@ -696,6 +696,20 @@ static void t_hop_state(void)
     CHECK(OPROTO_CAP_HOP == (1u << 20), "hop cap bit 20");
 }
 
+/* TIME_SET (0xA6): client to radio, control, u64 UTC ms and u16 round trip */
+static void t_time_set(void)
+{
+    uint8_t b[16]; int k;
+    struct oproto_msg m = { .type = OP_TIME_SET }, d;
+    m.u.time_set.utc_ms = 1796256000123ull; m.u.time_set.rtt_ms = 80;
+    CHECK(oproto_type_from(OP_TIME_SET) == 1 && oproto_needs_control(&m), "time set: client to radio, needs control");
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TIME_SET_LEN && memcmp(b, "\x7B\x68\x33\x39\xA2\x01\x00\x00\x50\x00", 10) == 0, "time set bytes");
+    CHECK(oproto_msg_decode(OP_TIME_SET, b, (size_t)k, &d) == OPE_OK && d.u.time_set.utc_ms == 1796256000123ull && d.u.time_set.rtt_ms == 80, "time set round trip");
+    CHECK(oproto_msg_decode(OP_TIME_SET, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "time set short");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_TIME_SET_LEN - 1u) < 0, "time set: no room");
+}
+
 /* KEY_LIST, KEY_SET, KEY_CLEAR: both ways, refusals, and KEY_SET only over USB or Bluetooth */
 static void t_keys(void)
 {
@@ -767,6 +781,7 @@ int main(void)
     t_js8();
     t_js8_tx();
     t_hop_state();
+    t_time_set();
     t_tuner_state();
     t_vectors();
     printf("oproto: %d failed\n", fails);
