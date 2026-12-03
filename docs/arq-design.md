@@ -72,6 +72,8 @@ Each frame is one codec2 data frame; codec2 adds a CRC16 and the LDPC code (the 
 - The ID frame goes as an over of its own, just before the station's next over, once the interval has run since the session opened or since its last ID.
 - Busy: the caller says busy or clear; the ARQ keys after 3 s clear. After the 10th wait it holds, with no idle timeout, until the operator's press. The check also covers the new sender's first burst after a turn change; CLOSE and ACKs, inside the session, aren't checked.
 - (arq-lean) A station keys no sooner than 500 ms (setting) after the last frame it heard: the decoder hands a frame over before its burst's postamble ends, and the far end needs its TX to RX turnaround (100 ms each way in the host test, an estimate until job 5).
+- (arq-lean) The receiving side's store of held messages has a set count of slots in the caller's memory, each a message buffer and its map; a new message takes a free slot, else one whose message is whole (already handed over), else the one least recently resumed, whose partial message goes.
+- (arq-lean) Sealing as the app streams a message holds one 1 KiB chunk of plaintext at most: a full chunk is sealed once more data follows it, the last one when the message is queued; the bytes are the same as a message sealed whole.
 
 ## 3. The apps
 

@@ -29,11 +29,15 @@ Sequence in 24-byte units; the ACK's bitmap-step byte; DATA's burst-end flag; OP
 - The radio's memory for the ARQ's state: partial messages by sender and id (one held now), and chunk-by-chunk sealing as the app streams (`cryptdata_v3_seal_chunk` exists; `arq_queue_sealed` seals whole).
 - The busy check's detector (preamble, energy) and protocol messages: job 5. Margins and the lost-frame estimate: on air, job 6.
 
-## arq-lean (second part, 3 Dec 2026 UTC; in progress)
-- Memory (5fb2fc1): both maps and the receive buffer are the caller's; `arq_mem_bytes(n)` = n + 2 x ((n / 24 + 10) / 8): 1036 B for 1 KB, 4140 B for 4 KB, 16556 B for 16 KB. `struct arq` is 448 B (printed by `test_arq`, 100 checks; `test_arqsim` 66, `test_arqx` 1217 pass).
-- Over the modems (e93c399 gap, a9942eb harness; `make -C firmware arqmodem`, 160 checks, 11 s PC): each frame through `datac` in the over's mode, white noise at the SNR in 3 kHz, 100 ms TX/RX turnaround each way; 1 KB chat:
-  - 0 dB (codec2 heard -0.6): DATAC4 throughout, 25+11 frames, 0 retries, 128+24 s on air, 2.8 min, PC 6.1 s.
-  - 12 dB (heard 8.3): DATAC1 from the OPEN_ACK, 5+4 frames, 0 retries, 16+4 s, 0.4 min, PC 1.3 s.
-  - 0 rising to 15 dB at 20 s: 2 steps up, 15+9 frames, 0 retries, 59+18 s, 1.5 min, PC 3.7 s.
-  - Before the gap it lost the message at both SNRs: the receiver keyed on the decoded frame, inside the sender's postamble and turnaround (5 and 9 collisions).
-- Next: item 3 (held messages, chunk sealing).
+## arq-lean (second part, 3 Dec 2026 UTC)
+Branch `arq-lean` from `arq-host` 398796b. Code: 5fb2fc1 memory, e93c399 reply gap, a9942eb modem harness, 1f5068f store, e37a4b9 streamed sealing. On e37a4b9: `test_arq` 100, `test_arqsim` 102, `test_arqx` 1284, `test_arqmodem` 160 checks pass; `make -s -C firmware check` passed.
+- Memory: rx_buf and both maps are the caller's: `arq_mem_bytes(n)` = n + 2 x ((n / 24 + 10) / 8), 1036 B for 1 KB, 4140 B for 4 KB, 16556 B for 16 KB; `struct arq` is 504 B (printed by `test_arq`). A message past `tx_cap` is refused.
+- Over the modems (`make -C firmware arqmodem`, 11 s PC): each frame through `datac` in the over's mode, white noise at the SNR in 3 kHz, 100 ms TX/RX turnaround each way; a 1 KB chat:
+  - 0 dB (codec2 heard -0.6 dB): DATAC4 throughout, 25+11 frames, 0 retries, 128+24 s on air, 2.8 min, PC 6.1 s.
+  - 12 dB (heard 8.3 dB): DATAC1 from the OPEN_ACK, 5+4 frames, 0 retries, 16+4 s on air, 0.4 min, PC 1.3 s.
+  - 0 dB rising to 15 dB at 20 s: 2 steps up, 15+9 frames, 0 retries, 59+18 s on air, 1.5 min, PC 3.7 s.
+  - Without the gap the message was lost at both SNRs: the receiver keyed on the decoded frame, inside the sender's postamble and turnaround.
+- Held messages: `cfg.store`, `store_n` slots of `struct arq_held`, each with the caller's rx_cap buffer and map (0 slots keeps the one-message path). Test, store of 2, 12 KB each: three resumes took 14 frames each, the evicted message 27 from the start. Found on the way: `arq_init(a, &a->c)` wiped its own settings; fixed in 1f5068f.
+- Streamed sealing: `arq_seal_begin`, `arq_seal_feed`, `arq_queue_streamed` hold one 1 KiB plain chunk at most; the bytes match `cryptdata_v3_seal` for 0 B to 4 KB, and a 3000 B message fed in 600 B pieces opens the same at the far end.
+- Written into §2: the 500 ms reply gap; the store's order (free, whole, least recently resumed); streaming holds one chunk.
+- Next: `datac` sends one frame a burst (a 4-frame over carries 4 preambles), has no mode finder (the harness demodulates the over's mode; the radio must listen in the signalling and data modes at once) and no busy flag. codec2's SNR reads 3-4 dB under the set SNR at 12 dB: the step margins, job 6. Job 5: the busy detector, protocol messages, the app taking a message from `rx_buf` (the slot's with a store).
