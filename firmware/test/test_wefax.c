@@ -87,9 +87,9 @@ struct cap {
     struct wefax_rx *rx;
     int w, r0, rows, extra;
     size_t pic0;
-    double lt, err, first, last;
+    double lt, err, edge[ROWS];
     long npx;
-    int nfirst, nlast, got[ROWS];
+    int got[ROWS];
 };
 
 static double edge_px(const uint8_t *g, int w)      /* the bar's trailing edge */
@@ -113,9 +113,7 @@ static void on_row(void *user, uint16_t row, const uint8_t *g, uint16_t w)
         c->err += fabs(g[p] - m / 8.0);
         c->npx++;
     }
-    double e = edge_px(g, w);
-    if (rr < 10) { c->first += e; c->nfirst++; }
-    if (rr >= c->rows - 10) { c->last += e; c->nlast++; }
+    c->edge[rr] = edge_px(g, w);
 }
 
 static double gauss(void)
@@ -139,7 +137,7 @@ static void feed(struct wefax_rx *rx, const float *x, size_t n, double sigma)
 
 enum { FULL, NO_TONES, MID_PHASING, MID_PICTURE, NOISE_ONLY };
 
-struct res { double err, start, slant; int missing, extra; struct wefax_rx rx; };
+struct res { double err, start, slant; int missing, extra, first; struct wefax_rx rx; };
 
 static struct res run(int how, int lpm, int ioc, double eps, double off, double snr_db, int w)
 {
@@ -165,15 +163,21 @@ static struct res run(int how, int lpm, int ioc, double eps, double off, double 
     feed(&rx, e.x, e.n, sigma);
     free(e.x);
     struct res r = { .rx = rx, .extra = c.extra };
+    /* mid-picture: the lines before the lock are lost, the rest must come */
     int first = how == MID_PICTURE ? -1 : 0;
     for (int i = 0; i < ROWS; i++) {
         if (first < 0 && c.got[i]) first = i;
         if (first >= 0 && i >= first && c.got[i] != 1) r.missing++;
     }
+    r.first = first;
     r.err = c.npx ? c.err / c.npx : 999.0;
-    r.start = c.nfirst ? c.first / c.nfirst - 0.05 * w : 999.0;
-    r.slant = c.nlast && c.nfirst ? c.last / c.nlast - c.first / c.nfirst : 999.0;
-    if (how == MID_PICTURE) r.start = c.nlast ? c.last / c.nlast - 0.05 * w : 999.0;
+    r.start = r.slant = 999.0;
+    if (first >= 0 && first <= ROWS - 20) {
+        double a = 0.0, b = 0.0;
+        for (int i = 0; i < 10; i++) { a += c.edge[first + i]; b += c.edge[ROWS - 10 + i]; }
+        r.start = a / 10.0 - 0.05 * w;
+        r.slant = (b - a) / 10.0;
+    }
     return r;
 }
 
@@ -184,14 +188,14 @@ static void report(const char *name, struct res r)
            r.rx.ioc, r.rx.starts, r.rx.stops, r.rx.lock);
 }
 
-/* limits. Clean, clock and offset cases: grey 2 (1.04 measured; the 1 kHz
+/* limits. Clean, clock and offset cases: grey 2 (1.37 measured; the 1 kHz
  * filter blurs each of the chart's 14 edges a line over about 3 pixels at
- * 1809 wide), line start and slant 1 pixel at 1809 (0.76 measured; the bar's
+ * 1809 wide), line start and slant 1 pixel at 1809 (0.67 measured; the bar's
  * centre is read from 600 bins, 3 pixels each, so a third of a bin is the
  * floor), half that at 320. At 10 dB in 3 kHz: grey 28 at 1809 and 11 at 320,
  * about 1.3 times what was measured (21.3 and 8.2: FM noise at about 12 dB in
  * the filter, averaged over 3.3 samples a pixel at 1809 and 19 at 320), line
- * start and slant 2 pixels (0.81 measured) */
+ * start and slant 2 pixels (0.24 measured) */
 static const double lim_err = 2.0, lim_px = 1.0;
 static const double lim_px_noise = 2.0;
 static double lim_err_noise(int w) { return w > 1000 ? 28.0 : 11.0; }
@@ -242,6 +246,30 @@ static void test_absent(void)
     CHECK(r.rx.starts == 0 && r.rx.stops == 0, "no tones: starts %u stops %u", r.rx.starts, r.rx.stops);
 }
 
+/* tuned in mid-broadcast: no start tone, the lock from the phasing lines
+ * (12 s of them) or, with none, from the picture's dead-sector bar */
+static void test_midbroadcast(void)
+{
+    static const struct { const char *name; int how; double eps, off; } k[] = {
+        { "mid-phasing",          MID_PHASING,  0.0,     0.0 },
+        { "mid-phasing +0.1 % +60 Hz", MID_PHASING, 0.001, 60.0 },
+        { "mid-picture",          MID_PICTURE,  0.0,     0.0 },
+        { "mid-picture -0.2 %",   MID_PICTURE, -0.002,   0.0 },
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        struct res r = run(k[i].how, 120, 576, k[i].eps, k[i].off, 100.0, 1809);
+        report(k[i].name, r);
+        printf("%-22s first line %d\n", "", r.first);
+        CHECK(r.rx.starts == 0 && r.rx.stops == 0, "%s: starts %u stops %u", k[i].name, r.rx.starts, r.rx.stops);
+        CHECK(r.first >= 0 && r.first <= (k[i].how == MID_PHASING ? 0 : 25), "%s: first line %d", k[i].name, r.first);
+        CHECK(r.missing == 0, "%s: %d lines missing or twice", k[i].name, r.missing);
+        CHECK(r.err <= lim_err, "%s: grey error %.2f", k[i].name, r.err);
+        CHECK(fabs(r.start) <= lim_px && fabs(r.slant) <= lim_px, "%s: line start %.2f slant %.2f px", k[i].name, r.start, r.slant);
+        CHECK(fabs(r.rx.offset_hz - k[i].off) <= 5.0, "%s: offset %.1f", k[i].name, r.rx.offset_hz);
+        CHECK(fabs(r.rx.rate_est - k[i].eps) <= 0.0002, "%s: rate %.5f", k[i].name, r.rx.rate_est);
+    }
+}
+
 int main(void)
 {
     struct wefax_rx rx;
@@ -249,6 +277,7 @@ int main(void)
     CHECK(!wefax_rx_init(&rx, 12000.0f, 120, WEFAX_MAXW + 1, on_row, NULL), "too wide taken");
     test_absent();
     test_broadcast();
+    test_midbroadcast();
     printf("sizeof(struct wefax_rx) %zu\n", sizeof(struct wefax_rx));
     printf(fails ? "test_wefax: %d FAILED\n" : "test_wefax: all passed\n", fails);
     return fails != 0;
