@@ -39,6 +39,8 @@ static float soft_sync(const struct sstv_rx *r, int64_t i)
     return s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s;
 }
 
+static void idle(struct sstv_rx *r);
+
 /* where the next period's sync should be, and when its samples are all in */
 static void plan(struct sstv_rx *r)
 {
