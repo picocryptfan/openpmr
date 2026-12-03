@@ -14,9 +14,10 @@ Branch `crypt-glue` in main (from e08c1c0) and the fork (from 382a93d1). Items 1
 
 ## Tests (on main 21172a7, fork 19311578)
 - test_cryptlink 37 checks 0 failed (new; e.g. "crypt on, empty slot: refused", "RNG fault: refused", "plain: no clear text on air", "Target 9: OWN 7 drops it", "sealed only: clear dropped", "11 minutes old: dropped"). test_cryptdata 157/0, test_hopsync 56/0.
-- ARM builds: see below.
+- ARM builds not run: the merge check's lock wait timed out at 590 s (`flock -w 590`), so per the brief no second wait. The fork glue has not been compiled: `firmware-pmr171` and `firmware-pmr171-rx` with the layout check, the receive image's free bytes and panelsim are the first step of Next. node --test web/test/ not run (no web change); test_oproto not run (firmware/oproto not touched).
 
 ## Next
+- First: `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx` on fork 19311578, fix what they report (new includes: cryptlink, hopsync, uhsdr_rtc.h in the crypt glue; hop.c left out of the build on the guess that gc-sections drops hs_channel), the receive image's free bytes.
 - Status bar lock with the key id and the receive line (`docs/screen-mockup.html`, "lock"), panelsim.
 - `web/link.js` TIME_SET after HELLO and every 30 s on cap bit 20 with half the PING round trip; `web/oproto.js` HOP_STATE decoder, CRYPT_STATE and HOP_STATE on the status line; web tests.
 - Chat over many frames (`cryptdata_chat_seal`) needs a send queue in the APRS glue.
