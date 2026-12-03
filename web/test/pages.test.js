@@ -26,6 +26,8 @@ const MENU = [
   [82, 0xC004, 2, 1, 'RX EQ 500Hz', 0, -20, 20], [83, 0xC004, 2, 1, 'RX EQ 1kHz', 0, -20, 20], [84, 0xC004, 2, 1, 'RX EQ 2kHz', 0, -20, 20],
   [85, 0xC004, 2, 3, 'TX EQ Bass', 4, -20, 5], [86, 0xC004, 2, 3, 'TX EQ Treble', 4, -20, 5], [87, 0xC004, 2, 3, 'TX EQ 500Hz', 0, -20, 20],
   [88, 0xC004, 2, 3, 'TX EQ 1kHz', 0, -20, 20], [89, 0xC004, 2, 3, 'TX EQ 2kHz', 0, -20, 20], [90, 0xC004, 2, 3, 'TX Compressor', 0, 0, 10],
+  [91, 0xC004, 2, 1, 'RX Edge Low', 300, 0, 1000], [92, 0xC004, 2, 1, 'RX Edge High', 2700, 1000, 5000],
+  [93, 0xC004, 2, 1, 'CW Edge Low', 500, 0, 1500], [94, 0xC004, 2, 1, 'CW Edge High', 1000, 200, 2000],
 ].map(([item, parent, kind, flags, label, value, min, max]) => ({ item, parent, kind, flags, label, value, min, max }));
 
 function stub() {
@@ -122,7 +124,8 @@ test('the EQ and compressor page: each band and the compressor by label, sent as
   await st.read(s);
   const want = [['RX bass', 80], ['RX treble', 81], ['RX 500 Hz', 82], ['RX 1 kHz', 83], ['RX 2 kHz', 84], ['TX bass', 85],
     ['TX treble', 86], ['TX 500 Hz', 87], ['TX 1 kHz', 88], ['TX 2 kHz', 89], ['TX compressor', 90]];
-  assert.deepEqual(st.pages().find(p => p.title === 'EQ and compressor').rows.map(r => [r.label, r.item && r.item.item]), want);
+  const edges = [['RX low edge', 91], ['RX high edge', 92], ['CW low edge', 93], ['CW high edge', 94]];
+  assert.deepEqual(st.pages().find(p => p.title === 'EQ and compressor').rows.map(r => [r.label, r.item && r.item.item]), want.concat(edges));
   // the mode page's Compressor is ours (row 655), not UHSDR's TX Audio Compress, held at its gentlest while ours is on
   assert.equal(row(st, 'LSB and USB', 'Compressor').item.item, 90);
   for (const [label, id] of want) {
@@ -135,4 +138,18 @@ test('the EQ and compressor page: each band and the compressor by label, sent as
   assert.deepEqual(s.sent, [[T.SET_STEP, { item: 89, steps: 30 }]]);
   await assert.rejects(st.set(s, 90, 11), e => e.code === 3, 'the compressor stops at 10');
   assert.equal(s.menu.find(m => m.item === 71).value, 2, 'UHSDR\'s TX Audio Compress is not sent');
+});
+
+test('the passband edges (rows 656-659): each by label, sent as SET_VALUE in Hz, the radio\'s bounds kept', async () => {
+  const s = stub(), st = new S.Settings();
+  await st.read(s);
+  for (const [label, id, hz] of [['RX low edge', 91, 250], ['RX high edge', 92, 3000], ['CW low edge', 93, 600], ['CW high edge', 94, 800]]) {
+    const r = row(st, 'EQ and compressor', label);
+    assert.equal(r.item && r.item.item, id, label);
+    s.sent.length = 0;
+    assert.equal((await st.set(s, id, hz)).value.value, hz, label);
+    assert.deepEqual(s.sent, [[T.SET_VALUE, { item: id, value: hz }]], label);
+  }
+  await assert.rejects(st.set(s, 92, 5050), e => e.code === 3, 'the SSB high edge stops at 5000 Hz');
+  await assert.rejects(st.set(s, 94, 150), e => e.code === 3, 'the CW high edge starts at 200 Hz');
 });

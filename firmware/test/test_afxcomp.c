@@ -84,6 +84,28 @@ static void test_ceiling(void)
     CHECK(peak >= 0.99f * ceil, "ceiling never reached: %.1f", peak);
 }
 
+/* The onset of a loud tone after quiet, before the gain has come down: the
+ * soft knee keeps every sample under the ceiling and off it (none within
+ * 0.1 %), where a hard clip would flatten the peaks onto it. */
+static void test_onset(void)
+{
+    struct afx_comp c;
+    afx_comp_init(&c, FS, 32768.0f);
+    afx_comp_set_level(&c, 5);
+    float ceil = 32768.0f * powf(10.0f, -1.0f / 20.0f), peak = 0;
+    float b[BLK];
+    unsigned t = 0;
+    for (unsigned i = 0; i < 48000; i += BLK) {
+        float a = i < 9600 ? 327.0f : 32767.0f;             /* -40 dBFS, then full scale */
+        for (unsigned j = 0; j < BLK; j++, t++) b[j] = a * sinf(2.0f * 3.14159265f * 1000.0f * t / FS);
+        afx_comp_process(&c, b, BLK);
+        for (unsigned j = 0; j < BLK; j++) if (fabsf(b[j]) > peak) peak = fabsf(b[j]);
+    }
+    CHECK(peak < ceil, "onset passed the ceiling %.1f: %.1f", ceil, peak);
+    CHECK(peak < 0.999f * ceil, "onset within 0.1 %% of the ceiling %.1f: %.1f", ceil, peak);
+    CHECK(peak > 0.75f * ceil, "onset never reached the knee: %.1f", peak);
+}
+
 static void test_off(void)
 {
     struct afx_comp c;
@@ -116,6 +138,7 @@ int main(void)
     test_times(20, 500, 10);
     test_times(1, 1000, 20);
     test_ceiling();
+    test_onset();
     test_off();
     printf("audiofx comp: %d checks, %d failed; worst time error %.1f %%, curve %.3f dB\n",
            checks, fails, worst_time * 100, worst_curve);

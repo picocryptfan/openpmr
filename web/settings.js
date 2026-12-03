@@ -43,7 +43,9 @@
       ['RX bass', ['RX EQ Bass']], ['RX treble', ['RX EQ Treble']], ['RX 500 Hz', ['RX EQ 500Hz']],
       ['RX 1 kHz', ['RX EQ 1kHz']], ['RX 2 kHz', ['RX EQ 2kHz']],
       ['TX bass', ['TX EQ Bass']], ['TX treble', ['TX EQ Treble']], ['TX 500 Hz', ['TX EQ 500Hz']],
-      ['TX 1 kHz', ['TX EQ 1kHz']], ['TX 2 kHz', ['TX EQ 2kHz']], ['TX compressor', ['TX Compressor']]] },
+      ['TX 1 kHz', ['TX EQ 1kHz']], ['TX 2 kHz', ['TX EQ 2kHz']], ['TX compressor', ['TX Compressor']],
+      ['RX low edge', ['RX Edge Low']], ['RX high edge', ['RX Edge High']], ['CW low edge', ['CW Edge Low']],
+      ['CW high edge', ['CW Edge High']]] },
   ];
 
   class Settings {
