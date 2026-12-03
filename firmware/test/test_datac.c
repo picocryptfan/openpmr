@@ -149,6 +149,10 @@ static void one_mode(enum datac_mode m)
  * on:off offset, as README_data.md does it. */
 #include <math.h>
 #include <time.h>
+#include <complex.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #define TFRAMES 20
 static void table(void)
 {
@@ -243,10 +247,52 @@ static double gauss(void)
     xs ^= xs << 13; xs ^= xs >> 17; xs ^= xs << 5;
     return sqrt(-2.0 * log(u1)) * cos(6.283185307179586 * (xs / 4294967296.0));
 }
-static void snr_reading(int frames, int print)
+/* --mpp: the multipath-poor channel codec2's `ch --mpp` models (two paths of
+ * equal mean power 2 ms apart, each faded by a complex Gaussian process with a
+ * Gaussian Doppler spectrum 1 Hz wide at two sigma, mean gain 1 in all), here
+ * our own sum-of-sinusoids generator on the analytic signal, not codec2's
+ * fading file. in is the clean real signal, out its faded copy. */
+#define MPP_SINES 48
+#define HILB 63
+static void mpp(const int16_t *in, double *out, size_t n, uint32_t seed)
+{
+    double h[2 * HILB + 1];
+    for (int k = -HILB; k <= HILB; k++)   /* Hilbert FIR, Hamming window */
+        h[k + HILB] = (k & 1) ? 2.0 / (M_PI * k) * (0.54 + 0.46 * cos(M_PI * k / (HILB + 1))) : 0.0;
+    double complex rot[2][MPP_SINES], st[2][MPP_SINES];
+    uint32_t save = xs;
+    xs = seed;
+    for (int p = 0; p < 2; p++)
+        for (int k = 0; k < MPP_SINES; k++) {
+            double f = 0.5 * gauss();   /* Hz: sigma half the 1 Hz spread */
+            xs ^= xs << 13; xs ^= xs >> 17; xs ^= xs << 5;
+            rot[p][k] = cexp(I * 2.0 * M_PI * f / 8000.0);
+            st[p][k] = cexp(I * 2.0 * M_PI * (xs / 4294967296.0)) / sqrt(2.0 * MPP_SINES);
+        }
+    xs = save;
+    const size_t dly = 16;   /* 2 ms at 8 kHz */
+    double complex *a = malloc(n * sizeof *a);
+    for (size_t i = 0; i < n; i++) {
+        double q = 0;
+        for (int k = -HILB; k <= HILB; k++) {
+            long j = (long)i - k;
+            if (j >= 0 && j < (long)n && (k & 1)) q += h[k + HILB] * in[j];
+        }
+        a[i] = in[i] + I * q;
+    }
+    for (size_t i = 0; i < n; i++) {
+        double complex g[2] = { 0, 0 };
+        for (int p = 0; p < 2; p++)
+            for (int k = 0; k < MPP_SINES; k++) { g[p] += st[p][k]; st[p][k] *= rot[p][k]; }
+        out[i] = creal(g[0] * a[i] + (i >= dly ? g[1] * a[i - dly] : 0));
+    }
+    free(a);
+}
+
+static void snr_reading(int frames, int print, int fade)
 {
     static const int lv[] = { -3, 0, 2, 4, 6, 8, 10, 12, 15, 20, 25 };
-    if (print) printf("SNR reading, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean\n", frames);
+    if (print) printf("SNR reading%s, %d bursts a level: mode, true SNR3k dB, good, raw mean (min..max), corrected mean (min..max), share at the step-up (DATAC4 3, DATAC3 8 dB)\n", fade ? " on MPP" : "", frames);
     for (int m = 0; m < DATAC_MODES; m++) {
         struct datac *d = datac_open((enum datac_mode)m);
         size_t pb = datac_payload_bytes(d), bs = datac_burst_samples(d), gap = 6000;
@@ -261,14 +307,18 @@ static void snr_reading(int frames, int print)
         for (size_t i = 0; i < bs; i++) p += (double)clean[gap + i] * clean[gap + i];
         p /= (double)bs;
         datac_close(d);
+        double *faded = fade ? malloc(tot * sizeof *faded) : NULL;
         for (unsigned l = 0; l < sizeof lv / sizeof *lv; l++) {
             /* the plain run: 0, 4, 8 and 12 dB, where the steps decide (docs/arq-design.md §2);
              * DATAC1 from 4 (it needs 2); DATAC0 to 8, its estimate flat from 12 dB
              * (signalling only, no step reads it) */
             if (!print && (lv[l] < (m == DATAC1 ? 4 : 0) || lv[l] > (m == DATAC0 ? 8 : 12) || lv[l] % 4)) continue;
-            double sigma = sqrt(p / pow(10.0, lv[l] / 10.0) * 4.0 / 3.0), raw = 0, cor = 0, lo = 99, hi = -99;
+            double sigma = sqrt(p / pow(10.0, lv[l] / 10.0) * 4.0 / 3.0), raw = 0, cor = 0, lo = 99, hi = -99, clo = 99, chi = -99;
+            double up_at = m == DATAC4 ? 3 : m == DATAC3 ? 8 : 999;
+            int up = 0;
+            if (fade) mpp(clean, faded, tot, 777u + 31u * (unsigned)l + 1000u * (unsigned)m);
             for (size_t i = 0; i < tot; i++) {
-                double y = clean[i] + sigma * gauss();
+                double y = (fade ? faded[i] : clean[i]) + sigma * gauss();
                 air[i] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
             }
             struct datac *r = datac_open((enum datac_mode)m);
@@ -286,14 +336,18 @@ static void snr_reading(int frames, int print)
                 cor += f.snr_db;
                 if (f.snr_raw_db < lo) lo = f.snr_raw_db;
                 if (f.snr_raw_db > hi) hi = f.snr_raw_db;
+                if (f.snr_db < clo) clo = f.snr_db;
+                if (f.snr_db > chi) chi = f.snr_db;
+                up += f.snr_db >= up_at;
             }
             datac_close(r);
             free(blk);
             if (good) { raw /= good; cor /= good; }
-            if (print) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor);
+            if (print) printf("%-8s %4d  %2d  %6.1f (%5.1f..%5.1f)  %6.1f (%5.1f..%5.1f)  %2d\n", datac_name((enum datac_mode)m), lv[l], good, raw, lo, hi, cor, clo, chi, up);
             if (!print)
                 CHECK(good == frames && fabs(cor - lv[l]) <= 1.0, "%s: %d of %d heard, SNR read %.1f dB at %d dB", datac_name((enum datac_mode)m), good, frames, cor, lv[l]);
         }
+        free(faded);
         free(pay);
         free(clean);
         free(air);
@@ -306,10 +360,10 @@ int main(int argc, char **argv)
     snprintf(cmd, sizeof cmd, "mkdir -p %s", TMP_DIR);
     if (system(cmd) != 0) return 1;
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); return 0; }
-    if (argc > 1 && !strcmp(argv[1], "--snr")) { snr_reading(argc > 2 ? atoi(argv[2]) : 8, 1); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "--snr")) { snr_reading(argc > 2 ? atoi(argv[2]) : 8, 1, argc > 3 && !strcmp(argv[3], "--mpp")); return 0; }
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
-    snr_reading(3, 0);
+    snr_reading(3, 0, 0);
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
