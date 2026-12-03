@@ -29,4 +29,4 @@ Session end, BYE, port closed, a HELLO reset or control taken back (the owning p
 - The Koch sender on the radio (coverage row 8); the USB keyboard into `cwt_append`.
 
 ## cw-glue-2 (3 Dec 2026, branch `cw-glue-2` in both repositories)
-- Item 1, PTT hook: in progress. Next: builds after item 1, then the beacon.
+- Items 1 and 2 committed (fork 2b7231a3, beacon next commit); item 1 builds: both rc 0, warnings 37 (master 37). Next: the Koch sender.
