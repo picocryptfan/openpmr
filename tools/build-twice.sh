@@ -3,7 +3,7 @@
 # Steps 3.1 to 3.6 of docs/release-checklist.md. Twice, from a clean build: tools/build-uhsdr.sh
 # firmware-pmr171, then python3 -I tools/make-update.py, the image copied to R/FW-NEW.1.bin and
 # R/FW-NEW.2.bin (and the ELFs to R/fw.1.elf, R/fw.2.elf). Writes R/build-twice.txt: the first line of
-# `arm-none-eabi-gcc --version`, both SHA-256, the size. Needs both images under 1,703,936 bytes (3.5).
+# `arm-none-eabi-gcc --version`, both SHA-256, the size. Needs both images under 1,703,936 bytes (3.5). First runs tools/toolchain-check.sh (a difference stops it before any build) and records its result line.
 # Same hashes: copies FW-NEW.1.bin to R/FW-NEW.bin, exit 0. Different: R/build-twice.txt gets the count
 # of differing bytes and the ELF symbols and sections they fall in (never the bytes), exit 1.
 # Refuses R inside a repository, or an R that already holds FW-NEW.*.bin or build-twice.txt.
@@ -21,6 +21,9 @@ rec="$r/build-twice.txt"
 cd "$ROOT" || exit 2
 { echo "toolchain: $(arm-none-eabi-gcc --version | head -n1)"
   echo "main $(git rev-parse HEAD)"; echo "fork $(git -C uhsdr rev-parse HEAD)"; } > "$rec"
+tc=$("$ROOT/tools/toolchain-check.sh" 2>&1); tcrc=$?
+printf '%s\n' "$tc" | tail -n1 | sed 's/^/toolchain check: /' >> "$rec"
+[ "$tcrc" = 0 ] || { printf '%s\n' "$tc" >&2; echo "toolchain differs from tools/toolchain.txt: no build" | tee -a "$rec"; exit 1; }
 for i in 1 2; do
   "$ROOT/tools/build-uhsdr.sh" firmware-pmr171 || { echo "build $i failed" | tee -a "$rec"; exit 1; }
   python3 -I "$ROOT/tools/make-update.py" || { echo "make-update $i refused" | tee -a "$rec"; exit 1; }
