@@ -67,6 +67,7 @@ struct arq_frame {
     uint32_t bitmap;                /* ACK */
     uint8_t step, burst;            /* ACK: wanted next */
     uint8_t result;                 /* CLOSE, CLOSE_ACK: 0 none, 1 CRC good, 2 CRC bad */
+    uint8_t msg;                    /* ACK: the message's CRC32, low byte (0 before its descriptor) */
     char grid[5];                   /* ID, BEACON */
     const uint8_t *data;            /* DATA: the payload (in the decoded buffer) */
     uint16_t data_len;
@@ -193,7 +194,9 @@ struct arq {
     struct arq_stats s;
 };
 
-void arq_init(struct arq *a, const struct arq_cfg *c);
+/* -1 with c->seed 0 (no default: the caller seeds from its RNG, so two radios
+ * never draw the same sessions and busy waits); such a station never keys. */
+int arq_init(struct arq *a, const struct arq_cfg *c);
 /* Queue one message (the body stays the caller's until ARQ_EV_SENT or the
  * session ends). -1 when one is queued already or a field is bad. */
 int arq_queue(struct arq *a, uint8_t kind, uint32_t id, const char *name, const uint8_t *body, uint32_t len);

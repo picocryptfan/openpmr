@@ -101,8 +101,7 @@ static void frames(void)
     BAD(c[10] = 0, n);
     BAD(c[10] = 5, n);
     BAD(c[11] = 3, n);
-    BAD(c[12] = 1, n);
-    BAD(c[13] = 1, n);
+    BAD(c[13] = 1, n);                  /* c[12] is the message's CRC byte now (review-29 F11) */
     f = fr(ARQ_CLOSE); f.result = 1; n = arq_encode(b, sizeof b, &f);
     BAD(c[10] = 3, n);
     BAD(c[0] = 0x52, n);
@@ -245,8 +244,168 @@ static void memory(void)
            sizeof(struct arq), arq_mem_bytes(1024), arq_mem_bytes(4096), arq_mem_bytes(16384));
 }
 
+/* review-29 F2: the ACK's first missing unit is a u16, so a message holds at
+ * most 65535 units (the descriptor's two included): one more is refused both ways */
+static void unit_cap(void)
+{
+    struct arq_desc d, g;
+    uint8_t b[ARQ_DESC_BYTES];
+    memset(&d, 0, sizeof d);
+    d.kind = ARQ_FILE; d.id = 5; d.length = 65533u * ARQ_UNIT;      /* 65535 units */
+    CHECK(arq_desc_pack(b, &d) == 0 && arq_desc_unpack(&g, b) == 0 && g.length == d.length);
+    d.length++;                                                     /* 65536 units */
+    CHECK(arq_desc_pack(b, &d) == -1);
+    d.length--;
+    arq_desc_pack(b, &d);
+    b[5]++;                                                         /* the length, big-endian, one more */
+    CHECK(arq_desc_unpack(&g, b) == -1);
+}
+
+static uint8_t u_tmap[4096], u_rbuf[8192], u_rmap[4096];
+static void mk(struct arq *a, const char *call, uint32_t seed)
+{
+    struct arq_cfg c;
+    arq_cfg_default(&c, call);
+    c.rx_buf = u_rbuf; c.rx_cap = sizeof u_rbuf; c.rx_map = u_rmap; c.tx_map = u_tmap; c.tx_cap = sizeof u_rbuf; c.seed = seed;
+    arq_init(a, &c);
+}
+
+/* review-29 F3: the SNR is in 0.5 dB steps; a clean DATAC1 burst at the floor
+ * (5 dB) plus the down margin (1 dB) or less asks to step down */
+static void step_down(void)
+{
+    static struct arq b;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX], pay[506];
+    uint32_t next;
+    for (int snr2 = 6; snr2 <= 14; snr2 += 2) {
+        mk(&b, "VE1BBB", 5);
+        uint32_t t = 10000;
+        struct arq_frame f, ack;
+        struct arq_desc d;
+        memset(&f, 0, sizeof f);
+        f.type = ARQ_OPEN; f.session = 9; f.target = arq_crc24("VE1BBB"); strcpy(f.call, "VE1AAA"); f.steps = 7;
+        size_t n = arq_encode(fr, sizeof fr, &f);
+        arq_rx(&b, t, ARQ_M_DATAC13, fr, n, 20);
+        int p = arq_poll(&b, t + 600, &o, &next);
+        t += 5000;
+        memset(&d, 0, sizeof d);
+        d.kind = ARQ_CHAT; d.length = 1000; d.id = 1;
+        memset(pay, 0, sizeof pay);
+        arq_desc_pack(pay, &d);
+        memset(&f, 0, sizeof f);
+        f.type = ARQ_DATA; f.session = 9; f.flags = ARQ_F_BURST_END; f.data = pay; f.data_len = 506; f.step = 2;
+        n = arq_encode(fr, sizeof fr, &f);
+        arq_rx(&b, t, ARQ_M_DATAC1, fr, n, (int8_t)snr2);
+        int p2 = arq_poll(&b, t + 600, &o, &next);
+        int want = p && p2 && !arq_decode(&ack, o.frame[0], o.len[0]) && ack.type == ARQ_ACK ? ack.step : -1;
+        CHECK(want == (snr2 <= 12 ? 1 : 2));
+    }
+}
+
+/* review-29 F4: the peer's ID in the session holds the reply gap, and a station
+ * awaiting a reply waits the ID's over out before it repeats */
+static void id_gap(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    mk(&a, "VE1AAA", 3);
+    arq_call(&a, "VE1BBB", t);
+    int p = arq_poll(&a, t + 600, &o, &next);
+    uint32_t due = a.t_due;
+    struct arq_frame idf;
+    memset(&idf, 0, sizeof idf);
+    idf.type = ARQ_ID; idf.session = a.session; strcpy(idf.call, "VE1BBB"); strcpy(idf.grid, "FN74");
+    size_t n = arq_encode(fr, sizeof fr, &idf);
+    arq_rx(&a, due - 100, ARQ_M_DATAC13, fr, n, 20);
+    CHECK(p == 1 && n == ARQ_SIG_BYTES && arq_poll(&a, due, &o, &next) == 0);
+    CHECK(arq_poll(&a, due + 600, &o, &next) == 0 && (int32_t)(a.t_due - (due - 100 + a.c.turn_ms)) > 0);
+}
+
+/* review-29 F5: a CLOSE with "your turn" repeated after a lost CLOSE_ACK waits
+ * while the caller reports busy (the new sender's first burst) */
+static void close_busy(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    struct arq_frame f, g;
+    mk(&a, "VE1AAA", 3);
+    arq_call(&a, "VE1BBB", t);
+    CHECK(arq_poll(&a, t + 600, &o, &next) == 1);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_OPEN_ACK; f.session = a.session; f.target = arq_crc24("VE1AAA"); strcpy(f.call, "VE1BBB");
+    f.flags = 7; f.snr = 20;
+    arq_rx(&a, t + 2000, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    a.peer_has_data = 1;                                            /* B has a message: A hands the turn over */
+    int p = 0;
+    for (t += 2600; t < 40000 && !p; t += 100) p = arq_poll(&a, t, &o, &next);
+    CHECK(p == 1 && !arq_decode(&g, o.frame[0], o.len[0]) && g.type == ARQ_CLOSE && (g.flags & ARQ_F_YOUR_TURN));
+    uint32_t due = a.t_due;
+    arq_busy(&a, due - 50, 1);                                      /* B's first burst on air */
+    CHECK(arq_poll(&a, due + 100, &o, &next) == 0 && arq_poll(&a, due + 2000, &o, &next) == 0);
+    arq_busy(&a, due + 3000, 0);
+    CHECK(arq_poll(&a, due + 3100, &o, &next) == 1 && !arq_decode(&g, o.frame[0], o.len[0]) && g.type == ARQ_CLOSE);
+}
+
+/* review-29 F10: no default seed (radios that don't seed would draw the same
+ * sessions and busy waits); an unseeded station never keys */
+static void seed0(void)
+{
+    static struct arq a;
+    struct arq_cfg c;
+    arq_cfg_default(&c, "VE1AAA");
+    c.rx_buf = u_rbuf; c.rx_cap = sizeof u_rbuf; c.rx_map = u_rmap; c.tx_map = u_tmap; c.tx_cap = sizeof u_rbuf;
+    CHECK(c.seed == 0);
+    static struct arq_over o;
+    uint32_t next;
+    CHECK(arq_init(&a, &c) == -1 && arq_call(&a, "VE1BBB", 1000) == -1 && arq_poll(&a, 2000, &o, &next) == 0);
+    c.seed = 9;
+    CHECK(arq_init(&a, &c) == 0 && arq_call(&a, "VE1BBB", 1000) == 0);
+}
+
+/* review-29 F11: the ACK names its message by a byte of its CRC, so a late
+ * copy of message N's ACK never marks message N+1's units */
+static void ack_names_msg(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    static uint8_t m[1000];
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    struct arq_frame f, g;
+    mk(&a, "VE1AAA", 3);
+    CHECK(arq_queue(&a, ARQ_CHAT, 1, NULL, m, sizeof m) == 0 && arq_call(&a, "VE1BBB", t) == 0);
+    CHECK(arq_poll(&a, t + 600, &o, &next) == 1);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_OPEN_ACK; f.session = a.session; f.target = arq_crc24("VE1AAA"); strcpy(f.call, "VE1BBB");
+    f.flags = 7; f.snr = 0;
+    arq_rx(&a, t + 2000, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    int p = 0;
+    for (t += 2600; t < 40000 && !p; t += 100) p = arq_poll(&a, t, &o, &next);
+    CHECK(p == 1 && a.tx_units > 5);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_ACK; f.session = a.session; f.seq = 5; f.result = a.step; f.step = a.step; f.burst = 1;
+    f.msg = (uint8_t)(a.tx_desc[9] ^ 1);                            /* another message's ACK */
+    CHECK(round_trip(&f, &g, fr) == 14 && g.msg == f.msg);
+    arq_rx(&a, t + 500, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    CHECK(a.tx_base == 0);
+    f.msg = a.tx_desc[9];
+    arq_rx(&a, t + 900, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    CHECK(a.tx_base == 5);
+}
+
 int main(void)
 {
+    ack_names_msg();
+    seed0();
+    close_busy();
+    id_gap();
+    unit_cap();
+    step_down();
     frames();
     descriptors();
     session();

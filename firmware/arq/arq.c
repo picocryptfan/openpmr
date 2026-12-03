@@ -140,6 +140,7 @@ size_t arq_encode(uint8_t *out, size_t max, const struct arq_frame *f)
         out[9] = f->step;
         out[10] = f->burst;
         out[11] = f->result;            /* the step the bitmap counts frames of */
+        out[12] = f->msg;
         if (f->result >= ARQ_STEPS) return 0;
         return ARQ_SIG_BYTES;
     case ARQ_CLOSE:
@@ -196,8 +197,9 @@ int arq_decode(struct arq_frame *f, const uint8_t *in, size_t len)
         f->step = in[9];
         f->burst = in[10];
         f->result = in[11];
+        f->msg = in[12];
         if (!f->session || f->flags > 1 || f->step >= ARQ_STEPS || f->burst < 1 || f->burst > ARQ_BURST_MAX ||
-            f->result >= ARQ_STEPS || in[12] || in[13]) return -1;
+            f->result >= ARQ_STEPS || in[13]) return -1;
         return 0;
     case ARQ_CLOSE:
     case ARQ_CLOSE_ACK:
@@ -219,7 +221,7 @@ int arq_desc_pack(uint8_t out[ARQ_DESC_BYTES], const struct arq_desc *d)
 {
     size_t nl = strlen(d->name);
     if (d->kind < ARQ_CHAT || d->kind > ARQ_MAIL || d->sealed > 1 || nl > ARQ_NAME_MAX ||
-        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65536u) return -1;
+        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65535u) return -1;
     for (size_t i = 0; i < nl; i++) if (d->name[i] < 0x20 || d->name[i] > 0x7e) return -1;
     if (d->sealed && (d->crypt[0] >> 4) != 3) return -1;
     memset(out, 0, ARQ_DESC_BYTES);
@@ -244,7 +246,7 @@ int arq_desc_unpack(struct arq_desc *d, const uint8_t in[ARQ_DESC_BYTES])
     d->id = get32(in + 10);
     uint8_t nl = in[14];
     if (d->kind < ARQ_CHAT || d->kind > ARQ_MAIL || d->sealed > 1 || nl > ARQ_NAME_MAX ||
-        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65536u ||
+        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65535u ||
         !zeros(in + 15 + nl, ARQ_NAME_MAX - nl)) return -1;
     for (unsigned i = 0; i < nl; i++) {
         if (in[15 + i] < 0x20 || in[15 + i] > 0x7e) return -1;
@@ -282,17 +284,17 @@ void arq_cfg_default(struct arq_cfg *c, const char *call)
     c->id_ms = 600000;
     c->listen_ms = 3000;
     c->busy_tries = 10;
-    c->seed = 1;
+    c->seed = 0;                            /* none: the caller seeds from its RNG */
 }
 
 uint32_t arq_mem_bytes(uint32_t max_len) { return max_len + 2u * ARQ_MAP_BYTES(max_len); }
 
-void arq_init(struct arq *a, const struct arq_cfg *cfg)
+int arq_init(struct arq *a, const struct arq_cfg *cfg)
 {
     const struct arq_cfg cc = *cfg, *c = &cc;  /* cfg may be a->c */
     memset(a, 0, sizeof *a);
     a->c = *c;
-    a->rng = c->seed ? c->seed : 1;
+    a->rng = c->seed;                       /* 0: unseeded, never keys */
     a->busy_left = c->busy_tries;
     a->rx_buf = c->rx_buf;
     a->rx_map = c->rx_map;
@@ -302,6 +304,7 @@ void arq_init(struct arq *a, const struct arq_cfg *cfg)
         h->done = 0;
         h->from[0] = 0;
     }
+    return a->rng ? 0 : -1;
 }
 
 uint32_t arq_events(struct arq *a) { uint32_t e = a->ev; a->ev = 0; return e; }
@@ -348,7 +351,7 @@ static void busy_arm(struct arq *a) { a->busy_check = 1; a->busy_left = a->c.bus
 int arq_call(struct arq *a, const char *target, uint32_t now)
 {
     uint8_t tmp[8];
-    if (a->st != ARQ_IDLE || arq_call_pack(tmp, target)) return -1;
+    if (!a->rng || a->st != ARQ_IDLE || arq_call_pack(tmp, target)) return -1;
     do a->session = (uint8_t)rnd(a); while (!a->session || a->session == a->last_session);
     strcpy(a->peer, target);
     a->st = ARQ_CALLING;
@@ -480,6 +483,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
     f->session = a->session;
     f->seq = (uint16_t)(F > 65535u ? 65535u : F);
     f->result = (uint8_t)bs;
+    f->msg = a->rx_sess_desc ? (uint8_t)a->rx_desc.crc : 0;   /* names the message: a late copy can't mark the next */
     if (a->rx_sess_desc)
         for (unsigned i = 0; i < ARQ_WINDOW; i++) {
             uint32_t lo = F + (i + 1) * k, h = lo + k, all = 1;
@@ -499,7 +503,7 @@ static void make_ack(struct arq *a, struct arq_frame *f)
     if (!a->rx_burst_end) lost++;
     if (!a->rx_sess_desc) lost = lost ? lost : 1;
     int floor2 = 2 * arq_mode_info(arq_step_mode(bs))->floor_db;
-    if (3 * lost >= burst || 2 * a->rx_snr <= floor2 + 2 * a->c.down_db) {
+    if (3 * lost >= burst || a->rx_snr <= floor2 + 2 * a->c.down_db) {
         if (want > 0) { want--; a->s.step_downs++; }
         a->rx_clean = 0;
     } else if (!lost) {
@@ -528,7 +532,9 @@ static void got_ack(struct arq *a, uint32_t now, const struct arq_frame *f)
 {
     unsigned k = arq_step_units(f->result);
     uint32_t F = f->seq;
-    if (F > a->tx_units) return;
+    /* the ACK names its message by its CRC's low byte: another's (a late copy) is
+     * dropped; one with no marks (no descriptor heard yet) still answers */
+    if (F > a->tx_units || (f->msg != a->tx_desc[9] && (F || f->bitmap))) return;
     while (a->tx_base < F) set_bit(a->c.tx_map, a->tx_base++);
     for (unsigned i = 0; i < ARQ_WINDOW; i++)
         if (f->bitmap & (1u << i))
@@ -570,7 +576,16 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
     if (arq_decode(&f, p, n)) { a->s.rx_bad++; return; }
     f.snr = f.type == ARQ_OPEN_ACK ? f.snr : snr;
     a->s.rx_frames++;
-    if (f.type == ARQ_ID || f.type == ARQ_BEACON) { a->s.ids_heard++; return; }
+    if (f.type == ARQ_ID || f.type == ARQ_BEACON) {
+        a->s.ids_heard++;
+        /* the peer's ID in the session: its reply follows as an over of its own */
+        if (f.type == ARQ_ID && a->st != ARQ_IDLE && f.session == a->session && !strcmp(f.call, a->peer)) {
+            a->t_heard = now;
+            uint32_t t = now + arq_air_ms(arq_sig_mode(a->step), 1) + a->c.turn_ms + a->c.ldpc_ms;
+            if (a->awaiting && after(t, a->t_due)) a->t_due = t;
+        }
+        return;
+    }
     if (f.type == ARQ_OPEN) {
         if (a->st == ARQ_IDLE && f.target == arq_crc24(a->c.call)) {
             a->session = f.session;
@@ -606,7 +621,6 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
             if (((a->peer_steps >> s) & 1u) &&
                 f.snr >= 2 * (arq_mode_info(arq_step_mode(s))->floor_db + a->c.up_db)) { a->step = (uint8_t)s; break; }
         a->burst = 1;
-        a->t_id = now;
         a->ev |= ARQ_EV_OPENED;
         start_send(a, now);
         break;
@@ -705,6 +719,16 @@ static void sent(struct arq *a, uint32_t now, const struct arq_over *o)
     a->t_sent = now;
 }
 
+/* the longest the station's next over can be, for the ID timer */
+static uint32_t next_over_ms(const struct arq *a)
+{
+    if (a->st == ARQ_RECV) return arq_air_ms(arq_sig_mode(a->rx_bstep), 1);
+    uint32_t ms = arq_air_ms(arq_step_mode(a->step), a->burst ? a->burst : 1u);
+    if (a->awaiting && a->step > 0 && arq_air_ms(arq_step_mode(a->step - 1u), 1) > ms)
+        ms = arq_air_ms(arq_step_mode(a->step - 1u), 1);            /* a repeat may step down */
+    return ms;
+}
+
 /* the busy check before OPEN, BEACON or a turn: 1 when clear to key */
 static int busy_ok(struct arq *a, uint32_t now)
 {
@@ -725,6 +749,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
 {
     struct arq_frame f;
     *next = now + 1000u;
+    if (!a->rng) return 0;                  /* unseeded (arq_init refused) */
     if (a->t_heard && !after(now, a->t_heard + a->c.gap_ms)) { *next = a->t_heard + a->c.gap_ms; return 0; }
     memset(&f, 0, sizeof f);
     if (a->st != ARQ_IDLE && !a->held) {
@@ -739,6 +764,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         if (a->reply == ARQ_CLOSE_ACK) f.result = a->close_result;
         sig_over(o, arq_sig_mode(a->reply == ARQ_OPEN_ACK ? 0 : a->rx_want_step), &f);
         a->reply = 0;
+        a->t_id = now;                      /* OPEN_ACK and CLOSE_ACK carry the call */
         sent(a, now, o);
         if (a->close_now) { a->close_now = 0; end(a, ARQ_END_DONE); }
         else if (a->st == ARQ_SEND) a->t_due = now + arq_air_ms(o->mode, 1) + a->c.turn_ms;
@@ -746,8 +772,9 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
     }
     if (a->st == ARQ_IDLE) return 0;
     int my_over = (a->st == ARQ_RECV && a->ack_pending && after(now, a->t_ack_due)) ||
-                  (a->st != ARQ_RECV && !a->awaiting && after(now, a->t_due));
-    if (my_over && a->st != ARQ_CALLING && after(now, a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
+                  (a->st == ARQ_SEND && after(now, a->t_due));      /* a repeat after a miss too */
+    /* the ID goes before an over that would end past the interval since the call last went out */
+    if (my_over && after(now + next_over_ms(a), a->t_id + a->c.id_ms) && (a->st != ARQ_SEND || busy_ok(a, now))) {
         f.type = ARQ_ID;
         f.session = a->session;
         strcpy(f.call, a->c.call);
@@ -791,6 +818,8 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         }
         if (!after(now, a->t_due)) { *next = a->t_due; return 0; }
         if (a->st != ARQ_CLOSING && !busy_ok(a, now)) { *next = a->t_due; return 0; }
+        /* a CLOSE_ACK lost at a turn: the new sender's burst holds the repeat off */
+        if (a->st == ARQ_CLOSING && a->close_turn && a->misses && a->busy_now) { *next = now + 250u; return 0; }
         a->busy_check = 0;
         a->held = 0;
         if (a->st == ARQ_CALLING) {
@@ -800,6 +829,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
             f.steps = a->c.steps;
             strcpy(f.call, a->c.call);
             sig_over(o, arq_sig_mode(0), &f);
+            a->t_id = now;
             a->t_due = now + reply_wait(a, o->mode, 1, o->mode);
         } else {
             if (a->st == ARQ_SEND && (!a->queued || a->tx_base >= a->tx_units)) {
@@ -813,6 +843,7 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
                 f.flags = a->close_turn ? ARQ_F_YOUR_TURN : 0;
                 strcpy(f.call, a->c.call);
                 sig_over(o, arq_sig_mode(a->step), &f);
+                a->t_id = now;
                 a->t_due = now + reply_wait(a, o->mode, 1, o->mode);
             } else {
                 build_burst(a, o);

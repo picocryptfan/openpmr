@@ -491,8 +491,10 @@ long cryptdata_v3_open(uint8_t *out, size_t max, const struct cryptdata_keys *ks
         return CD_ERR_KEY;
     do {
         size_t c = len - i > CRYPTDATA_V3_CHUNK + CRYPTDATA_TAG ? CRYPTDATA_V3_CHUNK + CRYPTDATA_TAG : len - i;
-        if (c >= CRYPTDATA_TAG && o + c - CRYPTDATA_TAG > max)
+        if (c >= CRYPTDATA_TAG && o + c - CRYPTDATA_TAG > max) {
+            crypt_wipe(out, o);             /* the chunks opened so far */
             return CD_ERR_LEN;
+        }
         int r = cryptdata_v3_open_chunk(out + o, k, hdr, n++, i + c == len, from, to, in + i, c);
         if (r < 0) {
             crypt_wipe(out, o);
