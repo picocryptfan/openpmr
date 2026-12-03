@@ -114,5 +114,5 @@ test('the keep-alive repeats every 250 ms while held and stops on release', () =
 
 test('TX check refusal 14 is the receive-only image', () => {
   assert.equal(O.TX_CHECKS[14], 'receive-only image');
-  assert.equal(O.TX_CHECKS.length, 15);   // txp_result_t up to TXP_REFUSED_RX_ONLY
+  assert.equal(O.TX_CHECKS.length, 16);   // txp_result_t up to TXP_REFUSED_BOARD_UNKNOWN
 });

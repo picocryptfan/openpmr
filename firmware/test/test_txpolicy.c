@@ -327,9 +327,38 @@ static void t_settings_same(void)
     CHECK(!txp_settings_same(&a, &b));
 }
 
+/* An unknown board: every key-up refused with its own reason, in all three TX range
+ * choices, TX lock off, whatever the frequency, mode and filter selection; a known
+ * board gives what txp_check_tx gives. */
+static void t_board_unknown(void)
+{
+    static const uint32_t f[] = { 0u, 100000u, 1900000u, 7100000u, 14200000u, 28500000u, 50100000u,
+                                  145000000u, 435000000u, 1000000000u, 0xFFFFFFFFu };
+    txp_settings_t s;
+    CHECK(TXP_REFUSED_BOARD_UNKNOWN == TXP_REFUSED_RX_ONLY + 1 && TXP_RESULT_COUNT == TXP_REFUSED_BOARD_UNKNOWN + 1);
+    CHECK(txp_reason(TXP_REFUSED_BOARD_UNKNOWN) && strcmp(txp_reason(TXP_REFUSED_BOARD_UNKNOWN), "Unknown board") == 0);
+    for (unsigned r = 0; r < TXP_RANGE_COUNT; r++)
+        for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+            for (unsigned m = 0; m < TXP_MODE_COUNT; m++)
+                for (unsigned e = 0; e <= TXP_BPF_ENTRIES; e++) {
+                    txp_sel_t sel = { (uint8_t)e, TXP_LPF_NONE };
+                    uint8_t pa = 0x5A, pa2 = 0x5A;
+                    txp_settings_default(&s);
+                    if (r == TXP_RANGE_REGIONAL) CHECK(txp_set_region(&s, TXP_REGION_COUNT - 1) == TXP_OK);
+                    CHECK(txp_set_tx_range(&s, (uint8_t)r) == TXP_OK);
+                    CHECK(txp_set_tx_lock(&s, 0) == TXP_OK && !s.tx_lock);
+                    CHECK(txp_check_tx_board(0, &s, f[i], (txp_mode_t)m, &sel, &pa) == TXP_REFUSED_BOARD_UNKNOWN);
+                    CHECK(txp_check_tx_board(0, &s, f[i], (txp_mode_t)m, NULL, NULL) == TXP_REFUSED_BOARD_UNKNOWN);
+                    CHECK(pa == 0x5A);
+                    pa = 0x5A;
+                    CHECK(txp_check_tx_board(1, &s, f[i], (txp_mode_t)m, &sel, &pa)
+                          == txp_check_tx(&s, f[i], (txp_mode_t)m, &sel, &pa2) && pa == pa2);
+                }
+}
+
 int main(void)
 {
-    t_settings_same();
+    t_settings_same(); t_board_unknown();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
