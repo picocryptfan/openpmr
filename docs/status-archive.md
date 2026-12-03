@@ -381,7 +381,7 @@ Image Z (`build/flash/rx-1c47bee7-mac7d65c-z.elf`, master ac7d65c, fork 1c47bee7
 
 - 23. A third job at once: the permission check refused a third agent beside swr-sweep and ui-tidy (crypt-core, hop-crypt's job 1, briefed and pushed on branch `crypt-core`) at 00:12 UTC 3 Dec, with no `/usage` reading since 29 Nov. A `/usage` reading (item 4), or your word, lets it start; otherwise it starts when one of the two running jobs ends and the check allows it.
 
-## Moved 3 Dec 2026 01:14 UTC (coordinator, Queue: done, swr-sweep merged)
+## Moved 3 Dec 2026 01:13 UTC (coordinator, Queue: done, swr-sweep merged)
 
 - SWR sweep live mode (roadmap 26), owed from the keys job 2 line (archived 2 Dec: keys-1, keys-1b, layouts, chan-list and mockup-chan merged).
 
