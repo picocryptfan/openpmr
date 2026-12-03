@@ -22,6 +22,6 @@ Design gaps and what I chose:
 - Memories: hop can't read the store, so the caller passes the memories' frequencies; an empty one refuses the set.
 - Stock order: memories in order from slot 0; the GPS-pulse restart is not built.
 
-Full check (`make -s -C firmware check test`): see below.
+Full check (`make -s -C firmware check test`): not run. The merge-check lock stayed busy past the 590 s wait, so per the brief it was not retried. On d01b0dd/e1086b7 by name: `test_hop` 77 checks 0 failed, `test_oproto` 0 failed, `test_txpolicy` "all firmware/txpolicy self-tests passed".
 
-Next: the menu rows and the fork glue (a later job); rendezvous channel and sync burst; the time base (TIME_SET, GPS pulse).
+Next: run the full check on the merge result. Then the menu rows and the fork glue (a later job); rendezvous channel and sync burst; the time base (TIME_SET, GPS pulse).
