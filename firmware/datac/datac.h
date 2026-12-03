@@ -18,7 +18,8 @@ struct datac;
 struct datac_frame {
     const uint8_t *payload; /* the frame's bytes, CRC removed; NULL when crc_ok is false */
     size_t len;             /* datac_payload_bytes when crc_ok, else 0 */
-    float snr_db;           /* codec2's estimate, in 3 kHz */
+    float snr_db;           /* the SNR in 3 kHz: codec2's estimate corrected for the mode (datac.c) */
+    float snr_raw_db;       /* codec2's estimate as it came */
     bool crc_ok;
 };
 

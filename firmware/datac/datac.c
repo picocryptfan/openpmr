@@ -24,9 +24,31 @@ static const int c2_mode[DATAC_MODES] = {
     FREEDV_MODE_DATAC0, FREEDV_MODE_DATAC1, FREEDV_MODE_DATAC3, FREEDV_MODE_DATAC4, FREEDV_MODE_DATAC13,
 };
 static const char *const names[DATAC_MODES] = { "datac0", "datac1", "datac3", "datac4", "datac13" };
+/* codec2's SNR estimate (mean of 8 bursts) at each true SNR in 3 kHz on AWGN,
+ * test_datac --snr 8. The estimate flattens as the SNR rises, so the reading
+ * goes between these points, along the first two below the first, and stops
+ * at the last: the ceiling past which a mode's estimate no longer tells. */
+#define SNR_PTS 11
+static const struct { unsigned n; struct { float raw, db; } p[SNR_PTS]; } snr_fix[DATAC_MODES] = {
+    [DATAC0]  = { 8,  { {-2.8f,-3}, {-0.5f,0}, {0.7f,2}, {1.8f,4}, {3.1f,6}, {4.8f,8}, {5.8f,10}, {7.2f,12} } },
+    [DATAC1]  = { 8,  { {1.9f,2}, {3.0f,4}, {4.5f,6}, {5.9f,8}, {7.5f,10}, {8.7f,12}, {10.3f,15}, {11.9f,20} } },
+    [DATAC3]  = { 9,  { {-2.9f,-3}, {-0.9f,0}, {0.5f,2}, {2.2f,4}, {3.6f,6}, {5.0f,8}, {5.9f,10}, {6.9f,12}, {7.9f,15} } },
+    [DATAC4]  = { 10, { {-3.3f,-3}, {-0.4f,0}, {1.5f,2}, {3.6f,4}, {5.3f,6}, {7.1f,8}, {9.1f,10}, {10.6f,12}, {12.8f,15}, {15.4f,20} } },
+    [DATAC13] = { 11, { {-3.5f,-3}, {-0.2f,0}, {1.7f,2}, {3.4f,4}, {5.5f,6}, {7.2f,8}, {9.0f,10}, {11.2f,12}, {13.8f,15}, {16.1f,20}, {17.5f,25} } },
+};
+
+static float snr_correct(enum datac_mode m, float raw)
+{
+    unsigned n = snr_fix[m].n, i = 1;
+    if (raw >= snr_fix[m].p[n - 1].raw) return snr_fix[m].p[n - 1].db;
+    while (i < n - 1 && raw > snr_fix[m].p[i].raw) i++;
+    float r0 = snr_fix[m].p[i - 1].raw, d0 = snr_fix[m].p[i - 1].db;
+    return d0 + (raw - r0) * (snr_fix[m].p[i].db - d0) / (snr_fix[m].p[i].raw - r0);
+}
 
 struct datac {
     struct freedv *fdv;
+    enum datac_mode mode;
     size_t frame_bytes; /* payload and CRC */
     size_t n_pre, n_frame, n_post;
     uint8_t *buf;       /* one frame of bytes, TX and RX */
@@ -45,6 +67,7 @@ struct datac *datac_open(enum datac_mode m)
     if (!d) return NULL;
     d->fdv = freedv_open(c2_mode[m]);
     if (!d->fdv) { free(d); return NULL; }
+    d->mode = m;
     freedv_set_frames_per_burst(d->fdv, 1); /* burst mode, as freedv_data_raw_rx */
     d->frame_bytes = (size_t)freedv_get_bits_per_modem_frame(d->fdv) / 8;
     d->n_pre = (size_t)freedv_get_n_tx_preamble_modem_samples(d->fdv);
@@ -192,7 +215,8 @@ int datac_receive(struct datac *d, const int16_t *in, size_t n, struct datac_fra
     int sync;
     float snr;
     freedv_get_modem_stats(d->fdv, &sync, &snr);
-    f->snr_db = snr;
+    f->snr_raw_db = snr;
+    f->snr_db = snr_correct(d->mode, snr);
     f->crc_ok = got > 0;
     f->payload = got > 0 ? d->buf : NULL;
     f->len = got > 0 ? datac_payload_bytes(d) : 0;
