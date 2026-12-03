@@ -77,7 +77,7 @@ Both licences fit a GPLv3 fork and the web app. **Pick: ChaCha20-Poly1305.** The
 
 ### The time base
 - GPS (when fitted; not confirmed on this unit): NMEA gives the second, the pulse on PB5 its edge (PB5 as the GPS pulse is a guess from the stock). Rates divide a second exactly (1, 2, 4, 5, 8, 10, 20, 25, 40, 50 a second), so slot edges fall on the pulse.
-- The apps' time: TIME_SET with the app's UTC, less half a PING round trip; a phone's clock is within 10-100 ms (guess). Enough for dwells of 250 ms and more without bursts.
+- The apps' time: TIME_SET with the app's UTC when it sends and its last PING round trip; the radio takes the UTC plus half the round trip, the message's age when it lands; a phone's clock is within 10-100 ms (guess). Enough for dwells of 250 ms and more without bursts.
 - None needed: the transmitting radio's clock rules its over. At key-up it sends a sync burst on the rendezvous channel (the `rendezvous` key picks one channel of the set): a 1200 baud AFSK frame with its slot number, key id and a 64-bit tag, about 250 ms (estimate). Every 5 s it leaves the pattern for one more burst there (5 % of air time). Receivers take the burst's slot number for that over. Two radios with no GPS and no app work; GPS shortens joining and holds alignment through fades.
 - Drift between overs: a crystal at 20 ppm (guess) is 1.2 ms a minute, inside the guard at 10 hops a second; each burst resets it.
 - Lost sync: the receiver hops on its own clock for Hop hold (default 30 s), then parks on the rendezvous channel, shows "no sync" and waits for a burst. A burst whose tag fails is ignored.
