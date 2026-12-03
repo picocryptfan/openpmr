@@ -11,4 +11,4 @@ Brief `docs/briefs/swd-verify.md`. Branch `swd-verify`, from master 183036c. No 
    - Recommendation: a. now (it exists), settings left untouched between the reads; b. as a fork brief later, read-only by construction (no write function linked), for the legs on our image.
 4. Docs: `docs/device-runs.md` row table gains `verify-protected`; `docs/test-record.md` A0 and A8 use it (sector 0's "to build" done; the EEPROM read stays to build).
 
-Tests: see the commits below. Next: nothing in this brief left; b. needs its own brief.
+Tests on bf425b4 (code; 96e3fa6 adds only this report): `test_run.py` 213 passed (207 before plus 6), `test_relay_compare.py` 11 passed, 224 in all. Next: nothing in this brief left; b. needs its own brief.
