@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "crypt.h"
+
 int arq_queue_sealed(struct arq *a, uint8_t kind, uint32_t id, const char *name, const struct cryptdata_key *k,
                      struct cryptdata_tx *tx, const char *to, const uint8_t *pt, uint32_t len, uint8_t *work, size_t work_max)
 {
@@ -47,7 +49,11 @@ int arq_seal_feed(struct arq_sealer *s, const uint8_t *p, size_t n)
 {
     if (!s->k) return -1;
     while (n) {
-        if (s->fill == CRYPTDATA_V3_CHUNK && seal_held(s, 0)) return -1;   /* more follows: not the last */
+        if (s->fill == CRYPTDATA_V3_CHUNK && seal_held(s, 0)) {            /* more follows: not the last */
+            crypt_wipe(s->pt, sizeof s->pt);                            /* refused: nothing plain kept */
+            s->k = NULL;
+            return -1;
+        }
         size_t k = CRYPTDATA_V3_CHUNK - s->fill;
         if (k > n) k = n;
         memcpy(s->pt + s->fill, p, k);

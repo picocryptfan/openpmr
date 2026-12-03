@@ -208,6 +208,9 @@ static void streamed(void)
     CHECK(arq_seal_begin(&s, &st[0], &none, &tx, "VE1BBB", w2, sizeof w2) == -1);    /* no key */
     CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, 100) == 0);
     CHECK(arq_seal_feed(&s, pt, 1024) == 0 && arq_seal_feed(&s, pt, 1) == -1);     /* work too short */
+    int held = 0;                                                   /* review-29 F8: nothing plain left */
+    for (unsigned i = 0; i < sizeof s.pt; i++) held += s.pt[i] != 0;
+    CHECK(held == 0 && !s.k && arq_seal_feed(&s, pt, 1) == -1);
     uint32_t t = 10000, evs[2] = { 0, 0 };
     uint16_t kid = 0;
     CHECK(arq_seal_begin(&s, &st[0], &keys.k[1], &tx, "VE1BBB", w2, sizeof w2) == 0);
