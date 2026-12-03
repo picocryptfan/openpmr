@@ -646,3 +646,15 @@ check-sstv:
 	$(CC) $(CFLAGS) -Isstv -fsyntax-only $(SSTV)
 build/test_sstv: $(SSTV) sstv/sstv.h test/test_sstv.c | build
 	$(CC) $(CFLAGS) -Isstv $(filter %.c,$^) -o $@ -lm
+
+# Weather fax receive (firmware/wefax), a block of its own like sstv's
+WEFAX    = wefax/wefax_rx.c
+test: run-wefax
+check: check-wefax
+.PHONY: run-wefax check-wefax
+run-wefax: build/test_wefax
+	timeout 300 ./build/test_wefax
+check-wefax:
+	$(CC) $(CFLAGS) -Iwefax -fsyntax-only $(WEFAX)
+build/test_wefax: $(WEFAX) wefax/wefax.h test/test_wefax.c | build
+	$(CC) $(CFLAGS) -Iwefax $(filter %.c,$^) -o $@ -lm
