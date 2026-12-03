@@ -780,3 +780,27 @@ run-arqx: build/test_arqx
 	timeout 60 ./build/test_arqx
 build/test_arqx: $(ARQ) arq/arq.h arq/arq_crypt.c arq/arq_crypt.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_arqx.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
+# olivia: Olivia and Contestia (coverage row 34), host-tested; its own lines
+OLV      = olivia/ol_core.c olivia/ol_tx.c olivia/ol_rx.c
+test: run-olivia
+check: check-olivia
+.PHONY: run-olivia check-olivia
+run-olivia: build/test_olivia
+	timeout 600 ./build/test_olivia
+check-olivia:
+	$(CC) $(CFLAGS) -Iolivia -fsyntax-only $(OLV)
+build/test_olivia: $(ARN) $(OLV) olivia/olivia.h test/test_olivia.c | build
+	$(CC) $(CFLAGS) -Iolivia $(filter %.c,$^) -lm -o $@
+
+# rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
+RSM      = rsmp/rsmp.c
+test: run-rsmp
+check: check-rsmp
+.PHONY: run-rsmp check-rsmp
+run-rsmp: build/test_rsmp
+	timeout 600 ./build/test_rsmp
+check-rsmp:
+	$(CC) $(CFLAGS) -Irsmp -Iolivia -fsyntax-only $(RSM) test/test_rsmp.c
+build/test_rsmp: $(ARN) $(OLV) $(RSM) rsmp/rsmp.h olivia/olivia.h test/test_rsmp.c | build
+	$(CC) $(CFLAGS) -Irsmp -Iolivia $(filter %.c,$^) -lm -o $@

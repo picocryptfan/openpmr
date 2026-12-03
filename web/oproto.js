@@ -60,6 +60,7 @@
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
+  const FT8_OLIVIA = 8;   // FT8_CTL mode: Olivia or Contestia (FT8_CTL takes 0, 1, 2 and 8)
   const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop', 'GPS'];
   const FT8_KINDS = ['other', 'CQ', 'call', 'grid', 'report', 'R report', 'RRR', 'RR73', '73'];
   // FT8 and FT4 sending (cap bit 14): FT8_SEND's actions, FT8_TX's run, step and stop (firmware/ft8/fx_run.h), by number
@@ -495,7 +496,7 @@
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 3))
-      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
+      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length && f.mode !== FT8_OLIVIA) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.JS8_SEND && (f.action > 4 || (f.action === 4 && f.value > 0x7F)))
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
@@ -712,7 +713,7 @@
 
   const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
-    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
+    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,

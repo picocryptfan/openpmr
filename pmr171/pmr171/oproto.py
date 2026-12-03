@@ -57,6 +57,7 @@ FT8_TEXT_MAX = 35
 FT8_DAY_MS = 86400000
 FT8_CLOCK_LOCAL, FT8_CLOCK_RTC, FT8_CLOCK_LINK, FT8_CLOCK_GPS = 0, 1, 2, 3   # FT8_STATE clock
 FT8_CLOCKS = ("local", "rtc", "link", "gps")
+FT8_OLIVIA = 8                                   # FT8_CTL mode: Olivia or Contestia (FT8_CTL takes 0, 1, 2 and 8)
 FT8_LAST = 0x01                                  # FT8_LIST flags: the slot's last part
 CAP_SAT = 1 << 25                                 # SAT_LIST, SAT_SET, SAT_CLEAR, SAT_CTL, SAT_STATE (1.4)
 CAP_SSTV = 1 << 26                                # SSTV_ROW, SSTV_SEND, SSTV_PUT, SSTV_TX (1.4)
@@ -484,7 +485,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.SET_STEP and f["steps"] == 0)
            or (mtype == T.KEY and (f["action"] > KA_TURN or (f["action"] == KA_TURN and f["steps"] == 0)))
            or (mtype == T.TEXT_STATE_GET and not 1 <= f["target"] <= 3)
-           or (mtype == T.FT8_CTL and f["mode"] > 2)
+           or (mtype == T.FT8_CTL and f["mode"] > 2 and f["mode"] != FT8_OLIVIA)
            or (mtype == T.JS8_SEND and (f["action"] > 4 or (f["action"] == 4 and f["value"] > JS8_AUTO_MAX)))
            or (mtype == T.JS8_CTL and (f["mode"] > len(JS8_SUBS) or abs(f["offset_ms"]) > JS8_OFFSET_MAX))
            or (mtype == T.FT8_CLOCK and f["utc_ms"] >= FT8_DAY_MS)

@@ -141,6 +141,11 @@ bool UiMenu_RenderPrevScreen(void) { bool r; memset(&r, 0, sizeof r); return r; 
 /* the CW beacon's and Koch's settings rows (pmr171_cwtext_glue.c, pmr171_koch_glue.c are not built here) */
 uint8_t pmr171_cw_beacon_mode, pmr171_cw_beacon_dot = 3;
 uint8_t pmr171_koch_lesson = 1, pmr171_koch_wpm = 20, pmr171_koch_eff;
+/* the Olivia settings rows (pmr171_olivia_glue.c is not built here) */
+uint8_t pmr171_olivia_pair = 6;
+uint16_t pmr171_olivia_centre = 1500;
+void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
+uint8_t Pmr171Olivia_Refused(void) { return 0; }
 uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
 HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }
 HID_KEYBD_Info_TypeDef * USBH_HID_GetKeybdInfo(USBH_HandleTypeDef *phost) { return (HID_KEYBD_Info_TypeDef *)sim_zero; }
