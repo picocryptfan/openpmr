@@ -570,7 +570,16 @@ void arq_rx(struct arq *a, uint32_t now, enum arq_mode m, const uint8_t *p, size
     if (arq_decode(&f, p, n)) { a->s.rx_bad++; return; }
     f.snr = f.type == ARQ_OPEN_ACK ? f.snr : snr;
     a->s.rx_frames++;
-    if (f.type == ARQ_ID || f.type == ARQ_BEACON) { a->s.ids_heard++; return; }
+    if (f.type == ARQ_ID || f.type == ARQ_BEACON) {
+        a->s.ids_heard++;
+        /* the peer's ID in the session: its reply follows as an over of its own */
+        if (f.type == ARQ_ID && a->st != ARQ_IDLE && f.session == a->session && !strcmp(f.call, a->peer)) {
+            a->t_heard = now;
+            uint32_t t = now + arq_air_ms(arq_sig_mode(a->step), 1) + a->c.turn_ms + a->c.ldpc_ms;
+            if (a->awaiting && after(t, a->t_due)) a->t_due = t;
+        }
+        return;
+    }
     if (f.type == ARQ_OPEN) {
         if (a->st == ARQ_IDLE && f.target == arq_crc24(a->c.call)) {
             a->session = f.session;

@@ -304,8 +304,30 @@ static void step_down(void)
     }
 }
 
+/* review-29 F4: the peer's ID in the session holds the reply gap, and a station
+ * awaiting a reply waits the ID's over out before it repeats */
+static void id_gap(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    mk(&a, "VE1AAA", 3);
+    arq_call(&a, "VE1BBB", t);
+    int p = arq_poll(&a, t + 600, &o, &next);
+    uint32_t due = a.t_due;
+    struct arq_frame idf;
+    memset(&idf, 0, sizeof idf);
+    idf.type = ARQ_ID; idf.session = a.session; strcpy(idf.call, "VE1BBB"); strcpy(idf.grid, "FN74");
+    size_t n = arq_encode(fr, sizeof fr, &idf);
+    arq_rx(&a, due - 100, ARQ_M_DATAC13, fr, n, 20);
+    CHECK(p == 1 && n == ARQ_SIG_BYTES && arq_poll(&a, due, &o, &next) == 0);
+    CHECK(arq_poll(&a, due + 600, &o, &next) == 0 && (int32_t)(a.t_due - (due - 100 + a.c.turn_ms)) > 0);
+}
+
 int main(void)
 {
+    id_gap();
     unit_cap();
     step_down();
     frames();
