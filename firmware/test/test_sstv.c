@@ -22,6 +22,7 @@
 #include <string.h>
 #include "sstv.h"
 #include "sstv_ring.h"
+#include "sstv_send.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -271,6 +272,26 @@ static void test_ring(void)
     }
 }
 
+/* the send's state: a session's end or a mode change stops a live send, an arm with no key-up stops at SSTV_ARM_MS,
+ * a key-up inside it still sends, and IDLE, DONE and STOPPED stay as they are */
+static void test_send_step(void)
+{
+    const uint8_t A = OPROTO_SSTV_ARMED, S = OPROTO_SSTV_SENDING, X = OPROTO_SSTV_STOPPED;
+    CHECK(sstv_send_step(A, false, false, false, true, 0) == X, "armed, session gone");
+    CHECK(sstv_send_step(S, true, false, true, true, 0) == X, "sending, session gone");
+    CHECK(sstv_send_step(A, false, false, false, false, SSTV_ARM_MS - 1u) == A, "armed inside the limit");
+    CHECK(sstv_send_step(A, false, false, false, false, SSTV_ARM_MS) == X, "armed at the limit");
+    CHECK(sstv_send_step(A, false, false, true, false, SSTV_ARM_MS + 5u) == X, "keyed but not ours at the limit");
+    CHECK(sstv_send_step(A, true, false, true, false, SSTV_ARM_MS - 1u) == S, "a key-up inside the limit sends");
+    CHECK(sstv_send_step(A, true, false, true, false, SSTV_ARM_MS * 3u) == S, "a key-up the same pass as the limit sends");
+    CHECK(sstv_send_step(S, true, false, true, false, SSTV_ARM_MS * 3u) == S, "sending: no limit");
+    CHECK(sstv_send_step(S, true, true, true, false, 0) == OPROTO_SSTV_DONE, "done");
+    CHECK(sstv_send_step(S, true, false, false, false, 0) == X, "unkeyed mid-picture");
+    const uint8_t rest[] = { OPROTO_SSTV_IDLE, OPROTO_SSTV_DONE, X };
+    for (unsigned i = 0; i < sizeof rest; i++)
+        CHECK(sstv_send_step(rest[i], true, true, false, true, SSTV_ARM_MS * 2u) == rest[i], "%u stays", rest[i]);
+}
+
 int main(void)
 {
     test_vis();
@@ -279,6 +300,7 @@ int main(void)
     test_parity();
     test_roundtrip();
     test_ring();
+    test_send_step();
     if (fails) { printf("test_sstv: %d FAILED\n", fails); return 1; }
     printf("test_sstv: all passed\n");
     return 0;
