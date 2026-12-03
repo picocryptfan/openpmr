@@ -64,6 +64,11 @@
       const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
       if (c.ok) list.push(li('Stack pointer ' + D.hex(c.info.sp) + ' in RAM; reset vector ' + D.hex(c.info.reset) +
         ' inside the image, Thumb bit set; ends before sector 10.'));
+      if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup file of sectors 1-9: it goes back with the ' +
+        'same checks and the same order as an update (vector table last, all read back).'));
+      if (c.ok && c.info.blankTail) list.push(li('The file\'s last ' + c.info.blankTail + ' bytes are blank (0xFF), so only ' +
+        'sectors 1 to ' + c.info.lastSector + ' are erased and written; sectors ' + (c.info.lastSector + 1) + ' to 9 are ' +
+        'left as they are, since the bootloader only needs the used ones.'));
       for (const e of c.errs) list.push(li(e, true));
       $('dfu-checks').replaceChildren(...list);
       if (c.ok) img = c.padded;

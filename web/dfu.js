@@ -58,17 +58,23 @@
     const dv = new DataView(img.buffer, img.byteOffset, img.byteLength);
     const sp = dv.getUint32(0, true), reset = dv.getUint32(4, true);
     info.sp = sp; info.reset = reset;
-    if (!(sp > SP_LOW && sp < SP_HIGH)) errs.push('stack pointer ' + hex(sp) + ' outside ' + hex(SP_LOW) + '-' + hex(SP_HIGH));
-    if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
-    else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + img.length))
-      errs.push('reset vector ' + hex(reset) + ' outside the image (' + hex(APP_BASE) + '-' + hex(APP_BASE + img.length) + ')');
     const pad = (FLASH_WORD - img.length % FLASH_WORD) % FLASH_WORD;
     const padded = new Uint8Array(img.length + pad).fill(0xFF);
     padded.set(img);
+    // Trailing sectors left blank (0xFF), as in a backup file's unused ones, are cut: only the used sectors are
+    // erased and written, and the blank ones on the radio are left as they are.
+    let used = padded.length;
+    while (used > 0 && padded[used - 1] === 0xFF) used--;
+    const keep = Math.min(padded.length, Math.max(SECTOR, Math.ceil(used / SECTOR) * SECTOR));
+    info.blankTail = padded.length - keep;
+    if (!(sp > SP_LOW && sp < SP_HIGH)) errs.push('stack pointer ' + hex(sp) + ' outside ' + hex(SP_LOW) + '-' + hex(SP_HIGH));
+    if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
+    else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))
+      errs.push('reset vector ' + hex(reset) + ' outside the image (' + hex(APP_BASE) + '-' + hex(APP_BASE + Math.min(img.length, keep)) + ')');
     if (APP_BASE + padded.length > APP_END || padded.length > BOOT_MAX)
       errs.push('image of ' + padded.length + ' bytes ends at ' + hex(APP_BASE + padded.length) + ', past sector 9 (' + hex(APP_END) + ')');
-    info.lastSector = sectorOf(APP_BASE + Math.max(padded.length, 1) - 1);
-    return { ok: errs.length === 0, padded, errs, info };
+    info.lastSector = sectorOf(APP_BASE + Math.max(keep, 1) - 1);
+    return { ok: errs.length === 0, padded: padded.subarray(0, keep), errs, info };
   }
 
   // ---- the DfuSe memory-layout string: "@Internal Flash  /0x08000000/16*128Kg" ----

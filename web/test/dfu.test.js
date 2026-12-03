@@ -422,3 +422,30 @@ test('dfu-web-2: restart without writing sends the same leave and nothing else; 
   rom = new MockRom({ failLeave: true }); dfu = await connect(rom);
   await assert.rejects(dfu.restart(), e => /restart failed/.test(e.message) && /Nothing on the radio has changed/.test(e.state));
 });
+
+test('dfu-web-2: a backup file goes back like an update; its blank trailing sectors are not erased, and it reads back equal', async () => {
+  const rom = new MockRom();
+  rom.flash.fill(0xFF, 0x20000, 0x140000);
+  const dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(0x50000));                                          // sectors 1-3
+  const backup = await dfu.takeBackup();
+  assert.equal(backup.length, 1179648);
+  const c = D.checkImage(backup);
+  assert.ok(c.ok);
+  assert.equal(c.info.lastSector, 3);
+  assert.equal(c.padded.length, 0x60000);
+  assert.equal(c.info.blankTail, 0x120000 - 0x60000);
+  await dfu.write(image(0x30000, { sp: 0x24070000 }));                      // a later update over sectors 1-2
+  rom.log.length = 0;
+  await dfu.write(backup);
+  assert.deepEqual(ops(rom, 'erase').map(e => e.addr), [0x08020000, 0x08040000, 0x08060000]);
+  assert.equal(ops(rom, 'write').at(-1).addr, 0x08020000);                  // the vector table still last
+  assert.deepEqual(await dfu.takeBackup(), backup);
+  assert.deepEqual(rom.bad, []);
+  const broken = backup.slice(); broken.fill(0xFF, 0, 8);                   // refused like any image, nothing erased
+  rom.log.length = 0;
+  await assert.rejects(dfu.write(broken), e => /refused/.test(e.message) && e.phase === 'none');
+  assert.equal(ops(rom, 'erase').length, 0);
+  assert.equal(D.checkImage(image(8192)).info.blankTail, 0);               // an image with no blank sector is not cut
+});
