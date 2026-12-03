@@ -55,4 +55,46 @@ unsigned afx_eq_mults(const struct afx_eq *eq, unsigned n);
  * returns the stage count (0 to AFX_EQ_BANDS). */
 unsigned afx_eq_stages(const struct afx_eq *eq, float out[AFX_EQ_BANDS * 5]);
 
+/* TX compressor: the RMS level of each block against a threshold, a ratio
+ * above it, the gain moved toward its target sample by sample with attack
+ * and release time constants (63 % of a step in that time), make-up gain,
+ * then a hard ceiling no sample passes.  Levels are dB of full scale, the
+ * value given as ref (1.0 on the host, 32768 in UHSDR's audio buffers).
+ * Level 0 is off: the audio passes unchanged, bit for bit. */
+#define AFX_COMP_LEVEL_MAX 10u
+
+struct afx_comp_cfg {
+    int8_t threshold_db;   /* -50 to 0 dBFS RMS */
+    uint8_t ratio;         /* 1 to 20, as n:1 */
+    uint16_t attack_ms;    /* 1 to 200 */
+    uint16_t release_ms;   /* 10 to 3000 */
+    int8_t makeup_db;      /* 0 to 30 */
+    int8_t ceiling_db;     /* -20 to 0 dBFS peak */
+};
+
+struct afx_comp {
+    float fs, ref;
+    uint8_t on;
+    struct afx_comp_cfg cfg;    /* as clamped */
+    float thr, slope;           /* threshold dB, 1 - 1/ratio */
+    float aa, ar;               /* per-sample attack and release decay factors */
+    float makeup, ceil;         /* linear; ceil in ref units */
+    float g;                    /* the current gain, before make-up */
+};
+
+/* Off, gain 1, at sample rate fs with full scale ref. */
+void afx_comp_init(struct afx_comp *c, float fs, float ref);
+/* The preset for levels 1 to 10 (threshold -3 dB a step, 3:1, 5 ms, 150 ms,
+ * make-up half the reduction at 0 dBFS, ceiling -1 dBFS). */
+void afx_comp_preset(unsigned level, struct afx_comp_cfg *out);
+/* Level 0 is off; 1 to 10 the presets (above 10 is 10). */
+void afx_comp_set_level(struct afx_comp *c, unsigned level);
+/* A custom setting, clamped to the ranges above; turns it on. */
+void afx_comp_set(struct afx_comp *c, const struct afx_comp_cfg *cfg);
+/* One block, in place. */
+void afx_comp_process(struct afx_comp *c, float *buf, unsigned n);
+/* Multiplies a block of n costs (4 a sample when on, plus one log and one
+ * power a block); 0 when off. */
+unsigned afx_comp_mults(const struct afx_comp *c, unsigned n);
+
 #endif
