@@ -318,6 +318,37 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
         w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
         break;
+    case OP_SAT_LIST:
+        if (m->u.sat_list.ask) break;
+        if (m->u.sat_list.n > OPROTO_SAT_SLOTS) return -1;
+        w8(&w, m->u.sat_list.n);
+        for (uint8_t i = 0; i < m->u.sat_list.n; i++) {
+            if (m->u.sat_list.slot[i].name_len > OPROTO_SAT_NAME_MAX) return -1;
+            w8(&w, m->u.sat_list.slot[i].present); w32(&w, m->u.sat_list.slot[i].cat); w32(&w, m->u.sat_list.slot[i].epoch_s);
+            w8(&w, m->u.sat_list.slot[i].name_len);
+            if (m->u.sat_list.slot[i].name_len) wbytes(&w, m->u.sat_list.slot[i].name, m->u.sat_list.slot[i].name_len);
+        }
+        break;
+    case OP_SAT_SET:
+        if (m->u.sat_set.slot >= OPROTO_SAT_SLOTS || m->u.sat_set.name_len == 0 || m->u.sat_set.name_len > OPROTO_SAT_NAME_MAX) return -1;
+        w8(&w, m->u.sat_set.slot); w8(&w, m->u.sat_set.name_len); wbytes(&w, m->u.sat_set.name, m->u.sat_set.name_len);
+        wbytes(&w, m->u.sat_set.l1, OPROTO_SAT_LINE); wbytes(&w, m->u.sat_set.l2, OPROTO_SAT_LINE);
+        break;
+    case OP_SAT_CLEAR:
+        w8(&w, m->u.sat_clear.slot);
+        break;
+    case OP_SAT_CTL:
+        w8(&w, m->u.sat_ctl.action); w8(&w, m->u.sat_ctl.slot); w32(&w, m->u.sat_ctl.down_hz); w32(&w, m->u.sat_ctl.up_hz);
+        w8(&w, m->u.sat_ctl.pos); w32(&w, (uint32_t)m->u.sat_ctl.lat_e7); w32(&w, (uint32_t)m->u.sat_ctl.lon_e7);
+        w32(&w, (uint32_t)m->u.sat_ctl.alt_dm);
+        break;
+    case OP_SAT_STATE:
+        w8(&w, m->u.sat_state.state); w8(&w, m->u.sat_state.slot); w8(&w, m->u.sat_state.time_src); w8(&w, m->u.sat_state.pos_src);
+        w16(&w, m->u.sat_state.az_x10); w16(&w, (uint16_t)m->u.sat_state.el_x10); w32(&w, (uint32_t)m->u.sat_state.rate_mms);
+        w32(&w, (uint32_t)m->u.sat_state.rx_hz); w32(&w, (uint32_t)m->u.sat_state.tx_hz);
+        w32(&w, m->u.sat_state.down_hz); w32(&w, m->u.sat_state.up_hz);
+        w32(&w, m->u.sat_state.rise_s); w32(&w, m->u.sat_state.peak_s); w32(&w, m->u.sat_state.set_s); w8(&w, m->u.sat_state.peak_el);
+        break;
     case OP_NOISE_STATE:
         w8(&w, m->u.noise_state.flags); w8(&w, m->u.noise_state.nr_type); w32(&w, m->u.noise_state.nb_pulses);
         w16(&w, m->u.noise_state.notch_hz); w16(&w, m->u.noise_state.notch_bw_hz);
@@ -727,6 +758,54 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.tuner_state.state > 2u || m->u.tuner_state.end > OPROTO_TUNER_END_MAX
             || (m->u.tuner_state.band >= OPROTO_TUNER_BANDS && m->u.tuner_state.band != OPROTO_TUNER_BAND_NONE)) return OPE_BAD_VALUE;
         break;
+    case OP_SAT_LIST:
+        m->u.sat_list.ask = n == 0;
+        if (n == 0) break;
+        m->u.sat_list.n = r8(&r);
+        if (m->u.sat_list.n > OPROTO_SAT_SLOTS) return OPE_BAD_VALUE;
+        for (uint8_t i = 0; i < m->u.sat_list.n; i++) {
+            m->u.sat_list.slot[i].present = r8(&r); m->u.sat_list.slot[i].cat = r32(&r); m->u.sat_list.slot[i].epoch_s = r32(&r);
+            m->u.sat_list.slot[i].name_len = r8(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            if (m->u.sat_list.slot[i].name_len > OPROTO_SAT_NAME_MAX || m->u.sat_list.slot[i].present > 1) return OPE_BAD_VALUE;
+            m->u.sat_list.slot[i].name = rbytes(&r, m->u.sat_list.slot[i].name_len);
+        }
+        if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
+        break;
+    case OP_SAT_SET:
+        m->u.sat_set.slot = r8(&r); m->u.sat_set.name_len = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (n != 2u + m->u.sat_set.name_len + 2u * OPROTO_SAT_LINE) return OPE_BAD_LENGTH;
+        if (m->u.sat_set.slot >= OPROTO_SAT_SLOTS || m->u.sat_set.name_len == 0 || m->u.sat_set.name_len > OPROTO_SAT_NAME_MAX) return OPE_BAD_VALUE;
+        m->u.sat_set.name = rbytes(&r, m->u.sat_set.name_len);
+        m->u.sat_set.l1 = rbytes(&r, OPROTO_SAT_LINE); m->u.sat_set.l2 = rbytes(&r, OPROTO_SAT_LINE);
+        break;
+    case OP_SAT_CLEAR:
+        m->u.sat_clear.slot = r8(&r);
+        if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
+        if (m->u.sat_clear.slot >= OPROTO_SAT_SLOTS && m->u.sat_clear.slot != OPROTO_SAT_ALL) return OPE_BAD_VALUE;
+        break;
+    case OP_SAT_CTL:
+        m->u.sat_ctl.action = r8(&r); m->u.sat_ctl.slot = r8(&r); m->u.sat_ctl.down_hz = r32(&r); m->u.sat_ctl.up_hz = r32(&r);
+        m->u.sat_ctl.pos = r8(&r); m->u.sat_ctl.lat_e7 = (int32_t)r32(&r); m->u.sat_ctl.lon_e7 = (int32_t)r32(&r);
+        m->u.sat_ctl.alt_dm = (int32_t)r32(&r);
+        FIXED_OK();
+        if (m->u.sat_ctl.action > 1u || m->u.sat_ctl.pos > 1u) return OPE_BAD_VALUE;
+        if (m->u.sat_ctl.action == 1u && (m->u.sat_ctl.slot >= OPROTO_SAT_SLOTS || m->u.sat_ctl.down_hz == 0)) return OPE_BAD_VALUE;
+        if (m->u.sat_ctl.pos && (m->u.sat_ctl.lat_e7 < -900000000 || m->u.sat_ctl.lat_e7 > 900000000
+                                 || m->u.sat_ctl.lon_e7 < -1800000000 || m->u.sat_ctl.lon_e7 > 1800000000)) return OPE_BAD_VALUE;
+        break;
+    case OP_SAT_STATE:
+        m->u.sat_state.state = r8(&r); m->u.sat_state.slot = r8(&r); m->u.sat_state.time_src = r8(&r); m->u.sat_state.pos_src = r8(&r);
+        m->u.sat_state.az_x10 = r16(&r); m->u.sat_state.el_x10 = (int16_t)r16(&r); m->u.sat_state.rate_mms = (int32_t)r32(&r);
+        m->u.sat_state.rx_hz = (int32_t)r32(&r); m->u.sat_state.tx_hz = (int32_t)r32(&r);
+        m->u.sat_state.down_hz = r32(&r); m->u.sat_state.up_hz = r32(&r);
+        m->u.sat_state.rise_s = r32(&r); m->u.sat_state.peak_s = r32(&r); m->u.sat_state.set_s = r32(&r); m->u.sat_state.peak_el = r8(&r);
+        FIXED_OK();
+        if (m->u.sat_state.state > OPROTO_SAT_STATE_MAX || m->u.sat_state.time_src > 2u || m->u.sat_state.pos_src > 2u
+            || m->u.sat_state.az_x10 >= 3600u || m->u.sat_state.el_x10 < -900 || m->u.sat_state.el_x10 > 900
+            || m->u.sat_state.peak_el > 90u) return OPE_BAD_VALUE;
+        break;
     case OP_NOISE_STATE:
         m->u.noise_state.flags = r8(&r); m->u.noise_state.nr_type = r8(&r); m->u.noise_state.nb_pulses = r32(&r);
         m->u.noise_state.notch_hz = r16(&r); m->u.noise_state.notch_bw_hz = r16(&r);
@@ -887,17 +966,18 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST:
+    case OP_KEY_LIST: case OP_SAT_LIST:
         return 3;
     default:
         return 0;
@@ -912,7 +992,10 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
+    case OP_SAT_SET: case OP_SAT_CLEAR:
         return true;
+    case OP_SAT_CTL:   /* a stop needs no control */
+        return m->u.sat_ctl.action != 0;
     /* a message that only stops or unkeys needs no control: any link can end TX */
     case OP_PTT:
         return m->u.ptt.on != 0;

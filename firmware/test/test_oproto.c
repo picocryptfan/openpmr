@@ -687,6 +687,95 @@ static void t_tuner_state(void)
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }
 
+static void t_sat(void)
+{
+    static uint8_t b[OPROTO_PAYLOAD_MAX];
+    static struct oproto_msg m, d;
+    char l1[OPROTO_SAT_LINE], l2[OPROTO_SAT_LINE];
+    int k;
+    memset(l1, '1', sizeof l1); memset(l2, '2', sizeof l2);
+    CHECK(OPROTO_CAP_SAT == (1u << 25), "sat cap bit 25");
+    CHECK(oproto_type_from(OP_SAT_SET) == 1 && oproto_type_from(OP_SAT_CLEAR) == 1 && oproto_type_from(OP_SAT_CTL) == 1
+          && oproto_type_from(OP_SAT_STATE) == 2 && oproto_type_from(OP_SAT_LIST) == 3, "sat directions");
+    /* SAT_SET */
+    memset(&m, 0, sizeof m); m.type = OP_SAT_SET;
+    m.u.sat_set.slot = 3; m.u.sat_set.name_len = 3; m.u.sat_set.name = (const uint8_t *)"ISS";
+    m.u.sat_set.l1 = (const uint8_t *)l1; m.u.sat_set.l2 = (const uint8_t *)l2;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 2 + 3 + 138 && b[0] == 3 && b[1] == 3 && b[2] == 'I' && b[5] == '1' && b[73] == '1' && b[74] == '2' && b[142] == '2', "sat set layout");
+    CHECK(oproto_msg_decode(OP_SAT_SET, b, (size_t)k, &d) == OPE_OK && d.u.sat_set.slot == 3 && d.u.sat_set.name_len == 3
+          && memcmp(d.u.sat_set.name, "ISS", 3) == 0 && d.u.sat_set.l1 == b + 5 && d.u.sat_set.l2 == b + 74, "sat set decode");
+    CHECK(oproto_msg_decode(OP_SAT_SET, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "sat set short");
+    CHECK(oproto_msg_decode(OP_SAT_SET, b, (size_t)k + 1u, &d) == OPE_BAD_LENGTH, "sat set long");
+    b[0] = 16; CHECK(oproto_msg_decode(OP_SAT_SET, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat set slot 16");
+    CHECK(oproto_needs_control(&m), "sat set needs control");
+    m.u.sat_set.name_len = 0; CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "sat set: no name");
+    m.u.sat_set.name_len = 25; CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "sat set: name 25");
+    b[0] = 0; b[1] = 0; CHECK(oproto_msg_decode(OP_SAT_SET, b, 2u + 138u, &d) == OPE_BAD_VALUE, "sat set: empty name");
+    /* SAT_CLEAR */
+    memset(&m, 0, sizeof m); m.type = OP_SAT_CLEAR; m.u.sat_clear.slot = OPROTO_SAT_ALL;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 && b[0] == 0xFF && oproto_msg_decode(OP_SAT_CLEAR, b, 1, &d) == OPE_OK && d.u.sat_clear.slot == 0xFF, "sat clear all");
+    b[0] = 16; CHECK(oproto_msg_decode(OP_SAT_CLEAR, b, 1, &d) == OPE_BAD_VALUE, "sat clear slot 16");
+    CHECK(oproto_msg_decode(OP_SAT_CLEAR, b, 2, &d) == OPE_BAD_LENGTH, "sat clear long");
+    CHECK(oproto_needs_control(&m), "sat clear needs control");
+    /* SAT_LIST */
+    memset(&m, 0, sizeof m); m.type = OP_SAT_LIST; m.u.sat_list.ask = true;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 0 && oproto_msg_decode(OP_SAT_LIST, b, 0, &d) == OPE_OK && d.u.sat_list.ask, "sat list ask");
+    CHECK(!oproto_needs_control(&m), "sat list: listen-only too");
+    m.u.sat_list.ask = false; m.u.sat_list.n = 2;
+    m.u.sat_list.slot[0].present = 1; m.u.sat_list.slot[0].cat = 25544; m.u.sat_list.slot[0].epoch_s = 1796256000u;
+    m.u.sat_list.slot[0].name_len = 3; m.u.sat_list.slot[0].name = (const uint8_t *)"ISS";
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 + 13 + 10 && b[0] == 2 && b[1] == 1 && b[2] == 0xC8 && b[3] == 0x63 && b[10] == 3 && b[11] == 'I' && b[14] == 0 && b[23] == 0, "sat list layout");
+    CHECK(oproto_msg_decode(OP_SAT_LIST, b, (size_t)k, &d) == OPE_OK && !d.u.sat_list.ask && d.u.sat_list.n == 2
+          && d.u.sat_list.slot[0].cat == 25544 && d.u.sat_list.slot[0].epoch_s == 1796256000u && d.u.sat_list.slot[0].name_len == 3
+          && d.u.sat_list.slot[1].present == 0, "sat list decode");
+    CHECK(oproto_msg_decode(OP_SAT_LIST, b, (size_t)k + 1u, &d) == OPE_BAD_LENGTH, "sat list long");
+    CHECK(oproto_msg_decode(OP_SAT_LIST, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "sat list short");
+    b[10] = 25; CHECK(oproto_msg_decode(OP_SAT_LIST, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat list name 25");
+    b[0] = 17; CHECK(oproto_msg_decode(OP_SAT_LIST, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat list 17 slots");
+    m.u.sat_list.n = 16; for (int i = 0; i < 16; i++) { m.u.sat_list.slot[i].present = 1; m.u.sat_list.slot[i].name_len = 24; m.u.sat_list.slot[i].name = (const uint8_t *)l1; }
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 + 16 * 34 && oproto_msg_decode(OP_SAT_LIST, b, (size_t)k, &d) == OPE_OK && d.u.sat_list.n == 16, "sat list: 16 full slots fit one frame");
+    /* SAT_CTL */
+    memset(&m, 0, sizeof m); m.type = OP_SAT_CTL; m.u.sat_ctl.action = 1; m.u.sat_ctl.slot = 2;
+    m.u.sat_ctl.down_hz = 437800000u; m.u.sat_ctl.up_hz = 145990000u; m.u.sat_ctl.pos = 1;
+    m.u.sat_ctl.lat_e7 = 446500000; m.u.sat_ctl.lon_e7 = -635700000; m.u.sat_ctl.alt_dm = -50;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SAT_CTL_LEN && b[0] == 1 && b[1] == 2 && b[2] == 0x40 && b[5] == 0x1A && b[10] == 1, "sat ctl layout");
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_OK && d.u.sat_ctl.down_hz == 437800000u && d.u.sat_ctl.up_hz == 145990000u
+          && d.u.sat_ctl.lat_e7 == 446500000 && d.u.sat_ctl.lon_e7 == -635700000 && d.u.sat_ctl.alt_dm == -50, "sat ctl decode");
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "sat ctl short");
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k + 1u, &d) == OPE_OK, "sat ctl: a later field is ignored");
+    CHECK(oproto_needs_control(&m), "sat track needs control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat ctl action 2");
+    b[0] = 1; b[1] = 16; CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat track slot 16");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_OK && !oproto_needs_control(&d), "sat stop: any slot, no control");
+    m.u.sat_ctl.lat_e7 = 900000001; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat ctl lat past 90");
+    m.u.sat_ctl.pos = 0; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_OK, "sat ctl: no position, its fields not read");
+    m.u.sat_ctl.down_hz = 0; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(oproto_msg_decode(OP_SAT_CTL, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat track with no downlink");
+    /* SAT_STATE */
+    memset(&m, 0, sizeof m); m.type = OP_SAT_STATE; m.u.sat_state.state = OPROTO_SAT_TRACK; m.u.sat_state.slot = 2;
+    m.u.sat_state.time_src = OPROTO_SAT_SRC_APP; m.u.sat_state.pos_src = OPROTO_SAT_SRC_GPS; m.u.sat_state.az_x10 = 3599;
+    m.u.sat_state.el_x10 = -12; m.u.sat_state.rate_mms = -6500000; m.u.sat_state.rx_hz = 9493; m.u.sat_state.tx_hz = -3166;
+    m.u.sat_state.down_hz = 437800000u; m.u.sat_state.up_hz = 145990000u;
+    m.u.sat_state.rise_s = 1796256000u; m.u.sat_state.peak_s = 1796256300u; m.u.sat_state.set_s = 1796256600u; m.u.sat_state.peak_el = 41;
+    CHECK(oproto_msg_encode(&m, b, OPROTO_SAT_STATE_LEN - 1u) < 0, "sat state: no room");
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SAT_STATE_LEN && b[0] == 1 && b[2] == 2 && b[3] == 1 && b[4] == 0x0F && b[5] == 0x0E && b[6] == 0xF4 && b[40] == 41, "sat state layout");
+    CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_OK && d.u.sat_state.el_x10 == -12 && d.u.sat_state.rate_mms == -6500000
+          && d.u.sat_state.rx_hz == 9493 && d.u.sat_state.tx_hz == -3166 && d.u.sat_state.set_s == 1796256600u && d.u.sat_state.az_x10 == 3599, "sat state decode");
+    CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "sat state short");
+    CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k + 1u, &d) == OPE_OK, "sat state: a later field is ignored");
+    b[0] = 8; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat state 8");
+    b[0] = 1; b[4] = 0x10; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat az 3600");
+    b[4] = 0; b[40] = 91; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat peak el 91");
+}
+
 static void t_noise_state(void)
 {
     uint8_t b[32];
@@ -846,6 +935,7 @@ int main(void)
     t_time_set();
     t_tuner_state();
     t_noise_state();
+    t_sat();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

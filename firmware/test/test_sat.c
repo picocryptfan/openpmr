@@ -1,0 +1,200 @@
+/* firmware/sat: TLE parsing (checksums, bad lines, the epoch year's century), SGP4 against
+ * the published verification case for a near-earth satellite, deep space refused. */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "sat.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* a made-up line with its checksum put in column 69 */
+static const char *fix(const char *l, char *b)
+{
+    strcpy(b, l);
+    b[68] = (char)('0' + sat_tle_sum(b));
+    return b;
+}
+
+/* Vallado et al. 2006 verification set (SGP4-VER.TLE), catalogue 00005, near-earth
+ * (period 133 min, e 0.186); positions km and velocities km/s in TEME from tcppver.out */
+static const char *V1 = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753";
+static const char *V2 = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667";
+static const double VREF[][7] = {
+    {    0.0,  7022.46529266, -1400.08296755,     0.03995155,  1.893841015,  6.405893759,  4.534807250 },
+    {  360.0, -7154.03120202, -3783.17682504, -3536.19412294,  4.741887409, -4.151817765, -2.093935425 },
+    {  720.0, -7134.59340119,  6531.68641334,  3260.27186483, -4.113793027, -2.911922039, -2.557327851 },
+    { 1080.0,  5568.53901181,  4492.06992591,  3863.87641983, -4.209106476,  5.159719888,  2.744852980 },
+    { 1440.0,  -938.55923943, -6268.18748831, -4294.02924751,  7.536105209, -0.427127707,  0.989878080 },
+};
+
+static void t_verify(void)
+{
+    struct sat_tle t;
+    struct sat_sgp4 s;
+    double r[3], v[3], worst_r = 0, worst_v = 0;
+    CHECK(sat_tle_parse(V1, V2, &t) == SAT_OK, "verification TLE parses");
+    CHECK(t.cat == 5 && t.year == 2000 && fabs(t.day - 179.78495062) < 1e-9, "epoch read");
+    CHECK(fabs(t.bstar - 0.28098e-4) < 1e-12 && fabs(t.ecc - 0.1859667) < 1e-12, "bstar %g ecc %g", t.bstar, t.ecc);
+    CHECK(t.rev == 41366, "rev %u", (unsigned)t.rev);
+    CHECK(sat_init(&s, &t) == SAT_OK, "init");
+    for (unsigned i = 0; i < sizeof VREF / sizeof VREF[0]; i++) {
+        CHECK(sat_prop(&s, VREF[i][0], r, v) == SAT_OK, "prop %g", VREF[i][0]);
+        const double dr = sqrt(pow(r[0] - VREF[i][1], 2) + pow(r[1] - VREF[i][2], 2) + pow(r[2] - VREF[i][3], 2));
+        const double dv = sqrt(pow(v[0] - VREF[i][4], 2) + pow(v[1] - VREF[i][5], 2) + pow(v[2] - VREF[i][6], 2));
+        CHECK(dr < 0.001, "t %g min: position off by %.3f m", VREF[i][0], dr * 1000);
+        CHECK(dv < 1e-6, "t %g min: velocity off by %.4f mm/s", VREF[i][0], dv * 1e6);
+        if (dr > worst_r) worst_r = dr;
+        if (dv > worst_v) worst_v = dv;
+    }
+    printf("sat: 00005 worst %.6f m, %.6f mm/s over %u times\n", worst_r * 1000, worst_v * 1e6,
+           (unsigned)(sizeof VREF / sizeof VREF[0]));
+}
+
+static void t_refused(void)
+{
+    struct sat_tle t;
+    char a[80], b[80];
+    strcpy(a, V1); a[68] = a[68] == '9' ? '0' : (char)(a[68] + 1);
+    CHECK(sat_tle_parse(a, V2, &t) == SAT_ESUM, "line 1 checksum wrong");
+    strcpy(b, V2); b[19] = b[19] == '9' ? '0' : (char)(b[19] + 1);
+    CHECK(sat_tle_parse(V1, b, &t) == SAT_ESUM, "line 2 digit changed, checksum kept");
+    CHECK(sat_tle_parse(V2, V1, &t) == SAT_ELINE, "lines swapped");
+    strcpy(a, V1); a[60] = 0;
+    CHECK(sat_tle_parse(a, V2, &t) == SAT_ELINE, "cut-off line");
+    strcpy(a, V1); strcat(a, "\r\n");
+    CHECK(sat_tle_parse(a, V2, &t) == SAT_OK, "CR LF kept on the end");
+    strcpy(a, V1); strcat(a, "X");
+    CHECK(sat_tle_parse(a, V2, &t) == SAT_ELINE, "70 columns");
+    fix("2 00006  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667", b);
+    CHECK(sat_tle_parse(V1, b, &t) == SAT_ECAT, "two satellites");
+    fix("1 00005U 58002B   00179.78495062  .00000023  00000-0  28O98-4 0  4753", a);
+    CHECK(sat_tle_parse(a, V2, &t) == SAT_EFIELD, "letter in bstar");
+    fix("2 00005  34.2682 348.7242 18596 7 331.7664  19.3264 10.82419157413667", b);
+    CHECK(sat_tle_parse(V1, b, &t) == SAT_EFIELD, "gap in eccentricity");
+    /* a made-up geostationary set: deep space, refused rather than propagated wrongly */
+    struct sat_sgp4 s;
+    fix("1 99998U 24001B   24336.50000000 -.00000100  00000-0  00000-0 0  9990", a);
+    fix("2 99998   0.0500 100.0000 0002000 200.0000 160.0000  1.00270000 10000", b);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK, "geo parses");
+    CHECK(sat_init(&s, &t) == SAT_EDEEP, "geo refused as deep space");
+}
+
+static void t_epoch(void)
+{
+    struct sat_tle t;
+    struct sat_sgp4 s;
+    char a[80], b[80];
+    const char *L2 = "2 99999  51.6400 200.0000 0005000  90.0000 270.0000 15.50000000100000";
+    CHECK(fabs(sat_jd(2000, 1, 1, 43200000) - 2451545.0) < 1e-9, "J2000");
+    fix("1 99999U 24001A   99365.50000000  .00010000  00000-0  18000-3 0  9990", a);
+    CHECK(sat_tle_parse(a, fix(L2, b), &t) == SAT_OK && t.year == 1999 && fabs(t.jd - 2451544.0) < 1e-9,
+          "99: 1999, jd %.6f", t.jd);
+    const double jd99 = t.jd;
+    double r1[3], v1[3], r2[3], v2[3];
+    CHECK(sat_init(&s, &t) == SAT_OK, "init 99");
+    CHECK(sat_prop(&s, 720.0, r1, v1) == SAT_OK, "prop 99");
+    fix("1 99999U 24001A   00001.00000000  .00010000  00000-0  18000-3 0  9990", a);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK && t.year == 2000 && fabs(t.jd - 2451544.5) < 1e-9,
+          "00: 2000, jd %.6f", t.jd);
+    CHECK(fabs((t.jd - jd99) * 1440.0 - 720.0) < 1e-6, "12 h across the new year");
+    CHECK(sat_init(&s, &t) == SAT_OK && sat_prop(&s, 0.0, r2, v2) == SAT_OK, "prop 00");
+    fix("1 99999U 24001A   56001.00000000  .00010000  00000-0  18000-3 0  9990", a);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK && t.year == 2056, "56 is 2056");
+    fix("1 99999U 24001A   57001.00000000  .00010000  00000-0  18000-3 0  9990", a);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK && t.year == 1957, "57 is 1957");
+    (void)r1; (void)r2; (void)v1; (void)v2;
+}
+
+static void t_geometry(void)
+{
+    struct sat_obs o;
+    struct sat_look l;
+    /* Vallado, Fundamentals of Astrodynamics, example 3-5: 20 Aug 1992 12:14 UT1 */
+    const double g = sat_gmst(sat_jd(1992, 8, 20, (12 * 3600 + 14 * 60) * 1000u)) * 180.0 / 3.14159265358979323846;
+    CHECK(fabs(g - 152.578787810) < 1e-5, "gmst %.9f", g);
+    /* straight overhead: 500 km along the local vertical, moving east */
+    sat_obs_set(&o, 450000000, 300000000, 1000);
+    const double up[3] = { cos(o.lat) * cos(o.lon), cos(o.lat) * sin(o.lon), sin(o.lat) };
+    const double east[3] = { -sin(o.lon), cos(o.lon), 0.0 };
+    const double north[3] = { -sin(o.lat) * cos(o.lon), -sin(o.lat) * sin(o.lon), cos(o.lat) };
+    double r[3], v[3];
+    for (int i = 0; i < 3; i++) { r[i] = o.r[i] + 500.0 * up[i]; v[i] = 7.5 * east[i]; }
+    sat_look_ecef(&o, r, v, &l);
+    CHECK(l.el > 89.99999 && fabs(l.range - 500.0) < 1e-9 && fabs(l.rate) < 1e-9,
+          "overhead: el %.6f range %.9f rate %.3g", l.el, l.range, l.rate);
+    for (int i = 0; i < 3; i++) r[i] = o.r[i] + 500.0 * up[i] + 100.0 * north[i];
+    sat_look_ecef(&o, r, v, &l);
+    CHECK((l.az < 1e-6 || l.az > 360.0 - 1e-6) && fabs(l.el - atan2(500.0, 100.0) * 180.0 / 3.14159265358979323846) < 1e-6,
+          "north: az %.6f el %.6f", l.az, l.el);
+    for (int i = 0; i < 3; i++) { r[i] = o.r[i] + 100.0 * east[i]; v[i] = -1.0 * east[i]; }
+    sat_look_ecef(&o, r, v, &l);
+    CHECK(fabs(l.az - 90.0) < 1e-6 && fabs(l.el) < 0.01 && fabs(l.rate + 1.0) < 1e-12,
+          "east, approaching at 1 km/s: az %.6f el %.6f rate %.6f", l.az, l.el, l.rate);
+}
+
+static void t_doppler(void)
+{
+    /* approaching at 1 km/s: hear 435 MHz higher, send 145.9 MHz lower */
+    CHECK(sat_rx_hz(435000000, -1.0) - 435000000 == 1451, "rx approach %lld", (long long)(sat_rx_hz(435000000, -1.0) - 435000000));
+    CHECK(sat_tx_hz(145900000, -1.0) - 145900000 == -487, "tx approach %lld", (long long)(sat_tx_hz(145900000, -1.0) - 145900000));
+    CHECK(sat_rx_hz(435000000, 1.0) - 435000000 == -1451, "rx depart");
+    CHECK(sat_tx_hz(145900000, 1.0) - 145900000 == 487, "tx depart");
+    CHECK(sat_rx_hz(435000000, 0.0) == 435000000 && sat_tx_hz(145900000, 0.0) == 145900000, "no motion");
+}
+
+/* a made-up ISS-like orbit from a public reference point (Greenwich): the finder's pass
+ * against a plain scan of elevation every second over the same day */
+static void t_pass(void)
+{
+    struct sat_tle t;
+    struct sat_sgp4 s;
+    struct sat_obs o;
+    struct sat_pass p, q;
+    struct sat_look l;
+    char a[80], b[80];
+    fix("1 99999U 24001A   24336.50000000  .00010000  00000-0  18000-3 0  9990", a);
+    fix("2 99999  51.6400 200.0000 0005000  90.0000 270.0000 15.50000000100000", b);
+    CHECK(sat_tle_parse(a, b, &t) == SAT_OK && sat_init(&s, &t) == SAT_OK, "pass TLE");
+    sat_obs_set(&o, 514769000, 0, 460);
+    const double jd0 = t.jd, jd1 = t.jd + 1.0, sec = 1.0 / 86400.0;
+    CHECK(sat_next_pass(&s, &o, jd0, jd1, 10.0, 60.0, &p) == 1, "a pass in a day");
+    double rise = 0, set = 0, peak = 0, top = -90;
+    int up = 0;
+    for (double jd = jd0; jd < jd1 && !set; jd += sec) {
+        CHECK(sat_look_at(&s, &o, jd, &l) == SAT_OK, "scan");
+        if (!up && l.el >= 10.0) { up = 1; rise = jd; }
+        if (up && l.el > top) { top = l.el; peak = jd; }
+        if (up && l.el < 10.0) set = jd;
+    }
+    const double dr = (p.rise - rise) / sec, ds = (p.set - set) / sec, dp = (p.peak - peak) / sec;
+    CHECK(fabs(dr) < 1.5 && fabs(ds) < 1.5 && fabs(dp) < 5.0 && fabs(p.el_max - top) < 0.01,
+          "rise %.2f s, set %.2f s, peak %.2f s, el %.4f deg off", dr, ds, dp, p.el_max - top);
+    printf("sat: pass %.0f s long, peak %.1f deg; finder vs 1 s scan: rise %+.2f s, set %+.2f s, peak %+.2f s, el %+.5f deg\n",
+           (p.set - p.rise) / sec, p.el_max, dr, ds, dp, p.el_max - top);
+    CHECK(p.flags == 0, "flags %u", p.flags);
+    sat_look_at(&s, &o, p.rise, &l);
+    CHECK(l.rate < 0 && sat_rx_hz(435000000, l.rate) > 435000000 && sat_tx_hz(145900000, l.rate) < 145900000,
+          "approaching at rise: rate %.3f", l.rate);
+    sat_look_at(&s, &o, p.set, &l);
+    CHECK(l.rate > 0 && sat_rx_hz(435000000, l.rate) < 435000000 && sat_tx_hz(145900000, l.rate) > 145900000,
+          "departing at set: rate %.3f", l.rate);
+    CHECK(sat_next_pass(&s, &o, p.peak, jd1, 10.0, 60.0, &q) == 1 && q.flags == SAT_PASS_UP_AT_START
+          && fabs(q.set - p.set) < 0.5 * sec, "in progress at the peak");
+    CHECK(sat_next_pass(&s, &o, p.set + sec, jd1, 10.0, 60.0, &q) == 1 && q.rise > p.set + 1800 * sec, "the next pass");
+    CHECK(sat_next_pass(&s, &o, p.rise - 600 * sec, p.rise - 300 * sec, 10.0, 60.0, &q) == 0, "none in the gap");
+    CHECK(sat_next_pass(&s, &o, p.peak - 30 * sec, p.peak + 30 * sec, 10.0, 60.0, &q) == 1
+          && q.flags == (SAT_PASS_UP_AT_START | SAT_PASS_UP_AT_END), "window inside a pass");
+}
+
+int main(void)
+{
+    t_geometry();
+    t_doppler();
+    t_pass();
+    t_verify();
+    t_refused();
+    t_epoch();
+    printf("sat: %s\n", fails ? "FAIL" : "ok");
+    return fails != 0;
+}

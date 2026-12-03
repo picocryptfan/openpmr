@@ -44,6 +44,7 @@
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
     TIME_SET: 0xA6,
     TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
+    SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -54,7 +55,7 @@
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -176,6 +177,12 @@
     [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
     [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
     [T.KEY_CLEAR]: ['B', ['slot']],
+    [T.SAT_LIST]: ['', [], ['raw', 'rest', null, false]], // sat.js listParse reads the radio's list
+    [T.SAT_SET]: ['', [], ['raw', 'rest', null, false]],  // sat.js setPayload
+    [T.SAT_CLEAR]: ['B', ['slot']],
+    [T.SAT_CTL]: ['BBIIBiii', ['action', 'slot', 'down_hz', 'up_hz', 'pos', 'lat_e7', 'lon_e7', 'alt_dm']],
+    [T.SAT_STATE]: ['BBBBHhiiiIIIIIB', ['state', 'slot', 'time_src', 'pos_src', 'az_x10', 'el_x10', 'rate_mms', 'rx_hz', 'tx_hz',
+      'down_hz', 'up_hz', 'rise_s', 'peak_s', 'set_s', 'peak_el']],
     // last: 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped
     [T.CRYPT_STATE]: ['BBHBHBII', ['on', 'slot', 'id', 'last', 'last_id', 'last_own', 'bad_tags', 'replays']],
     [T.JS8_SEND]: ['BH', ['action', 'value'], ['text', 'rest', JS8_TEXT_MAX, true]],
@@ -186,12 +193,12 @@
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND]); // and PTT on; PACKET from a client sends it
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE, T.NOISE_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

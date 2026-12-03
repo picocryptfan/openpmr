@@ -57,7 +57,7 @@
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -128,6 +128,29 @@
           this.hello = true; this.access = O.Access.LISTEN; this.clientName = f.name; this.frameNo = 0;
           this.push(T.NOISE_STATE, this.noiseState());
           return;
+        }
+        case T.SAT_LIST: case T.SAT_SET: case T.SAT_CLEAR: {   // made-up slots: the name and catalogue number only
+          this.sats = this.sats || [];
+          const p = f.raw || new Uint8Array(0);
+          if (type === T.SAT_SET) {
+            const nl = p[1];
+            if (p.length !== 2 + nl + 138 || p[0] >= 16 || !nl || nl > 24) return this.error(Err.BAD_VALUE, type, seq);
+            this.sats[p[0]] = { name: new TextDecoder().decode(p.subarray(2, 2 + nl)), cat: Number(String.fromCharCode(...p.subarray(4 + nl, 9 + nl))) || 0, epoch_s: 1796256000 };
+          }
+          if (type === T.SAT_CLEAR) { if (f.slot === 0xFF) this.sats = []; else delete this.sats[f.slot]; }
+          const parts = [16];
+          for (let i = 0; i < 16; i++) {
+            const s = this.sats[i], nm = s ? new TextEncoder().encode(s.name) : [], c = s ? s.cat : 0, e = s ? s.epoch_s : 0;
+            parts.push(s ? 1 : 0, c & 255, (c >> 8) & 255, (c >> 16) & 255, c >>> 24, e & 255, (e >> 8) & 255, (e >> 16) & 255, e >>> 24, nm.length, ...nm);
+          }
+          return this.reply(T.SAT_LIST, seq, { raw: Uint8Array.from(parts) });
+        }
+        case T.SAT_CTL: {   // a made-up SAT_STATE: the satellite closing, high in the south-east
+          const now = 1796256000, on = f.action === 1;
+          this.satNow = { state: on ? 1 : 0, slot: f.slot, time_src: on ? 2 : 0, pos_src: on ? (f.pos ? 2 : 1) : 0,
+            az_x10: on ? 1350 : 0, el_x10: on ? 382 : 0, rate_mms: on ? -3200000 : 0, rx_hz: on ? 4672 : 0, tx_hz: on ? -1558 : 0,
+            down_hz: f.down_hz, up_hz: f.up_hz, rise_s: on ? now - 240 : 0, peak_s: on ? now + 60 : 0, set_s: on ? now + 360 : 0, peak_el: on ? 41 : 0 };
+          return this.reply(T.SAT_STATE, seq, this.satNow);
         }
         case T.BYE: this.unkey(null); this.reset(); return;
         case T.PING: return this.reply(T.PONG, seq, { token: f.token });

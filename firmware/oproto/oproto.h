@@ -59,7 +59,30 @@ enum oproto_type {
     OP_TIME_SET = 0xA6,
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
+    OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
 };
+
+/* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
+   slot u8 present, u32 catalogue number, u32 epoch (Unix s), u8 name_len, name. SAT_SET (0xAB, control) u8 slot,
+   u8 name_len (1-24), name, line 1 and line 2 (69 bytes each, no line end): answered with SAT_LIST, or ERROR 3 with
+   the core's reason as detail (firmware/sat/sat.h's sat_err negated). SAT_CLEAR (0xAC, control) u8 slot or
+   OPROTO_SAT_ALL. SAT_CTL (0xAD, control but a stop) u8 action (0 stop, 1 track), u8 slot, u32 downlink Hz,
+   u32 uplink Hz (0 none), u8 pos (0 none, 1 given), s32 lat 1e-7 deg, s32 lon 1e-7 deg, s32 height dm.
+   SAT_STATE (0xAE) every 250 ms while tracking, on each change of satellite or state, after HELLO and on taking
+   control: u8 state, u8 slot, u8 time source, u8 position source, u16 az 0.1 deg, s16 el 0.1 deg, s32 range
+   rate mm/s (positive moving away), s32 receive and s32 transmit corrections Hz, u32 downlink and uplink Hz,
+   u32 next pass rise, peak and set (Unix s, 0 none), u8 its peak elevation deg */
+#define OPROTO_CAP_SAT          (1u << 25)
+#define OPROTO_SAT_SLOTS        16u
+#define OPROTO_SAT_ALL          0xFFu
+#define OPROTO_SAT_NAME_MAX     24u
+#define OPROTO_SAT_LINE         69u
+#define OPROTO_SAT_CTL_LEN      23u
+#define OPROTO_SAT_STATE_LEN    41u
+enum oproto_sat_state { OPROTO_SAT_OFF = 0, OPROTO_SAT_TRACK = 1, OPROTO_SAT_HELD = 2, OPROTO_SAT_NO_TIME = 3,
+                        OPROTO_SAT_NO_POS = 4, OPROTO_SAT_EMPTY = 5, OPROTO_SAT_DECAYED = 6, OPROTO_SAT_BAD_FREQ = 7 };
+#define OPROTO_SAT_STATE_MAX    7u
+enum oproto_sat_src { OPROTO_SAT_SRC_NONE = 0, OPROTO_SAT_SRC_GPS = 1, OPROTO_SAT_SRC_APP = 2 };
 
 enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
@@ -214,6 +237,12 @@ struct oproto_msg {
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
+        struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
+        struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
+        struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
+        struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
+        struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
+                 uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */
     } u;
 };
 
