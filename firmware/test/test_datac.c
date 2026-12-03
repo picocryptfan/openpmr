@@ -354,6 +354,63 @@ static void snr_reading(int frames, int print, int fade)
     }
 }
 
+/* 1 to DATAC_BURST_MAX frames on one preamble, at each step's floor plus 3 dB
+ * on AWGN (docs/arq-design.md §2: DATAC4 -4, DATAC3 0, DATAC1 5): 3 bursts a
+ * count, every frame heard once, CRC good and in order, no frame more */
+static void burst_counts(void)
+{
+    static const struct { enum datac_mode m; int snr; } st[] = { { DATAC4, -1 }, { DATAC3, 3 }, { DATAC1, 8 } };
+    for (unsigned s = 0; s < sizeof st / sizeof *st; s++) {
+        enum datac_mode m = st[s].m;
+        struct datac *d = datac_open(m);
+        size_t pb = datac_payload_bytes(d), one = datac_burst_samples(d), gap = 6000;
+        for (unsigned c = 1; c <= DATAC_BURST_MAX; c++) {
+            size_t bs = datac_burst_samples_n(d, c), tot = gap + 3 * (bs + gap);
+            uint8_t *pay = malloc(3 * c * pb);
+            int16_t *clean = calloc(tot, sizeof *clean), *air = malloc(tot * sizeof *air);
+            for (unsigned b = 0; b < 3; b++) {
+                for (unsigned i = 0; i < c; i++) payload_for((int)(1000 * m + 100 * c + 10 * b + i), pay + (b * c + i) * pb, pb);
+                CHECK(datac_send_burst(d, pay + b * c * pb, c, clean + gap + b * (bs + gap), bs) == (long)bs,
+                      "%s: a burst of %u frames not %zu samples", datac_name(m), c, bs);
+            }
+            double p = 0;
+            for (size_t i = 0; i < bs; i++) p += (double)clean[gap + i] * clean[gap + i];
+            double sigma = sqrt(p / (double)bs / pow(10.0, st[s].snr / 10.0) * 4.0 / 3.0);
+            for (size_t i = 0; i < tot; i++) {
+                double y = clean[i] + sigma * gauss();
+                air[i] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+            }
+            struct datac *r = datac_open(m);
+            size_t max = datac_rx_max(r), pos = 0;
+            int16_t *blk = malloc(max * sizeof *blk);
+            unsigned got = 0, bad = 0, wrong = 0;
+            while (pos < tot + 4 * max) {
+                size_t k = datac_rx_want(r);
+                for (size_t j = 0; j < k; j++) blk[j] = pos + j < tot ? air[pos + j] : 0;
+                pos += k;
+                struct datac_frame f;
+                if (datac_receive(r, blk, k, &f) != 1) continue;
+                if (!f.crc_ok) { bad++; continue; }
+                if (got >= 3 * c || memcmp(f.payload, pay + got * pb, pb)) wrong++;
+                got++;
+            }
+            CHECK(got == 3 * c && !wrong && !bad, "%s at %d dB, %u a burst: %u of %u frames heard, %u out of place, %u CRC bad",
+                  datac_name(m), st[s].snr, c, got, 3 * c, wrong, bad);
+            if (c > 1)
+                printf("%s %u frames a burst: %.2f s on air, %.2f s saved over %u bursts\n", datac_name(m), c,
+                       bs / 8000.0, (c * one - bs) / 8000.0, c);
+            datac_close(r);
+            free(blk);
+            free(pay);
+            free(clean);
+            free(air);
+        }
+        CHECK(datac_send_burst(d, (const uint8_t *)"", 0, (int16_t *)&gap, 1) == -1 &&
+              datac_send_burst(d, (const uint8_t *)"", DATAC_BURST_MAX + 1, (int16_t *)&gap, 1) == -1, "%s: a burst of 0 or 5 sent", datac_name(m));
+        datac_close(d);
+    }
+}
+
 int main(int argc, char **argv)
 {
     char cmd[600];
@@ -364,6 +421,7 @@ int main(int argc, char **argv)
     CHECK(datac_open(DATAC_MODES) == NULL, "an unknown mode opened");
     for (int m = 0; m < DATAC_MODES; m++) one_mode((enum datac_mode)m);
     snr_reading(3, 0, 0);
+    burst_counts();
     printf("test_datac: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
