@@ -37,4 +37,4 @@ Not faults, the walk's own doing: the file inputs (Import CSV, Import repeater l
 2. GPS: demo claims the GPS cap; stream 6 gives a fix each second (made-up spot in the Atlantic, moving time, 7 to 10 satellites), rate 0 one fix. Tests `web/test/demo-gps.test.js` (2).
 3. `addWaterfallRow` returns when width is 0 or height under 2. Not reachable from a test (needs a page canvas).
 Finding: `oproto.js` CONTROL_TYPES lacks KEY_SET and KEY_CLEAR (protocol.md says control); the demo checks control itself. Not changed.
-Node: 140 tests, 140 pass (134 before). Walk at 1280 and 390: NOT run (call budget spent). Next: run `timeout 400 node tools/web-walk.js $CLAUDE_JOB_DIR/tmp/dc-walk chromium 1280` and 390.
+Node: 141 tests, 141 pass (134 before), after the coordinator's 4698652 (KEY_SET and KEY_CLEAR need control, a test holds `needsControl` to `docs/protocol.md`). Walk, coordinator, 3 Dec 10:35 UTC: 21 sections at 1280 and 390, Keys and GPS show at both, no console error or uncaught exception; only the known items above, and screenshot timeouts at 1280 while a merge check loaded the machine.
