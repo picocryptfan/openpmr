@@ -62,7 +62,7 @@
     session = new Session(transport, { name: browserName() });
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
-      .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); })
+      .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
       .on('ptt', showPtt)
       .on('text', cwText)

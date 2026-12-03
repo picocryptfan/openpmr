@@ -5,7 +5,7 @@
 (function () {
   const S = window.OprotoSpots;
   const $ = id => document.getElementById(id);
-  let spots = [], last = 0, busy = false, timer = null, link = null;
+  let spots = [], shown = [], last = 0, busy = false, timer = null, link = null;
   const ctl = () => window.pmrTune || { may: () => false, set() {} };
   const say = t => { $('spots-note').textContent = t; };
   const opts = (el, list) => el.replaceChildren(...list.map(([v, t]) => new Option(t, v)));
@@ -19,7 +19,7 @@
   const hhmm = ms => ms ? new Date(ms).toISOString().slice(11, 16) : '-';
   function draw() {
     const by = { band: $('spots-band').value, mode: $('spots-mode').value, source: $('spots-source').value, max_age_min: Number($('spots-age').value) };
-    const shown = S.filter(spots, by, Date.now());
+    shown = S.filter(spots, by, Date.now()); markVer++; lastKey = '';
     $('spots-rows').replaceChildren(...shown.map(s => {
       const tr = document.createElement('tr');
       for (const v of [hhmm(s.time_ms), s.call, s.ref, (s.hz / 1e6).toFixed(4), s.mode, s.source, s.comment]) {
@@ -56,6 +56,31 @@
     if (e.target.checked) timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(true); }, S.AUTO_MS);
   });
   for (const id of ['spots-band', 'spots-mode', 'spots-source', 'spots-age']) $(id).addEventListener('change', draw);
+
+  // Markers over the waterfall: the spots the list shows, inside the span. Per spectrum frame frame() builds one
+  // short key (centre, span, width, list version) and compares it; the marks are rebuilt only when it changes. The
+  // width is read on resize, not per frame. A tap tunes as the list's Tune does: receive only, with control, no PTT.
+  let markVer = 0, lastKey = '', wfWidth = 0;
+  const wfMarks = $('wf-marks');
+  const wfMeasure = () => { const c = $('waterfall'); wfWidth = c ? c.clientWidth : 0; lastKey = ''; };
+  window.addEventListener('resize', wfMeasure);
+  function frame(f) {
+    if (!wfWidth) wfMeasure();
+    const key = f.centre_hz + '|' + f.span_hz + '|' + wfWidth + '|' + markVer;
+    if (key === lastKey) return;
+    lastKey = key;
+    const m = S.marks(shown, f.centre_hz, f.span_hz, wfWidth);
+    wfMarks.replaceChildren(...m.marks.map(({ spot, x, lane }) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = spot.call; b.style.left = (x * 100).toFixed(2) + '%'; b.style.top = (lane * 18) + 'px';
+      b.title = spot.call + ' ' + spot.ref + ', ' + S.describe(S.tuneFields(spot.mode, spot.hz));
+      b.addEventListener('click', () => say(S.tune(spot, ctl()).text));
+      return b;
+    }));
+  }
+  const views = window.pmrViews || {};
+  window.pmrViews = Object.assign({}, views, { closed() { if (views.closed) views.closed(); wfMarks.replaceChildren(); lastKey = 'closed'; } });
+  window.pmrMarks = { frame };
 
   // Spot me (POTA): filled from the radio and the log's call and park, shown in full, sent only on Send
   const SPOT_MODES = ['SSB', 'SSB', 'CW', 'CW', 'AM', 'FM', '', ''];
