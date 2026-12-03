@@ -33,7 +33,8 @@ void stub_set_primask(uint32_t x)
 }
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
-int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
+static uint32_t f_lo = 0, f_hi = 0xFFFFFFFFu;  /* a TX range for the policy stub */
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : policy; }
 static const char *station = "VE1XYZ FN84";
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", station); }
 
@@ -279,6 +280,18 @@ int main(void)
     press_armed = 1;
     (void)Pmr171CwText_Poll(now_ms, &a);
     CHECK(!press_armed && !ts.ptt_req && !cwt_sending(&snd) && ct_state == CT_IDLE);
+    /* finding 5: DFCW's dash, 5 Hz off the dial (up in CW-U, down in CW-L): both sides inside the range */
+    df.tune_new = 7000000u;
+    for (int side = 0; side < 2; side++) {
+        f_lo = side ? 6999998u : 0u; f_hi = side ? 0xFFFFFFFFu : 7000002u;
+        pmr171_cw_beacon_mode = 2;
+        const char *w5 = Pmr171CwBeacon_Start();
+        CHECK(w5 && strcmp(w5, "TX REFUSED") == 0 && !Pmr171CwBeacon_Running());
+        pmr171_cw_beacon_mode = 1;                /* QRSS keys the dial alone */
+        CHECK(Pmr171CwBeacon_Start() == NULL);
+        Pmr171CwBeacon_Stop();
+    }
+    f_lo = 0; f_hi = 0xFFFFFFFFu;
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
