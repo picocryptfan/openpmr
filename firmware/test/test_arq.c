@@ -325,8 +325,36 @@ static void id_gap(void)
     CHECK(arq_poll(&a, due + 600, &o, &next) == 0 && (int32_t)(a.t_due - (due - 100 + a.c.turn_ms)) > 0);
 }
 
+/* review-29 F5: a CLOSE with "your turn" repeated after a lost CLOSE_ACK waits
+ * while the caller reports busy (the new sender's first burst) */
+static void close_busy(void)
+{
+    static struct arq a;
+    static struct arq_over o;
+    uint8_t fr[ARQ_FRAME_MAX];
+    uint32_t next, t = 10000;
+    struct arq_frame f, g;
+    mk(&a, "VE1AAA", 3);
+    arq_call(&a, "VE1BBB", t);
+    CHECK(arq_poll(&a, t + 600, &o, &next) == 1);
+    memset(&f, 0, sizeof f);
+    f.type = ARQ_OPEN_ACK; f.session = a.session; f.target = arq_crc24("VE1AAA"); strcpy(f.call, "VE1BBB");
+    f.flags = 7; f.snr = 20;
+    arq_rx(&a, t + 2000, ARQ_M_DATAC13, fr, arq_encode(fr, sizeof fr, &f), 20);
+    a.peer_has_data = 1;                                            /* B has a message: A hands the turn over */
+    int p = 0;
+    for (t += 2600; t < 40000 && !p; t += 100) p = arq_poll(&a, t, &o, &next);
+    CHECK(p == 1 && !arq_decode(&g, o.frame[0], o.len[0]) && g.type == ARQ_CLOSE && (g.flags & ARQ_F_YOUR_TURN));
+    uint32_t due = a.t_due;
+    arq_busy(&a, due - 50, 1);                                      /* B's first burst on air */
+    CHECK(arq_poll(&a, due + 100, &o, &next) == 0 && arq_poll(&a, due + 2000, &o, &next) == 0);
+    arq_busy(&a, due + 3000, 0);
+    CHECK(arq_poll(&a, due + 3100, &o, &next) == 1 && !arq_decode(&g, o.frame[0], o.len[0]) && g.type == ARQ_CLOSE);
+}
+
 int main(void)
 {
+    close_busy();
     id_gap();
     unit_cap();
     step_down();

@@ -800,6 +800,8 @@ int arq_poll(struct arq *a, uint32_t now, struct arq_over *o, uint32_t *next)
         }
         if (!after(now, a->t_due)) { *next = a->t_due; return 0; }
         if (a->st != ARQ_CLOSING && !busy_ok(a, now)) { *next = a->t_due; return 0; }
+        /* a CLOSE_ACK lost at a turn: the new sender's burst holds the repeat off */
+        if (a->st == ARQ_CLOSING && a->close_turn && a->misses && a->busy_now) { *next = now + 250u; return 0; }
         a->busy_check = 0;
         a->held = 0;
         if (a->st == ARQ_CALLING) {
