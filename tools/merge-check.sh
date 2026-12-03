@@ -8,6 +8,7 @@ exec 9>build/merge-check.lock
 flock -n 9 || { echo "merge check already running: $(date -u +%H:%MZ)" >&2; exit 1; }
 exec >build/merge-check.txt 2>&1
 echo "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-50) fork $(git -C uhsdr rev-parse --short HEAD)"
+git submodule update --init -q --depth 1 >/dev/null 2>&1; echo "submodules rc=$?"
 for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
   out=$(tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
 done
