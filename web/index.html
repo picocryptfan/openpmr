@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>PMR-171 web app</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
@@ -68,6 +68,9 @@ meter { width: 100%; height: 10px; }
 #spectrum, #waterfall { display: block; width: 100%; }
 #spectrum { height: 150px; background: var(--panel); }
 #waterfall { height: 200px; }
+.wf-wrap { position: relative; }
+.wf-marks { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
+.wf-marks button { position: absolute; transform: translateX(-50%); pointer-events: auto; font: 11px ui-monospace, monospace; padding: 0 3px; min-height: 0; line-height: 16px; opacity: 0.85; }
 .scale { display: flex; justify-content: space-between; font: 0.8rem var(--mono); color: var(--muted); padding: var(--s1) 0; }
 .ptt-row { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin: var(--s5) 0; }
 #ptt { flex: 1 1 18rem; min-height: 72px; font-size: 1.15rem; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none;
@@ -167,6 +170,9 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
 </section>
 
+<section id="tune-link" class="notice" hidden aria-label="Tune link">
+  <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
+</section>
 <section id="access" class="notice" hidden>
   <p id="access-text"></p>
   <div class="row">
@@ -214,7 +220,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <section aria-label="Spectrum and waterfall">
   <div class="scope">
     <canvas id="spectrum" aria-label="Spectrum; click or tap to tune"></canvas>
-    <canvas id="waterfall" aria-label="Waterfall"></canvas>
+    <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
 </section>
@@ -549,6 +555,34 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <p id="olivia-msg" role="status"></p>
   <pre id="olivia-rx" aria-live="polite"></pre>
 </section>
+
+<section id="spots" aria-label="Spots">
+  <h2>Spots</h2>
+  <p><button id="spots-refresh" type="button">Refresh</button> POTA and WWFF activators from their public lists (nothing is sent unless you press Send under Spot me).
+    <label><input type="checkbox" id="spots-auto"> Every minute</label></p>
+  <label>Band <select id="spots-band"></select></label>
+  <label>Mode <select id="spots-mode"></select></label>
+  <label>Source <select id="spots-source"></select></label>
+  <label>Age <select id="spots-age"></select></label>
+  <p id="spots-note" role="status"></p>
+  <p id="spots-count"></p>
+  <table><thead><tr><th>UTC</th><th>Call</th><th>Ref</th><th>MHz</th><th>Mode</th><th>Source</th><th>Comment</th><th></th></tr></thead>
+  <tbody id="spots-rows"></tbody></table>
+  <details id="spotme"><summary>Spot me (POTA)</summary>
+    <form id="spotme-form" class="log-form">
+      <label>Call <input id="spotme-call" size="10" autocomplete="off"></label>
+      <label>Park <input id="spotme-park" size="9" autocomplete="off"></label>
+      <label>MHz <input id="spotme-mhz" inputmode="decimal" size="10"></label>
+      <label>Mode <input id="spotme-mode" size="6" list="log-modes"></label>
+      <label>Comment <input id="spotme-comment" size="24" maxlength="80"></label>
+      <button type="submit">Check</button>
+    </form>
+    <div id="spotme-plan" hidden><p id="spotme-text"></p>
+      <button id="spotme-go" type="button" class="main">Send</button> <button id="spotme-cancel" type="button">Cancel</button></div>
+    <p id="spotme-note" role="status"></p>
+  </details>
+</section>
+
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>
@@ -574,6 +608,10 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="log-export" disabled>Export ADIF</button>
     <label class="button-like">Import ADIF <input id="log-import" type="file" accept=".adi,.adif,text/plain" disabled></label>
   </div>
+  <p class="log-form"><label>My references <input id="log-act" size="28" autocomplete="off" placeholder="US-0001 US-0002 KFF-0001"></label>
+    <button id="log-act-set" type="button">Set for new QSOs</button>
+    <button id="log-pota" type="button" disabled>Export POTA</button></p>
+  <p id="log-act-now"></p>
   <p id="log-why" role="status" aria-live="polite">The log stays in this browser and is never sent anywhere. FT8 and FT4 contacts the radio sends are logged by themselves.</p>
   <div id="log-plan" hidden>
     <p id="log-plan-text"></p>
@@ -596,6 +634,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <label>Comment <input id="log-comment" size="24"></label>
     <label>My call <input id="log-scall" size="10"></label>
     <label>My grid <input id="log-sgrid" size="6"></label>
+    <label>My references <input id="log-myref" size="20" autocomplete="off"></label>
+    <label>Their reference <input id="log-ref" size="12" autocomplete="off"></label>
     <button class="main">Save</button>
     <button type="button" id="log-cancel">Cancel</button>
   </form>
@@ -689,6 +729,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="olivia-ui.js"></script>
 <script src="sat.js"></script>
 <script src="sat-ui.js"></script>
+<script src="spots.js"></script>
+<script src="spots-ui.js"></script>
 <script src="sstv.js"></script>
 <script src="sstv-ui.js"></script>
 <script src="wefax.js"></script>

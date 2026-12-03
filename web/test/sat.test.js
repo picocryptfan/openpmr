@@ -100,9 +100,10 @@ test('the sets\' age: from each set\'s epoch (line 1, columns 19-32), the oldest
   assert.equal(S.age([t0 + day], t0).days, 0);   // a clock set back reads as today
 });
 
-test('the page may connect to CelesTrak only, the fetch address\'s origin', () => {
+test('the page may connect to CelesTrak, the fetch address\'s origin (the spots hosts are spots.test.js\'s)', () => {
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
   const csp = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
-  assert.match(csp, /(^|; )connect-src https:\/\/celestrak\.org;/);
+  const hosts = csp.match(/(?:^|; )connect-src ([^;]*);/)[1].split(' ');
+  assert.deepEqual(hosts, ['https://celestrak.org', 'https://api.pota.app', 'https://spots.wwff.co']);
   assert.equal(new URL(S.FETCH_URL).origin, 'https://celestrak.org');
 });

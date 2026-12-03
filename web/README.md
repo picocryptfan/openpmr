@@ -57,8 +57,15 @@ When the radio has the DECODER setting (config id 540), this view picks the deco
 | C | ask for control |
 | Esc | stop transmitting |
 
-## Tune links
-A link ending `#tune=<Hz>&mode=<m>` (for example from a spot list) opens the page, shows the frequency and mode, and asks before it tunes. It never keys the radio. Planned, not built; from POTACAT's idea (`docs/reports/potacat.md` § 4).
+## Spots and tune links
+The Spots section lists POTA and WWFF activators from their public lists. Nothing is fetched until you press **Refresh**; **Every minute** then reads them once a minute while the page is in view. Filter by band, mode, source and age. **Tune** sets the spot's frequency and mode for receive, only once you have control, and never keys: CW to CW, SSB to LSB below 10 MHz (60 m and above to USB), AM and FM to themselves, FT8 and FT4 to DIG-U on the band's dial when the spot is within 3 kHz above it, RTTY to DIG-L, other data to DIG-U, an unknown mode to the frequency only. Transmit still passes the radio's TX range check. SOTA is left out for now (`docs/reports/spots.md`).
+
+A link ending `#tune=<Hz>&mode=<m>` shows the frequency and mode and a **Tune** button; nothing changes until you press it. The frequency is a whole number of Hz from 100 kHz to 1 GHz; the mode is optional, one of the radio's modes or a spot mode. A bad value is refused and the reason shown. From POTACAT's idea (`docs/reports/potacat.md` § 4).
+
+**Log** on a spot opens a new QSO with its call, frequency, mode and reference. Spots in the waterfall's span show as small call labels over it, filtered as the list is; a tap tunes as **Tune** does (receive only, with control, never PTT). **Spot me (POTA)** fills your call, park, frequency and mode, shows what goes to api.pota.app on **Check**, and sends it only on **Send**.
+
+## Activations
+Type your POTA parks (several at once), WWFF and SOTA references under the Log and press **Set for new QSOs**: each new QSO, typed or FT8, carries them as `MY_SIG`, `MY_SIG_INFO` and `MY_POTA_REF`, `MY_WWFF_REF`, `MY_SOTA_REF`; the other station's reference goes in `SIG`, `SIG_INFO` and `POTA_REF`, `WWFF_REF`, `SOTA_REF`. **Export POTA** saves one file per park and UTC day, named `call@park-yyyymmdd.adi`, and lists the QSOs in each, with a warning under 10 for the day.
 
 ## What needs our firmware on the radio
 **Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
@@ -88,7 +95,9 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `decoders-ui.js`: the decoders panel and the APRS station list; its grid comes from the radio's station.
 - `gps.js`: the GPS summary, the position kept apart.
 - `gps-ui.js`: the GPS section.
-- `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
+- `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
+- `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
+- `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.
 - `log-ui.js`: the Log section: the list, add and edit by hand, delete with a confirm step, ADIF files; FT8 and FT4 QSOs logged by themselves.
 
 ## Tests
