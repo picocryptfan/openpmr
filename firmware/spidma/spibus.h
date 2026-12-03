@@ -1,6 +1,7 @@
 /*
  * PMR-171 open firmware: SPI2's users and the clock each one gets (rx-waterfall-2).
- * SPI2's kernel clock is pll3_p, 64 MHz; CFG1's MBR field (bits 30:28) divides it by
+ * SPI2's kernel clock is pll3_p, 64 MHz (PLL3 P3 in main.c since parity-fix; it was 96 MHz
+ * before, so each rate here ran 1.5 times faster); CFG1's MBR field (bits 30:28) divides it by
  * 2 << MBR. Each user sets its own divider before its own transfers, so a faster panel
  * leaves the others where they were.
  *  Licence: GNU GPLv3
