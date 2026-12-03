@@ -22,6 +22,8 @@ void RadioManagement_Request_TxOff(void) { toff++; }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
+static uint32_t keys;
+uint32_t Pmr171Keys_Physical(void) { return keys; }
 #include OLG_SRC
 
 static int fails, checks;
@@ -154,6 +156,35 @@ static void case_starve(void)
     dropped(__LINE__, 1);
 }
 
+/* finding 4: a panel key stops a send (TX let go, the drop push); held type-ahead stays */
+static void case_key(void)
+{
+    struct oproto_msg m;
+    reset(); keyup("CQ CQ DE VE1ABC");
+    keys = 1u;
+    dropped(__LINE__, 1);
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    (void)poll(&m); (void)poll(&m);
+    CHECK(ov_on && ov_held);
+    keys = 0u;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    (void)poll(&m);
+}
+
+/* finding 5: the claim let go when the take fails; the receiver reopens */
+static void case_take(void)
+{
+    struct oproto_msg m;
+    reset();
+    const size_t sz = A.size;
+    A.size = 1024u;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("HI"), 2) == 0);
+    (void)poll(&m);
+    CHECK(!T && !O && ton == 0 && A.owner == ARENA_FREE && !ov_on);
+    A.size = sz;
+    CHECK(Pmr171Olivia_Open(&A, 12000) == OLIVIA_OK && A.owner == ARENA_OLIVIA);
+}
+
 int main(void)
 {
     struct oproto_msg m;
@@ -252,6 +283,8 @@ int main(void)
     case_a();
     case_b();
     case_starve();
+    case_key();
+    case_take();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

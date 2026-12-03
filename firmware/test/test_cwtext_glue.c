@@ -17,7 +17,8 @@
 static int olv_sends, olv_presses;
 int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len) { (void)port; (void)flags; (void)text; (void)len; olv_sends++; return 0; }
 void Pmr171Olivia_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->type = OP_TEXT_STATE; a->u.text_state.target = 4; }
-int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; (void)a; return -1; }
+static int olv_push = -1;   /* the port of one Olivia push the next Poll returns */
+int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; const int p = olv_push; olv_push = -1; if (p >= 0) Pmr171Olivia_TextState(a); return p; }
 void Pmr171Olivia_PttPress(void) { olv_presses++; }
 #endif
 
@@ -471,6 +472,25 @@ static void rf_tests(void)
 #endif
 
 
+#ifndef PMR171_RX_ONLY
+/* review-olivia-tx finding 6: Olivia's push in the same pass as CW's waits for the next, never lost */
+static void case_olv_push(void)
+{
+    struct oproto_msg a;
+    ts.dmod_mode = DEMOD_CW; ts.cw_keyer_speed = 20; policy = 0;
+    send_up("E");
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    olv_push = 3;
+    const int c = Pmr171CwText_Poll(now_ms, &a);
+    CHECK(c >= 0 && a.u.text_state.target != 4);
+    int got = 0;
+    for (int i = 0; i < 5 && !got; i++) { now_ms += 10; got = Pmr171CwText_Poll(now_ms, &a) == 3 && a.u.text_state.target == 4; }
+    CHECK(got);
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    (void)run_ms(200);
+}
+#endif
+
 int main(void)
 {
     ts.dmod_mode = DEMOD_CW; ts.cw_keyer_speed = 20;
@@ -675,6 +695,7 @@ int main(void)
     dt_tests();
     fk_tests();
     rf_tests();
+    case_olv_push();
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
