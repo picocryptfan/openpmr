@@ -245,8 +245,26 @@ static void memory(void)
            sizeof(struct arq), arq_mem_bytes(1024), arq_mem_bytes(4096), arq_mem_bytes(16384));
 }
 
+/* review-29 F2: the ACK's first missing unit is a u16, so a message holds at
+ * most 65535 units (the descriptor's two included): one more is refused both ways */
+static void unit_cap(void)
+{
+    struct arq_desc d, g;
+    uint8_t b[ARQ_DESC_BYTES];
+    memset(&d, 0, sizeof d);
+    d.kind = ARQ_FILE; d.id = 5; d.length = 65533u * ARQ_UNIT;      /* 65535 units */
+    CHECK(arq_desc_pack(b, &d) == 0 && arq_desc_unpack(&g, b) == 0 && g.length == d.length);
+    d.length++;                                                     /* 65536 units */
+    CHECK(arq_desc_pack(b, &d) == -1);
+    d.length--;
+    arq_desc_pack(b, &d);
+    b[5]++;                                                         /* the length, big-endian, one more */
+    CHECK(arq_desc_unpack(&g, b) == -1);
+}
+
 int main(void)
 {
+    unit_cap();
     frames();
     descriptors();
     session();

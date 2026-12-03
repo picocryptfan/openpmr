@@ -219,7 +219,7 @@ int arq_desc_pack(uint8_t out[ARQ_DESC_BYTES], const struct arq_desc *d)
 {
     size_t nl = strlen(d->name);
     if (d->kind < ARQ_CHAT || d->kind > ARQ_MAIL || d->sealed > 1 || nl > ARQ_NAME_MAX ||
-        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65536u) return -1;
+        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65535u) return -1;
     for (size_t i = 0; i < nl; i++) if (d->name[i] < 0x20 || d->name[i] > 0x7e) return -1;
     if (d->sealed && (d->crypt[0] >> 4) != 3) return -1;
     memset(out, 0, ARQ_DESC_BYTES);
@@ -244,7 +244,7 @@ int arq_desc_unpack(struct arq_desc *d, const uint8_t in[ARQ_DESC_BYTES])
     d->id = get32(in + 10);
     uint8_t nl = in[14];
     if (d->kind < ARQ_CHAT || d->kind > ARQ_MAIL || d->sealed > 1 || nl > ARQ_NAME_MAX ||
-        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65536u ||
+        ((uint64_t)d->length + ARQ_UNIT - 1) / ARQ_UNIT + ARQ_DESC_UNITS > 65535u ||
         !zeros(in + 15 + nl, ARQ_NAME_MAX - nl)) return -1;
     for (unsigned i = 0; i < nl; i++) {
         if (in[15 + i] < 0x20 || in[15 + i] > 0x7e) return -1;
