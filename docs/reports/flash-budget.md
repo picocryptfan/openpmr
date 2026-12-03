@@ -4,7 +4,7 @@
 
 **Answer to the owner.** We won't run out, but it's getting tight: today the full image leaves 51 KiB in bank 1, under our 64 KiB safety floor, so the layout check fails. Moving the fonts (`fonts-bank2`) fixes that. With T9 added, about 127 KiB is still free, and the unused sectors 12-13 plus some cheap trims could add another 300 KiB or more. A faster spectrum costs almost no flash, only main-loop time.
 
-**3 Dec update (merge check 28, master 21bb38d).** The fonts, settings, menu tables and key panels now sit in sectors 8-9: the full image leaves 72.5 KiB in bank 1 (8.5 over the floor, check 5 passes) and 43.7 KiB in sectors 8-9, 116.2 KiB in all; the receive-only image 108.0 and 76.9. The data modes will need room from §3 or sectors 12-13 (STATUS Waiting on me 29).
+**3 Dec update (merge check 28, master 21bb38d).** The fonts, settings, menu tables and key panels now sit in sectors 8-9: the full image leaves 72.5 KiB in bank 1 (8.5 over the floor, check 5 passes) and 43.7 KiB in sectors 8-9, 116.2 KiB in all; the receive-only image 119.5 and 65.0 (check 29: check 28's receive-only figures were from an older ELF, its build having failed). The data modes will need room from §3 or sectors 12-13 (STATUS Waiting on me 29).
 ## 1. Where the bytes go (KiB; full 973.1, rx 924.1)
 | Part | Full | rx | How sure |
 |---|---|---|---|
@@ -29,7 +29,7 @@
 | full + fonts + T9 (48 words, 4 code: estimate) | 100.1 | 36.1 | 26.9 | 127.0 |
 | rx now / + fonts + T9 | 79.3 / 128.0 | 15.3 / 64.0 | 148.6 / 48.0 | 227.9 / 176.1 |
 | full, 3 Dec (check 28) | 72.5 | 8.5 | 43.7 | 116.2 |
-| rx, 3 Dec (check 28) | 108.0 | 44.0 | 76.9 | 184.9 |
+| rx, 3 Dec (check 29) | 119.5 | 55.5 | 65.0 | 184.5 |
 
 Growth since 29 Nov: 566.8 to 973.1 KiB (+406), mostly JS8 (140), our fork glue (115) and our fonts (53).
 ## 3. Where room can come from, ranked by size over cost

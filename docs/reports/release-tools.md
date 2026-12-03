@@ -25,7 +25,7 @@ Steps 1.2, 1.3, 3.1, 5.4, 7.2 and gaps A to D in `docs/release-checklist.md` nam
 - Checklist: 3.1, D1, D2, D-list note, gaps C and E updated.
 
 ## Still open
-D3 and D4 by hand (owner's OK); the routine does not start the merge check; the private path list for the owner to confirm; build-twice's time-dependent string (the build is not reproducible, so a real daily run stops at build-twice until that job is done); the pin is of one machine's packages.
+D3 and D4 by hand (owner's OK); the routine does not start the merge check; the private path list for the owner to confirm; build-twice now passes (3 Dec 2026, main c0a64ef, fork 67b5be95: two identical builds, `SOURCE_DATE_EPOCH` from the fork's last commit); the pin is of one machine's packages.
 
 ## Next
 1. A job to make `UHSDR_BUILD_DAT` reproducible; wire `PMR171_RELEASE_NAME` into the menu and HELLO.

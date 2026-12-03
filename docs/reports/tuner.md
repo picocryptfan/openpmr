@@ -22,7 +22,7 @@ Branches `tuner` (trace, core), `tuner-3`, `tuner-glue` (merged 4387a12), `tuner
 
 ## Commits and checks
 - Fork 25774fcf; main e2ba69f (hardware reference), this report.
-- CHECKS_PENDING
+- Merge check 29 (3 Dec 2026, main c0a64ef, fork 67b5be95): pass, with the tuner's fork glue in both images.
 
 ## Next
 - Panelsim scene: the tuner's rows in UHSDR's SET menu (`MENU_PMR171_SET`) and the tuning text, in `tools/panelsim/check.py`.
