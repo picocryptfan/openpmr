@@ -90,8 +90,27 @@ static void t_msg_wipe(void)
           "msg: a new session wipes the unfinished message");
 }
 
+/* review-29 F7: an open refused for a short buffer leaves no plaintext there */
+static void v3_short(void)
+{
+    static struct cryptdata_keys ks;
+    static uint8_t pt[2000], ct[CRYPTDATA_V3_SEALED(2000)], out[1500];
+    uint8_t master[32], hdr[CRYPTDATA_HDR];
+    uint16_t id;
+    memset(master, 0x42, sizeof master);
+    cryptdata_key_set(&ks.k[0], 0, master);
+    memset(pt, 'S', sizeof pt);
+    cryptdata_v3_header(hdr, &ks.k[0], 99);
+    long n = cryptdata_v3_seal(ct, sizeof ct, &ks.k[0], 99, "VE1AAA", "VE1BBB", pt, sizeof pt);
+    long m = cryptdata_v3_open(out, sizeof out, &ks, hdr, "VE1AAA", "VE1BBB", ct, (size_t)n, &id);
+    int left = 0;
+    for (size_t i = 0; i < sizeof out; i++) left += out[i] == 'S';
+    CHECK(n == (long)sizeof ct && m == CD_ERR_LEN && left == 0, "v3: a refused open left %d plaintext bytes (%ld)", left, m);
+}
+
 int main(int argc, char **argv)
 {
+    v3_short();
     const char *vec = argc > 1 ? argv[1] : "test/vectors/crypt.json";
     struct stub st = { 0x9E3779B9u, 0 };
     struct cryptdata_tx tx = { { stub_read, &st }, { 0 }, 0 };
