@@ -27,4 +27,5 @@ Safe to run as written on a dummy load, with them present: "VVV TEST" and the DF
 
 ## Fixed (review-fix-cw, 3 Dec 2026)
 1. Fixed in the glue, fork 35c9f361, main 8ef316f: a send that asked TX and keyed nothing lets it go (`RadioManagement_Request_TxOff`, pending or up) at its end or a stop; not for the operator's PTT or key; a beacon call with no code is NO CALL. Test `test_cwtext_glue` "finding 1", 8 checks failed before. The glue path itself, not a copy of `cw_gen.c` (the harness stubs `cw_gen`).
-Next: finding 2.
+2. Fixed, fork de6ba432, main 308bc1e: the beacon stays in CT_RUN across passes (key up, TX held), the next pass queued from `Poll` in the same TX, so a drop between passes is seen and ends it; the passes now share one TX request. Test "finding 2" failed before (and the pass count check, two requests).
+Next: finding 3.
