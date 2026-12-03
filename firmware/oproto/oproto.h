@@ -171,6 +171,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 /* Settings, keys and the text queue (1.1, settings-proto). */
 #define OPROTO_CAP_SETTINGS     (1u << 10)  /* MENU_READ, SET_GET, SET_STEP, SET_VALUE, SETTING pushes */
 #define OPROTO_CAP_KEYS         (1u << 11)  /* KEY */
+#define OPROTO_CAP_TEXT         (1u << 4)   /* TEXT pushes on stream 4: the CW, RTTY and PSK decoders' text */
 #define OPROTO_CAP_TEXT_STATE   (1u << 12)  /* TEXT_STATE, TEXT_SEND's clear flag */
 #define OPROTO_CAP_FT8          (1u << 13)  /* FT8_CTL, FT8_CLOCK, FT8_STATE, FT8_LIST pushes (1.2) */
 #define OPROTO_LABEL_MAX        32u         /* a menu label or a setting's value text */
