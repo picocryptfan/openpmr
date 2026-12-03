@@ -19,6 +19,10 @@
       this.t = transport;
       this.name = opts.name || 'web app';
       this.now = opts.now || clockNow;
+      this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
+      this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
+      this.timeAt = null; // when TIME_SET last went
+      this.crypt = null; this.hop = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
@@ -41,6 +45,7 @@
       this.t.onClose = why => this.lost(why);
       await this.t.open();
       this.connected = true;
+      const helloAt = this.now();
       const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
         max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
       if (ack.major !== O.VERSION.major) {
@@ -51,7 +56,9 @@
       }
       this.radio = ack;
       this.access = ack.access;
+      this.rtt = Math.round(this.now() - helloAt);
       this.emit('access', { access: ack.access, reason: 0 });
+      this.timeTick(true);
       return ack;
     }
 
@@ -121,6 +128,7 @@
           this.access = f.access;
           if (f.access !== O.Access.CONTROL) this.keep.drop();
           this.emit('access', f);
+          this.timeTick(true);
           break;
         case T.PTT_STATE:
           this.ptt = f;
@@ -128,7 +136,12 @@
           this.emit('ptt', f);
           break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
-        case T.PONG: this.noteDrops(f); break;
+        case T.PONG:
+          if (this.pingAt !== undefined && f.token === (this.pingAt >>> 0)) this.rtt = Math.round(this.now() - this.pingAt);
+          this.noteDrops(f);
+          break;
+        case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
+        case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
         case T.GPS: this.emit('gps', f); break;
@@ -181,7 +194,19 @@
         this.pingAt = now;
         this.send(T.PING, { token: now >>> 0 });
       }
+      this.timeTick(false);
       return this.keep.tick(now);
+    }
+    // The app's clock for hopping's time base (TIME_SET, hop cap bit 20, needs control): after HELLO, on taking
+    // control and every 30 s. It carries the last PING round trip; the radio adds half of it to the time.
+    timeTick(now) {
+      if (!this.connected || !this.has(O.Cap.HOP) || this.access !== O.Access.CONTROL) { this.timeAt = null; return false; }
+      const t = this.now();
+      if (!now && this.timeAt !== null && t - this.timeAt < 30000) return false;
+      if (now && this.timeAt !== null && t - this.timeAt < 1000) return false; // a second ACCESS right after HELLO
+      this.timeAt = t;
+      this.send(T.TIME_SET, { utc_ms: Math.floor(this.utc()), rtt_ms: Math.max(0, Math.min(0xFFFF, this.rtt)) });
+      return true;
     }
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
@@ -263,7 +288,35 @@
     return out.join(' ');
   }
 
-  const api = { Emitter, Session, SerialTransport, dropsLine, dropsNews };
+  // CRYPT_STATE and HOP_STATE in plain words for the status line ('' when there is nothing to say).
+  const keyHex = id => (id & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+  function cryptLine(c) {
+    if (!c) return '';
+    const parts = [c.on ? 'Crypt on, key ' + keyHex(c.id) : 'Crypt off'];
+    switch (c.last) {
+      case 2: parts.push('heard sealed ' + keyHex(c.last_id) + ', OWN ' + c.last_own); break;
+      case 3: parts.push('heard key ' + keyHex(c.last_id) + ', not held'); break;
+      case 4: parts.push('heard a failed tag'); break;
+      case 5: parts.push('heard a replay, dropped'); break;
+      case 6: parts.push('heard clear, dropped (sealed only)'); break;
+      case 1: parts.push('heard clear'); break;
+      default: break;
+    }
+    if (c.bad_tags) parts.push(c.bad_tags + (c.bad_tags === 1 ? ' failed tag' : ' failed tags'));
+    if (c.replays) parts.push(c.replays + (c.replays === 1 ? ' replay' : ' replays') + ' dropped');
+    return parts.join(', ');
+  }
+  const HOP_TIME = ['no time', 'GPS', "the app's time", 'a sync burst', 'its own clock'];
+  function hopLine(h) {
+    if (!h) return '';
+    if (!h.on) return 'Hop off';
+    const parts = ['Hop: ' + (h.synced ? 'synced' : 'no sync'), HOP_TIME[h.time] || 'time source ' + h.time,
+      h.rate + ' a second, ' + h.n + ' channels'];
+    if (h.refused) parts.push(h.refused + (h.refused === 1 ? ' TX dwell refused' : ' TX dwells refused'));
+    return parts.join(', ');
+  }
+
+  const api = { Emitter, Session, SerialTransport, dropsLine, dropsNews, cryptLine, hopLine };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

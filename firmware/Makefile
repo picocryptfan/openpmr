@@ -424,6 +424,18 @@ check-cryptdata:
 build/test_cryptdata: $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_cryptdata.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
+# cryptlink (crypt-glue): the radio's side of sealed data, over cryptdata
+CLK      = cryptlink/cryptlink.c
+test: run-cryptlink
+check: check-cryptlink
+.PHONY: run-cryptlink check-cryptlink
+run-cryptlink: build/test_cryptlink
+	./build/test_cryptlink
+check-cryptlink:
+	$(CC) $(CFLAGS) -Icryptlink -Icryptdata -Icrypt -Ikeyslot -Irng -Ipacket -fsyntax-only $(CLK)
+build/test_cryptlink: $(CLK) cryptlink/cryptlink.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_cryptlink.c $(MONO_OBJ) | build
+	$(CC) $(CFLAGS) -Icryptlink -Icryptdata -Icrypt -Ikeyslot -Irng -Ipacket $(MONO_INC) $(filter %.c %.o,$^) -o $@
+
 # hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
 # txpolicy. Its own lines, so test and check gain it without touching their lists.
 HOP      = hop/hop.c
