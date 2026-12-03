@@ -16,20 +16,14 @@ Branch `tuner` from master 42fa23e. Static trace only: no device, no fork change
 
 ## tuner-2
 - Item 1, the four misses (d50517d): the line searches above. 1-800j at 21.2, 28.5, 50.2 MHz and 600+300j at 28.5 now match (1-800j needs the inductor within one value of resonance plus a few ohms; the grid steps over it). `test_tuner` 520 checks, 0 failed (was 8). Loads: 68 matchable, readings avg 95, max 160 (was 82 and 160 with 4 missed); 58 of 62 that can reach 1.5 did (was 54).
-- Item 2, the stock's order simulated (4ededfa, in `test_tuner`, and a check that ours reaches at least as many): each inductor alone, keep the best, capacitors added one by one kept when better, stop at the first reading under the limit, both sides in turn (which sides the stock tries: not traced, an assumption). Of the 68 matchable loads:
-
-| | within 1.5 | within 3.0 | readings avg / max |
-|---|---|---|---|
-| Ours | 58 | 68 | 95 / 160 |
-| Stock's order, limit 1.5 | 10 | | 28 / 32 |
-| Stock's order, limit 3.0 | | 44 | 15 / 32 |
-
+- Item 2, the stock's order simulated (4ededfa, in `test_tuner`, and a check that ours reaches at least as many): each inductor alone, keep the best, capacitors added one by one kept when better, stop at the first reading under the limit, both sides in turn (which sides the stock tries: not traced, an assumption). Of the 68 matchable loads: Ours: 58 within 1.5, 68 within 3.0, readings avg 95, max 160. Stock's order: 10 within 1.5 (limit 1.5: avg 28, max 32); 44 within 3.0 (limit 3.0: avg 15, max 32).
   Ours kept: it matches all 68 and gets 58 under 1.5; the stock's order is quicker but reaches 44 within 3.0 and 10 within 1.5 (its single-inductor first pass can't reach a resonance between inductor values).
 - Item 3, the stock's tune carrier and trip (static, partial): the SWR trip is skipped only when VSWR-THRESHOLD is OFF or the scan byte `ts+0x142` is set (protect-trace); the tuner's state is `ts+0x143`, a different byte, and the tune step's listing showed no write to `ts+0x142`, so the trip probably still acts while tuning (low). The TUNE handler (`0x0805d29c`) calls only the relays, the icon and the match code: it does not key; what keys the carrier, its power, mode and time limit: not found (low). Recommendation: keep ours as built (the SWR trip ends a tune, bypassed) until the owner decides; a tuner flag in txprotect held only at the lowest step under a hard cap (say 10:1) stays the option.
 - Item 4, TUNER_STATE: not done (budget).
-- Checks on 82be099 by name: test_tuner 521/0 (with the stock comparison).
+- Checks: test_tuner 521 checks, 0 failed on 4ededfa (520/0 on d50517d). `make check test` not run: the merge-check lock was held by another job for the whole budget (the run was stopped while still waiting). test_txpolicy, test_txprotect, test_oproto: not rerun (this job changed only `firmware/tuner/` and `test_tuner.c`).
 
 ## Next
+- Run `make -s -C firmware check test` after the merge-check lock on this branch's head.
 - Item 3: find what keys the tune carrier: the readers of `ts+0x143` not yet read (`0x08051942`, `0x08051d3e`, `0x08052fb8`, `0x08056d80`, which loads it at its start), and the tune step's caller (start of the function holding `0x0805d81e`); check them for a key call, a power or mode write, a timer, and a write to `ts+0x142`.
 - Item 4: TUNER_STATE in `firmware/oproto/`, id 0xA8, capability bit 23, a push like HOP_STATE (state, band, last SWR x100, readings, end reason), encode/decode test, `docs/protocol.md`.
 - Fork glue (relay writes through exp 5/6 coil codes, menu rows, the tune key, the trim gate); store record in the config store, never the serial EEPROM; device: relay polarity and sides by SWD before any key-up, each key-up with the owner there.
