@@ -67,7 +67,7 @@ class MockRom {
     if (s.request !== D.REQ.DNLOAD) return { status: 'stall' };
     const d = data ? Uint8Array.from(data) : new Uint8Array(0);
     if (s.value === 0) {
-      if (d.length === 0) { this.log.push({ op: 'leave', addr: this.ptr }); this.state = 7; return { status: 'ok' }; }
+      if (d.length === 0) { if (this.o.failLeave) return { status: 'stall' }; this.log.push({ op: 'leave', addr: this.ptr }); this.state = 7; return { status: 'ok' }; }
       const addr = d.length === 5 ? (d[1] | d[2] << 8 | d[3] << 16 | d[4] << 24) >>> 0 : null;
       if (d[0] === 0x21 && addr !== null) this.pending = { op: 'ptr', addr };
       else if (d[0] === 0x41 && addr !== null) this.pending = { op: 'erase', addr };
@@ -294,4 +294,18 @@ test('review: only whole transfer blocks go out, so an updater that addresses a 
   assert.ok(ops(rom, 'write').every(w => w.len === TS));
   assert.deepEqual(sector(rom, 2), before.subarray(0x40000, 0x60000));
   assert.deepEqual(rom.bad, []);
+});
+
+test('review: a failure while the vectors go in, or in the restart, says what the flash holds', async () => {
+  let rom = new MockRom({ failWriteAt: 8 });           // image(8192): 7 body blocks, then the vector block
+  let dfu = await connect(rom);
+  await dfu.takeBackup();
+  await assert.rejects(dfu.write(image(8192)), e => /write at 0x08020000 failed/.test(e.message) && e.phase === 'vectors' &&
+    /may be part written/.test(e.state) && /backup file/.test(e.recover));
+  rom = new MockRom({ failLeave: true });
+  dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(8192));
+  await assert.rejects(dfu.leave(), e => e.phase === 'written' && /read back the same/.test(e.state) &&
+    /off and on/.test(e.state) && e.recover === '');
 });

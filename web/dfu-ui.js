@@ -85,7 +85,8 @@
       await dfu.write(img, p => progress(names[p.step], p.done, p.total));
       why('Written and read back the same. Restarting the radio.');
       await dfu.leave();
-      why('Done. The radio restarts through its bootloader into the new image.');
+      why('Done: written and read back the same. The radio should now restart through its bootloader into the new ' +
+        'image; if it hasn\'t within a minute, turn it off and on.');
       dfu = null;
     } catch (e) { why('Stopped: ' + e.message + '.'); recover(e); }
     busy = false; update();

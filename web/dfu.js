@@ -34,17 +34,19 @@
     'write the update again. If the updater is gone, use the stock file on a USB stick (docs/install.md).';
   const STATE = {
     none: 'Nothing on the radio has changed.',
-    erased: 'Some of sectors 1-9 are erased or part written, and the vector table is blank, so the radio\'s ' +
-      'bootloader will not start this half-written image.',
-    vectors: 'The whole image is written, but the vector table did not read back the same. Do not restart the radio ' +
-      'into it.',
+    erased: 'Some of sectors 1-9 are erased or part written, and the vector table is blank (or, if the first erase ' +
+      'failed, still the old one with the old image whole), so the radio\'s bootloader will not start a half-written image.',
+    vectors: 'The rest of the image is written and read back the same, but the vector table\'s write or read-back ' +
+      'failed, so it may be part written. Leave the radio in its updater; do not restart it into this image.',
+    written: 'The new image is written and read back the same; only the restart failed. Turn the radio off and on ' +
+      'to start it.',
   };
   class DfuError extends Error {
     constructor(msg, phase) {
       super(msg);
       this.phase = phase || 'none';
       this.state = STATE[this.phase];
-      this.recover = this.phase === 'none' ? '' : RECOVER;
+      this.recover = this.phase === 'none' || this.phase === 'written' ? '' : RECOVER;
     }
   }
 
@@ -307,8 +309,8 @@
           if (bad >= 0) throw new DfuError('read-back differs at ' + hex(APP_BASE + ts + bad) + ', before the vector table was written', this.phase);
         }
         const vec = img.subarray(0, Math.min(ts, img.length));
+        this.phase = 'vectors';                             // from here the vector table may be part written
         await this._writeBlocks(APP_BASE, [{ addr: APP_BASE, bytes: vec }], done => p({ step: 'vectors', done, total: vec.length }));
-        this.phase = 'vectors';
         const vback = await this.read(APP_BASE, vec.length);
         const bad = firstDiff(vback, vec);
         if (bad >= 0) throw new DfuError('read-back of the vector table differs at ' + hex(APP_BASE + bad), this.phase);
@@ -322,14 +324,17 @@
     // 3. leave: only after a matching read-back. Points the updater at 0x08000000 (the bootloader, which then starts
     // the image) and sends the zero-length DNLOAD; nothing is erased or written there.
     async leave() {
-      if (!this.verified) throw new DfuError('refused: leave before the read-back matched');
-      await this.toIdle();
-      const b = new Uint8Array([CMD.SET_ADDRESS, 0x00, 0x00, 0x00, 0x08]);
-      await this._out(this._req(REQ.DNLOAD, 0), b);
-      await this._wait('set address for leave', ST.DNLOAD_IDLE);
-      await this._out(this._req(REQ.DNLOAD, 0), new Uint8Array(0));
+      if (!this.verified) throw new DfuError('refused: leave before the read-back matched', this.phase);
+      this.phase = 'written';                               // a failure from here leaves a whole, verified image
+      try {
+        await this.toIdle();
+        const b = new Uint8Array([CMD.SET_ADDRESS, 0x00, 0x00, 0x00, 0x08]);
+        await this._out(this._req(REQ.DNLOAD, 0), b);
+        await this._wait('set address for leave', ST.DNLOAD_IDLE);
+        await this._out(this._req(REQ.DNLOAD, 0), new Uint8Array(0));
+      } catch (e) { throw new DfuError('the restart failed: ' + e.message, 'written'); }
       try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
-      this.verified = false;
+      this.verified = false; this.phase = 'none';
     }
   }
   function firstDiff(a, b) {
