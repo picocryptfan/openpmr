@@ -692,3 +692,15 @@ check-wefax:
 	$(CC) $(CFLAGS) -Iwefax -fsyntax-only $(WEFAX)
 build/test_wefax: $(WEFAX) wefax/wefax.h test/test_wefax.c | build
 	$(CC) $(CFLAGS) -Iwefax $(filter %.c,$^) -o $@ -lm
+
+# arq (arq-host): our ARQ's frames and session engine, docs/arq-design.md §2
+ARQ      = arq/arq.c
+test: run-arq
+check: check-arq
+.PHONY: run-arq check-arq
+run-arq: build/test_arq
+	timeout 60 ./build/test_arq
+check-arq:
+	$(CC) $(CFLAGS) -Iarq -fsyntax-only $(ARQ)
+build/test_arq: $(ARQ) arq/arq.h test/test_arq.c | build
+	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
