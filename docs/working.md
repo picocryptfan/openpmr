@@ -22,7 +22,7 @@ Each job gets its own worktree and a branch named after it, and a fork worktree 
 
 Both repositories' `.git/hooks/commit-msg` run `tools/commit-msg-clean.sh`, which drops Co-Authored-By and Claude-Session trailers (agents are told by the harness to add them; the owner's rule is plain one-line messages). Reinstall it with the pre-push hook if a clone is made again.
 
-Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their branches are merged, never with `git worktree remove` by hand. Run it on both repositories with `STATUS.md` as a keep file, so a job that is running or paused keeps its worktrees even when its fork worktree has no commits yet.
+Worktrees are removed only with the guides' `tools/wt-clean.sh`, once their branches are merged, never with `git worktree remove` by hand. Run it on both repositories with `STATUS.md` as a keep file, the fork first, then this one with `WT_COPIES='^build/'` (never `uhsdr/`: a job's fork worktree is no copy), so a job that is running or paused keeps its worktrees even when its fork worktree has no commits yet.
 
 ## Merges
 
