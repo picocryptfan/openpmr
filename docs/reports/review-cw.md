@@ -24,3 +24,7 @@ test_cwtext_glue 134 checks, 0 failed; test_send_glue 55, 0 failed; `make -s che
 
 ## The owner's three radio tests in `cw-glue.md` (cw-glue-2)
 Safe to run as written on a dummy load, with them present: "VVV TEST" and the DFCW call both key elements, so finding 1 doesn't arise, and finding 2 needs a trip in a window of milliseconds. Two notes: "the mic PTT" must be the Bluetooth mic (or a link or CAT PTT); the wired mic's PTT is not read on the PMR-171 yet, so pressing it stops nothing. Test 2 runs with TOT OFF: set the TOT back on after it. Don't send a blank or symbol-only text or stop in a leading space until finding 1 is fixed.
+
+## Fixed (review-fix-cw, 3 Dec 2026)
+1. Fixed in the glue, fork 35c9f361, main 8ef316f: a send that asked TX and keyed nothing lets it go (`RadioManagement_Request_TxOff`, pending or up) at its end or a stop; not for the operator's PTT or key; a beacon call with no code is NO CALL. Test `test_cwtext_glue` "finding 1", 8 checks failed before. The glue path itself, not a copy of `cw_gen.c` (the harness stubs `cw_gen`).
+Next: finding 2.
