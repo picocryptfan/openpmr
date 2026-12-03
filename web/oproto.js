@@ -40,16 +40,18 @@
     FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
+    KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
   const Err = { UNKNOWN_TYPE: 1, BAD_LENGTH: 2, BAD_VALUE: 3, LISTEN_ONLY: 4, HELLO_FIRST: 5,
-    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14 };
+    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15 };
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5, GPS: 6 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
-    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18 };
+    SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
+    CRYPT: 1 << 19 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -91,7 +93,8 @@
     'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',
     'low-pass mismatch', 'DMR TX path not traced', 'receive-only image'];
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
-    'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX'];
+    'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX',
+    'not on this link: keys go over USB or Bluetooth'];
 
   class OprotoError extends Error {
     constructor(code, what) { super(what); this.code = code; this.name = 'OprotoError'; }
@@ -165,6 +168,9 @@
     [T.GPS]: ['BBBiiiHHHBBI', ['fix', 'flags', 'sats', 'lat_e7', 'lon_e7', 'alt_dm', 'speed_dkmh', 'course_dd',
       'year', 'month', 'day', 'utc_ms'], ['grid', 'rest', 8, true]],
     [T.JS8_CTL]: ['Bh', ['mode', 'offset_ms']],
+    [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
+    [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
+    [T.KEY_CLEAR]: ['B', ['slot']],
     [T.JS8_SEND]: ['BH', ['action', 'value'], ['text', 'rest', JS8_TEXT_MAX, true]],
     [T.JS8_TX]: ['BBBBBHH', ['run', 'frame', 'frames', 'stop', 'flags', 'hz', 'wd_s'], ['text', 'rest', JS8_TEXT_MAX, true]],
     [T.FT8_TX]: ['BBBBHH', ['run', 'step', 'stop', 'parity', 'hz', 'wd_s'], ['text', 'rest', FT8_TEXT_MAX, true]],
