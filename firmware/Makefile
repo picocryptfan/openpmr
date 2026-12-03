@@ -752,6 +752,9 @@ build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
 .PHONY: arqmodem
 arqmodem: build/test_arqmodem
 	timeout 240 ./build/test_arqmodem
+.PHONY: arqmodem-mpp
+arqmodem-mpp: build/test_arqmodem
+	ARQMODEM_MPP=1 timeout 400 ./build/test_arqmodem
 build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/busy.c datac/busy.h datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
 	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) datac/ldpc16.c datac/busy.c test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 test: run-arqx
