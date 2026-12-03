@@ -14,7 +14,13 @@
   // record key and ADIF field, in export order; the times are written as date and time pairs
   const FIELDS = [['call', 'CALL'], ['band', 'BAND'], ['freq_hz', 'FREQ'], ['mode', 'MODE'], ['submode', 'SUBMODE'],
     ['rst_sent', 'RST_SENT'], ['rst_rcvd', 'RST_RCVD'], ['grid', 'GRIDSQUARE'], ['name', 'NAME'], ['comment', 'COMMENT'],
-    ['station_call', 'STATION_CALLSIGN'], ['my_grid', 'MY_GRIDSQUARE']];
+    ['station_call', 'STATION_CALLSIGN'], ['my_grid', 'MY_GRIDSQUARE'],
+    // activations: the programme fields first (POTA's uploader reads MY_SIG and MY_SIG_INFO), then ADIF 3.1's own field
+    // for each programme, which holds what MY_SIG can't: several POTA parks at once, and POTA with WWFF or SOTA
+    ['my_sig', 'MY_SIG'], ['my_sig_info', 'MY_SIG_INFO'], ['sig', 'SIG'], ['sig_info', 'SIG_INFO'],
+    ['my_pota_ref', 'MY_POTA_REF'], ['my_wwff_ref', 'MY_WWFF_REF'], ['my_sota_ref', 'MY_SOTA_REF'],
+    ['pota_ref', 'POTA_REF'], ['wwff_ref', 'WWFF_REF'], ['sota_ref', 'SOTA_REF']];
+  const REF_KEYS = FIELDS.slice(FIELDS.findIndex(f => f[0] === 'my_sig')).map(f => f[0]);
   const TIME_FIELDS = ['QSO_DATE', 'TIME_ON', 'QSO_DATE_OFF', 'TIME_OFF'];
   const KNOWN = new Set(FIELDS.map(f => f[1]).concat(TIME_FIELDS));
   // modes typed by hand, as ADIF writes them: a submode under its mode
@@ -48,6 +54,7 @@
       submode: clean(f.submode).toUpperCase(), rst_sent: clean(f.rst_sent), rst_rcvd: clean(f.rst_rcvd),
       grid: clean(f.grid).toUpperCase(), name: clean(f.name), comment: clean(f.comment),
       station_call: clean(f.station_call).toUpperCase(), my_grid: clean(f.my_grid).toUpperCase(), extra: Object.assign({}, f.extra) };
+    for (const k of REF_KEYS) r[k] = clean(f[k]).toUpperCase();
     if (!r.band && r.freq_hz) r.band = bandOf(r.freq_hz);
     if (r.off < r.on) r.off = r.on;
     return r;
@@ -87,8 +94,13 @@
     const recs = list.slice().sort((a, b) => a.on - b.on).map(r => {
       let s = field('CALL', r.call) + field('QSO_DATE', adifDate(r.on)) + field('TIME_ON', adifTime(r.on))
         + field('QSO_DATE_OFF', adifDate(r.off || r.on)) + field('TIME_OFF', adifTime(r.off || r.on));
-      for (const [k, name] of FIELDS.slice(1)) s += field(name, k === 'freq_hz' ? (r.freq_hz ? mhz(r.freq_hz) : '') : r[k]);
-      for (const [name, v] of Object.entries(r.extra || {})) s += field(name, v);
+      const put = new Set();   // a record stored before a field was known keeps it in extra: written once
+      for (const [k, name] of FIELDS.slice(1)) {
+        const v = k === 'freq_hz' ? (r.freq_hz ? mhz(r.freq_hz) : '') : r[k] === undefined || r[k] === null ? '' : r[k];
+        if (v !== '') put.add(name);
+        s += field(name, v);
+      }
+      for (const [name, v] of Object.entries(r.extra || {})) if (!put.has(name)) s += field(name, v);
       return s + '<EOR>\r\n';
     });
     return head + recs.join('');
@@ -153,6 +165,58 @@
     }
     plan.refused = refused.sort((a, b) => a.line - b.line).map(x => x.why);
     return plan;
+  }
+
+  // --- activations: POTA, WWFF and SOTA references ---------------------------------------------------------
+  // POTA's park (with ADIF's optional @ location, as K-5033@US-MI), WWFF's KFF-1234, SOTA's W7A/MN-001
+  const REF = { SOTA: /^[A-Z0-9]{1,4}\/[A-Z0-9]{2}-\d{3}$/, WWFF: /^[A-Z0-9]{1,4}FF-\d{4}$/,
+    POTA: /^[A-Z0-9]{1,4}-\d{4,5}(@[A-Z]{2}-[A-Z0-9]{1,3})?$/ };
+  // "US-0001, US-0002 KFF-0001" -> { POTA: [...], WWFF: [...], SOTA: [...], bad: [...] }
+  function refsOf(text) {
+    const out = { POTA: [], WWFF: [], SOTA: [], bad: [] };
+    for (const t of String(text || '').toUpperCase().split(/[\s,;]+/).filter(Boolean)) {
+      const p = ['SOTA', 'WWFF', 'POTA'].find(k => REF[k].test(t));
+      if (!p) out.bad.push(t); else if (!out[p].includes(t)) out[p].push(t);
+    }
+    return out;
+  }
+  // references typed or taken from a spot -> the record's fields, the operator's own (MY_) or the other station's:
+  // { fields } or { why }. MY_SIG and SIG name the first programme given (POTA, then WWFF, then SOTA).
+  function refFields(text, mine) {
+    const r = refsOf(text), pre = mine ? 'my_' : '', f = {};
+    if (r.bad.length) return { why: '"' + r.bad[0] + '" is not a POTA, WWFF or SOTA reference.' };
+    if (r.WWFF.length > 1 || r.SOTA.length > 1) return { why: 'One WWFF and one SOTA reference at most: ADIF has one field for each.' };
+    const sig = ['POTA', 'WWFF', 'SOTA'].find(k => r[k].length) || '';
+    f[pre + 'pota_ref'] = r.POTA.join(','); f[pre + 'wwff_ref'] = r.WWFF[0] || ''; f[pre + 'sota_ref'] = r.SOTA[0] || '';
+    f[pre + 'sig'] = sig; f[pre + 'sig_info'] = sig ? r[sig][0] : '';
+    return { fields: f };
+  }
+  // a record's references as typed text, the operator's own or the other station's
+  function refText(r, mine) {
+    const pre = mine ? 'my_' : '', out = String(r[pre + 'pota_ref'] || '').split(',').filter(Boolean);
+    for (const k of ['wwff_ref', 'sota_ref']) if (r[pre + k]) out.push(r[pre + k]);
+    if (!out.length && r[pre + 'sig_info']) out.push(r[pre + 'sig_info']);
+    return out.join(' ');
+  }
+  // POTA's upload files: one per station call, park and UTC day (an activation is a park's UTC day), named as POTA
+  // asks for logs sent by mail, callsign@park-yyyymmdd.adi, with the location after the date when the park has one
+  // (docs.pota.app, Submitting Logs). In each file MY_SIG_INFO and MY_POTA_REF name that park alone. parks: only
+  // these, when given. -> [{ name, call, park, day, count, short, text }], newest day first.
+  const POTA_MIN = 10;
+  function potaFiles(list, parks, now) {
+    const groups = new Map(), only = (parks || []).map(p => p.toUpperCase());
+    for (const r of list) for (const park of String(r.my_pota_ref || '').split(',').filter(Boolean)) {
+      if (only.length && !only.includes(park)) continue;
+      const call = r.station_call || '', day = adifDate(r.on), key = call + '|' + park + '|' + day;
+      if (!groups.has(key)) groups.set(key, { call, park, day, records: [] });
+      groups.get(key).records.push(r);
+    }
+    return [...groups.values()].sort((a, b) => b.day.localeCompare(a.day) || a.park.localeCompare(b.park)).map(g => {
+      const [base, loc] = g.park.split('@'), count = g.records.length;
+      const recs = g.records.map(r => Object.assign({}, r, { my_sig: 'POTA', my_sig_info: base, my_pota_ref: g.park }));
+      return { name: (g.call.replace(/[^A-Z0-9]/g, '_') || 'NOCALL') + '@' + base + '-' + g.day + (loc ? '-' + loc : '') + '.adi',
+        call: g.call, park: g.park, day: g.day, count, short: count < POTA_MIN, text: exportAdif(recs, now) };
+    });
   }
 
   // FT8 and FT4: a contact followed from what the radio sends (FT8_TX) and hears (FT8_LIST), logged once when the run
@@ -238,7 +302,7 @@
   }
 
   const api = { ADIF_VER, BANDS, DUP_MS, bandOf, modeOf, modeName, radioMode, makeRecord, check, dupOf, adifDate, adifTime,
-    fromAdif, exportAdif, parseAdif, importPlan, Ft8Tracker, memoryStore, openStore };
+    fromAdif, exportAdif, parseAdif, importPlan, Ft8Tracker, REF, REF_KEYS, POTA_MIN, refsOf, refFields, refText, potaFiles, memoryStore, openStore };
   root.OprotoLog = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
