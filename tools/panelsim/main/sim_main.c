@@ -412,6 +412,12 @@ static void dump(void)
 }
 
 /* pmr171_crypt_glue.c, not built here: Crypt off, so the strip shows no lock and no receive line */
+void Pmr171Hop_Words(char *mark, size_t nm, char *amber, size_t na)   /* Hop off in the sim */
+{
+    if (nm) mark[0] = 0;
+    if (na) amber[0] = 0;
+}
+
 void Pmr171Crypt_Words(char *lock, size_t nl, char *rx, size_t nr)
 {
     if (nl) { lock[0] = 0; }
