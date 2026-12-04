@@ -210,3 +210,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 4 Dec 2026 00:35-00:40 UTC, review-dfu-2: 21 requests, 0.34M price-weighted (`usage.py`); 2 fixed (restart over part-written flash, a second FW_UPDATE before the answer), the button matches the firmware, `sameBytes` proven; 2 left.
 - 4 Dec 2026 00:41-00:47 UTC, dfu-web-6: 11 requests, 0.16M price-weighted (`usage.py`); the reconnect gap and the failed-backup message fixed, each with a test; web 214/214.
 - 4 Dec 2026 00:12-00:51 UTC, usb-entry-3: 25 requests, 0.13M price-weighted (`usage.py`); the int fix cleared the 38th warning, builds 37/37/38 with layout ok, panelsim 41/41; no code changed.
+- 4 Dec 2026 00:15-01:00 UTC, review-pf2b (restarted): 27 requests, 0.42M price-weighted (`usage.py`); items 1-2 sound, item 3 a standing risk (a flat battery loses changes since the last save), item 4 a bug fixed in fork 11773473 + 0846f398; builds 37/37, `both` not run.
