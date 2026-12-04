@@ -67,6 +67,12 @@ class MockRom {
     if (s.request === D.REQ.CLRSTATUS) { this.state = 2; this.status = 0; return { status: 'ok' }; }
     if (s.request !== D.REQ.DNLOAD) return { status: 'stall' };
     const d = data ? Uint8Array.from(data) : new Uint8Array(0);
+    if (this.o.hangDnload) {                             // a DNLOAD that never answers: { op: 'erase' | 'write', at: n }
+      const kind = s.value !== 0 ? 'write' : d[0] === 0x41 ? 'erase' : 'other';
+      this.dnloads = this.dnloads || {};
+      this.dnloads[kind] = (this.dnloads[kind] || 0) + 1;
+      if (kind === this.o.hangDnload.op && this.dnloads[kind] === this.o.hangDnload.at) return new Promise(() => {});
+    }
     if (s.value === 0) {
       if (d.length === 0) { if (this.o.failLeave) return { status: 'stall' }; this.log.push({ op: 'leave', addr: this.ptr }); this.state = 7; return { status: 'ok' }; }
       const addr = d.length === 5 ? (d[1] | d[2] << 8 | d[3] << 16 | d[4] << 24) >>> 0 : null;
@@ -261,6 +267,25 @@ test('a status request that never answers times out', async () => {
   await dfu.takeBackup();
   rom.o.hangStatusAt = rom.statuses + 12;               // during the erases
   await assert.rejects(dfu.write(image(8192)), e => /no answer in 30 ms/.test(e.message) && e.phase === 'erased');
+});
+
+test('dfu-web-5: a DNLOAD that never answers, for a data block and for an erase, stops the job with its phase and a plain message', async () => {
+  for (const [op, at] of [['write', 2], ['erase', 1], ['erase', 3]]) {
+    const rom = new MockRom();
+    const dfu = await connect(rom, { xferTimeoutMs: 30 });
+    await dfu.takeBackup();
+    rom.o.hangDnload = { op, at };
+    await assert.rejects(dfu.write(image(8192)), e => {
+      assert.match(e.message, /USB write: no answer in 30 ms/, op + ' ' + at);
+      assert.equal(e.phase, 'erased', op + ' ' + at);                     // the flash may be part erased from here on
+      assert.match(e.state, /bootloader will not start/, op + ' ' + at);
+      assert.ok(e.recover, op + ' ' + at);
+      return true;
+    });
+    assert.equal(rom.dnloads[op], at, op + ' ' + at);                    // stopped at the one that hung, nothing after it
+    assert.equal(ops(rom, 'leave').length, 0);
+    assert.deepEqual(rom.bad, []);
+  }
 });
 
 test('a backup file can be written back, and its name carries the UTC time', async () => {
