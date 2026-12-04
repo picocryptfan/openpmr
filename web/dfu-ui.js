@@ -5,9 +5,11 @@
   const D = window.PmrDfu;
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
-  let img = null, dfu = null, busy = false, store = null, mark = null, kept = [], usedBackup = null;
+  let img = null, dfu = null, busy = false, store = null, mark = null, kept = [], usedBackup = null, session = null;
 
   const why = t => { $('dfu-why').textContent = t; };
+  // connected to the radio over its usual link, in control (FW_UPDATE needs it)
+  const linked = () => !!(session && session.connected && window.Oproto && session.access === window.Oproto.Access.CONTROL);
   const when = t => new Date(t).toLocaleString();
   // the mark belongs to the radio on the cable unless both serial numbers are known and differ
   const markHere = () => mark && !(mark.serial && dfu && dfu.serial && mark.serial !== dfu.serial) ? mark : null;
@@ -23,6 +25,8 @@
     $('dfu-ok').disabled = busy || !dfu || !dfu.backup;
     if ($('dfu-ok').disabled) $('dfu-ok').checked = false;
     $('dfu-restart').disabled = busy || !dfu;
+    $('dfu-ask').hidden = !(session && session.connected);
+    $('dfu-ask').disabled = busy || !linked();      // never while a write shows as in progress
     $('dfu-write').disabled = busy || !store || !dfu || !dfu.backup || !img || !$('dfu-ok').checked;
   }
   function progress(text, done, total) {
@@ -152,6 +156,18 @@
       dfu = null;
     } catch (e) { why('Stopped: ' + e.message + '.'); recover(e); }
     busy = false; update();
+  });
+
+  $('dfu-ask').addEventListener('click', async () => {
+    if (busy || !linked()) return;
+    $('dfu-ask').disabled = true;
+    try { why((await D.askUpdater(session, busy)).words); } catch (e) { why(e.message); }
+    update();
+  });
+  const views = window.pmrViews || {};
+  window.pmrViews = Object.assign({}, views, {
+    connected(s) { if (views.connected) views.connected(s); session = s; s.on('access', update); update(); },
+    closed() { if (views.closed) views.closed(); session = null; update(); },
   });
 
   if (navigator.usb) navigator.usb.addEventListener('disconnect', ev => {

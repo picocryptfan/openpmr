@@ -512,3 +512,27 @@ test('dfu-web-3: at most 3 startable backups per radio, 2 not startable in all, 
   const blank = new Uint8Array(D.APP_END - D.APP_BASE).fill(0xFF);                // no verdict stored: worked out
   assert.deepEqual(D.pruneBackups([1, 2, 3].map(i => ({ id: i, time: i, bytes: blank }))), [1]);
 });
+
+test('dfu-web-5: "Restart the radio into its updater" sends FW_UPDATE and says the answer in plain words; never during a write', async () => {
+  const O = require('../oproto.js');
+  assert.equal(D.FW_UPDATE, O.T.FW_UPDATE);
+  assert.equal(D.FW_UPDATE_STATE, O.T.FW_UPDATE_STATE);
+  const sent = [];
+  // the radio's answer goes through the codec both ways, as the link would hand it over
+  const radio = f => ({ request: async (type, fields, replies) => {
+    sent.push([type, fields, replies]);
+    return O.decodePayload(O.T.FW_UPDATE_STATE, O.encodePayload(O.T.FW_UPDATE_STATE, f));
+  } });
+  let r = await D.askUpdater(radio({ answer: 0, reason: 0 }), false);
+  assert.ok(r.ok && /press \u25B6 on the radio/.test(r.words) && /connect to the updater here/.test(r.words), r.words);
+  assert.deepEqual(sent, [[O.T.FW_UPDATE, {}, [O.T.FW_UPDATE_STATE]]]);
+  r = await D.askUpdater(radio({ answer: 1, reason: 0 }), false);
+  assert.ok(!r.ok && /confirm is already up/.test(r.words), r.words);
+  for (const [reason, re] of [[1, /transmitting/], [2, /TX request is waiting/], [3, /battery/]]) {
+    r = await D.askUpdater(radio({ answer: 2, reason }), false);
+    assert.ok(!r.ok && /refused/.test(r.words) && re.test(r.words), r.words);
+  }
+  assert.equal(sent.length, 5);
+  await assert.rejects(D.askUpdater(radio({ answer: 0, reason: 0 }), true), /write is in progress/);
+  assert.equal(sent.length, 5);                                            // nothing sent while a write shows
+});

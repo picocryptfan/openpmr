@@ -463,6 +463,24 @@
       };
     });
   }
+  // The radio's own way into this updater, over its usual link (docs/protocol.md 0xB6 FW_UPDATE, 0xB7 FW_UPDATE_STATE)
+  const FW_UPDATE = 0xB6, FW_UPDATE_STATE = 0xB7;
+  const UPDATER_REASON = { 1: 'it is transmitting', 2: 'a TX request is waiting', 3: 'its battery is under the low-battery warning level' };
+  function updaterWords(f) {
+    if (f.answer === 0) return 'The radio shows a confirm: press \u25B6 on the radio within 30 s, then connect to the updater here.';
+    if (f.answer === 1) return 'A confirm is already up on the radio: press \u25B6 there, then connect to the updater here.';
+    if (f.answer === 2) return 'The radio refused to restart into its updater: ' +
+      (UPDATER_REASON[f.reason] || 'reason ' + f.reason + ', which this page doesn\'t know') + '.';
+    return 'The radio gave an answer this page doesn\'t know (' + f.answer + '). Nothing was sent to the updater.';
+  }
+  // session: link.js's Session (request(type, fields, replies) resolves with the answer's fields). writing: the page
+  // shows a write in progress, so nothing is sent.
+  async function askUpdater(session, writing) {
+    if (writing) throw new Error('A write is in progress: the radio stays where it is until the page says it\'s done.');
+    const f = await session.request(FW_UPDATE, {}, [FW_UPDATE_STATE]);
+    return { ok: f.answer === 0, words: updaterWords(f) };
+  }
+
   // a backup's file name, from its UTC time
   function backupName(date) {
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
@@ -470,7 +488,7 @@
 
   const api = { VID, PID, FLASH, SECTOR, APP_BASE, APP_END, REQ, ST, STATUS, CMD, STATE, RECOVER, DfuError, Dfu,
     checkImage, parseLayout, checkLayout, parseConfig, memoryStore, openStore, backupName, hex, backupVerdict, planBackups,
-    pruneBackups };
+    pruneBackups, FW_UPDATE, FW_UPDATE_STATE, updaterWords, askUpdater };
   root.PmrDfu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

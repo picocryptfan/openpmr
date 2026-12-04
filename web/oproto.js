@@ -46,6 +46,7 @@
     TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
+    FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -188,6 +189,8 @@
     [T.SSTV_SEND]: ['BB', ['action', 'mode']],
     [T.WEFAX_LINE]: ['BHHH', ['pic', 'line', 'width', 'x0'], ['px', 'rest', 320, false]],
     [T.WEFAX_STATE]: ['BHHhH', ['state', 'lpm', 'ioc', 'offset_dhz', 'lines']],
+    [T.FW_UPDATE]: ['', []],
+    [T.FW_UPDATE_STATE]: ['BB', ['answer', 'reason']],   // answer 0 OK, 1 busy, 2 refused; reason 0 none, 1 TX, 2 TX request, 3 battery
     [T.SSTV_TX]: ['BBHHH', ['state', 'mode', 'want', 'row', 'late']],
     [T.SAT_STATE]: ['BBBBHhiiiIIIIIB', ['state', 'slot', 'time_src', 'pos_src', 'az_x10', 'el_x10', 'rate_mms', 'rx_hz', 'tx_hz',
       'down_hz', 'up_hz', 'rise_s', 'peak_s', 'set_s', 'peak_el']],
@@ -201,12 +204,12 @@
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR]); // and PTT on; PACKET from a client sends it
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

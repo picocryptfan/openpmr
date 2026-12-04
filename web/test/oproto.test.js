@@ -14,6 +14,18 @@ const RAW_TYPES = new Set([O.T.KEY_LIST, O.T.KEY_SET, O.T.SAT_LIST, O.T.SAT_SET,
 // what its pages built): their bad_length vectors run here, their bad_value ones are skipped.
 const NO_VALUE_CHECK = new Set([O.T.KEY_CLEAR, O.T.HOP_STATE, O.T.CRYPT_STATE, O.T.TUNER_STATE, O.T.NOISE_STATE,
   O.T.SAT_CLEAR, O.T.SSTV_SEND, O.T.SSTV_TX, O.T.WEFAX_STATE]);
+test('dfu-web-5: FW_UPDATE (empty, needs control) and FW_UPDATE_STATE round trip', () => {
+  assert.equal(O.T.FW_UPDATE, 0xB6);
+  assert.equal(O.T.FW_UPDATE_STATE, 0xB7);
+  assert.equal(O.encodePayload(O.T.FW_UPDATE, {}).length, 0);
+  assert.ok(O.needsControl(O.T.FW_UPDATE, {}) && O.RADIO_TYPES.has(O.T.FW_UPDATE_STATE) && !O.RADIO_TYPES.has(O.T.FW_UPDATE));
+  for (const f of [{ answer: 0, reason: 0 }, { answer: 1, reason: 0 }, { answer: 2, reason: 1 }, { answer: 2, reason: 3 }]) {
+    const p = O.encodePayload(O.T.FW_UPDATE_STATE, f);
+    assert.deepEqual(Array.from(p), [f.answer, f.reason]);
+    assert.deepEqual(O.decodePayload(O.T.FW_UPDATE_STATE, p), f);
+  }
+});
+
 const norm = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v instanceof Uint8Array ? O.toHex(v) : v]));
 
 test('the CRC is CCITT-FALSE', () => {

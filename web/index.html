@@ -731,9 +731,10 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <section id="dfu" aria-label="Update firmware">
   <h2>Update firmware</h2>
   <p class="hint">Writes a firmware image over the USB cable while the radio sits in its chip's own updater. The page backs up what is on the radio first, writes only the app's sectors (1 to 9), writes the start of the image last and reads it all back before the radio restarts. Sector 0 (the bootloader), the settings and the radio's own calibration are never touched.</p>
-  <p id="dfu-how" class="notice">The radio's update command arrives in a later image. Until then, the updater can only be reached with the SWD steps in <code>docs/device-runs.md</code>. Once the radio is in its updater it shows up here as "DFU in FS Mode" (USB id 0483:df11). On Linux it needs a udev rule for that id, and on Windows the WinUSB driver.</p>
+  <p id="dfu-how" class="notice">With the radio connected over its usual link and in control, "Restart the radio into its updater" asks it to restart there; press &#9654; on the radio to confirm. An image without that command can only reach the updater with the SWD steps in <code>docs/device-runs.md</code>. Once the radio is in its updater it shows up here as "DFU in FS Mode" (USB id 0483:df11). On Linux it needs a udev rule for that id, and on Windows the WinUSB driver.</p>
   <div class="row">
     <label class="button-like">Pick the image file <input id="dfu-file" type="file" accept=".bin,application/octet-stream"></label>
+    <button id="dfu-ask" type="button" hidden disabled>Restart the radio into its updater</button>
     <button id="dfu-connect" type="button">Connect to the updater</button>
   </div>
   <ul id="dfu-checks"></ul>
