@@ -46,3 +46,12 @@ Brief `docs/briefs/dfu-web-3.md`. No device, no USB. Items 1 and 2 in one commit
 - Item 2 (FW_UPDATE button and codec): not started; the call budget ran out on the trace.
 - Checks on d5c2ff4c: the web suite as named is OOM-killed at the 3G cap (no counts); with `--test-skip-pattern="only whole transfer blocks"` 204 of 204 pass; mockup-shot rc 0.
 - Next: the coordinator fixes the stale assertion, then a fresh job does item 2 (dfu-web-3 brief item 3; rows 0xB6/0xB7 in `usb-entry:docs/protocol.md` lines 115-116) and the DNLOAD-timeout test.
+
+## dfu-web-5
+
+Brief `docs/briefs/dfu-web-5.md`. No device, no USB.
+- 1. "Restart the radio into its updater", done, `c351f23d`: FW_UPDATE (0xB6, empty, needs control) and FW_UPDATE_STATE (0xB7, u8 answer, u8 reason) in `web/oproto.js`; `askUpdater(session, writing)` and `updaterWords` in `web/dfu.js` (OK, busy, refused with its reason; an unknown answer or reason is named as such); the button in the update section shows while the usual link is up, is enabled only in control and never while the page is busy, and puts the answer in the status line. Tests: `oproto.test.js` round trip (bytes and fields, 4 answers); `dfu.test.js` each answer's words through the codec, and nothing sent while a write shows. Not tested: the page's own wiring (no DOM test here); the demo radio doesn't answer FW_UPDATE; `link.js` unchanged (the answer comes back through `request`).
+- 2. A DNLOAD that never answers, done, `125ccd14`: the mock hangs the Nth erase or data block; a data block (2nd) and an erase (1st, 3rd) each stop with "USB write: no answer in 30 ms", phase `erased`, the recovery text, nothing sent after it and no restart. Passed at once: `dfu.js` already handled it.
+- 3. Byte compares, done, `900e132f`: `sameBytes` (first differing offset, both bytes, both lengths) replaces all 10 `deepEqual`s on arrays over 4 KB; a test checks its two messages on a 128 KB array.
+- Checks on 900e132f: `dfu.test.js` 29/29 under 1500M (17 s); web suite 209/209 under 3G; mockup-shot rc 0.
+- Next: review of `dfu-web`.
