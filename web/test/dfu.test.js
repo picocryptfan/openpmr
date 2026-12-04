@@ -624,6 +624,22 @@ test('dfu-web-6: after a reconnect with the "write started" mark, restart stays 
   assert.equal(ops(rom, 'leave').length, 1);
 });
 
+test('dfu-web-6: a backup read that fails after an unfinished write says the flash is part written, not unchanged', async () => {
+  for (const reconnect of [false, true]) {
+    const rom = new MockRom({ failWriteAt: 3 });
+    let dfu = await connect(rom); await dfu.takeBackup();
+    await assert.rejects(dfu.write(image(8192)), e => e.phase === 'erased');
+    delete rom.o.failWriteAt;
+    if (reconnect) { dfu = await connect(rom); dfu.markUnfinished(); }
+    rom.o.shortRead = true;
+    await assert.rejects(dfu.takeBackup(), e => /no new backup/.test(e.message) && /part written/.test(e.message) &&
+      !/nothing was erased/.test(e.message) && e.phase === (reconnect ? 'marked' : 'erased') &&
+      !/Nothing on the radio has changed/.test(e.state) && /backup file/.test(e.recover), 'reconnect ' + reconnect);
+    await assert.rejects(dfu.restart(), /didn't finish/);
+    assert.equal(ops(rom, 'leave').length, 0);
+  }
+});
+
 test('review-dfu-2: a second "Restart the radio into its updater" before the first answer sends nothing', async () => {
   const sent = []; let answer;
   const s = { request: type => { sent.push(type); return new Promise(r => { answer = r; }); } };

@@ -288,6 +288,9 @@
       this.phase = keepUnfinished(this.phase); this.backup = null; this.backupKept = false;
       this.held = null;
       try { this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress); } catch (e) {
+        if (this.phase !== 'none') throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so ' +
+          'there is no new backup. Nothing more was erased, but the flash is still part written from the write that ' +
+          'didn\'t finish', this.phase);
         throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so there is no backup ' +
           'and nothing was erased. A read-protected chip refuses reads this way.');
       }
