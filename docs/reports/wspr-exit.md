@@ -23,3 +23,9 @@
 - **6 Done** (fork 6ef8acf8, 9b1b490d): boot screen reads "Open firmware" (`PMR171_FIRMWARE_TITLE`), "version <name>", and "github.com/picocryptfan/pmr171-open-source" (`PMR171_PROJECT_URL`) where "based on UHSDR" was. System Info: Firmware shows only our name; new row "Based on" = "UHSDR <ver>"; the existing licence row reused, renamed "Licence", value "GPLv3, no warranty", help naming COPYING in the source archive. `release-version.sh` now changes only the release name line (refuses a header without exactly one); its test 18/18 with a new kept-lines check. HELLO_ACK untouched. Scenes changed on purpose: `startup`, `startfail` (bottom line).
 - **Checks on 9b1b490d/fork 6ef8acf8**: builds warnings 37/37/38, bool order 0 failing; layout ok, bank 1 free 83772 B / 140620 B; release test 18/18; `make check test`: still running; panelsim: still running.
 - **Next**: if not filled above, read `tmp/w2-run/sum.txt` in the job folder (chain pid 2408096) for check and panelsim; then trace the Apps-grid line (item 3) and the tile help's fit.
+
+## wspr-exit-3
+
+- **1** (cause): panelsim's stub `Pmr171Ft8_SetMode` (`tools/panelsim/main/stubs.c`) dropped the mode, so the scenes' pick could never turn the decoder off; the firmware path (`modes_key` MENU/ENC pick, `Pmr171ModeKey_Set`, `uk_mode_523` gives 0 for USB) does. Stub fixed (49490fa8).
+- **2** (fork 8820a9cb): `wsprback`/`textexit` boxes: the screen's text covered in part by the list (x 23-296, y 55-218) because the list drew before the screen's clear; `apply()` now closes the mode's screen first. The final WSPR screen was already whole.
+- **Next**: panelsim run, then items 3 and 4.
