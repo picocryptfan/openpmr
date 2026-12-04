@@ -55,3 +55,10 @@ Brief `docs/briefs/dfu-web-5.md`. No device, no USB.
 - 3. Byte compares, done, `900e132f`: `sameBytes` (first differing offset, both bytes, both lengths) replaces all 10 `deepEqual`s on arrays over 4 KB; a test checks its two messages on a 128 KB array.
 - Checks on 900e132f: `dfu.test.js` 29/29 under 1500M (17 s); web suite 209/209 under 3G; mockup-shot rc 0.
 - Next: review of `dfu-web`.
+
+## dfu-web-6
+
+- Reconnect gap (review-dfu-2 Medium), `a8df94b2`: a new phase `marked` and `Dfu.markUnfinished()`; the page calls it on connect (and when the store opens late) while the "write started" mark is set, so `restart()` and `leave()` stay refused through a new backup, a kept one and a refused write, until a whole write reads back the same; the restart button is also shut while the mark or an unfinished phase is there. Test "dfu-web-6: after a reconnect ..." failed before (no `markUnfinished`). The page wiring itself has no test (no DOM here).
+- Backup read after a part-written write (Low), `970cd698`: the error now carries the phase and says there is no new backup, nothing more was erased, the flash is still part written; the state and recovery text follow (write the backup file or the update again, or the USB stick). Test "dfu-web-6: a backup read that fails ..." (same connection and after a reconnect) failed before (phase `none`, "Nothing on the radio has changed").
+- Checks on `970cd698`: `dfu.test.js` 34/34; `web/test/` 214/214; `mockup-shot.js` rc 0.
+- Next: review of the two fixes, then device test 1 (the serial number) and device test 2 (review-dfu).
