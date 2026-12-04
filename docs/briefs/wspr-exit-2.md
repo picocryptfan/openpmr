@@ -1,6 +1,6 @@
 # wspr-exit-2: prove the WSPR way out on the owner's exact key presses, fix the line over the Apps grid, finish the checks
 
-Agent: pmr171-dev, Opus high (the owner's radio is stuck in this state now). Call budget 26, hard: 3 for reading, 3 for the chain's results and the layout checks, 9 for the tests in item 2, 5 for item 3, 6 for the checks and report. Run times: each build 3-6 min (builds queue on a lock), `make check test` 5-15 min, panelsim about 5 min. Run each long one detached and wait in calls of at most 280 s; the waits count in the budget. Written 4 Dec 2026 00:32 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (the owner's radio is stuck in this state now). Call budget 26, hard: 3 for reading, 3 for the chain's results and the layout checks, 9 for the tests in item 2, 4 for item 3, 1 for item 4, 6 for the checks and report. Run times: each build 3-6 min (builds queue on a lock), `make check test` 5-15 min, panelsim about 5 min. Run each long one detached and wait in calls of at most 280 s; the waits count in the budget. Written 4 Dec 2026 00:32 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
@@ -18,7 +18,8 @@ The owner's photos, read with Read when you need them: `/home/user/.claude/uploa
    - WSPR screen up, MODE, then close the list without a pick: the WSPR screen comes back whole;
    - the same MODE, dial and pick for the FT8, JS8 and text screens.
 3. **The line over the Apps grid.** Find what draws it (likely a screen behind still drawing over the grid). Fix it with a test or scene. Then the help line: say whether it scrolls. If it is simply cut, make it fit the way the grid's other help lines do.
-4. Correct the report's line about the full check running capped, to what really ran.
+4. **The settings group with the wrong name.** The FT8 row (and GPS, tuner, APRS, crypt, hop: 49 rows) sits in the group "PMR-171 Lights and Fan" (`ui_menu_structure.c` 68), so the owner could not find it. Rename the group to "PMR-171 Settings" and give its description what it holds. Name the panelsim scenes this changes.
+5. Correct the report's line about the full check running capped, to what really ran.
 
 ## Leave alone
 
