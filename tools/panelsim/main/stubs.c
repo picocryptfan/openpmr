@@ -242,8 +242,10 @@ void Pmr171Expander_SpeakerAmp(void) { }
 #include <stdint.h>
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
 
-/* The MODE key sets FT8 or JS8 (id 523) through the FT8 glue, which panelsim doesn't build. */
-void Pmr171Ft8_SetMode(uint8_t mode) { (void)mode; }
+/* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
+ * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
+extern uint8_t pmr171_ft8_mode;
+void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= 8u ? mode : 0u; }
 
 /* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
 #include "pmr171_chanui_glue.h"

@@ -321,6 +321,8 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     }
 }
 
+int uk_covered(const uk_state_t *s) { return s->panel != UK_P_NONE || s->entry_on; }
+
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;

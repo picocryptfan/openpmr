@@ -241,8 +241,52 @@ static void test_fdv(void)
     CHECK(n == 3 && !strcmp(p[0].key, "knob") && !strcmp(p[1].what, "scroll") && !strcmp(p[2].what, "hold: apps"), "the key bar");
 }
 
+/* the WSPR trap (4 Dec 2026): on the FT8 home (FT8, FT4, JS8, WSPR) the mode list's knob and
+ * pick went to the screen, so no other mode could be chosen; and WSPR's knob picked nothing */
+static void test_exit(void)
+{
+    const unsigned from[] = { UK_MD_WSPR, UK_MD_FT8, UK_MD_JS8 };
+    const unsigned to[] = { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_FM };
+    for (unsigned i = 0; i < 3; i++)
+        for (unsigned j = 0; j < 4; j++)
+        {
+            um_state_t s;
+            um_init(&s);
+            um_set_mode(&s, UM_M_FT8);
+            s.lines = 5;
+            s.knob_tunes = from[i] == UK_MD_WSPR;
+            uk_state_t k;
+            uk_init(&k, 100000, 2000000000u);
+            k.mode_now = (uint8_t)from[i];
+            CHECK(!uk_covered(&k), "nothing open: the screen has the keys");
+            um_out_t o = um_press(&s, UK_MODE, 0, 0);
+            CHECK(o.act == UM_A_PASS, "MODE on the %s screen: the main screen's", uk_mode_name[from[i]]);
+            uk_out_t u = uk_press(&k, UK_MODE, 0, 0);
+            CHECK(u.panel == UK_P_MODES && uk_covered(&k), "the mode list opens over the screen");
+            const int d = (int)uk_mode_row(to[j]) - (int)k.row;
+            u = uk_press(&k, UK_TURN, 0, d);
+            CHECK(k.row == uk_mode_row(to[j]), "the knob moves the list from %s to %s", uk_mode_name[from[i]], uk_mode_name[to[j]]);
+            u = uk_press(&k, UK_ENC, 0, 0);
+            CHECK(u.act == UK_A_SET_MODE && (unsigned)u.arg == to[j] && !uk_covered(&k), "the pick sets %s", uk_mode_name[to[j]]);
+            const uint8_t v = uk_mode_523(to[j], 2, 4);
+            CHECK(v == 0 && uk_mode_of(to[j], v) == to[j], "%s to %s: the decoder off", uk_mode_name[from[i]], uk_mode_name[to[j]]);
+            CHECK(um_set_mode(&s, UM_M_OTHER) == UM_H_MAIN || to[j] == UK_MD_CW, "back to the main view");
+            o = um_press(&s, UK_TURN, 0, 1);
+            if (from[i] == UK_MD_WSPR)
+                CHECK(o.act == UM_A_PASS && !o.covers && s.sel == 0, "WSPR: the knob tunes");
+        }
+    um_state_t s;
+    um_init(&s);
+    um_set_mode(&s, UM_M_FT8);
+    s.lines = 5;
+    um_out_t o = um_press(&s, UK_TURN, 0, 1);
+    CHECK(o.act == UM_A_SEL && s.sel == 1, "FT8 and JS8: the knob picks a decode to answer");
+    CHECK(uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_USB, 0) == UK_MD_USB, "WSPR is USB with v523 7; 0 is USB");
+}
+
 int main(void)
 {
+    test_exit();
     test_home();
     test_fdv();
     test_text();

@@ -60,7 +60,7 @@ Bound to UHSDR through rxpanel, cwpanel or the spectrum: volume, treble, bass, R
 
 ## Menu items no radio page shows (tree only)
 
-PMR-171 Lights and Fan: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PULL, VOX_EN, VOX_THRESHOLD, DECODER, WEFAX LPM, WEFAX IOC, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, RX Filter Model, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
+PMR-171 Settings: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PULL, VOX_EN, VOX_THRESHOLD, DECODER, WEFAX LPM, WEFAX IOC, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, RX Filter Model, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
 
 ## Counts
 

@@ -13,6 +13,7 @@ for bad in "1" "1.0-" "v1.0-beta1" "1.0-beta1;x" "1.0-beta1-test" "" "1.0-beta1 
 [ ! -e "$T/m/CHANGELOG.md" ] && ! grep -q 'beta1' "$H" && ck ok || ck no "refusals wrote files"
 "$S" 1.0-beta1 >/dev/null 2>&1 && ck ok || ck no "good name refused"
 grep -q '#define PMR171_RELEASE_NAME "1.0-beta1"' "$H" && ck ok || ck no "define"
+grep -q '^#define PMR171_FIRMWARE_TITLE ' "$H" && grep -q '^#define PMR171_PROJECT_URL ' "$H" && ck ok || ck no "the title and link lines kept"
 head -n1 "$T/m/CHANGELOG.md" | grep -qx '# Changelog' && sed -n 3p "$T/m/CHANGELOG.md" | grep -qx "## 1.0-beta1 - $(date -u +%Y-%m-%d)" && ck ok || ck no "entry head"
 grep -q '^- Merge ' "$T/m/CHANGELOG.md" && ck ok || ck no "no merge subjects"
 "$S" 1.0-beta1 >/dev/null 2>&1 && ck no "repeat accepted" || ck ok
