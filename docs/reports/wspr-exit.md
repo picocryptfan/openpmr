@@ -27,5 +27,8 @@
 ## wspr-exit-3
 
 - **1** (cause): panelsim's stub `Pmr171Ft8_SetMode` (`tools/panelsim/main/stubs.c`) dropped the mode, so the scenes' pick could never turn the decoder off; the firmware path (`modes_key` MENU/ENC pick, `Pmr171ModeKey_Set`, `uk_mode_523` gives 0 for USB) does. Stub fixed (49490fa8).
-- **2** (fork 8820a9cb): `wsprback`/`textexit` boxes: the screen's text covered in part by the list (x 23-296, y 55-218) because the list drew before the screen's clear; `apply()` now closes the mode's screen first. The final WSPR screen was already whole.
-- **Next**: panelsim run, then items 3 and 4.
+- **2** (fork 8820a9cb, 778ef352): `wsprback`/`textexit` boxes: the screen's text covered in part by the list (x 23-296, y 55-218): the list drew before `Pmr171UiModes_Cover()` cleared the screen. `apply()` now closes the screen first and skips its own second `uncover()` (a first try drew the frame line over the frequency digits). The final WSPR screen was already whole.
+- **3 Not done, code not expectation**: `startup`/`startfail` fail on "text lost: 4 prints refused, cut": the link `github.com/picocryptfan/pmr171-open-source` in `P171_FONT_13` at x 16 (`ui_driver.c` 6291) runs past 320 px ("...pmr171-open-sou"). Needs a smaller font or a shorter line, then the boxes rechecked.
+- **4 Not done** (budget).
+- **Checks on 49490fa8 + fork 778ef352**: panelsim: ; failing: none. Firmware builds, layout and `make check test` not run (budget; `make check test` compiles nothing changed).
+- **Next**: fix the boot link's fit; build the three firmwares through `tools/build-uhsdr.sh` (warnings 37/37/38) and the layout check; item 4. On the radio, if WSPR still stays after a pick, suspect a linked app re-sending `OP_FT8_CTL` with WSPR (`pmr171_oproto_glue.c` 931): a guess, not traced.
