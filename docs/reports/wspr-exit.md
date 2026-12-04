@@ -40,3 +40,10 @@
 - **3 Not done** (budget).
 - **Checks**: panelsim started on f10d5bee (pid 2560177, `$CLAUDE_JOB_DIR/tmp/w4-run/ps.log`), result not read before the budget ran out. Builds, layout check, `make check test`: not run. `ui_driver.c` has no direct `#include <string.h>` for `strrchr`: watch the warning count (37/37/38).
 - **Next**: read ps.log (startup/startfail should pass, exit scenes still fail); item 1 as above; the title in the start-up expectations; then the three builds, layout, `make check test`.
+
+## wspr-exit-5
+
+- **1 Part done** (fork 402d5df1): `uncover()` drew the S-meter scale twice (`DrawFrame()` already calls `SMeterScale`); it now draws it once, as a normal start does. Panelsim errors in `wsprexit` 25 to 17; the five exit scenes still fail. Cause found: panelsim stops tracking text at the scene's start (tag 0x62, `check.py` 301), so a normal start's scale is never checked; the overlap is in every draw. The labels' top is clamped to `smeter.y` 27 by `text_top` (`P171_FONT_14`'s ascent is over 11), so the digits sit lower than the "baseline 38" comment says, and the ticks at `y + 12` (rows 39-40) hit the digits' bottom row. Next: read `P171_FONT_14`'s ascent, then move the ticks below the digits (likely `y + 13`, checked against the bar's rows) or place the labels from the real ascent; the check stays as it is.
+- **2 Done** (fork 402d5df1): `PMR171_PROJECT_URL` is `github.com/picocryptfan/openpmr`, 31 characters, one line again at y 226, `SU_END` back to 224; no `strrchr` left, so no `<string.h>` needed.
+- **3 Nothing to change**: the brief and the code disagree. `check_startup`'s doc is the panel's start-up commands in `docs/hardware-reference.md`, with no boot text in it. `startup` and `startfail` pass on 402d5df1.
+- **Checks on fork 402d5df1**: panelsim rc 0, 41/46 (failing: wsprexit, wsprback, ft8exit, js8exit, textexit, all on the ticks); `build-uhsdr.sh firmware-pmr171` rc 0, 37 warnings, bool order 0 failing, flash guard 59/59. Item 5 (the chain) dropped by the coordinator.
