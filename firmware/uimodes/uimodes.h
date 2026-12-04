@@ -71,6 +71,7 @@ typedef struct {
     uint8_t scroll;          /* text: lines back */
     uint8_t sel, sort, odd;  /* FT8: the picked line, the order, the slot sends would use */
     uint8_t lines;           /* FT8: how many decodes are listed (the glue sets it) */
+    uint8_t knob_tunes;      /* FT8 home: the knob tunes, not picks (WSPR: nothing to answer; the glue sets it) */
     uint8_t max_scroll;      /* text: the glue sets it */
     const char *msg;         /* the key line's message, or NULL */
 } um_state_t;

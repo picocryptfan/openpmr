@@ -268,6 +268,7 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
         switch (key)
         {
         case UK_TURN:
+            if (s->knob_tunes) return pass(key, is_long);   /* WSPR: the knob tunes, as on the main screen */
             s->sel = (uint8_t)clampi((int)s->sel + arg, 0, top);
             o.act = UM_A_SEL;
             return o;

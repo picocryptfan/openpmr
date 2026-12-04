@@ -218,6 +218,8 @@ unsigned uk_mode_panel(unsigned m);
 void uk_panel_open(uk_state_t *s, unsigned panel);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
+/* a list, panel or typed frequency is open: its keys, never a mode screen's (the WSPR trap, 4 Dec 2026) */
+int uk_covered(const uk_state_t *s);
 /* The stock codes whose key has a double action in the view shown (keys_double's codes):
  * none in a list, a panel, the typed frequency or asleep, so those keys stay immediate. */
 uint32_t uk_double_codes(const uk_state_t *s);
