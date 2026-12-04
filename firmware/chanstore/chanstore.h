@@ -74,6 +74,7 @@ struct chanstore {
     bool     dirty[2];         /* holds something and isn't active: erase before use */
     bool     magic[2];         /* word 0 reads as our magic, whatever its CRC */
     bool     readonly;         /* a good header of another layout: never erased or written */
+    uint8_t  erase_fails[2];   /* pf2-fix: failed erases in a row; at CHANSTORE_ERASE_TRIES no more tries */
     uint32_t gen;              /* the active sector's generation */
     uint16_t next;             /* next free word of the active sector */
     uint16_t chan[CHANSTORE_MAX_CHANNELS];   /* word of the channel's entry, 0 none */
@@ -101,6 +102,10 @@ typedef bool (*chanstore_src)(void *ctx, uint16_t ch, uint8_t *rec);
 int  chanstore_rebuild(struct chanstore *s, chanstore_src src, void *ctx, bool may_erase);
 /* Runs a waiting erase if allowed. Returns true while one still waits. */
 bool chanstore_service(struct chanstore *s, bool may_erase);
+/* pf2-fix: a sector whose erase failed CHANSTORE_ERASE_TRIES times in a row is not tried
+ * again until the next boot (saves that need it give CHS_ERR_FLASH). Its number, or 0. */
+#define CHANSTORE_ERASE_TRIES 3
+unsigned chanstore_erase_stuck(const struct chanstore *s);
 /* Words in use by live entries (header included), for the wear figures. */
 uint32_t chanstore_live_words(const struct chanstore *s);
 

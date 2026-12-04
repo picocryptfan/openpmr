@@ -31,6 +31,8 @@ typedef struct { uint32_t TypeErase, Banks, Sector, NbSectors, VoltageRange; } F
 #define FLASH_SR_BSY                0x00000001u
 #define FLASH_SR_WBNE               0x00000002u
 #define FLASH_SR_QW                 0x00000004u
+#define FLASH_CR_SER                0x00000004u   /* parity-fix-2's SER/SNB clear (RM0433 FLASH_CR2) */
+#define FLASH_CR_SNB                0x00000700u
 #define FLASH_SR_EOP                0x00010000u
 #define FLASH_CCR_CLR_EOP           0x00010000u
 #define FLASH_SR_WRPERR             0x00020000u

@@ -468,6 +468,38 @@ static void t_failed_copy(void)
     CHECK(erases[0] + erases[1] == e);
 }
 
+/* pf2-fix: an erase that keeps failing is tried CHANSTORE_ERASE_TRIES times, then not again */
+static long erase_calls;
+static int erase_bad;
+static int b_erase(void *c, unsigned sec) { erase_calls++; return erase_bad ? -1 : f_erase(c, sec); }
+static void t_erase_cap(void)
+{
+    static const struct chanstore_flash B = { NULL, f_map, f_prog, b_erase, NULL };
+    wipe();
+    CHECK(chanstore_open(&st, &B, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    uint8_t r[CHANSTORE_MAX_REC];
+    uint32_t v = 1;
+    while (st.active < 0 || !st.dirty[1 - st.active]) {   /* edits until a copy leaves a sector to erase */
+        rec_of(r, 1, v++);
+        if (chanstore_put(&st, 1, r, true) != CHS_OK || v > 100000u) { fails++; return; }
+    }
+    erase_bad = 1;
+    erase_calls = 0;
+    CHECK(chanstore_erase_stuck(&st) == 0);
+    for (int k = 0; k < 10; k++)
+        (void)chanstore_service(&st, true);
+    CHECK(erase_calls == CHANSTORE_ERASE_TRIES);
+    CHECK(chanstore_erase_stuck(&st) == st.sector[1 - st.active]);
+    CHECK(chanstore_service(&st, true));             /* still waits for its erase */
+    rec_of(r, 2, 7);
+    CHECK(chanstore_put(&st, 2, r, true) == CHS_OK);   /* the active sector still takes saves */
+    erase_bad = 0;
+    boot();                                           /* the next boot tries again */
+    CHECK(chanstore_erase_stuck(&st) == 0);
+    CHECK(!chanstore_service(&st, true) && erase_calls == CHANSTORE_ERASE_TRIES);   /* f_erase now, not b_erase */
+    CHECK(ver_of(2) == 7);
+}
+
 int main(void)
 {
     t_basics();
@@ -483,6 +515,7 @@ int main(void)
     t_import_range();
     t_wear_ext();
     t_failed_copy();
+    t_erase_cap();
     printf("chanstore: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }
