@@ -9,14 +9,15 @@ Job review-pf2b, 3 Dec 2026. Main `parity-fix-2`, fork `parity-fix-2`. No device
 | 3 Autosave skip | risk | Code: the power-off save (`UiDriver_PowerDownCleanup(true)`) runs `UiConfiguration_SaveEepromValues` to its end, a transfer included, before the regulator drops; no time cap. Not run: power-off without saving, a pulled or flat battery. Then lost: every value changed since the last completed save. `pmr171_autosave[2]`: at most +1 per 60 s (no back-off), uint32, no wrap in practice; but with autosave skipping, only power-off and menu saves fill the page, so the skip lasts as long as those take to write ~668 slots (weeks of use, not the last 16 %). Whether the power latch holds through a 2-4 s erase on battery: not checked (hardware). | none (pf2-fix Next: skip only when free < changed + margin) |
 | 4 Poll 3 times a pass | bug, fixed | Code: `pass_begin` ran each call, so the per-pass caps were per call: `MW_PASS_FRAMES` 8 frames a port, menu SET steps 250, and in TX `MW_PASS_STEPS_TX` 16 (menuwalk.h: "the SWR trip and timers tick between") became 48 between protection ticks. Time-based and sound: noise push (1 s), USB idle (5 s), Bluetooth idle (closes once), `opctl_poll` (keep-alive, TX wait, prompt), streams `due()`, panel (250 ms), link keys' end, menu push, Koch and CW text (state). Risk, low: decoder text 4 batches a call (12 a pass), bounded by the CDC's room. | fork 11773473 + 0846f398: `Pmr171Oproto_PassStart` from `CatDriver_HandleProtocol`, `pass_begin` once a pass. 11773473 alone holds every port after 8 frames: merge both. No `test_oproto` case reaches it (the glue isn't in it; `test_send_glue` takes only the JS8 send case). |
 
-## Runner (last job's, pid 1995616)
-`sum.txt`: "test rc=0" (`make -s -C firmware check test` on main fc822913, fork 045ad7a3). It ended in the first build with no output (no "build" line, empty log): builds not run there.
-
-## Checks (fork 0846f398, main d44ba635)
-RESULTS
+## Runner and checks (main d13086c4, fork 0846f398, 4 Dec 00:16-00:58 UTC)
+Brief vs code: the pass-start call the brief calls lost is in fork 0846f398, pushed. The last job's runner (pid 1995616) ran only the tests (rc 0, main fc822913, fork 045ad7a3).
+- `capped.sh make -s -C firmware check test`: rc 0, none failing, 20 min, no cap kill. Flash guard: 59 checks, 0 failed (each pmr171 build).
+- `firmware-pmr171`: rc 0, warnings 37, errors 0; `layout ok: 4 sections in 0x08020000-0x0813ffff, reset 0x080202f9, store 0x08140000-0x0817ffff, guard 0x08140000-0x081bffff`; bank 1 83272 B free; eeprom, pins, saicheck ok.
+- `firmware-pmr171-rx`: rc 0, warnings 37, errors 0; the same layout ok line; bank 1 140244 B free; eeprom, pins ok.
+- `both`: bootloader rc 0, warnings 5; its firmware half not built: I stopped it at the call budget (00:58 UTC).
 
 ## SWD reads (no halt, no write)
 1: `pmr171_chan_erase_stuck` 0; FLASH_CR2 0x5200210C SER clear between saves. 2: read the valid page (0x08140000 or 0x08160000, 128 KB) and `pmr171_tab_val`/`pmr171_tab_has`, `pmr171_tab_next`; off-line, the last good copy of each id up to `tab_next` must equal the table. 3: `pmr171_autosave` [0] up 10 s after a change; with fewer than 668 free slots (from the page read) [2] up once a minute. 4: none direct (statics); from a client, a 20-frame burst answered over several passes, not dropped.
 
 ## Next
-NEXT
+Run `tools/build-uhsdr.sh both` once on these commits (warnings 38 expected); nothing else is left. My call on image AC: safe to flash receive only, from the code read and these checks, with item 3's risk standing (a pulled or flat battery loses what changed since the last finished save). Merge both fork commits: 11773473 alone stalls every port after 8 frames. Flashing still needs the owner's OK and the tested stock restore.
