@@ -203,3 +203,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 3 Dec 2026 18:44-22:18 UTC, dfu-web-3 (ended by the crash): 23 requests, 0.31M price-weighted (`usage.py`); items 1-2, and the runaway test behind both crashes.
 - 3-4 Dec 2026 22:07-00:13 UTC, usb-entry-2 (across the crash): 32 requests, 0.33M price-weighted (`usage.py`); the bool cause found and fixed, not built.
 - 4 Dec 2026 00:17-00:22 UTC, wf-white: 21 requests, 0.26M price-weighted (`usage.py`); the white waterfall traced to the auto-level's floor from the band edges, about 65% sure, from the diffs.
+- 4 Dec 2026 00:17-00:25 UTC, dfu-web-4: 19 requests, 0.20M price-weighted (`usage.py`); traced the runaway to a stale 128 KB deepEqual in the dfu test (the coordinator fixed it, 3cc46559); the button not started.
