@@ -32,3 +32,11 @@
 - **4 Not done** (budget).
 - **Checks on 49490fa8 + fork 778ef352**: panelsim: 39/46 scenes pass; failing: startup startfail wsprexit wsprback ft8exit js8exit textexit . Firmware builds, layout and `make check test` not run (budget; `make check test` compiles nothing changed).
 - **Next**: fix the boot link's fit; build the three firmwares through `tools/build-uhsdr.sh` (warnings 37/37/38) and the layout check; item 4. On the radio, if WSPR still stays after a pick, suspect a linked app re-sending `OP_FT8_CTL` with WSPR (`pmr171_oproto_glue.c` 931): a guess, not traced.
+
+## wspr-exit-4
+
+- **1 Not fixed** (budget): the 0x3185 one-pixel draws at y 39-40 are the S-meter scale's ticks (`Pmr171MainView_SMeterScale`, `pmr171_mainview_glue.c` 248, `y + 12`, colour `faint`) landing inside the scale labels' 8x16 boxes at y 27. On the way back `close_screen()` clears black, then `uncover()` runs `DrawFrame()` (which calls `SMeterScale`) and `SMeterScale` again. Why a tick lands on a non-background pixel there and not on a normal start is not traced: a guess is a band (`UiLcdHy28_BandBegin`, 40 rows) clipping the scale's clear rect. Next: dump panelsim's draw order for x 178-310, y 27-48 in `wsprexit` and `main`, compare.
+- **2 Done** (fork f10d5bee): the link prints on two lines in `P171_FONT_13`, split after its last `/`, at `240 - 2 * height` and `240 - height`; `SU_END` 224 to 212 (still three log lines). Owner's title (coordinator's message): `PMR171_FIRMWARE_TITLE` "OpenPMR", fork commit after f10d5bee. Not done: folding the title into the startup/startfail expectations (not found where they live).
+- **3 Not done** (budget).
+- **Checks**: panelsim started on f10d5bee (pid 2560177, `$CLAUDE_JOB_DIR/tmp/w4-run/ps.log`), result not read before the budget ran out. Builds, layout check, `make check test`: not run. `ui_driver.c` has no direct `#include <string.h>` for `strrchr`: watch the warning count (37/37/38).
+- **Next**: read ps.log (startup/startfail should pass, exit scenes still fail); item 1 as above; the title in the start-up expectations; then the three builds, layout, `make check test`.
