@@ -14,7 +14,7 @@ This file rides on every call of every session and agent: keep it under about 60
 
 ## This project's own rules
 
-- Two private repositories (the user, 27 Nov 2026): this one, `picocryptfan/pmr171-open-source` (`master`), and the UHSDR fork `picocryptfan/pmr171-uhsdr` (`pmr171`) at `uhsdr/`, gitignored here. Making either public, a release or a tag needs my word (CORE §5.4, `LAUNCH.md`). The fork is GPLv3: any binary given to anyone else comes with its source.
+- Two private repositories (the user, 27 Nov 2026): this one, `picocryptfan/openpmr` (`master`), and the UHSDR fork `picocryptfan/pmr171-uhsdr` (`pmr171`) at `uhsdr/`, gitignored here. Making either public, a release or a tag needs my word (CORE §5.4, `LAUNCH.md`). The fork is GPLv3: any binary given to anyone else comes with its source.
 - Never commit anything under `vendor/` or `swd/`, here or in `~/Work/pmr171-re`: stock firmware, manuals and SWD dumps are proprietary, and the dumps hold this unit's calibration. The stock flash backup is `~/Work/pmr171-re/swd/dump-*/flash_2M.bin`, local only (handoff, 27 Nov 2026). Docs describe the stock firmware in our own words, with no copied passages or images.
 - After the first public release (which needs my word), until stable: "push daily updates on the github after release until the project is stabilized" (3 Dec 2026), a standing OK; its conditions are in `docs/release-1-roadmap.md` § After release.
 - Push each commit when it's made. Force-pushes, history rewrites, remote branch deletes and deletes of anything holding work: hand me the exact command; the permission check refuses them. Junk goes without asking (CORE §3.1).
