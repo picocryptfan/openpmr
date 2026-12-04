@@ -581,3 +581,19 @@ test('dfu-web-5: a byte compare that fails says where in a short message, withou
   assert.throws(() => sameBytes(a, b, 'sector 2'), e => e.message === 'sector 2: bytes differ at offset 0x1234 (0xff against 0x03); lengths 131072 and 131072');
   assert.throws(() => sameBytes(a, a.subarray(0, 0x10000)), e => e.message === 'bytes differ at offset 0x10000 (0xff against none); lengths 131072 and 65536');
 });
+
+test('review-dfu-2: sameBytes fails on one differing byte at the start, middle or end, and on any length mismatch', () => {
+  const a = new Uint8Array(0x20000);
+  for (let i = 0; i < a.length; i++) a[i] = (i * 7 + 3) & 0xFF;
+  sameBytes(a, a.slice());
+  sameBytes(new Uint8Array(0), new Uint8Array(0));
+  for (const at of [0, 0x10000, a.length - 1]) {
+    const b = a.slice(); b[at] ^= 0x01;
+    for (const [x, y] of [[a, b], [b, a]])
+      assert.throws(() => sameBytes(x, y), e => e instanceof assert.AssertionError && e.message.startsWith('bytes differ at offset 0x' + at.toString(16) + ' '), 'offset ' + at);
+  }
+  const longer = new Uint8Array(a.length + 1); longer.set(a);              // equal up to the end, one byte more
+  for (const b of [a.subarray(0, a.length - 1), longer, new Uint8Array(0)])
+    for (const [x, y] of [[a, b], [b, a]])
+      assert.throws(() => sameBytes(x, y), e => e instanceof assert.AssertionError && / lengths \d+ and \d+$/.test(e.message) && x.length !== y.length, 'length ' + b.length);
+});
