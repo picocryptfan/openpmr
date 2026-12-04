@@ -60,3 +60,8 @@
 - textexit strip: `Pmr171MainView_Refresh` drew items over in place, so the CW-to-USB change printed each shifted item over part of the old one's glyphs. It now places the items first and clears the text line once only when one moves or gets narrower (`strip_add`, `strip_last`). Fork 1381569b.
 - Checks on fork 1381569b: panelsim rc 1 (ok 41, FAIL 5 modesdigi wsprexit ft8exit js8exit textexit ). The firmware build (warnings, bool order, flash guard) and the textexit PNG were not checked: the call budget ran out; the build was running at hand-back, pid 2698132, log `$CLAUDE_JOB_DIR/tmp/w7-logs/build.log`.
 - Next: read that build log's rc, warning count (37 wanted), bool order and flash guard lines, and look at `build/panelsim/textexit.png`.
+
+## wspr-exit-8 (coordinator)
+
+- Fork cb037cc1: list rows are 16 px, the font's cell, so a row's fill and print stay inside it (9 rows show, was 10); the two-row repaint fills 16 rows and no longer redraws the row under them. Undoes 1381569b's 15-row fill. The strip change from wspr-exit-7 stays.
+- Panelsim rc 0, 46/46; the modes PNG checked by eye. Builds and the suite run in merge check 36.
