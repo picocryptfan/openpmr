@@ -6,7 +6,7 @@ Agent: pmr171-dev, Opus xhigh (the settings store's read and write paths on the 
 
 Worktree `/home/user/Work/pmr171-wt/parity-fix-2`, branch `parity-fix-2` in main (2067343e) and the fork (`uhsdr/`, 045ad7a3). Read `docs/reports/pf2-fix.md` and `docs/reports/pf2-fix-2.md` whole. Then the diffs since review-pf2: `git diff cb1305b7..HEAD -- firmware` in main and `git -C uhsdr diff 1d1d0a80..HEAD`. Search, don't read whole files, for what they call.
 
-**A runner from the last job is still going** in this worktree (pid 1995616: `make check test`, then three builds; results in `$CLAUDE_JOB_DIR/tmp/p4-run/sum.txt`). Read and review while it runs. Before your first edit, wait for it to end: `timeout 280 tail --pid=1995616 -f /dev/null`, at most 6 times. If it's still going after that, stop and say so. Then read `sum.txt` and quote it in your report.
+**Restarted 4 Dec 2026 00:17 UTC.** The session crashed twice: a runaway test in another job filled memory, and the system's out-of-memory killer stopped everything. The last job's runner is gone, and its `sum.txt` in `$CLAUDE_JOB_DIR/tmp/p4-run/` holds only `test rc=0`: the three builds never ran. Your first run committed a first record (5bc83b65), and its unfinished edit (a pass-start call in `pmr171_oproto`) was lost. Read the record and carry on from it. Run the checks below yourself. The call budget for this run is 30.
 
 ## What to check, each with a verdict (sound, bug or risk) and how known
 
@@ -28,8 +28,8 @@ The store's format, its virtual addresses and `Flash_UpdateVariable`'s writes. `
 
 ## Checks
 
-Only if code changed. These are the merge check's checks this branch reaches:
-- `make -s -C firmware check test`: rc 0, with the names of any failing. It takes about 15 minutes (the store test's power-loss cases), so run it detached and wait in steps of at most 280 s;
+Every test runs through that memory cap, a run it kills being a failure to report. The builds run only if code changed. These are the merge check's checks this branch reaches:
+- `/home/user/Work/pmr171-open-source/tools/capped.sh make -s -C firmware check test`: rc 0, with the names of any failing. It takes about 15 minutes (the store test's power-loss cases), so run it detached and wait in steps of at most 280 s;
 - the flash guard's checks;
 - `tools/build-uhsdr.sh firmware-pmr171`, then `firmware-pmr171-rx`, then `both`, once each. Warnings 37, 37 and 38. It waits for the shared lock; never start two;
 - `tools/check-pmr171-layout.sh` on each pmr171 ELF: quote the result lines and bank 1 free.
