@@ -47,3 +47,10 @@
 - **2 Done** (fork 402d5df1): `PMR171_PROJECT_URL` is `github.com/picocryptfan/openpmr`, 31 characters, one line again at y 226, `SU_END` back to 224; no `strrchr` left, so no `<string.h>` needed.
 - **3 Nothing to change**: the brief and the code disagree. `check_startup`'s doc is the panel's start-up commands in `docs/hardware-reference.md`, with no boot text in it. `startup` and `startfail` pass on 402d5df1.
 - **Checks on fork 402d5df1**: panelsim rc 0, 41/46 (failing: wsprexit, wsprback, ft8exit, js8exit, textexit, all on the ticks); `build-uhsdr.sh firmware-pmr171` rc 0, 37 warnings, bool order 0 failing, flash guard 59/59. Item 5 (the chain) dropped by the coordinator.
+
+## wspr-exit-6
+
+- **Done** (fork a03966d9): `P171_FONT_14` is ascent 13, 16 rows, so the labels' cell is clamped to the band top: cell row 27, baseline row 40, digits end on row 39. The ticks moved from `y + 12` (rows 39-40, 2 tall) to `y + 13` (row 40, 1 tall), between the digits and the bar (rows 41-46). The "baseline 38" comment now says this. `check.py` unchanged.
+- **Panelsim on fork a03966d9**: rc 1, 42/46. No S-meter errors left; wsprback passes. Still failing, a different cause outside this brief: wsprexit, ft8exit, js8exit, textexit, where the modes list's row highlight (colour 0x6A42, e.g. x 26-293 y 186-201) covers the row below's text (y 200), and in textexit the strip items overlap ('500' under 'USB', 'AGC-S' under '3.2k'). The wsprexit PNG shows the scale whole.
+- **Build** `firmware-pmr171` on a03966d9: bool order negative test ok: finds uhsdr_board.h after <stdbool.h> bool order check: 159 PMR-171 files, 0 failing 
+- **Next**: a brief for the modes list's highlight rows (drawn 1 row too low or too tall over the next row's text) and the strip's item spacing in textexit; then panelsim 46/46.
