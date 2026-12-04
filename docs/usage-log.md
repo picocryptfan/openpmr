@@ -208,3 +208,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 4 Dec 2026 00:26-00:32 UTC, dfu-web-5: 17 requests, 0.23M price-weighted (`usage.py`); the restart-into-updater button with its codec, a DNLOAD that never answers, and short byte compares; web 209/209.
 - 4 Dec 2026 00:21-00:38 UTC, wf-white-2: 27 requests, 0.39M price-weighted (`usage.py`); the white 100% waterfall is its colour scale dividing by a zero scope height, fixed; the shared floor change reverted; checks left running.
 - 4 Dec 2026 00:35-00:40 UTC, review-dfu-2: 21 requests, 0.34M price-weighted (`usage.py`); 2 fixed (restart over part-written flash, a second FW_UPDATE before the answer), the button matches the firmware, `sameBytes` proven; 2 left.
+- 4 Dec 2026 00:41-00:47 UTC, dfu-web-6: 11 requests, 0.16M price-weighted (`usage.py`); the reconnect gap and the failed-backup message fixed, each with a test; web 214/214.
