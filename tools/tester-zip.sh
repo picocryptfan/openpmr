@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Usage: tools/tester-zip.sh R
+# Makes R/OpenPMR-1.0-beta1-test.1.zip (folder OpenPMR-1.0-beta1-test.1/) from the files tools/release-files.sh left
+# in R/out: README.md (docs/tester-guide.md), firmware/ (FW-NEW.bin and its SHA256SUMS), app/ (web/ without web/test/),
+# the two start scripts, source/ (the two archives and their SHA256SUMS). Never the stock firmware, vendor/, swd/,
+# a dump or a key. Refuses an R inside a repository, an existing zip, or an R/out that lacks the files.
+set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES
+die() { echo "$1" >&2; exit 2; }
+[ $# -eq 1 ] || die "usage: $0 R"
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+r=$(realpath -m -- "$1")
+up=$r; while [ ! -d "$up" ]; do up=$(dirname -- "$up"); done
+if git -C "$up" rev-parse --git-dir >/dev/null 2>&1; then die "refused: $r is inside a repository"; fi
+name=OpenPMR-1.0-beta1-test.1
+zip_path="$r/$name.zip"
+[ ! -e "$zip_path" ] || die "refused: $zip_path exists"
+out="$r/out"
+[ -f "$out/FW-NEW.bin" ] && [ -f "$out/SHA256SUMS" ] || die "no FW-NEW.bin and SHA256SUMS in $out"
+mapfile -t arch < <(cd "$out" && ls *.tar.gz 2>/dev/null)
+[ ${#arch[@]} -eq 2 ] || die "expected two source archives in $out, found ${#arch[@]}"
+command -v zip >/dev/null || die "zip is not installed"
+stage=$(mktemp -d "${CLAUDE_JOB_DIR:-${TMPDIR:-/var/tmp}}/tester-zip.XXXXXX")
+trap 'rm -rf -- "${stage:?}"' EXIT
+d="$stage/$name"
+mkdir -p "$d/firmware" "$d/app" "$d/source"
+cp "$ROOT/docs/tester-guide.md" "$d/README.md"
+cp "$out/FW-NEW.bin" "$d/firmware/"
+( cd "$d/firmware" && grep ' FW-NEW.bin$' "$out/SHA256SUMS" > SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null )
+cp "$out/${arch[0]}" "$out/${arch[1]}" "$d/source/"
+( cd "$d/source" && grep -E ' (\*)?(pmr171-[a-z-]+-[0-9a-f]+\.tar\.gz)$' "$out/SHA256SUMS" > SHA256SUMS && sha256sum -c SHA256SUMS >/dev/null )
+# The app: tracked files of web/ only, none under web/test/.
+git -C "$ROOT" ls-files -z web | while IFS= read -r -d '' f; do
+  case "$f" in web/test/*) continue;; esac
+  mkdir -p "$d/app/$(dirname "${f#web/}")"; cp "$ROOT/$f" "$d/app/${f#web/}"
+done
+cp "$ROOT/tools/tester/start-linux.sh" "$ROOT/tools/tester/start-windows.bat" "$ROOT/tools/tester/start-windows.ps1" "$d/"
+chmod +x "$d/start-linux.sh"
+# Refusals: nothing proprietary or private may be in the folder.
+if find "$d" \( -name '*.pem' -o -name '*.key' -o -name 'flash_*.bin' -o -name '*.dump' -o -path '*/vendor/*' -o -path '*/swd/*' \) | grep -q .; then
+  die "refused: a key, dump, vendor or swd file is in the package"
+fi
+[ "$(find "$d/firmware" -type f | wc -l)" = 2 ] || die "refused: firmware/ holds other files"
+( cd "$stage" && zip -q -r -X "$zip_path" "$name" )
+echo "$zip_path $(stat -c %s "$zip_path") bytes"
