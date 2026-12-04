@@ -6,7 +6,7 @@ The detail behind `CLAUDE.md`'s repository, agent, merge and build rules: read i
 
 Both are private on GitHub (the user, 27 Nov 2026: "create the git repos. but private").
 
-- `picocryptfan/pmr171-open-source`, default branch `master`: docs, the portable `firmware/` modules, the host library `pmr171/`, tools.
+- `picocryptfan/openpmr`, default branch `master`: docs, the portable `firmware/` modules, the host library `pmr171/`, tools.
 - `picocryptfan/pmr171-uhsdr`, checked out at `uhsdr/` and gitignored here: the UHSDR fork, default branch `pmr171`, from upstream `active-devel` `dcbebe5f` (2.12.2, the stock firmware's base). Its remote `upstream` (df8oe/UHSDR) is for fetching only.
 - Outside libraries (the user, 29 Nov 2026): unchanged, as git submodules pinned to a release commit, their licences kept, built from source by us; never prebuilt binaries, and no other project's code copied into our own files.
 
