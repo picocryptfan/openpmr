@@ -83,6 +83,7 @@ Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `
 - SOTA spots left out (the owner, 3 Dec 2026 15:29 UTC: "Yeah leave sota out").
 - USB stick flashing held until flashing from the app works (the owner, about 15:53 UTC 3 Dec: "I think we will hold off on USB flashing until we can do it via an app on the phone or PC").
 - The firmware's name is OpenPMR (the owner, about 02:11 UTC 4 Dec 2026: "We will call it OpenPMR"): the boot screen title, set in `pmr171_release.h`; the docs, the web app and the tester package follow. The main repository is now `picocryptfan/openpmr` (renamed 02:12 UTC on the owner's word: "Can you rename the github for me?"; the local folder keeps its name, `origin` updated).
+- The tester package (the owner, about 02:14 UTC 4 Dec 2026: "Yes", to TX Lock on in the tester build and a private zip for testers): the tester build ships with TX Lock on, and the guide says TX is untried; the package goes to testers as a private zip with the source archives (GPLv3). The boot screen links github.com/picocryptfan/openpmr while it is private: "Once we have a release we will open the repo public but you can still link the repo there".
 
 ## Parked
 
