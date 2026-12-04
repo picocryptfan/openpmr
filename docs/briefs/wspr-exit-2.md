@@ -1,6 +1,6 @@
 # wspr-exit-2: prove the WSPR way out on the owner's exact key presses, fix the line over the Apps grid, finish the checks
 
-Agent: pmr171-dev, Opus high (the owner's radio is stuck in this state now). Call budget 26, hard: 3 for reading, 3 for the chain's results and the layout checks, 9 for the tests in item 2, 4 for item 3, 1 for item 4, 6 for the checks and report. Run times: each build 3-6 min (builds queue on a lock), `make check test` 5-15 min, panelsim about 5 min. Run each long one detached and wait in calls of at most 280 s; the waits count in the budget. Written 4 Dec 2026 00:32 UTC by the coordinator. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+Agent: pmr171-dev, Opus high (the owner's radio is stuck in this state now). Call budget 33, hard: 3 for reading, 3 for the chain's results and the layout checks, 9 for the tests in item 2, 4 for item 3, 1 for item 4, 7 for item 6, 6 for the checks and report. Run times: each build 3-6 min (builds queue on a lock), `make check test` 5-15 min, panelsim about 5 min. Run each long one detached and wait in calls of at most 280 s; the waits count in the budget. Written 4 Dec 2026 00:32 UTC by the coordinator; item 6 added 00:59 UTC. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
 
 ## Start
 
@@ -20,6 +20,12 @@ The owner's photos, read with Read when you need them: `/home/user/.claude/uploa
 3. **The line over the Apps grid.** Find what draws it (likely a screen behind still drawing over the grid). Fix it with a test or scene. Then the help line: say whether it scrolls. If it is simply cut, make it fit the way the grid's other help lines do.
 4. **The settings group with the wrong name.** The FT8 row (and GPS, tuner, APRS, crypt, hop: 49 rows) sits in the group "PMR-171 Lights and Fan" (`ui_menu_structure.c` 68), so the owner could not find it. Rename the group to "PMR-171 Settings" and give its description what it holds. Name the panelsim scenes this changes.
 5. Correct the report's line about the full check running capped, to what really ran.
+6. **The boot screen, ours only** (the owner, 4 Dec 2026 about 00:55 UTC: "make the bootscreen our own. With our own version number, github link, and name. With no reference to uhsdr or anything unrelated"). In `Pmr171_StartupScreen` (`ui_driver.c` about line 6270):
+   - the title "Open firmware" comes from a new `PMR171_FIRMWARE_TITLE` in `pmr171_release.h`, "Open firmware" for now: the name is the owner's to pick and then changes in that one line;
+   - the version line stays "version " + `Pmr171_FirmwareName()`;
+   - the line "based on UHSDR %s, GPLv3" (about line 6290) becomes the project link, from `PMR171_PROJECT_URL` in the same header, `github.com/picocryptfan/pmr171-open-source` for now;
+   - nothing on the boot screen names UHSDR, mcHF or another project. `tools/release-version.sh` must keep the two new macros when it writes the header: if it rewrites the whole file, fix it so it changes only the release name, with its test.
+   The credit moves to the menus. System Info's Firmware row (`ui_menu.c` about line 676, today "<name> U<ver>") shows only our version. A row "Based on" shows "UHSDR " and its version, and a row shows "GPLv3, no warranty" and where the licence text is (COPYING in the source archive). If System Info already has such rows, reuse them and say so. HELLO_ACK's release name must not change (the oproto test). Name the panelsim scenes this changes and say the change is intended.
 
 ## Leave alone
 
@@ -37,7 +43,7 @@ Commit and push after each item, in both repositories where both change.
 ## Report
 
 Add a section "wspr-exit-2" to `docs/reports/wspr-exit.md`, at most 10 lines:
-- each item, done or not;
+- each item, done or not, and the boot screen's lines as they now read;
 - the checks, each with its result;
 - Next.
 
