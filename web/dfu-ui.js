@@ -24,7 +24,7 @@
     $('dfu-backup').disabled = busy || !dfu;
     $('dfu-ok').disabled = busy || !dfu || !dfu.backup;
     if ($('dfu-ok').disabled) $('dfu-ok').checked = false;
-    $('dfu-restart').disabled = busy || !dfu;
+    $('dfu-restart').disabled = busy || !dfu || dfu.phase !== 'none' || !!markHere();   // shut until a whole write verifies
     $('dfu-ask').hidden = !(session && session.connected);
     $('dfu-ask').disabled = busy || !linked();      // never while a write shows as in progress
     $('dfu-write').disabled = busy || !store || !dfu || !dfu.backup || !img || !$('dfu-ok').checked;
@@ -89,6 +89,7 @@
       const plan = await drawKept();
       const m = markHere();
       if (m) {
+        dfu.markUnfinished();                             // restart refused until a whole write reads back the same
         const before = kept.find(r => r.id === m.backup && D.backupVerdict(r.bytes).bootable) || (plan && plan.offer);
         if (before) { dfu.useKeptBackup(before.bytes); usedBackup = before.id; }
         why('A write started ' + when(m.time) + ' didn\'t finish, so sectors 1-9 are part written. ' + (before ?
@@ -178,6 +179,7 @@
   D.openStore(window.indexedDB).then(async s => {
     store = s;
     await drawKept();                                    // the kept backups survive a closed tab
+    if (dfu && markHere()) dfu.markUnfinished();         // connected before the store opened
     if (mark) why('A write started ' + when(mark.time) + ' didn\'t finish: the radio\'s flash is part written. Keep the ' +
       'startable backup from before it (listed below), then connect and write it back or write the update again.');
     update();

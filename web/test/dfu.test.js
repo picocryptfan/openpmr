@@ -595,6 +595,35 @@ test('review-dfu-2: after an unfinished write, a refused retry or a new backup k
   }
 });
 
+test('dfu-web-6: after a reconnect with the "write started" mark, restart stays refused until a whole write reads back the same', async () => {
+  const rom = new MockRom();
+  let dfu = await connect(rom);
+  await dfu.takeBackup();
+  await dfu.write(image(8192));
+  const good = await dfu.takeBackup();
+  rom.o.failWriteAt = rom.writes + 3;
+  await assert.rejects(dfu.write(image(8192, { sp: 0x24070000 })), e => e.phase === 'erased');
+  dfu.markUnfinished();
+  assert.equal(dfu.phase, 'erased');                                      // this connection's own state stays
+  delete rom.o.failWriteAt;
+  const refused = e => /didn't finish/.test(e.message) && e.phase === 'marked' &&
+    !/Nothing on the radio has changed/.test(e.state) && /backup file/.test(e.recover);
+  for (const keptOne of [false, true]) {
+    dfu = await connect(rom);                                              // the reconnect: a new Dfu starts at 'none'
+    dfu.markUnfinished();                                                  // the page does this when the mark is set
+    await assert.rejects(dfu.restart(), refused, 'reconnect');
+    if (keptOne) dfu.useKeptBackup(good); else await dfu.takeBackup();     // no kept one: a new backup, of part-written flash
+    await assert.rejects(dfu.restart(), refused, 'after the backup');
+    await assert.rejects(dfu.write(image(8192, { sp: 0xFFFFFFFF })), e => /refused/.test(e.message) && e.phase === 'marked');
+    await assert.rejects(dfu.restart(), refused, 'after a refused write');
+    await assert.rejects(dfu.leave(), /refused/);
+    assert.equal(ops(rom, 'leave').length, 0);
+  }
+  await dfu.write(good);                                                   // a whole write that reads back the same
+  await dfu.leave();
+  assert.equal(ops(rom, 'leave').length, 1);
+});
+
 test('review-dfu-2: a second "Restart the radio into its updater" before the first answer sends nothing', async () => {
   const sent = []; let answer;
   const s = { request: type => { sent.push(type); return new Promise(r => { answer = r; }); } };

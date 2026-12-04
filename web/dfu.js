@@ -38,6 +38,8 @@
       'failed, still the old one with the old image whole), so the radio\'s bootloader will not start a half-written image.',
     vectors: 'The rest of the image is written and read back the same, but the vector table\'s write or read-back ' +
       'failed, so it may be part written. Leave the radio in its updater; do not restart it into this image.',
+    marked: 'A write started earlier on this radio didn\'t finish (this browser keeps its "write started" mark), so ' +
+      'sectors 1-9 may be erased or part written. Leave the radio in its updater; do not restart it into what is there.',
     written: 'The new image is written and read back the same; only the restart failed. Turn the radio off and on ' +
       'to start it.',
   };
@@ -300,6 +302,9 @@
       this.backup = b; this.backupKept = true;
       this.held = new Array(10).fill(true);                // the flash is part written: any of 1-9 may hold data
     }
+    // After a reconnect, the page's "write started" mark stands for the flash's state (a new Dfu starts at 'none'): the
+    // page calls this, and restart() stays refused until a whole write reads back the same.
+    markUnfinished() { if (keepUnfinished(this.phase) === 'none') this.phase = 'marked'; }
     // 2. erase what the image covers, write all but the vector block, read back, vectors last, read back
     // hooks.started runs before the first erase (the caller's "write started" mark), hooks.verified after the vector
     // table reads back the same (the mark cleared); a failure in started stops the job with nothing erased.
@@ -368,9 +373,11 @@
       try { await this._leave(); } catch (e) { throw new DfuError('the restart failed: ' + e.message, 'written'); }
       this.verified = false; this.phase = 'none';
     }
-    // restart without writing: the same leave, refused after a write on this connection that didn't finish
+    // restart without writing: the same leave, refused after a write that didn't finish, on this connection or (the
+    // mark, through markUnfinished) an earlier one
     async restart() {
-      if (this.phase !== 'none') throw new DfuError('refused: a write on this connection didn\'t finish', this.phase);
+      if (this.phase !== 'none') throw new DfuError(this.phase === 'marked' ? 'refused: a write started earlier on this ' +
+        'radio didn\'t finish' : 'refused: a write on this connection didn\'t finish', this.phase);
       try { await this._leave(); } catch (e) { throw new DfuError('the restart failed: ' + e.message); }
     }
     async _leave() {
@@ -382,9 +389,9 @@
       try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
     }
   }
-  // A write on this connection that didn't finish (erased, or the vectors part written) stays the flash's state until a
+  // A write that didn't finish (erased, the vectors part written, or marked from an earlier connection) stays the flash's state until a
   // write reads back the same: a refused retry or a new backup doesn't make it 'none', so restart() stays refused.
-  function keepUnfinished(phase) { return phase === 'erased' || phase === 'vectors' ? phase : 'none'; }
+  function keepUnfinished(phase) { return phase === 'erased' || phase === 'vectors' || phase === 'marked' ? phase : 'none'; }
   // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
   function heldSectors(bytes) {
     const h = new Array(10).fill(false);
