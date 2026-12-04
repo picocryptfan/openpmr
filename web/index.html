@@ -92,12 +92,12 @@ table.mems td.hz { font-family: var(--mono); }
 .ch-tools label { display: inline-flex; gap: var(--s1); align-items: center; font-size: 0.9rem; color: var(--muted); }
 .ch-tools input, .ch-tools select, table.chans input, table.chans select { color: var(--ink); font: inherit; }
 table.chans input:not([type=checkbox]), table.chans select { min-height: 32px; padding: 2px var(--s1); }
-#channels .button-like, #settings .button-like, #log .button-like { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3); min-height: 40px; cursor: pointer; }
+#channels .button-like, #settings .button-like, #log .button-like, #dfu .button-like { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3); min-height: 40px; cursor: pointer; }
 #channels .button-like:has(input:disabled), #ct-fields label, #ct-head label { display: inline-block; margin-right: var(--s2); }
 #ct-head textarea { vertical-align: top; }
 #log .button-like:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
 #channels .button-like:focus-within { outline: 2px solid var(--accent); }
-#channels .button-like input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#channels .button-like input, #dfu .button-like input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .ch-gap { margin-left: var(--s3); color: var(--muted); font-size: 0.9rem; }
 .ch-wrap { overflow: auto; max-height: 40rem; }
 table.chans td { padding: 2px var(--s1); }
@@ -728,6 +728,30 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <div id="pn-keys"></div>
   <div class="row"><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
+<section id="dfu" aria-label="Update firmware">
+  <h2>Update firmware</h2>
+  <p class="hint">Writes a firmware image over the USB cable while the radio sits in its chip's own updater. The page backs up what is on the radio first, writes only the app's sectors (1 to 9), writes the start of the image last and reads it all back before the radio restarts. Sector 0 (the bootloader), the settings and the radio's own calibration are never touched.</p>
+  <p id="dfu-how" class="notice">With the radio connected over its usual link and in control, "Restart the radio into its updater" asks it to restart there; press &#9654; on the radio to confirm. An image without that command can only reach the updater with the SWD steps in <code>docs/device-runs.md</code>. Once the radio is in its updater it shows up here as "DFU in FS Mode" (USB id 0483:df11). On Linux it needs a udev rule for that id, and on Windows the WinUSB driver.</p>
+  <div class="row">
+    <label class="button-like">Pick the image file <input id="dfu-file" type="file" accept=".bin,application/octet-stream"></label>
+    <button id="dfu-ask" type="button" hidden disabled>Restart the radio into its updater</button>
+    <button id="dfu-connect" type="button">Connect to the updater</button>
+  </div>
+  <ul id="dfu-checks"></ul>
+  <div class="row">
+    <button id="dfu-backup" type="button" disabled>Back up the radio</button>
+    <span id="dfu-saved"></span>
+  </div>
+  <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
+  <p><label><input id="dfu-ok" type="checkbox" disabled> I have the backup file, and the radio stays on its battery with the cable in until the page says it's done.</label></p>
+  <div class="row">
+    <button id="dfu-write" type="button" class="main" disabled>Write and verify</button>
+    <progress id="dfu-progress" max="1" value="0" hidden></progress>
+    <button id="dfu-restart" type="button" disabled>Restart without writing</button>
+  </div>
+  <p id="dfu-why" role="status" aria-live="polite">Pick the image, then connect.</p>
+  <p id="dfu-recover" class="notice tx" hidden></p>
+</section>
 </main>
 <script src="oproto.js"></script>
 <script src="link.js"></script>
@@ -768,5 +792,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
 <script src="repeaters-ui.js"></script>
+<script src="dfu.js"></script>
+<script src="dfu-ui.js"></script>
 </body>
 </html>
