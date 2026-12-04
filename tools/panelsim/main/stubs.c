@@ -290,3 +290,10 @@ expander_t pmr171_expanders;
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
 uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */
+
+/* The firmware update's glue (pmr171_fwupdate_glue.c): its restart resets the chip, so the sim
+ * has no confirm: a request answers OK and nothing shows, no key is taken. */
+#include "pmr171_fwupdate_glue.h"
+uint8_t Pmr171Update_Request(uint8_t *why) { if (why) { *why = 0; } return 0; }
+int Pmr171Update_Key(unsigned key, int is_long, int arg) { (void)key; (void)is_long; (void)arg; return 0; }
+void Pmr171Update_Poll(void) { }

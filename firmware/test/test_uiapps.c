@@ -19,7 +19,7 @@ static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", 
 static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, UA_ID_LAYOUT, 0xB1, 0,
                                               UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK,
                                               0, UA_ID_SCAN_RANGE, UA_ID_SCAN_FROM, UA_ID_SCAN_TO, UA_ID_SCAN_ON_SIG,
-                                              UA_ID_SCAN_WAIT, UA_ID_SCAN_TIME, UA_ID_SCAN_LEVEL, UA_ID_SCAN_PRIO };
+                                              UA_ID_SCAN_WAIT, UA_ID_SCAN_TIME, UA_ID_SCAN_LEVEL, UA_ID_SCAN_PRIO, 0 };
 static int32_t store[1024];
 static int refuse_row = -1, sets;
 static int32_t get(void *ctx, unsigned row) { (void)ctx; return store[row_id[row] ? row_id[row] : 1000]; }
@@ -155,7 +155,7 @@ static void test_set(void)
             store[row_id[r] ? row_id[r] : 1000] = v;
             const int32_t before = get(NULL, r);
             /* the knob press steps up, but on the CW keyer row it opens its panel: right there */
-            ua_out_t o = r == UA_R_CWKEYER ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
+            ua_out_t o = (r == UA_R_CWKEYER || r == UA_R_FWUPDATE) ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
             CHECK(o.act == UA_A_VALUE && o.arg == (int32_t)r && get(NULL, r) == ua_row_step(r, before, 1), "row %u set", r);
             o = ua_press(&s, UK_LR, 0, -1, &io);
             CHECK(get(NULL, r) == ua_row_step(r, ua_row_step(r, before, 1), -1), "row %u left", r);
@@ -203,6 +203,9 @@ static void test_set(void)
     s.row = UA_R_CWKEYER;   /* the CW keyer row opens its panel */
     o = ua_press(&s, UK_ENC, 0, 0, &io);
     CHECK(o.act == UA_A_CW_PANEL && sets == 0, "CW keyer row opens the panel");
+    s.row = UA_R_FWUPDATE;   /* the firmware update row asks for the confirm, and sets nothing */
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_FWUPDATE && sets == 0, "firmware update row asks for the confirm");
     CHECK(UA_ID_LAYOUT == UA_ID_SCAN_END && ua_rows[UA_R_LAYOUT].hi == 4 && ua_rows[UA_R_LAYOUT].opt != NULL, "the layout id after the scan's, five layouts");
     CHECK(UA_ID_SCAN_FIRST == UA_ID_END + 1 && UA_ID_SCAN_END - UA_ID_SCAN_FIRST == 7, "seven scan ids after the MODE key's");
     s.row = UA_R_CLOCK;

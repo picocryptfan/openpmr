@@ -85,6 +85,8 @@ const ua_row_t ua_rows[UA_SET_ROWS] = {
       "In SSB, CW and AM a scan stops on a signal this strong or stronger. FM uses the squelch.", NULL },
     { "Priority channel", NULL, 0, 1000, 0, 1, "", "off", 0,
       "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy.", NULL },
+    { "Firmware update (USB)", o_open, 0, 0, 0, 1, NULL, NULL, 0,
+      "Restarts the radio into its USB updater, after a confirm on the radio, for an update from the web app.", NULL },
 };
 
 int32_t ua_row_clamp(unsigned row, int32_t v)
@@ -273,6 +275,8 @@ static ua_out_t set_key(ua_state_t *s, unsigned key, int is_long, int arg, const
     case UK_ENC: case UK_MENU:
         if (!is_long && s->row == UA_R_CWKEYER)
             return out(UA_A_CW_PANEL, 0);   /* the CW keyer panel, as right on CW in the Modes list */
+        if (!is_long && s->row == UA_R_FWUPDATE)
+            return out(UA_A_FWUPDATE, 0);   /* the confirm comes up; nothing restarts without its key */
         return is_long ? back_to_apps(s) : set_change(s, 1, io);
     default:      return none(s);
     }

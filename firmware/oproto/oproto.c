@@ -81,7 +81,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             w8(&w, m->u.hello_ack.name_len); wbytes(&w, m->u.hello_ack.name, m->u.hello_ack.name_len);
         }
         break;
-    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
+    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET: case OP_FW_UPDATE:
         break;
     case OP_PING: case OP_PONG:
         w32(&w, m->u.ping.token);
@@ -334,6 +334,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.sat_set.slot); w8(&w, m->u.sat_set.name_len); wbytes(&w, m->u.sat_set.name, m->u.sat_set.name_len);
         wbytes(&w, m->u.sat_set.l1, OPROTO_SAT_LINE); wbytes(&w, m->u.sat_set.l2, OPROTO_SAT_LINE);
         break;
+    case OP_FW_UPDATE_STATE:
+        w8(&w, m->u.fw_update.answer); w8(&w, m->u.fw_update.why);
+        break;
     case OP_SAT_CLEAR:
         w8(&w, m->u.sat_clear.slot);
         break;
@@ -417,7 +420,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
             FIXED_OK();
         }
         break;
-    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET:
+    case OP_BYE: case OP_STATE_GET: case OP_CHAN_INFO_GET: case OP_FW_UPDATE:
         break;
     case OP_PING: case OP_PONG:
         m->u.ping.token = r32(&r);
@@ -801,6 +804,11 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.sat_set.name = rbytes(&r, m->u.sat_set.name_len);
         m->u.sat_set.l1 = rbytes(&r, OPROTO_SAT_LINE); m->u.sat_set.l2 = rbytes(&r, OPROTO_SAT_LINE);
         break;
+    case OP_FW_UPDATE_STATE:
+        m->u.fw_update.answer = r8(&r); m->u.fw_update.why = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.fw_update.answer > 2u || m->u.fw_update.why > 3u) return OPE_BAD_VALUE;
+        break;
     case OP_SAT_CLEAR:
         m->u.sat_clear.slot = r8(&r);
         if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
@@ -1027,7 +1035,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
-    case OP_SSTV_SEND: case OP_SSTV_PUT:
+    case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -1036,7 +1044,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
-    case OP_WEFAX_LINE: case OP_WEFAX_STATE:
+    case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
@@ -1055,7 +1063,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE:
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
