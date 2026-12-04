@@ -595,6 +595,24 @@ test('review-dfu-2: after an unfinished write, a refused retry or a new backup k
   }
 });
 
+test('review-dfu-2: a second "Restart the radio into its updater" before the first answer sends nothing', async () => {
+  const sent = []; let answer;
+  const s = { request: type => { sent.push(type); return new Promise(r => { answer = r; }); } };
+  const first = D.askUpdater(s, false);
+  const second = D.askUpdater(s, false);
+  assert.equal(sent.length, 1, 'a second FW_UPDATE went out before the first answer');
+  await assert.rejects(second, /waiting for the radio's answer/);
+  answer({ answer: 0, reason: 0 });
+  assert.ok((await first).ok);
+  const third = D.askUpdater(s, false); answer({ answer: 1, reason: 0 }); await third;
+  assert.equal(sent.length, 2);                                            // the answer frees it
+  let tries = 0;
+  const silent = { request: () => { tries++; return Promise.reject(new Error('The radio did not answer FW_UPDATE within 1000 ms.')); } };
+  await assert.rejects(D.askUpdater(silent, false), /did not answer/);
+  await assert.rejects(D.askUpdater(silent, false), /did not answer/);
+  assert.equal(tries, 2);                                                  // so does no answer
+});
+
 test('review-dfu-2: sameBytes fails on one differing byte at the start, middle or end, and on any length mismatch', () => {
   const a = new Uint8Array(0x20000);
   for (let i = 0; i < a.length; i++) a[i] = (i * 7 + 3) & 0xFF;

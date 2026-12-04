@@ -478,10 +478,16 @@
   }
   // session: link.js's Session (request(type, fields, replies) resolves with the answer's fields). writing: the page
   // shows a write in progress, so nothing is sent.
+  // One FW_UPDATE out per session: a second ask before its answer (or its time-out) sends nothing.
+  const asking = new WeakSet();
   async function askUpdater(session, writing) {
     if (writing) throw new Error('A write is in progress: the radio stays where it is until the page says it\'s done.');
-    const f = await session.request(FW_UPDATE, {}, [FW_UPDATE_STATE]);
-    return { ok: f.answer === 0, words: updaterWords(f) };
+    if (asking.has(session)) throw new Error('Already asked: waiting for the radio\'s answer.');
+    asking.add(session);
+    try {
+      const f = await session.request(FW_UPDATE, {}, [FW_UPDATE_STATE]);
+      return { ok: f.answer === 0, words: updaterWords(f) };
+    } finally { asking.delete(session); }
   }
 
   // a backup's file name, from its UTC time
