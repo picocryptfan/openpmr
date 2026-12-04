@@ -17,7 +17,7 @@ RFP      = rfpath/rfpath.c
 SIP      = si5351/si5351_plan.c
 KEY      = keys/keys.c keys/keys_map.c
 SPL      = spipll/spipll.c
-RXP      = rxpanel/rxpanel.c rxpanel/cwpanel.c
+RXP      = rxpanel/rxpanel.c rxpanel/cwpanel.c rxpanel/specfloor.c
 EEC      = eepromcal/eepromcal.c
 BK       = bk4819/bk4819.c
 RX4      = rfpath/rfp_exp4.c
@@ -116,7 +116,7 @@ KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_specfloor build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_uikeys build/test_uiapps build/test_uimodes build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -158,6 +158,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_opctl
 	timeout 60 ./build/test_opports
 	./build/test_rxpanel
+	./build/test_specfloor
 	./build/test_cwpanel
 	timeout 300 ./build/test_packet
 	timeout 60 ./build/test_kissport
@@ -595,6 +596,8 @@ build/test_uitime: uitime/uitime.h test/test_uitime.c | build
 
 build/test_rxpanel: $(RXP) test/test_rxpanel.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/test_specfloor: rxpanel/specfloor.c test/test_specfloor.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_cwpanel: $(RXP) test/test_cwpanel.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # the scan engine and the memory mapping on the M7 at -Os, and the engine's state
