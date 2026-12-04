@@ -23,7 +23,7 @@ The owner's photos, read with Read when you need them: `/home/user/.claude/uploa
 
 ## Leave alone
 
-`web/`, the store's format, `tools/swd/`, the waterfall and spectrum code (another job owns it), the clocks. Sectors 0, 14 and 15 and the serial EEPROM: never erased or written. No device, no `openocd`, no USB serial port, no key-up. Don't touch `STATUS.md`. Scratch under `$CLAUDE_JOB_DIR/tmp/w2-*`, never `/tmp`. Stop every run you start; never hand back with one still going.
+`web/`, the store's format, `tools/swd/`, the waterfall and spectrum code (another job owns it), the clocks. Sectors 0, 14 and 15 and the serial EEPROM: never erased or written. No device, no `openocd`, no USB serial port, no key-up. Don't touch `STATUS.md`. Scratch under `$CLAUDE_JOB_DIR/tmp/w2-*`, never `/tmp`. Stop every run you start. If a build or the full check would wait in the build queue more than about 10 minutes, don't spend calls waiting: start it detached with a summary file of one line per step, and hand back with its pid and that file (GUIDE §4).
 
 ## Checks
 
