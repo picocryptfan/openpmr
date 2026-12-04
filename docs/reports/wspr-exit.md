@@ -54,3 +54,9 @@
 - **Panelsim on fork a03966d9**: rc 1, 42/46. No S-meter errors left; wsprback passes. Still failing, a different cause outside this brief: wsprexit, ft8exit, js8exit, textexit, where the modes list's row highlight (colour 0x6A42, e.g. x 26-293 y 186-201) covers the row below's text (y 200), and in textexit the strip items overlap ('500' under 'USB', 'AGC-S' under '3.2k'). The wsprexit PNG shows the scale whole.
 - **Build** `firmware-pmr171` on a03966d9: bool order negative test ok: finds uhsdr_board.h after <stdbool.h> bool order check: 159 PMR-171 files, 0 failing 
 - **Next**: a brief for the modes list's highlight rows (drawn 1 row too low or too tall over the next row's text) and the strip's item spacing in textexit; then panelsim 46/46.
+
+## wspr-exit-7
+- Modes list highlight: `draw_list` in `pmr171_uikeys_glue.c` repaints the two changed rows with a fill of rh + 1 = 15 rows (was the font's 16), ending on the next row's blank top row. The keys app's other list (`st.nb` rows) shares this code and changes too; the full repaint path is unchanged. Fork 1381569b.
+- textexit strip: `Pmr171MainView_Refresh` drew items over in place, so the CW-to-USB change printed each shifted item over part of the old one's glyphs. It now places the items first and clears the text line once only when one moves or gets narrower (`strip_add`, `strip_last`). Fork 1381569b.
+- Checks on fork 1381569b: panelsim rc 1 (ok 41, FAIL 5 modesdigi wsprexit ft8exit js8exit textexit ). The firmware build (warnings, bool order, flash guard) and the textexit PNG were not checked: the call budget ran out; the build was running at hand-back, pid 2698132, log `$CLAUDE_JOB_DIR/tmp/w7-logs/build.log`.
+- Next: read that build log's rc, warning count (37 wanted), bool order and flash guard lines, and look at `build/panelsim/textexit.png`.
