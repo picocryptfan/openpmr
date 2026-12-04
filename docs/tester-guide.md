@@ -1,0 +1,85 @@
+# OpenPMR 1.0-beta1-test.1: tester guide
+
+This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
+
+Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything.
+
+## What is in this folder
+
+| Folder or file | What it is |
+|---|---|
+| `firmware/FW-NEW.bin` | The OpenPMR update file, 1,135,232 bytes. Its SHA-256 is `d8a8b45523517fa3c71212c2284e183744376ae4d77cc3026b8bd95cce02c62f`, also in `firmware/SHA256SUMS`. |
+| `app/` | The companion app. It is plain files with nothing to install. |
+| `start-linux.sh`, `start-windows.bat` | Start the app on your own computer. |
+| `source/` | The source of this build: this project and the UHSDR fork it is built on, as two archives with a `SHA256SUMS` file. |
+
+The stock firmware is not in this folder. It belongs to Guohetec. Get its `FW-NEW.bin` from them or from your dealer before you start. This build was tried against stock V3.7.6.
+
+## What you need
+
+- The radio, charged. A power cut part way through an update leaves no working firmware.
+- A USB stick of 8 GB or less, formatted FAT32. Larger sticks usually come as exFAT, which the radio can't read.
+- For the cable update: a computer with Chrome, Chromium or Edge, and a USB cable to the radio.
+
+## TX Lock is on
+
+On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Configuration › TX Lock on the radio and set it to off, or change "TX lock" on the app's settings page. TX range has three choices (regional, filters, wide open); the default is filters. The SWR trip and the other protections stay on in all three.
+
+Transmit has not yet been tried on a radio with this build. Treat your first key-up as the test: dummy load, lowest power, and watch the meter.
+
+## Install by USB stick
+
+1. Check the file: in `firmware/`, run `sha256sum -c SHA256SUMS` (Windows: `certutil -hashfile FW-NEW.bin SHA256` and compare by eye).
+2. Copy `FW-NEW.bin` to the top folder of the stick. The name must be exactly `FW-NEW.bin`.
+3. Turn the radio off and put the stick in its USB-A port.
+4. Hold the update key and turn the radio on. The stock manual says Power. The bootloader reads the key the stock firmware calls BAND, so BAND is the likelier one. Try BAND first.
+5. The screen shows "USB Disk detected.", then "Ereasing Flash..." (the stock's spelling) and a percentage.
+6. At 100% it shows "Finished." and "Remove USB drive to reboot." Let go of the key and pull the stick out. The radio restarts into OpenPMR.
+
+If you turn the radio on with the stick in and the key not held, it starts the installed firmware and ignores the stick.
+
+The first start sets up OpenPMR's own settings and copies the stock channels across once. Your stock settings and the radio's calibration are kept: the update never touches the bootloader, the calibration sector or the serial EEPROM.
+
+If the screen shows "Error Code" and the light blinks, turn the radio off. Code 2 means the file name or the stick's format is wrong, and code 3 means the file is too big; both stop before anything is erased. After any other code, hold the update key with a good stick in and it installs again.
+
+## Install by cable, from the app
+
+1. Start the app (next section) and connect the radio over its usual link: Connect radio.
+2. Scroll to Update firmware. Pick the image file and choose `firmware/FW-NEW.bin`.
+3. Choose Restart the radio into its updater, then press the play key on the radio to confirm. The radio now shows up as "DFU in FS Mode" (USB id 0483:df11).
+4. Choose Connect to the updater and pick that device.
+5. Choose Back up the radio. The page saves a copy of what is on the radio and keeps it in this browser. Download it and keep the file.
+6. Tick the box saying you have the backup, with the radio on its battery and the cable in.
+7. Choose Write and verify. The page writes sectors 1 to 9 only, writes the start of the image last, reads everything back and then restarts the radio. Don't unplug until it says it is done.
+
+Restart without writing leaves the radio as it was. On Linux the updater needs a udev rule: `SUBSYSTEM=="usb", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", MODE="0666"` in `/etc/udev/rules.d/`, then unplug and replug. On Windows it needs the WinUSB driver for that device.
+
+The cable update has not yet been tried end to end on a radio. The stick is the way to use first.
+
+## Going back
+
+To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use V3.7.6 (1,134,380 bytes). The later V3.7.7 is about 1.37 MB, reaches flash sector 11 and erases OpenPMR's settings along with the app, so OpenPMR's settings start from defaults. That is a reason to prefer V3.7.6.
+
+To the last working OpenPMR: install the `FW-NEW.bin` from this folder by stick, or by cable from the app.
+
+Neither way touches the bootloader, so the stick stays a way back. Keep the stock file and a good stick where you can find them.
+
+## The app
+
+The app is the files in `app/`. It needs no server on the internet and no install.
+
+- Linux: run `./start-linux.sh`. It needs `python3`.
+- Windows: double-click `start-windows.bat`. It uses PowerShell and opens Edge. This script has not been tried on Windows yet, so tell us if it fails.
+- Either one serves the app on your own computer only (127.0.0.1) and opens an app window in Chromium, Chrome or Edge, whichever is installed. If none is found, it prints an address to open yourself.
+
+Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later may work and is untested. Safari and phones are not supported yet. The app goes online only for the lists you open yourself: POTA and WWFF spots and Celestrak satellite data. Nothing else leaves your computer.
+
+## Known issues
+
+- The Apps grid, opened from the WSPR screen, shows a stray line through the GPS and HFSS tiles, and its help line underneath is cut off.
+- The S-meter reads high: S9+40 on an empty band.
+- Nothing about transmit on the air is tested yet (see above).
+
+## Source and licence
+
+OpenPMR is built on UHSDR and is licensed under GPLv3. `source/` holds the source of this exact build; `SHA256SUMS` there lists both archives.
