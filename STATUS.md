@@ -47,8 +47,7 @@ Next: merge check 36 (a trial merge of all five went clean but for `firmware/Mak
 
 ## Waiting on me
 - The way out of WSPR on AB (asked 4 Dec 2026 00:30 UTC): the menu path failed too (the owner, about 00:55: "No it didn't"). Say "clear it": the coordinator reads the WSPR setting over the ST-Link and, only if it reads 7, sets it to 0 in RAM (no flash write); then power off with the power button so the radio saves it. If you say nothing, image AC fixes it.
-- A name for the firmware (asked 4 Dec 2026 00:59 UTC; the owner, about 01:01: "it should be releated to the radio in someway"): Open171 recommended (the OpenGD77 pattern; no clash found in a web search; OpenPMR is taken). If you say nothing, the boot screen title stays "Open firmware" (one line in `pmr171_release.h`).
-- Rename the GitHub repository `pmr171-open-source` to the chosen name (asked 00:59 UTC; stays private, GitHub redirects the old address): recommended. If you say nothing, the boot screen link reads github.com/picocryptfan/pmr171-open-source.
+- Rename the GitHub repository `pmr171-open-source` to `openpmr` (asked 4 Dec 2026 00:59 UTC, again 02:11 UTC; stays private, GitHub redirects the old address): recommended. If you say nothing, the boot screen link reads github.com/picocryptfan/pmr171-open-source.
 - USB device test 1, after the WSPR fix is on the radio (the owner, 00:27 UTC), (asked 4 Dec 2026 00:17 UTC; you OK'd "the usb tests"): a dummy load on the antenna socket, the radio's USB-C cabled to this laptop, and you watching the TX light, ready to switch the radio off. Then I run `rom-dfu --write`, which writes one RAM word, never flash, and resets into the chip's updater, about 15 s. `rom-check` passed at 00:13 UTC: the ROM's stack is in range and PA9 is driven low.
 - Receive on HF, on AB once it's on (asked 3 Dec 2026 16:20 UTC): at 14.074 USB, take the antenna off and on (the noise floor should move with it); FM 162.400-162.550 MHz weather radio (silent too fits the cause being fixed); CHU on 7.850 or 14.670 MHz USB; does the stock hear stations on that antenna, and does it show the drifting birdies?
 - Read-only ST-Link reads while you're using the radio (asked 3 Dec 2026 16:22 UTC): if you say nothing, none while you're on it.
@@ -84,6 +83,7 @@ Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `
 
 - SOTA spots left out (the owner, 3 Dec 2026 15:29 UTC: "Yeah leave sota out").
 - USB stick flashing held until flashing from the app works (the owner, about 15:53 UTC 3 Dec: "I think we will hold off on USB flashing until we can do it via an app on the phone or PC").
+- The firmware's name is OpenPMR (the owner, about 02:11 UTC 4 Dec 2026: "We will call it OpenPMR"): the boot screen title, set in `pmr171_release.h`; the docs, the web app and the tester package follow.
 
 ## Parked
 
