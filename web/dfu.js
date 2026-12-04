@@ -283,7 +283,7 @@
     // ---- the job ----
     // 1. the backup: sectors 1-9 as they are now, kept by the caller (IndexedDB) before anything changes
     async takeBackup(progress) {
-      this.phase = 'none'; this.backup = null; this.backupKept = false;
+      this.phase = keepUnfinished(this.phase); this.backup = null; this.backupKept = false;
       this.held = null;
       try { this.backup = await this.read(APP_BASE, APP_END - APP_BASE, progress); } catch (e) {
         throw new DfuError('The radio did not give back all of sectors 1-9 (' + e.message + '), so there is no backup ' +
@@ -305,9 +305,9 @@
     // table reads back the same (the mark cleared); a failure in started stops the job with nothing erased.
     async write(image, progress, hooks) {
       const chk = checkImage(image);
-      this.phase = 'none'; this.verified = false;
-      if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.');
-      if (!this.backup || this.backup.length !== APP_END - APP_BASE) throw new DfuError('refused: no backup of sectors 1-9 taken on this connection');
+      this.phase = keepUnfinished(this.phase); this.verified = false;
+      if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.', this.phase);
+      if (!this.backup || this.backup.length !== APP_END - APP_BASE) throw new DfuError('refused: no backup of sectors 1-9 taken on this connection', this.phase);
       // whole transfer blocks only (0xFF past the image), so no block's address can depend on its length
       const ts = this.transferSize, p = progress || (() => {});
       const img = new Uint8Array(Math.ceil(chk.padded.length / ts) * ts).fill(0xFF);
@@ -322,7 +322,7 @@
       const want = new Uint8Array(end).fill(0xFF);
       want.set(img);
       if (h.started) {
-        try { await h.started(); } catch (e) { throw new DfuError('the "write started" mark could not be kept (' + e.message + '), so nothing was erased'); }
+        try { await h.started(); } catch (e) { throw new DfuError('the "write started" mark could not be kept (' + e.message + '), so nothing was erased', this.phase); }
       }
       try {
         this.phase = 'erased';                              // from the first erase on, the flash has changed
@@ -382,6 +382,9 @@
       try { await this.getStatus(); } catch (e) { /* the chip resets out of the updater here */ }
     }
   }
+  // A write on this connection that didn't finish (erased, or the vectors part written) stays the flash's state until a
+  // write reads back the same: a refused retry or a new backup doesn't make it 'none', so restart() stays refused.
+  function keepUnfinished(phase) { return phase === 'erased' || phase === 'vectors' ? phase : 'none'; }
   // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
   function heldSectors(bytes) {
     const h = new Array(10).fill(false);

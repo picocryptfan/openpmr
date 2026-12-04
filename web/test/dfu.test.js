@@ -582,6 +582,19 @@ test('dfu-web-5: a byte compare that fails says where in a short message, withou
   assert.throws(() => sameBytes(a, a.subarray(0, 0x10000)), e => e.message === 'bytes differ at offset 0x10000 (0xff against none); lengths 131072 and 65536');
 });
 
+test('review-dfu-2: after an unfinished write, a refused retry or a new backup keeps the flash\'s state, and the restart stays refused', async () => {
+  for (const after of ['bad image', 'no mark', 'backup']) {
+    const rom = new MockRom({ failWriteAt: 3 }); const dfu = await connect(rom); await dfu.takeBackup();
+    await assert.rejects(dfu.write(image(8192)), e => e.phase === 'erased');
+    const kept = e => e.phase === 'erased' && !/Nothing on the radio has changed/.test(e.state);
+    if (after === 'bad image') await assert.rejects(dfu.write(image(8192, { sp: 0xFFFFFFFF })), e => /refused/.test(e.message) && kept(e));
+    else if (after === 'no mark') await assert.rejects(dfu.write(image(8192), null, { started: () => { throw new Error('quota'); } }), e => /nothing was erased/.test(e.message) && kept(e));
+    else await dfu.takeBackup();
+    await assert.rejects(dfu.restart(), e => /didn't finish/.test(e.message) && e.phase === 'erased', after);
+    assert.equal(ops(rom, 'leave').length, 0, after);
+  }
+});
+
 test('review-dfu-2: sameBytes fails on one differing byte at the start, middle or end, and on any length mismatch', () => {
   const a = new Uint8Array(0x20000);
   for (let i = 0; i < a.length; i++) a[i] = (i * 7 + 3) & 0xFF;
