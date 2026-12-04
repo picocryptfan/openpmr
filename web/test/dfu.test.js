@@ -110,6 +110,18 @@ function image(len, o = {}) {
   dv.setUint32(4, o.reset !== undefined ? o.reset : 0x08020199, true);
   return img;
 }
+// Byte arrays over 4 KB are compared here, never with deepEqual: node's diff of two large arrays can fill memory
+// (dfu-web-4). Fails with the first differing offset, the two bytes there and the lengths.
+function sameBytes(a, b, what) {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  if (i === n && a.length === b.length) return;
+  const at = v => v === undefined ? 'none' : '0x' + v.toString(16).padStart(2, '0');
+  assert.fail((what ? what + ': ' : '') + 'bytes differ at offset 0x' + i.toString(16) + ' (' + at(a[i]) + ' against ' +
+    at(b[i]) + '); lengths ' + a.length + ' and ' + b.length);
+}
+
 function fakeClock() { let t = 0; return { sleep: ms => { t += ms; return Promise.resolve(); }, now: () => t }; }
 const connect = (rom, o) => new D.Dfu(rom, Object.assign(fakeClock(), o || {})).open();
 const ops = (rom, op) => rom.log.filter(e => e.op === op);
@@ -198,7 +210,7 @@ test('the order: backup first, the image\'s sectors and the ones past it that ho
   const dfu = await connect(rom);
   const img = image(0x20000 + 3000);                    // reaches into sector 2
   const backup = await dfu.takeBackup();
-  assert.deepEqual(backup, before.subarray(0x20000, 0x140000));
+  sameBytes(backup, before.subarray(0x20000, 0x140000));
   const steps = [];
   await dfu.write(img, p => steps.push(p.step));
   const firstErase = rom.log.findIndex(e => e.op === 'erase');
@@ -214,9 +226,9 @@ test('the order: backup first, the image\'s sectors and the ones past it that ho
   assert.ok(rom.log.slice(vecAt).some(e => e.op === 'read' && e.addr === 0x08020000), 'the vectors are read back');
   assert.deepEqual(steps.filter((s, i) => s !== steps[i - 1]), ['erase', 'write', 'verify', 'vectors']);
   const padded = D.checkImage(img).padded;
-  assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + padded.length), padded);
+  sameBytes(rom.flash.subarray(0x20000, 0x20000 + padded.length), padded);
   assert.ok(rom.flash.subarray(0x20000 + padded.length, 0x140000).every(b => b === 0xFF), 'blank past the image (dfu-web-3)');
-  for (const n of [0, 10, 11, 14, 15]) assert.deepEqual(sector(rom, n), before.subarray(n * 0x20000, (n + 1) * 0x20000), 'sector ' + n);
+  for (const n of [0, 10, 11, 14, 15]) sameBytes(sector(rom, n), before.subarray(n * 0x20000, (n + 1) * 0x20000), 'sector ' + n);
   await dfu.leave();
   const leave = ops(rom, 'leave');
   assert.equal(leave.length, 1); assert.equal(leave[0].addr, FLASH);
@@ -294,7 +306,7 @@ test('a backup file can be written back, and its name carries the UTC time', asy
   const img = image(0x08140000 - 0x08020000);
   await dfu.takeBackup();
   await dfu.write(img);
-  assert.deepEqual(await dfu.takeBackup(), img);
+  sameBytes(await dfu.takeBackup(), img);
   assert.equal(D.backupName(new Date(Date.UTC(2026, 11, 3, 18, 5, 9, 250))), 'pmr171-backup-20261203T180509Z.bin');
   const s = D.memoryStore();
   await s.add({ name: 'a', bytes: new Uint8Array(4) });
@@ -317,7 +329,7 @@ test('review: only whole transfer blocks go out, so an updater that addresses a 
   await dfu.takeBackup();
   const img = image(5000);
   await dfu.write(img);
-  assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + 5000), img);
+  sameBytes(rom.flash.subarray(0x20000, 0x20000 + 5000), img);
   assert.ok(ops(rom, 'write').every(w => w.len === TS));
   assert.ok(sector(rom, 2).every(x => x === 0xFF), "sector 2 erased past the file, and no block landed in it");   // held data past the file is erased since 4569c31f
   assert.deepEqual(rom.bad, []);
@@ -431,7 +443,7 @@ test('dfu-web-2: after an unfinished write, a kept startable backup stands in fo
   assert.throws(() => dfu.useKeptBackup(good.subarray(0, 1024)), /not a whole, startable/);
   dfu.useKeptBackup(good);
   await dfu.write(good);
-  assert.deepEqual(await dfu.takeBackup(), good);
+  sameBytes(await dfu.takeBackup(), good);
 });
 
 test('dfu-web-2: restart without writing sends the same leave and nothing else; refused after an unfinished write', async () => {
@@ -466,7 +478,7 @@ test('dfu-web-2: a backup file goes back like an update; its blank trailing sect
   await dfu.write(backup);
   assert.deepEqual(ops(rom, 'erase').map(e => e.addr), [0x08020000, 0x08040000, 0x08060000]);
   assert.equal(ops(rom, 'write').at(-1).addr, 0x08020000);                  // the vector table still last
-  assert.deepEqual(await dfu.takeBackup(), backup);
+  sameBytes(await dfu.takeBackup(), backup);
   assert.deepEqual(rom.bad, []);
   const broken = backup.slice(); broken.fill(0xFF, 0, 8);                   // refused like any image, nothing erased
   rom.log.length = 0;
@@ -491,7 +503,7 @@ test('dfu-web-3: a long image, then a shorter one, reads back as the short one p
   const reads = ops(rom, 'read'), readEnd = Math.max(...reads.map(e => e.addr + e.len));
   assert.equal(readEnd, 0x080A0000, 'the read-back reaches the end of sector 4');
   const want = new Uint8Array(0x120000).fill(0xFF); want.set(short);
-  assert.deepEqual(await dfu.takeBackup(), want);
+  sameBytes(await dfu.takeBackup(), want);
   assert.deepEqual(rom.bad, []);
   // the read-back catches a sector past the image that did not come back blank
   rom.log.length = 0;
@@ -513,7 +525,7 @@ test('dfu-web-3: a rollback from a backup file reads back equal to that backup a
   rom.log.length = 0;
   await dfu.write(backup);
   assert.deepEqual(ops(rom, 'erase').map(e => (e.addr - FLASH) / 0x20000), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  assert.deepEqual(rom.flash.subarray(0x20000, 0x140000), backup);
+  sameBytes(rom.flash.subarray(0x20000, 0x140000), backup);
   // after an unfinished write, a kept backup stands in: every sector of 1-9 is erased, since any may hold data
   rom.o.failWriteAt = rom.writes + 3;
   await assert.rejects(dfu.write(image(0x110000)), e => e.phase === 'erased');
@@ -522,7 +534,7 @@ test('dfu-web-3: a rollback from a backup file reads back equal to that backup a
   delete rom.o.failWriteAt; rom.log.length = 0;
   await d2.write(backup);
   assert.equal(ops(rom, 'erase').length, 9);
-  assert.deepEqual(rom.flash.subarray(0x20000, 0x140000), backup);
+  sameBytes(rom.flash.subarray(0x20000, 0x140000), backup);
 });
 
 test('dfu-web-3: at most 3 startable backups per radio, 2 not startable in all, and the marked one always kept', () => {
@@ -560,4 +572,12 @@ test('dfu-web-5: "Restart the radio into its updater" sends FW_UPDATE and says t
   assert.equal(sent.length, 5);
   await assert.rejects(D.askUpdater(radio({ answer: 0, reason: 0 }), true), /write is in progress/);
   assert.equal(sent.length, 5);                                            // nothing sent while a write shows
+});
+
+test('dfu-web-5: a byte compare that fails says where in a short message, without a diff', () => {
+  const a = new Uint8Array(0x20000).fill(0xFF), b = a.slice();
+  sameBytes(a, b);
+  b[0x1234] = 0x03;
+  assert.throws(() => sameBytes(a, b, 'sector 2'), e => e.message === 'sector 2: bytes differ at offset 0x1234 (0xff against 0x03); lengths 131072 and 131072');
+  assert.throws(() => sameBytes(a, a.subarray(0, 0x10000)), e => e.message === 'bytes differ at offset 0x10000 (0xff against none); lengths 131072 and 65536');
 });
