@@ -29,6 +29,7 @@ MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
 CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
+FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c"]  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c"]  # the VSWR step at config load
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
 DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
@@ -81,7 +82,7 @@ def build():
     OUT.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + MAINVIEW + UIPORT + KEYS] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + KEYS] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")
