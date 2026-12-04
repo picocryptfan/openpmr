@@ -9,6 +9,7 @@
 - [ ] 1.3 Record the two commits: `git -C ~/Work/pmr171-open-source rev-parse HEAD` and `git -C ~/Work/pmr171-open-source/uhsdr rev-parse HEAD`. Both worktrees are clean (`git status --porcelain` prints nothing) and both are pushed. Tool: `tools/release-tag-check.sh TAG` checks 1.3 to 1.5 in both repositories (clean, pushed, annotated tag, HEAD is the tagged commit); it never tags, and prints the `git tag -a` commands to run once the owner says so.
 - [ ] 1.4 Tags: the owner's word is needed. Ask in the thread with the two commit hashes, then tag the same name in both (`git tag -a rc1 <hash>` in each repository, `git push origin rc1`). Tags stay in the private repositories until the owner says public.
 - [ ] 1.5 The build below runs from the tagged commits only: `git describe --tags --exact-match` in both, and the same hashes as 1.3.
+- [ ] 1.3 TX Lock's default: `PMR171_TX_LOCK_DEFAULT` in `pmr171_release.h` is 1 in a tester build (the owner, 4 Dec 2026: 1.0-beta1-test.1 ships with TX Lock on) and 0 in every other build. Set it in the 1.2 commit and say which in the changelog entry.
 
 ## 2. The merge check on those commits (coordinator)
 
