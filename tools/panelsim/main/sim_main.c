@@ -201,7 +201,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -285,6 +285,7 @@ static void steps(int n)
  * USB with the screen still closed (nothing behind the list draws), MENU picks USB: the decoder
  * off, the main view back. wsprback: MODE, then MODE again with no pick: the WSPR screen back. */
 bool Pmr171MainView_Active(void);   /* pmr171_mainview_glue.h */
+bool Pmr171UiApps_Up(void);   /* pmr171_uiapps_glue.h */
 static void mode_fail(const char* s, const char* what) { fprintf(stderr, "%s: %s\n", s, what); host_exit(2); }
 static void mode_exit(const char* s)
 {
@@ -383,6 +384,13 @@ static void ui_scene(const char* s)
             steps(30);
             for (int i = 0; i < 3; i++) Pmr171UiModes_Key(UK_UD, false, -1);
             steps(30);
+        }
+        const size_t n = strlen(s);
+        if (n > 4 && !strcmp(s + n - 4, "apps"))   /* wsprapps, ft8apps, js8apps: hold MENU on the mode screen, the apps grid over it (photo, 4 Dec 2026) */
+        {
+            Pmr171UiKeys_Event(true, KEY_MENU);
+            steps(300);   /* three seconds of the radio's loop: anything behind the grid would draw by now */
+            if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
         }
     }
 }

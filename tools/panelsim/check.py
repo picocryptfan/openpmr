@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit")
+               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -484,6 +484,27 @@ DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode"}, 
 SIGNAL = {"lsb": {"volt"}, "fm": {"volt"}, "strong": {"volt"}}   # regions not compared: the signal's level
 
 
+# tiles 3 and 4 of the apps grid: opened from a mode screen they must match the grid opened from
+# the main screen, pixel for pixel (4 Dec 2026, photo: a ticked line through them from WSPR)
+GRID_CLEAN = (162, 22, 156, 54)
+
+
+def check_grid_clean(frames):
+    bad = 0
+    x, y, w, h = GRID_CLEAN
+    for scene in ("wsprapps", "ft8apps", "js8apps"):
+        if "apps" not in frames or scene not in frames:
+            print(f"{scene}: no frame to compare with the apps scene's")
+            bad += 1
+            continue
+        a, b = frames["apps"], frames[scene]
+        diff = sum(1 for j in range(y, y + h) for i in range(x, x + w) if a[j * W + i] != b[j * W + i])
+        if diff:
+            print(f"{scene}: tiles 3 and 4 differ from the apps scene's in {diff} pixels (drawn over the grid)")
+            bad += 1
+    return bad
+
+
 def check_differ(shown):
     """Compares each main scene's settings regions with the main scene's."""
     if "main" not in shown:
@@ -507,7 +528,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
     expected = doc_startup()
-    failed, shown = 0, {}
+    failed, shown, frames = 0, {}, {}
     bad = band_selftest()
     print(f"band rule: {5 - len(bad)} of 5 hand-made cases as expected" + "".join("\n  " + b for b in bad))
     ok, fork_w, own_w, msg = mainbuild.build()
@@ -535,6 +556,7 @@ def main():
         if not (p.on and not p.sleep and p.inverted and p.backlight):
             errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
         png(OUT / f"{scene}.png", p)
+        frames[scene] = p.frame
         boxes = sum(1 for _ in man.read_text().splitlines())
         print(f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
               f" -> build/panelsim/{scene}.png")
@@ -550,6 +572,7 @@ def main():
                                       for l in man.read_text().splitlines() if l.startswith("region ")})
         failed += bool(errs)
     failed += check_differ(shown)
+    failed += check_grid_clean(frames)
     n = len(SCENES) + len(MAIN_SCENES)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
