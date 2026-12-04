@@ -294,7 +294,7 @@ test('review: only whole transfer blocks go out, so an updater that addresses a 
   await dfu.write(img);
   assert.deepEqual(rom.flash.subarray(0x20000, 0x20000 + 5000), img);
   assert.ok(ops(rom, 'write').every(w => w.len === TS));
-  assert.deepEqual(sector(rom, 2), before.subarray(0x40000, 0x60000));
+  assert.ok(sector(rom, 2).every(x => x === 0xFF), "sector 2 erased past the file, and no block landed in it");   // held data past the file is erased since 4569c31f
   assert.deepEqual(rom.bad, []);
 });
 
