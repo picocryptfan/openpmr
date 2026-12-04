@@ -108,6 +108,10 @@ extern const mv_disp_t mv_disp[MV_DISP_N];
  * the spectrum alone stops at the key line, so its edge labels stay in view. An empty box has
  * h 0 and sits where the other ends. An unknown id gives 1/3. */
 void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t *wf);
+/* The rows a waterfall column's trace height is measured against for its colour (ui_spectrum.c's
+ * PAL mapping, colour = height x 63 / rows): the scope's height less 2, or with no scope (the
+ * waterfall-only view, scope_h 0) the scope the default 2/5 view has in the same area. */
+uint16_t mv_wf_colour_rows(uint16_t scope_h, uint16_t wfall_h);
 static inline uint8_t mv_disp_next(uint8_t d) { return (uint8_t)(d + 1u < MV_DISP_N ? d + 1u : 0u); }
 
 #endif

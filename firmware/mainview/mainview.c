@@ -53,6 +53,14 @@ void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t
     *wf = (mv_box_t){ m->wfall.x, (uint16_t)(top + sh), m->wfall.w, (uint16_t)(d->num >= d->den ? 0 : area - sh) };
 }
 
+uint16_t mv_wf_colour_rows(uint16_t scope_h, uint16_t wfall_h)
+{
+    uint16_t h = scope_h;
+    if (h <= 2u)   /* no scope: 1 row would put every column at the top colour (white) */
+        h = (uint16_t)((scope_h + wfall_h + 1u) * mv_disp[MV_DISP_TWO_FIFTHS].num / mv_disp[MV_DISP_TWO_FIFTHS].den);
+    return h > 2u ? (uint16_t)(h - 2u) : 1u;
+}
+
 const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a)
 {
     const mv_layout_t *any = NULL;
