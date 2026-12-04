@@ -43,14 +43,9 @@ if [ -e "$LOG" ]; then
   if head -n1 "$LOG" | grep -q '^# '; then { head -n1 "$LOG"; echo; cat "$tmp/entry"; tail -n +2 "$LOG" | sed '1{/^$/d}'; } > "$tmp/log"
   else { cat "$tmp/entry"; cat "$LOG"; } > "$tmp/log"; fi
 else { echo "# Changelog"; echo; cat "$tmp/entry"; } > "$tmp/log"; fi
-cat > "$tmp/hdr" <<HEOF
-/* Written by tools/release-version.sh: the release name the radio and the HELLO reply show. */
-#ifndef PMR171_RELEASE_H
-#define PMR171_RELEASE_H
-#ifdef PMR171_BOARD
-#define PMR171_RELEASE_NAME "$name"
-#endif
-#endif
-HEOF
+# only the release name's line changes: the header's other lines (the title, the link) stay
+[ -r "$HDR" ] && [ "$(grep -c '^#define PMR171_RELEASE_NAME "[^"]*"$' "$HDR")" = 1 ] \
+  || die "refused: $HDR needs exactly one PMR171_RELEASE_NAME line"
+sed "s|^#define PMR171_RELEASE_NAME \"[^\"]*\"\$|#define PMR171_RELEASE_NAME \"$name\"|" "$HDR" > "$tmp/hdr"
 mv "$tmp/hdr" "$HDR"; mv "$tmp/log" "$LOG"
 echo "version $name: wrote $HDR and $LOG (no commit, no tag)"

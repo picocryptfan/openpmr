@@ -201,7 +201,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -280,10 +280,46 @@ static void steps(int n)
     }
 }
 
+/* The owner's presses on a mode screen (4 Dec 2026, WSPR on the radio): MODE, the dial, a pick.
+ * wsprexit, ft8exit, js8exit, textexit: MODE opens the list over the screen, the knob moves it to
+ * USB with the screen still closed (nothing behind the list draws), MENU picks USB: the decoder
+ * off, the main view back. wsprback: MODE, then MODE again with no pick: the WSPR screen back. */
+bool Pmr171MainView_Active(void);   /* pmr171_mainview_glue.h */
+static void mode_fail(const char* s, const char* what) { fprintf(stderr, "%s: %s\n", s, what); host_exit(2); }
+static void mode_exit(const char* s)
+{
+    const size_t n = strlen(s);
+    const int back = !strcmp(s, "wsprback");
+    if (!back && (n < 4 || strcmp(s + n - 4, "exit")))
+        return;
+    const unsigned from = !strncmp(s, "wspr", 4) ? UK_MD_WSPR : !strncmp(s, "ft8", 3) ? UK_MD_FT8 : !strncmp(s, "js8", 3) ? UK_MD_JS8 : UK_MD_CW;
+    const uint8_t was = pmr171_ft8_mode;
+    if (!Pmr171UiModes_Up()) mode_fail(s, "the mode screen is not up before MODE");
+    Pmr171UiKeys_Event(false, KEY_MODE);
+    steps(50);
+    if (Pmr171UiModes_Up()) mode_fail(s, "MODE: the screen still up under the list");
+    if (back)
+    {
+        Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE again: the list closes, nothing picked */
+        steps(100);
+        if (!Pmr171UiModes_Up() || pmr171_ft8_mode != was) mode_fail(s, "no pick: the screen did not come back");
+        return;
+    }
+    const int d = (int)uk_mode_row(UK_MD_USB) - (int)uk_mode_row(from);
+    for (int i = 0; i < (d < 0 ? -d : d); i++) { Pmr171UiKeys_TakeTurn(d < 0 ? -1 : 1); steps(5); }
+    steps(20);
+    if (Pmr171UiModes_Up() || pmr171_ft8_mode != was) mode_fail(s, "the dial: the screen came back or the mode changed");
+    Pmr171UiKeys_Event(false, KEY_MENU);   /* the pick */
+    steps(100);
+    if (pmr171_ft8_mode != 0) mode_fail(s, "USB picked: the decoder still on");
+    if (ts.dmod_mode != DEMOD_USB) mode_fail(s, "USB picked: the mode is not USB");
+    if (Pmr171UiModes_Up() || !Pmr171MainView_Active()) mode_fail(s, "USB picked: the main view is not back");
+}
+
 static void ui_scene(const char* s)
 {
     steps(300);   /* the key map starts; the mode's home screen opens by itself */
-    if (!strcmp(s, "text"))
+    if (!strncmp(s, "text", 4))
     {
         const char* t = "CQ CQ CQ DE Q9YOU Q9YOU K  Q9YOU DE Q8ABC TNX FER CALL UR RST 599 599 NAME BOB QTH TEST CITY HW COPY BK  Q8ABC DE Q9YOU R TNX BOB NAME ALEX QTH SAMPLE TOWN 73 SK";
         for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 60 == 59) steps(2); }
@@ -316,7 +352,7 @@ static void ui_scene(const char* s)
         steps(50);
     }
     else if (!strcmp(s, "digimain")) { steps(50); }
-    else if (strcmp(s, "ft8") && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
+    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
@@ -415,7 +451,7 @@ int main(int argc, char** argv)
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const int fdv = ui && !strncmp(ui, "fdv", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
     sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
-    const int cw = ui && !strcmp(ui, "text"), ft8 = ui && (!strcmp(ui, "ft8") || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
+    const int cw = ui && !strncmp(ui, "text", 4), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
     if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
@@ -448,7 +484,7 @@ int main(int argc, char** argv)
         UiDriver_TaskHandler_MainTasks();
     }
 
-    if (ui) { ui_scene(ui); }
+    if (ui) { ui_scene(ui); mode_exit(ui); }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
