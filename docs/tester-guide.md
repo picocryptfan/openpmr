@@ -13,7 +13,7 @@ Before you start, read "Going back" below. You need a way to return to the stock
 | `start-linux.sh`, `start-windows.bat` | Start the app on your own computer. |
 | `source/` | The source of this build: this project and the UHSDR fork it is built on, as two archives with a `SHA256SUMS` file. |
 
-The stock firmware is not in this folder. It belongs to Guohetec. Get its `FW-NEW.bin` from them or from your dealer before you start. This build was tried against stock V3.7.6.
+The stock firmware is not in this folder. It belongs to Guohetec. Get its `FW-NEW.bin` from them or from your dealer before you start. Use stock V3.7.6 (see "Going back").
 
 ## What you need
 
