@@ -6,7 +6,7 @@ const path = require('node:path');
 const O = require('../oproto.js');
 
 const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../firmware/oproto/vectors.json'), 'utf8')).vectors;
-const BYTE_FIELDS = new Set(['points', 'samples', 'raw', 'extra', 'tones', 'dcs']);
+const BYTE_FIELDS = new Set(['points', 'samples', 'raw', 'extra', 'tones', 'dcs', 'sha256', 'first', 'data']);
 // 1.4 types the JS codec keeps as raw bytes (their own modules parse them: keys.js, sat.js, sstv, wefax); the shared
 // vectors name their fields as the C and Python codecs do, so neither the good nor the bad vectors of these run here.
 const RAW_TYPES = new Set([O.T.KEY_LIST, O.T.KEY_SET, O.T.SAT_LIST, O.T.SAT_SET, O.T.SSTV_ROW, O.T.SSTV_PUT, O.T.WEFAX_LINE]);
@@ -26,6 +26,21 @@ test('dfu-web-5: FW_UPDATE (empty, needs control) and FW_UPDATE_STATE round trip
   }
 });
 
+test('updproto-1: the serial update messages (0xB8-0xBF, cap bit 28)', () => {
+  assert.equal(O.T.UPDATE_BEGIN, 0xB8); assert.equal(O.T.UPDATE_GET, 0xBF); assert.equal(O.Cap.UPDATE, 1 << 28);
+  assert.deepEqual([O.T.UPDATE_BEGIN, O.T.UPDATE_CHUNK, O.T.UPDATE_END, O.T.FLASH_READ, O.T.UPDATE_GET].map(t => O.needsControl(t, {})),
+    [true, true, true, true, false]);
+  assert.ok([O.T.UPDATE_STATE, O.T.UPDATE_ACK, O.T.FLASH_DATA].every(t => O.RADIO_TYPES.has(t)));
+  assert.equal(O.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
+  const ff = new Uint8Array(32).fill(0xFF);
+  assert.equal(O.encode(O.T.UPDATE_CHUNK, 0, { offset: 0, crc: 0, data: new Uint8Array(992) }).length, 1008);   // a 992-byte chunk's frame
+  assert.equal(new DataView(O.encodePayload(O.T.UPDATE_CHUNK, { offset: 0, data: ff }).buffer).getUint32(4, true), O.crc32(ff));
+  for (const [t, f] of [[O.T.UPDATE_CHUNK, { offset: 0, data: new Uint8Array(48) }], [O.T.FLASH_READ, { offset: O.UPD_END, length: 1 }],
+    [O.T.UPDATE_GET, { size: 0 }], [O.T.UPDATE_BEGIN, { size: 32, sha256: ff, chunk: 64, first: new Uint8Array(31) }]]) {
+    assert.throws(() => O.encodePayload(t, f), O.OprotoError);
+  }
+});
+
 const norm = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v instanceof Uint8Array ? O.toHex(v) : v]));
 
 test('the CRC is CCITT-FALSE', () => {
@@ -34,9 +49,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 109);
+  assert.equal(all.length, 124);   // 1.5: 15 serial update vectors
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 109 - 10);
+  assert.equal(ok.length, 124 - 10);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -60,9 +75,9 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 60 + 53);
+  assert.equal(all.length, 60 + 53 + 35);   // 1.5: 35 serial update vectors
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
-  assert.equal(bad.length, 60 + 8);
+  assert.equal(bad.length, 60 + 8 + 35);
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);

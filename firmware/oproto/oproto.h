@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            4u
+#define OPROTO_MINOR            5u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -63,6 +63,8 @@ enum oproto_type {
     OP_SSTV_ROW = 0xB0, OP_SSTV_SEND = 0xB1, OP_SSTV_PUT = 0xB2, OP_SSTV_TX = 0xB3,
     OP_WEFAX_LINE = 0xB4, OP_WEFAX_STATE = 0xB5,
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
+    OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
+    OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -95,6 +97,24 @@ enum { OPROTO_SSTV_IDLE = 0, OPROTO_SSTV_ARMED = 1, OPROTO_SSTV_SENDING = 2, OPR
 #define OPROTO_WEFAX_PART       640u    /* pixels a message at most: 320 B */
 #define OPROTO_WEFAX_W          1809u
 enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVING = 2, OPROTO_WEFAX_STOPPED = 3 };
+/* Serial update (cap bit 28, 1.5; docs/serial-update.md §4, docs/protocol.md §3). Offsets count from 0x08020000
+   (sector 1); sectors 1-9 end at OPROTO_UPD_END. Each payload has an exact length: a short or long one is ERROR 2.
+   Nothing answers them yet: oproto_link answers them as unknown types until the update glue exists. */
+#define OPROTO_CAP_UPDATE       (1u << 28)
+#define OPROTO_UPD_BASE         0x08020000u
+#define OPROTO_UPD_END          0x00120000u   /* 1,179,648 bytes: the end of sector 9 */
+#define OPROTO_UPD_ALIGN        32u           /* a flash word */
+#define OPROTO_UPD_CHUNK_MIN    32u
+#define OPROTO_UPD_CHUNK_MAX    992u          /* a 1008-byte frame */
+#define OPROTO_UPD_READ_MAX     (OPROTO_PAYLOAD_MAX - 4u)
+#define OPROTO_UPD_BEGIN_LEN    72u
+#define OPROTO_UPD_STATE_LEN    46u
+enum { OPROTO_UPD_IDLE = 0, OPROTO_UPD_CONFIRM = 1, OPROTO_UPD_REFUSED = 2, OPROTO_UPD_ERASING = 3, OPROTO_UPD_RECEIVING = 4,
+       OPROTO_UPD_CHECKING = 5, OPROTO_UPD_VECTORS = 6, OPROTO_UPD_DONE = 7, OPROTO_UPD_FAILED = 8, OPROTO_UPD_WAITING = 9 };
+/* reasons: fu_why's codes (0-3), then the update's own */
+enum { OPROTO_UPD_WHY_NONE = 0, OPROTO_UPD_WHY_TX = 1, OPROTO_UPD_WHY_TX_REQ = 2, OPROTO_UPD_WHY_BATTERY = 3,
+       OPROTO_UPD_WHY_FLOOR = 4, OPROTO_UPD_WHY_MODEL = 5, OPROTO_UPD_WHY_IMAGE = 6, OPROTO_UPD_WHY_FLASH = 7, OPROTO_UPD_WHY_SHA = 8 };
+enum { OPROTO_UPD_ACK_OK = 0, OPROTO_UPD_ACK_CRC = 1, OPROTO_UPD_ACK_ORDER = 2, OPROTO_UPD_ACK_FLASH = 3 };
 #define OPROTO_SAT_SLOTS        16u
 #define OPROTO_SAT_ALL          0xFFu
 #define OPROTO_SAT_NAME_MAX     24u
@@ -272,6 +292,13 @@ struct oproto_msg {
         struct { uint8_t state, mode; uint16_t want, row, late; } sstv_tx;                /* SSTV_TX */
         struct { uint8_t pic; uint16_t line, width, x0, n; const uint8_t *px; } wefax_line;   /* WEFAX_LINE: n pixels, (n + 1) / 2 bytes */
         struct { uint8_t state; uint16_t lpm, ioc; int16_t offset_dhz; uint16_t lines; } wefax_state;   /* WEFAX_STATE */
+        struct { uint32_t size; uint8_t sha256[32], model, variant; uint16_t chunk; uint8_t first[32]; } upd_begin;   /* UPDATE_BEGIN */
+        struct { uint8_t state, reason; uint32_t next, size; uint8_t sha256[32], erased, to_erase; uint16_t held; } upd_state;   /* UPDATE_STATE */
+        struct { uint32_t offset, crc; uint16_t len; const uint8_t *data; } upd_chunk;   /* UPDATE_CHUNK: len bytes */
+        struct { uint32_t next; uint8_t status; } upd_ack;                              /* UPDATE_ACK */
+        struct { uint32_t offset; uint16_t len; } flash_read;                           /* FLASH_READ */
+        struct { uint32_t offset; uint16_t len; const uint8_t *data; } flash_data;      /* FLASH_DATA: len bytes */
+        struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
     } u;
 };
 
