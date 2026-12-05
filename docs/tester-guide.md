@@ -33,15 +33,15 @@ Transmit has not yet been tried on a radio with this build. Treat your first key
 1. Check the file: in `firmware/`, run `sha256sum -c SHA256SUMS` (Windows: `certutil -hashfile FW-NEW.bin SHA256` and compare by eye).
 2. Copy `FW-NEW.bin` to the top folder of the stick. The name must be exactly `FW-NEW.bin`.
 3. Turn the radio off and put the stick in its USB-A port.
-4. Hold the update key and turn the radio on. The stock manual says Power. The bootloader reads the key the stock firmware calls BAND, so BAND is the likelier one. Try BAND first.
+4. Turn the radio on. With a stick in, the radio goes straight to its updater, no key needed (tried on one radio with the factory stick). If it starts the installed firmware instead, turn it off, then hold BAND (or Power, if BAND does nothing) while you turn it on.
 5. The screen shows "USB Disk detected.", then "Ereasing Flash..." (the stock's spelling) and a percentage.
-6. At 100% it shows "Finished." and "Remove USB drive to reboot." Let go of the key and pull the stick out. The radio restarts into OpenPMR.
+6. At 100% it shows "Finished." and "Remove USB drive to reboot." Pull the stick out (let go of the key, if you held one). That restarts the radio into OpenPMR.
 
-If you turn the radio on with the stick in and the key not held, it starts the installed firmware and ignores the stick.
+Take the stick out once the update is done: with a stick in, turning the radio on installs the stick's file again.
 
 The first start sets up OpenPMR's own settings and copies the stock channels across once. Your stock settings and the radio's calibration are kept: the update never touches the bootloader, the calibration sector or the serial EEPROM.
 
-If the screen shows "Error Code" and the light blinks, turn the radio off. Code 2 means the file name or the stick's format is wrong, and code 3 means the file is too big; both stop before anything is erased. After any other code, hold the update key with a good stick in and it installs again.
+If the screen shows "Error Code" and the light blinks, turn the radio off. Code 2 means the file name or the stick's format is wrong, and code 3 means the file is too big; both stop before anything is erased. After any other code, turn the radio on with a good stick in and it installs again.
 
 Which stick: use one of 32 GB or less, formatted FAT32 with an MBR or no partition table. Most sticks over 32 GB come formatted exFAT, and Macs often use GPT; the radio's updater reads neither. Put the file in the top folder, named exactly `FW-NEW.bin`, and check Windows has not added a second `.bin`. On Linux, `sudo mkfs.fat -F 32 -I /dev/sdX` on the whole stick gives the same layout as the factory stick (replace `sdX` with your stick; this erases it). Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work. The radio talks to every stick at USB 1.1 speed, so a USB 3 stick has no edge. This comes from reading the updater's code; other sticks haven't been tried on a radio yet.
 

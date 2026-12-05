@@ -15,11 +15,11 @@ The stock bootloader in sector 0 does the work. Neither our firmware nor the sto
 
 1. Charge the battery. A power cut part way leaves no working firmware (see "If it fails").
 2. Turn the radio off and put the stick in the USB-A port.
-3. Hold the update key and turn the radio on. The manual says to hold Power. The bootloader reads the key on pin PB2, which the stock's key table names BAND (`docs/reports/keys.md`, code 3), so it is likely BAND, not Power. A device run settles it.
+3. Turn the radio on. With a stick in at power-on the bootloader goes to its updater with no key held (seen on the owner's radio with the factory stick, 5 Dec 2026; `docs/reports/usb-update.md`: it jumps to the firmware only when the key is not held and the USB host is idle). If it starts the installed firmware instead, hold the update key: the bootloader reads pin PB2, which the stock's key table names BAND (`docs/reports/keys.md`, code 3); the manual says Power.
 4. The screen shows "USB Disk detected.", then "Ereasing Flash..." (the stock's spelling) and a percentage.
-5. At 100% it shows "Finished." and "Remove USB drive to reboot." Let go of the key and pull the stick out. The radio restarts into the new firmware.
+5. At 100% it shows "Finished." and "Remove USB drive to reboot." Pull the stick out (let go of the key, if you held one). That restarts the radio into the new firmware.
 
-If you turn the radio on with the stick in and the key not held, it starts the installed firmware and ignores the stick.
+Take the stick out after the update: with a stick in, turning the radio on installs the stick's file again.
 
 ## What each way keeps
 
@@ -46,6 +46,6 @@ The screen shows "Error Code" with a number, and the light blinks that many time
 | 7 | flash erase failed | try again |
 | 8 | flash is write protected | needs SWD |
 
-Codes 2 and 3 stop before anything is erased, so the old firmware still starts. After any other code, or a power cut part way, the old firmware is gone or broken. Hold the update key with a good stick in and it installs again: the bootloader looks at the key before it checks the firmware.
+Codes 2 and 3 stop before anything is erased, so the old firmware still starts. After any other code, or a power cut part way, the old firmware is gone or broken. Turn it on with a good stick in, or hold the update key, and it installs again: the bootloader looks at the stick and the key before it checks the firmware.
 
 The bootloader does not check what it wrote. A flash write that failed shows no error, and the radio may then not start. Install again, and if that fails too, restore over SWD.
