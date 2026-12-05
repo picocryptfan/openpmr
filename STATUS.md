@@ -30,13 +30,13 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (4 Dec 2026 04:15 UTC)
 
-My last message: about 02:59 UTC 4 Dec 2026: "OK Mac and iPhone will not be a big priority for us."
+My last message: about 02:10 UTC 5 Dec 2026: "I'm ready to do all the tests", and "People have had flashing with other USB sticks besides the one it came with. Its worth investigating what makes this one special".
 
 Pushed: master 8b38ae58 and fork b7e1a214 after merge check 37 (pass 04:14 UTC). Check 36 failed only on panelsim's link (parity-fix-2 calls `Pmr171Flash_FreeSlots` from `ui_driver.c` with no stub; the stub came in image-ac; rule in `docs/working.md`). Merged: parity-fix-2, usb-entry, wf-white, wspr-exit (to wspr-exit-8: a mode picked over a decoder screen leaves it; list rows 16 px, 9 show), dfu-web, image-ac.
 
 Image AC = master 8b38ae58 / fork b7e1a214: 1.0-beta1-test.1, with TX Lock on when the store holds no setting (`PMR171_TX_LOCK_DEFAULT` 1 in `pmr171_release.h`; the next version that is not a tester build sets it to 0). Merge check 38 passed (04:56 UTC) on master ac7c93ea with the package branch: `~/Work/rc/1.0-beta1-test.1/OpenPMR-1.0-beta1-test.1.zip` (57 entries: the guide as README, `firmware/` with FW-NEW.bin, SHA-256 d8a8b455..., 1,135,232 bytes, built twice the same; `app/`; the start scripts; `source/` at main 190ce136 / fork b7e1a214). Untested: the Windows start script, BAND as the stick update key, the udev line. After the sitting: the guide's TX line and known issues, then `tools/tester-zip.sh` into a fresh folder (it refuses an existing zip).
 
-Nothing running (05:16 UTC). The sitting's plan is merged: `docs/device-runs.md` § "Plan: the tester build sitting (sitting-1)". apps-line-1 fixed nothing (the sim shows no line; branch apps-line holds three passing scenes, merged with the next batch); the photo was on AB, so AC is checked at the sitting first. The tester build stays AC unless the sitting finds a fault.
+The sitting started 02:11 UTC 5 Dec (`docs/device-runs.md` § sitting-1). Step 1 passed: probe, verify-protected (14 matches store-20261201T175805Z), save-store (store-20261205T021153Z). The factory stick holds the stock V3.7.2 (1,127,552 bytes), the same bytes as the backup at 0x08020000, so step 2 installs it as it is and `verify-app` checks it; a copy is in `~/Work/pmr171-re/vendor/PMR-171/stick-original/`. The stick: 960 MB, no partition table, FAT32, 4 KB clusters, USB 2.0, 100 mA, `048d:04d2`. Running: usb-stick-1 (Opus high, from 02:22 UTC, worktree `~/Work/pmr171-wt/usb-stick`): what in the bootloader makes this stick work and others fail. apps-line's scenes are merged; the line is checked at step 4a.
 
 Next: the sitting with the owner on AC, each flash and the key-up OK'd in the moment: stock by stick, AC by stick (SWD reads of sectors 0, 14, 15 after each), the cable update and the cable revert (dummy load on), one key-up with TX Lock off. Then the guide's TX line, then the zip to the owner. After the weekly reset: the Tauri app (Linux, Windows, Android; Mac and iPhone last).
 
