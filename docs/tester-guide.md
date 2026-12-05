@@ -1,4 +1,4 @@
-# OpenPMR 1.0-beta1-test.1: tester guide
+# OpenPMR 1.0-beta1-test.2: tester guide
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
 
@@ -80,8 +80,9 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 
 ## Known issues
 
-- The Apps grid, opened from the WSPR screen, shows a stray line through the GPS and HFSS tiles, and its help line underneath is cut off.
-- The S-meter reads high: S9+40 on an empty band.
+- The S-meter reads high: S9 or more on a quiet band.
+- Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
+- If the screen has gone dark to save power, the radio's "update firmware?" question doesn't light it: press a key on the radio first.
 - Nothing about transmit on the air is tested yet (see above).
 
 ## Source and licence
