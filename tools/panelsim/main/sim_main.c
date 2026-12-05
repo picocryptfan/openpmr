@@ -201,7 +201,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -317,6 +317,39 @@ static void mode_exit(const char* s)
     if (Pmr171UiModes_Up() || !Pmr171MainView_Active()) mode_fail(s, "USB picked: the main view is not back");
 }
 
+/* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
+ * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
+ * drawn and not run), the *out scenes run past its 30 s (compared with fumain and furow, the same
+ * steps with no question). The laptop over USB holds control in all of them. */
+int sim_fu_up(void);   /* stubs.c */
+static void fu_scene(const char* s)
+{
+    const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL;
+    sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
+    steps(100);   /* a second of the main view and its scope */
+    if (apps)
+    {
+        Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (SET), its last row */
+        steps(50);
+        Pmr171UiApps_Key(UK_TURN, false, 7);
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        Pmr171UiApps_Key(UK_TURN, false, UA_R_FWUPDATE);
+        steps(50);
+    }
+    if (strcmp(s, "fumain") && strcmp(s, "furow"))
+    {
+        uint8_t why = 0;
+        if (apps) Pmr171UiApps_Key(UK_ENC, false, 0); else (void)Pmr171Update_Request(&why);
+        if (!sim_fu_up()) { fprintf(stderr, "%s: the update question is not up\n", s); host_exit(2); }
+        if (strstr(s, "ref")) return;
+    }
+    steps(100);
+    if (!out) return;
+    sim_ms += 29000u;   /* past the 30 s */
+    steps(200);
+    if (sim_fu_up() || Pmr171UiApps_Up() != apps) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
+}
+
 static void ui_scene(const char* s)
 {
     steps(300);   /* the key map starts; the mode's home screen opens by itself */
@@ -337,6 +370,7 @@ static void ui_scene(const char* s)
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
         steps(100);
     }
+    else if (!strncmp(s, "fu", 2)) { fu_scene(s); }
     else if (!strncmp(s, "modes", 5))
     {
         Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */
