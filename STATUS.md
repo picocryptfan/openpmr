@@ -44,6 +44,8 @@ Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in 
 
 ## Waiting on me
 
+- Serial update (design `docs/serial-update.md`, 5 Dec 06:00 UTC), four questions; if you say nothing, the safer choice stands: (1) the battery floor for an update (I recommend 50%); (2) may an update cut off over Bluetooth carry on over any Bluetooth link (I recommend no: only the link that began it, or the USB cable); (3) drop the WebUSB update from the app once the serial update passes on the radio (I recommend yes, keep the stick and ST-Link as ways back); (4) where the app fetches stock versions (I recommend the maker's download page with our checksums, the file picked by you if the browser can't fetch it).
+
 - For testers coming from V3.7.6 and V3.7.7 (asked about 02:20 UTC 5 Dec): the V3.7.7 `FW-NEW.bin` from Guohetec into `~/Work/pmr171-re/vendor/PMR-171/V3.7.7/` (we have none), so a job can check its channel and calibration formats against our reader (both read from V3.7.6). And yes or no to an extra step after the sitting: stock V3.7.6 by stick, then the tester build over it. Now recommended no (02:22 UTC): an owner reports lower VHF/UHF power and a Q900 name after moving between stock versions (`docs/stock-firmware.md` § Upgrade reports), and we can't write the EEPROM back. If you say nothing, it is skipped.
 
 - The sitting with the tester build, about 15:00 UTC 4 Dec (11:00 your time), about 80 min, you at the radio: the steps are `docs/device-runs.md` § "Plan: the tester build sitting". Bring the stock V3.7.6 `FW-NEW.bin`, a FAT32 stick of 8 GB or less, the dummy load and the USB-C cable. Each flash and the key-up only on your OK at that moment.
