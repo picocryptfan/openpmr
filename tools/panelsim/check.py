@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps")
+               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -459,6 +459,14 @@ def check_areas(p, manifest):
     for line in manifest.read_text().splitlines():
         if line.startswith("lost ") and int(line.split()[1]):
             errs.append(f"text lost: {line.split()[1]} prints refused, cut or past the panel's edge, or key bar items left out")
+        if line.startswith("none "):   # colours that must not be in the box (screen-fixes: decoder text over other screens)
+            _, x, y, w, h, *cols = line.split()
+            x, y, w, h = map(int, (x, y, w, h))
+            bad = {int(c, 16) for c in cols}
+            n = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] in bad)
+            if n:
+                errs.append(f"none ({x},{y} {w}x{h}): {n} pixels of {' '.join(cols)} where nothing of that colour belongs")
+            continue
         if not line.startswith("area "):
             continue
         _, name, x, y, w, h, least = line.split()
