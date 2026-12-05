@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: tools/tester-zip.sh R
 # Makes R/OpenPMR-1.0-beta1-test.1.zip (folder OpenPMR-1.0-beta1-test.1/) from the files tools/release-files.sh left
-# in R/out: README.md (docs/tester-guide.md), firmware/ (FW-NEW.bin and its SHA256SUMS), app/ (web/ without web/test/),
+# in R/out: README.md (docs/tester-guide.md), firmware/ (FW-NEW.bin and its SHA256SUMS), app/ (web/ without web/test/,
+# with app/firmware/: FW-NEW.bin again and manifest.json, its version, size and SHA-256, for the app's update flow),
 # the two start scripts, source/ (the two archives and their SHA256SUMS). Never the stock firmware, vendor/, swd/,
 # a dump or a key. Refuses an R inside a repository, an existing zip, or an R/out that lacks the files.
 set -euo pipefail
@@ -34,6 +35,17 @@ git -C "$ROOT" ls-files -z web | while IFS= read -r -d '' f; do
   case "$f" in web/test/*) continue;; esac
   mkdir -p "$d/app/$(dirname "${f#web/}")"; cp "$ROOT/$f" "$d/app/${f#web/}"
 done
+# The firmware built into the app: the same FW-NEW.bin and a manifest the update flow checks it against.
+mkdir -p "$d/app/firmware"
+cp "$d/firmware/FW-NEW.bin" "$d/app/firmware/"
+python3 - "$d/app/firmware" "${name#OpenPMR-}" <<'PY'
+import hashlib, json, os, sys
+d, version = sys.argv[1], sys.argv[2]
+b = open(os.path.join(d, 'FW-NEW.bin'), 'rb').read()
+json.dump({'name': 'OpenPMR', 'version': version, 'file': 'FW-NEW.bin', 'size': len(b),
+           'sha256': hashlib.sha256(b).hexdigest()}, open(os.path.join(d, 'manifest.json'), 'w'), indent=1)
+PY
+[ "$(find "$d/app/firmware" -type f | wc -l)" = 2 ] || die "refused: app/firmware/ holds other files"
 cp "$ROOT/tools/tester/start-linux.sh" "$ROOT/tools/tester/start-windows.bat" "$ROOT/tools/tester/start-windows.ps1" "$ROOT/tools/tester/50-openpmr-dfu.rules" "$d/"
 chmod +x "$d/start-linux.sh"
 # Refusals: nothing proprietary or private may be in the folder.

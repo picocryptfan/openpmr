@@ -43,7 +43,8 @@
     const ua = navigator.userAgent;
     return 'web app, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
   }
-  async function connect(useDemo) {
+  let lastPort = null; // the USB ids of the serial port last used, so the page can find it again after a restart
+  async function connect(useDemo, port) {
     let transport;
     try {
       if (useDemo) {
@@ -51,7 +52,8 @@
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
       } else {
-        transport = await SerialTransport.pick();
+        transport = port ? new SerialTransport(port) : await SerialTransport.pick();
+        lastPort = transport.port.getInfo ? transport.port.getInfo() : null;
         demo = null;
       }
     } catch (e) {
@@ -113,6 +115,18 @@
     ui.secure.textContent = line;
     ui.secure.hidden = !line;
   }
+  // After a cable update the radio restarts and its serial port comes back with the same USB ids: connect to it
+  // again with no picker (the browser remembers the permission). Resolves true once connected.
+  async function reconnect() {
+    if (session && session.connected) return true;
+    if (!lastPort || !navigator.serial) return false;
+    const same = p => { const i = p.getInfo(); return i.usbVendorId === lastPort.usbVendorId && i.usbProductId === lastPort.usbProductId; };
+    const port = (await navigator.serial.getPorts()).find(same);
+    if (!port) return false;
+    await connect(false, port);
+    return !!(session && session.connected);
+  }
+  window.pmrApp = { reconnect };
   function closed(why) {
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;

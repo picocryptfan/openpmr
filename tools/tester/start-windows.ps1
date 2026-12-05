@@ -18,7 +18,11 @@ $url = "http://localhost:$port/"
 Write-Host "OpenPMR is at $url (leave this window open; Ctrl+C stops it)"
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") |
         Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-if ($edge) { Start-Process $edge "--app=$url" } else { Write-Host "Edge not found. Open $url in Edge or Chrome." }
+# A profile folder of its own that stays between launches: it holds the radio's USB permissions and the backups
+# kept in the browser.
+$prof = Join-Path $env:LOCALAPPDATA 'OpenPMR\browser'
+New-Item -ItemType Directory -Force -Path $prof | Out-Null
+if ($edge) { Start-Process $edge "--app=$url --user-data-dir=`"$prof`" --no-first-run" } else { Write-Host "Edge not found. Open $url in Edge or Chrome." }
 try {
   while ($listener.IsListening) {
     $ctx = $listener.GetContext()
