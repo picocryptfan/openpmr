@@ -1,0 +1,3 @@
+# OpenPMR: lets the app reach the radio's USB updater (STM32 DFU, 0483:df11) without root.
+# Copy to /etc/udev/rules.d/, then: sudo udevadm control --reload-rules, and replug the radio.
+SUBSYSTEM=="usb", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", MODE="0666"
