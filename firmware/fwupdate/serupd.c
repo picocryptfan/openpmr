@@ -1,4 +1,5 @@
 /* The serial update's answers in the running app: see serupd.h. */
+#include <string.h>
 #include "serupd.h"
 
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv)
@@ -29,4 +30,25 @@ int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t 
     fw_sha256_final(&h->s, out);
     h->busy = 0;
     return 1;
+}
+
+void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+                     uint32_t battery_mv)
+{
+    memset(h, 0, sizeof *h);
+    h->magic = FW_HANDOFF_MAGIC;
+    h->version = FW_HANDOFF_VERSION;
+    h->size = (uint16_t)sizeof *h;
+    h->link = link;
+    h->model = model;
+    h->variant = variant;
+    h->takeover_links = 0;   /* fw_config_default's: no link takes over an update begun on another */
+    h->image_size = b->size;
+    memcpy(h->sha256, b->sha256, 32);
+    memcpy(h->first, b->first, 32);
+    h->image_model = b->model;
+    h->image_variant = b->variant;
+    h->chunk = b->chunk;
+    h->battery_mv = battery_mv > 0xFFFFu ? 0xFFFFu : (uint16_t)battery_mv;
+    h->floor_mv = (uint16_t)SU_FLOOR_MV;
 }

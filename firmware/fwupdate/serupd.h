@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "fwupdate.h"
 #include "fwwriter.h"
+#include "fw_handoff.h"
 
 /* BEGIN's battery floor: half the pack's range, 12.0 V empty to 16.8 V full (a 4S pack, from the 16.8 V
  * charger), a constant until the owner picks the floor. No reading yet is under it. */
@@ -16,6 +17,14 @@
 /* BEGIN's refusal, as UPDATE_STATE's reason (fw_reason's codes): the image checks (model 5, image 6),
  * then fu_why (TX 1, a send waiting 2, the low-battery warning 3), then the floor (4); 0 when the confirm may go up. */
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv);
+
+/* The writer's handoff block from the confirmed BEGIN (docs/serial-update.md §1): magic, version and
+ * size; the link BEGIN came on (enum fw_link); this radio's model and variant; the image's size,
+ * SHA-256, first 32 bytes, model, variant and chunk; the battery reading (capped at 65,535 mV) and
+ * SU_FLOOR_MV; takeover_links 0 (fw_config_default's). Everything from n_desc on is zero: the app's
+ * Pmr171Update_Handoff fills the descriptors, core_hz and crc. */
+void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+                     uint32_t battery_mv);
 
 /* UPDATE_GET's hash of size bytes from FW_APP_BASE. at() gives len readable bytes at an offset. */
 typedef const uint8_t *(*su_at_fn)(void *ctx, uint32_t offset, uint32_t len);

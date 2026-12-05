@@ -11,8 +11,30 @@ static uint8_t img[3000];
 static unsigned calls;
 static const uint8_t *at(void *ctx, uint32_t off, uint32_t len) { (void)ctx; (void)len; calls++; return img + off; }
 
+/* the writer's block from a BEGIN, field by field, over a block full of 0xEE */
+static void t_handoff(void)
+{
+    static fw_handoff_t h;
+    fw_begin_t b;
+    for (unsigned i = 0; i < 32; i++) { b.sha256[i] = (uint8_t)(0x40 + i); b.first[i] = (uint8_t)(0x80 + i); }
+    b.size = 1000003u; b.model = 6; b.variant = FW_NOT_STATED; b.chunk = 992;
+    memset(&h, 0xEE, sizeof h);
+    su_handoff_fill(&h, &b, FW_LINK_BT, 6, 0, 15120);
+    CHECK(h.magic == FW_HANDOFF_MAGIC && h.version == FW_HANDOFF_VERSION && h.size == sizeof h, "handoff: magic, version, size");
+    CHECK(h.link == FW_LINK_BT && h.model == 6 && h.variant == 0 && h.takeover_links == 0, "handoff: link, model, variant, no takeover");
+    CHECK(h.image_size == 1000003u && !memcmp(h.sha256, b.sha256, 32) && !memcmp(h.first, b.first, 32), "handoff: size, SHA-256, first 32 bytes");
+    CHECK(h.image_model == 6 && h.image_variant == FW_NOT_STATED && h.chunk == 992, "handoff: the image's model, variant, chunk");
+    CHECK(h.battery_mv == 15120 && h.floor_mv == SU_FLOOR_MV, "handoff: battery and floor");
+    int zero = 1;
+    for (const uint8_t *p = &h.n_desc; p < (const uint8_t *)(&h + 1); p++) if (*p) zero = 0;
+    CHECK(zero, "handoff: n_desc to crc zero, for Pmr171Update_Handoff");
+    su_handoff_fill(&h, &b, FW_LINK_USB, 6, 0, 70000);
+    CHECK(h.link == FW_LINK_USB && h.battery_mv == 0xFFFFu, "handoff: USB, the battery capped");
+}
+
 int main(void)
 {
+    t_handoff();
     for (unsigned i = 0; i < sizeof img; i++) img[i] = (uint8_t)(i * 7u + 3u);
     /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-9's span */
     static uint8_t first[32];

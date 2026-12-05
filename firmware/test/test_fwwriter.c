@@ -63,9 +63,12 @@ static int f_program(void *c, uint32_t a, const uint8_t *w)
     return 0;
 }
 
+static uint32_t unkicked, most_unkicked;   /* bytes read since the last watchdog kick, and the most */
 static int f_read(void *c, uint32_t a, uint8_t *d, uint32_t n)
 {
     (void)c;
+    unkicked += n;
+    if (unkicked > most_unkicked) most_unkicked = unkicked;
     if (a < FW_FLASH_BASE || n == 0 || a - FW_FLASH_BASE + n > FSIZE) return -1;
     uint32_t i = a - FW_FLASH_BASE;
     for (uint32_t w = i / 32; w <= (i + n - 1) / 32; w++) if (ecc[w]) return -1;
@@ -76,7 +79,7 @@ static int f_read(void *c, uint32_t a, uint8_t *d, uint32_t n)
 }
 
 static uint32_t f_now(void *c) { (void)c; return F.ms; }
-static void f_kick(void *c) { (void)c; F.kicks++; }
+static void f_kick(void *c) { (void)c; F.kicks++; unkicked = 0; }
 static void f_changed(void *c) { (void)c; F.changes++; }
 
 static uint8_t pat(uint32_t i) { return (uint8_t)(0xA5 ^ (i * 7) ^ (i >> 9)); }
@@ -296,6 +299,33 @@ static void test_refusals(void)
     CHECK(F.ops == 0 && W.state == FW_S_IDLE, "refusals touch nothing");
 }
 
+/* fwprog's open risk: fw_end's two SHA-256 passes over up to 1.1 MB feed the watchdog at each pass's
+ * start and every 64 KB of the image, whatever the chunk size (992 leaves the held first chunk's
+ * offsets off every 4 KB line). */
+static void test_end_kicks(void)
+{
+    static const uint16_t chunk[] = { 992, 512, 32 };
+    for (unsigned i = 0; i < sizeof chunk / sizeof chunk[0]; i++) {
+        const uint32_t size = FW_IMAGE_MAX - 4001, padded = pad32(size);
+        setup(); reset_flash(1); make_image(size, 40 + i);
+        fw_begin_t b;
+        begin_for(&b, size, chunk[i]);
+        CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0, "begin (%u)", i);
+        for (int guard = 0; guard < 400000 && W.state != FW_S_FAILED; guard++) {
+            if (W.state == FW_S_ERASING) { fw_poll(&W); continue; }
+            uint32_t off = st_next(), n = padded - off < chunk[i] ? padded - off : chunk[i];
+            if (off >= padded) break;
+            fw_ack_t a;
+            fw_chunk(&W, FW_LINK_USB, off, fw_crc32(0, img + off, n), img + off, n, &a);
+        }
+        F.kicks = 0; unkicked = 0; most_unkicked = 0;
+        fw_end(&W, FW_LINK_USB);
+        CHECK(W.state == FW_S_DONE && image_ok(size), "the end of a whole write (%u): state %u", i, W.state);
+        CHECK(F.kicks >= 2 * (int)(padded / 0x10000u), "fw_end kicked %d times over two passes of %u bytes (%u)", F.kicks, padded, i);
+        CHECK(most_unkicked <= 0x10000u + 256u, "at most 64 KB read between kicks: %u (%u)", most_unkicked, i);
+    }
+}
+
 static void test_whole(void)
 {
     static const struct { uint32_t size; uint16_t chunk; int old, poll; } v[] = {
@@ -487,6 +517,7 @@ int main(void)
     test_guard();
     test_refusals();
     test_whole();
+    test_end_kicks();
     long cuts = test_power_cuts();
     long drops = test_drops();
     test_bad_chunks();
