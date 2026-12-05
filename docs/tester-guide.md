@@ -13,11 +13,12 @@ Before you start, read "Going back" below. You need a way to return to the stock
 | `start-linux.sh`, `start-windows.bat` | Start the app on your own computer. |
 | `source/` | The source of this build: this project and the UHSDR fork it is built on, as two archives with a `SHA256SUMS` file. |
 
-The stock firmware is not in this folder. It belongs to Guohetec. Get its `FW-NEW.bin` from them or from your dealer before you start. Use stock V3.7.6 (see "Going back").
+The stock firmware is not in this folder. It belongs to Guohetec. Before you start, note the stock version your radio runs now and get that version's `FW-NEW.bin` from them or from your dealer (see "Going back").
 
 ## What you need
 
 - The radio, charged. A power cut part way through an update leaves no working firmware.
+- Stock V3.6.0 or later on the radio now. Guohetec says versions below V3.6.0 kept the factory data differently and has its own steps for moving up from them. This build hasn't been tried on such a radio, so don't install it over one yet.
 - A USB stick of 8 GB or less, formatted FAT32. Larger sticks usually come as exFAT, which the radio can't read.
 - For the cable update: a computer with Chrome, Chromium or Edge, and a USB cable to the radio.
 
@@ -58,7 +59,7 @@ The cable update has not yet been tried end to end on a radio. The stick is the 
 
 ## Going back
 
-To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use V3.7.6 (1,134,380 bytes). The later V3.7.7 is about 1.37 MB, reaches flash sector 11 and erases OpenPMR's settings along with the app, so OpenPMR's settings start from defaults. That is a reason to prefer V3.7.6.
+To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use the version your radio ran before, if you have its file; otherwise V3.7.6 (1,134,380 bytes). Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so the version you had is the safest way back. V3.7.7 is about 1.37 MB: it reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. Go back to V3.7.7 by stick: the app's cable update writes only up to sector 9.
 
 To the last working OpenPMR: install the `FW-NEW.bin` from this folder by stick, or by cable from the app.
 
