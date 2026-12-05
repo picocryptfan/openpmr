@@ -201,7 +201,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -317,6 +317,7 @@ static void mode_exit(const char* s)
     if (Pmr171UiModes_Up() || !Pmr171MainView_Active()) mode_fail(s, "USB picked: the main view is not back");
 }
 
+static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
 static void ui_scene(const char* s)
 {
     steps(300);   /* the key map starts; the mode's home screen opens by itself */
@@ -325,6 +326,24 @@ static void ui_scene(const char* s)
         const char* t = "CQ CQ CQ DE Q9YOU Q9YOU K  Q9YOU DE Q8ABC TNX FER CALL UR RST 599 599 NAME BOB QTH TEST CITY HW COPY BK  Q8ABC DE Q9YOU R TNX BOB NAME ALEX QTH SAMPLE TOWN 73 SK";
         for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 60 == 59) steps(2); }
         steps(100);
+    }
+    else if (!strcmp(s, "fdvlist") || !strcmp(s, "fdvrtty") || !strcmp(s, "fdvpsk") || !strcmp(s, "fdvam"))
+    {   /* screen-fixes: FreeDV's decoded text, as the digital buffer hands it on, then the Modes list or another mode */
+        const char* t = "CQ CQ DE Q7STU Q7STU K ";
+        for (const char* c = t; *c; c++) UiDriver_TextMsgPutChar(*c);
+        steps(100);
+        if (!strcmp(s, "fdvlist")) { Pmr171UiKeys_Event(false, KEY_MODE); steps(50); }
+        else
+        {
+            const int am = !strcmp(s, "fdvam");
+            if (!am) ts.digital_mode = !strcmp(s, "fdvrtty") ? DigitalMode_RTTY : DigitalMode_BPSK;
+            RadioManagement_SetDemodMode(am ? DEMOD_AM : DEMOD_DIGI);
+            UiDriver_UpdateDemodSpecificDisplayAfterParamChange();
+            steps(100);
+        }
+        for (const char* c = t; *c; c++) UiDriver_TextMsgPutChar(*c);   /* noise the decoder still turns into text */
+        steps(300);
+        sf_check = 1;
     }
     else if (!strncmp(s, "fdv", 3))   /* the text channel: three senders, the last one's message shown */
     {
@@ -495,6 +514,11 @@ int main(int argc, char** argv)
     if (ui) { ui_scene(ui); mode_exit(ui); }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
+    if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */
+    {
+        fprintf(man, "none %d %d 150 40 FFE0\n", (int)L->TextMsgLine.x, (int)L->TextMsgLine.y);
+        fprintf(man, "none %d %d 64 60 FFE0 07E0\n", (int)L->SNAP_CARRIER.x - 27, (int)L->SNAP_CARRIER.y - 2);
+    }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
