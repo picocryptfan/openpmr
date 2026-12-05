@@ -60,6 +60,7 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    const faults = new Set(); // each failing handler is reported once a session
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
@@ -70,6 +71,7 @@
       .on('crypt', showSecure)
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     say('Connecting to the ' + transport.label + '...');
     try {

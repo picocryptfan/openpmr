@@ -9,7 +9,16 @@
   class Emitter {
     constructor() { this.handlers = {}; }
     on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
-    emit(ev, arg) { for (const fn of this.handlers[ev] || []) fn(arg); }
+    // A page's handler that throws is reported as 'fault' and the rest still run: a display bug must not
+    // end the read loop, which would drop the link and leave the port open.
+    emit(ev, arg) {
+      for (const fn of this.handlers[ev] || []) {
+        try { fn(arg); } catch (e) {
+          if (typeof console !== 'undefined') console.error('OpenPMR: the ' + ev + ' handler failed', e);
+          if (ev !== 'fault') this.emit('fault', { ev, error: e });
+        }
+      }
+    }
   }
 
   class Session extends Emitter {
@@ -262,6 +271,7 @@
       } catch (e) { /* unplugged or out of range */ }
       try { this.reader.releaseLock(); } catch (e) { /* already released */ }
       if (!this.closing && this.onClose) this.onClose('lost');
+      if (!this.closing) this.close().catch(() => {}); // frees the port, so Connect works again without a reload
     }
     write(bytes) { return this.writer.write(bytes).catch(() => { if (!this.closing && this.onClose) this.onClose('lost'); }); }
     async close() {
