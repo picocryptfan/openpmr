@@ -35,10 +35,11 @@ if [ "${OPENPMR_NO_BROWSER:-}" != 1 ]; then
     command -v "$b" >/dev/null 2>&1 && { browser=$b; break; }
   done
   if [ -n "$browser" ]; then
-    # A separate profile folder keeps this window from joining an open browser, so the script waits for it to close.
-    prof=$(mktemp -d)
+    # A profile folder of its own keeps this window from joining an open browser, so the script waits for it to
+    # close. It stays between launches: it holds the radio's USB permissions and the backups kept in the browser.
+    prof="${XDG_DATA_HOME:-$HOME/.local/share}/OpenPMR/browser"
+    mkdir -p -- "$prof"
     "$browser" --app="$url" --user-data-dir="$prof" --no-first-run >/dev/null 2>&1
-    rm -rf -- "${prof:?}"
     exit 0
   fi
   echo "No Chromium, Chrome or Edge found. Open $url in one of them."
