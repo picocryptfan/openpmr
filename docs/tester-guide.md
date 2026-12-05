@@ -9,7 +9,7 @@ Before you start, read "Going back" below. You need a way to return to the stock
 | Folder or file | What it is |
 |---|---|
 | `firmware/FW-NEW.bin` | The OpenPMR update file, 1,135,232 bytes. Its SHA-256 is `d8a8b45523517fa3c71212c2284e183744376ae4d77cc3026b8bd95cce02c62f`, also in `firmware/SHA256SUMS`. |
-| `app/` | The companion app. It is plain files with nothing to install. |
+| `app/` | The companion app, with this firmware built in (`app/firmware/`). It is plain files with nothing to install. |
 | `start-linux.sh`, `start-windows.bat` | Start the app on your own computer. |
 | `source/` | The source of this build: this project and the UHSDR fork it is built on, as two archives with a `SHA256SUMS` file. |
 
@@ -47,17 +47,18 @@ Which stick: use one of 32 GB or less, formatted FAT32 with an MBR or no partiti
 
 ## Install by cable, from the app
 
-1. Start the app (next section) and connect the radio over its usual link: Connect radio.
-2. Scroll to Update firmware. Pick the image file and choose `firmware/FW-NEW.bin`.
-3. Choose Restart the radio into its updater, then press the play key on the radio to confirm. The radio now shows up as "DFU in FS Mode" (USB id 0483:df11).
-4. Choose Connect to the updater and pick that device.
-5. Choose Back up the radio. The page saves a copy of what is on the radio and keeps it in this browser. Download it and keep the file.
-6. Tick the box saying you have the backup, with the radio on its battery and the cable in.
-7. Choose Write and verify. The page writes sectors 1 to 9 only, writes the start of the image last, reads everything back and then restarts the radio. Don't unplug until it says it is done.
+The app carries this build's firmware, so there is no file to find.
 
-Restart without writing leaves the radio as it was. On Linux the updater needs a udev rule, `50-openpmr-dfu.rules` in this folder. `start-linux.sh` offers to install it in a password window when it is missing; by hand: `sudo cp 50-openpmr-dfu.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules`, then unplug and replug the radio. On Windows it needs the WinUSB driver for that device.
+1. Start the app and connect the radio over its usual link (Connect radio), with control.
+2. Scroll to Update the radio and press Update the radio. The page shows one step at a time, with one button.
+3. Press Restart the radio into its updater, then press the play key (▶) on the radio to say yes.
+4. Press Connect to the updater. The first time, pick "DFU in FS Mode" in the window that opens. After that the page finds it by itself.
+5. The page backs up the radio by itself. The backup goes to your Downloads folder and stays in the app.
+6. Press Write and check. Keep the cable in and the radio on until the page says it is done. The radio restarts and the app connects to it again.
 
-The cable update has not yet been tried end to end on a radio. The stick is the way to use first.
+A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
+
+The cable update has not yet been tried end to end with this flow. The stick is the way to use first.
 
 ## Going back
 
