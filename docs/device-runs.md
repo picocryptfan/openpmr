@@ -99,7 +99,7 @@ All three need the owner at the radio. `iwdg-reset` can leave it restarting ever
 
 `rom-dfu --write` writes one RAM word and resets; never flash, option bytes or the serial EEPROM. Every command must be one of its own: the only writes allowed are `0x99` or `0` at `0x38000000` (SRAM4), and any other address, value or write form is refused before `openocd` runs (`test_rom_dfu_writes_only_the_ram_mark`). Run `rom-check` first.
 
-Before: a dummy load on the antenna socket, the radio's USB-C cabled to this PC, no other `0483:df11` device plugged in (the row refuses then), and the owner watching the TX light, ready to switch the radio off. The owner OKs it knowing its PA9 reads come at once after the reset, inside the ROM, not our app: there is no 30 s wait.
+Before: the owner's antenna on the socket (there is no dummy load), the radio's USB-C cabled to this PC, no other `0483:df11` device plugged in (the row refuses then), and the owner watching the TX light, ready to switch the radio off. The owner OKs it knowing its PA9 reads come at once after the reset, inside the ROM, not our app: there is no 30 s wait.
 
 | Step | Sends or does |
 |---|---|
@@ -442,12 +442,12 @@ The owner at the radio, about 15:00 UTC 4 Dec 2026, with the 1.0-beta1-test.1 bu
 | 2 | Off; the stock V3.7.6 `FW-NEW.bin` on the stick, in the USB-A port; the owner's OK; hold BAND and switch on, and if the update doesn't start, power instead | `verify-protected`, after the owner reports | which key starts the update (BAND or Power; the guide says BAND first); the stock V3.7.6 installs; sectors 0 and 15 still match. Sector 14 may differ only because the stock saved its settings after it started (it is the stock's store); then `save-store` before step 3 | 10 min |
 | 3 | Off; the tester build's `FW-NEW.bin` on the stick; the owner's OK; the update key found in step 2 | `verify-protected`, after the owner reports | the owner notes the boot screen and version, TX Lock on at the first start, the stock channels copied; the protected sectors still match | 10 min |
 | 4a | Tester build, WSPR screen, MENU held to open the Apps grid | none, the owner reports, with a photo | the line through the GPS and HFSS tiles: still there or gone; the FT8 help line: cut off or whole | 3 min |
-| 4b | Tester build, a dummy load on the antenna socket, the band quiet | none, the owner reports | the S-meter's reading (it read S9+40 on an empty band before) | 2 min |
+| 4b | Tester build, on the owner's antenna (no dummy load), the band quiet | none, the owner reports | the S-meter's reading (it read S9+40 on an empty band before) | 2 min |
 | 4c | Tester build, WSPR screen, MODE list | none, the owner reports | picking USB from the MODE list leaves WSPR | 2 min |
-| 5a | Tester build; dummy load on; the radio's USB-C cabled to the PC; the app's Update firmware steps; the owner's OK for the write | `verify-protected` after the write | the cable update writes sectors 1 to 9 and the protected sectors still match | 15 min |
-| 5b | Cable revert to the stock build, the same steps with the stock `FW-NEW.bin`; dummy load on; the owner's OK for the write | `verify-protected` after the write | the cable route installs the stock V3.7.6; the protected sectors still match | 15 min |
+| 5a | Tester build; the radio's USB-C cabled to the PC; the app's Update firmware steps; the owner's OK for the write | `verify-protected` after the write | the cable update writes sectors 1 to 9 and the protected sectors still match | 15 min |
+| 5b | Cable revert to the stock build, the same steps with the stock `FW-NEW.bin`; the owner's OK for the write | `verify-protected` after the write | the cable route installs the stock V3.7.6; the protected sectors still match | 15 min |
 | 6a | Back to the tester build by stick (from the stock, the app can't restart the radio into its updater); the owner's OK for the write | `save-store` before (the stock has run), `verify-protected` after | the tester build runs again; the protected sectors still match | 10 min |
-| 6b | Tester build; the owner is there and says yes in the moment; TX Lock off, TX range filters, lowest power, a dummy load or the owner's antenna through the ATU (the owner picks); the owner keys PTT for at most 5 s and watches the power and SWR | none, the owner reports the power and the SWR (`gpio --label tx-<f>` and `tune --label <f>-tx` only if the owner asks for a read while keyed) | the power read; the SWR; that the SWR trip holds if it shows | 10 min |
+| 6b | Tester build; the owner is there and says yes in the moment; TX Lock off, TX range filters, lowest power, the owner's antenna through the ATU (the owner picks); the owner keys PTT for at most 5 s and watches the power and SWR | none, the owner reports the power and the SWR (`gpio --label tx-<f>` and `tune --label <f>-tx` only if the owner asks for a read while keyed) | the power read; the SWR; that the SWR trip holds if it shows | 10 min |
 
 About 80 minutes. Steps 5 and 6 can be dropped if step 2 or 3 stops the sitting.
 
