@@ -55,7 +55,7 @@ Which stick: use one of 32 GB or less, formatted FAT32 with an MBR or no partiti
 6. Tick the box saying you have the backup, with the radio on its battery and the cable in.
 7. Choose Write and verify. The page writes sectors 1 to 9 only, writes the start of the image last, reads everything back and then restarts the radio. Don't unplug until it says it is done.
 
-Restart without writing leaves the radio as it was. On Linux the updater needs a udev rule, `50-openpmr-dfu.rules` in this folder: `sudo cp 50-openpmr-dfu.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules`, then unplug and replug the radio. On Windows it needs the WinUSB driver for that device.
+Restart without writing leaves the radio as it was. On Linux the updater needs a udev rule, `50-openpmr-dfu.rules` in this folder. `start-linux.sh` offers to install it in a password window when it is missing; by hand: `sudo cp 50-openpmr-dfu.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules`, then unplug and replug the radio. On Windows it needs the WinUSB driver for that device.
 
 The cable update has not yet been tried end to end on a radio. The stick is the way to use first.
 
