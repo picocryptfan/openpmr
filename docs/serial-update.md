@@ -9,7 +9,7 @@ Scope: updates from our firmware onward. A radio still on the stock firmware has
 What the code says:
 - Flash: 16 sectors of 128 KB, bank 1 sectors 0-7, bank 2 sectors 8-15; we may write only 10-13 today (`pmr171_flash_guard.h`). The app: code in sectors 1-7 (`rom`, 896 KB from 0x08020000), read-only tables in 8-9 (`.bank2_ro`; `arm-gcc-link_h7_pmr171.ld`, `tools/check-pmr171-layout.sh` check 5). The full image was 973 KiB on 3 Dec (`docs/reports/flash-budget.md`).
 - RAM the app links: AXI SRAM 0x24000000 (512 KB, the stack), SRAM1 0x30000000 (32 KB), the mode arena 0x30008000 (256 KB). ITCM (0x00000000, 64 KB) and DTCM (0x20000000, 128 KB) are in no linker region: free.
-- The IWDG is stopped in normal running; only the fault path starts it (`pmr171_fault.c`).
+- The IWDG is stopped in normal running; only the fault path starts it (`pmr171_fault.c`). The watchdog job (watchdog-1, 5 Dec 2026) starts it in normal running. Once started only a reset stops it, so the writer refreshes it in its poll loop and around each sector erase, and its time-out must outlast one erase (coordinator's review).
 - The bootloader in sector 0 (`src/bootloader/bootloader_main.c`, `docs/reports/usb-update.md`): the word at `SRAM2_BASE` decides first (0x99 the ROM updater, 0x66993300 straight to the app, the reboot mark a short delay). Then, with no key held and no stick, it checks only the app's stack pointer (inside 0x24000000-0x240FFFFF) and jumps; a failed check drops the power hold (PC13) and the radio switches off.
 - Today's FW_UPDATE (0xB6) only writes 0x99 there and resets (`firmware/fwupdate`, `pmr171_fwupdate_glue.c`); the page then drives the ROM.
 
