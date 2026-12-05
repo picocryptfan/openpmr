@@ -105,3 +105,18 @@ test('the demo refuses TX outside its ranges, unkeys on a pulled cable, and want
   r2.receive(O.encode(O.T.STATE, 4, radio.state), 0);
   assert.deepEqual(out.map(f => O.decodePayload(f.type, f.payload).code), [O.Err.HELLO_FIRST, O.Err.WRONG_SIDE]);
 });
+
+test("a page handler that throws is reported once per frame and the link stays up", async () => {
+  const { s, ev, run } = setup();
+  await s.open();
+  const faults = [];
+  s.on('spectrum', () => { throw new Error('a display bug'); });
+  s.on('fault', f => faults.push(f.ev));
+  await s.subscribe(O.Stream.SPECTRUM, 10, 64);
+  ev.spectrum.length = 0;
+  await run(300);
+  assert.ok(ev.spectrum.length >= 2 && faults.length === ev.spectrum.length, faults.length + ' of ' + ev.spectrum.length);
+  assert.deepEqual([...new Set(faults)], ['spectrum']);
+  assert.equal(s.connected, true);
+  assert.equal(ev.close.length, 0);
+});
