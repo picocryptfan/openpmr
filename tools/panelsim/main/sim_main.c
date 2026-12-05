@@ -332,7 +332,8 @@ static void ui_scene(const char* s)
         const char* t = "CQ CQ DE Q7STU Q7STU K ";
         for (const char* c = t; *c; c++) UiDriver_TextMsgPutChar(*c);
         steps(100);
-        if (!strcmp(s, "fdvlist")) { Pmr171UiKeys_Event(false, KEY_MODE); steps(50); }
+        if (!strcmp(s, "fdvlist"))   /* the Modes list covers the main view on purpose (the S-meter text too): the covered-text check starts again here, so a draw over the list still fails */
+        { put(REC_SCENE, 0); Pmr171UiKeys_Event(false, KEY_MODE); steps(50); }
         else
         {
             const int am = !strcmp(s, "fdvam");
