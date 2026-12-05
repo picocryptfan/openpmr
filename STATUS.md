@@ -44,6 +44,8 @@ Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in 
 
 ## Waiting on me
 
+- For testers coming from V3.7.6 and V3.7.7 (asked 02:35 UTC 5 Dec): the V3.7.7 `FW-NEW.bin` from Guohetec into `~/Work/pmr171-re/vendor/PMR-171/V3.7.7/` (we have none), so a job can check its channel and calibration formats against our reader (both read from V3.7.6). And yes or no to an extra step after the sitting: stock V3.7.6 by stick, then the tester build over it. Recommended yes; the risk: V3.7.6 may convert your settings or EEPROM on its first start, and we can't write the EEPROM back.
+
 - The sitting with the tester build, about 15:00 UTC 4 Dec (11:00 your time), about 80 min, you at the radio: the steps are `docs/device-runs.md` § "Plan: the tester build sitting". Bring the stock V3.7.6 `FW-NEW.bin`, a FAT32 stick of 8 GB or less, the dummy load and the USB-C cable. Each flash and the key-up only on your OK at that moment.
 
 - A `/usage` reading: the session and weekly percentages and when the week resets (asked 05:12 UTC 4 Dec). Until then: one agent at a time, only the work for the sitting.
