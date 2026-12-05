@@ -71,6 +71,17 @@
       return ack;
     }
 
+    // HELLO again on a link that stayed up while the radio changed program (Bluetooth: the update's writer, then the
+    // new firmware after its restart): the new HELLO_ACK replaces the old one.
+    async rehello() {
+      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      this.radio = ack;
+      this.access = ack.access;
+      this.emit('access', { access: ack.access, reason: 0 });
+      return ack;
+    }
+
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     send(type, fields) {
@@ -173,6 +184,8 @@
         case T.PACKET: this.emit('packet', f); break;
         case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
         case T.ERROR: this.emit('error', f); break;
+        case T.UPDATE_STATE: this.emit('updstate', f); break;   // the serial update (serial-update.js)
+        case T.UPDATE_ACK: this.emit('updack', f); break;
         default: break;
       }
     }

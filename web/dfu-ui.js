@@ -2,7 +2,7 @@
  * (by itself), write and check, done (the page connects to the radio again by itself). The order and the reasons a
  * button is shut are in dfu-flow.js, the work and its guards in dfu.js; this file only draws and asks. */
 (function () {
-  const D = window.PmrDfu, F = window.PmrFlow;
+  const D = window.PmrDfu, F = window.PmrFlow, S = window.PmrSerial;
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
   const when = t => new Date(t).toLocaleString();
@@ -56,10 +56,12 @@
     const main = v.main && v[v.main];
     $('dfu-off').textContent = main && main.disabled ? main.why : '';
     $('dfu-leave-why').textContent = v.leave.disabled ? v.leave.why : '';
-    $('dfu-start').disabled = !navigator.usb || !flow;
-    $('dfu-start').title = navigator.usb ? '' : v.ask.why;
-    $('dfu-start-why').textContent = navigator.usb ? '' : v.ask.why;
+    const serial = serialReady();
+    $('dfu-start').disabled = !serial && (!navigator.usb || !flow);
+    $('dfu-start').title = serial || navigator.usb ? '' : v.ask.why;
+    $('dfu-start-why').textContent = serial || navigator.usb ? '' : v.ask.why;
     $('dfu-fw').replaceChildren(fwLine());
+    updDraw();
   }
   function fwLine() {
     const s = document.createElement('span');
@@ -101,7 +103,7 @@
     for (const r of plan.foreign) rows.push(row(r, 'From another radio, not offered for this one'));
     $('dfu-kept').replaceChildren(...rows);
   }
-  function show(open) { $('dfu-flow').hidden = !open; $('dfu-start').hidden = open; }
+  function show(open) { $('dfu-flow').hidden = !open; $('dfu-start').hidden = open; if (open) $('upd-flow').hidden = true; }
   function reset() {
     asked = skipRestart = done = false; clearTimeout(askTimer);
     $('dfu-progress').hidden = true; recover(null);
@@ -134,6 +136,7 @@
           'No backup of this radio is kept in this browser: write the update again, or the backup file you saved.'));
         return;
       }
+      if (r.linked) { say('Connected to the updater. The backup taken over the radio\'s link is the one kept.'); return; }
       say('Connected to the updater.');
     } catch (e) { flow.dfu = null; say('Couldn\'t use the updater: ' + e.message); return; }
     await backup();
@@ -159,7 +162,99 @@
     } finally { searching = false; }
   }
 
-  $('dfu-start').addEventListener('click', () => { reset(); show(true); update(); });
+  // ---- the serial update: the radio's own writer, over this page's link (serial-update.js) ----
+  let upd = null, updBusy = false, updStep = 'backup';
+  const serialPath = () => S.pathFor(session) === 'serial';
+  const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
+  const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
+  const updSay = t => { $('upd-why').textContent = t; };
+  const UPD_WORDS = {
+    backup: 'Step 1 of 3. The page is backing up what is on the radio. The backup is kept in this browser and saved ' +
+      'to your Downloads folder.',
+    write: 'Step 2 of 3. Keep the radio on and connected until the page says it\'s done.',
+    done: 'Step 3 of 3. Done.',
+  };
+  const STEP_WORDS = { confirm: 'Press ▶ on the radio to start the update. Any other key, or 30 seconds, cancels it.',
+    erase: 'Erasing the old firmware', write: 'Writing', check: 'The radio is checking the new firmware.',
+    restart: 'The radio is restarting into the new firmware. The page connects to it again by itself.' };
+  function updDraw() {
+    if (!upd) return;
+    const steps = ['backup', 'write', 'done'], k = steps.indexOf(updStep), waiting = upd.waiting();
+    for (const n of $('upd-steps').children) { const i = steps.indexOf(n.dataset.step); n.className = i < k ? 'done' : i === k ? 'now' : ''; }
+    $('upd-say').textContent = UPD_WORDS[updStep];
+    const w = $('upd-write'), c = $('upd-continue');
+    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
+      !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
+      !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : !upd.backupId ? 'Back up the radio first.' : '';
+    w.hidden = waiting || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
+    w.textContent = 'Write ' + (fw && fw.ok ? fw.label : 'the firmware');
+    c.hidden = !waiting; c.disabled = updBusy || !serialOpen(); c.title = serialOpen() ? '' : 'Connect the radio first (Connect, at the top of the page).';
+    $('upd-backup').hidden = waiting || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
+    $('upd-close').disabled = updBusy; $('upd-close').title = updBusy ? 'Wait until the page says it\'s done.' : '';
+    $('upd-off').textContent = !w.hidden && why ? why : !c.hidden && c.title ? c.title : '';
+  }
+  function updShow(open) { $('upd-flow').hidden = !open; $('dfu-start').hidden = open; if (open) $('dfu-flow').hidden = true; }
+  function updProgress(text, d, t) {
+    const p = $('upd-progress');
+    p.hidden = false; p.max = t || 1; p.value = d || 0;
+    updSay(text + ': ' + Math.round(100 * (d || 0) / (t || 1)) + '%');
+  }
+  const onStep = p => {
+    if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
+    else { $('upd-progress').hidden = true; updSay(STEP_WORDS[p.step]); }
+  };
+  async function updRun(work) { updBusy = true; updDraw(); try { await work(); } finally { updBusy = false; update(); } }
+  async function updBackup() {
+    try {
+      const rec = await upd.backup((d, t) => updProgress('Backing up', d, t));
+      $('upd-saved').replaceChildren(link(rec)); $('upd-progress').hidden = true; updStep = 'write';
+      updSay('Backed up: ' + rec.name + ' is in your Downloads folder and kept in this browser' +
+        (store.persistent ? '' : ' until the tab closes') + (rec.bootable ? '' : ' (not startable: ' + rec.why + ')') + '.');
+      await drawKept();
+    } catch (e) { $('upd-progress').hidden = true; updSay('The backup failed: ' + e.message + '. Press "Back up again".'); }
+  }
+  async function updWrite(go) {
+    try {
+      const r = await go();
+      updStep = 'done'; $('upd-progress').hidden = true;
+      updSay('Done. The radio runs ' + (r.release || 'the new firmware') + (r.checked === 'radio' ? ', checked by the radio.' :
+        ', and what it runs matches the file.') + (r.matches ? '' : ' Its name isn\'t the one the file gives (' + (fw && fw.release) + ').'));
+    } catch (e) { $('upd-progress').hidden = true; updSay(e.message); }
+    await drawKept();
+  }
+  function openSerial() {
+    reset(); updShow(true);
+    if (upd.waiting()) {
+      updStep = 'write';
+      updSay('An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
+      updDraw();
+      return;
+    }
+    updStep = 'backup'; $('upd-saved').replaceChildren();
+    updRun(updBackup);
+  }
+  $('upd-backup').addEventListener('click', () => updRun(updBackup));
+  $('upd-write').addEventListener('click', () => updRun(() => updWrite(() =>
+    upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant }))));
+  $('upd-continue').addEventListener('click', () => updRun(() => updWrite(() => upd.resume(onStep))));
+  $('upd-close').addEventListener('click', () => { updShow(false); updSay(''); });
+
+  $('dfu-start').addEventListener('click', async () => {
+    if (serialReady()) { openSerial(); return; }
+    reset(); show(true); update();
+    // a radio that answers FLASH_READ backs up over its own link: no backup through the updater
+    if (upd && store && flow && !flow.mark && !flow.linkBackup && linked() && await S.canRead(session)) await run(async () => {
+      try {
+        const rec = await upd.backup((d, t) => progress('Backing up over the radio\'s link', d, t));
+        flow.linkBackup = rec; $('dfu-saved').replaceChildren(link(rec)); $('dfu-progress').hidden = true;
+        say('Backed up: ' + rec.name + ' is in your Downloads folder. Now restart the radio into its updater (step 1).');
+        await drawKept();
+      } catch (e) {
+        $('dfu-progress').hidden = true;
+        say('The backup over the radio\'s link didn\'t work (' + e.message + '), so the page backs up through the updater instead.');
+      }
+    });
+  });
 
   $('dfu-ask').addEventListener('click', () => run(async () => {
     recover(null);
@@ -229,7 +324,14 @@
 
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
-    connected(s) { if (views.connected) views.connected(s); session = s; s.on('access', update); update(); },
+    connected(s) {
+      if (views.connected) views.connected(s);
+      session = s; s.on('access', update);
+      if (upd && upd.waiting() && !updBusy && s.radio && s.radio.release === S.UPDATER) {
+        updShow(true); updStep = 'write'; updSay('The radio is waiting for the rest of the update: press "Continue the update".');
+      }
+      update();
+    },
     closed() {
       if (views.closed) views.closed();
       session = null; update();
@@ -264,8 +366,15 @@
   D.openStore(window.indexedDB).then(async s => {
     store = s;
     flow = new F.Flow(D, { usb: navigator.usb, store: s, save: rec => link(rec).click() });
+    upd = new S.SerialUpdate({ store: s, session: () => session, bluetooth, save: rec => link(rec).click(),
+      reconnect: () => (window.pmrApp && navigator.serial ? window.pmrApp.reconnect() : Promise.resolve(false)) });
+    await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
-    if (flow.mark) {
+    if (upd.waiting()) {
+      updShow(true); updStep = 'write';
+      updSay('An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
+        'top of the page), then press "Continue the update".');
+    } else if (flow.mark) {
       show(true); $('dfu-details').open = true; skipRestart = true;
       say('A write started ' + when(flow.mark.time) + ' didn\'t finish, so the radio may start only its updater. Its ' +
         'backup from before is kept (under Details). With the radio in its updater (see Details), connect and write the ' +

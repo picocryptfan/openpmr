@@ -1,0 +1,310 @@
+'use strict';
+// web/serial-update.js against a fake radio that follows the writer's rules (firmware/fwwriter/fwwriter.c): the app
+// answers FLASH_READ, UPDATE_GET and UPDATE_BEGIN (the confirm, the refusals); after ▶ the writer erases, takes the
+// chunks in order only (bad CRC: status 1, not the next offset: 2, a flash error: 3 with the sector's start), holds
+// the first chunk until the end, checks the SHA-256, then restarts. Frames go through the real codec and link.js's
+// Session. The link drops, the chunk losses and the refusals are injected. No device.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const O = require('../oproto.js');
+const L = require('../link.js');
+const I = require('../fwimage.js');
+const S = require('../serial-update.js');
+const F = require('../dfu-flow.js');
+const D = require('../dfu.js');
+
+const T = O.T, SECTOR = I.SECTOR, SIZE = I.APP_END - I.APP_BASE;
+const hash = b => new Uint8Array(crypto.createHash('sha256').update(b).digest());
+// a startable image of n bytes: stack pointer in AXI SRAM, a Thumb reset vector inside it, the rest a pattern
+function image(n, seed) {
+  const b = new Uint8Array(n);
+  for (let i = 8; i < n; i++) b[i] = (i * 31 + seed) & 0xFF;
+  const dv = new DataView(b.buffer);
+  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true);
+  return I.checkImage(b).padded;
+}
+
+class FakeRadio {
+  constructor(o = {}) {
+    this.o = o;
+    this.flash = new Uint8Array(SIZE).fill(0xFF);
+    this.flash.set(image(3 * SECTOR + 1000, 1));            // the old firmware: sectors 1-4 hold data
+    this.mode = 'app'; this.caps = o.caps === undefined ? O.Cap.UPDATE : o.caps; this.release = 'OpenPMR 1.0';
+    this.w = null; this.confirm = false; this.t = null; this.down = false;
+    this.chunks = 0; this.offsets = []; this.acks = []; this.reads = []; this.inflight = 0; this.maxInflight = 0;
+    this.order = []; this.begins = 0; this.hellos = 0;
+  }
+  transport() {
+    const r = this, t = { up: false, dec: new O.Decoder(), onData: null, onClose: null };
+    t.open = async () => { if (r.down) throw new Error('no port'); t.up = true; r.t = t; };
+    t.write = b => r.rx(t, b);
+    t.close = async () => { t.up = false; if (r.t === t) r.t = null; };
+    return t;
+  }
+  out(t, type, fields, seq) {
+    const b = O.encode(type, seq, fields);
+    setImmediate(() => { if (type === T.UPDATE_ACK) this.inflight--; if (t.up && t.onData) t.onData(b); });   // the page's window: sent, not yet answered
+  }
+  drop() {                                                  // the cable out, or Bluetooth out of range
+    const t = this.t;
+    if (!t) return;
+    t.up = false; this.t = null;
+    if (this.w && this.w.state === 4) this.w.state = 9;
+    setImmediate(() => { if (t.onClose) t.onClose('lost'); });
+  }
+  push() { if (this.t) this.out(this.t, T.UPDATE_STATE, this.state(), 0); }
+  held() { let h = 0; for (let n = 1; n <= 9; n++) if (this.flash.subarray((n - 1) * SECTOR, n * SECTOR).some(x => x !== 0xFF)) h |= 1 << n; return h; }
+  state(size) {
+    const w = this.mode === 'writer' ? this.w : null;
+    const f = { state: this.confirm ? 1 : 0, reason: 0, next: 0, size: 0, sha256: new Uint8Array(32), erased: 0, to_erase: 0, held: this.held() };
+    if (w) Object.assign(f, { state: w.state, reason: w.reason, next: w.next, size: w.size, sha256: w.sha, erased: w.erased, to_erase: w.list.length });
+    if (size !== undefined) Object.assign(f, { size, sha256: hash(this.flash.subarray(0, size)) });
+    return f;
+  }
+  rx(t, bytes) {
+    if (!t.up) return;
+    for (const fr of t.dec.feed(bytes, Date.now())) {
+      const f = O.decodePayload(fr.type, fr.payload);         // the page's frames all decode, or the test fails
+      if (fr.type === T.UPDATE_CHUNK) { this.inflight++; this.maxInflight = Math.max(this.maxInflight, this.inflight); }
+      if (this.o.hook && this.o.hook(this, fr, f) === false) { if (fr.type === T.UPDATE_CHUNK) this.inflight--; continue; }
+      this.handle(t, fr, f);
+    }
+  }
+  handle(t, fr, f) {
+    const say = (type, g) => this.out(t, type, g, fr.seq);
+    const unknown = () => say(T.ERROR, { code: O.Err.UNKNOWN_TYPE, about_type: fr.type, about_seq: fr.seq, detail: 0 });
+    const writer = this.mode === 'writer';
+    switch (fr.type) {
+      case T.HELLO:
+        this.hellos++;
+        say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0,
+          caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release });
+        if (writer) this.push();
+        return;
+      case T.FLASH_READ:
+        if (this.o.noRead) return unknown();
+        this.reads.push(f.offset);
+        return say(T.FLASH_DATA, { offset: f.offset, data: this.flash.subarray(f.offset, f.offset + f.length) });
+      case T.UPDATE_GET: return !writer && !(this.caps & O.Cap.UPDATE) ? unknown() : say(T.UPDATE_STATE, this.state(f.size));
+      case T.UPDATE_BEGIN:
+        this.begins++;
+        if (writer) { this.start(f); say(T.UPDATE_STATE, this.state()); this.erase(); return; }
+        if (this.o.refuse) return say(T.UPDATE_STATE, Object.assign(this.state(), { state: 2, reason: this.o.refuse }));
+        this.confirm = true; this.pending = f;
+        say(T.UPDATE_STATE, this.state());
+        if (this.o.press !== false) setTimeout(() => (this.o.cancel ? this.cancel() : this.press()), 5);
+        return;
+      case T.UPDATE_CHUNK: return writer ? this.chunk(say, f) : unknown();
+      case T.UPDATE_END: return writer ? this.end() : unknown();
+      default: return;                                      // TIME_SET and the rest: not this test's
+    }
+  }
+  cancel() { this.confirm = false; this.push(); }
+  press() {                                                 // ▶ on the radio: the handoff to the writer
+    this.confirm = false; this.mode = 'writer'; this.start(this.pending);
+    if (this.o.bluetooth) { this.push(); this.erase(); } else { this.drop(); this.erase(); }
+  }
+  start(f) {
+    const last = Math.ceil(f.size / SECTOR), list = [];
+    for (let n = 1; n <= 9; n++) if (n <= last || (this.held() & (1 << n))) list.push(n);
+    this.w = { size: f.size, sha: f.sha256, first: f.first, next: 0, state: 3, reason: 0, erased: 0, list, held0: null, flashErr: 0 };
+  }
+  erase() {
+    const w = this.w;
+    for (const n of w.list) { this.flash.fill(0xFF, (n - 1) * SECTOR, n * SECTOR); w.erased++; }
+    w.state = 4; this.push();
+  }
+  chunk(say, f) {
+    const w = this.w;
+    this.chunks++; this.offsets.push(f.offset);
+    const ack = status => { this.acks.push(status); say(T.UPDATE_ACK, { next: w.next, status }); };
+    if (O.crc32(f.data) !== f.crc) return ack(1);
+    if (f.offset !== w.next) return ack(2);
+    if (this.o.flashError && this.o.flashError(this, f)) {
+      const s0 = Math.floor(f.offset / SECTOR) * SECTOR;
+      this.flash.fill(0xFF, s0, s0 + SECTOR); w.next = s0;
+      return ack(3);
+    }
+    if (f.offset === 0) { assert.deepEqual(f.data.subarray(0, 32), w.first); w.held0 = f.data.slice(); }   // the vectors: last
+    else this.flash.set(f.data, f.offset);
+    w.next += f.data.length; w.state = 4;
+    ack(0);
+    if (this.o.dropAt === this.chunks) { this.o.dropAt = 0; if (this.o.stayDown) this.down = true; this.drop(); }
+  }
+  end() {
+    const w = this.w;
+    if (w.next < w.size) return;
+    w.state = 5; this.push();
+    const all = this.flash.slice(0, w.size);
+    all.set(w.held0, 0);
+    if (this.o.damage) all[w.size - 1] ^= 1;
+    if (!hash(all).every((x, i) => x === w.sha[i])) { w.state = 8; w.reason = 8; this.push(); return; }
+    this.flash.set(w.held0, 0); this.order.push('vectors');
+    w.state = 7; this.push();
+    setTimeout(() => {                                      // the reboot into the new firmware
+      this.mode = 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
+      if (this.o.oldApp) this.caps = 0;
+      if (!this.o.bluetooth) this.drop();
+    }, 5);
+  }
+}
+
+// the page's side: one link at a time, reopened by reconnect() (no picker) unless the radio is down
+function rig(o = {}) {
+  const radio = new FakeRadio(o), store = I.memoryStore();
+  let s = null;
+  const open = async () => { s = new L.Session(radio.transport(), { replyMs: 150 }); await s.open(); return true; };
+  const opts = { store, session: () => s, reconnect: () => (s && s.connected ? Promise.resolve(true) : open().catch(() => false)),
+    bluetooth: () => !!o.bluetooth, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), ackMs: 100, linkCapMs: 300,
+    confirmMs: o.confirmMs || 2000, doneMs: 3000 };
+  return { radio, store, opts, open, upd: new S.SerialUpdate(opts), session: () => s };
+}
+const NEW = image(2 * SECTOR + 5000, 7);
+async function backedUp(o) { const r = rig(o); await r.open(); await r.upd.backup(); return r; }
+const written = r => r.radio.flash.subarray(0, NEW.length);
+
+test('the path: the radio\'s writer with bit 28, else the ROM updater; dfu.js still gives the moved functions', async () => {
+  const a = rig(), b = rig({ caps: 0 });
+  await a.open(); await b.open();
+  assert.equal(S.pathFor(a.session()), 'serial');
+  assert.equal(S.pathFor(b.session()), 'rom');
+  assert.equal(S.pathFor(null), 'rom');
+  for (const k of ['checkImage', 'backupVerdict', 'planBackups', 'pruneBackups', 'memoryStore', 'openStore', 'backupName']) assert.equal(D[k], I[k], k);
+});
+
+test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startable verdict, kept and pruned', async () => {
+  const r = rig();
+  await r.open();
+  for (let i = 0; i < 4; i++) await r.store.add({ time: i, bytes: r.radio.flash.slice(), bootable: true, why: '' });
+  const saved = [];
+  r.upd.o.save = rec => saved.push(rec);
+  const rec = await r.upd.backup();
+  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(rec.bootable);
+  assert.equal(saved.length, 1);
+  assert.ok(r.radio.reads.every(off => off < 4 * SECTOR), 'only sectors 1-4 read');
+  assert.equal(Math.min(...r.radio.reads), 0);
+  assert.equal((await r.store.all()).filter(x => x.bootable).length, 3, 'the newest 3 startable kept');
+});
+
+test('backup without bit 28: FLASH_READ answered, so no ROM updater; all 9 sectors read', async () => {
+  const r = rig({ caps: 0 });
+  await r.open();
+  assert.equal(await S.canRead(r.session()), true);
+  const rec = await r.upd.backup();
+  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR);
+  const old = rig({ caps: 0, noRead: true });
+  await old.open();
+  assert.equal(await S.canRead(old.session()), false);
+});
+
+test('the ROM flow uses the backup taken over the link, with no backup through the updater', async () => {
+  const r = rig({ caps: 0 });
+  await r.open();
+  const rec = await r.upd.backup();
+  class Dfu { async open() { return this; } useKeptBackup(b) { this.backup = b; } markUnfinished() {} }
+  const flow = new F.Flow(Object.assign({}, D, { Dfu }), { store: r.store });
+  flow.linkBackup = rec;
+  const c = await flow.connect({});
+  assert.equal(c.linked, rec);
+  assert.equal(flow.dfu.backup, rec.bytes);
+  assert.equal(F.stepOf({ dfu: { backup: flow.dfu.backup } }), 'write');
+});
+
+test('write over USB: the confirm, a window of 16, chunks in order, vectors last, the restart checked, the mark cleared', async () => {
+  const r = await backedUp({ newRelease: 'OpenPMR 1.1' });
+  const steps = new Set();
+  const out = await r.upd.write(NEW, p => steps.add(p.step), { release: 'OpenPMR 1.1' });
+  assert.deepEqual(written(r), NEW);
+  assert.equal(out.release, 'OpenPMR 1.1'); assert.ok(out.matches); assert.equal(out.checked, 'page');
+  assert.ok(r.radio.maxInflight > 4 && r.radio.maxInflight <= 16, 'window ' + r.radio.maxInflight);
+  assert.deepEqual(r.radio.offsets, r.radio.offsets.slice().sort((a, b) => a - b));
+  assert.ok(r.radio.acks.every(a => a === 0));
+  for (const k of ['confirm', 'write', 'check']) assert.ok(steps.has(k), k);
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(r.radio.flash.subarray(NEW.length, 4 * SECTOR).every(x => x === 0xFF), 'the old tail erased');
+});
+
+test('write over Bluetooth: a window of 4, the link stays up, HELLO again to the writer and to the new firmware', async () => {
+  const r = await backedUp({ bluetooth: true });
+  const out = await r.upd.write(NEW, null, {});
+  assert.deepEqual(written(r), NEW);
+  assert.ok(r.radio.maxInflight <= 4 && r.radio.maxInflight >= 2, 'window ' + r.radio.maxInflight);
+  assert.ok(r.radio.hellos >= 3);
+  assert.equal(out.release, 'OpenPMR 1.1');
+});
+
+test('a bad CRC and a lost chunk: the radio\'s next offset sent again, the image whole', async () => {
+  let n = 0;
+  const r = await backedUp({ hook: (radio, fr, f) => {
+    if (fr.type !== T.UPDATE_CHUNK) return true;
+    n++;
+    if (n === 5) { f.crc ^= 1; }                            // damaged on the way
+    return n !== 40;                                        // lost on the way
+  } });
+  await r.upd.write(NEW);
+  assert.deepEqual(written(r), NEW);
+  assert.ok(r.radio.acks.includes(1) && r.radio.acks.includes(2));
+});
+
+test('a flash error: sent again from the sector\'s start', async () => {
+  let once = true;
+  const r = await backedUp({ flashError: (radio, f) => f.offset >= SECTOR + 4096 && once && !(once = false) });
+  await r.upd.write(NEW);
+  assert.deepEqual(written(r), NEW);
+  assert.ok(r.radio.acks.includes(3));
+});
+
+test('5 refusals at one offset: stopped, the radio waiting, the USB cable suggested on Bluetooth', async () => {
+  const r = await backedUp({ bluetooth: true, hook: (radio, fr, f) => { if (fr.type === T.UPDATE_CHUNK && f.offset === 10 * 992) f.crc ^= 1; return true; } });
+  await assert.rejects(r.upd.write(NEW), e => e.kind === 'waiting' && /USB cable/.test(e.message) && /Continue the update/.test(e.message));
+  assert.ok((await r.store.getMark()).image, 'the image kept for Continue');
+});
+
+test('a lost link mid-write: the radio waits; Continue resumes at its next offset with the same image', async () => {
+  const r = await backedUp({ dropAt: 60, stayDown: true });
+  await assert.rejects(r.upd.write(NEW), e => e.kind === 'waiting' && /radio is waiting/.test(e.message));
+  const at = r.radio.w.next, sentBefore = r.radio.offsets.length;
+  assert.equal(r.radio.w.state, 9);
+  r.radio.down = false;
+  const page = new S.SerialUpdate(r.opts);                  // the tab opened again: the mark and the image from the store
+  await page.load();
+  assert.ok(page.waiting());
+  await page.resume();
+  assert.deepEqual(written(r), NEW);
+  assert.equal(Math.min(...r.radio.offsets.slice(sentBefore)), at, 'nothing before the radio\'s next offset sent again');
+  assert.equal(r.radio.begins, 1);
+  assert.equal(await r.store.getMark(), null);
+});
+
+test('refusals in plain words, nothing changed, the mark gone', async () => {
+  for (const [why, words] of [[1, /transmitting/], [3, /battery is under the low-battery warning level/], [4, /too low/], [5, /another model/]]) {
+    const r = await backedUp({ refuse: why });
+    const before = r.radio.flash.slice();
+    await assert.rejects(r.upd.write(NEW), e => e.kind === 'refused' && words.test(e.message));
+    assert.deepEqual(r.radio.flash, before);
+    assert.equal(await r.store.getMark(), null);
+  }
+  const c = await backedUp({ cancel: true });
+  await assert.rejects(c.upd.write(NEW), e => e.kind === 'refused' && /cancelled on the radio/.test(e.message));
+  const q = await backedUp({ press: false, confirmMs: 50 });
+  await assert.rejects(q.upd.write(NEW), e => e.kind === 'refused' && /Nothing was pressed/.test(e.message));
+  const none = rig();
+  await none.open();
+  await assert.rejects(none.upd.write(NEW), /Back up the radio first/);
+});
+
+test('the image doesn\'t arrive whole: the writer\'s failure in plain words, the mark kept', async () => {
+  const r = await backedUp({ damage: true });
+  await assert.rejects(r.upd.write(NEW), e => e.kind === 'stopped' && /didn't arrive whole/.test(e.message));
+  assert.ok(await r.store.getMark());
+});
+
+test('a new firmware without UPDATE_GET: the writer\'s own check stands', async () => {
+  const r = await backedUp({ oldApp: true });
+  const out = await r.upd.write(NEW);
+  assert.equal(out.checked, 'radio');
+  assert.equal(await r.store.getMark(), null);
+});
