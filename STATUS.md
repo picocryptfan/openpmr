@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (4 Dec 2026 04:15 UTC)
 
-My last message: about 02:10 UTC 5 Dec 2026: "I'm ready to do all the tests", and "People have had flashing with other USB sticks besides the one it came with. Its worth investigating what makes this one special".
+My last message: about 05:35 UTC 5 Dec 2026: "Please go full steam on our project. Ill be back in 12 hours... You have full access permission to my hardware... With a processing power I allow you to choose." (ST-Link flashing and device runs while they sleep are OK; key-ups still need them there.)
 
 Pushed: master 8b38ae58 and fork b7e1a214 after merge check 37 (pass 04:14 UTC). Check 36 failed only on panelsim's link (parity-fix-2 calls `Pmr171Flash_FreeSlots` from `ui_driver.c` with no stub; the stub came in image-ac; rule in `docs/working.md`). Merged: parity-fix-2, usb-entry, wf-white, wspr-exit (to wspr-exit-8: a mode picked over a decoder screen leaves it; list rows 16 px, 9 show), dfu-web, image-ac.
 
