@@ -88,6 +88,79 @@ def cmd_get(a):
     return 0
 
 
+def _fw_updater(a):
+    """The updater for `fw`: a USB port reopened by its ids after the writer re-enumerates, or Bluetooth."""
+    from .fwupdate import Updater, UsbReopener
+    if a.ble:
+        from .transport import BleTransport
+        return Updater(lambda: BleTransport.connect(address=a.ble if ":" in a.ble else None,
+                                                    name=None if ":" in a.ble else a.ble), bluetooth=True, force=a.force)
+    port = a.port
+    if not port:
+        t = SerialTransport.autodetect(baud=a.baud, dtr_rts=True if a.dtr else None)
+        port = t._s.port
+        t.close()
+    return Updater(UsbReopener(port, a.baud, True if a.dtr else None), force=a.force)
+
+
+def _fw_backup(u, path):
+    import hashlib
+    from pathlib import Path
+    from datetime import datetime, timezone
+    path = Path(path or datetime.now(timezone.utc).strftime("pmr171-backup-%Y%m%d-%H%M%S.bin"))
+    if path.exists():
+        print(f"{path} exists: give another file name", file=sys.stderr)
+        return None
+    data, sectors = u.backup()
+    with open(path, "xb") as f:
+        f.write(data)
+    print(f"backup: {path}, sectors {', '.join(map(str, sectors)) or 'none'} read, the rest 0xFF")
+    print(f"sha256: {hashlib.sha256(data).hexdigest()}")
+    return path
+
+
+def cmd_fw(a):
+    from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
+    from .oproto import UPD_STATES, CAP_UPDATE
+    u = _fw_updater(a)
+    try:
+        if a.fw == "backup":
+            return 0 if _fw_backup(u, a.file) else 1
+        if a.fw == "status":
+            radio, st = u.status(a.hash)
+            print(f"firmware : {radio.get('release') or '(no name)'}, serial update "
+                  f"{'yes' if radio.get('caps', 0) & CAP_UPDATE else 'no (bit 28 unset)'}")
+            print(f"state    : {UPD_STATES[st['state']]}, next 0x{st['next']:x} of 0x{st['size']:x}")
+            print(f"reason   : {reason_words(st['reason']) if st['reason'] else 'none'}")
+            print(f"held     : sectors {', '.join(map(str, held_sectors(st['held']))) or 'none'}")
+            if a.hash:
+                print(f"sha256   : {st['sha256'].hex()} (the first {a.hash} bytes)")
+            return 0
+        with open(a.file, "rb") as f:
+            u.prepare(f.read(), a.release)
+        link = u.link or u.connect()
+        u.check_cap(link)
+        resume = u.resumable(link)
+        if resume:
+            print("the radio's writer holds this image: carrying on at its next offset, no backup")
+        elif not a.no_backup and link.release != UPDATER and not _fw_backup(u, a.backup):
+            return 1
+        r = u.write(resume)
+        print(f"updated: the radio runs {r['release'] or '(no name)'}, sha256 {r['sha256']} {r['checked']}")
+        if not r["matches"]:
+            print(f"but its release name isn't {a.release}", file=sys.stderr)
+            return 1
+        return 0
+    except UpdateError as e:
+        print(e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("stopped: run the same command again to carry on", file=sys.stderr)
+        return 130
+    finally:
+        u.drop()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser("pmr171")
     ap.add_argument("--port"); ap.add_argument("--baud", type=int, default=115200)
@@ -99,9 +172,23 @@ def main(argv=None):
     c = sub.add_parser("channels"); c.add_argument("--first", type=int, default=0)
     c.add_argument("--last", type=int, default=200)
     g = sub.add_parser("get"); g.add_argument("what", choices=["freq", "mode", "ptt", "voltage"])
+    force = argparse.ArgumentParser(add_help=False)
+    force.add_argument("--force", action="store_true",
+                       help="go on when the radio's HELLO_ACK lacks capability bit 28 (for the device runs only)")
+    fw = sub.add_parser("fw", help="back up or update the firmware over the radio's own link")
+    fws = fw.add_subparsers(dest="fw", required=True)
+    b = fws.add_parser("backup", parents=[force], help="read sectors 1-9 into a file (blank ones as 0xFF)")
+    b.add_argument("file", nargs="?", help="a new file (default pmr171-backup-<UTC time>.bin); never overwritten")
+    u = fws.add_parser("update", parents=[force], help="write an image; a backup first; carries on after a lost link")
+    u.add_argument("file")
+    u.add_argument("--no-backup", action="store_true", help="skip the backup before writing")
+    u.add_argument("--backup", metavar="FILE", help="where the backup goes")
+    u.add_argument("--release", help="the release name the new firmware should report")
+    s = fws.add_parser("status", parents=[force], help="the update state, its reason and the held sectors")
+    s.add_argument("--hash", type=int, metavar="N", help="also the SHA-256 of the first N bytes of sector 1 on")
     a = ap.parse_args(argv)
     handler = {"probe": cmd_probe, "monitor": cmd_monitor,
-               "channels": cmd_channels, "get": cmd_get}[a.cmd]
+               "channels": cmd_channels, "get": cmd_get, "fw": cmd_fw}[a.cmd]
     try:
         return handler(a)
     except (OSError, ImportError) as e:
