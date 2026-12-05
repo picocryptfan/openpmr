@@ -65,8 +65,11 @@ int main(void)
     CHECK(strcmp(order, "SWBCR") == 0, "order %s", order);
     CHECK(word_seen == 0x99u, "word %#x", (unsigned)word_seen);
 
-    for (unsigned i = 0; i < FU_LINES; i++)
-        CHECK(fu_lines[i] && fu_lines[i][0] && strlen(fu_lines[i]) <= 40, "line %u", i);
+    const char *all[] = { fu_title, fu_apps_who, fu_yes, fu_no, fu_go_title, fu_link_lines[0], fu_link_lines[1],
+                          fu_apps_lines[0], fu_apps_lines[1], fu_go_lines[0], fu_go_lines[1], fu_go_lines[2],
+                          fu_go_lines[3], fu_go_lines[4], FU_WHO_FMT, FU_LEFT_FMT };
+    for (unsigned i = 0; i < sizeof all / sizeof *all; i++)
+        CHECK(all[i] && all[i][0] && strlen(all[i]) <= 40, "line %u", i);
 
     printf("test_fwupdate: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

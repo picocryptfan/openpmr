@@ -306,7 +306,7 @@ uint8_t Pmr171Update_Request(uint8_t *why)
     uint8_t w = 0;
     const uint8_t a = fu_request(&sim_fu, &e, HAL_GetTick(), &w);
     if (why) { *why = w; }
-    if (a == FU_OK) { Pmr171UiApps_ShowBox(fu_lines, FU_LINES); }
+    if (a == FU_OK) { Pmr171UiApps_UpdateAsk(); }
     return a;
 }
 int Pmr171Update_Key(unsigned key, int is_long, int arg)
