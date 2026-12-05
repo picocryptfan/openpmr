@@ -245,6 +245,7 @@
   // the firmware that came with the app: firmware/manifest.json and the file it names, next to index.html
   (async () => {
     try {
+      if (location.protocol === 'file:') throw new Error('opened from disk');   // no fetch there; the start scripts serve it
       const r = await fetch('firmware/manifest.json', { cache: 'no-store' });
       if (!r.ok) throw new Error('none');
       const m = await r.json();

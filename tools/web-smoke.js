@@ -123,6 +123,19 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await scheme('light'); await until("matchMedia('(prefers-color-scheme: light)').matches"); await wait(200); await shot('phone-light.png');
   await js("document.getElementById('disconnect').click()"); await until("document.getElementById('status').textContent === 'Disconnected.'");
   check('disconnect', (await text('#status')) === 'Disconnected.', await text('#status'));
+  // The update flow with no radio: one step shown, its button shut with a reason, the next step only once asked for.
+  await js("document.getElementById('dfu-start').click()"); await until("!document.getElementById('dfu-flow').hidden || document.getElementById('dfu-start').disabled");
+  if (await js("!navigator.usb")) check('update: no WebUSB, Update the radio shut with a reason', /Chrome or Edge/.test(await text('#dfu-start-why')), await text('#dfu-start-why'));
+  else {
+    check('update: step 1 shown', (await js("document.querySelector('#dfu-steps li.now').dataset.step")) === 'restart', await js("document.querySelector('#dfu-steps').innerHTML"));
+    check('update: restart shut, with why', (await js("document.getElementById('dfu-ask').disabled")) && /Connect the radio first/.test(await text('#dfu-off')), await text('#dfu-off'));
+    check('update: no firmware from disk, said plainly', /Use another file/.test(await text('#dfu-fw')), await text('#dfu-fw'));
+    await js("document.getElementById('dfu-skip').click()"); await until("!document.getElementById('dfu-connect').hidden");
+    check('update: step 2 after "in the updater already"', (await js("document.getElementById('dfu-connect').disabled")) === false, await text('#dfu-off'));
+    check('update: write shut until connected', /Connect to the updater first/.test(await js("document.getElementById('dfu-write').title")), await js("document.getElementById('dfu-write').title"));
+    await js("document.getElementById('dfu-leave').click()"); await until("document.getElementById('dfu-flow').hidden");
+    check('update: leave closes the flow', await js("document.getElementById('dfu-flow').hidden"), false);
+  }
   check('no errors in the console', problems.length === 0, problems);
   await cdp('Browser.close').catch(() => {});
   ws.close();
