@@ -82,22 +82,21 @@ static void f_changed(void *c) { (void)c; F.changes++; }
 static uint8_t pat(uint32_t i) { return (uint8_t)(0xA5 ^ (i * 7) ^ (i >> 9)); }
 
 /* sectors 0 and 10-15 hold a pattern; with old, sectors 1-5 and 8 hold an old image */
+static uint8_t ref[FSIZE];
 static void reset_flash(int old)
 {
+    if (!ref[0]) for (uint32_t i = 0; i < FSIZE; i++) ref[i] = pat(i);
     memset(fl, 0xFF, sizeof fl); memset(wr, 0, sizeof wr); memset(ecc, 0, sizeof ecc);
-    for (uint32_t i = 0; i < FSIZE; i++) {
-        uint32_t s = i / SEC;
-        if (s == 0 || s >= 10 || (old && (s <= 5 || s == 8))) { fl[i] = pat(i); wr[i / 32] = 1; }
-    }
+    for (uint32_t s = 0; s < 16; s++)
+        if (s == 0 || s >= 10 || (old && (s <= 5 || s == 8))) {
+            memcpy(fl + s * SEC, ref + s * SEC, SEC);
+            memset(wr + s * SEC / 32, 1, SEC / 32);
+        }
 }
 
 static int protected_intact(void)
 {
-    for (uint32_t i = 0; i < FSIZE; i++) {
-        uint32_t s = i / SEC;
-        if ((s == 0 || s >= 10) && fl[i] != pat(i)) return 0;
-    }
-    return 1;
+    return !memcmp(fl, ref, SEC) && !memcmp(fl + 10 * SEC, ref + 10 * SEC, 6 * SEC);
 }
 
 static uint8_t img[FW_IMAGE_MAX];
