@@ -626,7 +626,7 @@ build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLU
 build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_chansets: $(CST) channel/channel_manager.c test/test_chansets.c | build
+build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_memmap: $(MMP) channel/channel_manager.c $(OPR) test/test_memmap.c | build

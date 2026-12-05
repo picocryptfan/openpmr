@@ -75,13 +75,15 @@ _Static_assert(N(txp_hw_path) == N(txp_hw_bound), "one path per bound row");
 const txp_range_t *const txp_dmr_bound = NULL;
 const size_t txp_dmr_bound_count = 0;
 
+#define FM_HALF 8000u   /* FM's span either side; the service rows below use it */
+
 /* Occupied width around the TX frequency (defaults chosen for this module). */
 const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     [TXP_MODE_CW]   = {  200,  200 },
     [TXP_MODE_LSB]  = { 3000,    0 },
     [TXP_MODE_USB]  = {    0, 3000 },
     [TXP_MODE_AM]   = { 5000, 5000 },
-    [TXP_MODE_FM]   = { 8000, 8000 },
+    [TXP_MODE_FM]   = { FM_HALF, FM_HALF },
     [TXP_MODE_DIGI] = { 3000, 3000 },
 };
 
@@ -181,4 +183,33 @@ const txp_plan_t txp_plans[TXP_REGION_COUNT] = {
     [TXP_REGION_ITU3]   = { "ITU Region 3", itu3,   N(itu3) },
     [TXP_REGION_CANADA] = { "Canada",       canada, N(canada) },
     [TXP_REGION_US]     = { "United States", us,    N(us) },
+};
+
+/* Services Regional allows besides the ham bands.  Each row runs from a
+ * service's first channel to its last, in Hz, as firmware/chansets/chansets.c
+ * gives them for the region, with FM's span either side, so every channel of
+ * the set fits in FM or AM (test_chansets checks the two agree).  PMR446 has
+ * no channel set: its 16 channels, 446.00625-446.19375 MHz (ECC/DEC/(15)05).
+ * Every row sits inside a row of the hardware bound, which is checked first. */
+#define CH(first, last, name) { (first) - FM_HALF, (last) + FM_HALF, name }
+#define SVC_CB     CH(26965000u, 27405000u, "CB")              /* channels 1-40 */
+#define SVC_MURS   CH(151820000u, 151940000u, "MURS 1-3"), \
+                   CH(154570000u, 154600000u, "MURS 4-5")
+#define SVC_MARINE CH(156025000u, 157425000u, "Marine ship")   /* 60-88, 01-28 ship TX */
+#define SVC_FRS    CH(462550000u, 462725000u, "FRS/GMRS 462"), \
+                   CH(467550000u, 467725000u, "FRS/GMRS 467")  /* FRS 8-14, GMRS inputs */
+
+static const txp_range_t svc_itu1[]  = { SVC_CB, SVC_MARINE,
+                                         CH(446006250u, 446193750u, "PMR446") };
+static const txp_range_t svc_itu3[]  = { SVC_CB, SVC_MARINE };
+static const txp_range_t svc_us[]    = { SVC_CB, SVC_MURS, SVC_MARINE, SVC_FRS };  /* ITU 2 too */
+static const txp_range_t svc_canada[] = { SVC_CB, SVC_MARINE, SVC_FRS };
+
+const txp_plan_t txp_services[TXP_REGION_COUNT] = {
+    [TXP_REGION_NONE]   = { "None",          NULL,       0 },
+    [TXP_REGION_ITU1]   = { "ITU Region 1",  svc_itu1,   N(svc_itu1) },
+    [TXP_REGION_ITU2]   = { "ITU Region 2",  svc_us,     N(svc_us) },
+    [TXP_REGION_ITU3]   = { "ITU Region 3",  svc_itu3,   N(svc_itu3) },
+    [TXP_REGION_CANADA] = { "Canada",        svc_canada, N(svc_canada) },
+    [TXP_REGION_US]     = { "United States", svc_us,     N(svc_us) },
 };

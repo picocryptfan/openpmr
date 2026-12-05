@@ -38,6 +38,50 @@ static unsigned count(uint8_t reg, unsigned b)
     return n;
 }
 
+/* Regional and the channel sets agree: every channel a region's sets transmit on
+ * is allowed in its mode, weather and AIS are not, and each service row of the
+ * policy starts and ends FM's span from a channel of the set (PMR446 has no set). */
+static int txp_mode_of(uint8_t m)
+{
+    return m == CAT_M_AM ? TXP_MODE_AM : m == CAT_M_USB ? TXP_MODE_USB : TXP_MODE_FM;
+}
+
+static void t_regional_agrees(void)
+{
+    const uint32_t half = txp_mode_span[TXP_MODE_FM].above_hz;
+    for (uint8_t r = 1; r < TXP_REGION_COUNT; r++) {
+        txp_settings_t s;
+        txp_settings_default(&s);
+        CHECK(txp_set_region(&s, r) == TXP_OK && txp_set_tx_range(&s, TXP_RANGE_REGIONAL) == TXP_OK);
+        const txp_plan_t *sv = &txp_services[r];
+        unsigned edge_lo[16] = { 0 }, edge_hi[16] = { 0 };
+        for (unsigned b = 0; b < CHANSETS_BLOCKS; b++) {
+            if (chansets_blocks[b].first == CHANSETS_HAM_FIRST)
+                continue;                                    /* ham: txp_plans, tested there */
+            for (unsigned i = chansets_blocks[b].first; i < chansets_blocks[b].first + chansets_blocks[b].slots; i++) {
+                struct chansets_entry e;
+                if (!chansets_entry_at(r, (uint16_t)i, &e))
+                    continue;
+                const int rx_only = e.name[0] == 'W' || strstr(e.name, "87B") || strstr(e.name, "88B");
+                const txp_result_t got = txp_check(&s, e.tx_hz, (txp_mode_t)txp_mode_of(e.mode));
+                CHECK(rx_only ? got == TXP_REFUSED_REGION_BAND : got == TXP_OK);
+                if (rx_only)
+                    continue;
+                CHECK(txp_check(&s, e.tx_hz, TXP_MODE_AM) == TXP_OK && txp_check(&s, e.tx_hz, TXP_MODE_FM) == TXP_OK);
+                for (size_t k = 0; k < sv->count && k < 16; k++) {
+                    edge_lo[k] += sv->ranges[k].lo_hz + half == e.tx_hz;
+                    edge_hi[k] += sv->ranges[k].hi_hz - half == e.tx_hz;
+                }
+            }
+        }
+        CHECK(sv->count > 0 && sv->count <= 16);
+        for (size_t k = 0; k < sv->count && k < 16; k++)
+            if (strcmp(sv->ranges[k].name, "PMR446") != 0)
+                CHECK(edge_lo[k] > 0 && edge_hi[k] > 0);
+    }
+    CHECK(txp_services[TXP_REGION_NONE].count == 0);
+}
+
 int main(void)
 {
     const uint8_t US = TXP_REGION_US, CA = TXP_REGION_CANADA, R1 = TXP_REGION_ITU1, R2 = TXP_REGION_ITU2,
@@ -136,6 +180,7 @@ int main(void)
     CHECK(store[799].rx_hz == 1000000 && store[1].rx_hz == 2000000);
     refuse_from = 990;                                        /* the store refuses: counted, -1 */
     CHECK(chansets_load(US, 1, &c) == -1 && c.failed == 10 && c.written == 40 + 66 + 9 + 5 + 20);
+    t_regional_agrees();
     printf("chansets: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

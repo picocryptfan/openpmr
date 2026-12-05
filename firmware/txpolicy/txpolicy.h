@@ -129,6 +129,11 @@ extern const size_t      txp_hw_bound_count;
 
 /* Region band plans, indexed by txp_region_t; entry 0 (none) is empty. */
 extern const txp_plan_t  txp_plans[TXP_REGION_COUNT];
+/* The region's other services Regional also allows (the owner, 5 Dec 2026: "on
+ * based on ham region + cb,marine, murs, etc."): CB, the marine ship channels,
+ * MURS, FRS/GMRS and PMR446, from the channel sets (firmware/chansets).  Same
+ * index; entry 0 (none) is empty.  No mode or bandwidth rule of their own. */
+extern const txp_plan_t  txp_services[TXP_REGION_COUNT];
 
 /* Occupied width below and above the frequency for each mode, in Hz. */
 typedef struct { uint32_t below_hz, above_hz; } txp_span_t;
