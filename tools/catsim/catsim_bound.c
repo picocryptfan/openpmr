@@ -45,3 +45,9 @@ const txp_span_t txp_mode_span[TXP_MODE_COUNT] = {
     [TXP_MODE_FM]   = { 8000, 8000 },
     [TXP_MODE_DIGI] = { 3000, 3000 },
 };
+
+/* No region services (CB, marine, MURS, FRS) in the harness, so its checks
+ * don't move with txpolicy_plans.c's service rows. */
+const txp_plan_t txp_services[TXP_REGION_COUNT] = {
+    [TXP_REGION_NONE] = { "None", NULL, 0 },
+};
