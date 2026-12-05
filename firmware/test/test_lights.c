@@ -55,6 +55,25 @@ int main(void)
     CHECK(lights_fan_step(&f, 29, 30, 1) == 0, "off at 29");
     CHECK(lights_fan_step(&f, 28, 30, 1) == LIGHTS_FAN_OFF, "on at 28");
 
+    /* start-up (fan-quiet): off before the first reading, the rule after it */
+    lights_fan_init(&f);
+    CHECK(lights_fan_temp(0, 0, 0, 0, 0) == LIGHTS_TEMP_PENDING, "not waiting at power-on");
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 0, 0, 900), 45, 1) == LIGHTS_FAN_OFF, "on before the first reading");
+    CHECK(lights_fan_step(&f, lights_fan_temp(1, 50, 0, 0, 1000), 45, 1) == 2, "not the rule's level 2 at 50");
+    lights_fan_init(&f);
+    CHECK(lights_fan_step(&f, lights_fan_temp(1, 25, 0, 0, 1000), 45, 1) == LIGHTS_FAN_OFF, "on at 25 after start");
+    /* a failed sensor: full, auto or not */
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 1, 0, 300), 45, 1) == LIGHTS_FAN_FULL, "not full on a failed sensor");
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 1, 0, 60000), 45, 0) == LIGHTS_FAN_FULL, "not full, failed, auto off");
+    /* no reading within the wait: full */
+    lights_fan_init(&f);
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 0, 0, LIGHTS_FAN_WAIT_MS - 1), 45, 1) == LIGHTS_FAN_OFF, "on before the wait ends");
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 0, 0, LIGHTS_FAN_WAIT_MS), 45, 1) == LIGHTS_FAN_FULL, "not full when no reading comes");
+    /* TX: full before a reading, the rule after it */
+    lights_fan_init(&f);
+    CHECK(lights_fan_step(&f, lights_fan_temp(0, 0, 0, 1, 0), 45, 1) == LIGHTS_FAN_FULL, "not full in TX before a reading");
+    CHECK(lights_fan_step(&f, lights_fan_temp(1, 60, 0, 1, 2000), 45, 1) == 3, "not the rule's level 3 at 60 in TX");
+
     /* unknown temperature: the fan runs full, from off, auto or not */
     lights_fan_init(&f);
     CHECK(lights_fan_step(&f, LIGHTS_TEMP_UNKNOWN, 70, 1) == LIGHTS_FAN_FULL, "unknown, auto: not full");

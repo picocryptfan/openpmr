@@ -27,6 +27,8 @@
 #define LIGHTS_BEEP_DEFAULT       10u
 
 #define LIGHTS_TEMP_UNKNOWN INT16_MIN  /* no reading: the fan runs */
+#define LIGHTS_TEMP_PENDING (INT16_MIN + 1) /* no reading yet at start-up: the fan waits, off */
+#define LIGHTS_FAN_WAIT_MS  10000u     /* the longest the fan waits for the first reading */
 #define LIGHTS_FAN_OFF      0xFFu      /* lights_fan_step: the fan is off */
 #define LIGHTS_FAN_FULL     3u         /* the fan's top level (pattern row 0) */
 
@@ -48,9 +50,14 @@ uint8_t lights_fan_row(uint8_t level);
 struct lights_fan { uint8_t on; };
 void lights_fan_init(struct lights_fan *f);
 /* One fan update: on at or above en_temp, or when temp_c is LIGHTS_TEMP_UNKNOWN;
- * off below en_temp - 1; between the two it stays as it was.  Returns the fan's
+ * off below en_temp - 1, or when temp_c is LIGHTS_TEMP_PENDING; between the two it
+ * stays as it was.  Returns the fan's
  * level (FAN-AUTO on: lights_fan_level, off or unknown: full), or LIGHTS_FAN_OFF. */
 uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, int fan_auto);
+/* The rule's input (fan-quiet): the reading when there is one (have); else
+ * LIGHTS_TEMP_UNKNOWN (full) on a failed sensor, in TX, or once waited_ms since the
+ * first pass reaches LIGHTS_FAN_WAIT_MS; else LIGHTS_TEMP_PENDING (off). */
+int16_t lights_fan_temp(int have, int16_t temp_c, int failed, int tx, uint32_t waited_ms);
 
 /* The key light (docs/reports/key-light.md): one expander pin, on or off, lit while
  * KEY-LED is on and the screen is awake, as the stock's sleep turns it off and its

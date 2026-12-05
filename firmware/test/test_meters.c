@@ -162,5 +162,20 @@ int main(void)
     CHECK(meters_feed_pwr(&m, 1000, 300, 100, 100, 100) && m.have_pwr && m.pwr.swr > 1.8f && m.pwr.swr < 2.0f, "pwr average: SWR %f", m.pwr.swr);
 
     printf("meters: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
+    {   /* fan-quiet: the first temperature after 4 reads; a failed one told from none yet */
+        meters_t q;
+        meters_init(&q, METERS_PMR171, METERS_ANY_VARIANT);
+        int16_t d;
+        CHECK(!meters_pa_temp_c(&q, &d) && !meters_temp_failed(&q), "a temperature before a read");
+        for (unsigned i = 1; i < METERS_TEMP_FIRST; i++)
+            meters_feed_adc1(&q, 1250, 2048, 100);
+        CHECK(!meters_pa_temp_c(&q, &d) && !meters_temp_failed(&q), "a temperature before 4 reads");
+        CHECK(!meters_feed_adc1(&q, 1250, 2048, 100), "a battery result at 4 reads");
+        CHECK(meters_pa_temp_c(&q, &d) && !meters_temp_failed(&q), "no temperature at 4 reads");
+        meters_init(&q, METERS_PMR171, METERS_ANY_VARIANT);
+        for (unsigned i = 0; i < METERS_TEMP_FIRST; i++)
+            meters_feed_adc1(&q, 1250, 0, 100);
+        CHECK(!meters_pa_temp_c(&q, &d) && meters_temp_failed(&q), "a shorted NTC not failed");
+    }
     return fails != 0;
 }

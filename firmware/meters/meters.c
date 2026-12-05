@@ -136,17 +136,24 @@ bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint
 void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 {
     *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f } };
+    m->temp_tried = false;
 }
 
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
 {
     m->bat_sum += bat_count;
     m->temp_sum += temp_count;
+    if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
+        /* the first reading early, so the fan rule starts within a second of start-up */
+        m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_TEMP_FIRST, &m->temp_c);
+        m->temp_tried = true;
+    }
     if (++m->bat_n < METERS_BAT_SAMPLES)
         return false;
     m->battery_10mv = meters_battery_10mv(m->b, m->bat_sum >> 5, cal);
     m->have_bat = true;
     m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_BAT_SAMPLES, &m->temp_c);
+    m->temp_tried = true;
     m->bat_sum = 0;
     m->temp_sum = 0;
     m->bat_n = 0;
@@ -175,4 +182,9 @@ bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)
         return false;
     *deg_c = m->temp_c;
     return true;
+}
+
+bool meters_temp_failed(const meters_t *m)
+{
+    return m->temp_tried && !m->have_temp;
 }
