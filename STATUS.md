@@ -78,6 +78,7 @@ Image AB = master 1a251eb5 / fork f049ff69: rx-bandsel (expander 2 at 0x1848 in 
 
 ## Decisions in force
 
+- Seamless for the user (the owner, 5 Dec 2026 about 04:45 UTC: "Make it seamless for the user. Always."): testers and users never type commands or install drivers by hand; whatever setup a feature needs is done by the app or its start script (a password window at most), and the default is always the best method ("we default to the best method always"). Plans and briefs are checked against it; the cable update moves to the app's own USB link so no rule or driver is needed.
 Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `docs/working.md`, `docs/keys-plan.md`, `docs/screen-plan.md`, `docs/link-plan.md` or `docs/roadmap.md`.
 
 - SOTA spots left out (the owner, 3 Dec 2026 15:29 UTC: "Yeah leave sota out").

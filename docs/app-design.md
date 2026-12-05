@@ -4,6 +4,8 @@ Written 3 Dec 2026 (app-design), for roadmap 52-54. The owner's goal: "i want to
 
 How sure: **K** known (this repository's docs, the coordinator's caniuse check of 29 Nov 2026, our own tests, or a check made this session); **M** from memory as of mid-2026, not checked this session (no web search): confirm before building; **G** a guess. Coverage rows are numbered by their place in the table in `docs/coverage.md` at 14282ed (77 rows; row 1 is SSB, AM, FM, NFM).
 
+The rule over every choice here (the owner, 5 Dec 2026): "Make it seamless for the user. Always." No commands, no driver installs, no settings to find: the app and its start scripts do any setup themselves (a password window at most), and the best method is the default.
+
 ## 1. What a page can do, by platform
 
 | | Chrome, Edge on Linux, Windows, macOS | Firefox desktop | Safari, macOS | Chrome, Android | Firefox, Android | iPhone, iPad, any browser |
