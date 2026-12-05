@@ -43,6 +43,8 @@ The first start sets up OpenPMR's own settings and copies the stock channels acr
 
 If the screen shows "Error Code" and the light blinks, turn the radio off. Code 2 means the file name or the stick's format is wrong, and code 3 means the file is too big; both stop before anything is erased. After any other code, hold the update key with a good stick in and it installs again.
 
+Which stick: use one of 32 GB or less, formatted FAT32 with an MBR or no partition table. Most sticks over 32 GB come formatted exFAT, and Macs often use GPT; the radio's updater reads neither. Put the file in the top folder, named exactly `FW-NEW.bin`, and check Windows has not added a second `.bin`. On Linux, `sudo mkfs.fat -F 32 -I /dev/sdX` on the whole stick gives the same layout as the factory stick (replace `sdX` with your stick; this erases it). Card readers, sticks with a built-in hub and live-boot sticks with several partitions won't work. The radio talks to every stick at USB 1.1 speed, so a USB 3 stick has no edge. This comes from reading the updater's code; other sticks haven't been tried on a radio yet.
+
 ## Install by cable, from the app
 
 1. Start the app (next section) and connect the radio over its usual link: Connect radio.
