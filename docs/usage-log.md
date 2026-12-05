@@ -223,3 +223,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 5 Dec 2026 02:16-02:22 UTC, usb-stick-1: 22 requests, 0.37M price-weighted (`usage.py`); what the stock updater needs from a stick, `docs/reports/usb-stick.md`.
 - 5 Dec 2026 02:42-03:10 UTC, chansets-1: 46 requests, 0.73M price-weighted (`usage.py`); CB, marine, 2 m/70 cm, MURS and FRS/GMRS channel sets by region (`docs/reports/chansets.md`).
 - 5 Dec 2026 04:13-04:22 UTC, menu-quiet-1: 28 requests, 0.28M price-weighted (`usage.py`); render-only menu reads made side-effect free in 9 rows (the scope flash); checks and the test left to menu-quiet-2.
+- 5 Dec 2026 04:16-04:37 UTC, menu-quiet-2: 26 requests, 0.33M price-weighted (`usage.py`); a render-only menu test (fails on e013b29d, passes on 10502ed6), rx and both builds pass; left a panelsim run going and qemu core dumps (desktop notices on the owner's screen); make check test not run.
