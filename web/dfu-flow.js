@@ -33,7 +33,8 @@
     let c = null;
     if (!errs.length) { c = D.checkImage(bytes); errs.push(...c.errs); }
     const ok = !errs.length && !!c && c.ok;
-    return { ok, errs, label, img: ok ? c.padded : null, info: c ? c.info : null };
+    return { ok, errs, label, img: ok ? c.padded : null, info: c ? c.info : null,
+      release: typeof m.release === 'string' ? m.release : undefined, model: m.model, variant: m.variant };
   }
 
   // s: usb (WebUSB here), busy, writing, store (the backup store is open), serialOpen (the radio's usual link is up),
@@ -83,6 +84,7 @@
       this.D = D;
       this.o = Object.assign({ sleep: ms => new Promise(r => setTimeout(r, ms)), now: () => Date.now() }, o);
       this.dfu = null; this.mark = null; this.kept = []; this.usedBackup = null; this.written = false;
+      this.linkBackup = null;   // a backup just taken over the radio's own link (FLASH_READ): no backup through the updater
     }
     get store() { return this.o.store; }
     // the mark belongs to the radio on the cable unless both serial numbers are known and differ
@@ -122,6 +124,9 @@
         dfu.markUnfinished();                                   // restart refused until a whole write reads back the same
         before = this.kept.find(r => r.id === m.backup && this.D.backupVerdict(r.bytes).bootable) || (plan && plan.offer) || null;
         if (before) { dfu.useKeptBackup(before.bytes); this.usedBackup = before.id; }
+      } else if (this.linkBackup && this.D.backupVerdict(this.linkBackup.bytes).bootable) {
+        dfu.useKeptBackup(this.linkBackup.bytes); this.usedBackup = this.linkBackup.id;
+        return { unfinished: null, before: null, linked: this.linkBackup };
       }
       return { unfinished: m, before };
     }
@@ -154,7 +159,7 @@
         started: () => this.store.setMark(m || { time: this.o.now(), serial: dfu.serial, backup: this.usedBackup }),
         verified: () => this.store.clearMark(),
       });
-      this.mark = null; this.written = true;
+      this.mark = null; this.written = true; this.linkBackup = null;
       await dfu.leave();                                        // the radio restarts into the new firmware
       this.dfu = null;
     }

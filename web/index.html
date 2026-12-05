@@ -732,7 +732,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 </section>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
-  <p class="hint">Puts new firmware on the radio over the USB cable, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
+  <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
   <p id="dfu-fw">Looking for the firmware that came with this app...</p>
   <div class="row"><button id="dfu-start" type="button" class="main">Update the radio</button> <span id="dfu-start-why" class="hint"></span></div>
   <div id="dfu-flow" hidden>
@@ -756,6 +756,24 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <p id="dfu-recover" class="notice tx" hidden></p>
     <p><span id="dfu-saved"></span></p>
     <p><button id="dfu-leave" type="button">Leave without writing</button> <span id="dfu-leave-why" class="hint"></span></p>
+  </div>
+  <div id="upd-flow" hidden>
+    <ol id="upd-steps">
+      <li data-step="backup">Back up the radio</li>
+      <li data-step="write">Write the update</li>
+      <li data-step="done">Done</li>
+    </ol>
+    <p id="upd-say" class="notice"></p>
+    <div class="row">
+      <button id="upd-write" type="button" class="main" hidden>Write the update</button>
+      <button id="upd-continue" type="button" class="main" hidden>Continue the update</button>
+      <button id="upd-backup" type="button" hidden>Back up again</button>
+      <progress id="upd-progress" max="1" value="0" hidden></progress>
+    </div>
+    <p id="upd-off" class="hint"></p>
+    <p id="upd-why" role="status" aria-live="polite"></p>
+    <p><span id="upd-saved"></span></p>
+    <p><button id="upd-close" type="button">Close</button></p>
   </div>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
   <details id="dfu-details"><summary>Details</summary>
@@ -804,6 +822,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
 <script src="repeaters-ui.js"></script>
+<script src="fwimage.js"></script>
+<script src="serial-update.js"></script>
 <script src="dfu.js"></script>
 <script src="dfu-flow.js"></script>
 <script src="dfu-ui.js"></script>
