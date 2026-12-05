@@ -222,3 +222,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 4 Dec 2026 05:14-05:15 UTC, sitting-1: 7 requests, 0.07M price-weighted (`usage.py`); the sitting's plan in `docs/device-runs.md` (10 steps, a stop list); the coordinator added `save-store` around the stock's own saves to sector 14.
 - 5 Dec 2026 02:16-02:22 UTC, usb-stick-1: 22 requests, 0.37M price-weighted (`usage.py`); what the stock updater needs from a stick, `docs/reports/usb-stick.md`.
 - 5 Dec 2026 02:42-03:10 UTC, chansets-1: 46 requests, 0.73M price-weighted (`usage.py`); CB, marine, 2 m/70 cm, MURS and FRS/GMRS channel sets by region (`docs/reports/chansets.md`).
+- 5 Dec 2026 04:13-04:22 UTC, menu-quiet-1: 28 requests, 0.28M price-weighted (`usage.py`); render-only menu reads made side-effect free in 9 rows (the scope flash); checks and the test left to menu-quiet-2.
