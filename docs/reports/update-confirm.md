@@ -11,3 +11,11 @@
 1. Shorten link line 2 (for example "Yes restarts it, ready for that.") and check line widths with `Pmr171Font_Width` before the run.
 2. `fu_scene`: drop the "apps up after 30 s" part of the check or set the link to a session without control and compare with `fumain` only; for `fuappsout`, after `draw()` in `Restore()` set `bottom_on`/`bottom_ms` and call `bottom_keys()` as `Pmr171UiApps_Key` does.
 3. Rerun panelsim, then read `$CLAUDE_JOB_DIR/tmp/uc-1/chain.log` (builds 37/37/38 warnings, layout, `make check test`) or rerun the chain from `chain.sh`.
+
+# update-confirm-2 (not finished: budget)
+
+- **Link line** (code, main 3d787087): "Yes restarts the radio, ready for it." was past 296 px in the 14 px font; now "Yes restarts the radio for it.". `fulink`, `fulinkref` pass.
+- **fulinkout** (scene, 3d787087): the scene was wrong. With the laptop in control the linked view comes up once the question closes, so the check now wants Apps up (the linked view) after 30 s, and `fumain` takes the same 29 s so it shows the linked view too. `fulinkout` passes against `fumain`.
+- **fuappsout** (code, fork f012bfe6): `Restore()` now sets `bottom_on`/`bottom_ms` and calls `bottom_keys()` after `draw()` on an Apps page, as `Pmr171UiApps_Key` does. **Still failing**: "app." at y 210-225 is now cut by the key line itself (colour 0x18C2, y 224). So the SET help after the time-out is one line taller than in `furow` (likely a message line, `s.msg`, set when the question says No). Not checked.
+- **panelsim on 3d787087/f012bfe6: rc 1, 56/57 pass**, only `fuappsout` failing. Builds, layout and `make check test`: not run. The chain was stopped in its first build (firmware-pmr171), session empty after the stop.
+- Next: in `fu_scene`, print the SET page's `s.msg`/help after the time-out (or compare `fuappsout.png` with `furow.png`) and clear the message `Restore()` leaves, or let the help skip the line. Then run `$CLAUDE_JOB_DIR/tmp/uc-2/chain.sh` (panelsim, the three builds, warnings 37/37/38, layout, `make check test`).
