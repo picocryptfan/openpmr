@@ -38,6 +38,7 @@ typedef struct {
     /* filled by Pmr171Update_Handoff */
     uint8_t n_desc, pad0;
     uint16_t desc_used;
+    uint32_t core_hz;                        /* the core clock, for the writer's millisecond count */
     fw_handoff_desc_t desc[FW_HANDOFF_DESC_MAX];
     uint8_t desc_bytes[FW_HANDOFF_DESC_BYTES];
     uint32_t crc;                            /* fw_crc32 of every byte before it */

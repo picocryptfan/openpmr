@@ -184,6 +184,50 @@ else
   fi
 fi
 
+# 7. the serial update's writer (drivers/pmr171/fwprog), carried as pmr171_fwprog_blob in sectors 8-9 and
+# linked on its own: every section in ITCM (0x00000000, 64 KB) or DTCM after the handoff block
+# (0x20001000-0x2001ffff), no undefined symbol, the flash registers (0x52002000-0x520023ff) only in
+# fw_flash_* functions, never OPTKEYR's keys, and the blob the writer's image byte for byte. The writer's
+# ELF is the image's name with -fwprog (tools/build-uhsdr.sh copies it) or $FWPROG_ELF.
+# With --no-flash-writes the image carries no writer.
+blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
+blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
+if [ $noflash -eq 1 ]; then
+  [ -z "$blob" ] || bad "the --no-flash-writes image carries the writer (pmr171_fwprog_blob)"
+elif [ -n "$blob" ]; then
+  w=${FWPROG_ELF:-${elf%.elf}-fwprog.elf} wbin=${elf%.elf}-fwprog.bin
+  if [ ! -f "$w" ]; then bad "no writer ELF $w beside the image"; else
+    dtcm=0 wsz=$((16#$blobend - 16#$blob))
+    while read -r _ name size vma lma _; do
+      read -r flags
+      case $flags in *ALLOC*) ;; *) continue ;; esac
+      s=$((16#$size)) v=$((16#$vma)) l=$((16#$lma))
+      [ $s -eq 0 ] && continue
+      as=$v; case $flags in *LOAD*) as="$v $l" ;; esac
+      for a in $as; do
+        { [ $((a + s)) -le $((0x10000)) ] || { [ $a -ge $((0x20001000)) ] && [ $((a + s)) -le $((0x20020000)) ]; }; } ||
+          bad "writer section $name at $(hex $a) (+$s B) outside ITCM and DTCM"
+      done
+      [ $v -ge $((0x20000000)) ] && dtcm=$((dtcm + s))
+    done < <($OBJDUMP -h "$w" | awk '/^ *[0-9]+ \./ { print; getline; print }')
+    u=$($NM -u "$w" | awk '{ print $2 }' | tr '\n' ' ')
+    [ -z "$u" ] || bad "writer has undefined symbols: $u"
+    fr=$($OBJDUMP -d "$w" | awk '/^[0-9a-f]+ <.*>:$/ { f = $2; gsub(/[<>:]/, "", f) }
+      (/\.word\t0x52002[0-3]/ || /movt.*0x5200$/) && f !~ /^fw_flash_/ { print f }' | sort -u | tr '\n' ' ')
+    [ -z "$fr" ] || bad "flash registers outside fw_flash_* in the writer: $fr"
+    arm-none-eabi-objcopy -O binary "$w" "$wbin"
+    od -An -tx1 -v "$wbin" | tr -d ' \n' | grep -q '3b2a1908\|7f6e5d4c' && bad "the writer holds an option-byte key (OPTKEYR)"
+    b2=$($OBJDUMP -h "$elf" | awk '$2 == ".bank2_ro" { print $4 }')
+    if [ "$(stat -c %s "$wbin")" -ne "$wsz" ] ||
+       ! cmp -s -n "$wsz" "$wbin" <(arm-none-eabi-objcopy -O binary --only-section=.bank2_ro "$elf" /dev/stdout | tail -c +$((16#$blob - 16#$b2 + 1))); then
+      bad "the blob in sectors 8-9 is not the writer's image ($wsz B, $(stat -c %s "$wbin") B built)"
+    fi
+    ebss=$($NM "$w" | awk '$3 == "_ebss" { print $1 }')
+    echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 126976 (stack $((0x20020000 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
+    rm -f "$wbin"
+  fi
+fi
+
 if [ $fail -eq 0 ]; then
   echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), store $(hex "${L[0]}")-$(hex $((L[1] - 1))), guard $(hex "${L[2]}")-$(hex $((L[3] - 1)))"
 fi
