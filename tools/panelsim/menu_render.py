@@ -14,6 +14,7 @@ Prints one line per watched function with a non-zero count and a summary; exit 0
 1 when one did, 2 when the build failed. Writes to build/panelsim/menu_render/ (gitignored).
 """
 import re
+import resource
 import subprocess
 import sys
 from pathlib import Path
@@ -38,6 +39,13 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 %(externs)s
 long host_sys(long n, long a, long b, long c, long d, long e, long f);
 void host_exit(int code);
+static void fault(int sig) { host_exit(200 + sig); }  /* a row that faults ends inside the guest: no host crash, no core */
+static void catch_faults(void)
+{
+    struct { void (*h)(int); unsigned long flags; void* restorer; unsigned long mask[2]; } sa = { fault, 0, 0, { 0, 0 } };
+    static const int sigs[] = { 4, 7, 8, 11 };   /* SIGILL, SIGBUS, SIGFPE, SIGSEGV */
+    for (unsigned i = 0; i < 4; i++) host_sys(174 /* rt_sigaction */, sigs[i], (long)&sa, 0, 8, 0, 0);
+}
 static unsigned long watched(int row)
 {
     unsigned long bad = 0;
@@ -54,6 +62,7 @@ int main(int argc, char** argv)
         long pid = host_sys(2 /* fork */, 0, 0, 0, 0, 0, 0);
         if (pid == 0)
         {
+            catch_faults();
             char options[64] = { 0 };
             const char* txt = NULL;
             uint32_t clr = 0;
@@ -68,8 +77,9 @@ int main(int argc, char** argv)
         }
         int st = 0;
         host_sys(114 /* wait4 */, pid, (long)&st, 0, 0, 0, 0);
-        if (st & 0x7f) { if (faulted++ < 8) printf("  row %%u faulted (signal %%d)\n", s, st & 0x7f); }
-        else if ((st >> 8) & 0xff) { bad += (st >> 8) & 0xff; rows_bad++; }
+        int code = (st >> 8) & 0xff;
+        if ((st & 0x7f) || code >= 200) { if (faulted++ < 8) printf("  row %%u faulted (signal %%d)\n", s, (st & 0x7f) ? (st & 0x7f) : code - 200); }
+        else if (code) { bad += code; rows_bad++; }
     }
     printf("menu_render: %%d rows, %%lu faulted, %%lu render-only calls that must not happen in %%lu rows\n",
            %(rows)d, faulted, bad, rows_bad);
@@ -122,7 +132,8 @@ def main():
     if r.returncode != 0:
         sys.exit(print("FAIL link:\n" + r.stderr[-1500:]) or 2)
     print("built %s: %d stubs (%d functions)" % (menu.name, len(missing), len(set(missing) & funcs)))
-    r = subprocess.run(["qemu-arm-static", str(out / "menu_render.elf")], stdin=subprocess.DEVNULL, timeout=120)
+    r = subprocess.run(["qemu-arm-static", str(out / "menu_render.elf")], stdin=subprocess.DEVNULL, timeout=120,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))  # never a core dump
     return r.returncode
 
 
