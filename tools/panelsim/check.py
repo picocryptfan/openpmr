@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow")
+               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -538,7 +538,9 @@ def check_differ(shown):
 FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update question"),
            ("fuapps", "fuappsref", (0, 0, 320, 205), "drawn over the update question"),
            ("fulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the time-out"),
-           ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"))
+           ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"),
+           ("sulink", "sulinkref", (0, 0, 320, 205), "drawn over the serial update question"),
+           ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"))
 
 
 def check_fu(frames):

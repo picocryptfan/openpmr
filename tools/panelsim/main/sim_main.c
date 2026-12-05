@@ -325,6 +325,7 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
  * steps with no question; fumain takes the same 29 s). The laptop over USB holds control in all of
  * them, so after the time-out the link path shows the linked view, as fumain does. */
 int sim_fu_up(void);   /* stubs.c */
+void sim_su_begin(void);
 static void fu_scene(const char* s)
 {
     const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
@@ -342,7 +343,7 @@ static void fu_scene(const char* s)
     if (strcmp(s, "fumain") && strcmp(s, "furow"))
     {
         uint8_t why = 0;
-        if (apps) Pmr171UiApps_Key(UK_ENC, false, 0); else (void)Pmr171Update_Request(&why);
+        if (apps) Pmr171UiApps_Key(UK_ENC, false, 0); else if (s[0] == 's') sim_su_begin(); else (void)Pmr171Update_Request(&why);
         if (!sim_fu_up()) { fprintf(stderr, "%s: the update question is not up\n", s); host_exit(2); }
         if (strstr(s, "ref")) return;
     }
@@ -392,7 +393,7 @@ static void ui_scene(const char* s)
         sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
         steps(100);
     }
-    else if (!strncmp(s, "fu", 2)) { fu_scene(s); }
+    else if (!strncmp(s, "fu", 2) || !strncmp(s, "sulink", 6)) { fu_scene(s); }
     else if (!strncmp(s, "modes", 5))
     {
         Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */

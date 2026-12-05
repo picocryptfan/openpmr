@@ -51,6 +51,7 @@ uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
 extern const char fu_title[], fu_apps_who[], fu_yes[], fu_no[], fu_go_title[];
 extern const char *const fu_link_lines[FU_LINES];
 extern const char *const fu_apps_lines[FU_LINES];
+extern const char *const fu_serial_lines[FU_LINES];   /* the serial update's question (UPDATE_BEGIN): the writer takes over on Yes */
 extern const char *const fu_go_lines[FU_GO_LINES];
 const char *fu_why_text(uint8_t why);
 

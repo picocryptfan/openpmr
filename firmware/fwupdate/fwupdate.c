@@ -13,6 +13,10 @@ const char *const fu_apps_lines[FU_LINES] = {
     "Yes restarts the radio, ready for",
     "the web app's update over USB.",
 };
+const char *const fu_serial_lines[FU_LINES] = {
+    "send this radio new firmware.",
+    "Yes starts it over the link.",
+};
 const char fu_yes[] = "Yes, update";
 const char fu_no[] = "Any other key: No";
 const char fu_go_title[] = "Updating the firmware";
