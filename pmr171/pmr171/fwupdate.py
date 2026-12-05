@@ -113,8 +113,8 @@ class Clock:
 def parse_hello_ack(p: bytes) -> dict:
     names = ("major", "minor", "max_payload", "model", "variant", "caps", "access")
     f = dict(zip(names, struct.unpack_from("<BBHBBIB", p)))
-    if len(p) > 12:                                          # 1.3: the release name, n8 then its bytes
-        f["release"] = bytes(p[13:13 + p[12]]).decode("utf-8", "replace")
+    if len(p) > 11:                                          # 1.3: the release name, n8 then its bytes
+        f["release"] = bytes(p[12:12 + p[11]]).decode("utf-8", "replace")
     return f
 
 
@@ -286,7 +286,7 @@ class Updater:
         return st["state"] in WRITER and st["size"] == self.job["size"] and st["sha256"] == self.job["sha"]
 
     def write(self, resume: bool = False) -> dict:
-        self.ended, self.need_begin, self.shown = False, not resume, None
+        self.ended, self.need_begin, self.shown, self.odd_end = False, not resume, None, 0.0
         self.done_end = self.end_at = 0.0
         while True:
             try:
@@ -328,8 +328,13 @@ class Updater:
         """One look at the radio's state; True to look again at once."""
         s, j = st["state"], self.job
         if s in WRITER and link.release != UPDATER and not self.ended:
+            self.odd_end = self.odd_end or self.clock.now() + self.link_s
+            if self.clock.now() > self.odd_end:
+                raise UpdateError(f"The radio's writer runs, but it names itself {link.release!r}, not {UPDATER!r}: "
+                                  "run `pmr171 fw status`, then the same command again.", "stopped")
             link.hello()                                     # the writer took a link that stayed up
             return False
+        self.odd_end = 0.0
         if s == CONFIRM:
             left = self.confirm_end - self.clock.now()
             if left <= 0:
