@@ -25,4 +25,6 @@ void stub_event(char e);                  /* g: a guarded read begins; t: TX off
 #define __ISB()               ((void)0)
 #define __NOP()               ((void)0)
 void NVIC_SystemReset(void) __attribute__((noreturn));
+extern uint32_t stub_ipsr;                /* 0: thread mode; else an exception's number */
+#define __get_IPSR() stub_ipsr
 #endif
