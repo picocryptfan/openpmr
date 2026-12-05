@@ -257,6 +257,13 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 - V3.1.8 and V3.1.4 (22 Aug 2022): NFM modulation, mouse as encoder, GPS serial out, channel data fix, AFO audio out.
 - 7 Jun 2022: Bluetooth input to headphone audio for FT8. V3.1.1 (4 May 2022): TX offset fix, user calibration, NFM sub-tone fix, new local oscillator driver.
 
+### Upgrade reports from owners (5 Dec 2026)
+
+An owner of a HW V4.0 radio posted on Facebook, in their words summarised here:
+- Guohetec publishes a separate procedure for radios on stock below V3.6.0, because those versions kept the factory data differently, and its remote-control guide warns of data loss on a blind upgrade. Its steps set a known state first (USB mode, RX and TX bass and treble 0, AGC 3, the spectrum's REF and SPEED, the high-power range, a power cycle so it saves) and record the settings and factory data. Video: https://www.youtube.com/watch?v=WW6oMzqa1yI
+- After moving up and down between versions, their radio showed much lower VHF/UHF transmit power under V3.7.6 and V3.7.7 (HF normal), named itself a Q900, and lost and regained saved settings between versions. VHF/UHF power came back on V3.4.6. Guohetec also warns about going below V3.6.0 and back up. A similar model-name report: https://forum.hamcq.cn/d/6258?tl=en
+- What it means for us (our reading, not confirmed): the factory data's place or format changed at V3.6.0, and some stock versions may convert it on their first start. This unit has run V3.7.2 since it was dumped. Our calibration and channel readers come from the V3.7.6 image; radios that have stayed below V3.6.0 are untried. The model id our tables are keyed on can be wrong on a radio that names itself a Q900: check where we read it before trusting it on testers' radios.
+
 ## 8. Gaps (questions)
 
 1. Defaults and ranges: almost every menu value has no range or default in the manual. Read them from the image or EEPROM? The SET menu's are answered from the image (`docs/reports/settings-trace.md`); A-CALL in part; SPLIT long and the VSWR scan are still open.
