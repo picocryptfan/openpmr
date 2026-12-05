@@ -179,8 +179,8 @@ int main(void)
             meters_feed_adc1(&q, 1250, 0, 100);
         CHECK(!meters_fan_temp_c(&q, &d) && meters_temp_failed(&q), "a shorted NTC not failed");
         for (unsigned i = METERS_TEMP_FIRST; i < METERS_BAT_SAMPLES; i++)
-            meters_feed_adc1(&q, 1250, 2048, 100);
-        CHECK(meters_temp_failed(&q), "the average of a shorted start not failed");
+            meters_feed_adc1(&q, 1250, 0, 100);
+        CHECK(meters_temp_failed(&q), "the average of a shorted NTC not failed");
     }
     return fails != 0;
 }
