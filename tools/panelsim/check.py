@@ -530,7 +530,7 @@ def check_differ(shown):
 # top third; the SET page between its strip and bottom line)
 FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update question"),
            ("fuapps", "fuappsref", (0, 0, 320, 205), "drawn over the update question"),
-           ("fulinkout", "fumain", (0, 0, 320, 80), "the main view not back whole after the time-out"),
+           ("fulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the time-out"),
            ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"))
 
 

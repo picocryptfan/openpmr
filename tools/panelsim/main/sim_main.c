@@ -321,11 +321,12 @@ static void mode_exit(const char* s)
 /* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
  * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
  * drawn and not run), the *out scenes run past its 30 s (compared with fumain and furow, the same
- * steps with no question). The laptop over USB holds control in all of them. */
+ * steps with no question; fumain takes the same 29 s). The laptop over USB holds control in all of
+ * them, so after the time-out the link path shows the linked view, as fumain does. */
 int sim_fu_up(void);   /* stubs.c */
 static void fu_scene(const char* s)
 {
-    const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL;
+    const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
     sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
     steps(100);   /* a second of the main view and its scope */
     if (apps)
@@ -348,7 +349,7 @@ static void fu_scene(const char* s)
     if (!out) return;
     sim_ms += 29000u;   /* past the 30 s */
     steps(200);
-    if (sim_fu_up() || Pmr171UiApps_Up() != apps) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
+    if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 
 static void ui_scene(const char* s)

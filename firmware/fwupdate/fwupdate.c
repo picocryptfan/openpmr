@@ -7,7 +7,7 @@ const char fu_title[] = "Update the firmware?";
 const char fu_apps_who[] = "You picked Firmware update in SET.";
 const char *const fu_link_lines[FU_LINES] = {
     "update this radio's firmware.",
-    "Yes restarts the radio, ready for it.",
+    "Yes restarts the radio for it.",
 };
 const char *const fu_apps_lines[FU_LINES] = {
     "Yes restarts the radio, ready for",
