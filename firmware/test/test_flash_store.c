@@ -172,6 +172,9 @@ void stub_sync(void)
 static uint8_t* flash;
 static uint8_t programmed[NFW];
 static long refused, erases[16], programs;
+static long kicks, unkicked;                   /* watchdog-1: IWDG refreshes; flash steps with none just before */
+static bool kicked;
+void Pmr171Fault_WdgKick(void) { kicks++; kicked = true; }
 static long budget = -1;                       /* flash operations left before the power goes */
 static int torn;                               /* the cut lands in the middle of that operation */
 static jmp_buf cut;
@@ -250,6 +253,8 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 {
     uint32_t sector = (e->Banks == FLASH_BANK_2 ? 8u : 0u) + e->Sector;
     *sectorError = 0;
+    if (!kicked) unkicked++;
+    kicked = false;
     late_land();
     if (run_busy()) return HAL_ERROR;
     if (bank2_locked()) return HAL_OK;
@@ -275,6 +280,8 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
 {
     late_land();
+    if (!kicked) unkicked++;
+    kicked = false;
     stub_flash_regs.SR2 &= ~FLASH_SR_EOP;          /* the HAL clears EOP first */
     if (run_busy()) return HAL_ERROR;
     if (bank2_locked())
@@ -518,6 +525,20 @@ static void power_loss(int tornmode)
 }
 static void case_power_loss_before(void) { power_loss(0); }
 static void case_power_loss_torn(void) { power_loss(1); }
+
+/* watchdog-1: the IWDG refreshed just before each erase and program step and after each erase
+ * (a sector erase takes seconds), so a long store write never meets the time-out. */
+static void case_wdg_kicks(void)
+{
+    flash_blank();
+    kicks = 0; unkicked = 0; kicked = false;
+    CHECK(Flash_Erase(10) == HAL_OK && erases[10] == 1);
+    CHECK(kicks == 2 && unkicked == 0 && kicked);        /* before and after the erase */
+    static const uint32_t w[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    kicked = false;
+    CHECK(Flash_Program(0x08140000u, w) == HAL_OK && programs >= 1);
+    CHECK(unkicked == 0 && kicks >= 3);
+}
 
 static void case_guard(void)
 {
@@ -1060,6 +1081,7 @@ static void case_table_vs_scan(void)
 
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
+    { "watchdog: refreshed before each erase and program step, after each erase", case_wdg_kicks },
     { "image O: every second program ends late, passed on a later read, no second issue", case_image_o_late },
     { "read-back: reads served stale, passed on a later read", case_stale_read },
     { "read-back: held past every read, landed: no second issue", case_late_past_reads },

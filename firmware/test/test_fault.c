@@ -12,6 +12,7 @@
 #include FAULT_SRC
 
 stub_iwdg_t stub_iwdg;
+uint32_t stub_ipsr;
 stub_rcc_t stub_rcc;
 static uint32_t kr_at_tx_off, pr_at_tx_off;   /* the IWDG when TX goes off */
 stub_scb_t stub_scb;
@@ -78,8 +79,30 @@ static void t_wdg_boot(void)
     stub_iwdg.SR = 0;
 }
 
-/* The start key: written only inside Pmr171Fault_Reset (a search of the source, since the
- * stub keeps only the last key written). */
+/* The stall watchdog's start: about 32 s, refreshed after the set-up. */
+static void t_wdg_start(void)
+{
+    stub_iwdg.PR = 9u; stub_iwdg.RLR = 0x123u; stub_iwdg.KR = 0; stub_iwdg.SR = 0; stub_ipsr = 0;
+    Pmr171Fault_WdgStart();
+    CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);
+}
+
+/* The refresh rule: never from an interrupt (a storm must not feed it), always from thread mode. */
+static void t_kick_thread_only(void)
+{
+    stub_iwdg.KR = 0; stub_ipsr = 16u + 77u;                 /* OTG_HS, or any interrupt */
+    Pmr171Fault_WdgKick();
+    CHECK(stub_iwdg.KR == 0u);
+    stub_ipsr = 3u;                                          /* a fault handler */
+    Pmr171Fault_WdgKick();
+    CHECK(stub_iwdg.KR == 0u);
+    stub_ipsr = 0;
+    Pmr171Fault_WdgKick();
+    CHECK(stub_iwdg.KR == 0xAAAAu);
+}
+
+/* The start key: written once inside Pmr171Fault_Reset and once inside Pmr171Fault_WdgStart,
+ * nowhere else (a search of the source, since the stub keeps only the last key written). */
 static void t_no_start_key(void)
 {
     FILE *f = fopen(FAULT_SRC, "r");
@@ -92,17 +115,21 @@ static void t_no_start_key(void)
     CHECK(lo != NULL);
     const char *hi = strstr(lo, "\n}\n");
     CHECK(hi != NULL);
-    int inside = 0, outside = 0;
+    const char *lo2 = strstr(src, "void Pmr171Fault_WdgStart(void)\n{");
+    CHECK(lo2 != NULL);
+    const char *hi2 = strstr(lo2, "\n}\n");
+    CHECK(hi2 != NULL);
+    int inside = 0, outside = 0, start = 0;
     for (const char *p = src; (p = strstr(p, "0xCCCC")) != NULL; p++)
     {
         const char *q = p;
         while (q > src && q[-1] == ' ') q--;
         if (q > src && q[-1] == '=')                                /* an assignment, not a comment */
         {
-            if (p > lo && p < hi) inside++; else outside++;
+            if (p > lo && p < hi) inside++; else if (p > lo2 && p < hi2) start++; else outside++;
         }
     }
-    CHECK(inside == 1 && outside == 0);
+    CHECK(inside == 1 && start == 1 && outside == 0);
 }
 
 int main(void)
@@ -113,6 +140,8 @@ int main(void)
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
-    printf("fault: %s\n", fails ? "FAILED" : "4/4 tests passed");
+    t_wdg_start();
+    t_kick_thread_only();
+    printf("fault: %s\n", fails ? "FAILED" : "6/6 tests passed");
     return fails ? 1 : 0;
 }
