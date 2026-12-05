@@ -3,16 +3,25 @@
 
 #include <stddef.h>
 
-const char *const fu_lines[FU_LINES] = {
-    "Firmware update (USB)",
-    "The radio restarts into its USB",
-    "updater. Connect the USB cable and",
-    "open the web app's update section.",
-    "The screen may keep this picture or",
-    "go dark (not yet tested).",
-    "To leave: the web app's restart, or",
-    "power off and on (not yet tested).",
-    "\xe2\x96\xb6 restart, any other key cancels",
+const char fu_title[] = "Update the firmware?";
+const char fu_apps_who[] = "You picked Firmware update in SET.";
+const char *const fu_link_lines[FU_LINES] = {
+    "update this radio's firmware.",
+    "Yes restarts the radio for it.",
+};
+const char *const fu_apps_lines[FU_LINES] = {
+    "Yes restarts the radio, ready for",
+    "the web app's update over USB.",
+};
+const char fu_yes[] = "Yes, update";
+const char fu_no[] = "Any other key: No";
+const char fu_go_title[] = "Updating the firmware";
+const char *const fu_go_lines[FU_GO_LINES] = {
+    "The screen goes dark while the",
+    "computer updates the radio.",
+    "Don't unplug the cable or turn",
+    "the radio off. It restarts by",
+    "itself when the update is done.",
 };
 
 const char *fu_why_text(uint8_t why)

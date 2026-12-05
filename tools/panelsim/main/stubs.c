@@ -293,12 +293,33 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
 uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */
 
-/* The firmware update's glue (pmr171_fwupdate_glue.c): its restart resets the chip, so the sim
- * has no confirm: a request answers OK and nothing shows, no key is taken. */
+/* The firmware update's glue (pmr171_fwupdate_glue.c) as it runs, with nothing in the way (no TX,
+ * battery fine) and no restart: a key closes the question as the glue's cancel does. */
 #include "pmr171_fwupdate_glue.h"
-uint8_t Pmr171Update_Request(uint8_t *why) { if (why) { *why = 0; } return 0; }
-int Pmr171Update_Key(unsigned key, int is_long, int arg) { (void)key; (void)is_long; (void)arg; return 0; }
-void Pmr171Update_Poll(void) { }
+#include "pmr171_uiapps_glue.h"
+#include "fwupdate.h"
+static fu_t sim_fu;
+int sim_fu_up(void) { return sim_fu.up; }
+uint8_t Pmr171Update_Request(uint8_t *why)
+{
+    const fu_env_t e = { 0 };
+    uint8_t w = 0;
+    const uint8_t a = fu_request(&sim_fu, &e, HAL_GetTick(), &w);
+    if (why) { *why = w; }
+    if (a == FU_OK) { Pmr171UiApps_UpdateAsk(); }
+    return a;
+}
+int Pmr171Update_Key(unsigned key, int is_long, int arg)
+{
+    (void)key; (void)is_long; (void)arg;
+    if (!sim_fu.up) { return 0; }
+    const fu_env_t e = { 0 };
+    uint8_t w;
+    (void)fu_key(&sim_fu, 0, &e, &w);
+    Pmr171UiApps_Restore();
+    return 1;
+}
+void Pmr171Update_Poll(void) { if (fu_poll(&sim_fu, HAL_GetTick())) { Pmr171UiApps_Restore(); } }
 
 /* pf2-fix: the settings page's free slots (uhsdr_flash.c is not linked here): room for a save, so the
  * autosave runs as it did before the check. */

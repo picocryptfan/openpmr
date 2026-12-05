@@ -41,8 +41,17 @@ int fu_poll(fu_t *f, uint32_t now_ms);   /* 1 when the confirm just timed out */
 /* The restart: refuses as fu_why, else save, word, barrier, cache clean, reset, in that order. */
 uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
 
-#define FU_LINES 9u
-extern const char *const fu_lines[FU_LINES];   /* the confirm's text, line by line */
+/* The question's page and the last screen before the restart (pmr171_uiapps_glue.c draws them):
+ * the title, who asked (FU_WHO_FMT with a link's name, or fu_apps_who), two lines on what Yes does,
+ * the two keys and the seconds left. */
+#define FU_WHO_FMT  "The %s asks to"
+#define FU_LEFT_FMT "Says No by itself in %u s"
+#define FU_LINES 2u
+#define FU_GO_LINES 5u
+extern const char fu_title[], fu_apps_who[], fu_yes[], fu_no[], fu_go_title[];
+extern const char *const fu_link_lines[FU_LINES];
+extern const char *const fu_apps_lines[FU_LINES];
+extern const char *const fu_go_lines[FU_GO_LINES];
 const char *fu_why_text(uint8_t why);
 
 #endif

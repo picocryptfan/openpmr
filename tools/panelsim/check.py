@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps")
+               "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -532,6 +532,30 @@ def check_differ(shown):
     return bad
 
 
+# update-confirm: the update question's page after a second of the loop, the same as drawn (all but
+# its seconds line); after its 30 s, what was under it back as with no question (the main view's
+# top third; the SET page between its strip and bottom line)
+FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update question"),
+           ("fuapps", "fuappsref", (0, 0, 320, 205), "drawn over the update question"),
+           ("fulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the time-out"),
+           ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"))
+
+
+def check_fu(frames):
+    bad = 0
+    for a, b, (x, y, w, h), what in FU_SAME:
+        if a not in frames or b not in frames:
+            print(f"{a}: no frame to compare with the {b} scene's")
+            bad += 1
+            continue
+        fa, fb = frames[a], frames[b]
+        diff = sum(1 for j in range(y, y + h) for i in range(x, x + w) if fa[j * W + i] != fb[j * W + i])
+        if diff:
+            print(f"{a}: {diff} pixels differ from the {b} scene's ({what})")
+            bad += 1
+    return bad
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
@@ -581,6 +605,7 @@ def main():
         failed += bool(errs)
     failed += check_differ(shown)
     failed += check_grid_clean(frames)
+    failed += check_fu(frames)
     n = len(SCENES) + len(MAIN_SCENES)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
