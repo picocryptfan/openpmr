@@ -14,3 +14,12 @@ Scenes (main repo 6bce9908): fdvlist (FreeDV, then MODE), fdvrtty, fdvpsk, fdvam
 Checks: only the pre-fix panelsim run finished. Not run: panelsim after the fix, the three builds, layout check, `make check test` (no file it compiles changed).
 
 Next: run panelsim on 6bce9908 + fork 99df4960; if a `none` box fails after the fix on a colour the screen draws on purpose (the Modes list or text screen using pure Yellow, or the main view pure Green), shrink that box rather than drop it. Then the three builds (warnings 37, 37, 38) and the layout check.
+
+## screen-fixes-2 (5 Dec 2026, stopped at the call budget of 22)
+
+- Panelsim on 03d0302a + fork 99df4960: fdvrtty, fdvpsk, fdvam ok; fdvlist FAIL only on 'S9+0' at 277,55 covered by the Modes list (x 23-296), the list itself, not decoder text; the USB line at 5,92 is clean now. The rest of that run was stopped to rerun.
+- Scene fixed, not code (772f6195): fdvlist now restarts the covered-text check (REC_SCENE) just before MODE opens the list, since the list covers the main view on purpose; text drawn over the list after that still fails, and the none boxes are unchanged.
+- Panelsim on 772f6195: not finished at the budget, stopped at 42 scenes run, 0 failing so far. fdvlist: fdvlist: 37750 commands, 5 boxes, ok -> build/panelsim/fdvlist.png.
+- The first detached run lost its output (python buffered under capped.sh with setsid); later runs use python -u and write the log inside the unit.
+- Not run (budget): the three builds (warnings 37, 37, 38), the layout check, make check test.
+- Next: finish panelsim on 772f6195 if not done above, then build firmware-pmr171, firmware-pmr171-rx, both, one at a time, the layout check on each pmr171 ELF, and make -s -C firmware check test, all through the usual tools.
