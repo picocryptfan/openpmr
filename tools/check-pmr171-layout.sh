@@ -218,13 +218,16 @@ elif [ -n "$blob" ]; then
     arm-none-eabi-objcopy -O binary "$w" "$wbin"
     od -An -tx1 -v "$wbin" | tr -d ' \n' | grep -q '3b2a1908\|7f6e5d4c' && bad "the writer holds an option-byte key (OPTKEYR)"
     b2=$($OBJDUMP -h "$elf" | awk '$2 == ".bank2_ro" { print $4 }')
+    # to a file, never /dev/stdout: objcopy opens its output for reading too, and on a pipe it waited
+    # forever, holding the build lock (5 Dec 2026, twice)
+    arm-none-eabi-objcopy -O binary --only-section=.bank2_ro "$elf" "$wbin.b2"
     if [ "$(stat -c %s "$wbin")" -ne "$wsz" ] ||
-       ! cmp -s -n "$wsz" "$wbin" <(arm-none-eabi-objcopy -O binary --only-section=.bank2_ro "$elf" /dev/stdout | tail -c +$((16#$blob - 16#$b2 + 1))); then
+       ! cmp -s -n "$wsz" "$wbin" <(tail -c +$((16#$blob - 16#$b2 + 1)) "$wbin.b2"); then
       bad "the blob in sectors 8-9 is not the writer's image ($wsz B, $(stat -c %s "$wbin") B built)"
     fi
     ebss=$($NM "$w" | awk '$3 == "_ebss" { print $1 }')
     echo "writer: ITCM $wsz B of 65536, DTCM $dtcm B of 126976 (stack $((0x20020000 - 16#$ebss)) B), blob at $(hex $((16#$blob)))"
-    rm -f "$wbin"
+    rm -f "$wbin" "$wbin.b2"
   fi
 fi
 
