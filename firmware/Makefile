@@ -831,3 +831,15 @@ check-rsmp:
 	$(CC) $(CFLAGS) -Irsmp -Iolivia -fsyntax-only $(RSM) test/test_rsmp.c
 build/test_rsmp: $(ARN) $(OLV) $(RSM) rsmp/rsmp.h olivia/olivia.h test/test_rsmp.c | build
 	$(CC) $(CFLAGS) -Irsmp -Iolivia $(filter %.c,$^) -lm -o $@
+
+# fwwriter: the serial update's writer core, against a fake flash (docs/serial-update.md §6 job 1)
+FWW      = fwwriter/fwwriter.c
+test: run-fwwriter
+check: check-fwwriter
+.PHONY: run-fwwriter check-fwwriter
+run-fwwriter: build/test_fwwriter
+	timeout 300 ./build/test_fwwriter
+check-fwwriter:
+	$(CC) $(CFLAGS) -Ifwwriter -fsyntax-only $(FWW) test/test_fwwriter.c
+build/test_fwwriter: $(FWW) fwwriter/fwwriter.h test/test_fwwriter.c | build
+	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
