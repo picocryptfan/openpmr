@@ -82,7 +82,6 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 
 - The S-meter reads high: S9 or more on a quiet band.
 - Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
-- If the screen has gone dark to save power, the radio's "update firmware?" question doesn't light it: press a key on the radio first.
 - Nothing about transmit on the air is tested yet (see above).
 
 ## Source and licence
