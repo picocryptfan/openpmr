@@ -53,6 +53,7 @@ Written 29 Nov 2026 (coverage-design). The views our firmware draws on the ST778
 
 ## 4a. Settings
 - The owner on UHSDR's menu (5 Dec 2026): "it needs a ton of work... It doesn't exist unless you know about it. And it includes a ton of stuff we don't need". So every setting lives in our own screens, opened from a Settings tile in the Apps grid, grouped, with only the settings this radio uses; the companion app shows the same list. UHSDR's menu goes once nothing needs it; until then hold MENU, then 0, opens it.
+- Settings and Configuration in one Settings app that takes the whole screen, clear and easy to move around in (the owner, 5 Dec 2026: "It should take over the whole screen. And should be clear, and easily navicatable").
 
 ## 5. Links and pairing
 - Rows 16-79 USB (serial and audio state, the web app's version when one is connected); 80-143 Bluetooth (the module's name, the phone paired, SPP or BLE, link rate); 144-207 LAN (link, the radio's address, the page to open: `http://` and the address). Rows 208-227: who has control (one controller at a time, any number listening) and, while pairing, a six-digit code in 16x24 digits.
