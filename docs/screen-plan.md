@@ -51,6 +51,9 @@ Written 29 Nov 2026 (coverage-design). The views our firmware draws on the ST778
 - Rows 16-207: a 4x3 grid of tiles, 80x64 px each; rows 208-227: the picked app's name and one line on what it does.
 - Encoder or D-pad moves; short press opens; long press goes back; 1-9 open tile 1-9 (the stock numbers its list). Past the last tile, a second page. Apps not wanted are hidden in SET.
 
+## 4a. Settings
+- The owner on UHSDR's menu (5 Dec 2026): "it needs a ton of work... It doesn't exist unless you know about it. And it includes a ton of stuff we don't need". So every setting lives in our own screens, opened from a Settings tile in the Apps grid, grouped, with only the settings this radio uses; the companion app shows the same list. UHSDR's menu goes once nothing needs it; until then hold MENU, then 0, opens it.
+
 ## 5. Links and pairing
 - Rows 16-79 USB (serial and audio state, the web app's version when one is connected); 80-143 Bluetooth (the module's name, the phone paired, SPP or BLE, link rate); 144-207 LAN (link, the radio's address, the page to open: `http://` and the address). Rows 208-227: who has control (one controller at a time, any number listening) and, while pairing, a six-digit code in 16x24 digits.
 - Encoder picks a link; short press shows its details; MENU short accepts a pairing; `.` short drops the controller. A network client's first key-up asks on this screen first.
