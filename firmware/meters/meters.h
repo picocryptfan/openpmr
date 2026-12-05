@@ -15,6 +15,7 @@
 #define METERS_PMR171       6u     /* model identity of the PMR-171 (rfp_tune.c) */
 
 #define METERS_BAT_SAMPLES  32u    /* stock: ADC1 inputs 3 and 9, 32 reads per average */
+#define METERS_TEMP_FIRST   4u     /* the first temperature from 4 reads, then every 32 */
 #define METERS_PWR_SAMPLES  5u     /* stock: ADC3 inputs 1 and 2, 5 reads per average */
 #define METERS_DBM_NONE     (-99.0f)
 
@@ -81,6 +82,9 @@ typedef struct {
     uint32_t bat_sum; float temp_sum; uint32_t bat_n;
     float fwd_sum, rev_sum; uint32_t pwr_n;
     bool have_bat, have_temp, have_pwr;
+    bool temp_tried;               /* a temperature was converted, good or not */
+    bool have_first;               /* the fan's early reading, from 4 reads */
+    int16_t first_c;
     uint32_t battery_10mv;
     int16_t temp_c;
     meters_power_t pwr;
@@ -95,5 +99,11 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
  * The fan rule takes this. */
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c);
+/* A temperature was converted and failed (out of range: open or shorted NTC), as
+ * against none converted yet. */
+bool meters_temp_failed(const meters_t *m);
+/* The fan rule's temperature: the average once there is one, before it the early
+ * reading from the first 4 reads (meters_pa_temp_c waits for the average). */
+bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c);
 
 #endif

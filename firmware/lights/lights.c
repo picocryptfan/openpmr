@@ -46,6 +46,10 @@ void lights_fan_init(struct lights_fan *f)
 
 uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, int fan_auto)
 {
+    if (temp_c == LIGHTS_TEMP_PENDING) {
+        f->on = 0;
+        return LIGHTS_FAN_OFF;
+    }
     if (temp_c == LIGHTS_TEMP_UNKNOWN) {
         f->on = 1;
         return LIGHTS_FAN_FULL;
@@ -57,6 +61,15 @@ uint8_t lights_fan_step(struct lights_fan *f, int16_t temp_c, uint8_t en_temp, i
     if (!f->on)
         return LIGHTS_FAN_OFF;
     return fan_auto ? lights_fan_level(temp_c) : LIGHTS_FAN_FULL;
+}
+
+int16_t lights_fan_temp(int have, int16_t temp_c, int failed, int tx, uint32_t waited_ms)
+{
+    if (have)
+        return temp_c;
+    if (failed || tx || waited_ms >= LIGHTS_FAN_WAIT_MS)
+        return LIGHTS_TEMP_UNKNOWN;
+    return LIGHTS_TEMP_PENDING;
 }
 
 void lights_key_init(struct lights_key *k)
