@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import enum
 import struct
+import zlib
 
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 4
+MAJOR, MINOR = 1, 5
 # PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
 PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
@@ -66,6 +67,7 @@ CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
 HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
@@ -187,6 +189,14 @@ class T(enum.IntEnum):
     SSTV_TX = 0xB3
     WEFAX_LINE = 0xB4
     WEFAX_STATE = 0xB5
+    UPDATE_BEGIN = 0xB8
+    UPDATE_STATE = 0xB9
+    UPDATE_CHUNK = 0xBA
+    UPDATE_ACK = 0xBB
+    UPDATE_END = 0xBC
+    FLASH_READ = 0xBD
+    FLASH_DATA = 0xBE
+    UPDATE_GET = 0xBF
 
 
 class Err(enum.IntEnum):
@@ -304,7 +314,8 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT,
-                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET}   # and PTT on; PACKET from a client sends it
+                 T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
+                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -344,6 +355,8 @@ def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
 def encode_payload(mtype: int, fields: dict) -> bytes:
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
+    if mtype in _UPD_TYPES:
+        return _upd_encode(mtype, fields)
     if mtype in (T.CHAN, T.CHAN_SET):
         return struct.pack("<H", fields.get("index", 0)) + chan_tags(fields)
     if mtype == T.CHAN_INFO:
@@ -397,6 +410,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
     except ValueError:
         raise OprotoError(Err.UNKNOWN_TYPE, f"type 0x{mtype:02x}") from None
     p = bytes(p)
+    if mtype in _UPD_TYPES:
+        return _upd_decode(mtype, p)
     if mtype in (T.CHAN, T.CHAN_SET):
         if len(p) < 2:
             raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: no index")
@@ -1006,3 +1021,107 @@ def _wefax_line_decode(p: bytes) -> dict:
 _JS8_CODEC[T.KEY_LIST] = (_key_list_encode, _key_list_decode)
 _JS8_CODEC[T.KEY_SET] = (_key_set_encode, _key_set_decode)
 _JS8_CODEC[T.WEFAX_LINE] = (_wefax_line_encode, _wefax_line_decode)
+
+
+# ---- the serial update (1.5, cap bit 28; docs/serial-update.md section 4) ----
+# Offsets count from 0x08020000 (sector 1). Each payload has an exact length: short or long is ERROR 2.
+UPD_BASE = 0x08020000
+UPD_END = 0x120000                               # 1,179,648 bytes: the end of sector 9
+UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX = 32, 32, 992
+UPD_READ_MAX = PAYLOAD_MAX - 4
+UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
+UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
+UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
+               "battery under the floor", "model", "image checks", "flash error", "SHA-256")
+UPD_ACKS = ("OK", "bad CRC", "not the next offset", "flash error")
+_UPD_TYPES = {T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ, T.FLASH_DATA,
+              T.UPDATE_GET}
+_UPD_BEGIN, _UPD_STATE = "<I32sBBH32s", "<BBII32sBBH"
+_UPD_STATE_NAMES = ("state", "reason", "next", "size", "sha256", "erased", "to_erase", "held")
+
+
+def _upd_chunk_ok(n: int) -> bool:
+    return UPD_CHUNK_MIN <= n <= UPD_CHUNK_MAX and n % UPD_ALIGN == 0
+
+
+def _upd_decode(mtype: T, p: bytes) -> dict:
+    """The update messages' fields, with the radio's length and value checks (as firmware/oproto)."""
+    def length(ok: bool) -> None:
+        if not ok:
+            raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: {len(p)} bytes")
+
+    def value(ok: bool, what: str) -> None:
+        if not ok:
+            raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {what}")
+
+    def span(off: int, n: int) -> None:
+        value(off <= UPD_END and n <= UPD_END - off, f"{n} bytes at 0x{off:x} leave sectors 1-9")
+
+    if mtype == T.UPDATE_BEGIN:
+        length(len(p) == UPD_BEGIN_LEN)
+        size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p)
+        value(1 <= size <= UPD_END, f"size {size}")
+        value(_upd_chunk_ok(chunk), f"chunk {chunk}")
+        return {"size": size, "sha256": sha, "model": model, "variant": variant, "chunk": chunk, "first": first}
+    if mtype == T.UPDATE_STATE:
+        length(len(p) == UPD_STATE_LEN)
+        f = dict(zip(_UPD_STATE_NAMES, struct.unpack(_UPD_STATE, p)))
+        value(f["state"] < len(UPD_STATES) and f["reason"] < len(UPD_REASONS), f"state {f['state']}, reason {f['reason']}")
+        return f
+    if mtype == T.UPDATE_CHUNK:
+        length(len(p) >= 8 and _upd_chunk_ok(len(p) - 8))
+        offset, crc = struct.unpack_from("<II", p)
+        value(offset % UPD_ALIGN == 0, f"offset 0x{offset:x}")
+        span(offset, len(p) - 8)
+        return {"offset": offset, "crc": crc, "data": p[8:]}
+    if mtype == T.UPDATE_ACK:
+        length(len(p) == 5)
+        nxt, status = struct.unpack("<IB", p)
+        value(status < len(UPD_ACKS), f"status {status}")
+        return {"next": nxt, "status": status}
+    if mtype == T.UPDATE_END:
+        length(not p)
+        return {}
+    if mtype == T.FLASH_READ:
+        length(len(p) == 6)
+        offset, n = struct.unpack("<IH", p)
+        value(1 <= n <= UPD_READ_MAX, f"length {n}")
+        span(offset, n)
+        return {"offset": offset, "length": n}
+    if mtype == T.FLASH_DATA:
+        length(5 <= len(p) <= 4 + UPD_READ_MAX)
+        offset = struct.unpack_from("<I", p)[0]
+        span(offset, len(p) - 4)
+        return {"offset": offset, "data": p[4:]}
+    length(len(p) in (0, 4))                       # UPDATE_GET: the size optional
+    if not p:
+        return {}
+    size = struct.unpack("<I", p)[0]
+    value(1 <= size <= UPD_END, f"size {size}")
+    return {"size": size}
+
+
+def _upd_encode(mtype: T, f: dict) -> bytes:
+    for k in ("sha256", "first"):
+        if k in f and len(f[k]) != 32:
+            raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: {k} of {len(f[k])} bytes")
+    if mtype == T.UPDATE_BEGIN:
+        p = struct.pack(_UPD_BEGIN, f["size"], bytes(f["sha256"]), f.get("model", 0xFF), f.get("variant", 0xFF),
+                        f["chunk"], bytes(f["first"]))
+    elif mtype == T.UPDATE_STATE:
+        p = struct.pack(_UPD_STATE, *(bytes(f.get(n, bytes(32))) if n == "sha256" else f.get(n, 0) for n in _UPD_STATE_NAMES))
+    elif mtype == T.UPDATE_CHUNK:
+        data = bytes(f["data"])
+        p = struct.pack("<II", f["offset"], f["crc"] if "crc" in f else zlib.crc32(data)) + data
+    elif mtype == T.UPDATE_ACK:
+        p = struct.pack("<IB", f["next"], f.get("status", 0))
+    elif mtype == T.UPDATE_END:
+        p = b""
+    elif mtype == T.FLASH_READ:
+        p = struct.pack("<IH", f["offset"], f["length"])
+    elif mtype == T.FLASH_DATA:
+        p = struct.pack("<I", f["offset"]) + bytes(f["data"])
+    else:
+        p = struct.pack("<I", f["size"]) if "size" in f else b""
+    _upd_decode(mtype, p)                           # the same checks the radio makes
+    return p

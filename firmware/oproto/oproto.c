@@ -63,6 +63,11 @@ static const uint8_t *rrest(struct rd *r, uint16_t *len)
     return rbytes(r, *len);
 }
 
+/* the serial update's bounds (docs/serial-update.md §4): sizes and spans inside sectors 1-9, chunks of 32 to 992 by 32 */
+static bool upd_size_ok(uint32_t size) { return size >= 1u && size <= OPROTO_UPD_END; }
+static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= OPROTO_UPD_CHUNK_MAX && c % OPROTO_UPD_ALIGN == 0u; }
+static bool upd_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_END && len <= OPROTO_UPD_END - off; }
+
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
 {
     struct wr w = { p, cap, 0, 0 };
@@ -383,6 +388,37 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         break;
     case OP_TEXT_STATE_GET:
         w8(&w, m->u.text_state.target);
+        break;
+    case OP_UPDATE_BEGIN:
+        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return -1;
+        w32(&w, m->u.upd_begin.size); wbytes(&w, m->u.upd_begin.sha256, 32u); w8(&w, m->u.upd_begin.model);
+        w8(&w, m->u.upd_begin.variant); w16(&w, m->u.upd_begin.chunk); wbytes(&w, m->u.upd_begin.first, 32u);
+        break;
+    case OP_UPDATE_STATE:
+        w8(&w, m->u.upd_state.state); w8(&w, m->u.upd_state.reason); w32(&w, m->u.upd_state.next); w32(&w, m->u.upd_state.size);
+        wbytes(&w, m->u.upd_state.sha256, 32u); w8(&w, m->u.upd_state.erased); w8(&w, m->u.upd_state.to_erase); w16(&w, m->u.upd_state.held);
+        break;
+    case OP_UPDATE_CHUNK:
+        if (!m->u.upd_chunk.data || !upd_chunk_ok(m->u.upd_chunk.len) || m->u.upd_chunk.offset % OPROTO_UPD_ALIGN
+            || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return -1;
+        w32(&w, m->u.upd_chunk.offset); w32(&w, m->u.upd_chunk.crc); wbytes(&w, m->u.upd_chunk.data, m->u.upd_chunk.len);
+        break;
+    case OP_UPDATE_ACK:
+        w32(&w, m->u.upd_ack.next); w8(&w, m->u.upd_ack.status);
+        break;
+    case OP_UPDATE_END:
+        break;
+    case OP_FLASH_READ:
+        if (m->u.flash_read.len == 0u || m->u.flash_read.len > OPROTO_UPD_READ_MAX || !upd_span_ok(m->u.flash_read.offset, m->u.flash_read.len)) return -1;
+        w32(&w, m->u.flash_read.offset); w16(&w, m->u.flash_read.len);
+        break;
+    case OP_FLASH_DATA:
+        if (!m->u.flash_data.data || m->u.flash_data.len == 0u || m->u.flash_data.len > OPROTO_UPD_READ_MAX
+            || !upd_span_ok(m->u.flash_data.offset, m->u.flash_data.len)) return -1;
+        w32(&w, m->u.flash_data.offset); wbytes(&w, m->u.flash_data.data, m->u.flash_data.len);
+        break;
+    case OP_UPDATE_GET:
+        if (m->u.upd_get.has_size) { if (!upd_size_ok(m->u.upd_get.size)) return -1; w32(&w, m->u.upd_get.size); }
         break;
     case OP_AUDIO:
         w16(&w, m->u.audio.counter); w8(&w, m->u.audio.format); wbytes(&w, m->u.audio.samples, m->u.audio.len);
@@ -895,6 +931,54 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         FIXED_OK();
         if (m->u.text_state.target < 1 || m->u.text_state.target > 4) return OPE_BAD_VALUE;
         break;
+    /* the serial update: exact lengths, so a short or long payload is refused */
+    case OP_UPDATE_BEGIN:
+        if (n != OPROTO_UPD_BEGIN_LEN) return OPE_BAD_LENGTH;
+        m->u.upd_begin.size = r32(&r); memcpy(m->u.upd_begin.sha256, rbytes(&r, 32u), 32u);
+        m->u.upd_begin.model = r8(&r); m->u.upd_begin.variant = r8(&r); m->u.upd_begin.chunk = r16(&r);
+        memcpy(m->u.upd_begin.first, rbytes(&r, 32u), 32u);
+        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return OPE_BAD_VALUE;
+        break;
+    case OP_UPDATE_STATE:
+        if (n != OPROTO_UPD_STATE_LEN) return OPE_BAD_LENGTH;
+        m->u.upd_state.state = r8(&r); m->u.upd_state.reason = r8(&r); m->u.upd_state.next = r32(&r); m->u.upd_state.size = r32(&r);
+        memcpy(m->u.upd_state.sha256, rbytes(&r, 32u), 32u);
+        m->u.upd_state.erased = r8(&r); m->u.upd_state.to_erase = r8(&r); m->u.upd_state.held = r16(&r);
+        if (m->u.upd_state.state > OPROTO_UPD_WAITING || m->u.upd_state.reason > OPROTO_UPD_WHY_SHA) return OPE_BAD_VALUE;
+        break;
+    case OP_UPDATE_CHUNK:
+        if (n < 8u || !upd_chunk_ok((uint32_t)(n - 8u))) return OPE_BAD_LENGTH;
+        m->u.upd_chunk.offset = r32(&r); m->u.upd_chunk.crc = r32(&r);
+        m->u.upd_chunk.len = (uint16_t)(n - 8u); m->u.upd_chunk.data = rbytes(&r, m->u.upd_chunk.len);
+        if (m->u.upd_chunk.offset % OPROTO_UPD_ALIGN || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return OPE_BAD_VALUE;
+        break;
+    case OP_UPDATE_ACK:
+        if (n != 5u) return OPE_BAD_LENGTH;
+        m->u.upd_ack.next = r32(&r); m->u.upd_ack.status = r8(&r);
+        if (m->u.upd_ack.status > OPROTO_UPD_ACK_FLASH) return OPE_BAD_VALUE;
+        break;
+    case OP_UPDATE_END:
+        if (n != 0u) return OPE_BAD_LENGTH;
+        break;
+    case OP_FLASH_READ:
+        if (n != 6u) return OPE_BAD_LENGTH;
+        m->u.flash_read.offset = r32(&r); m->u.flash_read.len = r16(&r);
+        if (m->u.flash_read.len == 0u || m->u.flash_read.len > OPROTO_UPD_READ_MAX
+            || !upd_span_ok(m->u.flash_read.offset, m->u.flash_read.len)) return OPE_BAD_VALUE;   /* inside sectors 1-9 only */
+        break;
+    case OP_FLASH_DATA:
+        if (n < 5u || n - 4u > OPROTO_UPD_READ_MAX) return OPE_BAD_LENGTH;
+        m->u.flash_data.offset = r32(&r); m->u.flash_data.len = (uint16_t)(n - 4u);
+        m->u.flash_data.data = rbytes(&r, m->u.flash_data.len);
+        if (!upd_span_ok(m->u.flash_data.offset, m->u.flash_data.len)) return OPE_BAD_VALUE;
+        break;
+    case OP_UPDATE_GET:
+        if (n != 0u && n != 4u) return OPE_BAD_LENGTH;
+        if (n == 4u) {
+            m->u.upd_get.has_size = true; m->u.upd_get.size = r32(&r);
+            if (!upd_size_ok(m->u.upd_get.size)) return OPE_BAD_VALUE;
+        }
+        break;
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
         FIXED_OK();
@@ -1036,6 +1120,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
+    case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -1045,6 +1130,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
+    case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
@@ -1064,6 +1150,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE:
+    case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only */
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
@@ -1265,6 +1352,9 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
     uint8_t from = oproto_type_from(type);
     if (!from) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
     if (!(from & 1)) { link_error(l, OPE_WRONG_SIDE, type, seq, 0); return; }
+    /* The serial update (0xB8-0xBF) is answered as an unknown type, as before 1.5, until the app's update glue exists
+       (docs/serial-update.md §6): that job removes this, handles them in the glue's on_msg and sets OPROTO_CAP_UPDATE. */
+    if (type >= OP_UPDATE_BEGIN && type <= OP_UPDATE_GET) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
     if (type == OP_HELLO && n >= 2 && p[0] != OPROTO_MAJOR) {   /* another major: its HELLO may differ past byte 1 */
         l->hello = 0;
         link_ack(l, seq);

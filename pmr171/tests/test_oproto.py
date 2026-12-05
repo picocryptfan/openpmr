@@ -16,7 +16,7 @@ from pmr171.oproto import (SYNC, T, Err, Link, Stream, OprotoError, Decoder, dec
                            stream_clamp, IDLE_MS, PAYLOAD_MAX, TAG_OF, bitmap, chan_parse, chan_tags, FT8_DAY_MS, FT8_LAST)
 
 VECTORS = Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "vectors.json"
-BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels", "master")
+BYTE_FIELDS = ("points", "samples", "raw", "extra", "tones", "dcs", "pixels", "master", "sha256", "first", "data")
 
 # made-up values only
 SPECS = [
@@ -240,9 +240,11 @@ def vectors_text():
     lines += [json.dumps({"name": n, "expect": n, "frame": fr.hex()}) for n, fr in BAD]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
+    lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
+                          "fields": _to_json(f)}) for n, t, s, f in SPECS_15]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14]
-    return ('{"protocol": "1.4", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15]
+    return ('{"protocol": "1.5", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
 def _vectors():
@@ -255,7 +257,7 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
@@ -274,7 +276,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -543,6 +545,90 @@ BAD_PAYLOAD_14 = [
     ("wefax_line_past_640", "bad_length", T.WEFAX_LINE, _WL(1809, 0) + bytes(321)),
     ("wefax_line_short", "bad_length", T.WEFAX_LINE, bytes(6)),
 ]
+
+# the serial update (1.5, docs/serial-update.md section 4): one of each message and the edges
+from pmr171.oproto import CAP_UPDATE, UPD_END, needs_control, encode_payload  # noqa: E402
+import zlib  # noqa: E402
+
+_IMG = 996352                                     # 973 KiB, the 3 Dec image
+_SHA = bytes(range(0x20, 0x40))
+_FIRST = struct.pack("<II", 0x24080000, 0x08020199) + bytes(range(24))
+_C992 = bytes((i * 7 + 3) & 0xFF for i in range(992))
+_LAST = bytes(range(40)) + b"\xff" * 24            # the last chunk, padded with 0xFF to 32
+_FF32 = b"\xff" * 32
+SPECS_15 = [
+    ("update_begin", T.UPDATE_BEGIN, 40, {"size": _IMG, "sha256": _SHA, "model": 6, "variant": 0, "chunk": 992, "first": _FIRST}),
+    ("update_begin_unstated", T.UPDATE_BEGIN, 41, {"size": 32, "sha256": _SHA, "model": 255, "variant": 255, "chunk": 32, "first": _FIRST}),
+    ("update_state", T.UPDATE_STATE, 0, {"state": 4, "reason": 0, "next": 1984, "size": _IMG, "sha256": _SHA,
+                                         "erased": 8, "to_erase": 8, "held": 0x3FE}),
+    ("update_state_refused", T.UPDATE_STATE, 40, {"state": 2, "reason": 3, "next": 0, "size": 0, "sha256": bytes(32),
+                                                  "erased": 0, "to_erase": 0, "held": 0x002}),
+    ("update_chunk_992", T.UPDATE_CHUNK, 42, {"offset": 1984, "crc": zlib.crc32(_C992), "data": _C992}),
+    ("update_chunk_last", T.UPDATE_CHUNK, 43, {"offset": _IMG - 64, "crc": zlib.crc32(_LAST), "data": _LAST}),
+    ("update_chunk_end_of_9", T.UPDATE_CHUNK, 44, {"offset": UPD_END - 32, "crc": zlib.crc32(_FF32), "data": _FF32}),
+    ("update_ack", T.UPDATE_ACK, 42, {"next": 2976, "status": 0}),
+    ("update_ack_order", T.UPDATE_ACK, 44, {"next": 2976, "status": 2}),
+    ("update_end", T.UPDATE_END, 45, {}),
+    ("flash_read", T.FLASH_READ, 46, {"offset": 0, "length": 1020}),
+    ("flash_read_end_of_9", T.FLASH_READ, 47, {"offset": UPD_END - 16, "length": 16}),
+    ("flash_data", T.FLASH_DATA, 46, {"offset": 0, "data": bytes(i & 0xFF for i in range(1020))}),
+    ("update_get", T.UPDATE_GET, 48, {}),
+    ("update_get_size", T.UPDATE_GET, 49, {"size": _IMG}),
+]
+
+
+def _ub(size=_IMG, chunk=992):
+    return struct.pack("<I32sBBH32s", size, _SHA, 6, 0, chunk, _FIRST)
+
+
+BAD_PAYLOAD_15 = [
+    ("update_begin_short", "bad_length", T.UPDATE_BEGIN, _ub()[:-1]),
+    ("update_begin_long", "bad_length", T.UPDATE_BEGIN, _ub() + b"\x00"),
+    ("update_begin_chunk_0", "bad_value", T.UPDATE_BEGIN, _ub(chunk=0)),
+    ("update_begin_chunk_48", "bad_value", T.UPDATE_BEGIN, _ub(chunk=48)),
+    ("update_begin_chunk_1024", "bad_value", T.UPDATE_BEGIN, _ub(chunk=1024)),
+    ("update_begin_size_0", "bad_value", T.UPDATE_BEGIN, _ub(size=0)),
+    ("update_begin_past_9", "bad_value", T.UPDATE_BEGIN, _ub(size=UPD_END + 1)),
+    ("update_state_short", "bad_length", T.UPDATE_STATE, bytes(45)),
+    ("update_state_long", "bad_length", T.UPDATE_STATE, bytes(47)),
+    ("update_state_state", "bad_value", T.UPDATE_STATE, b"\x0a" + bytes(45)),
+    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x09" + bytes(44)),
+    ("update_chunk_no_data", "bad_length", T.UPDATE_CHUNK, bytes(8)),
+    ("update_chunk_31", "bad_length", T.UPDATE_CHUNK, bytes(8 + 31)),
+    ("update_chunk_48", "bad_length", T.UPDATE_CHUNK, bytes(8 + 48)),
+    ("update_chunk_1000", "bad_length", T.UPDATE_CHUNK, bytes(8 + 1000)),
+    ("update_chunk_offset_16", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", 16, 0) + bytes(32)),
+    ("update_chunk_past_9", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", UPD_END - 32, 0) + bytes(64)),
+    ("update_ack_short", "bad_length", T.UPDATE_ACK, bytes(4)),
+    ("update_ack_long", "bad_length", T.UPDATE_ACK, bytes(6)),
+    ("update_ack_status", "bad_value", T.UPDATE_ACK, bytes(4) + b"\x04"),
+    ("update_end_long", "bad_length", T.UPDATE_END, b"\x00"),
+    ("flash_read_short", "bad_length", T.FLASH_READ, bytes(5)),
+    ("flash_read_long", "bad_length", T.FLASH_READ, bytes(7)),
+    ("flash_read_zero", "bad_value", T.FLASH_READ, struct.pack("<IH", 0, 0)),
+    ("flash_read_1021", "bad_value", T.FLASH_READ, struct.pack("<IH", 0, 1021)),
+    ("flash_read_past_9", "bad_value", T.FLASH_READ, struct.pack("<IH", UPD_END - 16, 32)),
+    ("flash_read_sector_10", "bad_value", T.FLASH_READ, struct.pack("<IH", UPD_END, 1)),
+    ("flash_read_wraps", "bad_value", T.FLASH_READ, struct.pack("<IH", 0xFFFFFFF0, 32)),
+    ("flash_data_short", "bad_length", T.FLASH_DATA, bytes(3)),
+    ("flash_data_empty", "bad_length", T.FLASH_DATA, bytes(4)),
+    ("flash_data_past_9", "bad_value", T.FLASH_DATA, struct.pack("<I", UPD_END - 1) + bytes(2)),
+    ("update_get_2", "bad_length", T.UPDATE_GET, bytes(2)),
+    ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
+    ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
+    ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+]
+
+
+def test_update_messages():
+    assert T.UPDATE_BEGIN == 0xB8 and T.UPDATE_GET == 0xBF and CAP_UPDATE == 1 << 28
+    assert [needs_control(t, {}) for t in (T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.UPDATE_GET)] == [True] * 4 + [False]
+    assert len(encode(T.UPDATE_CHUNK, 0, {"offset": 0, "crc": 0, "data": _C992})) == 1008      # a 992-byte chunk's frame
+    assert encode_payload(T.UPDATE_CHUNK, {"offset": 0, "data": _FF32})[4:8] == struct.pack("<I", zlib.crc32(_FF32))
+    for t, f in ((T.UPDATE_CHUNK, {"offset": 0, "data": bytes(48)}), (T.UPDATE_BEGIN, {"size": 32, "sha256": _SHA, "chunk": 64, "first": bytes(31)}),
+                 (T.FLASH_READ, {"offset": UPD_END, "length": 1}), (T.UPDATE_GET, {"size": 0})):
+        with pytest.raises(OprotoError):
+            encode_payload(t, f)
 
 
 def test_one_version():

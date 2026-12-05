@@ -281,6 +281,14 @@ static void t_link(void)
     sent_frames();
     CHECK(S.n == 2 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == 0x7F && S.pay[0][2] == 42 && S.seq[0] == 42, "unknown type");
     CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
+    /* the serial update's types: still unknown to the link until the update glue exists */
+    n = 0;
+    f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 0; f[n++] = 0; f[n++] = OP_UPDATE_GET; f[n++] = 44;
+    c = oproto_crc16(f + 2, 4); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+    oproto_link_rx(&l, f, n, 0);
+    sent_frames();
+    CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == OP_UPDATE_GET && S.seq[0] == 44,
+          "UPDATE_GET: unknown until the glue");
     /* every radio-to-link type sent to the radio gets 8, not 1, FT8_TX among them */
     static const uint8_t radio_side[] = { OP_HELLO_ACK, OP_STATE, OP_SPECTRUM, OP_SETTING, OP_FT8_LIST, OP_FT8_STATE,
                                           OP_DECODE, OP_FT8_TX, OP_GPS };
@@ -922,6 +930,34 @@ static void t_keys(void)
 
 /* SSTV (cap bit 26): a row's part, the send's arm and stop, the send's state */
 /* WeFax: a line's parts packed 4 bits a pixel (the last part odd), the state, the refusals */
+static void t_update(void)
+{
+    struct oproto_msg m, d;
+    static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_UPD_CHUNK_MAX];
+    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 5u, "update: 0xB8-0xBF, bit 28, 1.5");
+    CHECK(oproto_type_from(OP_UPDATE_BEGIN) == 1 && oproto_type_from(OP_UPDATE_CHUNK) == 1 && oproto_type_from(OP_UPDATE_END) == 1
+          && oproto_type_from(OP_FLASH_READ) == 1 && oproto_type_from(OP_UPDATE_GET) == 1 && oproto_type_from(OP_UPDATE_STATE) == 2
+          && oproto_type_from(OP_UPDATE_ACK) == 2 && oproto_type_from(OP_FLASH_DATA) == 2, "update: directions");
+    const uint8_t ctl[] = { OP_UPDATE_BEGIN, OP_UPDATE_CHUNK, OP_UPDATE_END, OP_FLASH_READ };
+    for (unsigned i = 0; i < sizeof ctl; i++) { memset(&m, 0, sizeof m); m.type = ctl[i]; CHECK(oproto_needs_control(&m), "update: 0x%02X needs control", ctl[i]); }
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_GET; m.u.upd_get.has_size = true; m.u.upd_get.size = 4096;
+    CHECK(!oproto_needs_control(&m) && oproto_msg_encode(&m, b, sizeof b) == 4, "UPDATE_GET: no control, a size");
+    m.u.upd_get.size = 0; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_GET: size 0 refused");
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = 4096; m.u.upd_begin.chunk = 992;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == (int)OPROTO_UPD_BEGIN_LEN, "UPDATE_BEGIN: 72 bytes");
+    m.u.upd_begin.chunk = 48; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: chunk 48 refused");
+    m.u.upd_begin.chunk = 1024; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: chunk 1024 refused");
+    m.u.upd_begin.chunk = 32; m.u.upd_begin.size = OPROTO_UPD_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: past sector 9");
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = OPROTO_UPD_END - 992u; m.u.upd_chunk.len = 992; m.u.upd_chunk.data = data;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 9");
+    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 9");
+    memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = (uint16_t)OPROTO_UPD_READ_MAX;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 6, "FLASH_READ: 1020 bytes");
+    m.u.flash_read.len++; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: 1021 refused");
+    m.u.flash_read.len = 1; m.u.flash_read.offset = OPROTO_UPD_END; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: sector 10 refused");
+}
+
 static void t_wefax(void)
 {
     struct oproto_msg m, d;
@@ -1023,6 +1059,7 @@ int main(void)
 {
     t_sstv();
     t_wefax();
+    t_update();
     t_keys();
     t_messages();
     t_ft8();

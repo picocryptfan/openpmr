@@ -7,7 +7,7 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 4 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 5 };
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   // the eight modes, then the channel-only ones
@@ -47,6 +47,8 @@
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
+    UPDATE_BEGIN: 0xB8, UPDATE_STATE: 0xB9, UPDATE_CHUNK: 0xBA, UPDATE_ACK: 0xBB, UPDATE_END: 0xBC, FLASH_READ: 0xBD,
+    FLASH_DATA: 0xBE, UPDATE_GET: 0xBF,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -57,7 +59,7 @@
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -204,12 +206,128 @@
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE]); // and PTT on; PACKET from a client sends it
+    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
+    T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
+    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+
+  // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
+  // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
+  const UPD_BASE = 0x08020000, UPD_END = 0x120000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
+  const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
+  const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
+  const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
+    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256'];
+  const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
+  const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
+    T.FLASH_DATA, T.UPDATE_GET]);
+  const updChunkOk = n => n >= UPD_CHUNK_MIN && n <= UPD_CHUNK_MAX && n % UPD_ALIGN === 0;
+  // CRC-32 (zlib's: "123456789" gives 0xCBF43926), a chunk's own check
+  function crc32(b) {
+    let c = 0xFFFFFFFF;
+    for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function updDecode(type, p) {
+    const dv = new DataView(p.buffer, p.byteOffset, p.byteLength), name = NAMES[type], u32 = at => dv.getUint32(at, true);
+    const length = ok => { if (!ok) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes'); };
+    const value = (ok, what) => { if (!ok) throw new OprotoError(Err.BAD_VALUE, name + ': ' + what); };
+    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-9');
+    switch (type) {
+      case T.UPDATE_BEGIN: {
+        length(p.length === UPD_BEGIN_LEN);
+        const f = { size: u32(0), sha256: p.slice(4, 36), model: p[36], variant: p[37], chunk: dv.getUint16(38, true), first: p.slice(40, 72) };
+        value(f.size >= 1 && f.size <= UPD_END, 'size ' + f.size);
+        value(updChunkOk(f.chunk), 'chunk ' + f.chunk);
+        return f;
+      }
+      case T.UPDATE_STATE: {
+        length(p.length === UPD_STATE_LEN);
+        const f = { state: p[0], reason: p[1], next: u32(2), size: u32(6), sha256: p.slice(10, 42), erased: p[42], to_erase: p[43],
+          held: dv.getUint16(44, true) };
+        value(f.state < UPD_STATES.length && f.reason < UPD_REASONS.length, 'state ' + f.state + ', reason ' + f.reason);
+        return f;
+      }
+      case T.UPDATE_CHUNK: {
+        length(p.length >= 8 && updChunkOk(p.length - 8));
+        const f = { offset: u32(0), crc: u32(4), data: p.slice(8) };
+        value(f.offset % UPD_ALIGN === 0, 'offset ' + f.offset);
+        span(f.offset, f.data.length);
+        return f;
+      }
+      case T.UPDATE_ACK: {
+        length(p.length === 5);
+        const f = { next: u32(0), status: p[4] };
+        value(f.status < UPD_ACKS.length, 'status ' + f.status);
+        return f;
+      }
+      case T.UPDATE_END:
+        length(p.length === 0);
+        return {};
+      case T.FLASH_READ: {
+        length(p.length === 6);
+        const f = { offset: u32(0), length: dv.getUint16(4, true) };
+        value(f.length >= 1 && f.length <= UPD_READ_MAX, 'length ' + f.length);
+        span(f.offset, f.length);
+        return f;
+      }
+      case T.FLASH_DATA: {
+        length(p.length >= 5 && p.length <= 4 + UPD_READ_MAX);
+        const f = { offset: u32(0), data: p.slice(4) };
+        span(f.offset, f.data.length);
+        return f;
+      }
+      default: {   // UPDATE_GET: the size optional
+        length(p.length === 0 || p.length === 4);
+        if (!p.length) return {};
+        const size = u32(0);
+        value(size >= 1 && size <= UPD_END, 'size ' + size);
+        return { size };
+      }
+    }
+  }
+  function updEncode(type, f) {
+    for (const k of ['sha256', 'first']) {
+      if (f[k] !== undefined && f[k].length !== 32) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': ' + k + ' of ' + f[k].length + ' bytes');
+    }
+    let p;
+    const make = n => { p = new Uint8Array(n); return new DataView(p.buffer); };
+    switch (type) {
+      case T.UPDATE_BEGIN: {
+        const dv = make(UPD_BEGIN_LEN);
+        dv.setUint32(0, f.size, true); p.set(f.sha256, 4); p[36] = f.model === undefined ? 0xFF : f.model;
+        p[37] = f.variant === undefined ? 0xFF : f.variant; dv.setUint16(38, f.chunk, true); p.set(f.first, 40);
+        break;
+      }
+      case T.UPDATE_STATE: {
+        const dv = make(UPD_STATE_LEN);
+        p[0] = f.state || 0; p[1] = f.reason || 0; dv.setUint32(2, f.next || 0, true); dv.setUint32(6, f.size || 0, true);
+        if (f.sha256) p.set(f.sha256, 10);
+        p[42] = f.erased || 0; p[43] = f.to_erase || 0; dv.setUint16(44, f.held || 0, true);
+        break;
+      }
+      case T.UPDATE_CHUNK: {
+        const data = Uint8Array.from(f.data || []), dv = make(8 + data.length);
+        dv.setUint32(0, f.offset, true); dv.setUint32(4, f.crc === undefined ? crc32(data) : f.crc, true); p.set(data, 8);
+        break;
+      }
+      case T.UPDATE_ACK: { const dv = make(5); dv.setUint32(0, f.next, true); p[4] = f.status || 0; break; }
+      case T.UPDATE_END: make(0); break;
+      case T.FLASH_READ: { const dv = make(6); dv.setUint32(0, f.offset, true); dv.setUint16(4, f.length, true); break; }
+      case T.FLASH_DATA: {
+        const data = Uint8Array.from(f.data || []), dv = make(4 + data.length);
+        dv.setUint32(0, f.offset, true); p.set(data, 4);
+        break;
+      }
+      default: if (f.size === undefined) make(0); else make(4).setUint32(0, f.size, true);
+    }
+    updDecode(type, p);   // the same checks the radio makes
+    return p;
+  }
 
   function concat(parts) {
     const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -438,6 +556,7 @@
 
   function encodePayload(type, fields) {
     fields = fields || {};
+    if (UPD_TYPES.has(type)) return updEncode(type, fields);
     if (type === T.CHAN || type === T.CHAN_SET) {
       const head = new Uint8Array(2);
       new DataView(head.buffer).setUint16(0, fields.index || 0, true);
@@ -509,6 +628,7 @@
   function decodePayload(type, p) {
     p = p instanceof Uint8Array ? p : Uint8Array.from(p);
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+    if (UPD_TYPES.has(type)) return updDecode(type, p);
     if (type === T.CHAN || type === T.CHAN_SET) {
       if (p.length < 2) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': no index');
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
@@ -721,7 +841,8 @@
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
-    bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM };
+    bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
+    UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
