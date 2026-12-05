@@ -20,7 +20,9 @@ Fork branch `menu-quiet`, fix at 10502ed6 (base e013b29d). Main branch `menu-qui
 Not written: the budget ran out (see Next). No check yet shows it failed before the fix.
 
 ## Checks (on fork 10502ed6)
-- firmware-pmr171: see below.
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, warnings 37, errors 0, bool order 163 files 0 failing, flash guard 59 checks 0 failed.
+- `tools/check-pmr171-layout.sh` on fw-i40h7-pmr171.elf: layout ok, bank 1 838740 B used, 78764 B free.
+- Not run (budget): `firmware-pmr171-rx`, `both`, panelsim, `make check test`.
 
 ## Next
 1. Builds `firmware-pmr171-rx` and `both`, layout check, panelsim, `make -s -C firmware check test` on 10502ed6.
