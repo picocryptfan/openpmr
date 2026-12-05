@@ -61,6 +61,7 @@
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
     const faults = new Set(); // each failing handler is reported once a session
+    startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
@@ -340,7 +341,6 @@
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
   function releasePtt() {
-    stopTicker();
     if (session) session.pttOff();
     showPttButton(false);
   }
@@ -348,7 +348,6 @@
     showPttButton(!!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
     else {
-      stopTicker();
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
