@@ -843,3 +843,10 @@ check-fwwriter:
 	$(CC) $(CFLAGS) -Ifwwriter -fsyntax-only $(FWW) test/test_fwwriter.c
 build/test_fwwriter: $(FWW) fwwriter/fwwriter.h test/test_fwwriter.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+# fwprog: the writer program's frame dispatch, against fake links and a fake flash (docs/serial-update.md §6 job 3)
+test: run-fwprog
+.PHONY: run-fwprog
+run-fwprog: build/test_fwprog
+	timeout 300 ./build/test_fwprog
+build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
+	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
