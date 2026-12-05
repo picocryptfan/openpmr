@@ -44,8 +44,7 @@ class FakeRadio {
   }
   out(t, type, fields, seq) {
     const b = O.encode(type, seq, fields);
-    if (type === T.UPDATE_ACK) this.inflight--;
-    setImmediate(() => { if (t.up && t.onData) t.onData(b); });
+    setImmediate(() => { if (type === T.UPDATE_ACK) this.inflight--; if (t.up && t.onData) t.onData(b); });   // the page's window: sent, not yet answered
   }
   drop() {                                                  // the cable out, or Bluetooth out of range
     const t = this.t;
@@ -179,7 +178,7 @@ test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startabl
   await r.open();
   for (let i = 0; i < 4; i++) await r.store.add({ time: i, bytes: r.radio.flash.slice(), bootable: true, why: '' });
   const saved = [];
-  r.opts.save = rec => saved.push(rec);
+  r.upd.o.save = rec => saved.push(rec);
   const rec = await r.upd.backup();
   assert.deepEqual(rec.bytes, r.radio.flash);
   assert.ok(rec.bootable);

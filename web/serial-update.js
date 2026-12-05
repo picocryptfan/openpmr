@@ -187,11 +187,13 @@
       if (!(st && WRITER.has(st.state) && st.size === this.job.size && same(st.sha256, this.job.sha))) await this.begin(s, progress);
       return this.drive(progress);
     }
+    // data bytes a chunk: 992, or less when the radio's HELLO_ACK gives a smaller payload (a multiple of 32)
+    chunk(s) { return Math.max(O.UPD_CHUNK_MIN, Math.min(CHUNK, (((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 8) & ~31)); }
     async begin(s, progress) {
       const j = this.job;
       let st;
       try {
-        st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: CHUNK,
+        st = await s.request(T.UPDATE_BEGIN, { size: j.size, sha256: j.sha, model: j.model, variant: j.variant, chunk: this.chunk(s),
           first: j.image.subarray(0, 32) }, [T.UPDATE_STATE]);
       } catch (e) {
         if (!s.connected) throw new UpdateError(WAITING, 'waiting');
@@ -236,7 +238,9 @@
             if (!this.ended) {
               if (await this.send(s, st.next, say) !== 'sent') continue;
               s.send(T.UPDATE_END, {});
-              this.ended = true; this.doneEnd = this.now() + this.o.doneMs;
+              this.ended = true; this.doneEnd = this.now() + this.o.doneMs; this.endAt = this.now();
+            } else if (st.next >= this.job.size && this.now() - this.endAt > 3000) {   // UPDATE_END lost on the way: again
+              s.send(T.UPDATE_END, {}); this.endAt = this.now();
               this.st = Object.assign({}, st, { state: ST.CHECKING });
             }
             say({ step: 'check' });
@@ -282,7 +286,7 @@
       while (next < size) {
         if (!s.connected || this.cur !== s) return 'lost';
         while (sent < size && this.inflight.length < win) {
-          const len = Math.min(CHUNK, size - sent);
+          const len = Math.min(this.chunk(s), size - sent);
           if (s.send(T.UPDATE_CHUNK, { offset: sent, data: img.subarray(sent, sent + len) }) < 0) return 'lost';
           this.inflight.push({ offset: sent, stale: false });
           sent += len;
