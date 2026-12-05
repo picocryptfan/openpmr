@@ -34,7 +34,7 @@ git -C "$ROOT" ls-files -z web | while IFS= read -r -d '' f; do
   case "$f" in web/test/*) continue;; esac
   mkdir -p "$d/app/$(dirname "${f#web/}")"; cp "$ROOT/$f" "$d/app/${f#web/}"
 done
-cp "$ROOT/tools/tester/start-linux.sh" "$ROOT/tools/tester/start-windows.bat" "$ROOT/tools/tester/start-windows.ps1" "$d/"
+cp "$ROOT/tools/tester/start-linux.sh" "$ROOT/tools/tester/start-windows.bat" "$ROOT/tools/tester/start-windows.ps1" "$ROOT/tools/tester/50-openpmr-dfu.rules" "$d/"
 chmod +x "$d/start-linux.sh"
 # Refusals: nothing proprietary or private may be in the folder.
 if find "$d" \( -name '*.pem' -o -name '*.key' -o -name 'flash_*.bin' -o -name '*.dump' -o -path '*/vendor/*' -o -path '*/swd/*' \) | grep -q .; then
