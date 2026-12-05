@@ -145,7 +145,7 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
         /* the first reading early, so the fan rule starts within a second of start-up */
-        m->have_temp = meters_temp_c(m->b, m->temp_sum / (float)METERS_TEMP_FIRST, &m->temp_c);
+        m->have_first = meters_temp_c(m->b, m->temp_sum / (float)METERS_TEMP_FIRST, &m->first_c);
         m->temp_tried = true;
     }
     if (++m->bat_n < METERS_BAT_SAMPLES)
@@ -186,5 +186,16 @@ bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)
 
 bool meters_temp_failed(const meters_t *m)
 {
-    return m->temp_tried && !m->have_temp;
+    int16_t d;
+    return m->temp_tried && !meters_fan_temp_c(m, &d);
+}
+
+bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c)
+{
+    if (m->have_temp || m->have_bat)
+        return meters_pa_temp_c(m, deg_c);
+    if (!m->have_first)
+        return false;
+    *deg_c = m->first_c;
+    return true;
 }

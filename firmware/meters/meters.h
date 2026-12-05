@@ -83,6 +83,8 @@ typedef struct {
     float fwd_sum, rev_sum; uint32_t pwr_n;
     bool have_bat, have_temp, have_pwr;
     bool temp_tried;               /* a temperature was converted, good or not */
+    bool have_first;               /* the fan's early reading, from 4 reads */
+    int16_t first_c;
     uint32_t battery_10mv;
     int16_t temp_c;
     meters_power_t pwr;
@@ -100,5 +102,8 @@ bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c);
 /* A temperature was converted and failed (out of range: open or shorted NTC), as
  * against none converted yet. */
 bool meters_temp_failed(const meters_t *m);
+/* The fan rule's temperature: the average once there is one, before it the early
+ * reading from the first 4 reads (meters_pa_temp_c waits for the average). */
+bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c);
 
 #endif

@@ -170,12 +170,17 @@ int main(void)
         for (unsigned i = 1; i < METERS_TEMP_FIRST; i++)
             meters_feed_adc1(&q, 1250, 2048, 100);
         CHECK(!meters_pa_temp_c(&q, &d) && !meters_temp_failed(&q), "a temperature before 4 reads");
+        CHECK(!meters_fan_temp_c(&q, &d), "a fan temperature before 4 reads");
         CHECK(!meters_feed_adc1(&q, 1250, 2048, 100), "a battery result at 4 reads");
-        CHECK(meters_pa_temp_c(&q, &d) && !meters_temp_failed(&q), "no temperature at 4 reads");
+        CHECK(meters_fan_temp_c(&q, &d) && !meters_temp_failed(&q), "no fan temperature at 4 reads");
+        CHECK(!meters_pa_temp_c(&q, &d), "the PA temperature before the average");
         meters_init(&q, METERS_PMR171, METERS_ANY_VARIANT);
         for (unsigned i = 0; i < METERS_TEMP_FIRST; i++)
             meters_feed_adc1(&q, 1250, 0, 100);
-        CHECK(!meters_pa_temp_c(&q, &d) && meters_temp_failed(&q), "a shorted NTC not failed");
+        CHECK(!meters_fan_temp_c(&q, &d) && meters_temp_failed(&q), "a shorted NTC not failed");
+        for (unsigned i = METERS_TEMP_FIRST; i < METERS_BAT_SAMPLES; i++)
+            meters_feed_adc1(&q, 1250, 2048, 100);
+        CHECK(meters_temp_failed(&q), "the average of a shorted start not failed");
     }
     return fails != 0;
 }
