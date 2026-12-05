@@ -375,11 +375,94 @@ static void t_board_unknown(void)
                 }
 }
 
+/* Regional allows the region's CB, marine ship, MURS, FRS/GMRS and PMR446 rows
+ * (txp_services) besides its ham bands; Filters and Wide open don't change. */
+static void t_services(void)
+{
+    /* each service: a channel, then just outside (FM, 8 kHz either side) */
+    const uint8_t regs[] = { TXP_REGION_ITU2, TXP_REGION_CANADA, TXP_REGION_US };
+    for (unsigned i = 0; i < sizeof regs; i++) {
+        const uint8_t r = regs[i];
+        txp_settings_t s = locked_to(r);
+        CHECK(txp_check(&s, 26965000u, TXP_MODE_AM) == TXP_OK);             /* CB 1 */
+        CHECK(txp_check(&s, 27405000u, TXP_MODE_FM) == TXP_OK);             /* CB 40 */
+        CHECK(txp_check(&s, 26964999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 27405001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 27500000u, TXP_MODE_AM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_OK);            /* marine 16 */
+        CHECK(txp_check(&s, 156025000u, TXP_MODE_FM) == TXP_OK);            /* marine 60 */
+        CHECK(txp_check(&s, 157425000u, TXP_MODE_FM) == TXP_OK);            /* marine 88 */
+        CHECK(txp_check(&s, 156024999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 157425001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 162400000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND); /* WX 2 */
+        CHECK(txp_check(&s, 162025000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND); /* AIS 2 */
+        CHECK(txp_check(&s, 462562500u, TXP_MODE_FM) == TXP_OK);            /* FRS 1 */
+        CHECK(txp_check(&s, 467712500u, TXP_MODE_FM) == TXP_OK);            /* FRS 14 */
+        CHECK(txp_check(&s, 462549999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 462725001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 467725001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 465000000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 446006250u, TXP_MODE_FM)                        /* PMR446: ITU 1; */
+              == (r == TXP_REGION_ITU2 ? TXP_REFUSED_REGION_BAND : TXP_OK)); /* 70 cm in CA, US */
+        /* MURS: ITU 2 and US; the channel sets give Canada none */
+        const txp_result_t murs = r == TXP_REGION_CANADA ? TXP_REFUSED_REGION_BAND : TXP_OK;
+        CHECK(txp_check(&s, 151820000u, TXP_MODE_FM) == murs);              /* MURS 1 */
+        CHECK(txp_check(&s, 154600000u, TXP_MODE_FM) == murs);              /* MURS 5 */
+        CHECK(txp_check(&s, 151819999u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 151940001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 153000000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        CHECK(txp_check(&s, 154600001u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+        /* the key-up check: the hardware bound and the filter path still first */
+        uint8_t pa = 0;
+        const txp_sel_t good = { 8, TXP_LPF_NONE }, bad = { 7, TXP_LPF_NONE };
+        CHECK(txp_check_tx(&s, 156800000u, TXP_MODE_FM, &good, &pa) == TXP_OK && pa == TXP_PA_VU);
+        CHECK(txp_check_tx(&s, 156800000u, TXP_MODE_FM, &bad, &pa) != TXP_OK && pa == TXP_PA_NONE);
+        s.tx_lock = true;                                                   /* TX lock holds */
+        CHECK(txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_REFUSED_TX_LOCK);
+    }
+    /* PMR446 in ITU 1, its 16 channels; CB and marine too; no FRS or MURS */
+    txp_settings_t s = locked_to(TXP_REGION_ITU1);
+    CHECK(txp_check(&s, 446006250u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 446193750u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 446006249u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 446193751u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 26965000u, TXP_MODE_FM) == TXP_OK && txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 462562500u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    CHECK(txp_check(&s, 151820000u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    s = locked_to(TXP_REGION_ITU3);
+    CHECK(txp_check(&s, 26965000u, TXP_MODE_AM) == TXP_OK && txp_check(&s, 156800000u, TXP_MODE_FM) == TXP_OK);
+    CHECK(txp_check(&s, 446006250u, TXP_MODE_FM) == TXP_REFUSED_REGION_BAND);
+    /* none: nothing extra; Regional with no region still refuses */
+    CHECK(txp_services[TXP_REGION_NONE].count == 0 && txp_services[TXP_REGION_NONE].ranges == NULL);
+    s.region = TXP_REGION_NONE;
+    CHECK(txp_check(&s, 26965000u, TXP_MODE_AM) == TXP_REFUSED_NO_REGION);
+    /* the rows: ordered, inside the hardware bound */
+    for (int r = 1; r < TXP_REGION_COUNT; r++)
+        for (size_t i = 0; i < txp_services[r].count; i++) {
+            const txp_range_t *g = &txp_services[r].ranges[i];
+            CHECK(g->lo_hz < g->hi_hz && txp_span_in(txp_hw_bound, txp_hw_bound_count, g->lo_hz, g->hi_hz));
+            if (i) CHECK(g->lo_hz > txp_services[r].ranges[i - 1].hi_hz);
+        }
+    /* Filters and Wide open: unchanged, the same answers with or without a region */
+    for (int r = 0; r < TXP_REGION_COUNT; r++)
+        for (uint8_t c = TXP_RANGE_FILTERS; c <= TXP_RANGE_WIDE; c += TXP_RANGE_WIDE) {
+            txp_settings_t f;
+            txp_settings_default(&f);
+            f.region = (uint8_t)r; f.tx_range = c;
+            CHECK(txp_check(&f, 26965000u, TXP_MODE_AM) == TXP_OK);
+            CHECK(txp_check(&f, 27500000u, TXP_MODE_AM) == TXP_OK);
+            CHECK(txp_check(&f, 162400000u, TXP_MODE_FM) == TXP_OK);
+            CHECK(txp_check(&f, 465000000u, TXP_MODE_FM) == TXP_OK);
+            CHECK(txp_check(&f, 100000000u, TXP_MODE_FM) == (c == TXP_RANGE_WIDE ? TXP_OK : TXP_REFUSED_HW_BOUND));
+            CHECK(txp_check(&f, 500000000u, TXP_MODE_FM) == (c == TXP_RANGE_WIDE ? TXP_OK : TXP_REFUSED_HW_BOUND));
+        }
+}
+
 int main(void)
 {
     t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
-    t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range();
+    t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range(); t_services();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;

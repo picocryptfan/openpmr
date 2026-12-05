@@ -116,7 +116,9 @@ static txp_result_t check(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
         if (s->region == TXP_REGION_NONE || s->region >= TXP_REGION_COUNT)
             return TXP_REFUSED_NO_REGION;
         const txp_plan_t *pl = &txp_plans[s->region];
-        if (!txp_span_in(pl->ranges, pl->count, lo, hi))
+        const txp_plan_t *sv = &txp_services[s->region];
+        if (!txp_span_in(pl->ranges, pl->count, lo, hi)
+            && !txp_span_in(sv->ranges, sv->count, lo, hi))
             return TXP_REFUSED_REGION_BAND;
     }
     if (pa) *pa = p;
