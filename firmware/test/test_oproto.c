@@ -281,14 +281,29 @@ static void t_link(void)
     sent_frames();
     CHECK(S.n == 2 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == 0x7F && S.pay[0][2] == 42 && S.seq[0] == 42, "unknown type");
     CHECK(S.pay[1][0] == OPE_WRONG_SIDE, "radio message to the radio");
-    /* the serial update's types: still unknown to the link until the update glue exists */
-    n = 0;
-    f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 0; f[n++] = 0; f[n++] = OP_UPDATE_GET; f[n++] = 44;
-    c = oproto_crc16(f + 2, 4); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
-    oproto_link_rx(&l, f, n, 0);
-    sent_frames();
-    CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_UNKNOWN_TYPE && S.pay[0][1] == OP_UPDATE_GET && S.seq[0] == 44,
-          "UPDATE_GET: unknown until the glue");
+    /* the serial update's types reach the glue: UPDATE_GET reads only; FLASH_READ needs control and a span in 1-9 */
+    {
+        const int before = A.msgs;
+        memset(&m, 0, sizeof m); m.type = OP_UPDATE_GET;
+        client(&l, &m, 44, 0);
+        sent_frames();
+        CHECK(S.n == 0 && A.msgs == before + 1 && A.last_type == OP_UPDATE_GET, "UPDATE_GET: to the glue, no error");
+        memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = 64;
+        client(&l, &m, 45, 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][1] == OP_FLASH_READ && A.msgs == before + 1,
+              "FLASH_READ: listen only without control");
+        n = 0;   /* past the end of sector 9: ERROR 3, whatever the access */
+        f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 6; f[n++] = 0; f[n++] = OP_FLASH_READ; f[n++] = 46;
+        const uint32_t off = OPROTO_UPD_END - 32u;
+        f[n++] = (uint8_t)off; f[n++] = (uint8_t)(off >> 8); f[n++] = (uint8_t)(off >> 16); f[n++] = (uint8_t)(off >> 24);
+        f[n++] = 64; f[n++] = 0;
+        c = oproto_crc16(f + 2, 10); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+        oproto_link_rx(&l, f, n, 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_BAD_VALUE && S.pay[0][1] == OP_FLASH_READ && S.seq[0] == 46,
+              "FLASH_READ: past sector 9, ERROR 3");
+    }
     /* every radio-to-link type sent to the radio gets 8, not 1, FT8_TX among them */
     static const uint8_t radio_side[] = { OP_HELLO_ACK, OP_STATE, OP_SPECTRUM, OP_SETTING, OP_FT8_LIST, OP_FT8_STATE,
                                           OP_DECODE, OP_FT8_TX, OP_GPS };

@@ -1352,9 +1352,6 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
     uint8_t from = oproto_type_from(type);
     if (!from) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
     if (!(from & 1)) { link_error(l, OPE_WRONG_SIDE, type, seq, 0); return; }
-    /* The serial update (0xB8-0xBF) is answered as an unknown type, as before 1.5, until the app's update glue exists
-       (docs/serial-update.md §6): that job removes this, handles them in the glue's on_msg and sets OPROTO_CAP_UPDATE. */
-    if (type >= OP_UPDATE_BEGIN && type <= OP_UPDATE_GET) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
     if (type == OP_HELLO && n >= 2 && p[0] != OPROTO_MAJOR) {   /* another major: its HELLO may differ past byte 1 */
         l->hello = 0;
         link_ack(l, seq);
