@@ -673,3 +673,120 @@ test('review-dfu-2: sameBytes fails on one differing byte at the start, middle o
     for (const [x, y] of [[a, b], [b, a]])
       assert.throws(() => sameBytes(x, y), e => e instanceof assert.AssertionError && / lengths \d+ and \d+$/.test(e.message) && x.length !== y.length, 'length ' + b.length);
 });
+
+// --- the guided update (dfu-flow.js): its steps, guards and words, and its work against the mock updater ---
+const F = require('../dfu-flow.js');
+const base = { usb: true, busy: false, writing: false, store: true, serialOpen: true, linked: true, asked: false, skipRestart: false,
+  dfu: null, unfinished: false, fw: { ok: true, label: 'OpenPMR 1.0' }, fwWhy: '', done: false };
+const at = o => F.view(Object.assign({}, base, o));
+const backedUp = { backup: new Uint8Array(1), phase: 'none' }, connected = { backup: null, phase: 'none' };
+const updater = o => Object.assign(new MockRom(o), { vendorId: D.VID, productId: D.PID });
+function fakeUsb(devs) {
+  return { getDevices: async () => devs.slice(),
+    requestDevice: async () => { if (!devs.length) { const e = new Error('none'); e.name = 'NotFoundError'; throw e; } return devs[0]; } };
+}
+const flowWith = (usb, store, more) => { const c = fakeClock(); return new F.Flow(D, Object.assign({ usb, store, dfuOpts: c }, c, more || {})); };
+
+test('flow: the steps come in order, one main button each', () => {
+  assert.deepEqual(F.STEPS, ['restart', 'connect', 'backup', 'write', 'done']);
+  assert.equal(at({}).step, 'restart'); assert.equal(at({}).main, 'ask'); assert.equal(at({}).ask.disabled, false);
+  assert.equal(at({ asked: true }).step, 'restart', 'the radio is still on its link: not restarted yet');
+  assert.equal(at({ asked: true, serialOpen: false, linked: false }).step, 'connect');
+  assert.equal(at({ serialOpen: false, skipRestart: true }).step, 'connect');
+  assert.equal(at({ serialOpen: false, skipRestart: true }).connect.disabled, false);
+  assert.equal(at({ serialOpen: false, dfu: connected }).step, 'backup');
+  const w = at({ serialOpen: false, dfu: backedUp });
+  assert.equal(w.step, 'write'); assert.equal(w.main, 'write'); assert.equal(w.write.disabled, false); assert.equal(w.number, 4);
+  assert.equal(at({ done: true }).step, 'done'); assert.equal(at({ done: true }).main, null);
+});
+
+test('flow: no step before the one it needs; every shut button says why, in plain words', () => {
+  const vs = { start: at({}), noLink: at({ serialOpen: false, linked: false }), noControl: at({ linked: false }), asked: at({ asked: true }),
+    connect: at({ asked: true, serialOpen: false }), backup: at({ serialOpen: false, dfu: connected }),
+    writing: at({ busy: true, writing: true, serialOpen: false, dfu: backedUp }), noUsb: at({ usb: false }),
+    noFw: at({ serialOpen: false, dfu: backedUp, fw: null }), badFw: at({ serialOpen: false, dfu: backedUp, fw: null, fwWhy: 'x.bin can\'t be written.' }),
+    noStore: at({ store: false, serialOpen: false, dfu: connected }), unfinished: at({ serialOpen: false, dfu: backedUp, unfinished: true }) };
+  for (const [n, v] of Object.entries(vs)) for (const k of ['ask', 'skip', 'connect', 'backup', 'write', 'leave']) {
+    assert.equal(v[k].disabled, !!v[k].why, k + ' in ' + n + ': shut with a reason, open without one');
+    assert.doesNotMatch(v[k].why, /SWD|docs\/|0483|df11|DFU/, k + ' in ' + n + ': no SWD, docs or USB ids in the flow');
+  }
+  assert.match(vs.start.connect.why, /step 1/); assert.match(vs.start.write.why, /Connect to the updater first/);
+  assert.match(vs.noLink.ask.why, /Connect the radio first/); assert.equal(vs.noLink.skip.disabled, false);
+  assert.match(vs.noControl.ask.why, /control/); assert.match(vs.asked.ask.why, /press ▶ on the radio/);
+  assert.match(vs.asked.connect.why, /Waiting for the radio/); assert.equal(vs.connect.connect.disabled, false);
+  assert.match(vs.backup.write.why, /Back up the radio first/);
+  assert.match(vs.writing.leave.why, /Not while writing/); assert.match(vs.writing.write.why, /Writing/);
+  assert.match(vs.noUsb.ask.why, /Chrome or Edge/); assert.match(vs.noFw.write.why, /didn't load/);
+  assert.equal(vs.badFw.write.why, 'x.bin can\'t be written.'); assert.match(vs.noStore.backup.why, /storage/);
+  assert.equal(vs.unfinished.leave.disabled, true); assert.equal(vs.unfinished.backup.disabled, true);
+  assert.equal(vs.unfinished.write.disabled, false, 'writing again is the way out');
+  assert.equal(vs.backup.leave.disabled, false, 'leave without writing is open until a write starts');
+});
+
+test('flow: the built-in firmware is checked against its manifest, then by dfu.js', async () => {
+  const img = image(0x20000 + 3000);
+  const m = { name: 'OpenPMR', version: '1.0-beta1', file: 'FW-NEW.bin', size: img.length, sha256: await F.sha256(img) };
+  const good = await F.checkBuiltIn(D, m, img);
+  assert.ok(good.ok, good.errs.join(' ')); assert.equal(good.label, 'OpenPMR 1.0-beta1'); assert.ok(good.img.length >= img.length);
+  const short = await F.checkBuiltIn(D, m, img.subarray(0, 100));
+  assert.equal(short.ok, false); assert.match(short.errs[0], /100 bytes, not the/);
+  const bent = img.slice(); bent[5000] ^= 1;
+  const bad = await F.checkBuiltIn(D, m, bent);
+  assert.equal(bad.ok, false); assert.match(bad.errs[0], /damaged/); assert.equal(bad.img, null);
+  const noThumb = image(4096, { reset: 0x08020198 });
+  const nt = await F.checkBuiltIn(D, Object.assign({}, m, { size: noThumb.length, sha256: await F.sha256(noThumb) }), noThumb);
+  assert.equal(nt.ok, false); assert.ok(nt.errs.length > 0, 'dfu.js refuses it');
+  for (const mm of [null, {}, Object.assign({}, m, { file: '../x.bin' }), Object.assign({}, m, { sha256: 'ab' }), Object.assign({}, m, { version: '' })])
+    assert.equal((await F.checkBuiltIn(D, mm, img)).ok, false, JSON.stringify(mm && mm.file));
+  assert.equal(await F.checkBuiltIn(D, m, null).then(r => r.ok), false);
+  assert.equal(F.manifestFile({ file: 'sub/FW.bin' }), null); assert.equal(F.manifestFile(m), 'FW-NEW.bin');
+});
+
+test('flow: finds a known updater, backs up by itself (kept and saved), writes, checks and restarts', async () => {
+  const rom = updater(), before = rom.flash.slice(), store = D.memoryStore(), saved = [];
+  const f = flowWith(fakeUsb([{ vendorId: 0x1234, productId: 1 }, rom]), store, { save: r => saved.push(r) });
+  await assert.rejects(f.write(image(4096)), /Connect to the updater first/);
+  await assert.rejects(f.backup(), /Connect to the updater first/);
+  const dev = await f.waitForUpdater(1000);
+  assert.equal(dev, rom, 'the updater, not the other device');
+  await f.connect(dev);
+  await assert.rejects(f.connect(dev), /Already connected/);
+  await assert.rejects(f.write(image(4096)), /Back up the radio first/);
+  assert.equal(ops(rom, 'erase').length, 0);
+  const rec = await f.backup();
+  assert.deepEqual(saved, [rec], 'saved to Downloads once, with no click');
+  assert.equal((await store.all()).length, 1);
+  sameBytes(rec.bytes, before.subarray(0x20000, 0x140000), 'backup');
+  const img = image(0x20000 + 3000);
+  await f.write(D.checkImage(img).padded);
+  sameBytes(rom.flash.subarray(0x20000, 0x20000 + img.length), img, 'written');
+  assert.equal(await store.getMark(), null); assert.equal(f.dfu, null); assert.equal(f.written, true);
+  assert.deepEqual(rom.bad, []);
+});
+
+test('flow: no updater known: the search gives up at its cap; leaving without writing writes nothing', async () => {
+  const none = flowWith(fakeUsb([]), D.memoryStore());
+  assert.equal(await none.waitForUpdater(2000), null);
+  assert.equal(await flowWith(fakeUsb([updater()]), D.memoryStore()).waitForUpdater(2000, () => true), null, 'stopped');
+  await assert.rejects(none.pick(), e => e.name === 'NotFoundError');
+  const rom = updater(), f = flowWith(fakeUsb([rom]), D.memoryStore());
+  await f.connect(await f.pick());
+  await f.backup();
+  await f.leave();
+  assert.equal(f.dfu, null); assert.equal(ops(rom, 'erase').length, 0); assert.equal(ops(rom, 'write').length, 0);
+});
+
+test('flow: a write that didn\'t finish: the kept backup stands in, no new backup, no leaving, and writing again clears it', async () => {
+  const rom = updater(), store = D.memoryStore();
+  const b = image(D.APP_END - D.APP_BASE);
+  const id = await store.add(Object.assign({ time: 1, name: 'b.bin', bytes: b, serial: null }, D.backupVerdict(b)));
+  await store.setMark({ time: 2, serial: null, backup: id });
+  const f = flowWith(fakeUsb([rom]), store);
+  const r = await f.connect(await f.findUpdater());
+  assert.ok(r.unfinished); assert.equal(r.before.id, id); assert.ok(f.dfu.backup, 'the kept backup stands in');
+  await assert.rejects(f.backup(), /didn't finish/);
+  await assert.rejects(f.leave(), /didn't finish/);
+  await f.write(D.checkImage(image(4096)).padded);
+  assert.equal(await store.getMark(), null);
+  assert.deepEqual(rom.bad, []);
+});
