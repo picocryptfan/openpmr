@@ -212,15 +212,17 @@ static int hash_image(fw_t *w, uint8_t out[32], int use_held)
 {
     fw_sha256_t s;
     uint8_t b[256];
-    uint32_t off = 0;
+    uint32_t off = 0, kicked;
     fw_sha256_init(&s);
     if (use_held) { fw_sha256_update(&s, w->chunk0, w->chunk0_len); off = w->chunk0_len; }
+    kick(w);                                 /* the watchdog at the start and every 64 KB read, */
+    kicked = off;                            /* whatever the held chunk's length (fwint) */
     while (off < w->padded) {
         uint32_t n = w->padded - off < sizeof b ? w->padded - off : (uint32_t)sizeof b;
         if (rd(w, FW_APP_BASE + off, b, n)) return -1;
         fw_sha256_update(&s, b, n);
         off += n;
-        if (!(off & 0xFFF)) kick(w);
+        if (off - kicked >= 0x10000u) { kick(w); kicked = off; }
     }
     fw_sha256_final(&s, out);
     return 0;

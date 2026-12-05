@@ -300,6 +300,13 @@ uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window
 #include "fwupdate.h"
 static fu_t sim_fu;
 int sim_fu_up(void) { return sim_fu.up; }
+/* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
+void sim_su_begin(void)
+{
+    const fu_env_t e = { 0 };
+    uint8_t w = 0;
+    if (fu_request(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateAskSerial(); }
+}
 uint8_t Pmr171Update_Request(uint8_t *why)
 {
     const fu_env_t e = { 0 };

@@ -99,7 +99,7 @@ enum { OPROTO_SSTV_IDLE = 0, OPROTO_SSTV_ARMED = 1, OPROTO_SSTV_SENDING = 2, OPR
 enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVING = 2, OPROTO_WEFAX_STOPPED = 3 };
 /* Serial update (cap bit 28, 1.5; docs/serial-update.md §4, docs/protocol.md §3). Offsets count from 0x08020000
    (sector 1); sectors 1-9 end at OPROTO_UPD_END. Each payload has an exact length: a short or long one is ERROR 2.
-   Nothing answers them yet: oproto_link answers them as unknown types until the update glue exists. */
+   oproto_link decodes them and checks control; the app's glue answers them (pmr171_oproto_glue.c). */
 #define OPROTO_CAP_UPDATE       (1u << 28)
 #define OPROTO_UPD_BASE         0x08020000u
 #define OPROTO_UPD_END          0x00120000u   /* 1,179,648 bytes: the end of sector 9 */
