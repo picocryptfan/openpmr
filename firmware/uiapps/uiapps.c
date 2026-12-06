@@ -194,7 +194,7 @@ static ua_out_t apply(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
     return out(UA_A_VALUE, s->row);
 }
 
-__attribute__((noinline)) void ua_text_shown(const ua_state_t *s, char *buf, size_t n)
+void ua_text_shown(const ua_state_t *s, char *buf, size_t n)
 {
     const size_t len = strlen(s->text);
     size_t k = 0;
@@ -213,7 +213,7 @@ __attribute__((noinline)) void ua_text_shown(const ua_state_t *s, char *buf, siz
 /* a text row's edit (docs/settings-app.md §2): the knob, or up and down, pick the character at the entry's place,
  * the right arrow moves on, the left arrow deletes the one before; the press or MENU sets it (refused: the edit
  * stays), a hold leaves it as it was */
-__attribute__((noinline)) static ua_out_t text_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
+static ua_out_t text_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
     const size_t len = strlen(s->text);
     switch (key) {
