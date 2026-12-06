@@ -202,7 +202,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -366,8 +366,51 @@ static void fu_scene(const char* s)
     if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 
+/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while UHSDR's menu (promptmenu)
+ * or the apps grid (promptapps) is up: a short RIGHT on the radio goes to the prompt (Pmr171Oproto_PanelKey),
+ * not to the screen. promptnone: no prompt, and RIGHT still moves the menu. */
+extern int sim_prompt, sim_pk_calls, sim_menu_moves;
+static void prompt_scene(const char* s)
+{
+    const int asking = strcmp(s, "promptnone") != 0, apps = !strcmp(s, "promptapps");
+    sim_link_bits[0] = UA_L_UP;
+    steps(100);
+    if (apps)
+    {
+        Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
+        steps(50);
+        if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
+    }
+    else
+    {
+        ts.menu_mode = 1;                     /* UHSDR's menu, its opening key up: our keys are its encoders */
+        Pmr171UiKeys_Who(0);
+    }
+    sim_prompt = asking;
+    sim_link_bits[0] = asking ? (UA_L_UP | 4) : UA_L_UP;
+    sim_pk_calls = sim_menu_moves = 0;
+    Pmr171UiKeys_Event(false, KEY_RIGHT);
+    Pmr171UiKeys_Poll();
+    const int menu_ok = apps || (asking ? sim_menu_moves == 0 : sim_menu_moves == 1);
+    if ((asking && sim_pk_calls != 1) || !menu_ok)
+    {
+        fprintf(stderr, "%s: RIGHT: prompt given it %d times, menu moved %d times\n", s, sim_pk_calls, sim_menu_moves);
+        host_exit(2);
+    }
+    if (apps && asking && !Pmr171UiApps_Up()) { fprintf(stderr, "%s: the apps grid went\n", s); host_exit(2); }
+    sim_prompt = 0;
+    sim_link_bits[0] = UA_L_UP;
+    if (!apps)
+    {
+        ts.menu_mode = 0;
+        Pmr171UiKeys_Who(0);
+    }
+    steps(50);
+}
+
 static void ui_scene(const char* s)
 {
+    if (!strncmp(s, "prompt", 6)) { prompt_scene(s); return; }
     steps(300);   /* the key map starts; the mode's home screen opens by itself */
     if (!strncmp(s, "text", 4))
     {

@@ -130,8 +130,9 @@ bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
 int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }
-void UiMenu_RenderChangeItem(int16_t pot_diff) { }
-void UiMenu_RenderChangeItemValue(int16_t pot_diff) { }
+int sim_menu_moves;   /* prompt-any: keys UHSDR's menu was given */
+void UiMenu_RenderChangeItem(int16_t pot_diff) { sim_menu_moves++; }
+void UiMenu_RenderChangeItemValue(int16_t pot_diff) { sim_menu_moves++; }
 void UiMenu_RenderFirstScreen(void) { }
 void UiMenu_RenderLastScreen(void) { }
 void UiMenu_RenderMenu(MenuProcessingMode_t mode) { }
