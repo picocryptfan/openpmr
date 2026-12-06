@@ -41,6 +41,14 @@ test('updproto-1: the serial update messages (0xB8-0xBF, cap bit 28)', () => {
   }
 });
 
+test('UPDATE_BEGIN: a model or variant that isn\'t a u8 id goes as not stated, never 0', () => {
+  const f = { size: 32, sha256: new Uint8Array(32), chunk: 64, first: new Uint8Array(32) };
+  for (const [m, v, want] of [['PMR-171', 'default', [0xFF, 0xFF]], [undefined, undefined, [0xFF, 0xFF]], [6, 0, [6, 0]], [-1, 1.5, [0xFF, 0xFF]]]) {
+    const p = O.encodePayload(O.T.UPDATE_BEGIN, Object.assign({ model: m, variant: v }, f));
+    assert.deepEqual([p[36], p[37]], want, String(m) + ' ' + String(v));
+  }
+});
+
 const norm = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v instanceof Uint8Array ? O.toHex(v) : v]));
 
 test('the CRC is CCITT-FALSE', () => {

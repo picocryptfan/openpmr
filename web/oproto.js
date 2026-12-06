@@ -302,8 +302,11 @@
     switch (type) {
       case T.UPDATE_BEGIN: {
         const dv = make(UPD_BEGIN_LEN);
-        dv.setUint32(0, f.size, true); p.set(f.sha256, 4); p[36] = f.model === undefined ? 0xFF : f.model;
-        p[37] = f.variant === undefined ? 0xFF : f.variant; dv.setUint16(38, f.chunk, true); p.set(f.first, 40);
+        // model and variant are u8 ids; anything else (a manifest's name such as "PMR-171") goes as not stated (0xFF): a
+        // name written as is became 0, which the radio refused as another model's firmware (6 Dec 2026)
+        const id = v => (Number.isInteger(v) && v >= 0 && v <= 0xFF ? v : 0xFF);
+        dv.setUint32(0, f.size, true); p.set(f.sha256, 4); p[36] = id(f.model);
+        p[37] = id(f.variant); dv.setUint16(38, f.chunk, true); p.set(f.first, 40);
         break;
       }
       case T.UPDATE_STATE: {
