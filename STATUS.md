@@ -38,9 +38,9 @@ On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, i
 
 test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
 
-In flight: a merge check of `settings-move-8` and `settings-move-9` together failed at 17:12 UTC (nothing pushed): the plain build had 40 warnings, want 38 (not yet traced to a file: none is in the files those branches changed), and panelsim's `settext` scene failed (its "textrow" box 0,156 312x20 lit 6,240 px, want 2,500 or fewer: the manifest `settings-move-9` added, or the row it draws). The local merges were undone; `settings-move-8` alone is merged again and checked, and a detached script pushes it on a pass (`~/.claude/jobs/8d7d82b5/tmp/autopush.log`). If that fails too, the two warnings come from `settings-move-8`.
+Nothing in flight. Two merge checks failed on 6 Dec 2026 and nothing from them was pushed (the local merges were undone): `settings-move-8` alone at 17:56 UTC failed only the plain UHSDR build (`both`): 40 warnings, want 38, so the two new warnings come from `settings-move-8` (none is reported in the files it changed: check whether new code pulls in newlib's stdio stubs, `_write` and the like, or a header it changed); its panelsim passed. With `settings-move-9` as well, panelsim's `settext` scene also failed (its manifest's "textrow" box lit 6,240 px, want 2,500 or fewer).
 
-Next, after the reset: `settings-move-9` (main e09d983d..9db483da, fork 09265142): trace the two warnings (compare `build/uhsdr/firmware.log` warning lines with a build of the last passing merge), fix the settext scene or its manifest, a review, then merge; then the FM RX tone's "no tone" as off, and group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
+Next, after the reset: find and fix `settings-move-8`'s two warnings in the plain build (`tools/build-uhsdr.sh both` on its branch against `origin/master`), merge it with one merge check; then `settings-move-9` (main e09d983d..9db483da, fork 09265142): fix its settext manifest or the row, a review, merge; then the FM RX tone's "no tone" as off, and group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
 
 ## Waiting on me
 
