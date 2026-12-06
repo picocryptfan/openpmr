@@ -17,6 +17,8 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "audio_nr.h"
 #include "cat_driver.h"
 #include "codec.h"
+#include "pmr171_afx.h"
+#include "pmr171_lights_glue.h"
 #include "config_storage.h"
 #include "cw_decoder.h"
 #include "cw_gen.h"
@@ -72,6 +74,11 @@ int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
 void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }
 void AudioManagement_CalcTxCompLevel(void) { }
 void AudioManagement_KeyBeep(void) { }
+void    AudioManagement_KeyBeepPrepare(void) { }
+void 	 Codec_VolumeLineOut(uint8_t txrx_mode) { }
+/* the Settings app's Display and Sound rows (settings-move): the values alone */
+uint8_t pmr171_key_led, pmr171_led_level, pmr171_bt_vol, pmr171_bt_mic, pmr171_bt_music_vol;
+int16_t pmr171_eq_rx[PMR171_EQ_PEAKS];
 void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
 void AudioNr_HandleNoiseReduction(void) { }
 void AudioNr_Prepare(void) { }

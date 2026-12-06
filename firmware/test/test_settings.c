@@ -190,6 +190,15 @@ static void test_fork(void)
         { ST_R_SCAN_WAIT, "EEPROM_PMR171_SCAN_WAIT", 1, 10, 1, 0, "" }, { ST_R_SCAN_TIME, "EEPROM_PMR171_SCAN_TIME", 1, 30, 1, 0, "" },
         { ST_R_SCAN_LEVEL, "EEPROM_PMR171_SCAN_SLEVEL", 1, 15, 1, 0, "" }, { ST_R_SCAN_PRIO, "EEPROM_PMR171_SCAN_PRIO", 0, 1000, 1, 0, "off" },
         { ST_R_CLOCK, "EEPROM_PMR171_CLOCK_SRC", 0, 2, 1, 0, "" },
+        { ST_R_KEYLED, "EEPROM_PMR171_KEY_LED", 0, 1, 1, 0, "" }, { ST_R_LEDLVL, "EEPROM_PMR171_LED_LEVEL", 0, 5, 1, 1, "" },
+        { ST_R_DBM, "EEPROM_DISPLAY_DBM", 0, 2, 1, 0, "" }, { ST_R_SPEC_SPEED, "EEPROM_SPEC_SCOPE_SPEED", 0, 30, 1, 0, "off" },
+        { ST_R_WF_SPEED, "EEPROM_WATERFALL_SPEED", 0, 30, 1, 0, "off" }, { ST_R_WF_COLOURS, "EEPROM_WATERFALL_COLOR_SCHEME", 0, 4, 1, 0, "" },
+        { ST_R_BEEP_HZ, "EEPROM_KEYBOARD_BEEP_FREQ", 200, 3000, 1, 0, "" }, { ST_R_VOL_MAX, "EEPROM_MAX_VOLUME", 8, 30, 1, 0, "" },
+        { ST_R_HVOL, "EEPROM_PMR171_HVOL", 50, 80, 1, 0, "" }, { ST_R_LINEOUT, "EEPROM_LINEOUT_GAIN", 1, 80, 1, 0, "" },
+        { ST_R_BASS, "EEPROM_BASS_GAIN", -20, 20, 1, 0, "" }, { ST_R_TREBLE, "EEPROM_TREBLE_GAIN", -20, 20, 1, 0, "" },
+        { ST_R_EQ500, "EEPROM_PMR171_EQ_RX_500", -20, 20, 1, 0, "" }, { ST_R_EQ1K, "EEPROM_PMR171_EQ_RX_1K", -20, 20, 1, 0, "" },
+        { ST_R_EQ2K, "EEPROM_PMR171_EQ_RX_2K", -20, 20, 1, 0, "" }, { ST_R_BT_VOL, "EEPROM_PMR171_BT_VOL", 0, 15, 1, 0, "" },
+        { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -262,8 +271,56 @@ static void test_desc(void)
     CHECK(d.help_len == strlen(st_help(ST_R_TXRANGE, 0)) && d.count == 3, "a large payload: the whole help and all three choices");
 }
 
+/* docs/settings-app.md §1: every row of the groups moved so far, by store id, in the group the doc puts it in */
+static void test_s1(void)
+{
+    static const struct { uint16_t key; uint8_t group; } s1[] = {
+        { 497, 0 }, { 177, 0 }, { 549, 0 }, { 550, 0 }, { 561, 0 }, { 551, 0 }, { 495, 0 }, { 496, 0 }, { 359, 0 },
+        { 81, 0 }, { 291, 0 }, { 179, 0 },                                                          /* 1 Display */
+        { 309, 1 }, { 308, 1 }, { 10, 1 }, { 488, 1 }, { 372, 1 }, { 360, 1 }, { 361, 1 }, { 649, 1 }, { 650, 1 },
+        { 651, 1 }, { 492, 1 }, { 493, 1 }, { 494, 1 },                                              /* 2 Sound */
+    };
+    for (unsigned i = 0; i < sizeof s1 / sizeof s1[0]; i++) {
+        const int r = st_find(s1[i].key);
+        CHECK(r >= 0 && st_table[r].group == s1[i].group, "§1 row %u in the table, group %u", s1[i].key, s1[i].group + 1u);
+    }
+}
+
+/* the kinds the Display group adds: on/off, a reversed number, a number with "off", a list */
+static void test_display(void)
+{
+    char t[32];
+    st_text(ST_R_KEYLED, 1, t, sizeof t);
+    CHECK(!strcmp(t, "on") && st_table[ST_R_KEYLED].kind == ST_ONOFF && st_table[ST_R_KEYLED].key == 495, "key light: on/off, 495");
+    st_text(ST_R_LEDLVL, 0, t, sizeof t);
+    CHECK(!strcmp(t, "5") && st_step(ST_R_LEDLVL, 1, 1) == 0 && st_from_shown(ST_R_LEDLVL, 2) == 3, "LED brightness: 0 stored is 5 shown: '%s'", t);
+    st_text(ST_R_SPEC_SPEED, 0, t, sizeof t);
+    CHECK(!strcmp(t, "off") && st_clamp(ST_R_SPEC_SPEED, 99) == 30 && st_table[ST_R_SPEC_SPEED].key == 81, "spectrum speed: 0 off, 30 the top: '%s'", t);
+    st_text(ST_R_WF_SPEED, 10, t, sizeof t);
+    CHECK(!strcmp(t, "10") && st_table[ST_R_WF_SPEED].key == 291, "waterfall speed: '%s'", t);
+    CHECK(st_choices(ST_R_WF_COLOURS) == 5u && !strcmp(st_table[ST_R_WF_COLOURS].opt[0], "grey")
+          && !strcmp(st_table[ST_R_WF_COLOURS].opt[4], "grey inverted"), "waterfall colours: WFALL_* order");
+    CHECK(st_choices(ST_R_DBM) == 3u && st_step(ST_R_DBM, 2, 1) == 0 && st_table[ST_R_DBM].key == 359, "signal in dBm: three, wrapping");
+}
+
+/* the kinds the Sound group adds: a number in Hz by 25, by 2, and a signed one in dB */
+static void test_sound(void)
+{
+    char t[32];
+    st_text(ST_R_BEEP_HZ, 750, t, sizeof t);
+    CHECK(!strcmp(t, "750 Hz") && st_step(ST_R_BEEP_HZ, 750, 1) == 775 && st_step(ST_R_BEEP_HZ, 3000, 1) == 3000, "beep pitch: '%s'", t);
+    CHECK(st_step(ST_R_HVOL, 72, 1) == 74 && st_clamp(ST_R_HVOL, 99) == 80 && (st_table[ST_R_HVOL].flags & ST_F_STORED), "handset volume: by 2, stored only");
+    st_text(ST_R_BASS, -6, t, sizeof t);
+    CHECK(strstr(t, "-6") != NULL && strstr(t, "dB") != NULL && st_step(ST_R_BASS, -20, -1) == -20, "RX bass: signed, in dB: '%s'", t);
+    CHECK(st_table[ST_R_EQ1K].key == st_table[ST_R_EQ500].key + 1 && st_table[ST_R_EQ2K].key == st_table[ST_R_EQ500].key + 2, "RX EQ: three store ids in a row");
+    CHECK(st_clamp(ST_R_VOL_MAX, 0) == 8 && st_clamp(ST_R_BT_MUSIC, 16) == 15, "volume limit 8 up, Bluetooth 0-15");
+}
+
 int main(void)
 {
+    test_sound();
+    test_s1();
+    test_display();
     test_desc();
     test_table();
     test_text();
