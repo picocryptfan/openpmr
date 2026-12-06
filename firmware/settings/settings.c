@@ -10,6 +10,8 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_dbm[] ST_BANK2 = { "off", "dBm", "dBm/Hz", "" };   /* ts.display_dbm */
+static const st_opt_t o_wfcol[] ST_BANK2 = { "grey", "hot and cold", "rainbow", "blue", "grey inverted", "" };   /* ui_spectrum.h WFALL_* */
 static const st_opt_t o_range[] ST_BANK2 = { "filters", "regional", "wide open", "" };   /* txp_range_choice_t */
 static const st_help_t h_range[] ST_BANK2 = {
     "Transmit wherever the radio's filters and PA cover. The default.",
@@ -42,6 +44,16 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 561, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Screen layout", "", "", o_layout, NULL,
       "The spectrum's share of the screen, or the waterfall or spectrum alone. Holding NR steps it too." },
     { 551, 0, ST_LIST, ST_F_STORED, A, 1, 0, 1, 1, "Apps shown", "", "", o_apps, NULL, "The order of the apps screen." },
+    { 495, 0, ST_ONOFF, 0, A, 1, 0, 1, 1, "Key light", "", "", o_offon, NULL,
+      "The keys' backlight. It goes off while the screen sleeps." },
+    { 496, 0, ST_NUM, ST_F_REV, A, 1, 0, 5, 1, "LED brightness", "", "", NULL, NULL, "How bright the green LED is." },
+    { 359, 0, ST_LIST, 0, A, 1, 0, 2, 1, "Signal in dBm", "", "", o_dbm, NULL,
+      "The signal's power inside the filter, in dBm or dBm per Hz, good to about 3 dB." },
+    { 81, 0, ST_NUM, 0, A, 1, 0, 30, 1, "Spectrum speed", "", "off", NULL, NULL,
+      "Lower is faster. Off stops the spectrum." },
+    { 291, 0, ST_NUM, 0, A, 1, 0, 30, 1, "Waterfall speed", "", "off", NULL, NULL,
+      "Lower is faster. Off stops the waterfall." },
+    { 179, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Waterfall colours", "", "", o_wfcol, NULL, "The waterfall's colours." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 169, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX lock", "", "", o_offon, NULL,
       "Off by default. On, the radio will not transmit at all until you turn it off here." },

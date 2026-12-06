@@ -18,6 +18,8 @@
     ['backlight', [497, v => 5 - v]], ['lcd auto blank', [177]], ['key beep volume', [309]],
     ['vswr-threshold', [426]], ['vswr protect.threshold', [426]], ['scan on a signal', [557]], ['scan wait after', [558]],
     ['scan time on signal', [559]], ['scan stop level', [491]], ['scan priority channel', [560]], ['clock source', [552]],
+    ['key-led', [495]], ['led_brightness', [496, v => 5 - v]], ['dbm display', [359]], ['scope 1/speed', [81]],
+    ['wfall 1/speed', [291]], ['wfall colours', [179]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
   const tableGroup = i => i.kind === 0 && i.item > SGROUP && i.item < UHSDR;

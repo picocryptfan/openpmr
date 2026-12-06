@@ -59,6 +59,7 @@ typedef struct { char name[20]; char desc[64]; } st_group_t;
 /* The rows, in the table's order: by group, then as the group's page shows them. */
 enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
+    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
     ST_R_BEEP,                                                                         /* 2 Sound */
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
     ST_R_STEP,                                                                         /* 4 Receive */
