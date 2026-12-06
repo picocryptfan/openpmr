@@ -25,6 +25,8 @@ int main(void)
     CHECK(rtsrule_idle(&r, 1000, 1000 + RTSRULE_IDLE_MS), "not idle at 5000 ms");
     CHECK(!rtsrule_idle(&r, 0xFFFFF000u, 0xFFFFF000u + RTSRULE_IDLE_MS - 1), "idle early across the tick wrap");
     CHECK(rtsrule_idle(&r, 0xFFFFF000u, 0xFFFFF000u + RTSRULE_IDLE_MS), "not idle across the tick wrap");
+    CHECK(!rtsrule_idle(&r, 1001, 1000), "idle with a packet stamped 1 ms after now");
+    CHECK(!rtsrule_idle(&r, 0, 0xFFFFFFFFu), "idle with a packet stamped 1 ms after now, across the wrap");
     rtsrule_close(&r);
     CHECK(!rtsrule_idle(&r, 1000, 100000), "idle after the close");
 

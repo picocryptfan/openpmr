@@ -49,7 +49,9 @@ bool rtsrule_keyed(const struct rtsrule *r)
     return r->keyed;
 }
 
+/* Signed: a packet stamped after now_ms (the USB interrupt between the caller's two tick reads) is
+ * 0 ms old, not 49 days: unsigned, it closed a busy session at random (6 Dec 2026, device run). */
 bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
 {
-    return r->hello && now_ms - last_rx_ms >= RTSRULE_IDLE_MS;
+    return r->hello && (int32_t)(now_ms - last_rx_ms) >= (int32_t)RTSRULE_IDLE_MS;
 }

@@ -1205,7 +1205,7 @@ static void dec_drop(struct oproto_dec *d, uint16_t k)
 unsigned oproto_dec_feed(struct oproto_dec *d, uint8_t b, uint32_t now_ms, oproto_frame_fn fn, void *ctx)
 {
     unsigned got = 0;
-    if (d->n && (uint32_t)(now_ms - d->last_ms) >= OPROTO_IDLE_MS) { d->n = 0; d->idle_drops++; }
+    if (d->n && (int32_t)(now_ms - d->last_ms) >= (int32_t)OPROTO_IDLE_MS) { d->n = 0; d->idle_drops++; }   /* signed: a later stamp is not old */
     d->last_ms = now_ms;
     if (d->n == 0 && b != OPROTO_SYNC0) { d->skipped++; return 0; }
     d->buf[d->n++] = b;
@@ -1232,7 +1232,7 @@ unsigned oproto_dec_feed(struct oproto_dec *d, uint8_t b, uint32_t now_ms, oprot
 
 bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms)
 {
-    return d->n > 0 && (uint32_t)(now_ms - d->last_ms) < OPROTO_IDLE_MS;
+    return d->n > 0 && (int32_t)(now_ms - d->last_ms) < (int32_t)OPROTO_IDLE_MS;   /* a now read before the last byte's stamp: busy */
 }
 
 /* ---- keep-alive, reducer, budget ---- */

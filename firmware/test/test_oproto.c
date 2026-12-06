@@ -182,6 +182,7 @@ static void t_decoder(void)
     oproto_dec_init(&d); memset(&G, 0, sizeof G);
     feed(&d, a, na - 1, 100, &G);
     CHECK(G.n == 0 && oproto_dec_busy(&d, 100 + OPROTO_IDLE_MS - 1) && !oproto_dec_busy(&d, 100 + OPROTO_IDLE_MS), "truncated: busy until idle");
+    CHECK(oproto_dec_busy(&d, 99), "truncated: busy with a now read before the last byte's stamp");
     feed(&d, b, nb, 100 + OPROTO_IDLE_MS, &G);
     CHECK(G.n == 1 && G.seq[0] == 2 && d.idle_drops == 1, "after the idle drop: %d frames", G.n);
 
