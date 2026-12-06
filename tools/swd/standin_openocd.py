@@ -237,6 +237,7 @@ def main():
             if poll(c, mem):
                 return 1
         elif parts[0] in ("sleep", "echo"):
+            words.update(on.get("sleep", {}) if parts[0] == "sleep" else {})   # the firmware's side
             continue
         elif c in ("reset halt", "reset run"):
             usb = os.environ.get("STANDIN_USB")

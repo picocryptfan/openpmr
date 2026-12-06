@@ -313,7 +313,37 @@ ROM_SETTLE_MS = 300     # after the reset: the bootloader's check and the ROM's 
 ROM_WAIT_S = 10         # the host watches for 0483:df11 this long, then leaves at once
 DFU_ID = ("0483", "df11")
 USB_DEVICES = "/sys/bus/usb/devices"
-RAM_ROWS = ("rom-dfu",)                 # need --write: a RAM word and resets, never flash
+RAM_ROWS = ("rom-dfu", "key")          # need --write: a RAM word (rom-dfu resets too), never flash
+# key: the SWD key word (the fork's pmr171_keys_glue.c, firmware/keys keys_swd_step), one word in
+# SRAM4 the firmware reads once a key scan and clears once taken; its key goes in as the panel's own.
+KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
+KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
+
+
+def key_word(code, long_press):
+    return KEY_MAGIC << 16 | (2 if long_press else 1) << 8 | code
+
+
+def key_cmds(word):
+    """key: the word before, the write, a wait, the word (0: taken), then always withdrawn."""
+    return ["init", "mdw 0x%08x" % KEY_ADDR, "mww 0x%08x 0x%08x" % (KEY_ADDR, word),
+            "sleep %d" % KEY_WAIT_MS, "mdw 0x%08x" % KEY_ADDR, "mww 0x%08x 0x00000000" % KEY_ADDR,
+            "mdw 0x%08x" % KEY_ADDR, "shutdown"]
+
+
+def decode_key(reads, word):
+    vals = [r[2][0] for r in reads if r[0] == KEY_ADDR]
+    if len(vals) != 3:
+        raise RunError("key: %d reads of 0x%08x, want 3" % (len(vals), KEY_ADDR))
+    s = ["key: code %d, %s, word 0x%08x at 0x%08x" % (word & 0xFF, "long press" if word >> 8 & 0xFF == 2
+                                                       else "press", word, KEY_ADDR)]
+    if vals[0]:
+        s.append("a word was waiting before (0x%08x): an earlier key not taken" % vals[0])
+    if vals[1] == 0:
+        s.append("taken: the firmware read the word and cleared it")
+        return 0, s
+    s.append("not taken in %d ms: withdrawn (now 0x%08x); is our firmware running?" % (KEY_WAIT_MS, vals[2]))
+    return 3, s
 ROM_LEAVE_CMDS = ["init", "halt", "mww 0x%08x 0x00000000" % ROM_MARK, "mdw 0x%08x" % ROM_MARK,
                   "reset run", "shutdown"]
 ROM_WRITES = {"mww 0x%08x 0x%08x" % (ROM_MARK, v) for v in (ROM_GO, 0)}
@@ -1212,6 +1242,15 @@ def check_ops(row, cmds):
             if c not in ("init", "shutdown") and not POLL_FORM.fullmatch(c):
                 raise Refused("internal: %r is not the poll loop in row %s" % (c[:80], row))
         return
+    if row == "key":
+        for c in cmds:
+            m = re.fullmatch(r"mww 0x%08x 0x([0-9a-f]{8})" % KEY_ADDR, c)
+            v = int(m.group(1), 16) if m else None
+            if m and not (v == 0 or (v >> 16 == KEY_MAGIC and v >> 8 & 0xFF in (1, 2) and v & 0xFF < 32)):
+                raise Refused("internal: %r: row key writes only a key word or 0" % c)
+            if not m and not KEY_OPS.fullmatch(c):
+                raise Refused("internal: %r is not allowed in row key" % c)
+        return
     if row in RAM_ROWS:
         for c in cmds:
             if c.startswith("mww ") and c not in ROM_WRITES:
@@ -1250,8 +1289,12 @@ def prepare(args, tmp, dry_run):
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     if row in RAM_ROWS and not args.write and not dry_run:
-        raise Refused("%s halts, writes a RAM word and resets into the ROM: it needs "
-                      "--write" % row)
+        raise Refused("%s writes a RAM word: it needs --write" % row if row == "key" else
+                      "%s halts, writes a RAM word and resets into the ROM: it needs --write" % row)
+    if row == "key":
+        k = getattr(args, "key", None)
+        if k is None or not 0 <= k < 32:
+            raise Refused("key needs --key 0-31 (key-code's codes; --long for a long press)")
     if row in RESET_ROWS and not getattr(args, "reset", False) and not dry_run:
         raise Refused("%s halts and restarts the radio: it needs --reset" % row)
     if getattr(args, "reset", False) and row not in RESET_ROWS:
@@ -1418,6 +1461,9 @@ def prepare(args, tmp, dry_run):
         return list(ROM_CHECK_CMDS), ctx
     if row == "rom-dfu":
         return rom_enter_cmds(), ctx
+    if row == "key":
+        ctx["word"] = key_word(args.key, args.long)
+        return key_cmds(ctx["word"]), ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -2897,6 +2943,8 @@ def main(argv=None):
                     help="allow a reset row (dtcm-reset, iwdg-reset, fault-ignore, "
                          "core-state) to halt "
                          "and restart the radio")
+    ap.add_argument("--key", type=int, help="key: the key code to press (0-31, as key-code names them)")
+    ap.add_argument("--long", action="store_true", help="key: a long press")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the openocd commands and send nothing")
     ap.add_argument("--backup", help="the stock flash backup (default %s)" % DEFAULT_BACKUP)
@@ -2980,7 +3028,7 @@ def main(argv=None):
                 raise Refused("another openocd started (pid %s)" % ", ".join(pids))
             if args.row == "core-state":
                 code, s = run_core(rec, cmds, ctx)
-            elif args.row in RAM_ROWS:
+            elif args.row == "rom-dfu":
                 code, s = run_rom_dfu(rec, cmds)
             elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
@@ -3018,6 +3066,8 @@ def main(argv=None):
                     code, s = decode_keylog(parse_reads(out), ctx, rec)
                 elif args.row == "rom-check":
                     code, s = decode_rom_check(parse_reads(out), rec)
+                elif args.row == "key":
+                    code, s = decode_key(parse_reads(out), ctx["word"])
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
