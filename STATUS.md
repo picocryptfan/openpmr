@@ -28,7 +28,7 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 05:20 UTC)
+## Pick up here (6 Dec 2026 06:10 UTC)
 
 My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
@@ -36,9 +36,11 @@ On the radio now: floortest-2 (`~/Work/rc/floortest-2/`: dev main 4d7fd239 / for
 
 Serial update proven on the radio (`docs/reports/serupd-device.md` on branch `updget`): backup over USB equals the SWD read; an update over USB; a link cut at 30 % resumed. Fixed on the way: UPDATE_GET said idle during the notice (fork 1291a71f), the link's idle check closed busy sessions at random (main bd33f155), the CLI's accept wait (`cli-accept` f3cc7c08); bit 28 on (fork ffd94735). Two stray ▶ presses may have tuned the radio up two steps (7.031100 MHz).
 
-Running: prompt-any-1 (Opus high, `~/Work/pmr171-wt/prompt-any`): the control prompt answered from every screen, and it lights a dark screen.
+Merged and pushed (merge check pass 05:59 UTC): `cli-accept`, `updget` and `prompt-any` (main 56684360, fork 367381f7). Then the test.3 version commits: fork 5d384c8c (release name), main 0126f037 (changelog), 8afd2458 and after (tester guide).
 
-Next: one merge check for `cli-accept`, `updget` (both repos) and `prompt-any`; test.3 with the serial update on, by ST-Link; then the app's update over USB on test.3. Ask the owner the floor (now 50 %) and the trusted-computer question.
+Running: the merge check on the test.3 commits (from about 06:10 UTC). Then `tools/build-twice.sh ~/Work/rc/1.0-beta1-test.3`, `tools/source-archive.sh <main> <fork> $R/source`, `tools/release-files.sh $R`, `tools/tester-zip.sh $R`; the Linux app rebuilt with test.3's firmware in `web/firmware/` (not committed); test.3 on the radio by ST-Link (the battery is under the update floor), verify-protected, AF volume 0.
+
+Junk to clear tomorrow with `wt-clean.sh`: worktree `floortest` (the test floor, uncommitted, never merged).
 
 ## Waiting on me
 
