@@ -46,29 +46,38 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 
 ## In the works
 
-The Settings app is still moving UHSDR's menu into it, and custom TX regions are to be built. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDV, Olivia, Winlink, FreeDATA), and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (DMR and VARA are closed, for example).
+The Settings app is still moving UHSDR's menu into it, and custom TX regions are to be built. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDV, Olivia, FreeDATA), and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (Winlink and VARA aren't planned, for example).
 
 ## What comes first
 
-1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the app's update stalling, the Apps grid labels, the FM tone setting, the app's firmware list before the repositories are public).
+1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the app's update stalling, the Apps grid labels, the FM tone setting, the app's firmware list, the DSP).
 2. The first TX tests, with me at the radio.
 3. A build testers can use with TX on.
 
-## How to try it
+## The hardware
 
-Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. It has the install by USB stick and by cable, and how to put the stock firmware back. The steps in short:
+Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the stock firmware calls it HW V4.0), with an STM32H743IIT6 (Cortex-M7, 2 MB flash), installed over stock V3.6.0 or later. Other board versions haven't been tried: if you test one, tell me its board marking and the stock version from its About page. [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
 
-1. Charge the radio. Keep the stock `FW-NEW.bin` for your version. It belongs to Guohetec and is not in these repositories.
-2. Make a backup (the app and `pmr171 fw backup` do it before an update).
-3. Install by stick or by cable.
+## Installing
 
-Install on a radio at stock V3.6.0 or later. The update never touches the bootloader, so the stick stays a way back to the stock firmware. [docs/install.md](docs/install.md) has the install notes.
+Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
+
+1. **From the app**, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio. On the last try it stalled at "Waiting for the app"; the command line below finishes it.
+2. **From the command line**: `pmr171 fw update FW-NEW.bin` backs up first, then writes and checks. It carries on where it stopped if the cable comes out.
+3. **By USB stick**, through the stock bootloader, as with stock updates. It's in the tester guide, and hasn't been tried yet without the probe below standing by.
+
+The update never touches the bootloader, so the stick stays a way back to the stock firmware.
+
+### Recovery and development: SWD
+
+I flash test builds and read the radio's state over SWD with an ST-Link V2, the common USB-stick kind (mine reports firmware V2J37S7), and openocd. It goes on the board's 5-pin header `P6` beside the MCU: pin 3 `SWDIO`, pin 4 `SWCLK`, pin 5 `GND`, and the board's `3V3` (pin 1 or 2) only as a sense line. Never power the radio from the probe; it runs on its own supply. Back up the whole flash before you write anything: it holds your radio's own data, and nobody else's backup can replace it. [docs/device-runs.md](docs/device-runs.md) has the steps and the guards, and `tools/swd/run.py` runs them.
 
 ## Known bugs
 
 - The S-meter reads about 15 to 20 dB too high. It sits at S9 or over where the 2 Dec build read S6 on 40 m at night.
 - Updating from the app can stall at "Waiting for the app". The command line (`pmr171 fw update`) finishes it.
-- The app's firmware list shows no GitHub releases while the repositories are private, and doesn't say why.
+- The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.
+- Noise reduction and the other DSP had no audible effect when tried on the radio.
 - On the Apps grid, the big labels on tiles 3 and 4 run into each other, tiles 10 to 12 have no numbers, the help line is cut off, and the selected tile's small label is too faint to read.
 - The FM receive tone setting: "no tone" should turn the tone off.
 - Some Settings changes are waiting on build checks and are not in the build yet.
@@ -77,7 +86,7 @@ Install on a radio at stock V3.6.0 or later. The update never touches the bootlo
 
 ## Testing
 
-Testers are welcome once the repositories are public. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it.
+Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it.
 
 ## Report a problem
 
