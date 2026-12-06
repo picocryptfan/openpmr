@@ -194,9 +194,73 @@ static ua_out_t apply(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
     return out(UA_A_VALUE, s->row);
 }
 
+void ua_text_shown(const ua_state_t *s, char *buf, size_t n)
+{
+    const size_t len = strlen(s->text);
+    size_t k = 0;
+    for (size_t i = 0; i <= len && k + 4 < n; i++) {
+        if (i == s->tpos) {
+            buf[k++] = '[';
+            buf[k++] = i < len ? s->text[i] : '_';
+            buf[k++] = ']';
+        } else if (i < len)
+            buf[k++] = s->text[i];
+    }
+    if (n)
+        buf[k < n ? k : n - 1] = 0;
+}
+
+/* a text row's edit (docs/settings-app.md §2): the knob, or up and down, pick the character at the entry's place,
+ * the right arrow moves on, the left arrow deletes the one before; the press or MENU sets it (refused: the edit
+ * stays), a hold leaves it as it was */
+static ua_out_t text_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
+{
+    const size_t len = strlen(s->text);
+    switch (key) {
+    case UK_TURN: case UK_UD: {
+        if (s->tpos >= (unsigned)st_table[e].hi || s->tpos > len || arg == 0)
+            return none(s);
+        char c = s->text[s->tpos];
+        for (int k = 0; k < (arg < 0 ? -arg : arg) && k < 64; k++)
+            c = st_text_step(c, key == UK_UD ? -arg : arg);
+        s->text[s->tpos] = c;
+        if (s->tpos == len)
+            s->text[len + 1] = 0;
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    }
+    case UK_LR:
+        if (arg > 0 && s->tpos < len)
+            s->tpos++;
+        else if (arg < 0 && s->tpos > 0) {
+            memmove(s->text + s->tpos - 1, s->text + s->tpos, len - s->tpos + 1);
+            s->tpos--;
+        } else
+            return none(s);
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    case UK_ENC: case UK_MENU:
+        if (!is_long) {
+            size_t n = len;
+            while (n > 0 && s->text[n - 1] == ' ')
+                s->text[--n] = 0;
+            s->msg = NULL;
+            if (io->text_set(io->ctx, e, s->text) != 0)
+                return out(UA_A_MSG, s->row);   /* refused: the glue set the message, the edit stays */
+        }
+        s->edit = 0;
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    default:
+        return none(s);
+    }
+}
+
 static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
     const st_entry_t *t = &st_table[e];
+    if (t->kind == ST_TEXT)
+        return text_key(s, e, key, is_long, arg, io);
     int32_t v = io->get(io->ctx, e);
     switch (key) {
     case UK_TURN: case UK_LR: case UK_UD: {
@@ -263,8 +327,12 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
-        if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO)
+        if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))
             return none(s);
+        if (st_table[e].kind == ST_TEXT) {
+            st_text_value(e, s->text, sizeof s->text);
+            s->tpos = (uint8_t)strlen(s->text);
+        }
         s->edit = 1;
         s->typing = 0;
         s->undo = io->get(io->ctx, e);

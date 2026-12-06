@@ -56,6 +56,7 @@ typedef struct {
     int32_t (*get)(void *ctx, unsigned row);
     int     (*set)(void *ctx, unsigned row, int32_t v);   /* 0 done, else refused (message in ua_state_t.msg) */
     void *ctx;
+    int     (*text_set)(void *ctx, unsigned row, const char *t);   /* a text row: as set; NULL, none edits */
 } ua_io_t;
 
 /* The value's text as the Settings page shows it (UHSDR's menu items use it). */
@@ -78,7 +79,12 @@ typedef struct {
     uint8_t keys_page;       /* Keys: keyscreen's page as the glue last set it, 0 the slot list */
     uint32_t band_lo, band_hi, mk;   /* VSWR: the band's edges and the marker's offset */
     const char *msg;         /* the bottom line's message, or NULL */
+    char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
+    uint8_t tpos;            /* the text entry's place in it */
 } ua_state_t;
+
+/* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
+void ua_text_shown(const ua_state_t *s, char *buf, size_t n);
 
 enum ua_act {
     UA_A_NONE = 0,

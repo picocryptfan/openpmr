@@ -37,8 +37,8 @@ static void test_table(void)
         CHECK((e->models & ST_M_ALL) == ST_M_ALL, "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
-        if (e->kind == ST_ACTION)
-            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action row %u: one choice", r);
+        if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
+            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action or info row %u: one choice", r);
         else
             CHECK(e->lo < e->hi, "row %u: lo below hi", r);
         if (e->kind == ST_NUM)
@@ -115,6 +115,16 @@ static void test_model_name(void)
     model_names = 0;
 }
 
+/* settings-move-8: the text kind: the FT8 station row, the entry's characters, an empty text shown as none */
+static void test_text_kind(void)
+{
+    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 16, "FT8 station: a text row of 16");
+    CHECK(st_text_step('a', 1) == 'B' && st_text_step('-', 1) == ' ' && st_text_step(' ', -1) == '-' && st_text_step(0, 1) == 'A', "the text entry's steps");
+    char t[24];
+    st_text(ST_R_FT8_STATION, 0, t, sizeof t);
+    CHECK(!strcmp(t, "none"), "an empty text shows none: %s", t);
+}
+
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
@@ -122,7 +132,8 @@ static void test_tx(void)
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
-                       || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE;   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
+                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION;   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -256,6 +267,8 @@ static void test_fork(void)
         { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
         { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
+        { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
+        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -417,6 +430,7 @@ int main(void)
     test_table();
     test_text();
     test_tx();
+    test_text_kind();
     test_model_name();
 #ifdef ST_FORK
     test_fonts();

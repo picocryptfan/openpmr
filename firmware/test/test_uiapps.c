@@ -30,7 +30,12 @@ static int set(void *ctx, unsigned row, int32_t v)
     store[sk(row)] = v;
     return 0;
 }
-static const ua_io_t io = { get, set, NULL };
+static const ua_io_t io = { get, set, NULL, NULL };
+/* settings-move-8: a text row's value and set */
+static char tstore[ST_TEXT_MAX + 1];
+static int trefuse, tsets;
+static int tset(void *ctx, unsigned row, const char *t) { (void)ctx; if (trefuse || row != ST_R_FT8_STATION) return 1; snprintf(tstore, sizeof tstore, "%s", t); tsets++; return 0; }
+void st_text_value(unsigned row, char *buf, size_t n) { (void)row; snprintf(buf, n, "%s", tstore); }
 
 static void test_apps(void)
 {
@@ -172,6 +177,10 @@ static void test_set(void)
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
                 CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
+            } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
+                sets = 0;
+                o = ua_press(&s, UK_ENC, 0, 0, &io);
+                CHECK(o.act == UA_A_MSG && sets == 0 && !s.edit, "info or text row %u: no edit", r);
             } else {
                 for (int32_t v = w->lo; v <= w->hi && v <= w->lo + 40; v++) {
                     store[sk(r)] = v;
@@ -339,12 +348,60 @@ static void test_links_swr_linked(void)
     CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_APPS, "never over the apps");
 }
 
+/* settings-move-8: the text entry: the knob picks, right moves on, left deletes, press sets, hold leaves it */
+static void test_text_entry(void)
+{
+    const ua_io_t tio = { get, set, NULL, tset };
+    ua_state_t s;
+    memset(&s, 0, sizeof s);
+    s.model = ST_M_PMR171;
+    s.view = UA_V_SET;
+    snprintf(tstore, sizeof tstore, "VE1AB");
+    ua_press(&s, UK_NUM, 0, 5, &tio);
+    uint8_t idx[ST_ROWS];
+    const unsigned n = ua_set_rows(&s, idx);
+    unsigned i = 0;
+    while (i < n && idx[i] != ST_R_FT8_STATION)
+        i++;
+    CHECK(i < n, "the FT8 station row is on Modes");
+    ua_press(&s, UK_TURN, 0, (int)i, &tio);
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, &tio);
+    char t[48];
+    ua_text_shown(&s, t, sizeof t);
+    CHECK(o.act == UA_A_VALUE && s.edit && !strcmp(t, "VE1AB[_]"), "the edit opens at the end: %s", t);
+    static const int keys[][2] = { { UK_TURN, 3 }, { UK_LR, 1 }, { UK_TURN, 1 }, { UK_TURN, -1 }, { UK_LR, 1 }, { UK_TURN, 6 }, { UK_LR, 1 }, { UK_TURN, 14 },
+                                   { UK_LR, 1 }, { UK_TURN, 35 }, { UK_LR, 1 }, { UK_LR, -1 }, { UK_TURN, 35 }, { UK_LR, 1 }, { UK_TURN, 32 } };
+    for (unsigned k = 0; k < sizeof keys / sizeof keys[0]; k++)
+        ua_press(&s, (unsigned)keys[k][0], 0, keys[k][1], &tio);
+    ua_text_shown(&s, t, sizeof t);
+    CHECK(!strcmp(t, "VE1ABC FN8[5]") && tsets == 0, "typed, a space and a delete: %s", t);
+    o = ua_press(&s, UK_ENC, 1, 0, &tio);
+    CHECK(!s.edit && tsets == 0 && !strcmp(tstore, "VE1AB"), "a hold leaves it as it was");
+    ua_press(&s, UK_ENC, 0, 0, &tio);
+    ua_press(&s, UK_TURN, 0, 3, &tio);
+    ua_press(&s, UK_LR, 0, 1, &tio);
+    ua_press(&s, UK_TURN, 0, 1, &tio);
+    ua_press(&s, UK_TURN, 0, -1, &tio);
+    trefuse = 1;
+    o = ua_press(&s, UK_ENC, 0, 0, &tio);
+    CHECK(o.act == UA_A_MSG && s.edit && tsets == 0, "refused: the edit stays");
+    trefuse = 0;
+    o = ua_press(&s, UK_ENC, 0, 0, &tio);
+    CHECK(o.act == UA_A_VALUE && !s.edit && tsets == 1 && !strcmp(tstore, "VE1ABC"), "pressed: set, the space after cut: %s", tstore);
+    snprintf(tstore, sizeof tstore, "AAAAAAAAAAAAAAAA");
+    ua_press(&s, UK_ENC, 0, 0, &tio);
+    o = ua_press(&s, UK_TURN, 0, 1, &tio);
+    CHECK(o.act == UA_A_MSG && strlen(s.text) == 16, "no character past the row's 16");
+    ua_press(&s, UK_ENC, 1, 0, &tio);
+}
+
 int main(void)
 {
     test_apps();
     test_set();
     test_menu_rows();
     test_links_swr_linked();
+    test_text_entry();
     printf("test_uiapps: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

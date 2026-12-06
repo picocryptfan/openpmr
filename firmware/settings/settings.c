@@ -10,6 +10,9 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
+static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
+const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
@@ -158,9 +161,20 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
+    /* settings-move-8: CW practice and break-in, FreeDV */
+    { 489, 4, ST_ONOFF, ST_F_STORED, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
+      "The CW panel's training switch, kept as the stock firmware keeps it. What it does there is not traced yet." },
+    { ST_KEY_NONE + 5, 4, ST_INFO, 0, A, 1, 0, 0, 1, "CW break-in", "", "", o_bkin, NULL,
+      "Semi break-in: keying sends at once, and receive comes back after the TX to RX delay. No full break-in yet." },
+    { ST_KEY_NONE + 6, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FreeDV mode", "", "", o_fdv, NULL,
+      "FreeDV's submode, sent and received: 1600, or 700D for weak signals. The FreeDV panel sets it too." },
+    { 562, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FreeDV squelch", "", "", o_offon, NULL,
+      "On mutes FreeDV below the squelch level. The FreeDV panel's Squelch sets it too." },
+    { ST_KEY_NONE + 7, 4, ST_NUM, 0, A, 1, -99, 99, 1, "FreeDV SNR squelch", " dB", "", NULL, NULL,
+      "With the squelch on, FreeDV is heard only above this signal to noise ratio." },
     /* settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
     { 523, 4, ST_LIST, 0, A, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
-      "FT8, FT4, JS8, WSPR or Olivia decoding of USB audio, the decodes shown on the link. Receive only." },
+      "FT8, FT4, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
     { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
       "FT8 and FT4 sending from the link stops this long after your last command." },
     { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
@@ -173,6 +187,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax lines a minute, as the station's schedule lists." },
     { 661, 4, ST_LIST, 0, A, 1, 0, 1, 1, "WeFax IOC", "", "", o_ioc, NULL,
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
+    { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
+      "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -233,11 +249,35 @@ static size_t st_opt(unsigned row, unsigned i, char *tmp, size_t n)
     return k < 0 ? 0u : (size_t)k < n ? (size_t)k : n - 1u;
 }
 
+__attribute__((weak)) void st_text_value(unsigned row, char *buf, size_t n)
+{
+    (void)row;
+    if (n)
+        buf[0] = 0;
+}
+
+char st_text_step(char c, int dir)
+{
+    const int len = (int)strlen(st_text_chars);
+    if (c >= 'a' && c <= 'z')
+        c = (char)(c - 'a' + 'A');
+    const char *p = c ? strchr(st_text_chars, c) : NULL;
+    int i = p ? (int)(p - st_text_chars) : 0;
+    i = ((i + (dir < 0 ? -1 : 1)) % len + len) % len;
+    return st_text_chars[i];
+}
+
 void st_text(unsigned row, int32_t stored, char *buf, size_t n)
 {
     if (n == 0)
         return;
     buf[0] = 0;
+    if (row < ST_ROWS && st_table[row].kind == ST_TEXT) {
+        st_text_value(row, buf, n);
+        if (buf[0] == 0)
+            snprintf(buf, n, "%s", st_table[row].zero);
+        return;
+    }
     if (row >= ST_ROWS)
         return;
     const st_entry_t *r = &st_table[row];

@@ -71,7 +71,9 @@ enum st_row {
     ST_R_RX_MODEL,
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
     ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
+    ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
     ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
+    ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK,                                                                        /* 7 Position and time */
@@ -87,7 +89,14 @@ int32_t st_clamp(unsigned row, int32_t v);
 /* The RX filter model's name for an id, or NULL: the fork's model table (Pmr171_ModelName, keyed by the model id),
  * defined by the glue. This weak default, for a host build without it, names none. */
 const char *st_model_name(unsigned id);
-/* The value's text as the page shows it. */
+/* A text row (ST_TEXT): hi its longest, the characters the page's text entry offers, and its value as text,
+ * defined by the glue (this weak default, for a host build without it, is empty). */
+#define ST_TEXT_MAX 32u
+extern const char st_text_chars[];
+void st_text_value(unsigned row, char *buf, size_t n);
+/* The text entry's next character from c (dir > 0 forward, wrapping); a lower-case letter counts as its capital. */
+char st_text_step(char c, int dir);
+/* The value's text as the page shows it (a text row: its text, or the zero text when empty). */
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
