@@ -17,6 +17,7 @@
 #include "ui_spectrum.h"
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
+#include "pmr171_rfpath_glue.h"
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"
@@ -226,7 +227,7 @@ static void steps(int n);
 /* "set" also writes each moved row through the setter the page and the link use (settings-move-review
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
-extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc;
+extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges;
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
 static void set_write_check(void)
 {
@@ -234,12 +235,13 @@ static void set_write_check(void)
         ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE, ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K,
         ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
         ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
-        ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W };
+        ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
+        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL };
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
         const int32_t was = Pmr171UiApps_RowGet(r);
-        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp, agc = sim_n_agc;
+        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp, agc = sim_n_agc, edg = sim_n_edges;
         for (int e = 0; e < 2; e++)
         {
             const int32_t v = e ? st_table[r].lo : st_table[r].hi;
@@ -253,8 +255,19 @@ static void set_write_check(void)
             sw_fail(r, "the beep: not prepared and sounded once a write");
         if (sim_n_lineout - lo != (r == ST_R_LINEOUT ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
         if (sim_n_agc - agc != (r == ST_R_AGC || r == ST_R_AGC_THRESH ? 2 : 0)) sw_fail(r, "AudioDriver_AgcWdsp_Set: not once a write");
+        if (sim_n_edges - edg != (r >= ST_R_EDGE_SSB_LO && r <= ST_R_EDGE_CW_HI ? 2 : 0)) sw_fail(r, "Pmr171Afx_SetEdges: not once a write");
         Pmr171UiApps_RowSet(r, was);
     }
+    /* the out-of-band row is UHSDR's flag; the model's "not set" is the store's unset value */
+    const uint16_t f2 = ts.flags2; const int32_t mdl = Pmr171UiApps_RowGet(ST_R_RX_MODEL);
+    Pmr171UiApps_RowSet(ST_R_OOB_KEEP, 1);
+    if (!(ts.flags2 & FLAGS2_FREQ_MEM_LIMIT_RELAX)) sw_fail(ST_R_OOB_KEEP, "the flag not set");
+    Pmr171UiApps_RowSet(ST_R_OOB_KEEP, 0);
+    if (ts.flags2 != (f2 & ~FLAGS2_FREQ_MEM_LIMIT_RELAX)) sw_fail(ST_R_OOB_KEEP, "the flag not cleared alone");
+    ts.flags2 = f2;
+    Pmr171UiApps_RowSet(ST_R_RX_MODEL, 8);
+    if (pmr171_rfpath_model != PMR171_RFPATH_MODEL_UNSET) sw_fail(ST_R_RX_MODEL, "not set is not the unset value");
+    Pmr171UiApps_RowSet(ST_R_RX_MODEL, mdl);
     /* AGC: the mode change flagged for the AGC; NR strength: the spectral NR's alpha, only with NR on */
     agc_wdsp_conf.switch_mode = 0;
     Pmr171UiApps_RowSet(ST_R_AGC, Pmr171UiApps_RowGet(ST_R_AGC));

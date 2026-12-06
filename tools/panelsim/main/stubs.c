@@ -77,6 +77,8 @@ lLMS leakyLMS;
 uint8_t pmr171_nr_type;
 uint16_t pmr171_nb_tc_ms, pmr171_notch_bw_hz;
 void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
+int sim_n_edges;   /* the Custom path's edges designed again, counted for "set" */
+void Pmr171Afx_SetEdges(bool cw) { (void)cw; sim_n_edges++; }
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
 int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
 void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }

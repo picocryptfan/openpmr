@@ -12,6 +12,7 @@ static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
 static const st_opt_t o_agc[] ST_BANK2 = { "very long", "long", "slow", "medium", "fast", "off", "" };
 static const st_opt_t o_nrtype[] ST_BANK2 = { "spectral", "leaky LMS", "" };
+static const st_opt_t o_rxmodel[] ST_BANK2 = { "0", "1", "2", "3", "4", "5", "6: PMR-171", "7", "not set", "" };   /* the stock model number */
 static const st_opt_t o_dbm[] ST_BANK2 = { "off", "dBm", "dBm/Hz", "" };   /* ts.display_dbm */
 static const st_opt_t o_wfcol[] ST_BANK2 = { "grey", "hot and cold", "rainbow", "blue", "grey inverted", "" };   /* ui_spectrum.h WFALL_* */
 static const st_opt_t o_range[] ST_BANK2 = { "filters", "regional", "wide open", "" };   /* txp_range_choice_t */
@@ -111,6 +112,16 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 563, 3, ST_LIST, 0, A, 1, 0, 1, 1, "NR type", "", "", o_nrtype, NULL, "Which noise reduction NR runs. The mode panel sets it too." },
     { 564, 3, ST_NUM, 0, A, 1, 1, 1000, 1, "LMS gain", "", "", NULL, NULL, "The leaky LMS noise reduction's gain: higher adapts faster." },
     { 648, 3, ST_NUM, 0, A, 1, 10, 600, 10, "Notch width", " Hz", "", NULL, NULL, "The manual notch's width. The mode panel sets it too." },
+    { 656, 3, ST_NUM, 0, A, 1, 0, 1000, 50, "SSB edge low", " Hz", "", NULL, NULL, "The receive passband's low edge in SSB on the Custom filter path." },
+    { 657, 3, ST_NUM, 0, A, 1, 1000, 5000, 50, "SSB edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in SSB on the Custom filter path." },
+    { 658, 3, ST_NUM, 0, A, 1, 0, 1500, 50, "CW edge low", " Hz", "", NULL, NULL, "The receive passband's low edge in CW on the Custom filter path." },
+    { 659, 3, ST_NUM, 0, A, 1, 200, 2000, 50, "CW edge high", " Hz", "", NULL, NULL, "The receive passband's high edge in CW on the Custom filter path." },
+    { 505, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Band pull", "", "", o_offon, NULL,
+      "On: a band change or channel recall outside the band goes to band start + 3 kHz. Off keeps it." },
+    { ST_KEY_NONE + 3, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Keep out-of-band", "", "", o_offon, NULL,
+      "On: a frequency outside the bands is saved and restored with the settings." },
+    { 434, 3, ST_LIST, ST_F_TX, A, 1, 0, 8, 1, "RX filter model", "", "", o_rxmodel, NULL,
+      "The stock firmware's model number, which picks the receive filter wiring. Not set: filters off." },
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
