@@ -28,17 +28,17 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 04:55 UTC)
+## Pick up here (6 Dec 2026 05:20 UTC)
 
 My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
-On the radio now: the dev build main 4d7fd239 / fork a80321c4 (serial update and the 5 s notice; `~/Work/rc/dev-serupd-1/`), flashed by ST-Link 04:32 UTC, verify-protected ok, AF volume 0.
+On the radio now: floortest-2 (`~/Work/rc/floortest-2/`: dev main 4d7fd239 / fork a80321c4 with the two fixes below and the update floor at 13.0 V, a test image never merged), by ST-Link 05:14 UTC, then rewritten by the serial update itself; verify-protected ok, diag no problems, AF volume 0. Put the official floor back with test.3 (by ST-Link: the battery, 13.95 V, is under the 14.4 V floor and isn't charging).
 
-Device today: the backup over USB (`pmr171 fw backup`) matches an SWD read of sectors 1-9 (SHA-256 f843cebc..., 04:41 UTC). The update was refused: the battery reads 13.9-14.0 V, under the 14.4 V floor, and isn't charging (USB doesn't charge it). Two stray ▶ presses from my first tries may have tuned the radio up two steps (now 7.031100 MHz).
+Serial update proven on the radio (`docs/reports/serupd-device.md` on branch `updget`): backup over USB equals the SWD read; an update over USB; a link cut at 30 % resumed. Fixed on the way: UPDATE_GET said idle during the notice (fork 1291a71f), the link's idle check closed busy sessions at random (main bd33f155), the CLI's accept wait (`cli-accept` f3cc7c08); bit 28 on (fork ffd94735). Two stray ▶ presses may have tuned the radio up two steps (7.031100 MHz).
 
-Found and fixed: the CLI didn't keep the session alive while the radio asked (closed after 5 s): branch `cli-accept` f3cc7c08, not merged. The prompt takes ▶ only from the main screen and doesn't light a dark screen: prompt-any-1 running (Opus high, `~/Work/pmr171-wt/prompt-any`).
+Running: prompt-any-1 (Opus high, `~/Work/pmr171-wt/prompt-any`): the control prompt answered from every screen, and it lights a dark screen.
 
-Next: the write path on a test image with the floor at 13.0 V (worktree `floortest`, never merged): update, link drop and resume; then bit 28; merge `cli-accept` and `prompt-any` with one merge check; test.3.
+Next: one merge check for `cli-accept`, `updget` (both repos) and `prompt-any`; test.3 with the serial update on, by ST-Link; then the app's update over USB on test.3. Ask the owner the floor (now 50 %) and the trusted-computer question.
 
 ## Waiting on me
 
