@@ -27,11 +27,11 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
 | | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
-| | Tune power | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
-| | Mic gain; line in gain; mic or line | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's | store |
+| | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
+| | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
 | | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
-| | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | TX_BASS_GAIN, TX_TREBLE_GAIN; PMR171_EQ_TX_* (652-654) | -20 to 6 dB; -20 to 20 dB | 4, 4; 0 |
-| | VOX; VOX level | PMR171_VOX_EN; PMR171_VOX_THRESHOLD | off, on; 0-100 | store (off; 1) |
+| | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | TX_BASS_GAIN, TX_TREBLE_GAIN; PMR171_EQ_TX_* (652-654) | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
+| | VOX (TX); VOX level | PMR171_VOX_EN; PMR171_VOX_THRESHOLD | off, on; 0-100; in TX only arming it is refused, off or down never | store (off; 1) |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
