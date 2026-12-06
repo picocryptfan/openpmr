@@ -1,6 +1,14 @@
 # settings-table-1: report
 
-Running record (job in progress). Branch `settings-table` in both repositories.
+Branch `settings-table` in both repositories. Code: main 4d15c0ea, bd008628; fork 0e64c66c. Merge bb3fc78c brings in `origin/heldfix` (2 commits, 0 conflicts): the fork's base 522b489a has heldfix (`su_held`), main's e0be3610 didn't, and the first build failed on it.
 
-- Code: the table (`firmware/settings/`), uiapps group list, pages and edits, the glue's screens, tests. Host: test_settings 10399 checks 0 failed, test_uiapps 3321 checks 0 failed.
-- Next: the three builds, panelsim, `make check test`, then this report.
+- Built: `firmware/settings/` holds `st_table`, 23 rows: the 22 SET rows (same store ids, ranges, choices and order of values) plus the SWR trip (426, 2-10, setter as UHSDR's menu), in 11 groups, with `.bank2_ro.settings` and every string an array inside it. uiapps has the group list (no wrap, 1-9, ▶ or press opens, hold goes back), the group page, and edits for list, on/off, number (knob, ◀ ▶, up and down by 10, typed digits) and action. The press keeps, a hold puts back the value from before. The glue draws 8×24 group rows (Transmit shows "TX lock off, filters"), 8×20 setting rows, a 3-line help, a scroll bar and "◀ value ▶". TX rows are refused while transmitting ("Not while transmitting"). The tile is named "Settings". `ui_menu.c` reads the 5 menu items' ranges from `st_table`; nothing else in UHSDR's menu changed.
+- TX lock default (`PMR171_TX_LOCK_DEFAULT`), TX range Filters, Region not set, SWR trip 3 (2-10): unchanged. test_settings reads them from the store's descriptor.
+- Bank 1 free: 67,772 B before (design §5's figure, not re-measured), 68,708 B after (+936). Sectors 8-9: 22,572 B free before, 246,580 B used after (15,564 B free if 256 KB; +7,008 B). RX image: bank 1 125,616 B free.
+- Tests: `test_settings` (new) 10,399 checks, 0 failed. It failed before (no table, no build). Its descriptor checks would pass on the base, since the defaults didn't change. `test_uiapps` 3,321 checks, 0 failed. Its new group, page, edit and undo checks failed before (no `UA_V_SETPAGE`). Panelsim adds scenes `setgroups`, `setpage`, `setedit`. `set` checks every label against 180 px of font 16 and every help against 3 lines of 308 px.
+- Builds on bb3fc78c's code: firmware-pmr171 rc 0, warnings 37, layout ok, bool order 0 failing; firmware-pmr171-rx rc 0, 37, layout ok; both: bootloader 5, firmware 38.
+- Panelsim: run 1 got 71/72 (`set: sim failed: record full`, from walking all 11 groups). Fixed in bd008628 (walks Display and Scan). Run 2: see Next.
+- `make check test` started on bb3fc78c (firmware/ is the same at bd008628): see Next.
+- My choices: SWR trip shown "3:1". "Wait after a signal" is now "Resume after" and "Firmware update (USB)" is now "Firmware update", so both fit 180 px. Two helps and the group lines are shorter. The key line stays at 224-239, not the design's 228-239. Groups 8-10 are empty and point to UHSDR's menu. A typed number applies and clamps at each digit. No show-when yet (no row needs one). An edited value too wide for the row falls to the 14 px font.
+- Docs now out of date: `docs/settings-app.md` §2 (key line rows, label names).
+- Next: read panelsim run 2 (log `$CLAUDE_JOB_DIR/tmp/st-1/ps2.log`) and `make check test` (`mk.log`) and enter their results here. Then job 2 (`settings-link`).
