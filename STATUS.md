@@ -42,6 +42,8 @@ Next: fwint's review and merge check; the owner's test steps under Waiting on me
 
 ## Waiting on me
 
+- Try the app as its own program (6 Dec 2026): on this PC, `chmod +x ~/Work/rc/app-0.1.0/OpenPMR_0.1.0_amd64.AppImage` then run it (the .deb beside it is for Debian or Ubuntu, such as the truck computer if it runs one); connect by USB-C as in the browser. Tell me what's missing or wrong.
+
 - A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
 - Test 1.0-beta1-test.2, now on the radio (5 Dec 18:30 UTC). At the PC: `~/Work/rc/1.0-beta1-test.2/tester-run/OpenPMR-1.0-beta1-test.2/start-linux.sh`. (1) Turn the radio off and on: the boot screen stays 2 s, no fan noise. (2) Connect over USB-C in the app: the spectrum keeps moving and the radio's scope doesn't flash. (3) Pick FreeDV, then RTTY, PSK31 and AM: no yellow text left. (4) "Update the radio": follow the steps; it backs up by itself and writes test.2's own firmware. (5) Going back to stock: the same flow with "Use another file" and `~/Downloads/PMR-171-stock-V3.7.2.bin`; I put test.2 back by ST-Link after. (6) The first key-up, with me reading the meters: you pick the band, frequency and power, and say OK in the moment.
@@ -99,7 +101,7 @@ Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `
 
 ## Parked
 
-- Until we work on remote (the owner, 6 Dec 2026 about 03:40 UTC: "Both those questions can wait until we are working on remote"): publishing test builds as pre-releases on the private repository, and whether internet remote operation comes before Beta 1 (it stays after). fwlib-1 still builds the app's side, with publishing as a dry run only.
+- Until we work on remote (the owner, 6 Dec 2026 about 03:40 UTC: "Both those questions can wait until we are working on remote"): publishing test builds as pre-releases on the private repository, and whether internet remote operation comes before Beta 1 (it stays after). fwlib-1 built the app's side (merged), publishing a dry run only; the read-only GitHub token for the app waits with these.
 
 - Dial lock (the owner, 04:05 UTC 2 Dec 2026: "let's hold off"), and the key plan's other hold changes (quick split, attenuator, auto notch, DSP notch off, the R/X offset panel): no more hold changes until the owner raises them.
 - To refine before release, with the hold changes above (the owner, 06:49 UTC 2 Dec 2026: "I'm not worried about the blockiness for now. Put it with the long press button mapping for refining before release"): the blocky zoomed waterfall band on the CW, RTTY and PSK screens.
