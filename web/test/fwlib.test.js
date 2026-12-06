@@ -63,7 +63,10 @@ test('download: the manifest and image by the octet-stream way, size, SHA-256 an
   const ch = await L.listReleases(g.fx, TOKEN);
   const c = await L.download(g.fx, TOKEN, ch.stable, D, F.sha256);
   assert.equal(c.ok, true, c.errs.join(';')); assert.equal(c.label, 'OpenPMR 0.4.0 (stable)');
-  assert.equal(c.img.length % 32, 0); assert.equal(c.model, 'PMR-171');
+  assert.equal(c.img.length % 32, 0); assert.equal(c.model, undefined); assert.equal(c.variant, undefined);   // names: not stated
+  const g2 = fakeGitHub({ man: { model: 6, variant: 0 } });
+  const c2 = await L.download(g2.fx, TOKEN, (await L.listReleases(g2.fx, TOKEN)).stable, D, F.sha256);
+  assert.equal(c2.model, 6); assert.equal(c2.variant, 0);   // integer ids go through
   for (const k of g.calls) assert.ok(k.url.startsWith('https://api.github.com/repos/picocryptfan/openpmr/'));
 });
 

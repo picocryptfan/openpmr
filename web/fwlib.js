@@ -82,6 +82,11 @@
     return channels(await r.json());
   }
 
+  // The link's model and variant are u8 ids (UPDATE_BEGIN); a manifest's names ("PMR-171", "default") aren't, and a name
+  // sent as is became 0, which the radio refuses as another model. Until a table maps names to ids, only an integer id
+  // goes through; a name is sent as not stated (0xFF), which the radio takes and says it can't check (6 Dec 2026).
+  const linkId = v => (Number.isInteger(v) && v >= 0 && v < 0xFF ? v : undefined);
+
   // the size, SHA-256 and model the manifest gives, then fwimage.js's image checks; ok only when all pass
   async function checkRelease(D, sha256, m, bytes, rel) {
     const what = 'The ' + rel.channel + ' firmware ' + rel.tag;
@@ -97,7 +102,7 @@
     const ok = !errs.length && !!c && c.ok;
     const label = (typeof m.name === 'string' && m.name ? m.name : 'OpenPMR') + ' ' + m.version + ' (' + rel.channel + ')';
     return { ok, errs, label, img: ok ? c.padded : null, info: c ? c.info : null, channel: rel.channel, tag: rel.tag,
-      model: m.model, variant: m.variant, version: m.version };
+      model: linkId(m.model), variant: linkId(m.variant), version: m.version };
   }
 
   // the manifest and the image by the API's octet-stream way, then the checks

@@ -40,12 +40,14 @@ done
 # The firmware built into the app: the same FW-NEW.bin and a manifest the update flow checks it against.
 mkdir -p "$d/app/firmware"
 cp "$d/firmware/FW-NEW.bin" "$d/app/firmware/"
-python3 - "$d/app/firmware" "${name#OpenPMR-}" <<'PY'
+python3 - "$d/app/firmware" "${name#OpenPMR-}" "$out" <<'PY'
 import hashlib, json, os, sys
-d, version = sys.argv[1], sys.argv[2]
+d, version, out = sys.argv[1], sys.argv[2], sys.argv[3]
 b = open(os.path.join(d, 'FW-NEW.bin'), 'rb').read()
-json.dump({'name': 'OpenPMR', 'version': version, 'file': 'FW-NEW.bin', 'size': len(b),
-           'sha256': hashlib.sha256(b).hexdigest()}, open(os.path.join(d, 'manifest.json'), 'w'), indent=1)
+m = {'name': 'OpenPMR', 'version': version, 'file': 'FW-NEW.bin', 'size': len(b), 'sha256': hashlib.sha256(b).hexdigest(),
+     'model': 'PMR-171', 'variant': 'default'}
+# the same manifest in out/, where tools/publish-firmware.sh takes it from
+for p in (os.path.join(d, 'manifest.json'), os.path.join(out, 'manifest.json')): json.dump(m, open(p, 'w'), indent=1)
 PY
 [ "$(find "$d/app/firmware" -type f | wc -l)" = 2 ] || die "refused: app/firmware/ holds other files"
 cp "$ROOT/tools/tester/start-linux.sh" "$ROOT/tools/tester/start-windows.bat" "$ROOT/tools/tester/start-windows.ps1" "$ROOT/tools/tester/50-openpmr-dfu.rules" "$d/"
