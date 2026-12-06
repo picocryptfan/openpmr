@@ -238,7 +238,8 @@ static void set_write_check(void)
         ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
         ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
-        ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST };
+        ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
+        ST_R_CW_THRESH };   /* settings-move-7: the value alone, no side effect */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];

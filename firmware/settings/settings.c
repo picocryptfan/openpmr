@@ -140,6 +140,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
       "How long the radio stays in transmit after the last element you send." },
     { 404, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder", "", "", o_offon, NULL, "Decodes received CW into text on the main screen, in CW." },
+    { 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500, "CW threshold", "", "", NULL, NULL,   /* settings-move-7 */
+      "The CW decoder takes a signal above this as a dit or dah. Lower hears weaker signals." },
     { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
       "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
     { ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FM deviation", "", "", o_fmdev, NULL,
@@ -176,7 +178,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Sound", "The key beep." },
     { "Transmit", "TX lock, range, timer, EQ, VOX." },
     { "Receive", "Tuning step, AGC, NB, NR, notch." },
-    { "Modes", "The CW keyer's panel." },
+    { "Modes", "CW, FM and the digital modes." },
     { "Scan", "What a scan covers and how it stops." },
     { "Position and time", "Where the clock comes from." },
     { "Links", "In UHSDR's menu for now (apps, 0)." },

@@ -48,7 +48,7 @@ typedef struct {
     uint8_t group;                  /* 0-10: Display ... System */
     uint8_t kind, flags, models;
     uint8_t mul;                    /* a number shown as value x mul */
-    int16_t lo, hi, step;           /* stored range; the knob's step */
+    int32_t lo, hi, step;           /* stored range; the knob's step (int32: the CW threshold runs to 50000) */
     char label[24], unit[5], zero[8];   /* zero: the text for 0 shown ("off"), or "" */
     const st_opt_t *opt;            /* choices from lo, or NULL for a number */
     const st_help_t *helps;         /* one help per choice, or NULL */
@@ -70,7 +70,7 @@ enum st_row {
     ST_R_NOTCH_W, ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP,
     ST_R_RX_MODEL,
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
-    ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
+    ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK,                                                                        /* 7 Position and time */

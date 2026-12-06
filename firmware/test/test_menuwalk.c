@@ -185,7 +185,8 @@ static void test_noise_items(void)
     static const char *const gone[] = { "MENU_PMR171_RX_EDGE_LO", "MENU_PMR171_RX_EDGE_HI", "MENU_PMR171_CW_EDGE_LO",
         "MENU_PMR171_CW_EDGE_HI", "CONFIG_FREQ_MEM_LIMIT_RELAX", "CONFIG_PMR171_RFPATH_MODEL", "CONFIG_PMR171_BAND_PULL",
         "MENU_KEYER_SPEED", "MENU_KEYER_MODE", "MENU_KEYER_WEIGHT", "MENU_SIDETONE_GAIN", "MENU_SIDETONE_FREQUENCY", "MENU_PADDLE_REVERSE", "MENU_CW_TX_RX_DELAY",
-        "MENU_CW_DECODER", "MENU_FM_TONE_BURST_MODE", "CONFIG_PMR171_FM_SQL" };   /* settings-move-6 */   /* settings-move-5: group 5's CW rows */
+        "MENU_CW_DECODER", "MENU_FM_TONE_BURST_MODE", "CONFIG_PMR171_FM_SQL",
+        "MENU_CW_DECODER_THRESH" };   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: group 5's CW rows */
     for (unsigned i = 0; i < sizeof gone / sizeof *gone; i++) {
         snprintf(want, sizeof want, "MENU_ITEM, %s,", gone[i]);
         CHECK(strstr(st, want) == NULL);
@@ -205,6 +206,7 @@ static void test_noise_items(void)
     }
     CHECK(strstr(tb, "{ 404, 4, ST_ONOFF") && strstr(tb, "{ 304, 4, ST_NUM") && strstr(tb, "{ ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX")
           && strstr(tb, "{ 302, 4, ST_LIST, ST_F_TX") && strstr(tb, "{ 307, 4, ST_LIST, 0,") && strstr(tb, "{ 303, 4, ST_LIST, ST_F_TX"));
+    CHECK(strstr(tb, "{ 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500,"));   /* settings-move-7: the CW threshold */
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
