@@ -1,0 +1,122 @@
+# Settings app: the design
+
+Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The Settings app replaces the SET page and, in the end, UHSDR's menu (`docs/screen-plan.md` §4a): every setting this radio uses, in groups, on screens that take the whole body of the panel, and the same list in the phone and laptop app, both read from one table. TX lock stays off by default and the TX range stays Filters by default, with their meaning unchanged (`CLAUDE.md`).
+
+## 1. Groups and settings
+
+"Lives in" is a store id without its `EEPROM_` prefix (`ui_configuration.c`), a `ts.` field, or a UHSDR menu label in quotes where no store id was traced. Defaults stay in one place, the store's descriptor; the table never repeats them. "store" means the descriptor's, with the stock's in brackets where `docs/stock-firmware.md` §3 has it. TX-related rows (amber, refused while transmitting) are marked TX. None needs a restart except rows marked R?, which job 3 checks and flags (MENU_ITEM flag bit 2). Groups in this order; 1-9 open groups 1-9 from the group list.
+
+| Group | Setting | Lives in | Values | Default |
+|---|---|---|---|---|
+| 1 Display | Brightness | PMR171_BACKLIGHT (497) | 0-5, 5 brightest | store (5) |
+| | Screen sleep | LCD_BLANKING_CONFIG (177) | off, 10-150 s in 10 s | off |
+| | Key labels; linked view | 549; 550 | hide after 5 s, always on; when linked, never | hide; when linked |
+| | Screen layout | PMR171_SCREEN_LAYOUT (561) | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
+| | Apps shown (stored only) | 551 | all, used ones first | all |
+| | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (off; 5) |
+| | Signal in dBm | DISPLAY_DBM | off and UHSDR's two dBm readouts | off |
+| | Spectrum speed; waterfall speed; waterfall colours | SPEC_SCOPE_SPEED; WATERFALL_SPEED; WATERFALL_COLOR_SCHEME | UHSDR's | store |
+| 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
+| | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
+| | Line out level | LINEOUT_GAIN | UHSDR's | store |
+| | RX bass, treble | BASS_GAIN, TREBLE_GAIN | -20 to 20 dB | 2, 0 |
+| | RX EQ 500 Hz, 1 kHz, 2 kHz | PMR171_EQ_RX_* (649-651) | -20 to 20 dB | 0 |
+| | Bluetooth volume, mic, music | PMR171_BT_VOL, _BT_MIC, _BT_MUSIC_VOL | 0 to PMR171_BT_LEVEL_MAX | store |
+| 3 Transmit | TX lock (TX) | TX_DISABLE (`ts.tx_disable` TX_DISABLE_ALWAYS) | off, on | off |
+| | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
+| | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
+| | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
+| | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
+| | Tune power | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
+| | Mic gain; line in gain; mic or line | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's | store |
+| | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
+| | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | TX_BASS_GAIN, TX_TREBLE_GAIN; PMR171_EQ_TX_* (652-654) | -20 to 6 dB; -20 to 20 dB | 4, 4; 0 |
+| | VOX; VOX level | PMR171_VOX_EN; PMR171_VOX_THRESHOLD | off, on; 0-100 | store (off; 1) |
+| 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
+| | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
+| | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
+| | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
+| | Notch width | PMR171_NOTCH_BW | 10-600 Hz | store |
+| | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
+| | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
+| | Receive filter model | "RX Filter Model" | as now (what it sets: to check) | store |
+| 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | CW_KEYER_SPEED, CW_KEYER_MODE, CW_KEYER_WEIGHT, SIDETONE_FREQ, CW_SIDETONE_GAIN, PADDLE_REVERSE, "CW TX->RX Delay" | UHSDR's | store (iambic B) |
+| | CW: decoder, threshold, practice, break-in | "CW decoder enable", "Signal threshold", PMR171_CW_PRACTICE (stored only), none yet | off, on; UHSDR's | store; off |
+| | FM: squelch, deviation, TX tone, RX tone, tone burst | `ts.fm_sql_threshold`, "FM Deviation", FM_SUBAUDIBLE_TONE_GEN, _DET, FM_TONE_BURST_MODE | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | store (12); store; off |
+| | FreeDV: submode, squelch on, squelch level | "FreeDV Mode", PMR171_FDV_SQL, "FreeDV Squelch threshold" | UHSDR's | store; off |
+| | FT8: decoding, TX watchdog, station (call and grid, text) | PMR171_FT8, PMR171_FT8_WD, PMR171_FT8_STATION (8 words) | UHSDR's; text | store; empty |
+| | Olivia: pair, centre | "OLIVIA PAIR", "OLIVIA CENTRE" | 16 pairs; 500-2500 Hz | store |
+| | WeFax: lines a minute, IOC; text decoder | PMR171_WEFAX_LPM, _IOC (660-661); PMR171_DECODER | 60, 90, 120, 240; 576, 288; UHSDR's | 120; 576; store |
+| 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
+| | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
+| 7 Position and time | Clock | 552 (GPS clock follows it) | from GPS, from the laptop, set by hand | from GPS |
+| | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
+| | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
+| | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
+| 8 Links | USB audio (R?); RS-232 CAT (R?) | PMR171_USB_SDR; PMR171_RS232 | audio, SDR; off, on at the stock baud | audio; on |
+| | PTT by the virtual RTS line | "PTT via virtual RTS" | off, on | store |
+| 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
+| | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
+| | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
+| 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
+| | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | as the store | off; step 25 |
+| 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
+| | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
+| | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
+
+Dropped, with why (UHSDR's ids, so nothing else changes):
+- Touchscreen via Menu (6): no touch panel. SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board (TCXO: to check).
+- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
+- Filter Selection (14): the BW key steps every path, as the stock does.
+- Per-band power adjust (30), coupling (11), IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal., Pwr. Det. Null, FWD/REV swap, dBm calibrate: the stock's calibration, shown read only in System.
+- Scope, meter and waterfall-grid colours (7), frequency font, menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions, S-meter attack and decay: the main view's layout table sets them.
+- DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), RX codec gain, RX/TX freq xlate, max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
+- Transmit Disable, TX on Out-Of-Band Freq., Band Definition, Menu SW on TX disable: replaced by TX lock, TX range and Region.
+- XVTR offsets (3), Koch lessons (4), CW beacon (3): questions 4 and 5. FM radio (8 items), SAT TRACK and SAT LIST, GPS FIX, TUNER STATE, Bluetooth family: moved to their apps, not dropped. Hall of Fame: in About.
+
+## 2. The screens
+
+- Way in: the Settings tile in the Apps grid (today's SET tile). Later the Modes list's ▶ opens Settings › Modes at that mode's rows, so a mode's panel and the app's page are the same rows.
+- Frame: rows 0-15 the status strip with "Settings" and the group's name, as `strip()` draws SET today; rows 16-227 the body; rows 228-239 the key line. Nothing of the main view shows.
+- Group list: 8 rows of 24 px (16-207) in `P171_FONT_17B`: the number, the group's name, and at the right in `P171_FONT_14` a short state where it helps ("TX lock off, filters" on Transmit). Rows 208-227: the picked group's one-line description. 11 groups, so it scrolls a row at a time.
+- Group page: 8 rows of 20 px (16-175) in `P171_FONT_16`, label at x 6, value right-aligned at x 314, `P171_FONT_16B` on the picked row, picked row on amber as today, TX-related values amber. Rows 176-227: the help in 3 lines of 16 px in `P171_FONT_14`, wrapped at 308 px by `um_wrap`. A group longer than 8 rows scrolls a row at a time with a 4 px bar at x 316-319. A row whose condition is false (Time, unless set by hand) is hidden, not greyed. Stored-only rows keep " *".
+- Moving: the knob or up and down move a row and stop at the ends (no wrap); 1-9 on the group list open groups 1-9; ▶, the knob's press or MENU opens a group or starts an edit.
+- Editing, by kind. On/off and lists of up to 8 choices: the knob or ◀ ▶ step in place, the value shown as "◀ value ▶" in amber. Longer lists (the 57 sub tones): the Modes list's popup (`draw_list`), knob moves, MENU picks. Numbers: the knob steps by the row's step, up and down by 10 steps, 0-9 type a value, clamped when kept. Text (FT8 station, APRS path when it becomes text): multi-tap on 2-9 as the Keys screen does (`firmware/keyscreen`, not `t9`, so nothing is learned), ◀ deletes; or typed in the app. Actions: a confirm that names its keys, as the firmware update row has now. Info: no edit.
+- A value applies as it steps (brightness and beep show at once), through the same setter the link uses. The press or MENU keeps it and ends the edit; MENU long or the knob long puts back the value from before the edit. A TX-related row while TX is on or asked for: refused with "Not while transmitting" on the help line (the link's ERROR 7 rule).
+- Leaving: MENU long or the knob long goes back a level (edit, page, group list, Apps grid); ◀ on a page outside an edit goes to the group list. PTT works on every screen; Settings stays open through a transmission.
+- Key line: group list "knob move, ▶ open, MENU hold: back"; page "knob move, press edit, ◀ groups"; edit "knob change, press keep, hold: undo".
+- Saving: nothing is written on leaving. The store's autosave (`UiDriver_AutoSave`) writes 10 s after the last change, in receive only, never during a CAT band sandbox, and tries again after 60 s on a failure (`UITIME_SAVE_*`); power off saves too. So a knob turned through 30 steps is one save. Wear: sectors 10-11 take turns; a 128 KB page holds 4,094 flash words, one per written value, and a full page moves to the other sector, which erases it (`docs/reports/store-h7.md`). Guess, not measured: a save writes only the values that changed, so a page lasts thousands of changes. Job 1 counts the words one save writes on the store's host harness.
+
+## 3. One table, two lists
+
+- `firmware/settings/` (portable C, host-tested) holds the table: per entry a key, group, kind (list, number, on/off, text, action, info), flags (TX-related, restart, stored only, a show-when condition), lo, hi, step, a display multiplier, unit, zero text, choices, label, help or one help per choice, and a model mask (PMR-171, TBR-119, Q900, as the receive filters are keyed). It replaces `ua_rows`.
+- The glue keeps one get and one set per key (today's `row_get` and `row_set`, grown), calling UHSDR's own update function wherever the menu's handler does (AGC, codec, filters), so the radio, the app and the stock CAT get the same side effects and limits.
+- The link walks the same table: menuwalk's `mw_get_fn` reads it, so MENU_READ lists the radio's own groups and labels in its order. Ids: 0x4000 + key, the key being the store id of the setting's value (stable across builds; store ids end at 668), or 0x1000 + n for one with none (actions, info, CW break-in); groups 0xD000 + the group's number. UHSDR's remaining tree follows ours under one group, "UHSDR menu", with its build-fixed ids, until job 4.
+- Messages kept as they are: MENU_READ, MENU_ITEM, MENU_END, SET_GET, SETTING (and its push on a change), SET_STEP, SET_VALUE. Added: capability bit 29, "settings table" (ids stable, MENU_READ starts with the table); MENU_ITEM kind 6, text, and flag bit 3, hidden now (its show-when is false); SET_DESC 0x87 (C: u16 id, u16 from), answered by SET_DESC_R 0x88 (R: u16 id, u16 choice count, s32 step, unit[n], help[n] when from is 0, then choice names from `from`, as many as fit the client's longest payload); SET_TEXT 0x89 (C: u16 id, text[n], n up to 32), answered by SETTING, with SET_VALUE's TX-related and range rules. 0x87-0x89 are free in `docs/protocol.md` today.
+- The app builds its Settings page from MENU_READ and SET_DESC: `PAGES` in `web/settings.js` and its label matching go. The backup file keeps id, label and value; a restore matches by id, and by label for a file from before.
+
+## 4. The way off UHSDR's menu
+
+What still needs it, in the order it moves: the web app's label lookups (job 2); every kept setting with no setter of ours yet, most of Receive, Modes, Radio and Links (job 3); System Info and calibration as info rows (job 3); then whatever else calls `UiMenu_*` outside `drivers/ui/menu/` (job 4 lists it first). Hold MENU, then 0 (`UA_A_UHSDR_MENU`) goes in job 4, once every §1 row is in the table, the app reads only the table, a device run has stepped every row and seen each survive a restart, and nothing outside the menu calls it. Then `ui_menu.c` (5,199 lines), `ui_menu_structure.c` and the menu tree in `pmr171_menu_glue.c` are compiled out.
+
+## 5. Size
+
+- Free (`build/merge-check.txt`, from the brief): bank 1 67,772 B, sectors 8-9 22,572 B. `tools/check-pmr171-layout.sh` fails a build with under 65,536 B free in bank 1, so bank 1 has 2,236 B of room.
+- The table goes in sectors 8-9 (`.bank2_ro.settings`, as `ui_configuration.c` puts its descriptor in `.bank2_ro.config`); it is read only from the main loop (the pages and the link), as rule 5 of the layout check needs. Estimate, not measured: about 130 entries at 28 B (3.6 KB), labels 2 KB, help at most 80 characters each (about 9 KB), choice names 2 KB (sub tones made from their table, not strings): about 17 KB of the 22,572 B.
+- Code in bank 1: pages about 5 KB, setters about 4 KB, link about 1 KB: about 10 KB, against 2,236 B of room. So each job pays as it goes: job 1 moves `ua_rows`' strings to bank 2 (about 2 KB back), and job 3 removes each UHSDR menu entry and handler case in the commit that moves its setting (guess: 30-60 B of code each, 25-40 KB for the whole menu in job 4). A job that can't stay above the floor stops and asks (question 1).
+
+## 6. The jobs
+
+1. `settings-table` (Opus high): the table, today's 22 SET rows moved into it with meaning and defaults unchanged, and the new group list, group page and edits for list, on/off, number and action. About 700 lines and a 300-line test; bank 2 about +5 KB, bank 1 at most +2 KB. Tests: host `test_settings` (keys unique, lo below hi, a step, choices matching the range, each label fits 180 px in `P171_FONT_16`, each help wraps to 3 lines of 308 px, the TX flag on TX lock, TX range, Region and SWR trip, their defaults unchanged), `test_uiapps` (keys to actions, undo on hold), panelsim scenes `setgroups`, `setpage`, `setedit`, with `set`'s help walk at 3 lines. Leaves alone: the link, the web app, UHSDR's menu, the store, the TX policy.
+2. `settings-link` (Opus high): menuwalk over the table and UHSDR's remaining tree, the stable ids, bit 29, kind 6, SET_DESC, SET_TEXT, `docs/protocol.md`; the web app builds its page from them and drops `PAGES`; the backup keys by id; the duplicate UHSDR menu items of the SET rows go. About 400 lines of C and 300 of JS. Tests: host `test_menuwalk` and the link's tests (the new messages, a client longest payload of 64), the web app's tests; one runner call on the radio, linked, no TX. Leaves alone: the radio's pages.
+3. `settings-move` (Opus high; split by group if it runs long): the rest of §1, each setter on UHSDR's own update function, its UHSDR menu entry and handler case removed in the same commit; text entry and the popup list. About 900 lines, bank 1 net at most 0. Tests: host tests per kind, a panelsim scene per group, a check that every §1 row is in the table; a runner steps every row once, restarts, and reads each back. Leaves alone: calibration data, the EEPROM, the TX policy.
+4. `menu-out` (Opus high, xhigh review): hold MENU, then 0 goes, UHSDR's menu compiled out. Tests: the full host suite, every panelsim scene, the layout check (bank 1 back far above the floor), a device run with no TX. Leaves alone: the store and calibration.
+
+## 7. Questions for the owner
+
+1. If a job can't pay for its code by removing UHSDR menu entries, may it lower the 64 KB bank-1 floor for a while? Recommend no: it stops and asks. If you say nothing: no.
+2. Calibration (frequency, S-meter, power and SWR trims, IQ): read only in Settings › System? Recommend read only now, editing later with its own design. If you say nothing: read only.
+3. A "Reset settings" action (erases sectors 10-11 only, never the EEPROM)? Recommend yes, in System, behind a confirm. If you say nothing: not built.
+4. CW Koch lessons and beacon: drop them? Recommend drop, keeping the stock's practice switch. If you say nothing: dropped.
+5. Transverter offsets: drop them? Recommend drop until someone needs them. If you say nothing: dropped.
+6. The tile reads "Settings" in place of "SET"? Recommend yes. If you say nothing: Settings.
