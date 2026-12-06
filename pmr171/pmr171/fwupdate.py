@@ -229,13 +229,13 @@ class Updater:
         self.link, self.job, self.ended = None, None, False
 
     # ---- the link ----
-    def connect(self, cap: float | None = None) -> Link:
+    def connect(self, cap: float | None = None, control: bool = True) -> Link:
         end = self.clock.now() + (cap or self.link_s)
         while True:
             try:
                 link = Link(self.opener(), self.clock)
                 try:
-                    link.hello(control=not self.ended, say=self.say)
+                    link.hello(control=control and not self.ended, say=self.say)
                 except LinkLost:
                     link.close()
                     raise
@@ -263,7 +263,7 @@ class Updater:
         return link.request(T.UPDATE_GET, {} if size is None else {"size": size}, {T.UPDATE_STATE})
 
     def status(self, size: int | None = None) -> tuple:
-        link = self.link or self.connect()
+        link = self.link or self.connect(control=False)      # UPDATE_GET reads only: nothing to accept on the radio
         self.check_cap(link)
         return link.radio, self.state(link, size)
 

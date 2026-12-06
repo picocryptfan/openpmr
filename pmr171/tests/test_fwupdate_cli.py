@@ -431,3 +431,9 @@ def test_cli_help_names_the_three_commands_and_force(capsys):
     with pytest.raises(SystemExit):
         cli.main(["fw", "update", "--help"])
     assert "device runs only" in capsys.readouterr().out
+
+
+def test_status_asks_no_control():
+    radio, u, said = setup(accept=None)
+    radio_info, st = u.status()
+    assert st["state"] == 0 and said == [] and not any(m == T.CONTROL for _, m in radio.log)
