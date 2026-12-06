@@ -120,7 +120,7 @@ static void test_tx(void)
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
-                       || r == ST_R_RX_MODEL;   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY;   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -242,6 +242,10 @@ static void test_fork(void)
         { ST_R_EDGE_SSB_LO, "EEPROM_PMR171_RX_EDGE_LO", 0, 1000, 1, 0, "" }, { ST_R_EDGE_SSB_HI, "EEPROM_PMR171_RX_EDGE_HI", 1000, 5000, 1, 0, "" },
         { ST_R_EDGE_CW_LO, "EEPROM_PMR171_CW_EDGE_LO", 0, 1500, 1, 0, "" }, { ST_R_EDGE_CW_HI, "EEPROM_PMR171_CW_EDGE_HI", 200, 2000, 1, 0, "" },
         { ST_R_BAND_PULL, "EEPROM_PMR171_BAND_PULL", 0, 1, 1, 0, "" }, { ST_R_RX_MODEL, "EEPROM_PMR171_RFPATH_MODEL", 0, 8, 1, 0, "" },
+        { ST_R_CW_SPEED, "EEPROM_CW_KEYER_SPEED", 5, 48, 1, 0, "" }, { ST_R_CW_KEYER_MODE, "EEPROM_CW_KEYER_MODE", 0, 3, 1, 0, "" },   /* settings-move-5 */
+        { ST_R_CW_WEIGHT, "EEPROM_CW_KEYER_WEIGHT", 50, 150, 1, 0, "" }, { ST_R_CW_PITCH, "EEPROM_SIDETONE_FREQ", 400, 2000, 1, 0, "" },
+        { ST_R_CW_ST_GAIN, "EEPROM_CW_SIDETONE_GAIN", 0, 15, 1, 0, "off" }, { ST_R_CW_PADDLE_REV, "EEPROM_PADDLE_REVERSE", 0, 1, 1, 0, "" },
+        { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 10, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

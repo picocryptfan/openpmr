@@ -236,7 +236,8 @@ static void set_write_check(void)
         ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
         ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
         ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W,
-        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL };
+        ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
+        ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY };
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -265,6 +266,22 @@ static void set_write_check(void)
         const int n = sim_n_edges, cw = sim_n_edges_cw;
         Pmr171UiApps_RowSet(ST_R_EDGE_CW_LO, Pmr171UiApps_RowGet(ST_R_EDGE_CW_LO));
         if (sim_n_edges - n != 1 || sim_n_edges_cw - cw != m) sw_fail(ST_R_EDGE_CW_LO, "SetEdges' CW argument does not follow the mode");
+    }
+    /* settings-move-5: group 5's CW rows, their side effects in CW alone, as UHSDR's menu */
+    extern int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;
+    static const uint8_t cwr[] = { ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY };
+    for (int m = 0; m < 2; m++) {
+        ts.dmod_mode = m ? DEMOD_CW : DEMOD_USB;
+        for (unsigned k = 0; k < sizeof cwr; k++) {
+            const unsigned r = cwr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
+            const int sp = sim_n_cwspeed, ed = sim_n_encdisp, dd = sim_n_dds, dc = sim_n_cwdec, spd = r == ST_R_CW_SPEED || r == ST_R_CW_WEIGHT;
+            Pmr171UiApps_RowSet(r, was == st_table[r].lo ? st_table[r].hi : st_table[r].lo);
+            if (sim_n_cwspeed - sp != (m && spd)) sw_fail(r, "CwGen_SetSpeed: not once a write in CW alone");
+            if (sim_n_encdisp - ed != (m && (spd || r == ST_R_CW_ST_GAIN))) sw_fail(r, "the encoder display: not once a write in CW alone");
+            if (sim_n_dds - dd != (m && r == ST_R_CW_PITCH) || sim_n_cwdec - dc != (m && r == ST_R_CW_PITCH))
+                sw_fail(r, "the sidetone and the decoder's filter: not set once a write in CW alone");
+            Pmr171UiApps_RowSet(r, was);
+        }
     }
     ts.dmod_mode = dm;
     const uint8_t bp = pmr171_band_pull;

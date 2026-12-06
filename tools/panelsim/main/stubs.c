@@ -128,7 +128,10 @@ void ConfigStorage_CopySerial2RAMCache(void) { }
 uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
 void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
-void CwGen_SetSpeed(void) { }
+int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
+void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
+void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
 void DigiModes_Restore_BufferConsumer(void) { }
 digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }
 int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source) { int32_t r; memset(&r, 0, sizeof r); return r; }
