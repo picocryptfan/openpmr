@@ -299,13 +299,15 @@ uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window
 #include "pmr171_uiapps_glue.h"
 #include "fwupdate.h"
 static fu_t sim_fu;
+static int sim_fu_went;   /* notices that went ahead (no restart here) */
 int sim_fu_up(void) { return sim_fu.up; }
+int sim_fu_gone(void) { return sim_fu_went; }
 /* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
 void sim_su_begin(void)
 {
     const fu_env_t e = { 0 };
     uint8_t w = 0;
-    if (fu_request(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateAskSerial(); }
+    if (fu_notice(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateNoticeSerial(); }
 }
 uint8_t Pmr171Update_Request(uint8_t *why)
 {
@@ -314,6 +316,15 @@ uint8_t Pmr171Update_Request(uint8_t *why)
     const uint8_t a = fu_request(&sim_fu, &e, HAL_GetTick(), &w);
     if (why) { *why = w; }
     if (a == FU_OK) { Pmr171UiApps_UpdateAsk(); }
+    return a;
+}
+uint8_t Pmr171Update_Notice(uint8_t *why)
+{
+    const fu_env_t e = { 0 };
+    uint8_t w = 0;
+    const uint8_t a = fu_notice(&sim_fu, &e, HAL_GetTick(), &w);
+    if (why) { *why = w; }
+    if (a == FU_OK) { Pmr171UiApps_UpdateNotice(); }
     return a;
 }
 int Pmr171Update_Key(unsigned key, int is_long, int arg)
@@ -326,7 +337,13 @@ int Pmr171Update_Key(unsigned key, int is_long, int arg)
     Pmr171UiApps_Restore();
     return 1;
 }
-void Pmr171Update_Poll(void) { if (fu_poll(&sim_fu, HAL_GetTick())) { Pmr171UiApps_Restore(); } }
+void Pmr171Update_Poll(void)
+{
+    const fu_env_t e = { 0 };
+    uint8_t w;
+    if (fu_notice_poll(&sim_fu, &e, HAL_GetTick(), &w) == FU_K_GO) { sim_fu_went++; Pmr171UiApps_Restore(); }
+    else if (fu_poll(&sim_fu, HAL_GetTick())) { Pmr171UiApps_Restore(); }
+}
 
 /* pf2-fix: the settings page's free slots (uhsdr_flash.c is not linked here): room for a save, so the
  * autosave runs as it did before the check. */

@@ -19,6 +19,18 @@ const char *const fu_serial_lines[FU_LINES] = {
 };
 const char fu_yes[] = "Yes, update";
 const char fu_no[] = "Any other key: No";
+const char fu_notice_title[] = "Firmware update";
+const char *const fu_notice_link_lines[FU_NOTICE_LINES] = {
+    "update this radio's firmware.",
+    "Then it restarts for the update.",
+    "Any key on the radio cancels.",
+};
+const char *const fu_notice_serial_lines[FU_NOTICE_LINES] = {
+    "send this radio new firmware.",
+    "Then the update runs over the link.",
+    "Any key on the radio cancels.",
+};
+const char fu_notice_key[] = "Any key: cancel";
 const char fu_go_title[] = "Updating the firmware";
 const char *const fu_go_lines[FU_GO_LINES] = {
     "The screen goes dark while the",
@@ -57,8 +69,28 @@ uint8_t fu_request(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why)
     if (f->up)
         return FU_BUSY;
     f->up = 1;
+    f->notice = 0;
     f->since_ms = now_ms;
     return FU_OK;
+}
+
+uint8_t fu_notice(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why)
+{
+    const uint8_t a = fu_request(f, e, now_ms, why);
+    if (a == FU_OK)
+        f->notice = 1;
+    return a;
+}
+
+uint8_t fu_notice_poll(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why)
+{
+    *why = FU_W_NONE;
+    if (!f->up || !f->notice || now_ms - f->since_ms < FU_NOTICE_MS)
+        return FU_K_NONE;
+    f->up = 0;
+    f->notice = 0;
+    *why = fu_why(e);   /* the state may have moved during the notice */
+    return *why ? FU_K_REFUSED : FU_K_GO;
 }
 
 uint8_t fu_key(fu_t *f, int confirm, const fu_env_t *e, uint8_t *why)
@@ -67,8 +99,11 @@ uint8_t fu_key(fu_t *f, int confirm, const fu_env_t *e, uint8_t *why)
     if (!f->up)
         return FU_K_NONE;
     f->up = 0;
-    if (!confirm)
+    if (!confirm || f->notice)   /* the notice: any key on the radio cancels */
+    {
+        f->notice = 0;
         return FU_K_CANCEL;
+    }
     *why = fu_why(e);   /* the state may have moved while the confirm was up */
     return *why ? FU_K_REFUSED : FU_K_GO;
 }
@@ -80,7 +115,7 @@ int fu_local_only(const fu_t *f)
 
 int fu_poll(fu_t *f, uint32_t now_ms)
 {
-    if (!f->up || now_ms - f->since_ms < FU_TIMEOUT_MS)
+    if (!f->up || f->notice || now_ms - f->since_ms < FU_TIMEOUT_MS)
         return 0;
     f->up = 0;
     return 1;

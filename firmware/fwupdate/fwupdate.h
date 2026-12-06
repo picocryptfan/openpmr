@@ -9,6 +9,7 @@
 
 #define FU_BOOT_WORD   0x99u      /* the bootloader's BOOT_DFU: at SRAM2_BASE it jumps to the ROM's updater */
 #define FU_TIMEOUT_MS  30000u     /* the confirm cancels itself after this long */
+#define FU_NOTICE_MS   5000u      /* a link's update: the notice's time before it goes ahead by itself */
 
 enum fu_answer { FU_OK = 0, FU_BUSY = 1, FU_REFUSED = 2 };   /* OK: the confirm is up; BUSY: one already was */
 enum fu_why { FU_W_NONE = 0, FU_W_TX = 1, FU_W_TX_PENDING = 2, FU_W_BATTERY = 3 };
@@ -20,7 +21,7 @@ typedef struct {
     uint8_t battery_low;   /* a battery reading exists and is under the low-battery warning level */
 } fu_env_t;
 
-typedef struct { uint8_t up; uint32_t since_ms; } fu_t;
+typedef struct { uint8_t up; uint32_t since_ms; uint8_t notice; } fu_t;   /* notice: up as a link's notice, not the question */
 
 typedef struct {
     void (*save)(void *ctx);                 /* the settings, as the power-off save */
@@ -37,7 +38,14 @@ uint8_t fu_request(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why);
 /* A key while the confirm is up: confirm != 0 for the confirm key, any other cancels. The confirm
  * closes either way; FU_K_GO means the glue restarts now. FU_K_NONE: no confirm was up. */
 uint8_t fu_key(fu_t *f, int confirm, const fu_env_t *e, uint8_t *why);
-int fu_poll(fu_t *f, uint32_t now_ms);
+/* A link's request (FW_UPDATE, UPDATE_BEGIN): the same refusals, then a notice instead of the
+ * question. Any key on the radio cancels it (fu_key: FU_K_CANCEL whatever the key); after
+ * FU_NOTICE_MS it goes ahead by itself (fu_notice_poll), so an update from the app needs no key. */
+uint8_t fu_notice(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why);
+/* The notice's end, once: FU_K_GO (the glue goes ahead as on the question's Yes) or FU_K_REFUSED
+ * (the state moved: *why). FU_K_NONE before its time, or with no notice up. */
+uint8_t fu_notice_poll(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why);
+int fu_poll(fu_t *f, uint32_t now_ms);   /* the question's 30 s; never a notice */
 /* 1 while the confirm is up: only the radio's own keys may answer, cancel or time it then. A
  * link's keys (the open protocol's KEY) are refused and dropped, as the cable means hands on the
  * radio (docs/serial-update.md section 2). */
@@ -52,6 +60,13 @@ uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
 #define FU_LEFT_FMT "Says No by itself in %u s"
 #define FU_LINES 2u
 #define FU_GO_LINES 5u
+/* The notice (pmr171_uiapps_glue.c): the title, who asked (FU_WHO_FMT), its lines (what happens
+ * next, that a key cancels), the key box and the seconds before it goes ahead. */
+#define FU_NOTICE_LINES 3u
+#define FU_NOTICE_LEFT_FMT "Goes ahead in %u s"
+extern const char fu_notice_title[], fu_notice_key[];
+extern const char *const fu_notice_link_lines[FU_NOTICE_LINES];
+extern const char *const fu_notice_serial_lines[FU_NOTICE_LINES];
 extern const char fu_title[], fu_apps_who[], fu_yes[], fu_no[], fu_go_title[];
 extern const char *const fu_link_lines[FU_LINES];
 extern const char *const fu_apps_lines[FU_LINES];
