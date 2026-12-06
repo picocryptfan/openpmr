@@ -89,6 +89,17 @@ test('the backup keys by id; a file from before the table matches by label', asy
   assert.equal(old.missing.length, 1);
 });
 
+test('a version 1 backup finds the rows whose UHSDR items went with the table (BACKLIGHT turned round)', async () => {
+  const { s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  const old = st.plan([{ item: 300, label: 'Configuration / BACKLIGHT', value: 1, text: '1' },
+    { item: 301, label: 'Display / Key Beep Volume', value: 7, text: '7' }, { item: 302, label: 'Power / VSWR-THRESHOLD', value: 4, text: '4' },
+    { item: 303, label: 'Configuration / Clock Source', value: 1, text: 'GPS' }]);
+  assert.deepEqual(old.changes.map(c => [c.item, c.value]), [[R(497), 4], [R(309), 7], [R(426), 4]]);
+  assert.deepEqual(old.missing.map(m => m.label), ['Configuration / Clock Source'], 'the demo has no Clock row: named, not counted');
+});
+
 test('the whole menu: UHSDR\'s groups under "UHSDR menu", none of the table\'s', async () => {
   const { s } = await connected();
   const st = new S.Settings();

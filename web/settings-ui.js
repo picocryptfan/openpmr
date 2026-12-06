@@ -122,7 +122,7 @@
     list.textContent = '';
     for (const c of plan.changes) list.append(el('li', {}, c.label + ': ' + c.before + ' to ' + c.after + (c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '')));
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; ' + plan.missing.length + ' in the file this radio does not take are left out.' : '.') : 'The radio already holds every setting in the file.';
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : 'The radio already holds every setting in the file.';
     $('set-plan-go').disabled = !plan.changes.length;
     $('set-plan').hidden = false;
   });

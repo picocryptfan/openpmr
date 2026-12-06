@@ -11,6 +11,14 @@
   // group's number, and their rows, each id 0x4000 + its store id (stable across builds); UHSDR's own tree follows
   // under "UHSDR menu", 0xD00C. SET_DESC gives a row's choices, step, unit and help.
   const SGROUP = 0xD000, UHSDR = 0xD00C;
+  // A backup from before the table (version 1) names UHSDR's menu items, and these went with the table (6 Dec 2026):
+  // the old label's last part, the row's store id, and the old value turned into the row's (BACKLIGHT counted 5 as
+  // the brightest, the row's store value 0).
+  const V1 = new Map([
+    ['backlight', [497, v => 5 - v]], ['lcd auto blank', [177]], ['key beep volume', [309]],
+    ['vswr-threshold', [426]], ['vswr protect.threshold', [426]], ['scan on a signal', [557]], ['scan wait after', [558]],
+    ['scan time on signal', [559]], ['scan stop level', [491]], ['scan priority channel', [560]], ['clock source', [552]],
+  ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
   const tableGroup = i => i.kind === 0 && i.item > SGROUP && i.item < UHSDR;
   // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
@@ -84,10 +92,16 @@
         || this.items.find(x => valued(x) && inTable(x) && low(x.label) === last) || null;
     }
     // What a restore would change: [{ item, label, before, after, tx, restart }]; items this radio lacks in missing.
+    // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.
+    alias(s) {
+      if (this.match(s)) return s;
+      const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
+      return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
+    }
     plan(list) {
       const out = [], missing = [];
-      for (const s of list) {
-        const i = this.match(s);
+      for (const s0 of list) {
+        const s = this.alias(s0), i = this.match(s);
         if (!i || !valued(i) || !i.value || !(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
         if (i.value.value !== s.value) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: s.value, tx: i.tx, restart: i.restart });
       }
