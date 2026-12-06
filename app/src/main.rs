@@ -6,6 +6,16 @@ mod serial;
 
 use tauri::Manager;
 
+/// A file of the firmware built into the app (`firmware/` beside the page), from the app's embedded files. The page
+/// can't fetch() its own files in the Linux webview (6 Dec 2026: the app said no firmware came with it), so it asks here.
+#[tauri::command]
+fn builtin_firmware(app: tauri::AppHandle, name: String) -> Result<Vec<u8>, String> {
+    if name != "manifest.json" && name != "FW-NEW.bin" {
+        return Err("not a file of the built-in firmware".into());
+    }
+    app.asset_resolver().get(format!("firmware/{name}")).map(|a| a.bytes).ok_or_else(|| "none".into())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Answered before any window or display is touched, so they work headless.
@@ -35,7 +45,8 @@ fn main() {
             serial::serial_find,
             serial::serial_open,
             serial::serial_write,
-            serial::serial_close
+            serial::serial_close,
+            builtin_firmware
         ])
         .run(tauri::generate_context!())
         .expect("OpenPMR could not open its window");

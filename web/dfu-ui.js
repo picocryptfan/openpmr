@@ -356,16 +356,21 @@
     if (d && ev.device === d.dev && !busy) { flow.dfu = null; say('The updater went away. Connect again to go on.'); update(); }
   });
 
-  // the firmware that came with the app: firmware/manifest.json and the file it names, next to index.html
+  // the firmware that came with the app: firmware/manifest.json and the file it names, next to index.html. In the app
+  // as its own program the app hands them over: its Linux webview can't fetch() the page's own files (6 Dec 2026).
+  async function builtInFile(name) {
+    const t = window.__TAURI__ && window.__TAURI__.core;
+    if (t) return new Uint8Array(await t.invoke('builtin_firmware', { name }));
+    if (location.protocol === 'file:') throw new Error('opened from disk');   // no fetch there; the start scripts serve it
+    const r = await fetch('firmware/' + name, { cache: 'no-store' });
+    if (!r.ok) throw new Error('none');
+    return new Uint8Array(await r.arrayBuffer());
+  }
   (async () => {
     try {
-      if (location.protocol === 'file:') throw new Error('opened from disk');   // no fetch there; the start scripts serve it
-      const r = await fetch('firmware/manifest.json', { cache: 'no-store' });
-      if (!r.ok) throw new Error('none');
-      const m = await r.json();
+      const m = JSON.parse(new TextDecoder().decode(await builtInFile('manifest.json')));
       const file = F.manifestFile(m);
-      const b = file ? await fetch('firmware/' + file, { cache: 'no-store' }) : null;
-      const bytes = b && b.ok ? new Uint8Array(await b.arrayBuffer()) : null;
+      const bytes = file ? await builtInFile(file).catch(() => null) : null;
       const c = await F.checkBuiltIn(D, m, bytes);
       if (c.ok) { builtIn = c; if (!fw) fw = c; }
       else { builtInWhy = c.errs.join(' '); if (!fw) fwWhy = builtInWhy + ' Use another file.'; }
