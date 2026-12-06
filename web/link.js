@@ -1,4 +1,4 @@
-/* The link to the radio: a session over any transport (Web Serial here, the demo radio in demo.js).
+/* The link to the radio: a session over any transport (Web Serial, the app's bridge, the demo radio in demo.js).
  * A transport has open(), write(bytes), close(), and calls onData(bytes) and onClose(why). */
 (function (root) {
   'use strict';
@@ -297,6 +297,51 @@
     }
   }
 
+  // The OpenPMR app's own serial bridge (app/src/serial.rs), used in place of Web Serial when the page runs in the app.
+  // The bridge finds the radio by its USB ids (no chooser unless there are two) and opens the port with DTR on and RTS
+  // off before it answers, so before the first write. `bridge` is Tauri's core (invoke, Channel), or a fake in tests.
+  const radioError = msg => Object.assign(new Error(msg), { name: 'NotFoundError' });
+  class NativeTransport {
+    static bridge() { return root.__TAURI__ && root.__TAURI__.core ? root.__TAURI__.core : null; }
+    static supported() { return !!NativeTransport.bridge(); }
+    static find(bridge) { return (bridge || NativeTransport.bridge()).invoke('serial_find'); }
+    // choose(ports) picks one of two or more, or returns nothing to cancel.
+    static async pick(choose, bridge) {
+      const b = bridge || NativeTransport.bridge();
+      const ports = await b.invoke('serial_find');
+      if (!ports.length) throw radioError('No radio found on USB');
+      const port = ports.length === 1 ? ports[0] : await choose(ports);
+      if (!port) throw radioError('No radio picked');
+      return new NativeTransport(port, 115200, b);
+    }
+    constructor(port, baudRate, bridge) {
+      this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
+      this.info = { usbVendorId: port.vid, usbProductId: port.pid };
+      this.label = 'USB serial, ' + port.path;
+    }
+    async open() {
+      const b = this.bridge, data = new b.Channel(), events = new b.Channel();
+      data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
+      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
+      this.closing = false;
+      this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+    }
+    lost() {
+      if (this.closing) return;
+      if (this.onClose) this.onClose('lost');
+      this.close().catch(() => {}); // frees the port, so Connect works again
+    }
+    write(bytes) {
+      if (this.id === undefined || this.closing) return Promise.resolve();
+      return this.bridge.invoke('serial_write', bytes, { headers: { port: String(this.id) } }).catch(() => this.lost());
+    }
+    async close() {
+      const first = !this.closing;
+      this.closing = true;
+      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+    }
+  }
+
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   // The drop counts as one short line, or '' while all are 0 (or the radio sends none).
   function dropsLine(c) {
@@ -345,7 +390,7 @@
     return parts.join(', ');
   }
 
-  const api = { Emitter, Session, SerialTransport, dropsLine, dropsNews, cryptLine, hopLine };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

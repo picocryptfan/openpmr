@@ -18,3 +18,7 @@ firmware/build/
 __pycache__/
 .pytest_cache/
 *.egg-info/
+
+# The app (Tauri): build outputs and generated schemas
+/app/target/
+/app/gen/
