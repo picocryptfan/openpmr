@@ -95,7 +95,7 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 - The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9).
 - Inside a group, turn the knob to pick a setting. Its help text shows under the list. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
 - A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
-- Amber settings (TX lock, TX range, region, TX timer, SWR trip and the other transmit ones) are refused while the radio is transmitting. The help line says "Not while transmitting". Change them between transmissions.
+- Amber settings (TX lock, TX range, region, TX timer, SWR trip and the other ones that change what goes out) are refused while the radio is transmitting. VOX can still be turned off or down then. The help line says "Not while transmitting". Change them between transmissions.
 - Links, Radio, and Crypt and hopping are still UHSDR's menu: open it with 0 on the Apps grid.
 - In the app on your computer, connect the cable and open Settings, then "Read settings". It shows the same groups, names and help texts, from the radio's own list, with the same refusals. "Back up" saves every setting to a file and "Restore" puts it back, including files from older builds.
 
