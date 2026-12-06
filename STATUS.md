@@ -28,17 +28,17 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (5 Dec 2026 18:30 UTC)
+## Pick up here (6 Dec 2026 04:55 UTC)
 
-My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", and "I also don't see anything on the radio screen" (no update question was up). Earlier, about 19:50 UTC 5 Dec: "Keep working full steam", "Install whatever you need", "you have permission to flash new firmware. Just keep audio muted from the radio".
+My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
-On the radio now: 1.0-beta1-test.2 = master 3e04cbd2 / fork c16db468 (merge check pass 18:10 UTC, pushed), flashed by ST-Link 18:20 UTC (record 20261205T182021Z-flash-boot-test), verify-protected ok, diag no problems. Built twice, identical (SHA-256 f3162a73...); the tester zip is `~/Work/rc/1.0-beta1-test.2/OpenPMR-1.0-beta1-test.2.zip`, unpacked in `tester-run/`. What it holds: `CHANGELOG.md`.
+On the radio now: the dev build main 4d7fd239 / fork a80321c4 (serial update and the 5 s notice; `~/Work/rc/dev-serupd-1/`), flashed by ST-Link 04:32 UTC, verify-protected ok, AF volume 0.
 
-Device facts today (coordinator, SWD): a system reset stops a software-started IWDG1 (`tools/swd/iwdg-survive.tcl`, 06:00 UTC); on test.2 the IWDG runs at about 32 s (PR 6, RLR 0xFFF), and a 40 s halt with the IWDG unfrozen restarted the radio by itself (diag: IWDG1RSTF at main), which then ran normally (18:25 UTC; `docs/reports/watchdog.md`).
+Device today: the backup over USB (`pmr171 fw backup`) matches an SWD read of sectors 1-9 (SHA-256 f843cebc..., 04:41 UTC). The update was refused: the battery reads 13.9-14.0 V, under the 14.4 V floor, and isn't charging (USB doesn't charge it). Two stray ▶ presses from my first tries may have tuned the radio up two steps (now 7.031100 MHz).
 
-Running: fwint-1 (Opus high, from 18:20 UTC, `~/Work/pmr171-wt/fwint`): joins fwprog's writer and updglue's handlers so ▶ on the radio hands over to the writer; then the serial update's device runs, each flash write with the owner's OK. Merged and pushed, not in test.2 by choice: nothing of the serial update except fwwriter's host code and the app's side (off until bit 28).
+Found and fixed: the CLI didn't keep the session alive while the radio asked (closed after 5 s): branch `cli-accept` f3cc7c08, not merged. The prompt takes ▶ only from the main screen and doesn't light a dark screen: prompt-any-1 running (Opus high, `~/Work/pmr171-wt/prompt-any`).
 
-Next: fwint's review and merge check; the owner's test steps under Waiting on me; then the serial update's device runs (owner's OK), the native app's first job once Rust is installed, the S-meter against the stock, the birdies and waterfall marks, a Settings tile.
+Next: the write path on a test image with the floor at 13.0 V (worktree `floortest`, never merged): update, link drop and resume; then bit 28; merge `cli-accept` and `prompt-any` with one merge check; test.3.
 
 ## Waiting on me
 
