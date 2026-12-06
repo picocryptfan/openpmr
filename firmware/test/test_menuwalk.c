@@ -185,7 +185,9 @@ static void test_noise_items(void)
     static const char *const gone[] = { "MENU_PMR171_RX_EDGE_LO", "MENU_PMR171_RX_EDGE_HI", "MENU_PMR171_CW_EDGE_LO",
         "MENU_PMR171_CW_EDGE_HI", "CONFIG_FREQ_MEM_LIMIT_RELAX", "CONFIG_PMR171_RFPATH_MODEL", "CONFIG_PMR171_BAND_PULL",
         "MENU_KEYER_SPEED", "MENU_KEYER_MODE", "MENU_KEYER_WEIGHT", "MENU_SIDETONE_GAIN", "MENU_SIDETONE_FREQUENCY", "MENU_PADDLE_REVERSE", "MENU_CW_TX_RX_DELAY",
-        "MENU_CW_DECODER", "MENU_FM_TONE_BURST_MODE", "CONFIG_PMR171_FM_SQL" };   /* settings-move-6 */   /* settings-move-5: group 5's CW rows */
+        "MENU_CW_DECODER", "MENU_FM_TONE_BURST_MODE", "CONFIG_PMR171_FM_SQL",
+        "MENU_CW_DECODER_THRESH", "CONFIG_PMR171_FT8", "CONFIG_PMR171_FT8_WD", "CONFIG_PMR171_OLIVIA_PAIR", "CONFIG_PMR171_OLIVIA_CENTRE",
+        "CONFIG_PMR171_DECODER", "CONFIG_PMR171_WEFAX_LPM", "CONFIG_PMR171_WEFAX_IOC" };   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: group 5's CW rows */
     for (unsigned i = 0; i < sizeof gone / sizeof *gone; i++) {
         snprintf(want, sizeof want, "MENU_ITEM, %s,", gone[i]);
         CHECK(strstr(st, want) == NULL);
@@ -205,6 +207,10 @@ static void test_noise_items(void)
     }
     CHECK(strstr(tb, "{ 404, 4, ST_ONOFF") && strstr(tb, "{ 304, 4, ST_NUM") && strstr(tb, "{ ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX")
           && strstr(tb, "{ 302, 4, ST_LIST, ST_F_TX") && strstr(tb, "{ 307, 4, ST_LIST, 0,") && strstr(tb, "{ 303, 4, ST_LIST, ST_F_TX"));
+    CHECK(strstr(tb, "{ 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500,"));   /* settings-move-7: the CW threshold */
+    CHECK(strstr(tb, "{ 523, 4, ST_LIST, 0,") && strstr(tb, "{ 524, 4, ST_NUM, ST_F_TX,") && strstr(tb, "{ 667, 4, ST_LIST, ST_F_TX,")
+          && strstr(tb, "{ 668, 4, ST_NUM, ST_F_TX,") && strstr(tb, "{ 540, 4, ST_LIST, 0,") && strstr(tb, "{ 660, 4, ST_LIST, 0,")
+          && strstr(tb, "{ 661, 4, ST_LIST, 0,"));   /* settings-move-7: the digital modes */
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
@@ -263,6 +269,9 @@ static void test_audio_items(void)
         CHECK((strstr(mn, want) != NULL) == (i == 0));
     }
     CHECK(strstr(tb, "{ 437, 2, ST_NUM") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
+    /* settings-move-7 review finding 1: the CW threshold (to 50000) is saved unsigned, or a value over 32767
+     * comes back as 32000 at the next boot */
+    CHECK(strstr(cf, "{ ConfigEntry_UInt32_16, EEPROM_CW_DECODER_THRESH,") != NULL);
     for (unsigned i = 0; i < sizeof row / sizeof *row; i++) {
         if (!strstr(cf, row[i])) printf("no store row: %s\n", row[i]);
         CHECK(strstr(cf, row[i]) != NULL);
@@ -341,7 +350,7 @@ static void test_table(void)
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS + 9u + 9u);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0xA004, &e) && e.row == MW_ROW_MENU);   /* a text line's id from UHSDR's order */
-    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 668, &e));
+    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 669, &e));   /* settings-move-7: 668 (Olivia centre) joined the table */
     mw_all_begin(&a, get, NULL, 0);                /* no row on this model: "UHSDR menu" first */
     CHECK(mw_all_next(&a, &e) && e.row == MW_ROW_UHSDR && e.pos == 0);
 

@@ -10,6 +10,13 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
+static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
+    "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
+    "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
+static const st_opt_t o_decoder[] ST_BANK2 = { "off", "NavTex", "DSC HF", "DSC VHF", "Feld Hell", "APRS", "SSTV", "WeFax", "" };
+static const st_opt_t o_lpm[] ST_BANK2 = { "60", "90", "120", "240", "" };
+static const st_opt_t o_ioc[] ST_BANK2 = { "576", "288", "" };
 static const st_opt_t o_agc[] ST_BANK2 = { "very long", "long", "slow", "medium", "fast", "off", "" };
 static const st_opt_t o_nrtype[] ST_BANK2 = { "spectral", "leaky LMS", "" };
 static const st_opt_t o_rxmodel[] ST_BANK2 = { "0", "1", "2", "3", "4", "5", "6", "7", "not set", "" };   /* the stock model number; its name from st_model_name */
@@ -29,7 +36,7 @@ static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall on
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
-static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "0.0 Hz", "" };   /* fm_subaudible_tone_table.h, 0 off */
+static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "no tone", "" };   /* fm_subaudible_tone_table.h, 0 off */
 static const st_opt_t o_fmdev[] ST_BANK2 = { "2.5 kHz", "5 kHz", "" };
 static const st_opt_t o_burst[] ST_BANK2 = { "off", "1750 Hz", "2135 Hz", "" };   /* fm_tone_burst_freq */
 static const st_opt_t o_srange[] ST_BANK2 = { "the band", "two channels", "channels list", "" };
@@ -140,6 +147,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
       "How long the radio stays in transmit after the last element you send." },
     { 404, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder", "", "", o_offon, NULL, "Decodes received CW into text on the main screen, in CW." },
+    { 410, 4, ST_NUM, 0, A, 1, 1000, 50000, 500, "CW threshold", "", "", NULL, NULL,   /* settings-move-7 */
+      "The CW decoder takes a signal above this as a dit or dah. Lower hears weaker signals." },
     { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
       "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
     { ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FM deviation", "", "", o_fmdev, NULL,
@@ -149,6 +158,21 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
+    /* settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
+    { 523, 4, ST_LIST, 0, A, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
+      "FT8, FT4, JS8, WSPR or Olivia decoding of USB audio, the decodes shown on the link. Receive only." },
+    { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
+      "FT8 and FT4 sending from the link stops this long after your last command." },
+    { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
+      "Olivia or Contestia tones and bandwidth, for digital decoding's Olivia choice and its sending." },
+    { 668, 4, ST_NUM, ST_F_TX, A, 1, 500, 2500, 10, "Olivia centre", " Hz", "", NULL, NULL,
+      "The Olivia or Contestia signal's audio centre." },
+    { 540, 4, ST_LIST, 0, A, 1, 0, 7, 1, "Text decoder", "", "", o_decoder, NULL,
+      "NavTex, DSC, Feld Hell, APRS (in FM), SSTV or WeFax receive, the text in the decoder box." },
+    { 660, 4, ST_LIST, 0, A, 1, 0, 3, 1, "WeFax lines/min", "", "", o_lpm, NULL,
+      "Weather fax lines a minute, as the station's schedule lists." },
+    { 661, 4, ST_LIST, 0, A, 1, 0, 1, 1, "WeFax IOC", "", "", o_ioc, NULL,
+      "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -176,7 +200,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Sound", "The key beep." },
     { "Transmit", "TX lock, range, timer, EQ, VOX." },
     { "Receive", "Tuning step, AGC, NB, NR, notch." },
-    { "Modes", "The CW keyer's panel." },
+    { "Modes", "CW, FM and the digital modes." },
     { "Scan", "What a scan covers and how it stops." },
     { "Position and time", "Where the clock comes from." },
     { "Links", "In UHSDR's menu for now (apps, 0)." },

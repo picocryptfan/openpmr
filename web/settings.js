@@ -32,6 +32,8 @@
     ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
     ['cw decoder enable', [404]], ['fm squelch', [304]], ['fm deviation', [0x1004]], ['fm sub tone gen', [302]],
     ['fm sub tone det', [307]], ['fm tone burst', [303]],
+    ['signal threshold', [410]], ['ft8', [523]], ['ft8 tx wd', [524]], ['olivia pair', [667]], ['olivia centre', [668]],   // settings-move-7
+    ['decoder', [540]], ['wefax lpm', [660]], ['wefax ioc', [661]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
