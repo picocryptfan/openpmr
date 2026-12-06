@@ -34,14 +34,19 @@
       ctl.append(' ', inp, ' ', btn('set', 'Set', 'Set'));
     }
     if (i.kind === 5) ctl.append(btn('up', 'Run', 'Run'));
+    if (i.kind === 6) {   // a text row: the radio refuses what the row can't hold (ERROR 3)
+      const inp = el('input', { type: 'text', maxLength: 32, className: 'txt' });
+      inp.dataset.act = 'text'; inp.setAttribute('aria-label', 'Text for ' + i.label);
+      ctl.append(inp, ' ', btn('settext', 'Set', 'Set'));
+    }
     tr.append(name, val, ctl);
     return tr;
   }
   function showValue(i) {   // every row of it: a radio page's and the menu's
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
-      const inp = tr.querySelector('[data-act=value]');
-      if (inp && i.value && document.activeElement !== inp) inp.value = i.value.value;
+      const inp = tr.querySelector('[data-act=value], [data-act=text]');
+      if (inp && i.value && document.activeElement !== inp) inp.value = i.kind === 6 ? i.value.text : i.value.value;
     }
   }
   function draw() {
@@ -100,7 +105,8 @@
     if (!control()) { say('Ask for control first: changing a setting needs it.'); return; }
     try {
       const v = b.dataset.act === 'set' ? Number(b.closest('tr').querySelector('[data-act=value]').value) : null;
-      if (b.dataset.act === 'set') await settings.set(session, id, v); else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
+      if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
+      else if (b.dataset.act === 'set') await settings.set(session, id, v); else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
     } catch (e) {   // show what the radio holds now, read again

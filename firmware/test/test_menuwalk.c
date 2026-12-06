@@ -372,6 +372,8 @@ static void test_table(void)
     CHECK(mw_row_steps(ST_R_TXLOCK, false, 0, &v) == MW_ERR_BAD);
     CHECK(mw_row_steps(ST_R_TXLOCK, false, -1, &v) == 0);
     CHECK(mw_row_text(ST_R_TXLOCK, false, 3) == MW_ERR_BAD);
+    CHECK(mw_row_text(ST_R_FT8_STATION, false, 16) == 0);   /* settings-move-9: the row's own length, not the wire's 32 */
+    CHECK(mw_row_text(ST_R_FT8_STATION, false, 17) == MW_ERR_BAD);
 }
 
 int main(void)

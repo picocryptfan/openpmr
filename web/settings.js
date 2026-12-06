@@ -87,6 +87,7 @@
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
     step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s)); }
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
     // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
     groups() { return this.items.filter(i => i.kind === 0 && (i.parent === 0 || i.parent === UHSDR) && i.item !== UHSDR && !tableGroup(i)); }
     children(parent) { return this.items.filter(i => i.parent === parent && i.kind !== 0); }

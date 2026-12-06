@@ -248,7 +248,7 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
 
 int mw_row_text(unsigned row, bool tx_busy, unsigned n)
 {
-    if (mw_row_kind(row) != MW_K_TEXT || n > 32u)
+    if (mw_row_kind(row) != MW_K_TEXT || n > (unsigned)st_table[row].hi)   /* the row's own length (16 for the FT8 station) */
         return MW_ERR_BAD;
     return (st_table[row].flags & ST_F_TX) && tx_busy ? MW_ERR_BUSY : 0;
 }

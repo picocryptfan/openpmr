@@ -467,6 +467,13 @@ def check_areas(p, manifest):
             if n:
                 errs.append(f"none ({x},{y} {w}x{h}): {n} pixels of {' '.join(cols)} where nothing of that colour belongs")
             continue
+        if line.startswith("most "):   # no more than this many lit pixels (settext: an edit, not a filled bar)
+            _, name, x, y, w, h, most = line.split()
+            x, y, w, h, most = map(int, (x, y, w, h, most))
+            lit = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] not in (None, 0))
+            if lit > most:
+                errs.append(f"most {name} ({x},{y} {w}x{h}): {lit} non-black pixels, want {most} or fewer")
+            continue
         if not line.startswith("area "):
             continue
         _, name, x, y, w, h, least = line.split()

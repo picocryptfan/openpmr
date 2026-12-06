@@ -296,6 +296,7 @@ static void set_write_check(void)
     {   /* settings-move-7, the part 6 review: the burst clears tone_burst_active; each CTCSS row loads its own tone */
         extern float sim_subgen_hz, sim_subdet_hz;
         const int32_t b0 = Pmr171UiApps_RowGet(ST_R_FM_BURST), g0 = Pmr171UiApps_RowGet(ST_R_FM_TONE_TX), d0 = Pmr171UiApps_RowGet(ST_R_FM_TONE_RX);
+        sim_subgen_hz = sim_subdet_hz = -1.0f;   /* the part 7 review: a tone left from before can't pass the check */
         ads.fm_conf.tone_burst_active = 1;
         Pmr171UiApps_RowSet(ST_R_FM_BURST, b0 ? 0 : 1);
         if (ads.fm_conf.tone_burst_active != 0) sw_fail(ST_R_FM_BURST, "the tone burst: tone_burst_active not cleared");
@@ -303,6 +304,8 @@ static void set_write_check(void)
         Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, 13);
         if (fabsf(sim_subgen_hz - 67.0f) > 0.05f) sw_fail(ST_R_FM_TONE_TX, "the CTCSS tone: not choice 1's 67.0 Hz");
         if (fabsf(sim_subdet_hz - 100.0f) > 0.05f) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: not choice 13's 100.0 Hz");
+        Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, 56);   /* "no tone": 0 Hz, which receive takes as detection off (audio_driver.c, tone_det_enabled) */
+        if (st_table[ST_R_FM_TONE_RX].hi != 56 || sim_subdet_hz != 0.0f) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: \"no tone\" not off in receive");
         Pmr171UiApps_RowSet(ST_R_FM_BURST, b0); Pmr171UiApps_RowSet(ST_R_FM_TONE_TX, g0); Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, d0);
     }
     for (int m = 0; m < 2; m++) {
@@ -842,6 +845,12 @@ int main(int argc, char** argv)
     {
         fprintf(man, "none %d %d 150 40 FFE0\n", (int)L->TextMsgLine.x, (int)L->TextMsgLine.y);
         fprintf(man, "none %d %d 64 60 FFE0 07E0\n", (int)L->SNAP_CARRIER.x - 27, (int)L->SNAP_CARRIER.y - 2);
+    }
+    if (ui && !strcmp(ui, "settext"))   /* the part 8 review: the FT8 station row in its edit, 8th of 8 shown (y 156) */
+    {
+        area("textlabel", 6, 156, 120, 20, 40);    /* "FT8 station" */
+        area("textvalue", 232, 156, 80, 20, 40);   /* "VE[1]" */
+        fprintf(man, "most textrow 0 156 312 20 2500\n");   /* an edit, not the selected row's amber bar */
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);

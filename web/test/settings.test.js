@@ -22,9 +22,9 @@ test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 61); // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
+  assert.equal(st.items.length, 63); // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
   assert.equal(st.groups().length, 7);
-  assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));
   assert.equal(st.byId.get(11).value.text, '50%');
   assert.equal(st.byId.get(50).value.flags & O.SF.NUMBER, 0);
@@ -38,6 +38,20 @@ test('the menu read, a step and a set, a refused value', async () => {
   await assert.rejects(st.set(s, 999, 1), e => e.code === O.Err.BAD_VALUE);
   assert.equal(radio.menu.find(m => m.item === 11).value, 100, 'the refused set changed nothing');
   assert.deepEqual(st.search('tx gain').map(i => i.item), [20]);
+});
+
+test('a text row: set by SET_TEXT, refused past its length or on a row that isn\'t text (settings-move-9)', async () => {
+  const { radio, s } = await connected();
+  const st = new S.Settings();
+  await st.read(s);
+  const id = 0x4000 + 525;
+  assert.equal(st.byId.get(id).kind, 6);
+  assert.equal(st.byId.get(id).value.text, 'X1DEMO FN00');
+  await control(radio, s);
+  assert.equal((await st.setText(s, id, 'X2TEST FN01')).value.text, 'X2TEST FN01');
+  await assert.rejects(st.setText(s, id, 'X'.repeat(17)), e => e.code === O.Err.BAD_VALUE, 'longer than the row holds');
+  await assert.rejects(st.setText(s, 11, 'A'), e => e.code === O.Err.BAD_VALUE, 'not a text row');
+  assert.equal(radio.menu.find(m => m.item === id).value, 'X2TEST FN01', 'the refused texts changed nothing');
 });
 
 test('a TX setting is busy while keyed, and a change on the radio is pushed', async () => {
