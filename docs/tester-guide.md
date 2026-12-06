@@ -1,4 +1,4 @@
-# OpenPMR 1.0-beta1-test.2: tester guide
+# OpenPMR 1.0-beta1-test.3: tester guide
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
 
@@ -58,7 +58,18 @@ The app carries this build's firmware, so there is no file to find.
 
 A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
 
-The cable update has not yet been tried end to end with this flow. The stick is the way to use first.
+Use this flow, or the stick, to come to test.3 from the stock firmware or an older test build.
+
+## Updating from test.3 on, over the cable
+
+Once the radio runs test.3, later builds go on over its usual USB-C link, with no updater mode and no driver.
+
+1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
+2. Press Update the radio. The app backs up the radio by itself, then offers Write the update.
+3. Press Write the update. The radio shows a 5 s notice; any key on the radio stops it. Then its screen goes dark while it writes, checks and restarts, in about a minute. Keep the cable in.
+4. If the cable comes out, plug it back in, connect, and press Continue the update: it carries on where it stopped.
+
+The battery must read 14.4 V or more, or the radio says no. From a computer without the app: `pmr171 fw update FW-NEW.bin`.
 
 ## Going back
 
@@ -83,6 +94,7 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 - The S-meter reads high: S9 or more on a quiet band.
 - Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
 - Nothing about transmit on the air is tested yet (see above).
+- The cable update from test.3 on was tried on one radio with the command line, not yet with the app.
 
 ## Source and licence
 
