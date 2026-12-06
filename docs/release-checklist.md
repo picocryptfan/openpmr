@@ -60,6 +60,7 @@
 
 ## 8. Around the release
 
+- [ ] 8.0 The public summary (every version on GitHub, test builds too): `README.md`'s works, doesn't, not tested and known bugs, and `docs/public/facebook-post.md`, from `CHANGELOG.md` and the test results.
 - [ ] 8.1 Backups: push every branch in both repositories, then bundle them (`GUIDE.md` §4), and export any test record kept outside git.
 - [ ] 8.2 The status file: "Pick up here", a Usage line, and what shipped. The hand-off for the public site and listings, one per release (even when nothing changes), and the launch kit refreshed from the notes.
 - [ ] 8.3 Send the owner what's new and what to test.
