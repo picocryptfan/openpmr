@@ -16,7 +16,11 @@ function fakeBridge(ports) {
       b.calls.push({ cmd, args, opts });
       if (cmd === 'serial_find') return ports;
       if (cmd === 'serial_open') { b.open = args; return 7; }
-      if (cmd === 'serial_write') { if (b.failWrites) throw new Error('gone'); return null; }
+      if (cmd === 'serial_write') {   // JSON arguments only, as Linux's postMessage IPC carries (no raw body, no headers)
+        if (b.failWrites) throw new Error('gone');
+        if (opts || !args || typeof args.port !== 'number' || !Array.isArray(args.data)) throw 'expected { port, data }';
+        return null;
+      }
       if (cmd === 'serial_close') return null;
       throw new Error('unknown command ' + cmd);
     },
@@ -37,8 +41,8 @@ test('one radio: picked with no chooser, opened with DTR on and RTS off before t
   const o = b.calls[1].args;
   assert.equal(o.path, '/dev/ttyACM0'); assert.equal(o.baud, 115200);
   assert.equal(o.dtr, true); assert.equal(o.rts, false);
-  assert.deepEqual([...b.calls[2].args], [1, 2, 3]);
-  assert.deepEqual(b.calls[2].opts, { headers: { port: '7' } });
+  assert.deepEqual(b.calls[2].args, { port: 7, data: [1, 2, 3] });
+  assert.equal(b.calls[2].opts, undefined);   // no raw body or headers: Linux's postMessage IPC drops them
 });
 
 test('no radio, or a chooser cancelled: NotFoundError; two radios: the chooser picks', async () => {

@@ -9,7 +9,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
+use tauri::ipc::{Channel, InvokeResponseBody};
 
 /// The radios' serial ports by model and USB ids (firmware/usbid/usb_ident.c). The stock firmware and ours use the
 /// same ids. The TBR-119 and Q900 get their rows once their ids are read from a unit.
@@ -137,19 +137,13 @@ pub async fn serial_open(
     Ok(id)
 }
 
-/// Writes the request's raw body to the port named by its `port` header.
+/// Writes `data` to port `port`. Plain JSON arguments, not a raw body with a header: on Linux the page's IPC can fall
+/// back to postMessage, which carries neither, and every write then failed, so the link dropped at once (6 Dec 2026).
 #[tauri::command]
-pub async fn serial_write(state: tauri::State<'_, Ports>, request: Request<'_>) -> Result<(), String> {
-    let id: u32 = request
-        .headers()
-        .get("port")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse().ok())
-        .ok_or("no port id")?;
-    let InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw bytes".into()) };
-    let open = state.open.lock().unwrap().get(&id).cloned().ok_or("port closed")?;
+pub async fn serial_write(state: tauri::State<'_, Ports>, port: u32, data: Vec<u8>) -> Result<(), String> {
+    let open = state.open.lock().unwrap().get(&port).cloned().ok_or("port closed")?;
     let mut p = open.port.lock().unwrap();
-    p.write_all(bytes).and_then(|_| p.flush()).map_err(|e| e.to_string())
+    p.write_all(&data).and_then(|_| p.flush()).map_err(|e| e.to_string())
 }
 
 /// Stops the read loop, drops DTR and RTS and closes the port. Closing one that is gone is fine.

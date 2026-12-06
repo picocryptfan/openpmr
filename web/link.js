@@ -333,7 +333,7 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('serial_write', bytes, { headers: { port: String(this.id) } }).catch(() => this.lost());
+      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
     }
     async close() {
       const first = !this.closing;

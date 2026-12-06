@@ -106,7 +106,7 @@
       chLink(ack);
     } catch (e) {
       if (session) await session.close().catch(() => {});
-      say(e.message + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
+      say(((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
     }
   }
   async function subscribeSpectrum() {
