@@ -272,3 +272,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 6 Dec 2026 13:46-14:18 UTC, settings-move-8: 57 requests, 0.95M price-weighted (`usage.py`); FreeDV (mode, squelch, level), CW practice, CW break-in (read only), the FT8 station as the first text row with a knob text entry; bank 1 70,516 B free (508 B under the job's floor), panelsim 75/75; group 7 onward left.
 - 6 Dec 2026 14:20-14:26 UTC, settings-move-8-review: 27 requests, 0.36M price-weighted (`usage.py`); merge after a docs fix (SET_TEXT's stale lines; fixed by the coordinator); layout ok on the right ELF (the job's FAIL lines were the writer's ELF); four fix-soon to settings-move-9.
 - 6 Dec 2026 public-writeup-1 (Sonnet): 55,625 tokens, 17 tool calls, 2.5 min; README, Facebook post, test pass.
+- 6 Dec 2026 public-writeup-1 passes 2-3 (Sonnet): about 5,000 more tokens, 6 tool calls; README and post additions, the rewrite from the owner's reasons.
