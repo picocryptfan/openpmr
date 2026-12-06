@@ -300,10 +300,14 @@ static void set_write_check(void)
         if (sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_SRC, "the display not refreshed once a write");
         ed = sim_n_encdisp, mm = sim_n_micmode;
         Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 10 + (int32_t)k);
-        if (ts.tx_gain[srcs[k]] != 10 + k || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 + k)
-            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked");
+        if (ts.tx_gain[srcs[k]] != 10 + k || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 10 + (int32_t)k)
+            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, or line left changed with another picked");
         if (sim_n_encdisp - ed != 1 || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write");
     }
+    Pmr171UiApps_RowSet(ST_R_MIC_SRC, TX_AUDIO_MIC);   /* the mic picked: line left, the stored line in gain */
+    Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 20);
+    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_DIG] != 12 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
+        sw_fail(ST_R_LINE_GAIN, "with the mic picked, not line left alone");
     ts.tx_audio_source = src, ts.dmod_mode = dm;
     for (unsigned k = 0; k < sizeof gains; k++) ts.tx_gain[k] = gains[k];
     /* every TX row refused with a PTT asked for and while transmitting, over the link (7) and on the radio; VOX
