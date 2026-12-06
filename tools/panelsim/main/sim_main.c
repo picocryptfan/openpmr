@@ -217,8 +217,8 @@ static int help_w(const char* t, size_t n, void* ctx)
 }
 
 /* "set": every setting's label fits 180 px of the 16 px font and its help, for stored values -1 to 40,
- * 3 lines of 308 px; then each group opens and the knob walks its rows down and back up, so each
- * row and help is drawn (3 Dec 2026: the old wrap hung when its cut fell on a space) */
+ * 3 lines of 308 px; then Display and Scan open and the knob walks their rows, so those
+ * rows and helps are drawn (3 Dec 2026: the old wrap hung when its cut fell on a space) */
 static void steps(int n);
 static void set_help_walk(void)
 {
@@ -235,13 +235,14 @@ static void set_help_walk(void)
                 if (help_w(h + r[k].at, r[k].n, NULL) > 308) { fprintf(stderr, "Settings row %u: help line %u past 308 px\n", i, k); host_exit(2); }
         }
     }
-    for (unsigned g = 0; g < ST_GROUPS; g++)
+    /* the two longest groups, Display and Scan, walked down (the record holds no more; setgroups,
+     * setpage and setedit draw the rest) */
+    static const int walk[] = { 1, 6 };
+    for (unsigned g = 0; g < 2; g++)
     {
-        Pmr171UiApps_Key(UK_ENC, false, 0); steps(2);
-        for (unsigned i = 1; i < 9; i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
-        for (unsigned i = 1; i < 9; i++) { Pmr171UiApps_Key(UK_TURN, false, -1); steps(2); }
+        Pmr171UiApps_Key(UK_NUM, false, walk[g]); steps(2);
+        for (unsigned i = 1; i < 8; i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
         Pmr171UiApps_Key(UK_MENU, true, 0); steps(2);
-        Pmr171UiApps_Key(UK_TURN, false, 1); steps(2);
     }
     Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
 }
