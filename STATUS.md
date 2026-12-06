@@ -38,9 +38,9 @@ On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, i
 
 test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
 
-In flight (16:27 UTC, the owner: "finish your leftover jobs"): `settings-move-7` merged and pushed (merge check pass 15:01 UTC). `settings-move-8` (reviewed) and `settings-move-9` (item 1, no review of its own: small fixes from the part 8 review) merged into master and the fork, one merge check running; a detached script pushes on a pass (`~/.claude/jobs/8d7d82b5/tmp/autopush.log`). On a fail: read `build/merge-check.txt`, fix, check again.
+In flight: a merge check of `settings-move-8` and `settings-move-9` together failed at 17:12 UTC (nothing pushed): the plain build had 40 warnings, want 38 (not yet traced to a file: none is in the files those branches changed), and panelsim's `settext` scene failed (its "textrow" box 0,156 312x20 lit 6,240 px, want 2,500 or fewer: the manifest `settings-move-9` added, or the row it draws). The local merges were undone; `settings-move-8` alone is merged again and checked, and a detached script pushes it on a pass (`~/.claude/jobs/8d7d82b5/tmp/autopush.log`). If that fails too, the two warnings come from `settings-move-8`.
 
-Next, after the reset: a review of `settings-move-9`'s three commits (main e09d983d..9db483da, fork 09265142), the FM RX tone's "no tone" as off, then group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
+Next, after the reset: `settings-move-9` (main e09d983d..9db483da, fork 09265142): trace the two warnings (compare `build/uhsdr/firmware.log` warning lines with a build of the last passing merge), fix the settext scene or its manifest, a review, then merge; then the FM RX tone's "no tone" as off, and group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
 
 ## Waiting on me
 
