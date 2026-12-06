@@ -82,6 +82,13 @@ int main(void)
     CHECK(su_hash_start(&h, 0) == 0 && su_hash_step(&h, at, NULL, 1000, got) == 1 && !memcmp(got, empty, 4), "size 0: the empty hash at once");
     CHECK(SU_HASH_STEP <= 16384u, "a pass hashes at most 16 KB");
 
+    /* held: sectors 1-9 that aren't blank, as the writer counts them */
+    static uint8_t sec[9 * 256];
+    memset(sec, 0xFF, sizeof sec);
+    CHECK(su_held(sec, 256) == 0, "held: all blank");
+    sec[0] = 0; sec[6 * 256 + 17] = 0x7F; sec[9 * 256 - 1] = 0xFE;
+    CHECK(su_held(sec, 256) == ((1u << 1) | (1u << 7) | (1u << 9)), "held: sectors 1, 7 and 9 (its last byte)");
+
     printf("test_serupd: %s (%d failing)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }
