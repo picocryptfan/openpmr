@@ -4,12 +4,11 @@ Post only once updating from the app works reliably (the owner, 6 Dec 2026).
 
 OpenPMR: a development update on open firmware for the PMR-171
 
-I have been building open-source firmware for the Guohetec PMR-171, based on UHSDR. The stock firmware locks TX by region and model. Ours doesn't: TX range is a setting (regional, what the filters cover, or wide open), with the SWR trip and other protections on in all three. There is also a Linux desktop app that controls and updates the radio over USB-C.
+I love this radio, and I'm disappointed in where the maker is taking it. The stock firmware is built on UHSDR, an open-source firmware, but its source has never been published. Some features have never worked. Remote control is moving to the maker's server, behind a login.
 
-What works today, on one radio: the screen, spectrum and waterfall, receive audio, a new Settings app, and control from the app.
+So I'm building OpenPMR, based on UHSDR, with a Linux app that controls and updates the radio over USB-C (a phone and tablet app is the aim, for use in the field). Control stays between you and your radio. TX isn't locked to a region, and the protections stay on. I think it will help the maker too.
 
-What doesn't yet: transmit has never been keyed on this firmware. FT8, JS8, RTTY, PSK31 and the other modes are written and tested on a computer, but not on the air. The S-meter reads high and some screens have drawing faults.
+Today, on one radio: screen, waterfall, receive audio, a new Settings app, control from the app. Not yet: anything on the air. It will be buggy at first. Tell me what doesn't work, share photos and describe problems in the comments, or join the SimpleX group: SIMPLEX-GROUP-LINK
 
-Testers are welcome once the code is public. If you have a PMR-171, share photos and describe your problems in the comments, or join the SimpleX group to work with me: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
-The source and the plans:
+Free to the community. The source and the plans:
 https://github.com/picocryptfan/openpmr
