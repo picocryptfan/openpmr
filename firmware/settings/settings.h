@@ -88,5 +88,13 @@ int st_find(unsigned key);
 unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max);
 /* The choices a list row names ("" ends them). */
 unsigned st_choices(unsigned row);
+/* SET_DESC_R's text (docs/protocol.md 0x88) for a client whose longest payload is room bytes: the choice count
+ * and step, from choice 0 also the unit and the help (st_help for the stored value), then the choice names from
+ * `from` that fit, each a length byte and its text. From 0 the help is cut so the first choice always fits. */
+#define ST_DESC_FIXED 10u      /* u16 id, u16 from, u16 count, s32 step */
+#define ST_DESC_NAMES 256u
+struct st_desc { uint16_t count, names_len; int32_t step; uint8_t unit_len, help_len; const char *unit, *help;
+                 uint8_t names[ST_DESC_NAMES]; };
+void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st_desc *d);
 
 #endif

@@ -172,7 +172,7 @@ BAD_PAYLOAD = [
     ("chan_set_slot", "bad_value", T.CHAN_SET, _IX + bytes((0x14, 1, 3))),
     ("chan_read_none", "bad_value", T.CHAN_READ, bytes(4)),
     ("menu_read_none", "bad_value", T.MENU_READ, bytes(4)),
-    ("menu_item_kind", "bad_value", T.MENU_ITEM, struct.pack("<HHBBB", 1, 0, 6, 0, 0)),
+    ("menu_item_kind", "bad_value", T.MENU_ITEM, struct.pack("<HHBBB", 1, 0, 7, 0, 0)),
     ("menu_item_label", "bad_value", T.MENU_ITEM, struct.pack("<HHBBB", 1, 0, 1, 0, 33) + b"x" * 33),
     ("setting_short", "bad_length", T.SETTING, struct.pack("<HBiiiB", 1, 1, 0, 0, 0, 4) + b"ab"),
     ("set_step_zero", "bad_value", T.SET_STEP, struct.pack("<Hb", 1, 0)),

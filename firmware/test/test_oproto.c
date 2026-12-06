@@ -1071,8 +1071,71 @@ static void t_sstv(void)
     CHECK(oproto_msg_decode(OP_SSTV_PUT, b, 8u, &d) == OPE_BAD_VALUE, "sstv put: x0 640");
 }
 
+/* settings-link: SET_DESC, SET_DESC_R at a client's longest payload of 64, SET_TEXT */
+static void test_settab(void)
+{
+    uint8_t b[OPROTO_PAYLOAD_MAX];
+    struct oproto_msg m, d;
+    memset(&m, 0, sizeof m);
+    m.type = OP_SET_DESC; m.u.set_desc.item = 0x41EA; m.u.set_desc.from = 3;
+    int n = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(n == 4 && b[0] == 0xEA && b[1] == 0x41 && b[2] == 3 && b[3] == 0, "SET_DESC: u16 id, u16 from");
+    CHECK(oproto_msg_decode(OP_SET_DESC, b, 4, &d) == OPE_OK && d.u.set_desc.item == 0x41EA && d.u.set_desc.from == 3, "SET_DESC back");
+    CHECK(oproto_msg_decode(OP_SET_DESC, b, 3, &d) == OPE_BAD_LENGTH, "SET_DESC short");
+    static const uint8_t names[] = { 7, 'F', 'i', 'l', 't', 'e', 'r', 's', 8, 'R', 'e', 'g', 'i', 'o', 'n', 'a', 'l' };
+    static const char help[] = "Filters by default: TX wherever the filters and PA cover them.";
+    memset(&m, 0, sizeof m);
+    m.type = OP_SET_DESC_R; m.u.set_desc_r.item = 0x41EA; m.u.set_desc_r.count = 3; m.u.set_desc_r.step = 1;
+    m.u.set_desc_r.unit = (const uint8_t *)" s"; m.u.set_desc_r.unit_len = 2;
+    m.u.set_desc_r.help = (const uint8_t *)help; m.u.set_desc_r.help_len = 64 - 10 - 2 - 2 - 17;
+    m.u.set_desc_r.names = names; m.u.set_desc_r.names_len = sizeof names;
+    n = oproto_msg_encode(&m, b, 64);
+    CHECK(n == 64, "SET_DESC_R from 0 fills a 64-byte payload exactly: %d", n);
+    CHECK(oproto_msg_encode(&m, b, 63) < 0, "and a byte more does not fit 63");
+    memset(&d, 0, sizeof d);
+    CHECK(n == 64 && oproto_msg_decode(OP_SET_DESC_R, b, 64, &d) == OPE_OK && d.u.set_desc_r.count == 3 && d.u.set_desc_r.step == 1
+          && d.u.set_desc_r.unit_len == 2 && memcmp(d.u.set_desc_r.unit, " s", 2) == 0 && d.u.set_desc_r.help_len == 33
+          && memcmp(d.u.set_desc_r.help, help, 33) == 0 && d.u.set_desc_r.names_len == sizeof names
+          && memcmp(d.u.set_desc_r.names, names, sizeof names) == 0, "SET_DESC_R from 0 back");
+    CHECK(oproto_msg_decode(OP_SET_DESC_R, b, 63, &d) == OPE_BAD_LENGTH, "SET_DESC_R with its last name cut short");
+    m.u.set_desc_r.from = 2; m.u.set_desc_r.names = names + 8; m.u.set_desc_r.names_len = 9;
+    n = oproto_msg_encode(&m, b, 64);
+    CHECK(n == 19, "SET_DESC_R from 2: no unit or help, %d", n);
+    memset(&d, 0, sizeof d);
+    CHECK(oproto_msg_decode(OP_SET_DESC_R, b, (size_t)n, &d) == OPE_OK && d.u.set_desc_r.from == 2 && d.u.set_desc_r.unit_len == 0
+          && d.u.set_desc_r.names_len == 9, "SET_DESC_R from 2 back");
+    m.u.set_desc_r.from = 3;
+    n = oproto_msg_encode(&m, b, 64);
+    CHECK(oproto_msg_decode(OP_SET_DESC_R, b, (size_t)n, &d) == OPE_BAD_VALUE, "names past the choice count");
+    m.u.set_desc_r.from = 0; m.u.set_desc_r.unit_len = OPROTO_UNIT_MAX + 1;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "a unit past 8 bytes is not sent");
+    char t[34];
+    memset(t, 'a', sizeof t);
+    memset(&m, 0, sizeof m);
+    m.type = OP_SET_TEXT; m.u.set_text.item = 0x4123; m.u.set_text.text = (const uint8_t *)t; m.u.set_text.text_len = 32;
+    n = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(n == 35 && oproto_msg_decode(OP_SET_TEXT, b, 35, &d) == OPE_OK && d.u.set_text.item == 0x4123 && d.u.set_text.text_len == 32,
+          "SET_TEXT of 32");
+    CHECK(oproto_needs_control(&m), "SET_TEXT needs control");
+    m.u.set_text.text_len = 33;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "SET_TEXT of 33 is not sent");
+    b[2] = 33;
+    memset(b + 3, 'a', 33);
+    CHECK(oproto_msg_decode(OP_SET_TEXT, b, 36, &d) == OPE_BAD_VALUE, "SET_TEXT of 33 refused");
+    m.type = OP_SET_DESC;
+    CHECK(!oproto_needs_control(&m), "SET_DESC needs no control");
+    memset(&m, 0, sizeof m);
+    m.type = OP_MENU_ITEM; m.u.menu_item.item = 0x4001; m.u.menu_item.parent = 0xD001; m.u.menu_item.kind = OPMK_TEXT;
+    m.u.menu_item.flags = OPROTO_MF_ON | OPROTO_MF_HIDDEN;
+    n = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(oproto_msg_decode(OP_MENU_ITEM, b, (size_t)n, &d) == OPE_OK && d.u.menu_item.kind == 6 && d.u.menu_item.flags == 9, "MENU_ITEM kind 6");
+    b[4] = 7;
+    CHECK(oproto_msg_decode(OP_MENU_ITEM, b, (size_t)n, &d) == OPE_BAD_VALUE, "MENU_ITEM kind 7 refused");
+}
+
 int main(void)
 {
+    test_settab();
     t_sstv();
     t_wefax();
     t_update();

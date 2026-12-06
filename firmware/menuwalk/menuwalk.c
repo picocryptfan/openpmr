@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "menuwalk.h"
+#include <stddef.h>
 
 void mw_begin(struct mw_iter *it, mw_get_fn get, void *ctx)
 {
@@ -29,6 +30,7 @@ bool mw_next(struct mw_iter *it, struct mw_entry *e)
         if (d.kind == MW_SEP || d.kind == MW_BLANK)
             continue;
         e->d = d;
+        e->row = MW_ROW_MENU;
         e->pos = it->pos++;
         e->id = mw_id(&d, e->pos);
         e->parent = d.group == 0 ? 0 : (uint16_t)(MW_ID_GROUP | (d.group & 0x3FFFu));
@@ -146,4 +148,107 @@ uint16_t mw_hash(const char *text, int32_t v)
     while (text && *text) { h ^= (uint8_t)*text++; h *= 16777619u; }
     const uint16_t r = (uint16_t)(h ^ (h >> 16));
     return r ? r : 1u;
+}
+
+/* ---- the settings table on the link ---- */
+uint16_t mw_row_id(unsigned row)
+{
+    const unsigned key = st_table[row].key;
+    return (uint16_t)(key >= ST_KEY_NONE ? key : MW_ID_ROW + key);
+}
+
+uint8_t mw_row_kind(unsigned row)
+{
+    switch (st_table[row].kind) {
+    case ST_LIST:   return MW_K_LIST;
+    case ST_NUM:    return MW_K_NUMBER;
+    case ST_ONOFF:  return MW_K_ONOFF;
+    case ST_TEXT:   return MW_K_TEXT;
+    case ST_ACTION: return MW_K_ACTION;
+    default:        return MW_K_INFO;
+    }
+}
+
+uint8_t mw_row_flags(unsigned row)
+{
+    const uint8_t f = st_table[row].flags;
+    return (uint8_t)(MW_MF_ON | ((f & ST_F_TX) ? MW_MF_TX : 0u) | ((f & ST_F_RESTART) ? MW_MF_RESTART : 0u));
+}
+
+void mw_all_begin(struct mw_all *a, mw_get_fn get, void *ctx, unsigned model)
+{
+    mw_begin(&a->it, get, ctx);
+    a->pos = 0; a->r = 0; a->model = (uint8_t)model; a->phase = 0; a->group = 0xFFu;
+}
+
+bool mw_all_next(struct mw_all *a, struct mw_entry *e)
+{
+    if (a->phase == 0) {
+        unsigned r = a->r;
+        while (r < ST_ROWS && !(st_table[r].models & a->model))
+            r++;
+        if (r < ST_ROWS) {
+            const st_entry_t *s = &st_table[r];
+            e->pos = a->pos++;
+            if (s->group != a->group) {         /* a group comes before its first row; empty groups are left out */
+                a->group = s->group;
+                a->r = (uint16_t)r;
+                e->row = MW_ROW_GROUP; e->id = (uint16_t)(MW_ID_SGROUP + s->group + 1u); e->parent = 0;
+                e->d.group = 0; e->d.kind = MW_GROUP; e->d.number = s->group; e->d.ref = &st_groups[s->group];
+                return true;
+            }
+            a->r = (uint16_t)(r + 1u);
+            e->row = (int16_t)r; e->id = mw_row_id(r); e->parent = (uint16_t)(MW_ID_SGROUP + s->group + 1u);
+            e->d.group = s->group; e->d.kind = s->kind == ST_INFO ? MW_INFO : MW_ITEM; e->d.number = s->key; e->d.ref = s;
+            return true;
+        }
+        a->r = (uint16_t)r;
+        a->phase = 1;
+    }
+    if (a->phase == 1) {
+        a->phase = 2;
+        e->pos = a->pos++; e->row = MW_ROW_UHSDR; e->id = MW_ID_UHSDR; e->parent = 0;
+        e->d.group = 0; e->d.kind = MW_GROUP; e->d.number = 0; e->d.ref = NULL;
+        return true;
+    }
+    if (!mw_next(&a->it, e))
+        return false;
+    if (e->parent == 0)
+        e->parent = MW_ID_UHSDR;
+    e->pos = a->pos++;                          /* a text line keeps its id from UHSDR's own order */
+    return true;
+}
+
+bool mw_all_find(mw_get_fn get, void *ctx, unsigned model, uint16_t id, struct mw_entry *e)
+{
+    struct mw_all a;
+    mw_all_begin(&a, get, ctx, model);
+    while (mw_all_next(&a, e))
+        if (e->id == id)
+            return true;
+    return false;
+}
+
+int mw_row_value(unsigned row, bool tx_busy, int32_t *v)
+{
+    const uint8_t k = mw_row_kind(row);
+    const int r = k == MW_K_TEXT ? MW_ERR_BAD : mw_can_change(k, mw_row_flags(row), tx_busy);
+    if (r == 0)
+        *v = st_clamp(row, *v);                 /* the radio's own range, as its page keeps it */
+    return r;
+}
+
+int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
+{
+    const int r = steps == 0 ? MW_ERR_BAD : mw_row_value(row, tx_busy, v);
+    for (int i = 0; r == 0 && i < (steps < 0 ? -steps : steps); i++)
+        *v = st_step(row, *v, steps < 0 ? -1 : 1);
+    return r;
+}
+
+int mw_row_text(unsigned row, bool tx_busy, unsigned n)
+{
+    if (mw_row_kind(row) != MW_K_TEXT || n > 32u)
+        return MW_ERR_BAD;
+    return (st_table[row].flags & ST_F_TX) && tx_busy ? MW_ERR_BUSY : 0;
 }

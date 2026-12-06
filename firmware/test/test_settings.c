@@ -176,13 +176,47 @@ static void test_fork(void)
     CHECK(h && c, "the store's descriptor read");
     if (h == NULL || c == NULL)
         return;
-    static const struct { unsigned row; const char *id; } ids[] = {
-        { ST_R_BRIGHT, "EEPROM_PMR171_BACKLIGHT" }, { ST_R_SLEEP, "EEPROM_LCD_BLANKING_CONFIG" }, { ST_R_BEEP, "EEPROM_BEEP_LOUDNESS" },
-        { ST_R_TXLOCK, "EEPROM_TX_DISABLE" }, { ST_R_TXRANGE, "EEPROM_PMR171_TX_RANGE" }, { ST_R_REGION, "EEPROM_PMR171_REGION" },
-        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD" }, { ST_R_STEP, "EEPROM_FREQ_STEP" }, { ST_R_SCAN_LEVEL, "EEPROM_PMR171_SCAN_SLEVEL" },
+    /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
+       inside the store descriptor's where that is a number */
+    static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
+        { ST_R_BRIGHT, "EEPROM_PMR171_BACKLIGHT", 0, 5, 1, 1, "" }, { ST_R_SLEEP, "EEPROM_LCD_BLANKING_CONFIG", 0, 15, 10, 0, "off" },
+        { ST_R_KEYLABELS, "EEPROM_PMR171_KEY_LABELS", 0, 1, 1, 0, "" }, { ST_R_LINKED, "EEPROM_PMR171_LINKED_VIEW", 0, 1, 1, 0, "" },
+        { ST_R_LAYOUT, "EEPROM_PMR171_SCREEN_LAYOUT", 0, 4, 1, 0, "" }, { ST_R_APPS, "EEPROM_PMR171_APPS_ORDER", 0, 1, 1, 0, "" },
+        { ST_R_BEEP, "EEPROM_BEEP_LOUDNESS", 0, 20, 1, 0, "off" }, { ST_R_TXLOCK, "EEPROM_TX_DISABLE", 0, 1, 1, 0, "" },
+        { ST_R_TXRANGE, "EEPROM_PMR171_TX_RANGE", 0, 2, 1, 0, "" }, { ST_R_REGION, "EEPROM_PMR171_REGION", 0, 5, 1, 0, "" },
+        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 6, 1, 0, "" },
+        { ST_R_SCAN_RANGE, "EEPROM_PMR171_SCAN_RANGE", 0, 2, 1, 0, "" }, { ST_R_SCAN_FROM, "EEPROM_PMR171_SCAN_FROM", 1, 1000, 1, 0, "" },
+        { ST_R_SCAN_TO, "EEPROM_PMR171_SCAN_TO", 1, 1000, 1, 0, "" }, { ST_R_SCAN_ON_SIG, "EEPROM_PMR171_SCAN_ON_SIG", 0, 2, 1, 0, "" },
+        { ST_R_SCAN_WAIT, "EEPROM_PMR171_SCAN_WAIT", 1, 10, 1, 0, "" }, { ST_R_SCAN_TIME, "EEPROM_PMR171_SCAN_TIME", 1, 30, 1, 0, "" },
+        { ST_R_SCAN_LEVEL, "EEPROM_PMR171_SCAN_SLEVEL", 1, 15, 1, 0, "" }, { ST_R_SCAN_PRIO, "EEPROM_PMR171_SCAN_PRIO", 0, 1000, 1, 0, "off" },
+        { ST_R_CLOCK, "EEPROM_PMR171_CLOCK_SRC", 0, 2, 1, 0, "" },
     };
-    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++)
-        CHECK(define_of(h, ids[i].id) == (long)st_table[ids[i].row].key, "%s is row %u's key", ids[i].id, ids[i].row);
+    unsigned stored = 0, ranged = 0;
+    for (unsigned r = 0; r < ST_ROWS; r++)
+        stored += st_table[r].key < ST_KEY_NONE;
+    CHECK(stored == sizeof all / sizeof all[0], "every row with a store id is pinned here: %u", stored);
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
+        const st_entry_t *e = &st_table[all[i].row];
+        CHECK(define_of(h, all[i].id) == (long)e->key, "%s is row %u's key", all[i].id, all[i].row);
+        CHECK(e->lo == all[i].lo && e->hi == all[i].hi && e->mul == all[i].mul && !!(e->flags & ST_F_REV) == all[i].rev
+              && strcmp(e->zero, all[i].zero) == 0, "row %u: range, mul, reverse and zero text as before", all[i].row);
+        char pat[64];
+        snprintf(pat, sizeof pat, "%s,", all[i].id);
+        const char *p = strstr(c, pat), *q = p ? strchr(p, '}') : NULL;
+        if (p == NULL || q == NULL || q - p > 200)
+            continue;
+        char line[208];
+        memcpy(line, p, (size_t)(q - p)); line[q - p] = 0;
+        char *hi_s = strrchr(line, ','), *lo_s = NULL;
+        if (hi_s) { *hi_s = 0; lo_s = strrchr(line, ','); }
+        char *x, *y;
+        const long lo = lo_s ? strtol(lo_s + 1, &x, 0) : 0, hi = hi_s ? strtol(hi_s + 1, &y, 0) : 0;
+        if (lo_s == NULL || x == lo_s + 1 || y == hi_s + 1 || (*x && *x != ' ') || (*y && *y != ' '))
+            continue;                          /* a symbolic bound: the TX rows' lines are pinned below */
+        ranged++;
+        CHECK(e->lo >= lo && e->hi <= hi, "row %u's range %d-%d inside the store's %ld-%ld", all[i].row, e->lo, e->hi, lo, hi);
+    }
+    CHECK(ranged >= 10, "store ranges compared: %u", ranged);
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_TX_DISABLE,&ts.tx_disable,PMR171_TX_LOCK_DEFAULT,0,1},") != NULL,
           "TX lock's default: PMR171_TX_LOCK_DEFAULT, as before");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TX_RANGE, &pmr171_tx_range, TXP_RANGE_FILTERS, 0, TXP_RANGE_COUNT - 1},") != NULL,
@@ -199,8 +233,38 @@ static void test_fork(void)
 }
 #endif
 
+/* SET_DESC_R's text at a client's longest payload of 64: every choice in order, each reply inside 64 */
+static void test_desc(void)
+{
+    for (unsigned row = 0; row < ST_ROWS; row++) {
+        const st_entry_t *e = &st_table[row];
+        const unsigned count = e->opt ? st_choices(row) : 0u;
+        unsigned from = 0, rounds = 0;
+        do {
+            struct st_desc d;
+            st_desc(row, e->lo, from, 64, &d);
+            const size_t size = ST_DESC_FIXED + (from == 0 ? 2u + d.unit_len + d.help_len : 0u) + d.names_len;
+            CHECK(size <= 64 && d.count == count && d.step == e->step, "row %u from %u: %zu bytes", row, from, size);
+            if (from == 0)
+                CHECK(d.unit_len == strlen(e->unit) && d.help_len > 0 && strncmp(d.help, st_help(row, e->lo), d.help_len) == 0,
+                      "row %u: its unit and help", row);
+            unsigned k = 0;
+            for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++)
+                CHECK(from + k < count && d.names[i] == strlen(e->opt[from + k]) && memcmp(d.names + i + 1, e->opt[from + k], d.names[i]) == 0,
+                      "row %u: choice %u", row, from + k);
+            CHECK(k > 0 || count == 0, "row %u from %u: at least one choice", row, from);
+            from += k;
+        } while (from < count && ++rounds < 64);
+        CHECK(from == count, "row %u: all %u choices", row, count);
+    }
+    struct st_desc d;
+    st_desc(ST_R_TXRANGE, 0, 0, 1024, &d);
+    CHECK(d.help_len == strlen(st_help(ST_R_TXRANGE, 0)) && d.count == 3, "a large payload: the whole help and all three choices");
+}
+
 int main(void)
 {
+    test_desc();
     test_table();
     test_text();
     test_tx();

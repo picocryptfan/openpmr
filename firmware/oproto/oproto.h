@@ -46,7 +46,7 @@ enum oproto_type {
     OP_LOG_GET = 0x68, OP_LOG_REC = 0x69, OP_LOG_END = 0x6A, OP_LOG_ADD = 0x6B,
     OP_AUDIO = 0x70,
     OP_MENU_READ = 0x80, OP_MENU_ITEM = 0x81, OP_MENU_END = 0x82, OP_SET_GET = 0x83, OP_SETTING = 0x84,
-    OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86,
+    OP_SET_STEP = 0x85, OP_SET_VALUE = 0x86, OP_SET_DESC = 0x87, OP_SET_DESC_R = 0x88, OP_SET_TEXT = 0x89,
     OP_FT8_LIST = 0x90, OP_FT8_CTL = 0x91, OP_FT8_STATE = 0x92, OP_FT8_CLOCK = 0x93,
     OP_DECODE = 0x94,
     OP_FT8_STATION = 0x95, OP_FT8_SEND = 0x96, OP_FT8_TX = 0x97,
@@ -196,11 +196,14 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 #define OPROTO_CAP_TEXT_STATE   (1u << 12)  /* TEXT_STATE, TEXT_SEND's clear flag */
 #define OPROTO_CAP_FT8          (1u << 13)  /* FT8_CTL, FT8_CLOCK, FT8_STATE, FT8_LIST pushes (1.2) */
 #define OPROTO_LABEL_MAX        32u         /* a menu label or a setting's value text */
-enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5 };
-#define OPROTO_MENU_KIND_MAX    5u
+enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5, OPMK_TEXT = 6 };
+#define OPROTO_MENU_KIND_MAX    6u
+#define OPROTO_CAP_SETTAB       (1u << 29)  /* the settings table: ids stable, MENU_READ starts with it; SET_DESC, SET_TEXT */
+#define OPROTO_UNIT_MAX         8u          /* SET_DESC_R: a unit */
 #define OPROTO_MF_ON            0x01u   /* MENU_ITEM flags: the menu shows it now */
 #define OPROTO_MF_TX            0x02u   /* TX-related: changes need control and stay behind the TX check */
 #define OPROTO_MF_RESTART       0x04u   /* takes effect after a restart */
+#define OPROTO_MF_HIDDEN        0x08u   /* hidden now: its show-when is false */
 #define OPROTO_SF_NUMBER        0x01u   /* SETTING flags: value, min and max hold */
 #define OPROTO_SF_PUSHED        0x02u   /* sent because it changed on the radio */
 enum oproto_key_action { OPKA_PRESS = 0, OPKA_HOLD = 1, OPKA_RELEASE = 2, OPKA_TURN = 3 };
@@ -254,6 +257,10 @@ struct oproto_msg {
         struct { uint16_t item; uint8_t flags; int32_t value, min, max; uint8_t text_len; const uint8_t *text; } setting;
         struct { uint16_t item; int8_t steps; } set_step;
         struct { uint16_t item; int32_t value; } set_value;
+        struct { uint16_t item, from; } set_desc;
+        struct { uint16_t item, from, count, names_len; int32_t step; uint8_t unit_len, help_len;
+                 const uint8_t *unit, *help, *names; } set_desc_r;      /* names: a length byte and its text, each */
+        struct { uint16_t item; uint8_t text_len; const uint8_t *text; } set_text;
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
         struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
         struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */

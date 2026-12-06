@@ -2,6 +2,7 @@
  * settings: the Settings app's table (settings.h). The 22 rows of the old SET page, with their
  * meaning unchanged, and the SWR trip. */
 #include "settings.h"
+#include <string.h>
 #include <stdio.h>
 
 static const st_opt_t o_labels[] ST_BANK2 = { "hide after 5 s", "always on", "" };
@@ -175,4 +176,35 @@ unsigned st_choices(unsigned row)
     while (n < 64 && st_table[row].opt[n][0])
         n++;
     return n;
+}
+
+void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st_desc *d)
+{
+    const st_entry_t *r = &st_table[row];
+    memset(d, 0, sizeof *d);
+    d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
+    d->step = r->step;
+    d->unit = r->unit; d->help = "";
+    size_t left = room > ST_DESC_FIXED ? room - ST_DESC_FIXED : 0u;
+    if (from == 0) {
+        const char *h = st_help(row, stored);
+        d->help = h ? h : "";
+        d->unit_len = (uint8_t)strlen(r->unit);
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + strlen(r->opt[0]) : 0u;
+        size_t n = strlen(d->help);
+        const size_t hroom = left > need + keep ? left - need - keep : 0u;
+        if (n > hroom) n = hroom;
+        if (n > 255u) n = 255u;
+        d->help_len = (uint8_t)n;
+        left = left > need + n ? left - need - n : 0u;
+    }
+    for (unsigned i = from; i < d->count; i++) {
+        const size_t n = strlen(r->opt[i]);
+        if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
+            break;
+        d->names[d->names_len++] = (uint8_t)n;
+        memcpy(d->names + d->names_len, r->opt[i], n);
+        d->names_len = (uint16_t)(d->names_len + n);
+        left -= 1u + n;
+    }
 }

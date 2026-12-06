@@ -264,8 +264,8 @@ build/test_txprotect: $(TXPR) test/test_txprotect.c | build
 build/test_swrsweep: $(SWS) $(TXP) test/test_swrsweep.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_menuwalk: menuwalk/menuwalk.c test/test_menuwalk.c | build
-	$(CC) $(CFLAGS) -Imenuwalk -o $@ menuwalk/menuwalk.c test/test_menuwalk.c
+build/test_menuwalk: menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c test/test_menuwalk.c | build
+	$(CC) $(CFLAGS) -Imenuwalk -o $@ $^
 
 build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 	$(CC) $(CFLAGS) -o $@ fwupdate/fwupdate.c test/test_fwupdate.c
