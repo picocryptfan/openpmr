@@ -327,6 +327,8 @@ static void test_table(void)
     int32_t v = 9;
     CHECK(mw_row_value(ST_R_TXRANGE, true, &v) == MW_ERR_BUSY && v == 9);   /* TX rows refused while TX is on or asked for */
     CHECK(mw_row_value(ST_R_TXRANGE, false, &v) == 0 && v == 2);            /* clamped to the table's range */
+    v = 0;   /* VOX: off or down is never refused for TX over the link; the glue refuses arming it (settings-move-3-fix) */
+    CHECK(mw_row_value(ST_R_VOX, true, &v) == 0 && v == 0 && mw_row_flags(ST_R_VOX) == MW_MF_ON);
     v = 1;
     CHECK(mw_row_value(ST_R_SWR, false, &v) == 0 && v == 2);
     v = 0;

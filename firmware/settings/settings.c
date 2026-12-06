@@ -96,7 +96,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 652, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 500 Hz", " dB", "", NULL, NULL, "A peak at 500 Hz in the transmit EQ: body." },
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
-    { 506, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
+    { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
       "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },

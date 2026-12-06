@@ -92,7 +92,7 @@ static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
-                       || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN || r == ST_R_VOX;   /* settings-move-2: the link's TX items */
+                       || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN;   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -337,7 +337,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
         CHECK(st_table[r].group == 2, "row %u in Transmit", r);
         tx += !!(st_table[r].flags & ST_F_TX);
     }
-    CHECK(tx == 10, "TX rows: lock, range, region, SWR, timer, tune power, audio source, mic and line gain, VOX: %u", tx);
+    CHECK(tx == 9, "TX rows: lock, range, region, SWR, timer, tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
