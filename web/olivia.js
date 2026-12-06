@@ -68,15 +68,18 @@
     return ((LEAD + Math.ceil(chars / bits) + 1) * spb + 1) * symsep / RATE;
   }
   const minSec = s => { s = Math.round(s); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; };
-  // the TX timer's setting (TOT-TIMER: 40-60 s, above 60 off) as seconds, 0 for off or unknown
+  // the TX timer's setting (40-60 s, above 60 off) as seconds, 0 for off or unknown
   const totSeconds = v => (Number.isInteger(v) && v > 0 && v <= TOT_MAX ? v : 0);
-  const findTot = items => items.find(x => x.kind !== 0 && String(x.label).toLowerCase() === TOT_LABEL.toLowerCase()) || null;
+  // by its stable id (0x4000 + store id 437, the settings table's "TX timer"), or by UHSDR's old label on older builds
+  const TOT_ID = 0x4000 + 437;
+  const findTot = items => items.find(x => x.kind !== 0 && x.item === TOT_ID)
+    || items.find(x => x.kind !== 0 && String(x.label).toLowerCase() === TOT_LABEL.toLowerCase()) || null;
   // the line beside the box before Send: the burst's air time, and a warning when it runs past the TX timer
   function airLine(pair, chars, tot) {
     if (!(chars > 0)) return '';
     const s = airTime(pair, chars);
     const line = 'About ' + minSec(s) + ' on air in ' + pairName(pair) + ' for ' + chars + (chars === 1 ? ' character.' : ' characters.');
-    if (tot > 0 && s > tot) return line + ' Warning: the TX timer (' + tot + ' s) ends TX first and the rest is not sent. Shorten the text, pick a faster pair, or turn TOT-TIMER off.';
+    if (tot > 0 && s > tot) return line + ' Warning: the TX timer (' + tot + ' s) ends TX first and the rest is not sent. Shorten the text, pick a faster pair, or turn the TX timer off.';
     return line;
   }
   // the send box's state by the RTTY and PSK box's rules (decoders.js TextSend: the echo is only what the radio
