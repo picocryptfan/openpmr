@@ -73,6 +73,11 @@ uint8_t fu_key(fu_t *f, int confirm, const fu_env_t *e, uint8_t *why)
     return *why ? FU_K_REFUSED : FU_K_GO;
 }
 
+int fu_local_only(const fu_t *f)
+{
+    return f->up != 0;
+}
+
 int fu_poll(fu_t *f, uint32_t now_ms)
 {
     if (!f->up || now_ms - f->since_ms < FU_TIMEOUT_MS)

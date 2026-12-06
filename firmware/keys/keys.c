@@ -112,6 +112,29 @@ int keys_from_panel(const keys_state_t *s, uint8_t code)
     return code < 32u && ((s->panel >> code) & 1u);
 }
 
+keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev)
+{
+    if (ev.kind != KEYS_EV_NONE && !keys_from_panel(s, ev.code))
+        ev.kind = KEYS_EV_NONE, ev.code = KEYS_NONE;
+    return ev;
+}
+
+uint32_t keys_swd_step(keys_swd_t *k, uint32_t word, int *clear, const keys_timing_t *t, uint16_t dt_ms)
+{
+    const int idle = k->left_ms == 0u;     /* up for a whole scan before the next key goes down */
+    k->left_ms = k->left_ms > dt_ms ? (uint16_t)(k->left_ms - dt_ms) : 0u;
+    *clear = 0;
+    if (word != 0u && idle) {
+        const uint32_t code = word & 0xFFu, kind = (word >> 8) & 0xFFu;
+        *clear = 1;
+        if (word >> 16 == KEYS_SWD_MAGIC && code < 32u && (kind == KEYS_SWD_PRESS || kind == KEYS_SWD_LONG)) {
+            k->code = (uint8_t)code;
+            k->left_ms = (uint16_t)(t->debounce_ms + 100u + (kind == KEYS_SWD_LONG ? t->long_ms : 0u));
+        }
+    }
+    return k->left_ms ? 1ul << k->code : 0u;
+}
+
 void keys_dbl_init(keys_dbl_t *d)
 {
     d->code = KEYS_NONE;

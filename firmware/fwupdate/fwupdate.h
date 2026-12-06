@@ -37,7 +37,11 @@ uint8_t fu_request(fu_t *f, const fu_env_t *e, uint32_t now_ms, uint8_t *why);
 /* A key while the confirm is up: confirm != 0 for the confirm key, any other cancels. The confirm
  * closes either way; FU_K_GO means the glue restarts now. FU_K_NONE: no confirm was up. */
 uint8_t fu_key(fu_t *f, int confirm, const fu_env_t *e, uint8_t *why);
-int fu_poll(fu_t *f, uint32_t now_ms);   /* 1 when the confirm just timed out */
+int fu_poll(fu_t *f, uint32_t now_ms);
+/* 1 while the confirm is up: only the radio's own keys may answer, cancel or time it then. A
+ * link's keys (the open protocol's KEY) are refused and dropped, as the cable means hands on the
+ * radio (docs/serial-update.md section 2). */
+int fu_local_only(const fu_t *f);   /* 1 when the confirm just timed out */
 /* The restart: refuses as fu_why, else save, word, barrier, cache clean, reset, in that order. */
 uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
 

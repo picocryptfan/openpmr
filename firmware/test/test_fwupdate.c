@@ -33,6 +33,21 @@ int main(void)
     fu_t f = { 0, 0 };
     uint8_t why;
 
+    /* only the radio's own keys answer: fu_local_only is on from the request (the ROM update's
+     * and the serial update's both ask fu_request in the glue) until the answer, a cancel or
+     * the timeout, and off again after each */
+    {
+        fu_t g = { 0, 0 };
+        CHECK(!fu_local_only(&g), "no question: link keys pass");
+        CHECK(fu_request(&g, &tx, 0, &why) == FU_REFUSED && !fu_local_only(&g), "a refused request: link keys pass");
+        CHECK(fu_request(&g, &ok, 10, &why) == FU_OK && fu_local_only(&g), "question up: link keys refused");
+        CHECK(fu_key(&g, 0, &ok, &why) == FU_K_CANCEL && !fu_local_only(&g), "cancelled: link keys pass");
+        CHECK(fu_request(&g, &ok, 20, &why) == FU_OK && fu_local_only(&g), "up again: refused");
+        CHECK(fu_key(&g, 1, &ok, &why) == FU_K_GO && !fu_local_only(&g), "answered: link keys pass");
+        CHECK(fu_request(&g, &ok, 30, &why) == FU_OK && fu_local_only(&g), "up a third time");
+        CHECK(fu_poll(&g, 30 + FU_TIMEOUT_MS) == 1 && !fu_local_only(&g), "timed out: link keys pass");
+    }
+
     /* refused while TX, with TX pending, on a low battery: no confirm, no restart */
     CHECK(fu_request(&f, &tx, 0, &why) == FU_REFUSED && why == FU_W_TX && !f.up, "TX refused");
     CHECK(fu_request(&f, &pend, 0, &why) == FU_REFUSED && why == FU_W_TX_PENDING && !f.up, "TX pending refused");
