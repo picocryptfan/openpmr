@@ -12,8 +12,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
 enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS };
@@ -44,45 +45,21 @@ extern const ua_app_t ua_apps[UA_APPS];
 #define UA_ID_SCAN_END     561u   /* EEPROM_FIRST_UNUSED after keys-1b */
 #define UA_ID_LAYOUT       561u   /* new: the main view's layout, 0-4 (mainview.h mv_disp), also NR hold; 562 is the first unused */
 
-/* The SET rows, in the mockup's order (SETR). */
-enum ua_row_id {
-    UA_R_BRIGHT = 0, UA_R_SLEEP, UA_R_KEYLABELS, UA_R_LAYOUT, UA_R_BEEP, UA_R_STEP, UA_R_LINKED,
-    UA_R_APPS, UA_R_TXLOCK, UA_R_TXRANGE, UA_R_REGION, UA_R_CLOCK,
-    UA_R_CWKEYER, UA_R_SCAN_RANGE, UA_R_SCAN_FROM, UA_R_SCAN_TO, UA_R_SCAN_ON_SIG, UA_R_SCAN_WAIT,
-    UA_R_SCAN_TIME, UA_R_SCAN_LEVEL, UA_R_SCAN_PRIO, UA_R_FWUPDATE, UA_SET_ROWS
-};
-typedef struct {
-    const char *label;
-    const char *const *opt;   /* the choices' names, NULL for a number */
-    int16_t lo, hi;           /* stored range */
-    uint8_t rev;              /* 1: shown as hi - stored (brightness: 0 is brightest) */
-    uint8_t mul;              /* a number shown as value x mul */
-    const char *unit, *zero;  /* the number's unit; zero's text ("off"), or NULL */
-    uint8_t stored_only;      /* nothing in this image acts on it yet: drawn with " *" */
-    const char *help;
-    const char *const *helps; /* one help per choice, or NULL */
-} ua_row_t;
-extern const ua_row_t ua_rows[UA_SET_ROWS];
 /* The SET rows UHSDR's menu shows as items, in the order of the fork's CONFIG_PMR171_KEY_LABELS to
- * _TUNE_STEP (ui_menu_internal.h), so the web app reaches them; each the SET row's range and text. */
+ * _TUNE_STEP (ui_menu_internal.h), so the web app reaches them; each the SET row's range and text (settings.h ST_R_*). */
 #define UA_MENU_ROWS 5u
 extern const uint8_t ua_menu_rows[UA_MENU_ROWS];
 int32_t ua_menu_row_default(unsigned row);   /* the stored default (ui_configuration.c): 100 Hz for the step, else lo */
 
-/* Each row's value by row (the glue maps a row to its id and variable). */
+/* Each setting's value by its row in st_table (the glue maps a row to its variable). */
 typedef struct {
     int32_t (*get)(void *ctx, unsigned row);
     int     (*set)(void *ctx, unsigned row, int32_t v);   /* 0 done, else refused (message in ua_state_t.msg) */
     void *ctx;
 } ua_io_t;
 
-/* The value's text as SET shows it. */
+/* The value's text as the Settings page shows it (UHSDR's menu items use it). */
 void ua_row_text(unsigned row, int32_t stored, char *buf, size_t n);
-/* One change (dir > 0 up as shown): a choice wraps, a number stops at its ends. */
-int32_t ua_row_step(unsigned row, int32_t stored, int dir);
-/* A stored value forced into the row's range. */
-int32_t ua_row_clamp(unsigned row, int32_t v);
-const char *ua_row_help(unsigned row, int32_t stored);
 
 /* The links, as the glue reads them from the link code (port 0 USB, 1 Bluetooth). */
 #define UA_L_UP      1u   /* a session (HELLO) */
@@ -93,7 +70,10 @@ typedef struct { uint8_t bits[2]; uint8_t mic_asking; } ua_links_t;
 int ua_links_holder(const ua_links_t *l);
 
 typedef struct {
-    uint8_t view, app, row;
+    uint8_t view, app, row;   /* row: Settings, the picked row on the group's page */
+    uint8_t group, model;     /* Settings: the picked group (0-10); the model (settings.h ST_M_*) */
+    uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
+    int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
     uint8_t keys_page;       /* Keys: keyscreen's page as the glue last set it, 0 the slot list */
     uint32_t band_lo, band_hi, mk;   /* VSWR: the band's edges and the marker's offset */
@@ -104,8 +84,8 @@ enum ua_act {
     UA_A_NONE = 0,
     UA_A_DRAW,       /* the view changed: draw it whole */
     UA_A_SEL,        /* apps: the selection moved, arg the old app */
-    UA_A_ROW,        /* SET: the row moved, arg the old row */
-    UA_A_VALUE,      /* SET: the row's value changed, arg the row */
+    UA_A_ROW,        /* Settings: the group or the row moved, arg the old one */
+    UA_A_VALUE,      /* Settings: the row's value or its edit changed, arg the row on the page */
     UA_A_HOME,       /* back to the home screen */
     UA_A_PASS,       /* the linked view closed: the key does its main-screen job too */
     UA_A_MARKER,     /* VSWR: the marker moved */
@@ -126,6 +106,10 @@ void ua_open_apps(ua_state_t *s);
  * control ends. Returns 1 when the view changed. */
 int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
+/* Settings: the rows of the picked group, in order (table rows): their count. */
+unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
+/* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
+int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
 
 typedef struct { const char *key, *what; } ua_pair_t;

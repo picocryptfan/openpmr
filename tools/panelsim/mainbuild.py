@@ -24,7 +24,7 @@ FORK_SRC = [
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c"]  # the receive tuning limits
-UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "uimodes")]  # the key map, apps and mode screens
+UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes")]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)

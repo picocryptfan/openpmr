@@ -16,7 +16,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },
-    { "SET", "SET", "Settings.", UA_K_SET },
+    { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_NOT_BUILT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_NOT_BUILT },
@@ -24,119 +24,11 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
 };
 
-static const char *const o_labels[] = { "hide after 5 s", "always on" };
-static const char *const o_step[] = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz" };
-static const char *const o_linked[] = { "when linked", "never" };
-static const char *const o_apps[] = { "all", "used ones first" };
-static const char *const o_offon[] = { "off", "on" };
-static const char *const o_range[] = { "filters", "regional", "wide open" };   /* txp_range_choice_t */
-static const char *const h_range[] = {
-    "Transmit wherever the radio's filters and PA cover. The default.",
-    "Only the bands of the region set below, inside what the filters cover.",
-    "Anywhere the radio tunes. The SWR trip and the other protections still hold.",
-};
-static const char *const o_region[] = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
-                                        "Canada", "United States" };   /* txp_region_t */
-static const char *const o_layout[] = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only" };   /* mainview.h mv_disp */
-static const char *const o_clock[] = { "from GPS", "from the laptop", "set by hand" };
-static const char *const o_open[] = { "press the knob" };
-static const char *const o_srange[] = { "the band", "two channels", "channels list" };
-static const char *const o_onsig[] = { "wait until it drops", "stay a while", "stop" };
-static const char *const h_onsig[] = {
-    "On a signal the scan waits until it drops, then the wait below, then goes on.",
-    "On a signal the scan stays the time below, then goes on.",
-    "On a signal the scan stops there for good." };
+const uint8_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
 
-const uint8_t ua_menu_rows[UA_MENU_ROWS] = { UA_R_KEYLABELS, UA_R_LINKED, UA_R_APPS, UA_R_CLOCK, UA_R_STEP };
-int32_t ua_menu_row_default(unsigned row) { return row == UA_R_STEP ? 2 : (row < UA_SET_ROWS ? ua_rows[row].lo : 0); }
+int32_t ua_menu_row_default(unsigned row) { return row == ST_R_STEP ? 2 : (row < ST_ROWS ? st_table[row].lo : 0); }
 
-const ua_row_t ua_rows[UA_SET_ROWS] = {
-    { "Brightness", NULL, 0, 5, 1, 1, "", NULL, 0, "How bright the screen is.", NULL },
-    { "Screen sleep", NULL, 0, 15, 0, 10, " s", "off", 0,
-      "After this long with no key, the screen sleeps. The first key only wakes it.", NULL },
-    { "Key labels", o_labels, 0, 1, 0, 1, NULL, NULL, 0,
-      "The bottom line names the keys that matter on the screen you are on.", NULL },
-    { "Screen layout", o_layout, 0, 4, 0, 1, NULL, NULL, 0,
-      "The spectrum's share of the screen under the frequency, or the waterfall or spectrum alone. Holding NR steps it too.", NULL },
-    { "Key beep", NULL, 0, 20, 0, 1, "", "off", 0, "A short beep on each key.", NULL },
-    { "Tuning step", o_step, 0, 6, 0, 1, NULL, NULL, 0,
-      "The knob's step on the home screens. Pressing the knob changes it too.", NULL },
-    { "Linked view", o_linked, 0, 1, 0, 1, NULL, NULL, 0,
-      "With a laptop or phone in control, the screen can show a simpler view: frequency and mode.", NULL },
-    { "Apps shown", o_apps, 0, 1, 0, 1, NULL, NULL, 1, "The order of the apps screen.", NULL },
-    { "TX lock", o_offon, 0, 1, 0, 1, NULL, NULL, 0,
-      "Off by default. On, the radio will not transmit at all until you turn it off here.", NULL },
-    { "TX range", o_range, 0, 2, 0, 1, NULL, NULL, 0, NULL, h_range },
-    { "Region", o_region, 0, 5, 0, 1, NULL, NULL, 0, "Used by the regional TX range and the band list.", NULL },
-    { "Clock", o_clock, 0, 2, 0, 1, NULL, NULL, 0,
-      "Where the time comes from. FT8 needs it right to within a second.", NULL },
-    { "CW keyer", o_open, 0, 0, 0, 1, NULL, NULL, 0,
-      "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow.", NULL },
-    { "Scan range", o_srange, 0, 2, 0, 1, NULL, NULL, 0,
-      "What a scan covers in VFO mode: the band, between the two channels below, or your channels list.", NULL },
-    { "Scan from channel", NULL, 1, 1000, 0, 1, "", NULL, 0, "The first channel of a scan between two channels.", NULL },
-    { "Scan to channel", NULL, 1, 1000, 0, 1, "", NULL, 0, "The last channel of a scan between two channels.", NULL },
-    { "On a signal", o_onsig, 0, 2, 0, 1, NULL, NULL, 0, NULL, h_onsig },
-    { "Wait after a signal", NULL, 1, 10, 0, 1, " s", NULL, 0,
-      "After a signal drops, the scan waits this long before it goes on.", NULL },
-    { "Time on a signal", NULL, 1, 30, 0, 1, " s", NULL, 0,
-      "With stay a while, the scan leaves a signal after this long.", NULL },
-    { "Scan stop S-level", NULL, 1, 15, 0, 1, "", NULL, 0,
-      "In SSB, CW and AM a scan stops on a signal this strong or stronger. FM uses the squelch.", NULL },
-    { "Priority channel", NULL, 0, 1000, 0, 1, "", "off", 0,
-      "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy.", NULL },
-    { "Firmware update (USB)", o_open, 0, 0, 0, 1, NULL, NULL, 0,
-      "Restarts the radio into its USB updater, after a confirm on the radio, for an update from the web app.", NULL },
-};
-
-int32_t ua_row_clamp(unsigned row, int32_t v)
-{
-    if (row >= UA_SET_ROWS)
-        return 0;
-    const ua_row_t *r = &ua_rows[row];
-    return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
-}
-
-void ua_row_text(unsigned row, int32_t stored, char *buf, size_t n)
-{
-    if (n == 0)
-        return;
-    buf[0] = 0;
-    if (row >= UA_SET_ROWS)
-        return;
-    const ua_row_t *r = &ua_rows[row];
-    const int32_t v = ua_row_clamp(row, stored);
-    if (r->opt) {
-        snprintf(buf, n, "%s", r->opt[v - r->lo]);
-        return;
-    }
-    const int32_t shown = r->rev ? r->hi - v : v;
-    if (shown == 0 && r->zero)
-        snprintf(buf, n, "%s", r->zero);
-    else
-        snprintf(buf, n, "%ld%s", (long)(shown * r->mul), r->unit ? r->unit : "");
-}
-
-int32_t ua_row_step(unsigned row, int32_t stored, int dir)
-{
-    if (row >= UA_SET_ROWS || dir == 0)
-        return ua_row_clamp(row, stored);
-    const ua_row_t *r = &ua_rows[row];
-    const int32_t v = ua_row_clamp(row, stored), d = dir > 0 ? 1 : -1;
-    if (r->opt) {
-        const int32_t k = r->hi - r->lo + 1;
-        return r->lo + ((v - r->lo + d) % k + k) % k;
-    }
-    return ua_row_clamp(row, v + (r->rev ? -d : d));   /* up as shown */
-}
-
-const char *ua_row_help(unsigned row, int32_t stored)
-{
-    if (row >= UA_SET_ROWS)
-        return "";
-    const ua_row_t *r = &ua_rows[row];
-    return r->helps ? r->helps[ua_row_clamp(row, stored) - r->lo] : r->help;
-}
+void ua_row_text(unsigned row, int32_t stored, char *buf, size_t n) { st_text(row, stored, buf, n); }
 
 int ua_links_holder(const ua_links_t *l)
 {
@@ -149,6 +41,7 @@ int ua_links_holder(const ua_links_t *l)
 void ua_init(ua_state_t *s)
 {
     memset(s, 0, sizeof *s);
+    s->model = ST_M_PMR171;
     s->band_lo = 14000000u;
     s->band_hi = 14350000u;
 }
@@ -200,7 +93,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     s->app = (uint8_t)i;
     s->msg = NULL;
     switch (ua_apps[i].kind) {
-    case UA_K_SET:   s->view = UA_V_SET; s->row = 0; break;
+    case UA_K_SET:   s->view = UA_V_SET; s->row = 0; s->edit = 0; break;
     case UA_K_LINKS: s->view = UA_V_LINKS; break;
     case UA_K_SWR:   s->view = UA_V_SWR; break;
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
@@ -243,42 +136,139 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-static ua_out_t set_change(ua_state_t *s, int dir, const ua_io_t *io)
+unsigned ua_set_rows(const ua_state_t *s, uint8_t *o) { return st_rows(s->group, s->model ? s->model : ST_M_PMR171, o, ST_ROWS); }
+
+int ua_set_entry(const ua_state_t *s)
 {
-    if (io == NULL || io->get == NULL || io->set == NULL)
-        return none(s);
-    const int32_t v = ua_row_step(s->row, io->get(io->ctx, s->row), dir);
+    uint8_t idx[ST_ROWS];
+    const unsigned n = ua_set_rows(s, idx);
+    return s->view == UA_V_SETPAGE && s->row < n ? idx[s->row] : -1;
+}
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static ua_out_t open_group(ua_state_t *s, unsigned g)
+{
+    s->group = (uint8_t)g;
+    s->view = UA_V_SETPAGE;
+    s->row = 0;
+    s->edit = 0;
     s->msg = NULL;
-    if (io->set(io->ctx, s->row, v) != 0)
+    return out(UA_A_DRAW, 0);
+}
+
+static ua_out_t to_groups(ua_state_t *s)
+{
+    s->view = UA_V_SET;
+    s->edit = 0;
+    s->msg = NULL;
+    return out(UA_A_DRAW, 0);
+}
+
+/* the group list: the knob or up and down move (no wrap), 1-9, the right arrow, the press or MENU open */
+static ua_out_t groups_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    switch (key) {
+    case UK_TURN: case UK_UD: {
+        const int old = s->group;
+        s->group = (uint8_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)ST_GROUPS - 1);
+        s->msg = NULL;
+        return out(UA_A_ROW, old);
+    }
+    case UK_NUM:  return arg >= 1 && arg <= 9 ? open_group(s, (unsigned)arg - 1u) : none(s);
+    case UK_LR:   return arg > 0 ? open_group(s, s->group) : none(s);
+    case UK_ENC: case UK_MENU:
+        return is_long ? back_to_apps(s) : open_group(s, s->group);
+    default:      return none(s);
+    }
+}
+
+/* a value as it steps: set through the glue (the same setter the link uses) */
+static ua_out_t apply(ua_state_t *s, unsigned e, int32_t v, const ua_io_t *io)
+{
+    s->msg = NULL;
+    if (io->set(io->ctx, e, st_clamp(e, v)) != 0)
         return out(UA_A_MSG, s->row);   /* refused: the glue set the message */
-    if (ua_rows[s->row].stored_only)
+    if (st_table[e].flags & ST_F_STORED)
         s->msg = UK_MSG_STORED;
     return out(UA_A_VALUE, s->row);
 }
 
-static ua_out_t set_row(ua_state_t *s, int d)
+static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
-    const int old = s->row;
-    int r = old + d;
-    r = r < 0 ? 0 : r >= (int)UA_SET_ROWS ? (int)UA_SET_ROWS - 1 : r;
-    s->row = (uint8_t)r;
-    s->msg = NULL;
-    return out(UA_A_ROW, old);
+    const st_entry_t *t = &st_table[e];
+    int32_t v = io->get(io->ctx, e);
+    switch (key) {
+    case UK_TURN: case UK_LR: case UK_UD: {
+        int c = arg < 0 ? -arg : arg;
+        if (key == UK_UD && t->kind == ST_NUM)
+            c *= 10;   /* up and down: 10 steps */
+        for (int k = 0; k < c && k < 1000; k++)
+            v = st_step(e, v, arg);
+        s->typing = 0;
+        return apply(s, e, v, io);
+    }
+    case UK_NUM:
+        if (t->kind != ST_NUM || arg < 0 || arg > 9)
+            return none(s);
+        s->typed = s->typing && s->typed < 10000 ? s->typed * 10 + arg : arg;
+        s->typing = 1;
+        return apply(s, e, st_from_shown(e, s->typed), io);
+    case UK_ENC: case UK_MENU:
+        s->edit = 0;
+        s->typing = 0;
+        if (is_long)
+            return apply(s, e, s->undo, io);   /* held: the value from before the edit */
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);       /* pressed: kept */
+    default:
+        return none(s);
+    }
 }
 
-static ua_out_t set_key(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
+/* a group's page: the knob or up and down move (no wrap); the press, MENU or the right arrow edit;
+ * the left arrow or a hold goes back to the group list */
+static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
+    uint8_t idx[ST_ROWS];
+    const unsigned n = ua_set_rows(s, idx);
+    const int ok = io != NULL && io->get != NULL && io->set != NULL;
+    if (s->edit && s->row < n && ok)
+        return edit_key(s, idx[s->row], key, is_long, arg, io);
+    s->edit = 0;
     switch (key) {
-    case UK_TURN: return set_row(s, arg);
-    case UK_UD:   return set_row(s, -arg);
-    case UK_LR:   return set_change(s, arg, io);
-    case UK_ENC: case UK_MENU:
-        if (!is_long && s->row == UA_R_CWKEYER)
-            return out(UA_A_CW_PANEL, 0);   /* the CW keyer panel, as right on CW in the Modes list */
-        if (!is_long && s->row == UA_R_FWUPDATE)
-            return out(UA_A_FWUPDATE, 0);   /* the confirm comes up; nothing restarts without its key */
-        return is_long ? back_to_apps(s) : set_change(s, 1, io);
-    default:      return none(s);
+    case UK_TURN: case UK_UD: {
+        if (n == 0)
+            return none(s);
+        const int old = s->row;
+        s->row = (uint8_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)n - 1);
+        s->msg = NULL;
+        return out(UA_A_ROW, old);
+    }
+    case UK_LR:
+        if (arg < 0)
+            return to_groups(s);
+        /* fall through - the right arrow starts an edit */
+    case UK_ENC: case UK_MENU: {
+        if (is_long)
+            return to_groups(s);
+        if (n == 0)
+            return none(s);
+        const unsigned e = idx[s->row];
+        if (e == ST_R_CWKEYER)
+            return out(UA_A_CW_PANEL, 0);
+        if (e == ST_R_FWUPDATE)
+            return out(UA_A_FWUPDATE, 0);
+        if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO)
+            return none(s);
+        s->edit = 1;
+        s->typing = 0;
+        s->undo = io->get(io->ctx, e);
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    }
+    default:
+        return none(s);
     }
 }
 
@@ -344,7 +334,8 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 {
     switch (s->view) {
     case UA_V_APPS:  return apps_key(s, key, is_long, arg);
-    case UA_V_SET:   return set_key(s, key, is_long, arg, io);
+    case UA_V_SET:   return groups_key(s, key, is_long, arg);
+    case UA_V_SETPAGE: return page_key(s, key, is_long, arg, io);
     case UA_V_LINKS: return links_key(s, key, is_long, arg);
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
@@ -365,7 +356,9 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 }
 
 static const ua_pair_t b_apps[] = { { "knob", "move" }, { "press", "open" }, { "1-9", "open" }, { "MENU", "hold: back" } };
-static const ua_pair_t b_set[] = { { "knob", "move" }, { "press", "change" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_set[] = { { "knob", "move" }, { "\xe2\x96\xb6", "open" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_page[] = { { "knob", "move" }, { "press", "edit" }, { "\xe2\x97\x80", "groups" } };
+static const ua_pair_t b_edit[] = { { "knob", "change" }, { "press", "keep" }, { "hold", "undo" } };
 static const ua_pair_t b_links[] = { { "\xe2\x96\xb6", "accept" }, { "\xe2\x97\x80", "drop" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
@@ -375,6 +368,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     switch (s->view) {
     case UA_V_APPS:  *o = b_apps;  return 4;
     case UA_V_SET:   *o = b_set;   return 3;
+    case UA_V_SETPAGE: *o = s->edit ? b_edit : b_page; return 3;
     case UA_V_LINKS: *o = b_links; return 3;
     case UA_V_SWR:   *o = b_swr;   return 4;
     case UA_V_APP:   *o = b_app;   return 1;
