@@ -28,7 +28,9 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 21:25 UTC)
+## Pick up here (6 Dec 2026 22:25 UTC)
+
+In flight: `app-reconnect` (Opus high, brief `docs/briefs/app-reconnect-1.md`, started 22:22 UTC): why the app as its own program never reopened the radio's port after the hand-off to the writer, the fix, host tests, and two full updates on the radio through the app's own code. The owner was asked to close OpenPMR while it runs. The owner (6 Dec 2026): the Facebook post waits for this fix and the stick install and restore proven on their radio; new standing rule in `CLAUDE.md`: every version on GitHub updates the README's summary and the post.
 
 Now public, so next: `tools/publish-firmware.sh` must allow a public repository; the app's firmware list should read public releases with no token; custom TX regions (the README says they're coming) go on the plan.
 
