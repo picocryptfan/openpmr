@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0-beta1-test.3 - 2026-12-06
+
+The third build for testers, not a release. TX Lock is on in this build. Changes since test.2:
+
+- Updating over the USB-C cable without the updater mode: from the app, or `pmr171 fw update` on the command line. The radio is backed up over the cable first, shows a 5 s notice (any key on the radio stops it), then writes, checks and restarts. If the cable comes out partway, the same update carries on where it stopped. The battery must be at 14.4 V or more.
+- The `pmr171` command line: `fw backup`, `fw update` and `fw status`; it waits for your answer on the radio and says what to press.
+- The radio's "allow control?" question: ▶ allows and ◀ refuses from any screen (menus, Apps, a mode's screen), and the question lights a dark screen.
+- The USB link no longer drops at random during long transfers such as a backup.
+- The app as a program of its own for Linux (.deb and AppImage), and a list of testing and stable firmware from the project's private repository, behind a read-only token in the app's settings (nothing is published there yet).
+
 ## 1.0-beta1-test.2 - 2026-12-05
 
 The second build for testers, not a release. TX Lock is on in this build. Changes since test.1:
