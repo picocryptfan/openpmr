@@ -40,6 +40,8 @@ Next: the app's serial update on the radio (after the charger or the floor answe
 
 ## Waiting on me
 
+- The Settings app (design `docs/settings-app.md` §7, 6 Dec 2026 07:15 UTC), six questions; if you say nothing, the default holds: (1) if a job can't stay above the 64 KB bank-1 floor, may it lower it for a while? I recommend no, it stops and asks (item 29 below, sectors 12-13 for read-only tables, would end the squeeze); (2) calibration read only in Settings for now? I recommend yes; (3) a "Reset settings" action (erases our settings only, never the EEPROM), behind a confirm? I recommend yes; default: not built; (4) drop CW Koch lessons and the beacon? I recommend drop; (5) drop transverter offsets? I recommend drop; (6) the tile reads "Settings" instead of "SET"? I recommend yes.
+
 - Charge the radio (6 Dec 2026 07:00 UTC): plug in its 16.8 V charger (the barrel jack); USB doesn't charge it. It reads 13.95 V, about 40 %, and an update needs 14.4 V.
 
 - The battery floor for an update (6 Dec 2026): today 50 % (14.4 V). In the truck that refuses updates whenever the battery is under half; a cut write leaves the stock bootloader, so the stick still works. I recommend 25 % (13.2 V). If you say nothing, it stays at 50 %.
