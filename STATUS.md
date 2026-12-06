@@ -99,6 +99,8 @@ Moved 3 Dec 2026 to `docs/status-archive.md`: each is recorded in `CLAUDE.md`, `
 
 ## Parked
 
+- Until we work on remote (the owner, 6 Dec 2026 about 03:40 UTC: "Both those questions can wait until we are working on remote"): publishing test builds as pre-releases on the private repository, and whether internet remote operation comes before Beta 1 (it stays after). fwlib-1 still builds the app's side, with publishing as a dry run only.
+
 - Dial lock (the owner, 04:05 UTC 2 Dec 2026: "let's hold off"), and the key plan's other hold changes (quick split, attenuator, auto notch, DSP notch off, the R/X offset panel): no more hold changes until the owner raises them.
 - To refine before release, with the hold changes above (the owner, 06:49 UTC 2 Dec 2026: "I'm not worried about the blockiness for now. Put it with the long press button mapping for refining before release"): the blocky zoomed waterfall band on the CW, RTTY and PSK screens.
 - GPLv3 compliance letters (handoff, 27 Nov 2026).
