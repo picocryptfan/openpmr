@@ -204,8 +204,6 @@ static void test_audio_items(void)
         return;
     }
     static const char *const item[][2] = {
-        { "MENU_PMR171_EQ_RX_BASS", "RX EQ Bass" }, { "MENU_PMR171_EQ_RX_TREBLE", "RX EQ Treble" },
-        { "MENU_PMR171_EQ_RX_500", "RX EQ 500Hz" }, { "MENU_PMR171_EQ_RX_1K", "RX EQ 1kHz" }, { "MENU_PMR171_EQ_RX_2K", "RX EQ 2kHz" },
         { "MENU_PMR171_EQ_TX_BASS", "TX EQ Bass" }, { "MENU_PMR171_EQ_TX_TREBLE", "TX EQ Treble" },
         { "MENU_PMR171_EQ_TX_500", "TX EQ 500Hz" }, { "MENU_PMR171_EQ_TX_1K", "TX EQ 1kHz" }, { "MENU_PMR171_EQ_TX_2K", "TX EQ 2kHz" },
         { "MENU_PMR171_TX_COMP", "TX Compressor" },
@@ -235,6 +233,12 @@ static void test_audio_items(void)
         snprintf(want, sizeof want, "case %s:", item[i][0]);
         CHECK(strstr(mn, want) != NULL);
     }
+    /* settings-move-1: the RX EQ's five items left the UHSDR menu for the settings table (Sound) */
+    static char tb[65536];
+    CHECK(strstr(st, "MENU_PMR171_EQ_RX_") == NULL);
+    CHECK(read_src("settings/settings.c", tb, sizeof tb));
+    CHECK(strstr(tb, "{ 649, 1, ST_NUM") && strstr(tb, "{ 650, 1, ST_NUM") && strstr(tb, "{ 651, 1, ST_NUM"));
+    CHECK(strstr(tb, "\"RX bass\"") && strstr(tb, "\"RX treble\"") && strstr(tb, "\"RX EQ 500 Hz\"") && strstr(tb, "\"RX EQ 1 kHz\"") && strstr(tb, "\"RX EQ 2 kHz\""));
     for (unsigned i = 0; i < sizeof row / sizeof *row; i++) {
         if (!strstr(cf, row[i])) printf("no store row: %s\n", row[i]);
         CHECK(strstr(cf, row[i]) != NULL);
