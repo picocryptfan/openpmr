@@ -712,7 +712,7 @@ test('flow: no step before the one it needs; every shut button says why, in plai
   }
   assert.match(vs.start.connect.why, /step 1/); assert.match(vs.start.write.why, /Connect to the updater first/);
   assert.match(vs.noLink.ask.why, /Connect the radio first/); assert.equal(vs.noLink.skip.disabled, false);
-  assert.match(vs.noControl.ask.why, /control/); assert.match(vs.asked.ask.why, /press ▶ on the radio/);
+  assert.match(vs.noControl.ask.why, /control/); assert.match(vs.asked.ask.why, /notice for 5 seconds/); assert.match(vs.asked.ask.why, /Any key on the radio cancels/);
   assert.match(vs.asked.connect.why, /Waiting for the radio/); assert.equal(vs.connect.connect.disabled, false);
   assert.match(vs.backup.write.why, /Back up the radio first/);
   assert.match(vs.writing.leave.why, /Not while writing/); assert.match(vs.writing.write.why, /Writing/);

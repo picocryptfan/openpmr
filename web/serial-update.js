@@ -156,7 +156,7 @@
       }
     }
 
-    // ---- write: the mark, UPDATE_BEGIN, ▶ on the radio, the chunks, UPDATE_END, the restart and its check ----
+    // ---- write: the mark, UPDATE_BEGIN, the radio's 5 s notice, the chunks, UPDATE_END, the restart and its check ----
     // img: checkImage's padded image. opts: model, variant (0xFF when not stated), release (the name the new
     // firmware should report). progress({ step: confirm, erase, write, check or restart, done, total }).
     async write(img, progress, opts) {
@@ -223,7 +223,7 @@
           case ST.CONFIRM:
             if (this.now() > this.confirmEnd) {
               await this.forget(s);
-              throw new UpdateError('Nothing was pressed on the radio, so nothing changed. Press the button again, then ▶ on the radio.', 'refused');
+              throw new UpdateError('The radio didn\'t start the update, so nothing changed. Press the button again.', 'refused');
             }
             say({ step: 'confirm' });
             break;
