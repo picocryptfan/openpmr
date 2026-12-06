@@ -141,8 +141,9 @@ void RadioManagement_FmDevSet5khz(bool is5khz);
 void sim_lo(bool full_update) { sim_n_lo++; UiDriver_FrequencyUpdateLOandDisplay(full_update); }
 void sim_demoddisp(void) { sim_n_demoddisp++; UiDriver_UpdateDemodSpecificDisplayAfterParamChange(); }
 void sim_fmdev(bool is5khz) { sim_n_fmdev++; RadioManagement_FmDevSet5khz(is5khz); }
-void AudioManagement_CalcSubaudibleGenFreq(float32_t freq) { (void)freq; sim_n_subgen++; }
-void AudioManagement_CalcSubaudibleDetFreq(float32_t freq) { (void)freq; sim_n_subdet++; }
+float sim_subgen_hz, sim_subdet_hz;   /* settings-move-7: the tone each was given, so a wrong index fails */
+void AudioManagement_CalcSubaudibleGenFreq(float32_t freq) { sim_subgen_hz = freq; sim_n_subgen++; }
+void AudioManagement_CalcSubaudibleDetFreq(float32_t freq) { sim_subdet_hz = freq; sim_n_subdet++; }
 void AudioManagement_LoadToneBurstMode(void) { sim_n_burst++; }
 void DigiModes_Restore_BufferConsumer(void) { }
 digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }

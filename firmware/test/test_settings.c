@@ -121,7 +121,8 @@ static void test_tx(void)
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
-                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST;   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
+                       || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE;   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -251,6 +252,10 @@ static void test_fork(void)
         { ST_R_FM_TONE_TX, "EEPROM_FM_SUBAUDIBLE_TONE_GEN", 0, 56, 1, 0, "" }, { ST_R_FM_TONE_RX, "EEPROM_FM_SUBAUDIBLE_TONE_DET", 0, 56, 1, 0, "" },
         { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" },
         { ST_R_CW_THRESH, "EEPROM_CW_DECODER_THRESH", 1000, 50000, 1, 0, "" },   /* settings-move-7: past int16 */
+        { ST_R_FT8, "EEPROM_PMR171_FT8", 0, 8, 1, 0, "" }, { ST_R_FT8_WD, "EEPROM_PMR171_FT8_WD", 1, 30, 1, 0, "" },
+        { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
+        { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
+        { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

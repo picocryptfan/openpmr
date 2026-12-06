@@ -239,7 +239,7 @@ static void set_write_check(void)
         ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP, ST_R_RX_MODEL,
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
-        ST_R_CW_THRESH };   /* settings-move-7: the value alone, no side effect */
+        ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC };   /* settings-move-7: the value alone, no side effect */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -289,6 +289,18 @@ static void set_write_check(void)
     /* settings-move-6: the CW decoder (the display again in CW alone, the red LED off) and FM's rows, as UHSDR's menu */
     extern int sim_n_demoddisp, sim_n_redled, sim_n_subgen, sim_n_subdet, sim_n_burst, sim_n_fmdev;
     static const uint8_t fmr[] = { ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST };
+    {   /* settings-move-7, the part 6 review: the burst clears tone_burst_active; each CTCSS row loads its own tone */
+        extern float sim_subgen_hz, sim_subdet_hz;
+        const int32_t b0 = Pmr171UiApps_RowGet(ST_R_FM_BURST), g0 = Pmr171UiApps_RowGet(ST_R_FM_TONE_TX), d0 = Pmr171UiApps_RowGet(ST_R_FM_TONE_RX);
+        ads.fm_conf.tone_burst_active = 1;
+        Pmr171UiApps_RowSet(ST_R_FM_BURST, b0 ? 0 : 1);
+        if (ads.fm_conf.tone_burst_active != 0) sw_fail(ST_R_FM_BURST, "the tone burst: tone_burst_active not cleared");
+        Pmr171UiApps_RowSet(ST_R_FM_TONE_TX, 1);
+        Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, 13);
+        if (fabsf(sim_subgen_hz - 67.0f) > 0.05f) sw_fail(ST_R_FM_TONE_TX, "the CTCSS tone: not choice 1's 67.0 Hz");
+        if (fabsf(sim_subdet_hz - 100.0f) > 0.05f) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: not choice 13's 100.0 Hz");
+        Pmr171UiApps_RowSet(ST_R_FM_BURST, b0); Pmr171UiApps_RowSet(ST_R_FM_TONE_TX, g0); Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, d0);
+    }
     for (int m = 0; m < 2; m++) {
         ts.dmod_mode = m ? DEMOD_CW : DEMOD_FM;
         for (unsigned k = 0; k < sizeof fmr; k++) {
