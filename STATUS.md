@@ -28,13 +28,13 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 18:08 UTC)
+## Pick up here (6 Dec 2026 18:43 UTC)
 
 My last message: 6 Dec 2026 about 18:00 UTC: "ok i asked for control. it appeared. and itworked" (14:44 UTC: "We got 5% usage left"; 17:20 UTC: "lets focus our limited usage to release the beta package"). Before that, about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
 Usage: the owner said 5% left at about 14:44 UTC 6 Dec 2026, so all agents were stopped (settings-move-9 stopped at 14:44 UTC with item 1 mostly done and pushed: main e09d983d..9db483da, fork 09265142: the text row's own length, the web text control, the settext boxes, the CTCSS reset, the refusal messages to sectors 8-9; not yet checked (its panelsim runs were stopped), no report). Start nothing big until the limit resets; one agent at a time after.
 
-On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, its settings link check passed, then test.4 put back so the app's update to test.5 is a real one); diag clean, AF volume 0, battery 13.86 V.
+On the radio now: 1.0-beta1-test.6, written by ST-Link at 18:39 UTC (diag clean, sectors 0, 14, 15 match the backup, AF volume 0, supply 13.91 V: the owner runs it on 12 V, not the battery). test.6 (main c2e544b4, fork eae70011, built twice identical, FW-NEW.bin 40d3ecbc..., 1,140,640 B, layout ok with 71,008 B free in bank 1) lowers the update floor to 11.0 V, since 14.4 V refused every 12 V supply; its app with test.6 built in is installed as `~/.local/share/OpenPMR/app-test.6`; package `~/Work/rc/1.0-beta1-test.6/`. Not published (needs the owner's word). The owner says the S-meter worked in an earlier release (18:31 UTC): which screen and release not known yet. Before that, test.4 (test.5 was booted by ST-Link at 14:18 UTC, its settings link check passed, then test.4 put back so the app's update to test.5 is a real one); diag clean, AF volume 0, battery 13.86 V.
 
 test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
 
@@ -48,11 +48,10 @@ Next, after the reset: find and fix `settings-move-8`'s two warnings in the plai
 
 - The Settings app (design `docs/settings-app.md` §7, 6 Dec 2026 07:15 UTC), six questions; if you say nothing, the default holds: (1) if a job can't stay above the 64 KB bank-1 floor, may it lower it for a while? I recommend no, it stops and asks (item 29 below, sectors 12-13 for read-only tables, would end the squeeze); (2) calibration read only in Settings for now? I recommend yes; (3) a "Reset settings" action (erases our settings only, never the EEPROM), behind a confirm? I recommend yes; default: not built; (4) drop CW Koch lessons and the beacon? I recommend drop; (5) drop transverter offsets? I recommend drop; (6) the tile reads "Settings" instead of "SET"? I recommend yes.
 
-- Charge the radio (6 Dec 2026 07:00 UTC): plug in its 16.8 V charger (the barrel jack); USB doesn't charge it. It reads 13.95 V, about 40 %, and an update needs 14.4 V.
 
-- The battery floor for an update (6 Dec 2026): today 50 % (14.4 V). In the truck that refuses updates whenever the battery is under half; a cut write leaves the stock bootloader, so the stick still works. I recommend 25 % (13.2 V). If you say nothing, it stays at 50 %.
 
-- Update the radio to test.5 from the app (6 Dec 2026 18:08 UTC): the app is installed (OpenPMR in the app menu) and connects. First charge the radio to 14.4 V (it reads 13.91 V). Then open OpenPMR, press "Update the radio" and follow its steps: it backs the radio up first, the radio shows a 5 s notice, then it writes, checks and restarts. For the truck computer: `sudo apt install ./OpenPMR_0.1.0_amd64.deb` from `~/Work/rc/1.0-beta1-test.5/app/`.
+- Try an update from the app (6 Dec 2026 18:43 UTC): the radio runs test.6. Close OpenPMR, open it again from the app menu, press "Update the radio" and follow the steps; it writes test.6 again, which tests the whole path. For the truck computer: `sudo apt install ./OpenPMR_0.1.0_amd64.deb` from `~/Work/rc/1.0-beta1-test.6/app/`.
+- The S-meter (6 Dec 2026 18:31 UTC): on the radio's screen or in the app, and the last release where it worked.
 
 - A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
