@@ -52,3 +52,14 @@ void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t
     h->battery_mv = battery_mv > 0xFFFFu ? 0xFFFFu : (uint16_t)battery_mv;
     h->floor_mv = (uint16_t)SU_FLOOR_MV;
 }
+
+uint16_t su_held(const uint8_t *sector1, uint32_t sector_size)
+{
+    uint16_t held = 0;
+    for (uint32_t n = 1; n <= 9u; n++) {
+        const uint8_t *p = sector1 + (n - 1u) * sector_size;
+        for (uint32_t i = 0; i < sector_size; i++)
+            if (p[i] != 0xFFu) { held |= (uint16_t)(1u << n); break; }
+    }
+    return held;
+}

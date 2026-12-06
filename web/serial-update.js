@@ -124,7 +124,7 @@
       await this.load();
       if (this.mark) throw new Error('An update didn\'t finish: the backup from before it is the one to keep');
       let held = ALL;
-      if (s.has(O.Cap.UPDATE)) held = (await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL;
+      if (s.has(O.Cap.UPDATE)) held = ((await s.request(T.UPDATE_GET, {}, [T.UPDATE_STATE])).held & ALL) || ALL;   // none held from a running app: read all
       const sectors = [];
       for (let n = 1; n <= 9; n++) if (held & (1 << n)) sectors.push(n);
       const most = Math.min(O.UPD_READ_MAX, ((s.radio && s.radio.max_payload) || O.PAYLOAD_MAX) - 4);

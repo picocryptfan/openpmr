@@ -29,6 +29,10 @@ void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t
 /* UPDATE_GET's hash of size bytes from FW_APP_BASE. at() gives len readable bytes at an offset. */
 typedef const uint8_t *(*su_at_fn)(void *ctx, uint32_t offset, uint32_t len);
 typedef struct { fw_sha256_t s; uint32_t size, done; uint8_t busy; } su_hash_t;
+/* UPDATE_GET's held bits from the running app: bit n (1-9) set when sector n isn't all 0xFF. sector1
+ * points at sector 1, the others follow at sector_size steps (FW_SECTOR_SIZE on the radio). */
+uint16_t su_held(const uint8_t *sector1, uint32_t sector_size);
+
 int su_hash_start(su_hash_t *h, uint32_t size);   /* 0, or -1 for a size past sector 9 (nothing starts) */
 /* Up to budget bytes: 1 when done (out holds the hash, busy cleared), 0 more to do, -1 none running. */
 int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t out[32]);
