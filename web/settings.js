@@ -20,6 +20,9 @@
     ['scan time on signal', [559]], ['scan stop level', [491]], ['scan priority channel', [560]], ['clock source', [552]],
     ['key-led', [495]], ['led_brightness', [496, v => 5 - v]], ['dbm display', [359]], ['scope 1/speed', [81]],
     ['wfall 1/speed', [291]], ['wfall colours', [179]],
+    ['key beep frequency', [308]], ['max volume', [10]], ['lineout gain', [372]], ['rx eq bass', [360]],
+    ['rx eq treble', [361]], ['rx eq 500hz', [649]], ['rx eq 1khz', [650]], ['rx eq 2khz', [651]], ['bt volume', [492]],
+    ['bt mic level', [493]], ['bt music volume', [494]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
   const tableGroup = i => i.kind === 0 && i.item > SGROUP && i.item < UHSDR;
