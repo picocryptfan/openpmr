@@ -48,9 +48,31 @@ Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back r
 
 Install on a radio at stock V3.6.0 or later. The update never touches the bootloader, so the stick stays a way back to the stock firmware. [docs/install.md](docs/install.md) has the install notes.
 
-## Testing and reports
+## Known bugs
 
-Testers are welcome once the repositories are public. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, and the Apps grid and Settings screens. Open an issue on GitHub with the firmware version, what you did, what you expected and what happened. Please don't key a transmitter on this firmware without being ready to stop it.
+- The S-meter reads about 15 to 20 dB too high. It sits at S9 or over where the 2 Dec build read S6 on 40 m at night.
+- Updating from the app can stall at "Waiting for the app". The command line (`pmr171 fw update`) finishes it.
+- The app's firmware list shows no GitHub releases while the repositories are private, and doesn't say why.
+- On the Apps grid, the big labels on tiles 3 and 4 run into each other, tiles 10 to 12 have no numbers, the help line is cut off, and the selected tile's small label is too faint to read.
+- The FM receive tone setting: "no tone" should turn the tone off.
+- Some Settings changes are waiting on build checks and are not in the build yet.
+- Some frequencies show birdies, and the waterfall shows marks while you tune.
+- TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio.
+
+## Testing
+
+Testers are welcome once the repositories are public. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it.
+
+## Report a problem
+
+Send:
+
+- a photo of the screen;
+- what you did, what you expected, and what happened;
+- the firmware name, from the radio's About page;
+- the radio model and its hardware version.
+
+Send it as a GitHub issue on this repository, or join the SimpleX group: SIMPLEX-GROUP-LINK
 
 ## Licence and sources
 
