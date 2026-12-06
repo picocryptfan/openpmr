@@ -28,27 +28,27 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 06:10 UTC)
+## Pick up here (6 Dec 2026 07:00 UTC)
 
 My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
-On the radio now: floortest-2 (`~/Work/rc/floortest-2/`: dev main 4d7fd239 / fork a80321c4 with the two fixes below and the update floor at 13.0 V, a test image never merged), by ST-Link 05:14 UTC, then rewritten by the serial update itself; verify-protected ok, diag no problems, AF volume 0. Put the official floor back with test.3 (by ST-Link: the battery, 13.95 V, is under the 14.4 V floor and isn't charging).
+On the radio now: 1.0-beta1-test.3 = main 4dbf6da2 / fork 5d384c8c (merge check pass 06:32 UTC), built twice, identical (FW-NEW.bin SHA-256 13e20133..., 1,157,088 bytes); by ST-Link 06:39 UTC; verify-protected ok, diag no problems, AF volume 0; HELLO_ACK names test.3 with bit 28 (the serial update) on. Package: `~/Work/rc/1.0-beta1-test.3/` (the tester zip, `tester-run/`, and `app/` with the .deb and AppImage carrying test.3's firmware).
 
-Serial update proven on the radio (`docs/reports/serupd-device.md` on branch `updget`): backup over USB equals the SWD read; an update over USB; a link cut at 30 % resumed. Fixed on the way: UPDATE_GET said idle during the notice (fork 1291a71f), the link's idle check closed busy sessions at random (main bd33f155), the CLI's accept wait (`cli-accept` f3cc7c08); bit 28 on (fork ffd94735). Two stray ▶ presses may have tuned the radio up two steps (7.031100 MHz).
+Today: the serial update proven on the radio (`docs/reports/serupd-device.md`), with three fixes found on the way; the control prompt answered from every screen (`docs/reports/prompt-any.md`). The battery reads 13.95 V, under the 14.4 V update floor, and isn't charging: the app's update on the radio waits for the charger or the owner's floor answer.
 
-Merged and pushed (merge check pass 05:59 UTC): `cli-accept`, `updget` and `prompt-any` (main 56684360, fork 367381f7). Then the test.3 version commits: fork 5d384c8c (release name), main 0126f037 (changelog), 8afd2458 and after (tester guide).
-
-Running: the merge check on the test.3 commits (from about 06:10 UTC). Then `tools/build-twice.sh ~/Work/rc/1.0-beta1-test.3`, `tools/source-archive.sh <main> <fork> $R/source`, `tools/release-files.sh $R`, `tools/tester-zip.sh $R`; the Linux app rebuilt with test.3's firmware in `web/firmware/` (not committed); test.3 on the radio by ST-Link (the battery is under the update floor), verify-protected, AF volume 0.
-
-Junk to clear tomorrow with `wt-clean.sh`: worktree `floortest` (the test floor, uncommitted, never merged).
+Next: the app's serial update on the radio (after the charger or the floor answer); `pmr171 fw status` asks for control it doesn't need (small CLI fix, with the next merge); then the queue: a Settings tile (screen-plan 4a), the birdies and waterfall marks, the S-meter against the stock. Junk for `wt-clean.sh` tomorrow: worktree `floortest` (the test floor, uncommitted, never merged).
 
 ## Waiting on me
 
-- Try the app as its own program (6 Dec 2026): on this PC, `chmod +x ~/Work/rc/app-0.1.0/OpenPMR_0.1.0_amd64.AppImage` then run it (the .deb beside it is for Debian or Ubuntu, such as the truck computer if it runs one); connect by USB-C as in the browser. Tell me what's missing or wrong.
+- Charge the radio (6 Dec 2026 07:00 UTC): plug in its 16.8 V charger (the barrel jack); USB doesn't charge it. It reads 13.95 V, about 40 %, and an update needs 14.4 V.
+
+- The battery floor for an update (6 Dec 2026): today 50 % (14.4 V). In the truck that refuses updates whenever the battery is under half; a cut write leaves the stock bootloader, so the stick still works. I recommend 25 % (13.2 V). If you say nothing, it stays at 50 %.
+
+- Try the app as its own program, with test.3 inside (6 Dec 2026): on the truck computer, install `~/Work/rc/1.0-beta1-test.3/app/OpenPMR_0.1.0_amd64.deb` (Debian or Ubuntu: `sudo apt install ./OpenPMR_0.1.0_amd64.deb`), or on any Linux run the AppImage beside it (`chmod +x` first). Connect by USB-C and press ▶ on the radio when it asks. Tell me what's missing or wrong.
 
 - A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
-- Test 1.0-beta1-test.2, now on the radio (5 Dec 18:30 UTC). At the PC: `~/Work/rc/1.0-beta1-test.2/tester-run/OpenPMR-1.0-beta1-test.2/start-linux.sh`. (1) Turn the radio off and on: the boot screen stays 2 s, no fan noise. (2) Connect over USB-C in the app: the spectrum keeps moving and the radio's scope doesn't flash. (3) Pick FreeDV, then RTTY, PSK31 and AM: no yellow text left. (4) "Update the radio": follow the steps; it backs up by itself and writes test.2's own firmware. (5) Going back to stock: the same flow with "Use another file" and `~/Downloads/PMR-171-stock-V3.7.2.bin`; I put test.2 back by ST-Link after. (6) The first key-up, with me reading the meters: you pick the band, frequency and power, and say OK in the moment.
+- Test 1.0-beta1-test.3, now on the radio (6 Dec 2026 06:39 UTC), at the PC: `~/Work/rc/1.0-beta1-test.3/tester-run/OpenPMR-1.0-beta1-test.3/start-linux.sh`, or the app above. (1) Turn the radio off and on: the boot screen stays 2 s, no fan noise. (2) Connect over USB-C: the radio asks; open the menu first, then press ▶: it should allow from there too. (3) Pick FreeDV, then RTTY, PSK31 and AM: no yellow text left. (4) With the battery charged: Update the radio in the app; it backs up by itself, the radio shows a 5 s notice, then it writes test.3's own firmware and restarts. (5) The first key-up, with me reading the meters: you pick the band, frequency and power, and say OK in the moment.
 
 - The app as its own program without Chrome (design `docs/native-app.md`, branch `nativeapp`, 5 Dec 06:35 UTC: Tauri 2 for Linux, Windows and Android). To start the first code job, type `! rustup default stable` here (it downloads Rust into your home folder, about 1 GB; the permission check refused it for me). Questions, with what happens if you say nothing: where Windows builds run (I recommend a Windows PC or VM of yours; without one, Linux first); Windows code signing (I recommend unsigned for testers, one SmartScreen click); an Android signing key (you make and keep it; needed before any APK); where app releases live while the repos are private (I recommend private GitHub releases, testers given the files).
 
