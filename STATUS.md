@@ -28,7 +28,9 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 18:43 UTC)
+## Pick up here (6 Dec 2026 20:40 UTC)
+
+Tonight (6 Dec 2026, the owner): run more tests for a definitive repair list on Monday 8 Dec morning, "so we have something people can test and use. With tx on"; a GitHub README and a Facebook post; the repositories public tonight. In flight: `public-writeup` (Sonnet, brief `docs/briefs/public-writeup-1.md`): `README.md`, `docs/public/facebook-post.md`, `docs/test-pass-2026-12-06.md` (tonight's checklist and the known repairs). Pre-public audit, 20:30 UTC: main 3,776 commits and the fork's 686 of ours: no keys (one fake test token), no stock firmware, dumps or binaries, no prayer, placeholder callsigns only; `LICENSE` (GPLv3 or later) added, 09baeac9. Visibility not changed yet: the owner to confirm with STATUS's history public too. Visual faults the owner sent (20:24 UTC photos): Apps grid tiles 3-4 big labels run together, tiles 10-12 unnumbered, the help line cut off, the selected tile's small label faint; S-meter at S9 on 7.398 MHz.
 
 My last message: 6 Dec 2026 about 18:00 UTC: "ok i asked for control. it appeared. and itworked" (14:44 UTC: "We got 5% usage left"; 17:20 UTC: "lets focus our limited usage to release the beta package"). Before that, about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
