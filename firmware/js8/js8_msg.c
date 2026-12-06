@@ -314,7 +314,15 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max)
     return o;
 }
 
-static const char *word_of(uint32_t i) { return js8_jsc_blob + js8_jsc_off[i]; }
+/* word i: its checkpoint's offset (js8_tables.h), then the words before it in its group of JS8_JSC_STEP */
+static const char *word_of(uint32_t i)
+{
+    uint32_t k = i / JS8_JSC_STEP, hi = 0;
+    while (hi < js8_jsc_nseg && js8_jsc_seg[hi] <= k) hi++;
+    const char *p = js8_jsc_blob + (hi << 16) + js8_jsc_ck[k];
+    for (uint32_t r = i % JS8_JSC_STEP; r; r--) p += strlen(p) + 1;
+    return p;
+}
 /* the dictionary word equal to s[0..len), or -1: a binary search in byte order */
 static int32_t jsc_find(const char *s, size_t len)
 {
