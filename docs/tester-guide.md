@@ -1,4 +1,4 @@
-# OpenPMR 1.0-beta1-test.4: tester guide
+# OpenPMR 1.0-beta1-test.5: tester guide
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
 
@@ -24,7 +24,7 @@ The stock firmware is not in this folder. It belongs to Guohetec. Before you sta
 
 ## TX Lock is on
 
-On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Configuration › TX Lock on the radio and set it to off, or change "TX lock" on the app's settings page. TX range has three choices (regional, filters, wide open); the default is filters. The SWR trip and the other protections stay on in all three.
+On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Settings › Transmit › TX lock on the radio and set it to off, or change "TX lock" on the app's settings page. TX range has three choices (regional, filters, wide open); the default is filters. The SWR trip and the other protections stay on in all three.
 
 Transmit has not yet been tried on a radio with this build. Treat your first key-up as the test: a dummy load or an antenna matched for the band, lowest power, and watch the meter.
 
@@ -58,7 +58,7 @@ The app carries this build's firmware, so there is no file to find.
 
 A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
 
-Use this flow, or the stick, to come to test.4 from the stock firmware or an older test build. From test.3, use the flow below.
+Use this flow, or the stick, to come to test.5 from the stock firmware or an older test build. From test.3, use the flow below.
 
 ## Updating from test.3 or later, over the cable
 
@@ -89,11 +89,22 @@ The app is the files in `app/`. It needs no server on the internet and no instal
 
 Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later may work and is untested. Safari and phones are not supported yet. The app goes online only for the lists you open yourself: POTA and WWFF spots and Celestrak satellite data. Nothing else leaves your computer.
 
+## Settings
+
+- Open it on the radio: hold the knob or MENU for the Apps grid, then press 8 (or turn to the Settings tile and press). Hold MENU again to go back a level, out to the main screen.
+- The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System. Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9).
+- Inside a group, turn the knob to pick a setting. Its help text shows under the list. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
+- A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
+- Amber settings (TX lock, TX range, region, TX timer, SWR trip and the other ones that change what goes out) are refused while the radio is transmitting. VOX can still be turned off or down then. The help line says "Not while transmitting". Change them between transmissions.
+- Links, Radio, and Crypt and hopping are still UHSDR's menu: open it with 0 on the Apps grid.
+- In the app on your computer, connect the cable and open Settings, then "Read settings". It shows the same groups, names and help texts, from the radio's own list, with the same refusals. "Back up" saves every setting to a file and "Restore" puts it back, including files from older builds.
+
 ## Known issues
 
 - The S-meter reads high: S9 or more on a quiet band.
 - Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
 - Nothing about transmit on the air is tested yet (see above).
+- Not every setting has moved into the Settings app yet. The rest are in UHSDR's menu, which the last groups point to.
 - The cable update from test.3 on was tried on one radio with the command line, not yet with the app.
 
 ## Source and licence
