@@ -202,7 +202,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
+static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -216,24 +216,35 @@ static int help_w(const char* t, size_t n, void* ctx)
     return Pmr171Font_Width(b, P171_FONT_14);
 }
 
-/* "set": every row's help for stored values -1 to 40 wraps into the panel's 4 lines of 308 px,
- * then the knob walks every row down and back up, so each row's help is drawn (3 Dec 2026: the
- * old wrap hung when its cut fell on a space) */
+/* "set": every setting's label fits 180 px of the 16 px font and its help, for stored values -1 to 40,
+ * 3 lines of 308 px; then Display and Scan open and the knob walks their rows, so those
+ * rows and helps are drawn (3 Dec 2026: the old wrap hung when its cut fell on a space) */
 static void steps(int n);
 static void set_help_walk(void)
 {
-    for (unsigned i = 0; i < UA_SET_ROWS; i++)
+    for (unsigned i = 0; i < ST_ROWS; i++)
+    {
+        if (Pmr171Font_Width(st_table[i].label, P171_FONT_16) > ST_LABEL_PX) { fprintf(stderr, "Settings row %u: label past 180 px\n", i); host_exit(2); }
         for (int32_t v = -1; v <= 40; v++)
         {
             um_span_t r[8];
-            const char* h = ua_row_help(i, v);
+            const char* h = st_help(i, v);
             const unsigned n = um_wrap(h, 308, help_w, NULL, r, 8);
-            if (n > 4) { fprintf(stderr, "SET row %u value %ld: help needs %u lines of 4\n", i, (long)v, n); host_exit(2); }
+            if (n > ST_HELP_LINES) { fprintf(stderr, "Settings row %u value %ld: help needs %u lines of 3\n", i, (long)v, n); host_exit(2); }
             for (unsigned k = 0; k < n; k++)
-                if (help_w(h + r[k].at, r[k].n, NULL) > 308) { fprintf(stderr, "SET row %u: help line %u past 308 px\n", i, k); host_exit(2); }
+                if (help_w(h + r[k].at, r[k].n, NULL) > 308) { fprintf(stderr, "Settings row %u: help line %u past 308 px\n", i, k); host_exit(2); }
         }
-    for (unsigned i = 1; i < UA_SET_ROWS; i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
-    for (unsigned i = 1; i < UA_SET_ROWS; i++) { Pmr171UiApps_Key(UK_TURN, false, -1); steps(2); }
+    }
+    /* the two longest groups, Display and Scan, walked down (the record holds no more; setgroups,
+     * setpage and setedit draw the rest) */
+    static const int walk[] = { 1, 6 };
+    for (unsigned g = 0; g < 2; g++)
+    {
+        Pmr171UiApps_Key(UK_NUM, false, walk[g]); steps(2);
+        for (unsigned i = 1; i < 8; i++) { Pmr171UiApps_Key(UK_TURN, false, 1); steps(2); }
+        Pmr171UiApps_Key(UK_MENU, true, 0); steps(2);
+    }
+    Pmr171UiApps_Key(UK_TURN, false, -(int)ST_GROUPS);
 }
 
 static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
@@ -336,11 +347,12 @@ static void fu_scene(const char* s)
     steps(100);   /* a second of the main view and its scope */
     if (apps)
     {
-        Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (SET), its last row */
+        Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (Settings), System */
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 7);
         Pmr171UiApps_Key(UK_ENC, false, 0);
-        Pmr171UiApps_Key(UK_TURN, false, UA_R_FWUPDATE);
+        Pmr171UiApps_Key(UK_TURN, false, (int)ST_GROUPS - 1);   /* Settings, System: the firmware update row */
+        Pmr171UiApps_Key(UK_ENC, false, 0);
         steps(50);
     }
     if (strcmp(s, "fumain") && strcmp(s, "furow"))
@@ -472,7 +484,7 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "set") ? 7 : !strncmp(s, "keys", 4) ? 12 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS) and 10 (LINKS): the knob, then a press */
+            else { Pmr171UiApps_Key(UK_TURN, false, !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -481,6 +493,9 @@ static void ui_scene(const char* s)
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
             if (!strcmp(s, "set")) set_help_walk();
+            if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
+            if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
+            if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
         }

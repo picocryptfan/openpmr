@@ -11,26 +11,23 @@ static int failed, checks;
 
 /* the mockup's APPS, in its order, less Q-CHAT and MESSAGE (removed 3 Dec 2026) */
 static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "HFSS", "MUSIC", "VSWR",
-                                      "APRS", "SET", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
+                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
 static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", "APR", "SET",
                                       "ABT", "LNK", "FT8", "TXT", "KEY" };
 
-/* a fake store: each row's value by its config id */
-static const unsigned row_id[UA_SET_ROWS] = { UA_ID_BACKLIGHT, UA_ID_SLEEP, UA_ID_KEY_LABELS, UA_ID_LAYOUT, 0xB1, 0,
-                                              UA_ID_LINKED_VIEW, UA_ID_APPS_ORDER, 0xB2, 0xB3, 0xB4, UA_ID_CLOCK,
-                                              0, UA_ID_SCAN_RANGE, UA_ID_SCAN_FROM, UA_ID_SCAN_TO, UA_ID_SCAN_ON_SIG,
-                                              UA_ID_SCAN_WAIT, UA_ID_SCAN_TIME, UA_ID_SCAN_LEVEL, UA_ID_SCAN_PRIO, 0 };
+/* a fake store: each row's value by its key (a store id, or 1000 + n for the keys with none) */
+static unsigned sk(unsigned row) { const unsigned k = st_table[row].key; return k < 1000u ? k : 1000u + (k & 0xFFu); }
 static int32_t store[1024];
 static int refuse_row = -1, sets;
-static int32_t get(void *ctx, unsigned row) { (void)ctx; return store[row_id[row] ? row_id[row] : 1000]; }
+static int32_t get(void *ctx, unsigned row) { (void)ctx; return store[sk(row)]; }
 static int set(void *ctx, unsigned row, int32_t v)
 {
     (void)ctx;
     sets++;
     if ((int)row == refuse_row)
         return 1;
-    CHECK(v >= ua_rows[row].lo && v <= ua_rows[row].hi, "row %u set %ld out of range", row, (long)v);
-    store[row_id[row] ? row_id[row] : 1000] = v;
+    CHECK(v >= st_table[row].lo && v <= st_table[row].hi, "row %u set %ld out of range", row, (long)v);
+    store[sk(row)] = v;
     return 0;
 }
 static const ua_io_t io = { get, set, NULL };
@@ -46,7 +43,7 @@ static void test_apps(void)
         /* MENU opens it; hold MENU goes back to the apps */
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
-        const uint8_t want = !strcmp(m_name[i], "SET") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
+        const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
@@ -98,29 +95,29 @@ static void test_apps(void)
  * menu's 32-byte field, each choice its own text; the step's list is uikeys' step table. */
 static void test_menu_rows(void)
 {
-    const unsigned want[UA_MENU_ROWS] = { UA_R_KEYLABELS, UA_R_LINKED, UA_R_APPS, UA_R_CLOCK, UA_R_STEP };
+    const unsigned want[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
     const char *label[UA_MENU_ROWS] = { "Key labels", "Linked view", "Apps shown", "Clock", "Tuning step" };
     for (unsigned i = 0; i < UA_MENU_ROWS; i++) {
         const unsigned r = ua_menu_rows[i];
-        CHECK(r == want[i] && !strcmp(ua_rows[r].label, label[i]), "menu row %u is SET's %s", i, label[i]);
-        CHECK(ua_rows[r].lo >= 0 && ua_rows[r].hi <= 255 && ua_rows[r].opt != NULL, "menu row %u: a byte of choices", i);
+        CHECK(r == want[i] && !strcmp(st_table[r].label, label[i]), "menu row %u is SET's %s", i, label[i]);
+        CHECK(st_table[r].lo >= 0 && st_table[r].hi <= 255 && st_table[r].opt != NULL, "menu row %u: a byte of choices", i);
         const int32_t d = ua_menu_row_default(r);
-        CHECK(d >= ua_rows[r].lo && d <= ua_rows[r].hi, "menu row %u default %d in range", i, (int)d);
-        for (int32_t v = ua_rows[r].lo; v <= ua_rows[r].hi; v++) {
+        CHECK(d >= st_table[r].lo && d <= st_table[r].hi, "menu row %u default %d in range", i, (int)d);
+        for (int32_t v = st_table[r].lo; v <= st_table[r].hi; v++) {
             char t[64], u[64];
             ua_row_text(r, v, t, sizeof t);
             CHECK(t[0] && strlen(t) < 32, "menu row %u value %d text '%s' fits", i, (int)v, t);
-            CHECK(!strcmp(t, ua_rows[r].opt[v]), "menu row %u value %d text is the choice's", i, (int)v);
-            for (int32_t w = ua_rows[r].lo; w < v; w++) {
+            CHECK(!strcmp(t, st_table[r].opt[v]), "menu row %u value %d text is the choice's", i, (int)v);
+            for (int32_t w = st_table[r].lo; w < v; w++) {
                 ua_row_text(r, w, u, sizeof u);
                 CHECK(strcmp(t, u) != 0, "menu row %u values %d %d differ", i, (int)w, (int)v);
             }
         }
     }
-    CHECK(ua_rows[UA_R_STEP].hi + 1 == UK_STEPS && ua_rows[UA_R_STEP].lo == 0, "the step row is uikeys' step table");
+    CHECK(st_table[ST_R_STEP].hi + 1 == UK_STEPS && st_table[ST_R_STEP].lo == 0, "the step row is uikeys' step table");
     for (unsigned i = 0; i < UK_STEPS; i++)
         CHECK(uk_step_index(uk_steps[i]) == (int)i, "step %u", i);
-    CHECK(uk_steps[ua_menu_row_default(UA_R_STEP)] == 100u, "the step's default is 100 Hz");
+    CHECK(uk_steps[ua_menu_row_default(ST_R_STEP)] == 100u, "the step's default is 100 Hz");
 }
 
 static void test_set(void)
@@ -134,85 +131,150 @@ static void test_set(void)
     }
     CHECK(UA_ID_END - UA_ID_FIRST_NEW == 4, "four new ids");
     ua_state_t s;
+    ua_out_t o;
+    /* the group list: moves stop at the ends, 1-9 open groups 1-9, a hold goes back a level */
     ua_init(&s);
     s.view = UA_V_SET;
-    for (unsigned r = 0; r < UA_SET_ROWS; r++) {
-        const ua_row_t *w = &ua_rows[r];
-        CHECK(w->label && w->lo <= w->hi, "row %u", r);
-        CHECK(ua_row_help(r, w->lo) && ua_row_help(r, w->lo)[0], "row %u help", r);
-        for (int32_t v = w->lo; v <= w->hi; v++) {
-            char t[40];
-            ua_row_text(r, v, t, sizeof t);
-            CHECK(t[0], "row %u value %ld text", r, (long)v);
-            for (int dir = -1; dir <= 1; dir += 2) {
-                const int32_t n = ua_row_step(r, v, dir);
-                CHECK(n >= w->lo && n <= w->hi, "row %u step from %ld", r, (long)v);
-                if (w->opt)
-                    CHECK(n == (dir > 0 ? (v == w->hi ? w->lo : v + 1) : (v == w->lo ? w->hi : v - 1)), "row %u wraps", r);
-            }
-            /* the row reads and sets its id */
-            s.row = (uint8_t)r;
-            store[row_id[r] ? row_id[r] : 1000] = v;
-            const int32_t before = get(NULL, r);
-            /* the knob press steps up, but on the CW keyer row it opens its panel: right there */
-            ua_out_t o = (r == UA_R_CWKEYER || r == UA_R_FWUPDATE) ? ua_press(&s, UK_LR, 0, 1, &io) : ua_press(&s, UK_ENC, 0, 0, &io);
-            CHECK(o.act == UA_A_VALUE && o.arg == (int32_t)r && get(NULL, r) == ua_row_step(r, before, 1), "row %u set", r);
-            o = ua_press(&s, UK_LR, 0, -1, &io);
-            CHECK(get(NULL, r) == ua_row_step(r, ua_row_step(r, before, 1), -1), "row %u left", r);
-            CHECK((s.msg != NULL) == (w->stored_only != 0), "row %u stored-only note", r);
-        }
-        CHECK(ua_row_clamp(r, w->hi + 5) == w->hi && ua_row_clamp(r, w->lo - 5) == w->lo, "row %u clamp", r);
-    }
-    /* shown values */
-    char t[40];
-    ua_row_text(UA_R_BRIGHT, 0, t, sizeof t);
-    CHECK(!strcmp(t, "5"), "brightness 0 stored is 5 shown: %s", t);
-    CHECK(ua_row_step(UA_R_BRIGHT, 1, 1) == 0, "brightness up is brighter");
-    ua_row_text(UA_R_SLEEP, 0, t, sizeof t);
-    CHECK(!strcmp(t, "off"), "sleep off");
-    ua_row_text(UA_R_SLEEP, 6, t, sizeof t);
-    CHECK(!strcmp(t, "60 s"), "sleep 60 s: %s", t);
-    ua_row_text(UA_R_TXRANGE, 0, t, sizeof t);
-    CHECK(!strcmp(t, "filters"), "TX range default filters");
-    ua_row_text(UA_R_TXLOCK, 0, t, sizeof t);
-    CHECK(!strcmp(t, "off"), "TX lock off at 0");
-    /* a refused set leaves the value and says why through the glue */
-    s.row = UA_R_TXRANGE;
-    store[0xB3] = 0;
-    refuse_row = UA_R_TXRANGE;
-    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
-    CHECK(o.act == UA_A_MSG && store[0xB3] == 0, "refused");
-    refuse_row = -1;
-    /* rows: knob and up/down, stopping at the ends */
-    s.row = 0;
     o = ua_press(&s, UK_UD, 0, 1, &io);
-    CHECK(s.row == 0 && o.act == UA_A_ROW, "up at the top");
+    CHECK(s.group == 0 && o.act == UA_A_ROW, "up at the top");
     ua_press(&s, UK_TURN, 0, 40, &io);
-    CHECK(s.row == UA_SET_ROWS - 1, "knob to the end");
+    CHECK(s.group == ST_GROUPS - 1, "knob to the last group");
     ua_press(&s, UK_UD, 0, 1, &io);
-    CHECK(s.row == UA_SET_ROWS - 2, "up one");
+    CHECK(s.group == ST_GROUPS - 2, "up one");
+    o = ua_press(&s, UK_NUM, 0, 3, &io);
+    CHECK(s.view == UA_V_SETPAGE && s.group == 2 && s.row == 0 && o.act == UA_A_DRAW, "3 opens Transmit");
+    CHECK(ua_set_entry(&s) == ST_R_TXLOCK, "Transmit's first row is TX lock");
+    o = ua_press(&s, UK_LR, 0, -1, &io);
+    CHECK(s.view == UA_V_SET && o.act == UA_A_DRAW, "left: the groups");
+    ua_press(&s, UK_NUM, 0, 0, &io);
+    CHECK(s.view == UA_V_SET && s.msg != NULL, "0 opens nothing");
+    ua_press(&s, UK_LR, 0, 1, &io);
+    CHECK(s.view == UA_V_SETPAGE, "right opens");
     o = ua_press(&s, UK_MENU, 1, 0, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_DRAW, "SET back");
-    /* no io: nothing set */
+    CHECK(s.view == UA_V_SET && o.act == UA_A_DRAW, "held: the groups");
+    o = ua_press(&s, UK_ENC, 1, 0, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_DRAW, "held again: the apps");
+    /* every row on its group's page: the press edits, the knob and the arrows step, the press keeps,
+     * the hold undoes; an action row does its job and sets nothing */
+    unsigned seen = 0;
+    for (unsigned g = 0; g < ST_GROUPS; g++) {
+        ua_init(&s);
+        s.view = UA_V_SET;
+        s.group = (uint8_t)g;
+        ua_press(&s, UK_ENC, 0, 0, &io);
+        uint8_t idx[ST_ROWS];
+        const unsigned n = ua_set_rows(&s, idx);
+        for (unsigned i = 0; i < n; i++, seen++) {
+            const unsigned r = idx[i];
+            const st_entry_t *w = &st_table[r];
+            CHECK(ua_set_entry(&s) == (int)r && w->group == g && s.row == i, "row %u on group %u", r, g);
+            if (w->kind == ST_ACTION) {
+                sets = 0;
+                o = ua_press(&s, UK_ENC, 0, 0, &io);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
+            } else {
+                for (int32_t v = w->lo; v <= w->hi && v <= w->lo + 40; v++) {
+                    store[sk(r)] = v;
+                    o = ua_press(&s, UK_ENC, 0, 0, &io);
+                    CHECK(o.act == UA_A_VALUE && s.edit && s.undo == v, "row %u edit", r);
+                    o = ua_press(&s, UK_TURN, 0, 1, &io);
+                    CHECK(o.act == UA_A_VALUE && store[sk(r)] == st_step(r, v, 1), "row %u knob", r);
+                    CHECK((s.msg != NULL) == ((w->flags & ST_F_STORED) != 0), "row %u stored-only note", r);
+                    ua_press(&s, UK_LR, 0, -1, &io);
+                    CHECK(store[sk(r)] == st_step(r, st_step(r, v, 1), -1) && s.edit, "row %u left steps in an edit", r);
+                    ua_press(&s, UK_TURN, 0, 2, &io);
+                    o = ua_press(&s, UK_MENU, 1, 0, &io);
+                    CHECK(store[sk(r)] == v && !s.edit && s.view == UA_V_SETPAGE, "row %u hold undoes", r);
+                    ua_press(&s, UK_ENC, 0, 0, &io);
+                    ua_press(&s, UK_TURN, 0, 1, &io);
+                    o = ua_press(&s, UK_ENC, 0, 0, &io);
+                    CHECK(store[sk(r)] == st_step(r, v, 1) && !s.edit && o.act == UA_A_VALUE, "row %u press keeps", r);
+                }
+            }
+            ua_press(&s, UK_TURN, 0, 1, &io);
+        }
+        CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
+    }
+    CHECK(seen == ST_ROWS, "every row on a page: %u", seen);
+    /* a number typed as shown, clamped; up and down step by 10 */
+    ua_init(&s);
     s.view = UA_V_SET;
+    ua_press(&s, UK_NUM, 0, 1, &io);
+    s.row = 1;
+    store[UA_ID_SLEEP] = 0;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_NUM, 0, 3, &io);
+    ua_press(&s, UK_NUM, 0, 0, &io);
+    CHECK(store[UA_ID_SLEEP] == 3, "30 s typed: 3 stored");
+    ua_press(&s, UK_UD, 0, 1, &io);
+    CHECK(store[UA_ID_SLEEP] == 13, "up: 10 steps");
+    for (int k = 0; k < 3; k++)
+        ua_press(&s, UK_NUM, 0, 9, &io);
+    CHECK(store[UA_ID_SLEEP] == 15, "999 s clamped: %ld", (long)store[UA_ID_SLEEP]);
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    s.row = 0;
+    store[UA_ID_BACKLIGHT] = 0;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_NUM, 0, 2, &io);
+    CHECK(store[UA_ID_BACKLIGHT] == 3, "brightness 2 typed: 3 stored");
+    o = ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(store[UA_ID_BACKLIGHT] == 0, "brightness put back");
+    s.row = 2;   /* a list takes no digits */
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    o = ua_press(&s, UK_NUM, 0, 1, &io);
+    CHECK(o.act == UA_A_MSG && s.edit, "a list: no digits");
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    /* a refused set leaves the value and says why through the glue */
+    ua_init(&s);
+    s.view = UA_V_SET;
+    ua_press(&s, UK_NUM, 0, 3, &io);
+    s.row = 1;
+    CHECK(ua_set_entry(&s) == ST_R_TXRANGE, "Transmit's second row is TX range");
+    store[sk(ST_R_TXRANGE)] = 0;
+    refuse_row = ST_R_TXRANGE;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    o = ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(o.act == UA_A_MSG && store[sk(ST_R_TXRANGE)] == 0, "refused");
+    refuse_row = -1;
+    /* a refused undo (transmitting) keeps the edit open and its undo (review finding 2) */
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    store[sk(ST_R_TXRANGE)] = 0;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(store[sk(ST_R_TXRANGE)] == 1 && s.edit, "edited to 1");
+    refuse_row = ST_R_TXRANGE;
+    o = ua_press(&s, UK_ENC, 1, 0, &io);
+    CHECK(o.act == UA_A_MSG && s.edit && store[sk(ST_R_TXRANGE)] == 1, "a refused undo keeps the edit open");
+    refuse_row = -1;
+    o = ua_press(&s, UK_ENC, 1, 0, &io);
+    CHECK(!s.edit && store[sk(ST_R_TXRANGE)] == 0, "the undo, once allowed");
+    /* the key lines */
+    const ua_pair_t *p;
+    s.edit = 1;
+    CHECK(ua_bar(&s, &p) == 3 && !strcmp(p[2].what, "undo"), "edit bar");
+    s.edit = 0;
+    CHECK(ua_bar(&s, &p) == 3 && !strcmp(p[2].what, "groups"), "page bar");
+    s.view = UA_V_SET;
+    CHECK(ua_bar(&s, &p) == 3 && !strcmp(p[1].what, "open"), "group list bar");
+    /* no io: nothing set, no edit */
+    ua_init(&s);
+    s.view = UA_V_SETPAGE;
     sets = 0;
     ua_press(&s, UK_MENU, 0, 0, NULL);
-    CHECK(sets == 0, "no io");
-    for (unsigned r = 0; r < UA_SET_ROWS; r++)   /* SET has no MODE key row: the MODE key opens the Modes list itself */
-        CHECK(strcmp(ua_rows[r].label, "MODE key") != 0, "no MODE key row");
-    s.row = UA_R_CWKEYER;   /* the CW keyer row opens its panel */
-    o = ua_press(&s, UK_ENC, 0, 0, &io);
-    CHECK(o.act == UA_A_CW_PANEL && sets == 0, "CW keyer row opens the panel");
-    s.row = UA_R_FWUPDATE;   /* the firmware update row asks for the confirm, and sets nothing */
-    o = ua_press(&s, UK_ENC, 0, 0, &io);
-    CHECK(o.act == UA_A_FWUPDATE && sets == 0, "firmware update row asks for the confirm");
-    CHECK(UA_ID_LAYOUT == UA_ID_SCAN_END && ua_rows[UA_R_LAYOUT].hi == 4 && ua_rows[UA_R_LAYOUT].opt != NULL, "the layout id after the scan's, five layouts");
+    ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(sets == 0 && !s.edit, "no io");
+    for (unsigned r = 0; r < ST_ROWS; r++)   /* no MODE key row: the MODE key opens the Modes list itself */
+        CHECK(strcmp(st_table[r].label, "MODE key") != 0, "no MODE key row");
+    CHECK(UA_ID_LAYOUT == UA_ID_SCAN_END && st_table[ST_R_LAYOUT].hi == 4 && st_table[ST_R_LAYOUT].opt != NULL, "the layout id after the scan's, five layouts");
     CHECK(UA_ID_SCAN_FIRST == UA_ID_END + 1 && UA_ID_SCAN_END - UA_ID_SCAN_FIRST == 7, "seven scan ids after the MODE key's");
-    s.row = UA_R_CLOCK;
-    o = ua_press(&s, UK_LR, 0, 1, &io);
-    CHECK(o.act == UA_A_VALUE && sets == 1, "right steps");
-    o = ua_press(&s, UK_MENU, 1, 0, &io);
-    CHECK(s.view == UA_V_APPS, "held: back");
+    /* the SET rows keep their ids */
+    const unsigned keyed[][2] = { { ST_R_BRIGHT, UA_ID_BACKLIGHT }, { ST_R_SLEEP, UA_ID_SLEEP }, { ST_R_KEYLABELS, UA_ID_KEY_LABELS },
+        { ST_R_LINKED, UA_ID_LINKED_VIEW }, { ST_R_APPS, UA_ID_APPS_ORDER }, { ST_R_CLOCK, UA_ID_CLOCK }, { ST_R_LAYOUT, UA_ID_LAYOUT },
+        { ST_R_SCAN_RANGE, UA_ID_SCAN_RANGE }, { ST_R_SCAN_FROM, UA_ID_SCAN_FROM }, { ST_R_SCAN_TO, UA_ID_SCAN_TO },
+        { ST_R_SCAN_ON_SIG, UA_ID_SCAN_ON_SIG }, { ST_R_SCAN_WAIT, UA_ID_SCAN_WAIT }, { ST_R_SCAN_TIME, UA_ID_SCAN_TIME },
+        { ST_R_SCAN_PRIO, UA_ID_SCAN_PRIO }, { ST_R_SCAN_LEVEL, UA_ID_SCAN_LEVEL } };
+    for (unsigned i = 0; i < sizeof keyed / sizeof keyed[0]; i++)
+        CHECK(st_table[keyed[i][0]].key == keyed[i][1], "row %u key %u", keyed[i][0], keyed[i][1]);
 }
 
 static void test_links_swr_linked(void)

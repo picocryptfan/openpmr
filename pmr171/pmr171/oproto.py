@@ -80,7 +80,7 @@ SSTV_MODES, SSTV_PART, SSTV_W, SSTV_ROWS, SSTV_STATE_MAX = 4, 160, 640, 496, 4
 # settings, keys and the text queue (1.1, settings-proto)
 CAP_SETTINGS, CAP_KEYS, CAP_TEXT_STATE = 1 << 10, 1 << 11, 1 << 12
 LABEL_MAX = 32
-MENU_KINDS = ("group", "list", "number", "on/off", "info", "action")
+MENU_KINDS = ("group", "list", "number", "on/off", "info", "action", "text")
 MF_ON, MF_TX, MF_RESTART = 0x01, 0x02, 0x04      # MENU_ITEM flags
 SF_NUMBER, SF_PUSHED = 0x01, 0x02                 # SETTING flags
 KA_PRESS, KA_HOLD, KA_RELEASE, KA_TURN = 0, 1, 2, 3

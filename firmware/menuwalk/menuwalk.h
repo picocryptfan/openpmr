@@ -5,17 +5,33 @@
  *
  * Ids, fixed for a build: an item is its menu number (UHSDR's CONFIG_ and MENU_ enum), an
  * info line 0x8000 + its info number, a text line 0xA000 + its position, a group
- * 0xC000 + its group index.  A parent is its group's id, 0 the top. */
+ * 0xC000 + its group index.  A parent is its group's id, 0 the top.
+ *
+ * With the settings table (docs/settings-app.md §3, capability bit 29) the walk starts with the table: each
+ * group 0xD000 + its number (1-11), then its rows on this model, each 0x4000 + its store id or, for a row with
+ * none, its key 0x1000 + n. These ids are stable across builds. UHSDR's tree follows under one group,
+ * "UHSDR menu" (MW_ID_UHSDR), with the build-fixed ids above. */
 #ifndef MENUWALK_H
 #define MENUWALK_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "settings.h"
 
 enum { MW_STOP = 0, MW_ITEM, MW_GROUP, MW_INFO, MW_SEP, MW_BLANK, MW_TEXT };   /* UHSDR's MENU_KIND */
-enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTION };  /* the wire's kinds */
+enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTION, MW_K_TEXT };  /* the wire's kinds */
 #define MW_ID_INFO   0x8000u
 #define MW_ID_TEXT   0xA000u
 #define MW_ID_GROUP  0xC000u
+#define MW_ID_ROW    0x4000u    /* + store id: a row of the settings table */
+#define MW_ID_SGROUP 0xD000u    /* + the group's number (1-11): a group of the settings table */
+#define MW_ID_UHSDR  (MW_ID_SGROUP + ST_GROUPS + 1u)   /* "UHSDR menu": UHSDR's tree under it */
+#define MW_MF_ON     0x01u      /* MENU_ITEM flags, as docs/protocol.md */
+#define MW_MF_TX     0x02u
+#define MW_MF_RESTART 0x04u
+#define MW_MF_HIDDEN 0x08u      /* its show-when is false now */
+#define MW_ROW_MENU  (-1)       /* mw_entry.row: an entry of UHSDR's tree */
+#define MW_ROW_GROUP (-2)       /* a group of the table: d.number its index (0-10), d.ref its st_group_t */
+#define MW_ROW_UHSDR (-3)       /* the group UHSDR's tree is listed under */
 #define MW_DEPTH     4u
 #define MW_SET_MAX   1000u      /* SET_VALUE: the most handler steps one request takes */
 #define MW_ERR_BAD   3          /* ERROR 3: unknown, read-only, out of range */
@@ -29,7 +45,7 @@ struct mw_desc { uint16_t group, kind, number; const void *ref; };
 /* entry i of group g, false past its end (MENU_STOP) */
 typedef bool (*mw_get_fn)(void *ctx, uint16_t g, uint16_t i, struct mw_desc *d);
 struct mw_iter { mw_get_fn get; void *ctx; uint8_t depth; uint16_t grp[MW_DEPTH], idx[MW_DEPTH], pos; };
-struct mw_entry { uint16_t id, parent, pos; struct mw_desc d; };
+struct mw_entry { uint16_t id, parent, pos; int16_t row; struct mw_desc d; };   /* row: the table's row, or MW_ROW_* */
 
 void mw_begin(struct mw_iter *it, mw_get_fn get, void *ctx);
 /* the next entry in menu order (depth first, as the screen unfolds it); separators and blanks are left out */
@@ -55,4 +71,20 @@ int mw_set_next(struct mw_set *s, int32_t now);
 unsigned mw_pass_steps(bool tx_busy);
 /* never 0, so 0 can mean "not seen yet" */
 uint16_t mw_hash(const char *text, int32_t v);
+/* ---- the settings table on the link ---- */
+uint16_t mw_row_id(unsigned row);
+uint8_t mw_row_kind(unsigned row);
+uint8_t mw_row_flags(unsigned row);
+/* The whole walk: the table's groups and rows on this model (ST_M_*), then "UHSDR menu" and UHSDR's tree. */
+struct mw_all { struct mw_iter it; uint16_t pos, r; uint8_t model, phase, group; };
+void mw_all_begin(struct mw_all *a, mw_get_fn get, void *ctx, unsigned model);
+bool mw_all_next(struct mw_all *a, struct mw_entry *e);
+bool mw_all_find(mw_get_fn get, void *ctx, unsigned model, uint16_t id, struct mw_entry *e);
+/* SET_VALUE on a row: 0 with *v clamped into the row's range, MW_ERR_BAD (an action, info or text row) or
+ * MW_ERR_BUSY (a TX row while TX is on or asked for). */
+int mw_row_value(unsigned row, bool tx_busy, int32_t *v);
+/* SET_STEP on a row: as mw_row_value, *v the stored value moved by steps as the radio's knob moves it. */
+int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v);
+/* SET_TEXT on a row: 0, MW_ERR_BAD (not a text row, or longer than 32) or MW_ERR_BUSY. */
+int mw_row_text(unsigned row, bool tx_busy, unsigned n);
 #endif

@@ -1,0 +1,210 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * settings: the Settings app's table (settings.h). The 22 rows of the old SET page, with their
+ * meaning unchanged, and the SWR trip. */
+#include "settings.h"
+#include <string.h>
+#include <stdio.h>
+
+static const st_opt_t o_labels[] ST_BANK2 = { "hide after 5 s", "always on", "" };
+static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz", "" };
+static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
+static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
+static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_range[] ST_BANK2 = { "filters", "regional", "wide open", "" };   /* txp_range_choice_t */
+static const st_help_t h_range[] ST_BANK2 = {
+    "Transmit wherever the radio's filters and PA cover. The default.",
+    "Only the bands of the region set below, inside what the filters cover.",
+    "Anywhere the radio tunes. The SWR trip and the other protections still hold.",
+};
+static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
+                                              "Canada", "United States", "" };   /* txp_region_t */
+static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
+static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
+static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
+static const st_opt_t o_srange[] ST_BANK2 = { "the band", "two channels", "channels list", "" };
+static const st_opt_t o_onsig[] ST_BANK2 = { "wait until it drops", "stay a while", "stop", "" };
+static const st_help_t h_onsig[] ST_BANK2 = {
+    "On a signal the scan waits until it drops, then the wait below, then goes on.",
+    "On a signal the scan stays the time below, then goes on.",
+    "On a signal the scan stops there for good.",
+};
+
+#define A ST_M_ALL
+/* key, group, kind, flags, models, mul, lo, hi, step, label, unit, zero, choices, helps, help */
+const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
+    { 497, 0, ST_NUM, ST_F_REV, A, 1, 0, 5, 1, "Brightness", "", "", NULL, NULL, "How bright the screen is." },
+    { 177, 0, ST_NUM, 0, A, 10, 0, 15, 1, "Screen sleep", " s", "off", NULL, NULL,
+      "After this long with no key, the screen sleeps. The first key only wakes it." },
+    { 549, 0, ST_LIST, 0, A, 1, 0, 1, 1, "Key labels", "", "", o_labels, NULL,
+      "The bottom line names the keys that matter on the screen you are on." },
+    { 550, 0, ST_LIST, 0, A, 1, 0, 1, 1, "Linked view", "", "", o_linked, NULL,
+      "With a laptop or phone in control, the screen can show a simpler view: frequency and mode." },
+    { 561, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Screen layout", "", "", o_layout, NULL,
+      "The spectrum's share of the screen, or the waterfall or spectrum alone. Holding NR steps it too." },
+    { 551, 0, ST_LIST, ST_F_STORED, A, 1, 0, 1, 1, "Apps shown", "", "", o_apps, NULL, "The order of the apps screen." },
+    { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
+    { 169, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX lock", "", "", o_offon, NULL,
+      "Off by default. On, the radio will not transmit at all until you turn it off here." },
+    { 490, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TX range", "", "", o_range, h_range, "" },
+    { 433, 2, ST_LIST, ST_F_TX, A, 1, 0, 5, 1, "Region", "", "", o_region, NULL,
+      "Used by the regional TX range and the band list." },
+    { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
+      "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
+    { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
+      "The knob's step on the home screens. Pressing the knob changes it too." },
+    { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
+      "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
+    { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
+      "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
+    { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
+      "The first channel of a scan between two channels." },
+    { 556, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan to channel", "", "", NULL, NULL,
+      "The last channel of a scan between two channels." },
+    { 557, 5, ST_LIST, 0, A, 1, 0, 2, 1, "On a signal", "", "", o_onsig, h_onsig, "" },
+    { 558, 5, ST_NUM, 0, A, 1, 1, 10, 1, "Resume after", " s", "", NULL, NULL,
+      "After a signal drops, the scan waits this long before it goes on." },
+    { 559, 5, ST_NUM, 0, A, 1, 1, 30, 1, "Time on a signal", " s", "", NULL, NULL,
+      "With stay a while, the scan leaves a signal after this long." },
+    { 491, 5, ST_NUM, 0, A, 1, 1, 15, 1, "Scan stop S-level", "", "", NULL, NULL,
+      "In SSB, CW and AM a scan stops on a signal this strong or stronger. FM uses the squelch." },
+    { 560, 5, ST_NUM, 0, A, 1, 0, 1000, 1, "Priority channel", "", "off", NULL, NULL,
+      "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy." },
+    { 552, 6, ST_LIST, 0, A, 1, 0, 2, 1, "Clock", "", "", o_clock, NULL,
+      "Where the time comes from. FT8 needs it right to within a second." },
+    { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
+      "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+};
+#undef A
+
+const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
+    { "Display", "Brightness, sleep, layout, labels." },
+    { "Sound", "The key beep." },
+    { "Transmit", "TX lock, TX range, region, SWR trip." },
+    { "Receive", "The tuning step." },
+    { "Modes", "The CW keyer's panel." },
+    { "Scan", "What a scan covers and how it stops." },
+    { "Position and time", "Where the clock comes from." },
+    { "Links", "In UHSDR's menu for now (apps, 0)." },
+    { "Radio", "In UHSDR's menu for now (apps, 0)." },
+    { "Crypt and hopping", "In UHSDR's menu for now (apps, 0)." },
+    { "System", "Firmware update over USB." },
+};
+
+int32_t st_clamp(unsigned row, int32_t v)
+{
+    if (row >= ST_ROWS)
+        return 0;
+    const st_entry_t *r = &st_table[row];
+    return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
+}
+
+void st_text(unsigned row, int32_t stored, char *buf, size_t n)
+{
+    if (n == 0)
+        return;
+    buf[0] = 0;
+    if (row >= ST_ROWS)
+        return;
+    const st_entry_t *r = &st_table[row];
+    const int32_t v = st_clamp(row, stored);
+    if (r->opt) {
+        snprintf(buf, n, "%s", r->opt[v - r->lo]);
+        return;
+    }
+    const int32_t shown = (r->flags & ST_F_REV) ? r->hi - v : v;
+    if (shown == 0 && r->zero[0])
+        snprintf(buf, n, "%s", r->zero);
+    else
+        snprintf(buf, n, "%ld%s", (long)(shown * r->mul), r->unit);
+}
+
+int32_t st_step(unsigned row, int32_t stored, int dir)
+{
+    if (row >= ST_ROWS || dir == 0)
+        return st_clamp(row, stored);
+    const st_entry_t *r = &st_table[row];
+    const int32_t v = st_clamp(row, stored), d = dir > 0 ? 1 : -1;
+    if (r->opt) {
+        const int32_t k = r->hi - r->lo + 1;
+        return r->lo + ((v - r->lo + d) % k + k) % k;
+    }
+    const int32_t s = r->step > 0 ? r->step : 1;
+    return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */
+}
+
+int32_t st_from_shown(unsigned row, int32_t shown)
+{
+    if (row >= ST_ROWS)
+        return 0;
+    const st_entry_t *r = &st_table[row];
+    int32_t v = shown / (r->mul ? r->mul : 1);
+    if (r->flags & ST_F_REV)
+        v = r->hi - v;
+    return st_clamp(row, v);
+}
+
+const char *st_help(unsigned row, int32_t stored)
+{
+    if (row >= ST_ROWS)
+        return "";
+    const st_entry_t *r = &st_table[row];
+    return r->helps ? r->helps[st_clamp(row, stored) - r->lo] : r->help;
+}
+
+int st_find(unsigned key)
+{
+    for (unsigned i = 0; i < ST_ROWS; i++)
+        if (st_table[i].key == key)
+            return (int)i;
+    return -1;
+}
+
+unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < ST_ROWS; i++)
+        if (st_table[i].group == group && (st_table[i].models & model) && n < max)
+            out[n++] = (uint8_t)i;
+    return n;
+}
+
+unsigned st_choices(unsigned row)
+{
+    if (row >= ST_ROWS || st_table[row].opt == NULL)
+        return 0;
+    unsigned n = 0;
+    while (n < 64 && st_table[row].opt[n][0])
+        n++;
+    return n;
+}
+
+void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st_desc *d)
+{
+    const st_entry_t *r = &st_table[row];
+    memset(d, 0, sizeof *d);
+    d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
+    d->step = r->step;
+    d->unit = r->unit; d->help = "";
+    size_t left = room > ST_DESC_FIXED ? room - ST_DESC_FIXED : 0u;
+    if (from == 0) {
+        const char *h = st_help(row, stored);
+        d->help = h ? h : "";
+        d->unit_len = (uint8_t)strlen(r->unit);
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + strlen(r->opt[0]) : 0u;
+        size_t n = strlen(d->help);
+        const size_t hroom = left > need + keep ? left - need - keep : 0u;
+        if (n > hroom) n = hroom;
+        if (n > 255u) n = 255u;
+        d->help_len = (uint8_t)n;
+        left = left > need + n ? left - need - n : 0u;
+    }
+    for (unsigned i = from; i < d->count; i++) {
+        const size_t n = strlen(r->opt[i]);
+        if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
+            break;
+        d->names[d->names_len++] = (uint8_t)n;
+        memcpy(d->names + d->names_len, r->opt[i], n);
+        d->names_len = (uint16_t)(d->names_len + n);
+        left -= 1u + n;
+    }
+}

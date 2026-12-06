@@ -271,8 +271,76 @@ static void test_sat_list(void)   /* SAT LIST (sat-2): after SAT TRACK, an id af
     CHECK(strstr(au, "Pmr171Sat_") == NULL && strstr(au, "sat_next_pass") == NULL);   /* never in the audio interrupt */
 }
 
+/* the settings table first, its ids stable; UHSDR's tree under "UHSDR menu" */
+static void test_table(void)
+{
+    struct mw_all a;
+    struct mw_entry e;
+    unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 };
+    uint16_t ids[200], last_group = 0;
+    int prev_group = -1;
+    bool order = true, parents = true, unique = true;
+    mw_all_begin(&a, get, NULL, ST_M_PMR171);
+    while (mw_all_next(&a, &e) && n < 200) {
+        CHECK(e.pos == n);
+        for (unsigned j = 0; j < n; j++)
+            unique &= ids[j] != e.id;
+        ids[n++] = e.id;
+        if (e.row == MW_ROW_GROUP) {
+            groups++;
+            order &= (int)e.d.number > prev_group;
+            prev_group = e.d.number;
+            last_group = e.id;
+            CHECK(e.parent == 0 && e.id == MW_ID_SGROUP + e.d.number + 1u && e.d.kind == MW_GROUP);
+        } else if (e.row >= 0) {
+            rows++;
+            seen[e.row]++;
+            parents &= e.parent == last_group && st_table[e.row].group == prev_group;
+            CHECK(e.id == (st_table[e.row].key >= ST_KEY_NONE ? st_table[e.row].key : 0x4000u + st_table[e.row].key));
+        } else if (e.row == MW_ROW_UHSDR) {
+            CHECK(e.id == 0xD00C && e.parent == 0 && e.pos == rows + groups);
+        } else {
+            break;
+        }
+    }
+    CHECK(order && parents && unique);
+    CHECK(rows == ST_ROWS && groups == 8);         /* every row on the PMR-171, once; the 3 empty groups left out */
+    for (unsigned r = 0; r < ST_ROWS; r++)
+        CHECK(seen[r] == 1);
+    CHECK(e.row == MW_ROW_MENU && e.id == 0xC001 && e.parent == 0xD00C && e.pos == ST_ROWS + 9u);
+    CHECK(mw_all_next(&a, &e) && e.id == 7 && e.parent == 0xC001);   /* UHSDR's own parents kept below the top */
+    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
+    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
+    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS + 9u + 9u);
+    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0xA004, &e) && e.row == MW_ROW_MENU);   /* a text line's id from UHSDR's order */
+    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 668, &e));
+    mw_all_begin(&a, get, NULL, 0);                /* no row on this model: "UHSDR menu" first */
+    CHECK(mw_all_next(&a, &e) && e.row == MW_ROW_UHSDR && e.pos == 0);
+
+    CHECK(mw_row_kind(ST_R_TXLOCK) == MW_K_ONOFF && mw_row_kind(ST_R_TXRANGE) == MW_K_LIST);
+    CHECK(mw_row_kind(ST_R_SWR) == MW_K_NUMBER && mw_row_kind(ST_R_CWKEYER) == MW_K_ACTION);
+    CHECK(mw_row_flags(ST_R_TXRANGE) == (MW_MF_ON | MW_MF_TX) && mw_row_flags(ST_R_BRIGHT) == MW_MF_ON);
+    int32_t v = 9;
+    CHECK(mw_row_value(ST_R_TXRANGE, true, &v) == MW_ERR_BUSY && v == 9);   /* TX rows refused while TX is on or asked for */
+    CHECK(mw_row_value(ST_R_TXRANGE, false, &v) == 0 && v == 2);            /* clamped to the table's range */
+    v = 1;
+    CHECK(mw_row_value(ST_R_SWR, false, &v) == 0 && v == 2);
+    v = 0;
+    CHECK(mw_row_value(ST_R_CWKEYER, false, &v) == MW_ERR_BAD && mw_row_value(ST_R_FWUPDATE, false, &v) == MW_ERR_BAD);
+    v = 3;
+    CHECK(mw_row_steps(ST_R_SWR, false, 20, &v) == 0 && v == 10);           /* a number stops at its end */
+    v = 5;
+    CHECK(mw_row_steps(ST_R_BRIGHT, false, 2, &v) == 0 && v == 3);          /* reversed: up as shown */
+    v = 0;
+    CHECK(mw_row_steps(ST_R_TXLOCK, true, 1, &v) == MW_ERR_BUSY && v == 0);
+    CHECK(mw_row_steps(ST_R_TXLOCK, false, 0, &v) == MW_ERR_BAD);
+    CHECK(mw_row_steps(ST_R_TXLOCK, false, -1, &v) == 0);
+    CHECK(mw_row_text(ST_R_TXLOCK, false, 3) == MW_ERR_BAD);
+}
+
 int main(void)
 {
+    test_table();
     test_sat_list();
     test_flood();
     test_steps();

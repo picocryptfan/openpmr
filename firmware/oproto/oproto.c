@@ -210,6 +210,23 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_SET_VALUE:
         w16(&w, m->u.set_value.item); w32(&w, (uint32_t)m->u.set_value.value);
         break;
+    case OP_SET_DESC:
+        w16(&w, m->u.set_desc.item); w16(&w, m->u.set_desc.from);
+        break;
+    case OP_SET_DESC_R:
+        if (m->u.set_desc_r.unit_len > OPROTO_UNIT_MAX) return -1;
+        w16(&w, m->u.set_desc_r.item); w16(&w, m->u.set_desc_r.from); w16(&w, m->u.set_desc_r.count);
+        w32(&w, (uint32_t)m->u.set_desc_r.step);
+        if (m->u.set_desc_r.from == 0) {        /* the unit and the help come with the first choices */
+            w8(&w, m->u.set_desc_r.unit_len); wbytes(&w, m->u.set_desc_r.unit, m->u.set_desc_r.unit_len);
+            w8(&w, m->u.set_desc_r.help_len); wbytes(&w, m->u.set_desc_r.help, m->u.set_desc_r.help_len);
+        }
+        wbytes(&w, m->u.set_desc_r.names, m->u.set_desc_r.names_len);
+        break;
+    case OP_SET_TEXT:
+        if (m->u.set_text.text_len > OPROTO_LABEL_MAX) return -1;
+        w16(&w, m->u.set_text.item); w8(&w, m->u.set_text.text_len); wbytes(&w, m->u.set_text.text, m->u.set_text.text_len);
+        break;
     case OP_KEY:
         w8(&w, m->u.key.key); w8(&w, m->u.key.action); w8(&w, (uint8_t)m->u.key.steps);
         break;
@@ -615,6 +632,36 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     case OP_SET_VALUE:
         m->u.set_value.item = r16(&r); m->u.set_value.value = (int32_t)r32(&r);
+        break;
+    case OP_SET_DESC:
+        m->u.set_desc.item = r16(&r); m->u.set_desc.from = r16(&r);
+        break;
+    case OP_SET_DESC_R: {
+        m->u.set_desc_r.item = r16(&r); m->u.set_desc_r.from = r16(&r); m->u.set_desc_r.count = r16(&r);
+        m->u.set_desc_r.step = (int32_t)r32(&r);
+        if (m->u.set_desc_r.from == 0) {
+            m->u.set_desc_r.unit_len = r8(&r);
+            FIXED_OK();
+            if (m->u.set_desc_r.unit_len > OPROTO_UNIT_MAX) return OPE_BAD_VALUE;
+            m->u.set_desc_r.unit = rbytes(&r, m->u.set_desc_r.unit_len);
+            m->u.set_desc_r.help_len = r8(&r);
+            FIXED_OK();
+            m->u.set_desc_r.help = rbytes(&r, m->u.set_desc_r.help_len);
+        }
+        FIXED_OK();
+        m->u.set_desc_r.names = rrest(&r, &m->u.set_desc_r.names_len);
+        unsigned i = 0, k = 0;
+        for (; i < m->u.set_desc_r.names_len; k++)
+            i += 1u + m->u.set_desc_r.names[i];
+        if (i != m->u.set_desc_r.names_len) return OPE_BAD_LENGTH;   /* a name cut short */
+        if ((unsigned)m->u.set_desc_r.from + k > m->u.set_desc_r.count) return OPE_BAD_VALUE;
+        break;
+    }
+    case OP_SET_TEXT:
+        m->u.set_text.item = r16(&r); m->u.set_text.text_len = r8(&r);
+        FIXED_OK();
+        if (m->u.set_text.text_len > OPROTO_LABEL_MAX) return OPE_BAD_VALUE;
+        m->u.set_text.text = rbytes(&r, m->u.set_text.text_len);
         break;
     case OP_KEY:
         m->u.key.key = r8(&r); m->u.key.action = r8(&r); m->u.key.steps = (int8_t)r8(&r);
@@ -1115,6 +1162,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_PTT: case OP_TEXT_SEND: case OP_MEM_GET: case OP_MEM_SET: case OP_LOG_GET: case OP_LOG_ADD:
     case OP_CHAN_INFO_GET: case OP_CHAN_READ: case OP_CHAN_SET:
     case OP_MENU_READ: case OP_SET_GET: case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_TEXT_STATE_GET:
+    case OP_SET_DESC: case OP_SET_TEXT:
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
@@ -1125,7 +1173,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
-    case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE:
+    case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE: case OP_SET_DESC_R:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
@@ -1145,7 +1193,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
 {
     switch (m->type) {
     case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
-    case OP_SET_STEP: case OP_SET_VALUE: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
+    case OP_SET_STEP: case OP_SET_VALUE: case OP_SET_TEXT: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:

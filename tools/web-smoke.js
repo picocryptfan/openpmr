@@ -80,7 +80,7 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await js("document.getElementById('set-read').click()");
   await until("/^Read \\d+ settings/.test(document.getElementById('set-why').textContent)");
-  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 42, [await js("document.querySelectorAll('#set-tree tr[data-item]').length"), await text('#set-why')]);
+  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 48, [await js("document.querySelectorAll('#set-tree tr[data-item]').length"), await text('#set-why')]);
   await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await until(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent === '51%'`);
   check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
   await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");

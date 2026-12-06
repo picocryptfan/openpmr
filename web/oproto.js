@@ -36,7 +36,7 @@
     CHAN_INFO_GET: 0x63, CHAN_INFO: 0x64, CHAN_READ: 0x65, CHAN: 0x66, CHAN_END: 0x67, CHAN_SET: 0x6C,
     LOG_GET: 0x68, LOG_REC: 0x69, LOG_END: 0x6A, LOG_ADD: 0x6B, AUDIO: 0x70,
     KEY: 0x32, KEY_DONE: 0x33, TEXT_STATE: 0x52, TEXT_STATE_GET: 0x53,
-    MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86,
+    MENU_READ: 0x80, MENU_ITEM: 0x81, MENU_END: 0x82, SET_GET: 0x83, SETTING: 0x84, SET_STEP: 0x85, SET_VALUE: 0x86, SET_DESC: 0x87, SET_DESC_R: 0x88, SET_TEXT: 0x89,
     FT8_LIST: 0x90, FT8_CTL: 0x91, FT8_STATE: 0x92, FT8_CLOCK: 0x93,
     DECODE: 0x94, FT8_STATION: 0x95, FT8_SEND: 0x96, FT8_TX: 0x97, PACKET: 0x98, GPS: 0x99,
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
@@ -59,7 +59,7 @@
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -86,8 +86,8 @@
   const CAP_PACKET = 1 << 15, PACKET_MIN = 15, PACKET_MAX = 328;
   // settings, keys and the text queue (1.1, settings-proto)
   const LABEL_MAX = 32;
-  const MENU_KINDS = ['group', 'list', 'number', 'on/off', 'info', 'action'];
-  const MF = { ON: 1, TX: 2, RESTART: 4 }, SF = { NUMBER: 1, PUSHED: 2 };
+  const MENU_KINDS = ['group', 'list', 'number', 'on/off', 'info', 'action', 'text'];
+  const MF = { ON: 1, TX: 2, RESTART: 4, HIDDEN: 8 }, SF = { NUMBER: 1, PUSHED: 2 };
   const KeyAction = { PRESS: 0, HOLD: 1, RELEASE: 2, TURN: 3 };
   const KEYS = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, MODE: 0x10, BAND: 0x11, RF: 0x12, BW: 0x13,
     AF: 0x14, PA: 0x15, MENU: 0x16, UP: 0x17, DOWN: 0x18, LEFT: 0x19, RIGHT: 0x1A, ENCODER: 0x20 };
@@ -167,6 +167,9 @@
     [T.SETTING]: ['HBiiiB', ['item', 'flags', 'value', 'min', 'max', '_n'], ['text', 'n8', LABEL_MAX, true]],
     [T.SET_STEP]: ['Hb', ['item', 'steps']],
     [T.SET_VALUE]: ['Hi', ['item', 'value']],
+    [T.SET_DESC]: ['HH', ['item', 'from']],
+    [T.SET_DESC_R]: ['HHHi', ['item', 'from', 'count', 'step'], ['raw', 'rest', null, false]], // settings.js descParse
+    [T.SET_TEXT]: ['HB', ['item', '_n'], ['text', 'n8', LABEL_MAX, true]],
     [T.FT8_CTL]: ['B', ['mode']],
     [T.FT8_STATE]: ['BBI', ['mode', 'clock', 'utc_ms']], // and a trailing u32 slice_cycles when the radio sends it
     [T.FT8_CLOCK]: ['I', ['utc_ms']],
@@ -206,11 +209,11 @@
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
+    T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
-    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
+    T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
     T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
     T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA]);   // PACKET, JS8_TABLE and JS8_CTL go both ways

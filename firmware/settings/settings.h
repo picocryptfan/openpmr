@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * settings: the Settings app's one table (docs/settings-app.md §3). Each entry a key (the store id of
+ * its value, or 0x1000 + n for one with none), its group, kind, flags, range and step, its text and
+ * help, and the models it is on. The pages and, later, the link walk it in this order. Defaults stay in
+ * the store's descriptor (ui_configuration.c); the table never repeats them. Portable C11.
+ *
+ * In the PMR-171 image the table lives in flash sectors 8-9 (.bank2_ro.settings), read only from the
+ * main loop (the pages and UHSDR's menu items). Its strings are arrays inside it, so none lands in bank 1.
+ */
+#ifndef SETTINGS_H
+#define SETTINGS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define ST_BANK2 __attribute__((section(".bank2_ro.settings")))
+#else
+#define ST_BANK2
+#endif
+
+enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
+
+#define ST_F_TX      1u   /* TX-related: amber, refused while transmitting */
+#define ST_F_RESTART 2u   /* takes effect after a restart */
+#define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
+#define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
+
+#define ST_M_PMR171  1u   /* the model mask, as the receive filters are keyed */
+#define ST_M_TBR119  2u
+#define ST_M_Q900    4u
+#define ST_M_ALL     7u
+
+#define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
+#define ST_GROUPS    11u
+#define ST_OPT_W     24u
+#define ST_HELP_W    120u
+#define ST_LABEL_PX  180       /* a label's room in P171_FONT_16 */
+#define ST_HELP_PX   308       /* the help's line in P171_FONT_14, 3 lines */
+#define ST_HELP_LINES 3u
+
+typedef char st_opt_t[ST_OPT_W];     /* a choice's name; a list ends with "" */
+typedef char st_help_t[ST_HELP_W];
+
+typedef struct {
+    uint16_t key;
+    uint8_t group;                  /* 0-10: Display ... System */
+    uint8_t kind, flags, models;
+    uint8_t mul;                    /* a number shown as value x mul */
+    int16_t lo, hi, step;           /* stored range; the knob's step */
+    char label[24], unit[5], zero[8];   /* zero: the text for 0 shown ("off"), or "" */
+    const st_opt_t *opt;            /* choices from lo, or NULL for a number */
+    const st_help_t *helps;         /* one help per choice, or NULL */
+    st_help_t help;
+} st_entry_t;
+
+typedef struct { char name[20]; char desc[64]; } st_group_t;
+
+/* The rows, in the table's order: by group, then as the group's page shows them. */
+enum st_row {
+    ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
+    ST_R_BEEP,                                                                         /* 2 Sound */
+    ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
+    ST_R_STEP,                                                                         /* 4 Receive */
+    ST_R_CWKEYER,                                                                      /* 5 Modes */
+    ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
+    ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
+    ST_R_CLOCK,                                                                        /* 7 Position and time */
+    ST_R_FWUPDATE,                                                                     /* 11 System */
+    ST_ROWS
+};
+
+extern const st_entry_t st_table[ST_ROWS];
+extern const st_group_t st_groups[ST_GROUPS];
+
+/* A stored value forced into the row's range. */
+int32_t st_clamp(unsigned row, int32_t v);
+/* The value's text as the page shows it. */
+void st_text(unsigned row, int32_t stored, char *buf, size_t n);
+/* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
+int32_t st_step(unsigned row, int32_t stored, int dir);
+/* A typed value as shown (x mul, reversed) to the stored one, clamped. */
+int32_t st_from_shown(unsigned row, int32_t shown);
+const char *st_help(unsigned row, int32_t stored);
+/* The row with this key, or -1. */
+int st_find(unsigned key);
+/* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */
+unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max);
+/* The choices a list row names ("" ends them). */
+unsigned st_choices(unsigned row);
+/* SET_DESC_R's text (docs/protocol.md 0x88) for a client whose longest payload is room bytes: the choice count
+ * and step, from choice 0 also the unit and the help (st_help for the stored value), then the choice names from
+ * `from` that fit, each a length byte and its text. From 0 the help is cut so the first choice always fits. */
+#define ST_DESC_FIXED 10u      /* u16 id, u16 from, u16 count, s32 step */
+#define ST_DESC_NAMES 256u
+struct st_desc { uint16_t count, names_len; int32_t step; uint8_t unit_len, help_len; const char *unit, *help;
+                 uint8_t names[ST_DESC_NAMES]; };
+void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st_desc *d);
+
+#endif

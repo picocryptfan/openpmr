@@ -1,0 +1,279 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host test of firmware/settings: the Settings table's keys, ranges, steps and choices; each label
+ * in 180 px of P171_FONT_16 and each help in 3 lines of 308 px of P171_FONT_14 (with the fork's
+ * fonts); the TX flag on TX lock, TX range, Region and the SWR trip, and their defaults and meaning
+ * unchanged (with the fork, read from the store's descriptor). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "settings.h"
+#include "txpolicy.h"
+#include "uimodes.h"
+#ifdef ST_FORK
+#include "pmr171_font_tables.h"
+#endif
+
+static int failed, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void test_table(void)
+{
+    unsigned in_groups = 0;
+    for (unsigned g = 0; g < ST_GROUPS; g++) {
+        uint8_t idx[ST_ROWS];
+        const unsigned n = st_rows(g, ST_M_PMR171, idx, ST_ROWS);
+        in_groups += n;
+        CHECK(st_groups[g].name[0] && st_groups[g].desc[0], "group %u named and described", g);
+        for (unsigned i = 1; i < n; i++)
+            CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
+    }
+    CHECK(in_groups == ST_ROWS, "every row in a group on the PMR-171: %u", in_groups);
+    for (unsigned r = 0; r < ST_ROWS; r++) {
+        const st_entry_t *e = &st_table[r];
+        CHECK(e->label[0], "row %u label", r);
+        CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
+        CHECK(e->key < 669u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL, "row %u on every model", r);
+        CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
+        CHECK(e->kind <= ST_INFO, "row %u kind", r);
+        if (e->kind == ST_ACTION)
+            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action row %u: one choice", r);
+        else
+            CHECK(e->lo < e->hi, "row %u: lo below hi", r);
+        if (e->kind == ST_NUM)
+            CHECK(e->opt == NULL && e->helps == NULL, "number row %u: no choices", r);
+        if (e->kind == ST_LIST || e->kind == ST_ONOFF) {
+            CHECK(e->opt != NULL && st_choices(r) == (unsigned)(e->hi - e->lo + 1), "row %u: choices match the range", r);
+            for (int32_t a = e->lo; a <= e->hi && e->opt; a++)
+                for (int32_t b = e->lo; b < a; b++)
+                    CHECK(strcmp(e->opt[a - e->lo], e->opt[b - e->lo]) != 0, "row %u choices %d %d differ", r, (int)a, (int)b);
+        }
+        if (e->kind == ST_ONOFF)
+            CHECK(e->lo == 0 && e->hi == 1 && !strcmp(e->opt[0], "off") && !strcmp(e->opt[1], "on"), "on/off row %u", r);
+        for (int32_t v = e->lo; v <= e->hi; v++) {
+            char t[48];
+            st_text(r, v, t, sizeof t);
+            CHECK(t[0] && st_help(r, v)[0], "row %u value %d: text and help", r, (int)v);
+            for (int dir = -1; dir <= 1; dir += 2) {
+                const int32_t n = st_step(r, v, dir);
+                CHECK(n >= e->lo && n <= e->hi, "row %u step from %d", r, (int)v);
+                if (e->opt)
+                    CHECK(n == (dir > 0 ? (v == e->hi ? e->lo : v + 1) : (v == e->lo ? e->hi : v - 1)), "row %u wraps", r);
+            }
+        }
+        CHECK(st_clamp(r, e->hi + 5) == e->hi && st_clamp(r, e->lo - 5) == e->lo, "row %u clamp", r);
+    }
+    CHECK(st_find(0xFFFFu) < 0, "no such key");
+}
+
+static void test_text(void)
+{
+    char t[48];
+    st_text(ST_R_BRIGHT, 0, t, sizeof t);
+    CHECK(!strcmp(t, "5"), "brightness 0 stored is 5 shown: %s", t);
+    CHECK(st_step(ST_R_BRIGHT, 1, 1) == 0, "brightness up is brighter");
+    CHECK(st_from_shown(ST_R_BRIGHT, 2) == 3 && st_from_shown(ST_R_BRIGHT, 9) == 0, "brightness typed");
+    st_text(ST_R_SLEEP, 0, t, sizeof t);
+    CHECK(!strcmp(t, "off"), "sleep off");
+    st_text(ST_R_SLEEP, 6, t, sizeof t);
+    CHECK(!strcmp(t, "60 s"), "sleep 60 s: %s", t);
+    CHECK(st_from_shown(ST_R_SLEEP, 30) == 3 && st_from_shown(ST_R_SLEEP, 999) == 15, "sleep typed");
+    st_text(ST_R_SCAN_PRIO, 0, t, sizeof t);
+    CHECK(!strcmp(t, "off"), "priority off");
+    st_text(ST_R_SWR, 3, t, sizeof t);
+    CHECK(!strcmp(t, "3:1"), "SWR trip 3:1: %s", t);
+    st_text(ST_R_STEP, 2, t, sizeof t);
+    CHECK(!strcmp(t, "100 Hz"), "step 100 Hz");
+}
+
+/* TX lock, TX range, Region and the SWR trip: TX-related, their values and meaning as the TX policy's */
+static void test_tx(void)
+{
+    for (unsigned r = 0; r < ST_ROWS; r++) {
+        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR;
+        CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
+    }
+    char t[48];
+    st_text(ST_R_TXLOCK, 0, t, sizeof t);
+    CHECK(!strcmp(t, "off") && st_table[ST_R_TXLOCK].kind == ST_ONOFF, "TX lock: 0 is off");
+    CHECK(st_table[ST_R_TXRANGE].lo == 0 && st_table[ST_R_TXRANGE].hi == TXP_RANGE_COUNT - 1, "TX range: the policy's range");
+    CHECK(!strcmp(st_table[ST_R_TXRANGE].opt[TXP_RANGE_FILTERS], "filters") && !strcmp(st_table[ST_R_TXRANGE].opt[TXP_RANGE_REGIONAL], "regional")
+          && !strcmp(st_table[ST_R_TXRANGE].opt[TXP_RANGE_WIDE], "wide open"), "TX range: the policy's choices");
+    CHECK(strstr(st_help(ST_R_TXRANGE, TXP_RANGE_FILTERS), "The default") != NULL, "TX range: filters, the default");
+    CHECK(strstr(st_help(ST_R_TXRANGE, TXP_RANGE_WIDE), "protections still hold") != NULL, "wide open: the protections hold");
+    CHECK(st_table[ST_R_REGION].lo == 0 && st_table[ST_R_REGION].hi == TXP_REGION_COUNT - 1, "Region: the policy's range");
+    CHECK(!strcmp(st_table[ST_R_REGION].opt[TXP_REGION_NONE], "not set") && !strcmp(st_table[ST_R_REGION].opt[TXP_REGION_CANADA], "Canada")
+          && !strcmp(st_table[ST_R_REGION].opt[TXP_REGION_US], "United States"), "Region: the policy's order");
+    CHECK(st_table[ST_R_SWR].lo == 2 && st_table[ST_R_SWR].hi == 10, "SWR trip 2-10: never off");
+    CHECK(st_table[ST_R_TXLOCK].key == 169 && st_table[ST_R_TXRANGE].key == 490 && st_table[ST_R_REGION].key == 433
+          && st_table[ST_R_SWR].key == 426, "the TX rows' store ids");
+}
+
+#ifdef ST_FORK
+static int font_w(const char *s, size_t n, void *ctx)
+{
+    const p171_font_t *f = p171_fonts[*(const int *)ctx];
+    uint32_t c = 0;
+    for (size_t i = 0; i < n && s[i]; i++)
+        if (((unsigned char)s[i] & 0xC0u) != 0x80u)
+            c++;
+    return (int)((c * f->adv16 + 8u) >> 4);
+}
+
+static void test_fonts(void)
+{
+    int f16 = P171_FONT_16, f14 = P171_FONT_14;
+    for (unsigned r = 0; r < ST_ROWS; r++) {
+        const st_entry_t *e = &st_table[r];
+        CHECK(font_w(e->label, strlen(e->label), &f16) <= ST_LABEL_PX, "row %u label '%s' in 180 px", r, e->label);
+        for (int32_t v = e->lo; v <= e->hi && v <= e->lo + 10; v++) {
+            const char *h = st_help(r, v);
+            um_span_t sp[8];
+            const unsigned n = um_wrap(h, ST_HELP_PX, font_w, &f14, sp, 8);
+            CHECK(n >= 1 && n <= ST_HELP_LINES, "row %u value %d: help in %u lines of 3", r, (int)v, n);
+            for (unsigned k = 0; k < n; k++)
+                CHECK(font_w(h + sp[k].at, sp[k].n, &f14) <= ST_HELP_PX, "row %u help line %u in 308 px", r, k);
+        }
+    }
+    for (unsigned g = 0; g < ST_GROUPS; g++)
+        CHECK(font_w(st_groups[g].desc, strlen(st_groups[g].desc), &f14) <= ST_HELP_PX, "group %u description in one line", g);
+}
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *b = malloc((size_t)n + 1);
+    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
+    if (b) b[n] = 0;
+    fclose(f);
+    return b;
+}
+
+/* "#define NAME <n>" in t, the name ending there; -1 when none */
+static long define_of(const char *t, const char *name)
+{
+    char pat[96];
+    snprintf(pat, sizeof pat, "#define %s", name);
+    for (const char *p = strstr(t, pat); p; p = strstr(p + 1, pat)) {
+        const char *q = p + strlen(pat);
+        if (*q == ' ' || *q == '\t')
+            return strtol(q, NULL, 0);
+    }
+    return -1;
+}
+
+/* the store's ids and the defaults in its descriptor (defaults live there alone) */
+static void test_fork(void)
+{
+    char *h = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h");
+    char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
+    CHECK(h && c, "the store's descriptor read");
+    if (h == NULL || c == NULL)
+        return;
+    /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
+       inside the store descriptor's where that is a number */
+    static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {
+        { ST_R_BRIGHT, "EEPROM_PMR171_BACKLIGHT", 0, 5, 1, 1, "" }, { ST_R_SLEEP, "EEPROM_LCD_BLANKING_CONFIG", 0, 15, 10, 0, "off" },
+        { ST_R_KEYLABELS, "EEPROM_PMR171_KEY_LABELS", 0, 1, 1, 0, "" }, { ST_R_LINKED, "EEPROM_PMR171_LINKED_VIEW", 0, 1, 1, 0, "" },
+        { ST_R_LAYOUT, "EEPROM_PMR171_SCREEN_LAYOUT", 0, 4, 1, 0, "" }, { ST_R_APPS, "EEPROM_PMR171_APPS_ORDER", 0, 1, 1, 0, "" },
+        { ST_R_BEEP, "EEPROM_BEEP_LOUDNESS", 0, 20, 1, 0, "off" }, { ST_R_TXLOCK, "EEPROM_TX_DISABLE", 0, 1, 1, 0, "" },
+        { ST_R_TXRANGE, "EEPROM_PMR171_TX_RANGE", 0, 2, 1, 0, "" }, { ST_R_REGION, "EEPROM_PMR171_REGION", 0, 5, 1, 0, "" },
+        { ST_R_SWR, "EEPROM_VSWR_PROTECTION_THRESHOLD", 2, 10, 1, 0, "" }, { ST_R_STEP, "EEPROM_FREQ_STEP", 0, 6, 1, 0, "" },
+        { ST_R_SCAN_RANGE, "EEPROM_PMR171_SCAN_RANGE", 0, 2, 1, 0, "" }, { ST_R_SCAN_FROM, "EEPROM_PMR171_SCAN_FROM", 1, 1000, 1, 0, "" },
+        { ST_R_SCAN_TO, "EEPROM_PMR171_SCAN_TO", 1, 1000, 1, 0, "" }, { ST_R_SCAN_ON_SIG, "EEPROM_PMR171_SCAN_ON_SIG", 0, 2, 1, 0, "" },
+        { ST_R_SCAN_WAIT, "EEPROM_PMR171_SCAN_WAIT", 1, 10, 1, 0, "" }, { ST_R_SCAN_TIME, "EEPROM_PMR171_SCAN_TIME", 1, 30, 1, 0, "" },
+        { ST_R_SCAN_LEVEL, "EEPROM_PMR171_SCAN_SLEVEL", 1, 15, 1, 0, "" }, { ST_R_SCAN_PRIO, "EEPROM_PMR171_SCAN_PRIO", 0, 1000, 1, 0, "off" },
+        { ST_R_CLOCK, "EEPROM_PMR171_CLOCK_SRC", 0, 2, 1, 0, "" },
+    };
+    unsigned stored = 0, ranged = 0;
+    for (unsigned r = 0; r < ST_ROWS; r++)
+        stored += st_table[r].key < ST_KEY_NONE;
+    CHECK(stored == sizeof all / sizeof all[0], "every row with a store id is pinned here: %u", stored);
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
+        const st_entry_t *e = &st_table[all[i].row];
+        CHECK(define_of(h, all[i].id) == (long)e->key, "%s is row %u's key", all[i].id, all[i].row);
+        CHECK(e->lo == all[i].lo && e->hi == all[i].hi && e->mul == all[i].mul && !!(e->flags & ST_F_REV) == all[i].rev
+              && strcmp(e->zero, all[i].zero) == 0, "row %u: range, mul, reverse and zero text as before", all[i].row);
+        char pat[64];
+        snprintf(pat, sizeof pat, "%s,", all[i].id);
+        const char *p = strstr(c, pat), *q = p ? strchr(p, '}') : NULL;
+        if (p == NULL || q == NULL || q - p > 200)
+            continue;
+        char line[208];
+        memcpy(line, p, (size_t)(q - p)); line[q - p] = 0;
+        char *hi_s = strrchr(line, ','), *lo_s = NULL;
+        if (hi_s) { *hi_s = 0; lo_s = strrchr(line, ','); }
+        char *x, *y;
+        const long lo = lo_s ? strtol(lo_s + 1, &x, 0) : 0, hi = hi_s ? strtol(hi_s + 1, &y, 0) : 0;
+        if (lo_s == NULL || x == lo_s + 1 || y == hi_s + 1 || (*x && *x != ' ') || (*y && *y != ' '))
+            continue;                          /* a symbolic bound: the TX rows' lines are pinned below */
+        ranged++;
+        CHECK(e->lo >= lo && e->hi <= hi, "row %u's range %d-%d inside the store's %ld-%ld", all[i].row, e->lo, e->hi, lo, hi);
+    }
+    CHECK(ranged >= 10, "store ranges compared: %u", ranged);
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_TX_DISABLE,&ts.tx_disable,PMR171_TX_LOCK_DEFAULT,0,1},") != NULL,
+          "TX lock's default: PMR171_TX_LOCK_DEFAULT, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TX_RANGE, &pmr171_tx_range, TXP_RANGE_FILTERS, 0, TXP_RANGE_COUNT - 1},") != NULL,
+          "TX range's default: filters, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_REGION, &pmr171_region, TXP_REGION_NONE, 0, TXP_REGION_COUNT - 1},") != NULL,
+          "Region's default: not set, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_VSWR_PROTECTION_THRESHOLD,&ts.vswr_protection_threshold,3,2,10},") != NULL,
+          "SWR trip's default 3, 2-10, as before");
+    char *rel = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h");
+    CHECK(rel && define_of(rel, "PMR171_TX_LOCK_DEFAULT") >= 0 && define_of(rel, "PMR171_TX_LOCK_DEFAULT") <= 1, "PMR171_TX_LOCK_DEFAULT 0 or 1");
+    free(rel);
+    free(h);
+    free(c);
+}
+#endif
+
+/* SET_DESC_R's text at a client's longest payload of 64: every choice in order, each reply inside 64 */
+static void test_desc(void)
+{
+    for (unsigned row = 0; row < ST_ROWS; row++) {
+        const st_entry_t *e = &st_table[row];
+        const unsigned count = e->opt ? st_choices(row) : 0u;
+        unsigned from = 0, rounds = 0;
+        do {
+            struct st_desc d;
+            st_desc(row, e->lo, from, 64, &d);
+            const size_t size = ST_DESC_FIXED + (from == 0 ? 2u + d.unit_len + d.help_len : 0u) + d.names_len;
+            CHECK(size <= 64 && d.count == count && d.step == e->step, "row %u from %u: %zu bytes", row, from, size);
+            if (from == 0)
+                CHECK(d.unit_len == strlen(e->unit) && d.help_len > 0 && strncmp(d.help, st_help(row, e->lo), d.help_len) == 0,
+                      "row %u: its unit and help", row);
+            unsigned k = 0;
+            for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++)
+                CHECK(from + k < count && d.names[i] == strlen(e->opt[from + k]) && memcmp(d.names + i + 1, e->opt[from + k], d.names[i]) == 0,
+                      "row %u: choice %u", row, from + k);
+            CHECK(k > 0 || count == 0, "row %u from %u: at least one choice", row, from);
+            from += k;
+        } while (from < count && ++rounds < 64);
+        CHECK(from == count, "row %u: all %u choices", row, count);
+    }
+    struct st_desc d;
+    st_desc(ST_R_TXRANGE, 0, 0, 1024, &d);
+    CHECK(d.help_len == strlen(st_help(ST_R_TXRANGE, 0)) && d.count == 3, "a large payload: the whole help and all three choices");
+}
+
+int main(void)
+{
+    test_desc();
+    test_table();
+    test_text();
+    test_tx();
+#ifdef ST_FORK
+    test_fonts();
+    test_fork();
+#else
+    printf("test_settings: no fork: fonts and the store's descriptor not checked\n");
+#endif
+    printf("test_settings: %d checks, %d failed\n", checks, failed);
+    return failed != 0;
+}

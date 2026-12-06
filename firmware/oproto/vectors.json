@@ -136,7 +136,7 @@
 {"name": "chan_set_slot", "expect": "bad_value", "type": 108, "seq": 30, "frame": "c35a05006c1e0700140103cdef"},
 {"name": "chan_read_none", "expect": "bad_value", "type": 101, "seq": 30, "frame": "c35a0400651e00000000b8e9"},
 {"name": "menu_read_none", "expect": "bad_value", "type": 128, "seq": 30, "frame": "c35a0400801e000000008121"},
-{"name": "menu_item_kind", "expect": "bad_value", "type": 129, "seq": 30, "frame": "c35a0700811e010000000600004700"},
+{"name": "menu_item_kind", "expect": "bad_value", "type": 129, "seq": 30, "frame": "c35a0700811e010000000700007737"},
 {"name": "menu_item_label", "expect": "bad_value", "type": 129, "seq": 30, "frame": "c35a2800811e010000000100217878787878787878787878787878787878787878787878787878787878787878788e93"},
 {"name": "setting_short", "expect": "bad_length", "type": 132, "seq": 30, "frame": "c35a1200841e0100010000000000000000000000000461623cf1"},
 {"name": "set_step_zero", "expect": "bad_value", "type": 133, "seq": 30, "frame": "c35a0300851e01000006a6"},
