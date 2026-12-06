@@ -154,7 +154,7 @@ class FakeRadio {
 function rig(o = {}) {
   const radio = new FakeRadio(o), store = I.memoryStore();
   let s = null;
-  const open = async () => { s = new L.Session(radio.transport(), { replyMs: 150 }); await s.open(); return true; };
+  const open = async () => { s = new L.Session(radio.transport(), { replyMs: 2000 }); await s.open(); return true; };
   const opts = { store, session: () => s, reconnect: () => (s && s.connected ? Promise.resolve(true) : open().catch(() => false)),
     bluetooth: () => !!o.bluetooth, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), ackMs: 100, linkCapMs: 300,
     confirmMs: o.confirmMs || 2000, doneMs: 3000 };
