@@ -247,3 +247,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 6 Dec 2026 03:17-03:55 UTC, appshell-1: 45 requests, 0.55M price-weighted (`usage.py`); the Tauri 2 app on Linux (our own serial bridge in Rust), .deb 4.0 MB and AppImage 103 MB in `~/Work/rc/app-0.1.0/`; 241 web and 6 cargo tests.
 - 6 Dec 2026 03:36-03:57 UTC, confirmlocal-2: 39 requests, 0.53M price-weighted (`usage.py`); a link's update shows a 5 s notice a radio key cancels, no ▶ needed; the app's words; panelsim 66/66; the setting and the build left.
 - 6 Dec 2026 05:00-05:41 UTC, prompt-any-1: 31 requests, 0.33M price-weighted (`usage.py`); the control prompt answered from every screen and lighting a dark screen; panelsim 69/69.
+- 6 Dec 2026 07:05-07:13 UTC, settings-design-1: 35 requests, 0.60M price-weighted (`usage.py`); the Settings app designed: 11 groups, about 130 settings, one table for the radio and the app, four jobs, six questions.

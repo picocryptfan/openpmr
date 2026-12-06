@@ -21,6 +21,7 @@ Coordinator, over SWD and the USB cable, no key-up, AF volume 0 throughout (`ts.
 - The CLI sent nothing while the radio asked for the accept, so the radio closed the session after 5 s and the accept went nowhere. Branch `cli-accept` f3cc7c08: a PING every 1.5 s, up to 60 s, plain words, no control asked after the end, the notice's words.
 - The prompt takes ▶ and ◀ only on the main screen and doesn't light a dark screen: job prompt-any-1.
 - Bit 28 set in HELLO_ACK: fork ffd94735.
+- Found after test.3 went on (07:00 UTC): with bit 28 on, the running app answered UPDATE_GET with held 0, so the CLI's and the app's backup would have read no sector. Branch `heldfix`: the app reports its held sectors (`su_held`), and both clients read all nine when a radio says none.
 
 Side effect: two ▶ presses before the CLI fix reached the main screen and may have tuned the radio up two steps (7.031100 MHz after).
 
