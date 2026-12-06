@@ -51,7 +51,7 @@ Next, after the reset: find and fix `settings-move-8`'s two warnings in the plai
 
 
 - Try an update from the app (6 Dec 2026 18:43 UTC): the radio runs test.6. Close OpenPMR, open it again from the app menu, press "Update the radio" and follow the steps; it writes test.6 again, which tests the whole path. For the truck computer: `sudo apt install ./OpenPMR_0.1.0_amd64.deb` from `~/Work/rc/1.0-beta1-test.6/app/`.
-- The S-meter (6 Dec 2026 18:31 UTC): on the radio's screen or in the app, and the last release where it worked.
+- The S-meter (6 Dec 2026 18:31 UTC): what it does now (no bar, a stuck bar, no scale), best with a photo. It worked on the build of your Facebook post: `build/flash/rx-1c47bee7-mac7d65c-z.elf`, an RX-only build flashed 2 Dec 2026 20:46 UTC. On test.6 the radio's `sm` readings move (about -65 to -68 dBm), so the reading runs and the fault is likely in the drawing; fork changes since then include the S-meter scale (402d5df1, a03966d9). Next job after the reset: compare the drawing with that build.
 
 - A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
