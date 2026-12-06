@@ -11,6 +11,7 @@ const O = require('../oproto.js');
 const L = require('../link.js');
 const I = require('../fwimage.js');
 const S = require('../serial-update.js');
+const R = require('../relink.js');
 const F = require('../dfu-flow.js');
 const D = require('../dfu.js');
 
@@ -75,7 +76,10 @@ class FakeRadio {
     const say = (type, g) => this.out(t, type, g, fr.seq);
     const unknown = () => say(T.ERROR, { code: O.Err.UNKNOWN_TYPE, about_type: fr.type, about_seq: fr.seq, detail: 0 });
     const writer = this.mode === 'writer';
+    const update = [T.HELLO, T.PING, T.BYE].includes(fr.type) || (fr.type >= 0xB8 && fr.type <= 0xBF);
+    if (writer && this.o.busy && !update) return say(T.ERROR, { code: O.Err.BUSY, about_type: fr.type, about_seq: fr.seq, detail: 0 });
     switch (fr.type) {
+      case T.STATE_GET: return unknown();                   // the page's start-up asks; this fake app keeps no state
       case T.HELLO:
         this.hellos++;
         say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0,
@@ -103,7 +107,12 @@ class FakeRadio {
   cancel() { this.confirm = false; this.push(); }
   press() {                                                 // the notice's 5 s on the radio: the handoff to the writer
     this.confirm = false; this.mode = 'writer'; this.start(this.pending);
-    if (this.o.bluetooth) { this.push(); this.erase(); } else { this.drop(); this.erase(); }
+    if (this.o.bluetooth) { this.push(); this.erase(); } else { this.drop(); this.gone(); this.o.eraseMs ? setTimeout(() => this.erase(), this.o.eraseMs) : this.erase(); }
+  }
+  gone() {                                                  // USB: the port leaves the bus while the radio changes program
+    if (!this.o.goneMs) return;
+    this.down = true;
+    setTimeout(() => { this.down = false; }, this.o.goneMs);
   }
   start(f) {
     const last = Math.ceil(f.size / SECTOR), list = [];
@@ -145,7 +154,7 @@ class FakeRadio {
     setTimeout(() => {                                      // the reboot into the new firmware
       this.mode = 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
       if (this.o.oldApp) this.caps = 0;
-      if (!this.o.bluetooth) this.drop();
+      if (!this.o.bluetooth) { this.drop(); this.gone(); }
     }, 5);
   }
 }
@@ -316,4 +325,58 @@ test('a new firmware without UPDATE_GET: the writer\'s own check stands', async 
   const out = await r.upd.write(NEW);
   assert.equal(out.checked, 'radio');
   assert.equal(await r.store.getMark(), null);
+});
+
+// The page as app.js and dfu-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again
+// by its USB ids and serial number (another radio of the same model on the bus), HELLO, then app.js's start-up requests.
+function appRig(o) {
+  const radio = new FakeRadio(Object.assign({ busy: true, goneMs: 1500, eraseMs: 2500, newRelease: 'OpenPMR 1.1' }, o)), store = I.memoryStore();
+  const me = { path: '/dev/ttyACM0', vid: 0x5680, pid: 0x5740, serial: 'A2A' };
+  const other = { path: '/dev/ttyACM1', vid: 0x5680, pid: 0x5740, serial: 'B07' };
+  let s = null;
+  const startUps = [], opened = [];
+  const connect = async port => {                           // app.js connect(): its session, closed when start-up fails
+    opened.push(port.path);
+    s = new L.Session(radio.transport(), { replyMs: 2000 });
+    try {
+      const ack = await s.open();
+      await R.startUp(ack, async () => {
+        startUps.push(ack.release);
+        await s.getState().catch(e => { if (e.code !== O.Err.UNKNOWN_TYPE) throw e; });
+      });
+    } catch (e) { await s.close().catch(() => {}); }
+  };
+  const win = { pmrApp: { session: () => s,
+    reconnect: () => R.reconnect({ last: me, session: () => s, connect, ports: async () => (radio.down ? [other] : [other, me]) }) } };
+  const upd = new S.SerialUpdate({ store, session: () => R.updateSession(win, null), reconnect: R.updateReconnect(win),
+    bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: 100, confirmMs: 2000, doneMs: 10000 });
+  return { radio, store, upd, win, startUps, opened };
+}
+
+test('the cable hand-over in the app: the port gone 1.5 s, back as the writer (bit 28 only, busy to the rest) mid-erase; Done with no press', async () => {
+  const r = appRig();
+  assert.equal(await r.win.pmrApp.reconnect(), true);
+  await r.upd.backup();
+  const steps = [];
+  const out = await r.upd.write(NEW, p => steps.push(p.step), { release: 'OpenPMR 1.1' });
+  assert.deepEqual(written(r), NEW);
+  assert.equal(out.release, 'OpenPMR 1.1'); assert.ok(out.matches); assert.equal(out.checked, 'page');
+  assert.deepEqual(r.startUps, ['OpenPMR 1.0', 'OpenPMR 1.1'], 'no start-up requests to the writer');
+  assert.ok(r.opened.every(p => p === '/dev/ttyACM0'), 'the radio found by its serial number: ' + r.opened);
+  assert.ok(r.radio.hellos >= 3, 'HELLO to the app, the writer and the new firmware');
+  assert.ok(steps.includes('erase') && steps.includes('write'));
+  assert.equal(await r.store.getMark(), null);
+});
+
+test('the update reconnects through the page with no navigator.serial (the app\'s bridge), for at least 60 s; ports matched by USB ids and serial', async () => {
+  const win = { pmrApp: { reconnect: async () => true, session: () => 'the app\'s session' } };
+  assert.equal(await R.updateReconnect(win)(), true);
+  assert.equal(R.updateSession(win, null), 'the app\'s session');
+  assert.equal(await R.updateReconnect({})(), false);
+  assert.ok(new S.SerialUpdate({}).o.linkCapMs >= 60000, 'the writer\'s erase and the port\'s return fit in the wait');
+  const a = { vid: 0x5680, pid: 0x5740, serial: 'A2A' };
+  assert.ok(R.same(a, { path: '/dev/ttyACM3', vid: 0x5680, pid: 0x5740, serial: 'A2A' }));
+  assert.ok(!R.same(a, { vid: 0x5680, pid: 0x5740, serial: 'B07' }));
+  assert.ok(R.same({ usbVendorId: 0x5680, usbProductId: 0x5740 }, { getInfo: () => ({ usbVendorId: 0x5680, usbProductId: 0x5740 }) }));
+  assert.ok(R.isWriter({ release: 'updater' }) && !R.isWriter({ release: 'OpenPMR 1.0' }));
 });

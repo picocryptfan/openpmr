@@ -116,7 +116,7 @@
 
   // the radio comes back on its usual link after a restart: try for up to 90 s
   async function reconnect() {
-    if (!window.pmrApp || !navigator.serial) return;
+    if (!window.pmrApp) return;   // the app's bridge or Web Serial: pmrApp.reconnect() knows which
     for (let i = 0; i < 45 && !serialOpen(); i++) {
       if (await window.pmrApp.reconnect().catch(() => false)) return;
       await new Promise(r => setTimeout(r, 2000));
@@ -385,8 +385,8 @@
   D.openStore(window.indexedDB).then(async s => {
     store = s;
     flow = new F.Flow(D, { usb: navigator.usb, store: s, save: rec => link(rec).click() });
-    upd = new S.SerialUpdate({ store: s, session: () => session, bluetooth, save: rec => link(rec).click(),
-      reconnect: () => (window.pmrApp && navigator.serial ? window.pmrApp.reconnect() : Promise.resolve(false)) });
+    upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
+      reconnect: window.PmrRelink.updateReconnect(window) });
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {

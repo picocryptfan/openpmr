@@ -21,6 +21,7 @@
 
   // --- browser support -------------------------------------------------------------------------------
   const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
+  const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
   if (!native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
     ui.connect.disabled = true;
@@ -51,7 +52,7 @@
     const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
     return ports[n - 1];
   }
-  let lastPort = null; // the USB ids of the serial port last used, so the page can find it again after a restart
+  let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
   async function connect(useDemo, port) {
     let transport;
     try {
@@ -61,7 +62,7 @@
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
       } else if (native) {
         transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort);
-        lastPort = transport.info;
+        lastPort = transport.port;
         demo = null;
       } else {
         transport = port ? new SerialTransport(port) : await SerialTransport.pick();
@@ -92,15 +93,19 @@
     say('Connecting to the ' + transport.label + '...');
     try {
       const ack = await session.open();
-      state = await session.getState();
-      showState();
-      if (session.has(O.Cap.STATE)) await session.subscribe(O.Stream.STATE, 10, 0);
-      if (session.has(O.Cap.METERS)) await session.subscribe(O.Stream.METERS, 5, 0);
-      if (session.has(O.Cap.SPECTRUM)) await subscribeSpectrum();
-      if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
-      cwSpeed();
-      if (window.pmrViews) window.pmrViews.connected(session);
-      say('Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.');
+      // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
+      const app = await R.startUp(ack, async () => {
+        state = await session.getState();
+        showState();
+        if (session.has(O.Cap.STATE)) await session.subscribe(O.Stream.STATE, 10, 0);
+        if (session.has(O.Cap.METERS)) await session.subscribe(O.Stream.METERS, 5, 0);
+        if (session.has(O.Cap.SPECTRUM)) await subscribeSpectrum();
+        if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
+        cwSpeed();
+        if (window.pmrViews) window.pmrViews.connected(session);
+      });
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);
@@ -128,19 +133,14 @@
     ui.secure.textContent = line;
     ui.secure.hidden = !line;
   }
-  // After a cable update the radio restarts and its serial port comes back with the same USB ids: connect to it
-  // again with no picker (the browser remembers the permission). Resolves true once connected.
-  async function reconnect() {
-    if (session && session.connected) return true;
-    if (!lastPort || !(native || navigator.serial)) return false;
-    const ids = i => i.usbVendorId === lastPort.usbVendorId && i.usbProductId === lastPort.usbProductId;
-    const port = native ? (await NativeTransport.find()).find(p => ids({ usbVendorId: p.vid, usbProductId: p.pid }))
-      : (await navigator.serial.getPorts()).find(p => ids(p.getInfo()));
-    if (!port) return false;
-    await connect(false, port);
-    return !!(session && session.connected);
+  // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
+  // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
+  // permission). Resolves true once connected.
+  function reconnect() {
+    return R.reconnect({ last: lastPort, session: () => session, connect: port => connect(false, port),
+      ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
   }
-  window.pmrApp = { reconnect };
+  window.pmrApp = { reconnect, session: () => session };
   function closed(why) {
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
