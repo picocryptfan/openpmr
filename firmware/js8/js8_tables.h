@@ -6,7 +6,7 @@
 #define JS8_TABLES_H
 #include <stdint.h>
 
-/* On the radio the word list (blob and both indexes, about 91 KB) sits in flash sectors 8-9
+/* On the radio the word list (blob and both indexes, about 91 KB), the parity matrix and the Huffman codes (main loop only) sits in flash sectors 8-9
  * (bank 2, 0x08100000), not in bank 1 with the code: the PMR-171 linker script's .bank2_ro
  * and its rule (read only from the main loop). Elsewhere it is plain const data. */
 #if defined(PMR171_BOARD) && defined(__arm__)
