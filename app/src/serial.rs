@@ -180,8 +180,6 @@ mod tests {
                 serial_number: Some(serial.into()),
                 manufacturer: Some("Made Up".into()),
                 product: Some("Made-up port".into()),
-                #[cfg(feature = "usbportinfo-interface")]
-                interface: None,
             }),
         }
     }
