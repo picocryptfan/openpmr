@@ -256,7 +256,7 @@ __attribute__((weak)) void st_text_value(unsigned row, char *buf, size_t n)
         buf[0] = 0;
 }
 
-char st_text_step(char c, int dir)
+__attribute__((noinline)) char st_text_step(char c, int dir)
 {
     const int len = (int)strlen(st_text_chars);
     if (c >= 'a' && c <= 'z')
