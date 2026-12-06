@@ -39,7 +39,7 @@ static void test_lists(void)
     if (!f) { printf("menuwalk lists: skipped, no fork\n"); return; }
     src[fread(src, 1, sizeof src - 1, f)] = 0;
     fclose(f);
-    static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE", "CONFIG_PMR171_RFPATH_MODEL", "MENU_SIDETONE_FREQUENCY",
+    static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE", "MENU_SIDETONE_FREQUENCY",
         "MENU_CW_OFFSET_MODE", "MENU_CW_AUTO_MODE_SELECT", "MENU_FM_DEV_MODE", "MENU_FM_GEN_SUBAUDIBLE_TONE",
         "MENU_FM_TONE_BURST_MODE", "MENU_DIGITAL_MODE_SELECT", "CONFIG_VSWR_PROTECTION_THRESHOLD" };
     static const char *const act[] = { "CONFIG_RTC_START", "MENU_DEBUG_CLONEOUT", "MENU_DEBUG_CLONEIN", "MENU_RESTORE_CONFIG" };
@@ -223,7 +223,8 @@ static void test_audio_items(void)
         "EEPROM_PMR171_WEFAX_IOC, &pmr171_wefax_ioc, 0, 0, PMR171_WEFAX_IOC_MAX}",
         /*ROWS*/ };
     char want[160];
-    for (unsigned i = 0; i < sizeof item / sizeof *item && item[i][0]; i++) {
+    for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
+        if (!item[i][0]) continue;   /* the sentinel: an item added after it is still checked */
         snprintf(want, sizeof want, "{ MENU_BASE, MENU_ITEM, %s, NULL, \"%s\"", item[i][0], item[i][1]);
         if (!strstr(st, want)) printf("no menu item: %s\n", want);
         CHECK(strstr(st, want) != NULL);

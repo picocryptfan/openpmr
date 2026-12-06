@@ -227,7 +227,7 @@ static void steps(int n);
 /* "set" also writes each moved row through the setter the page and the link use (settings-move-review
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
-extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges;
+extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
 static void set_write_check(void)
 {
@@ -258,6 +258,21 @@ static void set_write_check(void)
         if (sim_n_edges - edg != (r >= ST_R_EDGE_SSB_LO && r <= ST_R_EDGE_CW_HI ? 2 : 0)) sw_fail(r, "Pmr171Afx_SetEdges: not once a write");
         Pmr171UiApps_RowSet(r, was);
     }
+    /* settings-move-5: the edges' CW argument follows the mode, once in USB and once in CW; band pull writes its own variable */
+    const uint8_t dm = ts.dmod_mode;
+    for (int m = 0; m < 2; m++) {
+        ts.dmod_mode = m ? DEMOD_CW : DEMOD_USB;
+        const int n = sim_n_edges, cw = sim_n_edges_cw;
+        Pmr171UiApps_RowSet(ST_R_EDGE_CW_LO, Pmr171UiApps_RowGet(ST_R_EDGE_CW_LO));
+        if (sim_n_edges - n != 1 || sim_n_edges_cw - cw != m) sw_fail(ST_R_EDGE_CW_LO, "SetEdges' CW argument does not follow the mode");
+    }
+    ts.dmod_mode = dm;
+    const uint8_t bp = pmr171_band_pull;
+    Pmr171UiApps_RowSet(ST_R_BAND_PULL, 1);
+    if (pmr171_band_pull != 1) sw_fail(ST_R_BAND_PULL, "on not written to pmr171_band_pull");
+    Pmr171UiApps_RowSet(ST_R_BAND_PULL, 0);
+    if (pmr171_band_pull != 0) sw_fail(ST_R_BAND_PULL, "off not written to pmr171_band_pull");
+    pmr171_band_pull = bp;
     /* the out-of-band row is UHSDR's flag; the model's "not set" is the store's unset value */
     const uint16_t f2 = ts.flags2; const int32_t mdl = Pmr171UiApps_RowGet(ST_R_RX_MODEL);
     Pmr171UiApps_RowSet(ST_R_OOB_KEEP, 1);

@@ -88,6 +88,33 @@ static void test_text(void)
 }
 
 /* TX lock, TX range, Region and the SWR trip: TX-related, their values and meaning as the TX policy's */
+/* settings-move-5: the model's names come from the fork's model table (st_model_name), none written into the table */
+static int model_names;
+const char *st_model_name(unsigned id) { return model_names && id == 6 ? "Model six" : NULL; }
+static void test_model_name(void)
+{
+    char t[48];
+    for (unsigned i = 0; i < 8; i++) {
+        const char d[2] = { (char)('0' + i), 0 };
+        CHECK(strcmp(st_table[ST_R_RX_MODEL].opt[i], d) == 0, "model name");
+    }
+    st_text(ST_R_RX_MODEL, 6, t, sizeof t);
+    CHECK(strcmp(t, "6") == 0, "model name");
+    model_names = 1;
+    st_text(ST_R_RX_MODEL, 6, t, sizeof t);
+    CHECK(strcmp(t, "6: Model six") == 0, "model name");
+    st_text(ST_R_RX_MODEL, 5, t, sizeof t);
+    CHECK(strcmp(t, "5") == 0, "model name");
+    struct st_desc d;
+    st_desc(ST_R_RX_MODEL, 6, 0, 255, &d);
+    CHECK(d.count == 9 && d.names_len > 12, "model name");
+    int found = 0;
+    for (unsigned i = 0; i + 12 <= d.names_len; i++)
+        if (d.names[i] == 12 && memcmp(d.names + i + 1, "6: Model six", 12) == 0) found = 1;
+    CHECK(found, "model name");
+    model_names = 0;
+}
+
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
@@ -369,6 +396,7 @@ int main(void)
     test_table();
     test_text();
     test_tx();
+    test_model_name();
 #ifdef ST_FORK
     test_fonts();
     test_fork();
