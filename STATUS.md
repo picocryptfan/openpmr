@@ -28,15 +28,17 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 14:44 UTC)
+## Pick up here (6 Dec 2026 18:08 UTC)
 
-My last message: 6 Dec 2026 about 14:44 UTC: "We got 5% usage left". Before that, about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
+My last message: 6 Dec 2026 about 18:00 UTC: "ok i asked for control. it appeared. and itworked" (14:44 UTC: "We got 5% usage left"; 17:20 UTC: "lets focus our limited usage to release the beta package"). Before that, about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
 Usage: the owner said 5% left at about 14:44 UTC 6 Dec 2026, so all agents were stopped (settings-move-9 stopped at 14:44 UTC with item 1 mostly done and pushed: main e09d983d..9db483da, fork 09265142: the text row's own length, the web text control, the settext boxes, the CTCSS reset, the refusal messages to sectors 8-9; not yet checked (its panelsim runs were stopped), no report). Start nothing big until the limit resets; one agent at a time after.
 
 On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, its settings link check passed, then test.4 put back so the app's update to test.5 is a real one); diag clean, AF volume 0, battery 13.86 V.
 
 test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
+
+Since 17:00 UTC: the app's link drop on Linux is fixed (serial writes as JSON arguments, 1a5251bf); the owner connected and the radio's control question worked. A release manifest's model names went to the radio as 0, which it refuses as another model: now sent as not stated (0f185d6e, app tests 252 pass). test.5 is published as a testing pre-release on the private repo (tag v1.0-beta1-test.5 on 95d6bd6e: FW-NEW.bin and manifest.json). The app is rebuilt with both fixes (`~/Work/rc/1.0-beta1-test.5/app/`, older builds in `app-superseded*/`) and installed as `~/.local/share/OpenPMR/app-test.5c` (OpenPMR in the app menu). The tester zip still has the old `fwlib.js` (only its GitHub release list is affected): rebuild it with the next package. Battery 13.91 V at 17:58 UTC, so an update to test.5 is refused until it reaches 14.4 V.
 
 Nothing in flight. Two merge checks failed on 6 Dec 2026 and nothing from them was pushed (the local merges were undone): `settings-move-8` alone at 17:56 UTC failed only the plain UHSDR build (`both`): 40 warnings, want 38, so the two new warnings come from `settings-move-8` (none is reported in the files it changed: check whether new code pulls in newlib's stdio stubs, `_write` and the like, or a header it changed); its panelsim passed. With `settings-move-9` as well, panelsim's `settext` scene also failed (its manifest's "textrow" box lit 6,240 px, want 2,500 or fewer).
 
@@ -50,7 +52,7 @@ Next, after the reset: find and fix `settings-move-8`'s two warnings in the plai
 
 - The battery floor for an update (6 Dec 2026): today 50 % (14.4 V). In the truck that refuses updates whenever the battery is under half; a cut write leaves the stock bootloader, so the stick still works. I recommend 25 % (13.2 V). If you say nothing, it stays at 50 %.
 
-- Try the app as its own program, now with test.5 inside (6 Dec 2026 14:25 UTC; test.4's is superseded): on the truck computer, install `~/Work/rc/1.0-beta1-test.5/app/OpenPMR_0.1.0_amd64.deb` (Debian or Ubuntu: `sudo apt install ./OpenPMR_0.1.0_amd64.deb`), or on any Linux run the AppImage beside it (`chmod +x` first). Connect by USB-C and press ▶ on the radio when it asks. Tell me what's missing or wrong.
+- Update the radio to test.5 from the app (6 Dec 2026 18:08 UTC): the app is installed (OpenPMR in the app menu) and connects. First charge the radio to 14.4 V (it reads 13.91 V). Then open OpenPMR, press "Update the radio" and follow its steps: it backs the radio up first, the radio shows a 5 s notice, then it writes, checks and restarts. For the truck computer: `sudo apt install ./OpenPMR_0.1.0_amd64.deb` from `~/Work/rc/1.0-beta1-test.5/app/`.
 
 - A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
