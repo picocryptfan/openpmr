@@ -2431,6 +2431,7 @@ def test_key_needs_write_and_a_code(rig):
 
 
 def test_key_writes_only_its_word():
+    run = load_run()
     run.check_ops("key", run.key_cmds(run.key_word(5, True)))
     for bad in ("mww 0x38000000 0x00000099", KEY_W % 0x1234, KEY_W % 0x4B590305, KEY_W % 0x4B590120,
                 "mww 0x08020000 0x4b590105", "mdw 0x38000000", "reset run", "halt", "sleep 9000"):
@@ -2439,6 +2440,7 @@ def test_key_writes_only_its_word():
 
 
 def test_key_taken(rig):
+    run = load_run()
     rig.mem["on"] = {"sleep": {"0x38000020": 0}}
     p = rig.run("key", "--write", "--key", "5", "--long")
     assert p.returncode == 0 and "taken: the firmware read the word" in p.stdout, p.stdout
@@ -2446,6 +2448,7 @@ def test_key_taken(rig):
 
 
 def test_key_not_taken_is_withdrawn(rig):
+    run = load_run()
     p = rig.run("key", "--write", "--key", "5")
     assert p.returncode == 3 and "not taken in 500 ms: withdrawn (now 0x00000000)" in p.stdout, p.stdout
     assert rig.calls()[-1] == run.key_cmds(0x4B590105)
