@@ -81,6 +81,8 @@ void 	 Codec_VolumeLineOut(uint8_t txrx_mode) { sim_n_lineout++; }
 /* the Settings app's Display and Sound rows (settings-move): the values alone */
 uint8_t pmr171_key_led, pmr171_led_level, pmr171_bt_vol, pmr171_bt_mic, pmr171_bt_music_vol;
 int16_t pmr171_eq_rx[PMR171_EQ_PEAKS];
+int16_t pmr171_eq_tx[PMR171_EQ_PEAKS];   /* the Transmit rows (settings-move-2): the values alone */
+uint8_t pmr171_tx_comp, pmr171_vox_en, pmr171_vox_threshold;
 void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
 void AudioNr_HandleNoiseReduction(void) { }
 void AudioNr_Prepare(void) { }

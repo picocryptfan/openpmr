@@ -23,6 +23,9 @@
     ['key beep frequency', [308]], ['max volume', [10]], ['lineout gain', [372]], ['rx eq bass', [360]],
     ['rx eq treble', [361]], ['rx eq 500hz', [649]], ['rx eq 1khz', [650]], ['rx eq 2khz', [651]], ['bt volume', [492]],
     ['bt mic level', [493]], ['bt music volume', [494]],
+    ['tot-timer', [437]], ['tune power level', [313]], ['mic/line select', [5]], ['mic input gain', [78]],
+    ['line input gain', [79]], ['tx compressor', [655]], ['tx eq bass', [364]], ['tx eq treble', [365]],
+    ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
   const tableGroup = i => i.kind === 0 && i.item > SGROUP && i.item < UHSDR;

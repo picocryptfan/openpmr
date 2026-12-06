@@ -20,6 +20,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
+static const st_opt_t o_tunepwr[] ST_BANK2 = { "full", "5 W", "2 W", "1 W", "0.5 W", "as TX power", "" };   /* UHSDR's PA_LEVEL_* */
+static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
@@ -77,6 +79,24 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Used by the regional TX range and the band list." },
     { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
+    { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
+      "Transmit ends after this long, at every power level. Release PTT to key again." },
+    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 5, 1, "Tune power", "", "", o_tunepwr, NULL, "The power a tune uses." },
+    { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
+      "Where transmit audio comes from, but in CW." },
+    { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
+    { 79, 2, ST_NUM, ST_F_TX, A, 1, 3, 31, 1, "Line in gain", "", "", NULL, NULL, "The line in jack's gain." },
+    { 655, 2, ST_NUM, 0, A, 1, 0, 10, 1, "TX compressor", "", "off", NULL, NULL,
+      "More each step; UHSDR's own is held at its gentlest. Not on data modes." },
+    { 364, 2, ST_NUM, 0, A, 1, -20, 5, 1, "TX bass", " dB", "", NULL, NULL, "The transmit EQ's low shelf, at 300 Hz." },
+    { 365, 2, ST_NUM, 0, A, 1, -20, 5, 1, "TX treble", " dB", "", NULL, NULL, "The transmit EQ's high shelf, at 1.7 kHz." },
+    { 652, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 500 Hz", " dB", "", NULL, NULL, "A peak at 500 Hz in the transmit EQ: body." },
+    { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
+    { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
+    { 506, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
+      "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
+    { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
+      "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
@@ -106,7 +126,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
 const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Display", "Brightness, sleep, layout, labels." },
     { "Sound", "The key beep." },
-    { "Transmit", "TX lock, TX range, region, SWR trip." },
+    { "Transmit", "TX lock, range, timer, EQ, VOX." },
     { "Receive", "The tuning step." },
     { "Modes", "The CW keyer's panel." },
     { "Scan", "What a scan covers and how it stops." },
@@ -139,7 +159,7 @@ void st_text(unsigned row, int32_t stored, char *buf, size_t n)
         return;
     }
     const int32_t shown = (r->flags & ST_F_REV) ? r->hi - v : v;
-    if (shown == 0 && r->zero[0])
+    if ((shown == 0 || ((r->flags & ST_F_HIOFF) && v == r->hi)) && r->zero[0])
         snprintf(buf, n, "%s", r->zero);
     else
         snprintf(buf, n, "%ld%s", (long)(shown * r->mul), r->unit);

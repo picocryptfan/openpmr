@@ -204,9 +204,6 @@ static void test_audio_items(void)
         return;
     }
     static const char *const item[][2] = {
-        { "MENU_PMR171_EQ_TX_BASS", "TX EQ Bass" }, { "MENU_PMR171_EQ_TX_TREBLE", "TX EQ Treble" },
-        { "MENU_PMR171_EQ_TX_500", "TX EQ 500Hz" }, { "MENU_PMR171_EQ_TX_1K", "TX EQ 1kHz" }, { "MENU_PMR171_EQ_TX_2K", "TX EQ 2kHz" },
-        { "MENU_PMR171_TX_COMP", "TX Compressor" },
         { "MENU_PMR171_RX_EDGE_LO", "RX Edge Low" }, { "MENU_PMR171_RX_EDGE_HI", "RX Edge High" },
         { "MENU_PMR171_CW_EDGE_LO", "CW Edge Low" }, { "MENU_PMR171_CW_EDGE_HI", "CW Edge High" },
         /*ITEMS*/ };
@@ -239,6 +236,19 @@ static void test_audio_items(void)
     CHECK(read_src("settings/settings.c", tb, sizeof tb));
     CHECK(strstr(tb, "{ 649, 1, ST_NUM") && strstr(tb, "{ 650, 1, ST_NUM") && strstr(tb, "{ 651, 1, ST_NUM"));
     CHECK(strstr(tb, "\"RX bass\"") && strstr(tb, "\"RX treble\"") && strstr(tb, "\"RX EQ 500 Hz\"") && strstr(tb, "\"RX EQ 1 kHz\"") && strstr(tb, "\"RX EQ 2 kHz\""));
+    /* settings-move-2: group 3's thirteen items left the UHSDR menu, and their cases with them, for the table
+       (Transmit); Mic gain's case stays, the mode panel's Mic gain sets through it */
+    static const char *const tx_gone[] = { "MENU_MIC_GAIN", "MENU_LINE_GAIN", "MENU_PMR171_TX_COMP", "MENU_PMR171_EQ_TX_BASS",
+        "MENU_PMR171_EQ_TX_TREBLE", "MENU_PMR171_EQ_TX_500", "MENU_PMR171_EQ_TX_1K", "MENU_PMR171_EQ_TX_2K", "CONFIG_PMR171_TOT_TIMER",
+        "CONFIG_TUNE_POWER_LEVEL", "MENU_MIC_LINE_MODE", "CONFIG_PMR171_VOX_EN", "CONFIG_PMR171_VOX_THRESHOLD" };
+    for (unsigned i = 0; i < sizeof tx_gone / sizeof *tx_gone; i++) {
+        snprintf(want, sizeof want, "MENU_ITEM, %s,", tx_gone[i]);
+        if (strstr(st, want)) printf("still in the menu: %s\n", tx_gone[i]);
+        CHECK(strstr(st, want) == NULL);
+        snprintf(want, sizeof want, "case %s:", tx_gone[i]);
+        CHECK((strstr(mn, want) != NULL) == (i == 0));
+    }
+    CHECK(strstr(tb, "{ 437, 2, ST_NUM") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
     for (unsigned i = 0; i < sizeof row / sizeof *row; i++) {
         if (!strstr(cf, row[i])) printf("no store row: %s\n", row[i]);
         CHECK(strstr(cf, row[i]) != NULL);
