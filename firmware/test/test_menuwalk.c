@@ -180,6 +180,18 @@ static void test_noise_items(void)
     CHECK(read_src("settings/settings.c", tb, sizeof tb));
     CHECK(strstr(tb, "{ 563, 3, ST_LIST") && strstr(tb, "\"NR type\"") && strstr(tb, "{ 648, 3, ST_NUM") && strstr(tb, "\"Notch width\"")
           && strstr(tb, "{ 564, 3, ST_NUM") && strstr(tb, "\"LMS gain\"") && strstr(tb, "{ 565, 3, ST_NUM") && strstr(tb, "\"NB time\""));
+    /* settings-move-4: the edges, band pull, keep out-of-band and the RX filter model left the UHSDR menu for the
+     * table (Receive), items and cases both; their setters are counted by panelsim's set scene */
+    static const char *const gone[] = { "MENU_PMR171_RX_EDGE_LO", "MENU_PMR171_RX_EDGE_HI", "MENU_PMR171_CW_EDGE_LO",
+        "MENU_PMR171_CW_EDGE_HI", "CONFIG_FREQ_MEM_LIMIT_RELAX", "CONFIG_PMR171_RFPATH_MODEL", "CONFIG_PMR171_BAND_PULL" };
+    for (unsigned i = 0; i < sizeof gone / sizeof *gone; i++) {
+        snprintf(want, sizeof want, "MENU_ITEM, %s,", gone[i]);
+        CHECK(strstr(st, want) == NULL);
+        snprintf(want, sizeof want, "case %s:", gone[i]);
+        CHECK(strstr(mn, want) == NULL);
+    }
+    CHECK(strstr(tb, "{ 656, 3, ST_NUM") && strstr(tb, "{ 657, 3, ST_NUM") && strstr(tb, "{ 658, 3, ST_NUM") && strstr(tb, "{ 659, 3, ST_NUM")
+          && strstr(tb, "{ 505, 3, ST_ONOFF") && strstr(tb, "{ ST_KEY_NONE + 3, 3, ST_ONOFF") && strstr(tb, "{ 434, 3, ST_LIST, ST_F_TX"));
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
@@ -194,9 +206,7 @@ static void test_audio_items(void)
         return;
     }
     static const char *const item[][2] = {
-        { "MENU_PMR171_RX_EDGE_LO", "RX Edge Low" }, { "MENU_PMR171_RX_EDGE_HI", "RX Edge High" },
-        { "MENU_PMR171_CW_EDGE_LO", "CW Edge Low" }, { "MENU_PMR171_CW_EDGE_HI", "CW Edge High" },
-        /*ITEMS*/ };
+        { NULL, NULL }, /*ITEMS*/ };
     static const char *const row[] = {
         "EEPROM_PMR171_EQ_RX_500, &pmr171_eq_rx[0], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
         "EEPROM_PMR171_EQ_RX_1K, &pmr171_eq_rx[1], 0, PMR171_EQ_MIN, PMR171_EQ_MAX}",
@@ -213,7 +223,7 @@ static void test_audio_items(void)
         "EEPROM_PMR171_WEFAX_IOC, &pmr171_wefax_ioc, 0, 0, PMR171_WEFAX_IOC_MAX}",
         /*ROWS*/ };
     char want[160];
-    for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
+    for (unsigned i = 0; i < sizeof item / sizeof *item && item[i][0]; i++) {
         snprintf(want, sizeof want, "{ MENU_BASE, MENU_ITEM, %s, NULL, \"%s\"", item[i][0], item[i][1]);
         if (!strstr(st, want)) printf("no menu item: %s\n", want);
         CHECK(strstr(st, want) != NULL);
