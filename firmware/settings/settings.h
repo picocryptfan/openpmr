@@ -24,6 +24,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_F_TX      1u   /* TX-related: amber, refused while transmitting */
 #define ST_F_RESTART 2u   /* takes effect after a restart */
 #define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
+#define ST_F_HIOFF  16u   /* hi shown as the zero text (the TX timer: 61 is off) */
 #define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
 
 #define ST_M_PMR171  1u   /* the model mask, as the receive filters are keyed */
@@ -63,6 +64,8 @@ enum st_row {
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
+    ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
+    ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
     ST_R_STEP,                                                                         /* 4 Receive */
     ST_R_CWKEYER,                                                                      /* 5 Modes */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */

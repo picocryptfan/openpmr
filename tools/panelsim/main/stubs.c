@@ -72,13 +72,17 @@ void AudioDriver_AgcWdsp_Set(void) { }
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
 int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
 void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }
-void AudioManagement_CalcTxCompLevel(void) { }
-void AudioManagement_KeyBeep(void) { }
-void    AudioManagement_KeyBeepPrepare(void) { }
-void 	 Codec_VolumeLineOut(uint8_t txrx_mode) { }
+/* counted: the "set" scene checks each Settings row's setter keeps UHSDR's side effect (sim_main.c) */
+int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain;
+void AudioManagement_CalcTxCompLevel(void) { sim_n_txcomp++; }
+void AudioManagement_KeyBeep(void) { sim_n_beep++; }
+void    AudioManagement_KeyBeepPrepare(void) { sim_n_beep_prep++; }
+void 	 Codec_VolumeLineOut(uint8_t txrx_mode) { sim_n_lineout++; }
 /* the Settings app's Display and Sound rows (settings-move): the values alone */
 uint8_t pmr171_key_led, pmr171_led_level, pmr171_bt_vol, pmr171_bt_mic, pmr171_bt_music_vol;
 int16_t pmr171_eq_rx[PMR171_EQ_PEAKS];
+int16_t pmr171_eq_tx[PMR171_EQ_PEAKS];   /* the Transmit rows (settings-move-2): the values alone */
+uint8_t pmr171_tx_comp, pmr171_vox_en, pmr171_vox_threshold;
 void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
 void AudioNr_HandleNoiseReduction(void) { }
 void AudioNr_Prepare(void) { }
@@ -200,6 +204,7 @@ uint32_t HAL_GetTick(void) { return sim_ms; }   /* the PTT release timer's clock
  * picked for the mode, and its descriptor */
 void AudioDriver_SetProcessingChain(uint8_t dmod_mode, bool reset_dsp_nr)
 {
+    sim_n_chain++;
     ts.filter_path = AudioFilter_NextApplicableFilterPath(PATH_ALL_APPLICABLE | PATH_LAST_USED_IN_MODE,
                                                           AudioFilter_GetFilterModeFromDemodMode(dmod_mode), ts.filter_path);
     ts.filters_p = &FilterPathInfo[ts.filter_path];

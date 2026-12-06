@@ -65,6 +65,7 @@ test('the air time is the sender\'s samples at 8 kHz, with the TX timer\'s warni
   assert.doesNotMatch(V.airLine(6, 255, 0), /Warning/);    // TOT-TIMER off: no warning
   assert.equal(V.totSeconds(40), 40); assert.equal(V.totSeconds(61), 0); assert.equal(V.totSeconds(undefined), 0);
   assert.equal(V.findTot([{ item: 9, kind: 1, label: 'TOT-TIMER' }]).item, 9);
+  assert.equal(V.findTot([{ item: 9, kind: 1, label: 'Beep' }, { item: 0x41B5, kind: 1, label: 'TX timer' }]).item, 0x41B5);   // the table's row, by id
   assert.equal(V.findTot([{ item: 9, kind: 1, label: 'TUNER TIME' }]), null);
 });
 

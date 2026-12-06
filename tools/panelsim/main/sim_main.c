@@ -220,6 +220,68 @@ static int help_w(const char* t, size_t n, void* ctx)
  * 3 lines of 308 px; then Display and Scan open and the knob walks their rows, so those
  * rows and helps are drawn (3 Dec 2026: the old wrap hung when its cut fell on a space) */
 static void steps(int n);
+/* "set" also writes each moved row through the setter the page and the link use (settings-move-review
+ * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
+extern int16_t pmr171_eq_tx[3];
+extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain;
+static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
+static void set_write_check(void)
+{
+    static const uint8_t moved[] = { ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
+        ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE, ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K,
+        ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
+        ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL };
+    for (unsigned k = 0; k < sizeof moved; k++)
+    {
+        const unsigned r = moved[k];
+        const int32_t was = Pmr171UiApps_RowGet(r);
+        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp;
+        for (int e = 0; e < 2; e++)
+        {
+            const int32_t v = e ? st_table[r].lo : st_table[r].hi;
+            if (Pmr171UiApps_RowSetLink(r, v) != 0) sw_fail(r, "the write was refused");
+            if (Pmr171UiApps_RowGet(r) != v) sw_fail(r, "the value does not read back");
+        }
+        const int txeq = r >= ST_R_TX_COMP && r <= ST_R_TX_EQ2K, eq = (r >= ST_R_BASS && r <= ST_R_EQ2K) || txeq;
+        if (sim_n_chain - chain != (eq ? 2 : 0)) sw_fail(r, "AudioDriver_SetProcessingChain: not once a write");
+        if (sim_n_txcomp - tc != (txeq ? 2 : 0)) sw_fail(r, "AudioManagement_CalcTxCompLevel: not once a write");
+        if (sim_n_beep_prep - prep != (r == ST_R_BEEP_HZ ? 2 : 0) || sim_n_beep - beep != (r == ST_R_BEEP_HZ ? 2 : 0))
+            sw_fail(r, "the beep: not prepared and sounded once a write");
+        if (sim_n_lineout - lo != (r == ST_R_LINEOUT ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
+        Pmr171UiApps_RowSet(r, was);
+    }
+    const uint8_t max = ts.rx_gain[RX_AUDIO_SPKR].max, vol = ts.rx_gain[RX_AUDIO_SPKR].value;
+    ts.rx_gain[RX_AUDIO_SPKR].value = 25;
+    Pmr171UiApps_RowSet(ST_R_VOL_MAX, 12);
+    if (ts.rx_gain[RX_AUDIO_SPKR].value != 12) sw_fail(ST_R_VOL_MAX, "the volume is not brought down to the limit");
+    Pmr171UiApps_RowSet(ST_R_VOL_MAX, 30);
+    if (ts.rx_gain[RX_AUDIO_SPKR].value != 12) sw_fail(ST_R_VOL_MAX, "a higher limit moved the volume");
+    ts.rx_gain[RX_AUDIO_SPKR].max = max;
+    ts.rx_gain[RX_AUDIO_SPKR].value = vol;
+    /* the TX EQ: each row writes its own band (the old menu case's band offset) */
+    static const int8_t band[5] = { -7, -6, -5, -4, -3 };
+    int32_t was[5];
+    for (unsigned b = 0; b < 5; b++) { was[b] = Pmr171UiApps_RowGet(ST_R_TX_BASS + b); Pmr171UiApps_RowSet(ST_R_TX_BASS + b, band[b]); }
+    if (ts.dsp.tx_bass_gain != band[0] || ts.dsp.tx_treble_gain != band[1] || pmr171_eq_tx[0] != band[2] || pmr171_eq_tx[1] != band[3]
+        || pmr171_eq_tx[2] != band[4]) sw_fail(ST_R_TX_BASS, "a TX EQ row wrote another band");
+    for (unsigned b = 0; b < 5; b++) Pmr171UiApps_RowSet(ST_R_TX_BASS + b, was[b]);
+    /* every TX row refused with a PTT asked for and while transmitting, over the link (7) and on the radio */
+    for (int m = 0; m < 2; m++)
+    {
+        const uint8_t mode = ts.txrx_mode;
+        if (m) ts.txrx_mode = TRX_MODE_TX; else ts.ptt_req = 1;
+        for (unsigned r = 0; r < ST_ROWS; r++)
+            if (st_table[r].flags & ST_F_TX)
+            {
+                const int32_t w = Pmr171UiApps_RowGet(r), v = w == st_table[r].lo ? st_table[r].hi : st_table[r].lo;
+                if (Pmr171UiApps_RowSetLink(r, v) != 7) sw_fail(r, "a TX row not refused over the link");
+                Pmr171UiApps_RowSet(r, v);
+                if (Pmr171UiApps_RowGet(r) != w) sw_fail(r, "a TX row taken while transmitting");
+            }
+        ts.txrx_mode = mode;
+        ts.ptt_req = 0;
+    }
+}
 static void set_help_walk(void)
 {
     for (unsigned i = 0; i < ST_ROWS; i++)
@@ -492,7 +554,7 @@ static void ui_scene(const char* s)
                 for (int k = 8; k > 3; k--) Pmr171UiApps_Key(UK_NUM, false, k);
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
-            if (!strcmp(s, "set")) set_help_walk();
+            if (!strcmp(s, "set")) { set_write_check(); set_help_walk(); }
             if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */

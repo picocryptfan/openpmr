@@ -91,7 +91,8 @@ static void test_text(void)
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
-        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR;
+        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
+                       || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN || r == ST_R_VOX;   /* settings-move-2: the link's TX items */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -199,6 +200,13 @@ static void test_fork(void)
         { ST_R_EQ500, "EEPROM_PMR171_EQ_RX_500", -20, 20, 1, 0, "" }, { ST_R_EQ1K, "EEPROM_PMR171_EQ_RX_1K", -20, 20, 1, 0, "" },
         { ST_R_EQ2K, "EEPROM_PMR171_EQ_RX_2K", -20, 20, 1, 0, "" }, { ST_R_BT_VOL, "EEPROM_PMR171_BT_VOL", 0, 15, 1, 0, "" },
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
+        { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" }, { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 5, 1, 0, "" },
+        { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
+        { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
+        { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
+        { ST_R_TX_EQ500, "EEPROM_PMR171_EQ_TX_500", -20, 20, 1, 0, "" }, { ST_R_TX_EQ1K, "EEPROM_PMR171_EQ_TX_1K", -20, 20, 1, 0, "" },
+        { ST_R_TX_EQ2K, "EEPROM_PMR171_EQ_TX_2K", -20, 20, 1, 0, "" }, { ST_R_VOX, "EEPROM_PMR171_VOX_EN", 0, 1, 1, 0, "" },
+        { ST_R_VOX_LEVEL, "EEPROM_PMR171_VOX_THRESHOLD", 0, 100, 1, 0, "off" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -316,9 +324,33 @@ static void test_sound(void)
     CHECK(st_clamp(ST_R_VOL_MAX, 0) == 8 && st_clamp(ST_R_BT_MUSIC, 16) == 15, "volume limit 8 up, Bluetooth 0-15");
 }
 
+static void test_transmit(void)   /* settings-move-2: group 3 */
+{
+    char t[32];
+    unsigned tx = 0;
+    for (unsigned r = ST_R_TXLOCK; r <= ST_R_VOX_LEVEL; r++) {
+        CHECK(st_table[r].group == 2, "row %u in Transmit", r);
+        tx += !!(st_table[r].flags & ST_F_TX);
+    }
+    CHECK(tx == 10, "TX rows: lock, range, region, SWR, timer, tune power, audio source, mic and line gain, VOX: %u", tx);
+    st_text(ST_R_TOT, 61, t, sizeof t);
+    CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
+    st_text(ST_R_TOT, 60, t, sizeof t);
+    CHECK(!strcmp(t, "60 s") && st_clamp(ST_R_TOT, 0) == 40 && st_step(ST_R_TOT, 60, 1) == 61, "TX timer: 40-60 s, then off: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 5, t, sizeof t);
+    CHECK(!strcmp(t, "as TX power"), "tune power: 5 keeps the TX power: '%s'", t);
+    st_text(ST_R_MIC_SRC, 3, t, sizeof t);
+    CHECK(!strcmp(t, "USB audio"), "TX audio: 3 is USB: '%s'", t);
+    CHECK(st_table[ST_R_TX_EQ1K].key == st_table[ST_R_TX_EQ500].key + 1 && st_table[ST_R_TX_EQ2K].key == st_table[ST_R_TX_EQ500].key + 2
+          && st_table[ST_R_TX_TREBLE].key == st_table[ST_R_TX_BASS].key + 1, "TX EQ: store ids in a row");
+    st_text(ST_R_TX_COMP, 0, t, sizeof t);
+    CHECK(!strcmp(t, "off") && st_clamp(ST_R_TX_COMP, 11) == 10, "TX compressor: off, 1-10: '%s'", t);
+}
+
 int main(void)
 {
     test_sound();
+    test_transmit();
     test_s1();
     test_display();
     test_desc();
