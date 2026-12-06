@@ -302,6 +302,7 @@ static fu_t sim_fu;
 static int sim_fu_went;   /* notices that went ahead (no restart here) */
 int sim_fu_up(void) { return sim_fu.up; }
 int sim_fu_gone(void) { return sim_fu_went; }
+int Pmr171Update_Up(void) { return fu_local_only(&sim_fu); }   /* a link's keys refused while it is up */
 /* The serial update's BEGIN as the glue runs it with every check passing: the same question, its own lines. */
 void sim_su_begin(void)
 {
