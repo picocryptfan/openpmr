@@ -97,6 +97,23 @@ test('settings back up beside the channels and restore with the list of changes'
   assert.throws(() => S.readBackup(file, { model: 99 }), /model/);
 });
 
+test('a version 1 backup finds the table rows its UHSDR items went to (V1)', () => {
+  const st = new S.Settings();
+  const row = (key, label, min, max, value) =>
+    ({ kind: 1, item: 0x4000 + key, parent: 0xD004, label, value: { item: 0x4000 + key, min, max, value, text: String(value) } });
+  st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'Receive' }, row(497, 'Brightness', 0, 5, 0), row(375, 'AGC', 0, 5, 2),
+    row(648, 'Notch width', 10, 600, 100), row(506, 'VOX', 0, 1, 0)];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  const { changes, missing } = st.plan([
+    { item: 0x123, label: 'Display / BACKLIGHT', value: 4, text: '4' },
+    { item: 0x124, label: 'Base / AGC WDSP Mode', value: 4, text: 'FAST' },
+    { item: 0x125, label: 'Base / DSP Notch Width', value: 200, text: '200Hz' },
+    { item: 0x126, label: 'Base / VOX_EN', value: 1, text: 'ON' },
+    { item: 0x127, label: 'Base / Not a setting', value: 1, text: '1' }]);
+  assert.deepEqual(changes.map(c => [c.item - 0x4000, c.value]), [[497, 1], [375, 4], [648, 200], [506, 1]]);
+  assert.deepEqual(missing.map(m => m.item), [0x127]);
+});
+
 test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   const sent = [];
   const q = new Sender(w => { sent.push(w); return true; });

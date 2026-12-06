@@ -33,6 +33,7 @@
 #include "pmr171_boot_pins.h"
 #include "audio_agc.h"
 #include "audio_nr.h"
+#include "pmr171_vox_glue.h"
 #include "host.h"
 #include "sim_main.h"
 
