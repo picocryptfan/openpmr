@@ -2,13 +2,34 @@ Post only once updating from the app works reliably (the owner, 6 Dec 2026).
 
 ---
 
-OpenPMR: a development update on open firmware for the PMR-171
+OpenPMR: open firmware for the Guohetec PMR-171, a development update
 
-I love this radio, and I'm disappointed in where the maker is taking it. The stock firmware is built on UHSDR, an open-source firmware, but its source has never been published. Some features have never worked. Remote control is moving to the maker's server, behind a login.
+I love this radio. The PMR-171 has an incredible amount of potential: HF, 6 m, 2 m and 70 cm in one box, with an SDR inside, small enough to run from a truck or carry on your back. It deserves firmware that does the hardware justice.
 
-So I'm building OpenPMR, based on UHSDR, with a Linux app that controls and updates the radio over USB-C (a phone and tablet app is the aim, for use in the field). Control stays between you and your radio. TX isn't locked to a region, and the protections stay on. I think it will help the maker too.
+The stock firmware is built on UHSDR, an open-source firmware, but its source has never been published. Fixes have been slow and patchy. Some features have never worked and don't look like they ever will. And remote control is moving to the maker's own server, behind a login. I don't want to log in to someone else's server to talk to a radio sitting next to me.
 
-Today, on one radio: screen, waterfall, receive audio, a new Settings app, control from the app. Not yet: anything on the air. It will be buggy at first. Tell me what doesn't work, share photos and describe problems in the comments, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+So I'm building OpenPMR: open firmware for the PMR-171, based on UHSDR, and a companion app that controls and updates the radio over its USB-C cable. It's made for field use, from a truck or on your back, controlled from a laptop now and a phone or tablet next. Control stays between you and your radio.
 
-It's free to the community. If you find it valuable, give back in any amount or any way you see fit: time, talent or treasure. The source and the plans:
+Guohetec may not like what I'm doing. In the end I think it will help them too. A better radio is good for everyone who owns one.
+
+I know I'm criticizing buggy firmware while mine will be buggy at first too. That's where you come in. Tell me what doesn't work for you and what you'd like to see, and I'll fix it and release promptly. This community has been patient with this hardware for years, and it deserves fast, frequent updates and real support.
+
+Where it stands, on my radio, with test build 1.0-beta1-test.6:
+
+Working on the radio: receive on SSB, AM and FM, the spectrum and waterfall, a new Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the cable works from the command line; the app's own update still needs a fix.
+
+Built and tested on a computer, not yet on the air: FT8 and FT4, JS8 on the radio itself, WSPR, Hellschreiber, NAVTEX and DSC receive, SSTV both ways, weather fax, the CW decoder, keyer, Koch trainer, typed CW and QRSS, APRS with a KISS TNC, satellite passes with Doppler correction, GPS time and grid squares, scanning, the SWR sweep and ATU tuning, CAT and Hamlib, encryption and frequency hopping, contest exchanges, POTA and WWFF spots, repeater directory import, and channel sets for CB, marine, MURS and FRS/GMRS.
+
+Being built now: the rest of the Settings app, RTTY, FreeDATA's data modes, file and email transfer over HF, logging with ADIF, USB audio for your computer, settings and channel backup, and updates with a way back.
+
+Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remote (yours, not a server's), FreeDV, PSK31, Olivia and the other fldigi modes, CTCSS, DCS and DTMF, DMR and other digital voice, a voice keyer, spoken menus for blind operators, the DX cluster and spotting networks, LoTW and QRZ uploads, and WSJT-X, JS8Call and fldigi over USB audio.
+
+TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. Nothing has been keyed on this firmware yet; that comes next, carefully.
+
+It's free to the community. If you find it valuable, give back in any amount or in any way you see fit: time, talent or treasure. Kind words and honest bug reports count too.
+
+If you have a PMR-171, share photos and describe problems in the comments, or join the SimpleX group and work with me there:
+https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+
+The source, the plans and the known bugs:
 https://github.com/picocryptfan/openpmr
