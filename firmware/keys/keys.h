@@ -102,6 +102,20 @@ keys_event_t keys_step(keys_state_t *s, const keys_timing_t *t, uint32_t raw, ui
 keys_event_t keys_step_src(keys_state_t *s, const keys_timing_t *t, uint32_t panel, uint32_t link,
                            uint32_t take_back, uint16_t dt_ms);
 int keys_from_panel(const keys_state_t *s, uint8_t code);
+/* ev when it is none or its press was the panel's (keys_from_panel), else none: while the
+ * firmware update's question is up, a link's key reaches nothing, even one pressed before. */
+keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev);
+
+/* The SWD key, for scripted device runs (tools/swd/run.py row key): one RAM word, KEYS_SWD_MAGIC
+ * in the top half, the key code in bits 0-7 and the kind in bits 8-15 (KEYS_SWD_PRESS or
+ * KEYS_SWD_LONG). keys_swd_step is given the word once a scan: a good word, with no SWD key
+ * down, starts the key down for a press's or a long press's time, as the panel's own key would
+ * be; *clear is set for any nonzero word taken, a bad one included. A word that comes while a
+ * key is still down waits (no *clear). Returns the keys to add to the panel's for this scan. */
+#define KEYS_SWD_MAGIC 0x4B59u   /* "KY" */
+enum { KEYS_SWD_PRESS = 1, KEYS_SWD_LONG = 2 };
+typedef struct { uint8_t code; uint16_t left_ms; } keys_swd_t;
+uint32_t keys_swd_step(keys_swd_t *k, uint32_t word, int *clear, const keys_timing_t *t, uint16_t dt_ms);
 /* The double press, after keys_step or keys_step_src, only for the codes the caller's
  * view has a double action for (codes, a bit per code); every other key's events pass at
  * once. A short press of such a key waits: a second press that begins within window_ms of

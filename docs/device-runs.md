@@ -95,6 +95,10 @@ Each needs `--reset`, halts and restarts the core, and ends with the stock runni
 
 All three need the owner at the radio. `iwdg-reset` can leave it restarting every 0.5 s until a power cycle (only if a system reset didn't stop the IWDG; a system reset stops a software-started IWDG1 (device check 5 Dec 2026 06:00 UTC, `tools/swd/iwdg-survive.tcl`: IWDG1 started at about 32 s, not frozen, then a system reset with the core held at the reset vector: no watchdog reset in 45 s; the control, the same with no reset: a watchdog reset), so it can't); `dtcm-reset` and `fault-ignore` can leave it halted if `openocd` stops partway. Run them just before the first flash, after `verify-app` and `verify-store`. After `iwdg-reset`, power the radio off and on before any write row: its pass 2 can leave the IWDG running at about 0.5 s with no mark, and a write then gets cut off mid-sector with no warning (boot-review-2 § 4).
 
+## Key row (scripted key presses)
+
+`key --write --key CODE [--long]` writes one RAM word, never flash, option bytes or the serial EEPROM: `0x4B59` in the top half, the kind (1 a press, 2 a long press) in bits 8-15 and the code (as `key-code` names them) in bits 0-7, at `0x38000020` (SRAM4, a cache line nothing else uses). Our firmware reads it once a key scan, clears it and presses the key as the panel's own, so it answers the update question as a hand on the radio would; SWD access already means the case is open. The row reads the word back after 500 ms (0: taken, exit 0; else exit 3) and always writes 0 last. Its only writes are a key word or 0 at that address (`test_key_writes_only_its_word`), with `rom-dfu`'s guards.
+
 ## ROM updater row (usb-cable's device test 1)
 
 `rom-dfu --write` writes one RAM word and resets; never flash, option bytes or the serial EEPROM. Every command must be one of its own: the only writes allowed are `0x99` or `0` at `0x38000000` (SRAM4), and any other address, value or write form is refused before `openocd` runs (`test_rom_dfu_writes_only_the_ram_mark`). Run `rom-check` first.

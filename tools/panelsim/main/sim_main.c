@@ -202,7 +202,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout" };
+static const char* const UI_SCENES[] = { "apps", "set", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -321,10 +321,13 @@ static void mode_exit(const char* s)
 static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
 /* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
  * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
- * drawn and not run), the *out scenes run past its 30 s (compared with fumain and furow, the same
+ * drawn and not run). The link's (fulink, sulink) is the notice: it goes ahead by itself after
+ * 5 s (here no restart, the screen back) and the *key scenes cancel it with a key on the radio;
+ * SET's (fuapps) is the question. The *out scenes run past its 30 s (compared with fumain and furow, the same
  * steps with no question; fumain takes the same 29 s). The laptop over USB holds control in all of
  * them, so after the time-out the link path shows the linked view, as fumain does. */
 int sim_fu_up(void);   /* stubs.c */
+int sim_fu_gone(void);
 void sim_su_begin(void);
 static void fu_scene(const char* s)
 {
@@ -343,14 +346,23 @@ static void fu_scene(const char* s)
     if (strcmp(s, "fumain") && strcmp(s, "furow"))
     {
         uint8_t why = 0;
-        if (apps) Pmr171UiApps_Key(UK_ENC, false, 0); else if (s[0] == 's') sim_su_begin(); else (void)Pmr171Update_Request(&why);
+        if (apps) Pmr171UiApps_Key(UK_ENC, false, 0); else if (s[0] == 's') sim_su_begin(); else (void)Pmr171Update_Notice(&why);
         if (!sim_fu_up()) { fprintf(stderr, "%s: the update question is not up\n", s); host_exit(2); }
         if (strstr(s, "ref")) return;
     }
     steps(100);
+    if (strstr(s, "key"))   /* a second into the notice: a key on the radio, then past its 5 s */
+    {
+        if (!sim_fu_up()) { fprintf(stderr, "%s: the notice went before 5 s\n", s); host_exit(2); }
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* a short press of MENU */
+        steps(600);
+        if (sim_fu_up() || sim_fu_gone()) { fprintf(stderr, "%s: after the key: notice %d, went %d\n", s, sim_fu_up(), sim_fu_gone()); host_exit(2); }
+        return;
+    }
     if (!out) return;
     sim_ms += 29000u;   /* past the 30 s */
     steps(200);
+    if (!apps && strcmp(s, "fumain") && sim_fu_gone() != 1) { fprintf(stderr, "%s: the notice went %d times\n", s, sim_fu_gone()); host_exit(2); }
     if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 

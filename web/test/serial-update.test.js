@@ -101,7 +101,7 @@ class FakeRadio {
     }
   }
   cancel() { this.confirm = false; this.push(); }
-  press() {                                                 // ▶ on the radio: the handoff to the writer
+  press() {                                                 // the notice's 5 s on the radio: the handoff to the writer
     this.confirm = false; this.mode = 'writer'; this.start(this.pending);
     if (this.o.bluetooth) { this.push(); this.erase(); } else { this.drop(); this.erase(); }
   }
@@ -290,7 +290,7 @@ test('refusals in plain words, nothing changed, the mark gone', async () => {
   const c = await backedUp({ cancel: true });
   await assert.rejects(c.upd.write(NEW), e => e.kind === 'refused' && /cancelled on the radio/.test(e.message));
   const q = await backedUp({ press: false, confirmMs: 50 });
-  await assert.rejects(q.upd.write(NEW), e => e.kind === 'refused' && /Nothing was pressed/.test(e.message));
+  await assert.rejects(q.upd.write(NEW), e => e.kind === 'refused' && /didn't start the update/.test(e.message));
   const none = rig();
   await none.open();
   await assert.rejects(none.upd.write(NEW), /Back up the radio first/);

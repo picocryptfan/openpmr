@@ -29,8 +29,8 @@
     if (label) n.textContent = label;
   }
   const WORDS = {
-    restart: 'Step 1 of 4. With the radio connected here and in control, press the button, then press ▶ on the radio ' +
-      'to say yes. The radio leaves this page\'s link and restarts into its updater.',
+    restart: 'Step 1 of 4. With the radio connected here and in control, press the button. The radio shows a notice ' +
+      'for 5 seconds, then leaves this page\'s link and restarts into its updater. Any key on the radio cancels it.',
     connect: 'Step 2 of 4. Press "Connect to the updater". The first time, a window opens: pick "DFU in FS Mode" in it, ' +
       'then Connect. After that the page finds it by itself.',
     backup: 'Step 3 of 4. The page is backing up what is on the radio. The backup is kept in this browser and saved ' +
@@ -175,7 +175,7 @@
     write: 'Step 2 of 3. Keep the radio on and connected until the page says it\'s done.',
     done: 'Step 3 of 3. Done.',
   };
-  const STEP_WORDS = { confirm: 'Press ▶ on the radio to start the update. Any other key, or 30 seconds, cancels it.',
+  const STEP_WORDS = { confirm: 'The radio shows a notice for 5 seconds, then the update starts. Any key on the radio cancels it.',
     erase: 'Erasing the old firmware', write: 'Writing', check: 'The radio is checking the new firmware.',
     restart: 'The radio is restarting into the new firmware. The page connects to it again by itself.' };
   function updDraw() {
@@ -265,8 +265,8 @@
       if (r.ok) {
         asked = true;
         clearTimeout(askTimer);
-        askTimer = setTimeout(() => { if (asked && serialOpen()) { asked = false; say('The radio didn\'t restart. Press the button ' +
-          'again, then press ▶ on the radio within 30 seconds.'); update(); } }, 35000);
+        askTimer = setTimeout(() => { if (asked && serialOpen()) { asked = false; say('The radio didn\'t restart: a key on it ' +
+          'cancelled the update, or it couldn\'t go ahead. Press the button again.'); update(); } }, 15000);
       }
     } catch (e) { say(e.message); }
   }));

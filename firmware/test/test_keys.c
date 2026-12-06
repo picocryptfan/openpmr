@@ -487,6 +487,72 @@ static void test_source(void)
 /* One tap (200 ms) gives one short and no long. The short-then-long the owner saw needs the
  * line to read held again after the release for 1.5 s: a second press, or a line that reads
  * held when it is not (pmr171_keylog's timing word tells them apart on the radio). */
+/* while the update's question is up, a link's key reaches nothing, one held from before too;
+ * the panel's still does, and the link's again once it is closed */
+static void test_panel_only(void)
+{
+    const uint32_t L = 1ul << KEY_LEFT, M = 1ul << KEY_MODE;
+    keys_state_t s;
+    keys_event_t e;
+    keys_init(&s);
+    src_run(&s, 0, M, 120, NULL);
+    e = src_run(&s, 0, 0, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && keys_panel_only(&s, e).kind == KEYS_EV_NONE);
+    keys_init(&s);
+    src_run(&s, 0, M, 2000, NULL);                 /* a link hold: its long, then let go */
+    CHECK(keys_panel_only(&s, (keys_event_t){ KEYS_EV_LONG, KEY_MODE }).kind == KEYS_EV_NONE);
+    keys_init(&s);
+    src_run(&s, M, 0, 120, NULL);
+    e = src_run(&s, 0, 0, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_MODE && keys_panel_only(&s, e).kind == KEYS_EV_SHORT);
+    src_run(&s, 0, L, 120, NULL);                  /* the question closed: the caller passes ev as is */
+    e = src_run(&s, 0, 0, 100, NULL);
+    CHECK(e.kind == KEYS_EV_SHORT && e.code == KEY_LEFT && !keys_from_panel(&s, KEY_LEFT));
+    CHECK(keys_panel_only(&s, (keys_event_t){ KEYS_EV_NONE, KEYS_NONE }).kind == KEYS_EV_NONE);
+}
+
+/* the SWD key word: taken once and cleared, down a press's or a long's time, a bad one cleared */
+static void test_swd(void)
+{
+    keys_swd_t k = { 0, 0 };
+    keys_state_t s;
+    int clear, presses = 0, longs = 0, taken = 0;
+    uint32_t word = (uint32_t)KEYS_SWD_MAGIC << 16 | (uint32_t)KEYS_SWD_PRESS << 8 | KEY_MODE;
+    keys_init(&s);
+    for (int i = 0; i < 100; i++) {
+        const uint32_t b = keys_swd_step(&k, word, &clear, &keys_default_timing, 10);
+        if (clear) { word = 0; taken++; }
+        const keys_event_t e = keys_step_src(&s, &keys_default_timing, b, 0, 1ul << KEY_LEFT, 10);
+        if (e.kind == KEYS_EV_SHORT && e.code == KEY_MODE && keys_from_panel(&s, KEY_MODE)) presses++;
+        if (e.kind == KEYS_EV_LONG) longs++;
+    }
+    CHECK(taken == 1 && presses == 1 && longs == 0 && word == 0);
+    word = (uint32_t)KEYS_SWD_MAGIC << 16 | (uint32_t)KEYS_SWD_LONG << 8 | KEY_MODE;
+    presses = longs = taken = 0;
+    for (int i = 0; i < 300; i++) {
+        const uint32_t b = keys_swd_step(&k, word, &clear, &keys_default_timing, 10);
+        if (clear) { word = 0; taken++; }
+        const keys_event_t e = keys_step_src(&s, &keys_default_timing, b, 0, 1ul << KEY_LEFT, 10);
+        if (e.kind == KEYS_EV_SHORT) presses++;
+        if (e.kind == KEYS_EV_LONG && e.code == KEY_MODE) longs++;
+    }
+    CHECK(taken == 1 && presses == 0 && longs == 1);
+    /* a word while a key is down waits for the key to go up a scan, then goes */
+    k.left_ms = 0;
+    word = (uint32_t)KEYS_SWD_MAGIC << 16 | (uint32_t)KEYS_SWD_PRESS << 8 | KEY_MODE;
+    CHECK(keys_swd_step(&k, word, &clear, &keys_default_timing, 10) && clear);
+    CHECK(keys_swd_step(&k, word, &clear, &keys_default_timing, 10) && !clear);
+    /* bad words: cleared, no key */
+    const uint32_t bad[] = { 0x12340101u, (uint32_t)KEYS_SWD_MAGIC << 16 | 3u << 8 | 1u,
+                             (uint32_t)KEYS_SWD_MAGIC << 16 | 1u << 8 | 40u };
+    for (unsigned i = 0; i < 3; i++) {
+        keys_swd_t z = { 0, 0 };
+        CHECK(keys_swd_step(&z, bad[i], &clear, &keys_default_timing, 10) == 0 && clear);
+    }
+    keys_swd_t z = { 0, 0 };
+    CHECK(keys_swd_step(&z, 0, &clear, &keys_default_timing, 10) == 0 && !clear);
+}
+
 static void test_tap_once(void)
 {
     for (int again = 0; again < 2; again++) {
@@ -507,6 +573,8 @@ int main(void)
 {
     test_tap_once();
     test_source();
+    test_panel_only();
+    test_swd();
     test_map();
     test_scan();
     test_press();

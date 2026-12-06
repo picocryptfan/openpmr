@@ -57,7 +57,7 @@
       !s.serialOpen ? shut('Connect the radio first (Connect, at the top of the page). If it is in its updater already, ' +
         'press "It\'s in the updater already".') :
       !s.linked ? shut('The page needs control of the radio first: take control at the top of the page.') :
-      s.asked ? shut('Waiting: press ▶ on the radio to say yes.') : open;
+      s.asked ? shut('Waiting: the radio shows a notice for 5 seconds, then restarts. Any key on the radio cancels it.') : open;
     const skip = !s.usb ? shut(noUsb) : s.busy ? shut(wait) : step !== 'restart' ? shut('Done: the radio is past this step.') : open;
     const connect = !s.usb ? shut(noUsb) : s.busy ? shut(wait) : s.dfu ? shut('Connected to the updater.') :
       step === 'restart' ? shut(s.asked ? 'Waiting for the radio to leave its usual link and restart into its updater.' :
