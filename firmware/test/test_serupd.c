@@ -45,7 +45,7 @@ int main(void)
     const fu_env_t ok = { 0 };
     CHECK(fw_check_image(&b, 6, 0) == 0, "the test image passes fw_check_image");
     CHECK(su_begin_why(&ok, &b, 6, 0, 15000) == 0, "a good BEGIN");
-    CHECK(su_begin_why(&ok, &b, 6, 0, SU_FLOOR_MV) == 0 && SU_FLOOR_MV == 14400u, "at the floor: 14.4 V passes");
+    CHECK(su_begin_why(&ok, &b, 6, 0, SU_FLOOR_MV) == 0 && SU_FLOOR_MV == 11000u, "at the floor: 11.0 V passes");
     CHECK(su_begin_why(&ok, &b, 6, 0, SU_FLOOR_MV - 1) == FW_R_FLOOR, "under the floor: 4");
     CHECK(su_begin_why(&ok, &b, 6, 0, 0) == FW_R_FLOOR, "no battery reading: 4");
     fw_begin_t x = b; x.model = 7;

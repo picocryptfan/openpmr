@@ -9,9 +9,10 @@
 #include "fwwriter.h"
 #include "fw_handoff.h"
 
-/* BEGIN's battery floor: half the pack's range, 12.0 V empty to 16.8 V full (a 4S pack, from the 16.8 V
- * charger), a constant until the owner picks the floor. No reading yet is under it. */
-#define SU_FLOOR_MV   14400u
+/* BEGIN's supply floor. The radio also runs on a 12 V supply, which reads like an empty 4S pack (12.0 V empty to
+ * 16.8 V full), so the floor is under that: 11.0 V refuses only a supply or pack about to give out (the owner on
+ * 12 V was refused at 13.91 V, 6 Dec 2026). A cut write leaves the bootloader in sector 0. No reading yet is under it. */
+#define SU_FLOOR_MV   11000u
 #define SU_HASH_STEP  16384u   /* bytes hashed a main loop pass: about 1 ms on the H7 at 480 MHz */
 
 /* BEGIN's refusal, as UPDATE_STATE's reason (fw_reason's codes): the image checks (model 5, image 6),
