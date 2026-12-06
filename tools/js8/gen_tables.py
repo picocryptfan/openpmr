@@ -34,6 +34,9 @@ def cstr(s):
     return '"' + ''.join(out) + '"'
 
 
+JSC_STEP = 8   # words per checkpoint of the word list's index; JS8_JSC_STEP in js8_tables.h
+
+
 def main():
     src, out = sys.argv[1], sys.argv[2]
     words = None
@@ -101,7 +104,14 @@ def main():
         blob.append(s)
         pos += len(s.encode('latin-1')) + 1
     o.append('JS8_BANK2 const char js8_jsc_blob[] = ' + '\n'.join(cstr(s + '\0') for s in blob) + ';')
-    o.append('JS8_BANK2 const uint32_t js8_jsc_off[] = {' + ','.join(map(str, offs)) + '};')
+    # Not an offset per word (43 KB on the radio): the low 16 bits of every JSC_STEP-th word's offset, and for each
+    # 64 KB segment of the blob the first such checkpoint in it; word_of() in js8_msg.c skips the few words between
+    ck = offs[::JSC_STEP]
+    seg = [next(k for k, v in enumerate(ck) if v >= s << 16) for s in range(1, (ck[-1] >> 16) + 1)]
+    o.append('_Static_assert(JS8_JSC_STEP == %d, "js8_jsc_ck: JS8_JSC_STEP differs from gen_tables.py");' % JSC_STEP)
+    o.append('JS8_BANK2 const uint16_t js8_jsc_ck[] = {' + ','.join(str(v & 0xFFFF) for v in ck) + '};')
+    o.append('const uint32_t js8_jsc_seg[] = {' + (','.join(map(str, seg)) or '0') + '};')
+    o.append('const uint32_t js8_jsc_nseg = %d;' % len(seg))
     order = sorted(range(len(dic)), key=lambda i: dic[i].encode('latin-1'))
     # js8_jsc_idx_t is uint16_t in radio builds (a capped list, --words 10800): the compiler refuses a list it can't index
     o.append('_Static_assert(sizeof(js8_jsc_idx_t) >= %d, "js8_jsc_sorted: a word index needs a wider js8_jsc_idx_t");' % (2 if max(order) <= 0xFFFF else 4))
