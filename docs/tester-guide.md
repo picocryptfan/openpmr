@@ -66,7 +66,7 @@ Once the radio runs test.3, later builds go on over its usual USB-C link, with n
 
 1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
 2. Press Update the radio. The app backs up the radio by itself, then offers Write the update.
-3. Press Write the update. The radio shows a 5 s notice; any key on the radio stops it. Then its screen goes dark while it writes, checks and restarts, in about a minute. Keep the cable in.
+3. Press Write the update. The radio shows a 5 s notice; any key on the radio stops it. Then it writes, checks and restarts by itself, in about a minute. Keep the cable in.
 4. If the cable comes out, plug it back in, connect, and press Continue the update: it carries on where it stopped.
 
 The battery must read 14.4 V or more, or the radio says no. From a computer without the app: `pmr171 fw update FW-NEW.bin`.
