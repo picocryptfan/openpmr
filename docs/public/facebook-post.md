@@ -8,7 +8,7 @@ I love this radio, and I'm disappointed in where the maker is taking it. The sto
 
 So I'm building OpenPMR, based on UHSDR, with a Linux app that controls and updates the radio over USB-C (a phone and tablet app is the aim, for use in the field). Control stays between you and your radio. TX isn't locked to a region, and the protections stay on. I think it will help the maker too.
 
-Today, on one radio: screen, waterfall, receive audio, a new Settings app, control from the app. Not yet: anything on the air. It will be buggy at first. Tell me what doesn't work, share photos and describe problems in the comments, or join the SimpleX group: SIMPLEX-GROUP-LINK
+Today, on one radio: screen, waterfall, receive audio, a new Settings app, control from the app. Not yet: anything on the air. It will be buggy at first. Tell me what doesn't work, share photos and describe problems in the comments, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
 Free to the community. The source and the plans:
 https://github.com/picocryptfan/openpmr
