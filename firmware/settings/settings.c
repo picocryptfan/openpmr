@@ -10,6 +10,8 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_agc[] ST_BANK2 = { "very long", "long", "slow", "medium", "fast", "off", "" };
+static const st_opt_t o_nrtype[] ST_BANK2 = { "spectral", "leaky LMS", "" };
 static const st_opt_t o_dbm[] ST_BANK2 = { "off", "dBm", "dBm/Hz", "" };   /* ts.display_dbm */
 static const st_opt_t o_wfcol[] ST_BANK2 = { "grey", "hot and cold", "rainbow", "blue", "grey inverted", "" };   /* ui_spectrum.h WFALL_* */
 static const st_opt_t o_range[] ST_BANK2 = { "filters", "regional", "wide open", "" };   /* txp_range_choice_t */
@@ -85,7 +87,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
-    { 79, 2, ST_NUM, ST_F_TX, A, 1, 3, 31, 1, "Line in gain", "", "", NULL, NULL, "The line in jack's gain." },
+    { 79, 2, ST_NUM, ST_F_TX, A, 1, 3, 31, 1, "Line in gain", "", "", NULL, NULL,
+      "The line in jack's gain. With USB audio or USB I/Q picked, their TX gain too." },
     { 655, 2, ST_NUM, 0, A, 1, 0, 10, 1, "TX compressor", "", "off", NULL, NULL,
       "More each step; UHSDR's own is held at its gentlest. Not on data modes." },
     { 364, 2, ST_NUM, 0, A, 1, -20, 5, 1, "TX bass", " dB", "", NULL, NULL, "The transmit EQ's low shelf, at 300 Hz." },
@@ -93,12 +96,21 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 652, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 500 Hz", " dB", "", NULL, NULL, "A peak at 500 Hz in the transmit EQ: body." },
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
-    { 506, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
+    { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
       "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
+    { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
+    { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
+    { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
+    { 565, 3, ST_NUM, 0, A, 1, 0, 1000, 10, "NB time", " ms", "", NULL, NULL,
+      "The time constant of the level the noise blanker holds pulses against." },
+    { 161, 3, ST_NUM, 0, A, 1, 1, 200, 5, "NR strength", "", "", NULL, NULL, "The spectral noise reduction's strength, with NR on." },
+    { 563, 3, ST_LIST, 0, A, 1, 0, 1, 1, "NR type", "", "", o_nrtype, NULL, "Which noise reduction NR runs. The mode panel sets it too." },
+    { 564, 3, ST_NUM, 0, A, 1, 1, 1000, 1, "LMS gain", "", "", NULL, NULL, "The leaky LMS noise reduction's gain: higher adapts faster." },
+    { 648, 3, ST_NUM, 0, A, 1, 10, 600, 10, "Notch width", " Hz", "", NULL, NULL, "The manual notch's width. The mode panel sets it too." },
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
@@ -127,7 +139,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Display", "Brightness, sleep, layout, labels." },
     { "Sound", "The key beep." },
     { "Transmit", "TX lock, range, timer, EQ, VOX." },
-    { "Receive", "The tuning step." },
+    { "Receive", "Tuning step, AGC, NB, NR, notch." },
     { "Modes", "The CW keyer's panel." },
     { "Scan", "What a scan covers and how it stops." },
     { "Position and time", "Where the clock comes from." },
@@ -171,6 +183,10 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
         return st_clamp(row, stored);
     const st_entry_t *r = &st_table[row];
     const int32_t v = st_clamp(row, stored), d = dir > 0 ? 1 : -1;
+    if (row == ST_R_NR) {   /* UHSDR's case: steps of 1 at 10 and below or 190 and above, else 5; 11 goes to 15, 189 to 185 */
+        const int32_t n = st_clamp(row, v + d * (v <= 10 || v >= 190 ? 1 : 5));
+        return n == 11 ? 15 : n == 189 ? 185 : n;
+    }
     if (r->opt) {
         const int32_t k = r->hi - r->lo + 1;
         return r->lo + ((v - r->lo + d) % k + k) % k;

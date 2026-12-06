@@ -31,6 +31,9 @@
 #include "audio_filter.h"
 #include "spi.h"
 #include "pmr171_boot_pins.h"
+#include "audio_agc.h"
+#include "audio_nr.h"
+#include "pmr171_vox_glue.h"
 #include "host.h"
 #include "sim_main.h"
 
@@ -223,33 +226,47 @@ static void steps(int n);
 /* "set" also writes each moved row through the setter the page and the link use (settings-move-review
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
-extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain;
+extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc;
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
 static void set_write_check(void)
 {
     static const uint8_t moved[] = { ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
         ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE, ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K,
         ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN,
-        ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL };
+        ST_R_TX_COMP, ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
+        ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN, ST_R_NOTCH_W };
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
         const int32_t was = Pmr171UiApps_RowGet(r);
-        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp;
+        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp, agc = sim_n_agc;
         for (int e = 0; e < 2; e++)
         {
             const int32_t v = e ? st_table[r].lo : st_table[r].hi;
             if (Pmr171UiApps_RowSetLink(r, v) != 0) sw_fail(r, "the write was refused");
             if (Pmr171UiApps_RowGet(r) != v) sw_fail(r, "the value does not read back");
         }
-        const int txeq = r >= ST_R_TX_COMP && r <= ST_R_TX_EQ2K, eq = (r >= ST_R_BASS && r <= ST_R_EQ2K) || txeq;
+        const int txeq = r >= ST_R_TX_COMP && r <= ST_R_TX_EQ2K, eq = (r >= ST_R_BASS && r <= ST_R_EQ2K) || txeq || r == ST_R_NOTCH_W;
         if (sim_n_chain - chain != (eq ? 2 : 0)) sw_fail(r, "AudioDriver_SetProcessingChain: not once a write");
         if (sim_n_txcomp - tc != (txeq ? 2 : 0)) sw_fail(r, "AudioManagement_CalcTxCompLevel: not once a write");
         if (sim_n_beep_prep - prep != (r == ST_R_BEEP_HZ ? 2 : 0) || sim_n_beep - beep != (r == ST_R_BEEP_HZ ? 2 : 0))
             sw_fail(r, "the beep: not prepared and sounded once a write");
         if (sim_n_lineout - lo != (r == ST_R_LINEOUT ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
+        if (sim_n_agc - agc != (r == ST_R_AGC || r == ST_R_AGC_THRESH ? 2 : 0)) sw_fail(r, "AudioDriver_AgcWdsp_Set: not once a write");
         Pmr171UiApps_RowSet(r, was);
     }
+    /* AGC: the mode change flagged for the AGC; NR strength: the spectral NR's alpha, only with NR on */
+    agc_wdsp_conf.switch_mode = 0;
+    Pmr171UiApps_RowSet(ST_R_AGC, Pmr171UiApps_RowGet(ST_R_AGC));
+    if (agc_wdsp_conf.switch_mode != 1) sw_fail(ST_R_AGC, "the mode change not flagged");
+    const uint16_t act = ts.dsp.active; const int32_t nr = Pmr171UiApps_RowGet(ST_R_NR); const float32_t alpha = nr_params.alpha;
+    ts.dsp.active &= ~DSP_NR_ENABLE; nr_params.alpha = 0.5f;
+    Pmr171UiApps_RowSet(ST_R_NR, 100);
+    if (nr_params.alpha != 0.5f) sw_fail(ST_R_NR, "alpha set with NR off");
+    ts.dsp.active |= DSP_NR_ENABLE;
+    Pmr171UiApps_RowSet(ST_R_NR, 100);
+    if (nr_params.alpha < 0.898f || nr_params.alpha > 0.900f) sw_fail(ST_R_NR, "alpha not set with NR on");
+    ts.dsp.active = act; nr_params.alpha = alpha; Pmr171UiApps_RowSet(ST_R_NR, nr);
     const uint8_t max = ts.rx_gain[RX_AUDIO_SPKR].max, vol = ts.rx_gain[RX_AUDIO_SPKR].value;
     ts.rx_gain[RX_AUDIO_SPKR].value = 25;
     Pmr171UiApps_RowSet(ST_R_VOL_MAX, 12);
@@ -265,7 +282,38 @@ static void set_write_check(void)
     if (ts.dsp.tx_bass_gain != band[0] || ts.dsp.tx_treble_gain != band[1] || pmr171_eq_tx[0] != band[2] || pmr171_eq_tx[1] != band[3]
         || pmr171_eq_tx[2] != band[4]) sw_fail(ST_R_TX_BASS, "a TX EQ row wrote another band");
     for (unsigned b = 0; b < 5; b++) Pmr171UiApps_RowSet(ST_R_TX_BASS + b, was[b]);
-    /* every TX row refused with a PTT asked for and while transmitting, over the link (7) and on the radio */
+    /* Mic gain: the codec and the encoder display once a write with the mic picked; line in gain: the TX gain of
+     * the source picked but the mic (UHSDR's case), the stored line in left too, and the display once a write */
+    const uint8_t src = ts.tx_audio_source, dm = ts.dmod_mode;
+    uint8_t gains[sizeof ts.tx_gain];
+    for (unsigned k = 0; k < sizeof gains; k++) gains[k] = ts.tx_gain[k];
+    ts.dmod_mode = DEMOD_USB;
+    Pmr171UiApps_RowSet(ST_R_MIC_SRC, TX_AUDIO_MIC);
+    int mm = sim_n_micmode, ed = sim_n_encdisp;
+    Pmr171UiApps_RowSet(ST_R_MIC_GAIN, 40);
+    if (sim_n_micmode - mm != 1 || sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_GAIN, "the codec or the display not set once a write");
+    static const uint8_t srcs[] = { TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
+    for (unsigned k = 0; k < sizeof srcs; k++)
+    {
+        ed = sim_n_encdisp;
+        Pmr171UiApps_RowSet(ST_R_MIC_SRC, srcs[k]);
+        if (sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_SRC, "the display not refreshed once a write");
+        ed = sim_n_encdisp, mm = sim_n_micmode;
+        Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 10 + (int32_t)k);
+        if (ts.tx_gain[srcs[k]] != 10 + k || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 10 + (int32_t)k)
+            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, or line left changed with another picked");
+        if (sim_n_encdisp - ed != 1 || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write");
+    }
+    Pmr171UiApps_RowSet(ST_R_MIC_SRC, TX_AUDIO_MIC);   /* the mic picked: line left, the stored line in gain */
+    Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 20);
+    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_DIG] != 12 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
+        sw_fail(ST_R_LINE_GAIN, "with the mic picked, not line left alone");
+    ts.tx_audio_source = src, ts.dmod_mode = dm;
+    for (unsigned k = 0; k < sizeof gains; k++) ts.tx_gain[k] = gains[k];
+    /* every TX row refused with a PTT asked for and while transmitting, over the link (7) and on the radio; VOX
+     * and its level only when arming it (from off, off), never off or down */
+    const int32_t vox = Pmr171UiApps_RowGet(ST_R_VOX), vlev = Pmr171UiApps_RowGet(ST_R_VOX_LEVEL);
+    Pmr171UiApps_RowSet(ST_R_VOX, 0);
     for (int m = 0; m < 2; m++)
     {
         const uint8_t mode = ts.txrx_mode;
@@ -278,9 +326,22 @@ static void set_write_check(void)
                 Pmr171UiApps_RowSet(r, v);
                 if (Pmr171UiApps_RowGet(r) != w) sw_fail(r, "a TX row taken while transmitting");
             }
+        static const struct { uint8_t en, lev, row; int32_t v; int rc; } vx[] = {
+            { 1, 50, ST_R_VOX_LEVEL, 10, 0 }, { 1, 50, ST_R_VOX_LEVEL, 0, 0 }, { 1, 50, ST_R_VOX, 0, 0 },
+            { 1, 0, ST_R_VOX_LEVEL, 20, 7 }, { 0, 0, ST_R_VOX_LEVEL, 20, 0 }, { 0, 30, ST_R_VOX, 1, 7 } };
+        for (unsigned k = 0; k < sizeof vx / sizeof vx[0]; k++)
+        {
+            pmr171_vox_en = vx[k].en, pmr171_vox_threshold = vx[k].lev;
+            const int32_t w = Pmr171UiApps_RowGet(vx[k].row);
+            if (Pmr171UiApps_RowSetLink(vx[k].row, vx[k].v) != vx[k].rc) sw_fail(vx[k].row, "VOX: arming not refused, or off or down refused");
+            pmr171_vox_en = vx[k].en, pmr171_vox_threshold = vx[k].lev;
+            Pmr171UiApps_RowSet(vx[k].row, vx[k].v);
+            if (Pmr171UiApps_RowGet(vx[k].row) != (vx[k].rc ? w : vx[k].v)) sw_fail(vx[k].row, "VOX: the page not as the link");
+        }
         ts.txrx_mode = mode;
         ts.ptt_req = 0;
     }
+    pmr171_vox_en = (uint8_t)vox, pmr171_vox_threshold = (uint8_t)vlev;
 }
 static void set_help_walk(void)
 {

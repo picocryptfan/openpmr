@@ -150,9 +150,8 @@ static void test_noise_items(void)
         printf("menuwalk noise items: skipped, no fork\n");
         return;
     }
-    static const char *const item[][2] = { { "MENU_PMR171_NR_TYPE", "DSP NR Type" }, { "MENU_PMR171_NOTCH_FREQ", "DSP Notch Freq" },
-        { "MENU_PMR171_NOTCH_BW", "DSP Notch Width" }, { "MENU_PMR171_DSP_MODE", "DSP Mode" }, { "MENU_PMR171_DSP_NB", "DSP NB" },
-        { "MENU_PMR171_LMS_GAIN", "DSP LMS Gain" }, { "MENU_PMR171_NB_TC", "DSP NB Time" } };
+    static const char *const item[][2] = { { "MENU_PMR171_NOTCH_FREQ", "DSP Notch Freq" },
+        { "MENU_PMR171_DSP_MODE", "DSP Mode" }, { "MENU_PMR171_DSP_NB", "DSP NB" } };
     char want[128];
     for (unsigned i = 0; i < sizeof item / sizeof *item; i++) {
         snprintf(want, sizeof want, "{ MENU_BASE, MENU_ITEM, %s, NULL, \"%s\"", item[i][0], item[i][1]);
@@ -170,26 +169,17 @@ static void test_noise_items(void)
     const char *nbe = nb ? strstr(nb, "break;") : NULL;
     const char *nbf = nb ? strstr(nb, "DSP_NB_ENABLE") : NULL;
     CHECK(nbf && nbe && nbf < nbe);
-    /* review-25 finding 1: stepping "DSP LMS Gain" runs the LMS/NB block, not the EQ's,
-     * so no EQ band moves: its run of case labels holds NB_TC and no EQ case */
-    const char *lg = strstr(mn, "case MENU_PMR171_LMS_GAIN:");
-    const char *body = lg;
-    while (body) {                                   /* past the run of case labels and their comments */
-        const char *nl = strchr(body, '\n');
-        if (!nl) break;
-        const char *q = nl + 1;
-        while (*q == ' ') q++;
-        if (strncmp(q, "case ", 5)) { body = nl; break; }
-        body = q;
-    }
-    char run[512] = "";
-    if (lg && body && body > lg && (size_t)(body - lg) < sizeof run) memcpy(run, lg, (size_t)(body - lg));
-    CHECK(strstr(run, "case MENU_PMR171_NB_TC:") != NULL);
-    CHECK(strstr(run, "MENU_PMR171_EQ_") == NULL);
-    const char *nt = strstr(mn, "case MENU_PMR171_NB_TC:");
-    const char *nte = nt ? strstr(nt, "break;") : NULL;
-    const char *ng = nt ? strstr(nt, "select == MENU_PMR171_LMS_GAIN") : NULL;
-    CHECK(ng && nte && ng < nte);                    /* the block reads LMS gain for that row */
+    /* settings-move-3: NR type, notch width, LMS gain and NB time left the UHSDR menu for the settings
+     * table (Receive); NR type's and notch width's cases stay for the mode panel, LMS gain's and NB time's go
+     * (their setters, and review-25 finding 1's "no EQ band moves", are counted by panelsim's set scene) */
+    CHECK(strstr(st, "MENU_ITEM, MENU_PMR171_NR_TYPE,") == NULL && strstr(st, "MENU_ITEM, MENU_PMR171_NOTCH_BW,") == NULL);
+    CHECK(strstr(mn, "case MENU_PMR171_NR_TYPE:") != NULL && strstr(mn, "case MENU_PMR171_NOTCH_BW:") != NULL);
+    CHECK(strstr(st, "MENU_PMR171_LMS_GAIN") == NULL && strstr(st, "MENU_PMR171_NB_TC") == NULL);
+    CHECK(strstr(mn, "case MENU_PMR171_LMS_GAIN:") == NULL && strstr(mn, "case MENU_PMR171_NB_TC:") == NULL);
+    static char tb[65536];
+    CHECK(read_src("settings/settings.c", tb, sizeof tb));
+    CHECK(strstr(tb, "{ 563, 3, ST_LIST") && strstr(tb, "\"NR type\"") && strstr(tb, "{ 648, 3, ST_NUM") && strstr(tb, "\"Notch width\"")
+          && strstr(tb, "{ 564, 3, ST_NUM") && strstr(tb, "\"LMS gain\"") && strstr(tb, "{ 565, 3, ST_NUM") && strstr(tb, "\"NB time\""));
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
@@ -337,6 +327,8 @@ static void test_table(void)
     int32_t v = 9;
     CHECK(mw_row_value(ST_R_TXRANGE, true, &v) == MW_ERR_BUSY && v == 9);   /* TX rows refused while TX is on or asked for */
     CHECK(mw_row_value(ST_R_TXRANGE, false, &v) == 0 && v == 2);            /* clamped to the table's range */
+    v = 0;   /* VOX: off or down is never refused for TX over the link; the glue refuses arming it (settings-move-3-fix) */
+    CHECK(mw_row_value(ST_R_VOX, true, &v) == 0 && v == 0 && mw_row_flags(ST_R_VOX) == MW_MF_ON);
     v = 1;
     CHECK(mw_row_value(ST_R_SWR, false, &v) == 0 && v == 2);
     v = 0;
