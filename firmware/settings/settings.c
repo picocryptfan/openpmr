@@ -107,7 +107,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
     { 565, 3, ST_NUM, 0, A, 1, 0, 1000, 10, "NB time", " ms", "", NULL, NULL,
       "The time constant of the level the noise blanker holds pulses against." },
-    { 161, 3, ST_NUM, 0, A, 1, 0, 200, 5, "NR strength", "", "", NULL, NULL, "The spectral noise reduction's strength, with NR on." },
+    { 161, 3, ST_NUM, 0, A, 1, 1, 200, 5, "NR strength", "", "", NULL, NULL, "The spectral noise reduction's strength, with NR on." },
     { 563, 3, ST_LIST, 0, A, 1, 0, 1, 1, "NR type", "", "", o_nrtype, NULL, "Which noise reduction NR runs. The mode panel sets it too." },
     { 564, 3, ST_NUM, 0, A, 1, 1, 1000, 1, "LMS gain", "", "", NULL, NULL, "The leaky LMS noise reduction's gain: higher adapts faster." },
     { 648, 3, ST_NUM, 0, A, 1, 10, 600, 10, "Notch width", " Hz", "", NULL, NULL, "The manual notch's width. The mode panel sets it too." },
@@ -183,6 +183,10 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
         return st_clamp(row, stored);
     const st_entry_t *r = &st_table[row];
     const int32_t v = st_clamp(row, stored), d = dir > 0 ? 1 : -1;
+    if (row == ST_R_NR) {   /* UHSDR's case: steps of 1 at 10 and below or 190 and above, else 5; 11 goes to 15, 189 to 185 */
+        const int32_t n = st_clamp(row, v + d * (v <= 10 || v >= 190 ? 1 : 5));
+        return n == 11 ? 15 : n == 189 ? 185 : n;
+    }
     if (r->opt) {
         const int32_t k = r->hi - r->lo + 1;
         return r->lo + ((v - r->lo + d) % k + k) % k;

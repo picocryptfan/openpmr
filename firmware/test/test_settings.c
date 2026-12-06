@@ -209,7 +209,7 @@ static void test_fork(void)
         { ST_R_VOX_LEVEL, "EEPROM_PMR171_VOX_THRESHOLD", 0, 100, 1, 0, "off" },
         { ST_R_AGC, "EEPROM_AGC_WDSP_MODE", 0, 5, 1, 0, "" }, { ST_R_AGC_THRESH, "EEPROM_AGC_WDSP_THRESH", -20, 120, 1, 0, "" },
         { ST_R_NB, "EEPROM_NB_SETTING", 0, 15, 1, 0, "" }, { ST_R_NB_TIME, "EEPROM_PMR171_NB_TC", 0, 1000, 1, 0, "" },
-        { ST_R_NR, "EEPROM_DSP_NR_STRENGTH", 0, 200, 1, 0, "" }, { ST_R_NR_TYPE, "EEPROM_PMR171_NR_TYPE", 0, 1, 1, 0, "" },
+        { ST_R_NR, "EEPROM_DSP_NR_STRENGTH", 1, 200, 1, 0, "" }, { ST_R_NR_TYPE, "EEPROM_PMR171_NR_TYPE", 0, 1, 1, 0, "" },
         { ST_R_LMS_GAIN, "EEPROM_PMR171_LMS_GAIN", 1, 1000, 1, 0, "" }, { ST_R_NOTCH_W, "EEPROM_PMR171_NOTCH_BW", 10, 600, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
@@ -337,6 +337,9 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
         CHECK(st_table[r].group == 2, "row %u in Transmit", r);
         tx += !!(st_table[r].flags & ST_F_TX);
     }
+    CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
+          && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
+          && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
     CHECK(tx == 9, "TX rows: lock, range, region, SWR, timer, tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
