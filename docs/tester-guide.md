@@ -1,4 +1,4 @@
-# OpenPMR 1.0-beta1-test.3: tester guide
+# OpenPMR 1.0-beta1-test.4: tester guide
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
 
@@ -58,11 +58,11 @@ The app carries this build's firmware, so there is no file to find.
 
 A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
 
-Use this flow, or the stick, to come to test.3 from the stock firmware or an older test build.
+Use this flow, or the stick, to come to test.4 from the stock firmware or an older test build. From test.3, use the flow below.
 
-## Updating from test.3 on, over the cable
+## Updating from test.3 or later, over the cable
 
-Once the radio runs test.3, later builds go on over its usual USB-C link, with no updater mode and no driver.
+Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver.
 
 1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
 2. Press Update the radio. The app backs up the radio by itself, then offers Write the update.
