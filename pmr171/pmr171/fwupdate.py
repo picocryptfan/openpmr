@@ -87,6 +87,20 @@ def held_sectors(held: int) -> list:
     return [n for n in range(1, 10) if held & (1 << n)]
 
 
+ASK_ON_RADIO = ("On the radio: press ▶ (RIGHT) to let this computer control it, or ◀ (LEFT) to say no. "
+                "Waiting up to 60 s.")
+NO_ANSWER = "Nobody answered on the radio, so nothing changed. Run the same command again, then press ▶ on the radio."
+
+
+def access_words(reason: int) -> str:
+    """Why the radio left this computer listen-only (protocol §5, ACCESS reasons)."""
+    return {2: "The radio said no (◀ pressed, or no answer within 60 s). Wait 10 s, run the same command again, "
+               "then press ▶ on the radio.",
+            3: "Another app has control of the radio. Close it, or press ◀ on the radio to take control back, "
+               "then run the same command again."}.get(
+        reason, f"The radio didn't give this computer control (reason {reason}). Run the same command again.")
+
+
 class UpdateError(Exception):
     """A stop in plain words; kind: refused, stopped, waiting (run again to carry on) or check."""
 
@@ -176,12 +190,25 @@ class Link:
             raise LinkLost(f"no answer to {T(mtype).name}")
         return f
 
-    def hello(self) -> dict:
+    def hello(self, control: bool = True, say=None, accept_s: float = 62.0) -> dict:
+        """HELLO, then control unless `control` is False (the check after the end needs none)."""
         self.radio = self.request(T.HELLO, {"major": 1, "minor": 5, "max_payload": PAYLOAD_MAX,
                                             "name": "pmr171 command line"}, {T.HELLO_ACK})
-        if self.release != UPDATER:                          # the writer takes the update from any HELLO
+        if control and self.release != UPDATER:              # the writer takes the update from any HELLO
             self.send(T.CONTROL, {"want": 1})
-            self.wait_for({T.ACCESS}, 1.0)
+            a = self.wait_for({T.ACCESS}, 1.0)
+            if a and a["access"] == 1:                       # the radio asks the person at it (protocol §2)
+                if say:
+                    say(ASK_ON_RADIO)
+                end = self.clock.now() + accept_s
+                while a["access"] == 1 and self.clock.now() < end:  # a PING every 1.5 s: 5 s silent closes the session
+                    a = self.wait_for({T.ACCESS}, min(1.5, max(0.0, end - self.clock.now()))) or a
+                    if a["access"] == 1:
+                        self.send(T.PING, {"token": self.seq})
+                if a["access"] == 1:
+                    raise UpdateError(NO_ANSWER, "refused")
+            if a and a["access"] != 2:
+                raise UpdateError(access_words(a["reason"]), "refused")
         return self.radio
 
     def close(self) -> None:
@@ -208,7 +235,7 @@ class Updater:
             try:
                 link = Link(self.opener(), self.clock)
                 try:
-                    link.hello()
+                    link.hello(control=not self.ended, say=self.say)
                 except LinkLost:
                     link.close()
                     raise
@@ -332,15 +359,15 @@ class Updater:
             if self.clock.now() > self.odd_end:
                 raise UpdateError(f"The radio's writer runs, but it names itself {link.release!r}, not {UPDATER!r}: "
                                   "run `pmr171 fw status`, then the same command again.", "stopped")
-            link.hello()                                     # the writer took a link that stayed up
+            link.hello(control=False)                        # the writer took a link that stayed up
             return False
         self.odd_end = 0.0
         if s == CONFIRM:
             left = self.confirm_end - self.clock.now()
             if left <= 0:
-                raise UpdateError("Nothing was pressed on the radio, so nothing changed. Run the update again, then "
-                                  "press ▶ on the radio.", "refused")
-            self.show(f"press ▶ on the radio: {5 * -(-int(left) // 5)} s left")
+                raise UpdateError("The radio didn't go ahead with the update, so nothing changed. Run the same "
+                                  "command again.", "refused")
+            self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
         elif s in (IDLE, REFUSED):
             if not self.ended:                               # after the end: the new firmware, before its HELLO
                 raise UpdateError(state_words(st), "refused")
@@ -369,7 +396,7 @@ class Updater:
             if not self.ended:
                 self.ended, self.done_end = True, self.clock.now() + self.done_s
             self.clock.sleep(1.5)
-            link.hello()                                     # a link that stayed up; a USB port has gone by now
+            link.hello(control=False)                        # a link that stayed up; a USB port has gone by now
             link.after_end = True
             return True
         elif s == FAILED:

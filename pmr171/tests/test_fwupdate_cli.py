@@ -26,8 +26,9 @@ class FakeClock:
 
 
 class FakeRadio:
-    def __init__(self, clock, caps=CAP_UPDATE, held=(1,), refuse=0, press_s=1.0, max_payload=1024):
+    def __init__(self, clock, caps=CAP_UPDATE, held=(1,), refuse=0, press_s=1.0, max_payload=1024, accept=True):
         self.clock, self.caps, self.refuse, self.press_s, self.max_payload = clock, caps, refuse, press_s, max_payload
+        self.accept = accept                                 # the operator's answer to CONTROL: True, False or None
         self.flash = bytearray(b"\xff" * UPD_END)
         for n in held:
             self.flash[(n - 1) * SECTOR:n * SECTOR] = bytes([n]) * SECTOR
@@ -109,6 +110,8 @@ class FakeRadio:
             self.reply(T.ERROR, seq, {"code": Err.BUSY, "about_type": m, "about_seq": seq, "detail": 0})
         elif m == T.CONTROL:
             self.reply(T.ACCESS, seq, {"access": 1, "reason": 0})
+            if self.accept is not None:                      # ▶ (accepted, reason 1) or ◀ (refused, reason 2)
+                self.reply(T.ACCESS, seq, {"access": 2 if self.accept else 0, "reason": 1 if self.accept else 2})
         elif m == T.UPDATE_GET:
             if self.state == fu.ERASING:
                 self.erased += 1
@@ -241,7 +244,8 @@ def test_update_in_order():
     assert ("writer", T.CONTROL) not in log
     assert max(i for i, x in enumerate(log) if x[1] == T.UPDATE_CHUNK) < first("writer", T.UPDATE_END)
     assert log[-1] == ("app", T.UPDATE_GET) and log.index(("app", T.HELLO), first("writer", T.UPDATE_END)) > 0
-    assert any(s.startswith("press ▶ on the radio: ") and s.endswith(" s left") for s in said)
+    assert said[0] == fu.ASK_ON_RADIO and said.count(fu.ASK_ON_RADIO) == 1   # once: not again after the end
+    assert any(s.startswith("the radio shows the update notice") for s in said)
     assert radio.chunks == sorted(set(radio.chunks))         # each chunk once, in order
 
 
@@ -311,9 +315,20 @@ def test_refusals(reason):
 
 def test_nothing_pressed_refused_after_the_window():
     radio, u, said = setup(press_s=None)
-    with pytest.raises(fu.UpdateError, match="Nothing was pressed"):
+    with pytest.raises(fu.UpdateError, match="didn't go ahead"):
         run_update(u, image())
-    assert radio.clock.t >= 45 and said[0] == "press ▶ on the radio: 45 s left" and "press ▶ on the radio: 5 s left" in said
+    assert radio.clock.t >= 45 and said.count(said[-1]) == 1 and "update notice" in said[-1]
+
+
+@pytest.mark.parametrize("accept, words", [(False, "The radio said no"), (None, "Nobody answered")])
+def test_control_refused_or_unanswered_on_the_radio(accept, words):
+    radio, u, said = setup(accept=accept)
+    with pytest.raises(fu.UpdateError, match=words) as e:
+        run_update(u, image())
+    assert e.value.kind == "refused" and said == [fu.ASK_ON_RADIO]
+    assert not any(m in (T.FLASH_READ, T.UPDATE_BEGIN) for _, m in radio.log)
+    pings = [t for t, (_, m) in zip(range(len(radio.log)), radio.log) if m == T.PING]
+    assert len(pings) >= (40 if accept is None else 0)      # the session kept alive while the radio asks
 
 
 def test_writer_check_failed_stops():
