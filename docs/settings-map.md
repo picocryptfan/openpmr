@@ -25,8 +25,9 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 
 | Mode: setting | Menu label (item) | Web |
 |---|---|---|
-| CW: speed, keyer | CW Keyer Speed, CW Keyer Mode (MENU_KEYER_SPEED, MENU_KEYER_MODE) | page |
-| CW: pitch | CW Side/Offset Freq (MENU_SIDETONE_FREQUENCY) | page |
+| CW: speed, keyer | Settings, Modes: CW speed (store 13), Keyer mode (14); UHSDR's items gone (settings-move-5) | page |
+| CW: pitch | Settings, Modes: CW pitch (80, a TX row, 400-2000 Hz in 10); UHSDR's item gone | page |
+| CW: weight, sidetone level, paddles reversed, TX to RX delay | Settings, Modes: Keyer weight (388, 50-150 %), Sidetone level (15, 0 off to 15), Paddles reversed (88), TX to RX delay (89, a TX row, 0-500 ms in 10); UHSDR's items gone | page |
 | CW: break-in | none: stored on the panel only, nothing behind it | no |
 | LSB, USB, AM: AGC | AGC WDSP Mode (MENU_AGC_WDSP_MODE) ? | page |
 | LSB and USB: compressor | TX Compressor (MENU_PMR171_TX_COMP, row 655; UHSDR's TX Audio Compress held at 0 while it is on) | page |
@@ -48,8 +49,8 @@ The radio has no page of its own for these: the menu tree, and the web app's "EQ
 | 649, 650, 651 | RX EQ peaks at 500 Hz, 1 kHz, 2 kHz, dB -20..20 (0) | RX EQ 500Hz, RX EQ 1kHz, RX EQ 2kHz (MENU_PMR171_EQ_RX_500, _1K, _2K) | EQ and compressor: RX 500 Hz, RX 1 kHz, RX 2 kHz |
 | 652, 653, 654 | TX EQ peaks, the same | TX EQ 500Hz, TX EQ 1kHz, TX EQ 2kHz (MENU_PMR171_EQ_TX_500, _1K, _2K) | EQ and compressor: TX 500 Hz, TX 1 kHz, TX 2 kHz |
 | 655 | TX compressor, 0 off (0) to 10 | TX Compressor (MENU_PMR171_TX_COMP) | EQ and compressor: TX compressor; LSB and USB: Compressor |
-| 656, 657 | SSB passband low edge, Hz, 0-1000 (300); high edge, 1000-5000 (2700), 50 Hz steps, on the Custom filter path | RX Edge Low, RX Edge High (MENU_PMR171_RX_EDGE_LO, _HI) | EQ and compressor: RX low edge, RX high edge |
-| 658, 659 | CW passband low edge, 0-1500 (500); high edge, 200-2000 (1000) | CW Edge Low, CW Edge High (MENU_PMR171_CW_EDGE_LO, _HI) | EQ and compressor: CW low edge, CW high edge |
+| 656, 657 | SSB passband low edge, Hz, 0-1000 (300); high edge, 1000-5000 (2700), 50 Hz steps, on the Custom filter path | Settings, Receive: SSB edge low, high; UHSDR's items gone (settings-move-4) | EQ and compressor: RX low edge, RX high edge |
+| 658, 659 | CW passband low edge, 0-1500 (500); high edge, 200-2000 (1000) | Settings, Receive: CW edge low, high; UHSDR's items gone | EQ and compressor: CW low edge, CW high edge |
 | 660, 661 | WeFax lines a minute, 0 60, 1 90, 2 120 (2), 3 240; IOC, 0 576 (0), 1 288 | WEFAX LPM, WEFAX IOC (CONFIG_PMR171_WEFAX_LPM, _IOC) | Weather fax: Lines a minute, IOC (by label) |
 
 The EQ's bass and treble bands are UHSDR's rows 360-361 (RX) and 364-365 (TX), on the same page as RX bass, RX treble, TX bass, TX treble.
@@ -60,7 +61,7 @@ Bound to UHSDR through rxpanel, cwpanel or the spectrum: volume, treble, bass, R
 
 ## Menu items no radio page shows (tree only)
 
-PMR-171 Settings: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, BAND-PULL, VOX_EN, VOX_THRESHOLD, DECODER, WEFAX LPM, WEFAX IOC, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, RX Filter Model, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
+PMR-171 Settings: KEY-LED, LED_BRIGHTNESS, FAN-EN-TEMP, FAN-AUTO, VOX_EN, VOX_THRESHOLD, DECODER, WEFAX LPM, WEFAX IOC, GPS, GPS CLOCK, GPS GRID, GPS FIX (info), APRS BEACON, APRS SSID, APRS PATH, APRS SYMBOL. Configuration: TOT-TIMER, USB/SDR, RS-232 CAT, Import Channels (action), FM Radio, FM Frequency, FM Seek, FM Volume, FM Preset, FM Save Preset, FM Signal (info). Bluetooth: Module Family (info), BT Volume, BT Mic Level, BT MUSIC Volume. And the rest of UHSDR's menu.
 
 ## Counts
 
