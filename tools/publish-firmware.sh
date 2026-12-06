@@ -1,0 +1,44 @@
+#!/bin/bash
+# Publishes a firmware release on our private repository, for the app's update flow (web/fwlib.js): a "testing"
+# release is a GitHub pre-release, a "stable" one a release. Each carries FW-NEW.bin and manifest.json.
+# Usage: tools/publish-firmware.sh R testing|stable [--dry-run]
+#   R: a release folder with out/FW-NEW.bin and out/manifest.json (name, version, file, size, sha256, model, variant).
+# Refuses a repository that isn't private, a release or tag that exists, and a manifest that doesn't match the file.
+# --dry-run checks everything (reads only) and prints the gh command instead of running it. Publishing needs the
+# owner's word. GH names the gh to run (the tests pass a fake).
+set -euo pipefail
+REPO=picocryptfan/openpmr
+GH=${GH:-gh}
+die() { echo "refused: $*" >&2; exit 1; }
+[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: tools/publish-firmware.sh R testing|stable [--dry-run]" >&2; exit 2; }
+R=$1 ch=$2 dry=0
+case "${3:-}" in --dry-run) dry=1;; '') ;; *) die "unknown option $3";; esac
+case "$ch" in testing|stable) ;; *) die "the channel is testing or stable, not $ch";; esac
+bin=$R/out/FW-NEW.bin man=$R/out/manifest.json
+[ -f "$bin" ] || die "no $bin"
+[ -f "$man" ] || die "no $man"
+version=$(python3 -I - "$bin" "$man" <<'PY'
+import hashlib, json, re, sys
+b = open(sys.argv[1], 'rb').read()
+try: m = json.load(open(sys.argv[2]))
+except Exception as e: sys.exit('refused: manifest.json is not JSON: %s' % e)
+for k, t in (('version', str), ('size', int), ('sha256', str), ('model', str), ('variant', str)):
+    if not isinstance(m.get(k), t) or m.get(k) in ('', None): sys.exit('refused: manifest.json has no %s' % k)
+if m.get('file', 'FW-NEW.bin') != 'FW-NEW.bin': sys.exit('refused: manifest.json names %s, not FW-NEW.bin' % m['file'])
+if m['size'] != len(b): sys.exit('refused: FW-NEW.bin is %d bytes, the manifest gives %d' % (len(b), m['size']))
+if m['sha256'] != hashlib.sha256(b).hexdigest(): sys.exit('refused: FW-NEW.bin\'s SHA-256 doesn\'t match the manifest')
+if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+-]*', m['version']): sys.exit('refused: version %r can\'t be a tag' % m['version'])
+print(m['version'])
+PY
+) || exit 1
+tag=v$version
+vis=$("$GH" repo view "$REPO" --json visibility -q .visibility < /dev/null) || die "can't read $REPO with gh"
+[ "$vis" = PRIVATE ] || die "$REPO is ${vis:-of unknown visibility}, not private"
+if "$GH" release view "$tag" -R "$REPO" < /dev/null > /dev/null 2>&1; then die "release $tag exists on $REPO"; fi
+if "$GH" api "repos/$REPO/git/ref/tags/$tag" < /dev/null > /dev/null 2>&1; then die "tag $tag exists on $REPO"; fi
+args=(release create "$tag" -R "$REPO" --title "OpenPMR $version ($ch)"
+      --notes "OpenPMR $version, $ch. FW-NEW.bin SHA-256 $(sha256sum "$bin" | cut -c1-64).")
+if [ "$ch" = testing ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
+args+=("$bin" "$man")
+if [ $dry = 1 ]; then printf 'dry run, would run:'; printf ' %q' "$GH" "${args[@]}"; echo; exit 0; fi
+exec "$GH" "${args[@]}" < /dev/null

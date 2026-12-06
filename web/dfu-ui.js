@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
   const when = t => new Date(t).toLocaleString();
-  let flow = null, store = null, session = null, builtIn = null, fw = null, fwWhy = '';
+  let flow = null, store = null, session = null, builtIn = null, fw = null, fwWhy = '', builtInWhy = '', keptPlan = null;
   let busy = false, writing = false, asked = false, skipRestart = false, done = false, searching = false, askTimer = null;
 
   const say = t => { $('dfu-why').textContent = t; };
@@ -102,6 +102,7 @@
     for (const r of plan.others) rows.push(row(r, 'Older, or not startable'));
     for (const r of plan.foreign) rows.push(row(r, 'From another radio, not offered for this one'));
     $('dfu-kept').replaceChildren(...rows);
+    keptPlan = plan; if (window.pmrFwChoice) window.pmrFwChoice.refresh();
   }
   function show(open) { $('dfu-flow').hidden = !open; $('dfu-start').hidden = open; if (open) $('upd-flow').hidden = true; }
   function reset() {
@@ -316,11 +317,22 @@
       'checks and the same order as an update.'));
     for (const e of c.errs) list.push(li(e, true));
     $('dfu-checks').replaceChildren(...list);
+    if (window.pmrFwChoice) window.pmrFwChoice.picked();
     if (c.ok) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
     else { fw = null; fwWhy = f.name + ' can\'t be written: ' + c.errs.join(' '); $('dfu-details').open = true; }
     ev.target.value = '';
     show(true); update();
   });
+
+  // the firmware choice (fwlib-ui.js): what is built in, the kept backups offered for this radio, and the chosen image
+  window.pmrFirmware = {
+    builtIn: () => builtIn, builtInWhy: () => builtInWhy,
+    kept: () => keptPlan ? [keptPlan.offer, ...keptPlan.others].filter(r => r && r.bootable) : [],
+    use(c, why) {                                       // never while a step runs: the image is fixed by then
+      if (busy || writing || updBusy) return false;
+      fw = c && c.ok ? c : null; fwWhy = fw ? '' : (why || 'No firmware to write: use another file.'); update(); return true;
+    },
+  };
 
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
@@ -356,11 +368,13 @@
       const bytes = b && b.ok ? new Uint8Array(await b.arrayBuffer()) : null;
       const c = await F.checkBuiltIn(D, m, bytes);
       if (c.ok) { builtIn = c; if (!fw) fw = c; }
-      else if (!fw) fwWhy = c.errs.join(' ') + ' Use another file.';
+      else { builtInWhy = c.errs.join(' '); if (!fw) fwWhy = builtInWhy + ' Use another file.'; }
     } catch (e) {
-      if (!fw) fwWhy = 'No firmware came with this copy of the app. Use another file.';
+      builtInWhy = 'No firmware came with this copy of the app.';
+      if (!fw) fwWhy = builtInWhy + ' Use another file.';
     }
     update();
+    if (window.pmrFwChoice) window.pmrFwChoice.refresh();
   })();
 
   D.openStore(window.indexedDB).then(async s => {
