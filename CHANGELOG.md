@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0-beta1-test.4 - 2026-12-06
+
+The fourth build for testers, not a release. TX Lock is on in this build. Changes since test.3:
+
+- The backup before a cable update reads every sector that holds firmware. With test.3 the radio said none did, so the backup the app and the command line took first would have been empty.
+- `pmr171 fw status` no longer asks you to press ▶ on the radio: it only reads.
+
 ## 1.0-beta1-test.3 - 2026-12-06
 
 The third build for testers, not a release. TX Lock is on in this build. Changes since test.2:
