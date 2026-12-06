@@ -28,15 +28,15 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 09:13 UTC)
+## Pick up here (6 Dec 2026 11:06 UTC)
 
 My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
-On the radio now: 1.0-beta1-test.4 = main 94a27864 / fork 0c3b4759 (merge check pass 08:17 UTC), built twice, identical (FW-NEW.bin 02bfa968..., 1,157,088 bytes), by ST-Link 08:26 UTC; verify-protected ok, diag no problems, AF volume 0. Package `~/Work/rc/1.0-beta1-test.4/` (zip, `tester-run/`; `app/` once the app build ends). test.3 is superseded: its app would have taken an empty backup (fixed in test.4, `docs/reports/serupd-device.md`).
+On the radio now: 1.0-beta1-test.4 (put back by ST-Link 10:15 UTC after the settings link device check on master cd823c02 passed: `docs/reports/settings-link.md`); verify-protected and diag clean, AF volume 0, battery 13.96 V.
 
-The Settings app: design merged (`docs/settings-app.md`). Jobs 1 `settings-table` and 2 `settings-link` reviewed, fixed and merged locally (master 43e74319 / fork c196fdae); the merge check on them was running at 09:13 (push fork, then master, on a pass). Job 3 part 1 `settings-move` (Display and Sound rows moved, 17 UHSDR items gone, bank 1 66,548 B free) is under review (settings-move-review-1, Opus xhigh); the coordinator fixed its menuwalk test (7e7d4f13) and runs `make check test` in its worktree.
+The Settings app: jobs 1-2 and settings-move parts 1-2 (Display, Sound, Transmit) merged and pushed (master 073a06d0 / fork f192a583, merge check pass 11:01 UTC). Part 3 `settings-move-3` (the part-2 review's fixes, Receive part 1) reviewed: merge after fixes, settings-move-3-fix running on its branch. Part 4 `settings-move-4` (Receive part 2, Modes) running from part 3's base. Sectors 8-9 have 9,836 B free and each group uses about 3 KB: item 29 (sectors 12-13) decides the rest; settings-move-4 stops below 3,000 B.
 
-Next: the review's verdict, fixes, merge with one merge check; then one linked no-TX device check of the settings page on that build (MENU_READ groups, SET_VALUE 99 on 0x41AA reads 10, set back to 3, volume 0) and test.4 put back by ST-Link if the dev build isn't kept; settings-move-2 (the link review's five minor findings, then group 3 Transmit onward); test.5. The app's serial update on the radio waits for the charger or the floor answer.
+Next: merge settings-move-3 after its fixes (one merge check), then review and merge part 4; test.5 with the Settings app; the groups left after the room question. The app's serial update on the radio waits for the charger or the floor answer.
 
 ## Waiting on me
 
