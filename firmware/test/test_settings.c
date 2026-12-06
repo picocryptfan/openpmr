@@ -120,7 +120,8 @@ static void test_tx(void)
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
-                       || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY;   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
+                       || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST;   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -246,6 +247,9 @@ static void test_fork(void)
         { ST_R_CW_WEIGHT, "EEPROM_CW_KEYER_WEIGHT", 50, 150, 1, 0, "" }, { ST_R_CW_PITCH, "EEPROM_SIDETONE_FREQ", 400, 2000, 1, 0, "" },
         { ST_R_CW_ST_GAIN, "EEPROM_CW_SIDETONE_GAIN", 0, 15, 1, 0, "off" }, { ST_R_CW_PADDLE_REV, "EEPROM_PADDLE_REVERSE", 0, 1, 1, 0, "" },
         { ST_R_CW_DELAY, "EEPROM_CW_RX_DELAY", 0, 50, 10, 0, "" },
+        { ST_R_CW_DECODER, "EEPROM_CW_DECODER_ENABLE", 0, 1, 1, 0, "" }, { ST_R_FM_SQL, "EEPROM_FM_SQUELCH_SETTING", 0, 20, 1, 0, "open" },   /* settings-move-6 */
+        { ST_R_FM_TONE_TX, "EEPROM_FM_SUBAUDIBLE_TONE_GEN", 0, 56, 1, 0, "" }, { ST_R_FM_TONE_RX, "EEPROM_FM_SUBAUDIBLE_TONE_DET", 0, 56, 1, 0, "" },
+        { ST_R_FM_BURST, "EEPROM_FM_TONE_BURST_MODE", 0, 2, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

@@ -29,6 +29,9 @@ static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall on
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
+static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "0.0 Hz", "" };   /* fm_subaudible_tone_table.h, 0 off */
+static const st_opt_t o_fmdev[] ST_BANK2 = { "2.5 kHz", "5 kHz", "" };
+static const st_opt_t o_burst[] ST_BANK2 = { "off", "1750 Hz", "2135 Hz", "" };   /* fm_tone_burst_freq */
 static const st_opt_t o_srange[] ST_BANK2 = { "the band", "two channels", "channels list", "" };
 static const st_opt_t o_onsig[] ST_BANK2 = { "wait until it drops", "stay a while", "stop", "" };
 static const st_help_t h_onsig[] ST_BANK2 = {
@@ -136,6 +139,16 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 88, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Paddles reversed", "", "", o_offon, NULL, "On swaps dit and dah, for a paddle wired the other way." },
     { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
       "How long the radio stays in transmit after the last element you send." },
+    { 404, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder", "", "", o_offon, NULL, "Decodes received CW into text on the main screen, in CW." },
+    { 304, 4, ST_NUM, 0, A, 1, 0, 20, 1, "FM squelch", "", "open", NULL, NULL,
+      "How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too." },
+    { ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FM deviation", "", "", o_fmdev, NULL,
+      "Narrow (2.5 kHz) or wide (5 kHz) FM, sent and received." },
+    { 302, 4, ST_LIST, ST_F_TX, A, 1, 0, 56, 1, "FM TX tone", "", "", o_tones, NULL, "The CTCSS tone sent under your FM signal, or off." },
+    { 307, 4, ST_LIST, 0, A, 1, 0, 56, 1, "FM RX tone", "", "", o_tones, NULL,
+      "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
+    { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
+      "A short tone at the start of each FM transmission, to open a repeater." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,

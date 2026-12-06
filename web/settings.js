@@ -30,6 +30,8 @@
     ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
     ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
     ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
+    ['cw decoder enable', [404]], ['fm squelch', [304]], ['fm deviation', [0x1004]], ['fm sub tone gen', [302]],
+    ['fm sub tone det', [307]], ['fm tone burst', [303]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;

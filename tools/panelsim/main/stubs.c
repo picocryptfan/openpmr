@@ -106,7 +106,8 @@ void Board_PostInit(void) { }
 void Board_Powerdown(void) { }
 bool Board_PttDahLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
 void Board_Reboot(void) { }
-void Board_RedLed(ledstate_t state) { }
+int sim_n_redled;   /* counted for the "set" scene's CW decoder row */
+void Board_RedLed(ledstate_t state) { (void)state; sim_n_redled++; }
 void Board_SelectLpfBpf(uint8_t group) { }
 void Board_SetPaBiasValue(uint16_t bias) { }
 bool CatDriver_CatPttActive(void) { bool r; memset(&r, 0, sizeof r); return r; }
@@ -132,6 +133,17 @@ int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
+/* settings-move-6: the glue's calls counted for the "set" scene (mainbuild.py renames them in the glue alone), then made */
+int sim_n_lo, sim_n_demoddisp, sim_n_fmdev, sim_n_subgen, sim_n_subdet, sim_n_burst;
+void UiDriver_FrequencyUpdateLOandDisplay(bool full_update);
+void UiDriver_UpdateDemodSpecificDisplayAfterParamChange(void);
+void RadioManagement_FmDevSet5khz(bool is5khz);
+void sim_lo(bool full_update) { sim_n_lo++; UiDriver_FrequencyUpdateLOandDisplay(full_update); }
+void sim_demoddisp(void) { sim_n_demoddisp++; UiDriver_UpdateDemodSpecificDisplayAfterParamChange(); }
+void sim_fmdev(bool is5khz) { sim_n_fmdev++; RadioManagement_FmDevSet5khz(is5khz); }
+void AudioManagement_CalcSubaudibleGenFreq(float32_t freq) { (void)freq; sim_n_subgen++; }
+void AudioManagement_CalcSubaudibleDetFreq(float32_t freq) { (void)freq; sim_n_subdet++; }
+void AudioManagement_LoadToneBurstMode(void) { sim_n_burst++; }
 void DigiModes_Restore_BufferConsumer(void) { }
 digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }
 int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source) { int32_t r; memset(&r, 0, sizeof r); return r; }
