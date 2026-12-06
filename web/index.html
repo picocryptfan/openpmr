@@ -723,6 +723,15 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="set-plan-cancel">Cancel</button>
   </div>
   <div id="set-tree"></div>
+  <details id="gh-access"><summary>GitHub access</summary>
+    <p class="hint">For testing and stable firmware from our GitHub repository. <span id="gh-how"></span> The token is kept on this computer only, shown by its last 4 characters, and sent nowhere but GitHub.</p>
+    <div class="row">
+      <input id="gh-token" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub token">
+      <button id="gh-check" type="button">Check</button>
+      <button id="gh-forget" type="button">Forget</button>
+    </div>
+    <p id="gh-say" role="status" aria-live="polite"></p>
+  </details>
 </section>
 <section id="panel" aria-label="Front panel">
   <h2>Front panel</h2>
@@ -775,6 +784,11 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <p><span id="upd-saved"></span></p>
     <p><button id="upd-close" type="button">Close</button></p>
   </div>
+  <fieldset id="fw-choice"><legend>Firmware to write</legend>
+    <div id="fw-list"></div>
+    <p><button id="fw-github" type="button" hidden>Look on GitHub again</button></p>
+    <p id="fw-say" role="status" aria-live="polite"></p>
+  </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
   <details id="dfu-details"><summary>Details</summary>
     <ul id="dfu-checks"></ul>
@@ -827,5 +841,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="dfu.js"></script>
 <script src="dfu-flow.js"></script>
 <script src="dfu-ui.js"></script>
+<script src="fwlib.js"></script>
+<script src="fwlib-ui.js"></script>
 </body>
 </html>
