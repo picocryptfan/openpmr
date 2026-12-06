@@ -220,6 +220,42 @@ static int help_w(const char* t, size_t n, void* ctx)
  * 3 lines of 308 px; then Display and Scan open and the knob walks their rows, so those
  * rows and helps are drawn (3 Dec 2026: the old wrap hung when its cut fell on a space) */
 static void steps(int n);
+/* "set" also writes each moved row through the setter the page and the link use (settings-move-review
+ * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
+extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain;
+static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
+static void set_write_check(void)
+{
+    static const uint8_t moved[] = { ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
+        ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE, ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K,
+        ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC };
+    for (unsigned k = 0; k < sizeof moved; k++)
+    {
+        const unsigned r = moved[k];
+        const int32_t was = Pmr171UiApps_RowGet(r);
+        const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout;
+        for (int e = 0; e < 2; e++)
+        {
+            const int32_t v = e ? st_table[r].lo : st_table[r].hi;
+            if (Pmr171UiApps_RowSetLink(r, v) != 0) sw_fail(r, "the write was refused");
+            if (Pmr171UiApps_RowGet(r) != v) sw_fail(r, "the value does not read back");
+        }
+        const int eq = r >= ST_R_BASS && r <= ST_R_EQ2K;
+        if (sim_n_chain - chain != (eq ? 2 : 0)) sw_fail(r, "AudioDriver_SetProcessingChain: not once a write");
+        if (sim_n_beep_prep - prep != (r == ST_R_BEEP_HZ ? 2 : 0) || sim_n_beep - beep != (r == ST_R_BEEP_HZ ? 2 : 0))
+            sw_fail(r, "the beep: not prepared and sounded once a write");
+        if (sim_n_lineout - lo != (r == ST_R_LINEOUT ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
+        Pmr171UiApps_RowSet(r, was);
+    }
+    const uint8_t max = ts.rx_gain[RX_AUDIO_SPKR].max, vol = ts.rx_gain[RX_AUDIO_SPKR].value;
+    ts.rx_gain[RX_AUDIO_SPKR].value = 25;
+    Pmr171UiApps_RowSet(ST_R_VOL_MAX, 12);
+    if (ts.rx_gain[RX_AUDIO_SPKR].value != 12) sw_fail(ST_R_VOL_MAX, "the volume is not brought down to the limit");
+    Pmr171UiApps_RowSet(ST_R_VOL_MAX, 30);
+    if (ts.rx_gain[RX_AUDIO_SPKR].value != 12) sw_fail(ST_R_VOL_MAX, "a higher limit moved the volume");
+    ts.rx_gain[RX_AUDIO_SPKR].max = max;
+    ts.rx_gain[RX_AUDIO_SPKR].value = vol;
+}
 static void set_help_walk(void)
 {
     for (unsigned i = 0; i < ST_ROWS; i++)
@@ -492,7 +528,7 @@ static void ui_scene(const char* s)
                 for (int k = 8; k > 3; k--) Pmr171UiApps_Key(UK_NUM, false, k);
                 if (!strcmp(s, "keysmake")) Pmr171UiApps_Key(UK_MENU, false, 0);
             }
-            if (!strcmp(s, "set")) set_help_walk();
+            if (!strcmp(s, "set")) { set_write_check(); set_help_walk(); }
             if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
