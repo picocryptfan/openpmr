@@ -10,5 +10,5 @@ So I'm building OpenPMR, based on UHSDR, with a Linux app that controls and upda
 
 Today, on one radio: screen, waterfall, receive audio, a new Settings app, control from the app. Not yet: anything on the air. It will be buggy at first. Tell me what doesn't work, share photos and describe problems in the comments, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
-Free to the community. The source and the plans:
+It's free to the community. If you find it valuable, give back in any amount or any way you see fit: time, talent or treasure. The source and the plans:
 https://github.com/picocryptfan/openpmr
