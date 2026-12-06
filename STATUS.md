@@ -38,9 +38,9 @@ On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, i
 
 test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
 
-In flight: master 3d4c15a2 / fork cfcf7206 merge `settings-move-7` (reviewed, its fix in); its merge check was running at 14:27 UTC, and a detached script pushes the fork's `pmr171` and then master if `build/merge-check.txt` says `result pass` (log `~/.claude/jobs/8d7d82b5/tmp/autopush.log`). If it didn't push: read the check's result, fix or push by hand.
+In flight (16:27 UTC, the owner: "finish your leftover jobs"): `settings-move-7` merged and pushed (merge check pass 15:01 UTC). `settings-move-8` (reviewed) and `settings-move-9` (item 1, no review of its own: small fixes from the part 8 review) merged into master and the fork, one merge check running; a detached script pushes on a pass (`~/.claude/jobs/8d7d82b5/tmp/autopush.log`). On a fail: read `build/merge-check.txt`, fix, check again.
 
-Next, after the reset: merge `settings-move-8` (reviewed, merge; the docs fix is in, d5d487d8 / fork 6303c406) with one merge check; then a fresh job carries settings-move-9 on from its branch (brief `docs/briefs/settings-move-9.md`): check what its three commits did (panelsim, node, the named host tests, the build's bank 1 against 71,024 B), finish item 1 (the FM RX tone's "no tone" as off), then group 7 onward.
+Next, after the reset: a review of `settings-move-9`'s three commits (main e09d983d..9db483da, fork 09265142), the FM RX tone's "no tone" as off, then group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
 
 ## Waiting on me
 
