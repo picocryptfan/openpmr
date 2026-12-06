@@ -1,7 +1,7 @@
 /* The page: wires the session (link.js) to the controls, the meters and the scope. */
 (function () {
   'use strict';
-  const O = window.Oproto, { Session, SerialTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
@@ -20,7 +20,8 @@
   const kHz = hz => (hz / 1000).toLocaleString('en-CA', { maximumFractionDigits: 1 }) + ' kHz';
 
   // --- browser support -------------------------------------------------------------------------------
-  if (!SerialTransport.supported()) {
+  const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
+  if (!native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
     ui.connect.disabled = true;
     if (!window.isSecureContext) ui['no-secure'].hidden = false;
@@ -40,8 +41,15 @@
 
   // --- connecting ---------------------------------------------------------------------------------------
   function browserName() {
+    if (native) return 'OpenPMR app';
     const ua = navigator.userAgent;
     return 'web app, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
+  }
+  // Two radios on USB in the app: ask which, by port and serial number.
+  function choosePort(ports) {
+    const list = ports.map((p, i) => (i + 1) + ': ' + p.path + (p.serial ? ', serial ' + p.serial : '')).join('\n');
+    const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
+    return ports[n - 1];
   }
   let lastPort = null; // the USB ids of the serial port last used, so the page can find it again after a restart
   async function connect(useDemo, port) {
@@ -51,13 +59,18 @@
         transport = new DemoTransport();
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
+      } else if (native) {
+        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort);
+        lastPort = transport.info;
+        demo = null;
       } else {
         transport = port ? new SerialTransport(port) : await SerialTransport.pick();
         lastPort = transport.port.getInfo ? transport.port.getInfo() : null;
         demo = null;
       }
     } catch (e) {
-      say(e.name === 'NotFoundError' ? 'No port picked. Plug in the radio and try again.' : 'Could not pick a port: ' + e.message);
+      say(e.name !== 'NotFoundError' ? 'Could not pick a port: ' + e.message
+        : native ? e.message + '. Plug in the radio by USB-C and try again.' : 'No port picked. Plug in the radio and try again.');
       return;
     }
     cwSender.radio(null);
@@ -119,9 +132,10 @@
   // again with no picker (the browser remembers the permission). Resolves true once connected.
   async function reconnect() {
     if (session && session.connected) return true;
-    if (!lastPort || !navigator.serial) return false;
-    const same = p => { const i = p.getInfo(); return i.usbVendorId === lastPort.usbVendorId && i.usbProductId === lastPort.usbProductId; };
-    const port = (await navigator.serial.getPorts()).find(same);
+    if (!lastPort || !(native || navigator.serial)) return false;
+    const ids = i => i.usbVendorId === lastPort.usbVendorId && i.usbProductId === lastPort.usbProductId;
+    const port = native ? (await NativeTransport.find()).find(p => ids({ usbVendorId: p.vid, usbProductId: p.pid }))
+      : (await navigator.serial.getPorts()).find(p => ids(p.getInfo()));
     if (!port) return false;
     await connect(false, port);
     return !!(session && session.connected);
