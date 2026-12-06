@@ -28,15 +28,19 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 11:06 UTC)
+## Pick up here (6 Dec 2026 14:44 UTC)
 
-My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
+My last message: 6 Dec 2026 about 14:44 UTC: "We got 5% usage left". Before that, about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
-On the radio now: 1.0-beta1-test.4 (put back by ST-Link 10:15 UTC after the settings link device check on master cd823c02 passed: `docs/reports/settings-link.md`); verify-protected and diag clean, AF volume 0, battery 13.96 V.
+Usage: the owner said 5% left at about 14:44 UTC 6 Dec 2026, so all agents were stopped (settings-move-9 stopped at 14:44 UTC with item 1 mostly done and pushed: main e09d983d..9db483da, fork 09265142: the text row's own length, the web text control, the settext boxes, the CTCSS reset, the refusal messages to sectors 8-9; not yet checked (its panelsim runs were stopped), no report). Start nothing big until the limit resets; one agent at a time after.
 
-The Settings app: jobs 1-2 and settings-move parts 1-2 (Display, Sound, Transmit) merged and pushed (master 073a06d0 / fork f192a583, merge check pass 11:01 UTC). Part 3 `settings-move-3` (the part-2 review's fixes, Receive part 1) reviewed: merge after fixes, settings-move-3-fix running on its branch. Part 4 `settings-move-4` (Receive part 2, Modes) running from part 3's base. Sectors 8-9 have 9,836 B free and each group uses about 3 KB: item 29 (sectors 12-13) decides the rest; settings-move-4 stops below 3,000 B.
+On the radio now: 1.0-beta1-test.4 (test.5 was booted by ST-Link at 14:18 UTC, its settings link check passed, then test.4 put back so the app's update to test.5 is a real one); diag clean, AF volume 0, battery 13.86 V.
 
-Next: merge settings-move-3 after its fixes (one merge check), then review and merge part 4; test.5 with the Settings app; the groups left after the room question. The app's serial update on the radio waits for the charger or the floor answer.
+test.5 is built and packaged: `~/Work/rc/1.0-beta1-test.5/` (main 95d6bd6e / fork 04d87f2c, pushed; the steps are in Waiting on me).
+
+In flight: master 3d4c15a2 / fork cfcf7206 merge `settings-move-7` (reviewed, its fix in); its merge check was running at 14:27 UTC, and a detached script pushes the fork's `pmr171` and then master if `build/merge-check.txt` says `result pass` (log `~/.claude/jobs/8d7d82b5/tmp/autopush.log`). If it didn't push: read the check's result, fix or push by hand.
+
+Next, after the reset: merge `settings-move-8` (reviewed, merge; the docs fix is in, d5d487d8 / fork 6303c406) with one merge check; then a fresh job carries settings-move-9 on from its branch (brief `docs/briefs/settings-move-9.md`): check what its three commits did (panelsim, node, the named host tests, the build's bank 1 against 71,024 B), finish item 1 (the FM RX tone's "no tone" as off), then group 7 onward.
 
 ## Waiting on me
 
