@@ -30,7 +30,7 @@ Outside decisions read to: 27 Nov 2026
 
 ## Pick up here (5 Dec 2026 18:30 UTC)
 
-My last message: 16:38 UTC 5 Dec 2026: "go" (after a network drop, about 07:00-16:30 UTC, stopped two agents; both resumed and finished). Before that, 05:35 UTC: "Please go full steam on our project. Ill be back in 12 hours... You have full access permission to my hardware". Older notes: `docs/status-archive.md` § 4-5 Dec.
+My last message: about 19:50 UTC 5 Dec 2026: "Keep working full steam. And I'm away from my computer. Install whatever you need", "you have permission to flash new firmware. Just keep audio muted from the radio", "I'd like to put the radio back in my truck. Updates will continue through the app on the computer in my truck", and asked what progress was made in 24 h and what's left to test for the beta. Rust stable installed 19:50 UTC (their word). No flash while the radio may be unplugged: asked them to say when it is staying or going. Earlier: 16:38 UTC "go"; 05:35 UTC "full steam... full access permission to my hardware".
 
 On the radio now: 1.0-beta1-test.2 = master 3e04cbd2 / fork c16db468 (merge check pass 18:10 UTC, pushed), flashed by ST-Link 18:20 UTC (record 20261205T182021Z-flash-boot-test), verify-protected ok, diag no problems. Built twice, identical (SHA-256 f3162a73...); the tester zip is `~/Work/rc/1.0-beta1-test.2/OpenPMR-1.0-beta1-test.2.zip`, unpacked in `tester-run/`. What it holds: `CHANGELOG.md`.
 
@@ -42,7 +42,7 @@ Next: fwint's review and merge check; the owner's test steps under Waiting on me
 
 ## Waiting on me
 
-- A `/usage` reading (5 Dec 19:15 UTC): the weekly percentage and when it resets. At 05:35 UTC you said 84% and "full steam ahead"; about 15 agent jobs ran since, so I've stopped starting new ones to keep a reserve for your test session, until you tell me the number.
+- A `/usage` reading when you're back at a computer: the weekly percentage and when it resets (you said "keep working full steam" at 19:50 UTC, so jobs go on meanwhile).
 
 - Test 1.0-beta1-test.2, now on the radio (5 Dec 18:30 UTC). At the PC: `~/Work/rc/1.0-beta1-test.2/tester-run/OpenPMR-1.0-beta1-test.2/start-linux.sh`. (1) Turn the radio off and on: the boot screen stays 2 s, no fan noise. (2) Connect over USB-C in the app: the spectrum keeps moving and the radio's scope doesn't flash. (3) Pick FreeDV, then RTTY, PSK31 and AM: no yellow text left. (4) "Update the radio": follow the steps; it backs up by itself and writes test.2's own firmware. (5) Going back to stock: the same flow with "Use another file" and `~/Downloads/PMR-171-stock-V3.7.2.bin`; I put test.2 back by ST-Link after. (6) The first key-up, with me reading the meters: you pick the band, frequency and power, and say OK in the moment.
 
