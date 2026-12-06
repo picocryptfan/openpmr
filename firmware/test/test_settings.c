@@ -115,7 +115,9 @@ static void test_model_name(void)
     model_names = 0;
 }
 
-/* settings-move-8: the text kind: the FT8 station row, the entry's characters, an empty text shown as none */
+/* settings-move-8: the text kind: the FT8 station row, the entry's characters, its text, an empty one shown as none */
+static char tval[24];
+void st_text_value(unsigned row, char *buf, size_t n) { snprintf(buf, n, "%s", row == ST_R_FT8_STATION ? tval : ""); }
 static void test_text_kind(void)
 {
     CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 16, "FT8 station: a text row of 16");
@@ -123,6 +125,10 @@ static void test_text_kind(void)
     char t[24];
     st_text(ST_R_FT8_STATION, 0, t, sizeof t);
     CHECK(!strcmp(t, "none"), "an empty text shows none: %s", t);
+    snprintf(tval, sizeof tval, "VE1ABC FN85");
+    st_text(ST_R_FT8_STATION, 0, t, sizeof t);
+    CHECK(!strcmp(t, "VE1ABC FN85"), "a text row shows its text: %s", t);
+    tval[0] = 0;
 }
 
 static void test_tx(void)
