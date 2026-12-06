@@ -6,7 +6,7 @@ The fifth build for testers, not a release. TX Lock is on in this build. Changes
 
 - The Settings app on the radio: hold the knob or MENU for the Apps grid, then open Settings. One full-screen app with the groups Display, Sound, Transmit, Receive, Modes, Scan, Position and time and System, each setting with a help text under it.
 - Display and Sound settings (brightness, sleep, layout, key labels, beep, volume limit, bass, treble, equalizer and the rest) are now set there.
-- Transmit: TX lock, TX range, region, TX timer, SWR trip, tune power, VOX and the TX equalizer are there too. They show in amber, and the radio refuses to change them while it is transmitting.
+- Transmit: TX lock, TX range, region, TX timer, SWR trip, tune power, mic and line gain, VOX and the TX equalizer are there too. The ones that change what goes out show in amber, and the radio refuses to change them while it is transmitting. VOX can still be turned off or down then; only turning it on waits.
 - Receive: tuning step, AGC, noise blanker, noise reduction, notch and more.
 - Modes: the CW keyer, the CW decoder and FM settings.
 - Scan, and Position and time, in the same app.
