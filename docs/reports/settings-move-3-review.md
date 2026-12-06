@@ -20,3 +20,12 @@ Reviewed main `63af2b1a..e63f5673` and fork `3689e039..9231cba7` by reading the 
 ## Verdict
 
 Merge after fixes: 1 before the merge, and 2 preferably before it too, since it changes a stored value. 3 and 4 can wait.
+
+## Fixes (settings-move-3-fix, main 8e22cfba, fork cfc61940)
+
+1. VOX (506) loses `ST_F_TX` (b17020dd), so the link's `mw_row_value` lets it through and `row_set`'s `arms` refuses only arming it with 7; the page still draws it amber as TX-related (fork cfc61940). test_menuwalk pins `mw_row_value(ST_R_VOX, true, &v) == 0` and its flags `MW_MF_ON`: fails with the flag put back (test_menuwalk.c:331). test_settings' TX set is 9 rows.
+2. Line in gain (fork cfc61940) shows and sets only `tx_gain[source]` for line left or right, USB audio or USB I/Q. With the mic picked it shows and sets line left, the stored line in gain: UHSDR showed line left there but left it unchanged; kept as move-2 had it. Panelsim (8e22cfba) now needs line left unchanged with the other sources picked, the read-back of the picked one, and line left alone with the mic. Not run with the fix reverted (out of calls): the old glue set line left to 10+k for every source, which the new check rejects at k=1.
+3. NR strength (7c696ce8): lo 1 and UHSDR's steps in `st_step` (1 at 10 and below or 190 and above, else 5; 11 goes to 15, 189 to 185). test_settings pins the steps and lo 1: 2 failures with the fix reverted.
+4. `RowSetLink`: `tx = r && row < ST_ROWS && refused == busy` (fork cfc61940). No test: only reachable with a row out of range.
+- One fork commit holds 1, 2 and 4 (a path slip in the commit script; same file).
+- Checks on main 8e22cfba, fork cfc61940: build rc 0, warnings 37, bool order 0 failing; layout rc 0, bank 1 free 67,764 B (104 B under the brief's 67,868 B, inside the 2,332 B margin above). panelsim 74/74 scenes, 0 warnings; node 252/252; test_settings 32,664 checks 0 failed; test_menuwalk ok.
