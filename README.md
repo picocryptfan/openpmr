@@ -56,15 +56,15 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## The hardware
 
-Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the stock firmware calls it HW V4.0), with an STM32H743IIT6 (Cortex-M7, 2 MB flash), installed over stock V3.6.0 or later. Other board versions haven't been tried: if you test one, tell me its board marking and the stock version from its About page. [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
+Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the stock firmware calls it HW V4.0), with an STM32H743IIT6 (Cortex-M7, 2 MB flash). Other board versions haven't been tried: if you test one, tell me its board marking and the stock version from its About page. [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
 
 ## Installing
 
-Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
+Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Install over stock V3.6.0 or later. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
 
-1. **From the app**, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio. On the last try it stalled at "Waiting for the app"; the command line below finishes it.
-2. **From the command line**: `pmr171 fw update FW-NEW.bin` backs up first, then writes and checks. It carries on where it stopped if the cable comes out.
-3. **By USB stick**, through the stock bootloader, as with stock updates. It's in the tester guide, and hasn't been tried yet without the probe below standing by.
+1. From the app, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio. On the last try it stalled at "Waiting for the app"; the command line below finishes it.
+2. From the command line: `pmr171 fw update FW-NEW.bin` backs up first, then writes and checks. It carries on where it stopped if the cable comes out.
+3. By USB stick, through the stock bootloader, as with stock updates. It's in the tester guide, and hasn't been tried yet without the probe below standing by.
 
 The update never touches the bootloader, so the stick stays a way back to the stock firmware.
 
