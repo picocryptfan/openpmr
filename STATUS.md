@@ -28,15 +28,15 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 08:50 UTC)
+## Pick up here (6 Dec 2026 09:13 UTC)
 
 My last message: about 03:20 UTC 6 Dec 2026: "I will leave the radio plugged in for another 24 hours. What question needs to be answered st the radio? Im not sure if i like that feature if our goal is also to be able to use the radio 100% remotely. The truck computer is Linux. And in the app we should have an option to use the private repo to download testing firmware or stable firmware. Where in your roadmap is the remote operation ?", "I also don't see anything on the radio screen", then about 03:40 UTC: "Both those questions can wait until we are working on remote".
 
 On the radio now: 1.0-beta1-test.4 = main 94a27864 / fork 0c3b4759 (merge check pass 08:17 UTC), built twice, identical (FW-NEW.bin 02bfa968..., 1,157,088 bytes), by ST-Link 08:26 UTC; verify-protected ok, diag no problems, AF volume 0. Package `~/Work/rc/1.0-beta1-test.4/` (zip, `tester-run/`; `app/` once the app build ends). test.3 is superseded: its app would have taken an empty backup (fixed in test.4, `docs/reports/serupd-device.md`).
 
-The Settings app: design merged (`docs/settings-app.md`); job 1 `settings-table` (reviewed, two fixes made, f47a2e33 / fork 550d0422) and job 2 `settings-link` (main f45842d5 / fork 20f6ac20, under review: settings-link-review-1, Opus xhigh) not merged. Bank 1 is 412 B over the 64 KB floor after job 2: job 3 (`settings-move`) must free space first (the owner's item 29, sectors 12-13, would end it).
+The Settings app: design merged (`docs/settings-app.md`). Jobs 1 `settings-table` and 2 `settings-link` reviewed, fixed and merged locally (master 43e74319 / fork c196fdae); the merge check on them was running at 09:13 (push fork, then master, on a pass). Job 3 part 1 `settings-move` (Display and Sound rows moved, 17 UHSDR items gone, bank 1 66,548 B free) is under review (settings-move-review-1, Opus xhigh); the coordinator fixed its menuwalk test (7e7d4f13) and runs `make check test` in its worktree.
 
-Next: the review's verdict, then merge `settings-table` and `settings-link` with one merge check, a linked no-TX device check of the settings page, test.5; job 3. The app's serial update on the radio waits for the charger or the floor answer.
+Next: the review's verdict, fixes, merge with one merge check; then one linked no-TX device check of the settings page on that build (MENU_READ groups, SET_VALUE 99 on 0x41AA reads 10, set back to 3, volume 0) and test.4 put back by ST-Link if the dev build isn't kept; settings-move-2 (the link review's five minor findings, then group 3 Transmit onward); test.5. The app's serial update on the radio waits for the charger or the floor answer.
 
 ## Waiting on me
 
