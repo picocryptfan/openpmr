@@ -77,8 +77,8 @@ lLMS leakyLMS;
 uint8_t pmr171_nr_type;
 uint16_t pmr171_nb_tc_ms, pmr171_notch_bw_hz;
 void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
-int sim_n_edges;   /* the Custom path's edges designed again, counted for "set" */
-void Pmr171Afx_SetEdges(bool cw) { (void)cw; sim_n_edges++; }
+int sim_n_edges, sim_n_edges_cw;   /* the Custom path's edges designed again, counted for "set", and those for CW */
+void Pmr171Afx_SetEdges(bool cw) { sim_n_edges++; if (cw) sim_n_edges_cw++; }
 uint16_t pmr171_rx_edge[PMR171_EDGES] = { PMR171_RX_EDGE_LO_DEF, PMR171_RX_EDGE_HI_DEF, PMR171_CW_EDGE_LO_DEF, PMR171_CW_EDGE_HI_DEF };
 uint8_t pmr171_band_pull;   /* pmr171_afx.c and pmr171_vox_glue.c are not built here */
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
@@ -128,7 +128,10 @@ void ConfigStorage_CopySerial2RAMCache(void) { }
 uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value) { uint16_t r; memset(&r, 0, sizeof r); return r; }
 void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
-void CwGen_SetSpeed(void) { }
+int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
+void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
+void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
 void DigiModes_Restore_BufferConsumer(void) { }
 digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }
 int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source) { int32_t r; memset(&r, 0, sizeof r); return r; }

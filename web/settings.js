@@ -28,6 +28,8 @@
     ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
     ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]],
     ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
+    ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
+    ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;

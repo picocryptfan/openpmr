@@ -39,8 +39,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Notch width | PMR171_NOTCH_BW | 10-600 Hz | store |
 | | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
 | | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
-| | Receive filter model | "RX Filter Model" | as now (what it sets: to check) | store |
-| 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | CW_KEYER_SPEED, CW_KEYER_MODE, CW_KEYER_WEIGHT, SIDETONE_FREQ, CW_SIDETONE_GAIN, PADDLE_REVERSE, "CW TX->RX Delay" | UHSDR's | store (iambic B) |
+| | Receive filter model | PMR171_RFPATH_MODEL (434), a TX row | 0-7 and not set; each id's name from the fork's model table (`Pmr171_ModelName`), none written in the table | the board's (6 on the PMR-171) |
+| 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay (in the table, settings-move-5) | CW_KEYER_SPEED (13), CW_KEYER_MODE (14), CW_KEYER_WEIGHT (388), SIDETONE_FREQ (80, TX), CW_SIDETONE_GAIN (15), PADDLE_REVERSE (88), CW_RX_DELAY (89, TX) | 5-48 wpm; iambic B, iambic A, straight key, ultimatic; 50-150 %; 400-2000 Hz in 10; 0 off to 15; off, on; 0-500 ms in 10 | store (iambic B) |
 | | CW: decoder, threshold, practice, break-in | "CW decoder enable", "Signal threshold", PMR171_CW_PRACTICE (stored only), none yet | off, on; UHSDR's | store; off |
 | | FM: squelch, deviation, TX tone, RX tone, tone burst | `ts.fm_sql_threshold`, "FM Deviation", FM_SUBAUDIBLE_TONE_GEN, _DET, FM_TONE_BURST_MODE | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | store (12); store; off |
 | | FreeDV: submode, squelch on, squelch level | "FreeDV Mode", PMR171_FDV_SQL, "FreeDV Squelch threshold" | UHSDR's | store; off |

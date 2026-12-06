@@ -69,7 +69,8 @@ enum st_row {
     ST_R_STEP, ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN,   /* 4 Receive */
     ST_R_NOTCH_W, ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP,
     ST_R_RX_MODEL,
-    ST_R_CWKEYER,                                                                      /* 5 Modes */
+    ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
+    ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK,                                                                        /* 7 Position and time */
@@ -82,6 +83,9 @@ extern const st_group_t st_groups[ST_GROUPS];
 
 /* A stored value forced into the row's range. */
 int32_t st_clamp(unsigned row, int32_t v);
+/* The RX filter model's name for an id, or NULL: the fork's model table (Pmr171_ModelName, keyed by the model id),
+ * defined by the glue. This weak default, for a host build without it, names none. */
+const char *st_model_name(unsigned id);
 /* The value's text as the page shows it. */
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */

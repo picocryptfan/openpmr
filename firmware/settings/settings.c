@@ -12,7 +12,7 @@ static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
 static const st_opt_t o_agc[] ST_BANK2 = { "very long", "long", "slow", "medium", "fast", "off", "" };
 static const st_opt_t o_nrtype[] ST_BANK2 = { "spectral", "leaky LMS", "" };
-static const st_opt_t o_rxmodel[] ST_BANK2 = { "0", "1", "2", "3", "4", "5", "6: PMR-171", "7", "not set", "" };   /* the stock model number */
+static const st_opt_t o_rxmodel[] ST_BANK2 = { "0", "1", "2", "3", "4", "5", "6", "7", "not set", "" };   /* the stock model number; its name from st_model_name */
 static const st_opt_t o_dbm[] ST_BANK2 = { "off", "dBm", "dBm/Hz", "" };   /* ts.display_dbm */
 static const st_opt_t o_wfcol[] ST_BANK2 = { "grey", "hot and cold", "rainbow", "blue", "grey inverted", "" };   /* ui_spectrum.h WFALL_* */
 static const st_opt_t o_range[] ST_BANK2 = { "filters", "regional", "wide open", "" };   /* txp_range_choice_t */
@@ -28,6 +28,7 @@ static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in rig
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
+static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
 static const st_opt_t o_srange[] ST_BANK2 = { "the band", "two channels", "channels list", "" };
 static const st_opt_t o_onsig[] ST_BANK2 = { "wait until it drops", "stay a while", "stop", "" };
 static const st_help_t h_onsig[] ST_BANK2 = {
@@ -124,6 +125,17 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The stock firmware's model number, which picks the receive filter wiring. Not set: filters off." },
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
+    { 13, 4, ST_NUM, 0, A, 1, 5, 48, 1, "CW speed", " wpm", "", NULL, NULL, "The keyer's speed in words a minute." },
+    { 14, 4, ST_LIST, 0, A, 1, 0, 3, 1, "Keyer mode", "", "", o_keyer, NULL,
+      "Iambic A or B, or ultimatic, for a paddle; straight key for a hand key or a keyer of its own." },
+    { 388, 4, ST_NUM, 0, A, 1, 50, 150, 1, "Keyer weight", " %", "", NULL, NULL,
+      "A dit's length against the space after it: 100 is even, more makes the dits heavier." },
+    { 80, 4, ST_NUM, ST_F_TX, A, 1, 400, 2000, 10, "CW pitch", " Hz", "", NULL, NULL,   /* the PMR-171's CW_SIDETONE_FREQ_MAX */
+      "The sidetone's pitch, and how far the CW signal sits from the dial frequency." },
+    { 15, 4, ST_NUM, 0, A, 1, 0, 15, 1, "Sidetone level", "", "off", NULL, NULL, "How loud the sidetone is while you send." },
+    { 88, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Paddles reversed", "", "", o_offon, NULL, "On swaps dit and dah, for a paddle wired the other way." },
+    { 89, 4, ST_NUM, ST_F_TX, A, 10, 0, 50, 1, "TX to RX delay", " ms", "", NULL, NULL,
+      "How long the radio stays in transmit after the last element you send." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -168,6 +180,22 @@ int32_t st_clamp(unsigned row, int32_t v)
     return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
 }
 
+__attribute__((weak)) const char *st_model_name(unsigned id)
+{
+    (void)id;
+    return NULL;
+}
+
+/* Choice i's name into tmp, its length; the RX filter model's with its name from the model table added ("6: PMR-171"). */
+static size_t st_opt(unsigned row, unsigned i, char *tmp, size_t n)
+{
+    const st_entry_t *r = &st_table[row];
+    const char *m = row == ST_R_RX_MODEL ? st_model_name((unsigned)r->lo + i) : NULL;
+    const int k = r->opt == NULL ? snprintf(tmp, n, "%s", "")
+                : m == NULL ? snprintf(tmp, n, "%s", r->opt[i]) : snprintf(tmp, n, "%s: %s", r->opt[i], m);
+    return k < 0 ? 0u : (size_t)k < n ? (size_t)k : n - 1u;
+}
+
 void st_text(unsigned row, int32_t stored, char *buf, size_t n)
 {
     if (n == 0)
@@ -178,7 +206,9 @@ void st_text(unsigned row, int32_t stored, char *buf, size_t n)
     const st_entry_t *r = &st_table[row];
     const int32_t v = st_clamp(row, stored);
     if (r->opt) {
-        snprintf(buf, n, "%s", r->opt[v - r->lo]);
+        char t[ST_OPT_W + 24];
+        (void)st_opt(row, (unsigned)(v - r->lo), t, sizeof t);
+        snprintf(buf, n, "%s", t);
         return;
     }
     const int32_t shown = (r->flags & ST_F_REV) ? r->hi - v : v;
@@ -254,8 +284,11 @@ unsigned st_choices(unsigned row)
 
 void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st_desc *d)
 {
-    const st_entry_t *r = &st_table[row];
+    char t[ST_OPT_W + 24];
     memset(d, 0, sizeof *d);
+    if (row >= ST_ROWS)
+        return;
+    const st_entry_t *r = &st_table[row];
     d->count = (uint16_t)(r->opt ? st_choices(row) : 0u);
     d->step = r->step;
     d->unit = r->unit; d->help = "";
@@ -264,7 +297,7 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         const char *h = st_help(row, stored);
         d->help = h ? h : "";
         d->unit_len = (uint8_t)strlen(r->unit);
-        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + strlen(r->opt[0]) : 0u;
+        const size_t need = 2u + d->unit_len, keep = d->count ? 1u + st_opt(row, 0, t, sizeof t) : 0u;
         size_t n = strlen(d->help);
         const size_t hroom = left > need + keep ? left - need - keep : 0u;
         if (n > hroom) n = hroom;
@@ -273,11 +306,11 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         left = left > need + n ? left - need - n : 0u;
     }
     for (unsigned i = from; i < d->count; i++) {
-        const size_t n = strlen(r->opt[i]);
+        const size_t n = st_opt(row, i, t, sizeof t);
         if (1u + n > left || d->names_len + 1u + n > sizeof d->names)
             break;
         d->names[d->names_len++] = (uint8_t)n;
-        memcpy(d->names + d->names_len, r->opt[i], n);
+        memcpy(d->names + d->names_len, t, n);
         d->names_len = (uint16_t)(d->names_len + n);
         left -= 1u + n;
     }
