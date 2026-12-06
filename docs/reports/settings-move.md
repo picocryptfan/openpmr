@@ -2,6 +2,8 @@
 
 Brief: `docs/briefs/settings-move-1.md`. Base: settings-link aac1c169 / fork 20f6ac20. Running record, kept current.
 
-- Group 1 Display: in progress (key light, LED brightness, signal in dBm, spectrum and waterfall speed, waterfall colours).
+- Group 1 Display: fork 1e4ab472, main 40a5726c. Bank 1 free 66,452 B (916 B above the floor; started 412).
 
-Next: build firmware-pmr171, measure bank 1 with `tools/check-pmr171-layout.sh`, then group 2 Sound.
+- Group 2 Sound: committed, build running.
+
+Next: measure bank 1 for Sound, then the checks.
