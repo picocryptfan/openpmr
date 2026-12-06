@@ -188,6 +188,15 @@ test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startabl
   assert.equal((await r.store.all()).filter(x => x.bootable).length, 3, 'the newest 3 startable kept');
 });
 
+test('backup with bit 28 when the running app says no sector is held: all 9 read (test.3 answered held 0)', async () => {
+  const r = rig();
+  await r.open();
+  r.radio.held = () => 0;
+  const rec = await r.upd.backup();
+  assert.deepEqual(rec.bytes, r.radio.flash);
+  assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR, 'sector 9 read too');
+});
+
 test('backup without bit 28: FLASH_READ answered, so no ROM updater; all 9 sectors read', async () => {
   const r = rig({ caps: 0 });
   await r.open();

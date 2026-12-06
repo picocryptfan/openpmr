@@ -270,7 +270,7 @@ class Updater:
     # ---- back up: sectors 1-9 over FLASH_READ, the blank ones skipped and left 0xFF ----
     def backup(self) -> tuple:
         link = self.link or self.connect()
-        held = self.state(link)["held"] & ALL if self.check_cap(link) else ALL
+        held = (self.state(link)["held"] & ALL if self.check_cap(link) else ALL) or ALL   # none held from an app: all
         if link.release == UPDATER:
             raise UpdateError("The radio's writer is running, so its flash is part-written: no backup now.", "refused")
         most = min(UPD_READ_MAX, link.radio.get("max_payload", PAYLOAD_MAX) - 4)
