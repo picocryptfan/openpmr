@@ -68,7 +68,8 @@ const SerialEEPROM_EEPROMTypeDescriptor SerialEEPROM_eepromTypeDescs[SERIAL_EEPR
 SMeter sm;
 __IO TransceiverState ts;
 
-void AudioDriver_AgcWdsp_Set(void) { }
+int sim_n_agc;   /* counted for the "set" scene */
+void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
 int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
 void AudioManagement_CalcIqPhaseGainAdjust(float32_t freq) { }
@@ -105,7 +106,9 @@ void Codec_PrepareTx(uint8_t current_txrx_mode) { }
 bool Codec_ReadyForIrqCall(void) { bool r; memset(&r, 0, sizeof r); return r; }
 void Codec_RestartI2S(void) { }
 void Codec_RestartI2S_Retry(void) { }
-void Codec_SwitchMicTxRxMode(uint8_t mode) { }
+int sim_n_micmode, sim_n_encdisp;   /* counted for the "set" scene; the glue's encoder refresh, a no-op on the radio */
+void Codec_SwitchMicTxRxMode(uint8_t mode) { sim_n_micmode++; }
+void sim_encdisp(void) { sim_n_encdisp++; }
 void Codec_SwitchTxRxMode(uint8_t txrx_mode) { }
 void Codec_TxSidetoneSetgain(uint8_t mode) { }
 void Codec_VolumeSpkr(uint8_t vol) { }

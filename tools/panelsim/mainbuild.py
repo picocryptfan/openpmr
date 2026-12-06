@@ -87,7 +87,10 @@ def build():
     for src, kind in srcs:
         obj = OUT / (src.name + ".o")
         cmd = ["arm-none-eabi-gcc", *MACH, "-std=gnu11", "-O2", "-g", "-ffunction-sections", "-fdata-sections",
-               *DEFS, *(["-DPMR171_CAT"] if src.name in CAT_FILES else []), *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
+               *DEFS, *(["-DPMR171_CAT"] if src.name in CAT_FILES else []),
+               # the encoder refresh counted (stubs.c)
+               *(["-DUiDriver_RefreshEncoderDisplay=sim_encdisp"] if src.name == "pmr171_uiapps_glue.c" else []),
+               *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
         r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         w = [l for l in r.stderr.splitlines() if "warning:" in l]
         (fork_w if kind == "fork" else own_w).extend(w)

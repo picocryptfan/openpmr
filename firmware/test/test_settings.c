@@ -207,6 +207,10 @@ static void test_fork(void)
         { ST_R_TX_EQ500, "EEPROM_PMR171_EQ_TX_500", -20, 20, 1, 0, "" }, { ST_R_TX_EQ1K, "EEPROM_PMR171_EQ_TX_1K", -20, 20, 1, 0, "" },
         { ST_R_TX_EQ2K, "EEPROM_PMR171_EQ_TX_2K", -20, 20, 1, 0, "" }, { ST_R_VOX, "EEPROM_PMR171_VOX_EN", 0, 1, 1, 0, "" },
         { ST_R_VOX_LEVEL, "EEPROM_PMR171_VOX_THRESHOLD", 0, 100, 1, 0, "off" },
+        { ST_R_AGC, "EEPROM_AGC_WDSP_MODE", 0, 5, 1, 0, "" }, { ST_R_AGC_THRESH, "EEPROM_AGC_WDSP_THRESH", -20, 120, 1, 0, "" },
+        { ST_R_NB, "EEPROM_NB_SETTING", 0, 15, 1, 0, "" }, { ST_R_NB_TIME, "EEPROM_PMR171_NB_TC", 0, 1000, 1, 0, "" },
+        { ST_R_NR, "EEPROM_DSP_NR_STRENGTH", 0, 200, 1, 0, "" }, { ST_R_NR_TYPE, "EEPROM_PMR171_NR_TYPE", 0, 1, 1, 0, "" },
+        { ST_R_LMS_GAIN, "EEPROM_PMR171_LMS_GAIN", 1, 1000, 1, 0, "" }, { ST_R_NOTCH_W, "EEPROM_PMR171_NOTCH_BW", 10, 600, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -287,6 +291,7 @@ static void test_s1(void)
         { 81, 0 }, { 291, 0 }, { 179, 0 },                                                          /* 1 Display */
         { 309, 1 }, { 308, 1 }, { 10, 1 }, { 488, 1 }, { 372, 1 }, { 360, 1 }, { 361, 1 }, { 649, 1 }, { 650, 1 },
         { 651, 1 }, { 492, 1 }, { 493, 1 }, { 494, 1 },                                              /* 2 Sound */
+        { 375, 3 }, { 376, 3 }, { 76, 3 }, { 565, 3 }, { 161, 3 }, { 563, 3 }, { 564, 3 }, { 648, 3 },  /* 4 Receive, part */
     };
     for (unsigned i = 0; i < sizeof s1 / sizeof s1[0]; i++) {
         const int r = st_find(s1[i].key);
