@@ -1,12 +1,28 @@
 # OpenPMR
 
-Open-source firmware for the Guohetec PMR-171 HF/VHF/UHF transceiver, with a desktop app that controls and updates the radio over its USB-C cable. The firmware is built on [UHSDR](https://github.com/df8oe/UHSDR). The Q900 and TBR-119 share the hardware family, and the firmware keeps its model-specific parts in tables keyed by model, so they can follow. Neither has been tried.
+Open-source firmware for the Guohetec PMR-171 HF/VHF/UHF transceiver, with a companion app that controls and updates the radio over its USB-C cable (Linux today). It is built on [UHSDR](https://github.com/df8oe/UHSDR). The Q900 and TBR-119 share the hardware family, and the firmware keeps its model-specific parts in tables keyed by model, so they can follow. Neither has been tried.
 
-I started it because the stock firmware locks transmit to set bands by region and model, and I wanted a radio that does what the hardware can do, with the source in the open. OpenPMR does not lock TX by region, band or model. The TX range is a setting with three choices: regional (the selected region's amateur bands, plus its CB, marine, MURS, FRS/GMRS and similar services, inside what the filters cover), filters (what the filters and power amplifier cover, the default), and wide open. The SWR trip, TX timer and the other protections hold in all three. TX lock is its own setting, off by default in the firmware.
+## Why I'm building it
+
+I love this radio. It has a great deal of potential, and I'm disappointed in the direction the maker is taking it.
+
+- The stock firmware is built on UHSDR, an open-source firmware, but its source has never been published. It has been poorly fixed and maintained.
+- Some stock features have never worked and don't look like they will.
+- Remote control of the stock radio is moving to the maker's server, behind a login. In OpenPMR, control stays between you and your radio.
+
+The maker may not like this project. I think that in the end it will help them too, and I'd be glad to see that.
+
+What I want to give the community, which has been patient with this platform for years:
+
+- Fast, frequent support and updates, free.
+- A companion app that makes the radio much simpler and more capable to use. I'm building it for the field: from a truck, on your back, controlled from a phone or tablet. The Linux app comes first.
+- TX that isn't locked to a region. The TX range is a setting: a region's bands, what the filters cover (the default), or wide open. The protections stay on in all three. Custom regions are coming.
+
+OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work and what you'd like to see, and I'll fix and release promptly.
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.6 (see [CHANGELOG.md](CHANGELOG.md)), and it has run on one radio, mine. There is no release yet. TX has never been keyed on this firmware, so every transmit feature below is untested. The test builds ship with TX lock on, so nobody keys a radio by accident. You turn it off in Settings › Transmit.
+These are early test builds. The latest is 1.0-beta1-test.6 (see [CHANGELOG.md](CHANGELOG.md)), and it has run on one radio, mine. There is no release yet. Nothing that transmits has been tried on this firmware, and the test builds ship with TX lock on (Settings › Transmit).
 
 ## What works on the radio
 
@@ -30,12 +46,12 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 
 ## In the works
 
-The Settings app is still moving UHSDR's menu into it. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDV, Olivia, Winlink, FreeDATA), and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (DMR and VARA are closed, for example).
+The Settings app is still moving UHSDR's menu into it, and custom TX regions are to be built. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDV, Olivia, Winlink, FreeDATA), and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (DMR and VARA are closed, for example).
 
 ## What comes first
 
 1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the app's update stalling, the Apps grid labels, the FM tone setting, the app's firmware list before the repositories are public).
-2. The first TX tests, with me at the radio: a key-up at a time, into an antenna through the ATU, lowest power first.
+2. The first TX tests, with me at the radio.
 3. A build testers can use with TX on.
 
 ## How to try it
@@ -77,3 +93,7 @@ Send it as a GitHub issue on this repository, or join the SimpleX group: https:/
 ## Licence and sources
 
 GPLv3 or later ([LICENSE](LICENSE)), as the app and the UHSDR fork, [picocryptfan/pmr171-uhsdr](https://github.com/picocryptfan/pmr171-uhsdr) (GPLv3), which holds the radio's firmware code. This repository holds the app, the protocol, the tools and the docs. The stock firmware and SWD dumps of the radio are never in either repository, since they belong to Guohetec and hold a unit's own calibration.
+
+## Support
+
+Kind words and feedback help most. We build this together, with time, talent and treasure. If you find it valuable, give back in any amount or way you see fit.
