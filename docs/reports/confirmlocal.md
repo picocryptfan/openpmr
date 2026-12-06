@@ -16,3 +16,7 @@ Job of 5 Dec 2026 (brief `docs/briefs/confirmlocal-1.md`), branch `confirmlocal`
 2. The new item 1 (a): FW_UPDATE and UPDATE_BEGIN go ahead after a 5 s notice page (who, what, "any key on the radio cancels", seconds left); a physical key cancels with today's refusal; guards kept. `fu_local_only` already gives (b) for the notice.
 3. (d) `web/` dfu-flow.js and the serial flow's step text and tests; panelsim scenes for the notice.
 4. (c) "Confirm updates on the radio" setting (default off), if the settings table takes it without a store format change.
+
+# confirmlocal-2 (in progress)
+
+- Notice: core main 2c352b99, glue fork 66ee5ed5; host tests pass; panelsim, web, build next.
