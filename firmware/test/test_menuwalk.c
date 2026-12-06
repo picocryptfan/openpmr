@@ -41,7 +41,7 @@ static void test_lists(void)
     fclose(f);
     static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE",
         "MENU_CW_OFFSET_MODE", "MENU_CW_AUTO_MODE_SELECT", "MENU_FM_DEV_MODE", "MENU_FM_GEN_SUBAUDIBLE_TONE",
-        "MENU_FM_TONE_BURST_MODE", "MENU_DIGITAL_MODE_SELECT", "CONFIG_VSWR_PROTECTION_THRESHOLD" };
+        "MENU_DIGITAL_MODE_SELECT",   /* settings-move-6: the tone burst, a TX row in the table (test_settings) */ "CONFIG_VSWR_PROTECTION_THRESHOLD" };
     static const char *const act[] = { "CONFIG_RTC_START", "MENU_DEBUG_CLONEOUT", "MENU_DEBUG_CLONEIN", "MENU_RESTORE_CONFIG" };
     for (unsigned i = 0; i < sizeof tx / sizeof *tx; i++) {
         if (!list_has(src, "tx_ids[] = {", tx[i])) printf("not in tx_ids: %s\n", tx[i]);
@@ -184,7 +184,8 @@ static void test_noise_items(void)
      * table (Receive), items and cases both; their setters are counted by panelsim's set scene */
     static const char *const gone[] = { "MENU_PMR171_RX_EDGE_LO", "MENU_PMR171_RX_EDGE_HI", "MENU_PMR171_CW_EDGE_LO",
         "MENU_PMR171_CW_EDGE_HI", "CONFIG_FREQ_MEM_LIMIT_RELAX", "CONFIG_PMR171_RFPATH_MODEL", "CONFIG_PMR171_BAND_PULL",
-        "MENU_KEYER_SPEED", "MENU_KEYER_MODE", "MENU_KEYER_WEIGHT", "MENU_SIDETONE_GAIN", "MENU_SIDETONE_FREQUENCY", "MENU_PADDLE_REVERSE", "MENU_CW_TX_RX_DELAY" };   /* settings-move-5: group 5's CW rows */
+        "MENU_KEYER_SPEED", "MENU_KEYER_MODE", "MENU_KEYER_WEIGHT", "MENU_SIDETONE_GAIN", "MENU_SIDETONE_FREQUENCY", "MENU_PADDLE_REVERSE", "MENU_CW_TX_RX_DELAY",
+        "MENU_CW_DECODER", "MENU_FM_TONE_BURST_MODE", "CONFIG_PMR171_FM_SQL" };   /* settings-move-6 */   /* settings-move-5: group 5's CW rows */
     for (unsigned i = 0; i < sizeof gone / sizeof *gone; i++) {
         snprintf(want, sizeof want, "MENU_ITEM, %s,", gone[i]);
         CHECK(strstr(st, want) == NULL);
@@ -193,6 +194,17 @@ static void test_noise_items(void)
     }
     CHECK(strstr(tb, "{ 656, 3, ST_NUM") && strstr(tb, "{ 657, 3, ST_NUM") && strstr(tb, "{ 658, 3, ST_NUM") && strstr(tb, "{ 659, 3, ST_NUM")
           && strstr(tb, "{ 505, 3, ST_ONOFF") && strstr(tb, "{ ST_KEY_NONE + 3, 3, ST_ONOFF") && strstr(tb, "{ 434, 3, ST_LIST, ST_F_TX"));
+    /* settings-move-6: FM's TX tone, RX tone and deviation left the menu for the table; their cases stay, as the
+     * FM panel's Deviation, TX tone and RX tone run them (pmr171_menu_glue.c mode_items) */
+    static const char *const kept[] = { "MENU_FM_GEN_SUBAUDIBLE_TONE", "MENU_FM_DET_SUBAUDIBLE_TONE", "MENU_FM_DEV_MODE" };
+    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++) {
+        snprintf(want, sizeof want, "MENU_ITEM, %s,", kept[i]);
+        CHECK(strstr(st, want) == NULL);
+        snprintf(want, sizeof want, "case %s:", kept[i]);
+        CHECK(strstr(mn, want) != NULL);
+    }
+    CHECK(strstr(tb, "{ 404, 4, ST_ONOFF") && strstr(tb, "{ 304, 4, ST_NUM") && strstr(tb, "{ ST_KEY_NONE + 4, 4, ST_LIST, ST_F_TX")
+          && strstr(tb, "{ 302, 4, ST_LIST, ST_F_TX") && strstr(tb, "{ 307, 4, ST_LIST, 0,") && strstr(tb, "{ 303, 4, ST_LIST, ST_F_TX"));
 }
 
 /* audio-eq-2: the EQ's, the compressor's and the passband's items, each with its
