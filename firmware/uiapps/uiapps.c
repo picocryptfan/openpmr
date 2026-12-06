@@ -215,10 +215,14 @@ static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
         s->typing = 1;
         return apply(s, e, st_from_shown(e, s->typed), io);
     case UK_ENC: case UK_MENU:
-        s->edit = 0;
         s->typing = 0;
-        if (is_long)
-            return apply(s, e, s->undo, io);   /* held: the value from before the edit */
+        if (is_long) {
+            const ua_out_t o = apply(s, e, s->undo, io);   /* held: the value from before the edit */
+            if (o.act != UA_A_MSG)
+                s->edit = 0;                   /* refused (transmitting): the edit stays open, its undo kept */
+            return o;
+        }
+        s->edit = 0;
         s->msg = NULL;
         return out(UA_A_VALUE, s->row);       /* pressed: kept */
     default:

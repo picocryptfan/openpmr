@@ -236,6 +236,18 @@ static void test_set(void)
     o = ua_press(&s, UK_TURN, 0, 1, &io);
     CHECK(o.act == UA_A_MSG && store[sk(ST_R_TXRANGE)] == 0, "refused");
     refuse_row = -1;
+    /* a refused undo (transmitting) keeps the edit open and its undo (review finding 2) */
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    store[sk(ST_R_TXRANGE)] = 0;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(store[sk(ST_R_TXRANGE)] == 1 && s.edit, "edited to 1");
+    refuse_row = ST_R_TXRANGE;
+    o = ua_press(&s, UK_ENC, 1, 0, &io);
+    CHECK(o.act == UA_A_MSG && s.edit && store[sk(ST_R_TXRANGE)] == 1, "a refused undo keeps the edit open");
+    refuse_row = -1;
+    o = ua_press(&s, UK_ENC, 1, 0, &io);
+    CHECK(!s.edit && store[sk(ST_R_TXRANGE)] == 0, "the undo, once allowed");
     /* the key lines */
     const ua_pair_t *p;
     s.edit = 1;
