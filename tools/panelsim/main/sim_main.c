@@ -260,7 +260,7 @@ static void set_write_check(void)
         Pmr171UiApps_RowSet(r, was);
     }
     /* settings-move-5: the edges' CW argument follows the mode, once in USB and once in CW; band pull writes its own variable */
-    const uint8_t dm = ts.dmod_mode;
+    const uint8_t dm_e = ts.dmod_mode;
     for (int m = 0; m < 2; m++) {
         ts.dmod_mode = m ? DEMOD_CW : DEMOD_USB;
         const int n = sim_n_edges, cw = sim_n_edges_cw;
@@ -283,7 +283,7 @@ static void set_write_check(void)
             Pmr171UiApps_RowSet(r, was);
         }
     }
-    ts.dmod_mode = dm;
+    ts.dmod_mode = dm_e;
     const uint8_t bp = pmr171_band_pull;
     Pmr171UiApps_RowSet(ST_R_BAND_PULL, 1);
     if (pmr171_band_pull != 1) sw_fail(ST_R_BAND_PULL, "on not written to pmr171_band_pull");
