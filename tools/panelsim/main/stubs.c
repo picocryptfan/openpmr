@@ -69,6 +69,13 @@ SMeter sm;
 __IO TransceiverState ts;
 
 int sim_n_agc;   /* counted for the "set" scene */
+/* the Receive rows' values (settings-move-3): read by the DSP, which the sim does not run */
+#include "pmr171_lmsnr.h"
+#include "pmr171_nb.h"
+#include "pmr171_notch.h"
+lLMS leakyLMS;
+uint8_t pmr171_nr_type;
+uint16_t pmr171_nb_tc_ms, pmr171_notch_bw_hz;
 void AudioDriver_AgcWdsp_Set(void) { sim_n_agc++; }
 volatile int32_t sim_translate_hz;   /* 0, but the startup scene: its checks all pass */
 int32_t AudioDriver_GetTranslateFreq(void) { return sim_translate_hz; }
