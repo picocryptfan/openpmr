@@ -47,12 +47,12 @@
   function draw() {
     const tree = $('set-tree');
     tree.textContent = '';
-    tree.append(el('h3', {}, 'As the radio\'s screens group them'));
-    for (const p of settings.pages()) {   // the SET page, then each mode's settings
+    tree.append(el('h3', {}, 'As the radio\'s Settings app groups them'));
+    for (const p of settings.pages()) {   // the radio's Settings groups, from its own table
       const d = el('details', { open: true }), tb = el('tbody');
       d.append(el('summary', {}, p.title));
       for (const r of p.rows) {
-        if (r.item) { tb.append(row(r.item, r.label)); continue; }
+        if (r.item) { const tr = row(r.item, r.label); if (r.help) tr.title = r.help; tb.append(tr); continue; }
         const tr = el('tr', { className: 'dim page-note' });
         tr.append(el('td', {}, r.label), el('td', {}, r.note), el('td'));
         tb.append(tr);
@@ -60,7 +60,7 @@
       if (!p.rows.length) { const tr = el('tr', { className: 'dim page-note' }); tr.append(el('td', { colSpan: 3 }, 'No settings of its own yet.')); tb.append(tr); }
       const t = el('table'); t.append(tb); d.append(t); tree.append(d);
     }
-    tree.append(el('h3', {}, 'The radio\'s whole menu'));
+    tree.append(el('h3', {}, 'UHSDR menu'));
     for (const g of settings.groups()) {
       const d = el('details', { open: true }), tb = el('tbody');
       d.append(el('summary', {}, g.label));

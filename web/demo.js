@@ -38,8 +38,22 @@
   // The demo's made-up menu: [id, parent, kind, flags, label, value, min or list, max, unit]. Kinds as docs/protocol.md:
   // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
   const ON = 1, TXR = 3, RS = 5;
+  // First the settings table as the radio lists it (settings-link): groups 0xD000 + number, rows 0x4000 + store id,
+  // each with a help (the 10th field) for SET_DESC; then UHSDR's tree under "UHSDR menu", 0xD00C.
+  const U = 0xD00C, R = k => 0x4000 + k;
   const DEMO_MENU = [
-    [1, 0, 0, ON, 'Receive'], [2, 0, 0, ON, 'Transmit'], [3, 0, 0, ON, 'CW'], [4, 0, 0, ON, 'Display'], [5, 0, 0, ON, 'System'],
+    [0xD001, 0, 0, ON, 'Display'], [R(497), 0xD001, 2, ON, 'Brightness', 5, 0, 5, '', 'How bright the screen is.'],
+    [R(177), 0xD001, 2, ON, 'Screen sleep', 0, 0, 15, ' s', 'The screen goes dark after this long with no key; off keeps it on.'],
+    [0xD002, 0, 0, ON, 'Sound'], [R(309), 0xD002, 2, ON, 'Key beep', 5, 0, 20, '', 'How loud a key beeps; off for none.'],
+    [0xD003, 0, 0, ON, 'Transmit'], [R(169), 0xD003, 3, TXR, 'TX lock', 0, 0, 1, '', 'Off by default. When on, the radio does not transmit at all.'],
+    [R(490), 0xD003, 1, TXR, 'TX range', 0, ['Filters', 'Regional', 'Wide open'], 0, '', 'Filters by default: TX wherever the filters and PA cover.'],
+    [R(433), 0xD003, 1, TXR, 'Region', 0, ['not set', 'ITU 1', 'ITU 2', 'ITU 3', 'Canada', 'USA'], 0, '',
+      'The band plan Regional TX range uses, with its CB, marine, MURS and FRS services; not set refuses TX in Regional.'],
+    [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
+    [0xD004, 0, 0, ON, 'Receive'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
+    [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
+    [U, 0, 0, ON, 'UHSDR menu'],
+    [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
     [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
     [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
@@ -54,27 +68,32 @@
     [42, 4, 3, ON, 'S-meter in dBm', 1], [43, 4, 2, ON, 'Spectrum speed', 10, 1, 30, ' a second'],
     [50, 5, 4, ON, 'Firmware', 'demo 1.1'], [51, 5, 1, RS, 'USB mode', 0, ['serial and audio', 'serial only']],
     [52, 5, 5, ON, 'Save settings now'], [53, 5, 2, RS, 'Bluetooth name number', 1, 0, 99], [54, 5, 4, ON, 'Battery', '12.1 V'],
-    [7, 0, 0, ON, 'Crypt and hop'], [140, 7, 3, ON, 'Crypt', 0], [141, 7, 2, ON, 'Crypt key', 1, 1, 4], [142, 7, 3, ON, 'Hop', 0],
+    [7, U, 0, ON, 'Crypt and hop'], [140, 7, 3, ON, 'Crypt', 0], [141, 7, 2, ON, 'Crypt key', 1, 1, 4], [142, 7, 3, ON, 'Hop', 0],
     [143, 7, 1, ON, 'Hop rate', 5, ['1', '2', '4', '5', '8', '10', '20', '25', '40', '50']],
-    [6, 0, 0, ON, 'DSP'], [120, 6, 1, ON, 'DSP Mode', 0, ['OFF', 'NR', 'NOTCH', 'NR+NOTCH', 'MAN NOTCH', 'TONE']], [121, 6, 3, ON, 'DSP NB', 0],
+    [6, U, 0, ON, 'DSP'], [120, 6, 1, ON, 'DSP Mode', 0, ['OFF', 'NR', 'NOTCH', 'NR+NOTCH', 'MAN NOTCH', 'TONE']], [121, 6, 3, ON, 'DSP NB', 0],
     [122, 6, 1, ON, 'DSP NR Type', 0, ['SPECTRAL', 'LMS']], [123, 6, 2, ON, 'DSP Notch Freq', 800, 200, 5000, ' Hz'],
     [124, 6, 2, ON, 'DSP Notch Width', 80, 10, 600, ' Hz'], [125, 6, 2, ON, 'DSP LMS Gain', 50, 1, 1000], [126, 6, 2, ON, 'DSP NB Time', 0, 0, 1000, ' ms'],
   ];
   const DEMO_KEYS = new Set(Object.values(O.KEYS));
 
   class DemoRadio {
+    // MENU_READ's list: with the table (bit 29) all of it; without, UHSDR's tree alone at the top, as an older radio
+    menuList() {
+      if (this.caps & O.Cap.SETTAB) return this.menu;
+      return this.menu.filter(m => !(m.item > 0xD000 && m.item <= U) && !(m.parent > 0xD000 && m.parent < U)).map(m => m.parent === U ? Object.assign({}, m, { parent: 0 }) : m);
+    }
     constructor(opts) {
       opts = opts || {};
       this.model = opts.model || 0;
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
-        | O.Cap.SETTINGS | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
+        | O.Cap.SETTINGS | O.Cap.SETTAB | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
-      this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit]) => ({ item, parent, kind, flags, label,
+      this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
         min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
       this.keysDone = []; this.tsAt = 0;
@@ -275,17 +294,34 @@
           if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);
           return this.reply(T.TEXT_STATE, seq, this.textState());
         case T.MENU_READ: {
-          const end = Math.min(this.menu.length, f.first + f.count);
-          for (let i = f.first; i < end; i++) { const m = this.menu[i]; this.reply(T.MENU_ITEM, seq, { item: m.item, parent: m.parent, kind: m.kind, flags: m.flags, label: m.label }); }
-          return this.reply(T.MENU_END, seq, { next: Math.max(end, Math.min(f.first, this.menu.length)) });
+          const menu = this.menuList(), end = Math.min(menu.length, f.first + f.count);
+          for (let i = f.first; i < end; i++) { const m = menu[i]; this.reply(T.MENU_ITEM, seq, { item: m.item, parent: m.parent, kind: m.kind, flags: m.flags, label: m.label }); }
+          return this.reply(T.MENU_END, seq, { next: Math.max(end, Math.min(f.first, menu.length)) });
+        }
+        case T.SET_DESC: {   // as the radio's st_desc: from 0 the unit and help, cut so the first choice fits, then the choices that fit
+          const m = this.menuList().find(x => x.item === f.item);
+          if (!m) return this.error(Err.BAD_VALUE, type, seq);
+          const enc = s => Array.from(new TextEncoder().encode(s)), list = m.list || [], out = [];
+          let left = (this.descRoom || O.PAYLOAD_MAX) - 10;
+          if (f.from === 0) {
+            const u = enc(m.unit), keep = list.length ? 1 + enc(list[0]).length : 0, h = enc(m.help).slice(0, Math.max(0, left - 2 - u.length - keep));
+            out.push(u.length, ...u, h.length, ...h);
+            left -= 2 + u.length + h.length;
+          }
+          for (let i = f.from; i < list.length; i++) { const n = enc(list[i]); if (1 + n.length > left) break; out.push(n.length, ...n); left -= 1 + n.length; }
+          return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: 1, raw: new Uint8Array(out) });
+        }
+        case T.SET_TEXT: {   // the table has no text row yet: ERROR 3, as the radio
+          return this.error(Err.BAD_VALUE, type, seq);
         }
         case T.SET_GET: case T.SET_STEP: case T.SET_VALUE: {
           const m = this.menu.find(x => x.item === f.item);
           if (!m || m.kind === 0 || (type !== T.SET_GET && m.kind === 4)) return this.error(Err.BAD_VALUE, type, seq);
           if (type !== T.SET_GET && (m.flags & 2) && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
           if (type === T.SET_VALUE) {
-            if (!(m.kind >= 1 && m.kind <= 3) || f.value < m.min || f.value > m.max) return this.error(Err.BAD_VALUE, type, seq);
-            m.value = f.value;
+            const table = m.parent > 0xD000 && m.parent < U, v = table ? Math.max(m.min, Math.min(m.max, f.value)) : f.value; // a table row clamps, as the radio
+            if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
+            m.value = v;
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
           if (m.item >= 140 && m.item <= 143 && type !== T.SET_GET) this.pushCrypt();
