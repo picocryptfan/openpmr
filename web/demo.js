@@ -311,7 +311,7 @@
           for (let i = f.from; i < list.length; i++) { const n = enc(list[i]); if (1 + n.length > left) break; out.push(n.length, ...n); left -= 1 + n.length; }
           return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: 1, raw: new Uint8Array(out) });
         }
-        case T.SET_TEXT: {   // the table has no text row yet: ERROR 3, as the radio
+        case T.SET_TEXT: {   // the demo has no text row: ERROR 3, as the radio gives for an id that isn't one
           return this.error(Err.BAD_VALUE, type, seq);
         }
         case T.SET_GET: case T.SET_STEP: case T.SET_VALUE: {
