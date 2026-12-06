@@ -185,6 +185,7 @@ uint8_t pmr171_cw_beacon_mode, pmr171_cw_beacon_dot = 3;
 uint8_t pmr171_koch_lesson = 1, pmr171_koch_wpm = 20, pmr171_koch_eff;
 /* the Olivia settings rows (pmr171_olivia_glue.c is not built here) */
 uint8_t pmr171_olivia_pair = 6;
+uint8_t pmr171_ft8_wd = 6, pmr171_decoder, pmr171_wefax_lpm = 2, pmr171_wefax_ioc;   /* settings-move-7: the table's rows, their defaults */
 uint16_t pmr171_olivia_centre = 1500;
 void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
 uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
