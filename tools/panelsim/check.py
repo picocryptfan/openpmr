@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "setgroups", "setpage", "setedit", "setdisp", "setsound", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone")
+               "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -466,6 +466,13 @@ def check_areas(p, manifest):
             n = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] in bad)
             if n:
                 errs.append(f"none ({x},{y} {w}x{h}): {n} pixels of {' '.join(cols)} where nothing of that colour belongs")
+            continue
+        if line.startswith("most "):   # no more than this many lit pixels (settext: an edit, not a filled bar)
+            _, name, x, y, w, h, most = line.split()
+            x, y, w, h, most = map(int, (x, y, w, h, most))
+            lit = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] not in (None, 0))
+            if lit > most:
+                errs.append(f"most {name} ({x},{y} {w}x{h}): {lit} non-black pixels, want {most} or fewer")
             continue
         if not line.startswith("area "):
             continue

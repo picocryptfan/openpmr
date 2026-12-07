@@ -350,7 +350,7 @@ static void test_table(void)
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS + 9u + 9u);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0xA004, &e) && e.row == MW_ROW_MENU);   /* a text line's id from UHSDR's order */
-    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 669, &e));   /* settings-move-7: 668 (Olivia centre) joined the table */
+    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 671, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table */
     mw_all_begin(&a, get, NULL, 0);                /* no row on this model: "UHSDR menu" first */
     CHECK(mw_all_next(&a, &e) && e.row == MW_ROW_UHSDR && e.pos == 0);
 
@@ -375,6 +375,8 @@ static void test_table(void)
     CHECK(mw_row_steps(ST_R_TXLOCK, false, 0, &v) == MW_ERR_BAD);
     CHECK(mw_row_steps(ST_R_TXLOCK, false, -1, &v) == 0);
     CHECK(mw_row_text(ST_R_TXLOCK, false, 3) == MW_ERR_BAD);
+    CHECK(mw_row_text(ST_R_FT8_STATION, false, 16) == 0);   /* settings-move-9: the row's own length, not the wire's 32 */
+    CHECK(mw_row_text(ST_R_FT8_STATION, false, 17) == MW_ERR_BAD);
 }
 
 int main(void)

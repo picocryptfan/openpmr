@@ -32,13 +32,13 @@ static void test_table(void)
         const st_entry_t *e = &st_table[r];
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 669u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->key < 671u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL, "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
-        if (e->kind == ST_ACTION)
-            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action row %u: one choice", r);
+        if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
+            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action or info row %u: one choice", r);
         else
             CHECK(e->lo < e->hi, "row %u: lo below hi", r);
         if (e->kind == ST_NUM)
@@ -115,6 +115,22 @@ static void test_model_name(void)
     model_names = 0;
 }
 
+/* settings-move-8: the text kind: the FT8 station row, the entry's characters, its text, an empty one shown as none */
+static char tval[24];
+void st_text_value(unsigned row, char *buf, size_t n) { snprintf(buf, n, "%s", row == ST_R_FT8_STATION ? tval : ""); }
+static void test_text_kind(void)
+{
+    CHECK(st_table[ST_R_FT8_STATION].kind == ST_TEXT && st_table[ST_R_FT8_STATION].hi == 16, "FT8 station: a text row of 16");
+    CHECK(st_text_step('a', 1) == 'B' && st_text_step('-', 1) == ' ' && st_text_step(' ', -1) == '-' && st_text_step(0, 1) == 'A', "the text entry's steps");
+    char t[24];
+    st_text(ST_R_FT8_STATION, 0, t, sizeof t);
+    CHECK(!strcmp(t, "none"), "an empty text shows none: %s", t);
+    snprintf(tval, sizeof tval, "VE1ABC FN85");
+    st_text(ST_R_FT8_STATION, 0, t, sizeof t);
+    CHECK(!strcmp(t, "VE1ABC FN85"), "a text row shows its text: %s", t);
+    tval[0] = 0;
+}
+
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
@@ -122,7 +138,8 @@ static void test_tx(void)
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
-                       || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE;   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
+                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION;   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -256,6 +273,9 @@ static void test_fork(void)
         { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
         { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
+        { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
+        { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
+        { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -351,6 +371,22 @@ static void test_s1(void)
     }
 }
 
+/* settings-finish: the time zone row (-12:00 to +14:00 in 15 minutes, UTC by default) and the meter row, and local time */
+static void test_tz(void)
+{
+    const int z = st_find(669), mt = st_find(670);
+    CHECK(z >= 0 && st_table[z].group == 6 && st_table[z].lo == -48 && st_table[z].hi == 56 && st_table[z].mul == 15, "time zone row: -12:00 to +14:00 in 15 minutes");
+    CHECK(mt >= 0 && st_table[mt].group == 0 && st_table[mt].hi == 2, "meter row: S units, dBm, volts");
+    static const struct { int32_t q; uint8_t h, m, wh, wm; } c[] = {
+        { 0, 13, 7, 13, 7 }, { -14, 1, 0, 21, 30 }, { 56, 23, 0, 13, 0 }, { 22, 18, 45, 0, 15 }, { -48, 11, 59, 23, 59 }, { -1, 0, 0, 23, 45 },
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        uint8_t h = c[i].h, m = c[i].m;
+        st_local_hm(c[i].q, &h, &m);
+        CHECK(h == c[i].wh && m == c[i].wm, "local time: %02u:%02u UTC at %d quarters gives %02u:%02u, want %02u:%02u", c[i].h, c[i].m, (int)c[i].q, h, m, c[i].wh, c[i].wm);
+    }
+}
+
 /* the kinds the Display group adds: on/off, a reversed number, a number with "off", a list */
 static void test_display(void)
 {
@@ -412,11 +448,13 @@ int main(void)
     test_sound();
     test_transmit();
     test_s1();
+    test_tz();
     test_display();
     test_desc();
     test_table();
     test_text();
     test_tx();
+    test_text_kind();
     test_model_name();
 #ifdef ST_FORK
     test_fonts();

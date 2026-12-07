@@ -10,6 +10,9 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
+static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
+const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
@@ -34,6 +37,7 @@ static const st_opt_t o_tunepwr[] ST_BANK2 = { "full", "5 W", "2 W", "1 W", "0.5
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
+static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
 static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "no tone", "" };   /* fm_subaudible_tone_table.h, 0 off */
@@ -70,6 +74,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 291, 0, ST_NUM, 0, A, 1, 0, 30, 1, "Waterfall speed", "", "off", NULL, NULL,
       "Lower is faster. Off stops the waterfall." },
     { 179, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Waterfall colours", "", "", o_wfcol, NULL, "The waterfall's colours." },
+    { 670, 0, ST_LIST, 0, A, 1, 0, 2, 1, "Meter", "", "", o_meter, NULL, "What the VFO line shows on its right. Its key changes it too." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
@@ -158,9 +163,20 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
+    /* settings-move-8: CW practice and break-in, FreeDV */
+    { 489, 4, ST_ONOFF, ST_F_STORED, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
+      "The CW panel's training switch, kept as the stock firmware keeps it. What it does there is not traced yet." },
+    { ST_KEY_NONE + 5, 4, ST_INFO, 0, A, 1, 0, 0, 1, "CW break-in", "", "", o_bkin, NULL,
+      "Semi break-in: keying sends at once, and receive comes back after the TX to RX delay. No full break-in yet." },
+    { ST_KEY_NONE + 6, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FreeDV mode", "", "", o_fdv, NULL,
+      "FreeDV's submode, sent and received: 1600, or 700D for weak signals. The FreeDV panel sets it too." },
+    { 562, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FreeDV squelch", "", "", o_offon, NULL,
+      "On mutes FreeDV below the squelch level. The FreeDV panel's Squelch sets it too." },
+    { ST_KEY_NONE + 7, 4, ST_NUM, 0, A, 1, -99, 99, 1, "FreeDV SNR squelch", " dB", "", NULL, NULL,
+      "With the squelch on, FreeDV is heard only above this signal to noise ratio." },
     /* settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
     { 523, 4, ST_LIST, 0, A, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
-      "FT8, FT4, JS8, WSPR or Olivia decoding of USB audio, the decodes shown on the link. Receive only." },
+      "FT8, FT4, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
     { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
       "FT8 and FT4 sending from the link stops this long after your last command." },
     { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
@@ -173,6 +189,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax lines a minute, as the station's schedule lists." },
     { 661, 4, ST_LIST, 0, A, 1, 0, 1, 1, "WeFax IOC", "", "", o_ioc, NULL,
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
+    { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
+      "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -190,6 +208,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy." },
     { 552, 6, ST_LIST, 0, A, 1, 0, 2, 1, "Clock", "", "", o_clock, NULL,
       "Where the time comes from. FT8 needs it right to within a second." },
+    { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
+      "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
 };
@@ -233,11 +253,35 @@ static size_t st_opt(unsigned row, unsigned i, char *tmp, size_t n)
     return k < 0 ? 0u : (size_t)k < n ? (size_t)k : n - 1u;
 }
 
+__attribute__((weak)) void st_text_value(unsigned row, char *buf, size_t n)
+{
+    (void)row;
+    if (n)
+        buf[0] = 0;
+}
+
+char st_text_step(char c, int dir)
+{
+    const int len = (int)strlen(st_text_chars);
+    if (c >= 'a' && c <= 'z')
+        c = (char)(c - 'a' + 'A');
+    const char *p = c ? strchr(st_text_chars, c) : NULL;
+    int i = p ? (int)(p - st_text_chars) : 0;
+    i = ((i + (dir < 0 ? -1 : 1)) % len + len) % len;
+    return st_text_chars[i];
+}
+
 void st_text(unsigned row, int32_t stored, char *buf, size_t n)
 {
     if (n == 0)
         return;
     buf[0] = 0;
+    if (row < ST_ROWS && st_table[row].kind == ST_TEXT) {
+        st_text_value(row, buf, n);
+        if (buf[0] == 0)
+            snprintf(buf, n, "%s", st_table[row].zero);
+        return;
+    }
     if (row >= ST_ROWS)
         return;
     const st_entry_t *r = &st_table[row];
@@ -351,4 +395,11 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         d->names_len = (uint16_t)(d->names_len + n);
         left -= 1u + n;
     }
+}
+
+void st_local_hm(int32_t tz_q, uint8_t *h, uint8_t *m)
+{
+    int32_t t = ((int32_t)*h * 60 + (int32_t)*m + tz_q * 15) % 1440;
+    if (t < 0) t += 1440;   /* west of UTC past midnight: the day before */
+    *h = (uint8_t)(t / 60); *m = (uint8_t)(t % 60);
 }

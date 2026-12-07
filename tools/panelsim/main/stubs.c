@@ -143,7 +143,7 @@ void sim_demoddisp(void) { sim_n_demoddisp++; UiDriver_UpdateDemodSpecificDispla
 void sim_fmdev(bool is5khz) { sim_n_fmdev++; RadioManagement_FmDevSet5khz(is5khz); }
 float sim_subgen_hz, sim_subdet_hz;   /* settings-move-7: the tone each was given, so a wrong index fails */
 void AudioManagement_CalcSubaudibleGenFreq(float32_t freq) { sim_subgen_hz = freq; sim_n_subgen++; }
-void AudioManagement_CalcSubaudibleDetFreq(float32_t freq) { sim_subdet_hz = freq; sim_n_subdet++; }
+void AudioManagement_CalcSubaudibleDetFreq(float32_t freq) { sim_subdet_hz = freq; ads.fm_conf.subaudible_tone_det_freq = freq; sim_n_subdet++; }   /* the frequency kept, as audio_management.c */
 void AudioManagement_LoadToneBurstMode(void) { sim_n_burst++; }
 void DigiModes_Restore_BufferConsumer(void) { }
 digi_buff_consumer_t DigiModes_Set_BufferConsumer(digi_buff_consumer_t consumer) { digi_buff_consumer_t r; memset(&r, 0, sizeof r); return r; }
@@ -318,8 +318,17 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_fdv.h"
 int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
-int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl == PMR171_FDV_LVL ? -2 : 1; }
-void Pmr171Fdv_PanelSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
+int sim_n_fdv;   /* settings-move-8: the panel's setter, counted (sim_main.c's set check) */
+static int32_t sim_fdv_v[3] = { 1, 1, -2 };   /* submode, squelch on, level: as before */
+int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl < 3u ? sim_fdv_v[ctl] : 0; }
+void Pmr171Fdv_PanelSet(unsigned ctl, int32_t v) { if (ctl < 3u) sim_fdv_v[ctl] = v; sim_n_fdv++; }
+
+/* the FT8 station (pmr171_ft8_glue.c on the radio): the table's text row */
+#include <stdio.h>
+#include <string.h>
+static char sim_station[17];
+void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", sim_station); }
+int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_station) return 3; memcpy(sim_station, t, n); sim_station[n] = 0; return 0; }
 
 /* the tuner glue's relay driver: no expanders in the sim (none started, so no relay moves) */
 #include "expander.h"

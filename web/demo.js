@@ -51,6 +51,7 @@
       'The band plan Regional TX range uses, with its CB, marine, MURS and FRS services; not set refuses TX in Regional.'],
     [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
     [0xD004, 0, 0, ON, 'Receive'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
+    [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
     [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
     [U, 0, 0, ON, 'UHSDR menu'],
     [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
@@ -311,8 +312,12 @@
           for (let i = f.from; i < list.length; i++) { const n = enc(list[i]); if (1 + n.length > left) break; out.push(n.length, ...n); left -= 1 + n.length; }
           return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: 1, raw: new Uint8Array(out) });
         }
-        case T.SET_TEXT: {   // the table has no text row yet: ERROR 3, as the radio
-          return this.error(Err.BAD_VALUE, type, seq);
+        case T.SET_TEXT: {   // as the radio: ERROR 3 for an id that isn't a text row or a text longer than it holds (max)
+          const m = this.menu.find(x => x.item === f.item);
+          if (!m || m.kind !== 6 || f.text.length > m.max) return this.error(Err.BAD_VALUE, type, seq);
+          if ((m.flags & 2) && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          m.value = f.text;
+          return this.reply(T.SETTING, seq, this.setting(m, 0));
         }
         case T.SET_GET: case T.SET_STEP: case T.SET_VALUE: {
           const m = this.menu.find(x => x.item === f.item);

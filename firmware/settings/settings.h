@@ -60,7 +60,7 @@ typedef struct { char name[20]; char desc[64]; } st_group_t;
 /* The rows, in the table's order: by group, then as the group's page shows them. */
 enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
-    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
+    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER,
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
@@ -71,15 +71,20 @@ enum st_row {
     ST_R_RX_MODEL,
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
     ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
+    ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
     ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
+    ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
-    ST_R_CLOCK,                                                                        /* 7 Position and time */
+    ST_R_CLOCK, ST_R_TZ,                                                                      /* 7 Position and time */
     ST_R_FWUPDATE,                                                                     /* 11 System */
     ST_ROWS
 };
 
 extern const st_entry_t st_table[ST_ROWS];
+
+/* settings-finish: UTC hours and minutes to the time zone row's local time (tz_q: 15-minute steps, -48 to 56); the day wraps */
+void st_local_hm(int32_t tz_q, uint8_t *h, uint8_t *m);
 extern const st_group_t st_groups[ST_GROUPS];
 
 /* A stored value forced into the row's range. */
@@ -87,7 +92,14 @@ int32_t st_clamp(unsigned row, int32_t v);
 /* The RX filter model's name for an id, or NULL: the fork's model table (Pmr171_ModelName, keyed by the model id),
  * defined by the glue. This weak default, for a host build without it, names none. */
 const char *st_model_name(unsigned id);
-/* The value's text as the page shows it. */
+/* A text row (ST_TEXT): hi its longest, the characters the page's text entry offers, and its value as text,
+ * defined by the glue (this weak default, for a host build without it, is empty). */
+#define ST_TEXT_MAX 32u
+extern const char st_text_chars[];
+void st_text_value(unsigned row, char *buf, size_t n);
+/* The text entry's next character from c (dir > 0 forward, wrapping); a lower-case letter counts as its capital. */
+char st_text_step(char c, int dir);
+/* The value's text as the page shows it (a text row: its text, or the zero text when empty). */
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
