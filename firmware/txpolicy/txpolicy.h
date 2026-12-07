@@ -43,6 +43,7 @@ typedef enum {
     TXP_REFUSED_DMR_PATH,       /* DMR: the module's TX path is not traced      */
     TXP_REFUSED_RX_ONLY,        /* the receive-only image (PMR171_RX_ONLY)      */
     TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
+    TXP_REFUSED_NO_CALIB,       /* no calibration loaded (eepromcal): TX off    */
     TXP_RESULT_COUNT
 } txp_result_t;
 
@@ -161,6 +162,10 @@ txp_result_t txp_check_tx(const txp_settings_t *s, uint32_t freq_hz, txp_mode_t 
  * rule, in every TX range choice and with TX lock off; otherwise txp_check_tx. */
 txp_result_t txp_check_tx_board(int board_known, const txp_settings_t *s, uint32_t freq_hz,
                                 txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa);
+/* As txp_check_tx_board, then no key-up without a calibration (cal_loaded 0): a PA
+ * bias or power factor of 0 never goes out silently. pa is left as it was when refused. */
+txp_result_t txp_check_tx_cal(int board_known, int cal_loaded, const txp_settings_t *s, uint32_t freq_hz,
+                              txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa);
 
 /* True when [lo, hi] sits inside one row of the table. */
 _Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);

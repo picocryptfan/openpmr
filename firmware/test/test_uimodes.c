@@ -111,7 +111,11 @@ static void test_keys(void)
     um_press(&s, UK_UD, 0, -1); um_press(&s, UK_UD, 0, -1); um_press(&s, UK_UD, 0, -1);
     CHECK(s.scroll == 0, "clamped forward");
     o = um_press(&s, UK_MENU, 0, 0);
+#ifdef PMR171_RX_ONLY
     CHECK(o.tx && o.act == UM_A_MSG && !strcmp(s.msg, UM_MSG_TX), "MENU sends: nothing, the line says so");
+#else
+    CHECK(!o.tx && o.act == UM_A_MSG && !strcmp(s.msg, UM_MSG_SENDLINE), "TX image: the send line comes later, the line says so");
+#endif
     o = um_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UM_A_PASS && o.covers && !o.tx && !s.msg, "hold MENU: the apps, over the screen");
     o = um_press(&s, UK_TURN, 0, 1);
@@ -136,9 +140,17 @@ static void test_keys(void)
     um_press(&s, UK_TURN, 0, -9);
     CHECK(s.sel == 0, "clamped at the top");
     o = um_press(&s, UK_ENC, 0, 0);
+#ifdef PMR171_RX_ONLY
     CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "answer transmits: nothing");
+#else
+    CHECK(o.tx && o.act == UM_A_SEND && o.send == UM_SEND_ANSWER && !s.msg, "TX image: ENC answers the picked line");
+#endif
     o = um_press(&s, UK_MENU, 0, 0);
+#ifdef PMR171_RX_ONLY
     CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "CQ transmits: nothing");
+#else
+    CHECK(o.tx && o.act == UM_A_SEND && o.send == UM_SEND_CQ && !s.msg, "TX image: MENU calls CQ");
+#endif
     s.sel = 2;
     o = um_press(&s, UK_LR, 0, 1);
     CHECK(o.act == UM_A_LIST && s.sort == UM_SORT_SNR && s.sel == 0, "sort");
@@ -147,7 +159,11 @@ static void test_keys(void)
     o = um_press(&s, UK_AB, 0, 0);
     CHECK(o.act == UM_A_MSG && !o.tx && s.odd == 1, "slot parity");
     o = um_press(&s, UK_NUM, 1, 2);
+#ifdef PMR171_RX_ONLY
     CHECK(o.tx && !strcmp(s.msg, UM_MSG_TX), "auto-call: nothing");
+#else
+    CHECK(!o.tx && o.act == UM_A_MSG && !strcmp(s.msg, UM_MSG_AUTOCALL), "TX image: auto-call has no texts yet");
+#endif
     o = um_press(&s, UK_NUM, 0, 0);
     CHECK(!o.tx && !strcmp(s.msg, UM_MSG_IDLE), "0: nothing to stop");
     o = um_press(&s, UK_NUM, 0, 7);

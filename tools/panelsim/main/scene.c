@@ -46,6 +46,12 @@ int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the p
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }
 int Pmr171Oproto_Asking(void) { return sim_prompt; }
 int Pmr171Bt_MicAsking(void) { return 0; }
+/* the TX image's panel sends and the PTT count (pmr171_ft8_glue.c, pmr171_cwtext_glue.c aren't built here) */
+int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
+{ (void)port; (void)action; (void)parity; (void)hz; (void)t; (void)n; return -1; }
+int Pmr171Ft8_PanelStop(void) { return 0; }
+const char *Pmr171Ft8_PanelEnded(void) { return NULL; }
+uint32_t Pmr171Ptt_Presses(void) { return 0; }
 
 static struct fx_decode dec[6];
 static const struct { const char *t; int snr; int hz; } made[] = {

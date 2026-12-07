@@ -507,7 +507,11 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     o.arg = arg;
     o.tx = (uint8_t)(is_long && e->ltx);
     if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = UK_A_NONE; o.tx = 0; }
-    if (o.tx) { s->msg = UK_MSG_TX; return o; }
+#ifdef PMR171_RX_ONLY
+    if (o.tx) { s->msg = UK_MSG_TX; return o; }   /* the receive-only image: nothing sends */
+#endif
+    /* the TX image: a hold that sends goes out as its act; the glue sends it through the
+     * same TX request as PTT, so the TX policy, TX lock and every protection apply */
     switch (o.act) {
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;
@@ -634,4 +638,30 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
     default:
         return UK_R_NONE;
     }
+}
+
+void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses)
+{
+    c->on = 1u;
+    c->ms = 0u;
+    c->ptt = ptt_presses;
+}
+
+int uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune)
+{
+    if (!c->on)
+        return UK_CAR_KEEP;
+    c->ms = dt_ms >= UK_CARRIER_MAX_MS - c->ms ? UK_CARRIER_MAX_MS : c->ms + dt_ms;
+    int why = UK_CAR_KEEP;
+    if (!tune)
+        why = UK_CAR_GONE;   /* the TX timer, a trip or a refused recheck ended it */
+    else if (ptt_presses != c->ptt)
+        why = UK_CAR_PTT;
+    else if (key)
+        why = UK_CAR_KEY;
+    else if (c->ms >= UK_CARRIER_MAX_MS)
+        why = UK_CAR_TIME;
+    if (why != UK_CAR_KEEP)
+        c->on = 0u;
+    return why;
 }

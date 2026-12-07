@@ -25,7 +25,8 @@ typedef enum {
     EEPROMCAL_SHORT,      /* fewer than EEPROMCAL_IMAGE_LEN bytes: nothing imported */
     EEPROMCAL_BAD_TYPE,   /* byte 0 is not a chip type the stock runs from */
     EEPROMCAL_NOT_IN_USE, /* byte 1 is not 0x00: the stock never filled the chip */
-    EEPROMCAL_BADARG
+    EEPROMCAL_BADARG,
+    EEPROMCAL_OUT_OF_RANGE /* a blank type byte and a value outside its range: nothing imported */
 } eepromcal_status_t;
 
 typedef enum { EEPROMCAL_U8, EEPROMCAL_U16, EEPROMCAL_S16 } eepromcal_kind_t;
@@ -52,6 +53,20 @@ size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len);
 /* The signature: len, the type byte (13 or 15-19, the types the stock's table
  * marks usable) and the in-use byte. */
 eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len);
+
+/* ---- A blank type byte ----
+ * Byte 0 can read 0xFF (blank) with byte 1 in use (0x00): the stock works the type out
+ * itself and keeps it only in RAM (7 Dec 2026, on a PMR-171). The type then comes from a
+ * table keyed by model id and board variant A; a board it doesn't know keeps the refusal
+ * (EEPROMCAL_BAD_TYPE). Nothing is ever written to the chip. */
+#define EEPROMCAL_TYPE_BLANK   0xFFu
+#define EEPROMCAL_TYPE_UNKNOWN 0u
+/* The type for a blank byte 0 on (model, variant), EEPROMCAL_TYPE_UNKNOWN for none. */
+uint8_t eepromcal_blank_type(uint8_t model, uint8_t variant);
+/* eepromcal_check, with a blank type byte taken from eepromcal_blank_type. *type (may be
+ * NULL) gets the type used: byte 0, or the table's for a blank one. */
+eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                         uint8_t *type);
 
 /* ---- The stock's saved model (setting 63, docs/hardware-reference.md) ----
  * The model identity the stock presents (0 Q900 ... 6 PMR-171 ... 7 MX-1000, enum
@@ -126,5 +141,15 @@ float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index);
  * 2 x level capped at 250. 0 (nothing to set): unknown model, no slot, unset. */
 int eepromcal_bias_dac(uint8_t model, uint8_t variant, uint8_t plan, const eepromcal_bands_t *b,
                        uint8_t band_index, uint8_t *channel, uint8_t *value);
+
+/* The import's extraction: eepromcal_extract and eepromcal_extract_bands after
+ * eepromcal_check_board. With a blank type byte nothing vouches for the data, so every
+ * value (the 73 ids and the 46 band ids) must be in its range: the first one out gives
+ * EEPROMCAL_OUT_OF_RANGE, *bad_id its stock id, and nothing imported (every ok 0, the
+ * bands at their defaults, all flagged). A typed chip keeps the per-id rule. *bad_id is
+ * 0 otherwise. */
+eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                    eepromcal_value_t out[EEPROMCAL_COUNT], eepromcal_bands_t *bands,
+                                    unsigned *flagged, uint16_t *bad_id);
 
 #endif

@@ -9,6 +9,8 @@
 #include GLUE_SRC
 
 struct stub_ts ts;
+static int cal_loaded = 1;
+int Pmr171EepromCal_Loaded(void) { return cal_loaded; }
 struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found at start-up */
 static int fails, variant_known = 1;
 static int rechecks;
@@ -46,6 +48,11 @@ int main(void)
     CHECK(Pmr171TxPolicy_Check(14200000u, DEMOD_USB) == TXP_REFUSED_BOARD_UNKNOWN);
     CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_REFUSED_BOARD_UNKNOWN && pmr171_tx_pa == TXP_PA_NONE);
     pmr171_board.model = 6;
+    /* No calibration loaded: every key-up refused, said as such; loaded, the rules as before. */
+    cal_loaded = 0;
+    CHECK(Pmr171TxPolicy_Check(14200000u, DEMOD_USB) == TXP_REFUSED_NO_CALIB);
+    CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_REFUSED_NO_CALIB && pmr171_tx_pa == TXP_PA_NONE);
+    cal_loaded = 1;
     /* Wide open: outside the bound, ALL table PA; TX lock holds. */
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_KeyUp(60000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);

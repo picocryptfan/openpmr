@@ -81,9 +81,11 @@ enum um_act {
     UM_A_TEXT,      /* the text rows moved */
     UM_A_SEL,       /* FT8: the picked line moved */
     UM_A_LIST,      /* FT8: the list's order changed */
-    UM_A_MSG        /* only the key line's message */
+    UM_A_MSG,       /* only the key line's message */
+    UM_A_SEND       /* the TX image: FT8 sends o.send (UM_SEND_*); the glue says how it went */
 };
-typedef struct { uint8_t act, tx, covers; } um_out_t;
+enum { UM_SEND_NONE = 0, UM_SEND_CQ, UM_SEND_ANSWER };
+typedef struct { uint8_t act, tx, covers, send; } um_out_t;   /* send: UM_SEND_* with UM_A_SEND */
 void um_init(um_state_t *s);
 /* a mode change: the home and the screen's place reset; returns the new home */
 unsigned um_set_mode(um_state_t *s, unsigned mode);
@@ -91,7 +93,9 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg);
 typedef struct { const char *key, *what; } um_pair_t;
 size_t um_bar(const um_state_t *s, const um_pair_t **out);
 
-#define UM_MSG_TX    "Sends: off in this receive-only image"
+#define UM_MSG_TX    "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
+#define UM_MSG_SENDLINE "The send line comes in a later image"
+#define UM_MSG_AUTOCALL "Auto-call: no texts stored yet"
 #define UM_MSG_AFC   "The AFC nudge comes in a later image"
 #define UM_MSG_MARK  "Marking calls comes in a later image"
 #define UM_MSG_IDLE  "Nothing is sending"

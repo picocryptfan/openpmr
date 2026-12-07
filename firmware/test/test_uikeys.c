@@ -51,7 +51,11 @@ static void test_map(void)
         o = uk_press(&s, want[i].key, 1, arg);
         CHECK(o.act == want[i].l && o.tx == want[i].ltx);
         if (want[i].lp != UK_P_NONE) CHECK(o.panel == want[i].lp);
+#ifdef PMR171_RX_ONLY
         if (want[i].ltx) CHECK(s.msg != NULL && strcmp(s.msg, UK_MSG_TX) == 0);
+#else
+        if (want[i].ltx) CHECK(s.msg == NULL);   /* the TX image: the glue sends it and says what happened */
+#endif
     }
     /* digits held: only 1-4 send (and do nothing here); the rest have no job */
     uk_state_t s;
@@ -279,8 +283,12 @@ static void test_entry(void)
     uk_press(&s, UK_NUM, 0, 5);
     o = uk_press(&s, UK_BW, 0, 0);     /* another key cancels and does its job */
     CHECK(o.act == UK_A_NEXT_FILTER && o.closed == 2 && !s.entry_on);
-    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier: nothing, said on the key line */
-    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);
+    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier */
+#ifdef PMR171_RX_ONLY
+    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);   /* nothing, said on the key line */
+#else
+    CHECK(o.tx && o.act == UK_A_CARRIER && s.msg == NULL);   /* the glue keys it */
+#endif
 }
 
 static void test_step_bar_sleep(void)
@@ -747,8 +755,31 @@ static void test_dsp_nr_row(void)
     CHECK(p != NULL && p->nrows >= 1 && p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_NR);
 }
 
+static void test_carrier(void)
+{
+    uk_carrier_t c = { 0 };
+    CHECK(UK_CARRIER_MAX_MS == 30000u);
+    CHECK(uk_carrier_tick(&c, 10, 0, 1, 1) == UK_CAR_KEEP);   /* none started: nothing to end */
+    uk_carrier_start(&c, 7);
+    CHECK(uk_carrier_tick(&c, 10, 7, 0, 1) == UK_CAR_KEEP);
+    CHECK(uk_carrier_tick(&c, 0, 7, 1, 1) == UK_CAR_KEY && !c.on);
+    CHECK(uk_carrier_tick(&c, 10, 7, 1, 1) == UK_CAR_KEEP);   /* told once */
+    uk_carrier_start(&c, 7);
+    CHECK(uk_carrier_tick(&c, 10, 8, 0, 1) == UK_CAR_PTT);
+    uk_carrier_start(&c, 8);
+    CHECK(uk_carrier_tick(&c, 10, 8, 0, 0) == UK_CAR_GONE);
+    uk_carrier_start(&c, 8);
+    uint32_t t = 0;
+    int r = UK_CAR_KEEP;
+    while (r == UK_CAR_KEEP && t < 100000u) { t += 10u; r = uk_carrier_tick(&c, 10, 8, 0, 1); }
+    CHECK(r == UK_CAR_TIME && t == UK_CARRIER_MAX_MS);   /* 30 s whatever the TX timer says */
+    uk_carrier_start(&c, 8);
+    CHECK(uk_carrier_tick(&c, 0xFFFFFFF0u, 8, 0, 1) == UK_CAR_TIME);   /* a long gap doesn't wrap */
+}
+
 int main(void)
 {
+    test_carrier();
     test_mode_key();
     test_dsp_key();
     test_power_key();

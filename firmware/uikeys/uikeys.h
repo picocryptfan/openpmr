@@ -54,7 +54,7 @@ enum uk_panel {
 typedef struct {
     uint8_t s, l;          /* uk_act, short and long */
     uint8_t sp, lp;        /* the uk_panel UK_A_PANEL opens */
-    uint8_t ltx;           /* long transmits: never acted on in this image */
+    uint8_t ltx;           /* long transmits: refused in the receive-only image */
     uint8_t stock;         /* 1: the job is the stock's; 0: the mockup's where the stock is silent */
     uint8_t d;             /* uk_act of a double press, UK_A_NONE for none (keys_double) */
 } uk_entry_t;
@@ -238,8 +238,18 @@ uint32_t uk_entry_hz(const char *e);
 
 #define UK_MSG_ONE  "One mode stays on the MODE key"
 #define UK_MSG_SIDE "No other sideband in FT8 or JS8"
-#define UK_MSG_TX   "Sends: off in this receive-only image"
+#define UK_MSG_TX   "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
+#define UK_MSG_NO_CAL "No calibration found: TX off"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
+
+/* The DOT hold's carrier (tx-review finding 1): any key or a PTT press ends it, and it has its
+ * own limit whatever the TX timer says. uk_carrier_tick: dt_ms since the last call, the PTT
+ * press count, a key taken, the tune flag now; returns why it ended, once, else UK_CAR_KEEP. */
+#define UK_CARRIER_MAX_MS 30000u
+enum { UK_CAR_KEEP = 0, UK_CAR_KEY, UK_CAR_PTT, UK_CAR_TIME, UK_CAR_GONE };
+typedef struct { uint8_t on; uint32_t ms, ptt; } uk_carrier_t;
+void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses);
+int  uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune);
 
 #endif

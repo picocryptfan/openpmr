@@ -126,6 +126,37 @@ static void test_ft8(void)
     pmr171_ft8_wd = FT8_WD_DEFAULT;
 }
 
+/* the panel's CQ (port -1): keys up through the same path, stops after 5 calls, a key stops it */
+static int panel_cq(void) { return Pmr171Ft8_Send(-1, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0); }
+static void test_panel_ft8(void)
+{
+    pmr171_ft8_mode = 1;
+    pmr171_ft8_wd = FT8_WD_MAX;   /* the CQ limit, not the watchdog, ends it */
+    pass(50);
+    CHECK(Pmr171Ft8_PanelStop() == 0 && Pmr171Ft8_PanelEnded() == NULL, "no panel run: nothing to stop or tell");
+    int r0 = requests;
+    CHECK(panel_cq() == 0, "panel CQ taken");
+    CHECK(until_keyed(31000) && requests == r0 + 1, "the panel's CQ keys up: run %d stop %d", ft8_run(), ft8_stop());
+    CHECK(Pmr171Ft8_PanelEnded() == NULL, "no end told while it runs");
+    const uint32_t t0 = now_ms;
+    while (ft8_run() != FXR_IDLE && now_ms - t0 < 900000u) pass(10);
+    CHECK(requests == r0 + 5, "the panel's CQ: 5 calls, then it stops: %d calls, stop %d", requests - r0, ft8_stop());
+    const char *e = Pmr171Ft8_PanelEnded();
+    CHECK(e != NULL && Pmr171Ft8_PanelEnded() == NULL, "its end told once: %s", e ? e : "-");
+    pass(10);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171Ft8_Holding(), "unkeyed after its 5 calls");
+    r0 = requests;
+    CHECK(panel_cq() == 0 && until_keyed(31000), "the panel's CQ again");
+    CHECK(Pmr171Ft8_PanelStop() == 1, "a key stops the panel's run");
+    pass(10);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && ft8_run() == FXR_IDLE && !Pmr171Ft8_Holding(), "the stop unkeys at once");
+    e = Pmr171Ft8_PanelEnded();
+    CHECK(e != NULL && strcmp(e, "FT8 send stopped") == 0, "the stop told: %s", e ? e : "-");
+    pass(45000);
+    CHECK(requests == r0 + 1, "nothing keys after the stop");
+    pmr171_ft8_wd = FT8_WD_DEFAULT;
+}
+
 static void test_js8(void)
 {
     pmr171_ft8_mode = 3;
@@ -277,6 +308,7 @@ int main(void)
     CHECK((OP_CAPS & OPROTO_CAP_JS8_TX) && (OP_CAPS & (1u << 14)), "TX image caps: bits 14, 18");
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == 0, "station set");
     test_ft8();
+    test_panel_ft8();
     test_js8();
     test_crypt();
 #endif

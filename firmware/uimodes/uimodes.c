@@ -208,7 +208,7 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 /* the main screen's job for the key: covers when it opens something over the screen */
 static um_out_t pass(unsigned key, int is_long)
 {
-    um_out_t o = { UM_A_PASS, 0, 0 };
+    um_out_t o = { UM_A_PASS, 0, 0, UM_SEND_NONE };
     const uk_entry_t *e = uk_map(UK_SCR_MAIN, key);
     if (e)
     {
@@ -221,7 +221,7 @@ static um_out_t pass(unsigned key, int is_long)
 
 um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
 {
-    um_out_t o = { UM_A_NONE, 0, 0 };
+    um_out_t o = { UM_A_NONE, 0, 0, UM_SEND_NONE };
     s->msg = NULL;
     if (s->home == UM_H_TEXT)
     {
@@ -239,9 +239,13 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
             return o;
         case UK_MENU:
             if (is_long) return pass(key, is_long);
+#ifdef PMR171_RX_ONLY
             s->msg = UM_MSG_TX;   /* the send line sends: nothing in this image */
-            o.act = UM_A_MSG;
             o.tx = 1;
+#else
+            s->msg = UM_MSG_SENDLINE;   /* the TX image: the send line isn't written yet, nothing sends */
+#endif
+            o.act = UM_A_MSG;
             return o;
         case UK_LR:
             if (is_long) break;
@@ -279,8 +283,14 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
             return o;
         case UK_ENC: case UK_MENU:
             if (is_long) return pass(key, is_long);
+#ifdef PMR171_RX_ONLY
             s->msg = UM_MSG_TX;   /* answer the picked one, call CQ: both transmit */
             o.act = UM_A_MSG;
+#else
+            s->msg = NULL;        /* the TX image: the glue sends and says how it went */
+            o.act = UM_A_SEND;    /* ENC answers the picked line, MENU calls CQ */
+            o.send = key == UK_ENC ? UM_SEND_ANSWER : UM_SEND_CQ;
+#endif
             o.tx = 1;
             return o;
         case UK_AB:
@@ -299,9 +309,13 @@ um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg)
         case UK_NUM:
             if (is_long && arg >= 1 && arg <= 4)
             {
+#ifdef PMR171_RX_ONLY
                 s->msg = UM_MSG_TX;   /* auto-call transmits */
-                o.act = UM_A_MSG;
                 o.tx = 1;
+#else
+                s->msg = UM_MSG_AUTOCALL;   /* the TX image: no auto-call texts exist yet */
+#endif
+                o.act = UM_A_MSG;
                 return o;
             }
             if (!is_long && arg == 0)
