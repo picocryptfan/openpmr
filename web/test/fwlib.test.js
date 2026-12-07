@@ -134,7 +134,7 @@ test('the list: built in, GitHub newest first, kept backups newest first, anothe
   assert.deepEqual(L.choices({ builtIn, gh: older }).map(c => c.key), ['builtin', 'stable', 'testing', 'file']);
 });
 
-test('publish-firmware.sh --dry-run: prints the command, refuses a public repository, a tag that exists, a bad manifest', () => {
+test('publish-firmware.sh --dry-run: prints the command, takes a public repository, the extra files and the tag\'s commit, refuses a tag that exists, a bad manifest', () => {
   const base = process.env.CLAUDE_JOB_DIR ? path.join(process.env.CLAUDE_JOB_DIR, 'tmp') : os.tmpdir();
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, 'fl-pub-'));
@@ -155,7 +155,16 @@ test('publish-firmware.sh --dry-run: prints the command, refuses a public reposi
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /would run: .* release create v0\.4\.0 -R picocryptfan\/openpmr .*--prerelease --latest=false .*FW-NEW\.bin .*manifest\.json/);
     r = run({}, 'stable', '--dry-run'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, / --latest /); assert.doesNotMatch(r.stdout, /prerelease/);
-    assert.match(run({ FAKE_VIS: 'PUBLIC' }, 'stable', '--dry-run').stderr, /PUBLIC, not private/);
+    assert.match(run({ FAKE_VIS: 'INTERNAL' }, 'stable', '--dry-run').stderr, /INTERNAL, not public or private/);
+    r = run({ FAKE_VIS: 'PUBLIC' }, 'testing', '--dry-run'); assert.equal(r.status, 0, r.stderr);
+    const head = cp.execFileSync('git', ['-C', path.join(__dirname, '../..'), 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(out, 'pmr171-open-source-' + head.slice(0, 10) + '.tar.gz'), 'x');
+    fs.mkdirSync(path.join(R, 'app')); fs.writeFileSync(path.join(R, 'app', 'OpenPMR_0.1.0_amd64.deb'), 'x');
+    r = run({ FAKE_VIS: 'PUBLIC' }, 'testing', '--dry-run'); assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp('--target ' + head + ' .*FW-NEW\\.bin .*manifest\\.json .*pmr171-open-source-.*\\.tar\\.gz .*OpenPMR_0\\.1\\.0_amd64\\.deb'));
+    fs.renameSync(path.join(out, 'pmr171-open-source-' + head.slice(0, 10) + '.tar.gz'), path.join(out, 'pmr171-open-source-0000000000.tar.gz'));
+    assert.match(run({}, 'testing', '--dry-run').stderr, /names 0000000000/);
+    fs.rmSync(path.join(out, 'pmr171-open-source-0000000000.tar.gz'));
     assert.match(run({ FAKE_TAG: 'v0.4.0' }, 'stable', '--dry-run').stderr, /v0\.4\.0 exists/);
     assert.match(run({}, 'beta', '--dry-run').stderr, /testing or stable/);
     man({ sha256: '0'.repeat(64) }); assert.match(run({}, 'stable', '--dry-run').stderr, /SHA-256 doesn't match/);

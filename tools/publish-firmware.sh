@@ -1,9 +1,12 @@
 #!/bin/bash
-# Publishes a firmware release on our private repository, for the app's update flow (web/fwlib.js): a "testing"
-# release is a GitHub pre-release, a "stable" one a release. Each carries FW-NEW.bin and manifest.json.
+# Publishes a firmware release on our repository (public since 6 Dec 2026), for the app's update flow (web/fwlib.js):
+# a "testing" release is a GitHub pre-release, a "stable" one a release. Each carries FW-NEW.bin and manifest.json, and,
+# when R has them, the source archives and SHA256SUMS (out/), the app's packages (app/*.deb, app/*.AppImage) and the
+# tester zip (OpenPMR-*.zip). The tag goes on the main commit the source archive names (out/pmr171-open-source-<hash>).
 # Usage: tools/publish-firmware.sh R testing|stable [--dry-run]
 #   R: a release folder with out/FW-NEW.bin and out/manifest.json (name, version, file, size, sha256, model, variant).
-# Refuses a repository that isn't private, a release or tag that exists, and a manifest that doesn't match the file.
+# Refuses a repository that is neither public nor private, a release or tag that exists, a manifest that doesn't match
+# the file, and a source archive whose commit this repository doesn't have.
 # --dry-run checks everything (reads only) and prints the gh command instead of running it. Publishing needs the
 # owner's word. GH names the gh to run (the tests pass a fake).
 set -euo pipefail
@@ -33,12 +36,19 @@ PY
 ) || exit 1
 tag=v$version
 vis=$("$GH" repo view "$REPO" --json visibility -q .visibility < /dev/null) || die "can't read $REPO with gh"
-[ "$vis" = PRIVATE ] || die "$REPO is ${vis:-of unknown visibility}, not private"
+[ "$vis" = PUBLIC ] || [ "$vis" = PRIVATE ] || die "$REPO is ${vis:-of unknown visibility}, not public or private"
 if "$GH" release view "$tag" -R "$REPO" < /dev/null > /dev/null 2>&1; then die "release $tag exists on $REPO"; fi
 if "$GH" api "repos/$REPO/git/ref/tags/$tag" < /dev/null > /dev/null 2>&1; then die "tag $tag exists on $REPO"; fi
 args=(release create "$tag" -R "$REPO" --title "OpenPMR $version ($ch)"
       --notes "OpenPMR $version, $ch. FW-NEW.bin SHA-256 $(sha256sum "$bin" | cut -c1-64).")
 if [ "$ch" = testing ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
+src=$(ls "$R"/out/pmr171-open-source-*.tar.gz 2>/dev/null | head -1 || true)
+if [ -n "$src" ]; then
+  h=${src##*-}; h=${h%.tar.gz}
+  full=$(git -C "$(dirname "$0")/.." rev-parse --verify --quiet "$h^{commit}") || die "the source archive names $h, which this repository doesn't have"
+  args+=(--target "$full")
+fi
 args+=("$bin" "$man")
+for f in "$R"/out/*.tar.gz "$R"/out/SHA256SUMS "$R"/app/*.deb "$R"/app/*.AppImage "$R"/OpenPMR-*.zip; do [ -f "$f" ] && args+=("$f"); done
 if [ $dry = 1 ]; then printf 'dry run, would run:'; printf ' %q' "$GH" "${args[@]}"; echo; exit 0; fi
 exec "$GH" "${args[@]}" < /dev/null
