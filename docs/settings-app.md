@@ -10,6 +10,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 |---|---|---|---|---|
 | 1 Display | Brightness | PMR171_BACKLIGHT (497) | 0-5, 5 brightest | store (5) |
 | | Screen sleep | LCD_BLANKING_CONFIG (177) | off, 10-150 s in 10 s | off |
+| | Meter (the VFO line's right; its key changes it too) | PMR171_METER (670) | S units, dBm, supply volts | S units |
 | | Key labels; linked view | 549; 550 | hide after 5 s, always on; when linked, never | hide; when linked |
 | | Screen layout | PMR171_SCREEN_LAYOUT (561) | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
 | | Apps shown (stored only) | 551 | all, used ones first | all |
@@ -50,6 +51,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
 | 7 Position and time | Clock | 552 (GPS clock follows it) | from GPS, from the laptop, set by hand | from GPS |
+| | Time zone (the clock shown only; GPS, FT8, FT4, WSPR, JS8 and logs keep UTC) | PMR171_TZ (669) | -12:00 to +14:00 in 15 min | UTC |
 | | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
 | | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
