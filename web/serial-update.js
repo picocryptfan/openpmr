@@ -69,7 +69,7 @@
   class SerialUpdate {
     constructor(o) {
       this.o = Object.assign({ now: () => Date.now(), sleep: ms => new Promise(r => setTimeout(r, ms)), ackMs: 3000,
-        linkCapMs: 30000, confirmMs: 45000, doneMs: 120000 }, o);
+        linkCapMs: 60000, confirmMs: 45000, doneMs: 120000 }, o);
       this.mark = null; this.backupId = null; this.job = null; this.st = null; this.stN = 0;
       this.cur = null; this.seen = new WeakSet(); this.fresh = new WeakSet(); this.acks = []; this.ackWait = null; this.inflight = [];
     }
