@@ -62,6 +62,12 @@ bool gps_fixed(const struct gps *g, uint32_t now_ms);
 void gps_now(const struct gps *g, uint32_t now_ms, struct gps_fix *out);
 /* the Maidenhead locator to 4, 6 or 8 characters (subsquare in lower case); 0 for a bad count or place */
 int gps_grid(int32_t lat_e7, int32_t lon_e7, char *out, int chars);
+/* Sunrise and sunset for a UTC date at a place: the sun's upper limb at -0.833 degrees (refraction
+ * and half the disc), NOAA's solar position, within a minute away from the poles. Minutes of the
+ * UTC day, 0-1439 (east of about 100 degrees, sunrise falls on the UTC day before). */
+enum gps_sun_state { GPS_SUN_OK = 0, GPS_SUN_UP = 1, GPS_SUN_DOWN = 2, GPS_SUN_BAD = -1 };
+/* GPS_SUN_OK with both times; GPS_SUN_UP (sun up all day) or GPS_SUN_DOWN with none; GPS_SUN_BAD for a bad place or date */
+int gps_sun(int32_t lat_e7, int32_t lon_e7, uint16_t year, uint8_t month, uint8_t day, int16_t *rise_min, int16_t *set_min);
 /* the $PCAS03 line with its checksum and CR LF: GGA, RMC and VTG once a second, the rest off */
 size_t gps_pcas03(char *out, size_t cap);
 /* the NMEA checksum of the text between $ and * */

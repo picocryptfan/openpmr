@@ -1,5 +1,6 @@
 /* NMEA parser, fix state, Maidenhead grid and the CASIC set-up line (gps.h). */
 #include <string.h>
+#include <math.h>
 #include "gps.h"
 
 #define NF 20
@@ -248,4 +249,71 @@ size_t gps_pcas03(char *out, size_t cap)
     out[n + 1] = '*'; out[n + 2] = hx[x >> 4]; out[n + 3] = hx[x & 15u];
     out[n + 4] = '\r'; out[n + 5] = '\n'; out[n + 6] = 0;
     return n + 6u;
+}
+
+/* ---- sunrise and sunset (NOAA's general solar position, Meeus's terms) ---- */
+#define SUN_RAD (3.14159265358979323846 / 180.0)
+
+static double sun_deg(double x)
+{
+    x = fmod(x, 360.0);
+    return x < 0.0 ? x + 360.0 : x;
+}
+
+/* the event (sign +1 sunrise, -1 sunset) in minutes from jd0 (0 h UT), from local noon in
+ * three passes, each at the time the last one found; the sun's state when it never crosses */
+static int sun_event(double jd0, double lat, double lon, int sign, double *m)
+{
+    double t = 720.0 - 4.0 * lon;
+    for (int i = 0; i < 3; i++) {
+        const double T = (jd0 + t / 1440.0 - 2451545.0) / 36525.0;
+        const double l0 = sun_deg(280.46646 + T * (36000.76983 + T * 0.0003032));
+        const double ma = sun_deg(357.52911 + T * (35999.05029 - 0.0001537 * T)) * SUN_RAD;
+        const double e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+        const double c = sin(ma) * (1.914602 - T * (0.004817 + 0.000014 * T)) + sin(2.0 * ma) * (0.019993 - 0.000101 * T)
+                       + sin(3.0 * ma) * 0.000289;
+        const double om = (125.04 - 1934.136 * T) * SUN_RAD;
+        const double lam = (l0 + c - 0.00569 - 0.00478 * sin(om)) * SUN_RAD;
+        const double eps = (23.0 + (26.0 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60.0) / 60.0
+                            + 0.00256 * cos(om)) * SUN_RAD;
+        const double dec = asin(sin(eps) * sin(lam));
+        const double y = tan(eps / 2.0) * tan(eps / 2.0), l2 = 2.0 * l0 * SUN_RAD;
+        const double eqt = 4.0 / SUN_RAD * (y * sin(l2) - 2.0 * e * sin(ma) + 4.0 * e * y * sin(ma) * cos(l2)
+                                            - 0.5 * y * y * sin(2.0 * l2) - 1.25 * e * e * sin(2.0 * ma));
+        const double ch = (cos(90.833 * SUN_RAD) - sin(lat * SUN_RAD) * sin(dec)) / (cos(lat * SUN_RAD) * cos(dec));
+        if (ch > 1.0)
+            return GPS_SUN_DOWN;
+        if (ch < -1.0)
+            return GPS_SUN_UP;
+        t = 720.0 - 4.0 * (lon + sign * acos(ch) / SUN_RAD) - eqt;
+    }
+    *m = t;
+    return GPS_SUN_OK;
+}
+
+static int16_t sun_min(double m)
+{
+    long k = (long)floor(m + 0.5) % 1440L;
+    return (int16_t)(k < 0 ? k + 1440L : k);
+}
+
+int gps_sun(int32_t lat_e7, int32_t lon_e7, uint16_t year, uint8_t month, uint8_t day, int16_t *rise_min, int16_t *set_min)
+{
+    if (lat_e7 < -900000000 || lat_e7 > 900000000 || lon_e7 < -1800000000 || lon_e7 > 1800000000
+        || year < 1900u || year > 2199u || month < 1u || month > 12u || day < 1u || day > 31u)
+        return GPS_SUN_BAD;
+    /* the Julian day at 0 h UT */
+    const long a = (14L - month) / 12L, y = (long)year + 4800L - a, mo = (long)month + 12L * a - 3L;
+    const long jdn = (long)day + (153L * mo + 2L) / 5L + 365L * y + y / 4L - y / 100L + y / 400L - 32045L;
+    const double jd0 = (double)jdn - 0.5, lat = lat_e7 / 1e7, lon = lon_e7 / 1e7;
+    double r, s;
+    const int k = sun_event(jd0, lat, lon, 1, &r);
+    if (k != GPS_SUN_OK)
+        return k;
+    const int k2 = sun_event(jd0, lat, lon, -1, &s);
+    if (k2 != GPS_SUN_OK)
+        return k2;
+    *rise_min = sun_min(r);
+    *set_min = sun_min(s);
+    return GPS_SUN_OK;
 }

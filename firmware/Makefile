@@ -401,7 +401,7 @@ build/test_dsc: $(DSCM) test/test_dsc.c | build
 build/test_hell: $(HELL) hell/font.inc test/test_hell.c | build
 	$(CC) $(CFLAGS) $(HELL) test/test_hell.c -o $@ -lm
 build/test_gps: gps/gps.c test/test_gps.c | build
-	$(CC) $(CFLAGS) gps/gps.c test/test_gps.c -o $@
+	$(CC) $(CFLAGS) gps/gps.c test/test_gps.c -o $@ -lm
 
 build/test_sat: sat/sat.c sat/sat_look.c sat/sat.h test/test_sat.c | build
 	$(CC) $(CFLAGS) -Isat sat/sat.c sat/sat_look.c test/test_sat.c -o $@ -lm
