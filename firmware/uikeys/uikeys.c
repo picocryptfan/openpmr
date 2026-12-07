@@ -507,7 +507,11 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     o.arg = arg;
     o.tx = (uint8_t)(is_long && e->ltx);
     if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = UK_A_NONE; o.tx = 0; }
-    if (o.tx) { s->msg = UK_MSG_TX; return o; }
+#ifdef PMR171_RX_ONLY
+    if (o.tx) { s->msg = UK_MSG_TX; return o; }   /* the receive-only image: nothing sends */
+#endif
+    /* the TX image: a hold that sends goes out as its act; the glue sends it through the
+     * same TX request as PTT, so the TX policy, TX lock and every protection apply */
     switch (o.act) {
     case UK_A_NONE: s->msg = UK_MSG_NONE; break;
     case UK_A_NEXT_STEP: s->step = (uint8_t)((s->step + 1) % UK_STEPS); o.arg = s->step; break;

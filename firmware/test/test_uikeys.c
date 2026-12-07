@@ -51,7 +51,11 @@ static void test_map(void)
         o = uk_press(&s, want[i].key, 1, arg);
         CHECK(o.act == want[i].l && o.tx == want[i].ltx);
         if (want[i].lp != UK_P_NONE) CHECK(o.panel == want[i].lp);
+#ifdef PMR171_RX_ONLY
         if (want[i].ltx) CHECK(s.msg != NULL && strcmp(s.msg, UK_MSG_TX) == 0);
+#else
+        if (want[i].ltx) CHECK(s.msg == NULL);   /* the TX image: the glue sends it and says what happened */
+#endif
     }
     /* digits held: only 1-4 send (and do nothing here); the rest have no job */
     uk_state_t s;
@@ -279,8 +283,12 @@ static void test_entry(void)
     uk_press(&s, UK_NUM, 0, 5);
     o = uk_press(&s, UK_BW, 0, 0);     /* another key cancels and does its job */
     CHECK(o.act == UK_A_NEXT_FILTER && o.closed == 2 && !s.entry_on);
-    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier: nothing, said on the key line */
-    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);
+    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier */
+#ifdef PMR171_RX_ONLY
+    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);   /* nothing, said on the key line */
+#else
+    CHECK(o.tx && o.act == UK_A_CARRIER && s.msg == NULL);   /* the glue keys it */
+#endif
 }
 
 static void test_step_bar_sleep(void)

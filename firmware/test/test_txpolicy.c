@@ -354,7 +354,17 @@ static void t_board_unknown(void)
     static const uint32_t f[] = { 0u, 100000u, 1900000u, 7100000u, 14200000u, 28500000u, 50100000u,
                                   145000000u, 435000000u, 1000000000u, 0xFFFFFFFFu };
     txp_settings_t s;
-    CHECK(TXP_REFUSED_BOARD_UNKNOWN == TXP_REFUSED_RX_ONLY + 1 && TXP_RESULT_COUNT == TXP_REFUSED_BOARD_UNKNOWN + 1);
+    CHECK(TXP_REFUSED_BOARD_UNKNOWN == TXP_REFUSED_RX_ONLY + 1 && TXP_REFUSED_NO_CALIB == TXP_REFUSED_BOARD_UNKNOWN + 1);
+    CHECK(TXP_RESULT_COUNT == TXP_REFUSED_NO_CALIB + 1);
+    CHECK(txp_reason(TXP_REFUSED_NO_CALIB) && strcmp(txp_reason(TXP_REFUSED_NO_CALIB), "No calibration") == 0);
+    /* no calibration: refused ahead of every frequency rule, the board check first; pa untouched */
+    txp_sel_t sel = { 1, TXP_LPF_NONE };
+    uint8_t pa = 0x5A;
+    txp_settings_default(&s);
+    CHECK(txp_set_tx_lock(&s, 0) == TXP_OK);
+    CHECK(txp_check_tx_cal(1, 0, &s, 14200000u, TXP_MODE_USB, &sel, &pa) == TXP_REFUSED_NO_CALIB && pa == 0x5A);
+    CHECK(txp_check_tx_cal(0, 0, &s, 14200000u, TXP_MODE_USB, &sel, &pa) == TXP_REFUSED_BOARD_UNKNOWN);
+    CHECK(txp_check_tx_cal(1, 1, &s, 14200000u, TXP_MODE_USB, &sel, &pa) == txp_check_tx_board(1, &s, 14200000u, TXP_MODE_USB, &sel, &pa));
     CHECK(txp_reason(TXP_REFUSED_BOARD_UNKNOWN) && strcmp(txp_reason(TXP_REFUSED_BOARD_UNKNOWN), "Unknown board") == 0);
     for (unsigned r = 0; r < TXP_RANGE_COUNT; r++)
         for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)

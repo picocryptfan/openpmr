@@ -143,6 +143,14 @@ txp_result_t txp_check_tx_board(int board_known, const txp_settings_t *s, uint32
     return check(s, freq_hz, mode, true, sel, pa);
 }
 
+txp_result_t txp_check_tx_cal(int board_known, int cal_loaded, const txp_settings_t *s, uint32_t freq_hz,
+                              txp_mode_t mode, const txp_sel_t *sel, uint8_t *pa)
+{
+    if (!board_known) return TXP_REFUSED_BOARD_UNKNOWN;
+    if (!cal_loaded) return TXP_REFUSED_NO_CALIB;
+    return check(s, freq_hz, mode, true, sel, pa);
+}
+
 const char *txp_reason(txp_result_t r)
 {
     /* Short enough for a menu value field (16 characters at most). */
@@ -163,6 +171,7 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_DMR_PATH]        = "DMR TX untraced",
         [TXP_REFUSED_RX_ONLY]         = "RX-only image",
         [TXP_REFUSED_BOARD_UNKNOWN]   = "Unknown board",
+        [TXP_REFUSED_NO_CALIB]        = "No calibration",
     };
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";
 }

@@ -54,7 +54,7 @@ enum uk_panel {
 typedef struct {
     uint8_t s, l;          /* uk_act, short and long */
     uint8_t sp, lp;        /* the uk_panel UK_A_PANEL opens */
-    uint8_t ltx;           /* long transmits: never acted on in this image */
+    uint8_t ltx;           /* long transmits: refused in the receive-only image */
     uint8_t stock;         /* 1: the job is the stock's; 0: the mockup's where the stock is silent */
     uint8_t d;             /* uk_act of a double press, UK_A_NONE for none (keys_double) */
 } uk_entry_t;
@@ -238,7 +238,8 @@ uint32_t uk_entry_hz(const char *e);
 
 #define UK_MSG_ONE  "One mode stays on the MODE key"
 #define UK_MSG_SIDE "No other sideband in FT8 or JS8"
-#define UK_MSG_TX   "Sends: off in this receive-only image"
+#define UK_MSG_TX   "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
+#define UK_MSG_NO_CAL "No calibration found: TX off"
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
