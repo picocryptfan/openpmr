@@ -79,6 +79,22 @@ one() {  # one <target> <configflags> [label]
   od -An -tx4 -N8 "$OUT/$dest.bin" | awk '{print "  vectors: sp=0x"$1" reset=0x"$2}'
 }
 
+legacyneg() {  # the legacy symbol check must fail on a test object holding a listed global and a listed static
+  local o="$OUT/legacy-neg.o" r="$OUT/legacy-neg.txt"
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -c "$ROOT/tools/legacy-negtest/listed.c" -o "$o" ||
+    { echo "legacy check negative test FAIL: no test object"; return 1; }
+  if "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r"; then
+    echo "legacy check negative test FAIL: it passes a listed symbol"; return 1
+  fi
+  if ! grep -qx '  Si570_Init' "$r" || ! grep -qx '  UiDriver_HandleTouchScreen' "$r"; then
+    echo "legacy check negative test FAIL: it misses Si570_Init (global) or UiDriver_HandleTouchScreen (static)"; return 1
+  fi
+  if PMR171_CHECK_NM=false "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r" 2>&1; then
+    echo "legacy check negative test FAIL: it passes when nm fails"; return 1
+  fi
+  echo "legacy check negative test ok: names a listed global and a listed static, fails when nm fails"
+}
+
 guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171_flash_guard.h)
   local v="$SRC/misc/v_eprom"
   cc -std=c99 -Wall -Wextra -Werror -I"$v" "$v/pmr171_flash_guard_test.c" -o "$OUT/pmr171_flash_guard_test" &&
@@ -145,6 +161,7 @@ case $what in
   firmware-pmr171) guardtest || rc=1
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" firmware-pmr171 &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
@@ -156,7 +173,7 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
-                   eepromtail || rc=1; boolorder || rc=1
+                   eepromtail || rc=1; legacyneg || rc=1; boolorder || rc=1
                    boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
@@ -176,6 +193,7 @@ case $what in
                    guardtest || rc=1
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_RX_ONLY" firmware-pmr171-rx &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-rx.elf" || rc=1 ;;
   firmware-pmr171-boot)
