@@ -11,10 +11,15 @@ Branch `settings-move-9` in both repositories (the settings-finish job, 7 Dec 20
 - Overlap with ui-fixes (its files): pmr171_mainview_glue.c (the meter's two lines) and ui_driver.c's clock call site (one line); its seconds change meets the latter. Store ids 669 and 670 are taken here: other jobs must start at 671.
 - Docs: settings-app.md §1 gains the two rows.
 
-## Checks
+## Checks (main eb93ff71, fork fc852b64)
 
-Pending: see the next commit.
+- `both`: firmware 38 warnings (baseline 38, was 40), bootloader 5. `firmware-pmr171`: 37, bool order 0 failing, flash guard 59/0, EEPROM and pin negative tests ok. Bank 1 70,508 B free: BELOW the 71,024 B floor (70,516 before this job; the two rows cost 8 B). Sectors 8-9: 225,033 B as the layout check prints it.
+- Host: test_settings 223,452 checks 0 failed, test_menuwalk pass, test_uiapps 22,658/0. `node --test web/test/`: 253 pass, 0 fail.
+- Panelsim rc=1: one failure, settext's own manifest line: `most textrow (0,156 312x20): 6240 non-black pixels, want 2500 or fewer` (the whole row lit). Not looked into: either the edit draws the amber bar after all (then the "most" line is wrong) or the scene is not in its edit. Every other scene passed.
 
 ## Next
 
-The app's clock in local time (web: read row 669); group 7's rest (GPS, grid, APRS, KISS) and groups 8 onward.
+1. Panelsim settext: look at build/panelsim/settext.png, fix the row or the manifest's "most" line.
+2. Bank 1 back to 71,024 B free: the review's (c), more UHSDR cases out with the next group; or settings.c's st_local_hm and the two setters' cost checked.
+3. Panelsim's tone check run once with `UiDriver_FmToneSquelchOn` returning the old `(bool)ts.fm_subaudible_tone_det_select`, to show it fails.
+4. The app's clock in local time (web: read row 669); group 7's rest (GPS, grid, APRS, KISS) and groups 8 onward.
