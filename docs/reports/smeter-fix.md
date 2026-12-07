@@ -11,7 +11,10 @@ Branches `smeter-fix`: main c6b7dd33 (base 9803d236), fork b1afa861 (base eae700
 - Build on fork b1afa861: `firmware-pmr171` rc=0, errors 0, warnings 37; flash guard 59 checks 0 failed; layout, EEPROM, pins, saicheck ok; bool order 167 files 0 failing.
 - Device: not run. The permission check refused `tools/capped.sh 1500M python3 -I tools/swd/run.py flash-boot-test --write build/flash/smeter-b1afa861.elf`. Nothing was written; the radio is on the owner's image.
 
+- A/B for cause 2: the coordinator flashed b1afa861 (03:38 UTC): `sm` about -74 to -76 dBm with the antenna. Test-only fork branch `smeter-ab` d4694e92 (never merged) keeps expander 2 bit 3 low in receive (0x1840); `firmware-pmr171` rc=0, errors 0, flash guard 59/0; ELF `build/flash/smeter-ab-d4694e92.elf`.
+
 ## Next
+0. The A/B readings decide the real fix: the offset follows bit 3, not the model.
 1. The owner's word for the flash, then: `flash-boot-test --write build/flash/smeter-b1afa861.elf`, `diag`, `symbol --sym sm` a few times on 7.108 LSB with the antenna and without, `verify-protected`. Without the antenna it should read near -121 dBm.
 2. On the radio: read expander 2 at 7.1 MHz and `ads.adc_clip` often; to test the bit 3 guess, compare `sm` with bit 3 low (a register write, needs the owner's OK).
 3. Run `tools/panelsim/check.py` on fork eae70011 with the `setclip` scene to confirm it fails there; VFO line's S-label on TX; the TX side on Monday's first key-up.
