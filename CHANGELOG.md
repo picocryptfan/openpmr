@@ -3,6 +3,7 @@
 ## 1.0-beta1-test.6 - 2026-12-06
 
 - An update over the cable works on a 12 V supply: the radio says no only under 11.0 V (it was 14.4 V, which refused every 12 V supply).
+- The app's update carries on by itself after the radio hands over to its updater, and connects again when the radio restarts (it waited for a press before).
 - The app finds the firmware built into it (as its own program on Linux it said none came with it), connects on Linux, and offers a GitHub release's firmware without the radio refusing it as another model's.
 
 ## 1.0-beta1-test.5 - 2026-12-06
