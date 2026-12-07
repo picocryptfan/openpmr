@@ -28,7 +28,9 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (7 Dec 2026 02:20 UTC)
+## Pick up here (7 Dec 2026 02:43 UTC)
+
+Stick route proven on the owner's radio, 7 Dec 2026: stock V3.7.2 (the factory stick's file, which matches the 27 Nov dump) installed by stick, then `verify-app` (sectors 1-9 match the backup) and `verify-protected` passed at 02:37 UTC; then OpenPMR test.6 by stick (the owner: "Successful"), diag clean, volume 0. After that `verify-protected` reports sector 14 changed: 28 bytes in 5 spots inside the stock's own records (same used length), from stock V3.7.2 saving its settings while it ran (OpenPMR's flash guard limits our writes to sectors 10-13, checked by the layout check). New reference kept locally: `~/Work/pmr171-re/swd/sector14-20261207/` (never committed). Next: `verify-protected` should take that reference for sector 14 (a `tools/swd` change). Both conditions the owner set for the Facebook post are met (the app's update works, the stick both ways); still needed before people can install: a test.6 release with the fixed app (the owner's word), `publish-firmware.sh` allowing a public repository, the README brought up to date (standing rule).
 
 The owner, about 02:15 UTC 7 Dec: "Update works" (the app 6c's cable update on their radio), and "Still have artifacts on the spectrum" (repair list; a photo with the frequency and mode asked for). `app-reconnect` merged locally (7f1c7a1c); its merge check started 02:18 UTC with `$CLAUDE_JOB_DIR/tmp/autopush2.sh` pushing master only on a pass (log `autopush2.log`). Once pushed: the README's known bug about the app's update stalling comes out with the next version on GitHub (standing rule).
 
