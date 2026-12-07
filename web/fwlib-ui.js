@@ -1,5 +1,5 @@
 /* The firmware to write, chosen in the update's first step: built into this app, testing or stable from our GitHub
- * repository (when a token is set), a kept backup, or another file; and the "GitHub access" setting. The logic and
+ * repository (public: no token needed), a kept backup, or another file; and the "GitHub access" setting. The logic and
  * the checks are in fwlib.js; dfu-ui.js keeps the chosen image (window.pmrFirmware) and its steps after the choice. */
 (function () {
   const L = window.PmrFwLib, F = window.PmrFlow, D = window.PmrDfu;
@@ -61,7 +61,6 @@
   }
   // the list from GitHub, then the newest stable downloaded and checked, so it can be the default
   async function look() {
-    if (!tokens.get()) { gh = null; draw(); return; }
     try { gh = await L.listReleases(fx, tokens.get()); got = {}; }
     catch (e) { gh = null; fwSay(e.message, e.link); draw(); return; }
     draw();
@@ -82,7 +81,7 @@
   function drawToken() {
     const m = tokens.masked();
     $('gh-token').value = ''; $('gh-token').placeholder = m ? 'Token kept: ' + m : 'Paste the token';
-    $('gh-forget').disabled = !m; $('fw-github').hidden = !m;
+    $('gh-forget').disabled = !m;
   }
   $('gh-check').addEventListener('click', async () => {
     const t = $('gh-token').value.trim() || tokens.get();

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
-<title>PMR-171 web app</title>
+<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>OpenPMR</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
    tuned frequency, and the waterfall glows through the same colour. Red is kept for transmit. */
@@ -158,7 +158,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <body>
 <main>
 <header>
-  <h1>PMR-171 <small>web app</small></h1>
+  <h1>OpenPMR</h1>
   <button id="connect" class="main">Connect radio</button>
   <button id="demo">Try the demo</button>
   <button id="disconnect" hidden>Disconnect</button>
@@ -724,7 +724,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </div>
   <div id="set-tree"></div>
   <details id="gh-access"><summary>GitHub access</summary>
-    <p class="hint">For testing and stable firmware from our GitHub repository. <span id="gh-how"></span> The token is kept on this computer only, shown by its last 4 characters, and sent nowhere but GitHub.</p>
+    <p class="hint">Testing and stable firmware from our GitHub repository need no token. <span id="gh-how"></span> The token is kept on this computer only, shown by its last 4 characters, and sent nowhere but GitHub.</p>
     <div class="row">
       <input id="gh-token" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub token">
       <button id="gh-check" type="button">Check</button>
@@ -786,7 +786,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   </div>
   <fieldset id="fw-choice"><legend>Firmware to write</legend>
     <div id="fw-list"></div>
-    <p><button id="fw-github" type="button" hidden>Look on GitHub again</button></p>
+    <p><button id="fw-github" type="button">Look on GitHub again</button></p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>

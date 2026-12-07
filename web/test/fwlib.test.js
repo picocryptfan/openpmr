@@ -33,12 +33,17 @@ function fakeGitHub(o = {}) {
     Object.assign(rel(3, 'v0.5.0', false, '2026-12-05T00:00:00Z', both(31, 32)), { draft: true }),
     rel(4, 'v0.4.1', true, '2026-12-05T00:00:00Z', [{ id: 41, name: 'FW-NEW.bin', size: 1 }]),
   ];
-  const res = (status, body) => ({ ok: status >= 200 && status < 300, status,
+  const res = (status, body, h = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: k => h[k.toLowerCase()] ?? null },
     json: async () => JSON.parse(Buffer.from(body).toString()), arrayBuffer: async () => Uint8Array.from(body).buffer });
   const fetch = async (url, opts) => {
     calls.push({ url, opts });
     if (o.blocked && /assets/.test(url)) throw new TypeError('Failed to fetch');
-    if (opts.headers.Authorization !== 'Bearer ' + TOKEN) return res(401, Buffer.from('{}'));
+    if (o.offline) throw new TypeError('Failed to fetch');
+    if (o.limited) return res(403, Buffer.from('{}'), { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1796000000' });
+    if (o.missing) return res(404, Buffer.from('{}'));
+    // public: no Authorization header reads it; a token, when sent, must be the right one
+    const auth = opts.headers.Authorization;
+    if (auth !== undefined && auth !== 'Bearer ' + TOKEN) return res(401, Buffer.from('{}'));
     if (/\/releases\?/.test(url)) return res(200, Buffer.from(JSON.stringify(releases)));
     const id = Number((url.match(/assets\/(\d+)$/) || [])[1]);
     assert.equal(opts.headers.Accept, 'application/octet-stream');
@@ -85,12 +90,33 @@ test('a 401, a blocked fetch in a browser, and the same in the native app', asyn
   const g = fakeGitHub();
   await assert.rejects(L.listReleases(g.fx, 'github_pat_wrongwrongwrongwrong0000'), e => e.status === 401 && /refused the token/.test(e.message) &&
     !/wrongwrong/.test(e.message));
-  await assert.rejects(L.listReleases(g.fx, ''), /No GitHub token/);
   const b = fakeGitHub({ blocked: true }), ch = await L.listReleases(b.fx, TOKEN);
   await assert.rejects(L.download(b.fx, TOKEN, ch.stable, D, F.sha256), e => e.blocked && /Use another file/.test(e.message) &&
     e.link === 'https://github.com/picocryptfan/openpmr/releases/tag/v0.3.0');
   const n = fakeGitHub({ blocked: true, native: true });
   await assert.rejects(L.download(n.fx, TOKEN, ch.stable, D, F.sha256), e => !e.blocked && /internet connection/.test(e.message));
+});
+
+test('public repository: the list and both files with no token and no Authorization header', async () => {
+  const g = fakeGitHub(), ch = await L.listReleases(g.fx, '');
+  assert.equal(ch.stable.tag, 'v0.3.0');
+  assert.equal(ch.testing.tag, 'v0.4.0-rc1');
+  const got = await L.download(g.fx, '', ch.stable, D, F.sha256);
+  assert.ok(got.ok, got.errs.join(' '));
+  assert.equal(g.calls.length, 3);
+  assert.ok(g.calls.every(c => !('Authorization' in c.opts.headers)));
+  assert.ok(!/fine-grained/.test(L.HOW) || /only if the repository is private/.test(L.HOW));
+});
+
+test('GitHub refusing: its hourly limit, no network, a missing repository; each in plain words, offering the built-in firmware', async () => {
+  const built = /firmware built into this app/;
+  await assert.rejects(L.listReleases(fakeGitHub({ limited: true }).fx, ''), e => e.status === 403 && /hourly limit/.test(e.message) &&
+    /60 looks without a token/.test(e.message) && /Try again after /.test(e.message) && built.test(e.message) && !/token can't/.test(e.message));
+  await assert.rejects(L.listReleases(fakeGitHub({ limited: true }).fx, TOKEN), e => /hourly limit/.test(e.message) && built.test(e.message));
+  await assert.rejects(L.listReleases(fakeGitHub({ offline: true }).fx, ''), e => !e.blocked && /internet connection/.test(e.message) &&
+    built.test(e.message));
+  await assert.rejects(L.listReleases(fakeGitHub({ missing: true }).fx, ''), e => e.status === 404 && /can't find/.test(e.message) &&
+    built.test(e.message) && !/token/.test(e.message));
 });
 
 test('pickFetch: the native app\'s fetchAny when it is there, else the page\'s fetch', async () => {
