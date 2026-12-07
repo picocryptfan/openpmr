@@ -854,7 +854,8 @@ int main(int argc, char** argv)
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
-    region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
+    region("mode", 0, 0, 254, 16);   /* the main view's status strip, to its items' end (the sim has no RTC) */
+    region("svolt", 254, 0, 66, 16);   /* the strip's volts box (316 less 58 for "--.- V"): the supply on a warning */
     (void)th;
     region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the supply on a warning */
     if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
