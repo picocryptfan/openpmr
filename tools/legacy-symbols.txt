@@ -62,14 +62,6 @@ UiAction_ToggleTxDisable            K1
 UiAction_ToggleDspEnable            K1
 UiAction_ToggleNoiseblanker         K1
 UiAction_ToggleTuneMode             K1
-UiAction_PlayKeyerBtnN              K1
-UiAction_PlayKeyerBtn1              K1
-UiAction_PlayKeyerBtn2              K1
-UiAction_PlayKeyerBtn3              K1
-UiAction_RecordKeyerBtnN            K1
-UiAction_RecordKeyerBtn1            K1
-UiAction_RecordKeyerBtn2            K1
-UiAction_RecordKeyerBtn3            K1
 UiAction_ToggleBufferedTXMode       K1
 UiAction_ToggleTxRx                 K1
 UiAction_ToggleSplitModeOrToggleMemModeK1
