@@ -113,7 +113,7 @@ Send:
 - the firmware name, from the radio's About page;
 - the radio model and its hardware version.
 
-Send it as a GitHub issue on this repository, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+Send it as a GitHub issue on this repository, post it in the OpenPMR group on Facebook, or join the SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
 ## Licence and sources
 
