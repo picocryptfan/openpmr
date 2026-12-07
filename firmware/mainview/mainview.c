@@ -228,3 +228,10 @@ int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t f
 {
     return store_ok && read_status == 0 && n != 0 && n <= first_unused;
 }
+
+unsigned mv_txpower_milli(unsigned mw, unsigned full_w)
+{
+    if (full_w == 0u) return 0u;
+    if (mw >= full_w * 1000u) return 1000u;
+    return mw / full_w;   /* mw * 1000 / (full_w * 1000) */
+}

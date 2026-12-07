@@ -95,6 +95,9 @@ int main(void)
     CHECK(strcmp(mv_s_label_count(23, b), "S9+20") == 0 && strcmp(mv_s_label_count(99, b), "S9+60") == 0);
     CHECK(mv_step_char(1) == 0 && mv_step_char(1000) == 4 && mv_step_char(100000) == 6);
     CHECK(mv_step_char(1000000) == 8 && mv_step_char(5000) == 4 && mv_step_char(0) == -1);
+    CHECK(mv_txpower_milli(0, 25) == 0 && mv_txpower_milli(10000, 25) == 400 && mv_txpower_milli(25000, 25) == 1000);
+    CHECK(mv_txpower_milli(30000, 25) == 1000 && mv_txpower_milli(5000, 5) == 1000 && mv_txpower_milli(12500, 25) == 500);
+    CHECK(mv_txpower_milli(1000, 0) == 0 && mv_txpower_milli(4000000000u, 25) == 1000);
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;
 }
