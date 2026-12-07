@@ -437,7 +437,7 @@ static void test_panels(void)
 {
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
-        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 9, UK_DSP, 0 },
+        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
         { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
@@ -525,7 +525,7 @@ static void test_panels(void)
         open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         uk_out_t o = uk_press(&s, UK_UD, 0, 1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
-        for (unsigned i = 0; i < 8; i++) o = uk_press(&s, UK_UD, 0, -1);
+        for (unsigned i = 0; i + 1 < UK_ROWS_MAX; i++) o = uk_press(&s, UK_UD, 0, -1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 1 && o.arg == (int32_t)s.row);
         /* the knob and left/right change the value, never tune */
         const int16_t v0 = s.val[want[w].p][s.row];
@@ -665,7 +665,7 @@ static void test_mode_key(void)
     }
     {   /* the DSP panel: the noise tools' menu items, the RX rows, no AFC (no setting yet) */
         static const struct { const char *l; uint8_t src, ctl; } dw[] = {
-            { "NR type", UK_SRC_MENU, UK_MENU_NR_TYPE }, { "NR strength", UK_SRC_RX, RXP_NR },
+            { "NR", UK_SRC_MENU, UK_MENU_NR }, { "NR type", UK_SRC_MENU, UK_MENU_NR_TYPE }, { "NR strength", UK_SRC_RX, RXP_NR },
             { "NB", UK_SRC_MENU, UK_MENU_NB_ON }, { "NB threshold", UK_SRC_RX, RXP_NB },
             { "Auto notch", UK_SRC_MENU, UK_MENU_ANOTCH }, { "Manual notch", UK_SRC_MENU, UK_MENU_MNOTCH },
             { "Notch", UK_SRC_MENU, UK_MENU_NOTCH_F }, { "Notch width", UK_SRC_MENU, UK_MENU_NOTCH_W },
@@ -674,8 +674,8 @@ static void test_mode_key(void)
         CHECK(d && d->nrows == sizeof dw / sizeof dw[0] && d->nrows <= UK_ROWS_MAX);
         for (unsigned i = 0; d && i < d->nrows; i++)
             CHECK(strcmp(d->row[i].label, dw[i].l) == 0 && d->row[i].src == dw[i].src && d->row[i].ctl == dw[i].ctl);
-        CHECK(d && d->row[6].lo == 200 && d->row[6].hi == 5000 && d->row[6].step == 5 && d->row[7].lo == 10 && d->row[7].hi == 600 && d->row[7].step == 10);
-        CHECK(d && strcmp(d->row[0].opt[1], "LMS") == 0);
+        CHECK(d && d->row[7].lo == 200 && d->row[7].hi == 5000 && d->row[7].step == 5 && d->row[8].lo == 10 && d->row[8].hi == 600 && d->row[8].step == 10);
+        CHECK(d && strcmp(d->row[1].opt[1], "LMS") == 0);
     }
     /* the view, from SET: the knob moves, right opens a mode's settings, MENU closes */
     s.mode_now = UK_MD_CW;
@@ -740,6 +740,13 @@ static void test_mode_key(void)
     CHECK(o.closed == 1 && o.act == UK_A_PANEL && s.panel == UK_P_BAND);
 }
 
+/* The DSP panel turns NR on: its first row is NR's switch (dsp-fix: no row did, so NR never came on) */
+static void test_dsp_nr_row(void)
+{
+    const uk_panel_t* p = uk_panel(UK_P_DSP);
+    CHECK(p != NULL && p->nrows >= 1 && p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_NR);
+}
+
 int main(void)
 {
     test_mode_key();
@@ -753,6 +760,7 @@ int main(void)
     test_step_bar_sleep();
     test_route();
     test_panels();
+    test_dsp_nr_row();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

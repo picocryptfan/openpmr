@@ -73,8 +73,8 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
         OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
-    [UK_P_DSP] = { "DSP", UK_DSP, 9, {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
-        OPT("NR type", o_nrt, 0, MENU, UK_MENU_NR_TYPE), NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR),
+    [UK_P_DSP] = { "DSP", UK_DSP, 10, {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
+        OPT("NR", o_onoff, 0, MENU, UK_MENU_NR), OPT("NR type", o_nrt, 0, MENU, UK_MENU_NR_TYPE), NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR),
         OPT("NB", o_onoff, 0, MENU, UK_MENU_NB_ON), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
         OPT("Auto notch", o_onoff, 0, MENU, UK_MENU_ANOTCH), OPT("Manual notch", o_onoff, 0, MENU, UK_MENU_MNOTCH),
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */

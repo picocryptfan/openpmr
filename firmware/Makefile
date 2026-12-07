@@ -861,3 +861,15 @@ run-fwprog: build/test_fwprog
 	timeout 300 ./build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+
+# dspctl (dsp-fix): the DSP key's states behind the panel's on/off rows, and the NB's level when it comes on
+DSPC = dspctl/dspctl.c
+test: run-dspctl
+check: check-dspctl
+.PHONY: run-dspctl check-dspctl
+run-dspctl: build/test_dspctl
+	./build/test_dspctl
+check-dspctl:
+	$(CC) $(CFLAGS) -Idspctl -fsyntax-only $(DSPC)
+build/test_dspctl: $(DSPC) dspctl/dspctl.h test/test_dspctl.c | build
+	$(CC) $(CFLAGS) -Idspctl $(filter %.c,$^) -o $@
