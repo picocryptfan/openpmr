@@ -17,7 +17,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
-    { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_NOT_BUILT },
+    { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_NOT_BUILT },
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_NOT_BUILT },
@@ -97,6 +97,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_LINKS: s->view = UA_V_LINKS; break;
     case UA_K_SWR:   s->view = UA_V_SWR; break;
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
+    case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -402,6 +403,63 @@ static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
+/* About: the knob or up and down scroll the list (no wrap); MENU or the press held goes back */
+static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    switch (key) {
+    case UK_TURN: case UK_UD: {
+        const int top = s->about_top, max = (int)UA_ABOUT_ROWS - (int)UA_ABOUT_SHOWN;
+        s->about_top = (uint8_t)clampi(top + (key == UK_UD ? -arg : arg), 0, max > 0 ? max : 0);
+        s->msg = NULL;
+        return out(s->about_top != top ? UA_A_DRAW : UA_A_NONE, 0);
+    }
+    case UK_ENC: case UK_MENU:
+        return is_long ? back_to_apps(s) : none(s);
+    default:
+        return none(s);
+    }
+}
+
+void ua_about_cal(unsigned cal, const char **source, const char **state)
+{
+    static const char *const st[] = { "not read yet", "read at this start", "kept from an earlier start",
+                                      "not read: flash store failing", "not read: a flash write failed", "not read: the check failed" };
+    const int own = cal == UA_CAL_IMPORTED || cal == UA_CAL_KEPT;
+    *source = own ? "stock, serial EEPROM" : "defaults, not this unit's";
+    *state = cal < sizeof st / sizeof *st ? st[cal] : "not known";
+}
+
+static void about_put(ua_about_row_t *r, const char *label, const char *v)
+{
+    size_t k = 0;
+    r->label = label;
+    if (v == NULL || !v[0])
+        v = "not known";
+    for (; *v && k + 1 < sizeof r->value; v++)
+        if (*v != ' ' || (k > 0 && r->value[k - 1] != ' '))
+            r->value[k++] = *v;
+    r->value[k] = 0;
+}
+
+unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
+{
+    char uid[28];
+    const char *src, *state;
+    snprintf(uid, sizeof uid, "%08lX%08lX%08lX", (unsigned long)in->uid[0], (unsigned long)in->uid[1], (unsigned long)in->uid[2]);
+    ua_about_cal(in->cal, &src, &state);
+    about_put(&o[0], "Version", in->release);
+    about_put(&o[1], "OpenPMR commit", in->main_commit);
+    about_put(&o[2], "UHSDR fork commit", in->fork_commit);
+    about_put(&o[3], "Built", in->built);
+    about_put(&o[4], "Board", in->board ? in->board : "unknown: receive only");
+    about_put(&o[5], "Serial number", uid);
+    about_put(&o[6], "Calibration from", src);
+    about_put(&o[7], "Calibration", state);
+    about_put(&o[8], "Source code", UA_ABOUT_URL);
+    about_put(&o[9], "Licence", UA_ABOUT_LICENCE);
+    return UA_ABOUT_ROWS;
+}
+
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
     switch (s->view) {
@@ -410,6 +468,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_SETPAGE: return page_key(s, key, is_long, arg, io);
     case UA_V_LINKS: return links_key(s, key, is_long, arg);
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
+    case UA_V_ABOUT: return about_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -434,6 +493,7 @@ static const ua_pair_t b_edit[] = { { "knob", "change" }, { "press", "keep" }, {
 static const ua_pair_t b_links[] = { { "\xe2\x96\xb6", "accept" }, { "\xe2\x97\x80", "drop" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
+static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 {
@@ -444,6 +504,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_LINKS: *o = b_links; return 3;
     case UA_V_SWR:   *o = b_swr;   return 4;
     case UA_V_APP:   *o = b_app;   return 1;
+    case UA_V_ABOUT: *o = b_about; return 2;
     default:         *o = NULL;    return 0;
     }
 }

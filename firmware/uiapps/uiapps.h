@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -81,6 +81,7 @@ typedef struct {
     const char *msg;         /* the bottom line's message, or NULL */
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
+    uint8_t about_top;       /* About: the first list row shown */
 } ua_state_t;
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
@@ -120,6 +121,26 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 
 typedef struct { const char *key, *what; } ua_pair_t;
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
+
+/* About: what the glue reads (the build, the board found, the MCU's id, the calibration), and the rows it shows.
+ * The calibration's state, as the glue's Pmr171About_Cal reads it from the import (firmware/eepromcal). */
+enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
+typedef struct {
+    const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
+    const char *board;      /* rfp_board_name: NULL when no board was found */
+    uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
+    uint8_t cal;            /* ua_cal */
+} ua_about_t;
+#define UA_ABOUT_ROWS   10u
+#define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
+#define UA_ABOUT_VALUE  40u
+typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t;
+#define UA_ABOUT_URL     "github.com/picocryptfan/openpmr"
+#define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"
+/* The rows, in order (UA_ABOUT_ROWS of them): their count. Runs of spaces become one. */
+unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *out);
+/* The calibration's source and its state, as the rows say them. */
+void ua_about_cal(unsigned cal, const char **source, const char **state);
 
 #define UA_MSG_SWEEP "The sweep transmits: off in this receive-only image"
 #define UA_MSG_NONE  "Nothing on this key here"

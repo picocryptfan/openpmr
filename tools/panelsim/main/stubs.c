@@ -408,3 +408,7 @@ uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
 #include <stdint.h>
 int32_t Pmr171RfPath_DbmOffset(void);
 int32_t Pmr171RfPath_DbmOffset(void) { return -12; }
+
+/* pmr171_about_glue.c, not built here: the calibration kept, a made-up MCU id */
+uint8_t Pmr171About_Cal(void) { return 2; }   /* UA_CAL_KEPT */
+void Pmr171About_Uid(uint32_t w[3]) { w[0] = 0x00390021u; w[1] = 0x3438510Au; w[2] = 0x30363630u; }
