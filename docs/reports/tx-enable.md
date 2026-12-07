@@ -8,8 +8,12 @@
 - **S-meter**: dBm = raw + C - 225 - w + O (`ui_spectrum.c:2370`), C = `ts.dbm_constant`, O = the model offset. Measured floor F = -117 to -121 with C = 0, O = -12. The import sets C = V, the unit's id 379, which the stock centres on its default -25. Kept at -12, the floor would read F + V, about 25 dB low (S0, counted twice). Now O = -12 - (-25) = +13 once the calibration is loaded (-12 otherwise): floor = F + 12 + V + 13 = F + (V + 25), so F at the nominal and F moved by the unit's own difference from it otherwise; within ±3 dB of the nominal it stays about S1 (-121 dBm, 6 dB per S unit). The coordinator checks V + 25 from `ts.dbm_constant`.
 - **Tests** (fail before?): `test_uikeys` hold checks (yes: old `uikeys.c` against the new test, 4 failures); new `test_uikeys_rxonly` keeps the old message for the receive-only image (passes before and after); `test_txpolicy` NO_CALIB checks (yes: no such function or result before); `test_txp_glue` no-calibration refusals (yes: the old glue never refused for it). Changed, not weakened: the enum layout check now also places NO_CALIB. No host test for the glue's retries and diagnostics (target only).
 
-## Checks
-- pending
+## Checks (main `4606a0c6`, fork `5d89ad8b`)
+- `make -C firmware check test`: ran to the end, no failed suite or error line (92 pass lines); new `test_uikeys_rxonly` 12325 checks, 0 failed.
+- `build-uhsdr.sh firmware-pmr171`: rc 0, 42 warnings, none in a file this job changed (5 in `pmr171_menu_glue.c` and the rest came with the base; recent reports said 37); flash guard 59/59, layout ok, bank 1 71952 B free, EEPROM check ok (import path 41 functions, no write call), negative tests ok.
+- ELF: `/home/user/Work/pmr171-open-source/build/flash/tx-enable-5d89ad8b.elf`.
+- panelsim: first run failed to link (`Pmr171EepromCal_Loaded` undefined in its stubs); stub added in main `a421510d`. The rerun hit my 580 s timeout (exit 124) with no result; a third run, timeout 1800 s, was left running: pid 1836341, log `/home/user/.claude/jobs/8d7d82b5/tmp/tx-enable-panelsim3.log`. Not yet a pass.
 
 ## Next
-- Build, full checks, ELF; then the coordinator's SWD read above; auto-call texts; the `uimodes` "Sends: off in this receive-only image" lines (FT8, CQ) are the same leftover and are out of this brief.
+- Read that panelsim log (last line "N/77 scenes pass"); then the coordinator's flash and the SWD read above before any key-up.
+- Auto-call texts; the `uimodes` "Sends: off in this receive-only image" lines (FT8, CQ) are the same leftover, outside this brief.
