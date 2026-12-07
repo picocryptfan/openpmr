@@ -65,7 +65,7 @@ I own one radio, and every test so far is on it:
 
 OpenPMR never touches the bootloader, the stock's own small program at the start of the flash that installs `FW-NEW.bin` from a USB stick. So the stick route back to stock stays the same on every radio. In theory any PMR-171, whatever its board version, should take OpenPMR and go back to stock without trouble, and so should Guohetec's other radios on this platform, the Q900 and TBR-119. That's theory until it's tested. OpenPMR's filter and power tables are only filled in for the PMR-171 so far, so on a Q900 or TBR-119 test receive only and keep TX Lock on.
 
-Hardware compatibility tests on other radios are needed to be sure, and they help me develop for those radios properly. I only own this one radio: loans or donations of radios for testing are welcome. Get in touch whichever way suits you: a GitHub issue, the SimpleX group below, or a message.
+Hardware compatibility tests on other radios are needed to be sure, and they help me develop for those radios properly. I only own this one radio. Hardware donations or loans are welcome.
 
 [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
 
