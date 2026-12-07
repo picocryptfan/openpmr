@@ -12,7 +12,7 @@ Branches `ui-fixes`: main (base 559915a6), fork faf72158 (base b1afa861). `docs/
 - Shared files: `ui_driver.c:8144` (one line; `settings-finish` owns local time), `pmr171_mainview_glue.c`.
 - Tests on main 972b70c2 + fork faf72158: `test_uikeys` 12315 checks 0 failed; `test_mainview` 0 failed; `test_uiapps` 21632 checks 0 failed. Full `make check test`: cut off by my 280 s timeout, 0 failures in its log so far: not a full pass.
 - Build, fork faf72158: `firmware-pmr171` rc=0, errors 0, warnings 37 (smeter-fix's 37: none new); flash guard 59 checks 0 failed; layout ok; saicheck pass; bool order 167 files 0 failing. Bank 1: 71248 B free. Two earlier builds failed on my own errors (a `<stdbool.h>` include, an open comment), fixed in c29d7754 and faf72158.
-- Panel sim (all scenes, main 972b70c2 + fork faf72158): PANELSIM
+- Panel sim (all scenes, main 972b70c2 + fork faf72158): 74 ok, 2 failing battery links 
 - ELF: `build/flash/ui-fixes-faf72158.elf` in the worktree (gitignored).
 
 ## Next
