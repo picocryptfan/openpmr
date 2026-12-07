@@ -639,3 +639,29 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
         return UK_R_NONE;
     }
 }
+
+void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses)
+{
+    c->on = 1u;
+    c->ms = 0u;
+    c->ptt = ptt_presses;
+}
+
+int uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune)
+{
+    if (!c->on)
+        return UK_CAR_KEEP;
+    c->ms = dt_ms >= UK_CARRIER_MAX_MS - c->ms ? UK_CARRIER_MAX_MS : c->ms + dt_ms;
+    int why = UK_CAR_KEEP;
+    if (!tune)
+        why = UK_CAR_GONE;   /* the TX timer, a trip or a refused recheck ended it */
+    else if (ptt_presses != c->ptt)
+        why = UK_CAR_PTT;
+    else if (key)
+        why = UK_CAR_KEY;
+    else if (c->ms >= UK_CARRIER_MAX_MS)
+        why = UK_CAR_TIME;
+    if (why != UK_CAR_KEEP)
+        c->on = 0u;
+    return why;
+}

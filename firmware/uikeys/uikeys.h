@@ -243,4 +243,13 @@ uint32_t uk_entry_hz(const char *e);
 #define UK_MSG_NONE "Nothing on this key here"
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
+/* The DOT hold's carrier (tx-review finding 1): any key or a PTT press ends it, and it has its
+ * own limit whatever the TX timer says. uk_carrier_tick: dt_ms since the last call, the PTT
+ * press count, a key taken, the tune flag now; returns why it ended, once, else UK_CAR_KEEP. */
+#define UK_CARRIER_MAX_MS 30000u
+enum { UK_CAR_KEEP = 0, UK_CAR_KEY, UK_CAR_PTT, UK_CAR_TIME, UK_CAR_GONE };
+typedef struct { uint8_t on; uint32_t ms, ptt; } uk_carrier_t;
+void uk_carrier_start(uk_carrier_t *c, uint32_t ptt_presses);
+int  uk_carrier_tick(uk_carrier_t *c, uint32_t dt_ms, uint32_t ptt_presses, int key, int tune);
+
 #endif

@@ -755,8 +755,31 @@ static void test_dsp_nr_row(void)
     CHECK(p != NULL && p->nrows >= 1 && p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_NR);
 }
 
+static void test_carrier(void)
+{
+    uk_carrier_t c = { 0 };
+    CHECK(UK_CARRIER_MAX_MS == 30000u);
+    CHECK(uk_carrier_tick(&c, 10, 0, 1, 1) == UK_CAR_KEEP);   /* none started: nothing to end */
+    uk_carrier_start(&c, 7);
+    CHECK(uk_carrier_tick(&c, 10, 7, 0, 1) == UK_CAR_KEEP);
+    CHECK(uk_carrier_tick(&c, 0, 7, 1, 1) == UK_CAR_KEY && !c.on);
+    CHECK(uk_carrier_tick(&c, 10, 7, 1, 1) == UK_CAR_KEEP);   /* told once */
+    uk_carrier_start(&c, 7);
+    CHECK(uk_carrier_tick(&c, 10, 8, 0, 1) == UK_CAR_PTT);
+    uk_carrier_start(&c, 8);
+    CHECK(uk_carrier_tick(&c, 10, 8, 0, 0) == UK_CAR_GONE);
+    uk_carrier_start(&c, 8);
+    uint32_t t = 0;
+    int r = UK_CAR_KEEP;
+    while (r == UK_CAR_KEEP && t < 100000u) { t += 10u; r = uk_carrier_tick(&c, 10, 8, 0, 1); }
+    CHECK(r == UK_CAR_TIME && t == UK_CARRIER_MAX_MS);   /* 30 s whatever the TX timer says */
+    uk_carrier_start(&c, 8);
+    CHECK(uk_carrier_tick(&c, 0xFFFFFFF0u, 8, 0, 1) == UK_CAR_TIME);   /* a long gap doesn't wrap */
+}
+
 int main(void)
 {
+    test_carrier();
     test_mode_key();
     test_dsp_key();
     test_power_key();
