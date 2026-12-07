@@ -407,7 +407,7 @@ static void test_panels(void)
 {
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
-        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 9, UK_DSP, 0 },
+        { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
         { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
@@ -710,6 +710,13 @@ static void test_mode_key(void)
     CHECK(o.closed == 1 && o.act == UK_A_PANEL && s.panel == UK_P_BAND);
 }
 
+/* The DSP panel turns NR on: its first row is NR's switch (dsp-fix: no row did, so NR never came on) */
+static void test_dsp_nr_row(void)
+{
+    const uk_panel_t* p = uk_panel(UK_P_DSP);
+    CHECK(p != NULL && p->nrows >= 1 && p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_NR);
+}
+
 int main(void)
 {
     test_mode_key();
@@ -722,6 +729,7 @@ int main(void)
     test_step_bar_sleep();
     test_route();
     test_panels();
+    test_dsp_nr_row();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
