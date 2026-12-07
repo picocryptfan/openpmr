@@ -113,6 +113,7 @@ static const char* stream_path;
 static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
+extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 extern uint32_t sim_ms;
 void HAL_Delay(uint32_t ms)
 {
@@ -765,7 +766,6 @@ static void ui_scene(const char* s)
 
 void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
 
-extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 
 int main(int argc, char** argv)
 {
