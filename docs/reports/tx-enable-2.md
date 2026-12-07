@@ -10,10 +10,12 @@
 ## Checks
 - `build-uhsdr.sh firmware-pmr171` (fork `11821965`): rc 0, 42 warnings (as before, none in a changed file), flash guard 59/59, layout ok (71272 B free), EEPROM check ok (import path 43 functions, no write call), negative tests ok.
 - ELF: `/home/user/Work/pmr171-open-source/build/flash/tx-enable-2-11821965.elf`.
-- `make -C firmware check test`: running. panelsim: not yet run.
+- `make -C firmware check test` (main `9687d6c8`, fork `11821965`): ran to the end, no FAIL, error or make error line, 79 ok/pass lines; `test_eepromcal` ok, `test_uimodes` and `test_uimodes_rxonly` 225 checks each, 0 failed.
+- panelsim: not run. The call budget ran out after the 20 min test run (Next).
 
 ## SWD after the flash (read only)
 `pmr171_eepromcal_result` 0x24003012 (1 wanted; 0x15 out of range, 0x12 type), `pmr171_eepromcal_source` 0x24051bd2, `pmr171_eepromcal_type` 0x24051734 (16), `pmr171_eepromcal_bad_id` 0x24051724 (u16), `pmr171_eepromcal_tries` 0x24051735; `ts` at 0x24015f68: `pa_bias` +0x1b (u8), `pa_cw_bias` +0x1c (u8), `tx_power_factor` +0x38 (float, the current band), `dbm_constant` +0x244 (int32).
 
 ## Next
-- Wait for the test run and panelsim, then the coordinator's flash and the reads above before any key-up.
+- Run `tools/panelsim/check.py` all scenes on main `9687d6c8` (the FT8 screen's sends changed; the glue's `ft_send` isn't in panelsim's build, so expect no change).
+- The coordinator's flash and the reads above before any key-up; if 0x15, `bad_id` names the value to look at.
