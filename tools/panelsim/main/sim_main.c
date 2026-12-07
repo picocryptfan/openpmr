@@ -306,6 +306,9 @@ static void set_write_check(void)
         if (fabsf(sim_subdet_hz - 100.0f) > 0.05f) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: not choice 13's 100.0 Hz");
         Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, 56);   /* "no tone": 0 Hz, which receive takes as detection off (audio_driver.c, tone_det_enabled) */
         if (st_table[ST_R_FM_TONE_RX].hi != 56 || sim_subdet_hz != 0.0f) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: \"no tone\" not off in receive");
+        if (UiDriver_FmToneSquelchOn()) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: \"no tone\" leaves tone squelch on (ui_driver.c)");   /* settings-finish */
+        Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, 13);
+        if (!UiDriver_FmToneSquelchOn()) sw_fail(ST_R_FM_TONE_RX, "the CTCSS tone: choice 13 doesn't turn tone squelch on");
         Pmr171UiApps_RowSet(ST_R_FM_BURST, b0); Pmr171UiApps_RowSet(ST_R_FM_TONE_TX, g0); Pmr171UiApps_RowSet(ST_R_FM_TONE_RX, d0);
     }
     for (int m = 0; m < 2; m++) {
