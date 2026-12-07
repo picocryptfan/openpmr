@@ -170,13 +170,13 @@ typedef struct ua_gps {
     uint8_t compass;               /* 1 when a magnetometer answered (no driver yet: always 0) */
     uint16_t compass_dd;           /* its heading, degrees x 10 */
 } ua_gps_t;
-#define UA_GPS_ROWS 9u
+#define UA_GPS_ROWS 10u
 enum { UA_HD_NONE = 0, UA_HD_COURSE, UA_HD_COMPASS };
 /* data at all: a line under UA_GPS_NODATA_MS ago */
 int ua_gps_data(const ua_gps_t *g);
 /* the rose's heading in degrees x 10 into *dd, and where it came from (UA_HD_*) */
 int ua_gps_heading(const ua_gps_t *g, int *dd);
-/* the rows, in order (UA_GPS_ROWS of them): status, position, height, speed, heading, UTC, time from, sunrise, sunset */
+/* the rows, in order (UA_GPS_ROWS of them): status, latitude, longitude, height, speed, heading, UTC, time from, sunrise, sunset */
 unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *out);
 
 #endif

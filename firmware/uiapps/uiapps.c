@@ -479,38 +479,38 @@ unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *o)
     if (!data)
         snprintf(t, sizeof t, "No GPS data");
     else
-        snprintf(t, sizeof t, "%s, %u satellites", g->fix < sizeof q / sizeof *q ? q[g->fix] : "Fix", g->sats);
+        snprintf(t, sizeof t, "%s, %u sats", g->fix < sizeof q / sizeof *q ? q[g->fix] : "Fix", g->sats);
     about_put(&o[0], "Status", t);
-    t[0] = 0;
-    if (fix && (g->flags & UA_GPS_F_POS)) {
-        const uint32_t la = (uint32_t)(g->lat_e7 < 0 ? -(int64_t)g->lat_e7 : g->lat_e7) / 1000u;
-        const uint32_t lo = (uint32_t)(g->lon_e7 < 0 ? -(int64_t)g->lon_e7 : g->lon_e7) / 1000u;
-        snprintf(t, sizeof t, "%lu.%04lu%c %lu.%04lu%c", (unsigned long)(la / 10000u), (unsigned long)(la % 10000u), g->lat_e7 < 0 ? 'S' : 'N',
-                 (unsigned long)(lo / 10000u), (unsigned long)(lo % 10000u), g->lon_e7 < 0 ? 'W' : 'E');
+    for (int k = 0; k < 2; k++) {   /* latitude, longitude: degrees to 4 places (about 11 m) */
+        const int32_t e7 = k ? g->lon_e7 : g->lat_e7;
+        const uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7) / 1000u;
+        t[0] = 0;
+        if (fix && (g->flags & UA_GPS_F_POS))
+            snprintf(t, sizeof t, "%lu.%04lu %c", (unsigned long)(a / 10000u), (unsigned long)(a % 10000u), k ? (e7 < 0 ? 'W' : 'E') : (e7 < 0 ? 'S' : 'N'));
+        about_put(&o[1 + k], k ? "Longitude" : "Latitude", t[0] ? t : "--");
     }
-    about_put(&o[1], "Position", t[0] ? t : "--");
     t[0] = 0;
     if (fix && (g->flags & UA_GPS_F_ALT)) {
         const long a = g->alt_dm < 0 ? -(long)g->alt_dm : (long)g->alt_dm;
         snprintf(t, sizeof t, "%s%ld.%ld m", g->alt_dm < 0 ? "-" : "", a / 10, a % 10);
     }
-    about_put(&o[2], "Height", t[0] ? t : "--");
+    about_put(&o[3], "Height", t[0] ? t : "--");
     t[0] = 0;
     if (fix && (g->flags & UA_GPS_F_SPEED))
         snprintf(t, sizeof t, "%u.%u km/h", g->speed_dkmh / 10u, g->speed_dkmh % 10u);
-    about_put(&o[3], "Speed", t[0] ? t : "--");
+    about_put(&o[4], "Speed", t[0] ? t : "--");
     const int hd = ua_gps_heading(g, &dd);
     t[0] = 0;
     if (hd != UA_HD_NONE)
-        snprintf(t, sizeof t, "%d.%d deg, %s", dd / 10, dd % 10, hd == UA_HD_COURSE ? "course" : "compass");
-    about_put(&o[4], "Heading", t[0] ? t : "--");
+        snprintf(t, sizeof t, "%d.%d deg", dd / 10, dd % 10);   /* the rose's caption says from where */
+    about_put(&o[5], "Heading", t[0] ? t : "--");
     t[0] = 0;
     if (g->utc_ok) {
         const unsigned long sec = (unsigned long)(g->utc_ms % 86400000u) / 1000u;
         snprintf(t, sizeof t, "%02lu:%02lu:%02lu", sec / 3600u, sec / 60u % 60u, sec % 60u);
     }
-    about_put(&o[5], "UTC", t[0] ? t : "not set");
-    about_put(&o[6], "Time from", g->clock_src < sizeof src / sizeof *src ? src[g->clock_src] : NULL);
+    about_put(&o[6], "UTC", t[0] ? t : "not set");
+    about_put(&o[7], "Time from", g->clock_src < sizeof src / sizeof *src ? src[g->clock_src] : NULL);
     char r[UA_ABOUT_VALUE], st[UA_ABOUT_VALUE];
     const char *rv = "--", *sv = "--";
     if (fix && g->sun == 0) {   /* GPS_SUN_OK */
@@ -523,8 +523,8 @@ unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *o)
     } else if (fix && g->sun == 2) {
         rv = sv = "down all day";
     }
-    about_put(&o[7], "Sunrise", rv);
-    about_put(&o[8], "Sunset", sv);
+    about_put(&o[8], "Sunrise", rv);
+    about_put(&o[9], "Sunset", sv);
     return UA_GPS_ROWS;
 }
 

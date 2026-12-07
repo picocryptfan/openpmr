@@ -881,8 +881,8 @@ int main(int argc, char** argv)
     if (ui && !strncmp(ui, "gps", 3))   /* the GPS screen: its rows, the rose, its caption, the locator */
     {
         const int fix = !strcmp(ui, "gps");
-        area("gpslabels", 0, 20, 70, 198, 300);
-        area("gpsvalues", 70, 20, 134, 198, fix ? 600 : 150);
+        area("gpslabels", 0, 17, 70, 210, 300);
+        area("gpsvalues", 70, 17, 134, 210, fix ? 600 : 150);
         area("gpsrose", 204, 34, 116, 116, 150);
         area("gpscaption", 204, 150, 116, 18, 40);
         area("gpsgrid", 204, 170, 116, 30, 60);

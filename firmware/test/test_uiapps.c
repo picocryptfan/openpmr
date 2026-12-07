@@ -406,49 +406,49 @@ static void test_gps(void)
     int dd;
     memset(r, 0x55, sizeof r);
     CHECK(ua_gps_rows(&g, r) == UA_GPS_ROWS, "gps: row count");
-    CHECK(!strcmp(r[0].label, "Status") && !strcmp(r[0].value, "GPS fix, 8 satellites"), "gps: status %s", r[0].value);
-    CHECK(!strcmp(r[1].value, "48.1173N 11.5166E"), "gps: position %s", r[1].value);
-    CHECK(!strcmp(r[2].value, "545.4 m") && !strcmp(r[3].value, "41.4 km/h"), "gps: height %s speed %s", r[2].value, r[3].value);
-    CHECK(!strcmp(r[4].value, "84.4 deg, course") && ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: heading %s", r[4].value);
-    CHECK(!strcmp(r[5].value, "12:35:19") && !strcmp(r[6].value, "GPS"), "gps: utc %s from %s", r[5].value, r[6].value);
-    CHECK(!strcmp(r[7].value, "06:05 UTC") && !strcmp(r[8].value, "17:09 UTC"), "gps: sun %s %s", r[7].value, r[8].value);
+    CHECK(!strcmp(r[0].label, "Status") && !strcmp(r[0].value, "GPS fix, 8 sats"), "gps: status %s", r[0].value);
+    CHECK(!strcmp(r[1].label, "Latitude") && !strcmp(r[1].value, "48.1173 N") && !strcmp(r[2].value, "11.5166 E"), "gps: position %s %s", r[1].value, r[2].value);
+    CHECK(!strcmp(r[3].value, "545.4 m") && !strcmp(r[4].value, "41.4 km/h"), "gps: height %s speed %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[5].value, "84.4 deg") && ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: heading %s", r[5].value);
+    CHECK(!strcmp(r[6].value, "12:35:19") && !strcmp(r[7].value, "GPS"), "gps: utc %s from %s", r[6].value, r[7].value);
+    CHECK(!strcmp(r[8].value, "06:05 UTC") && !strcmp(r[9].value, "17:09 UTC"), "gps: sun %s %s", r[8].value, r[9].value);
     for (unsigned i = 0; i < UA_GPS_ROWS; i++)
-        CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 24, "gps: row %u fits", i);
+        CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 16, "gps: row %u fits", i);
     /* south and west, below the sea; standing still: no course, so no heading without a compass */
     g.lat_e7 = -338688000; g.lon_e7 = -740060000; g.alt_dm = -25; g.speed_dkmh = UA_GPS_MOVING_DKMH - 1u;
     ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[1].value, "33.8688S 74.0060W") && !strcmp(r[2].value, "-2.5 m"), "gps: south west %s, %s", r[1].value, r[2].value);
-    CHECK(!strcmp(r[4].value, "--") && ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: still, no compass: no heading");
+    CHECK(!strcmp(r[1].value, "33.8688 S") && !strcmp(r[2].value, "74.0060 W") && !strcmp(r[3].value, "-2.5 m"), "gps: south west %s %s, %s", r[1].value, r[2].value, r[3].value);
+    CHECK(!strcmp(r[5].value, "--") && ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: still, no compass: no heading");
     g.compass = 1; g.compass_dd = 2705;
     ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[4].value, "270.5 deg, compass") && ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: compass %s", r[4].value);
+    CHECK(!strcmp(r[5].value, "270.5 deg") && ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: compass %s", r[5].value);
     g.speed_dkmh = UA_GPS_MOVING_DKMH;
     CHECK(ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: moving: the course over the compass");
     g.compass = 0;
     /* the polar answers */
     g.sun = 1; ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[7].value, "up all day") && !strcmp(r[8].value, "up all day"), "gps: midnight sun");
+    CHECK(!strcmp(r[8].value, "up all day") && !strcmp(r[9].value, "up all day"), "gps: midnight sun");
     g.sun = 2; ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[7].value, "down all day"), "gps: polar night");
+    CHECK(!strcmp(r[8].value, "down all day") && !strcmp(r[9].value, "down all day"), "gps: polar night");
     g.sun = -1; ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[7].value, "--") && !strcmp(r[8].value, "--"), "gps: sun not worked out");
+    CHECK(!strcmp(r[8].value, "--") && !strcmp(r[9].value, "--"), "gps: sun not worked out");
     /* lines but no fix: the satellites still count, every fix value gone, the clock kept */
     g.fix = 0; g.sats = 3; g.sun = 0; g.clock_src = 1;
     ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[0].value, "No fix, 3 satellites") && !strcmp(r[1].value, "--") && !strcmp(r[2].value, "--") && !strcmp(r[3].value, "--")
-          && !strcmp(r[4].value, "--") && !strcmp(r[7].value, "--"), "gps: no fix %s", r[0].value);
-    CHECK(!strcmp(r[5].value, "12:35:19") && !strcmp(r[6].value, "the laptop"), "gps: no fix, the clock %s from %s", r[5].value, r[6].value);
+    CHECK(!strcmp(r[0].value, "No fix, 3 sats") && !strcmp(r[1].value, "--") && !strcmp(r[2].value, "--") && !strcmp(r[3].value, "--")
+          && !strcmp(r[4].value, "--") && !strcmp(r[5].value, "--") && !strcmp(r[8].value, "--"), "gps: no fix %s", r[0].value);
+    CHECK(!strcmp(r[6].value, "12:35:19") && !strcmp(r[7].value, "the laptop"), "gps: no fix, the clock %s from %s", r[6].value, r[7].value);
     /* no NMEA for 5 s, or none since the start: "No GPS data", even with a fix still held */
     g.fix = 1; g.line_age_ms = UA_GPS_NODATA_MS - 1u;
     CHECK(ua_gps_data(&g), "gps: 4.999 s: still data");
     g.line_age_ms = UA_GPS_NODATA_MS;
     ua_gps_rows(&g, r);
-    CHECK(!ua_gps_data(&g) && !strcmp(r[0].value, "No GPS data") && !strcmp(r[1].value, "--") && !strcmp(r[7].value, "--"), "gps: 5 s: no data %s", r[0].value);
+    CHECK(!ua_gps_data(&g) && !strcmp(r[0].value, "No GPS data") && !strcmp(r[1].value, "--") && !strcmp(r[8].value, "--"), "gps: 5 s: no data %s", r[0].value);
     CHECK(ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: no data, no compass: no heading");
     memset(&g, 0, sizeof g);
     g.line_age_ms = 0xFFFFFFFFu; g.clock_src = 7;
     ua_gps_rows(&g, r);
-    CHECK(!strcmp(r[0].value, "No GPS data") && !strcmp(r[5].value, "not set") && !strcmp(r[6].value, "not known"), "gps: never: %s %s %s", r[0].value, r[5].value, r[6].value);
+    CHECK(!strcmp(r[0].value, "No GPS data") && !strcmp(r[6].value, "not set") && !strcmp(r[7].value, "not known"), "gps: never: %s %s %s", r[0].value, r[6].value, r[7].value);
     /* the tile opens it; nothing moves it; hold MENU or the knob goes back */
     ua_state_t s;
     ua_init(&s);
