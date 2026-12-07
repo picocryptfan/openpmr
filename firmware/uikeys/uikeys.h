@@ -20,7 +20,7 @@ enum uk_key {
     UK_TURN, UK_ENC, UK_MENU, UK_UD, UK_LR, UK_NUM, UK_MODE, UK_BAND, UK_BW, UK_AB,
     UK_SPLIT, UK_AF, UK_RF, UK_RX, UK_NR, UK_DSP, UK_PA, UK_TUNE, UK_DOT, UK_PWR, UK_KEYS
 };
-enum uk_screen { UK_SCR_MAIN = 0, UK_SCREENS };
+enum uk_screen { UK_SCR_MAIN = 0, UK_SCR_CHAN, UK_SCREENS };   /* CHAN: channel mode's keys beside its codes */
 
 enum uk_act {
     UK_A_NONE = 0,      /* nothing on this screen */
@@ -42,6 +42,9 @@ enum uk_act {
     UK_A_MUTE,          /* AF held: mute flipped, arg the new state */
     UK_A_CHANNELS,      /* BAND held: channel mode (routed there, uk_route); its list in job 2 */
     UK_A_MODE_PAGE,     /* MODE held: the mode heard's settings page; uk_press sends it on as UK_A_PANEL */
+    UK_A_NEXT_MODE,     /* channel mode's MODE: the next mode (UHSDR's mode step) */
+    UK_A_SIDEBAND,      /* channel mode's MODE held: the other sideband */
+    UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_ACTS
 };
 enum uk_panel {
@@ -62,9 +65,9 @@ typedef struct {
 const uk_entry_t *uk_map(unsigned screen, unsigned key);
 
 /* Stock key code (firmware/keys) to key, UK_KEYS for none; *arg gets the digit, or the
- * way for the arrows (+1 up and right, -1 down and left). The encoder push shares code
- * 10 with MENU (keys_map.c), so code 10 is the knob press: in the band list and the typed
- * frequency the two do the same, and on the main screen MENU short has no job. */
+ * way for the arrows (+1 up and right, -1 down and left). MENU (code 10) is UK_MENU and the
+ * knob press (KEY_KNOB, PG9) UK_ENC: in the lists and the typed frequency the two do the
+ * same, and on the main screen MENU short has no job. */
 unsigned uk_key_of_code(uint8_t code, int *arg);
 
 /* Who has the keys: the main screen (our map), channel mode, UHSDR's menu while the key
@@ -72,22 +75,19 @@ unsigned uk_key_of_code(uint8_t code, int *arg);
 enum { UK_S_MAIN, UK_S_CHAN, UK_S_OPENING, UK_S_UHSDR, UK_S_SCAN,   /* SCAN: a scan runs */
        UK_S_LIST };   /* the channels list is up: its codes only, every other key does nothing */
 /* The one handler a key event goes to. */
-enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_UHSDR };
-/* The stock codes channel mode acts on (pmr171_chanui_glue.c). The knob press is MENU's
- * code 10, so it does what MENU does in the list. A/B pressed: back to the VFO. */
+enum { UK_R_NONE, UK_R_OURS, UK_R_CHAN, UK_R_CHAN_MAP };   /* CHAN_MAP: channel mode's MODE and BW (uk_map UK_SCR_CHAN) */
+/* The stock codes channel mode acts on (pmr171_chanui_glue.c). The knob press does what
+ * MENU does there. A/B pressed: back to the VFO. */
 uint32_t uk_chan_codes(void);
-/* Each key event, short (is_long 0) or long, goes to exactly one handler. uhsdr_codes is
- * the codes UHSDR has a button for. On the main screen our map has every key but BAND held,
+/* Each key event, short (is_long 0) or long, goes to exactly one handler, every one in
+ * our maps: UHSDR's own key path is gone from the PMR-171 build. On the main screen our map has every key but BAND held,
  * which opens channel mode. While a scan runs every key goes to channel mode's scan: a ◀ ▶
  * press skips that way, any other key stops it and does only that. */
-unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes);
-/* The held codes UHSDR may see as its buttons, for both its button and its raw key reads:
- * none on the main screen or in UHSDR's menu, which gets our keys (uk_menu_key). */
-uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes);
+unsigned uk_route(unsigned who, uint8_t code, int is_long);
 
 /* UHSDR's menu while it has the keys (until ui-apps): the knob and up/down move between
  * rows, left/right change the value (on a group, open or close it), the knob press is
- * right, and MENU or the knob press held (code 10, shared) closes the menu. */
+ * right, and MENU or the knob press held closes the menu, and MENU pressed closes it too. */
 enum { UK_M_NONE = 0, UK_M_ROW, UK_M_VALUE, UK_M_CLOSE };
 /* *d: rows to move (+ down) or value steps (+ up). */
 unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d);

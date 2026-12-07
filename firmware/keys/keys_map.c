@@ -27,11 +27,13 @@ const keys_matrix_key_t keys_pmr171_matrix[] = {
 };
 const unsigned keys_pmr171_matrix_count = sizeof keys_pmr171_matrix / sizeof keys_pmr171_matrix[0];
 
-/* PG9 shares code 10 (MENU) with PE4-PB4: one of the two is likely the encoder push. */
+/* PG9 is the knob press (hardware-reference.md, read 30 Nov 2026: a tap took PG9 low, a MENU
+ * hold did not). The stock gives it MENU's code 10; ours gives it KEY_KNOB, so MENU (PE4-PB4)
+ * has its own action. */
 const keys_direct_key_t keys_pmr171_direct[KEYS_DIRECT] = {
     {0, 16, U, "? (PC8, power button candidate)"},
     {1, 3, L, "BAND"},
-    {2, 10, L, "MENU or encoder push"},
+    {2, KEY_KNOB, L, "knob press"},
 };
 
 /* Hand mic: the stock's level bands and its mic-to-panel table (high); names likely. */

@@ -45,3 +45,44 @@ hmc1023_init                        H2
 hmc1023_ll_read                     H2
 hmc1023_ll_spi_tx                   H2
 hmc1023_set_reg2_bits               H2
+# K1, K3, K5: the old key path, encoders 1-3 and start-up keys (legacy-keys)
+key_sets                            K1
+keyactions_normal                   K1
+keyactions_menu                     K1
+keyactions_keyer                    K1
+UiDriver_ProcessKeyActions          K1
+UiDriver_HandleKeyboard             K1
+UiAction_ChangeLowerMeterDownOrSnap K1
+UiAction_ChangeToNextDspMode        K1
+UiAction_SaveConfigurationToMemory  K1
+UiAction_ChangeTuningStepDownOrUp   K1
+UiAction_ChangeTuningStepUpOrDown   K1
+UiAction_ChangeBacklightBrightness  K1
+UiAction_ToggleTxDisable            K1
+UiAction_ToggleDspEnable            K1
+UiAction_ToggleNoiseblanker         K1
+UiAction_ToggleTuneMode             K1
+UiAction_ToggleBufferedTXMode       K1
+UiAction_ToggleTxRx                 K1
+UiAction_ToggleSplitModeOrToggleMemModeK1
+UiAction_ToggleKeyerMode            K1
+UiAction_BandMinusHold              K1
+UiAction_BandPlusHold               K1
+UiAction_PowerHold                  K1
+UiAction_StepMinusHold              K1
+UiAction_MenuSetDefaultValue        K1
+UiAction_MenuRenderPrevScreen       K1
+UiAction_MenuRenderNextScreen       K1
+UiAction_StepPlusHold               K1
+UiDriver_CheckEncoderOne            K3
+UiDriver_CheckEncoderTwo            K3
+UiDriver_CheckEncoderThree          K3
+UiDriver_IsApplicableEncoderOneMode K3
+UiDriver_IsApplicableEncoderTwoMode K3
+UiDriver_IsApplicableEncoderThreeModeK3
+UiDriver_ChangeEncoderMode          K3
+UiDriver_ChangeEncoderOneMode       K3
+UiDriver_ChangeEncoderTwoMode       K3
+UiDriver_ChangeEncoderThreeMode     K3
+UiDriver_KeyTestScreen              K5
+UiDriver_WaitForBandMAndBandPorPWR  K5
