@@ -37,6 +37,7 @@
 #include "pmr171_vox_glue.h"
 #include "host.h"
 #include "sim_main.h"
+#include "mainview.h"
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -853,7 +854,9 @@ int main(int argc, char** argv)
     {
         area("textlabel", 6, 156, 120, 20, 40);    /* "FT8 station" */
         area("textvalue", 232, 156, 80, 20, 40);   /* "VE[1]" */
-        fprintf(man, "most textrow 0 156 312 20 2500\n");   /* an edit, not the selected row's amber bar */
+        /* an edit, not the selected row's amber bar: no amber left of the value (the bar fills the label part;
+         * an edit, text or number, keeps the row's dark background, 0x0841, so a count of lit pixels can't tell) */
+        fprintf(man, "none 0 156 220 20 %04X\n", (unsigned)mv_rgb565(MV_AMB));
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
