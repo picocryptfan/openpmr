@@ -1,8 +1,8 @@
-Ready: updating from the app works (the owner, 7 Dec 2026). The owner posts it when they choose.
+Ready for test.7, held until the owner's TX tests: the lines marked TX settle after them. The owner posts it when they choose.
 
 ---
 
-OpenPMR: open firmware for the Guohetec PMR-171, the first test build
+OpenPMR: open firmware for the Guohetec PMR-171, test build 7
 
 I love this radio. The PMR-171 has an incredible amount of potential: HF, 6 m, 2 m and 70 cm in one box, with an SDR inside, small enough to run from a truck or carry on your back. It deserves firmware that does the hardware justice.
 
@@ -14,9 +14,11 @@ Guohetec may not like what I'm doing. In the end I think it will help them too. 
 
 I know I'm criticizing buggy firmware while mine will be buggy at first too. That's where you come in. Tell me what doesn't work for you and what you'd like to see, and I'll fix it and release promptly. This community has been patient with this hardware for years, and it deserves fast, frequent updates and real support.
 
-Where it stands, on my radio, with test build 1.0-beta1-test.6:
+Where it stands, on my radio, with test build 1.0-beta1-test.7:
 
-Working on the radio: receive on SSB, AM and FM, the spectrum and waterfall, a new Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the USB-C cable works from the app, and installing or going back to stock by USB stick works too.
+Working on the radio, seen on my radio: receive on SSB, AM and FM, the spectrum and waterfall, a Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the USB-C cable works from the app, and installing or going back to stock by USB stick works too.
+
+New in test.7, built and tested on a computer, and on my radio but not yet gone through there: the S-meter now uses the radio's own calibration (it read 15 to 20 dB high in test.6) and the old S-meter no longer draws over other screens; a red power bar while you transmit; battery voltage and seconds by the clock; the power key's short press; noise reduction from the DSP panel and the NR key; two new apps, ABOUT and GPS (I don't know yet if my radio has a GPS module, and without one it says "No GPS data"); and the app lists GitHub releases without a token.
 
 Built and tested on a computer, not yet on the air: FT8 and FT4, JS8 on the radio itself, WSPR, Hellschreiber, NAVTEX and DSC receive, SSTV both ways, weather fax, the CW decoder, keyer, Koch trainer, typed CW and QRSS, APRS with a KISS TNC, satellite passes with Doppler correction, GPS time and grid squares, scanning, the SWR sweep and ATU tuning, CAT and Hamlib, encryption and frequency hopping, contest exchanges, POTA and WWFF spots, repeater directory import, and channel sets for CB, marine, MURS and FRS/GMRS.
 
@@ -24,11 +26,11 @@ Being built now: the rest of the Settings app, RTTY, FreeDATA's data modes, file
 
 Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remote (yours, not a server's), FreeDV, PSK31, Olivia and the other fldigi modes, CTCSS, DCS and DTMF, DMR and other digital voice, a voice keyer, spoken menus for blind operators, the DX cluster and spotting networks, LoTW and QRZ uploads, and WSJT-X, JS8Call and fldigi over USB audio.
 
-TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. Nothing has been keyed on this firmware yet; that comes next, carefully.
+TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. test.7 is the first build built to transmit: PTT, CAT and the app key up through the TX rules, with the SWR trip, PA temperature, supply and TX timer checks, and hold `.` sends a carrier for tuning that any key, PTT or 30 seconds ends. The radio's own tuner stays off in this build until its relays are tested. I haven't keyed it on the air yet; that comes next, carefully, with me at the radio. <!-- TX -->
 
-Test build 1.0-beta1-test.6 is out for anyone who wants to try it. The firmware, the Linux app and a tester guide are on the Releases page:
+Test build 1.0-beta1-test.7 is out for anyone who wants to try it. The firmware, the Linux app and a tester guide are on the Releases page:
 https://github.com/picocryptfan/openpmr/releases
-It's an early build, tested on one radio, mine. TX Lock is on in the test builds until the first transmit tests are done, and the known bugs, like an S-meter that reads high, are listed on GitHub. Read the tester guide first.
+It's an early build, tested on one radio, mine. TX Lock is on in a fresh install until the first transmit tests are done, and the known bugs are listed on GitHub. The S-meter fix isn't checked against a known signal yet. <!-- TX --> Read the tester guide first.
 
 Trying it should be stress free. OpenPMR never touches the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration. If you don't like it, put the stock firmware back by USB stick and your radio comes back the way you left it, settings and all. I've done it both ways on my own radio. Keep a copy of the stock firmware file for your version before you start: that's your way back. Once you're on OpenPMR, the app backs up the radio before every update, and backing up a stock radio from the app is coming.
 
