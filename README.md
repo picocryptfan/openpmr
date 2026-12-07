@@ -60,9 +60,13 @@ Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the
 
 ## Installing
 
-Download the files from the [Releases](https://github.com/picocryptfan/openpmr/releases) page. Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Install over stock V3.6.0 or later. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
+Trying OpenPMR shouldn't cost you an evening of setting your radio up again. OpenPMR never writes the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your radio's calibration. If you don't like it, put your stock firmware back by USB stick and the radio comes back as you left it, settings and all. I did this both ways on my own radio on 7 Dec 2026.
 
-1. From the app, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio.
+So before you start, keep a copy of the stock `FW-NEW.bin` for the version your radio runs now: that file is your way back. It belongs to Guohetec and isn't in these repositories. The app can't talk to a radio on the stock firmware yet, so the first install is by USB stick; backing up a stock radio from the app is in the works. Once you're on OpenPMR, the app backs up the radio before every update.
+
+Download the files from the [Releases](https://github.com/picocryptfan/openpmr/releases) page and read [docs/tester-guide.md](docs/tester-guide.md) first. Install over stock V3.6.0 or later. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
+
+1. From the app, over the USB-C cable, once the radio runs OpenPMR (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio.
 2. From the command line: `pmr171 fw update FW-NEW.bin` backs up first, then writes and checks. It carries on where it stopped if the cable comes out.
 3. By USB stick, through the stock bootloader, as with stock updates. It's in the tester guide, and worked both ways on my radio on 7 Dec 2026.
 
@@ -74,6 +78,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
+- The old S-meter scale is sometimes drawn over other screens, such as Settings, when a strong signal overloads the receiver for a moment.
 - The S-meter reads about 15 to 20 dB too high. It sits at S9 or over where the 2 Dec build read S6 on 40 m at night.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.

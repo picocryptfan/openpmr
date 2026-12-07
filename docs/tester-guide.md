@@ -58,7 +58,7 @@ The app carries this build's firmware, so there is no file to find.
 
 A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
 
-Use this flow, or the stick, to come to test.5 from the stock firmware or an older test build. From test.3, use the flow below.
+From the stock firmware, use the stick: the app can't talk to the stock firmware yet. From test.3 or later, use the flow below.
 
 ## Updating from test.3 or later, over the cable
 
@@ -72,6 +72,8 @@ Once the radio runs test.3 or later, later builds go on over its usual USB-C lin
 The radio must read 11.0 V or more on its battery or a 12 V supply, or it says no. From a computer without the app: `pmr171 fw update FW-NEW.bin`.
 
 ## Going back
+
+Your stock channels, settings and calibration stay on the radio while OpenPMR runs: OpenPMR never writes where the stock firmware keeps them. Go back to the stock version you had and the radio comes back as you left it, settings and all.
 
 To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use the version your radio ran before, if you have its file; otherwise V3.7.6 (1,134,380 bytes). Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so the version you had is the safest way back. V3.7.7 is about 1.37 MB: it reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. Go back to V3.7.7 by stick: the app's cable update writes only up to sector 9.
 

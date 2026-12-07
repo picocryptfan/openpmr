@@ -26,6 +26,8 @@ Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remo
 
 TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. Nothing has been keyed on this firmware yet; that comes next, carefully.
 
+Trying it should be stress free. OpenPMR never touches the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration. If you don't like it, put the stock firmware back by USB stick and your radio comes back the way you left it, settings and all. I've done it both ways on my own radio. Keep a copy of the stock firmware file for your version before you start: that's your way back. Once you're on OpenPMR, the app backs up the radio before every update, and backing up a stock radio from the app is coming.
+
 It's free to the community. If you find it valuable, give back in any amount or in any way you see fit: time, talent or treasure. Kind words and honest bug reports count too.
 
 If you have a PMR-171, share photos and describe problems in the comments, or join the SimpleX group and work with me there:
