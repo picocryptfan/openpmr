@@ -114,14 +114,13 @@
     try { await work(); } finally { busy = false; writing = false; update(); }
   }
 
-  // the radio comes back on its usual link after a restart: try for up to 90 s
+  // the radio comes back on its usual link after a restart: try quietly for up to 90 s (relink.js), then say why
   async function reconnect() {
     if (!window.pmrApp) return;   // the app's bridge or Web Serial: pmrApp.reconnect() knows which
-    for (let i = 0; i < 45 && !serialOpen(); i++) {
-      if (await window.pmrApp.reconnect().catch(() => false)) return;
-      await new Promise(r => setTimeout(r, 2000));
-    }
-    if (!serialOpen()) say('The radio hasn\'t come back on its usual link. Turn it off and on, then press Connect at the top of the page.');
+    if (await window.PmrRelink.comeBack({ reconnect: () => window.pmrApp.reconnect(), open: serialOpen })) return;
+    const why = window.pmrApp.why ? window.pmrApp.why() : '';
+    if (!serialOpen()) say('The radio hasn\'t come back on its usual link. Turn it off and on, then press Connect at the top of the page.' +
+      (why ? ' The last try: ' + why : ''));
   }
 
   async function connectTo(dev) {

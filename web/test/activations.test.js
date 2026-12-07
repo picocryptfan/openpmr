@@ -105,7 +105,7 @@ test('self-spot page: postSpot only in the Send handler, after the shown text; t
   assert.ok(go > 0 && at > go && at < ui.indexOf('});', go), 'the post is inside the Send press');
   assert.ok(ui.indexOf("spotBody = got.body") < go, 'Check builds and shows the request first');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  assert.match(html, /connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co;/);
+  assert.match(html, /connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co https:\/\/api\.github\.com https:\/\/release-assets\.githubusercontent\.com https:\/\/objects\.githubusercontent\.com;/);
 });
 
 test('waterfall markers: spots in the span placed by frequency, overlapping labels a lane down, the rest counted', () => {

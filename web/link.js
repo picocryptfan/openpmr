@@ -26,7 +26,7 @@
       super();
       opts = opts || {};
       this.t = transport;
-      this.name = opts.name || 'web app';
+      this.name = opts.name || 'OpenPMR';
       this.now = opts.now || clockNow;
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)

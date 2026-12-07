@@ -104,6 +104,7 @@ test('the page may connect to CelesTrak, the fetch address\'s origin (the spots 
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
   const csp = html.match(/Content-Security-Policy" content="([^"]*)"/)[1];
   const hosts = csp.match(/(?:^|; )connect-src ([^;]*);/)[1].split(' ');
-  assert.deepEqual(hosts, ['https://celestrak.org', 'https://api.pota.app', 'https://spots.wwff.co']);
+  assert.deepEqual(hosts, ['https://celestrak.org', 'https://api.pota.app', 'https://spots.wwff.co',
+    'https://api.github.com', 'https://release-assets.githubusercontent.com', 'https://objects.githubusercontent.com']);
   assert.equal(new URL(S.FETCH_URL).origin, 'https://celestrak.org');
 });

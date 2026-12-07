@@ -27,9 +27,25 @@
     if (!o.last || !o.ports) return false;
     const port = (await o.ports()).find(p => same(o.last, p));
     if (!port) return false;
-    await o.connect(port);
+    // quiet: right after a restart the radio takes about 2.5 s to answer HELLO, so a try that fails says nothing;
+    // the caller keeps trying (comeBack) and speaks only if the radio never answers
+    await o.connect(port, { quiet: true });
     const n = o.session();
     return !!(n && n.connected);
+  }
+  // After a restart: try reconnect() every stepMs until the link is up, for capMs and never less than RESTART_MS (as
+  // long as a restart can take). o: reconnect(), open() (the link is up), capMs, stepMs, now(), sleep(ms).
+  // Resolves true once up, false if the radio never came back; saying so is the caller's.
+  const RESTART_MS = 10000;
+  async function comeBack(o) {
+    const now = o.now || (() => Date.now()), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+    const end = now() + Math.max(RESTART_MS, o.capMs || 90000);
+    for (;;) {
+      if (o.open && o.open()) return true;
+      if (await o.reconnect().catch(() => false)) return true;
+      if (now() >= end) return false;
+      await sleep(o.stepMs || 2000);
+    }
   }
   // After HELLO: the page's start-up requests, unless the radio runs the update's writer. Resolves whether they ran.
   async function startUp(ack, steps) {
@@ -42,7 +58,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

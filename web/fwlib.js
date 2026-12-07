@@ -1,15 +1,19 @@
 /* Firmware from our GitHub repository: a pre-release is "testing", a release is "stable", each carrying FW-NEW.bin and
- * manifest.json (version, size, SHA-256, model, variant). The repository is private, so reading it takes a token the
- * user makes on GitHub (fine-grained, this one repository, Contents read-only) and pastes once. It is kept in this
- * computer's local storage, shown by its last 4 characters only, never logged and sent nowhere but api.github.com.
+ * manifest.json (version, size, SHA-256, model, variant). The repository is public (6 Dec 2026), so the list and the
+ * files need no token; a token is only for a private copy (fine-grained, this one repository, Contents read-only),
+ * pasted once, kept in this computer's local storage, shown by its last 4 characters only, never logged and sent
+ * nowhere but api.github.com. When GitHub refuses (its limit, no network) the message says why and offers the
+ * firmware built into the app.
  * Downloads go through the native app's fetchAny when it has one (no cross-origin limits there), else fetch; a browser
  * that blocks the file server gets a plain message and the release's link. Nothing here writes to GitHub. */
 (function (root) {
   const REPO = 'picocryptfan/openpmr', API = 'https://api.github.com';
   const TOKEN_KEY = 'pmr.github.token';
   const BIN = 'FW-NEW.bin', MANIFEST = 'manifest.json';
-  const HOW = 'Make a fine-grained token on GitHub (Settings, Developer settings, Fine-grained tokens) for the one ' +
-    'repository ' + REPO + ', with Contents read-only and nothing else, and paste it here.';
+  const HOW = 'A token is needed only if the repository is private. Then make a fine-grained token on GitHub (Settings, ' +
+    'Developer settings, Fine-grained tokens) for the one repository ' + REPO + ', with Contents read-only and nothing ' +
+    'else, and paste it here.';
+  const BUILT = ' You can use the firmware built into this app instead.';
 
   // the token, in the given storage (localStorage on the page); a storage that is off keeps nothing
   function tokenStore(storage) {
@@ -36,28 +40,41 @@
   class GitHubError extends Error {
     constructor(msg, o = {}) { super(msg); this.status = o.status || 0; this.blocked = !!o.blocked; this.link = o.link || null; }
   }
-  function refused(status, what) {
+  // GitHub's answer when it isn't 2xx: its hourly limit (60 an hour per address without a token), a token it refuses,
+  // or anything else; each in plain words, offering the built-in firmware where nothing else will do
+  function refused(status, what, token, headers) {
+    const h = k => { try { return headers && headers.get ? headers.get(k) : null; } catch (e) { return null; } };
+    if (status === 429 || (status === 403 && h('x-ratelimit-remaining') === '0')) {
+      const at = Number(h('x-ratelimit-reset'));
+      const when = at > 0 ? 'after ' + new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'in an hour';
+      return new GitHubError('GitHub is turning this computer away for now: its hourly limit' + (token ? '' : ' (60 looks without a token)') +
+        ' is used up. Try again ' + when + '.' + BUILT, { status });
+    }
+    if (!token) return new GitHubError(status === 404 ? 'GitHub can\'t find ' + REPO + ' (it answered 404).' + BUILT
+      : 'GitHub didn\'t give ' + what + ' (it answered ' + status + '). Try again later.' + BUILT, { status });
     if (status === 401) return new GitHubError('GitHub refused the token: it is wrong, expired or was revoked. ' + HOW, { status });
     if (status === 403 || status === 404) return new GitHubError('The token can\'t read ' + REPO + ' (GitHub answered ' + status +
       '). It needs this repository and Contents read-only. ' + HOW, { status });
-    return new GitHubError('GitHub didn\'t give ' + what + ' (it answered ' + status + '). Try again later.', { status });
+    return new GitHubError('GitHub didn\'t give ' + what + ' (it answered ' + status + '). Try again later.' + BUILT, { status });
   }
 
-  // one call to GitHub; only ever to api.github.com, with the token; a fetch that throws is a block or no network
+  // one call to GitHub; only ever to api.github.com, with the token when one is set; a fetch that throws is a block or
+  // no network (the list has no link: api.github.com lets pages read it, so there it is the network)
   async function call(fx, token, path, accept, what, link) {
-    if (!token) throw new GitHubError('No GitHub token is set. ' + HOW);
     const url = API + path;
     if (!url.startsWith(API + '/repos/' + REPO + '/')) throw new GitHubError('Refused: not this repository\'s address.');
     let r;
     try {
-      r = await fx.fetch(url, { headers: { Authorization: 'Bearer ' + token, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' },
-        redirect: 'follow', cache: 'no-store' });
+      const headers = { Accept: accept, 'X-GitHub-Api-Version': '2022-11-28' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      r = await fx.fetch(url, { headers, redirect: 'follow', cache: 'no-store' });
     } catch (e) {
+      if (!link) throw new GitHubError('GitHub didn\'t answer for ' + what + ': check the internet connection and try again.' + BUILT);
       throw new GitHubError(fx.native ? 'The download of ' + what + ' didn\'t go: check the internet connection and try again.' :
         'This browser blocked the download of ' + what + ' (GitHub\'s file server doesn\'t let pages fetch from it). ' +
         'Download it yourself from the link and use "Use another file".', { blocked: !fx.native, link });
     }
-    if (!r.ok) throw refused(r.status, what);
+    if (!r.ok) throw refused(r.status, what, token, r.headers);
     return r;
   }
 
@@ -141,7 +158,7 @@
     return b ? b.key : null;
   }
 
-  const api = { REPO, API, TOKEN_KEY, HOW, tokenStore, pickFetch, GitHubError, channels, listReleases, checkRelease, download,
+  const api = { REPO, API, TOKEN_KEY, HOW, BUILT, tokenStore, pickFetch, GitHubError, channels, listReleases, checkRelease, download,
     choices, defaultChoice };
   root.PmrFwLib = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

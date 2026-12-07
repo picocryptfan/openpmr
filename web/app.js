@@ -44,7 +44,7 @@
   function browserName() {
     if (native) return 'OpenPMR app';
     const ua = navigator.userAgent;
-    return 'web app, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
+    return 'OpenPMR, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
   }
   // Two radios on USB in the app: ask which, by port and serial number.
   function choosePort(ports) {
@@ -53,7 +53,8 @@
     return ports[n - 1];
   }
   let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
-  async function connect(useDemo, port) {
+  // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
+  async function connect(useDemo, port, opts = {}) {
     let transport;
     try {
       if (useDemo) {
@@ -90,9 +91,11 @@
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
-    say('Connecting to the ' + transport.label + '...');
+    hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
+    if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
       const ack = await session.open();
+      hush = false;
       // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
       const app = await R.startUp(ack, async () => {
         state = await session.getState();
@@ -111,7 +114,8 @@
       chLink(ack);
     } catch (e) {
       if (session) await session.close().catch(() => {});
-      say(((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.'));
+      const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      if (opts.quiet) quietWhy = msg; else say(msg);
     }
   }
   async function subscribeSpectrum() {
@@ -137,10 +141,13 @@
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
   // permission). Resolves true once connected.
   function reconnect() {
-    return R.reconnect({ last: lastPort, session: () => session, connect: port => connect(false, port),
+    quietWhy = '';
+    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
       ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
   }
-  window.pmrApp = { reconnect, session: () => session };
+  let hush = false;
+  let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
+  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -155,7 +162,7 @@
     cwStop();
     session = null; demo = null;
     enableControls();
-    say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
+    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
   }
   ui.connect.onclick = () => connect(false);
   ui.demo.onclick = () => connect(true);
