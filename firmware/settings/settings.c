@@ -37,6 +37,7 @@ static const st_opt_t o_tunepwr[] ST_BANK2 = { "full", "5 W", "2 W", "1 W", "0.5
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
+static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
 static const st_opt_t o_tones[] ST_BANK2 = { "off", "67.0 Hz", "69.3 Hz", "71.9 Hz", "74.4 Hz", "77.0 Hz", "79.7 Hz", "82.5 Hz", "85.4 Hz", "88.5 Hz", "91.5 Hz", "94.8 Hz", "97.4 Hz", "100.0 Hz", "103.5 Hz", "107.2 Hz", "110.9 Hz", "114.8 Hz", "118.8 Hz", "123.0 Hz", "127.3 Hz", "131.8 Hz", "136.5 Hz", "141.3 Hz", "146.2 Hz", "150.0 Hz", "151.4 Hz", "156.7 Hz", "159.8 Hz", "162.2 Hz", "165.5 Hz", "167.9 Hz", "171.3 Hz", "173.8 Hz", "177.3 Hz", "179.9 Hz", "183.5 Hz", "186.2 Hz", "189.9 Hz", "192.8 Hz", "196.6 Hz", "199.5 Hz", "203.5 Hz", "206.5 Hz", "210.7 Hz", "213.8 Hz", "218.1 Hz", "221.3 Hz", "225.7 Hz", "229.1 Hz", "233.6 Hz", "237.1 Hz", "241.8 Hz", "245.5 Hz", "250.3 Hz", "254.1 Hz", "no tone", "" };   /* fm_subaudible_tone_table.h, 0 off */
@@ -73,6 +74,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 291, 0, ST_NUM, 0, A, 1, 0, 30, 1, "Waterfall speed", "", "off", NULL, NULL,
       "Lower is faster. Off stops the waterfall." },
     { 179, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Waterfall colours", "", "", o_wfcol, NULL, "The waterfall's colours." },
+    { 670, 0, ST_LIST, 0, A, 1, 0, 2, 1, "Meter", "", "", o_meter, NULL, "What the VFO line shows on its right. Its key changes it too." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
@@ -206,6 +208,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy." },
     { 552, 6, ST_LIST, 0, A, 1, 0, 2, 1, "Clock", "", "", o_clock, NULL,
       "Where the time comes from. FT8 needs it right to within a second." },
+    { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
+      "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
 };
@@ -391,4 +395,11 @@ void st_desc(unsigned row, int32_t stored, unsigned from, size_t room, struct st
         d->names_len = (uint16_t)(d->names_len + n);
         left -= 1u + n;
     }
+}
+
+void st_local_hm(int32_t tz_q, uint8_t *h, uint8_t *m)
+{
+    int32_t t = ((int32_t)*h * 60 + (int32_t)*m + tz_q * 15) % 1440;
+    if (t < 0) t += 1440;   /* west of UTC past midnight: the day before */
+    *h = (uint8_t)(t / 60); *m = (uint8_t)(t % 60);
 }

@@ -60,7 +60,7 @@ typedef struct { char name[20]; char desc[64]; } st_group_t;
 /* The rows, in the table's order: by group, then as the group's page shows them. */
 enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
-    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS,
+    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER,
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
@@ -76,12 +76,15 @@ enum st_row {
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
-    ST_R_CLOCK,                                                                        /* 7 Position and time */
+    ST_R_CLOCK, ST_R_TZ,                                                                      /* 7 Position and time */
     ST_R_FWUPDATE,                                                                     /* 11 System */
     ST_ROWS
 };
 
 extern const st_entry_t st_table[ST_ROWS];
+
+/* settings-finish: UTC hours and minutes to the time zone row's local time (tz_q: 15-minute steps, -48 to 56); the day wraps */
+void st_local_hm(int32_t tz_q, uint8_t *h, uint8_t *m);
 extern const st_group_t st_groups[ST_GROUPS];
 
 /* A stored value forced into the row's range. */
