@@ -86,3 +86,23 @@ UiDriver_ChangeEncoderTwoMode       K3
 UiDriver_ChangeEncoderThreeMode     K3
 UiDriver_KeyTestScreen              K5
 UiDriver_WaitForBandMAndBandPorPWR  K5
+# D2, D7, A3, A5: the old main-screen, spectrum and decoder draws, emptied under PMR171_BOARD (legacy-draws)
+UiDriver_TextMsgDisplay             D2
+UiDriver_LeftBoxDisplay             D2
+UiDriver_DrawFButtonLabel           D2
+UiDriver_DisplayFButton_F1MenuExit  D2
+UiDriver_DisplaySplitFreqLabels     D2
+UiDriver_RefreshEncoderDisplay      D2
+UiDriver_DisplayMemoryLabel         D2
+UiDriver_DisplayBand                D2
+UiDriver_CreateFunctionButtons      D2
+UiDriver_CreateTemperatureDisplay   D2
+UiDriver_DisplayTemperature         D2
+UiSpectrum_DisplayFilterBW          D7
+UiSpectrum_InitCwSnapDisplay        D7
+UiSpectrum_CwSnapDisplay            D7
+CwDecoder_WpmDisplayClearOrPrepare  A3
+CwDecoder_WpmDisplayUpdate          A3
+FreeDv_DisplayBer                   A5
+FreeDv_DisplaySnr                   A5
+FreeDv_DisplayUpdate                A5
