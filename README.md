@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.6 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release on the [Releases](https://github.com/picocryptfan/openpmr/releases) page: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source. It has run on one radio, mine. Nothing that transmits has been tried on this firmware, and the test builds ship with TX lock on (Settings › Transmit).
+These are early test builds. The latest is 1.0-beta1-test.7 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. test.7 is the first build that can transmit, and I haven't yet tested that on the air, so TX lock is on when your radio has no setting saved (Settings › Transmit). <!-- TX -->
 
 ## What works on the radio
 
@@ -42,7 +42,12 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - Packet: a KISS TNC and APRS at 1200 baud.
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
 - Channel sets by region (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
-- Everything that transmits, including the protections' trips.
+- Everything that transmits, including the protections' trips. test.7 is built to key up through PTT, CAT and the app, with the SWR trip, PA temperature, supply and TX timer checks. It hasn't been keyed on the air yet. <!-- TX -->
+- The carrier for tuning (hold `.`; any key, PTT or 30 s ends it) and the FT8 screen's CQ (MENU calls, at most 5 calls, any key stops it). <!-- TX -->
+- The S-meter on your radio's own calibration, which should fix the 15 to 20 dB it read high in test.6. I haven't checked it against a known signal. The red 0 to 25 W power bar while you transmit is also untested.
+- The new ABOUT app (version, build, board, serial number, calibration source, licence) and GPS app (grid square, position, speed, heading, height, satellites, sunrise and sunset, compass). I don't know yet whether my radio has a GPS module fitted: without one the GPS app says "No GPS data".
+- The battery voltage and seconds by the clock, the power key's short press, MENU and the knob press as separate keys, and noise reduction from the DSP panel and the NR key. These are built and tested on a computer, not yet seen on the radio.
+- The calibration read on radios whose calibration chip has no type byte, as mine. With no calibration, or a value out of range, the radio refuses to transmit and says "No calibration found: TX off".
 
 ## In the works
 
@@ -50,8 +55,8 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## What comes first
 
-1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the Apps grid labels, the FM tone setting, the app's firmware list, the DSP).
-2. The first TX tests, with me at the radio.
+1. The first TX tests on the air, with me at the radio. <!-- TX -->
+2. Checking test.7's repairs on the radio: the S-meter against a known signal, the Apps grid, the DSP.
 3. A build testers can use with TX on.
 
 ## The hardware
@@ -89,20 +94,20 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-- The old S-meter scale is sometimes drawn over other screens, such as Settings, when a strong signal overloads the receiver for a moment.
-- The S-meter reads about 15 to 20 dB too high. It sits at S9 or over where the 2 Dec build read S6 on 40 m at night.
+- The S-meter in test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.
-- Noise reduction and the other DSP had no audible effect when tried on the radio.
-- On the Apps grid, the big labels on tiles 3 and 4 run into each other, tiles 10 to 12 have no numbers, the help line is cut off, and the selected tile's small label is too faint to read.
-- The FM receive tone setting: "no tone" should turn the tone off.
+- Noise reduction had no audible effect on the radio in test.6. test.7 turns it on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
+- On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 numbers every tile and has fixes for the rest, not yet seen on the radio.
+- The radio's own tuner is off in this build until its relays are tested: holding TUNE says so. On HF, use an external tuner or a band your antenna already matches. Auto-call has no texts stored yet. <!-- TX -->
 - Some Settings changes are waiting on build checks and are not in the build yet.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
-- TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio.
+- TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio. <!-- TX -->
+- I don't know whether the GPS app has a module to read on my radio.
 
 ## Testing
 
-Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it.
+Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz, the ABOUT and GPS apps, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
 
 ## Report a problem
 
