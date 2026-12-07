@@ -369,6 +369,86 @@ static void test_saved_model(void)
     CHECK(write_cycles == 0);
 }
 
+/* A blank type byte (0xFF) with in-use 0x00: the type from the board's row. Made-up values. */
+static void test_blank_type(void)
+{
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    eepromcal_bands_t b;
+    unsigned fl = 1;
+    uint16_t bad = 1;
+    uint8_t type = 0;
+    make_image(EEPROMCAL_TYPE_BLANK);
+    put_groups(90, 110, 50);
+    CHECK(eepromcal_check(img, sizeof img) == EEPROMCAL_BAD_TYPE); /* the plain check still refuses */
+    CHECK(eepromcal_blank_type(EEPROMCAL_MODEL_PMR171, 2) == 16);
+    CHECK(eepromcal_check_board(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, &type) == EEPROMCAL_OK && type == 16);
+    CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OK);
+    CHECK(fl == 0 && bad == 0);
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+        CHECK(v[i].ok && v[i].raw == (uint16_t)made_up(i));
+    CHECK(b.fwd[3] == 93 && b.swr[2] == 112 && b.bias[15] == 65);
+    /* boards without a known type keep refusing: other variants, the Q900 (0), unknown, another model */
+    const uint8_t boards[][2] = { { EEPROMCAL_MODEL_PMR171, 1 }, { EEPROMCAL_MODEL_PMR171, 3 }, { 0, 2 },
+                                  { 0xFF, 0xFF }, { 3, 2 }, { EEPROMCAL_MODEL_PMR171, 0xFF } };
+    for (unsigned k = 0; k < sizeof boards / sizeof boards[0]; k++) {
+        CHECK(eepromcal_blank_type(boards[k][0], boards[k][1]) == EEPROMCAL_TYPE_UNKNOWN);
+        CHECK(eepromcal_check_board(img, sizeof img, boards[k][0], boards[k][1], &type) == EEPROMCAL_BAD_TYPE);
+        CHECK(eepromcal_import(img, sizeof img, boards[k][0], boards[k][1], v, &b, &fl, &bad) == EEPROMCAL_BAD_TYPE);
+        CHECK(fl == EEPROMCAL_COUNT + EEPROMCAL_BAND_IDS && bad == 0 && !v[0].ok && b.bias[0] == EEPROMCAL_BIAS_UNSET);
+    }
+    /* blank type, chip not in use; other bytes outside the known types; still refused */
+    img[1] = 0xFF;
+    CHECK(eepromcal_check_board(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, NULL) == EEPROMCAL_BAD_TYPE);
+    const uint8_t others[] = { 0x00, 12, 14, 20, 0xFE };
+    for (unsigned k = 0; k < sizeof others; k++) {
+        img[0] = others[k], img[1] = EEPROMCAL_IN_USE;
+        CHECK(eepromcal_check_board(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, NULL) == EEPROMCAL_BAD_TYPE);
+        CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_BAD_TYPE);
+    }
+    /* a typed chip passes on any board; a short read is short */
+    img[0] = 16;
+    CHECK(eepromcal_check_board(img, sizeof img, 0xFF, 0xFF, &type) == EEPROMCAL_OK && type == 16);
+    img[0] = EEPROMCAL_TYPE_BLANK;
+    CHECK(eepromcal_check_board(img, sizeof img - 1, EEPROMCAL_MODEL_PMR171, 2, NULL) == EEPROMCAL_SHORT);
+    CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, NULL) == EEPROMCAL_BADARG);
+}
+
+/* A blank type byte: one value out of its range refuses the whole import and names the id;
+ * the same value on a typed chip is only flagged, as before. */
+static void test_blank_out_of_range(void)
+{
+    const struct { uint16_t id; int32_t v; } cases[] = {
+        { 7, 71 }, { 153, 200 }, { 379, 101 }, { 379, -101 }, { 75, 1500 }, { 143, 74 }, { 178, 201 },
+        { 382, 489 }, { 17, 128 }, { 91, 0 }, { 97, 0xFFFF }, { 115, 221 }, { 131, 255 },
+        { 499, 201 }, { 45, 201 }, { 498, 0xFFFF }, { 547, 101 }, { 562, 0xFFFF },
+    };
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    eepromcal_bands_t b;
+    unsigned fl;
+    uint16_t bad;
+    for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        make_image(EEPROMCAL_TYPE_BLANK);
+        put_groups(90, 110, 50);
+        put(cases[k].id, cases[k].v);
+        fl = 0, bad = 0;
+        CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OUT_OF_RANGE);
+        CHECK(bad == cases[k].id && fl == EEPROMCAL_COUNT + EEPROMCAL_BAND_IDS);
+        unsigned any = 0;
+        for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+            any += v[i].ok;
+        CHECK(any == 0);
+        CHECK(b.fwd[0] == EEPROMCAL_TRIM_X1 && b.swr[0] == EEPROMCAL_TRIM_X1 && b.bias[0] == EEPROMCAL_BIAS_UNSET);
+        img[0] = 16;
+        CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OK);
+        CHECK(bad == 0 && fl == 1);
+    }
+    /* two out: the first in table order is named */
+    make_image(EEPROMCAL_TYPE_BLANK);
+    put_groups(90, 110, 50);
+    put(153, 71), put(7, 71);
+    CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OUT_OF_RANGE && bad == 7);
+}
+
 int main(void)
 {
     test_good();
@@ -381,6 +461,8 @@ int main(void)
     test_swr_trim();
     test_bias();
     test_saved_model();
+    test_blank_type();
+    test_blank_out_of_range();
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

@@ -74,9 +74,11 @@ size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len)
     return off;
 }
 
+static int type_usable(uint8_t t) { return t == 13u || (t >= 15u && t <= 19u); }
+
 static eepromcal_status_t header_check(const uint8_t *img)
 {
-    if (img[0] != 13u && (img[0] < 15u || img[0] > 19u))
+    if (!type_usable(img[0]))
         return EEPROMCAL_BAD_TYPE;
     if (img[1] != EEPROMCAL_IN_USE)
         return EEPROMCAL_NOT_IN_USE;
@@ -90,6 +92,40 @@ eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len)
     if (len < EEPROMCAL_IMAGE_LEN)
         return EEPROMCAL_SHORT;
     return header_check(img);
+}
+
+/* A blank type byte's type, keyed by model id and board variant A. */
+typedef struct { uint8_t model, variant, type; } type_row_t;
+static const type_row_t type_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, 16u },                           /* the stock's RAM cache: 30 Nov and 7 Dec 2026 */
+    { 0u /* Q900 */, EEPROMCAL_ANY_VARIANT, EEPROMCAL_TYPE_UNKNOWN }, /* not measured */
+    /* TBR-119: its model id isn't known yet, so no row: unknown */
+};
+
+uint8_t eepromcal_blank_type(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof type_rows / sizeof type_rows[0]; i++)
+        if (type_rows[i].model == model &&
+            (type_rows[i].variant == variant || type_rows[i].variant == EEPROMCAL_ANY_VARIANT))
+            return type_rows[i].type;
+    return EEPROMCAL_TYPE_UNKNOWN;
+}
+
+eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                         uint8_t *type)
+{
+    eepromcal_status_t st = eepromcal_check(img, len);
+    if (type)
+        *type = img && len ? img[0] : EEPROMCAL_TYPE_UNKNOWN;
+    /* BAD_TYPE: len covers the whole image */
+    if (st != EEPROMCAL_BAD_TYPE || img[0] != EEPROMCAL_TYPE_BLANK || img[1] != EEPROMCAL_IN_USE)
+        return st;
+    uint8_t t = eepromcal_blank_type(model, variant);
+    if (!type_usable(t))
+        return EEPROMCAL_BAD_TYPE;
+    if (type)
+        *type = t;
+    return EEPROMCAL_OK;
 }
 
 uint8_t eepromcal_saved_model(const uint8_t *img, size_t len)
@@ -109,25 +145,37 @@ static int in_range(const eepromcal_desc_t *d, uint16_t raw)
     return v >= d->min && v <= d->max;
 }
 
+/* The table's values when ok; returns the misses, *first_bad (when not NULL and 0)
+ * the first one's stock id. */
+static unsigned extract_values(const uint8_t *img, size_t len, int ok,
+                               eepromcal_value_t out[EEPROMCAL_COUNT], uint16_t *first_bad)
+{
+    unsigned bad = 0;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++) {
+        const eepromcal_desc_t *d = &eepromcal_table[i];
+        eepromcal_value_t *o = &out[i];
+        o->id = eepromcal_uhsdr_id(d->stock_id), o->raw = 0, o->ok = 0;
+        if (ok && o->id != 0 && 2u * d->stock_id + 1u < len) {
+            uint16_t raw = (uint16_t)(img[2u * d->stock_id] << 8 | img[2u * d->stock_id + 1u]);
+            if (in_range(d, raw))
+                o->raw = raw, o->ok = 1;
+        }
+        if (!o->ok) {
+            bad++;
+            if (first_bad && !*first_bad)
+                *first_bad = d->stock_id;
+        }
+    }
+    return bad;
+}
+
 eepromcal_status_t eepromcal_extract(const uint8_t *img, size_t len,
                                      eepromcal_value_t out[EEPROMCAL_COUNT], unsigned *flagged)
 {
     if (!out || !flagged)
         return EEPROMCAL_BADARG;
     eepromcal_status_t st = eepromcal_check(img, len);
-    unsigned bad = 0;
-    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++) {
-        const eepromcal_desc_t *d = &eepromcal_table[i];
-        eepromcal_value_t *o = &out[i];
-        o->id = eepromcal_uhsdr_id(d->stock_id), o->raw = 0, o->ok = 0;
-        if (st == EEPROMCAL_OK && o->id != 0 && 2u * d->stock_id + 1u < len) {
-            uint16_t raw = (uint16_t)(img[2u * d->stock_id] << 8 | img[2u * d->stock_id + 1u]);
-            if (in_range(d, raw))
-                o->raw = raw, o->ok = 1;
-        }
-        bad += !o->ok;
-    }
-    *flagged = bad;
+    *flagged = extract_values(img, len, st == EEPROMCAL_OK, out, NULL);
     return st;
 }
 
@@ -154,15 +202,18 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
 
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
 static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
-                     unsigned max, uint8_t *dst)
+                     unsigned max, uint8_t *dst, uint16_t *first_bad)
 {
     unsigned bad = 0;
     for (unsigned k = 0; k < n; k++) {
         uint16_t raw = ok ? (uint16_t)(img[2u * ids[k]] << 8 | img[2u * ids[k] + 1u]) : 0xFFFFu;
         if (raw <= max)
             dst[k] = (uint8_t)raw;
-        else
+        else {
             bad++;
+            if (first_bad && !*first_bad)
+                *first_bad = ids[k];
+        }
     }
     return bad;
 }
@@ -175,9 +226,36 @@ eepromcal_status_t eepromcal_extract_bands(const uint8_t *img, size_t len,
     eepromcal_status_t st = eepromcal_check(img, len);
     int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
     eepromcal_bands_default(out);
-    *flagged = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, out->fwd)
-             + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, out->swr)
-             + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, out->bias);
+    *flagged = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, out->fwd, NULL)
+             + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, out->swr, NULL)
+             + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, out->bias, NULL);
+    return st;
+}
+
+eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                    eepromcal_value_t out[EEPROMCAL_COUNT], eepromcal_bands_t *bands,
+                                    unsigned *flagged, uint16_t *bad_id)
+{
+    if (!out || !bands || !flagged || !bad_id)
+        return EEPROMCAL_BADARG;
+    *bad_id = 0;
+    eepromcal_status_t st = eepromcal_check_board(img, len, model, variant, NULL);
+    int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
+    uint16_t first = 0;
+    eepromcal_bands_default(bands);
+    unsigned bad = extract_values(img, len, ok, out, &first)
+                 + take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, bands->fwd, &first)
+                 + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, bands->swr, &first)
+                 + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, bands->bias, &first);
+    if (ok && img[0] == EEPROMCAL_TYPE_BLANK && bad) {
+        for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+            out[i].raw = 0, out[i].ok = 0;
+        eepromcal_bands_default(bands);
+        *bad_id = first;
+        *flagged = EEPROMCAL_COUNT + EEPROMCAL_BAND_IDS;
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *flagged = bad;
     return st;
 }
 
