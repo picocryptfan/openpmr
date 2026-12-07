@@ -21,6 +21,5 @@ Branches `ui-fixes`: main (base 559915a6), fork faf72158 (base b1afa861). `docs/
 - Apps grid checks (`check_apps_grid()`, apps frame): tiles 3-4's side margins one colour; all 12 tiles numbered; 100+ px on each help line, none at the edge; the selected label's paired-pixel share 0.05 above every thin label's (0.76 against 0.68: a margin calibrated on today's frame, the weakest of the four). All passed on the old frame but the bold one at a 0.1 margin.
 - Checks on main 7eb7698c + fork 4a187b83: panel sim 76/76 pass, apps grid ok; `make -C firmware check test` in full, rc 0, no failures; `firmware-pmr171` rc 0, warnings 37 (none new), errors 0; flash guard 59 checks 0 failed; layout ok; saicheck pass; bool order 0 failing. Bank 1: 70724 B free (524 B less).
 - ELF: `build/flash/ui-fixes-faf72158.elf` (gitignored).
-
 ## Next
 1. On the radio: the Apps grid, "13.8 V" (and "--.- V" with no reading) beside a running hh:mm:ss on main and apps strips, the Links strip's cut item, the power key's short press cycling the VFO line's meter.
