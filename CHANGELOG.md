@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0-beta1-test.7 - 2026-12-07
+
+The seventh build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.6:
+
+- TX works in this build: PTT, CAT and the app key up through the TX rules and the protections (SWR trip, PA temperature, supply, TX timer). Holding TUNE starts the tuner, which stays held off until its relays are tested.
+- The radio reads its calibration on radios whose calibration chip has no type byte, as on the developer's radio, and checks every value against a safe range first. With no calibration, or one value out of range, it refuses to transmit and says "No calibration found: TX off".
+- Holding `.` sends a carrier for tuning. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to, and it refuses while a tune or an SWR sweep runs.
+- The FT8 screen calls CQ and answers by itself: at most 5 calls, any key stops it, and the screen says why it stopped.
+- The old UHSDR S-meter is no longer drawn over other screens. The S-meter uses your radio's own calibration: it read 15-20 dB high in test.6. While you transmit, the same bar shows power in red, 0-25 W.
+- The battery voltage shows beside the clock, and the clock shows seconds.
+- The power key's short press works. MENU and the knob press are separate keys now: hold MENU for the Apps grid.
+- Noise reduction turns on from the DSP panel and the NR key; the noise blanker's default is stronger.
+- Two new apps: ABOUT (version, build, board, serial number, calibration source, licence) and GPS (grid square, position, speed, heading, height, satellites, sunrise and sunset, compass). Whether this radio has a GPS module fitted isn't confirmed yet: without one it says "No GPS data".
+- The app lists GitHub releases without a token.
+- More of UHSDR's old code is out of the build (the old meters, touch screen, encoders and key handling), with a build check that stops any of it coming back.
+
 ## 1.0-beta1-test.6 - 2026-12-06
 
 - An update over the cable works on a 12 V supply: the radio says no only under 11.0 V (it was 14.4 V, which refused every 12 V supply).
