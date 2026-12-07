@@ -32,6 +32,8 @@ It's an early build, tested on one radio, mine. TX Lock is on in the test builds
 
 Trying it should be stress free. OpenPMR never touches the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration. If you don't like it, put the stock firmware back by USB stick and your radio comes back the way you left it, settings and all. I've done it both ways on my own radio. Keep a copy of the stock firmware file for your version before you start: that's your way back. Once you're on OpenPMR, the app backs up the radio before every update, and backing up a stock radio from the app is coming.
 
+My radio is a PMR-171 whose main board is marked V4.2, though the stock firmware's About screen calls it hardware V4.0, so don't trust the stock's number to tell you your board version. I only own this one radio. OpenPMR never touches the bootloader, the part that installs firmware from a USB stick, so in theory any of Guohetec's radios on this platform should take the flash and go back to stock without a problem. Theory isn't proof, though. I need hardware compatibility tests on other radios to be sure, and to develop for them properly. If you have a different board version, a Q900 or a TBR-119, tell me what you have, and on anything but a PMR-171 keep to receive for now. If you'd like to lend or donate a radio for testing, I'll gladly take it ;)
+
 It's free to the community. If you find it valuable, give back in any amount or in any way you see fit: time, talent or treasure. Kind words and honest bug reports count too.
 
 If you have a PMR-171, share photos and describe problems in the comments, or join the SimpleX group and work with me there:

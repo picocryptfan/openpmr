@@ -56,7 +56,18 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## The hardware
 
-Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the stock firmware calls it HW V4.0), with an STM32H743IIT6 (Cortex-M7, 2 MB flash). Other board versions haven't been tried: if you test one, tell me its board marking and the stock version from its About page. [docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
+I own one radio, and every test so far is on it:
+
+- Guohetec PMR-171, main board marked "PMR-171 V4.2 GUOHE".
+- The stock firmware's About screen calls it hardware V4.0. The stock firmware doesn't report the board's version correctly, so the number on screen may not match your board. If you've had your radio open, tell me the board's marking as well as what the About screen says.
+- Stock firmware V3.7.2 when I got it.
+- Processor: STM32H743IIT6 (Cortex-M7, 2 MB flash).
+
+OpenPMR never touches the bootloader, the stock's own small program at the start of the flash that installs `FW-NEW.bin` from a USB stick. So the stick route back to stock stays the same on every radio. In theory any PMR-171, whatever its board version, should take OpenPMR and go back to stock without trouble, and so should Guohetec's other radios on this platform, the Q900 and TBR-119. That's theory until it's tested. OpenPMR's filter and power tables are only filled in for the PMR-171 so far, so on a Q900 or TBR-119 test receive only and keep TX Lock on.
+
+Hardware compatibility tests on other radios are needed to be sure, and they help me develop for those radios properly. I only own this one radio: loans or donations of radios for testing are welcome, through the SimpleX group below.
+
+[docs/hardware-reference.md](docs/hardware-reference.md) has the board, the chips and the pins.
 
 ## Installing
 
