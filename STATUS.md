@@ -60,7 +60,7 @@ Next, after the reset: find and fix `settings-move-8`'s two warnings in the plai
 
 ## Waiting on me
 
-- (7 Dec) The S-meter readings: tune 7.108 LSB, read the S-meter with the antenna, unplug it, read it again, leave it unplugged and tell me (asked 03:40 UTC).
+- (7 Dec, the owner: "I will tomorrow") Run `docs/test-plan-2026-12-07.md` with the coordinator: the S-meter readings and the A/B build, the button checklist, then the first TX key-ups (each with your OK there and then). TX is compiled into the build on the radio; TX Lock is a setting (Settings › Transmit).
 - The Settings app (design `docs/settings-app.md` §7, 6 Dec 2026 07:15 UTC), six questions; if you say nothing, the default holds: (1) if a job can't stay above the 64 KB bank-1 floor, may it lower it for a while? I recommend no, it stops and asks (item 29 below, sectors 12-13 for read-only tables, would end the squeeze); (2) calibration read only in Settings for now? I recommend yes; (3) a "Reset settings" action (erases our settings only, never the EEPROM), behind a confirm? I recommend yes; default: not built; (4) drop CW Koch lessons and the beacon? I recommend drop; (5) drop transverter offsets? I recommend drop; (6) the tile reads "Settings" instead of "SET"? I recommend yes.
 
 
