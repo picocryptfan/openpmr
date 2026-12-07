@@ -71,7 +71,7 @@ static void test_codes(void)
         {KEY_MODE, UK_MODE, 0}, {KEY_UP, UK_UD, 1}, {KEY_DOWN, UK_UD, -1}, {11, UK_NR, 0},
         {14, UK_TUNE, 0}, {KEY_DIGIT0, UK_NUM, 0}, {KEY_DIGIT0 + 9, UK_NUM, 9},
         {2, UK_DSP, 0}, {5, UK_RX, 0}, {9, UK_SPLIT, 0}, {12, UK_AB, 0}, {29, UK_DOT, 0},
-        {16, UK_KEYS, 0}, {30, UK_KEYS, 0},
+        {16, UK_PWR, 0}, {30, UK_KEYS, 0},
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         int a = 99;
@@ -97,6 +97,36 @@ static void test_codes(void)
     }
     /* a mic key decoded from its ladder levels reaches the same key: P2 is MENU */
     CHECK(keys_mic_raw(3500, 1400) == (1u << KEY_MENU));
+}
+
+/* The power key (code 16, docs/reports/hold-trace.md): ours on the main screen and in
+ * UHSDR's menu; a short press is the meter choice and never powers off, in any state. */
+static void test_power_key(void)
+{
+    int a = 9;
+    CHECK(uk_key_of_code(16, &a) == UK_PWR && a == 0);
+    CHECK(uk_route(UK_S_MAIN, 16, 0, 0) == UK_R_OURS && uk_route(UK_S_MAIN, 16, 1, 0) == UK_R_OURS);
+    CHECK(uk_route(UK_S_UHSDR, 16, 0, 0) == UK_R_OURS);
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    uk_out_t o = uk_press(&s, UK_PWR, 0, 0);
+    CHECK(o.act == UK_A_METER && o.tx == 0);
+    for (unsigned v = 0; v < 4; v++) {   /* main, a panel up, digit entry, asleep */
+        uk_init(&s, 100000, 2000000000u);
+        if (v == 1) (void)uk_press(&s, UK_PA, 0, 0);
+        if (v == 2) (void)uk_press(&s, UK_NUM, 0, 7);
+        if (v == 3) s.asleep = 1;
+        o = uk_press(&s, UK_PWR, 0, 0);
+        CHECK(o.act != UK_A_POWER_OFF && o.tx == 0);
+        uk_init(&s, 100000, 2000000000u);
+        if (v == 1) (void)uk_press(&s, UK_PA, 0, 0);
+        if (v == 2) (void)uk_press(&s, UK_NUM, 0, 7);
+        if (v == 3) s.asleep = 1;
+        o = uk_double(&s, UK_PWR, 0);
+        CHECK(o.act != UK_A_POWER_OFF && o.tx == 0);
+    }
+    uk_init(&s, 100000, 2000000000u);
+    CHECK((uk_double_codes(&s) & (1ul << 16)) == 0);   /* no double press on it either */
 }
 
 /* DSP (code 2) reaches UK_DSP on the main screen and its short press opens the DSP panel */
@@ -714,6 +744,7 @@ int main(void)
 {
     test_mode_key();
     test_dsp_key();
+    test_power_key();
     test_map();
     test_codes();
     test_bands();

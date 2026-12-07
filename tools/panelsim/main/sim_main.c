@@ -38,6 +38,7 @@
 #include "host.h"
 #include "sim_main.h"
 #include "mainview.h"
+#include "pmr171_mainview_glue.h"
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -207,7 +208,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
+static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -694,6 +695,15 @@ static void ui_scene(const char* s)
         steps(50);
     }
     else if (!strcmp(s, "digimain")) { steps(50); }
+    else if (!strcmp(s, "txmeter"))   /* smeter-fix: the bar as on transmit, red forward power on a 0-25 W scale; the S-meter must not draw over it */
+    {
+        Pmr171MainView_MeterMode(true);
+        put(REC_SCENE, 0);   /* the covered-text check starts again on the TX scale */
+        Pmr171MainView_TxPower(10.0f);
+        steps(30);
+        Pmr171MainView_TxPower(12.5f);
+        steps(30);
+    }
     else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
@@ -719,6 +729,13 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
+            if (!strcmp(s, "setclip"))   /* smeter-fix: Receive, then the ADC clips and stops: UHSDR's old S-meter scale must not draw over the page */
+            {
+                Pmr171UiApps_Key(UK_NUM, false, 4);
+                steps(20);
+                for (int i = 0; i < 10; i++) { ads.adc_clip = true; steps(4); }
+                steps(20);
+            }
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
         }
@@ -865,7 +882,8 @@ int main(int argc, char** argv)
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
     region("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24);
-    region("mode", 0, 0, 320, 16);   /* the main view's status strip (blank right: the sim has no RTC) */
+    region("mode", 0, 0, 254, 16);   /* the main view's status strip, to its items' end (the sim has no RTC) */
+    region("svolt", 254, 0, 66, 16);   /* the strip's volts box (316 less 58 for "--.- V"): the supply on a warning */
     (void)th;
     region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the supply on a warning */
     if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);

@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
-               "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone")
+               "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -495,7 +495,7 @@ def check_areas(p, manifest):
 # vfoLine (sLabel of the level): it is skipped where only the simulated signal would change it
 # (lsb, fm, strong), and only the battery scene's supply warning must change it. Before rx-sound
 # the sim ran SSB on filter path 0 (300 Hz), so no carrier reached the meter in any SSB scene.
-DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt"}, "fm": {"freq", "mode"}, "strong": set()}
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt", "svolt"}, "fm": {"freq", "mode"}, "strong": set()}
 SIGNAL = {"lsb": {"volt"}, "fm": {"volt"}, "strong": {"volt"}}   # regions not compared: the signal's level
 
 
@@ -518,6 +518,57 @@ def check_grid_clean(frames):
             print(f"{scene}: tiles 3 and 4 differ from the apps scene's in {diff} pixels (drawn over the grid)")
             bad += 1
     return bad
+
+
+APPS_TILE_H = 58   # TILE_H in pmr171_uiapps_glue.c: three rows of tiles under the strip, then two help lines
+
+
+def check_apps_grid(frames):
+    """The Apps grid's four fixes (ui-fixes, 7 Dec 2026) on the apps scene's frame: tiles 3 and 4 clean (no line
+    across their side margins, where UHSDR's old S-meter drew), every tile numbered (10 to 12 too), the help on
+    two lines with neither at the panel's edge, and the selected tile's label bold (more paired pixels across
+    its strokes than any other tile's thin label)."""
+    if "apps" not in frames:
+        print("apps grid: no apps frame")
+        return 1
+    f, th, bad = frames["apps"], APPS_TILE_H, []
+    px = lambda x, y: f[y * W + x]
+
+    def odd(x0, y0, w, h, bg):
+        return [(x, y) for y in range(y0, y0 + h) for x in range(x0, x0 + w) if px(x, y) != bg]
+
+    def tile(i):
+        x, y = (i % 4) * 80, 16 + (i // 4) * th
+        return x, y, px(x + 2, y + 2)
+
+    for i in (2, 3):
+        x, y, bg = tile(i)
+        n = len(odd(x + 2, y + 2, 4, th - 4, bg)) + len(odd(x + 74, y + 2, 4, th - 4, bg))
+        if n:
+            bad.append(f"tile {i + 1}: {n} pixels in its side margins not the tile's colour (drawn over)")
+    for i in range(12):
+        x, y, bg = tile(i)
+        if len(odd(x + 5, y + 3, 20, 15, bg)) < 20:
+            bad.append(f"tile {i + 1}: no number")
+    top = 16 + 3 * th
+    sbg = px(W - 1, top)
+    l1, l2 = odd(4, top + 1, W - 8, 16, sbg), odd(4, top + 17, W - 8, 16, sbg)
+    if len(l1) < 100 or len(l2) < 100:
+        bad.append(f"help: {len(l1)} and {len(l2)} pixels on its two lines, want 100 or more on each")
+    if max((x for x, _ in l1 + l2), default=0) >= W - 5:
+        bad.append("help: a line runs to the panel's edge (cut)")
+
+    def paired(i):
+        x, y, bg = tile(i)
+        ink = set(odd(x + 2, y + 40, 76, 16, bg))
+        return sum((a + 1, b) in ink for a, b in ink) / max(len(ink), 1)
+
+    sel, rest = paired(0), max(paired(i) for i in range(1, 12))
+    if sel < rest + 0.05:
+        bad.append(f"selected label: {sel:.2f} of its pixels paired, the thin labels' {rest:.2f}: not bold")
+    print(f"apps grid: help {len(l1)}+{len(l2)} px, label pairs {sel:.2f} against {rest:.2f}: "
+          + ("ok" if not bad else "FAIL") + "".join("\n  " + b for b in bad))
+    return len(bad)
 
 
 def check_differ(shown):
@@ -614,6 +665,7 @@ def main():
         failed += bool(errs)
     failed += check_differ(shown)
     failed += check_grid_clean(frames)
+    failed += check_apps_grid(frames)
     failed += check_fu(frames)
     n = len(SCENES) + len(MAIN_SCENES)
     if covers:

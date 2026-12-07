@@ -84,6 +84,8 @@ const char *mv_s_label(int dbm, char *out);
 unsigned mv_smeter_milli(int dbm);
 /* The same from UHSDR's S-meter count (0-34: S9 at 18, then 16 counts to S9+60). */
 unsigned mv_smeter_milli_count(unsigned count);
+/* the TX power bar's fill, 0-1000 of full_w watts, from milliwatts (smeter-fix); 0 when full_w is 0 */
+unsigned mv_txpower_milli(unsigned mw, unsigned full_w);
 
 /* Key labels: pairs of key and what it does, as the mockup's BAR. */
 typedef struct { const char *key, *what; } mv_key_t;
