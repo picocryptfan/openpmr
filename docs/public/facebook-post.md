@@ -16,7 +16,7 @@ I know I'm criticizing buggy firmware while mine will be buggy at first too. Tha
 
 Where it stands, on my radio, with test build 1.0-beta1-test.6:
 
-Working on the radio: receive on SSB, AM and FM, the spectrum and waterfall, a new Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the cable works from the command line; the app's own update still needs a fix.
+Working on the radio: receive on SSB, AM and FM, the spectrum and waterfall, a new Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the USB-C cable works from the app, and installing or going back to stock by USB stick works too.
 
 Built and tested on a computer, not yet on the air: FT8 and FT4, JS8 on the radio itself, WSPR, Hellschreiber, NAVTEX and DSC receive, SSTV both ways, weather fax, the CW decoder, keyer, Koch trainer, typed CW and QRSS, APRS with a KISS TNC, satellite passes with Doppler correction, GPS time and grid squares, scanning, the SWR sweep and ATU tuning, CAT and Hamlib, encryption and frequency hopping, contest exchanges, POTA and WWFF spots, repeater directory import, and channel sets for CB, marine, MURS and FRS/GMRS.
 

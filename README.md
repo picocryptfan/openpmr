@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.6 (see [CHANGELOG.md](CHANGELOG.md)), and it has run on one radio, mine. There is no release yet. Nothing that transmits has been tried on this firmware, and the test builds ship with TX lock on (Settings › Transmit).
+These are early test builds. The latest is 1.0-beta1-test.6 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release on the [Releases](https://github.com/picocryptfan/openpmr/releases) page: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source. It has run on one radio, mine. Nothing that transmits has been tried on this firmware, and the test builds ship with TX lock on (Settings › Transmit).
 
 ## What works on the radio
 
@@ -31,7 +31,8 @@ Only what I have seen work on the radio:
 - The screen, the spectrum and the waterfall. On 1 Dec 2026 the receive audio was clean. The S-meter read S6 on 40 m at night in the 2 Dec build.
 - The Settings app (hold the knob or MENU for the Apps grid), with its help text for each setting. Some screens still have drawing faults (see below).
 - The desktop app on Linux: connecting over USB-C, the radio's "allow control?" question, and control.
-- Updating over the cable, finished once from the command line (`pmr171 fw update`). The app's own update stalled on the last try, and that is on the repair list.
+- Updating over the cable from the app (it backs up, writes, checks and restarts the radio, about 30 s after the radio's 5 s notice) and from the command line (`pmr171 fw update`), on 6 and 7 Dec 2026.
+- Installing by USB stick, and going back to stock V3.7.2 by stick (checked byte for byte against the radio's original backup), on 7 Dec 2026.
 
 ## Built, not yet checked on the radio
 
@@ -42,7 +43,6 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
 - Channel sets by region (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
 - Everything that transmits, including the protections' trips.
-- Installing by USB stick and going back to stock by stick: both are in the tester guide, and neither has been tried without the SWD probe.
 
 ## In the works
 
@@ -50,7 +50,7 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## What comes first
 
-1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the app's update stalling, the Apps grid labels, the FM tone setting, the app's firmware list, the DSP).
+1. The repair list from the first test pass (S-meter reading 15 to 20 dB high, the Apps grid labels, the FM tone setting, the app's firmware list, the DSP).
 2. The first TX tests, with me at the radio.
 3. A build testers can use with TX on.
 
@@ -60,11 +60,11 @@ Tested on one radio, mine: a PMR-171 whose board reads "PMR-171 V4.2 GUOHE" (the
 
 ## Installing
 
-Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Install over stock V3.6.0 or later. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
+Download the files from the [Releases](https://github.com/picocryptfan/openpmr/releases) page. Read [docs/tester-guide.md](docs/tester-guide.md) first, and have the way back ready. Before anything, keep a copy of the stock `FW-NEW.bin` for your version: it belongs to Guohetec and isn't in these repositories. Install over stock V3.6.0 or later. Power the radio from its battery or a 12 V supply; an update needs 11.0 V or more.
 
-1. From the app, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio. On the last try it stalled at "Waiting for the app"; the command line below finishes it.
+1. From the app, over the USB-C cable (Linux for now): "Update the radio" backs the radio up, writes the new firmware, checks it and restarts the radio.
 2. From the command line: `pmr171 fw update FW-NEW.bin` backs up first, then writes and checks. It carries on where it stopped if the cable comes out.
-3. By USB stick, through the stock bootloader, as with stock updates. It's in the tester guide, and hasn't been tried yet without the probe below standing by.
+3. By USB stick, through the stock bootloader, as with stock updates. It's in the tester guide, and worked both ways on my radio on 7 Dec 2026.
 
 The update never touches the bootloader, so the stick stays a way back to the stock firmware.
 
@@ -75,7 +75,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 ## Known bugs
 
 - The S-meter reads about 15 to 20 dB too high. It sits at S9 or over where the 2 Dec build read S6 on 40 m at night.
-- Updating from the app can stall at "Waiting for the app". The command line (`pmr171 fw update`) finishes it.
+- Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.
 - Noise reduction and the other DSP had no audible effect when tried on the radio.
 - On the Apps grid, the big labels on tiles 3 and 4 run into each other, tiles 10 to 12 have no numbers, the help line is cut off, and the selected tile's small label is too faint to read.
