@@ -19,7 +19,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
-    { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_NOT_BUILT },
+    { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_FT8 },
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_NOT_BUILT },
     { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
 };
@@ -99,6 +99,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
+    case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -597,4 +598,28 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_GPS:   *o = b_gps; return 1;
     default:         *o = NULL;    return 0;
     }
+}
+
+void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set)
+{
+    t->on = 1;
+    t->mode = (uint8_t)(mode < UK_MODES ? mode : UK_MODES);
+    t->hz = hz;
+    t->set = set;
+}
+
+int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz)
+{
+    *mode = UK_MODES;
+    *hz = 0;
+    if (!t->on)
+        return 0;
+    t->on = 0;
+    if (hz_now != t->set)
+        return 0;   /* tuned in FT8: the radio is the operator's now */
+    if (mode_now == UK_MD_FT8 && t->mode != UK_MD_FT8)
+        *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays FT8) */
+    if (t->hz != hz_now)
+        *hz = t->hz;
+    return *mode < UK_MODES || *hz != 0;
 }

@@ -607,6 +607,8 @@ static void test_mode_key(void)
     CHECK(uk_wspr_dial(10136000) == 10138700 && uk_wspr_dial(14074000) == 14095600 && uk_wspr_dial(1840000) == 1836600);
     CHECK(uk_wspr_dial(50313000) == 50293000 && uk_wspr_dial(145000000) == 144489000 && uk_wspr_dial(28074000) == 28124600);
     CHECK(uk_wspr_dial(5357000) == 0 && uk_wspr_dial(433000000) == 0 && uk_wspr_dial(9000000) == 0);
+    CHECK(uk_ft8_dial(7150000) == 7074000 && uk_ft8_dial(145000000) == 144174000 && uk_ft8_dial(5357000) == 5357000);
+    CHECK(uk_ft8_dial(1999000) == 1840000 && uk_ft8_dial(433000000) == 0 && uk_ft8_dial(9000000) == 0);
     for (unsigned b = 0; b < uk_band_count; b++)   /* each dial in its own band, its 200 Hz too */
         if (uk_wspr_dial_hz[b]) CHECK(uk_wspr_dial(uk_wspr_dial_hz[b]) == uk_wspr_dial_hz[b] && uk_wspr_dial(uk_wspr_dial_hz[b] + 1600) == uk_wspr_dial_hz[b]);
     {

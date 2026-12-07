@@ -17,7 +17,7 @@
 enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8 };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -102,7 +102,8 @@ enum ua_act {
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
-    UA_A_FWUPDATE    /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_FWUPDATE,   /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_FT8         /* the FT8 tile: the glue sets FT8 and the band's FT8 dial; the mode's own screen opens */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
@@ -118,6 +119,15 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
+
+/* The FT8 tile (app-ft8): the radio as it was before it, so coming back from FT8 puts it back.
+ * mode is a uk_mode (UK_MODES: one not in the list), hz the dial before, set the dial the tile left. */
+typedef struct { uint8_t on, mode; uint32_t hz, set; } ua_ft8_t;
+void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set);
+/* Leaving FT8, mode_now the uk_mode heard (still UK_MD_FT8 when MENU opened the apps) and hz_now the dial.
+ * Tuned in FT8 (hz_now not the dial the tile set): nothing put back. Else MENU puts the mode back, a mode
+ * the operator picked stays, and the dial goes back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
+int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz);
 
 typedef struct { const char *key, *what; } ua_pair_t;
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);

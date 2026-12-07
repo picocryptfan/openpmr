@@ -45,6 +45,8 @@ static void test_apps(void)
     for (unsigned i = 0; i < UA_APPS; i++) {
         CHECK(strcmp(ua_apps[i].name, m_name[i]) == 0 && strcmp(ua_apps[i].code, m_code[i]) == 0, "app %u", i);
         CHECK(ua_apps[i].what && ua_apps[i].what[0], "app %u text", i);
+        if (ua_apps[i].kind == UA_K_FT8)
+            continue;   /* the FT8 tile opens no view of ours: test_ft8 */
         /* MENU opens it; hold MENU goes back to the apps */
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
@@ -534,8 +536,46 @@ static void test_about(void)
     CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "about: hold the knob back");
 }
 
+static void test_ft8(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    unsigned i = 0;
+    while (i < UA_APPS && strcmp(ua_apps[i].name, "FT8")) i++;
+    CHECK(i < UA_APPS && ua_apps[i].kind == UA_K_FT8, "ft8: the tile is built");
+    s.app = (uint8_t)i;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_FT8 && s.view == UA_V_NONE && o.tx == 0, "ft8: MENU sets FT8, the apps close");
+    s.view = UA_V_APPS;
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_FT8 && s.view == UA_V_NONE, "ft8: the knob press too");
+    s.view = UA_V_APPS;
+    s.app = (uint8_t)((i / UA_PER_PAGE) * UA_PER_PAGE);
+    o = ua_press(&s, UK_NUM, 0, (int)(i % UA_PER_PAGE + 1u), &io);
+    CHECK(i % UA_PER_PAGE + 1u > 9u ? o.act == UA_A_MSG && s.view == UA_V_APPS : o.act == UA_A_FT8, "ft8: its digit");
+    ua_ft8_t t = { 0 };
+    unsigned m = 0;
+    uint32_t hz = 1;
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: not opened, nothing to undo");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
+    ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 14074000, &m, &hz), "ft8: FT8 already, nothing to undo");
+    ua_ft8_begin(&t, UK_MODES + 3u, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode not in the list stays, the dial back");
+}
+
 int main(void)
 {
+    test_ft8();
     test_about();
     test_gps();
     test_apps();

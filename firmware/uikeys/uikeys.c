@@ -218,6 +218,17 @@ const uint32_t uk_wspr_dial_hz[] = {
     50293000, 144489000, 0,
 };
 _Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
+const uint32_t uk_ft8_dial_hz[] = {
+    1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000, 24915000, 28074000,
+    50313000, 144174000, 0,
+};
+_Static_assert(sizeof uk_ft8_dial_hz / sizeof uk_ft8_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "an FT8 dial per band");
+uint32_t uk_ft8_dial(uint32_t hz)
+{
+    for (unsigned i = 0; i < uk_band_count; i++)
+        if (hz >= uk_bands[i].lo && hz <= uk_bands[i].hi) return uk_ft8_dial_hz[i];
+    return 0;
+}
 uint32_t uk_wspr_dial(uint32_t hz)
 {
     for (unsigned i = 0; i < uk_band_count; i++)
