@@ -18,3 +18,4 @@ Branches `ui-fixes`: main (base 559915a6), fork faf72158 (base b1afa861). `docs/
 ## Next
 1. On the radio: the Apps grid (tiles 3-4 clean, 10-12 numbered, two help lines, bold label), "13.8 V" beside a running hh:mm:ss on main and apps strips, the power key's short press cycling the VFO line's meter.
 2. Panel-sim manifest checks for the four grid items were not added (budget); the lost-text count does not see `fit()` cuts.
+3. Fix the two sim failures (both mine, not yet fixed, budget out): `battery`: "--.- V" is wider than the volts box, so the next, narrower value's gap fill covers it in part (`box_text`, `pmr171_mainview_glue.c`); clear the whole box when the text's width changes, as `vfo_right` does, and size the box for "--.- V". `links`: the apps strip's third item ("in control: laptop over USB", `strip()` in `pmr171_uiapps_glue.c`) runs under "13.8 V"; cut it to end 7 px left of the volts box. Then rerun `tools/panelsim/check.py` and the build.
