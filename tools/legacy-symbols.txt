@@ -1,0 +1,47 @@
+# Old UHSDR symbols that must never be linked into the PMR-171 image (tools/check-legacy-symbols.sh,
+# run by tools/build-uhsdr.sh). One name per line, then the part of docs/legacy-purge-plan.md § 1
+# it came from. Name data and functions LTO can't inline away; a GCC suffix (.part.0) is ignored.
+# M1: the old meters (legacy-guard)
+UiDriver_DrawSMeter                 M1
+UiDriver_DrawSMeterLabels           M1
+UiDriver_DeleteSMeterLabels         M1
+UiDriver_DeleteMeters               M1
+UiDriver_DrawPowerMeterLabels       M1
+UiDriver_CreateMeters               M1
+UiDriver_UpdateMeter                M1
+UiDriver_UpdateTopMeterA            M1
+UiDriver_UpdateBtmMeter             M1
+UiDriver_DisplayDbm                 M1
+UiDriver_DebugInfo_DisplayEnable    M1
+# K4: touch and the on-screen keyboard (legacy-guard)
+UiDriver_CheckTouchRegion           K4
+UiDriver_ProcessTouchActions        K4
+UiDriver_HandleTouchScreen          K4
+UiDriver_HandleTouchScreenShortPress K4
+UiDriver_HandleTouchScreenLongPress K4
+UiDriver_Process_WFscope_RatioChange K4
+UiDriver_TouchscreenCalibrationRun  K4
+UiAction_ChangeFrequencyByTouch     K4
+UiAction_CheckSpectrumTouchActions  K4
+is_touchscreen_pressed              K4
+R480320_touchactions_normal         K4
+R480320_touchactions_menu           K4
+R480320_touch_regions               K4
+R320240_touchactions_normal         K4
+R320240_touchactions_menu           K4
+R320240__touch_regions              K4
+UiVk_Process_VirtualKeypad          K4
+UiVk_Redraw                         K4
+# H1: the Si570 oscillator (legacy-guard)
+osc_si570                           H1
+Si570_Init                          H1
+Si570_ReadRegisters                 H1
+Si570_PrepareChangeFrequency        H1
+Si570_ChangeToNextFrequency         H1
+Si570_GetStartupFrequency           H1
+# H2: the HMC1023 filter (legacy-guard)
+hmc1023                             H2
+hmc1023_init                        H2
+hmc1023_ll_read                     H2
+hmc1023_ll_spi_tx                   H2
+hmc1023_set_reg2_bits               H2
