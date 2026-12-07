@@ -49,7 +49,8 @@ static void test_apps(void)
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
-                           : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS : UA_V_APP;
+                           : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
+                           : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -395,8 +396,148 @@ static void test_text_entry(void)
     ua_press(&s, UK_ENC, 1, 0, &tio);
 }
 
+/* About: the rows from what the glue reads, the calibration's words, the scroll and the way back */
+static void test_gps(void)
+{
+    /* the NMEA reference fix (gps/test: JN58sc), moving at 41.4 km/h on 84.4 degrees */
+    ua_gps_t g = { 1000u, 1, 8, 0x1Fu, 481173000, 115166667, 5454, 414, 844, 2094, 3, 23, 1, 12u * 3600000u + 35u * 60000u + 19000u,
+                   "JN58sc28", 0, 6 * 60 + 5, 17 * 60 + 9, 0, 0, 0 };
+    ua_about_row_t r[UA_GPS_ROWS];
+    int dd;
+    memset(r, 0x55, sizeof r);
+    CHECK(ua_gps_rows(&g, r) == UA_GPS_ROWS, "gps: row count");
+    CHECK(!strcmp(r[0].label, "Status") && !strcmp(r[0].value, "GPS fix, 8 sats"), "gps: status %s", r[0].value);
+    CHECK(!strcmp(r[1].label, "Latitude") && !strcmp(r[1].value, "48.1173 N") && !strcmp(r[2].value, "11.5166 E"), "gps: position %s %s", r[1].value, r[2].value);
+    CHECK(!strcmp(r[3].value, "545.4 m") && !strcmp(r[4].value, "41.4 km/h"), "gps: height %s speed %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[5].value, "84.4 deg") && ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: heading %s", r[5].value);
+    CHECK(!strcmp(r[6].value, "12:35:19") && !strcmp(r[7].value, "GPS"), "gps: utc %s from %s", r[6].value, r[7].value);
+    CHECK(!strcmp(r[8].value, "06:05 UTC") && !strcmp(r[9].value, "17:09 UTC"), "gps: sun %s %s", r[8].value, r[9].value);
+    for (unsigned i = 0; i < UA_GPS_ROWS; i++)
+        CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 16, "gps: row %u fits", i);
+    /* south and west, below the sea; standing still: no course, so no heading without a compass */
+    g.lat_e7 = -338688000; g.lon_e7 = -740060000; g.alt_dm = -25; g.speed_dkmh = UA_GPS_MOVING_DKMH - 1u;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[1].value, "33.8688 S") && !strcmp(r[2].value, "74.0060 W") && !strcmp(r[3].value, "-2.5 m"), "gps: south west %s %s, %s", r[1].value, r[2].value, r[3].value);
+    CHECK(!strcmp(r[5].value, "--") && ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: still, no compass: no heading");
+    g.compass = 1; g.compass_dd = 2705;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[5].value, "270.5 deg") && ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: compass %s", r[5].value);
+    g.speed_dkmh = UA_GPS_MOVING_DKMH;
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: moving: the course over the compass");
+    g.compass = 0;
+    /* the polar answers */
+    g.sun = 1; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[8].value, "up all day") && !strcmp(r[9].value, "up all day"), "gps: midnight sun");
+    g.sun = 2; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[8].value, "down all day") && !strcmp(r[9].value, "down all day"), "gps: polar night");
+    g.sun = -1; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[8].value, "--") && !strcmp(r[9].value, "--"), "gps: sun not worked out");
+    /* lines but no fix: the satellites still count, every fix value gone, the clock kept */
+    g.fix = 0; g.sats = 3; g.sun = 0; g.clock_src = 1;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[0].value, "No fix, 3 sats") && !strcmp(r[1].value, "--") && !strcmp(r[2].value, "--") && !strcmp(r[3].value, "--")
+          && !strcmp(r[4].value, "--") && !strcmp(r[5].value, "--") && !strcmp(r[8].value, "--"), "gps: no fix %s", r[0].value);
+    CHECK(!strcmp(r[6].value, "12:35:19") && !strcmp(r[7].value, "the laptop"), "gps: no fix, the clock %s from %s", r[6].value, r[7].value);
+    /* no NMEA for 5 s, or none since the start: "No GPS data", even with a fix still held */
+    g.fix = 1; g.line_age_ms = UA_GPS_NODATA_MS - 1u;
+    CHECK(ua_gps_data(&g), "gps: 4.999 s: still data");
+    g.line_age_ms = UA_GPS_NODATA_MS;
+    ua_gps_rows(&g, r);
+    CHECK(!ua_gps_data(&g) && !strcmp(r[0].value, "No GPS data") && !strcmp(r[1].value, "--") && !strcmp(r[8].value, "--"), "gps: 5 s: no data %s", r[0].value);
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: no data, no compass: no heading");
+    memset(&g, 0, sizeof g);
+    g.line_age_ms = 0xFFFFFFFFu; g.clock_src = 7;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[0].value, "No GPS data") && !strcmp(r[6].value, "not set") && !strcmp(r[7].value, "not known"), "gps: never: %s %s %s", r[0].value, r[6].value, r[7].value);
+    /* the tile opens it; nothing moves it; hold MENU or the knob goes back */
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_APPS;
+    s.app = 2;
+    CHECK(!strcmp(ua_apps[2].name, "GPS") && ua_apps[2].kind == UA_K_GPS, "gps: tile 3");
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_GPS, "gps: opens");
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act != UA_A_DRAW && s.view == UA_V_GPS, "gps: the knob draws nothing");
+    o = ua_press(&s, UK_MENU, 0, 0, NULL);
+    CHECK(s.view == UA_V_GPS && o.act != UA_A_DRAW, "gps: MENU short stays");
+    const ua_pair_t *p;
+    CHECK(ua_bar(&s, &p) == 1 && !strcmp(p[0].key, "MENU") && !strcmp(p[0].what, "hold: back"), "gps: bar");
+    o = ua_press(&s, UK_MENU, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == 2, "gps: hold MENU back");
+    ua_press(&s, UK_ENC, 0, 0, NULL);
+    o = ua_press(&s, UK_ENC, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "gps: hold the knob back");
+}
+
+static void test_about(void)
+{
+    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT };
+    ua_about_row_t r[UA_ABOUT_ROWS];
+    memset(r, 0x55, sizeof r);
+    CHECK(ua_about_rows(&in, r) == UA_ABOUT_ROWS, "about: row count");
+    CHECK(!strcmp(r[0].label, "Version") && !strcmp(r[0].value, "1.0-beta1-test.6"), "about: version %s", r[0].value);
+    CHECK(!strcmp(r[1].value, "22f9adf8") && !strcmp(r[2].value, "not known"), "about: commits %s %s", r[1].value, r[2].value);
+    CHECK(!strcmp(r[3].value, "Dec 7 2026 15:40:00"), "about: built, one space: %s", r[3].value);
+    CHECK(!strcmp(r[4].value, "unknown: receive only"), "about: no board %s", r[4].value);
+    CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
+    CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
+    CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
+    for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
+        CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
+    in.board = "PMR-171 (A)";
+    in.release = NULL;
+    in.built = "";
+    ua_about_rows(&in, r);
+    CHECK(!strcmp(r[4].value, "PMR-171 (A)") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
+    for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
+        const char *src, *st;
+        ua_about_cal(c, &src, &st);
+        const int own = c == UA_CAL_IMPORTED || c == UA_CAL_KEPT;
+        CHECK(src && st && st[0] && strlen(st) <= 32 && !strcmp(src, own ? "stock, serial EEPROM" : "defaults, not this unit's"), "about: cal %u", c);
+        CHECK(c > UA_CAL_CHECK_FAILED ? !strcmp(st, "not known") : strcmp(st, "not known") != 0, "about: cal %u words", c);
+    }
+    /* the scroll: down to the last rows, no further; up to the top, no further; a page redraw only when it moved */
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_APPS;
+    s.app = 8;
+    CHECK(!strcmp(ua_apps[8].name, "ABOUT") && ua_apps[8].kind == UA_K_ABOUT, "about: tile 9");
+    s.about_top = 5;
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_ABOUT && s.about_top == 0, "about: opens at the top");
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_top == 1, "about: knob down");
+    o = ua_press(&s, UK_TURN, 0, 9, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: stops at the end %u", s.about_top);
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act == UA_A_NONE && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: past the end, nothing");
+    o = ua_press(&s, UK_UD, 0, 1, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN - 1u, "about: up arrow up");
+    o = ua_press(&s, UK_UD, 0, 5, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_top == 0, "about: up to the top");
+    o = ua_press(&s, UK_UD, 0, 1, NULL);
+    CHECK(o.act == UA_A_NONE && s.about_top == 0, "about: past the top, nothing");
+    o = ua_press(&s, UK_UD, 0, -1, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_top == 1, "about: down arrow down");
+    o = ua_press(&s, UK_MENU, 0, 0, NULL);
+    CHECK(o.act == UA_A_MSG && s.view == UA_V_ABOUT && s.msg, "about: MENU short: a message, stays");
+    o = ua_press(&s, UK_NUM, 0, 3, NULL);
+    CHECK(o.act == UA_A_MSG && s.view == UA_V_ABOUT, "about: a number: a message");
+    const ua_pair_t *p;
+    CHECK(ua_bar(&s, &p) == 2 && !strcmp(p[0].what, "scroll") && !strcmp(p[1].what, "hold: back"), "about: bar");
+    o = ua_press(&s, UK_MENU, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == 8, "about: hold MENU back");
+    ua_press(&s, UK_ENC, 0, 0, NULL);
+    o = ua_press(&s, UK_ENC, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "about: hold the knob back");
+}
+
 int main(void)
 {
+    test_about();
+    test_gps();
     test_apps();
     test_set();
     test_menu_rows();

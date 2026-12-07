@@ -113,6 +113,7 @@ static const char* stream_path;
 static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
+extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 extern uint32_t sim_ms;
 void HAL_Delay(uint32_t ms)
 {
@@ -208,7 +209,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
+static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -711,7 +712,7 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { Pmr171UiApps_Key(UK_TURN, false, !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS) and 10 (LINKS): the knob, then a press */
+            else { sim_gps_fix = !strcmp(s, "gps"); Pmr171UiApps_Key(UK_TURN, false, !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -736,6 +737,7 @@ static void ui_scene(const char* s)
                 for (int i = 0; i < 10; i++) { ads.adc_clip = true; steps(4); }
                 steps(20);
             }
+            if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 5);   /* the knob down past the end: the last rows */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
         }
@@ -763,6 +765,7 @@ static void ui_scene(const char* s)
 }
 
 void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
+
 
 int main(int argc, char** argv)
 {
@@ -874,6 +877,22 @@ int main(int argc, char** argv)
         /* an edit, not the selected row's amber bar: no amber left of the value (the bar fills the label part;
          * an edit, text or number, keeps the row's dark background, 0x0841, so a count of lit pixels can't tell) */
         fprintf(man, "none 0 156 220 20 %04X\n", (unsigned)mv_rgb565(MV_AMB));
+    }
+    if (ui && !strncmp(ui, "gps", 3))   /* the GPS screen: its rows, the rose, its caption, the locator */
+    {
+        const int fix = !strcmp(ui, "gps");
+        area("gpslabels", 0, 17, 70, 210, 300);
+        area("gpsvalues", 70, 17, 134, 210, fix ? 600 : 150);
+        area("gpsrose", 204, 34, 116, 116, 150);
+        area("gpscaption", 204, 150, 116, 18, 40);
+        area("gpsgrid", 204, 170, 116, 30, 60);
+    }
+    if (ui && !strncmp(ui, "about", 5))   /* the About screen: its title, its rows, the scroll's mark */
+    {
+        area("abouttitle", 0, 16, 120, 32, 60);    /* "OpenPMR" */
+        area("aboutlabels", 0, 48, 120, 176, 400);
+        area("aboutvalues", 160, 48, 152, 176, 400);
+        area("aboutmark", 316, 48, 2, 176, 300);
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);

@@ -139,8 +139,34 @@ static void t_pcas(void)
     CHECK(feed(&g, b, 0) == GPS_NONE && g.bad == 0, "our own command is not a GPS line, and not dropped");
 }
 
+/* sunrise and sunset against published almanac times (minutes of the UTC day, within a minute) */
+static int near(int got, int want) { int d = got - want; if (d > 720) d -= 1440; if (d < -720) d += 1440; return d >= -1 && d <= 1; }
+static void t_sun(void)
+{
+    static const struct { const char *what; int32_t lat, lon; uint16_t y; uint8_t m, d; int rise, set; } k[] = {
+        { "London, 20 Jun 2024", 515074000, -1278000, 2024, 6, 20, 3 * 60 + 43, 20 * 60 + 21 },
+        { "New York, 21 Dec 2024", 407128000, -740060000, 2024, 12, 21, 12 * 60 + 16, 21 * 60 + 32 },
+        { "Sydney, 21 Dec 2024", -338688000, 1512093000, 2024, 12, 21, 18 * 60 + 41, 9 * 60 + 5 },
+    };
+    for (unsigned i = 0; i < sizeof k / sizeof *k; i++) {
+        int16_t r = -1, s = -1;
+        const int st = gps_sun(k[i].lat, k[i].lon, k[i].y, k[i].m, k[i].d, &r, &s);
+        CHECK(st == GPS_SUN_OK && near(r, k[i].rise) && near(s, k[i].set), "sun %s: %d rise %02d:%02d (want %02d:%02d) set %02d:%02d (want %02d:%02d)",
+              k[i].what, st, r / 60, r % 60, k[i].rise / 60, k[i].rise % 60, s / 60, s % 60, k[i].set / 60, k[i].set % 60);
+    }
+    int16_t r = 7, s = 7;
+    CHECK(gps_sun(780000000, 150000000, 2024, 6, 21, &r, &s) == GPS_SUN_UP && r == 7 && s == 7, "sun: Svalbard in June, up all day");
+    CHECK(gps_sun(780000000, 150000000, 2024, 12, 21, &r, &s) == GPS_SUN_DOWN && r == 7, "sun: Svalbard in December, down all day");
+    CHECK(gps_sun(-780000000, 0, 2024, 6, 21, &r, &s) == GPS_SUN_DOWN, "sun: far south in June, down");
+    CHECK(gps_sun(910000000, 0, 2024, 6, 21, &r, &s) == GPS_SUN_BAD && gps_sun(0, 0, 2024, 13, 1, &r, &s) == GPS_SUN_BAD
+          && gps_sun(0, 0, 2024, 1, 0, &r, &s) == GPS_SUN_BAD && gps_sun(0, 1800000001, 2024, 1, 1, &r, &s) == GPS_SUN_BAD, "sun: bad input");
+    /* the equator at the March equinox: about 12 h 7 min of sun, every time in 0-1439 */
+    CHECK(gps_sun(0, 0, 2024, 3, 20, &r, &s) == GPS_SUN_OK && s - r >= 724 && s - r <= 730 && r >= 0 && s < 1440, "sun: equator day %d", s - r);
+}
+
 int main(void)
 {
+    t_sun();
     t_reference();
     t_talkers();
     t_midnight();

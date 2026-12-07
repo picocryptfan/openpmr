@@ -408,3 +408,25 @@ uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
 #include <stdint.h>
 int32_t Pmr171RfPath_DbmOffset(void);
 int32_t Pmr171RfPath_DbmOffset(void) { return -12; }
+
+/* pmr171_about_glue.c, not built here: the calibration kept, a made-up MCU id */
+uint8_t Pmr171About_Cal(void) { return 2; }   /* UA_CAL_KEPT */
+void Pmr171About_Uid(uint32_t w[3]) { w[0] = 0x00390021u; w[1] = 0x3438510Au; w[2] = 0x30363630u; }
+
+/* pmr171_gps_glue.c, not built here: the "gps" scene a made-up fix (the NMEA reference
+ * place, JN58sc), moving at 41.4 km/h on 84.4 degrees; "gpsnone" no NMEA since the start */
+#include "uiapps.h"
+int sim_gps_fix;
+void Pmr171Gps_Screen(struct ua_gps *g)
+{
+    memset(g, 0, sizeof *g);
+    g->line_age_ms = 0xFFFFFFFFu;
+    g->sun = -1;
+    if (!sim_gps_fix)
+        return;
+    g->line_age_ms = 200u; g->fix = 1; g->sats = 9; g->flags = 0x1Fu;
+    g->lat_e7 = 481173000; g->lon_e7 = 115166667; g->alt_dm = 5454; g->speed_dkmh = 414; g->course_dd = 844;
+    g->year = 2026; g->month = 12; g->day = 7; g->utc_ok = 1; g->utc_ms = 12u * 3600000u + 35u * 60000u + 19000u;
+    memcpy(g->grid, "JN58sc28", 9);
+    g->sun = 0; g->rise_min = 6 * 60 + 51; g->set_min = 15 * 60 + 20;
+}

@@ -11,13 +11,13 @@
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
     { "A-CALL", "ACL", "Auto-call messages, sent from keys 1-4.", UA_K_NOT_BUILT },
-    { "GPS", "GPS", "Position, compass and time.", UA_K_NOT_BUILT },
+    { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_NOT_BUILT },
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
-    { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_NOT_BUILT },
+    { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_NOT_BUILT },
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_NOT_BUILT },
@@ -97,6 +97,8 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_LINKS: s->view = UA_V_LINKS; break;
     case UA_K_SWR:   s->view = UA_V_SWR; break;
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
+    case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
+    case UA_K_GPS:   s->view = UA_V_GPS; break;
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -402,6 +404,149 @@ static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
+/* About: the knob or up and down scroll the list (no wrap); MENU or the press held goes back */
+static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    switch (key) {
+    case UK_TURN: case UK_UD: {
+        const int top = s->about_top, max = (int)UA_ABOUT_ROWS - (int)UA_ABOUT_SHOWN;
+        s->about_top = (uint8_t)clampi(top + (key == UK_UD ? -arg : arg), 0, max > 0 ? max : 0);
+        s->msg = NULL;
+        return out(s->about_top != top ? UA_A_DRAW : UA_A_NONE, 0);
+    }
+    case UK_ENC: case UK_MENU:
+        return is_long ? back_to_apps(s) : none(s);
+    default:
+        return none(s);
+    }
+}
+
+void ua_about_cal(unsigned cal, const char **source, const char **state)
+{
+    static const char *const st[] = { "not read yet", "read at this start", "kept from an earlier start",
+                                      "not read: flash store failing", "not read: a flash write failed", "not read: the check failed" };
+    const int own = cal == UA_CAL_IMPORTED || cal == UA_CAL_KEPT;
+    *source = own ? "stock, serial EEPROM" : "defaults, not this unit's";
+    *state = cal < sizeof st / sizeof *st ? st[cal] : "not known";
+}
+
+static void about_put(ua_about_row_t *r, const char *label, const char *v)
+{
+    size_t k = 0;
+    r->label = label;
+    if (v == NULL || !v[0])
+        v = "not known";
+    for (; *v && k + 1 < sizeof r->value; v++)
+        if (*v != ' ' || (k > 0 && r->value[k - 1] != ' '))
+            r->value[k++] = *v;
+    r->value[k] = 0;
+}
+
+/* GPS: nothing to move; MENU or the press held goes back */
+static ua_out_t gps_key(ua_state_t *s, unsigned key, int is_long)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    return none(s);
+}
+
+int ua_gps_data(const ua_gps_t *g) { return g->line_age_ms < UA_GPS_NODATA_MS; }
+
+int ua_gps_heading(const ua_gps_t *g, int *dd)
+{
+    const unsigned need = UA_GPS_F_SPEED | UA_GPS_F_COURSE;
+    if (ua_gps_data(g) && g->fix && (g->flags & need) == need && g->speed_dkmh >= UA_GPS_MOVING_DKMH && g->course_dd < 3600u) {
+        *dd = g->course_dd;
+        return UA_HD_COURSE;
+    }
+    if (g->compass && g->compass_dd < 3600u) {
+        *dd = g->compass_dd;
+        return UA_HD_COMPASS;
+    }
+    *dd = 0;
+    return UA_HD_NONE;
+}
+
+static void gps_hm(char *t, size_t n, int16_t m) { snprintf(t, n, "%02d:%02d UTC", m / 60, m % 60); }
+
+unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *o)
+{
+    static const char *const q[] = { "No fix", "GPS fix", "DGPS fix", "PPS fix", "RTK fix", "RTK float", "Estimated" };
+    static const char *const src[] = { "GPS", "the laptop", "set by hand" };
+    const int data = ua_gps_data(g), fix = data && g->fix;
+    char t[UA_ABOUT_VALUE];
+    int dd;
+    if (!data)
+        snprintf(t, sizeof t, "No GPS data");
+    else
+        snprintf(t, sizeof t, "%s, %u sats", g->fix < sizeof q / sizeof *q ? q[g->fix] : "Fix", g->sats);
+    about_put(&o[0], "Status", t);
+    for (int k = 0; k < 2; k++) {   /* latitude, longitude: degrees to 4 places (about 11 m) */
+        const int32_t e7 = k ? g->lon_e7 : g->lat_e7;
+        const uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7) / 1000u;
+        t[0] = 0;
+        if (fix && (g->flags & UA_GPS_F_POS))
+            snprintf(t, sizeof t, "%lu.%04lu %c", (unsigned long)(a / 10000u), (unsigned long)(a % 10000u), k ? (e7 < 0 ? 'W' : 'E') : (e7 < 0 ? 'S' : 'N'));
+        about_put(&o[1 + k], k ? "Longitude" : "Latitude", t[0] ? t : "--");
+    }
+    t[0] = 0;
+    if (fix && (g->flags & UA_GPS_F_ALT)) {
+        const long a = g->alt_dm < 0 ? -(long)g->alt_dm : (long)g->alt_dm;
+        snprintf(t, sizeof t, "%s%ld.%ld m", g->alt_dm < 0 ? "-" : "", a / 10, a % 10);
+    }
+    about_put(&o[3], "Height", t[0] ? t : "--");
+    t[0] = 0;
+    if (fix && (g->flags & UA_GPS_F_SPEED))
+        snprintf(t, sizeof t, "%u.%u km/h", g->speed_dkmh / 10u, g->speed_dkmh % 10u);
+    about_put(&o[4], "Speed", t[0] ? t : "--");
+    const int hd = ua_gps_heading(g, &dd);
+    t[0] = 0;
+    if (hd != UA_HD_NONE)
+        snprintf(t, sizeof t, "%d.%d deg", dd / 10, dd % 10);   /* the rose's caption says from where */
+    about_put(&o[5], "Heading", t[0] ? t : "--");
+    t[0] = 0;
+    if (g->utc_ok) {
+        const unsigned long sec = (unsigned long)(g->utc_ms % 86400000u) / 1000u;
+        snprintf(t, sizeof t, "%02lu:%02lu:%02lu", sec / 3600u, sec / 60u % 60u, sec % 60u);
+    }
+    about_put(&o[6], "UTC", t[0] ? t : "not set");
+    about_put(&o[7], "Time from", g->clock_src < sizeof src / sizeof *src ? src[g->clock_src] : NULL);
+    char r[UA_ABOUT_VALUE], st[UA_ABOUT_VALUE];
+    const char *rv = "--", *sv = "--";
+    if (fix && g->sun == 0) {   /* GPS_SUN_OK */
+        gps_hm(r, sizeof r, g->rise_min);
+        gps_hm(st, sizeof st, g->set_min);
+        rv = r;
+        sv = st;
+    } else if (fix && g->sun == 1) {
+        rv = sv = "up all day";
+    } else if (fix && g->sun == 2) {
+        rv = sv = "down all day";
+    }
+    about_put(&o[8], "Sunrise", rv);
+    about_put(&o[9], "Sunset", sv);
+    return UA_GPS_ROWS;
+}
+
+unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
+{
+    char uid[28];
+    const char *src, *state;
+    snprintf(uid, sizeof uid, "%08lX%08lX%08lX", (unsigned long)in->uid[0], (unsigned long)in->uid[1], (unsigned long)in->uid[2]);
+    ua_about_cal(in->cal, &src, &state);
+    about_put(&o[0], "Version", in->release);
+    about_put(&o[1], "OpenPMR commit", in->main_commit);
+    about_put(&o[2], "UHSDR fork commit", in->fork_commit);
+    about_put(&o[3], "Built", in->built);
+    about_put(&o[4], "Board", in->board ? in->board : "unknown: receive only");
+    about_put(&o[5], "Serial number", uid);
+    about_put(&o[6], "Calibration from", src);
+    about_put(&o[7], "Calibration", state);
+    about_put(&o[8], "Source code", UA_ABOUT_URL);
+    about_put(&o[9], "Licence", UA_ABOUT_LICENCE);
+    return UA_ABOUT_ROWS;
+}
+
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
     switch (s->view) {
@@ -410,6 +555,8 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_SETPAGE: return page_key(s, key, is_long, arg, io);
     case UA_V_LINKS: return links_key(s, key, is_long, arg);
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
+    case UA_V_ABOUT: return about_key(s, key, is_long, arg);
+    case UA_V_GPS:   return gps_key(s, key, is_long);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -434,6 +581,8 @@ static const ua_pair_t b_edit[] = { { "knob", "change" }, { "press", "keep" }, {
 static const ua_pair_t b_links[] = { { "\xe2\x96\xb6", "accept" }, { "\xe2\x97\x80", "drop" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
+static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_gps[] = { { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 {
@@ -444,6 +593,8 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_LINKS: *o = b_links; return 3;
     case UA_V_SWR:   *o = b_swr;   return 4;
     case UA_V_APP:   *o = b_app;   return 1;
+    case UA_V_ABOUT: *o = b_about; return 2;
+    case UA_V_GPS:   *o = b_gps; return 1;
     default:         *o = NULL;    return 0;
     }
 }

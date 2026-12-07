@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -81,6 +81,7 @@ typedef struct {
     const char *msg;         /* the bottom line's message, or NULL */
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
+    uint8_t about_top;       /* About: the first list row shown */
 } ua_state_t;
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
@@ -121,8 +122,61 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 typedef struct { const char *key, *what; } ua_pair_t;
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 
+/* About: what the glue reads (the build, the board found, the MCU's id, the calibration), and the rows it shows.
+ * The calibration's state, as the glue's Pmr171About_Cal reads it from the import (firmware/eepromcal). */
+enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
+typedef struct {
+    const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
+    const char *board;      /* rfp_board_name: NULL when no board was found */
+    uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
+    uint8_t cal;            /* ua_cal */
+} ua_about_t;
+#define UA_ABOUT_ROWS   10u
+#define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
+#define UA_ABOUT_VALUE  40u
+typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t;
+#define UA_ABOUT_URL     "github.com/picocryptfan/openpmr"
+#define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"
+/* The rows, in order (UA_ABOUT_ROWS of them): their count. Runs of spaces become one. */
+unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *out);
+/* The calibration's source and its state, as the rows say them. */
+void ua_about_cal(unsigned cal, const char **source, const char **state);
+
 #define UA_MSG_SWEEP "The sweep transmits: off in this receive-only image"
 #define UA_MSG_NONE  "Nothing on this key here"
 #define UA_MK_STEP   5000u
+
+/* GPS (DIR in the stock): what the screen shows, read once a second by the glue (Pmr171Gps_Screen) */
+#define UA_GPS_NODATA_MS   5000u   /* no NMEA line for this long: "No GPS data" */
+#define UA_GPS_MOVING_DKMH 30u     /* 3 km/h: at or above it the rose shows the GPS course */
+#define UA_GPS_F_POS       0x01u   /* the flags as GPS_F_* in gps/gps.h (the glue checks they match) */
+#define UA_GPS_F_ALT       0x02u
+#define UA_GPS_F_SPEED     0x04u
+#define UA_GPS_F_COURSE    0x08u
+#define UA_GPS_F_DATE      0x10u
+typedef struct ua_gps {
+    uint32_t line_age_ms;          /* since the last NMEA line, good or bad; UINT32_MAX when none yet */
+    uint8_t fix, sats, flags;      /* as gps_now leaves them: fix 0 when stale */
+    int32_t lat_e7, lon_e7, alt_dm;
+    uint16_t speed_dkmh, course_dd;
+    uint16_t year;
+    uint8_t month, day;
+    uint8_t utc_ok;                /* utc_ms holds the clock kept from GPS time */
+    uint32_t utc_ms;
+    char grid[9];                  /* the locator when a position is held, else empty */
+    int8_t sun;                    /* gps_sun's answer for today here (GPS_SUN_*), -1 when not worked out */
+    int16_t rise_min, set_min;     /* minutes of the UTC day */
+    uint8_t clock_src;             /* UA_ID_CLOCK: 0 from GPS, 1 from the laptop, 2 set by hand */
+    uint8_t compass;               /* 1 when a magnetometer answered (no driver yet: always 0) */
+    uint16_t compass_dd;           /* its heading, degrees x 10 */
+} ua_gps_t;
+#define UA_GPS_ROWS 10u
+enum { UA_HD_NONE = 0, UA_HD_COURSE, UA_HD_COMPASS };
+/* data at all: a line under UA_GPS_NODATA_MS ago */
+int ua_gps_data(const ua_gps_t *g);
+/* the rose's heading in degrees x 10 into *dd, and where it came from (UA_HD_*) */
+int ua_gps_heading(const ua_gps_t *g, int *dd);
+/* the rows, in order (UA_GPS_ROWS of them): status, latitude, longitude, height, speed, heading, UTC, time from, sunrise, sunset */
+unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *out);
 
 #endif
