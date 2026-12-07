@@ -1,4 +1,4 @@
-# OpenPMR 1.0-beta1-test.6: tester guide
+# OpenPMR 1.0-beta1-test.7: tester guide
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
 
@@ -8,7 +8,7 @@ Before you start, read "Going back" below. You need a way to return to the stock
 
 | Folder or file | What it is |
 |---|---|
-| `firmware/FW-NEW.bin` | The OpenPMR update file, 1,135,232 bytes. Its SHA-256 is `d8a8b45523517fa3c71212c2284e183744376ae4d77cc3026b8bd95cce02c62f`, also in `firmware/SHA256SUMS`. |
+| `firmware/FW-NEW.bin` | The OpenPMR update file. Its size and SHA-256 are in `firmware/SHA256SUMS`. |
 | `app/` | The companion app, with this firmware built in (`app/firmware/`). It is plain files with nothing to install. |
 | `start-linux.sh`, `start-windows.bat` | Start the app on your own computer. |
 | `source/` | The source of this build: this project and the UHSDR fork it is built on, as two archives with a `SHA256SUMS` file. |
@@ -26,7 +26,25 @@ The stock firmware is not in this folder. It belongs to Guohetec. Before you sta
 
 On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Settings › Transmit › TX lock on the radio and set it to off, or change "TX lock" on the app's settings page. TX range has three choices (regional, filters, wide open); the default is filters. The SWR trip and the other protections stay on in all three.
 
-Transmit has not yet been tried on a radio with this build. Treat your first key-up as the test: an antenna matched for the band (through a tuner on HF), lowest power, and watch the meter.
+test.7 is the first build built to transmit: PTT, CAT and the app key up through the TX rules and the protections (SWR trip, PA temperature, supply, TX timer). I haven't tried it on the air yet. <!-- TX -->
+
+If your radio has no TX Lock setting saved, a fresh install turns it on. A radio that has the setting saved keeps it.
+
+### Your first key-up
+
+Treat it as the test. Use an antenna matched for the band, a clear frequency, and be ready to stop.
+
+1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off.
+2. Key up with PTT first, on a band your antenna matches, and watch the red power bar and your SWR meter. <!-- TX -->
+3. To send a carrier for tuning, hold `.`. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
+4. Step the power up slowly. The bar reads 0 to 25 W.
+
+Things that differ in this build:
+
+- The radio's own tuner is off. Holding TUNE says "Tune held off: relays untested". On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
+- Auto-call (hold NUM 1) has no texts stored yet and says so.
+- On the FT8 screen, MENU calls CQ. It answers by itself too: at most 5 calls, any key stops it, and the screen says why it stopped. <!-- TX -->
+- With no calibration found, or a calibration value out of range, the radio says "No calibration found: TX off" and won't transmit.
 
 ## Install by USB stick
 
@@ -103,9 +121,10 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 
 ## Known issues
 
-- The S-meter reads high: S9 or more on a quiet band.
+- The S-meter now uses your radio's own calibration, since it read 15 to 20 dB high in test.6. It isn't checked against a known signal yet, so tell me what it reads on a quiet band and on a known signal.
+- GPS: I don't know yet whether the radio has a GPS module fitted. Without one the GPS app says "No GPS data".
 - Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
-- Nothing about transmit on the air is tested yet (see above).
+- Nothing about transmit on the air is tested yet (see above). <!-- TX -->
 - Not every setting has moved into the Settings app yet. The rest are in UHSDR's menu, which the last groups point to.
 - The cable update from test.3 on was tried on one radio with the command line, not yet with the app.
 
