@@ -1,8 +1,8 @@
-Post only once updating from the app works reliably (the owner, 6 Dec 2026).
+Ready: updating from the app works (the owner, 7 Dec 2026). The owner posts it when they choose.
 
 ---
 
-OpenPMR: open firmware for the Guohetec PMR-171, a development update
+OpenPMR: open firmware for the Guohetec PMR-171, the first test build
 
 I love this radio. The PMR-171 has an incredible amount of potential: HF, 6 m, 2 m and 70 cm in one box, with an SDR inside, small enough to run from a truck or carry on your back. It deserves firmware that does the hardware justice.
 
@@ -25,6 +25,10 @@ Being built now: the rest of the Settings app, RTTY, FreeDATA's data modes, file
 Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remote (yours, not a server's), FreeDV, PSK31, Olivia and the other fldigi modes, CTCSS, DCS and DTMF, DMR and other digital voice, a voice keyer, spoken menus for blind operators, the DX cluster and spotting networks, LoTW and QRZ uploads, and WSJT-X, JS8Call and fldigi over USB audio.
 
 TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. Nothing has been keyed on this firmware yet; that comes next, carefully.
+
+Test build 1.0-beta1-test.6 is out for anyone who wants to try it. The firmware, the Linux app and a tester guide are on the Releases page:
+https://github.com/picocryptfan/openpmr/releases
+It's an early build, tested on one radio, mine. TX Lock is on in the test builds until the first transmit tests are done, and the known bugs, like an S-meter that reads high, are listed on GitHub. Read the tester guide first.
 
 Trying it should be stress free. OpenPMR never touches the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration. If you don't like it, put the stock firmware back by USB stick and your radio comes back the way you left it, settings and all. I've done it both ways on my own radio. Keep a copy of the stock firmware file for your version before you start: that's your way back. Once you're on OpenPMR, the app backs up the radio before every update, and backing up a stock radio from the app is coming.
 
