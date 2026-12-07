@@ -495,7 +495,7 @@ static void test_panels(void)
         open_panel(&s, want[w].p, want[w].open_key, want[w].open_long);
         uk_out_t o = uk_press(&s, UK_UD, 0, 1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == 0);
-        for (unsigned i = 0; i < 8; i++) o = uk_press(&s, UK_UD, 0, -1);
+        for (unsigned i = 0; i + 1 < UK_ROWS_MAX; i++) o = uk_press(&s, UK_UD, 0, -1);
         CHECK(o.act == UK_A_PANEL_ROW && s.row == p->nrows - 1 && o.arg == (int32_t)s.row);
         /* the knob and left/right change the value, never tune */
         const int16_t v0 = s.val[want[w].p][s.row];
