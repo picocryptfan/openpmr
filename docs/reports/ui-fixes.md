@@ -15,7 +15,12 @@ Branches `ui-fixes`: main (base 559915a6), fork faf72158 (base b1afa861). `docs/
 - Panel sim (all scenes, main 972b70c2 + fork faf72158): 74 ok, 2 failing battery links 
 - ELF: `build/flash/ui-fixes-faf72158.elf` in the worktree (gitignored).
 
+## ui-fixes-2 (main 7eb7698c, fork 4a187b83)
+- `battery`: the strip's volts box was narrower than "--.- V" (58 px), so the next value's gap fill cut into it. `strip_right()` sizes the box for "--.- V"; `box_text()` clears the whole box once when its text's width changes. Its "against main" also failed: the sim's `mode` region (the whole strip) now holds the volts, so it is split into `mode` (x 0-253) and `svolt` (254-319), and the battery scene must differ in `svolt` too (`sim_main.c`, `check.py` DIFFER). A test change, made because the strip's volts are this job's own feature.
+- `links`: `strip()` (apps glue) cuts its items with `fit()` to end 7 px left of the volts box (and the clock's while the RTC runs); `right_w()` gives both widths, the volts box sized for "--.- V" as on main.
+- Apps grid checks (`check_apps_grid()`, apps frame): tiles 3-4's side margins one colour; all 12 tiles numbered; 100+ px on each help line, none at the edge; the selected label's paired-pixel share 0.05 above every thin label's (0.76 against 0.68: a margin calibrated on today's frame, the weakest of the four). All passed on the old frame but the bold one at a 0.1 margin.
+- Checks on main 7eb7698c + fork 4a187b83: panel sim 76/76 pass, apps grid ok; `make -C firmware check test` in full, rc 0, no failures; `firmware-pmr171` rc 0, warnings 37 (none new), errors 0; flash guard 59 checks 0 failed; layout ok; saicheck pass; bool order 0 failing. Bank 1: 70724 B free (524 B less).
+- ELF: `build/flash/ui-fixes-faf72158.elf` (gitignored).
+
 ## Next
-1. On the radio: the Apps grid (tiles 3-4 clean, 10-12 numbered, two help lines, bold label), "13.8 V" beside a running hh:mm:ss on main and apps strips, the power key's short press cycling the VFO line's meter.
-2. Panel-sim manifest checks for the four grid items were not added (budget); the lost-text count does not see `fit()` cuts.
-3. Fix the two sim failures (both mine, not yet fixed, budget out): `battery`: "--.- V" is wider than the volts box, so the next, narrower value's gap fill covers it in part (`box_text`, `pmr171_mainview_glue.c`); clear the whole box when the text's width changes, as `vfo_right` does, and size the box for "--.- V". `links`: the apps strip's third item ("in control: laptop over USB", `strip()` in `pmr171_uiapps_glue.c`) runs under "13.8 V"; cut it to end 7 px left of the volts box. Then rerun `tools/panelsim/check.py` and the build.
+1. On the radio: the Apps grid, "13.8 V" (and "--.- V" with no reading) beside a running hh:mm:ss on main and apps strips, the Links strip's cut item, the power key's short press cycling the VFO line's meter.
