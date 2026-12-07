@@ -54,7 +54,7 @@ static void test_map(void)
         seen |= 1ul << m->code;
     }
     CHECK(!(seen & (1ul << 3)) && !(seen & (1ul << 16)) && (seen & (1ul << KEY_MENU)));
-    CHECK(keys_pmr171_direct[1].code == KEY_BAND && keys_pmr171_direct[2].code == KEY_MENU);
+    CHECK(keys_pmr171_direct[1].code == KEY_BAND && keys_pmr171_direct[2].code == KEY_KNOB);   /* PG9, the knob press */
 }
 
 static void test_scan(void)
@@ -80,7 +80,7 @@ static void test_scan(void)
     CHECK(find(0, 2) && scan() == ((1ul << 30) | (1ul << 19)));
     memset(pressed, 0, sizeof pressed);
     direct_in[0] = direct_in[1] = direct_in[2] = 1;
-    CHECK(scan() == ((1ul << 16) | (1ul << KEY_BAND) | (1ul << KEY_MENU)));
+    CHECK(scan() == ((1ul << 16) | (1ul << KEY_BAND) | (1ul << KEY_KNOB)));
     direct_in[0] = direct_in[1] = direct_in[2] = 0;
 }
 

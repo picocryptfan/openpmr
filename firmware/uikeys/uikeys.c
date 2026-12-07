@@ -150,7 +150,14 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n)
     else snprintf(buf, n, "%ld%s", (long)(v + r->add), r->unit);
 }
 
-static const uk_entry_t *const maps[UK_SCREENS] = { [UK_SCR_MAIN] = map_main };
+/* Channel mode: its codes go to the channel code (uk_chan_codes); MODE and BW keep the jobs
+ * UHSDR's old buttons gave them there. */
+static const uk_entry_t map_chan[UK_KEYS] = {
+    [UK_MODE]  = E(NEXT_MODE,   NONE,  SIDEBAND,    NONE,  0, 0),
+    [UK_BW]    = E(NEXT_FILTER, NONE,  TONE_BURST,  NONE,  0, 0),
+};
+
+static const uk_entry_t *const maps[UK_SCREENS] = { [UK_SCR_MAIN] = map_main, [UK_SCR_CHAN] = map_chan };
 
 const uk_entry_t *uk_map(unsigned screen, unsigned key)
 {
@@ -171,7 +178,8 @@ unsigned uk_key_of_code(uint8_t code, int *arg)
     case KEY_RIGHT: k = UK_LR; a = 1; break;
     case KEY_LEFT:  k = UK_LR; a = -1; break;
     case KEY_AF:    k = UK_AF; break;
-    case KEY_MENU:  k = UK_ENC; break;
+    case KEY_MENU:  k = UK_MENU; break;
+    case KEY_KNOB:  k = UK_ENC; break;
     case 11:        k = UK_NR; break;     /* the mic's # (keys_map.c, likely) */
     case 14:        k = UK_TUNE; break;   /* the mic's * (likely) */
     case KEY_MODE:  k = UK_MODE; break;
@@ -589,16 +597,7 @@ void uk_tick(uk_state_t *s, uint32_t dt_ms)
 uint32_t uk_chan_codes(void)
 {
     return 1ul << KEY_BAND | 1ul << KEY_UP | 1ul << KEY_DOWN | 1ul << KEY_LEFT
-         | 1ul << KEY_RIGHT | 1ul << KEY_MENU | 1ul << KEY_AB;   /* A/B pressed: back to the VFO */
-}
-
-uint32_t uk_uhsdr_mask(unsigned who, uint32_t uhsdr_codes)
-{
-    switch (who) {
-    case UK_S_CHAN:  return uhsdr_codes & ~uk_chan_codes();
-    case UK_S_UHSDR: return 0;   /* the menu gets our keys instead (uk_menu_key) */
-    default:         return 0;   /* the main screen, and the menu's opening key until it is up */
-    }
+         | 1ul << KEY_RIGHT | 1ul << KEY_MENU | 1ul << KEY_KNOB | 1ul << KEY_AB;   /* A/B pressed: back to the VFO */
 }
 
 unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d)
@@ -614,7 +613,7 @@ unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d)
     }
 }
 
-unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
+unsigned uk_route(unsigned who, uint8_t code, int is_long)
 {
     if (code >= 32u)
         return UK_R_NONE;
@@ -628,7 +627,10 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long, uint32_t uhsdr_codes)
     case UK_S_CHAN:
         if (bit & uk_chan_codes())
             return UK_R_CHAN;
-        return bit & uk_uhsdr_mask(who, uhsdr_codes) ? UK_R_UHSDR : UK_R_NONE;
+        {
+            const uk_entry_t *e = uk_map(UK_SCR_CHAN, uk_key_of_code(code, &a));
+            return e && (is_long ? e->l : e->s) != UK_A_NONE ? UK_R_CHAN_MAP : UK_R_NONE;
+        }
     case UK_S_LIST:
         return bit & uk_chan_codes() ? UK_R_CHAN : UK_R_NONE;   /* the rest do nothing under the list */
     case UK_S_UHSDR:

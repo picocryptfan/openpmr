@@ -71,7 +71,7 @@ static void test_codes(void)
 {
     static const struct { uint8_t code; unsigned key; int arg; } c[] = {
         {KEY_RF, UK_RF, 0}, {KEY_PA, UK_PA, 0}, {KEY_BAND, UK_BAND, 0}, {KEY_BW, UK_BW, 0},
-        {KEY_RIGHT, UK_LR, 1}, {KEY_LEFT, UK_LR, -1}, {KEY_AF, UK_AF, 0}, {KEY_MENU, UK_ENC, 0},
+        {KEY_RIGHT, UK_LR, 1}, {KEY_LEFT, UK_LR, -1}, {KEY_AF, UK_AF, 0}, {KEY_MENU, UK_MENU, 0}, {KEY_KNOB, UK_ENC, 0},
         {KEY_MODE, UK_MODE, 0}, {KEY_UP, UK_UD, 1}, {KEY_DOWN, UK_UD, -1}, {11, UK_NR, 0},
         {14, UK_TUNE, 0}, {KEY_DIGIT0, UK_NUM, 0}, {KEY_DIGIT0 + 9, UK_NUM, 9},
         {2, UK_DSP, 0}, {5, UK_RX, 0}, {9, UK_SPLIT, 0}, {12, UK_AB, 0}, {29, UK_DOT, 0},
@@ -84,7 +84,7 @@ static void test_codes(void)
     /* the hand mic (p. 6): each key repeats a panel key, so it gets that key's job */
     static const unsigned mic_key[KEYS_MIC_KEYS] = {
         UK_NUM, UK_NUM, UK_NUM, UK_BAND, UK_NUM, UK_NUM, UK_NUM, UK_MODE, UK_NUM, UK_NUM, UK_NUM,
-        UK_AF, UK_TUNE, UK_NUM, UK_NR, UK_RF, UK_BW, UK_ENC, UK_LR, UK_LR, UK_UD, UK_UD,
+        UK_AF, UK_TUNE, UK_NUM, UK_NR, UK_RF, UK_BW, UK_MENU, UK_LR,   /* P2 is MENU's code 10: MENU now */ UK_LR, UK_UD, UK_UD,
     };
     static const int mic_arg[KEYS_MIC_KEYS] = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 0, 0, 0, 0, 0, 0, -1, 1, 1, -1};
     for (unsigned m = 0; m < KEYS_MIC_KEYS; m++) {
@@ -109,8 +109,8 @@ static void test_power_key(void)
 {
     int a = 9;
     CHECK(uk_key_of_code(16, &a) == UK_PWR && a == 0);
-    CHECK(uk_route(UK_S_MAIN, 16, 0, 0) == UK_R_OURS && uk_route(UK_S_MAIN, 16, 1, 0) == UK_R_OURS);
-    CHECK(uk_route(UK_S_UHSDR, 16, 0, 0) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, 16, 0) == UK_R_OURS && uk_route(UK_S_MAIN, 16, 1) == UK_R_OURS);
+    CHECK(uk_route(UK_S_UHSDR, 16, 0) == UK_R_OURS);
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
     uk_out_t o = uk_press(&s, UK_PWR, 0, 0);
@@ -140,7 +140,7 @@ static void test_dsp_key(void)
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
     const unsigned k = uk_key_of_code(2, &a);
-    CHECK(k == UK_DSP && uk_route(UK_S_MAIN, 2, 0, 0) == UK_R_OURS);
+    CHECK(k == UK_DSP && uk_route(UK_S_MAIN, 2, 0) == UK_R_OURS);
     const uk_out_t o = uk_press(&s, k, 0, a);
     CHECK(o.act == UK_A_PANEL && o.panel == UK_P_DSP && s.panel == UK_P_DSP);
 }
@@ -342,40 +342,35 @@ static unsigned menu_of(uint8_t code, int lg, int *d)
 
 static void test_route(void)
 {
-    /* the glue's km_buttons: MENU, BAND, MODE, BW, LEFT, RIGHT */
-    const uint32_t uh = 1ul << KEY_MENU | 1ul << KEY_BAND | 1ul << KEY_MODE | 1ul << KEY_BW
-                      | 1ul << KEY_LEFT | 1ul << KEY_RIGHT;
     for (unsigned who = UK_S_MAIN; who <= UK_S_UHSDR; who++)
         for (unsigned code = 0; code < 32; code++)
             for (int lg = 0; lg < 2; lg++) {
-                const unsigned r = uk_route(who, (uint8_t)code, lg, uh);
+                const unsigned r = uk_route(who, (uint8_t)code, lg);
                 const uint32_t bit = 1ul << code;
                 int a = 0;
                 const int mapped = uk_key_of_code((uint8_t)code, &a) < UK_KEYS;
                 const int n = (r == UK_R_OURS) + (r == UK_R_CHAN)
-                            + ((uk_uhsdr_mask(who, uh) & bit) != 0);
+                            + (r == UK_R_CHAN_MAP);
                 if (who == UK_S_MAIN) {
                     CHECK(n == (mapped || (code == KEY_BAND && lg)));
-                    CHECK(uk_uhsdr_mask(who, uh) == 0);   /* UHSDR sees no key at all */
                 } else if (who == UK_S_OPENING) {
                     CHECK(n == 0);   /* the key that opened UHSDR's menu does nothing more */
                 } else if (who == UK_S_UHSDR) {
                     /* UHSDR's menu: our keys, through uk_menu_key; no raw button */
-                    CHECK(uk_uhsdr_mask(who, uh) == 0);
                     CHECK(r == (mapped ? UK_R_OURS : UK_R_NONE) && n == mapped);
                 } else {
                     CHECK(n <= 1);
                     CHECK(r != UK_R_OURS);
-                    if (r == UK_R_UHSDR) CHECK(uk_uhsdr_mask(who, uh) & bit);
+                    if (r == UK_R_CHAN_MAP) CHECK(!(bit & uk_chan_codes()));
                 }
             }
     /* code 10, MENU and the knob press: short is the step only, long the menu only */
-    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 0, 1ul << KEY_MENU) == UK_R_OURS);
-    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 1, 1ul << KEY_MENU) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 0) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_MENU, 1) == UK_R_OURS);
     uk_state_t s;
     uk_init(&s, 1800000u, 54000000u);
     int a = 0;
-    const unsigned k = uk_key_of_code(KEY_MENU, &a);
+    const unsigned k = uk_key_of_code(KEY_KNOB, &a);
     const uint8_t step0 = s.step;
     uk_out_t o = uk_press(&s, k, 0, a);
     CHECK(o.act == UK_A_NEXT_STEP);
@@ -383,22 +378,22 @@ static void test_route(void)
     o = uk_press(&s, k, 1, a);
     CHECK(o.act == UK_A_APPS);
     /* BAND held: channel mode, not our map's as well; AF held is ours (mute) */
-    CHECK(uk_route(UK_S_MAIN, KEY_BAND, 1, uh) == UK_R_CHAN && uk_route(UK_S_MAIN, KEY_BAND, 0, uh) == UK_R_OURS);
-    CHECK(uk_route(UK_S_MAIN, KEY_AF, 1, uh) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_BAND, 1) == UK_R_CHAN && uk_route(UK_S_MAIN, KEY_BAND, 0) == UK_R_OURS);
+    CHECK(uk_route(UK_S_MAIN, KEY_AF, 1) == UK_R_OURS);
     /* a scan: every key goes to it, UHSDR sees none */
-    for (unsigned c = 0; c < 32u; c++) CHECK(uk_route(UK_S_SCAN, (uint8_t)c, (int)(c & 1u), uh) == UK_R_CHAN);
-    CHECK(uk_uhsdr_mask(UK_S_SCAN, uh) == 0 && (uk_chan_codes() & 1ul << KEY_BAND) && !(uk_chan_codes() & 1ul << KEY_AF));
+    for (unsigned c = 0; c < 32u; c++) CHECK(uk_route(UK_S_SCAN, (uint8_t)c, (int)(c & 1u)) == UK_R_CHAN);
+    CHECK((uk_chan_codes() & 1ul << KEY_BAND) && !(uk_chan_codes() & 1ul << KEY_AF));
     /* A/B: pressed in channel mode or the list, back to the VFO; on the main screen swap and copy as before */
-    CHECK(uk_route(UK_S_CHAN, KEY_AB, 0, uh) == UK_R_CHAN && uk_route(UK_S_LIST, KEY_AB, 0, uh) == UK_R_CHAN);
-    CHECK(uk_route(UK_S_MAIN, KEY_AB, 0, uh) == UK_R_OURS && uk_route(UK_S_MAIN, KEY_AB, 1, uh) == UK_R_OURS);
+    CHECK(uk_route(UK_S_CHAN, KEY_AB, 0) == UK_R_CHAN && uk_route(UK_S_LIST, KEY_AB, 0) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_MAIN, KEY_AB, 0) == UK_R_OURS && uk_route(UK_S_MAIN, KEY_AB, 1) == UK_R_OURS);
     CHECK(uk_key_of_code(KEY_AB, &a) == UK_AB && uk_press(&s, UK_AB, 0, 0).act == UK_A_SWAP_AB);
     CHECK(uk_press(&s, UK_AB, 1, 0).act == UK_A_COPY_AB);
     /* the list: its codes (the knob press is MENU's code) go to it, every other key, press or hold, nowhere */
-    CHECK(uk_uhsdr_mask(UK_S_LIST, uh) == 0 && uk_route(UK_S_LIST, KEY_MENU, 0, uh) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_LIST, KEY_MENU, 0) == UK_R_CHAN);
     for (unsigned c = 0; c < 32u; c++)
         for (int lg = 0; lg < 2; lg++)
-            CHECK(uk_route(UK_S_LIST, (uint8_t)c, lg, uh) == (uk_chan_codes() & 1ul << c ? UK_R_CHAN : UK_R_NONE));
-    CHECK(uk_route(UK_S_LIST, KEY_MODE, 0, uh) == UK_R_NONE && uk_route(UK_S_LIST, KEY_AF, 1, uh) == UK_R_NONE);
+            CHECK(uk_route(UK_S_LIST, (uint8_t)c, lg) == (uk_chan_codes() & 1ul << c ? UK_R_CHAN : UK_R_NONE));
+    CHECK(uk_route(UK_S_LIST, KEY_MODE, 0) == UK_R_NONE && uk_route(UK_S_LIST, KEY_AF, 1) == UK_R_NONE);
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);
     CHECK(uk_press(&s, UK_LR, 1, -1).arg == -1 && uk_press(&s, UK_LR, 0, 1).act == UK_A_TUNE);
@@ -407,20 +402,21 @@ static void test_route(void)
         CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE || k == UK_DOT));
     }
     /* up and down held: our fast step, not channel mode's band scan as well */
-    CHECK(uk_route(UK_S_MAIN, KEY_UP, 1, uh) == UK_R_OURS);
-    CHECK(uk_route(UK_S_CHAN, KEY_UP, 1, uh) == UK_R_CHAN);
-    CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0, uh) == UK_R_UHSDR);
+    CHECK(uk_route(UK_S_MAIN, KEY_UP, 1) == UK_R_OURS);
+    CHECK(uk_route(UK_S_CHAN, KEY_UP, 1) == UK_R_CHAN);
+    CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0) == UK_R_CHAN_MAP);   /* our channel map, no longer UHSDR's G1 */
     /* UHSDR's menu: the knob and up/down move rows, left/right change, the knob press
      * changes (opens a group), held it closes */
     int d = 0;
-    CHECK(uk_route(UK_S_UHSDR, KEY_UP, 0, uh) == UK_R_OURS && uk_route(UK_S_UHSDR, KEY_MENU, 1, uh) == UK_R_OURS);
+    CHECK(uk_route(UK_S_UHSDR, KEY_UP, 0) == UK_R_OURS && uk_route(UK_S_UHSDR, KEY_MENU, 1) == UK_R_OURS);
     CHECK(uk_menu_key(UK_TURN, 0, 3, &d) == UK_M_ROW && d == 3);
     CHECK(uk_menu_key(UK_TURN, 0, -1, &d) == UK_M_ROW && d == -1);
     CHECK(menu_of(KEY_UP, 0, &d) == UK_M_ROW && d == -1);
     CHECK(menu_of(KEY_DOWN, 0, &d) == UK_M_ROW && d == 1);
     CHECK(menu_of(KEY_RIGHT, 0, &d) == UK_M_VALUE && d == 1);
     CHECK(menu_of(KEY_LEFT, 0, &d) == UK_M_VALUE && d == -1);
-    CHECK(menu_of(KEY_MENU, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_KNOB, 0, &d) == UK_M_VALUE && d == 1);
+    CHECK(menu_of(KEY_MENU, 0, &d) == UK_M_CLOSE);   /* MENU has its own code now: it closes */
     CHECK(menu_of(KEY_MENU, 1, &d) == UK_M_CLOSE);
     CHECK(uk_menu_key(UK_MENU, 0, 0, &d) == UK_M_CLOSE);
     CHECK(uk_menu_key(UK_MODE, 0, 0, &d) == UK_M_NONE && d == 0);
@@ -755,6 +751,44 @@ static void test_dsp_nr_row(void)
     CHECK(p != NULL && p->nrows >= 1 && p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_NR);
 }
 
+/* legacy-keys: every key and hold of map_main is reached from a code and lands in our map;
+ * no code on any screen falls through to UHSDR's old key path, which is gone. */
+static void test_every_key(void)
+{
+    unsigned seen[UK_KEYS] = {0};
+    for (unsigned c = 0; c < 32u; c++) {
+        int a = 0;
+        const unsigned k = uk_key_of_code((uint8_t)c, &a);
+        if (k < UK_KEYS) seen[k]++;
+        for (int lg = 0; lg < 2; lg++) {
+            for (unsigned who = UK_S_MAIN; who <= UK_S_LIST; who++)
+                CHECK(uk_route(who, (uint8_t)c, lg) <= UK_R_CHAN_MAP);
+            const unsigned r = uk_route(UK_S_MAIN, (uint8_t)c, lg);
+            if (k < UK_KEYS) {
+                const uk_entry_t *e = uk_map(UK_SCR_MAIN, k);
+                CHECK(e != NULL);
+                if (c == KEY_BAND && lg) CHECK(r == UK_R_CHAN && e->l == UK_A_CHANNELS);
+                else CHECK(r == UK_R_OURS);
+            } else
+                CHECK(r == UK_R_NONE);
+        }
+    }
+    for (unsigned k = 0; k < UK_KEYS; k++) {
+        const uk_entry_t *e = uk_map(UK_SCR_MAIN, k);
+        if (k == UK_TURN) continue;   /* the knob turn: the encoder, no code */
+        if (e->s != UK_A_NONE || e->l != UK_A_NONE) CHECK(seen[k] > 0);
+    }
+    CHECK(uk_key_of_code(KEY_MENU, NULL) == UK_MENU && uk_key_of_code(KEY_KNOB, NULL) == UK_ENC);
+    CHECK(uk_map(UK_SCR_MAIN, UK_MENU)->s == UK_A_NONE && uk_map(UK_SCR_MAIN, UK_MENU)->l == UK_A_APPS);
+    CHECK(uk_map(UK_SCR_MAIN, UK_ENC)->s == UK_A_NEXT_STEP && uk_map(UK_SCR_MAIN, UK_ENC)->l == UK_A_APPS);
+    CHECK(uk_route(UK_S_CHAN, KEY_MODE, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_MODE, 1) == UK_R_CHAN_MAP);
+    CHECK(uk_route(UK_S_CHAN, KEY_BW, 0) == UK_R_CHAN_MAP && uk_route(UK_S_CHAN, KEY_BW, 1) == UK_R_CHAN_MAP);
+    CHECK(uk_route(UK_S_CHAN, KEY_AF, 0) == UK_R_NONE && uk_route(UK_S_LIST, KEY_MODE, 0) == UK_R_NONE);
+    CHECK(uk_route(UK_S_CHAN, KEY_KNOB, 0) == UK_R_CHAN && uk_route(UK_S_LIST, KEY_KNOB, 1) == UK_R_CHAN);
+    CHECK(uk_map(UK_SCR_CHAN, UK_MODE)->s == UK_A_NEXT_MODE && uk_map(UK_SCR_CHAN, UK_MODE)->l == UK_A_SIDEBAND);
+    CHECK(uk_map(UK_SCR_CHAN, UK_BW)->s == UK_A_NEXT_FILTER && uk_map(UK_SCR_CHAN, UK_BW)->l == UK_A_TONE_BURST);
+}
+
 int main(void)
 {
     test_mode_key();
@@ -767,6 +801,7 @@ int main(void)
     test_entry();
     test_step_bar_sleep();
     test_route();
+    test_every_key();
     test_panels();
     test_dsp_nr_row();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
