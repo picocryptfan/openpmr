@@ -182,6 +182,7 @@ unsigned uk_key_of_code(uint8_t code, int *arg)
     case 9:         k = UK_SPLIT; break;
     case 12:        k = UK_AB; break;
     case 29:        k = UK_DOT; break;
+    case 16:        k = UK_PWR; break;    /* the power key, PC8 (hold-trace.md); short: meter, never off */
     default:
         if (code >= KEY_DIGIT0 && code < KEY_DIGIT0 + 10) { k = UK_NUM; a = code - KEY_DIGIT0; }
         break;
