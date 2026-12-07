@@ -635,7 +635,7 @@ static void test_mode_key(void)
     }
     {   /* the DSP panel: the noise tools' menu items, the RX rows, no AFC (no setting yet) */
         static const struct { const char *l; uint8_t src, ctl; } dw[] = {
-            { "NR type", UK_SRC_MENU, UK_MENU_NR_TYPE }, { "NR strength", UK_SRC_RX, RXP_NR },
+            { "NR", UK_SRC_MENU, UK_MENU_NR }, { "NR type", UK_SRC_MENU, UK_MENU_NR_TYPE }, { "NR strength", UK_SRC_RX, RXP_NR },
             { "NB", UK_SRC_MENU, UK_MENU_NB_ON }, { "NB threshold", UK_SRC_RX, RXP_NB },
             { "Auto notch", UK_SRC_MENU, UK_MENU_ANOTCH }, { "Manual notch", UK_SRC_MENU, UK_MENU_MNOTCH },
             { "Notch", UK_SRC_MENU, UK_MENU_NOTCH_F }, { "Notch width", UK_SRC_MENU, UK_MENU_NOTCH_W },
@@ -644,8 +644,8 @@ static void test_mode_key(void)
         CHECK(d && d->nrows == sizeof dw / sizeof dw[0] && d->nrows <= UK_ROWS_MAX);
         for (unsigned i = 0; d && i < d->nrows; i++)
             CHECK(strcmp(d->row[i].label, dw[i].l) == 0 && d->row[i].src == dw[i].src && d->row[i].ctl == dw[i].ctl);
-        CHECK(d && d->row[6].lo == 200 && d->row[6].hi == 5000 && d->row[6].step == 5 && d->row[7].lo == 10 && d->row[7].hi == 600 && d->row[7].step == 10);
-        CHECK(d && strcmp(d->row[0].opt[1], "LMS") == 0);
+        CHECK(d && d->row[7].lo == 200 && d->row[7].hi == 5000 && d->row[7].step == 5 && d->row[8].lo == 10 && d->row[8].hi == 600 && d->row[8].step == 10);
+        CHECK(d && strcmp(d->row[1].opt[1], "LMS") == 0);
     }
     /* the view, from SET: the knob moves, right opens a mode's settings, MENU closes */
     s.mode_now = UK_MD_CW;
