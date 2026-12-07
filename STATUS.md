@@ -28,7 +28,9 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (6 Dec 2026 22:13 UTC)
+## Pick up here (7 Dec 2026 02:20 UTC)
+
+The owner, about 02:15 UTC 7 Dec: "Update works" (the app 6c's cable update on their radio), and "Still have artifacts on the spectrum" (repair list; a photo with the frequency and mode asked for). `app-reconnect` merged locally (7f1c7a1c); its merge check started 02:18 UTC with `$CLAUDE_JOB_DIR/tmp/autopush2.sh` pushing master only on a pass (log `autopush2.log`). Once pushed: the README's known bug about the app's update stalling comes out with the next version on GitHub (standing rule).
 
 `app-reconnect` done, not merged (Opus high, 21:45-22:00 UTC by its run time, fix 0eb3787c, report `docs/reports/app-reconnect.md`): in the app `dfu-ui.js` reconnected only when `navigator.serial` existed, and `connect()` sent state requests the writer answers with ERROR 7; new `web/relink.js`, a 60 s wait for the port; 255 app tests pass (2 new, failing before), web smoke passes; on the radio two full updates through the app's code reached Done in 31 s, hashes matched, diag clean, protected sectors match. Left: the restarted firmware ignores its first HELLO for about 2.5 s, so the app shows one "did not answer HELLO" line before its retry connects. The app built from that branch is installed as `~/.local/share/OpenPMR/app-test.6c` (22:12 UTC) for the owner to try one update; merge it with the next merge check. (My brief was wrong on one point: test.6's confirm is a 5 s notice that goes ahead by itself, and a key cancels it.) The owner (6 Dec 2026): the Facebook post waits for this fix and the stick install and restore proven on their radio; new standing rule in `CLAUDE.md`: every version on GitHub updates the README's summary and the post.
 
