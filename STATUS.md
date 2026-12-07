@@ -63,6 +63,7 @@ Nothing in flight. Two merge checks failed on 6 Dec 2026 and nothing from them w
 Next, after the reset: find and fix `settings-move-8`'s two warnings in the plain build (`tools/build-uhsdr.sh both` on its branch against `origin/master`), merge it with one merge check; then `settings-move-9` (main e09d983d..9db483da, fork 09265142): fix its settext manifest or the row, a review, merge; then the FM RX tone's "no tone" as off, and group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
 
 ## Waiting on me
+- (7 Dec 18:46 UTC) test.7 is on the radio and ready for the TX tests, T0-T8 in `docs/test-plan-2026-12-07.md` §3, with the coordinator reading SWR and power. Your answer wanted: is the HF tuner the radio's own (off in this build) or a separate box? Default if no answer: the radio's own, so start on a band the antenna already matches.
 - (7 Dec 17:05 UTC) The radio can transmit now: the calibration loads and TX Lock is off in your radio's settings. Until the TX tests, don't hold PTT, TUNE or `.`; if you want it locked meanwhile, Settings › Transmit › TX Lock on. Before the first key-up: TX power and tune power at the lowest step, TX timer 40-60 s, PTT first.
 
 - (7 Dec, the owner: "I will tomorrow") Run `docs/test-plan-2026-12-07.md` with the coordinator: the S-meter readings and the A/B build, the button checklist, then the first TX key-ups (each with your OK there and then). TX is compiled into the build on the radio; TX Lock is a setting (Settings › Transmit).
