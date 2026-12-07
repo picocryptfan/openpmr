@@ -50,7 +50,7 @@ static void test_apps(void)
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
-                           : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : UA_V_APP;
+                           : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -397,6 +397,79 @@ static void test_text_entry(void)
 }
 
 /* About: the rows from what the glue reads, the calibration's words, the scroll and the way back */
+static void test_gps(void)
+{
+    /* the NMEA reference fix (gps/test: JN58sc), moving at 41.4 km/h on 84.4 degrees */
+    ua_gps_t g = { 1000u, 1, 8, 0x1Fu, 481173000, 115166667, 5454, 414, 844, 2094, 3, 23, 1, 12u * 3600000u + 35u * 60000u + 19000u,
+                   "JN58sc28", 0, 6 * 60 + 5, 17 * 60 + 9, 0, 0, 0 };
+    ua_about_row_t r[UA_GPS_ROWS];
+    int dd;
+    memset(r, 0x55, sizeof r);
+    CHECK(ua_gps_rows(&g, r) == UA_GPS_ROWS, "gps: row count");
+    CHECK(!strcmp(r[0].label, "Status") && !strcmp(r[0].value, "GPS fix, 8 satellites"), "gps: status %s", r[0].value);
+    CHECK(!strcmp(r[1].value, "48.1173N 11.5166E"), "gps: position %s", r[1].value);
+    CHECK(!strcmp(r[2].value, "545.4 m") && !strcmp(r[3].value, "41.4 km/h"), "gps: height %s speed %s", r[2].value, r[3].value);
+    CHECK(!strcmp(r[4].value, "84.4 deg, course") && ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: heading %s", r[4].value);
+    CHECK(!strcmp(r[5].value, "12:35:19") && !strcmp(r[6].value, "GPS"), "gps: utc %s from %s", r[5].value, r[6].value);
+    CHECK(!strcmp(r[7].value, "06:05 UTC") && !strcmp(r[8].value, "17:09 UTC"), "gps: sun %s %s", r[7].value, r[8].value);
+    for (unsigned i = 0; i < UA_GPS_ROWS; i++)
+        CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 24, "gps: row %u fits", i);
+    /* south and west, below the sea; standing still: no course, so no heading without a compass */
+    g.lat_e7 = -338688000; g.lon_e7 = -740060000; g.alt_dm = -25; g.speed_dkmh = UA_GPS_MOVING_DKMH - 1u;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[1].value, "33.8688S 74.0060W") && !strcmp(r[2].value, "-2.5 m"), "gps: south west %s, %s", r[1].value, r[2].value);
+    CHECK(!strcmp(r[4].value, "--") && ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: still, no compass: no heading");
+    g.compass = 1; g.compass_dd = 2705;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[4].value, "270.5 deg, compass") && ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: compass %s", r[4].value);
+    g.speed_dkmh = UA_GPS_MOVING_DKMH;
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: moving: the course over the compass");
+    g.compass = 0;
+    /* the polar answers */
+    g.sun = 1; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[7].value, "up all day") && !strcmp(r[8].value, "up all day"), "gps: midnight sun");
+    g.sun = 2; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[7].value, "down all day"), "gps: polar night");
+    g.sun = -1; ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[7].value, "--") && !strcmp(r[8].value, "--"), "gps: sun not worked out");
+    /* lines but no fix: the satellites still count, every fix value gone, the clock kept */
+    g.fix = 0; g.sats = 3; g.sun = 0; g.clock_src = 1;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[0].value, "No fix, 3 satellites") && !strcmp(r[1].value, "--") && !strcmp(r[2].value, "--") && !strcmp(r[3].value, "--")
+          && !strcmp(r[4].value, "--") && !strcmp(r[7].value, "--"), "gps: no fix %s", r[0].value);
+    CHECK(!strcmp(r[5].value, "12:35:19") && !strcmp(r[6].value, "the laptop"), "gps: no fix, the clock %s from %s", r[5].value, r[6].value);
+    /* no NMEA for 5 s, or none since the start: "No GPS data", even with a fix still held */
+    g.fix = 1; g.line_age_ms = UA_GPS_NODATA_MS - 1u;
+    CHECK(ua_gps_data(&g), "gps: 4.999 s: still data");
+    g.line_age_ms = UA_GPS_NODATA_MS;
+    ua_gps_rows(&g, r);
+    CHECK(!ua_gps_data(&g) && !strcmp(r[0].value, "No GPS data") && !strcmp(r[1].value, "--") && !strcmp(r[7].value, "--"), "gps: 5 s: no data %s", r[0].value);
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_NONE, "gps: no data, no compass: no heading");
+    memset(&g, 0, sizeof g);
+    g.line_age_ms = 0xFFFFFFFFu; g.clock_src = 7;
+    ua_gps_rows(&g, r);
+    CHECK(!strcmp(r[0].value, "No GPS data") && !strcmp(r[5].value, "not set") && !strcmp(r[6].value, "not known"), "gps: never: %s %s %s", r[0].value, r[5].value, r[6].value);
+    /* the tile opens it; nothing moves it; hold MENU or the knob goes back */
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_APPS;
+    s.app = 2;
+    CHECK(!strcmp(ua_apps[2].name, "GPS") && ua_apps[2].kind == UA_K_GPS, "gps: tile 3");
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_GPS, "gps: opens");
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act != UA_A_DRAW && s.view == UA_V_GPS, "gps: the knob draws nothing");
+    o = ua_press(&s, UK_MENU, 0, 0, NULL);
+    CHECK(s.view == UA_V_GPS && o.act != UA_A_DRAW, "gps: MENU short stays");
+    const ua_pair_t *p;
+    CHECK(ua_bar(&s, &p) == 1 && !strcmp(p[0].key, "MENU") && !strcmp(p[0].what, "hold: back"), "gps: bar");
+    o = ua_press(&s, UK_MENU, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == 2, "gps: hold MENU back");
+    ua_press(&s, UK_ENC, 0, 0, NULL);
+    o = ua_press(&s, UK_ENC, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "gps: hold the knob back");
+}
+
 static void test_about(void)
 {
     ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT };
@@ -464,6 +537,7 @@ static void test_about(void)
 int main(void)
 {
     test_about();
+    test_gps();
     test_apps();
     test_set();
     test_menu_rows();

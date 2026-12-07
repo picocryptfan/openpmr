@@ -11,7 +11,7 @@
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
     { "A-CALL", "ACL", "Auto-call messages, sent from keys 1-4.", UA_K_NOT_BUILT },
-    { "GPS", "GPS", "Position, compass and time.", UA_K_NOT_BUILT },
+    { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_NOT_BUILT },
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
@@ -98,6 +98,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_SWR:   s->view = UA_V_SWR; break;
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
+    case UA_K_GPS:   s->view = UA_V_GPS; break;
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -441,6 +442,92 @@ static void about_put(ua_about_row_t *r, const char *label, const char *v)
     r->value[k] = 0;
 }
 
+/* GPS: nothing to move; MENU or the press held goes back */
+static ua_out_t gps_key(ua_state_t *s, unsigned key, int is_long)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    return none(s);
+}
+
+int ua_gps_data(const ua_gps_t *g) { return g->line_age_ms < UA_GPS_NODATA_MS; }
+
+int ua_gps_heading(const ua_gps_t *g, int *dd)
+{
+    const unsigned need = UA_GPS_F_SPEED | UA_GPS_F_COURSE;
+    if (ua_gps_data(g) && g->fix && (g->flags & need) == need && g->speed_dkmh >= UA_GPS_MOVING_DKMH && g->course_dd < 3600u) {
+        *dd = g->course_dd;
+        return UA_HD_COURSE;
+    }
+    if (g->compass && g->compass_dd < 3600u) {
+        *dd = g->compass_dd;
+        return UA_HD_COMPASS;
+    }
+    *dd = 0;
+    return UA_HD_NONE;
+}
+
+static void gps_hm(char *t, size_t n, int16_t m) { snprintf(t, n, "%02d:%02d UTC", m / 60, m % 60); }
+
+unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *o)
+{
+    static const char *const q[] = { "No fix", "GPS fix", "DGPS fix", "PPS fix", "RTK fix", "RTK float", "Estimated" };
+    static const char *const src[] = { "GPS", "the laptop", "set by hand" };
+    const int data = ua_gps_data(g), fix = data && g->fix;
+    char t[UA_ABOUT_VALUE];
+    int dd;
+    if (!data)
+        snprintf(t, sizeof t, "No GPS data");
+    else
+        snprintf(t, sizeof t, "%s, %u satellites", g->fix < sizeof q / sizeof *q ? q[g->fix] : "Fix", g->sats);
+    about_put(&o[0], "Status", t);
+    t[0] = 0;
+    if (fix && (g->flags & UA_GPS_F_POS)) {
+        const uint32_t la = (uint32_t)(g->lat_e7 < 0 ? -(int64_t)g->lat_e7 : g->lat_e7) / 1000u;
+        const uint32_t lo = (uint32_t)(g->lon_e7 < 0 ? -(int64_t)g->lon_e7 : g->lon_e7) / 1000u;
+        snprintf(t, sizeof t, "%lu.%04lu%c %lu.%04lu%c", (unsigned long)(la / 10000u), (unsigned long)(la % 10000u), g->lat_e7 < 0 ? 'S' : 'N',
+                 (unsigned long)(lo / 10000u), (unsigned long)(lo % 10000u), g->lon_e7 < 0 ? 'W' : 'E');
+    }
+    about_put(&o[1], "Position", t[0] ? t : "--");
+    t[0] = 0;
+    if (fix && (g->flags & UA_GPS_F_ALT)) {
+        const long a = g->alt_dm < 0 ? -(long)g->alt_dm : (long)g->alt_dm;
+        snprintf(t, sizeof t, "%s%ld.%ld m", g->alt_dm < 0 ? "-" : "", a / 10, a % 10);
+    }
+    about_put(&o[2], "Height", t[0] ? t : "--");
+    t[0] = 0;
+    if (fix && (g->flags & UA_GPS_F_SPEED))
+        snprintf(t, sizeof t, "%u.%u km/h", g->speed_dkmh / 10u, g->speed_dkmh % 10u);
+    about_put(&o[3], "Speed", t[0] ? t : "--");
+    const int hd = ua_gps_heading(g, &dd);
+    t[0] = 0;
+    if (hd != UA_HD_NONE)
+        snprintf(t, sizeof t, "%d.%d deg, %s", dd / 10, dd % 10, hd == UA_HD_COURSE ? "course" : "compass");
+    about_put(&o[4], "Heading", t[0] ? t : "--");
+    t[0] = 0;
+    if (g->utc_ok) {
+        const unsigned long sec = (unsigned long)(g->utc_ms % 86400000u) / 1000u;
+        snprintf(t, sizeof t, "%02lu:%02lu:%02lu", sec / 3600u, sec / 60u % 60u, sec % 60u);
+    }
+    about_put(&o[5], "UTC", t[0] ? t : "not set");
+    about_put(&o[6], "Time from", g->clock_src < sizeof src / sizeof *src ? src[g->clock_src] : NULL);
+    char r[UA_ABOUT_VALUE], st[UA_ABOUT_VALUE];
+    const char *rv = "--", *sv = "--";
+    if (fix && g->sun == 0) {   /* GPS_SUN_OK */
+        gps_hm(r, sizeof r, g->rise_min);
+        gps_hm(st, sizeof st, g->set_min);
+        rv = r;
+        sv = st;
+    } else if (fix && g->sun == 1) {
+        rv = sv = "up all day";
+    } else if (fix && g->sun == 2) {
+        rv = sv = "down all day";
+    }
+    about_put(&o[7], "Sunrise", rv);
+    about_put(&o[8], "Sunset", sv);
+    return UA_GPS_ROWS;
+}
+
 unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
 {
     char uid[28];
@@ -469,6 +556,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_LINKS: return links_key(s, key, is_long, arg);
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
     case UA_V_ABOUT: return about_key(s, key, is_long, arg);
+    case UA_V_GPS:   return gps_key(s, key, is_long);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -494,6 +582,7 @@ static const ua_pair_t b_links[] = { { "\xe2\x96\xb6", "accept" }, { "\xe2\x97\x
 static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { "1-4", "slots" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
 static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_gps[] = { { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 {
@@ -505,6 +594,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_SWR:   *o = b_swr;   return 4;
     case UA_V_APP:   *o = b_app;   return 1;
     case UA_V_ABOUT: *o = b_about; return 2;
+    case UA_V_GPS:   *o = b_gps; return 1;
     default:         *o = NULL;    return 0;
     }
 }
