@@ -15,7 +15,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
-    { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },
+    { "APRS", "APR", "APRS stations and messages heard. Receive only.", UA_K_APRS },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
@@ -100,6 +100,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
     case UA_K_HOP:   s->view = UA_V_HOP; break;
+    case UA_K_APRS:  s->view = UA_V_APRS; s->aprs_view = UA_APRS_LIST; s->aprs_sel = s->aprs_top = 0; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
     case UA_K_TEXT:  s->view = UA_V_NONE; return out(UA_A_TEXT, 0);  /* the glue sets the text mode: its screen opens */
     default:         s->view = UA_V_APP; break;
@@ -465,6 +466,35 @@ static ua_out_t hop_key(ua_state_t *s, unsigned key, int is_long, int arg)
     return none(s);
 }
 
+/* APRS: see uiapps.h; nothing here sends */
+static ua_out_t aprs_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    const uint8_t v = s->aprs_view, sel = s->aprs_sel, top = s->aprs_top;
+    if (key == UK_TURN || key == UK_UD) {
+        const int d = key == UK_UD ? -arg : arg;
+        if (v == UA_APRS_MSGS) s->aprs_top = (uint8_t)clampi(top + d, 0, s->aprs_m ? s->aprs_m - 1 : 0);
+        else s->aprs_sel = (uint8_t)clampi(sel + d, 0, s->aprs_n ? s->aprs_n - 1 : 0);
+    } else if (key == UK_NUM && arg == 1) {
+        s->aprs_view = v == UA_APRS_MSGS ? UA_APRS_LIST : UA_APRS_MSGS;
+        s->aprs_top = 0;
+    } else if (key == UK_ENC || key == UK_MENU) {
+        if (v != UA_APRS_LIST) s->aprs_view = UA_APRS_LIST;
+        else if (key == UK_ENC && s->aprs_n) s->aprs_view = UA_APRS_DETAIL;
+    }
+    if (s->aprs_n && s->aprs_sel >= s->aprs_n) s->aprs_sel = (uint8_t)(s->aprs_n - 1);
+    s->msg = NULL;
+    return out(s->aprs_view != v || s->aprs_sel != sel || s->aprs_top != top ? UA_A_DRAW : UA_A_NONE, 0);
+}
+
+unsigned ua_aprs_first(unsigned sel, unsigned n)
+{
+    if (n <= UA_APRS_SHOWN || sel < UA_APRS_SHOWN / 2u) return 0;
+    const unsigned f = sel - UA_APRS_SHOWN / 2u;
+    return f + UA_APRS_SHOWN > n ? n - UA_APRS_SHOWN : f;
+}
+
 unsigned ua_hop_channels(const ua_hop_t *h)
 {
     if (h->running)
@@ -655,6 +685,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_ABOUT: return about_key(s, key, is_long, arg);
     case UA_V_GPS:   return gps_key(s, key, is_long);
     case UA_V_HOP:   return hop_key(s, key, is_long, arg);
+    case UA_V_APRS:  return aprs_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -682,6 +713,9 @@ static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
 static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_gps[] = { { "MENU", "hold: back" } };
 static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "messages" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_aprsd[] = { { "knob", "next" }, { "press", "list" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_aprsm[] = { { "knob", "scroll" }, { "1", "list" }, { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 {
@@ -695,6 +729,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_ABOUT: *o = b_about; return 2;
     case UA_V_GPS:   *o = b_gps; return 1;
     case UA_V_HOP:   *o = b_hop; return 3;
+    case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : b_aprs; return 3;
     default:         *o = NULL;    return 0;
     }
 }

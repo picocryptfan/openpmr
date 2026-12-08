@@ -891,3 +891,16 @@ check-scope:
 	$(CC) $(CFLAGS) -Iscope -fsyntax-only $(SCOPE)
 build/test_scope: $(SCOPE) scope/scope.h $(MV) test/test_scope.c | build
 	$(CC) $(CFLAGS) -Iscope $(SCOPE) $(MV) test/test_scope.c -o $@ -lm
+
+# aprsapp (app-aprs): the APRS app's station table, message store, distance and bearing and texts, and a
+# received frame filed (over packet's APRS and AX.25). Its own lines, so test and check gain it.
+AAP      = aprsapp/aprsapp.c aprsapp/aprsapp_rx.c
+test: run-aprsapp
+check: check-aprsapp
+.PHONY: run-aprsapp check-aprsapp
+run-aprsapp: build/test_aprsapp
+	./build/test_aprsapp
+check-aprsapp:
+	$(CC) $(CFLAGS) -Iaprsapp -fsyntax-only $(AAP)
+build/test_aprsapp: $(AAP) aprsapp/aprsapp.h aprsapp/aprsapp_rx.h packet/aprs.c packet/ax25.c test/test_aprsapp.c | build
+	$(CC) $(CFLAGS) -Iaprsapp $(filter %.c,$^) -o $@ -lm

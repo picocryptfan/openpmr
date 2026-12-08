@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -82,6 +82,9 @@ typedef struct {
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
     uint8_t about_top;       /* About: the first list row shown */
+    uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
+    uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
+    uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
 } ua_state_t;
 
 /* A text row's edit as shown: the character at the entry's place in brackets, "[_]" past the end. */
@@ -224,5 +227,13 @@ typedef struct ua_hop {
 unsigned ua_hop_channels(const ua_hop_t *h);
 /* The rows, in order (UA_HOP_ROWS of them): hopping, hop set, channels, rate, pattern, key, sync, time from, now */
 unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *out);
+
+/* APRS (receive only): the station list (the knob picks, the press opens its detail, 1 the messages), a station's
+ * detail (the knob steps through the stations, the press or MENU back to the list), the messages (the knob scrolls).
+ * MENU or the press held goes back to the apps. */
+enum { UA_APRS_LIST = 0, UA_APRS_DETAIL, UA_APRS_MSGS };
+#define UA_APRS_SHOWN 5u    /* stations on the list's page, and messages on theirs */
+/* the first row shown so that sel is on the page */
+unsigned ua_aprs_first(unsigned sel, unsigned n);
 
 #endif
