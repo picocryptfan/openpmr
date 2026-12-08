@@ -43,7 +43,7 @@ typedef struct { int (*is_on)(void *u); int (*close)(void *u); void *u; } mu_ops
 int mu_end(const mu_ops_t *o, unsigned cause, uint8_t *last);
 
 /* The screen's rows, from what the glue reads */
-enum mu_err { MU_E_NONE = 0, MU_E_MODULE, MU_E_ROUTE };
+enum mu_err { MU_E_NONE = 0, MU_E_MODULE, MU_E_ROUTE, MU_E_TX };   /* TX: not turned on in TX */
 typedef struct {
     uint8_t on, waiting;        /* the route is in; waiting for broadcast FM to close */
     uint8_t family, link;       /* enum bt_family; the module reported a connection */

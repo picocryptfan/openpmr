@@ -55,6 +55,7 @@ unsigned mu_rows(const mu_screen_t *in, mu_row_t *out)
 {
     mu_row_t *r = out;
     const char *a = in->on ? "On" : in->waiting ? "Waiting for FM" : in->err == MU_E_ROUTE ? "No route here"
+                  : in->err == MU_E_TX ? "Off: in TX"
                   : in->err == MU_E_MODULE ? "Off: no module" : in->ended < 5u && in->ended ? end_text[in->ended] : "Off";
     r->label = "Bluetooth audio"; snprintf(r->value, MU_VALUE, "%s", a); r++;
     r->label = "Phone"; snprintf(r->value, MU_VALUE, "%s", in->link ? "Connected" : "Not connected"); r++;

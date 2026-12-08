@@ -144,6 +144,7 @@ static void test_rows(void)
     mu_rows(&in, r);
     CHECK(!strcmp(r[0].value, "Off: PTT pressed") && !strcmp(r[1].value, "Not connected") && !strcmp(r[2].value, "Not found") && !strcmp(r[3].value, "-"));
     in.err = MU_E_ROUTE; mu_rows(&in, r); CHECK(!strcmp(r[0].value, "No route here"));
+    in.err = MU_E_TX; mu_rows(&in, r); CHECK(!strcmp(r[0].value, "Off: in TX"));
     in.err = MU_E_NONE; in.waiting = 1; mu_rows(&in, r); CHECK(!strcmp(r[0].value, "Waiting for FM"));
 }
 
