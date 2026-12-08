@@ -285,16 +285,28 @@ static void test_sat_list(void)   /* SAT LIST (sat-2): after SAT TRACK, an id af
 }
 
 /* the settings table, its ids stable, and nothing else (menu-out) */
-static void test_table(void)
+/* menu-out-fix-9: the table's walk, at most cap entries into out; false when the cap cut it short (entries left) */
+static bool walk_table(struct mw_entry *out, unsigned cap, unsigned *n)
 {
     struct mw_all a;
     struct mw_entry e;
-    unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 };
+    mw_all_begin(&a, ST_M_PMR171);
+    for (*n = 0; *n < cap && mw_all_next(&a, &out[*n]); (*n)++) {}
+    return !mw_all_next(&a, &e);
+}
+
+static void test_table(void)
+{
+    static struct mw_entry all[320], cut[320];   /* menu-out-fix: 213 entries now; menu-out-fix-7: 261, the test's buffer raised */
+    struct mw_entry e;
+    unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 }, total = 0, part = 0;
     uint16_t ids[320], last_group = 0;
     int prev_group = -1;
     bool order = true, parents = true, unique = true;
-    mw_all_begin(&a, ST_M_PMR171);
-    while (mw_all_next(&a, &e) && n < 320) {   /* menu-out-fix: 213 entries now; menu-out-fix-7: 261, the test's buffer raised */
+    CHECK(walk_table(all, sizeof all / sizeof *all, &total));   /* the whole table: a walk the buffer cuts short fails */
+    CHECK(total > 1 && !walk_table(cut, total - 1, &part) && part == total - 1);   /* negative: one entry short is caught */
+    for (unsigned k = 0; k < total; k++) {
+        e = all[k];
         CHECK(e.pos == n);
         for (unsigned j = 0; j < n; j++)
             unique &= ids[j] != e.id;
@@ -318,7 +330,7 @@ static void test_table(void)
     CHECK(rows == ST_ROWS - 2u && groups == 11);   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
-    CHECK(n == rows + groups && !mw_all_next(&a, &e));   /* menu-out: the table only, no "UHSDR menu" after it */
+    CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
     CHECK(mw_all_find(ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
     CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00C, &e));   /* menu-out: UHSDR's item, text and group ids are gone */

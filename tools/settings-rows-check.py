@@ -179,7 +179,12 @@ for sid in dict.fromkeys(store_ids(CONFC.read_text())):
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
 bad += store_bad
 glue = GLUE.read_text()
-for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAULT)\w+)[ \t]+\S', BOARD.read_text(), re.M):
+defined = re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAULT)\w+)[ \t]+\S', BOARD.read_text(), re.M)
+# menu-out-fix-9: an entry on a list for a bit no longer defined fails (a stale list hides nothing then)
+for name, lst in (('rows', FLAG_ROWS), ('ours', FLAG_OURS), ('held', FLAG_HELD), ('touch', FLAG_TOUCH), ('not read', FLAG_NOT_READ)):
+    for bit in sorted(lst):
+        if bit not in defined: bad.append('flag list %s: %s is not defined in %s' % (name, bit, BOARD.name))
+for bit in defined:
     if bit in FLAG_HELD:
         if bit in FLAG_ROWS or re.search(r'\b%s\b' % bit, glue): bad.append('flag bit %s is HELD but has a row (the glue names it)' % bit)
     elif bit in FLAG_TOUCH: pass

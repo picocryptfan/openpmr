@@ -1035,6 +1035,32 @@ static void txpwr_check(void)
             if (!(ts.tx_power_factor > 0 && fabsf(ts.tx_power_factor - pf) <= pf * 0.0001f))
             { fprintf(stderr, "txpwr: %lu Hz (RX %lu) level %u: factor %f, the lower of the bands beside it %f\n", (unsigned long)c[i].f, (unsigned long)c[i].rx, lvl, (double)ts.tx_power_factor, (double)pf); host_exit(2); }
         }
+    /* menu-out-fix-9: in a band, split across 8 MHz with the two bias-reduce bits apart: the /400 or /100 scale is the
+     * TX frequency's side, not df.tune_old's (the RX frequency's) */
+    static const struct { uint32_t f, rx; uint32_t bits; } ib[] = {
+        { 14200000, 3600000, FLAGS2_LOW_BAND_BIAS_REDUCE }, { 3600000, 14200000, FLAGS2_HIGH_BAND_BIAS_REDUCE } };
+    const __typeof__(ts.flags2) flags2 = ts.flags2;
+    for (unsigned i = 0; i < sizeof ib / sizeof ib[0]; i++)
+        for (uint8_t lvl = PA_LEVEL_FULL; lvl <= PA_LEVEL_LOW; lvl++)
+        {
+            if (Pmr171TxPolicy_SetRegion(TXP_REGION_ITU1) != TXP_OK) { fprintf(stderr, "txpwr: region ITU 1 refused\n"); host_exit(2); }
+            ts.flags2 = (flags2 & ~(FLAGS2_LOW_BAND_BIAS_REDUCE | FLAGS2_HIGH_BAND_BIAS_REDUCE)) | ib[i].bits;
+            df.tune_old = ib[i].rx;
+            df.tune_new = ib[i].f;
+            ts.txrx_mode = TRX_MODE_TX;
+            const BandInfo* b = RadioManagement_GetBand(ib[i].f);
+            if (RadioManagement_IsGenericBand(b)) { fprintf(stderr, "txpwr: %lu Hz is in no band\n", (unsigned long)ib[i].f); host_exit(2); }
+            ts.power_level = PA_LEVEL_MINIMAL;
+            (void)RadioManagement_SetPowerLevel(b, lvl);
+            const int32_t mw = mchf_power_levelsInfo.levels[lvl].mW;
+            const int32_t want = (mw == 0 || mw > mchf_pa.reference_power) ? 0 : mw;
+            const int full = want == 0;
+            const float32_t v = txpwr_pf(b->band_mode, full) * (full ? 1.0f : sqrtf((float32_t)want / mchf_pa.reference_power));
+            const float32_t pf = v > TX_POWER_FACTOR_MAX_INTERNAL ? TX_POWER_FACTOR_MAX_INTERNAL : v;
+            if (!(ts.tx_power_factor > 0 && fabsf(ts.tx_power_factor - pf) <= pf * 0.0001f))
+            { fprintf(stderr, "txpwr: in %s, %lu Hz (RX %lu) level %u: factor %f, the TX side's scale gives %f\n", b->name, (unsigned long)ib[i].f, (unsigned long)ib[i].rx, lvl, (double)ts.tx_power_factor, (double)pf); host_exit(2); }
+        }
+    ts.flags2 = flags2;
     (void)Pmr171TxPolicy_SetRegion(region);
     pmr171_tx_range = range;
     for (unsigned k = 0; k < sizeof adj; k++) ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
