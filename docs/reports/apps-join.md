@@ -20,8 +20,10 @@ Brief `docs/briefs/apps-join.md`. Base main ff0ea9bc, fork f1060f2d. Branch `app
 - `test_menuwalk`: rows past 255 by id, SET_VALUE clamps, SET_TEXT 32 ok and 33 refused, slot on not a TX row: ok. `test_settings`: slot rows pinned by base id, 0 failed of 6,410,123. `test_fmapp`: ok.
 - Not covered on the host: the uiapps glue's 4 call sites (the radio build compiles them).
 
-## Checks
-Running (`$CLAUDE_JOB_DIR/tmp/aj-chain`): both builds, ELF, web tests, make check test, panelsim.
+## Checks (main fb1ecb55 = code ad8eb704 + this report, fork eea147a2; logs `$CLAUDE_JOB_DIR/tmp/aj-chain`)
+- `firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok (57), eeprom and nor ok, bank 1 81,532 B free (floor 65,536 met). ELF `/home/user/Work/pmr171-open-source/build/flash/apps-join-eea147a2.elf`, 9,437,368 B, checked to exist. `firmware-pmr171-rx`: rc 0, 36 warnings, layout ok, pins ok (53), bank 1 147,524 B free.
+- `node --test web/test/`: 265 of 265. `make -s -C firmware check test FLASH_SRC=/nonexistent`: rc 0, no failure lines (test_txswitch and _fill passed; test_acall_glue 55, test_uiapps 58,990, test_settings 6,410,123 checks, 0 failed).
+- panelsim: rc 1, failed, no scene ran (-8/112): its main build doesn't link A-CALL's glue, 8 undefined (`Pmr171Acall_Get`, `_Set`, `_Ui`, `_Poll`, `_Line` from acall's own commits, which never ran panelsim; `_RowOn`, `_RowText`, `_RowSetText` from this job). Not fixed: out of call budget.
 
 ## Next
-1. The checks' results here. 2. t9 entry on the A-CALL screen; web presets from the slot rows; the A-CALL panelsim scene.
+1. panelsim: build `pmr171_acall_glue.c` and `acall/acall.c` into its main build (or stub the 8 in `tools/panelsim/main/stubs.c`), rerun, and say which scenes changed (Settings group list: 13 groups; A-CALL's page: 19 rows). 2. t9 entry on the A-CALL screen; web presets from the slot rows; the A-CALL panelsim scene.
