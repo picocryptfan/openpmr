@@ -303,6 +303,9 @@ def test_hang(rig):
     rig.mp.setenv("STANDIN_HANG", "dump_image {%s/flash.bin}" % rig.out)
     assert rig.run() == 1
     assert len(rig.sessions()) == 3 and not os.path.exists(os.path.join(rig.out, "flash.bin"))
+    man = json.load(open(os.path.join(rig.out, "manifest.json")))
+    assert man["sessions"]["flash"] == {"result": "stopped at its 2 s timeout"}
+    assert rig.summary()[1]["complete"] == "no: flash, ram not read"
 
 
 def test_halted(rig):
