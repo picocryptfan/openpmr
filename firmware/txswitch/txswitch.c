@@ -14,19 +14,23 @@ enum { PA, PB };
  * Filling one: put the read values in and its first field to 1; nothing else changes.
  * A host test build sets them with -D (test_txswitch_fill). */
 #ifndef PMR171_DAC_ROLES
-#define PMR171_DAC_ROLES    0, 0u, 0u   /* known, bias channel, drive channel (1 and 2, either way) */
+#define PMR171_DAC_ROLES    1, 1u, 2u   /* known, bias channel, drive channel: HF's (ch1 the TX level, ch2 the
+                                           power-scaled); per band in dac_step_ch (tx-power), VHF/UHF the other way */
 #endif
 #ifndef PMR171_DAC_HF
-#define PMR171_DAC_HF       0, 0u, 0u   /* known, bias, drive: 8-bit, DHR8R1/DHR8R2 keyed on HF SSB */
+#define PMR171_DAC_HF       1, 0u, 0u   /* known: computed from the radio's own calibration (txsw_drive_cal,
+                                           tx-cal); these two values are not used */
 #endif
 #ifndef PMR171_DAC_VU
-#define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM */
+#define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM.  The one place to
+                                           confirm VHF/UHF, after its keyed read; the roles above must then
+                                           be VHF/UHF's (drive ch1), or the build stops */
 #endif
 #ifndef PMR171_TUNER_SOURCE
 #define PMR171_TUNER_SOURCE 0           /* known: the exp 5/6 check passed (build with PMR171_TUNER_RELAYS too) */
 #endif
 #ifndef PMR171_SKIP_FLAG
-#define PMR171_SKIP_FLAG    0           /* known: 0x24033d80 reads 0 keyed (we never skip) */
+#define PMR171_SKIP_FLAG    1           /* known: 0x24033d80 reads 0 keyed (we never skip): the stock's keyed HF reads, 8 Dec 2026 */
 #endif
 #ifndef PMR171_DRIVE_STEPS
 #define PMR171_DRIVE_STEPS  0           /* the gate: 1 once keyed reads at two power steps match txsw_stock_drive() */
@@ -40,11 +44,12 @@ enum { PA, PB };
 #define KN(k, e) ((F0(e) ? 1u : 0u) << (k))
 _Static_assert(!F0(PMR171_DAC_ROLES) || (F1(PMR171_DAC_ROLES) + F2(PMR171_DAC_ROLES) == 3u
                && F1(PMR171_DAC_ROLES) != F2(PMR171_DAC_ROLES)), "DAC roles: channels 1 and 2");
+_Static_assert(!F0(PMR171_DAC_VU) || F2(PMR171_DAC_ROLES) == 1u, "VHF/UHF filled: its drive is channel 1 (dac_step_ch)");
 _Static_assert(F1(PMR171_DAC_HF) <= 255u && F2(PMR171_DAC_HF) <= 255u && F1(PMR171_DAC_VU) <= 255u
                && F2(PMR171_DAC_VU) <= 255u, "DAC values are 8-bit");
 static const txsw_row_t rows[] = {
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
-      .key = { { PB, 1 }, { PA, 9 } }, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
+      .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 1u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
       /* The TX path (docs/reports/tx-split.md, tx-drive.md item 3).  The stock's 0x0806d1a0 keys
        * PA9 when 0x0804ee70 finds the band index (0x0804591c: start <= f <= start + size, first
@@ -125,6 +130,9 @@ unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op
     unsigned n = 0;
     n = put(ops, n, TXSW_OP_TUNER, 0, 0, 0, r->tuner_tx[b]);                     /* step 4 */
     n = put(ops, n, TXSW_OP_PIN, r->key[b].port, r->key[b].pin, 0, 1u);          /* step 5 */
+    if (b == TXSW_HF && r->hf_vu_pin)       /* PA9 with PB1, as keyed on HF; the stock's press handler sets it
+                                               before any check (0x0809529c), here only once every check passed */
+        n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 1u);
     if (source < 3u && r->exp1_src[source] != TXSW_NONE)                         /* step 6 */
         n = put(ops, n, TXSW_OP_EXP, 1, r->exp1_first, 3, r->exp1_src[source]);
     return n;
@@ -259,4 +267,40 @@ txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune)
     if (on)
         return may_tune ? TXSW_TUNE_KEY : TXSW_TUNE_NONE;
     return (tx_on || may_tune) ? TXSW_TUNE_UNKEY : TXSW_TUNE_NONE;
+}
+/* HF step 10 from c: v[0] channel 1, v[1] channel 2.  -1 when it can't. */
+static int hf_cal(const txsw_row_t *r, uint8_t bi, const txsw_cal_t *c, uint8_t v[2])
+{
+    if (r == NULL || c == NULL || !c->ok || c->range > 1u || bi >= TXSW_LEVEL_SLOTS || c->level[bi] > TXSW_LEVEL_MAX)
+        return -1;
+    const txsw_power_t p = { .ok = 1u, .power = c->hf_power, .band_index = bi, .range = c->range,
+                             .trim = c->trim[bi], .plus25 = 0u, .gain = TXSW_GAIN_KEYUP };
+    const int step = txsw_stock_drive(r, TXSW_HF, &p);   /* 0x08045f54 */
+    if (step < 0)
+        return -1;
+    const unsigned lvl = 2u * c->level[bi];               /* 0x080456ae: 0x2405d2d0 never set */
+    const uint8_t fixed = (uint8_t)(lvl > 250u ? 250u : lvl);
+    v[0] = r->dac_step_ch[TXSW_HF] == 1u ? (uint8_t)step : fixed;
+    v[1] = r->dac_step_ch[TXSW_HF] == 1u ? fixed : (uint8_t)step;
+    return 0;
+}
+unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c)
+{
+    uint8_t v[2];
+    return txsw_band(r, hz) == TXSW_HF && hf_cal(r, band_index, c, v) < 0 ? 1u : 0u;
+}
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        const txsw_power_t *p, txsw_op_t *ops)
+{
+    if (txsw_band(r, hz) != TXSW_HF)
+        return txsw_drive_step(r, hz, p, ops);
+    uint8_t v[2];
+    if (txsw_refused(r, hz) != TXSW_MAY_KEY || hf_cal(r, band_index, c, v) < 0)
+        return 0u;
+    unsigned n = 0;
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 2));    /* 0x0806cf28: v>>2, v>>1, v */
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 1));
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v[0]);
+    n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v[1]);                     /* 0x0806cf58 */
+    return n;
 }

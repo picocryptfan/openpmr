@@ -30,8 +30,8 @@ int main(void)
 
     /* HF, the mic: tuner 5, PB1 high, exp 1 bits 8-10 = 7; then ch1 200 ramped, ch2 40 */
     unsigned n = txsw_key_path(p, 7100000u, 1, ops);
-    CHECK(n == 3u && is(&ops[0], TXSW_OP_TUNER, 0, 0, 0, 5) && is(&ops[1], TXSW_OP_PIN, 1, 1, 0, 1)
-          && is(&ops[2], TXSW_OP_EXP, 1, 8, 3, 7), "HF steps 4-6 in order (%u)", n);
+    CHECK(n == 4u && is(&ops[0], TXSW_OP_TUNER, 0, 0, 0, 5) && is(&ops[1], TXSW_OP_PIN, 1, 1, 0, 1)
+          && is(&ops[2], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[3], TXSW_OP_EXP, 1, 8, 3, 7), "HF steps 4-6 in order, PA9 with PB1 (%u)", n);
     n = txsw_drive(p, 7100000u, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 50) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 100)
           && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 200) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 40), "HF step 10 (%u)", n);

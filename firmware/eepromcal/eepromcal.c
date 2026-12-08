@@ -351,3 +351,51 @@ int eepromcal_bias_dac(uint8_t model, uint8_t variant, uint8_t plan, const eepro
     *value = (uint8_t)(v > 250u ? 250u : v);
     return 1;
 }
+
+typedef struct {
+    uint8_t model, variant;
+    uint16_t range_id;                  /* ts+0x128 */
+    uint16_t power_id[2];               /* ts+0x23 by range (0x0805482c's start-up) */
+    uint8_t power_max[2];
+    uint16_t trim_first[2], trim_next[2]; /* band index 0's id; index 1-16 from trim_next on */
+} txcal_row_t;
+
+static const txcal_row_t txcal_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, { 479u, 478u }, { 50u, 30u }, { 131u, 113u }, { 115u, 97u } },
+};
+#define TXCAL_TRIM_MAX 220u
+
+static uint16_t txcal_id(const uint8_t *img, uint16_t id) { return (uint16_t)(img[2u * id] << 8 | img[2u * id + 1u]); }
+
+eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                           eepromcal_txcal_t *out)
+{
+    if (!out)
+        return EEPROMCAL_BADARG;
+    *out = (eepromcal_txcal_t){ 0 };
+    const eepromcal_status_t st = eepromcal_check_board(img, len, model, variant, NULL);
+    if (st != EEPROMCAL_OK)
+        return st;                      /* the check guarantees len covers id 588 */
+    const txcal_row_t *t = NULL;
+    for (size_t i = 0; i < sizeof txcal_rows / sizeof txcal_rows[0]; i++)
+        if (txcal_rows[i].model == model
+                && (txcal_rows[i].variant == EEPROMCAL_ANY_VARIANT || txcal_rows[i].variant == variant))
+            t = &txcal_rows[i];
+    if (t == NULL)
+        return st;                      /* a model not traced: not known */
+    const uint16_t range = txcal_id(img, t->range_id);
+    if (range > 1u)
+        return st;                      /* 2: the start-up leaves ts+0x23 as it was (not known) */
+    const uint16_t power = txcal_id(img, t->power_id[range]);
+    if (power > t->power_max[range])
+        return st;
+    eepromcal_txcal_t v = { .ok = 1u, .range = (uint8_t)range, .hf_power = (uint8_t)power };
+    for (unsigned k = 0; k < EEPROMCAL_TX_SLOTS; k++) {
+        const uint16_t x = txcal_id(img, k == 0u ? t->trim_first[range] : (uint16_t)(t->trim_next[range] + k - 1u));
+        if (x > TXCAL_TRIM_MAX)
+            return st;
+        v.trim[k] = (uint8_t)x;
+    }
+    *out = v;
+    return st;
+}

@@ -38,6 +38,7 @@ typedef struct { uint32_t lo_hz, hi_hz; uint8_t band; } txsw_path_t;   /* lo_hz 
 typedef struct {
     uint8_t    model, variant;          /* variant 0: any */
     txsw_pin_t key[TXSW_BANDS];         /* step 5: HF PB1, VHF/UHF PA9 */
+    uint8_t    hf_vu_pin;               /* 1: on HF the VHF/UHF pin (PA9) goes high with PB1 (the stock's keyed HF read) */
     uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: exp 5/6 source code, HF 5, VHF/UHF 7 */
     uint8_t    tuner_rx[2];             /* unkey: 6 then 4 */
     uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (none) */
@@ -117,4 +118,27 @@ unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz);
 typedef enum { TXSW_TUNE_NONE = 0, TXSW_TUNE_KEY, TXSW_TUNE_UNKEY } txsw_tune_t;
 txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune);
 
+/* ---- Step 10 from the radio's own calibration (tx-cal; docs/reports/tx-cal.md) ----
+ * HF: the stock's 0x08045f54 on dac_step_ch (txsw_stock_drive with power ts+0x23 as its start-up
+ * loads it, the range's power-table entry, gain 100 as at every key-up, no +25) and min(2 x TX level,
+ * 250) (0x080456ae) on the other channel.  The glue fills it at start-up from the serial EEPROM,
+ * read only.  VHF/UHF: as before (txsw_drive_step), refused until its keyed read. */
+#define TXSW_CAL_SLOTS   17u    /* power-table entries: band index 0-16 */
+#define TXSW_LEVEL_SLOTS 16u    /* TX level: band index 0-15 */
+#define TXSW_LEVEL_MAX   100u   /* above: none held */
+#define TXSW_GAIN_KEYUP  100.0f /* 0x24017014+0x30: 100 at start-up (0x080547e6), set to it again in receive (0x080483ce) */
+typedef struct {
+    uint8_t ok;                       /* 1: loaded, every field in its range */
+    uint8_t range;                    /* ts+0x128: 0 or 1 */
+    uint8_t hf_power;                 /* ts+0x23 */
+    uint8_t trim[TXSW_CAL_SLOTS];     /* the range's power table, by band index */
+    uint8_t level[TXSW_LEVEL_SLOTS];  /* TX level ids 547-562, by band index */
+} txsw_cal_t;
+/* HF only: 1 (refused as not known) when c can't give both channels at band_index (c NULL or
+ * not loaded, a range not 0 or 1, no TX level for the band).  Other bands: 0. */
+unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c);
+/* Step 10: on HF from c (channel 1 ramped v>>2, v>>1, v, then channel 2), none when refused;
+ * elsewhere txsw_drive_step(r, hz, p, ops). */
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        const txsw_power_t *p, txsw_op_t *ops);
 #endif
