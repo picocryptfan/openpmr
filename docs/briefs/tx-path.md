@@ -4,11 +4,11 @@ Agent: pmr171-dev, Opus high (TX code, the PA). Call budget 90, hard: 10 for rea
 
 ## Why
 
-No OpenPMR build has transmitted: the mic PTT isn't read (`docs/reports/ptt-trace.md`: `gpio.c:233-236`, `Board_PttDahLinePressed` and `Board_DitLinePressed` return false, `uhsdr_board.c:853-868`) and `Board_EnableTXSignalPath` has been a stub since 27 Nov (`uhsdr_board.c:817-823`). The owner, 8 Dec 2026: "today we need a release with everything we have done so far in it including working tx." `docs/reports/tx-static.md` (read it whole, 35 lines) has the stock's PTT pin and its key and unkey sequence step by step, with our matching function and what's missing per step.
+No OpenPMR build has transmitted: the mic PTT isn't read (`git show origin/ptt-trace:docs/reports/ptt-trace.md`: `gpio.c:233-236`, `Board_PttDahLinePressed` and `Board_DitLinePressed` return false, `uhsdr_board.c:853-868`) and `Board_EnableTXSignalPath` has been a stub since 27 Nov (`uhsdr_board.c:817-823`). The owner, 8 Dec 2026: "today we need a release with everything we have done so far in it including working tx." `docs/reports/tx-static.md` (read it whole, 35 lines) has the stock's PTT pin and its key and unkey sequence step by step, with our matching function and what's missing per step.
 
 ## Start
 
-Worktree `/home/user/Work/pmr171-wt/tx-path`, branch `tx-path` in both repositories (main dd10dabb: tx-static's docs on master d2678d2b's parent line; fork fc1e3ea8). Read by search and ranges only: `docs/reports/tx-static.md`, `docs/hardware-reference.md` § TX/RX sequence, `docs/pin-map.md` rows for PG10, PC2, PB8, PB1, PA9, PB12, PB9, the expander glue, `docs/reports/ptt-trace.md` Done lines, and the code each names.
+Worktree `/home/user/Work/pmr171-wt/tx-path`, branch `tx-path` in both repositories (main dd10dabb: tx-static's docs on master d2678d2b's parent line; fork fc1e3ea8). Read by search and ranges only: `docs/reports/tx-static.md`, `docs/hardware-reference.md` § TX/RX sequence, `docs/pin-map.md` rows for PG10, PC2, PB8, PB1, PA9, PB12, PB9, the expander glue, that ptt-trace report, and the code each names.
 
 ## What to do
 
