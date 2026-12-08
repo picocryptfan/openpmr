@@ -25,7 +25,9 @@ Brief `docs/briefs/tx-cal.md`. Main `80673ed7`, fork `fe0c7ee2`. Static (stock i
 ## Tests (made-up values; each edit on a copy, failures counted)
 - `test_txswitch`: PA9 out 8; channels swapped 2; gain not 100 4; TX level check out 1; loaded check out 1; range check out 0 (`txsw_stock_drive` refuses it too). `test_eepromcal`: power by range out 4; power range out 3; table by range out 2; range 2 taken 2; table range out 2; model row out 2. VHF/UHF pass-through: not run. HF key steps 3 to 4 for PA9 (`test_txswitch.c`, `test_txswitch_fill.c`). No test runs the glue's calls.
 
-## Checks: see the last commit of this file.
+## Checks (main `80673ed7`, fork `fe0c7ee2`)
+- `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok (PA9 seen), eeprom ok, bank 1 91,840 B free (floor 65,536); ELF `build/flash/tx-cal-fe0c7ee2.elf` (9,318,788 B, exists). Receive-only: rc=0 firmware-pmr171-rc=0 130s warnings=36 errors=0, layout ok, bank 1 155,084 B free, pins ok. Web: rc 0, tests 264  pass 264  fail 0 .
+- Not run to the end (budget): `make check test` (stopped part way) and panelsim. Host: `test_txswitch`, `test_txswitch_fill`, `test_eepromcal` pass.
 
 ## Next
 - The coordinator's change (not done, budget): VHF/UHF from the loaded inputs. Load id 59 into `eepromcal_txcal_t`/`txsw_cal_t`; in `txsw_drive_cal` compute ch1 by `txsw_stock_drive(TXSW_VU)` and ch2 = 2 x TX level, 200 with range 1, cap 250, behind one flag `PMR171_VU_CONFIRM 0` that refuses VHF/UHF while off; tests and edit counts; say how sure the decode is (only static: setup-trace-3 §1 agreed).
