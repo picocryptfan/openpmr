@@ -282,7 +282,7 @@ float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 void Pmr171Expander_SpeakerAmp(void) { }
 rfp_board_inputs_t pmr171_board_in = { 0, 0, 0xFFu, 0xFFu };   /* owner-asks: no board read in the sim */
 void Pmr171Expander_ApplyAnswer(void) { }
-bool Pmr171Expander_ModelAsk(void) { return false; }
+_Bool Pmr171Expander_ModelAsk(void) { return 0; }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
 
