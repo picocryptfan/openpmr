@@ -352,6 +352,8 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_JS8_ROW_HEAD     10u
 #define OPROTO_JS8_NO_CMD       0xFFu
 #define OPROTO_JS8_LOST         0x04u   /* JS8_MSG flags: 0x01 heartbeat, 0x02 CQ, 0x04 a frame lost; a row's 0x01 lost */
+#define OPROTO_JS8_NUM_SHIFT    4u      /* JS8_MSG flags bits 4-6: a heartbeat's CQ number (0 CQ CQ CQ, 1 CQ DX, 2 CQ QRP, */
+#define OPROTO_JS8_NUM_MASK     0x70u   /* 3 CQ CONTEST, 4 CQ FIELD, 5 CQ FD, 6 CQ CQ, 7 CQ) or HB number; the text says it too */
 /* JS8 sending (cap bit 18): JS8_SEND sends a message, a heartbeat or a CQ, sets the automatic replies
  * (value: firmware/js8/js8_station.h enum js8_auto bits, 0 off) or stops; JS8_TX the sending state
  * (firmware/js8/js8_run.h's enums, FT8_TX's numbers) */

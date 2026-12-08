@@ -73,6 +73,7 @@ struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
     int  cmd, num;
     bool heartbeat, cq, lost;     /* lost: a slot came without its frame */
+    uint8_t hb;                   /* a heartbeat's CQ or HB number: js8_cqs[hb] or js8_hbs[hb] */
     char text[JS8_TEXT_LEN];
     uint16_t hz;
     int8_t snr;

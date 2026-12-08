@@ -355,10 +355,14 @@ void js8_frame_line(const struct js8_frame *f, char *out, size_t n)
 int js8_huff_encode(const char *text, uint8_t *bits, int max, int *chars)
 {
     int n = 0, c = 0;
+    for (const char *p = text; *p; p++) {   /* JS8Call's packHuffMessage: no Huffman frame when any character has no code */
+        int k = 0;
+        while (k < js8_nhuff && js8_huff[k].ch != toupper((unsigned char)*p)) k++;
+        if (k == js8_nhuff) return -1;
+    }
     for (; text[c]; c++) {
         int ch = toupper((unsigned char)text[c]), k = 0;
         while (k < js8_nhuff && js8_huff[k].ch != ch) k++;
-        if (k == js8_nhuff) { if (!c) return -1; break; }
         if (n + js8_huff[k].len >= max + 1) break;   /* JS8Call keeps a bit for the pad */
         put(bits, &n, js8_huff[k].code, js8_huff[k].len);
     }
@@ -556,15 +560,13 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
     bool cq, sent = false;
     uint8_t hbn;
     char grid[5];
-    {   /* JS8Call's buildMessageFrames takes my call off the front and the spaces off the end; here only of a line
-         * that then starts with a heartbeat, the others go as before */
+    {   /* JS8Call's buildMessageFrames (AUTO_REMOVE_MYCALL) takes my call and its space or colon off the front of
+         * every line, then the spaces after it; a line that then starts with a heartbeat loses its end spaces too */
         size_t ml = strlen(me);
-        const char *h = t;
-        if (ml && !strncmp(t, me, ml) && (t[ml] == ':' || t[ml] == ' ')) for (h = t + ml + 1; spc(*h); h++) ;
-        if (hb_match(h, &cq, &hbn, grid)) {
+        if (ml && !strncmp(t, me, ml) && (t[ml] == ':' || t[ml] == ' ')) for (rest = t + ml + 1; spc(*rest); rest++) ;
+        if (hb_match(rest, &cq, &hbn, grid)) {
             size_t L = strlen(t);
             while (L && spc(t[L - 1])) t[--L] = 0;
-            rest = h;
         }
     }
     while (*rest) {
@@ -597,11 +599,13 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
                     long v = strtol(after + 1, &e, 10);
                     if (e != after + 1) { num = (int)v; after = e; }
                 }
-                bool fc = js8_call_compound(me), tc = js8_call_compound(to);
-                if (nf + 3 > max) return -1;
-                if (fc && js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
-                if (js8_pack_directed(fc ? "<....>" : me, tc ? "<....>" : to, cmd, num, 0, &out[nf++])) return -1;
-                if (tc && js8_pack_compound(to, NULL, -99, 0, 0, &out[nf++])) return -1;
+                /* JS8Call: when either call is compound, my call and grid as a compound frame, then the call
+                 * it goes to with the command as a compound directed frame; else one directed frame */
+                if (nf + 2 > max) return -1;
+                if (js8_call_compound(me) || js8_call_compound(to)) {
+                    if (js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
+                    if (js8_pack_compound(to, NULL, cmd, num, 0, &out[nf++])) return -1;
+                } else if (js8_pack_directed(me, to, cmd, num, 0, &out[nf++])) return -1;
                 rest = after;
                 while (*rest == ' ') rest++;
             }
@@ -641,9 +645,16 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     switch (f->kind) {
     case JS8_K_HEARTBEAT:
         snprintf(b->from, sizeof b->from, "%s", f->call); snprintf(b->grid, sizeof b->grid, "%s", f->grid);
-        b->heartbeat = true; b->cq = f->cq;
+        /* as JS8Call shows it: to @ALLCALL or @HB, the text "CQ DX FN84" or "HEARTBEAT FN84"; data after it follows */
+        b->heartbeat = true; b->cq = f->cq; b->hb = f->hb & 7u;
+        snprintf(b->to, sizeof b->to, "%s", f->cq ? "@ALLCALL" : "@HB");
+        snprintf(b->text, sizeof b->text, "%s%s%s", f->cq ? js8_cqs[b->hb] : "HEARTBEAT", f->grid[0] ? " " : "", f->grid);
         break;
-    case JS8_K_COMPOUND: case JS8_K_COMPOUND_DIRECTED:
+    case JS8_K_COMPOUND_DIRECTED:   /* JS8Call's: the call the message goes to, after my compound frame */
+        snprintf(b->to, sizeof b->to, "%s", f->call);
+        if (f->cmd != -99) { b->cmd = f->cmd; b->num = f->num; }
+        break;
+    case JS8_K_COMPOUND:
         /* fills the placeholder it stands for */
         if (!strcmp(b->to, "<....>")) snprintf(b->to, sizeof b->to, "%s", f->call);
         else snprintf(b->from, sizeof b->from, "%s", f->call);
