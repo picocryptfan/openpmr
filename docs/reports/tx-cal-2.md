@@ -14,6 +14,6 @@ Brief `docs/briefs/tx-cal-2.md`. Code: main `5bf443e5`, fork `9a314f2c` (all fou
 ## Tests (made-up values; each edit taken out on a copy: failures test_txswitch / test_txswitch_fill)
 - Key-up strobe low out 21/5; code as expander bits out (back to the tuner op) 2/2; exp 2 bit 3 out 10/2; unkey strobe high out 3/1; tuner source known 0 3; PA9 by line out 6/1; VHF/UHF confirm out 1; VHF/UHF ch1 not by `txsw_stock_drive` 3; check values out 1; check inputs (hf_power) out 1; VHF/UHF ch2 cap out 0 (unreachable, above). `test_eepromcal` id 59 load out: 2 failures. `test_expander` key bits out: 1 failure.
 ## Checks
-- Running (chain `$CLAUDE_JOB_DIR/tmp/tc2-chain`).
+- On main `5bf443e5`, fork `9a314f2c` (19:08-19:39 UTC): `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok (57, PA9 seen), eeprom ok, bank 1 91,024 B free (floor 65,536); ELF `build/flash/tx-cal-2-9a314f2c.elf` (9,325,468 B, exists; `pmr171_txcal_check` at 0x240545dc, 0x34 B). `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, bank 1 155,084 B free, pins ok. Panelsim rc 0, 111/111 scenes. Web rc 0, 264 tests, 264 pass, 0 fail. `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, no `FAIL` line, test_txswitch, test_txswitch_fill, test_eepromcal, test_expander pass.
 ## Next
 - Coordinator: read `pmr171_txcal_check` in receive against the stock's live inputs; then `PMR171_DAC_HF`. A keyed VHF/UHF read settles the VHF/UHF code (7), its exp 2 bit (none written now) and `PMR171_VU_CONFIRM`.
