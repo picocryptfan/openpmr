@@ -999,7 +999,7 @@ static void txpwr_check(void)
     const uint8_t level = ts.power_level, mode = ts.dmod_mode, region = pmr171_region, range = pmr171_tx_range;
     const uint32_t tune = df.tune_old;
     uint8_t adj[2][MAX_BAND_NUM];
-    memcpy(adj, ts.pwr_adj, sizeof adj);
+    for (unsigned k = 0; k < sizeof adj; k++) adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
     for (unsigned k = 0; k < MAX_BAND_NUM; k++) { ts.pwr_adj[0][k] = 90; ts.pwr_adj[1][k] = 95; }   /* made-up calibration: */
     ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_40] = 40; ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_30] = 45;     /* the sim's store is blank */
     ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_12] = 30; ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_10] = 35;
@@ -1026,7 +1026,7 @@ static void txpwr_check(void)
         }
     (void)Pmr171TxPolicy_SetRegion(region);
     pmr171_tx_range = range;
-    memcpy(ts.pwr_adj, adj, sizeof adj);
+    for (unsigned k = 0; k < sizeof adj; k++) ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
     ts.dmod_mode = mode;
     df.tune_old = tune;
     ts.power_level = PA_LEVEL_MINIMAL;
