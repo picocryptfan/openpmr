@@ -28,4 +28,9 @@ Next: an Opus xhigh re-check of this branch, then one device run of the fixed sc
 
 ## Fix 2
 
-hw-dump-fix-2, 8 Dec 2026, on hw-dump-recheck items 1-3. In progress. Next: the three fixes, then the checks.
+hw-dump-fix-2, 8 Dec 2026, on hw-dump-recheck items 1-3. Tests 7ebf4c90 (each failed on 84d5c3fa: Ctrl-C stopped pytest itself, the rest 11 of 12 failed; `C:/Users/Name/x` already passed).
+1. 8b081ef9: `main` wraps `run_main`. Ctrl-C prints "stopped: nothing more was read." and exits 130; any other Exception prints `error: <Type>: <first line>` with the home folder as `~` and other paths cut to their base names, exits 1. Both write `INCOMPLETE.txt` once the private folder exists and print the turn-off line once openocd was started. The voltage must be `[0-9]+.[0-9]+` or it's refused (exit 2). Tests `test_ctrl_c_plain`, `test_unexpected_error_plain`, `test_malformed_voltage`; `test_interrupt_leaves_no_part_file` now expects exit 130, not a raised KeyboardInterrupt (the spec change).
+2. be81b695: `scrub` matches the home folder with either slash, doubled or not, in any case. Test `test_scrub_windows_forms`. Not run on Windows.
+3. a046f5d2: `FLASH_SIZES = {2048: 16 sectors}`; the guard refuses other sizes as before, and the flash read and the allowlist take their size from it. Test `test_flash_read_size_from_guards` (a test-only 1024 entry). No other size added: none is checked in RM0433 here.
+Not changed (not named): an expected RunError or OSError after the folder is made leaves no INCOMPLETE.txt (the summary's `complete` field covers group failures); the scrub still has no name boundary, so a home of `/home/al` also scrubs `/home/alice` to `~ice`.
+Checks on a046f5d2: hw-dump and swd/test_run 273 passed, 0 failed (338 s). Stand-in run of the script: rc 0, 7 lines, paths as `~`, summary 91 lines (unknown build), no INCOMPLETE.txt; `Target voltage: 3.2.1` gives rc 2 and one plain line. Next: the owner's OK for the device run on our unit.
