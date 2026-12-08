@@ -25,6 +25,7 @@ The full firmware also fails if:
     switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
     allow-list as a PMR171_FULL_TX_* entry;
   - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias);
+  - the I2C1 clock is enabled (its pins, PB6/PB7, are the Bluetooth module's USART1);
   - PD4 (TX-side, the encoder's A line, a PMR171_FULL_ENC_A entry) is set up anywhere
     but ENC_SETUP or as anything but an input with pull-up on its EXTI line (both
     edges), read anywhere but ENC_READ, or written at all.
@@ -68,7 +69,7 @@ ENC_SETUP = {"Pmr171Keys_EncoderInit"}
 SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}, "FLASH_SEL": {"Pmr171Nor_Xfer"}}
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
 ENC_CFG = "in-irq-both up"
-FULL_NO_CLOCKS = {"DAC12"}
+FULL_NO_CLOCKS = {"DAC12", "I2C1"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}

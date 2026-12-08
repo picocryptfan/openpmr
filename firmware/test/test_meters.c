@@ -76,6 +76,10 @@ static void test_tick(void)
     CHECK(meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv > 0, "the first average not known");
     CHECK(!meters_tick(&m, t0 + 2600, tick_read, 100) && tick_reads == 64, "a read 40 ms after the last");
     CHECK(!meters_tick(&m, t0 + 2640, tick_read, 100) && tick_reads == 66, "no read 80 ms after the last");
+    /* a stall: one read after a 500 ms gap, then none for 70 ms (no catch-up burst) */
+    CHECK(!meters_tick(&m, t0 + 3140, tick_read, 100) && tick_reads == 68, "%u reads after a 500 ms stall, want 68", tick_reads);
+    for (uint32_t t = 3150; t <= 3210; t += 10)
+        CHECK(!meters_tick(&m, t0 + t, tick_read, 100) && tick_reads == 68, "a catch-up read at %u ms after a stall", (unsigned)t);
     /* a failed NTC (shorted: count 0) stays unknown, at 4 reads and at every average */
     tick_ntc = 0;
     meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
