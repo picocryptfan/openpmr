@@ -2221,7 +2221,7 @@ def test_pa9_fields(regs, high, text):
 def test_rom_dfu_needs_write(rig):
     for args, why in ((["rom-dfu"], "it needs --write"),
                       (["rom-dfu", "--write", "--reset"], "only dtcm-reset, iwdg-reset, fault-ignore, "
-                                               "core-state take --reset")):
+                                               "core-state, store-fault take --reset")):
         p = rig.run(*args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
