@@ -45,3 +45,6 @@ https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
 The source, the plans and the known bugs:
 https://github.com/picocryptfan/openpmr
+
+The OpenPMR group on Facebook:
+https://www.facebook.com/share/g/1AQC6XLp1Q/
