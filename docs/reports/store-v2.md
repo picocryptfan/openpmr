@@ -24,3 +24,21 @@ Opus high, 8 Dec 2026 UTC. Main e959f2d4, fork 4d2c8636. test_flash_store 42/42 
 - **Checks** (chain `sv-chain2`, main e959f2d4, fork 4d2c8636): build rc 0, 36 warnings (base 36), layout ok, guard test 63 checks 0 failed, EEPROM check ok, bank 1 81,652 B free; ELF `build/flash/store-v2-4d2c8636.elf` (9,282,400 B) in the main checkout; panelsim rc 0, 81/81 scenes, 0 new warnings. test_flash_store 42/42 and test_chs2 37,931 checks 0 failed, run on the tree committed as e959f2d4 (just before the commit, same content). **Not run:** `make -C firmware check test FLASH_SRC=/nonexistent`: the build guard held the chain 20 min for CPU, and the chain was stopped in that step when the call budget ran out.
 
 Next: run `make -C firmware check test FLASH_SRC=/nonexistent` on e959f2d4 (the last step of `sv-chain2/chain.sh`); then the review (job 2): the migration's page picker, the all-ones skip in `prog()`, the stock-import retry above, and the test model change.
+
+## Fix job
+
+Opus high, 8 Dec 2026 03:51 UTC. Main bf5d17e2 (code), 4333f1b5 and aec3cd69 (test expectations); fork 6146e0f5. No radio, nothing flashed.
+- **1** (fork): the store closes only after three faults inside its own boot code (`Pmr171Fault_StoreBegin`/`End` around open, migration and service; count in DTCM 0x2001FF10-18, cleared when a boot gets through), not after any three boot faults, so faults elsewhere keep settings, keys and saves. When closed: note "STORE CLOSED, TX OFF", and the TX policy takes a config store that isn't FLASH as TX lock (also after STORE NOT MOVED). Tests: test_fault `t_store_faults`, test_chan_glue 2 cases, test_txp_glue 1 check.
+- **2**: `first_copy`, shared by `chs2_migrate` and `append`: a save after a failed first copy imports the stock channels. test_chs2 `t_fix`.
+- **3**: a good v1 sector beside our active one is not marked dirty; the first copy that needs it erases it. `t_fix`; t_migrate's two lines that asserted the old erase now assert the sector kept.
+- **4**: `erase()` no longer skips a sector that reads blank; a copy erases its target unless this boot erased it (`fresh`). Models: test_chs2's torn word (2: reads, takes no program); test_flash_store's torn program always counts as programmed (the tests job had made an all-ones half erased). Cost: one more erase at the migration and at the first copy of each boot; 13 erase counts in test_flash_store raised by 1 for it.
+- **5** (fork): `Pmr171Flash_SaveBegin`/`SaveEnd` around `UiConfiguration_SaveEepromValues`; up to 48 changed pairs wait, read back while waiting, written by `Pmr171Store_SetPutN` (6 a word). `case_save_batch`: 12 settings in 2 programs.
+- **6** (fork): `pmr171_v1_newer`: VALID beside RECEIVE reads the receive page first, settings and keys. `case_valid_beside_receive`; `case_v1_copying` changed to that rule (it asserted the valid page alone).
+- **Failing before** (the new tests on the old code): chs2 7 failed (t_fix 5, two cut sweeps' reprog with the new torn model), fault t_store_faults, chan glue 2/4, txp glue 1 check, flash store 40/44 (5, 6, both torn power-loss sweeps).
+- **After:** chs2 39393 checks 0 failed, fault 6/6, chan glue 4/4, txp glue all passed (main bf5d17e2, fork 6146e0f5); flash store 43/44 (aec3cd69).
+- **Open:** `case_first_failure_kept` (test_flash_store.c:1316, every program dropped, banks locked at start) fails with the erase count at 0 and at 1; which term fails is not known; printing `erases_all()` and `programs` there would settle it.
+- **Build** (fork 6146e0f5): rc 0, 36 warnings, layout ok, guard 63 checks 0 failed, bank 1 80,364 B free; ELF `build/flash/store-v2-6146e0f5.elf`.
+- **Not run** (call budget): panelsim, `make check test FLASH_SRC=/nonexistent`.
+- **For the next review:** after STORE NOT MOVED, settings stay refused (`Pmr171Store_Open` -1), so TX is off that boot; the migration's settings in RAM could serve reads. Closing no longer covers a store fault in the main loop.
+
+Next: settle test_flash_store.c:1316; then panelsim and `make -C firmware check test FLASH_SRC=/nonexistent` on the final commits; then a review of fixes 1 and 4.
