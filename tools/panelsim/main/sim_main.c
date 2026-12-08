@@ -217,7 +217,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -889,6 +889,33 @@ static void ui_scene(const char* s)
         steps(50);
     }
     else if (!strcmp(s, "digimain")) { steps(50); }
+    else if (!strcmp(s, "rxmark") || !strcmp(s, "txmark"))   /* tx-indicator: the strip's red TX mark in TX, none in RX */
+    {
+        const int tx = s[0] == 't';
+        if (tx)
+        {
+            ts.txrx_mode = TRX_MODE_TX;   /* as the TX switch leaves it; the switch itself isn't run here */
+            Pmr171MainView_MeterMode(true);
+            put(REC_SCENE, 0);
+        }
+        steps(2);   /* under the PTT release's 30 ms debounce: TX stays on */
+        mv_box_t b;
+        const bool drawn = Pmr171MainView_TxMark(&b);
+        const unsigned red = (unsigned)mv_rgb565(Pmr171MainView_Layout()->col->red);
+        fprintf(man, "# txmark %d drawn %d box %u %u %u %u\n", tx, (int)drawn, b.x, b.y, b.w, b.h);
+        if (drawn != (bool)tx || b.w == 0) { area("txmark", 0, 0, 1, 1, 2); }   /* the mark's state wrong: fails */
+        if (tx)
+        {
+            fprintf(man, "some txmark %u %u %u %u %04X 20\n", b.x, b.y, b.w, b.h, red);
+            fprintf(man, "only txmark %u %u %u %u %04X %04X\n", b.x, b.y, b.w, b.h, red,
+                    (unsigned)mv_rgb565(Pmr171MainView_Layout()->col->strip));
+        }
+        else
+        {
+            fprintf(man, "none %u %u %u %u %04X\n", b.x, b.y, b.w, b.h, red);
+        }
+        ts.txrx_mode = TRX_MODE_RX;   /* the scene's end checks run on the receive screen's state */
+    }
     else if (!strcmp(s, "txmeter"))   /* smeter-fix: the bar as on transmit, red forward power on a 0-25 W scale; the S-meter must not draw over it */
     {
         Pmr171MainView_MeterMode(true);
