@@ -53,7 +53,7 @@ static void test_apps(void)
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
                            : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
-                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : UA_V_APP;
+                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -706,8 +706,52 @@ static void test_hop(void)
     CHECK(!strcmp(r[3].value, "-"), "hop: no rate %s", r[3].value);
 }
 
+static void test_aprs(void)
+{
+    ua_state_t s;
+    ua_io_t io;
+    memset(&s, 0, sizeof s);
+    memset(&io, 0, sizeof io);
+    unsigned i = 0;
+    while (strcmp(ua_apps[i].name, "APRS")) i++;
+    s.view = UA_V_APPS; s.app = (uint8_t)i;
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APRS && s.aprs_view == UA_APRS_LIST && s.aprs_sel == 0, "aprs opens");
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_NONE && s.aprs_view == UA_APRS_LIST, "aprs: no station, no detail");
+    o = ua_press(&s, UK_TURN, 0, 3, &io);
+    CHECK(o.act == UA_A_NONE && s.aprs_sel == 0, "aprs: nothing to pick");
+    s.aprs_n = 8; s.aprs_m = 3;
+    o = ua_press(&s, UK_TURN, 0, 3, &io);
+    CHECK(o.act == UA_A_DRAW && s.aprs_sel == 3, "aprs: knob %u", s.aprs_sel);
+    ua_press(&s, UK_TURN, 0, 20, &io);
+    CHECK(s.aprs_sel == 7, "aprs: held to the last %u", s.aprs_sel);
+    ua_press(&s, UK_UD, 0, 1, &io);
+    CHECK(s.aprs_sel == 6, "aprs: up arrow %u", s.aprs_sel);
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_DRAW && s.aprs_view == UA_APRS_DETAIL, "aprs: detail");
+    ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(s.aprs_sel == 7 && s.aprs_view == UA_APRS_DETAIL, "aprs: next station");
+    o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_DRAW && s.aprs_view == UA_APRS_LIST && s.view == UA_V_APRS, "aprs: MENU back to the list");
+    o = ua_press(&s, UK_NUM, 0, 1, &io);
+    CHECK(o.act == UA_A_DRAW && s.aprs_view == UA_APRS_MSGS && s.aprs_top == 0, "aprs: messages");
+    ua_press(&s, UK_TURN, 0, 5, &io);
+    CHECK(s.aprs_top == 2, "aprs: messages scroll %u", s.aprs_top);
+    const ua_pair_t *b;
+    CHECK(ua_bar(&s, &b) == 3 && !strcmp(b[1].key, "1"), "aprs: messages bar");
+    s.aprs_n = 2;   /* stations aged out while away */
+    o = ua_press(&s, UK_NUM, 0, 1, &io);
+    CHECK(s.aprs_view == UA_APRS_LIST && s.aprs_sel == 1, "aprs: back to the list, the pick held in range %u", s.aprs_sel);
+    o = ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && o.tx == 0, "aprs: hold MENU back");
+    CHECK(ua_aprs_first(0, 20) == 0 && ua_aprs_first(2, 20) == 0 && ua_aprs_first(3, 20) == 1 && ua_aprs_first(19, 20) == 15
+          && ua_aprs_first(4, 4) == 0, "aprs: first row");
+}
+
 int main(void)
 {
+    test_aprs();
     test_ft8();
     test_text();
     test_about();
