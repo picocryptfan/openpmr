@@ -1336,6 +1336,22 @@ static void case_save_batch(void)
     CHECK((long)prog_n - p0 == 2);
     CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(31, &v) == 0 && v == 31u + 0x300u);
 }
+/* store-v2-fix-3 4: a batched save whose store write fails: SaveEnd says so, batching ends, the
+ * dropped pairs read as the store's values (so the next autosave sees them changed) and go in then */
+static void case_save_batch_fails(void)
+{
+    uint16_t v = 0;
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK && Flash_UpdateVariable(40, 0x111u) == HAL_OK);
+    drop_period = 1;
+    Pmr171Flash_SaveBegin();
+    CHECK(Flash_UpdateVariable(40, 0x222u) == HAL_OK);
+    CHECK(Pmr171Flash_SaveEnd() != HAL_OK);
+    drop_period = 0;
+    CHECK(Flash_ReadVariable(40, &v) == 0 && v == 0x111u);
+    CHECK(Flash_UpdateVariable(40, 0x222u) == HAL_OK);
+    CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(40, &v) == 0 && v == 0x222u);
+}
 /* store-v2-fix 6: a valid page beside a receiving one (a v1 transfer cut): the receive page's records first */
 static void fw_put(uint32_t addr, const void* w) { memcpy((void*)(uintptr_t)addr, w, FW); programmed[(addr - WIN_BASE) / FW] = 1; }
 static void case_valid_beside_receive(void)
@@ -1394,6 +1410,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "v1: stock leftovers, 0xFFFF over data", case_stock_ffff },
     { "v1: a valid page, either sector, the other erased or stock", case_v1_valid },
     { "store-v2-fix 5: a save's settings six a word", case_save_batch },
+    { "store-v2-fix-3 4: a batched save that fails", case_save_batch_fails },
     { "store-v2-fix 6: valid page beside a receiving one", case_valid_beside_receive },
     { "v1: power lost while copying (valid and receiving)", case_v1_copying },
     { "v1: power lost while marking the copy valid (DONE)", case_v1_done },

@@ -63,8 +63,14 @@ int main(void)
     ts.tx_disable = 0;
     /* store-v2-fix 1: no settings loaded (the store closed or not moved), so TX lock is not known: TX off */
     ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
-    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK && pmr171_tx_pa == TXP_PA_NONE);
+    /* store-v2-fix-3 1: refused with the store as its reason, and the Transmit row's lock reads on */
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_STORE && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_Check(100000000u, DEMOD_FM) == TXP_REFUSED_STORE && Pmr171TxPolicy_LockOn() == 1);
+    ts.tx_disable = TX_DISABLE_ALWAYS;   /* the user's own lock as well: that is the reason given */
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK);
+    ts.tx_disable = 0;
     ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
+    CHECK(Pmr171TxPolicy_LockOn() == 0);
     /* Regional needs a region; its mirror follows the choice. */
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_REFUSED_NO_REGION && pmr171_tx_range == TXP_RANGE_WIDE);
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_COUNT) == TXP_REFUSED_BAD_RANGE);

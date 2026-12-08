@@ -41,8 +41,10 @@ static int f_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32])
     memcpy(fl[i] + off, w, 32);
     return 0;
 }
+static long n_erase;                              /* store-v2-fix-3 3: erases asked for */
 static int f_erase(void *c, unsigned sec)
 {
+    n_erase++;
     (void)c;
     const int i = si(sec);
     if (i < 0) { outside++; return -1; }
@@ -376,6 +378,33 @@ static void t_fix(void)
     boot();
     CHECK(!chs2_needs_migration(&st) && reprog == 0);
 }
+/* store-v2-fix-3 3: one erase a copy, none at a power cycle that copies nothing: the old copy is
+ * kept until it is the target, which the copy erases (fix 4's safety, without its extra erase) */
+static void t_erase_cost(void)
+{
+    make_v1(&A);
+    save();
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    (void)chs2_service(&st, true);
+    boot();
+    n_erase = 0;
+    (void)chs2_service(&st, true);
+    CHECK(n_erase == 0);                          /* a power cycle: nothing erased */
+    const int old = st.active;
+    const uint16_t id = 9;
+    for (uint16_t n = 0; n < 400 && st.active == old; n++) {
+        CHECK(chs2_set_put(&st, &id, &n, 1, true) == CHS_OK);
+        A.set[9] = n;
+    }
+    CHECK(st.active != old && n_erase == 1);      /* the copy: its target's erase */
+    (void)chs2_service(&st, true);
+    boot();
+    (void)chs2_service(&st, true);
+    CHECK(n_erase == 1 && matches(&st, &A));      /* no erase of the old copy after it, nor at the boot */
+    CHECK(fl[old][14] == CHS2_LAYOUT);            /* the old copy still whole */
+}
+
 static void t_guard_fresh(void)
 {
     static struct chs2 g;
@@ -439,6 +468,7 @@ int main(void)
     t_migrate();
     t_guard_fresh();
     t_fix();
+    t_erase_cost();
     t_full();
     t_migrate_cuts();
     t_copy_cuts();

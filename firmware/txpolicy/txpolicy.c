@@ -172,6 +172,7 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_RX_ONLY]         = "RX-only image",
         [TXP_REFUSED_BOARD_UNKNOWN]   = "Unknown board",
         [TXP_REFUSED_NO_CALIB]        = "No calibration",
+        [TXP_REFUSED_STORE]           = "TX off: store",
     };
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";
 }

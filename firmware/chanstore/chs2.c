@@ -256,9 +256,10 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
             s->v1 = (int8_t)pick;
         }
     }
-    /* a good v1 sector beside our active one is kept for a downgrade until a copy needs it (store-v2-fix 3) */
+    /* beside our active copy the other sector is kept as it is, until a copy erases it as its target: a
+     * good v1 sector for a downgrade (store-v2-fix 3), our previous copy (store-v2-fix-3 3), or a cut copy */
     for (int i = 0; i < 2; i++)
-        s->dirty[i] = i != s->active && i != s->v1 && !(s->active >= 0 && k[i] == H_V1) && !sector_blank(s, i);
+        s->dirty[i] = s->active < 0 && i != s->v1 && !sector_blank(s, i);
     index_store(s);
     return CHS_OK;
 }
@@ -433,8 +434,8 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     }
     if (r != CHS_OK)
         return r;                                 /* t stays dirty: never read, erased before reuse */
-    if (from >= 0 && s->active >= 0)
-        s->dirty[from] = true;                    /* the old copy: an erase waiting; the v1 store is kept (fix 3) */
+    /* the old copy is kept unerased until it is the target (store-v2-fix-3 3): one erase a copy, and
+     * none at a boot that copies nothing; the v1 store is kept the same way (fix 3) */
     s->gen = s->active >= 0 ? s->gen + 1u : 1u;
     s->active = (int8_t)t;
     s->v1 = -1;
