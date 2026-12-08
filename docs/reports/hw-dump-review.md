@@ -26,6 +26,6 @@ Verdict: fit for the read-only device run on our unit: every command the script 
 
 ## Checks
 
-On 0ec43146: running (`tools/hw-dump/` and `tools/swd/test_run.py`).
+On 0ec43146 (code as 303adc45): `tools/hw-dump/` and `tools/swd/test_run.py`, 250 passed, 0 failed, in 274 s.
 
-Next: wait for the check, record its counts here.
+Next: a fix job for 1 to 9 (Opus high), then this review's xhigh re-check of those fixes; the device run on our unit need not wait.
