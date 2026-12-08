@@ -463,8 +463,7 @@ def test_interrupt_leaves_no_part_file(rig):
             raise KeyboardInterrupt
         return real(out)
     rig.mp.setattr(hd, "parse_reads", stop)
-    with pytest.raises(KeyboardInterrupt):
-        rig.run()
+    assert rig.run() == 130      # fix 2: Ctrl-C ends with a message, not a traceback
     assert not os.path.exists(os.path.join(rig.out, "flash.bin"))
 
 
@@ -537,3 +536,79 @@ def test_shared_constants():
               "EXP_CACHE", "EXP_WORDS", "EEPROM_CACHE", "EEPROM_CACHE_SIZE", "STORE_BYTE",
               "BANK_CFG", "OPENOCD_CFG"):
         assert getattr(hd, n) == getattr(run, n), n
+
+
+def test_ctrl_c_plain(rig, capsys):
+    """Fix 2, item 1: Ctrl-C prints one plain line and the turn-off line, no traceback, and
+    marks the private folder incomplete; before the folder is made, no folder is left."""
+    real, n = hd.parse_reads, []
+
+    def stop(out):
+        n.append(1)
+        if len(n) == 3:
+            raise KeyboardInterrupt
+        return real(out)
+    rig.mp.setattr(hd, "parse_reads", stop)
+    assert rig.run() == 130
+    out = capsys.readouterr().out
+    assert "stopped: nothing more was read" in out and "Turn the radio off and on now" in out
+    assert "Traceback" not in out and "summary to post" not in out
+    assert "isn't whole" in open(os.path.join(rig.out, "INCOMPLETE.txt")).read()
+
+    def stop_now(out):
+        raise KeyboardInterrupt
+    rig.out = str(rig.tmp / "out2")
+    rig.mp.setattr(hd, "parse_reads", stop_now)
+    assert rig.run() == 130
+    out = capsys.readouterr().out
+    assert "stopped: nothing more was read" in out and not os.path.exists(rig.out)
+
+
+def test_unexpected_error_plain(rig, capsys):
+    """Fix 2, item 1: an unexpected exception prints one line with no full path, exits 1
+    and marks the private folder incomplete."""
+    far = str(rig.tmp / "deep" / "inside" / "thing.py")
+
+    def boom(st):
+        raise ZeroDivisionError("bad value in %s\nsecond line" % far)
+    rig.mp.setattr(hd, "regs_text", boom)
+    assert rig.run() == 1
+    out = capsys.readouterr().out
+    assert "Traceback" not in out and str(rig.tmp) not in out and "second line" not in out
+    assert "error: ZeroDivisionError: bad value in thing.py" in out
+    assert "Turn the radio off and on now" in out
+    assert os.path.isfile(os.path.join(rig.out, "INCOMPLETE.txt"))
+
+
+@pytest.mark.parametrize("v", ["3.2.1", "3.", ".5", "3,2", "x"])
+def test_malformed_voltage(rig, capsys, v):
+    """Fix 2, item 1: a malformed voltage line is refused with a plain line."""
+    rig.mp.setenv("STANDIN_VOLTAGE", v)
+    assert rig.run() == 2
+    out = capsys.readouterr().out
+    assert "refused: the probe gave a target voltage this script can't read" in out
+    assert "Traceback" not in out and not os.path.exists(rig.out)
+
+
+@pytest.mark.parametrize("form", [
+    "[Errno 13] Permission denied: 'C:\\\\Users\\\\Name\\\\openpmr-hw-dump\\\\x'",
+    "c:\\Users\\Name\\x", "C:/Users/Name/x", "c:/users/name\\x", "C:\\\\users/Name/x"])
+def test_scrub_windows_forms(monkeypatch, form):
+    """Fix 2, item 2: Windows paths as Python prints them in OSError messages."""
+    real = os.path.expanduser
+    monkeypatch.setattr(hd.os.path, "expanduser",
+                        lambda p: "C:\\Users\\Name" if p == "~" else real(p))
+    s = hd.scrub(form)
+    assert "name" not in s.lower() and "~" in s and s.endswith("x'" if "'" in s else "x")
+
+
+def test_flash_read_size_from_guards(rig):
+    """Fix 2, item 3: the flash read is the size the guards read, from FLASH_SIZES; the
+    1024 entry here is a test-only table entry."""
+    rig.mp.setattr(hd, "FLASH_SIZES", {2048: 16 * hd.SECTOR, 1024: 8 * hd.SECTOR})
+    rig.mp.setattr(hd, "DUMP_AREAS", hd.DUMP_AREAS | {(hd.FLASH_BASE, 8 * hd.SECTOR)})
+    rig.words[hd.F_SIZE] = 0x0400
+    rig.run()
+    flash = [d for d in rig.dumps() if "flash.bin" in d]
+    assert len(flash) == 1 and flash[0].endswith(" 0x08000000 0x100000")
+    assert os.path.getsize(os.path.join(rig.out, "flash.bin")) == MiB
