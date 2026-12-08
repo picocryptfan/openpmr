@@ -213,7 +213,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
     { ST_KEY_NONE + 8, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
-      "Shown only while the store is closed. Erases it, after a confirm, and restarts: settings and keys come back." },
+      "Shown while the store is closed: erases it, after a confirm, and restarts the radio." },
 };
 #undef A
 
