@@ -379,7 +379,7 @@ static void set_write_check(void)
                                            { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0 },
                                            /* menu-out-fix-7: FLAGS1's rows, then FLAGS2's (the key beep follows its volume, so not here) */
                                            { ST_R_TXUI_SW, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX, ST_R_DYN_TUNE, ST_R_SAM_ON, ST_R_CAT_SANDBOX, 0 },
-                                           { ST_R_PWR_LOW_RED, ST_R_PWR_HIGH_RED, ST_R_FM_MODE_ON, ST_R_OOB_KEEP, ST_R_FM_DEV, 0 } };
+                                           { ST_R_FM_MODE_ON, ST_R_OOB_KEEP, ST_R_FM_DEV, 0 } };
         for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
             int32_t v0[8] = { 0 };
             for (unsigned j = 0; j < 8 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
@@ -989,7 +989,9 @@ static void ui_scene(const char* s)
 
 /* menu-out-fix-6: a key-up our TX policy passes (range Filters, the default) keeps the user's level outside UHSDR's
  * band set, never 5 or 50 mW, and its factor is never more than either band beside it gives: 7.25 MHz in ITU 1
- * (UHSDR's Region 1 40 m ends at 7.2) and 27.185 MHz with no region (no set has 11 m) */
+ * (UHSDR's Region 1 40 m ends at 7.2) and 27.185 MHz with no region (no set has 11 m). menu-out-fix-8: the factor is
+ * the lower of the two, exactly, and its neighbours come from the TX frequency: a split key-up from RX 21.2 MHz (15 m),
+ * where RadioManagement_ChangeFrequency left df.tune_old at the RX frequency, gets 12 m and 10 m, not 15 m and 12 m */
 static float32_t txpwr_pf(uint8_t band_mode, int full)
 {
     return ts.pwr_adj[full ? ADJ_FULL_POWER : ADJ_REF_PWR][band_mode]
@@ -997,22 +999,27 @@ static float32_t txpwr_pf(uint8_t band_mode, int full)
 }
 static void txpwr_check(void)
 {
-    static const struct { uint32_t f; uint8_t region, lo, hi; } c[] = {
-        { 7250000, TXP_REGION_ITU1, BAND_MODE_40, BAND_MODE_30 }, { 27185000, TXP_REGION_NONE, BAND_MODE_12, BAND_MODE_10 } };
+    static const struct { uint32_t f; uint8_t region, lo, hi; uint32_t rx; } c[] = {
+        { 7250000, TXP_REGION_ITU1, BAND_MODE_40, BAND_MODE_30, 7250000 }, { 27185000, TXP_REGION_NONE, BAND_MODE_12, BAND_MODE_10, 27185000 },
+        { 27185000, TXP_REGION_NONE, BAND_MODE_12, BAND_MODE_10, 21200000 } };   /* rx != f: split, keyed */
     const uint8_t level = ts.power_level, mode = ts.dmod_mode, region = pmr171_region, range = pmr171_tx_range;
-    const uint32_t tune = df.tune_old;
+    const uint32_t tune = df.tune_old, tune_new = df.tune_new;
+    const uint8_t trx = ts.txrx_mode;
     uint8_t adj[2][MAX_BAND_NUM];
     for (unsigned k = 0; k < sizeof adj; k++) adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
     for (unsigned k = 0; k < MAX_BAND_NUM; k++) { ts.pwr_adj[0][k] = 90; ts.pwr_adj[1][k] = 95; }   /* made-up calibration: */
     ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_40] = 40; ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_30] = 45;     /* the sim's store is blank */
     ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_12] = 30; ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_10] = 35;
+    ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_10] = 20;   /* fix-8: 10 m the lowest, so 15 m and 12 m give another factor */
     pmr171_tx_range = TXP_RANGE_FILTERS;
     ts.dmod_mode = DEMOD_USB;
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
         for (uint8_t lvl = PA_LEVEL_FULL; lvl <= PA_LEVEL_LOW; lvl++)
         {
             if (Pmr171TxPolicy_SetRegion(c[i].region) != TXP_OK) { fprintf(stderr, "txpwr: region %u refused\n", c[i].region); host_exit(2); }
-            df.tune_old = c[i].f;
+            df.tune_old = c[i].rx;
+            df.tune_new = c[i].f;
+            ts.txrx_mode = c[i].rx != c[i].f ? TRX_MODE_TX : TRX_MODE_RX;
             const BandInfo* b = RadioManagement_GetBand(c[i].f);
             if (!RadioManagement_IsGenericBand(b)) { fprintf(stderr, "txpwr: %lu Hz is in %s\n", (unsigned long)c[i].f, b->name); host_exit(2); }
             /* our policy passes both (range Filters): not run here, the sim's filter selection is a stub that refuses all */
@@ -1024,14 +1031,43 @@ static void txpwr_check(void)
             const float32_t lo = txpwr_pf(c[i].lo, full), hi = txpwr_pf(c[i].hi, full);
             const float32_t bound = (lo < hi ? lo : hi) * (full ? 1.0f : sqrtf((float32_t)want / mchf_pa.reference_power));
             if (ts.power != want) { fprintf(stderr, "txpwr: %lu Hz level %u: %ld mW, expected %ld\n", (unsigned long)c[i].f, lvl, (long)ts.power, (long)want); host_exit(2); }
-            if (!(ts.tx_power_factor > 0 && ts.tx_power_factor <= bound * 1.0001f))
-            { fprintf(stderr, "txpwr: %lu Hz level %u: factor %f, the bands beside it %f\n", (unsigned long)c[i].f, lvl, (double)ts.tx_power_factor, (double)bound); host_exit(2); }
+            const float32_t pf = bound > TX_POWER_FACTOR_MAX_INTERNAL ? TX_POWER_FACTOR_MAX_INTERNAL : bound;
+            if (!(ts.tx_power_factor > 0 && fabsf(ts.tx_power_factor - pf) <= pf * 0.0001f))
+            { fprintf(stderr, "txpwr: %lu Hz (RX %lu) level %u: factor %f, the lower of the bands beside it %f\n", (unsigned long)c[i].f, (unsigned long)c[i].rx, lvl, (double)ts.tx_power_factor, (double)pf); host_exit(2); }
         }
+    /* menu-out-fix-9: in a band, split across 8 MHz with the two bias-reduce bits apart: the /400 or /100 scale is the
+     * TX frequency's side, not df.tune_old's (the RX frequency's) */
+    static const struct { uint32_t f, rx; uint32_t bits; } ib[] = {
+        { 14200000, 3600000, FLAGS2_LOW_BAND_BIAS_REDUCE }, { 3600000, 14200000, FLAGS2_HIGH_BAND_BIAS_REDUCE } };
+    const __typeof__(ts.flags2) flags2 = ts.flags2;
+    for (unsigned i = 0; i < sizeof ib / sizeof ib[0]; i++)
+        for (uint8_t lvl = PA_LEVEL_FULL; lvl <= PA_LEVEL_LOW; lvl++)
+        {
+            if (Pmr171TxPolicy_SetRegion(TXP_REGION_ITU1) != TXP_OK) { fprintf(stderr, "txpwr: region ITU 1 refused\n"); host_exit(2); }
+            ts.flags2 = (flags2 & ~(FLAGS2_LOW_BAND_BIAS_REDUCE | FLAGS2_HIGH_BAND_BIAS_REDUCE)) | ib[i].bits;
+            df.tune_old = ib[i].rx;
+            df.tune_new = ib[i].f;
+            ts.txrx_mode = TRX_MODE_TX;
+            const BandInfo* b = RadioManagement_GetBand(ib[i].f);
+            if (RadioManagement_IsGenericBand(b)) { fprintf(stderr, "txpwr: %lu Hz is in no band\n", (unsigned long)ib[i].f); host_exit(2); }
+            ts.power_level = PA_LEVEL_MINIMAL;
+            (void)RadioManagement_SetPowerLevel(b, lvl);
+            const int32_t mw = mchf_power_levelsInfo.levels[lvl].mW;
+            const int32_t want = (mw == 0 || mw > mchf_pa.reference_power) ? 0 : mw;
+            const int full = want == 0;
+            const float32_t v = txpwr_pf(b->band_mode, full) * (full ? 1.0f : sqrtf((float32_t)want / mchf_pa.reference_power));
+            const float32_t pf = v > TX_POWER_FACTOR_MAX_INTERNAL ? TX_POWER_FACTOR_MAX_INTERNAL : v;
+            if (!(ts.tx_power_factor > 0 && fabsf(ts.tx_power_factor - pf) <= pf * 0.0001f))
+            { fprintf(stderr, "txpwr: in %s, %lu Hz (RX %lu) level %u: factor %f, the TX side's scale gives %f\n", b->name, (unsigned long)ib[i].f, (unsigned long)ib[i].rx, lvl, (double)ts.tx_power_factor, (double)pf); host_exit(2); }
+        }
+    ts.flags2 = flags2;
     (void)Pmr171TxPolicy_SetRegion(region);
     pmr171_tx_range = range;
     for (unsigned k = 0; k < sizeof adj; k++) ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
     ts.dmod_mode = mode;
     df.tune_old = tune;
+    df.tune_new = tune_new;
+    ts.txrx_mode = trx;
     ts.power_level = PA_LEVEL_MINIMAL;
     (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(tune), level);
 }

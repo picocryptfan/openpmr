@@ -149,7 +149,7 @@ static void test_tx(void)
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
                        || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
                        || r == ST_R_TX_FILTER
-                       || (r >= ST_R_SSB_TXF && r <= ST_R_PWR_HIGH_RED);   /* menu-out-fix-7: the TX filter disables, line out on TX, the band power scales */     /* menu-out-fix-5: the TX audio filter; integ-11: the TCXO rows out */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || (r >= ST_R_SSB_TXF && r <= ST_R_MUTE_LO_TX);   /* menu-out-fix-7: the TX filter disables, line out on TX (fix-8: the band power scales are HELD, no rows) */     /* menu-out-fix-5: the TX audio filter; integ-11: the TCXO rows out */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -303,7 +303,7 @@ static void test_fork(void)
         { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" }, { ST_R_FREQ_FONT, "EEPROM_Freq_Display_Font", 0, 1, 1, 0, "" },   /* menu-out-fix-5 */
         { ST_R_SM_ATTACK, "EEPROM_SMETER_ALPHAS", 1, 100, 1, 0, "" }, { ST_R_TX_METER, "EEPROM_METER_MODE", 0, 2, 1, 0, "" },
         { ST_R_AM_ON, "EEPROM_AM_MODE_DISABLE", 0, 1, 1, 0, "" }, { ST_R_CWD_NOISE, "EEPROM_CW_DECODER_FLAGS", 0, 1, 1, 0, "" },
-        { ST_R_SSB_TXF, "EEPROM_FLAGS1", 0, 1, 1, 0, "" }, { ST_R_PWR_LOW_RED, "EEPROM_FLAGS2", 0, 1, 1, 0, "" },   /* menu-out-fix-7 */
+        { ST_R_SSB_TXF, "EEPROM_FLAGS1", 0, 1, 1, 0, "" },   /* menu-out-fix-7; fix-8: FLAGS2 has no row of its id (the scale rows are HELD) */
         { ST_R_DYN_SMOOTH, "EEPROM_EXPFLAGS1", 0, 1, 1, 0, "" },
         { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
@@ -619,7 +619,6 @@ static void test_flagrows(void)
     static const struct { const char *label; unsigned key; uint8_t group; int tx; } w[] = {
         { "Knobs follow TX", 0, 0, 0 },
         { "SSB TX filter", 170, 2, 1 }, { "AM TX filter", 0, 2, 1 }, { "TX mutes line out", 0, 2, 1 },
-        { "Low band scale", 298, 2, 1 }, { "High band scale", 0, 2, 1 },
         { "Dynamic tuning", 0, 3, 0 }, { "Smooth tuning", 427, 3, 0 },
         { "FM on Mode", 0, 4, 0 }, { "SAM on Mode", 0, 4, 0 },
         { "CAT in sandbox", 0, 7, 0 },
@@ -636,6 +635,10 @@ static void test_flagrows(void)
               && e->lo == 0 && e->hi == 1 && !!(e->flags & ST_F_TX) == w[i].tx && e->help[0] != 0,
               "flag row \"%s\": store id, group, on/off, TX flag, help", w[i].label);
     }
+    /* menu-out-fix-8: the band power scales are HELD (off, a band's calibration counts 4 times): no row by their labels
+       or FLAGS2's id; the rows check fails a row for either bit by the glue naming it */
+    for (unsigned j = 0; j < ST_ROWS; j++)
+        CHECK(!strstr(st_table[j].label, "band scale") && st_table[j].key != 298u, "row %u: no band power scale row", j);
 }
 
 int main(void)
