@@ -2,7 +2,7 @@
 
 Opus xhigh, 8 Dec 2026 UTC. Review only, no code changed, no radio. Main `store-v2` 7f3c2e30 (code as e959f2d4), fork `store-v2` 4d2c8636. Flash facts from RM0433 (pages as pdftotext numbers them) and the STM32H743VI datasheet, p132.
 
-**make check test** (`FLASH_SRC=/nonexistent`, so test_flash_store is skipped; the tests job's 42/42 ran on e959f2d4), on 7f3c2e30 with fork 4d2c8636, 03:01-03:20 UTC: rc 0; 103 suite lines pass and none reports a failure; ``; `flash store: skipped, no /nonexistent`; 2 compiler warnings, both in `third_party/codec2`.
+**make check test** (`FLASH_SRC=/nonexistent`, so test_flash_store is skipped; the tests job's 42/42 ran on e959f2d4), on 7f3c2e30 with fork 4d2c8636, 03:01-03:20 UTC: rc 0; 103 suite lines pass and none reports a failure; `chs2: 37931 checks, 0 failed`; `flash store: skipped, no /nonexistent`; 2 compiler warnings, both in `third_party/codec2`.
 
 ## Findings, by harm
 
