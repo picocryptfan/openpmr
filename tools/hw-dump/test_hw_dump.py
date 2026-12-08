@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import stat
 import struct
 import sys
@@ -26,7 +27,7 @@ NEVER = ("halt", "reset", "resume", "step", "bp", "mww", "mwh", "mwb", "flash", 
          "load_image", "reg", "mmw")
 UID_WORDS = [0x00350041, 0x3532510B, 0x37383935]
 FIELDS = ("format script utc seconds openocd probe voltage complete tester_model tester_board "
-          "unit_tag cpuid dev_id rev_id flash_kib package rdp iwdg1_sw swap_bank boot_add0 "
+          "unit_tag cpuid dev_id rev_id flash_kib package rdp iwdg1_sw swap_bank demcr boot_add0 "
           "boot_add1 wrp_bank1 wrp_bank2 pcrop_bank1 pcrop_bank2 secure_bank1 secure_bank2 "
           "sysmem_sha256 " + " ".join("sector_%02d" % n for n in range(16)) + " app_vectors "
           "strings known_build flash_busy ecc_flags @STOCK vtor ccr cfsr hfsr bfar halted "
@@ -34,9 +35,9 @@ FIELDS = ("format script utc seconds openocd probe voltage complete tester_model
           "rcc_apb1lenr rcc_apb1henr rcc_apb2enr rcc_apb4enr rcc_bdcr rcc_rsr "
           + " ".join("gpio_" + p for p in "abcdefghijk")
           + " ram_itcm ram_dtcm ram_axi ram_sram123 ram_sram4 ram_backup")
-STOCK_KNOWN = "variant_a model_id region expanders eeprom_type eeprom_in_use eeprom_cache_sha256"
+STOCK_KNOWN = "variant_a model_id region expanders eeprom_type eeprom_in_use eeprom_cache_tag"
 GUARD_ONLY = ("format script utc seconds openocd probe voltage complete tester_model "
-              "tester_board cpuid dev_id rev_id flash_kib rdp iwdg1_sw swap_bank halted").split()
+              "tester_board cpuid dev_id rev_id flash_kib rdp iwdg1_sw swap_bank demcr halted").split()
 SIZES = {"flash.bin": 2 * MiB, "ram-itcm.bin": 0x10000, "ram-dtcm.bin": 0x20000,
          "ram-axi.bin": 0x80000, "ram-sram1.bin": 0x20000, "ram-sram2.bin": 0x20000,
          "ram-sram3.bin": 0x8000, "ram-sram4.bin": 0x10000, "ram-backup.bin": 0x1000}
@@ -231,7 +232,8 @@ def test_privacy(rig):
     key = open(os.path.join(str(rig.tmp / "home"), "openpmr-hw-dump", "unit-key"), "rb").read()
     assert len(key) == 32
     assert f["unit_tag"] == hmac.new(key, uid, hashlib.sha256).hexdigest()[:12]
-    assert f["eeprom_cache_sha256"] == hashlib.sha256(ee).hexdigest()
+    assert f["eeprom_cache_tag"] == hmac.new(key, b"eeprom-cache\0" + ee, hashlib.sha256).hexdigest()[:12]
+    assert hashlib.sha256(ee).hexdigest() not in low
 
 
 def test_clocks(rig):
@@ -347,6 +349,167 @@ def test_gate_refuses_a_write(rig, capsys):
     assert len(rig.sessions()) == 1 and rig.dumps() == []
     assert not any(c.startswith("mww") for s in rig.sessions() for c in s)
     assert os.listdir(rig.out) == [".gitignore"]
+
+def test_paths_printed_with_tilde(rig, capsys):
+    """Finding 1: what the script prints is pasted into a public issue."""
+    home = str(rig.tmp / "home")
+    assert rig.run(out=False) == 0
+    out = capsys.readouterr().out
+    assert home not in out and "private dump (your backup; never post it): ~/openpmr-hw-dump/" in out
+    rig.out = os.path.join(home, "openpmr-hw-dump", "again")
+    os.makedirs(rig.out)
+    assert rig.run() == 2
+    out = capsys.readouterr().out
+    assert home not in out and "the output folder ~/openpmr-hw-dump/again already exists" in out
+    rig.out = os.path.join(home, "openpmr-hw-dump", "fails")
+    rig.mp.setenv("STANDIN_FAIL_AT", "dump_image")
+    assert rig.run() == 1
+    out = capsys.readouterr().out
+    assert home not in out and "{~/openpmr-hw-dump/fails/sysmem.tmp}" in out
+    rig.out = os.path.join(home, "openpmr-hw-dump", "plan")
+    assert rig.run("--plan", receive=False) == 0
+    out = capsys.readouterr().out
+    assert home not in out and "~/openpmr-hw-dump/plan/flash.bin" in out
+
+
+def test_damaged_key_no_path(rig):
+    """Finding 2: a short key file names no path in the summary."""
+    d = rig.tmp / "home" / "openpmr-hw-dump"
+    d.mkdir()
+    (d / "unit-key").write_bytes(b"short")
+    known_build(rig)
+    assert rig.run() == 0
+    text, f, _ = rig.summary()
+    assert f["unit_tag"] == hd.KEY_BAD == f["eeprom_cache_tag"] and str(rig.tmp) not in text
+
+
+def test_key_written_whole_and_binary(rig):
+    """Finding 2: the key is opened in binary mode and is whole or absent."""
+    real_open, real_fdopen, seen = os.open, os.fdopen, []
+
+    def op(path, flags, *a):
+        seen.append((os.path.basename(path), flags))
+        return real_open(path, flags & ~0x40000000, *a)
+
+    class Short:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.f.close()
+
+        def write(self, d):
+            self.f.write(d[:5])
+            self.f.flush()
+            raise OSError(28, "No space left on device")
+
+    rig.mp.setattr(os, "O_BINARY", 0x40000000, raising=False)
+    rig.mp.setattr(os, "open", op)
+    rig.mp.setattr(os, "fdopen", lambda fd, mode="r", *a: Short(real_fdopen(fd, mode, *a)))
+    with pytest.raises(OSError):
+        hd.unit_tag(UID_WORDS)
+    assert any(n.startswith("unit-key") and fl & 0x40000000 for n, fl in seen)
+    assert os.listdir(str(rig.tmp / "home" / "openpmr-hw-dump")) == []
+
+
+def test_clone_pins():
+    """Finding 3: a clone's 3.3V and 5V pins stay off the radio, in the checklist and the guide."""
+    guide = open(os.path.join(HERE, "..", "..", "CONTRIBUTING-HARDWARE.md")).read()
+    for text in (hd.CHECKLIST, guide):
+        assert "3.3V and 5V pins" in text and "clone" in text
+
+
+def test_connect_writes(rig, capsys):
+    """Finding 4: openocd's own connect writes are named, and DEMCR is in the record."""
+    rig.words[hd.DEMCR] = 0x01000000
+    assert rig.run() == 0
+    _, f, _ = rig.summary()
+    assert f["demcr"] == "0x01000000"
+    assert "breakpoint and watchpoint" in hd.CHECKLIST
+    capsys.readouterr()
+    rig.out = str(rig.tmp / "plan")
+    assert rig.run("--plan", receive=False) == 0
+    out = capsys.readouterr().out
+    assert "DHCSR.C_DEBUGEN" in out and "DEMCR = TRCENA" in out and "FPB" in out
+
+
+def test_reset_flags(rig, capsys):
+    """Finding 6: a reset during the register or flash session, seen in RCC_RSR."""
+    real = hd.openocd
+    rig.words[hd.RCC_RSR] = 0x00FE0000
+
+    def at_flash(cmds, title, st):
+        if title == "flash":
+            rig.words[hd.RCC_RSR] = 0x04FE0000
+            rig.save()
+        return real(cmds, title, st)
+    rig.mp.setattr(hd, "openocd", at_flash)
+    assert rig.run() == 0
+    _, f, _ = rig.summary()
+    assert f["reset_during"] == "yes (rcc_rsr 0x00fe0000 at the start, 0x04fe0000 at the end)"
+    assert "The radio reset during the read" in capsys.readouterr().out
+
+
+def test_interrupt_leaves_no_part_file(rig):
+    """Finding 7a: Ctrl-C mid-group removes that group's files."""
+    real, n = hd.parse_reads, []
+
+    def stop(out):
+        n.append(1)
+        if len(n) == 3:          # guards, registers, then the flash group
+            raise KeyboardInterrupt
+        return real(out)
+    rig.mp.setattr(hd, "parse_reads", stop)
+    with pytest.raises(KeyboardInterrupt):
+        rig.run()
+    assert not os.path.exists(os.path.join(rig.out, "flash.bin"))
+
+
+def test_summary_whole_or_absent(rig):
+    """Finding 7b: a write that fails leaves no summary.md and no .part file."""
+    real_open, real_fdopen, last = os.open, os.fdopen, {}
+
+    def op(path, flags, *a):
+        fd = real_open(path, flags, *a)
+        last[fd] = path
+        return fd
+
+    class Short:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.f.close()
+
+        def write(self, d):
+            self.f.write(d[:40])
+            self.f.flush()
+            raise OSError(28, "No space left on device")
+
+    def fdo(fd, mode="r", *a):
+        f = real_fdopen(fd, mode, *a)
+        return Short(f) if "summary.md" in last.get(fd, "") else f
+    rig.mp.setattr(os, "open", op)
+    rig.mp.setattr(os, "fdopen", fdo)
+    assert rig.run() == 1
+    names = os.listdir(rig.out)
+    assert "summary.md" not in names and not [n for n in names if n.endswith(".part")]
+    assert "manifest.json" in names and "regs.txt" in names
+
+
+def test_script_field(rig):
+    """Finding 8: the script is named by its file hash only, never a commit."""
+    assert rig.run() == 0
+    _, f, _ = rig.summary()
+    h = hashlib.sha256(open(hd.__file__, "rb").read()).hexdigest()[:12]
+    assert f["script"] == "file sha256 " + h
+
 
 def test_plan_sends_nothing(rig, capsys):
     assert rig.run("--plan", receive=False) == 0

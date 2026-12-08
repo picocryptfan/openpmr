@@ -37,6 +37,7 @@ DEV_IDS = {0x450: "STM32H742/743/753/750"}
 V_MIN, V_MAX = 3.0, 3.4
 IWDG1_SW_BIT, SWAP_BANK_BIT = 4, 31
 DHCSR = 0xE000EDF0
+DEMCR = 0xE000EDFC                  # openocd writes TRCENA here on connect
 FLASH_REGS, FLASH_REG_WORDS = 0x52002000, 0x164 // 4 + 1     # ACR to ECC_FA2
 EXP_CACHE, EXP_WORDS = 0x24000B20, 8
 EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
@@ -58,6 +59,7 @@ RCC_ENR = (("rcc_ahb3enr", 0x0D4), ("rcc_ahb1enr", 0x0D8), ("rcc_ahb2enr", 0x0DC
            ("rcc_ahb4enr", 0x0E0), ("rcc_apb3enr", 0x0E4), ("rcc_apb1lenr", 0x0E8),
            ("rcc_apb1henr", 0x0EC), ("rcc_apb2enr", 0x0F0), ("rcc_apb4enr", 0x0F4))
 AHB2ENR, AHB4ENR, APB4ENR = RCC + 0x0DC, RCC + 0x0E0, RCC + 0x0F4
+RCC_RSR = RCC + 0x0D0                 # reset flags: a read doesn't clear them
 SYSCFG_EN = (APB4ENR, 1)
 GPIO, GPIO_STEP, PORTS = 0x58020000, 0x400, "abcdefghijk"      # GPIOx enable: AHB4ENR bit x
 GPIO_READS = ((0x00, 6), (0x1C, 3))       # MODER to ODR, LCKR to AFRH: never BSRR (0x18)
@@ -96,12 +98,15 @@ BUILDS = {
 CHECKLIST = """Before you connect the probe, check each of these with the radio in front of you:
   1. The radio runs on its own battery, switched on and in receive.
   2. VOX is off, beacons are off, and every timed or automatic transmit is off.
-  3. Only SWDIO, SWCLK and GND go from the ST-Link to the radio, plus the probe's voltage
-     sense wire on 3V3. The probe's NRST and power pins stay unconnected.
+  3. Only SWDIO, SWCLK and GND go from the ST-Link to the radio, plus a genuine ST-Link
+     V2's voltage sense wire on 3V3. The probe's NRST and power pins stay unconnected:
+     on a small clone dongle, its 3.3V and 5V pins too, as they power the radio.
   4. If the radio's flash is read-protected (RDP level 1), connecting the probe may stop
      the radio's own program until you turn it off and on. If the TX light comes on or
      the screen freezes, turn the radio off at once.
-Nothing is written to the radio. When all four are true, run the same command again
+The script writes nothing to the radio. openocd itself, on connect, turns on the chip's
+debug logic and clears its breakpoint and watchpoint units; that stays until you turn the
+radio off and on. When all four are true, run the same command again
 with --radio-on-receive added."""
 
 
@@ -116,11 +121,16 @@ class RunError(Exception):
 MD_RE = re.compile(r"md([wb]) 0x([0-9a-f]{8})(?: ([0-9]{1,4}))?")
 DUMP_RE = re.compile(r'dump_image \{([^{}\[\]$;\\"\r\n]+)\} 0x([0-9a-f]{8}) 0x([0-9a-f]{1,8})')
 ECHO_RE = re.compile(r"echo [A-Za-z0-9 ._:-]{1,80}")
-READ_SPANS = ([(CPUID, 4), (IDCODE, 4), (F_SIZE, 4), (UID, 12), (SYSCFG_PKGR, 4), (DHCSR, 4),
+READ_SPANS = ([(CPUID, 4), (IDCODE, 4), (F_SIZE, 4), (UID, 12), (SYSCFG_PKGR, 4), (DHCSR, 4), (DEMCR, 4),
                (FLASH_REGS, 4 * FLASH_REG_WORDS), (RCC, 4 * RCC_WORDS)]
               + [(a, 4) for _, a in CORE]
               + [(GPIO + GPIO_STEP * i + o, 4 * n) for i in range(len(PORTS))
                  for o, n in GPIO_READS])
+CONNECT_WRITES = ("openocd's own writes on connect (0.12.0, the Cortex-M examine and the "
+                  "examine-end handler of target/stm32h7x.cfg): DHCSR.C_DEBUGEN set, "
+                  "DEMCR = TRCENA, every FPB comparator and DWT function zeroed, DBGMCU debug "
+                  "clock, low-power and watchdog freeze bits, trace clock and trace funnel; "
+                  "they stay until the radio is turned off")
 DUMP_AREAS = {(FLASH_BASE, 16 * SECTOR), (SYSMEM, SYSMEM_SIZE)} | {(a, n) for _, a, n, _ in RAM}
 
 
@@ -224,8 +234,21 @@ def word(reads, addr, nth=0):
 def first_error(out):
     for line in out.splitlines():
         if line.startswith("Error"):
-            return line.strip()[:120]
+            return scrub(line.strip())[:120]
     return "no error line from openocd"
+
+
+def scrub(text):
+    """The home folder as ~, so pasted output carries no user name."""
+    h = os.path.expanduser("~").rstrip("/\\")
+    if len(h) > 3:
+        for form in sorted({h, h.replace("\\", "/")}, key=len, reverse=True):
+            text = text.replace(form, "~")
+    return text
+
+
+def say(text):
+    print(scrub(text))
 
 
 def clean(text, n=60):
@@ -249,8 +272,9 @@ class State:
 
 
 def guard_cmds():
-    return (["init"] + ["mdw 0x%08x" % a for a in (CPUID, IDCODE, OPTSR_CUR, DHCSR, AHB2ENR,
-                                                   AHB4ENR, APB4ENR, F_SIZE)] + ["shutdown"])
+    return (["init"] + ["mdw 0x%08x" % a for a in (CPUID, IDCODE, OPTSR_CUR, DHCSR, DEMCR,
+                                                   RCC_RSR, AHB2ENR, AHB4ENR, APB4ENR, F_SIZE)]
+            + ["shutdown"])
 
 
 def run_guards(st):
@@ -294,6 +318,7 @@ def run_guards(st):
     fs, dh = word(reads, F_SIZE), word(reads, DHCSR)
     st.g["flash_kib"] = None if fs is None else fs & 0xFFFF
     st.g["dhcsr0"] = dh
+    st.g["demcr"], st.g["rsr0"] = word(reads, DEMCR), word(reads, RCC_RSR)
     line = ("guards ok: %.2f V, Cortex-M7 r%dp%d, dev 0x%03x rev 0x%04x (%s), RDP level %d "
             "(0x%02x)" % (v, cpuid >> 20 & 0xF, cpuid & 0xF, idc & 0xFFF, idc >> 16,
                           REV_IDS[idc >> 16], st.g["level"], rdp))
@@ -335,7 +360,7 @@ def flash_cmds(st):
 def ram_cmds(st):
     return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl(st.path("ram-%s.bin" % n)), a, size)
                         for n, a, size, clk in RAM if st.on(clk)]
-            + ["mdw 0x%08x" % DHCSR, "shutdown"])
+            + ["mdw 0x%08x" % DHCSR, "mdw 0x%08x" % RCC_RSR, "shutdown"])
 
 
 GROUPS = (("registers", reg_cmds), ("flash", flash_cmds), ("ram", ram_cmds))
@@ -362,7 +387,7 @@ def run_group(st, name, cmds):
             if m and (not os.path.isfile(m.group(1))
                       or os.path.getsize(m.group(1)) != int(m.group(3), 16)):
                 raise RunError("%s: %s is missing or short" % (name, os.path.basename(m.group(1))))
-    except (RunError, Refused):
+    except BaseException:      # Ctrl-C and any other error too: no part-read file stays
         for f in files:
             if os.path.exists(f):
                 os.remove(f)
@@ -417,20 +442,42 @@ def make_folder(st):
 
 
 def write(path, data):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
+    """A new file, whole or not at all: written in binary mode under a .part name, then
+    renamed after a good close. Never writes over a file."""
+    part = "%s.%s.part" % (path, secrets.token_hex(4))
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.lexists(path):
+            raise FileExistsError("%s exists: nothing is written over" % os.path.basename(path))
+        os.rename(part, path)
+    except BaseException:
+        if os.path.lexists(part):
+            os.remove(part)
+        raise
 
 
-def unit_tag(uid):
+KEY_BAD = "not made: the unit key in ~/openpmr-hw-dump isn't 32 bytes"
+
+
+def unit_key():
+    """This computer's key for the keyed hashes, made on first use; None if it's damaged."""
     os.makedirs(home(), 0o700, exist_ok=True)
     path = os.path.join(home(), "unit-key")
     if not os.path.exists(path):
         write(path, secrets.token_bytes(32))
     with open(path, "rb") as f:
         key = f.read()
-    if len(key) != 32:
-        return "not made: %s isn't 32 bytes" % path
+    return key if len(key) == 32 else None
+
+
+def unit_tag(uid):
+    key = unit_key()
+    if key is None:
+        return KEY_BAD
     return hmac.new(key, struct.pack("<3I", *uid), hashlib.sha256).hexdigest()[:12]
 
 
@@ -438,14 +485,7 @@ def script_id():
     here = os.path.abspath(__file__)
     with open(here, "rb") as f:
         h = hashlib.sha256(f.read()).hexdigest()[:12]
-    commit = ""
-    try:
-        r = subprocess.run(["git", "-C", os.path.dirname(here), "rev-parse", "--short=12", "HEAD"],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
-        commit = r.stdout.strip() if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return "%s, file sha256 %s" % (commit or "commit not known", h)
+    return "file sha256 %s" % h     # never a commit: a copy may sit in the tester's own repository
 
 
 def hx(v, n=8):
@@ -478,7 +518,8 @@ def guard_fields(st):
             ("flash_kib", "not read" if g["flash_kib"] is None else str(g["flash_kib"])),
             ("rdp", "level %d (0x%02x)" % (g["level"], g["rdp"])),
             ("iwdg1_sw", str(g["optsr"] >> IWDG1_SW_BIT & 1)),
-            ("swap_bank", str(g["optsr"] >> SWAP_BANK_BIT & 1))]
+            ("swap_bank", str(g["optsr"] >> SWAP_BANK_BIT & 1)),
+            ("demcr", "not read" if g.get("demcr") is None else "0x%08x" % g["demcr"])]
     return f, chip
 
 
@@ -577,7 +618,15 @@ def stock_fields(st):
             ("expanders", " ".join("%d:%08x" % (i, w) for i, w in enumerate(exp))),
             ("eeprom_type", str(cache[0])),
             ("eeprom_in_use", "0x%02x (%s)" % (store, STORE_STATES.get(store, "not a state the stock sets"))),
-            ("eeprom_cache_sha256", hashlib.sha256(cache).hexdigest())]
+            ("eeprom_cache_tag", eeprom_tag(cache))]
+
+
+def eeprom_tag(cache):
+    """Keyed like unit_tag, so it can't link one radio across computers."""
+    key = unit_key()
+    if key is None:
+        return KEY_BAD
+    return hmac.new(key, b"eeprom-cache\0" + cache, hashlib.sha256).hexdigest()[:12]
 
 
 def core_fields(st):
@@ -588,7 +637,12 @@ def core_fields(st):
             if v is not None and v & S_HALT]
     f.append(("halted", "yes (%s)" % ", ".join(halt) if halt else "no" if d1 is not None
               else "no at the start; the end not read"))
-    f.append(("reset_during", "not read" if d1 is None else "yes" if d1 & S_RESET_ST else "no"))
+    r0, r1 = st.g.get("rsr0"), word(st.reads.get("ram", []), RCC_RSR)
+    why = (["DHCSR.S_RESET_ST"] if d1 is not None and d1 & S_RESET_ST else []) + (
+        ["rcc_rsr 0x%08x at the start, 0x%08x at the end" % (r0, r1)]
+        if None not in (r0, r1) and r0 != r1 else [])
+    f.append(("reset_during", "yes (%s)" % "; ".join(why) if why else
+              "not read" if d1 is None and r1 is None else "no"))
     return f
 
 
@@ -667,15 +721,15 @@ def print_plan(args):
         def on(self, clock):
             return True
     st = All(out_folder(args, datetime.datetime.now(datetime.timezone.utc)), args)
-    print("openocd arguments: %s" % " ".join(OPENOCD_CFG))
+    say("openocd arguments: %s" % " ".join(OPENOCD_CFG))
     for name, fn in (("guards", lambda s: guard_cmds()),) + GROUPS:
         cmds = fn(st)
         bad = [c for c in cmds if not allowed(c)]
-        print("%s session (%d commands%s):" % (name, len(cmds), ", NOT ALLOWED: %s" % bad if bad else ""))
+        say("%s session (%d commands%s):" % (name, len(cmds), ", NOT ALLOWED: %s" % bad if bad else ""))
         for c in cmds:
-            print("  " + c)
-    print("GPIO ports, the package and SRAM1-3 and backup SRAM are read only when their clock "
-          "is on. Nothing above writes to the radio. Nothing was sent.")
+            say("  " + c)
+    say("GPIO ports, the package and SRAM1-3 and backup SRAM are read only when their clock "
+          "is on. Nothing above writes to the radio. %s. Nothing was sent." % CONNECT_WRITES)
     return 0
 
 
@@ -697,26 +751,26 @@ def main(argv=None):
         if args.plan:
             return print_plan(args)
         if not args.radio_on_receive:
-            print(CHECKLIST)
+            say(CHECKLIST)
             return 2
         st = State(None, args)
         st.out = out_folder(args, st.utc)
-        print(run_guards(st))
+        say(run_guards(st))
     except Refused as e:
-        print("refused: %s" % e)
+        say("refused: %s" % e)
         return 2
     except (RunError, OSError) as e:
-        print("error: %s" % e)
+        say("error: %s" % e)
         return 1
     rc = 0
     try:
         make_folder(st)
         if st.stop == "level1":
-            print("The flash is read-protected (RDP level 1): only the guard fields were read. "
+            say("The flash is read-protected (RDP level 1): only the guard fields were read. "
                   "If the TX light is on or the screen is frozen, turn the radio off now.")
             rc = 2
         elif st.stop == "halted":
-            print("check failed: the core was already halted when we connected. Turn the "
+            say("check failed: the core was already halted when we connected. Turn the "
                   "radio off now; nothing more was read.")
             rc = 3
         else:
@@ -724,26 +778,26 @@ def main(argv=None):
                 try:
                     run_group(st, name, fn(st))
                 except RunError as e:
-                    print("error: %s. Nothing more was read; check the wires before one more try."
+                    say("error: %s. Nothing more was read; check the wires before one more try."
                           % e)
                     rc = 1
                     break
-                print("%s: %d bytes in %.1f s" % (name, st.bytes[name], st.secs[name]))
+                say("%s: %d bytes in %.1f s" % (name, st.bytes[name], st.secs[name]))
         fields = dict(write_outputs(st))
     except Refused as e:
-        print("refused: %s" % e)
+        say("refused: %s" % e)
         return 2
     except (RunError, OSError) as e:
-        print("error: %s" % e)
+        say("error: %s" % e)
         return 1
     if not rc and fields.get("halted", "no").startswith("yes"):
-        print("check failed: the core was halted at the end of the read. Turn the radio off now.")
+        say("check failed: the core was halted at the end of the read. Turn the radio off now.")
         rc = 3
-    if fields.get("reset_during") == "yes":
-        print("The radio reset during the read: the dumps may not match one another.")
-    print("private dump (your backup; never post it): %s" % st.out)
-    print("summary to post: %s" % st.path("summary.md"))
-    print("Turn the radio off and on now: openocd's debug settings stay until then.")
+    if fields.get("reset_during", "").startswith("yes"):
+        say("The radio reset during the read: the dumps may not match one another.")
+    say("private dump (your backup; never post it): %s" % st.out)
+    say("summary to post: %s" % st.path("summary.md"))
+    say("Turn the radio off and on now: openocd's debug settings stay until then.")
     return rc
 
 
