@@ -101,6 +101,19 @@ int main(void)
     CHECK(mv_txpower_milli(0, 25) == 0 && mv_txpower_milli(10000, 25) == 400 && mv_txpower_milli(25000, 25) == 1000);
     CHECK(mv_txpower_milli(30000, 25) == 1000 && mv_txpower_milli(5000, 5) == 1000 && mv_txpower_milli(12500, 25) == 500);
     CHECK(mv_txpower_milli(1000, 0) == 0 && mv_txpower_milli(4000000000u, 25) == 1000);
+    /* battery-colour: the pack's edges with the low-voltage row at its default (60: 9.0 V, off) */
+    CHECK(mv_bat_level(0, 60) == MV_BAT_NONE && mv_bat_level(1, 60) == MV_BAT_RED);
+    CHECK(mv_bat_level(1319, 60) == MV_BAT_RED && mv_bat_level(1320, 60) == MV_BAT_YELLOW);
+    CHECK(mv_bat_level(1399, 60) == MV_BAT_YELLOW && mv_bat_level(1400, 60) == MV_BAT_GREEN);
+    CHECK(mv_bat_level(1680, 60) == MV_BAT_GREEN && mv_bat_level(1380, 60) == MV_BAT_YELLOW);   /* full; a 13.8 V supply */
+    /* the stock's edges over the row win when higher: 12.6 V on gives red under 13.6, yellow under 14.1 */
+    CHECK(mv_bat_level(1359, 0x80 | 96) == MV_BAT_RED && mv_bat_level(1360, 0x80 | 96) == MV_BAT_YELLOW);
+    CHECK(mv_bat_level(1409, 0x80 | 96) == MV_BAT_YELLOW && mv_bat_level(1410, 0x80 | 96) == MV_BAT_GREEN);
+    /* the row's top, 15.7 V, off as on (the stock does not look at the enable bit) */
+    CHECK(mv_bat_level(1669, 0x7f) == MV_BAT_RED && mv_bat_level(1670, 0x7f) == MV_BAT_YELLOW);
+    CHECK(mv_bat_level(1719, 0xff) == MV_BAT_YELLOW && mv_bat_level(1720, 0xff) == MV_BAT_GREEN);
+    CHECK(mv_bat_rgb(MV_BAT_RED) == MV_RED && mv_bat_rgb(MV_BAT_GREEN) == MV_BAT_GREEN_RGB && mv_bat_rgb(MV_BAT_YELLOW) == MV_BAT_YELLOW_RGB);
+    CHECK(mv_bat_rgb(MV_BAT_NONE) == 0xffffffu && mv_rgb565(MV_BAT_GREEN_RGB) != mv_rgb565(MV_BAT_YELLOW_RGB));
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;
 }

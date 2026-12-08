@@ -1081,6 +1081,7 @@ int main(int argc, char** argv)
     const char* scene = argv[1];
     const int lsbtr = strcmp(scene, "lsbtr") == 0;   /* LSB 7.108 with the -12 kHz translate: the spectrum edge labels count from the LO */
     const int lsb = strcmp(scene, "lsb") == 0 || lsbtr, battery = strcmp(scene, "battery") == 0;
+    const int batgreen = strcmp(scene, "batgreen") == 0, batyellow = strcmp(scene, "batyellow") == 0;   /* battery-colour */
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
@@ -1093,7 +1094,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1106,7 +1107,7 @@ int main(int argc, char** argv)
     hspi2.Instance = &spi2_regs;
     hspi2.Init.CLKPolarity = SPI_POLARITY_HIGH;
     hspi2.Init.CLKPhase = SPI_PHASE_2EDGE;
-    sim_adc_volts = battery ? 9.0f : 13.8f;
+    sim_adc_volts = battery ? 9.0f : batgreen ? 15.6f : batyellow ? 13.6f : 13.8f;   /* red, green, yellow; main 13.8 V is yellow */
 
     /* mchfMain's UI start-up, in its order, without the hardware steps */
     TransceiverStateInit();
@@ -1287,6 +1288,16 @@ int main(int argc, char** argv)
     region("svolt", 254, 0, 66, 16);   /* the strip's volts box (316 less 58 for "--.- V"): the supply on a warning */
     (void)th;
     region("volt", 316 - 10 * 9, 50, 10 * 9, 17);   /* the VFO line's right (layout vfo): the supply on a warning */
+    if (battery || batgreen || batyellow)   /* battery-colour: the strip's volts in their level's colour, none of the other two */
+    {
+        const mv_bat_t want = battery ? MV_BAT_RED : batgreen ? MV_BAT_GREEN : MV_BAT_YELLOW;
+        const unsigned c[3] = { mv_rgb565(mv_bat_rgb(MV_BAT_GREEN)), mv_rgb565(mv_bat_rgb(MV_BAT_YELLOW)), mv_rgb565(mv_bat_rgb(MV_BAT_RED)) };
+        const int k = (int)want - (int)MV_BAT_GREEN;
+        fprintf(man, "some svoltc 254 0 66 16 %04X 6\n", c[k]);
+        fprintf(man, "none 254 0 66 16 %04X %04X\n", c[(k + 1) % 3], c[(k + 2) % 3]);
+        if (battery) { fprintf(man, "some voltc %u 50 %u 17 %04X 6\n", 316u - 10u * 9u, 10u * 9u, c[2]); }   /* red takes the S label's place */
+        else { fprintf(man, "none %u 50 %u 17 %04X %04X %04X\n", 316u - 10u * 9u, 10u * 9u, c[0], c[1], c[2]); }
+    }
     if (!spec_only) area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300);
     dump();
     return 0;
