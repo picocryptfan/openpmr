@@ -24,4 +24,9 @@ Clue from the scan: lines sit on exact multiples of 2.000 MHz up to 434 MHz (har
 
 Suspects, ranked: 1. Si5351 CLK1's fractional divider, or the CLK0/CLK1 pair (medium, about 50 %). 2. The MCU's PLL1 at a 2 MHz input (low, about 20 %). 3. Crystals mixing elsewhere, or a regulator (low).
 
-Test builds: in progress. Next: build T1 (CLK1 on PLL A, integer divider) and T2 (MCU PLL inputs off 2 and 1 MHz).
+Test builds, `build/flash/` in the main checkout. Both are test-only and never merged; receive scan only, no key-up. Both built clean (`firmware-pmr171`, 0 errors). Each was checked against the scan's lines and the floor beside them:
+- T1 `uhf-clk1plla-fbcfbe0b.elf` (main `uhf-birdies-clk1plla` 03cf33da, fork fbcfbe0b): CLK1 still exactly 22 MHz, but from PLL A at 792 MHz (26 x (30 + 6/13)) through an integer /36 divider. CLK0 stays 26 MHz on PLL B; both PLLs are reset. The plan was host-checked: PLL A P1 0x0D3B, P2 1, P3 13; MS1 a = 36; CLK1 control 0x4F. The fork never runs the TX plan, so PLL A is free in receive. If CLK1's divider jitter is the source: 432, 434 and 146 MHz drop well toward the floor. A small leftover could come from PLL A's own fractional feedback, which also repeats at 2 MHz but is filtered by its loop. If the CLK0/CLK1 pair is the source: no change. Also check that receive still works the same on a known signal (the LO reference is unchanged).
+- T2 `uhf-mcupll-c215c250.elf` (fork `uhf-birdies-mcupll` c215c250, main 158c5c49): the MCU PLL inputs go to 4, 3.2 and 4 MHz (PLL1 M4 N200, PLL2 M5 N96, PLL3 M4 N48), with every output as before (400/200/100, 12.288, 64/48/96 MHz). If PLL1's 2 MHz input is the source: 146 and 434 MHz (not multiples of 4) vanish, while 144, 148 and 432 may stay. Also check: audio, USB CAT and the panel work as before.
+- Neither changes: the source is in hardware or in crystal mixing. Compare with the stock firmware on the same frequencies, then try CLK1 at drive code 0.
+
+Next: the coordinator flashes T1, then T2, and scans 143-149 and 430-440 MHz at 250 kHz, plus 1 MHz points (433, 145) to confirm there are no odd-MHz lines.
