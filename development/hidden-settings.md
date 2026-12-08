@@ -49,7 +49,6 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 - Not dropped after all, now rows: transverter factor, Koch trainer, CW beacon, FM radio (question 4 in §7 had "drop" as the default and has no answer from the owner; the table shows rows for them). The transverter offsets themselves are dropped: the owner, 8 Dec 2026, "Remove it" (question 5). Per-band power adjust (30) and coupling (11) are the held fields in section 1.
 - The stock's own settings we don't offer: not known. Nobody has made that list; a pass of `docs/stock-firmware.md` against the settings table would settle it.
 
-- A-CALL's slot enables (store 678-685) and texts (686-813), acall: stored and shown on the A-CALL screen (the enables change there with the knob), but not rows in the Settings app or over the link yet. The settings table holds 256 rows at most (its row indices are 8-bit) and has 254 with A-CALL's mode, COUNT and DELAY. They become rows once the indices are 16-bit.
 
 ## 3. Internal
 
