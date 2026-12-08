@@ -12,7 +12,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
     { "A-CALL", "ACL", "Auto-call messages, sent from keys 1-4.", UA_K_NOT_BUILT },
     { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
-    { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_NOT_BUILT },
+    { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS. Reserved in the stock.", UA_K_NOT_BUILT },
@@ -99,6 +99,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
+    case UA_K_HOP:   s->view = UA_V_HOP; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
     case UA_K_TEXT:  s->view = UA_V_NONE; return out(UA_A_TEXT, 0);  /* the glue sets the text mode: its screen opens */
     default:         s->view = UA_V_APP; break;
@@ -452,6 +453,100 @@ static ua_out_t gps_key(ua_state_t *s, unsigned key, int is_long)
     return none(s);
 }
 
+/* HFSS: the knob's press or 1 turns hopping on or off, 2 picks the other hop set; MENU or the press held goes back */
+static ua_out_t hop_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    if ((key == UK_ENC && !is_long) || (key == UK_NUM && arg == 1))
+        return out(UA_A_HOP, UA_HOP_ON);
+    if (key == UK_NUM && arg == 2)
+        return out(UA_A_HOP, UA_HOP_SET);
+    return none(s);
+}
+
+unsigned ua_hop_channels(const ua_hop_t *h)
+{
+    if (h->running)
+        return h->n;
+    if (h->set)
+        return h->mem_last >= h->mem_first ? (unsigned)(h->mem_last - h->mem_first) + 1u : 0u;
+    if (!h->step_khz || h->end_hz < h->start_hz)
+        return 0u;
+    return (unsigned)((h->end_hz - h->start_hz) / (h->step_khz * 1000u)) + 1u;
+}
+
+static void hop_mhz(char *t, size_t n, uint32_t hz)   /* kHz resolution: the hop step is whole kHz */
+{
+    snprintf(t, n, "%lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));
+}
+
+unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *o)
+{
+    static const char *const sync[] = { "No sync yet", "Synced", "Holding", "No sync" };
+    static const char *const src[] = { "None", "GPS pulse", "Phone or laptop", "Sync burst", "Own clock" };
+    static const char *const mode[] = { "auto", "GPS only", "bursts only" };
+    char a[16], b[16];
+    unsigned i = 0;
+    o[i].label = "Hopping";
+    if (h->running)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "On");
+    else if (h->on)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "On, starts in receive");
+    else if (h->note)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Off: %s", h->note);
+    else
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Off");
+    i++;
+    o[i].label = "Hop set";
+    if (h->set)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Memories %u-%u", h->mem_first, h->mem_last);
+    else
+    {
+        hop_mhz(a, sizeof a, h->start_hz);
+        hop_mhz(b, sizeof b, h->end_hz);
+        snprintf(o[i].value, UA_ABOUT_VALUE, "%s-%s MHz", a, b);
+    }
+    i++;
+    o[i].label = "Channels";
+    if (h->set)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "%u", ua_hop_channels(h));
+    else
+        snprintf(o[i].value, UA_ABOUT_VALUE, "%u, %u kHz apart", ua_hop_channels(h), h->step_khz);
+    i++;
+    o[i].label = "Rate";
+    if (h->rate)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "%u hops/s, %u ms each", h->rate, 1000u / h->rate);
+    else
+        snprintf(o[i].value, UA_ABOUT_VALUE, "-");
+    i++;
+    o[i].label = "Pattern";
+    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->pattern ? "Stock" : "Keyed");
+    i++;
+    o[i].label = "Key";
+    if (h->key_ok)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u, id %04X", h->key_slot, h->key_id);
+    else
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u: no key", h->key_slot);
+    i++;
+    o[i].label = "Sync";
+    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->sync < 4u ? sync[h->sync] : "?");
+    i++;
+    o[i].label = "Time from";
+    snprintf(o[i].value, UA_ABOUT_VALUE, "%s (%s)", h->src < 5u ? src[h->src] : "?", h->time < 3u ? mode[h->time] : "?");
+    i++;
+    o[i].label = "Now";
+    if (!h->running || !h->hz)
+        snprintf(o[i].value, UA_ABOUT_VALUE, "-");
+    else
+    {
+        hop_mhz(a, sizeof a, h->hz);
+        snprintf(o[i].value, UA_ABOUT_VALUE, "%s %u: %s MHz", h->parked ? "Meet ch" : "Ch", h->ch + 1u, a);
+    }
+    i++;
+    return i;
+}
+
 int ua_gps_data(const ua_gps_t *g) { return g->line_age_ms < UA_GPS_NODATA_MS; }
 
 int ua_gps_heading(const ua_gps_t *g, int *dd)
@@ -559,6 +654,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_SWR:   return swr_key(s, key, is_long, arg);
     case UA_V_ABOUT: return about_key(s, key, is_long, arg);
     case UA_V_GPS:   return gps_key(s, key, is_long);
+    case UA_V_HOP:   return hop_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -585,6 +681,7 @@ static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { 
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
 static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_gps[] = { { "MENU", "hold: back" } };
+static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
 
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 {
@@ -597,6 +694,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_APP:   *o = b_app;   return 1;
     case UA_V_ABOUT: *o = b_about; return 2;
     case UA_V_GPS:   *o = b_gps; return 1;
+    case UA_V_HOP:   *o = b_hop; return 3;
     default:         *o = NULL;    return 0;
     }
 }
