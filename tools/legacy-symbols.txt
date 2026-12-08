@@ -113,7 +113,7 @@ LcdLayouts                          D1
 UiSpectrum_RedrawSpectrum           D7s
 UiSpectrum_DrawWaterfall            D7s
 UiSpectrum_DrawScope                D7s
-UiSpectrum_ScopeStandard_UpdateVerticalDataLineD7s
+UiSpectrum_ScopeStandard_UpdateVerticalDataLine D7s
 UiSpectrum_DrawLine                 D7s
 UiSpectrum_DrawFrequencyBar         D7s
 UiSpectrum_CalculateDisplayFilterBW D7s
