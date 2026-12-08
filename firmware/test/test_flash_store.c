@@ -19,6 +19,8 @@
 #include "flash_hal_stub.h"
 #include FLASH_SRC
 #include "chs2.h"
+#define STOREDUMP_LIB
+#include "../../tools/swd/storedump.c"
 
 /* store-v2: the glue's part (pmr171_chan_glue.c), the combined store over sectors 12-13 */
 static struct chs2 tcs;
@@ -1383,6 +1385,160 @@ static void case_valid_beside_receive(void)
     CHECK(Flash_ReadVariable(5, &v) == 0 && v == 0x2222u);
     CHECK(Pmr171Flash_KeyGet(1, rec) == 0);
 }
+
+/* storedump (tools/swd/storedump.c): the old stores read before the migration, CHS2 after it,
+ * by the firmware's own readers; the compare finds nothing missing, then each change it must name */
+static struct sd_store sd_old, sd_new;
+static char sd_out[1 << 16];
+static int sd_cmp(void)
+{
+    memset(sd_out, 0, sizeof sd_out);
+    FILE* o = fmemopen(sd_out, sizeof sd_out - 1, "w");
+    const int r = sd_compare(o, &sd_old, &sd_new);
+    fclose(o);
+    return r;
+}
+static bool sd_has(const char* line) { return strstr(sd_out, line) != NULL; }
+static void sd_rec(uint8_t* rec, uint16_t ch, uint8_t salt) { memset(rec, salt + ch, CHANSTORE_MAX_REC); rec[0] = (uint8_t)ch; }
+/* CHS1 by the v1 build's writer: channels 0, 3, ... 39, an ext on channel 3 */
+static void sd_v1_channels(void)
+{
+    static struct chanstore cs;
+    uint8_t rec[CHANSTORE_MAX_REC], ext[CHANSTORE_EXT_SIZE];
+    CHECK(chanstore_open(&cs, &t_ops, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    for (uint16_t ch = 0; ch < 40; ch += 3)
+    {
+        sd_rec(rec, ch, 1);
+        CHECK(chanstore_put(&cs, ch, rec, true) == CHS_OK);
+    }
+    memset(ext, 0x5A, sizeof ext);
+    ext[0] = 1;
+    CHECK(chanstore_put_ext(&cs, 3, ext, true) == CHS_OK);
+}
+/* the built tool (build/storedump) on image files: exit code; its output in sd_out */
+static char sd_dir[] = "/tmp/storedump-XXXXXX";
+static void sd_file(const char* name, const uint8_t* p, size_t n)
+{
+    char path[64];
+    snprintf(path, sizeof path, "%s/%s", sd_dir, name);
+    FILE* f = fopen(path, "wb");
+    if (f) { fwrite(p, 1, n, f); fclose(f); }
+}
+static int sd_tool(const char* args)
+{
+    char cmd[512], path[64], here[256];
+    snprintf(path, sizeof path, "%s/out", sd_dir);
+    if (!getcwd(here, sizeof here)) return -1;
+    snprintf(cmd, sizeof cmd, "cd %s && %s/build/storedump %s > out 2>&1 < /dev/null", sd_dir, here, args);
+    const int r = system(cmd);
+    memset(sd_out, 0, sizeof sd_out);
+    FILE* f = fopen(path, "r");
+    if (f) { if (fread(sd_out, 1, sizeof sd_out - 1, f)) { } fclose(f); }
+    return WIFEXITED(r) ? WEXITSTATUS(r) : -1;
+}
+static void sd_clean(void)
+{
+    static const char* const names[] = { "old.bin", "new.bin", "new12.bin", "short.bin", "out" };
+    char path[64];
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+    {
+        snprintf(path, sizeof path, "%s/%s", sd_dir, names[i]);
+        unlink(path);
+    }
+    rmdir(sd_dir);
+}
+static void sd_old_stores(bool channels)
+{
+    flash_blank();
+    v1_page_marks(0, 1);
+    v1_full(0, 3, true);
+    v1_keys(0, 0, true);
+    if (channels) sd_v1_channels();
+    tab_forget();
+}
+static void case_storedump_old(void)
+{
+    sd_old_stores(true);
+    if (fails) return;
+    sd_read_old(&sd_old);
+    unsigned n = 0;
+    for (uint16_t id = 0; id < NB_OF_VAR; id++)
+    {
+        CHECK(sd_old.set_has[id] == has[id] && (!has[id] || sd_old.set[id] == model[id]));
+        n += has[id];
+    }
+    CHECK(n > NB_OF_VAR / 2);
+    for (uint16_t id = NB_OF_VAR; id < CHS2_SETTINGS; id++) CHECK(!sd_old.set_has[id]);
+    for (uint8_t k = 0; k < 4; k++)
+        CHECK(sd_old.key[k] == khas[k] && memcmp(sd_old.keyrec[k], kmodel[k], 48) == 0);
+    CHECK(sd_old.chan_known && sd_old.chan_has[39] && sd_old.chan[39][0] == 39 && !sd_old.chan_has[40] && !sd_old.chan_has[4]);
+    CHECK(sd_old.ext_has[3] && sd_old.ext[3][1] == 0x5A && !sd_old.ext_has[0]);
+    CHECK(!sd_read_new(&sd_new) && sd_cmp() == 1 && sd_has("the new image holds no CHS2 store"));
+}
+static void case_storedump_compare(void)
+{
+    sd_old_stores(true);
+    if (fails) return;
+    sd_read_old(&sd_old);
+    static uint8_t old_img[WIN_SIZE];
+    memcpy(old_img, flash, WIN_SIZE);
+    CHECK(Pmr171Store_Open() == 0 && erases[10] == 0 && erases[11] == 0);
+    CHECK(sd_read_new(&sd_new));
+    CHECK(sd_cmp() == 0 && sd_has("every setting, key and channel came over") && !sd_has(": missing") && !sd_has(": differs"));
+    CHECK(sd_has("keys 2, channels 14, exts 1 in the old stores; 0 missing or different, 0 added"));
+    CHECK(sd_has("key 0: same\n") && sd_has("key 2: same\n") && !sd_has("key 1:") && !sd_has("key 3:"));
+    /* the built tool on the image files: 10-13 and 12-13 alone; show prints no key bytes */
+    CHECK(mkdtemp(sd_dir) != NULL);
+    sd_file("old.bin", old_img, WIN_SIZE);
+    sd_file("new.bin", flash, WIN_SIZE);
+    sd_file("new12.bin", flash + 2 * SECT, 2 * SECT);
+    sd_file("short.bin", flash, SECT);
+    CHECK(sd_tool("compare old.bin new.bin") == 0 && sd_has("every setting, key and channel came over"));
+    CHECK(sd_tool("compare old.bin new12.bin") == 0 && sd_has("every setting, key and channel came over"));
+    CHECK(sd_tool("compare old.bin short.bin") == 2 && sd_has("not 0x80000"));
+    CHECK(sd_tool("show old.bin") == 0 && sd_has("key 0 present\nkey 1 empty\nkey 2 present\n") && sd_has("old stores: settings"));
+    CHECK(sd_tool("show new.bin") == 0 && sd_has("CHS2: settings") && sd_has("key 2 present\n") && !sd_has("11 11"));
+    /* a setting changed, then put back; one the old page never held is added, not counted */
+    const uint16_t id = 21, was = model[id];
+    char line[96];
+    CHECK(Pmr171Store_SetPut(id, (uint16_t)(was + 1)) == 0 && sd_read_new(&sd_new) && sd_cmp() == 1);
+    snprintf(line, sizeof line, "setting %u: differs (old %u, new %u)\n", id, was, (unsigned)(uint16_t)(was + 1));
+    CHECK(sd_has(line) && sd_has("1 missing or different"));
+    CHECK(Pmr171Store_SetPut(id, was) == 0 && Pmr171Store_SetPut(1023, 7) == 0 && sd_read_new(&sd_new));
+    CHECK(sd_cmp() == 0 && sd_has("setting 1023: added (new 7)\n") && sd_has("1 added"));
+    /* a key changed: named, never shown; a key cleared: missing */
+    uint8_t rec[CHANSTORE_MAX_REC];
+    key_rec(rec, 0x99);
+    CHECK(Pmr171Store_KeyPut(2, rec) == 0 && Pmr171Store_KeyPut(0, NULL) == 0 && sd_read_new(&sd_new) && sd_cmp() == 1);
+    CHECK(sd_has("key 2: differs\n") && sd_has("key 0: missing\n") && sd_has("2 missing or different"));
+    CHECK(!sd_has("99") && !sd_has("11 ") && !sd_has("0x"));
+    CHECK(Pmr171Store_KeyPut(0, kmodel[0]) == 0 && Pmr171Store_KeyPut(2, kmodel[2]) == 0 && sd_read_new(&sd_new) && sd_cmp() == 0);
+    /* a channel and an ext changed, a channel added; a channel gone (from the decoded copy) */
+    sd_rec(rec, 6, 2);
+    CHECK(chs2_put(&tcs, 6, rec, true) == CHS_OK && chs2_put(&tcs, 7, rec, true) == CHS_OK);
+    uint8_t ext[CHANSTORE_EXT_SIZE];
+    memset(ext, 0x5B, sizeof ext);
+    ext[0] = 1;
+    CHECK(chs2_put_ext(&tcs, 3, ext, true) == CHS_OK && sd_read_new(&sd_new));
+    sd_new.chan_has[9] = 0;
+    CHECK(sd_cmp() == 1 && sd_has("channel 6: differs\n") && sd_has("ext 3: differs\n") && sd_has("channel 7: added\n"));
+    CHECK(sd_has("channel 9: missing\n") && sd_has("3 missing or different"));
+    sd_file("new.bin", flash, WIN_SIZE);
+    CHECK(sd_tool("compare old.bin new.bin") == 1 && sd_has("channel 6: differs\n") && !sd_has("channel 9:"));
+    sd_clean();
+}
+/* no CHS1 store: the migration takes the stock import's channels (sector 14), not in the image */
+static void case_storedump_no_chs1(void)
+{
+    sd_old_stores(false);
+    if (fails) return;
+    sd_read_old(&sd_old);
+    CHECK(!sd_old.chan_known);
+    CHECK(Pmr171Store_Open() == 0 && sd_read_new(&sd_new) && sd_cmp() == 3);
+    CHECK(sd_has("the channels are not checked") && sd_has("0 missing or different"));
+    CHECK(Pmr171Store_SetPut(5, (uint16_t)(model[5] ^ 1u)) == 0 && sd_read_new(&sd_new) && sd_cmp() == 1);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "watchdog: refreshed before each erase and program step, after each erase; a store's work", case_wdg_kicks },
@@ -1430,6 +1586,9 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
     { "the one-pass table against a scan a look-up; a save's programs", case_table_vs_scan },
+    { "storedump: the old stores as the migration reads them", case_storedump_old },
+    { "storedump: the compare after the migration, and each change it names", case_storedump_compare },
+    { "storedump: no CHS1 store, the channels not checked", case_storedump_no_chs1 },
 };
 
 int main(void)

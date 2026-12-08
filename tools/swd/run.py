@@ -244,6 +244,7 @@ SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14",
          "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
 # restore-store: what it writes, and the command a failure names (--from sets both)
 _STORE_RESTORE = {"cmd": "restore-store --write", "what": "stock stores (sectors 10-13) restored"}
+_BOOT_AGAIN = {"cmd": "flash-boot-test ELF --write"}   # with --from: names the file
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ", IWDG_KICK)
@@ -1314,8 +1315,8 @@ def prepare(args, tmp, dry_run):
         raise Refused("only diag takes --since")
     if getattr(args, "span", "14") != "14" and row != "save-store":
         raise Refused("only save-store takes --span")
-    if getattr(args, "from_file", None) and row != "restore-store":
-        raise Refused("only restore-store takes --from")
+    if getattr(args, "from_file", None) and row not in ("restore-store", "flash-boot-test"):
+        raise Refused("only restore-store takes --from (and flash-boot-test: the stores, then its ELF)")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     if row in RAM_ROWS and not args.write and not dry_run:
@@ -1554,7 +1555,11 @@ def prepare(args, tmp, dry_run):
     else:
         lo, img, segs = elf_image(args.elf)
         ctx["segs"] = segs
-    if row != "restore-all":
+        if getattr(args, "from_file", None):   # one halted session: the saved stores, then the app
+            parts = [(STORE_LO, store_file(args.from_file)), (lo, img)]
+            ctx["stores"] = os.path.basename(args.from_file)
+            _BOOT_AGAIN["cmd"] = "flash-boot-test %s --from %s --write" % (args.elf, args.from_file)
+    if row != "restore-all" and not ctx.get("stores"):
         parts = [(lo, img)]
     chunks = []
     for i, (addr, data) in enumerate(x for a, b in parts for x in split_banks(a, b)):
@@ -2768,7 +2773,7 @@ POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps r
 
 
 def again(row):
-    return ("flash-boot-test ELF --write" if row == "flash-boot-test" else
+    return (_BOOT_AGAIN["cmd"] if row == "flash-boot-test" else
             _STORE_RESTORE["cmd"] if row == "restore-store" else row + " --write")
 
 
@@ -2859,7 +2864,8 @@ def run_write(row, cmds, ctx, rec):
     rec.add(*s[-len(ctx["chunks"]):])
     what = {"restore-app": "stock app restored", "restore-store": _STORE_RESTORE["what"],
             "restore-all": "stock stores (sectors 10-13) then app (sectors 1-9) restored in "
-                           "one halted session"}.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
+                           "one halted session"}.get(row, "stores (sectors 10-13) from %s, then the image, "
+                           "written in one halted session" % ctx["stores"] if ctx.get("stores") else "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
 
 
@@ -3078,7 +3084,8 @@ def main(argv=None):
                     help="save-store: the sectors to save (default 14; 10-13 the stores our image writes)")
     ap.add_argument("--from", dest="from_file",
                     help="restore-store: write sectors 10-13 from this save-store --span 10-13 file "
-                         "(checked against its .sha256) instead of the backup")
+                         "(checked against its .sha256) instead of the backup; flash-boot-test: write "
+                         "them first, then the ELF, in one halted session with one reset")
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")

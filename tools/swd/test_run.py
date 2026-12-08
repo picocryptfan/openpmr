@@ -2612,6 +2612,40 @@ def make_full_elf(path, segs, syms):
     return path
 
 
+# store-run-2: step 5's stores and app in one halted session
+def test_flash_boot_test_from_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    old = rig.flash.read_bytes()
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 0, p.stdout
+    assert ("flash-boot-test: stores (sectors 10-13) from sectors10-13.bin, then the image, written in "
+            "one halted session and verified") in p.stdout, p.stdout
+    dev = rig.flash.read_bytes()
+    assert dev[ST] == pattern(9)[ST] and dev[0x20000:0x20100] == b"\1" * 256
+    assert dev[:0x20000] == old[:0x20000] and dev[14 * SEC:] == old[14 * SEC:]
+    s = [c for c in rig.calls() if any("write_image" in x for x in c)]
+    assert len(s) == 1, s
+    w = [x.split()[-2] for x in s[0] if x.startswith("flash write_image")]
+    assert w == ["0x08140000", "0x08020000"], w
+    assert s[0][1] == "reset halt" and sum(x.startswith("reset") for x in s[0]) == 2 and s[0][-2] == "reset run", s[0]
+
+
+def test_flash_boot_test_from_file_refused_and_named(rig):
+    record_hash(rig)
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    f = saved_stores(rig, pattern(9)[10 * SEC:15 * SEC])        # 10-14: one sector long
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 2 and "would reach sector 14" in p.stdout and rig.calls() == [], p.stdout
+    f.write_bytes(pattern(9)[ST])
+    (rig.tmp / "stores" / "store-x" / "sectors10-13.bin.sha256").write_text(
+        "%s  sectors10-13.bin\n" % hashlib.sha256(pattern(9)[ST]).hexdigest())
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode != 0 and "run restore-store --from %s --write then restore-app --write" % f in p.stdout, p.stdout
+
+
 def test_store_run_dry_run(rig):
     record_hash(rig)
     syms = [("pmr171_diag", 0x2400240C, 64, 1), ("Pmr171Chan_Init", SF_STOP | 1, 64, 2),
@@ -2635,7 +2669,8 @@ def test_store_run_dry_run(rig):
     assert "row store-fault: " + "; ".join(SF_CMDS) in p.stdout
     addrs = [int(a, 16) for a in re.findall(r"flash write_image erase \{[^}]*\} (0x[0-9a-f]+)", p.stdout)]
     assert len(addrs) == 2 and all(a == 0x08020000 for a in addrs), addrs
-    assert "(dry run: restore-store --from <step 1's sectors10-13.bin> --write)" in p.stdout
+    assert "(dry run: flash-boot-test OLD_ELF --from <step 1's sectors10-13.bin> --write; the app's part:)" in p.stdout
+    assert "(dry run: storedump compare <step 1's sectors10-13.bin> <step 3's>)" in p.stdout
     assert rig.calls() == [] and not (rig.tmp / "stores").exists()
 
 
