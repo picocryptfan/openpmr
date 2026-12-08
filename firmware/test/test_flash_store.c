@@ -18,6 +18,47 @@
 #include <unistd.h>
 #include "flash_hal_stub.h"
 #include FLASH_SRC
+#include "chs2.h"
+
+/* store-v2: the glue's part (pmr171_chan_glue.c), the combined store over sectors 12-13 */
+/* the v1 page picker the cases below read the old store with (the code removed from
+ * uhsdr_flash.c by store-v2, kept here as the test's reader) */
+static uint16_t pmr171_valid_page(void)
+{
+    return pmr171_page_state(PAGE0) == PMR171_PG_VALID ? PAGE0
+        : pmr171_page_state(PAGE1) == PMR171_PG_VALID ? PAGE1 : NO_VALID_PAGE;
+}
+
+static struct chs2 tcs;
+static int tcs_open;
+static const uint8_t* t_map(void* c, unsigned sec) { (void)c; return (const uint8_t*)(uintptr_t)(0x08000000u + sec * 0x20000u); }
+static int t_prog(void* c, unsigned sec, uint32_t off, const uint8_t w[32])
+{
+    (void)c;
+    uint32_t words[8];
+    memcpy(words, w, sizeof words);
+    return Pmr171Flash_ChanProgram(0x08000000u + sec * 0x20000u + off, words);
+}
+static int t_erase(void* c, unsigned sec) { (void)c; return Pmr171Flash_ChanErase(sec); }
+static int t_read(void* c, unsigned sec, uint32_t off) { (void)c; return Pmr171Flash_ChanReadable(0x08000000u + sec * 0x20000u + off); }
+static const struct chanstore_flash t_ops = { NULL, t_map, t_prog, t_erase, t_read };
+static bool t_v1set(void* c, uint16_t id, uint16_t* v) { (void)c; return Pmr171Flash_V1Setting(id, v) == 1; }
+static int t_v1key(void* c, uint8_t slot, uint8_t rec[48]) { (void)c; return Pmr171Flash_V1Key(slot, rec); }
+static const struct chs2_v1 t_src = { NULL, t_v1set, t_v1key, NULL, NULL };
+int Pmr171Store_Open(void)
+{
+    tcs_open = chs2_open(&tcs, &t_ops, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK;
+    if (tcs_open && chs2_needs_migration(&tcs))
+        (void)chs2_migrate(&tcs, &t_src, true);
+    if (tcs_open)
+        (void)chs2_service(&tcs, true);
+    return tcs_open && !chs2_needs_migration(&tcs) ? 0 : -1;
+}
+int Pmr171Store_SetGet(uint16_t id, uint16_t* v) { return tcs_open && chs2_set_get(&tcs, id, v) ? 1 : 0; }
+int Pmr171Store_SetPut(uint16_t id, uint16_t v) { return tcs_open && chs2_set_put(&tcs, &id, &v, 1, true) == CHS_OK ? 0 : -1; }
+int Pmr171Store_KeyGet(uint8_t slot, uint8_t rec[48]) { if (!tcs_open) { memset(rec, 0, 48); return -1; } return chs2_key_get(&tcs, slot, rec); }
+int Pmr171Store_KeyPut(uint8_t slot, const uint8_t rec[48]) { return tcs_open && chs2_key_put(&tcs, slot, rec, true) == CHS_OK ? 0 : -1; }
+uint32_t Pmr171Store_SetRoom(void) { return tcs_open && !chs2_readonly(&tcs) && !chs2_needs_migration(&tcs) ? 0xFFFFu : 0u; }
 
 #define WIN_BASE   0x08140000u                 /* sector 10 */
 #define SECT       0x20000u

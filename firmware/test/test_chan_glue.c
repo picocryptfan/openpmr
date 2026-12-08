@@ -26,6 +26,9 @@ uint32_t Pmr171Fault_BootFaults(void) { return faults; }
 void Pmr171Fault_BootDone(void) {}
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len) { return !(bad && bad - addr < len); }
 int Pmr171Flash_ChanReadable(uint32_t addr) { return Pmr171Flash_Readable(addr, 32); }
+/* store-v2: no old settings page here */
+int Pmr171Flash_V1Setting(uint16_t id, uint16_t* value) { (void)id; (void)value; return 0; }
+int Pmr171Flash_V1Key(uint8_t slot, uint8_t rec[48]) { (void)slot; memset(rec, 0, 48); return -1; }
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13) return -1;

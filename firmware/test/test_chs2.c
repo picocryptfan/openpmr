@@ -180,7 +180,7 @@ static void t_migrate(void)
     CHECK(!chs2_needs_migration(&st) && st.active == 1 - v1);
     CHECK(memcmp(fl[v1], snap[v1], SEC) == 0);       /* the v1 store kept whole until the erase */
     CHECK(matches(&st, &A));
-    CHECK(chs2_live_words(&st) <= 3709u && chs2_free_words(&st) >= 387u);
+    CHECK(chs2_live_words(&st) == 3733u && chs2_free_words(&st) == 4096u - 3733u);
     boot();
     CHECK(matches(&st, &A) && st.v1 < 0 && st.dirty[v1]);
     /* a v1 build now: the store is another layout, read only; channels as at the migration */
