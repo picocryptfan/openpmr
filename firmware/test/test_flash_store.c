@@ -579,7 +579,7 @@ static void case_blank(void)
 {
     flash_blank();
     migrate_check(NO_VALID_PAGE, true);
-    CHECK(page_blank(0) && page_blank(1) && erases_all() == 0);
+    CHECK(page_blank(0) && page_blank(1) && erases_all() == 1);
     CHECK(Flash_Init() == HAL_OK);              /* the boot after keeps the save */
     read_all();
     CHECK(refused == 0);
@@ -618,7 +618,10 @@ static void case_v1_valid(void)
     }
 }
 /* power lost while copying: the valid page whole, the receiving page holds the save that started
- * the copy and part of the rest. The valid page comes over (the unfinished save is not) */
+ * the copy and part of the rest. As v1's Flash_InitA, the receive page's records first, then the
+ * valid page's (store-v2-fix 6; this case took the valid page alone before). The erase counts
+ * above at 1 (12-13: 2) count the migration's target erase: a copy target not erased this boot is
+ * erased first (store-v2-fix 4) */
 static void case_v1_copying(void)
 {
     for (int variant = 0; variant < 2 && !fails; variant++)
@@ -630,10 +633,10 @@ static void case_v1_copying(void)
         v1_full(p, 3, true);
         v1_keys(p, 0, true);
         v1_page_marks(q, 0);
-        v1_var(q, 5, 0x5555, false);
+        v1_var(q, 5, 0x5555, true);
         for (uint16_t id = 0; id < 300; id++) if (id != 5) v1_var(q, id, model[id], false);
         key_rec(rec, 0x66);
-        v1_key(q, 3, rec, false);
+        v1_key(q, 3, rec, true);
         migrate_check(p, true);
     }
 }
@@ -694,7 +697,7 @@ static void case_receive_mark_only(void)
     v1_page_marks(0, 0);
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     migrate_check(PAGE0, true);
-    CHECK(erases_all() == 0);
+    CHECK(erases_all() == 1);
     const long e = erases_all(), p = programs;
     CHECK(Flash_Init() == HAL_OK && erases_all() == e && programs == p);   /* no erase every boot */
     uint16_t v = 0;
@@ -1139,7 +1142,7 @@ static void case_unit_start(void)
     CHECK(Flash_Init() == HAL_OK);
     CHECK(pmr171_store_state[0] == (3u << 16) && pmr171_store_state[2] == 0);
     const long base = programs;
-    CHECK(pmr171_v1_page() == NO_VALID_PAGE && erases_all() == 0 && base > 0 && in_store(0) && page_blank(0) && page_blank(1));
+    CHECK(pmr171_v1_page() == NO_VALID_PAGE && erases_all() == 1 && base > 0 && in_store(0) && page_blank(0) && page_blank(1));
     CHECK((stub_flash_regs.CR1 & FLASH_CR_LOCK) && (stub_flash_regs.CR2 & FLASH_CR_LOCK));
     CHECK(Flash_UpdateVariable(7, 0x0055) == HAL_OK && pmr171_store_state[1] == (1u << 16) && programs == base + 1);
     CHECK(Flash_Init() == HAL_OK);
@@ -1203,7 +1206,7 @@ static void case_image_k_next_boot(void)
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     after_program_n = 1000;
     CHECK(pmr171_v1_page() == PAGE0);
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && in_store(0));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && in_store(0));
     CHECK(Pmr171Flash_Readable(CHAN_BASE, 0x40000u) == 1);
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
@@ -1218,7 +1221,7 @@ static void case_image_o_late(void)
     late_reads = 5;
     late_eop = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(1));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && refused == 0 && in_store(1));
     CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | where_of(1) | 3u << 26 | PMR171_RB_PASSED | PMR171_RB_LATE));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
     uint16_t v = 0;
@@ -1235,7 +1238,7 @@ static void case_stale_read(void)
     late_period = 1;
     late_reads = 3;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(0));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && refused == 0 && in_store(0));
     CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | where_of(0) | 3u << 26 | PMR171_RB_PASSED));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
     uint16_t v = 0;
@@ -1253,7 +1256,7 @@ static void case_late_past_reads(void)
     CHECK(Flash_Init() != HAL_OK && programs == 1 && refused == 0 && in_store(0));
     const uint32_t want = PMR171_ST_READBACK | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 1);   /* the failed base's sector, erased by the service */
+    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 2);   /* the failed base's sector, erased by the service */
     stub_flash_regs.CR2 = 0;                    /* the same on a word programmed directly: landed, no second issue */
     const uint32_t a = 0x081A0000u + 5 * FW;
     CHECK(pmr171_fw_blank(a) && Flash_Program(a, prog_w[0]) == HAL_ERROR && programs == 2 && refused == 0);
@@ -1272,7 +1275,7 @@ static void case_stale_past_reads(void)
     CHECK(Flash_Init() != HAL_OK && programs == 1 && refused == 0 && in_store(0));
     const uint32_t want = PMR171_ST_STALE | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 1);   /* the failed base's sector, erased by the service */
+    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 2);   /* the failed base's sector, erased by the service */
     stub_flash_regs.CR2 = 0;                    /* a direct program: its own step, no second issue, the first kept */
     const uint32_t a = 0x081A0000u + 5 * FW;
     CHECK(pmr171_fw_blank(a) && Flash_Program(a, prog_w[0]) == HAL_ERROR && programs == 2 && refused == 0);
@@ -1296,7 +1299,7 @@ static void case_image_n_drop(void)
     flash_blank();
     drop_period = 2;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(1));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && refused == 0 && in_store(1));
     CHECK(pmr171_store_state[2] == (PMR171_ST_REISSUE | where_of(1) | 15u << 26 | PMR171_RB_PASSED));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
     uint16_t v = 0;
@@ -1310,7 +1313,7 @@ static void case_first_failure_kept(void)
     flash_blank();
     drop_period = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 2 && in_store(0));
+    CHECK(Flash_Init() != HAL_OK && erases_all() == 1 && programs == 2 && in_store(0));
     const uint32_t want = PMR171_ST_REISSUE | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
     CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4);   /* a save retries the migration's copy: one second issue */
