@@ -144,7 +144,10 @@ static void test_tx(void)
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
-                       || r == ST_R_MODEL_ASK;   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_MODEL_ASK
+                       || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
+                       || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
+                       || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19);   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -314,6 +317,50 @@ static void test_fork(void)
         { ST_R_HOP_RATE, "EEPROM_PMR171_HOP_RATE", 1, 50, 1, 0, "" }, { ST_R_HOP_PATTERN, "EEPROM_PMR171_HOP_PATTERN", 0, 1, 1, 0, "" },
         { ST_R_HOP_TIME, "EEPROM_PMR171_HOP_TIME", 0, 2, 1, 0, "" }, { ST_R_HOP_HOLD, "EEPROM_PMR171_HOP_HOLD", 5, 300, 1, 0, "" },
         { ST_R_CALIB, "EEPROM_PMR171_CALIB_IMPORTED", 0, 1, 1, 0, "" },   /* settings-g11: read only */
+        /* menu-out-fix */
+        { ST_R_FM_FREQ, "EEPROM_PMR171_FM_FREQ", 8750, 10800, 10, 0, "" },
+        { ST_R_FM_VOL, "EEPROM_PMR171_FM_VOL", 0, 15, 1, 0, "" },
+        { ST_R_MIC_TYPE, "EEPROM_MIC_BOOST", 0, 1, 1, 0, "" },
+        { ST_R_CW_OFFSET, "EEPROM_CW_OFFSET_MODE", 0, 2, 1, 0, "" },
+        { ST_R_BEACON_MODE, "EEPROM_PMR171_CW_BEACON_MODE", 0, 2, 1, 0, "" },
+        { ST_R_BEACON_DOT, "EEPROM_PMR171_CW_BEACON_DOT", 1, 120, 1, 0, "" },
+        { ST_R_KOCH_LESSON, "EEPROM_PMR171_KOCH_LESSON", 1, 39, 1, 0, "" },
+        { ST_R_KOCH_WPM, "EEPROM_PMR171_KOCH_WPM", 5, 60, 1, 0, "" },
+        { ST_R_KOCH_EFF, "EEPROM_PMR171_KOCH_EFF", 0, 60, 1, 0, "none" },
+        { ST_R_FREQ_CAL, "EEPROM_FREQ_CAL", -1499, 1499, 1, 0, "" },
+        { ST_R_DBM_CAL, "EEPROM_DBM_CALIBRATE", -100, 100, 1, 0, "" },
+        { ST_R_VOLT_CAL, "EEPROM_VOLTMETER_CALIBRATE", 0, 200, 1, 0, "" },
+        { ST_R_IQ_MODE, "EEPROM_FREQ_CONV_MODE", 0, 4, 1, 0, "" },
+        { ST_R_RX_CODEC, "EEPROM_RX_CODEC_GAIN", 0, 9, 1, 0, "auto" },
+        { ST_R_TX_MUTE, "EEPROM_TXRX_SWITCH_AUDIO_MUTE_DELAY", 0, 25, 10, 0, "" },
+        { ST_R_ALC_REL, "EEPROM_ALC_DECAY_TIME", 0, 20, 1, 0, "" },
+        { ST_R_ALC_GAIN, "EEPROM_ALC_POSTFILT_TX_GAIN", 1, 25, 1, 0, "" },
+        { ST_R_XVTR_MULT, "EEPROM_XVERTER_DISP", 0, 10, 1, 0, "off" },
+        { ST_R_IQ_AUTO, "EEPROM_IQ_AUTO_CORRECTION", 0, 1, 1, 0, "" },
+        { ST_R_RXIQ0, "EEPROM_RX_IQ_80M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ1, "EEPROM_RX_IQ_80M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ2, "EEPROM_RX_IQ_10M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ3, "EEPROM_RX_IQ_10M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ0, "EEPROM_TX_IQ_80M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ1, "EEPROM_TX_IQ_80M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ2, "EEPROM_TX_IQ_80M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ3, "EEPROM_TX_IQ_80M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ4, "EEPROM_TX_IQ_20M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ5, "EEPROM_TX_IQ_20M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ6, "EEPROM_TX_IQ_20M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ7, "EEPROM_TX_IQ_20M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ8, "EEPROM_TX_IQ_15M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ9, "EEPROM_TX_IQ_15M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ10, "EEPROM_TX_IQ_15M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ11, "EEPROM_TX_IQ_15M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ12, "EEPROM_TX_IQ_10M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ13, "EEPROM_TX_IQ_10M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ14, "EEPROM_TX_IQ_10M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ15, "EEPROM_TX_IQ_10M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ16, "EEPROM_TX_IQ_10M_UP_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ17, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ18, "EEPROM_TX_IQ_10M_UP_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ19, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

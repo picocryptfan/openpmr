@@ -2,7 +2,8 @@
 """settings-g11: every setting docs/settings-app.md §1 lists is a row of the settings table
 (firmware/settings/settings.c), by store id or, for one with none, by label; and no UHSDR menu
 entry is left for a setting the table has. --list prints UHSDR's menu entries still left (menu-out).
-Exit 0 only when both hold. Paths may be given: --doc, --table, --conf, --menu."""
+menu-out-fix: and every store field has a row or is listed as internal or not yet traced.
+Exit 0 only when all hold. Paths may be given: --doc, --table, --conf, --menu, --confc."""
 import re, sys
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
@@ -69,8 +70,49 @@ menu = re.findall(r'\{\s*(MENU_\w+),\s*MENU_(?:ITEM|INFO),\s*(\w+),\s*[^,]*,\s*"
 left = [(p, i, l) for p, i, l in menu if '"%s"' % l in uhsdr_refs or i in uhsdr_refs or ('_' + i.split('PMR171_')[-1]) in uhsdr_refs]
 for p, i, l in left:
     bad.append('UHSDR menu still has "%s" (%s), a table row now' % (l, i))
+
+# menu-out-fix: every field the store (ui_configuration.c's descriptor, its band macros expanded) loads has a row, by store id,
+# or is named below. INTERNAL: not a setting (bookkeeping, flag words whose bits are rows, state the panel's own keys and knobs
+# set, a touch panel this board lacks). NOT_TRACED: not yet traced, whether this image reads it or not (menu-out-fix's Next):
+# each comes off this list into a row, or into INTERNAL or a dropped-and-unread note, with its reason.
+INTERNAL = [
+    'ZERO_LOC', 'NUMBER_OF_ENTRIES', 'VERSION_MAJOR', 'VERSION_MINOR', 'VERSION_RELEASE', 'FLAGS1', 'FLAGS2', 'EXPFLAGS1',
+    'AUDIO_GAIN', 'TX_POWER_LEVEL', 'DSP_MODE', 'VFO_MEM_MODE', 'MANUAL_NOTCH', 'MANUAL_PEAK', 'PMR171_RFG', 'PMR171_AB',
+    'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
+]
+NOT_TRACED = [
+    'TCXO_STATE', 'AGC_WDSP_HANG', 'AGC_WDSP_SLOPE', 'AGC_WDSP_TAU_DECAY_0', 'AGC_WDSP_TAU_DECAY_1', 'AGC_WDSP_TAU_DECAY_2',
+    'AGC_WDSP_TAU_DECAY_3', 'AGC_WDSP_TAU_DECAY_4', 'AGC_WDSP_TAU_HANG_DECAY', 'SPECTRUM_FILTER', 'AGC_CUSTOM_DECAY',
+    'METER_COLOUR_UP', 'METER_COLOUR_DOWN', 'SPECTRUM_TRACE_COLOUR', 'SPECTRUM_GRID_COLOUR', 'SPECTRUM_CENTRE_LINE_COLOUR',
+    'SPECTRUM_SCALE_COLOUR', 'PA_BIAS', 'PA_CW_BIAS', 'SENSOR_NULL', 'SPECTRUM_MAGNIFY', 'WIDE_FILT_CW_DISABLE',
+    'NARROW_FILT_SSB_DISABLE', 'AM_MODE_DISABLE', 'SPECTRUM_DB_DIV', 'SPECTRUM_AGC_RATE', 'METER_MODE', 'STEP_SIZE_CONFIG',
+    'DSP_NR_DECOR_BUFLEN', 'DSP_NR_FFT_NUMTAPS', 'DSP_NOTCH_DECOR_BUFLEN', 'DSP_NOTCH_FFT_NUMTAPS', 'DSP_NOTCH_CONV_RATE',
+    'MAX_RX_GAIN', 'TX_AUDIO_COMPRESS', 'NB_AGC_TIME_CONST', 'LSB_USB_AUTO_SELECT', 'DETECTOR_COUPLING_COEFF_2200M',
+    'DETECTOR_COUPLING_COEFF_630M', 'DETECTOR_COUPLING_COEFF_160M', 'DETECTOR_COUPLING_COEFF_80M',
+    'DETECTOR_COUPLING_COEFF_40M', 'DETECTOR_COUPLING_COEFF_20M', 'DETECTOR_COUPLING_COEFF_15M',
+    'DETECTOR_COUPLING_COEFF_6M', 'WATERFALL_VERTICAL_STEP_SIZE', 'WATERFALL_OFFSET', 'SPECTRUM_SIZE', 'WATERFALL_CONTRAST',
+    'SPECTRUM_SCOPE_NOSIG_ADJUST', 'WATERFALL_NOSIG_ADJUST', 'FFT_WINDOW', 'FILTER_DISP_COLOUR', 'CAT_XLAT', 'S_METER',
+    'DIGI_MODE_CONF', 'TX_FILTER', 'SAM_PLL_LOCKING_RANGE', 'SAM_PLL_STEP_RESPONSE', 'SAM_PLL_BANDWIDTH', 'I2C1_SPEED',
+    'I2C2_SPEED', 'SAM_FADE_LEVELER', 'RTC_CALIB', 'Scope_Graticule_Ypos', 'Freq_Display_Font', 'Scope_TRACE_HL_BW',
+    'Scope_TRACE_HL_BW_BGR', 'DSP_MODE_MASK', 'CW_DECODER_BLOCKSIZE', 'SMETER_ALPHAS', 'CW_DECODER_FLAGS', 'BAND_REGION',
+    'PMR171_REGION_LOCK', 'PMR171_SWR_STEP',
+]
+CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
+def store_ids(text):
+    macros = {m[0]: m[1] for m in re.findall(r'#define\s+(\w+)\(bandName\)\s*\\\n((?:.*\\\n)*.*\n)', text)}
+    for name, body in macros.items():
+        for band in re.findall(r'^\s*%s\((\w+)\)' % name, text, re.M):
+            text += body.replace('##bandName##', band).replace('\\\n', '\n')
+    return [n for n in re.findall(r'\{\s*ConfigEntry_\w+(?:\s*\|\s*\w+)?\s*,\s*EEPROM_(\w+)\s*,', text) if '##' not in n]
+store_bad = []
+for sid in dict.fromkeys(store_ids(CONFC.read_text())):
+    if sid in INTERNAL or sid in NOT_TRACED: continue
+    if sid not in defs: store_bad.append('store id EEPROM_%s: no #define' % sid)
+    elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
+bad += store_bad
+
 for b in bad: print('FAIL', b)
-print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d failing' % (n, len(keys), len(menu), len(bad)))
+print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced, %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(bad)))
 if '--list' in sys.argv:
     groups = {}
     for p, i, l in menu: groups.setdefault(p, []).append(l)

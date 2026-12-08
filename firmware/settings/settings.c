@@ -8,6 +8,10 @@
 static const st_opt_t o_labels[] ST_BANK2 = { "hide after 5 s", "always on", "" };
 static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz", "" };
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
+static const st_opt_t o_mictype[] ST_BANK2 = { "electret", "dynamic", "" };   /* menu-out-fix: UHSDR's Mic Type, 0 and 14 dB */
+static const st_opt_t o_cwoff[] ST_BANK2 = { "TX", "RX", "shift", "" };   /* UHSDR's CW Freq. Offset */
+static const st_opt_t o_beacon[] ST_BANK2 = { "off", "QRSS", "DFCW", "" };
+static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
@@ -107,6 +111,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 493, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth mic", "", "", NULL, NULL,
       "The Bluetooth module's mic level, on modules that have one." },
     { 494, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth music", "", "", NULL, NULL, "The Bluetooth volume while MUSIC is open." },
+    { ST_KEY_NONE + 30, 1, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
+      "The broadcast FM receiver on the speaker. Not kept at power off; TX is refused while on." },   /* menu-out-fix */
+    { 513, 1, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
+      "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
+    { 514, 1, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
+      "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
     { 169, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX lock", "", "", o_offon, NULL,
       "Off by default. On, the radio will not transmit at all until you turn it off here." },
     { 490, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TX range", "", "", o_range, h_range, "" },
@@ -133,6 +143,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
+    { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
+      "Electret is recommended. Dynamic adds 14 dB: with an electret mic it distorts badly." },   /* menu-out-fix */
     { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
@@ -207,6 +219,22 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
+    { 173, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
+      "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix */
+    { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,
+      "On sends the station call as a QRSS or DFCW beacon, in the mode below, until turned off. It transmits." },   /* menu-out-fix */
+    { 662, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "Beacon mode", "", "", o_beacon, NULL,
+      "QRSS: slow CW. DFCW: dots and dashes on two tones. Off: the beacon will not start." },   /* menu-out-fix */
+    { 663, 4, ST_NUM, ST_F_TX, A, 1, 1, 120, 1, "Beacon dot length", " s", "", NULL, NULL,
+      "The beacon's dot length in seconds, 1 to 120." },   /* menu-out-fix */
+    { ST_KEY_NONE + 32, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Koch trainer", "", "", o_offon, NULL,
+      "On sends random groups of the lesson's characters on the sidetone, never on air, until turned off." },   /* menu-out-fix */
+    { 664, 4, ST_NUM, 0, A, 1, 1, 39, 1, "Koch lesson", "", "", NULL, NULL,
+      "The Koch lesson, 1 to 39: each lesson adds one character to the ones before." },   /* menu-out-fix */
+    { 665, 4, ST_NUM, 0, A, 1, 5, 60, 1, "Koch speed", " wpm", "", NULL, NULL,
+      "The speed of each character, 5 to 60 wpm." },   /* menu-out-fix */
+    { 666, 4, ST_NUM, 0, A, 1, 0, 60, 1, "Koch overall speed", " wpm", "none", NULL, NULL,
+      "Farnsworth spacing: wider gaps between characters for this overall speed. None: no extra spacing." },   /* menu-out-fix */
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -348,6 +376,74 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The satellites from the app, each with its next pass: rise time UTC and peak elevation, or now." },
     { ST_KEY_NONE + 21, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Track satellite", "", "", o_open, NULL,
       "Tracks the satellite shown above, on the dial's frequency." },
+    { 75, 10, ST_NUM, ST_F_TX, A, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
+      "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix */
+    { 379, 10, ST_NUM, 0, A, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
+      "An offset in dB added to the dBm and dBm/Hz readings." },   /* menu-out-fix */
+    { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
+      "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
+    { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
+      "The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM." },   /* menu-out-fix */
+    { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
+      "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
+    { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,
+      "From RX to TX, audio and RF mute about this long, against clicks. Mic and line in: 40 ms anyway." },   /* menu-out-fix */
+    { 157, 10, ST_NUM, ST_F_TX, A, 1, 0, 20, 1, "ALC release time", "", "", NULL, NULL,
+      "The compressor release time; set only with the TX compressor at custom." },   /* menu-out-fix */
+    { 158, 10, ST_NUM, ST_F_TX, A, 1, 1, 25, 1, "ALC input gain", "", "", NULL, NULL,
+      "The compressor input gain; set only with the TX compressor at custom." },   /* menu-out-fix */
+    { 145, 10, ST_NUM, ST_F_TX, A, 1, 0, 10, 1, "Transverter factor", "", "off", NULL, NULL,
+      "With a transverter: the frequency shown is the radio's times this, plus its offset. Off: none." },   /* menu-out-fix */
+    { 373, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "RX IQ auto", "", "", o_offon, NULL,
+      "On: the receive IQ balance corrects itself, up to 60 dB image rejection. Off: the RX IQ rows." },   /* menu-out-fix */
+    { 19, 10, ST_NUM, 0, A, 1, -128, 127, 1, "RX IQ gain 80m", "", "", NULL, NULL,
+      "Receive IQ gain balance on 80m, with auto correction off and translation on. -128 is off." },   /* menu-out-fix */
+    { 20, 10, ST_NUM, 0, A, 1, -128, 127, 1, "RX IQ phase 80m", "", "", NULL, NULL,
+      "Receive IQ phase balance on 80m, with auto correction off and translation on. -128 is off." },   /* menu-out-fix */
+    { 141, 10, ST_NUM, 0, A, 1, -128, 127, 1, "RX IQ gain 10m", "", "", NULL, NULL,
+      "Receive IQ gain balance on 10m, with auto correction off and translation on. -128 is off." },   /* menu-out-fix */
+    { 142, 10, ST_NUM, 0, A, 1, -128, 127, 1, "RX IQ phase 10m", "", "", NULL, NULL,
+      "Receive IQ phase balance on 10m, with auto correction off and translation on. -128 is off." },   /* menu-out-fix */
+    { 17, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 80m", "", "", NULL, NULL,
+      "TX IQ gain balance on 80m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 18, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 80m", "", "", NULL, NULL,
+      "TX IQ phase balance on 80m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 168, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 80m CW", "", "", NULL, NULL,
+      "TX IQ gain balance on 80m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 358, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 80m CW", "", "", NULL, NULL,
+      "TX IQ phase balance on 80m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 414, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 20m", "", "", NULL, NULL,
+      "TX IQ gain balance on 20m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 415, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 20m", "", "", NULL, NULL,
+      "TX IQ phase balance on 20m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 420, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 20m CW", "", "", NULL, NULL,
+      "TX IQ gain balance on 20m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 421, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 20m CW", "", "", NULL, NULL,
+      "TX IQ phase balance on 20m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 416, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 15m", "", "", NULL, NULL,
+      "TX IQ gain balance on 15m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 417, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 15m", "", "", NULL, NULL,
+      "TX IQ phase balance on 15m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 422, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 15m CW", "", "", NULL, NULL,
+      "TX IQ gain balance on 15m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 423, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 15m CW", "", "", NULL, NULL,
+      "TX IQ phase balance on 15m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 139, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 10m", "", "", NULL, NULL,
+      "TX IQ gain balance on 10m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 140, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 10m", "", "", NULL, NULL,
+      "TX IQ phase balance on 10m, with translation on. -128 is off." },   /* menu-out-fix */
+    { 300, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 10m CW", "", "", NULL, NULL,
+      "TX IQ gain balance on 10m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 301, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 10m CW", "", "", NULL, NULL,
+      "TX IQ phase balance on 10m, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 418, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 10m+", "", "", NULL, NULL,
+      "TX IQ gain balance on 10m up, with translation on. -128 is off." },   /* menu-out-fix */
+    { 419, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ phase 10m+", "", "", NULL, NULL,
+      "TX IQ phase balance on 10m up, with translation on. -128 is off." },   /* menu-out-fix */
+    { 424, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ gain 10m+ CW", "", "", NULL, NULL,
+      "TX IQ gain balance on 10m up, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 425, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ ph. 10m+ CW", "", "", NULL, NULL,
+      "TX IQ phase balance on 10m up, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
 };
 #undef A
 
