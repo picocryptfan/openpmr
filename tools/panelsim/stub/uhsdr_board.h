@@ -129,7 +129,7 @@ static inline uint32_t __RBIT(uint32_t v)
 typedef struct { struct { uint16_t x, y; } Size; } LcdLayout;
 enum { LcdLayout_320x240 = 0, LcdLayout_480x320, LcdLayout_800x480 };
 enum { RESOLUTION_320_240 = 0, RESOLUTION_480_320, RESOLUTION_800_480 };
-extern const LcdLayout LcdLayouts[3];
+extern const LcdLayout pmr171_base_layout;
 extern uint8_t disp_resolution;
 typedef struct { const LcdLayout* Layout; } TransceiverState;
 extern TransceiverState ts;

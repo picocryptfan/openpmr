@@ -33,7 +33,7 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
-MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "spec", "wf", "l25", "l12", "startup", "startfail",
+MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "cwdec", "spec", "wf", "l25", "l12", "startup", "startfail",
                "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
