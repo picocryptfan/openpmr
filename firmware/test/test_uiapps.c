@@ -55,7 +55,8 @@ static void test_apps(void)
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
                            : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
-                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS : UA_V_APP;
+                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS
+                           : !strcmp(m_name[i], "A-CALL") ? UA_V_ACALL : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -619,6 +620,38 @@ static void test_text(void)
 }
 
 /* HFSS: the tile, its keys and its rows (off, on and synced, parked with no sync, refused) */
+/* A-CALL: the tile opens its screen; 1-8 send, the knob changes the field, its press moves it, any other key comes out */
+static void test_acall_keys(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    CHECK(!strcmp(ua_apps[1].name, "A-CALL") && ua_apps[1].kind == UA_K_ACALL, "acall: tile 2");
+    s.app = 1;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(s.view == UA_V_ACALL && o.act == UA_A_DRAW && s.acl_row == UA_ACL_R_MODE, "acall: opens");
+    for (int k = 1; k <= 8; k++) {
+        o = ua_press(&s, UK_NUM, 0, k, &io);
+        CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SEND + k - 1 && s.view == UA_V_ACALL, "acall: key %d sends", k);
+    }
+    o = ua_press(&s, UK_NUM, 0, 9, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_KEY, "acall: 9 is another key");
+    o = ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_UP, "acall: knob up");
+    o = ua_press(&s, UK_TURN, 0, -1, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_DOWN, "acall: knob down");
+    for (unsigned i = 1; i <= UA_ACL_ROWS; i++) {
+        o = ua_press(&s, UK_ENC, 0, 0, &io);
+        CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_ROW && s.acl_row == i % UA_ACL_ROWS, "acall: row %u", i);
+    }
+    o = ua_press(&s, UK_BAND, 0, 0, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_KEY, "acall: BAND ends a run");
+    const ua_pair_t *b;
+    CHECK(ua_bar(&s, &b) == 4 && !strcmp(b[0].key, "1-8"), "acall: the bar");
+    o = ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_DRAW, "acall: hold MENU goes back");
+}
+
 static void test_hop(void)
 {
     ua_state_t s;
@@ -762,6 +795,7 @@ static void test_aprs(void)
 int main(void)
 {
     test_aprs();
+    test_acall_keys();
     test_ft8();
     test_text();
     test_about();

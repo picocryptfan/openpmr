@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -82,6 +82,7 @@ typedef struct {
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
     uint8_t about_top;       /* About: the first list row shown */
+    uint8_t acl_row;         /* A-CALL: the field the knob changes, UA_ACL_R_* */
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
     uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
     uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
@@ -109,8 +110,13 @@ enum ua_act {
     UA_A_TEXT,       /* the TEXT tile: the glue sets the last text mode (ua_text_mode); its own text screen opens */
     UA_A_HOP         /* HFSS: arg UA_HOP_ON turns hopping on or off, UA_HOP_SET picks the other hop set (the glue
                       * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
+    , UA_A_ACALL     /* A-CALL: arg UA_ACL_SEND + slot, UA_ACL_UP or _DOWN (the field acl_row), UA_ACL_ROW (acl_row
+                      * moved), UA_ACL_KEY (another key): the glue ends a run on any of them first (firmware/acall) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
+/* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
+enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
+enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
 void ua_init(ua_state_t *s);
