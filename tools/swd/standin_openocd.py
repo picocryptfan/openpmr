@@ -34,6 +34,10 @@ STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...
                  the IWDG key 0xCCCC as well)
 STANDIN_MEM "on": {"rom": {...}} words set by a reset run with 0x99 at 0x38000000 (the stock
                  bootloader's jump to the ROM): the mark goes to 0
+STANDIN_MEM "files": {"0x...": path}  dump_image at that address reads the file (zeros past
+                 its end), for RAM areas and the system memory (tools/hw-dump)
+STANDIN_HANG     a command prefix: the stand-in hangs at the first command starting with it
+STANDIN_BANNER   a line printed first, as openocd's version banner
 STANDIN_USB      a folder: a reset run into the ROM makes a 0483:df11 device there (sysfs
                  style), and the next reset run removes it
 """
@@ -44,6 +48,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 FLASH_BASE, SECTOR = 0x08000000, 0x20000
 NEVER = (0, 14, 15)
@@ -181,6 +186,10 @@ def main():
     fail_at = os.environ.get("STANDIN_FAIL_AT")
     flash_path = os.environ.get("STANDIN_FLASH")
     flash = bytearray(open(flash_path, "rb").read()) if flash_path else None
+    files = {int(k, 16): v for k, v in mem.get("files", {}).items()}
+    hang = os.environ.get("STANDIN_HANG")
+    if os.environ.get("STANDIN_BANNER"):
+        say(os.environ["STANDIN_BANNER"])
 
     def word(a):
         v = words.get(a, 0)
@@ -208,6 +217,8 @@ def main():
         parts = c.split()
         if c in PORT_CMDS:
             continue
+        if hang and c.startswith(hang):
+            time.sleep(3600)
         if fail_at and c.startswith(fail_at):
             say("Error: stand-in failure at %s" % c)
             return 1
@@ -314,7 +325,11 @@ def main():
         elif parts[0] == "dump_image":
             m = re.match(r"dump_image \{(.+)\} (0x[0-9a-f]+) (0x[0-9a-f]+)$", c)
             off, n = int(m.group(2), 16) - FLASH_BASE, int(m.group(3), 16)
-            if flash is not None and 0 <= off < len(flash):
+            if off + FLASH_BASE in files:
+                with open(files[off + FLASH_BASE], "rb") as f:
+                    data = f.read(n)
+                data += bytes(n - len(data))
+            elif flash is not None and 0 <= off < len(flash):
                 data = bytes(flash[off:off + n])
             else:                       # RAM: from "bytes", 0 where unset
                 data = bytes(byte(off + FLASH_BASE + i) for i in range(n))
