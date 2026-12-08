@@ -79,6 +79,19 @@ one() {  # one <target> <configflags> [label]
   od -An -tx4 -N8 "$OUT/$dest.bin" | awk '{print "  vectors: sp=0x"$1" reset=0x"$2}'
 }
 
+norneg() {  # the NOR check must fail a write command in the guard list, a writer's name and an ungated select function
+  local e="$OUT/nor-neg.elf" r="$OUT/nor-neg.txt"
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -g -O1 -nostdlib -Wl,--entry=Pmr171Nor_Xfer \
+    "$ROOT/tools/nor-negtest/rogue_nor.c" -o "$e" || { echo "nor check negative test FAIL: no test ELF"; return 1; }
+  if "$ROOT/tools/check-pmr171-nor.sh" "$e" > "$r"; then
+    echo "nor check negative test FAIL: it passes the rogue image"; return 1
+  fi
+  if ! grep -q 'norflash_guard' "$r" || ! grep -q 'norflash_sector_erase' "$r" || ! grep -q 'Pmr171Nor_Xfer' "$r"; then
+    echo "nor check negative test FAIL: it misses the guard list, the writer or the ungated select"; return 1
+  fi
+  echo "nor check negative test ok: names a write command in the list, norflash_sector_erase and an ungated Pmr171Nor_Xfer"
+}
+
 legacyneg() {  # the legacy symbol check must fail on a test object holding a listed global and a listed static
   local o="$OUT/legacy-neg.o" r="$OUT/legacy-neg.txt"
   arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -c "$ROOT/tools/legacy-negtest/listed.c" -o "$o" ||
@@ -163,6 +176,7 @@ case $what in
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
                    if [ -r "$OUT/fw-i40h7.elf" ]; then
@@ -173,7 +187,7 @@ case $what in
                        echo "pins check FAIL: it passes the upstream fw-i40h7.elf"; rc=1
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
-                   eepromtail || rc=1; legacyneg || rc=1; boolorder || rc=1
+                   eepromtail || rc=1; norneg || rc=1; legacyneg || rc=1; boolorder || rc=1
                    boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1

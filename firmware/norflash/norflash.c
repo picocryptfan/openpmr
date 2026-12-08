@@ -7,6 +7,10 @@
 const uint8_t norflash_guard[8] = { 'N', 'F', 'r', 'o',
     NORFLASH_CMD_READ, NORFLASH_CMD_RDSR1, NORFLASH_CMD_RDID, NORFLASH_CMD_SFDP };
 
+/* kept out of line, so the check finds the gate as a call in the glue's select function */
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
 int norflash_cmd_ok(uint8_t cmd)
 {
     for (unsigned i = 4; i < sizeof norflash_guard; i++)
