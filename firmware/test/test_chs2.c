@@ -1,0 +1,398 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host test of the combined store (firmware/chanstore/chs2.c): the migration from
+ * a v1 radio's stores, copies and the migration cut by a power loss at every
+ * flash step, 1000 channels with every setting and key, the v1 reader's view,
+ * and the sectors the store may touch (12 and 13 only).
+ */
+#include "chs2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int checks, fails;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+#define SEC CHANSTORE_SECTOR_SIZE
+#define NW  CHANSTORE_WORDS
+#define NCH 1000u
+#define REC 116u
+static uint8_t fl[2][SEC];
+static uint8_t bad[2][NW];           /* 1: the word faults on read (a torn program) */
+static long ops, cut_at = -1;
+static int dead, reprog, outside;
+
+static int si(unsigned sec) { return sec == 12 ? 0 : sec == 13 ? 1 : -1; }
+static const uint8_t *f_map(void *c, unsigned sec) { (void)c; return si(sec) < 0 ? NULL : fl[si(sec)]; }
+static int f_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32])
+{
+    (void)c;
+    const int i = si(sec);
+    if (i < 0 || off % 32 || off >= SEC) { outside++; return -1; }
+    if (dead) return -1;
+    for (int k = 0; k < 32; k++)
+        if (fl[i][off + k] != 0xFF) reprog++;
+    if (ops++ == cut_at) {               /* torn: half the word, and every other cut a fault */
+        memcpy(fl[i] + off, w, 16);
+        bad[i][off / 32] = (uint8_t)(cut_at & 1);
+        dead = 1;
+        return -1;
+    }
+    memcpy(fl[i] + off, w, 32);
+    return 0;
+}
+static int f_erase(void *c, unsigned sec)
+{
+    (void)c;
+    const int i = si(sec);
+    if (i < 0) { outside++; return -1; }
+    if (dead) return -1;
+    if (ops++ == cut_at) {               /* torn: the first half erased */
+        memset(fl[i], 0xFF, SEC / 2);
+        memset(bad[i], 0, NW / 2);
+        dead = 1;
+        return -1;
+    }
+    memset(fl[i], 0xFF, SEC);
+    memset(bad[i], 0, NW);
+    return 0;
+}
+static int f_read(void *c, unsigned sec, uint32_t off) { (void)c; return si(sec) >= 0 && !bad[si(sec)][off / 32]; }
+static const struct chanstore_flash F = { NULL, f_map, f_prog, f_erase, f_read };
+
+/* the old settings page and key slots (sectors 10-11), as the migration's source sees them */
+static uint16_t pg_val[CHS2_SETTINGS];
+static uint8_t pg_has[CHS2_SETTINGS], pg_key[CHS2_KEYS][CHS2_KEY_SIZE];
+static long src_reads_bad;
+static bool s_set(void *c, uint16_t id, uint16_t *v)
+{
+    (void)c;
+    if (id >= CHS2_SETTINGS) { src_reads_bad++; return false; }
+    if (!pg_has[id]) return false;
+    *v = pg_val[id];
+    return true;
+}
+static int s_key(void *c, uint8_t slot, uint8_t rec[48])
+{
+    (void)c;
+    if (slot >= CHS2_KEYS) { src_reads_bad++; return -1; }
+    memcpy(rec, pg_key[slot], 48);
+    return rec[0] ? 1 : 0;
+}
+static bool stock_src(void *c, uint16_t ch, uint8_t *rec);
+static const struct chs2_v1 SRC = { NULL, s_set, s_key, NULL, NULL };
+static const struct chs2_v1 SRC_STOCK = { NULL, s_set, s_key, stock_src, NULL };
+
+/* what the store should hold */
+struct want {
+    uint8_t rec[NCH][REC]; uint8_t ch[NCH];
+    uint8_t ext[NCH][CHANSTORE_EXT_SIZE]; uint8_t x[NCH];
+    uint16_t set[CHS2_SETTINGS]; uint8_t sh[CHS2_SETTINGS];
+    uint8_t key[CHS2_KEYS][CHS2_KEY_SIZE];
+};
+static struct want A, B;
+int rd_magic_both(void);
+static struct chs2 st;
+static uint8_t snap[2][SEC], snap_bad[2][NW];
+
+static void save(void) { memcpy(snap, fl, sizeof fl); memcpy(snap_bad, bad, sizeof bad); }
+static void restore(void) { memcpy(fl, snap, sizeof fl); memcpy(bad, snap_bad, sizeof bad); }
+static void wipe(void) { memset(fl, 0xFF, sizeof fl); memset(bad, 0, sizeof bad); }
+static void boot(void) { dead = 0; cut_at = -1; CHECK(chs2_open(&st, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK); }
+
+static void rec_of(uint8_t *r, uint16_t ch, uint32_t ver)
+{
+    for (unsigned i = 0; i < REC; i++) r[i] = (uint8_t)(ch * 7u + ver * 13u + i * 3u + (ch >> 8));
+}
+static void ext_of(uint8_t *x, uint16_t ch, uint32_t ver)
+{
+    for (unsigned i = 0; i < CHANSTORE_EXT_SIZE; i++) x[i] = (uint8_t)(1u + ch + ver * 5u + i);
+}
+static void key_of(uint8_t *k, uint8_t slot, uint32_t ver)
+{
+    for (unsigned i = 0; i < CHS2_KEY_SIZE; i++) k[i] = (uint8_t)(0x40u + slot * 11u + ver * 3u + i);
+    k[0] = 1;
+}
+
+static bool matches(const struct chs2 *s, const struct want *w)
+{
+    for (uint16_t c = 0; c < NCH; c++) {
+        const uint8_t *p = chs2_get(s, c), *x = chs2_get_ext(s, c);
+        if ((p != NULL) != (w->ch[c] != 0) || (p && memcmp(p, w->rec[c], REC))) return false;
+        if ((x != NULL) != (w->x[c] != 0) || (x && memcmp(x, w->ext[c], CHANSTORE_EXT_SIZE))) return false;
+    }
+    for (uint16_t id = 0; id < CHS2_SETTINGS; id++) {
+        uint16_t v = 0;
+        const bool has = chs2_set_get(s, id, &v);
+        if (has != (w->sh[id] != 0) || (has && v != w->set[id])) return false;
+    }
+    for (uint8_t k = 0; k < CHS2_KEYS; k++) {
+        uint8_t r[48];
+        const int g = chs2_key_get(s, k, r);
+        if (g != (w->key[k][0] ? 1 : 0) || (g == 1 && memcmp(r, w->key[k], 48))) return false;
+    }
+    return true;
+}
+
+/* A v1 radio: 1000 channels and 50 exts in CHS1 with a copy behind it (both
+ * sectors with a good header), every setting id and 4 keys in the page. */
+static void make_v1(struct want *w)
+{
+    static struct chanstore v1;
+    memset(w, 0, sizeof *w);
+    wipe();
+    CHECK(chanstore_open(&v1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    for (uint16_t c = 0; c < NCH; c++) {
+        rec_of(w->rec[c], c, 1);
+        w->ch[c] = 1;
+        CHECK(chanstore_put(&v1, c, w->rec[c], true) == CHS_OK);
+    }
+    for (uint16_t c = 0; c < 50; c++) {
+        ext_of(w->ext[c], c, 1);
+        w->x[c] = 1;
+        CHECK(chanstore_put_ext(&v1, c, w->ext[c], true) == CHS_OK);
+    }
+    for (uint32_t v = 2; v < 30; v++) {            /* edits past a v1 copy */
+        rec_of(w->rec[5], 5, v);
+        CHECK(chanstore_put(&v1, 5, w->rec[5], true) == CHS_OK);
+    }
+    CHECK(rd_magic_both());
+    for (uint16_t id = 0; id < CHS2_SETTINGS; id++) {
+        pg_val[id] = w->set[id] = (uint16_t)(id * 31u + 7u);
+        pg_has[id] = w->sh[id] = 1;
+    }
+    for (uint8_t k = 0; k < CHS2_KEYS; k++) {
+        if (k == 2) { memset(pg_key[k], 0, 48); memset(w->key[k], 0, 48); continue; }   /* slot 2 empty */
+        key_of(pg_key[k], k, 1);
+        memcpy(w->key[k], pg_key[k], 48);
+    }
+}
+int rd_magic_both(void) { return fl[0][0] == 0x43 && fl[1][0] == 0x43; }
+
+static void t_migrate(void)
+{
+    make_v1(&A);
+    save();
+    boot();
+    CHECK(chs2_needs_migration(&st) && !chs2_import_ok(&st) && st.v1 >= 0);
+    const int v1 = st.v1;
+    CHECK(chs2_migrate(&st, &SRC, false) == CHS_BUSY && memcmp(fl, snap, sizeof fl) == 0);
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    CHECK(!chs2_needs_migration(&st) && st.active == 1 - v1);
+    CHECK(memcmp(fl[v1], snap[v1], SEC) == 0);       /* the v1 store kept whole until the erase */
+    CHECK(matches(&st, &A));
+    CHECK(chs2_live_words(&st) <= 3709u && chs2_free_words(&st) >= 387u);
+    boot();
+    CHECK(matches(&st, &A) && st.v1 < 0 && st.dirty[v1]);
+    /* a v1 build now: the store is another layout, read only; channels as at the migration */
+    static struct chanstore old;
+    CHECK(chanstore_open(&old, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK && chanstore_readonly(&old));
+    CHECK(chanstore_get(&old, 5) && memcmp(chanstore_get(&old, 5), A.rec[5], REC) == 0);
+    CHECK(chanstore_put(&old, 1, A.rec[2], true) == CHS_ERR_LAYOUT && !chanstore_service(&old, true));
+    boot();
+    CHECK(!chs2_service(&st, true) && matches(&st, &A));
+    CHECK(fl[v1][0] == 0xFF);                        /* now erased */
+    CHECK(src_reads_bad == 0);
+}
+
+/* A cut at every flash step of the migration: the old stores whole, or CHS2 whole. */
+static void t_migrate_cuts(void)
+{
+    make_v1(&A);
+    save();
+    long n_old = 0, n_new = 0, n_bad = 0;
+    for (long cut = 0;; cut++) {
+        restore();
+        boot();
+        const int v1 = st.v1;
+        ops = 0;
+        cut_at = cut;
+        const int r = chs2_migrate(&st, &SRC, true);
+        const bool done = !dead;
+        dead = 0;
+        cut_at = -1;
+        boot();
+        if (chs2_needs_migration(&st)) {
+            n_old++;
+            if (st.v1 != v1 || memcmp(fl[v1], snap[v1], SEC) != 0) n_bad++;
+            CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+            boot();
+        } else {
+            n_new++;
+        }
+        if (!matches(&st, &A)) n_bad++;
+        if (done) { CHECK(r == CHS_OK); break; }
+    }
+    printf("migration cuts: %ld steps, %ld kept the old stores, %ld the new, %ld bad\n",
+           n_old + n_new, n_old, n_new, n_bad);
+    CHECK(n_bad == 0 && n_old > 3000 && n_new >= 1);
+}
+
+/* A full store; the log filled with setting edits; then a channel save that needs
+ * a copy, cut at every step: before the save, or after it, every other value kept. */
+static void t_copy_cuts(void)
+{
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    for (uint8_t k = 0; k < CHS2_KEYS; k++) {         /* keys through the log too */
+        key_of(A.key[k], k, 7);
+        CHECK(chs2_key_put(&st, k, A.key[k], true) == CHS_OK);
+    }
+    for (uint16_t v = 1; chs2_free_words(&st) > 0; v++) {
+        const uint16_t ids[2] = { 0, (uint16_t)(1000u + v % 24u) }, vals[2] = { v, (uint16_t)(v ^ 0x5A5Au) };
+        CHECK(chs2_set_put(&st, ids, vals, 2, true) == CHS_OK);
+        A.set[0] = v;
+        A.set[ids[1]] = vals[1];
+    }
+    CHECK(matches(&st, &A));
+    save();
+    B = A;
+    rec_of(B.rec[7], 7, 99);
+    long n_a = 0, n_b = 0, n_bad = 0;
+    for (long cut = 0;; cut++) {
+        restore();
+        boot();
+        ops = 0;
+        cut_at = cut;
+        const int r = chs2_put(&st, 7, B.rec[7], true);
+        const bool done = !dead;
+        boot();
+        if (matches(&st, &A)) n_a++;
+        else if (matches(&st, &B)) n_b++;
+        else n_bad++;
+        if (done) { CHECK(r == CHS_OK && matches(&st, &B)); break; }
+        (void)chs2_service(&st, true);           /* the next boot's erase, then a save goes through */
+        CHECK(chs2_put(&st, 7, B.rec[7], true) == CHS_OK);
+        boot();
+        if (!matches(&st, &B)) n_bad++;
+    }
+    printf("copy cuts: %ld steps, %ld before the save, %ld after, %ld bad\n", n_a + n_b + n_bad, n_a, n_b, n_bad);
+    CHECK(n_bad == 0 && n_a > 3000 && n_b >= 1);
+    CHECK(reprog == 0);
+}
+
+/* 1000 channels, every setting, keys, exts up to the limit, hundreds of copies' worth of edits */
+static void t_full(void)
+{
+    make_v1(&A);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    unsigned ext_ok = 0;
+    for (uint16_t c = 50; c < NCH; c++) {
+        uint8_t x[CHANSTORE_EXT_SIZE];
+        ext_of(x, c, 2);
+        const int r = chs2_put_ext(&st, c, x, true);
+        if (r != CHS_OK) { CHECK(r == CHS_ERR_FULL); break; }
+        memcpy(A.ext[c], x, sizeof x);
+        A.x[c] = 1;
+        ext_ok++;
+    }
+    printf("full: %u more exts beside 1000 channels (v1: 63 at most), %u log words free\n",
+           ext_ok, (unsigned)chs2_free_words(&st));
+    CHECK(ext_ok > 100);
+    uint32_t gen0 = st.gen;
+    for (uint32_t v = 0; v < 3000; v++) {
+        const uint16_t id = (uint16_t)(v * 37u % CHS2_SETTINGS), val = (uint16_t)(v * 3u + 1u);
+        CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_OK);
+        A.set[id] = val;
+        if (v % 10 == 0) {
+            const uint16_t c = (uint16_t)(v % NCH);
+            rec_of(A.rec[c], c, v + 100u);
+            CHECK(chs2_put(&st, c, A.rec[c], true) == CHS_OK);
+        }
+        (void)chs2_service(&st, true);
+    }
+    CHECK(st.gen > gen0 + 5);
+    CHECK(matches(&st, &A));
+    boot();
+    CHECK(matches(&st, &A));
+    /* a channel save in TX that needs a copy: CHS_BUSY, nothing programmed */
+    while (chs2_free_words(&st) >= 4) {
+        const uint16_t id = 9, val = (uint16_t)(st.next);
+        CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_OK);
+        A.set[9] = val;
+    }
+    const long before = ops;
+    rec_of(A.rec[3], 3, 5000);
+    CHECK(chs2_put(&st, 3, A.rec[3], false) == CHS_BUSY && ops == before);
+    rec_of(A.rec[3], 3, 1);
+    CHECK(matches(&st, &A) && reprog == 0 && outside == 0);
+}
+
+/* never anything but 12 and 13; a blank radio, a settings-only radio, the stock import */
+static unsigned stock_n;
+static bool stock_src(void *c, uint16_t ch, uint8_t *rec)
+{
+    (void)c;
+    if (ch >= stock_n) return false;
+    rec_of(rec, ch, 77);
+    return true;
+}
+static void t_guard_fresh(void)
+{
+    static struct chs2 g;
+    CHECK(chs2_open(&g, &F, 10, 11, CHANSTORE_MODEL_PMR171) == CHS_ERR_SECTOR);
+    CHECK(chs2_open(&g, &F, 12, 14, CHANSTORE_MODEL_PMR171) == CHS_ERR_SECTOR);
+    CHECK(chs2_open(&g, &F, 0, 13, CHANSTORE_MODEL_PMR171) == CHS_ERR_SECTOR);
+    CHECK(chs2_open(&g, &F, 15, 12, CHANSTORE_MODEL_PMR171) == CHS_ERR_SECTOR);
+    CHECK(outside == 0);
+    /* blank flash, no page: saves wait for the migration, then a store with nothing */
+    wipe();
+    memset(pg_has, 0, sizeof pg_has);
+    memset(pg_key, 0, sizeof pg_key);
+    boot();
+    CHECK(chs2_import_ok(&st) && chs2_needs_migration(&st));
+    const uint16_t id = 3, val = 4;
+    CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_ERR_LAYOUT);
+    stock_n = 0;
+    CHECK(chs2_migrate(&st, NULL, true) == CHS_OK && !chs2_import_ok(&st));
+    CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_OK);
+    boot();
+    uint16_t v = 0;
+    CHECK(chs2_set_get(&st, 3, &v) && v == 4 && !chs2_get(&st, 0) && !chs2_set_get(&st, 2, &v));
+    /* a radio with settings but no channel ever saved, and a stock block: both kept */
+    wipe();
+    memset(&A, 0, sizeof A);
+    for (uint16_t i = 0; i < 671; i++) { pg_val[i] = A.set[i] = (uint16_t)~i; pg_has[i] = A.sh[i] = 1; }
+    key_of(pg_key[1], 1, 3);
+    memcpy(A.key[1], pg_key[1], 48);
+    stock_n = 200;
+    for (uint16_t c = 0; c < stock_n; c++) { rec_of(A.rec[c], c, 77); A.ch[c] = 1; }
+    boot();
+    CHECK(chs2_import_ok(&st));
+    CHECK(chs2_migrate(&st, &SRC_STOCK, true) == CHS_OK);
+    boot();
+    CHECK(matches(&st, &A) && !chs2_import_ok(&st));
+    /* a key cleared is 48 zero bytes in flash, not the old key */
+    CHECK(chs2_key_put(&st, 1, NULL, true) == CHS_OK);
+    memset(A.key[1], 0, 48);
+    boot();
+    CHECK(matches(&st, &A));
+    /* a header of another layout: read only, never migrated, erased or written */
+    wipe();
+    uint8_t h[32];
+    memset(h, 0, sizeof h);
+    h[0] = 0x43; h[1] = 0x48; h[2] = 0x53; h[3] = 0x31; h[4] = 1;
+    h[8] = 0xE8; h[9] = 0x03; h[10] = 0x74; h[12] = 1; h[13] = 16; h[14] = 9;
+    const uint32_t crc = chanstore_crc32(h, 28);
+    h[28] = (uint8_t)crc; h[29] = (uint8_t)(crc >> 8); h[30] = (uint8_t)(crc >> 16); h[31] = (uint8_t)(crc >> 24);
+    memcpy(fl[0], h, 32);
+    fl[1][100] = 0;
+    save();
+    boot();
+    CHECK(chs2_readonly(&st) && !chs2_needs_migration(&st));
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_ERR_LAYOUT && chs2_set_put(&st, &id, &val, 1, true) == CHS_ERR_LAYOUT);
+    CHECK(!chs2_service(&st, true) && memcmp(fl, snap, sizeof fl) == 0);
+    CHECK(outside == 0 && reprog == 0);
+}
+
+int main(void)
+{
+    t_migrate();
+    t_guard_fresh();
+    t_full();
+    t_migrate_cuts();
+    t_copy_cuts();
+    printf("chs2: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

@@ -1,0 +1,109 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the combined store (CHS2) in flash sectors 12 and 13:
+ * the settings, the 4 key slots and the channels in one A/B pair
+ * (docs/flash-design.md §3). Portable C11, no allocation, no hardware: flash
+ * comes through the channel store's callbacks (chanstore.h).
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ *
+ * Each sector is 4096 flash words of 32 bytes, each programmed once between
+ * erases. Word 0 is the header, programmed last by a copy:
+ *   0 the v1 store's magic "CHS1" (so a v1 build finds another layout and opens
+ *     the store read only), 4 generation, 8 channels u16, 10 record size u16,
+ *   12 model, 13 ext size, 14 CHS2_LAYOUT, 15 0, 16 base words u16,
+ *   18 channels in the base u16, 20 exts in the base u16, 22 setting ids u16,
+ *   24 CRC32 of the base's bytes, 28 CRC32 of bytes 0-27.
+ * Words 1.. hold the base, written whole at each copy, bytes back to back:
+ *   setting map (1 bit an id), setting values (u16 an id), the 4 key slots
+ *   (48 bytes each, byte 0 zero: empty), channel map, ext map (1024 bits each),
+ *   the mapped channels' records in channel order, the mapped exts in channel order.
+ * After the base, a log of entries, each on a word, its CRC32 in the last 4 bytes:
+ *   channel  4 words: A5 01 ch u16, the record
+ *   ext      1 word:  A5 02 ch u16, CHANSTORE_EXT_SIZE bytes
+ *   key      2 words: A5 03 slot u16, 48 bytes
+ *   settings 1 word:  A5 04 n 00, n (1-6) pairs of id u16, value u16
+ * The last good entry wins. When the log is full the live state is copied into
+ * the other sector as a new base, header last, and the old sector waits for
+ * chs2_service's erase (never during TX).
+ *
+ * Migration (chs2_migrate), once, when neither sector has a good CHS2 header:
+ * the settings and key slots of the old settings page (through callbacks) and the
+ * channels of the v1 store's good sector (or, on a store that never held ours, the
+ * stock import) are copied into the other sector, header last. The old stores are
+ * only read, so a cut anywhere before the header leaves them whole and the next
+ * boot starts over; after the header the v1 sector is only an erase waiting.
+ */
+#ifndef PMR171_CHS2_H
+#define PMR171_CHS2_H
+
+#include "chanstore.h"
+
+#define CHS2_LAYOUT    0x82u   /* header byte 14; v1 is CHANSTORE_REC_LAYOUT (2) */
+#define CHS2_SETTINGS  1024u   /* setting ids 0-1023 */
+#define CHS2_KEYS      4u
+#define CHS2_KEY_SIZE  48u
+#define CHS2_SET_PAIRS 6u      /* id-value pairs a settings entry holds */
+#define CHS2_EXT_FREE  64u     /* words a new ext leaves free after a copy */
+
+/* The old stores, read only, for the migration. Any member may be NULL. */
+struct chs2_v1 {
+    void *ctx;
+    bool (*setting)(void *ctx, uint16_t id, uint16_t *value);   /* true: the page holds it */
+    int  (*key)(void *ctx, uint8_t slot, uint8_t rec[CHS2_KEY_SIZE]);   /* 1 present */
+    chanstore_src chan;        /* the stock import: used only with no v1 channel store */
+    void *chan_ctx;
+};
+
+struct chs2 {
+    const struct chanstore_flash *fl;
+    const struct chanstore_model *model;
+    const struct chs2_v1 *src;     /* set by chs2_migrate until its copy lands */
+    uint8_t  sector[2];
+    int8_t   active;               /* the sector with the newest good CHS2 header; -1 none */
+    int8_t   v1;                   /* with none: the v1 store's good sector, -1 none */
+    bool     dirty[2];
+    bool     magic[2];
+    bool     readonly;             /* a good header of another layout: never erased or written */
+    bool     migrating;            /* chs2_migrate was called: a copy may build the first base */
+    uint8_t  erase_fails[2];
+    uint32_t gen;
+    uint16_t next;                 /* next free word of the active sector */
+    uint16_t chan[CHANSTORE_MAX_CHANNELS];   /* record's byte offset / 4, 0 none */
+    uint16_t ext[CHANSTORE_MAX_CHANNELS];
+    uint16_t key[CHS2_KEYS];
+    uint16_t set[CHS2_SETTINGS];
+    uint8_t  set_has[CHS2_SETTINGS / 8u];
+};
+
+/* Reads both sectors and builds the index; writes nothing. */
+int  chs2_open(struct chs2 *s, const struct chanstore_flash *fl,
+               unsigned sector_a, unsigned sector_b, uint8_t model);
+/* No good CHS2 header: chs2_migrate is due. */
+bool chs2_needs_migration(const struct chs2 *s);
+/* Copies the old stores into CHS2 (see above). src NULL: nothing old to keep.
+ * Without may_erase gives CHS_BUSY and writes nothing. CHS_OK once a header landed. */
+int  chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase);
+bool chs2_blank(const struct chs2 *s);
+bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
+bool chs2_readonly(const struct chs2 *s);
+
+const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);
+const uint8_t *chs2_get_ext(const struct chs2 *s, uint16_t ch);
+int  chs2_put(struct chs2 *s, uint16_t ch, const uint8_t *rec, bool may_erase);
+int  chs2_put_ext(struct chs2 *s, uint16_t ch, const uint8_t ext[CHANSTORE_EXT_SIZE], bool may_erase);
+int  chs2_rebuild(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase);
+
+/* Settings: get true when stored. Put writes the changed pairs, up to 6 a word. */
+bool chs2_set_get(const struct chs2 *s, uint16_t id, uint16_t *value);
+int  chs2_set_put(struct chs2 *s, const uint16_t *ids, const uint16_t *values, unsigned n, bool may_erase);
+
+/* Keys: get 1 present (rec filled), 0 empty, -1 bad slot or no store.
+ * Put: rec NULL or rec[0] 0 clears the slot (48 zero bytes). */
+int  chs2_key_get(const struct chs2 *s, uint8_t slot, uint8_t rec[CHS2_KEY_SIZE]);
+int  chs2_key_put(struct chs2 *s, uint8_t slot, const uint8_t *rec, bool may_erase);
+
+bool     chs2_service(struct chs2 *s, bool may_erase);
+unsigned chs2_erase_stuck(const struct chs2 *s);
+uint32_t chs2_live_words(const struct chs2 *s);   /* a copy's words now, header included */
+uint32_t chs2_free_words(const struct chs2 *s);   /* log words left in the active sector */
+
+#endif

@@ -1,0 +1,628 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the combined store (CHS2) in flash sectors 12 and 13.
+ * Copyright (C) 2026  PMR-171 open-firmware project
+ * Format and rules: chs2.h.
+ */
+#include "chs2.h"
+#include <string.h>
+
+enum { T_CHAN = 1, T_EXT = 2, T_KEY = 3, T_SET = 4 };
+enum { H_NONE, H_V1, H_V2, H_OTHER };
+#define TAG0  0xA5u
+#define FW    CHANSTORE_FW
+#define WORDS CHANSTORE_WORDS
+#define MAPB  128u                                           /* 1024 bits */
+#define OFF_SETMAP 0u
+#define OFF_SETVAL (OFF_SETMAP + CHS2_SETTINGS / 8u)
+#define OFF_KEYS   (OFF_SETVAL + 2u * CHS2_SETTINGS)
+#define OFF_CHMAP  (OFF_KEYS + CHS2_KEYS * CHS2_KEY_SIZE)
+#define OFF_EXMAP  (OFF_CHMAP + MAPB)
+#define OFF_RECS   (OFF_EXMAP + MAPB)
+
+_Static_assert(CHANSTORE_MAX_CHANNELS <= MAPB * 8u, "a channel map holds every channel");
+_Static_assert(OFF_RECS % 4u == 0, "records start on 4 bytes");
+_Static_assert(4u + 4u * CHS2_SET_PAIRS + 4u == FW, "a settings entry is one word");
+_Static_assert(4u + CHS2_KEY_SIZE + 4u <= 2u * FW, "a key entry is two words");
+
+static uint32_t rd32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static void wr16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+static bool bit(const uint8_t *m, unsigned i) { return (m[i >> 3] >> (i & 7u)) & 1u; }
+static void wipe(void *p, size_t n) { volatile uint8_t *v = p; while (n--) *v++ = 0; }
+
+/* CRC32 (IEEE) kept running: chanstore_crc32(p, n) == ~crc_up(~0u, p, n) */
+static uint32_t crc_up(uint32_t c, const uint8_t *p, size_t n)
+{
+    while (n--) {
+        c ^= *p++;
+        for (int k = 0; k < 8; k++)
+            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    }
+    return c;
+}
+
+static bool sector_ok(unsigned sec) { return sec == CHANSTORE_SECTOR_A || sec == CHANSTORE_SECTOR_B; }
+static const uint8_t *smap(const struct chs2 *s, int i) { return s->fl->map(s->fl->ctx, s->sector[i]); }
+static int cur(const struct chs2 *s) { return s->active >= 0 ? s->active : s->v1; }
+static bool rdok(const struct chs2 *s, int i, uint32_t w)
+{
+    return !s->fl->readable || s->fl->readable(s->fl->ctx, s->sector[i], w * FW);
+}
+static bool blank(const uint8_t *p, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (p[i] != 0xFF)
+            return false;
+    return true;
+}
+static bool sector_blank(const struct chs2 *s, int i)
+{
+    const uint8_t *b = smap(s, i);
+    for (uint32_t w = 0; w < WORDS; w++)
+        if (!rdok(s, i, w) || !blank(b + w * FW, FW))
+            return false;
+    return true;
+}
+
+static int prog(struct chs2 *s, int i, uint32_t word, const uint8_t w[FW])
+{
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (!sector_ok(s->sector[i]) || word >= WORDS)
+        return CHS_ERR_SECTOR;
+    return s->fl->program(s->fl->ctx, s->sector[i], word * FW, w) ? CHS_ERR_FLASH : CHS_OK;
+}
+static int erase(struct chs2 *s, int i)
+{
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (!sector_ok(s->sector[i]))
+        return CHS_ERR_SECTOR;
+    if (sector_blank(s, i)) {
+        s->dirty[i] = false;
+        return CHS_OK;
+    }
+    if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
+        return CHS_ERR_FLASH;
+    if (s->fl->erase(s->fl->ctx, s->sector[i])) {
+        s->erase_fails[i]++;
+        return CHS_ERR_FLASH;
+    }
+    s->erase_fails[i] = 0;
+    s->dirty[i] = false;
+    return CHS_OK;
+}
+
+static uint32_t base_bytes(const struct chs2 *s, uint32_t nch, uint32_t nx)
+{
+    return OFF_RECS + nch * s->model->rec_size + nx * CHANSTORE_EXT_SIZE;
+}
+static uint32_t base_words(const struct chs2 *s, uint32_t nch, uint32_t nx)
+{
+    return (base_bytes(s, nch, nx) + FW - 1u) / FW;
+}
+static uint32_t popcount(const uint8_t *m, unsigned n)
+{
+    uint32_t c = 0;
+    for (unsigned i = 0; i < n; i++)
+        c += bit(m, i);
+    return c;
+}
+static uint16_t entry_words(uint8_t type) { return type == T_CHAN ? 4u : type == T_KEY ? 2u : 1u; }
+
+static int header_kind(struct chs2 *s, int i, uint32_t *gen)
+{
+    if (!rdok(s, i, 0))
+        return H_NONE;
+    const uint8_t *h = smap(s, i);
+    if (rd32(h) != CHANSTORE_MAGIC)
+        return H_NONE;
+    s->magic[i] = true;
+    if (rd32(h + 28) != chanstore_crc32(h, 28))
+        return H_NONE;
+    *gen = rd32(h + 4);
+    const bool same = rd16(h + 8) == s->model->channels && rd16(h + 10) == s->model->rec_size
+        && h[12] == s->model->model && h[13] == CHANSTORE_EXT_SIZE;
+    if (same && h[14] == CHANSTORE_REC_LAYOUT)
+        return H_V1;
+    if (!same || h[14] != CHS2_LAYOUT || rd16(h + 22) != CHS2_SETTINGS)
+        return H_OTHER;
+    /* a good header over a base that doesn't check: never read, as a torn copy */
+    const uint32_t bw = rd16(h + 16), nch = rd16(h + 18), nx = rd16(h + 20);
+    if (nch > s->model->channels || nx > s->model->channels || bw != base_words(s, nch, nx) || 1u + bw > WORDS)
+        return H_NONE;
+    for (uint32_t w = 1; w <= bw; w++)
+        if (!rdok(s, i, w))
+            return H_NONE;
+    const uint8_t *b = h + FW;
+    if (~crc_up(~0u, b, base_bytes(s, nch, nx)) != rd32(h + 24)
+        || popcount(b + OFF_CHMAP, s->model->channels) != nch || popcount(b + OFF_EXMAP, s->model->channels) != nx)
+        return H_NONE;
+    return H_V2;
+}
+
+/* Index the log of sector i from word w; v1 knows channel and ext entries only. */
+static void scan_log(struct chs2 *s, int i, uint32_t w, bool v1)
+{
+    const uint8_t *b = smap(s, i);
+    s->next = (uint16_t)w;
+    while (w < WORDS) {
+        const uint8_t *e = b + w * FW;
+        if (!rdok(s, i, w)) {
+            s->next = (uint16_t)++w;
+            continue;
+        }
+        if (blank(e, FW)) { w++; continue; }
+        uint32_t n = e[0] == TAG0 ? entry_words(e[1]) : 1u;
+        if (w + n > WORDS)
+            n = WORDS - w;
+        bool ok = e[0] == TAG0 && e[1] >= T_CHAN && e[1] <= (v1 ? T_EXT : T_SET) && n == entry_words(e[1]);
+        for (uint32_t k = 1; k < n && ok; k++)
+            ok = rdok(s, i, w + k);
+        ok = ok && rd32(e + n * FW - 4u) == chanstore_crc32(e, n * FW - 4u);
+        const uint16_t a = rd16(e + 2);
+        const uint16_t at = (uint16_t)(w * (FW / 4u) + 1u);
+        if (ok && e[1] == T_CHAN && a < s->model->channels)
+            s->chan[a] = at;
+        else if (ok && e[1] == T_EXT && a < s->model->channels)
+            s->ext[a] = at;
+        else if (ok && e[1] == T_KEY && a < CHS2_KEYS)
+            s->key[a] = at;
+        else if (ok && e[1] == T_SET && e[2] >= 1 && e[2] <= CHS2_SET_PAIRS && e[3] == 0)
+            for (unsigned k = 0; k < e[2]; k++) {
+                const uint16_t id = rd16(e + 4 + 4 * k);
+                if (id < CHS2_SETTINGS) {
+                    s->set[id] = rd16(e + 6 + 4 * k);
+                    s->set_has[id >> 3] |= (uint8_t)(1u << (id & 7u));
+                }
+            }
+        w += n;
+        s->next = (uint16_t)w;
+    }
+}
+
+static void index_store(struct chs2 *s)
+{
+    memset(s->chan, 0, sizeof s->chan);
+    memset(s->ext, 0, sizeof s->ext);
+    memset(s->key, 0, sizeof s->key);
+    if (!s->src) {                     /* the migration's settings stay until its copy lands */
+        memset(s->set, 0, sizeof s->set);
+        memset(s->set_has, 0, sizeof s->set_has);
+    }
+    s->next = 1;
+    if (s->active < 0) {
+        if (s->v1 >= 0)
+            scan_log(s, s->v1, 1, true);
+        return;
+    }
+    const uint8_t *h = smap(s, s->active), *b = h + FW;
+    memcpy(s->set_has, b + OFF_SETMAP, sizeof s->set_has);
+    for (unsigned id = 0; id < CHS2_SETTINGS; id++)
+        s->set[id] = rd16(b + OFF_SETVAL + 2u * id);
+    for (unsigned k = 0; k < CHS2_KEYS; k++)
+        s->key[k] = (uint16_t)((FW + OFF_KEYS + k * CHS2_KEY_SIZE) / 4u);
+    uint32_t off = FW + OFF_RECS;
+    for (uint16_t c = 0; c < s->model->channels; c++)
+        if (bit(b + OFF_CHMAP, c)) {
+            s->chan[c] = (uint16_t)(off / 4u);
+            off += s->model->rec_size;
+        }
+    for (uint16_t c = 0; c < s->model->channels; c++)
+        if (bit(b + OFF_EXMAP, c)) {
+            s->ext[c] = (uint16_t)(off / 4u);
+            off += CHANSTORE_EXT_SIZE;
+        }
+    scan_log(s, s->active, 1u + rd16(h + 16), false);
+}
+
+int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_a, unsigned sector_b, uint8_t model)
+{
+    if (!s || !fl || !fl->map || !fl->program || !fl->erase)
+        return CHS_ERR_ARG;
+    memset(s, 0, sizeof *s);
+    if (!sector_ok(sector_a) || !sector_ok(sector_b) || sector_a == sector_b)
+        return CHS_ERR_SECTOR;
+    s->model = chanstore_model_find(model);
+    if (!s->model || s->model->channels > CHANSTORE_MAX_CHANNELS || s->model->rec_size > CHANSTORE_MAX_REC
+        || s->model->rec_size % 4u)
+        return CHS_ERR_ARG;
+    s->fl = fl;
+    s->sector[0] = (uint8_t)sector_a;
+    s->sector[1] = (uint8_t)sector_b;
+    s->active = s->v1 = -1;
+    int k[2];
+    uint32_t gen[2] = { 0, 0 };
+    for (int i = 0; i < 2; i++) {
+        k[i] = header_kind(s, i, &gen[i]);
+        if (k[i] == H_OTHER)
+            s->readonly = true;
+    }
+    for (int want = H_V2; want >= H_V1 && s->active < 0 && s->v1 < 0; want--) {
+        int pick = -1;
+        if (k[0] == want && k[1] == want)
+            pick = (int32_t)(gen[1] - gen[0]) > 0 ? 1 : 0;
+        else if (k[0] == want || k[1] == want)
+            pick = k[0] == want ? 0 : 1;
+        if (pick >= 0 && want == H_V2) {
+            s->active = (int8_t)pick;
+            s->gen = gen[pick];
+        } else if (pick >= 0) {
+            s->v1 = (int8_t)pick;
+        }
+    }
+    for (int i = 0; i < 2; i++)
+        s->dirty[i] = i != s->active && i != s->v1 && !sector_blank(s, i);
+    index_store(s);
+    return CHS_OK;
+}
+
+bool chs2_needs_migration(const struct chs2 *s) { return s->active < 0 && !s->readonly; }
+bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
+bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }
+bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
+
+static const uint8_t *at_ptr(const struct chs2 *s, uint16_t a) { return a ? smap(s, cur(s)) + (uint32_t)a * 4u : NULL; }
+const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch)
+{
+    return cur(s) < 0 || ch >= s->model->channels ? NULL : at_ptr(s, s->chan[ch]);
+}
+const uint8_t *chs2_get_ext(const struct chs2 *s, uint16_t ch)
+{
+    return cur(s) < 0 || ch >= s->model->channels ? NULL : at_ptr(s, s->ext[ch]);
+}
+bool chs2_set_get(const struct chs2 *s, uint16_t id, uint16_t *value)
+{
+    if (!s || !value || id >= CHS2_SETTINGS || !bit(s->set_has, id))
+        return false;
+    *value = s->set[id];
+    return true;
+}
+int chs2_key_get(const struct chs2 *s, uint8_t slot, uint8_t rec[CHS2_KEY_SIZE])
+{
+    if (!rec)
+        return -1;
+    memset(rec, 0, CHS2_KEY_SIZE);
+    if (!s || slot >= CHS2_KEYS)
+        return -1;
+    if (s->active < 0) {               /* before the migration's copy: the old page's */
+        if (!s->src || !s->src->key)
+            return s->migrating ? 0 : -1;
+        const int r = s->src->key(s->src->ctx, slot, rec);
+        if (r != 1)
+            wipe(rec, CHS2_KEY_SIZE);
+        return r == 1 && rec[0] ? 1 : 0;
+    }
+    const uint8_t *p = at_ptr(s, s->key[slot]);
+    if (!p || !p[0])
+        return 0;
+    memcpy(rec, p, CHS2_KEY_SIZE);
+    return 1;
+}
+
+static uint32_t count(const uint16_t *idx, uint16_t n)
+{
+    uint32_t c = 0;
+    for (uint16_t i = 0; i < n; i++)
+        c += idx[i] != 0;
+    return c;
+}
+uint32_t chs2_live_words(const struct chs2 *s)
+{
+    return 1u + base_words(s, count(s->chan, s->model->channels), count(s->ext, s->model->channels));
+}
+uint32_t chs2_free_words(const struct chs2 *s) { return s->active < 0 ? 0u : WORDS - s->next; }
+
+/* A base written word by word into sector t, its CRC kept as it goes. */
+struct wr { struct chs2 *s; int t; uint32_t at, fill, crc; int r; uint8_t buf[FW]; };
+static void put_bytes(struct wr *w, const uint8_t *p, size_t n)
+{
+    w->crc = crc_up(w->crc, p, n);
+    while (n && w->r == CHS_OK) {
+        size_t k = FW - w->fill;
+        if (k > n)
+            k = n;
+        memcpy(w->buf + w->fill, p, k);
+        w->fill += (uint32_t)k;
+        p += k;
+        n -= k;
+        if (w->fill == FW) {
+            w->r = prog(w->s, w->t, w->at++, w->buf);
+            w->fill = 0;
+        }
+    }
+}
+
+static int ready_other(struct chs2 *s, int t, bool may_erase)
+{
+    if (!s->dirty[t])
+        return CHS_OK;
+    if (!may_erase)
+        return CHS_BUSY;
+    return erase(s, t);
+}
+
+/* Copy the live state into the other sector as a new base, header last. With
+ * src, the channels come from src instead (the stock import) and no ext is kept. */
+static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
+{
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (!may_erase)
+        return CHS_BUSY;                          /* thousands of programs: never in TX */
+    const int from = cur(s);
+    const int t = from < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - from;
+    int r = ready_other(s, t, may_erase);
+    if (r)
+        return r;
+    s->dirty[t] = true;
+    const uint16_t nc = s->model->channels;
+    uint8_t chmap[MAPB], exmap[MAPB], rec[CHANSTORE_MAX_REC], tmp[CHS2_KEY_SIZE];
+    memset(chmap, 0, sizeof chmap);
+    memset(exmap, 0, sizeof exmap);
+    for (uint16_t c = 0; c < nc; c++) {
+        memset(rec, 0, sizeof rec);
+        if (src ? src(ctx, c, rec) : s->chan[c] != 0)
+            chmap[c >> 3] |= (uint8_t)(1u << (c & 7u));
+        if (!src && s->ext[c])
+            exmap[c >> 3] |= (uint8_t)(1u << (c & 7u));
+    }
+    const uint32_t nch = popcount(chmap, nc), nx = popcount(exmap, nc);
+    if (1u + base_words(s, nch, nx) > WORDS)
+        return CHS_ERR_FULL;
+    struct wr w = { s, t, 1, 0, ~0u, CHS_OK, { 0 } };
+    put_bytes(&w, s->set_has, sizeof s->set_has);
+    for (unsigned id = 0; id < CHS2_SETTINGS; id++) {
+        uint8_t v[2];
+        wr16(v, bit(s->set_has, id) ? s->set[id] : 0u);
+        put_bytes(&w, v, 2);
+    }
+    for (uint8_t k = 0; k < CHS2_KEYS; k++) {
+        if (chs2_key_get(s, k, tmp) != 1)
+            memset(tmp, 0, sizeof tmp);
+        put_bytes(&w, tmp, sizeof tmp);
+        wipe(tmp, sizeof tmp);
+    }
+    put_bytes(&w, chmap, sizeof chmap);
+    put_bytes(&w, exmap, sizeof exmap);
+    for (uint16_t c = 0; c < nc && w.r == CHS_OK; c++) {
+        if (!bit(chmap, c))
+            continue;
+        memset(rec, 0, sizeof rec);
+        if (src)
+            (void)src(ctx, c, rec);
+        else
+            memcpy(rec, chs2_get(s, c), s->model->rec_size);
+        put_bytes(&w, rec, s->model->rec_size);
+    }
+    for (uint16_t c = 0; c < nc && w.r == CHS_OK; c++)
+        if (bit(exmap, c))
+            put_bytes(&w, chs2_get_ext(s, c), CHANSTORE_EXT_SIZE);
+    if (w.fill && w.r == CHS_OK) {
+        memset(w.buf + w.fill, 0, FW - w.fill);
+        w.r = prog(s, t, w.at++, w.buf);
+    }
+    wipe(w.buf, sizeof w.buf);
+    r = w.r;
+    if (r == CHS_OK) {
+        uint8_t h[FW];
+        memset(h, 0, sizeof h);
+        wr32(h, CHANSTORE_MAGIC);
+        wr32(h + 4, s->active >= 0 ? s->gen + 1u : 1u);
+        wr16(h + 8, nc);
+        wr16(h + 10, s->model->rec_size);
+        h[12] = s->model->model;
+        h[13] = CHANSTORE_EXT_SIZE;
+        h[14] = CHS2_LAYOUT;
+        wr16(h + 16, (uint16_t)base_words(s, nch, nx));
+        wr16(h + 18, (uint16_t)nch);
+        wr16(h + 20, (uint16_t)nx);
+        wr16(h + 22, CHS2_SETTINGS);
+        wr32(h + 24, ~w.crc);
+        wr32(h + 28, chanstore_crc32(h, 28));
+        r = prog(s, t, 0, h);
+    }
+    if (r != CHS_OK)
+        return r;                                 /* t stays dirty: never read, erased before reuse */
+    if (from >= 0)
+        s->dirty[from] = true;                    /* the old copy, or the v1 store: an erase waiting */
+    s->gen = s->active >= 0 ? s->gen + 1u : 1u;
+    s->active = (int8_t)t;
+    s->v1 = -1;
+    s->dirty[t] = false;
+    s->src = NULL;
+    index_store(s);
+    return CHS_OK;
+}
+
+int chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase)
+{
+    if (!s || !s->model)
+        return CHS_ERR_ARG;
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (s->active >= 0)
+        return CHS_OK;
+    if (!may_erase)
+        return CHS_BUSY;
+    s->migrating = true;
+    s->src = src;
+    memset(s->set, 0, sizeof s->set);
+    memset(s->set_has, 0, sizeof s->set_has);
+    for (uint16_t id = 0; src && src->setting && id < CHS2_SETTINGS; id++) {
+        uint16_t v;
+        if (src->setting(src->ctx, id, &v)) {
+            s->set[id] = v;
+            s->set_has[id >> 3] |= (uint8_t)(1u << (id & 7u));
+        }
+    }
+    const bool stock = s->v1 < 0 && src && src->chan && chs2_import_ok(s);
+    return copy(s, stock ? src->chan : NULL, stock ? src->chan_ctx : NULL, may_erase);
+}
+
+/* Append one entry to the log, a copy first when the log is full. *at: its word. */
+static int append(struct chs2 *s, const uint8_t *e, uint16_t words, bool new_ext, uint32_t *at, bool may_erase)
+{
+    if (s->readonly)
+        return CHS_ERR_LAYOUT;
+    if (s->active < 0) {
+        if (!s->migrating)
+            return CHS_ERR_LAYOUT;                /* the old stores aren't read in yet */
+        const int r = copy(s, NULL, NULL, may_erase);
+        if (r)
+            return r;
+    }
+    const uint32_t nch = count(s->chan, s->model->channels), nx = count(s->ext, s->model->channels);
+    if (1u + base_words(s, nch, nx) + words > WORDS)
+        return CHS_ERR_FULL;
+    if (new_ext && WORDS - (1u + base_words(s, nch, nx + 1u)) < CHS2_EXT_FREE)
+        return CHS_ERR_FULL;
+    if (s->next + words > WORDS) {
+        if (!may_erase)
+            return CHS_BUSY;
+        const int r = copy(s, NULL, NULL, may_erase);
+        if (r)
+            return r;
+    }
+    *at = s->next;
+    s->next = (uint16_t)(*at + words);           /* used even if the write fails */
+    for (uint16_t k = 0; k < words; k++) {
+        const int r = prog(s, s->active, *at + k, e + (uint32_t)k * FW);
+        if (r)
+            return r;
+    }
+    return CHS_OK;
+}
+
+static void make_entry(uint8_t *e, uint8_t type, uint16_t a, const uint8_t *data, size_t n)
+{
+    const size_t len = (size_t)entry_words(type) * FW;
+    memset(e, 0, len);
+    e[0] = TAG0;
+    e[1] = type;
+    wr16(e + 2, a);
+    if (data)
+        memcpy(e + 4, data, n);
+    wr32(e + len - 4, chanstore_crc32(e, len - 4));
+}
+
+int chs2_put(struct chs2 *s, uint16_t ch, const uint8_t *rec, bool may_erase)
+{
+    if (!s || !s->model || !rec || ch >= s->model->channels)
+        return CHS_ERR_ARG;
+    const uint8_t *old = chs2_get(s, ch);
+    if (old && !memcmp(old, rec, s->model->rec_size))
+        return CHS_OK;
+    uint8_t e[4u * FW];
+    uint32_t at;
+    make_entry(e, T_CHAN, ch, rec, s->model->rec_size);
+    const int r = append(s, e, 4, false, &at, may_erase);
+    if (r == CHS_OK)
+        s->chan[ch] = (uint16_t)(at * (FW / 4u) + 1u);
+    return r;
+}
+
+int chs2_put_ext(struct chs2 *s, uint16_t ch, const uint8_t ext[CHANSTORE_EXT_SIZE], bool may_erase)
+{
+    if (!s || !s->model || !ext || ch >= s->model->channels)
+        return CHS_ERR_ARG;
+    const uint8_t *old = chs2_get_ext(s, ch);
+    if (old && !memcmp(old, ext, CHANSTORE_EXT_SIZE))
+        return CHS_OK;
+    uint8_t e[FW];
+    uint32_t at;
+    make_entry(e, T_EXT, ch, ext, CHANSTORE_EXT_SIZE);
+    const int r = append(s, e, 1, s->ext[ch] == 0, &at, may_erase);
+    if (r == CHS_OK)
+        s->ext[ch] = (uint16_t)(at * (FW / 4u) + 1u);
+    return r;
+}
+
+int chs2_key_put(struct chs2 *s, uint8_t slot, const uint8_t *rec, bool may_erase)
+{
+    if (!s || !s->model || slot >= CHS2_KEYS)
+        return CHS_ERR_ARG;
+    uint8_t old[CHS2_KEY_SIZE], e[2u * FW];
+    const int had = chs2_key_get(s, slot, old);
+    const bool clear = !rec || !rec[0];
+    const bool same = clear ? had == 0 : had == 1 && !memcmp(old, rec, CHS2_KEY_SIZE);
+    wipe(old, sizeof old);
+    if (same && s->active >= 0)
+        return CHS_OK;
+    uint32_t at;
+    make_entry(e, T_KEY, slot, clear ? NULL : rec, CHS2_KEY_SIZE);
+    const int r = append(s, e, 2, false, &at, may_erase);
+    wipe(e, sizeof e);
+    if (r == CHS_OK)
+        s->key[slot] = (uint16_t)(at * (FW / 4u) + 1u);
+    return r;
+}
+
+int chs2_set_put(struct chs2 *s, const uint16_t *ids, const uint16_t *values, unsigned n, bool may_erase)
+{
+    if (!s || !s->model || (n && (!ids || !values)))
+        return CHS_ERR_ARG;
+    for (unsigned i = 0; i < n; i++)
+        if (ids[i] >= CHS2_SETTINGS)
+            return CHS_ERR_ARG;
+    unsigned i = 0;
+    while (i < n) {
+        uint8_t e[FW], data[4u * CHS2_SET_PAIRS];
+        unsigned k = 0, from = i;
+        for (; i < n && k < CHS2_SET_PAIRS; i++) {
+            uint16_t v;
+            bool dup = false;
+            for (unsigned j = from; j < i; j++)
+                dup = dup || ids[j] == ids[i];
+            if (!dup && chs2_set_get(s, ids[i], &v) && v == values[i])
+                continue;                         /* unchanged: nothing to write */
+            wr16(data + 4 * k, ids[i]);
+            wr16(data + 4 * k + 2, values[i]);
+            k++;
+        }
+        if (!k)
+            continue;
+        make_entry(e, T_SET, 0, data, 4u * k);
+        e[2] = (uint8_t)k;
+        e[3] = 0;
+        wr32(e + FW - 4, chanstore_crc32(e, FW - 4));
+        uint32_t at;
+        const int r = append(s, e, 1, false, &at, may_erase);
+        if (r)
+            return r;
+        for (unsigned j = 0; j < k; j++) {
+            const uint16_t id = rd16(data + 4 * j);
+            s->set[id] = rd16(data + 4 * j + 2);
+            s->set_has[id >> 3] |= (uint8_t)(1u << (id & 7u));
+        }
+    }
+    return CHS_OK;
+}
+
+int chs2_rebuild(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
+{
+    if (!s || !s->model || !src)
+        return CHS_ERR_ARG;
+    if (s->active < 0 && !s->migrating)
+        return CHS_ERR_LAYOUT;
+    return copy(s, src, ctx, may_erase);
+}
+
+bool chs2_service(struct chs2 *s, bool may_erase)
+{
+    if (s->readonly)
+        return false;
+    for (int i = 0; i < 2; i++)
+        if (s->dirty[i] && i != s->active && i != s->v1 && may_erase)
+            (void)erase(s, i);
+    return s->dirty[0] || s->dirty[1];
+}
+
+unsigned chs2_erase_stuck(const struct chs2 *s)
+{
+    for (int i = 0; s && i < 2; i++)
+        if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
+            return s->sector[i];
+    return 0;
+}
