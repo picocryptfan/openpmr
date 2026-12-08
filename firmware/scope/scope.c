@@ -135,6 +135,35 @@ void scope_tops(const scope_t *s, const float *cols, uint16_t *fill_top, uint16_
     }
 }
 
+static uint8_t px_kind(const scope_t *s, uint16_t y, uint16_t ft, uint16_t lt, int vg, int in_band, int marker)
+{
+    if (y == 0) { return SCOPE_PX_PANEL; }   /* UiSpectrum_Clear's; the column updates start at row 1 */
+    if (marker) { return SCOPE_PX_CENTRE; }
+    if (y >= ft + 1u) { return SCOPE_PX_FILL; }
+    if (y >= lt) { return SCOPE_PX_TOP; }
+    if (vg || scope_on_hgrid(s, y)) { return SCOPE_PX_GRID; }
+    return in_band ? SCOPE_PX_PASSBAND : SCOPE_PX_PANEL;
+}
+
+void scope_column(const scope_t *s, uint16_t x, uint16_t fill_top, uint16_t line_top, int in_band, int marker,
+                  uint16_t y0, uint16_t y1, uint8_t *out)
+{
+    const int vg = scope_on_vgrid(s, x);
+    for (uint16_t y = y0; y < y1 && y < s->h; y++) { *out++ = px_kind(s, y, fill_top, line_top, vg, in_band, marker); }
+}
+
+void scope_changed_rows(const scope_t *s, uint16_t old_fill, uint16_t old_line, uint16_t new_fill, uint16_t new_line,
+                        uint16_t *y0, uint16_t *y1)
+{
+    *y0 = *y1 = 0;
+    if (old_fill == new_fill && old_line == new_line) { return; }
+    uint16_t a = old_line < new_line ? old_line : new_line;          /* above both line tops: the same background */
+    uint32_t b = (uint32_t)(old_fill > new_fill ? old_fill : new_fill) + 1u;   /* below both fill tops: the same fill */
+    if (a < 1u) { a = 1u; }
+    if (b > s->h) { b = s->h; }
+    if (a < b) { *y0 = a; *y1 = (uint16_t)b; }
+}
+
 void scope_render(const scope_t *s, const float *cols, scope_span_t band,
                   const uint16_t *markers, uint8_t n_markers, uint8_t *px)
 {
@@ -146,17 +175,7 @@ void scope_render(const scope_t *s, const float *cols, scope_span_t band,
         int marker = 0;
         for (uint8_t k = 0; k < n_markers; k++) { if (markers[k] == x) { marker = 1; } }
         const int vg = scope_on_vgrid(s, x), in_band = x >= band.x0 && x <= band.x1;
-        for (uint16_t y = 0; y < s->h; y++)
-        {
-            uint8_t k;
-            if (y == 0) { k = SCOPE_PX_PANEL; }   /* UiSpectrum_Clear's; the column updates start at row 1 */
-            else if (marker) { k = SCOPE_PX_CENTRE; }
-            else if (y >= ft[x] + 1u) { k = SCOPE_PX_FILL; }
-            else if (y >= lt[x]) { k = SCOPE_PX_TOP; }
-            else if (vg || scope_on_hgrid(s, y)) { k = SCOPE_PX_GRID; }
-            else { k = in_band ? SCOPE_PX_PASSBAND : SCOPE_PX_PANEL; }
-            px[(size_t)y * s->w + x] = k;
-        }
+        for (uint16_t y = 0; y < s->h; y++) { px[(size_t)y * s->w + x] = px_kind(s, y, ft[x], lt[x], vg, in_band, marker); }
     }
 }
 

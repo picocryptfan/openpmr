@@ -74,6 +74,16 @@ void scope_tops(const scope_t *s, const float *cols, uint16_t *fill_top, uint16_
 void scope_render(const scope_t *s, const float *cols, scope_span_t band,
                   const uint16_t *markers, uint8_t n_markers, uint8_t *px);
 
+/* One column's pixel kinds, rows y0 to y1 - 1, as scope_render draws it: fill_top and line_top from
+ * scope_tops, in_band inside the passband, marker a marker's column. The glue draws a column's
+ * changed rows from this (scope-draw). */
+void scope_column(const scope_t *s, uint16_t x, uint16_t fill_top, uint16_t line_top, int in_band, int marker,
+                  uint16_t y0, uint16_t y1, uint8_t *out);
+/* The rows a column's kinds can differ in between two frames with the same passband and markers:
+ * y0 to y1 - 1 (empty when y0 >= y1), never row 0. */
+void scope_changed_rows(const scope_t *s, uint16_t old_fill, uint16_t old_line, uint16_t new_fill, uint16_t new_line,
+                        uint16_t *y0, uint16_t *y1);
+
 /* The edge labels "MHz.kHz" of the box's lowest and highest frequency, for the label row
  * h - SCOPE_LABEL_ROWS (left one at x SCOPE_LABEL_PAD, the right one ending SCOPE_LABEL_PAD from
  * the right edge). cw_offset_hz: the CW dial offset in CW, else 0. Returns 0 (no labels) in a box
