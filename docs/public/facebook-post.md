@@ -1,4 +1,4 @@
-Ready for test.9, held until the owner's TX tests: the lines marked TX-PENDING settle after them. The owner posts it when they choose.
+Ready for test.9, held until the owner's TX tests: the TX lines settle after them. The owner posts it when they choose.
 
 ---
 
