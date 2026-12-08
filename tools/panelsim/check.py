@@ -467,6 +467,20 @@ def check_areas(p, manifest):
             if n:
                 errs.append(f"none ({x},{y} {w}x{h}): {n} pixels of {' '.join(cols)} where nothing of that colour belongs")
             continue
+        if line.startswith("only "):   # every pixel one colour blended on one background (tuner-switch-3: the T, its soft edges)
+            _, name, x, y, w, h, fg, bg = line.split()
+            x, y, w, h = map(int, (x, y, w, h))
+            can = {blend565(int(fg, 16), int(bg, 16), a) for a in range(16)}
+            bad = {}
+            for yy in range(y, y + h):
+                for xx in range(x, x + w):
+                    v = p.frame[yy * W + xx]
+                    if v not in can:
+                        bad[v] = bad.get(v, 0) + 1
+            if bad:
+                errs.append(f"only {name} ({x},{y} {w}x{h}): {sum(bad.values())} pixels not {fg} on {bg}: "
+                            + " ".join(f"{'none' if k is None else format(k, '04X')}x{n}" for k, n in sorted(bad.items(), key=lambda t: -t[1])[:6]))
+            continue
         if line.startswith("some "):   # at least this many pixels of one colour (tuner-switch: the strip's T in its state's colour)
             _, name, x, y, w, h, col, least = line.split()
             x, y, w, h, least = map(int, (x, y, w, h, least))

@@ -41,6 +41,7 @@
 #include "mainview.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_txpolicy_glue.h"
 #include "rfp_board.h"
 #include "expander.h"
 #include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
@@ -974,17 +975,20 @@ int main(int argc, char** argv)
             fprintf(man, "# tuner relay writes %u, the count's own %u\n", w1 - w0, sim_relay_writes - w1);
             if (w1 != w0 || sim_relay_writes != w1 + 1u || Pmr171Tuner_Busy()) { area("tunrelays", 0, 0, 1, 1, 2); }
         }
-        Pmr171Tuner_SimState(tun - 1);
+        const int sr = Pmr171Tuner_SimState(tun - 1);
         Pmr171MainView_TunerIcon();
         mv_box_t b;
         const uint32_t col[4] = { MV_TUN_OFF, MV_FG, MV_TUN_MATCHED, MV_DIM };
-        if (!Pmr171MainView_TunerBox(&b) || Pmr171Tuner_Icon() != tun) { area("tunicon", 0, 0, 1, 1, 2); }   /* no T, or the wrong state: fails */
-        else
+        const int boxed = Pmr171MainView_TunerBox(&b);
+        fprintf(man, "# tuner start %d icon %d box %d\n", sr, Pmr171Tuner_Icon(), boxed);   /* start: tuner.h's tun_result_t, -1 none */
+        fprintf(man, "# tx policy %d at %lu mode %d\n", (int)Pmr171TxPolicy_CheckTx(df.tune_new, ts.dmod_mode, NULL), df.tune_new, ts.dmod_mode);   /* txpolicy.h's txp_result_t */
+        if (!boxed || Pmr171Tuner_Icon() != tun) { area("tunicon", 0, 0, 1, 1, 2); }   /* no T, or the wrong state: fails */
+        else   /* the T in its state's colour, and every pixel of the box that colour blended on the strip (its soft
+                  edges), nothing else: a list of the other states' colours matched an edge (white at alpha 4 is 5289) */
         {
             fprintf(man, "some tunT %u %u %u %u %04X 6\n", b.x, b.y, b.w, b.h, (unsigned)mv_rgb565(col[tun - 1]));
-            fprintf(man, "none %u %u %u %u", b.x, b.y, b.w, b.h);
-            for (int i = 0; i < 4; i++) { if (i != tun - 1) fprintf(man, " %04X", (unsigned)mv_rgb565(col[i])); }
-            fprintf(man, "\n");
+            fprintf(man, "only tunT %u %u %u %u %04X %04X\n", b.x, b.y, b.w, b.h, (unsigned)mv_rgb565(col[tun - 1]),
+                    (unsigned)mv_rgb565(Pmr171MainView_Layout()->col->strip));
         }
     }
     const LcdLayout* L = ts.Layout;
