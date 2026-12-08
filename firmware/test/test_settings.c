@@ -27,14 +27,16 @@ static void test_table(void)
         for (unsigned i = 1; i < n; i++)
             CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
     }
-    CHECK(in_groups == ST_ROWS, "every row in a group on the PMR-171: %u", in_groups);
+    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept */
+    for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
+    CHECK(hidden == 2u && in_groups == ST_ROWS - hidden, "every row but the two kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
         CHECK(e->key < 671u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL, "row %u on every model", r);
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */

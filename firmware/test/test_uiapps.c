@@ -205,7 +205,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS, "every row on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 2u, "every row but 523 and 540 (decoders-mode) on a page: %u", seen);
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
     s.view = UA_V_SET;
