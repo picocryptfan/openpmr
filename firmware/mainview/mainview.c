@@ -72,6 +72,22 @@ const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a)
     return any;
 }
 
+mv_bat_t mv_bat_level(uint32_t v_10mv, uint8_t low_power_config)
+{
+    if (v_10mv == 0)
+        return MV_BAT_NONE;
+    const uint32_t t = ((low_power_config & 0x7fu) + 30u) * 10u;   /* the low-voltage row, 10 mV */
+    const uint32_t red = t + 100u > MV_BAT_RED_10MV ? t + 100u : MV_BAT_RED_10MV;
+    const uint32_t yellow = t + 150u > MV_BAT_YELLOW_10MV ? t + 150u : MV_BAT_YELLOW_10MV;
+    return v_10mv < red ? MV_BAT_RED : v_10mv < yellow ? MV_BAT_YELLOW : MV_BAT_GREEN;
+}
+
+uint32_t mv_bat_rgb(mv_bat_t level)
+{
+    return level == MV_BAT_RED ? MV_RED : level == MV_BAT_YELLOW ? MV_BAT_YELLOW_RGB
+         : level == MV_BAT_GREEN ? MV_BAT_GREEN_RGB : 0xffffffu;
+}
+
 uint16_t mv_rgb565(uint32_t rgb)
 {
     return (uint16_t)((((rgb >> 19) & 0x1f) << 11) | (((rgb >> 10) & 0x3f) << 5) | ((rgb >> 3) & 0x1f));

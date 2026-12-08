@@ -33,7 +33,7 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
-MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
+MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
                "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
@@ -517,7 +517,7 @@ def check_areas(p, manifest):
 # vfoLine (sLabel of the level): it is skipped where only the simulated signal would change it
 # (lsb, fm, strong), and only the battery scene's supply warning must change it. Before rx-sound
 # the sim ran SSB on filter path 0 (300 Hz), so no carrier reached the meter in any SSB scene.
-DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt", "svolt"}, "fm": {"freq", "mode"}, "strong": set()}
+DIFFER = {"lsb": {"freq", "mode"}, "battery": {"volt", "svolt"}, "batgreen": {"svolt"}, "batyellow": {"svolt"}, "fm": {"freq", "mode"}, "strong": set()}
 SIGNAL = {"lsb": {"volt"}, "fm": {"volt"}, "strong": {"volt"}}   # regions not compared: the signal's level
 
 

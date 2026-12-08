@@ -52,6 +52,16 @@ enum {
  * NULL for a model with no row (the caller keeps the build's default model's). */
 const mv_layout_t *mv_layout_for(uint8_t model, uint8_t variant_a);
 uint16_t mv_rgb565(uint32_t rgb);
+/* The supply voltage's colour (battery-colour). The 4S pack's edges (charger 16.8 V, 4.2 V a cell): red under
+ * 13.20 V (3.30 V a cell), yellow under 14.00 V (3.50 V a cell), green from there. Each edge is raised to the stock's
+ * own over the low-voltage row (stock 0x0804c2e4: red and orange under its threshold + 1.00 V, yellow under + 1.50 V),
+ * whether its shut-off is on or not, as the stock draws it. low_power_config: bits 0-6 + 30 in 0.1 V, bit 7 on.
+ * MV_BAT_NONE with no reading (0). One input: a DC supply reads as a pack would. */
+typedef enum { MV_BAT_NONE, MV_BAT_GREEN, MV_BAT_YELLOW, MV_BAT_RED } mv_bat_t;
+enum { MV_BAT_RED_10MV = 1320, MV_BAT_YELLOW_10MV = 1400 };
+enum { MV_BAT_GREEN_RGB = 0x5fd35f, MV_BAT_YELLOW_RGB = 0xffd83a };   /* red is MV_RED */
+mv_bat_t mv_bat_level(uint32_t v_10mv, uint8_t low_power_config);
+uint32_t mv_bat_rgb(mv_bat_t level);   /* 0xffffff for none */
 /* fg over bg at alpha thousandths. */
 uint32_t mv_blend(uint32_t fg, uint32_t bg, unsigned milli);
 /* n RGB565 entries sampled evenly over the palette's 0-255 (n >= 2). */
