@@ -1,0 +1,13 @@
+# menu-out-fix-2: the 75 store fields not yet traced; the three new scenes
+
+Agent: pmr171-dev, Opus high (settings that may feed TX and receive). Call budget 50, hard: 6 for reading, 34 for the tracing, rows and tests, 10 for the build and the report. Never guess (a hard rule since 8 Dec 2026): what you can't check, say is not known and what would settle it. Past about 150k tokens of context with work left: commit, push, write what's left at the end of the report and stop.
+
+Worktree `/home/user/Work/pmr171-wt/menu-out`, branch `menu-out` in both repositories (main a203b090, fork 6aa6b378). Read `docs/reports/menu-out.md` § Fix and its Next, `docs/reports/menu-out-review.md`, and `tools/settings-rows-check.py`'s NOT_TRACED list.
+
+1. Each of the 75 NOT_TRACED store fields: does the PMR-171 image read it (grep the field and its `ts.`/`df.` use, with the build's map or nm where a use sits under a switch)? Sort into: (a) a setting the image reads: a row, as fix 1 did (group per `docs/settings-app.md` §1, else System; range, default and help as UHSDR's menu had them; TX flag where it affects TX); (b) internal state, not a setting: on the commented internal list with one line why; (c) not read by the PMR-171 image: on a commented not-read list. NOT_TRACED ends empty, and the check fails if a field is on no list.
+2. The three new scenes (`setfm`, `setbeacon`, `setkoch`) run through panelsim and pass, with their turn counts checked; each shown failing with its row taken out.
+3. The ALC rows: say from the code whether they can take a value on this radio; if never, say so in their help text.
+
+TX Lock's default and the TX range's default stay as they are; every protection holds. Store ids and the store format stay; saved values untouched. Other jobs run beside you: `legacy-temp`, `js8-hb`, `store-v2`. Stay out of their files. No device, no `openocd`, no USB serial port, no key-up. Leave `STATUS.md`, `README.md`, `CHANGELOG.md` alone. Scratch under `$CLAUDE_JOB_DIR/tmp/mof2-*`. Every run through `tools/capped.sh`.
+
+Checks, yours: `tools/build-uhsdr.sh firmware-pmr171` (rc 0, warnings at most 36 from the build log's own count, layout ok, legacy guard ok, bank 1 free stated; ELF to `/home/user/Work/pmr171-open-source/build/flash/menu-out-<fork hash>.elf`, checked to exist), `test_settings`, `test_menuwalk`, `test_uiapps`, `node --test web/test/`, the rows check and its negative, the three scenes. The whole panelsim and `make check test` are run by the coordinator. Commit and push after each step. Report: a section "Fix 2" in `docs/reports/menu-out.md`, at most 15 lines (counts per list a, b, c; the rows added). Hand back at most 4 lines. Written 8 Dec 2026 by the coordinator.
