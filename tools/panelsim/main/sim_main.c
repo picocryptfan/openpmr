@@ -722,6 +722,13 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
 int sim_fu_up(void);   /* stubs.c */
 int sim_fu_gone(void);
 void sim_su_begin(void);
+/* apps-fix: a SET group's place in the list by its name (A-CALL and Broadcast FM came after System) */
+static int sim_group(const char* name)
+{
+    for (unsigned g = 0; g < ST_GROUPS; g++)
+        if (!strcmp(st_groups[g].name, name)) return (int)g;
+    fprintf(stderr, "no SET group \"%s\"\n", name); host_exit(2); return 0;
+}
 static void fu_scene(const char* s)
 {
     const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
@@ -733,7 +740,7 @@ static void fu_scene(const char* s)
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 7);
         Pmr171UiApps_Key(UK_ENC, false, 0);
-        Pmr171UiApps_Key(UK_TURN, false, (int)ST_GROUPS - 1);   /* Settings, System: the firmware update row */
+        Pmr171UiApps_Key(UK_TURN, false, sim_group("System"));   /* Settings, System: the firmware update row */
         Pmr171UiApps_Key(UK_ENC, false, 0);
         steps(50);
     }
@@ -969,7 +976,7 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
-            if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 13); }   /* menu-out-fix: Sound, broadcast FM */
+            if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
             if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon */
             if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
