@@ -44,3 +44,18 @@ Opus high, 8 Dec 2026 03:51 UTC. Main bf5d17e2 (code), 4333f1b5 and aec3cd69 (te
 - **For the next review:** after STORE NOT MOVED, settings stay refused (`Pmr171Store_Open` -1), so TX is off that boot; the migration's settings in RAM could serve reads. Closing no longer covers a store fault in the main loop.
 
 Next: add `void Pmr171Flash_SaveBegin(void) {}` and `uint16_t Pmr171Flash_SaveEnd(void) { return 0; }` to `tools/panelsim/main/stubs.c` (beside `Pmr171Flash_FreeSlots`, line 406), then run panelsim all scenes on that commit; then a review of fixes 1 and 4.
+
+## Fix job 3
+
+Opus high, 8 Dec 2026. Main 764c10eb, fork 32ebf04d. No radio, nothing flashed; flash writes only through `Pmr171Flash_ChanErase` (12 and 13, others refused).
+- **1** TX off says why: `TXP_REFUSED_STORE` "TX off: store" from the TX check and DMR PTT when the lock comes only from settings not loaded (the user's own lock still reads "TX locked"); the note is "STORE NOT MOVED, TX OFF: RESTART"; the Settings TX lock row reads `Pmr171TxPolicy_LockOn` (on while no settings loaded). Tests: test_txpolicy text, test_txp_glue 4 checks, test_chan_glue `case_not_moved`. Note width on the screen not checked.
+- **2** The store mark (`store_in`/`store_out`, nested once) wraps every store use: Init, SetGet, SetPut, SetPutN, KeyGet, KeyPut, the channel backend's 4 calls, Poll, PowerOff, ImportStock. `Pmr171Fault_WdgBoot` clears word [4]. `Pmr171Fault_BootFaults` removed: no caller since fix 1, and the mark now covers the store's whole boot use; the count stays in DTCM for SWD, test_fault reads it with `count_get`. Tests: `case_mark_whole` (9 marks, no flash access outside one), `t_store_faults` 2 checks.
+- **3** Review 6(a): beside an active copy, `chs2_open` keeps the other sector; `copy` no longer marks the old copy dirty. One erase a copy (its target, unless erased this boot), none at a boot that copies nothing. Test `t_erase_cost`: on the old chs2 2 failed (erase count 2, the old copy erased). Costs: the old copy, keys cleared since included, stays one copy longer; no test erase count changed.
+- **4** Checked: no return between `Pmr171Flash_SaveBegin` (ui_configuration.c:1323) and `SaveEnd` (:1390); the TX return is before SaveBegin. A failed flush drops the pairs, reads then give the store's old values, so the next save writes them: `case_save_batch_fails` (passed at once: it checks code that was already right).
+- **5** In part: `Pmr171Chan_Closed`, `Pmr171Chan_ResetStore` (closed and not in TX only: erases 12 then 13, clears the store's fault count; the caller restarts and that boot migrates from 10-11), `Pmr171Fault_StoreClear`. Tests: `case_reset_open`, `case_reset_closed` (only 12 and 13 erased, sector 14 kept). Not done (call budget): the Settings row, its confirm, the restart and the panelsim scene.
+- **Failing before:** test_fault, test_chan_glue and test_txp_glue don't build on fork 6146e0f5 (the new functions); test_chs2 2 failed (`t_erase_cost`).
+- **Checks:** running.
+
+### Next
+1. Item 5's UI: a Settings row shown only while `Pmr171Chan_Closed()`, opening a confirm like the firmware update's (`UA_A_FWUPDATE`): "Channels not in the app's backup are lost. Settings and keys come back from the old page (10-11)." Yes: `Pmr171Chan_ResetStore()`, then `NVIC_SystemReset`. A panelsim scene for the row and the confirm.
+2. The device run, as planned, plus review 2's finding 4: after a forced fault reset, an SWD read (read only) of 0x2001FF00-1F, words [4]-[6] as the fault path left them.
