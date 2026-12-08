@@ -495,7 +495,6 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
 
 /* settings-g11: the System rows' calls (pmr171_sat_glue.c, pmr171_chan_glue.c, pmr171_gps_glue.c and pmr171_eepromcal_glue.c are not built here) */
 int sim_n_chan_import, sim_n_chan_sets;
-uint8_t pmr171_calib_imported = 1;
 uint8_t Pmr171Sat_On(void) { return 0; }
 void Pmr171Sat_Menu(uint8_t on) { (void)on; }
 int Pmr171Chan_ImportStock(void) { sim_n_chan_import++; return 1; }
