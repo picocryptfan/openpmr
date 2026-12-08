@@ -739,45 +739,41 @@ static void fu_scene(const char* s)
     if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 
-/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while UHSDR's menu (promptmenu)
- * or the apps grid (promptapps) is up: a short RIGHT on the radio goes to the prompt (Pmr171Oproto_PanelKey),
- * not to the screen. promptnone: no prompt, and RIGHT still moves the menu. */
-extern int sim_prompt, sim_pk_calls, sim_menu_moves;
+/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while the apps grid (promptapps) or our
+ * Settings page's group list (promptmenu; UHSDR's menu is gone, menu-out-fix-4) is up: a short RIGHT on the radio goes
+ * to the prompt (Pmr171Oproto_PanelKey), not to the screen, and Settings stays on its group list. promptnone: no
+ * prompt, and RIGHT reaches Settings: it opens the selected group (Pmr171UiApps_SetSelLabel goes from none to a row). */
+extern int sim_prompt, sim_pk_calls;
 static void prompt_scene(const char* s)
 {
     const int asking = strcmp(s, "promptnone") != 0, apps = !strcmp(s, "promptapps");
     sim_link_bits[0] = UA_L_UP;
     steps(100);
-    if (apps)
+    Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
+    steps(50);
+    if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
+    if (!apps)
     {
-        Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
-        steps(50);
-        if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
-    }
-    else
-    {
-        ts.menu_mode = 1;                     /* UHSDR's menu, its opening key up: our keys are its encoders */
-        Pmr171UiKeys_Who(0);
+        Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, SET: its group list */
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        steps(20);
+        if (Pmr171UiApps_SetSelLabel() != NULL) { fprintf(stderr, "%s: Settings did not open on its group list\n", s); host_exit(2); }
     }
     sim_prompt = asking;
     sim_link_bits[0] = asking ? (UA_L_UP | 4) : UA_L_UP;
-    sim_pk_calls = sim_menu_moves = 0;
+    sim_pk_calls = 0;
     Pmr171UiKeys_Event(false, KEY_RIGHT);
     Pmr171UiKeys_Poll();
-    const int menu_ok = apps || (asking ? sim_menu_moves == 0 : sim_menu_moves == 1);
-    if ((asking && sim_pk_calls != 1) || !menu_ok)
+    const char* row = apps ? NULL : Pmr171UiApps_SetSelLabel();
+    const int set_ok = apps || (asking ? row == NULL : row != NULL);
+    if ((asking && sim_pk_calls != 1) || !set_ok)
     {
-        fprintf(stderr, "%s: RIGHT: prompt given it %d times, menu moved %d times\n", s, sim_pk_calls, sim_menu_moves);
+        fprintf(stderr, "%s: RIGHT: prompt given it %d times, Settings %s\n", s, sim_pk_calls, row ? row : "on its group list");
         host_exit(2);
     }
-    if (apps && asking && !Pmr171UiApps_Up()) { fprintf(stderr, "%s: the apps grid went\n", s); host_exit(2); }
+    if (asking && !Pmr171UiApps_Up()) { fprintf(stderr, "%s: the apps screen went\n", s); host_exit(2); }
     sim_prompt = 0;
     sim_link_bits[0] = UA_L_UP;
-    if (!apps)
-    {
-        ts.menu_mode = 0;
-        Pmr171UiKeys_Who(0);
-    }
     steps(50);
 }
 
