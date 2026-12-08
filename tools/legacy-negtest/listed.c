@@ -3,4 +3,5 @@
  * the firmware. */
 void Si570_Init(void) { }
 __attribute__((used)) static void UiDriver_HandleTouchScreen(void) { }
+__attribute__((used)) static void UiSpectrum_DrawWaterfall(void) { }   /* a D7s line: the default build's list keeps it */
 void Reset(void) { Si570_Init(); }

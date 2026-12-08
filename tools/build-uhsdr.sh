@@ -86,13 +86,13 @@ legacyneg() {  # the legacy symbol check must fail on a test object holding a li
   if "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r"; then
     echo "legacy check negative test FAIL: it passes a listed symbol"; return 1
   fi
-  if ! grep -qx '  Si570_Init' "$r" || ! grep -qx '  UiDriver_HandleTouchScreen' "$r"; then
-    echo "legacy check negative test FAIL: it misses Si570_Init (global) or UiDriver_HandleTouchScreen (static)"; return 1
+  if ! grep -qx '  Si570_Init' "$r" || ! grep -qx '  UiDriver_HandleTouchScreen' "$r" || ! grep -qx '  UiSpectrum_DrawWaterfall' "$r"; then
+    echo "legacy check negative test FAIL: it misses Si570_Init (global), UiDriver_HandleTouchScreen or UiSpectrum_DrawWaterfall (statics)"; return 1
   fi
   if PMR171_CHECK_NM=false "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r" 2>&1; then
     echo "legacy check negative test FAIL: it passes when nm fails"; return 1
   fi
-  echo "legacy check negative test ok: names a listed global and a listed static, fails when nm fails"
+  echo "legacy check negative test ok: names a listed global and two listed statics (one D7s), fails when nm fails"
 }
 
 guardtest() {  # host test of the PMR-171 flash guard (uhsdr misc/v_eprom/pmr171_flash_guard.h)
@@ -159,9 +159,16 @@ case $what in
   bootloader|both) one bootloader "-DUI_BRD_OVI40" || rc=1 ;;&
   firmware|both)   one firmware   "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40" || rc=1 ;;
   firmware-pmr171) guardtest || rc=1
-                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" firmware-pmr171 &&
+                   # PMR171_SCOPE_OLD=1: UHSDR's scope and waterfall drawing back in, for the frame-time count (scope-out);
+                   # the legacy check then skips the list's D7s lines, the symbols that build links on purpose
+                   legacylist="$ROOT/tools/legacy-symbols.txt"
+                   if [ -n "${PMR171_SCOPE_OLD:-}" ]; then
+                     mkdir -p "$OUT"; legacylist="$OUT/legacy-symbols-scope-old.txt"
+                     grep -vE '[[:space:]]D7s$' "$ROOT/tools/legacy-symbols.txt" > "$legacylist"
+                   fi
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}" firmware-pmr171 &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
-                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
