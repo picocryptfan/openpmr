@@ -25,3 +25,7 @@ hw-dump-fix, 8 Dec 2026, on the review's nine findings. Commits: 3700625d (findi
 Checks on 5ad6b096: hw-dump and swd/test_run 260 passed; stand-in run rc 0, printed paths as `~`, summary 97 lines (known build; cap 100), no scratch path in it.
 For the re-check: the `float()` ValueError in the guards (finding 7's example) is unchanged; a known build's summary is now 3 lines under its cap; an `--out` outside home still prints in full.
 Next: an Opus xhigh re-check of this branch, then one device run of the fixed script on our unit (owner's OK).
+
+## Fix 2
+
+hw-dump-fix-2, 8 Dec 2026, on hw-dump-recheck items 1-3. In progress. Next: the three fixes, then the checks.
