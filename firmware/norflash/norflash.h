@@ -2,7 +2,9 @@
  * norflash: a read-only driver core for the board's 25-series SPI NOR flash
  * (SPI2, select PG3; docs/reports/nor-flash.md). Portable C11, no hardware deps.
  *
- * Only read commands exist here: 03 (read), 05 (status 1), 9F (JEDEC ID) and 5A (SFDP).
+ * Only read commands exist here: 03 (read), 05 (status 1), 9F (JEDEC ID), 5A (SFDP), and
+ * (nor-flash-3, the glue's raw snapshot) AB (release from power-down and ID) and 90 (maker
+ * and device ID).
  * norflash_guard is the one list of commands the bus may carry; norflash_cmd_ok checks a
  * command against it, and both this core and the board glue call it before any select.
  * tools/check-pmr171-nor.sh checks the list's bytes in the built image and that no
@@ -18,12 +20,14 @@
 #define NORFLASH_CMD_RDSR1  0x05u
 #define NORFLASH_CMD_RDID   0x9Fu
 #define NORFLASH_CMD_SFDP   0x5Au
+#define NORFLASH_CMD_RES    0xABu
+#define NORFLASH_CMD_REMS   0x90u
 
 #define NORFLASH_MAX_BYTES  (16u * 1024u * 1024u)  /* 3-byte addresses */
 #define NORFLASH_CHUNK      256u                   /* largest single read transaction */
 
-/* 'N','F','r','o', then the four allowed commands */
-extern const uint8_t norflash_guard[8];
+/* 'N','F','r','o', then the six allowed commands */
+extern const uint8_t norflash_guard[10];
 
 /* One transaction: select, send tx[0..ntx), receive rx[0..nrx), deselect. 0 on success. */
 typedef int (*norflash_xfer_fn)(void *ctx, const uint8_t *tx, unsigned ntx, uint8_t *rx, unsigned nrx);

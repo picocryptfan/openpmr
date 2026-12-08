@@ -2,7 +2,7 @@
 # Check that a PMR-171 firmware ELF can only read the board's SPI NOR flash (SPI2, select PG3;
 # docs/reports/nor-flash.md). Its use by the stock firmware is not fully known, so no
 # program, erase or write-enable command may be reachable. Fails unless:
-# 1. norflash_guard (firmware/norflash) is in the image: 8 bytes, 'NFro' then 03 05 9F 5A,
+# 1. norflash_guard (firmware/norflash) is in the image: 10 bytes, 'NFro' then 03 05 9F 5A AB 90,
 #    the read, status, JEDEC ID and SFDP commands, and nothing else;
 # 2. no NOR writer's name is in the symbols (nm, suffixes cut) or the debug info
 #    (DW_AT_name, which names inlined functions too);
@@ -31,10 +31,11 @@ if [ -z "$g" ]; then
   bad "no norflash_guard list in the image"
 else
   read -r gaddr sz <<<"$g"
-  w=$($OBJDUMP -s --start-address=$((0x$gaddr)) --stop-address=$((0x$gaddr + 8)) "$elf" 2>/dev/null |
-      awk '/^ [0-9a-f]+ / { print $2 $3 }')
-  [ $((0x$sz)) -eq 8 ] && [ "$w" = "4e46726f03059f5a" ] ||
-    bad "norflash_guard is not 'NFro' 03 05 9F 5A (found $w): a write command could pass the gate"
+  w=$($OBJDUMP -s --start-address=$((0x$gaddr)) --stop-address=$((0x$gaddr + 10)) "$elf" 2>/dev/null |
+      awk '/^ [0-9a-f]+ / { for (i = 2; i <= 5 && i <= NF; i++) if (length($i) <= 8 && $i ~ /^[0-9a-f]+$/) s = s $i }
+           END { print substr(s, 1, 20) }')
+  [ $((0x$sz)) -eq 10 ] && [ "$w" = "4e46726f03059f5aab90" ] ||
+    bad "norflash_guard is not 'NFro' 03 05 9F 5A AB 90 (found $w): a write command could pass the gate"
 fi
 
 # 2. no writer's name
@@ -57,5 +58,5 @@ else
   fi
 fi
 
-[ $fail -eq 0 ] && echo "nor ok: guard list 03 05 9F 5A, no writer, Pmr171Nor_Xfer gated"
+[ $fail -eq 0 ] && echo "nor ok: guard list 03 05 9F 5A AB 90, no writer, Pmr171Nor_Xfer gated"
 exit $fail

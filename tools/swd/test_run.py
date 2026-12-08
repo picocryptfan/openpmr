@@ -2526,3 +2526,39 @@ def test_nor_dump_stays_out_of_the_repository(tmp_path):
         run.nor_out_path(os.path.join(run.REPO_ROOT, "docs"), [1, 2, 3])
     p = run.nor_out_path(str(tmp_path), [0xEF, 0x40, 0x18])
     assert p.startswith(str(tmp_path)) and p.endswith("-ef4018.bin")
+
+
+def test_nor_snapshot_read_and_decoded():
+    """nor-flash-3: the 26 words from 4176, read only with a new image, decoded per rate and pin."""
+    run = load_run()
+    cmds = run.nor_header_cmds(NOR_BASE, True)
+    assert "mdw 0x%08x 26" % (NOR_BASE + 4176) in cmds
+    run.check_nor_ops(NOR_BASE, cmds)
+    assert not any("0x%08x" % (NOR_BASE + 4176) in c for c in run.nor_header_cmds(NOR_BASE))
+    for bad in ("mdw 0x%08x 27" % (NOR_BASE + 4176), "mww 0x%08x 0x1" % (NOR_BASE + 4176)):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+    rx0 = bytes([0xFF, 0xEF, 0x40, 0x18, 0xFF, 0xFF, 0xFF, 0xFF, 0x17, 0xFF, 0xFF, 0xFF, 0xFF, 0xEF, 0x17,
+                 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0xFF] + list(range(8)) + [0, 0, 0])
+    pins = [0x0101, 0x0052, 0x0052, 0x0052, 0x0101, 0x0101, 0x0100 | 1 << 2, 0x0101]
+    b = struct.pack("<IiiIII8H", 2, 0, -23, 0x70000007, 0x04400000, 0x1002, *pins) + rx0 + bytes(32)
+    w = list(struct.unpack("<26I", b))
+    d = run.decode_nor_snap(w)
+    lines = run.nor_snap_lines(d)
+    assert "2 snapshots" in lines[0] and "CFG1 0x70000007" in lines[0], lines
+    assert "9F: FF | EF 40 18" in lines[1] and "AB: FF FF FF FF | 17" in lines[1] and "90: FF FF FF FF | EF 17" in lines[1], lines
+    assert "05: FF | 00" in lines[1] and "03 @0: FF FF FF FF | 00 01 02 03 04 05 06 07" in lines[1], lines
+    assert "rc -23 (display select PD7 low)" in lines[2], lines
+    assert "PG3 output no pull AF0 level 1" in lines[3] and "PI2 alternate no pull AF5 level 0" in lines[3], lines
+    assert "PD6 output pull-up AF0 level 1" in lines[3], lines
+    assert run.nor_snap_lines(run.decode_nor_snap([0] * 26)) == ["NOR raw: no snapshot taken"]
+
+
+def test_diag_bk4819_sequences():
+    """nor-flash-3: pmr171_diag.bk_seq (+84): skipped in bits 0-15, run in 16-31; older layouts say so."""
+    run = load_run()
+    w = [0] * 22
+    w[21] = 7 << 16 | 2
+    assert run.bk_lines(w, 22) == ["BK4819 writes: 7 sequences run, 2 skipped (a write not sent)"]
+    assert "not in this image" in run.bk_lines(w[:21], 21)[0]
+    assert run.DIAG_WORDS_BK == 22

@@ -49,14 +49,14 @@ static void set_sfdp(uint32_t dw2, uint8_t ptp)
 
 int main(void)
 {
-    /* the guard: its bytes, and only the four read commands pass */
-    static const uint8_t want[8] = { 'N', 'F', 'r', 'o', 0x03, 0x05, 0x9F, 0x5A };
-    CHECK(memcmp(norflash_guard, want, 8) == 0);
+    /* the guard: its bytes, and only the six read commands pass (AB and 90: nor-flash-3) */
+    static const uint8_t want[10] = { 'N', 'F', 'r', 'o', 0x03, 0x05, 0x9F, 0x5A, 0xAB, 0x90 };
+    CHECK(sizeof norflash_guard == 10 && memcmp(norflash_guard, want, 10) == 0);
     int n_ok = 0;
     for (int c = 0; c < 256; c++) n_ok += norflash_cmd_ok((uint8_t)c);
-    CHECK(n_ok == 4);
+    CHECK(n_ok == 6);
     static const uint8_t writes[] = { 0x02, 0x06, 0x20, 0x52, 0xD8, 0xC7, 0x60, 0x01, 0x31, 0x11, 0x32, 0x42,
-                                      0x44, 0x50, 0x66, 0x99, 0xB9, 0xAB, 0x75, 0x7A, 0x38, 0x12, 0x21, 0xDC };
+                                      0x44, 0x50, 0x66, 0x99, 0xB9, 0x75, 0x7A, 0x38, 0x12, 0x21, 0xDC };
     for (unsigned i = 0; i < sizeof writes; i++) CHECK(!norflash_cmd_ok(writes[i]));
 
     /* a refused command never reaches the bus */

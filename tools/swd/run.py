@@ -330,6 +330,11 @@ NOR_ROWS = ("nor-read",)
 NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
 NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
 NOR_DIAG, NOR_DIAG_WORDS = 48 + 4096, 8   # nor-flash-2: the last failed transfer's SPI2 state
+NOR_SNAP, NOR_SNAP_WORDS = 48 + 4096 + 32, 26   # nor-flash-3: the raw replies at every probe attempt
+NOR_SNAP_FRAMES = (("9F", 1, 3), ("AB", 4, 1), ("90", 4, 2), ("05", 1, 1), ("03 @0", 4, 8))
+NOR_SNAP_RATES = ("/4 (stock)", "/256")
+NOR_SNAP_PINS = ("PG3", "PI1", "PI2", "PI3", "PD7", "PB13", "PD6", "PG7")
+NOR_PULL = ("no pull", "pull-up", "pull-down", "pull ?")
 NOR_FAIL = {-21: "from an interrupt", -22: "hspi2 not ready", -23: "display select PD7 low",
             -24: "HAL_SPI_Transmit failed", -25: "HAL_SPI_TransmitReceive failed"}
 NOR_PIN_MODE = ("input", "output", "alternate", "analog")
@@ -343,8 +348,38 @@ class RowDone(Exception):
     """A row that ran its own sessions (nor-read): the generic flow has nothing left to do."""
 
 
-def nor_header_cmds(base):
-    return ["init", "mdw 0x%08x 12" % base, "mdw 0x%08x %d" % (base + NOR_DIAG, NOR_DIAG_WORDS), "shutdown"]
+def nor_header_cmds(base, snap=False):
+    return ["init", "mdw 0x%08x 12" % base, "mdw 0x%08x %d" % (base + NOR_DIAG, NOR_DIAG_WORDS)] + \
+        (["mdw 0x%08x %d" % (base + NOR_SNAP, NOR_SNAP_WORDS)] if snap else []) + ["shutdown"]
+
+
+def decode_nor_snap(w):
+    """The 26 words from 4176 (nor-flash-3): the last probe attempt's raw replies, SPI2 and the pins."""
+    b = b"".join((x & M32).to_bytes(4, "little") for x in w)
+    rates = []
+    for r in range(2):
+        rx, o, frames = b[40 + 32 * r:72 + 32 * r], 0, []
+        for name, ntx, nrx in NOR_SNAP_FRAMES:
+            frames.append((name, list(rx[o:o + ntx]), list(rx[o + ntx:o + ntx + nrx])))
+            o += ntx + nrx
+        rc = w[1 + r]
+        rates.append({"rc": rc - (1 << 32) if rc >> 31 else rc, "frames": frames})
+    pins = [int.from_bytes(b[24 + 2 * i:26 + 2 * i], "little") for i in range(8)]
+    return {"seq": w[0], "cfg1": w[3], "cfg2": w[4], "sr": w[5], "rates": rates,
+            "pins": [{"mode": p & 3, "pull": p >> 2 & 3, "af": p >> 4 & 0xF, "level": p >> 8 & 1} for p in pins]}
+
+
+def nor_snap_lines(d):
+    if d["seq"] == 0:
+        return ["NOR raw: no snapshot taken"]
+    out = ["NOR raw: %d snapshots; SPI2 before them CFG1 0x%08x, CFG2 0x%08x, SR 0x%08x" % (d["seq"], d["cfg1"], d["cfg2"], d["sr"])]
+    for name, r in zip(NOR_SNAP_RATES, d["rates"]):
+        fr = "; ".join("%s: %s | %s" % (n, " ".join("%02X" % x for x in c), " ".join("%02X" % x for x in a))
+                       for n, c, a in r["frames"])
+        out.append("NOR raw %s, rc %d%s: %s" % (name, r["rc"], " (%s)" % NOR_FAIL.get(r["rc"], "?") if r["rc"] else "", fr))
+    out.append("NOR pins: " + "; ".join("%s %s %s AF%d level %d" % (n, NOR_PIN_MODE[p["mode"]], NOR_PULL[p["pull"]], p["af"], p["level"])
+                                        for n, p in zip(NOR_SNAP_PINS, d["pins"])))
+    return out
 
 
 def decode_nor_header(w):
@@ -404,7 +439,7 @@ def check_nor_ops(base, cmds):
             a, n = int(m.group(1), 16), int(m.group(2) or 1)
             if base <= a and a + 4 * n <= base + NOR_HDR:
                 continue
-            if a == base + NOR_DIAG and n <= NOR_DIAG_WORDS:
+            if (a == base + NOR_DIAG and n <= NOR_DIAG_WORDS) or (a == base + NOR_SNAP and n <= NOR_SNAP_WORDS):
                 continue
         m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", c)
         if m and int(m.group(1), 16) in (base + NOR_REQ_ADDR, base + NOR_REQ_SEQ):
@@ -445,14 +480,15 @@ def nor_read(args, rec, tmp):
         raise Refused("%s has no pmr171_nor of %d bytes in RAM (built before nor-flash?)"
                       % (args.elf, NOR_HDR + NOR_BUF))
     nor_out_path(args.nor_dir, [0, 0, 0])         # refuses a folder in the repository before any session
+    snap = size >= NOR_SNAP + 4 * NOR_SNAP_WORDS  # nor-flash-3's images: the raw snapshot
     if args.dry_run:
-        return 0, ["dry run, nothing sent", "header: " + "; ".join(nor_header_cmds(base)),
+        return 0, ["dry run, nothing sent", "header: " + "; ".join(nor_header_cmds(base, snap)),
                    "chunk: " + "; ".join(nor_chunk_cmds(base, [0], 0, lambda i: "<tmp>/c.bin", NOR_WAIT_MS))]
     g, line = run_guards(rec)
     s = [line]
     if g["level"] != 0:
         raise Refused("readout protection level %d: nor-read needs level 0" % g["level"])
-    cmds = nor_header_cmds(base)
+    cmds = nor_header_cmds(base, snap)
     check_nor_ops(base, cmds)
     _, out = openocd(cmds, 60, rec, "nor header")
     w = words_at(parse_reads(out), base, 12)
@@ -464,6 +500,11 @@ def nor_read(args, rec, tmp):
         return 3, s + ["NOR probe not run (magic 0x%08x): is our firmware with the NOR glue running?" % h["magic"]]
     s.append(nor_header_line(h))
     s.append(nor_diag_line(decode_nor_diag(dw)) if dw is not None else "NOR bus: no read of the failure words")
+    if snap:
+        sw = words_at(parse_reads(out), base + NOR_SNAP, NOR_SNAP_WORDS)
+        s += nor_snap_lines(decode_nor_snap(sw)) if sw is not None else ["NOR raw: no read of the snapshot words"]
+    else:
+        s.append("NOR raw: not in this image (built before nor-flash-3)")
     if h["size"] == 0:
         return 3, s + ["no size known: nothing dumped"]
     addrs = list(range(0, h["size"], NOR_BUF))
@@ -833,6 +874,7 @@ def write_cmds(chunks):
 DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's pmr171_power_glue.h
 DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
 DIAG_WORDS_DMA = 21                                 # rx-panel-dma's: lcd_dma, lcd_dma_fb, wf_lines at +72, +76, +80
+DIAG_WORDS_BK = 22                                  # nor-flash-3's: bk_seq at +84
 DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
 AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
 STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
@@ -1048,7 +1090,7 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + screen_lines(w1, w2) + \
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
         (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
@@ -1152,6 +1194,13 @@ def stamp_epoch(path):
 
 
 DMA_RX = r"^panel DMA: runs \d+, fallbacks \d+, timed out \d+, waterfall lines (\d+)$"
+
+
+def bk_lines(w, nw):
+    """The BK4819 glue's write sequences (nor-flash-3): run, and skipped with a write not sent."""
+    if nw < DIAG_WORDS_BK:
+        return ["BK4819 writes: not in this image (an older build), nothing to read"]
+    return ["BK4819 writes: %d sequences run, %d skipped (a write not sent)" % (w[21] >> 16, w[21] & 0xFFFF)]
 
 
 def dma_lines(w, rec, ctx, nw):
@@ -1590,7 +1639,7 @@ def prepare(args, tmp, dry_run):
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
             ctx["since_wf"] = since_wf(args.since)
-        for n in (DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
+        for n in (DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
             ctx["diag_n"] = n
             try:
                 a = diag_symbol(args.elf, words=n)
