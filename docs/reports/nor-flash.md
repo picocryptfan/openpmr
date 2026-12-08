@@ -33,3 +33,13 @@ Brief `docs/briefs/nor-flash.md`. Branch `nor-flash` in both repositories (main 
 1. Run panelsim and `make -s -C firmware check test` on these commits (not run here).
 2. Coordinator: flash the build, then `tools/swd/run.py nor-read ELF --write` with the owner's OK; read ID, size and which 4 KB sectors hold data, and update the design's layout to that.
 3. Docs out of date: `docs/hardware-reference.md` chips row (commands 05/15, slot use), `docs/device-runs.md` (no `nor-read` row yet), `docs/working.md` (the new check).
+
+## Part 2 (nor-flash-2, 8 Dec 2026)
+
+- Cause the code shows (high confidence from the code, not yet seen on the radio): `Pmr171Nor_BusFree()` was false on every probe because the display's select PD7 stays low after each pixel write. `UiLcdHy28_CloseBulkWrite` does nothing for SPI; the select only rises at the panel's next command. Upstream closed it each pass from the touch-panel read, which the PMR-171 build leaves out. So all 50 tries returned -2 before any byte went out. The BK4819 glue's `Pmr171Bk_BusFree` makes the same check, so its writes may be missed the same way (`bk_missed`): worth a look in another job.
+- Not shown by the code: a receive set-up fault. The panel-ID read already uses `HAL_SPI_TransmitReceive` on SPI2 with PI2 as MISO. Only the radio can rule out PI2's mode or the HAL timeouts; the new fields below show both.
+- Fix (fork 782288c3): `Pmr171Nor_Xfer` calls the new `UiLcdHy28_Pmr171_PanelRelease()` (the upstream close: waits out the pixel run, raises PD7) after the interrupt and HAL-state checks, then checks PD7. A band being drawn stays open. The bus rules and the read-only list are unchanged.
+- Codes: -21 interrupt, -22 hspi2 not ready, -23 PD7 low, -24 Transmit, -25 TransmitReceive. `norflash_cmd` still reports any of them as -2, so the code goes in `pmr171_nor.fail` at offset 4144, with fails, hspi2 State and ErrorCode, CFG1, CFG2, SR, and the PG3/PI2/PD7 pin modes and levels. `nor-read` (main 6dd9560a) reads them and prints a "NOR bus:" line.
+- Checks: test_run.py -k nor 10 passed on 6dd9560a. Build, test_norflash, panelsim and `make check test`: see Next.
+
+Next: run the build and test checks on fork 782288c3 / main 6dd9560a, then flash and run `nor-read`. A "NOR bus" line saying -23 would mean a band was open at every try.
