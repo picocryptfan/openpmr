@@ -781,7 +781,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -899,7 +899,8 @@ int main(int argc, char** argv)
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
-    area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
+    { const mv_layout_t* m = Pmr171MainView_Layout();   /* the main view's S-meter: no SM_IND in our layout (legacy-layouts) */
+      area("smeter", m->smeter.x, m->smeter.y, m->smeter.w, m->smeter.h, 200); }
     if (!wf_only) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);
