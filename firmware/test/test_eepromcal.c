@@ -50,6 +50,15 @@ static void test_txcal(void)
         put((uint16_t)(96u + k), (int32_t)(100u + k)), put((uint16_t)(114u + k), (int32_t)(60u + k));
     CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok);
     CHECK(t.range == 1u && t.hf_power == 23u && t.trim[0] == 130u && t.trim[1] == 101u && t.trim[16] == 116u);
+    /* tx-cal-2: VHF/UHF's ts+0x27, id 59 (33-38); out of range leaves only it not loaded */
+    put(59, 36);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && t.vu_ok && t.vu_power == 36u);
+    put(59, 39);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && !t.vu_ok && t.vu_power == 0u);
+    put(59, 32);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && !t.vu_ok);
+    put(59, 33);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.vu_ok && t.vu_power == 33u);
     put(12, 0);
     CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok);
     CHECK(t.range == 0u && t.hf_power == 44u && t.trim[0] == 77u && t.trim[1] == 61u && t.trim[16] == 76u);

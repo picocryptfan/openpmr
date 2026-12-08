@@ -154,6 +154,12 @@ static void test_startup(void)
     /* the strobes stay refused at run time */
     CHECK(expander_set_bit(&ex, 5, 14, 0) == EXP_REFUSED_TX && expander_set_bit(&ex, 5, 10, 0) == EXP_REFUSED_TX);
     CHECK(strobe_lows == lows0 && r16(&devs[5], 2) == 0x4400);
+    /* tx-cal-2: the key-up's own bit, exp 5 bit 14 low while keyed, only through expander_key_set */
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x0000) == EXP_OK && r16(&devs[5], 2) == 0x0400);
+    CHECK(expander_key_set(&ex, 5, 0x0400, 0x0000) == EXP_REFUSED_TX && expander_key_set(&ex, 6, 0x1000, 0) == EXP_REFUSED_TX);
+    CHECK(expander_key_set(&ex, 5, 0x4000, 0x4000) == EXP_OK && r16(&devs[5], 2) == 0x4400);
+    CHECK(expander_key_set(&ex, 8, 0x4000, 0) == EXP_BADARG && expander_set_bit(&ex, 5, 14, 0) == EXP_REFUSED_TX);
+    strobe_lows = lows0;
     /* the variant: row 0's input bits 6-7 give A; row 6's outputs don't matter */
     static const struct { uint16_t in; uint8_t a; rfp_status_t r; } va[4] = {
         { 0x0000, 2, RFP_OK }, { 0x0040, 3, RFP_OK }, { 0x0080, 1, RFP_OK }, { 0x00C0, 9, RFP_BAD_VARIANT } };

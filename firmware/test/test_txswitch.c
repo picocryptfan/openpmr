@@ -4,6 +4,7 @@
  * and PTT source, with the unkey's steps.  Values are made up.
  */
 #include <stdio.h>
+#include <stddef.h>
 #include "txswitch.h"
 
 static int fails;
@@ -21,17 +22,18 @@ int main(void)
     CHECK(p != NULL, "PMR-171 row");
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
     CHECK(txsw_missing(p, 7100000u) != 0u && txsw_missing(p, 145500000u) != 0u, "not known yet: refused on both bands");
-    CHECK((txsw_missing(p, 7100000u) & (1u << TXSW_K_DAC_ROLES | 1u << TXSW_K_SKIP_FLAG)) == 0u
-          && (txsw_missing(p, 7100000u) & (1u << TXSW_K_TUNER_SOURCE | 1u << TXSW_K_DAC_HF)) == (1u << TXSW_K_TUNER_SOURCE | 1u << TXSW_K_DAC_HF),
-          "HF: roles and skip flag filled; tuner source and the computed values' match not");
+    CHECK(txsw_missing(p, 7100000u) == 1u << TXSW_K_DAC_HF,
+          "HF: roles, skip flag and tuner source filled; the computed values' match not");
     CHECK(txsw_missing(p, 145500000u) & 1u << TXSW_K_DAC_VU, "VHF/UHF values not known");
     CHECK(txsw_key_path(p, 7100000u, 1, ops) == 0u && txsw_drive(p, 145500000u, ops) == 0u, "nothing switches");
     CHECK(txsw_missing(NULL, 7100000u) == (1u << TXSW_K_COUNT) - 1u, "no row: all missing");
     CHECK(txsw_key_path(NULL, 7100000u, 1, ops) == 0u && txsw_unkey(NULL, 1, ops) == 0u, "no row: nothing");
 
-    /* the PMR-171's unkey now: the safe steps, no tuner codes (source codes not known) */
+    /* the PMR-171's unkey now: the safe steps, then codes 6, 4 and the strobe high (tx-cal-2) */
     unsigned n = txsw_unkey(p, 1, ops);
-    CHECK(n == 6u, "unkey steps %u", n);
+    CHECK(n == 9u, "unkey steps %u", n);
+    CHECK(is(&ops[6], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 4)
+          && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 1), "exp 6 bits 0-3 to 6 then 4, exp 5 bit 14 high last");
     CHECK(is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 0) && is(&ops[1], TXSW_OP_DAC, 2, 0, 0, 0), "DACs 0 first");
     CHECK(is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 0), "PB1 low");
     CHECK(is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 0), "PA9 low");
@@ -64,27 +66,35 @@ int main(void)
         } else {
             const int hf = at[i].band == TXSW_HF;
             n = txsw_key_path(&r, hz, 1, ops);
-            CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == (hf ? 4u : 3u) && is(&ops[1], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
+            CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == (hf ? 5u : 4u) && is(&ops[2], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
                   && txsw_drive(&r, hz, ops) == 4u, "%lu Hz: %s", f, hf ? "PB1" : "PA9");
             CHECK(txsw_refused(p, hz) == TXSW_NOT_KNOWN, "%lu Hz: the PMR-171's DAC values not known", f);
         }
     }
 
-    n = txsw_key_path(&r, 7100000u, 1, ops);
-    CHECK(n == 4u, "HF key steps %u", n);
-    CHECK(is(&ops[0], TXSW_OP_TUNER, 0, 0, 0, 5), "step 4: HF code 5");
-    CHECK(is(&ops[1], TXSW_OP_PIN, 1, 1, 0, 1), "step 5: PB1 high");
-    CHECK(is(&ops[2], TXSW_OP_PIN, 0, 9, 0, 1), "step 5: PA9 high with PB1 on HF (tx-cal)");
-    CHECK(is(&ops[3], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
+    n = txsw_key_path(&r, 7100000u, 1u | TXSW_SRC_LINE, ops);
+    CHECK(n == 6u, "HF key steps %u", n);
+    CHECK(is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 5), "step 4: HF code 5 in exp 6 bits 0-3");
+    CHECK(is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0), "step 4: exp 5 bit 14 low while keyed");
+    CHECK(is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1), "step 5: PB1 high");
+    CHECK(is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 1), "step 5: PA9 high with PB1 on a mic key-up on HF");
+    CHECK(is(&ops[4], TXSW_OP_EXP, 2, 3, 1, 1), "step 5: exp 2 bit 3 high on HF");
+    CHECK(is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
+    for (unsigned i = 0; i < n; i++)
+        CHECK(!(ops[i].kind == TXSW_OP_EXP && ops[i].a == 1u && ops[i].b != 8u), "exp 1 bits 2, 3, 7 left alone");
+    n = txsw_key_path(&r, 7100000u, 0, ops);
+    CHECK(n == 5u && is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1)
+          && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 1), "HF, CAT or link (no line): PB1 alone, PA9 low (%u)", n);
     {
         txsw_row_t nv = r;
         nv.hf_vu_pin = 0u;
-        CHECK(txsw_key_path(&nv, 7100000u, 1, ops) == 3u && is(&ops[2], TXSW_OP_EXP, 1, 8, 3, 7), "a row without it: PB1 alone");
+        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_LINE, ops) == 5u && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 7), "a row without it: PB1 alone");
     }
     n = txsw_key_path(&r, 145500000u, 0, ops);
-    CHECK(n == 3u && is(&ops[0], TXSW_OP_TUNER, 0, 0, 0, 7) && is(&ops[1], TXSW_OP_PIN, 0, 9, 0, 1)
-          && is(&ops[2], TXSW_OP_EXP, 1, 8, 3, 1), "VHF/UHF, source 0: code 7, PA9, exp 1 = 1");
-    CHECK(txsw_key_path(&r, 145500000u, 2, ops) == 2u, "source 2: no exp 1 write");
+    CHECK(n == 4u && is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0)
+          && is(&ops[2], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[3], TXSW_OP_EXP, 1, 8, 3, 1),
+          "VHF/UHF, source 0: code 7, strobe low, PA9, no exp 2 bit, exp 1 = 1");
+    CHECK(txsw_key_path(&r, 145500000u, 2u | TXSW_SRC_LINE, ops) == 3u, "source 2: no exp 1 write; VHF/UHF one pin");
 
     n = txsw_drive(&r, 7100000u, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 50) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 100)
@@ -101,7 +111,8 @@ int main(void)
     }
 
     n = txsw_unkey(&r, 1, ops);
-    CHECK(n == 8u && is(&ops[6], TXSW_OP_TUNER, 0, 0, 0, 6) && is(&ops[7], TXSW_OP_TUNER, 0, 0, 0, 4), "keyed: codes 6 then 4 last");
+    CHECK(n == 9u && is(&ops[6], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 4)
+          && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 1), "keyed: codes 6 then 4, the strobe high last");
     CHECK(txsw_unkey(&r, 0, ops) == 6u, "never keyed: no tuner codes");
 
     /* tx-fix finding 1: unfilled, every move unkeys (nothing is known) */
@@ -209,7 +220,7 @@ int main(void)
     {
         txsw_latch_t l = { 0 };
         txsw_latch_check(&l, 14200000u);
-        CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 4u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
+        CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 5u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
         txsw_latch_check(&l, 145000000u);   /* a TX check while keyed, nothing switched */
         CHECK(l.key_hz == 14200000u, "latched: %lu", (unsigned long)l.key_hz);
         CHECK(txsw_move_refused(&r, l.key_hz, 145000000u) == 1u, "the move to 145 MHz still refused");
@@ -248,11 +259,41 @@ int main(void)
         bad = c, bad.level[5] = TXSW_LEVEL_MAX + 1u;
         CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u && txsw_drive_cal(&r, 7100000u, 5u, &bad, NULL, o) == 0u, "no TX level: refused");
         CHECK(txsw_cal_refused(&r, 7100000u, TXSW_LEVEL_SLOTS, &c) == 1u, "no band slot: refused");
-        CHECK(txsw_cal_refused(&r, 145500000u, 12u, NULL) == 0u, "VHF/UHF: not this check");
-        txsw_op_t o2[TXSW_MAX_OPS];
-        const unsigned a = txsw_drive_cal(&r, 145500000u, 12u, &c, NULL, o), b = txsw_drive_step(&r, 145500000u, NULL, o2);
-        CHECK(a == b && a == 4u && is(&o[2], o2[2].kind, o2[2].a, o2[2].b, o2[2].n, o2[2].v), "VHF/UHF: as before");
-        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) == 0u, "the PMR-171 row: refused while the tuner source is not known");
+        CHECK(txsw_cal_refused(&r, 100000000u, 12u, NULL) == 0u, "no path: not this check");
+        /* tx-cal-2: VHF/UHF from the calibration behind vu_confirm (made up: power 35, entry 110) */
+        c.vu_ok = 1u, c.vu_power = 35u;
+        CHECK(r.vu_confirm == 0u && txsw_cal_refused(&r, 145500000u, 12u, &c) == 1u
+              && txsw_drive_cal(&r, 145500000u, 12u, &c, NULL, o) == 0u, "VHF/UHF: refused while PMR171_VU_CONFIRM is 0");
+        txsw_row_t v = r;
+        v.vu_confirm = 1u;
+        m = txsw_drive_cal(&v, 145500000u, 12u, &c, NULL, o);   /* ch1 4 x (35 + 10) = 180, ch2 2 x 60 */
+        CHECK(txsw_cal_refused(&v, 145500000u, 12u, &c) == 0u && m == 4u && is(&o[0], TXSW_OP_DAC, 1, 0, 0, 45)
+              && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 180) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 120), "VHF/UHF index 12 (%u)", m);
+        m = txsw_drive_cal(&v, 435000000u, 13u, &c, NULL, o);   /* off index 12: 4 x (35 - 4 + 10) */
+        CHECK(m == 4u && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 164), "VHF/UHF index 13 (%u)", m);
+        bad = c, bad.vu_power = 38u, bad.trim[12] = 220u, bad.level[12] = 100u;
+        m = txsw_drive_cal(&v, 145500000u, 12u, &bad, NULL, o);
+        CHECK(m == 4u && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 250) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 200), "VHF/UHF cap 250 (%u)", m);
+        bad = c, bad.vu_ok = 0u;
+        CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u && txsw_drive_cal(&v, 145500000u, 12u, &bad, NULL, o) == 0u,
+              "VHF/UHF: id 59 not loaded, refused");
+        bad = c, bad.level[12] = TXSW_LEVEL_MAX + 1u;
+        CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u, "VHF/UHF: no TX level, refused");
+        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) == 0u, "the PMR-171 row: refused while PMR171_DAC_HF is 0");
+        /* tx-cal-2: the check without TX, the loaded inputs and the values at 14.2 MHz */
+        txsw_cal_check_t k;
+        txsw_cal_check_fill(&k, p, &c, 14200000u, 5u, 0u);
+        CHECK(k.magic == TXSW_CHECK_MAGIC && k.hz == 14200000u && k.computed == 1u && k.dac[0] == 120u && k.dac[1] == 210u
+              && k.ok == 1u && k.range == 0u && k.hf_power == 50u && k.vu_ok == 1u && k.vu_power == 35u && k.band_index == 5u
+              && k.trim[5] == 200u && k.trim[7] == 90u && k.level[7] == 33u && k.level[15] == 60u,
+              "check: the PMR-171 row's values, refused or not (%u %u %u)", k.computed, k.dac[0], k.dac[1]);
+        CHECK(offsetof(txsw_cal_check_t, status) == 8u && offsetof(txsw_cal_check_t, band_index) == 14u
+              && offsetof(txsw_cal_check_t, dac) == 16u && offsetof(txsw_cal_check_t, trim) == 18u
+              && offsetof(txsw_cal_check_t, level) == 35u, "check: the layout");
+        bad = c, bad.ok = 0u;
+        txsw_cal_check_fill(&k, p, &bad, 14200000u, 5u, 3u);
+        CHECK(k.magic == TXSW_CHECK_MAGIC && k.computed == 0u && k.dac[0] == 0u && k.dac[1] == 0u && k.status == 3u,
+              "check: not loaded, no values");
     }
 
     if (fails) { printf("test_txswitch: %d failed\n", fails); return 1; }

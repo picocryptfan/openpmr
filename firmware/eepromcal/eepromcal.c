@@ -358,10 +358,12 @@ typedef struct {
     uint16_t power_id[2];               /* ts+0x23 by range (0x0805482c's start-up) */
     uint8_t power_max[2];
     uint16_t trim_first[2], trim_next[2]; /* band index 0's id; index 1-16 from trim_next on */
+    uint16_t vu_id;                     /* ts+0x27 (descriptor table 0x080e6464) */
+    uint8_t vu_min, vu_max;
 } txcal_row_t;
 
 static const txcal_row_t txcal_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, { 479u, 478u }, { 50u, 30u }, { 131u, 113u }, { 115u, 97u } },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, { 479u, 478u }, { 50u, 30u }, { 131u, 113u }, { 115u, 97u }, 59u, 33u, 38u },
 };
 #define TXCAL_TRIM_MAX 220u
 
@@ -395,6 +397,11 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
         if (x > TXCAL_TRIM_MAX)
             return st;
         v.trim[k] = (uint8_t)x;
+    }
+    const uint16_t vu = txcal_id(img, t->vu_id);
+    if (vu >= t->vu_min && vu <= t->vu_max) {
+        v.vu_ok = 1u;
+        v.vu_power = (uint8_t)vu;
     }
     *out = v;
     return st;

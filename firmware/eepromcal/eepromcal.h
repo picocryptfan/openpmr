@@ -165,6 +165,8 @@ typedef struct {
     uint8_t range;                     /* 0 or 1 */
     uint8_t hf_power;                  /* ts+0x23 */
     uint8_t trim[EEPROMCAL_TX_SLOTS];  /* the range's power table, by band index */
+    uint8_t vu_ok;                     /* 1: vu_power loaded (tx-cal-2); 0 leaves the rest as it is */
+    uint8_t vu_power;                  /* ts+0x27, VHF/UHF: id 59 (33-38) */
 } eepromcal_txcal_t;
 /* After eepromcal_check_board: its status (*out ok 0 unless EEPROMCAL_OK), EEPROMCAL_BADARG for no out. */
 eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
