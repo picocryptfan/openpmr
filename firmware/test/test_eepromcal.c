@@ -273,6 +273,23 @@ static void test_bands(void)
 #define P6 EEPROMCAL_MODEL_PMR171
 static void test_band_index(void)
 {
+    /* tx-cal-3: each HF ham band's index in each list, as the stock's 0x0804591c finds it on the
+     * list ts+0x5bd picks (region table 0x080e619c; start-up lists from the data copy at
+     * 0x08131638 -> 0x24000000: ITU 3 0x08131a20, ITU 2 0x08131a68, ITU 1 0x08131ab0, ALL
+     * 0x08131af8).  160-6 m give 0-10 in every list: 14.2 MHz is index 5 in all of them. */
+    static const uint32_t ham[11] = { 1850000, 3550000, 5360000, 7050000, 10120000, 14200000,
+        18100000, 21200000, 24940000, 28500000, 50100000 };
+    for (uint8_t pl = 0; pl < EEPROMCAL_PLAN_COUNT; pl++)
+        for (uint8_t k = 0; k < 11; k++)
+            CHECK(eepromcal_band_index(P6, 0, pl, ham[k]) == k);
+    for (uint8_t pl = EEPROMCAL_PLAN_ITU1; pl < EEPROMCAL_PLAN_COUNT; pl++) {
+        CHECK(eepromcal_band_index(P6, 0, pl, 14000000) == 5 && eepromcal_band_index(P6, 0, pl, 14350000) == 5);
+        CHECK(eepromcal_band_index(P6, 0, pl, 14350001) == EEPROMCAL_NO_BAND);
+        CHECK(eepromcal_band_index(P6, 0, pl, 7000000) == 3 && eepromcal_band_index(P6, 0, pl, 7200000) == 3);
+    }
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU2, 7300000) == 3);
+    CHECK(eepromcal_band_index(P6, 0, EEPROMCAL_PLAN_ITU1, 7200001) == EEPROMCAL_NO_BAND);
+
     /* ALL: a frequency inside each index, then each edge */
     static const uint32_t inside[17] = { 1900000, 3700000, 5360000, 7100000, 10120000, 14200000,
         18100000, 21200000, 24940000, 28500000, 50100000, 100000000, 145000000, 435000000,
