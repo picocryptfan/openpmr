@@ -40,6 +40,44 @@ static void load_sim(void)
     memcpy(devs[8].mem, img, sizeof img);
 }
 
+/* tx-cal: the HF drive's inputs from the stock's ids (made-up values) */
+static void test_txcal(void)
+{
+    eepromcal_txcal_t t;
+    make_image(15);
+    put(12, 1), put(478, 23), put(479, 44), put(113, 130), put(131, 77);
+    for (unsigned k = 1; k < EEPROMCAL_TX_SLOTS; k++)
+        put((uint16_t)(96u + k), (int32_t)(100u + k)), put((uint16_t)(114u + k), (int32_t)(60u + k));
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok);
+    CHECK(t.range == 1u && t.hf_power == 23u && t.trim[0] == 130u && t.trim[1] == 101u && t.trim[16] == 116u);
+    /* tx-cal-2: VHF/UHF's ts+0x27, id 59 (33-38); out of range leaves only it not loaded */
+    put(59, 36);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && t.vu_ok && t.vu_power == 36u);
+    put(59, 39);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && !t.vu_ok && t.vu_power == 0u);
+    put(59, 32);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && !t.vu_ok);
+    put(59, 33);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.vu_ok && t.vu_power == 33u);
+    put(12, 0);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok);
+    CHECK(t.range == 0u && t.hf_power == 44u && t.trim[0] == 77u && t.trim[1] == 61u && t.trim[16] == 76u);
+    put(479, 51);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && !t.ok);
+    put(479, 50), put(12, 1), put(478, 31);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && !t.ok);
+    put(478, 30), put(105, 221);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && !t.ok);
+    put(105, 220);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && t.ok && t.trim[9] == 220u);
+    put(12, 2);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, &t) == EEPROMCAL_OK && !t.ok);
+    put(12, 1);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, 5, 1, &t) == EEPROMCAL_OK && !t.ok);
+    CHECK(eepromcal_extract_txcal(img, 100, EEPROMCAL_MODEL_PMR171, 1, &t) != EEPROMCAL_OK && !t.ok);
+    CHECK(eepromcal_extract_txcal(img, sizeof img, EEPROMCAL_MODEL_PMR171, 1, NULL) == EEPROMCAL_BADARG);
+}
+
 static void test_good(void)
 {
     const uint8_t types[] = { 13, 15, 16, 17, 18, 19 };
@@ -463,6 +501,7 @@ int main(void)
     test_saved_model();
     test_blank_type();
     test_blank_out_of_range();
+    test_txcal();
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
