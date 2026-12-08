@@ -81,4 +81,12 @@ typedef struct aa_pair { const char *label; char value[AA_COMMENT + 4]; } aa_pai
 unsigned aa_detail_rows(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_pair_t *out);
 /* the beacon's line: "Beacon off", "Beacon 10 min, last 3m ago", "Beacon 10 min, none sent yet" */
 void aa_beacon_text(unsigned minutes, bool sent, uint32_t ago_s, char *out, size_t n);
+
+/* what the screen reads (the glue fills it): the store, aged; our position; the beacon; receive on or off */
+typedef struct aa_screen {
+    aa_store_t *st;
+    int32_t lat, lon;          /* micro-degrees, when fix */
+    uint32_t now, beacon_ago;  /* seconds */
+    uint8_t fix, beacon_min, beacon_sent, rx_on;
+} aa_screen_t;
 #endif

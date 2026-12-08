@@ -447,3 +447,31 @@ void Pmr171Gps_Screen(struct ua_gps *g)
     memcpy(g->grid, "JN58sc28", 9);
     g->sun = 0; g->rise_min = 6 * 60 + 51; g->set_min = 15 * 60 + 20;
 }
+
+/* pmr171_aprs_glue.c, not built here: "aprsnone" nothing heard, receive on, no fix; the others a full list of made-up
+ * calls around a made-up position, two messages (one unread bulletin), a beacon every 10 minutes. */
+#include "aprsapp.h"
+int sim_aprs;
+static aa_store_t sim_ast;
+void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n) { (void)f; (void)n; }
+void Pmr171Aprs_Screen(aa_screen_t *v)
+{
+    static const char *const cm[] = { "Mobile, monitoring 146.52", "", "Home station", "Digi on the hill", "Hiking the ridge" };
+    static const char sym[] = { '>', '-', '-', '#', '[' };
+    memset(v, 0, sizeof *v);
+    aa_init(&sim_ast);
+    v->st = &sim_ast; v->now = 5000; v->rx_on = 1;
+    if (!sim_aprs) return;
+    v->fix = 1; v->lat = 45000000; v->lon = -75000000; v->beacon_min = 10; v->beacon_sent = 1; v->beacon_ago = 200;
+    for (unsigned i = 0; i < AA_STATIONS; i++)
+    {
+        char c[12];
+        snprintf(c, sizeof c, "N%uCALL-%u", i % 10u, i % 16u);
+        const int32_t la = 45000000 + (int32_t)(i * 37011u % 200000u) - 100000, lo = -75000000 + (int32_t)(i * 52973u % 300000u) - 150000;
+        aa_heard(&sim_ast, c, i % 7u == 3u ? NULL : &la, &lo, i % 5u == 3u ? '\\' : '/', sym[i % 5u], cm[i % 5u],
+                 i % 3u ? "WIDE1-1*,WIDE2-1" : "", 5000u - i * 47u);
+    }
+    aa_message(&sim_ast, "N2CALL-2", "N0CALL-9", "Are you on the net tonight?", "7", "N0CALL-9", 4100);
+    aa_message(&sim_ast, "N3CALL-3", "BLN1", "Club meeting moved to Thursday", "", "N0CALL-9", 4800);
+    sim_ast.msg[0].unread = 0;
+}
