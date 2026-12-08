@@ -31,14 +31,16 @@
 #define EXP_REG_OUTPUT    2u
 #define EXP_REG_POLARITY  4u
 #define EXP_REG_CONFIG    6u
-/* The receive source latch (docs/reports/expander-audit.md item 1): row 6 holds the
- * codes, row 5 bits 14 and 10 strobe them in; start-up pulses each once. */
+/* The tuner relay latch (docs/hardware-unknowns.md row 45): row 6 bits 0-3, 4-7 and
+ * 8-11 hold the codes of groups 0, 1 and 2, bits 12-14 select the group; row 5 bit 14
+ * strobes group 0, bit 10 groups 1 and 2. Start-up runs the stock's sequence once. */
 #define EXP_ROW_STROBE          5u
 #define EXP_ROW_LATCH           6u
 #define EXP_STROBE_LOW_NIBBLE   (1u << 14)
 #define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
-#define EXP_STROBE_WAIT         8u  /* bus half-bit delays with the strobe low; the stock's
-                                     * short wait 0x0805cbf4, its length not traced */
+#define EXP_LATCH_SEL(g)        (1u << (12u + (g)))  /* row 6: group g's select */
+#define EXP_STROBE_WAIT         8u  /* bus half-bit delays per millisecond of the sequence's
+                                     * waits when no millisecond wait is given (host) */
 
 typedef struct {
     uint8_t addr7;
@@ -80,6 +82,9 @@ extern const uint16_t expander_fm_audio_bits[EXPANDER_COUNT];
  * table: the outputs hold their levels before any pin starts driving. Returns a
  * mask of the expanders that failed (0 when all eight answered). */
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
+/* The same, with the tuner relay sequence's waits in milliseconds (the target's start-up);
+ * wait_ms 0: EXP_STROBE_WAIT bus delays per millisecond. */
+uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

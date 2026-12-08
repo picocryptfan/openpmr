@@ -69,12 +69,65 @@ static void test_eeprom_read(void)
     CHECK(write_cycles == 0);
 }
 
+/* The stock's tuner relay start-up as docs/hardware-unknowns.md row 45 lists it: the
+ * bus writes to rows 5 (0x20) and 6 (0x21), one per listed step, and the waits
+ * (0xFF00 | ms), built here from the row's text. */
+static uint16_t xs[512], x5, x6;
+static int nxs;
+static void xw(unsigned row, uint16_t v)
+{
+    const uint16_t a = row == 5 ? 0x20 : 0x21;
+    if (row == 5) x5 = v; else x6 = v;
+    xs[nxs++] = (uint16_t)(a << 8 | 2);
+    xs[nxs++] = (uint16_t)(a << 8 | (v & 0xFF));
+    xs[nxs++] = (uint16_t)(a << 8 | v >> 8);
+}
+static void xwait(unsigned ms) { xs[nxs++] = (uint16_t)(0xFF00 | ms); }
+static void xpulse(unsigned g, unsigned code, int after)
+{
+    if (g == 0) { /* exp 6 bit 12 high, bits 0-3 code, exp 5 bit 14 low, 10 ms, high, exp 6 bit 12 high */
+        xw(6, x6 | 0x1000); xw(6, (uint16_t)((x6 & ~0x000F) | code)); xw(5, x5 & ~0x4000);
+        xwait(10); xw(5, x5 | 0x4000); xw(6, x6 | 0x1000);
+    } else if (g == 1) { /* exp 6 bit 13 high, bits 4-7 code, exp 5 bit 10 low, exp 6 bit 13 low */
+        xw(6, x6 | 0x2000); xw(6, (uint16_t)((x6 & ~0x00F0) | code << 4)); xw(5, x5 & ~0x0400);
+        xw(6, x6 & ~0x2000);
+    } else { /* exp 6 bit 14 high, bits 8-11 code, exp 5 bit 10 low, 10 ms, high */
+        xw(6, x6 | 0x4000); xw(6, (uint16_t)((x6 & ~0x0F00) | code << 8)); xw(5, x5 & ~0x0400);
+        xwait(10); xw(5, x5 | 0x0400);
+    }
+    if (after)
+        xwait(10);
+}
+static void build_relay_seq(void)
+{
+    static const uint8_t g0[4] = { 1, 11, 8, 15 }, g1[8] = { 1, 3, 5, 7, 13, 15, 9, 11 },
+                         g2[8] = { 0, 2, 4, 6, 12, 14, 8, 10 };
+    nxs = 0, x5 = 0x4400, x6 = 0x5AB4;
+    xwait(5);                                  /* (1) */
+    for (int i = 0; i < 4; i++) xpulse(0, g0[i], 1);  /* (2) */
+    xwait(5);                                  /* (3) */
+    for (int i = 0; i < 8; i++) xpulse(1, g1[i], 1);  /* (4) */
+    for (int i = 0; i < 8; i++) xpulse(2, g2[i], 1);  /* (5) */
+    xpulse(0, 6, 0), xpulse(0, 4, 0);         /* (6) */
+    xw(5, x5 & ~0x2200);                       /* (7) */
+}
+static void log_wait(unsigned ms)
+{
+    if (nlog < 4096)
+        wlog[nlog++] = (uint16_t)(0xFF00 | ms);
+}
+
 static void test_startup(void)
 {
     expander_t ex;
+    build_relay_seq();
+    /* the row's end state: strobes high, selects 12 and 14 high, 13 low, codes 4, 11, 10 */
+    CHECK(x5 == 0x4400 && x6 == 0x5AB4 && nxs == 3 * (6 * 5 + 8 * 4 + 8 * 4 + 1) + 2 + 20 + 6 + 8);
     sim_reset(1);
-    CHECK(expander_start(&ex, &bus) == 0 && ex.started == 0xFF);
-    int k = 0, ok = nlog == 8 * 9 + 4 * 3;
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    int k = 0, ok = nlog == 8 * 9 + nxs;
+    if (nlog != 8 * 9 + nxs)
+        printf("start-up: %d bus bytes and waits, the stock's sequence gives %d\n", nlog, 8 * 9 + nxs);
     for (unsigned n = 0; n < EXPANDER_COUNT && ok; n++) {
         const expander_init_t *e = &expander_startup[n];
         const uint16_t v[3] = { e->output, e->polarity, e->config };
@@ -84,26 +137,23 @@ static void test_startup(void)
             ok &= wlog[k++] == (e->addr7 << 8 | (v[r] & 0xFF));
             ok &= wlog[k++] == (e->addr7 << 8 | v[r] >> 8);
         }
-        if (n == 6) { /* after row 6: row 5 bit 14 low, high, then bit 10 low, high (0x20) */
-            static const uint16_t pulse[4] = { 0x0400, 0x4400, 0x4000, 0x4400 };
-            for (int p = 0; p < 4; p++) {
-                ok &= wlog[k++] == (0x20 << 8 | 2);
-                ok &= wlog[k++] == (0x20 << 8 | (pulse[p] & 0xFF));
-                ok &= wlog[k++] == (0x20 << 8 | pulse[p] >> 8);
-            }
-        }
+        if (n == 6) /* after row 6: the tuner relay sequence */
+            for (int p = 0; p < nxs && ok; p++, k++)
+                if (wlog[k] != xs[p])
+                    ok = 0, printf("start-up: entry %d is %04x, the stock's sequence gives %04x\n", p, wlog[k], xs[p]);
         CHECK(r16(&devs[n], 2) == e->output && r16(&devs[n], 4) == e->polarity);
         CHECK(r16(&devs[n], 6) == e->config && expander_output(&ex, n) == e->output);
     }
     CHECK(ok);
-    CHECK(glitches == 0 && write_cycles == 0 && strobe_lows == 2);
+    const long lows0 = strobe_lows; /* the sequence's strobe and select moves */
+    CHECK(glitches == 0 && write_cycles == 0 && lows0 > 0);
     /* the audit's proposed receive outputs, rows 1-7 */
     static const uint16_t rx_out[EXPANDER_COUNT] = { 0x4000, 0x408E, 0x1840, 0x0C00, 0x1080, 0x4400, 0x5AB4, 0x0803 };
     for (unsigned n = 0; n < EXPANDER_COUNT; n++)
         CHECK(r16(&devs[n], 2) == rx_out[n]);
     /* the strobes stay refused at run time */
     CHECK(expander_set_bit(&ex, 5, 14, 0) == EXP_REFUSED_TX && expander_set_bit(&ex, 5, 10, 0) == EXP_REFUSED_TX);
-    CHECK(strobe_lows == 2 && r16(&devs[5], 2) == 0x4400);
+    CHECK(strobe_lows == lows0 && r16(&devs[5], 2) == 0x4400);
     /* the variant: row 0's input bits 6-7 give A; row 6's outputs don't matter */
     static const struct { uint16_t in; uint8_t a; rfp_status_t r; } va[4] = {
         { 0x0000, 2, RFP_OK }, { 0x0040, 3, RFP_OK }, { 0x0080, 1, RFP_OK }, { 0x00C0, 9, RFP_BAD_VARIANT } };
@@ -186,6 +236,9 @@ static void test_fuzz(void)
     expander_t ex;
     uint8_t d[8], r[8];
     long ops = 0, starts = 0, lows = 0;
+    sim_reset(1);
+    expander_start(&ex, &bus);
+    const long per_start = strobe_lows; /* a whole start's strobe and select moves */
     for (int round = 0; round < 40; round++) {
         lows += strobe_lows;
         sim_reset(1 + round % 2);
@@ -211,7 +264,7 @@ static void test_fuzz(void)
         }
     }
     lows += strobe_lows;
-    CHECK(write_cycles == 0 && glitches == 0 && eeprom_bytes_max <= 2 && lows <= 2 * starts);
+    CHECK(write_cycles == 0 && glitches == 0 && eeprom_bytes_max <= 2 && lows <= per_start * starts);
     printf("fuzz: %ld calls, %ld write cycles, %ld TX glitches\n", ops, write_cycles, glitches);
 }
 

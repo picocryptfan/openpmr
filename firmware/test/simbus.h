@@ -31,8 +31,12 @@ static void check_tx(void)
         const expander_init_t *e = &expander_startup[n];
         uint16_t driven = (uint16_t)~r16(d, 6);
         const uint16_t band = (uint16_t)(r16(d, 2) & driven & expander_rx_band[n]);
-        /* the source latch strobes, low only inside expander_start's pulses: counted apart */
-        const uint16_t strobes = n == EXP_ROW_STROBE ? (EXP_STROBE_LOW_NIBBLE | EXP_STROBE_HIGH_NIBBLE) : 0u;
+        /* the tuner relay strobes, and group 1's select once the strobes are driven, moved
+         * only inside expander_start's relay sequence: counted apart. Group 1's select high
+         * before row 5 drives its strobe (the wrong start-up order) stays a glitch. */
+        const int strobes_driven = (uint16_t)~r16(&devs[EXP_ROW_STROBE], 6) & EXP_STROBE_HIGH_NIBBLE;
+        const uint16_t strobes = n == EXP_ROW_STROBE ? (EXP_STROBE_LOW_NIBBLE | EXP_STROBE_HIGH_NIBBLE)
+                               : n == EXP_ROW_LATCH && strobes_driven ? (uint16_t)EXP_LATCH_SEL(1) : 0u;
         const uint16_t off = (uint16_t)((r16(d, 2) ^ e->output) & driven & e->tx_side & ~expander_rx_band[n]);
         if (off & ~strobes)
             glitches++;

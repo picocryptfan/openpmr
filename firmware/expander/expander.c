@@ -32,11 +32,11 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
                                                  * 10 is high */
     { 0x24, 0x1080, 0x0000, 0x0000, 0x8100 }, /* 4 U38: bits 8, 15 low in receive, high in TX;
                                                  * bits 7, 12 high from the band-code writer */
-    { 0x20, 0x4400, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 10, 14 the source latch strobes, high
-                                                 * at rest, pulsed once at start-up (expander_start);
+    { 0x20, 0x4400, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 10, 14 the tuner relay strobes, high
+                                                 * at rest, pulsed at start-up (expander_start);
                                                  * bits 9, 13 the source code, 0 0 for the receiver */
-    { 0x21, 0x5AB4, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: the source latch's codes, 4 in bits 0-3,
-                                                 * 0xB in 4-7, 0xA in 8-11; bits 12-14 the latch
+    { 0x21, 0x5AB4, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: the tuner relay codes, 4 in bits 0-3,
+                                                 * 0xB in 4-7, 0xA in 8-11; bits 12-14 the group
                                                  * selects, 12 and 14 high at rest, 13 low. The low
                                                  * nibble takes code 5 on key: not ported */
     { 0x27, 0x0803, 0x0000, 0x0000, 0x0000 }, /* 7 U29: band-pass/path bank; bit 11 high in receive
@@ -68,25 +68,95 @@ static softi2c_status_t write_reg(const softi2c_bus_t *bus, uint8_t addr7,
     return softi2c_write(bus, addr7, b, sizeof b);
 }
 
-/* The source latch takes row 6's codes only on a rising edge of its strobe (audit item 1):
- * row 5 bit 14 low, the wait, high (bits 0-3), then bit 10 the same (bits 8-11), as the
- * stock. Written here directly: expander_set keeps refusing bits 10 and 14 (tx_side), so
- * the pulse opens no run-time path. Every pulse ends high, even after a failed write. */
-static int latch_pulses(const softi2c_bus_t *bus)
+/* The stock's tuner relay start-up (docs/hardware-unknowns.md row 45, static reading of
+ * 0x0805d260 and 0x0805ccc4(2)): its writer waits 5 ms, then pulses relays 0-3 (wanted
+ * 1 1 0 1), waits 5 ms and pulses relays 4-19 (wanted 0), 10 ms after each; then group 0
+ * codes 6 and 4 with no wait after, then row 5 bits 9 and 13 low. One entry per step:
+ * group 0-2 and its code, or EXP_SEQ_WAIT and milliseconds. Written here directly:
+ * expander_set keeps refusing the strobes and selects (tx_side), so the sequence opens
+ * no run-time path. */
+#define EXP_SEQ_WAIT 0xFFu
+static const uint8_t tuner_startup_seq[][2] = {
+    { EXP_SEQ_WAIT, 5 },
+    { 0, 1 }, { EXP_SEQ_WAIT, 10 }, { 0, 11 }, { EXP_SEQ_WAIT, 10 },
+    { 0, 8 }, { EXP_SEQ_WAIT, 10 }, { 0, 15 }, { EXP_SEQ_WAIT, 10 },
+    { EXP_SEQ_WAIT, 5 },
+    { 1, 1 }, { EXP_SEQ_WAIT, 10 }, { 1, 3 }, { EXP_SEQ_WAIT, 10 },
+    { 1, 5 }, { EXP_SEQ_WAIT, 10 }, { 1, 7 }, { EXP_SEQ_WAIT, 10 },
+    { 1, 13 }, { EXP_SEQ_WAIT, 10 }, { 1, 15 }, { EXP_SEQ_WAIT, 10 },
+    { 1, 9 }, { EXP_SEQ_WAIT, 10 }, { 1, 11 }, { EXP_SEQ_WAIT, 10 },
+    { 2, 0 }, { EXP_SEQ_WAIT, 10 }, { 2, 2 }, { EXP_SEQ_WAIT, 10 },
+    { 2, 4 }, { EXP_SEQ_WAIT, 10 }, { 2, 6 }, { EXP_SEQ_WAIT, 10 },
+    { 2, 12 }, { EXP_SEQ_WAIT, 10 }, { 2, 14 }, { EXP_SEQ_WAIT, 10 },
+    { 2, 8 }, { EXP_SEQ_WAIT, 10 }, { 2, 10 }, { EXP_SEQ_WAIT, 10 },
+    { 0, 6 }, { 0, 4 },
+};
+
+typedef struct {
+    const softi2c_bus_t *bus;
+    void (*wait_ms)(unsigned ms);
+    uint16_t r5, r6;
+    int ok;
+} relay_seq_t;
+
+static void seq_wait(const relay_seq_t *q, unsigned ms)
 {
-    static const uint16_t strobe[2] = { EXP_STROBE_LOW_NIBBLE, EXP_STROBE_HIGH_NIBBLE };
-    const expander_init_t *s = &expander_startup[EXP_ROW_STROBE];
-    int ok = 1;
-    for (unsigned i = 0; i < 2; i++) {
-        ok &= write_reg(bus, s->addr7, EXP_REG_OUTPUT, (uint16_t)(s->output & ~strobe[i])) == SOFTI2C_OK;
-        for (unsigned w = 0; w < EXP_STROBE_WAIT; w++)
-            bus->delay(bus->ctx);
-        ok &= write_reg(bus, s->addr7, EXP_REG_OUTPUT, s->output) == SOFTI2C_OK;
+    if (q->wait_ms)
+        q->wait_ms(ms);
+    else
+        for (unsigned w = 0; w < ms * EXP_STROBE_WAIT; w++)
+            q->bus->delay(q->bus->ctx);
+}
+
+static void seq_put(relay_seq_t *q, unsigned row, uint16_t v)
+{
+    if (row == EXP_ROW_STROBE)
+        q->r5 = v;
+    else
+        q->r6 = v;
+    q->ok &= write_reg(q->bus, expander_startup[row].addr7, EXP_REG_OUTPUT, v) == SOFTI2C_OK;
+}
+
+/* One pulse as row 45 lists it, one bus write per step. Group 1 leaves row 5 bit 10 low
+ * with no wait; group 2's pulse raises it. */
+static void seq_pulse(relay_seq_t *q, unsigned g, unsigned code)
+{
+    const unsigned sh = 4u * g;
+    const uint16_t strobe = g == 0 ? EXP_STROBE_LOW_NIBBLE : EXP_STROBE_HIGH_NIBBLE;
+    seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(g)));
+    seq_put(q, EXP_ROW_LATCH, (uint16_t)((q->r6 & ~(0xFu << sh)) | (code & 0xFu) << sh));
+    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 & ~strobe));
+    if (g == 1) {
+        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 & ~EXP_LATCH_SEL(1)));
+        return;
     }
-    return ok;
+    seq_wait(q, 10);
+    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 | strobe));
+    if (g == 0)
+        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(0)));
+}
+
+/* Every step runs even after a failed write, so the last write leaves row 5 at rest. */
+static int relay_startup(const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms))
+{
+    relay_seq_t q = { bus, wait_ms, expander_startup[EXP_ROW_STROBE].output,
+                      expander_startup[EXP_ROW_LATCH].output, 1 };
+    for (unsigned i = 0; i < sizeof tuner_startup_seq / sizeof tuner_startup_seq[0]; i++) {
+        if (tuner_startup_seq[i][0] == EXP_SEQ_WAIT)
+            seq_wait(&q, tuner_startup_seq[i][1]);
+        else
+            seq_pulse(&q, tuner_startup_seq[i][0], tuner_startup_seq[i][1]);
+    }
+    seq_put(&q, EXP_ROW_STROBE, (uint16_t)(q.r5 & ~(1u << 9 | 1u << 13))); /* 0x0805ccc4(2): bits 9, 13 low */
+    return q.ok;
 }
 
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
+{
+    return expander_start_ms(ex, bus, 0);
+}
+
+uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms))
 {
     uint8_t failed = 0;
     if (!ex || !bus)
@@ -104,7 +174,7 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
         else
             failed |= (uint8_t)(1u << n);
         const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
-        if (n == EXP_ROW_LATCH && (ex->started & both) == both && !latch_pulses(bus)) {
+        if (n == EXP_ROW_LATCH && (ex->started & both) == both && !relay_startup(bus, wait_ms)) {
             ex->started &= (uint8_t)~(1u << EXP_ROW_STROBE);
             failed |= (uint8_t)(1u << EXP_ROW_STROBE);
         }
