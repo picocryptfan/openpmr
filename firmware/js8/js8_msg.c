@@ -332,6 +332,19 @@ int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f)
     return -1;
 }
 
+void js8_frame_line(const struct js8_frame *f, char *out, size_t n)
+{
+    const char *c = f->cmd >= 0 ? js8_cmd_name(f->cmd) : NULL;
+    char num[8] = "";
+    if (f->num != JS8_NO_NUM) snprintf(num, sizeof num, " %+d", f->num);
+    switch (f->kind) {
+    case JS8_K_HEARTBEAT: snprintf(out, n, "%s %s %s", f->cq ? "CQ" : "HB", f->call, f->grid); break;
+    case JS8_K_COMPOUND: snprintf(out, n, "%s %s", f->call, f->grid); break;
+    case JS8_K_COMPOUND_DIRECTED: case JS8_K_DIRECTED: snprintf(out, n, "%s: %s%s%s", f->from, f->to, c ? c : "", num); break;
+    default: snprintf(out, n, "%s", f->text); break;
+    }
+}
+
 /* ---- free-text codes ---- */
 int js8_huff_encode(const char *text, uint8_t *bits, int max, int *chars)
 {
