@@ -157,3 +157,17 @@ unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
     }
     return n;
 }
+
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz)
+{
+    if (txsw_refused(r, hz) != TXSW_MAY_KEY)
+        return 1u;                          /* no path, or a value not known: unkey */
+    return txsw_band(r, hz) != txsw_band(r, key_hz) ? 1u : 0u;  /* the PA switch would change */
+}
+
+txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune)
+{
+    if (on)
+        return may_tune ? TXSW_TUNE_KEY : TXSW_TUNE_NONE;
+    return (tx_on || may_tune) ? TXSW_TUNE_UNKEY : TXSW_TUNE_NONE;
+}

@@ -72,4 +72,15 @@ unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
  * (keyed only, tuner source known) codes 6 then 4.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
 
+/* Keyed at key_hz, a move to hz: 1 (unkey fully first) when hz may not key (no path, or a
+ * value its band needs is not known) or its band, PB1's or PA9's with its own drive values,
+ * differs from key_hz's; 0 (stays keyed) inside the same band.  With no row, 1. */
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz);
+
+/* RadioManagement_Tune's step.  On: TXSW_TUNE_KEY when may_tune (TX not disabled, not SAM).
+ * Off: TXSW_TUNE_UNKEY whenever TX is on (tx_on), whatever TX lock and the mode, or when
+ * may_tune; else nothing. */
+typedef enum { TXSW_TUNE_NONE = 0, TXSW_TUNE_KEY, TXSW_TUNE_UNKEY } txsw_tune_t;
+txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune);
+
 #endif

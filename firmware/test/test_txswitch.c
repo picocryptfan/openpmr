@@ -95,6 +95,15 @@ int main(void)
     CHECK(n == 8u && is(&ops[6], TXSW_OP_TUNER, 0, 0, 0, 6) && is(&ops[7], TXSW_OP_TUNER, 0, 0, 0, 4), "keyed: codes 6 then 4 last");
     CHECK(txsw_unkey(&r, 0, ops) == 6u, "never keyed: no tuner codes");
 
+    /* tx-fix finding 1: unfilled, every move unkeys (nothing is known) */
+    CHECK(txsw_move_refused(p, 14200000u, 14250000u) == 1u, "unfilled: a move unkeys");
+    /* tx-fix finding 2: the tune carrier off ends TX, TX lock (may_tune 0) or not */
+    CHECK(txsw_tune_step(0, 1, 0) == TXSW_TUNE_UNKEY, "CW, carrier on, TX lock on: off unkeys");
+    CHECK(txsw_tune_step(0, 1, 1) == TXSW_TUNE_UNKEY && txsw_tune_step(0, 0, 1) == TXSW_TUNE_UNKEY, "off unkeys");
+    CHECK(txsw_tune_step(0, 0, 0) == TXSW_TUNE_NONE, "off, not keyed, TX lock: nothing");
+    CHECK(txsw_tune_step(1, 0, 0) == TXSW_TUNE_NONE && txsw_tune_step(1, 1, 0) == TXSW_TUNE_NONE, "on under TX lock: no key-up");
+    CHECK(txsw_tune_step(1, 0, 1) == TXSW_TUNE_KEY, "on: key-up");
+
     if (fails) { printf("test_txswitch: %d failed\n", fails); return 1; }
     printf("test_txswitch: all passed\n");
     return 0;

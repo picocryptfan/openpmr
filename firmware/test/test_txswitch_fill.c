@@ -52,6 +52,22 @@ int main(void)
               && is(&ops[6], TXSW_OP_TUNER, 0, 0, 0, 6) && is(&ops[7], TXSW_OP_TUNER, 0, 0, 0, 4),
               "full unkey (%u)", n);
     }
+    {   /* tx-fix finding 1: keyed on 14.200 (PB1), a move to 145.000 unkeys before PA9 is ever set */
+        n = txsw_key_path(p, 14200000u, 0, ops);
+        CHECK(n >= 2u && is(&ops[1], TXSW_OP_PIN, 1, 1, 0, 1), "key-up on 14.200: PB1 high");
+        CHECK(txsw_move_refused(p, 14200000u, 145000000u) == 1u, "14.200 to 145.000 keyed: unkey first");
+        n = txsw_unkey(p, 1, ops);
+        CHECK(n >= 4u && is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 0) && is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 0),
+              "the unkey drops PB1 and PA9");
+        n = txsw_key_path(p, 145000000u, 0, ops);
+        CHECK(n >= 2u && is(&ops[1], TXSW_OP_PIN, 0, 9, 0, 1), "PA9 only by a new key-up on 145.000");
+        CHECK(txsw_move_refused(p, 14200000u, 14250000u) == 0u, "14.200 to 14.250: stays keyed");
+        CHECK(txsw_move_refused(p, 145000000u, 145500000u) == 0u, "145.000 to 145.500: stays keyed");
+        CHECK(txsw_move_refused(p, 145000000u, 7100000u) == 1u, "145.000 to 7.100: unkey first");
+        CHECK(txsw_move_refused(p, 14200000u, 100000000u) == 1u && txsw_move_refused(p, 145000000u, 230000000u) == 1u
+              && txsw_move_refused(p, 433000000u, 600000000u) == 1u, "into a refused range (no path): unkey");
+        CHECK(txsw_move_refused(NULL, 14200000u, 14200000u) == 1u, "no row: unkey");
+    }
     if (fails) { printf("test_txswitch_fill: %d failed\n", fails); return 1; }
     printf("test_txswitch_fill: all passed\n");
     return 0;
