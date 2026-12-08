@@ -71,6 +71,11 @@ static int prog(struct chs2 *s, int i, uint32_t word, const uint8_t w[FW])
         return CHS_ERR_LAYOUT;
     if (!sector_ok(s->sector[i]) || word >= WORDS)
         return CHS_ERR_SECTOR;
+    /* an all-ones word (a full setting map, say) is left erased: programmed, it reads as erased
+     * yet takes no second program, so a sector cut off after such words looks blank, goes
+     * unerased, and every later copy into it fails */
+    if (blank(w, FW))
+        return CHS_OK;
     return s->fl->program(s->fl->ctx, s->sector[i], word * FW, w) ? CHS_ERR_FLASH : CHS_OK;
 }
 static int erase(struct chs2 *s, int i)
