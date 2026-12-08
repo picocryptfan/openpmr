@@ -21,14 +21,6 @@
 #include "chs2.h"
 
 /* store-v2: the glue's part (pmr171_chan_glue.c), the combined store over sectors 12-13 */
-/* the v1 page picker the cases below read the old store with (the code removed from
- * uhsdr_flash.c by store-v2, kept here as the test's reader) */
-static uint16_t pmr171_valid_page(void)
-{
-    return pmr171_page_state(PAGE0) == PMR171_PG_VALID ? PAGE0
-        : pmr171_page_state(PAGE1) == PMR171_PG_VALID ? PAGE1 : NO_VALID_PAGE;
-}
-
 static struct chs2 tcs;
 static int tcs_open;
 static const uint8_t* t_map(void* c, unsigned sec) { (void)c; return (const uint8_t*)(uintptr_t)(0x08000000u + sec * 0x20000u); }
@@ -318,6 +310,8 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
     return HAL_OK;
 }
 
+static uint32_t prog_addr[4], prog_w[4][8];   /* the first programs: address and words */
+static long prog_n;
 HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
 {
     late_land();
@@ -338,9 +332,15 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     }
     uint8_t* d = flash + (addr - WIN_BASE);
     const uint8_t* src = (const uint8_t*)(uintptr_t)data;
+    if (prog_n < 4) { prog_addr[prog_n] = addr; memcpy(prog_w[prog_n], src, FW); }
+    prog_n++;
     if (power_goes())
     {
-        if (torn) { memcpy(d, src, FW / 2); programmed[(addr - WIN_BASE) / FW] = 1; }
+        if (torn)                              /* half landed; a half of all ones changed no cell: the word stays erased */
+        {
+            memcpy(d, src, FW / 2);
+            for (uint32_t i = 0; i < FW / 2; i++) if (src[i] != 0xFF) { programmed[(addr - WIN_BASE) / FW] = 1; break; }
+        }
         longjmp(cut, 1);
     }
     if (drop_period && programs % drop_period == drop_period - 1)
@@ -366,6 +366,11 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     return HAL_OK;
 }
 
+static long copies;                            /* saves that took a copy of the store (more than one program) */
+static uint32_t v1_next[2];                    /* each v1 page's next slot */
+static uint8_t kmodel[4][48];                  /* the keys the store must hold */
+static int khas[4];
+static uint8_t snap_v1[2 * SECT], snap_v1prog[2 * (SECT / FW)];
 /* ---- helpers ---------------------------------------------------------- */
 static uint16_t model[NB_OF_VAR];
 static bool has[NB_OF_VAR];
@@ -384,6 +389,8 @@ static void flash_blank(void)
     pmr171_hal_sr2 = 0;
     late_dst = NULL;
     memset(erases, 0, sizeof erases);
+    prog_n = 0; copies = 0; v1_next[0] = v1_next[1] = 0;
+    memset(khas, 0, sizeof khas); memset(kmodel, 0, sizeof kmodel);
 }
 
 static bool page_blank(int page)
@@ -422,20 +429,157 @@ static void read_all(void)
 
 static void put(uint16_t id, uint16_t v)
 {
+    const long p = programs;
     CHECK(Flash_WriteVariable(id, v) == HAL_OK);
+    if (programs - p > 1) copies++;
     model[id] = v; has[id] = true;
 }
 
 /* ---- cases -------------------------------------------------------------- */
+/* store-v2: settings and keys live in the combined store (CHS2) in sectors 12-13. Sectors 10-11
+ * hold the v1 page store, read once by the migration (pmr171_v1_page, the table, the key
+ * finder) and never written. The v1 cases build each page state Flash_InitA handled as raw
+ * sector images; the read-back, watchdog and lock cases run on the saves in 12-13. */
+static long erases_all(void) { return erases[10] + erases[11] + erases[12] + erases[13]; }
+static bool in_store(int i) { return prog_n > i && prog_addr[i] >= 0x08180000u && prog_addr[i] < 0x081C0000u; }
+static uint32_t where_of(int i) { return ((prog_addr[i] - WIN_BASE) / FW & 0x3FFFu) << 8; }
+static void tab_forget(void) { pmr171_tab_page = 0xFF; pmr171_tab_next = 0; pmr171_tab_stale = true; }   /* a power-up */
+static void key_rec(uint8_t* rec, uint8_t v) { memset(rec, v, 48); rec[0] = 1; }
+
+static void v1_word(uint8_t page, uint32_t slot, const uint32_t w[PMR171_FW_WORDS])
+{
+    const uint32_t off = page * SECT + slot * FW;
+    memcpy(flash + off, w, FW);
+    programmed[off / FW] = 1;
+}
+/* the receive mark, then: valid 1 the valid mark, 2 a valid mark the cut left unfinished (a DONE page), 0 none */
+static void v1_page_marks(uint8_t page, int valid)
+{
+    v1_word(page, 0, pmr171_mark_receive);
+    if (valid == 1) v1_word(page, 1, pmr171_mark_valid);
+    if (valid == 2)
+    {
+        uint32_t w[PMR171_FW_WORDS];
+        memcpy(w, pmr171_mark_valid, FW);
+        w[7] |= 1u;                            /* its last bit left erased */
+        v1_word(page, 1, w);
+    }
+    if (v1_next[page] < PMR171_SLOT_FIRST) v1_next[page] = PMR171_SLOT_FIRST;
+}
+/* one record; expect: the migration must bring this value */
+static void v1_var(uint8_t page, uint16_t id, uint16_t v, bool expect)
+{
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = (uint32_t)Flash_GetVirtAddrForId(id) << 16 | v;
+    w[1] = ~w[0];
+    v1_word(page, v1_next[page]++, w);
+    if (expect) { model[id] = v; has[id] = true; }
+}
+/* a record the power cut tore: its check word never programmed, skipped */
+static void v1_torn(uint8_t page, uint16_t id, uint16_t v)
+{
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = (uint32_t)Flash_GetVirtAddrForId(id) << 16 | v;
+    w[1] = 0xFFFFFFFFu;
+    v1_word(page, v1_next[page]++, w);
+}
+/* a key record (rec NULL: cleared); parts 1: its second word never written */
+static void v1_key_n(uint8_t page, uint8_t slot, const uint8_t* rec, int parts, bool expect)
+{
+    for (int part = 0; part < (rec ? parts : 1); part++)
+    {
+        uint32_t w[PMR171_FW_WORDS] = { 0 };
+        w[0] = PMR171_KEY_TAG | (uint32_t)slot << 8 | (uint32_t)part;
+        if (rec) memcpy(&w[2], rec + 24 * part, 24);
+        w[1] = pmr171_key_check(w);
+        v1_word(page, v1_next[page]++, w);
+    }
+    if (expect)
+    {
+        khas[slot] = rec != NULL;
+        memset(kmodel[slot], 0, 48);
+        if (rec) memcpy(kmodel[slot], rec, 48);
+    }
+}
+static void v1_key(uint8_t page, uint8_t slot, const uint8_t* rec, bool expect) { v1_key_n(page, slot, rec, 2, expect); }
+/* every id once, a newer copy of every 7th, two torn records */
+static void v1_full(uint8_t page, uint16_t salt, bool expect)
+{
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) v1_var(page, id, (uint16_t)(id * 7u + salt), expect);
+    for (uint16_t id = 0; id < NB_OF_VAR; id += 7) v1_var(page, id, (uint16_t)(0x8000u | (id + salt)), expect);
+    v1_torn(page, 14, 0x1414);
+    v1_torn(page, 1000, 0x1000);
+}
+/* slot 0 set, then a record cut after its first word; 1 set then cleared; 2 set twice; 3 never */
+static void v1_keys(uint8_t page, uint8_t salt, bool expect)
+{
+    uint8_t rec[48];
+    key_rec(rec, (uint8_t)(0x11 + salt)); v1_key(page, 0, rec, expect);
+    key_rec(rec, (uint8_t)(0x22 + salt)); v1_key(page, 1, rec, expect);
+    v1_key(page, 1, NULL, expect);
+    key_rec(rec, (uint8_t)(0x33 + salt)); v1_key(page, 2, rec, expect);
+    key_rec(rec, (uint8_t)(0x44 + salt)); v1_key(page, 2, rec, expect);
+    key_rec(rec, (uint8_t)(0x55 + salt)); v1_key_n(page, 0, rec, 1, false);
+}
+static void keys_all(void)
+{
+    for (uint8_t k = 0; k < 4; k++)
+    {
+        uint8_t got[48];
+        memset(got, 0xA5, sizeof got);
+        const int r = Pmr171Flash_KeyGet(k, got);
+        CHECK(memcmp(got, kmodel[k], 48) == 0 && r == (khas[k] ? 1 : 0));
+    }
+}
+static void v1_snap(bool bytes) { if (bytes) memcpy(snap_v1, flash, sizeof snap_v1); memcpy(snap_v1prog, programmed, sizeof snap_v1prog); }
+/* sectors 10-11 as the image left them: never erased, no word programmed; bytes: compared too
+ * (not over an unreadable page) */
+static void v1_kept(bool bytes)
+{
+    CHECK(erases[10] == 0 && erases[11] == 0 && memcmp(snap_v1prog, programmed, sizeof snap_v1prog) == 0);
+    if (bytes) CHECK(memcmp(snap_v1, flash, sizeof snap_v1) == 0);
+}
+/* the boot that migrates the image and the next: every setting and key the picked page holds,
+ * nothing else, migrated once, 10-11 untouched, then a save */
+static void migrate_check(uint16_t want_page, bool bytes)
+{
+    tab_forget();
+    CHECK(pmr171_v1_page() == want_page);
+    v1_snap(bytes);
+    CHECK(Flash_Init() == HAL_OK && tcs_open && !chs2_needs_migration(&tcs) && refused == 0);
+    v1_kept(bytes);
+    if (fails) return;
+    read_all();
+    if (fails) return;
+    keys_all();
+    if (fails) return;
+    const long p = programs, e = erases_all();
+    tab_forget();
+    CHECK(Flash_Init() == HAL_OK && programs == p && erases_all() == e);
+    read_all();
+    if (fails) return;
+    keys_all();
+    if (fails) return;
+    put(7, 0x0707);
+    read_all();
+    if (fails) return;
+    v1_kept(bytes);
+}
+/* saves until one takes a copy of the store into the other sector */
+static void copy_now(void)
+{
+    const long c = copies;
+    for (uint32_t n = 0; copies == c && n < 20000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
+    CHECK(copies == c + 1);
+}
+
+/* ---- the v1 page reader and the migration (each state Flash_InitA handled) ---- */
 static void case_blank(void)
 {
     flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    CHECK(refused == 0);
-    CHECK(page_blank(1));
-    read_all();
-    put(7, 0x1234);
-    CHECK(Flash_Init() == HAL_OK);              /* second boot keeps it */
+    migrate_check(NO_VALID_PAGE, true);
+    CHECK(page_blank(0) && page_blank(1) && erases_all() == 0);
+    CHECK(Flash_Init() == HAL_OK);              /* the boot after keeps the save */
     read_all();
     CHECK(refused == 0);
 }
@@ -445,13 +589,11 @@ static void stock(uint16_t header, bool over_data, bool page1_stock)
     flash_blank();
     fill_stock(0, header, over_data);
     if (page1_stock) fill_stock(1, header, over_data);
-    CHECK(Flash_Init() == HAL_OK);
-    CHECK(refused == 0);
-    CHECK(page_blank(1));
-    read_all();                                 /* nothing of the stock code reads as a setting */
+    migrate_check(NO_VALID_PAGE, true);         /* nothing of the stock code reads as a setting or key */
     put(3, 0x0042);
     put(400, 0xBEEF);
     read_all();
+    v1_kept(true);
     CHECK(refused == 0);
 }
 static void case_stock_0000(void) { stock(0x0000, false, false); stock(0x0000, false, true); }
@@ -459,6 +601,378 @@ static void case_stock_eeee(void) { stock(0xEEEE, false, false); stock(0xEEEE, f
 static void case_stock_other(void) { stock(0x4F21, false, false); stock(0x4F21, false, true); }
 static void case_stock_ffff(void) { stock(0, true, false); stock(0, true, true); }
 
+/* a valid page, on either sector, the other erased or stock code: every id, newer copies, torn
+ * records skipped, every key state */
+static void case_v1_valid(void)
+{
+    for (int variant = 0; variant < 4 && !fails; variant++)
+    {
+        const uint8_t p = (uint8_t)(variant & 1);
+        flash_blank();
+        if (variant & 2) fill_stock(p ^ 1, 0x4F21, false);
+        v1_page_marks(p, 1);
+        v1_full(p, 3, true);
+        v1_keys(p, 0, true);
+        migrate_check(p, true);
+    }
+}
+/* power lost while copying: the valid page whole, the receiving page holds the save that started
+ * the copy and part of the rest. The valid page comes over (the unfinished save is not) */
+static void case_v1_copying(void)
+{
+    for (int variant = 0; variant < 2 && !fails; variant++)
+    {
+        const uint8_t p = (uint8_t)variant, q = (uint8_t)(p ^ 1);
+        uint8_t rec[48];
+        flash_blank();
+        v1_page_marks(p, 1);
+        v1_full(p, 3, true);
+        v1_keys(p, 0, true);
+        v1_page_marks(q, 0);
+        v1_var(q, 5, 0x5555, false);
+        for (uint16_t id = 0; id < 300; id++) if (id != 5) v1_var(q, id, model[id], false);
+        key_rec(rec, 0x66);
+        v1_key(q, 3, rec, false);
+        migrate_check(p, true);
+    }
+}
+/* power lost while marking the copy valid (a DONE page: the old page already erased, torn in its
+ * erase, or Flash_InitA's own second copy cut): the DONE page comes over */
+static void case_v1_done(void)
+{
+    for (int variant = 0; variant < 6 && !fails; variant++)
+    {
+        const uint8_t p = (uint8_t)(variant & 1), q = (uint8_t)(p ^ 1);
+        flash_blank();
+        v1_page_marks(p, 2);
+        v1_full(p, 9, true);
+        v1_keys(p, 1, true);
+        if (variant >> 1 == 1) fill_stock(q, 0x0000, false);
+        if (variant >> 1 == 2)
+        {
+            v1_page_marks(q, 0);
+            for (uint16_t id = 0; id < 100; id++) v1_var(q, id, model[id], false);
+        }
+        migrate_check(p, true);
+    }
+}
+/* power lost after the copy, in or after the old page's erase: the receiving page comes over */
+static void case_v1_receive(void)
+{
+    for (int variant = 0; variant < 4 && !fails; variant++)
+    {
+        const uint8_t p = (uint8_t)(variant & 1);
+        flash_blank();
+        v1_page_marks(p, 0);
+        v1_full(p, 5, true);
+        v1_keys(p, 2, true);
+        if (variant & 2) fill_stock(p ^ 1, 0xEEEE, false);
+        migrate_check(p, true);
+    }
+}
+/* a pair the store never leaves (both valid, both receiving, both done): Flash_InitA formatted,
+ * so nothing comes over */
+static void case_v1_pairs(void)
+{
+    for (int st = 0; st < 3 && !fails; st++)
+    {
+        flash_blank();
+        for (uint8_t p = 0; p < 2; p++)
+        {
+            v1_page_marks(p, st == 0 ? 1 : st == 1 ? 0 : 2);
+            v1_full(p, (uint16_t)(p + 1), false);
+            v1_keys(p, p, false);
+        }
+        migrate_check(NO_VALID_PAGE, true);
+    }
+}
+/* image J: page 0 only the receive mark, page 1 blank: an empty page, no erase every boot */
+static void case_receive_mark_only(void)
+{
+    flash_blank();
+    v1_page_marks(0, 0);
+    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+    migrate_check(PAGE0, true);
+    CHECK(erases_all() == 0);
+    const long e = erases_all(), p = programs;
+    CHECK(Flash_Init() == HAL_OK && erases_all() == e && programs == p);   /* no erase every boot */
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(9, 0x0123) == HAL_OK && Flash_Init() == HAL_OK);
+    CHECK(Flash_ReadVariable(9, &v) == 0 && v == 0x0123 && erases_all() == e);
+    v1_kept(true);
+}
+
+/* a store the old firmware wrote (ids 1-494, the format of docs/reports/store-h7.md, built by hand
+ * here) migrates whole, then a copy of the combined store keeps it */
+static void old_slot(uint32_t slot, uint16_t id, uint16_t v)
+{
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = (uint32_t)(0xAA01u + id) << 16 | v;
+    w[1] = ~w[0];
+    memcpy(flash + slot * FW, w, FW);
+    programmed[slot] = 1;
+    model[id] = v; has[id] = true;
+}
+static void case_old_store(void)
+{
+    flash_blank();
+    memcpy(flash, pmr171_mark_receive, FW); programmed[0] = 1;
+    memcpy(flash + FW, pmr171_mark_valid, FW); programmed[1] = 1;
+    uint32_t slot = PMR171_SLOT_FIRST;
+    for (uint16_t id = 1; id <= 494; id++) old_slot(slot++, id, (uint16_t)(id * 5u + 2u));
+    for (uint16_t id = 7; id <= 494; id += 7) old_slot(slot++, id, (uint16_t)(0x8000u | id));   /* newer copies */
+    migrate_check(PAGE0, true);                 /* 1-494 as written, 0 and 495-1022 absent */
+    if (fails) return;
+    copy_now();
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    v1_kept(true);
+    CHECK(refused == 0);
+}
+/* ids above the old limit (0x1ff): broadcast FM's 513-522, others' and the top one, from the v1
+ * page and through copies both ways */
+static void case_high_ids(void)
+{
+    static const uint16_t ids[] = { 512, 513, 514, 515, 518, 522, 523, 700, 1000, NB_OF_VAR - 1 };
+    CHECK(NB_OF_VAR == 0x3ff);
+    CHECK(Flash_GetVirtAddrForId(NB_OF_VAR - 1) == 0xADFFu);    /* the top id: no wrap, far below 0xFFFF */
+    flash_blank();
+    v1_page_marks(0, 1);
+    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++) v1_var(0, ids[i], (uint16_t)(0xC000u + ids[i]), true);
+    migrate_check(PAGE0, true);
+    for (int round = 0; round < 2 && !fails; round++)   /* 12 to 13, then back */
+    {
+        copy_now();
+        put(514, (uint16_t)(7 + round));
+        put(NB_OF_VAR - 1, (uint16_t)(0x77 + round));
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+    }
+    CHECK(refused == 0);
+}
+/* the one-pass table (pmr171_tab_get, now the migration's reader) against a plain scan, one a
+ * look-up: the last good copy wins, a torn or unreadable slot is skipped */
+static bool ref_get(uint8_t page, uint16_t va, uint16_t* v)
+{
+    bool found = false;
+    for (uint32_t s = PMR171_SLOT_FIRST; s < PMR171_SLOTS; s++)
+    {
+        uint32_t q[PMR171_FW_WORDS];
+        if (pmr171_fw_read(pmr171_slot_addr(page, s), q, 2) && (q[0] >> 16) == va && q[1] == ~q[0])
+        {
+            *v = (uint16_t)q[0];
+            found = true;
+        }
+    }
+    return found;
+}
+static void tab_cmp(const char* what)
+{
+    const uint16_t page = pmr171_v1_page();
+    CHECK(page != NO_VALID_PAGE);
+    for (uint32_t id = 0; id <= NB_OF_VAR; id++)
+    {
+        uint16_t a = 0xDEAD, b = 0xBEEF;
+        const bool r = ref_get((uint8_t)page, Flash_GetVirtAddrForId((uint16_t)id), &b);
+        const int got = Pmr171Flash_V1Setting((uint16_t)id, &a);
+        if ((got == 1) != r || (r && a != b))
+        {
+            printf("    %s: id %u table %d/%04x scan %d/%04x\n", what, (unsigned)id, got, a, r, b);
+            fails++;
+            return;
+        }
+    }
+}
+#define SAVE_N 668u                            /* MAX_VAR_ADDR: the values a save writes */
+/* a save as UiConfiguration's: Flash_UpdateVariable over every value, the first changes of them
+ * new: one program a changed value, nothing for the rest */
+static void save_programs(uint32_t changes)
+{
+    const long p0 = programs, c0 = copies;
+    for (uint32_t id = 0; id < SAVE_N; id++)
+    {
+        const uint16_t v = (uint16_t)((has[id] ? model[id] : 0x4000u + id) ^ (id < changes ? 0x0101u : 0u));
+        const long p = programs;
+        CHECK(Flash_UpdateVariable((uint16_t)id, v) == HAL_OK);
+        if (programs - p > 1) copies++;
+        model[id] = v; has[id] = true;
+    }
+    CHECK(copies == c0 && programs - p0 == (long)changes);
+}
+static void case_table_vs_scan(void)
+{
+    flash_blank();
+    v1_page_marks(0, 1);
+    tab_forget();
+    tab_cmp("empty");
+    for (uint32_t n = 0; n < 3000 && !fails; n++)
+    {
+        v1_var(0, (uint16_t)(n * 37u % NB_OF_VAR), (uint16_t)n, true);
+        if (n % 97 == 0) v1_torn(0, (uint16_t)(n % 50), 0xEEEE);
+    }
+    tab_forget();
+    tab_cmp("duplicates and torn");
+    while (v1_next[0] < PMR171_SLOTS) v1_var(0, (uint16_t)(700 + v1_next[0] % 300), (uint16_t)v1_next[0], true);
+    tab_forget();
+    tab_cmp("full to the last slot");
+    migrate_check(PAGE0, true);                 /* the migration takes the table's values */
+    if (fails) return;
+    save_programs(SAVE_N);
+    save_programs(10);
+    save_programs(0);
+    read_all();
+    flash_blank();                              /* page 1 valid, page 0 stock code */
+    fill_stock(0, 0x0000, false);
+    v1_page_marks(1, 1);
+    for (uint32_t n = 0; n < 2000; n++) v1_var(1, (uint16_t)(n * 11u % NB_OF_VAR), (uint16_t)(n ^ 0x3333u), true);
+    tab_forget();
+    tab_cmp("page 1");
+    migrate_check(PAGE1, true);
+    if (fails) return;
+    bad_set(pmr171_slot_addr(PAGE1, 128));      /* unreadable: 128 used slots */
+    tab_forget();
+    tab_cmp("unreadable");
+    CHECK(refused == 0);
+}
+/* chanstore-reread finding 1: an unreadable word in the v1 page at boot. The marks: not a page
+ * the store trusts (Flash_InitA formatted), no fault, the store works */
+static void case_unreadable_marks(void)
+{
+    flash_blank();
+    v1_page_marks(0, 1);
+    for (uint16_t id = 0; id < 50; id++) v1_var(0, id, (uint16_t)(id + 1), false);
+    bad_set(WIN_BASE);                          /* page 10's marks and first slots */
+    migrate_check(NO_VALID_PAGE, false);
+    put(9, 0x5678);
+    read_all();
+    CHECK(refused == 0);
+}
+/* the slots' tail unreadable: what reads comes over, the rest is skipped as torn */
+static void case_unreadable_tail(void)
+{
+    flash_blank();
+    v1_page_marks(0, 1);
+    for (uint16_t id = 0; id < 200; id++) v1_var(0, id, (uint16_t)(id + 1), id + PMR171_SLOT_FIRST < 128);
+    bad_set(WIN_BASE + 4096u);                  /* slots 128-255: the last records and blank slots */
+    migrate_check(PAGE0, false);
+    put(300, 0x4242);
+    read_all();
+    CHECK(refused == 0);
+}
+/* power lost at each step of the migration (before it, or in its middle): the next boot brings
+ * every setting and key, 10-11 whole */
+static void power_loss_migrate(int tornmode)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    flash_blank();
+    v1_page_marks(0, 1);
+    v1_full(0, 100, true);
+    v1_keys(0, 0, true);
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW);
+    const long p0 = programs, e0 = erases_all();
+    tab_forget();
+    CHECK(Flash_Init() == HAL_OK);
+    const long ops = programs - p0 + erases_all() - e0;
+    long steps = 0;
+    for (long cutat = 0; ; cutat++)
+    {
+        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW);
+        tab_forget();
+        budget = cutat; torn = tornmode;
+        volatile bool lost = false;
+        if (setjmp(cut) == 0) (void)Flash_Init();
+        else lost = true;
+        budget = -1;
+        if (!lost)
+        {
+            CHECK(tcs_open && !chs2_needs_migration(&tcs));
+            read_all();
+            keys_all();
+            break;
+        }
+        steps++;
+        dc_reset();                             /* the reboot: the cache starts empty */
+        tab_forget();
+        CHECK(Flash_Init() == HAL_OK && !chs2_needs_migration(&tcs));   /* the boot after the power comes back */
+        read_all();
+        keys_all();
+        CHECK(memcmp(snap, flash, 2 * SECT) == 0 && erases[10] + erases[11] == 0);
+        const uint16_t keep = model[5];
+        put(5, 0x1111);                         /* still writable */
+        read_all();
+        model[5] = keep;
+        if (fails) return;
+        CHECK(cutat < 1000);
+    }
+    CHECK(steps == ops && ops > 50);            /* every step of the migration was cut once */
+    CHECK(refused == 0);
+}
+static void case_power_loss_migrate_before(void) { power_loss_migrate(0); }
+static void case_power_loss_migrate_torn(void) { power_loss_migrate(1); }
+/* power lost at each step of a copy (erase of the old copy's sector, base, header), started by a
+ * save: the next boot has the old or the new value, everything else, and saves */
+static void power_loss_copy(int tornmode)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    static uint16_t snapmodel[NB_OF_VAR];
+    static struct chs2 snaptcs;
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
+    copy_now();                                 /* the next copy goes back over the first sector: an erase step */
+    for (int n = 0; n < 10000 && !fails; n++)   /* the state just before the save that takes it */
+    {
+        memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW); memcpy(snapmodel, model, sizeof model);
+        memcpy(&snaptcs, &tcs, sizeof tcs);
+        const long c = copies;
+        put(9, (uint16_t)(model[9] + 1));
+        if (copies != c) break;
+    }
+    CHECK(copies == 2);
+    long steps = 0, ops = 0;
+    for (long cutat = -1; ; cutat++)            /* -1: the copy uncut, counting its steps */
+    {
+        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
+        memcpy(&tcs, &snaptcs, sizeof tcs);
+        tcs_open = 1;
+        const long p0 = programs, e0 = erases_all();
+        budget = cutat < 0 ? -1 : cutat; torn = tornmode;
+        volatile bool lost = false;
+        if (setjmp(cut) == 0) CHECK(Flash_WriteVariable(5, 0x5555) == HAL_OK);
+        else lost = true;
+        budget = -1;
+        if (cutat < 0)
+        {
+            ops = programs - p0 + erases_all() - e0;
+            CHECK(erases_all() - e0 == 1 && ops > 50);
+            continue;
+        }
+        if (!lost)
+        {
+            model[5] = 0x5555;
+            read_all();
+            break;
+        }
+        steps++;
+        dc_reset();                             /* the reboot: the cache starts empty */
+        uint16_t v = 0;
+        CHECK(Flash_ReadVariable(5, &v) == 0 && (v == model[5] || v == 0x5555));
+        model[5] = v;
+        read_all();
+        put(5, 0x1111);                         /* still writable */
+        read_all();
+        if (fails) return;
+        CHECK(cutat < 1000);
+    }
+    CHECK(steps == ops);                        /* every step of the copy was cut once */
+    CHECK(refused == 0 && erases[10] + erases[11] == 0);
+}
+static void case_power_loss_copy_before(void) { power_loss_copy(0); }
+static void case_power_loss_copy_torn(void) { power_loss_copy(1); }
+
+/* ---- saves in 12-13 ---- */
 static void case_every_variable(void)
 {
     flash_blank();
@@ -470,9 +984,7 @@ static void case_every_variable(void)
     CHECK(refused == 0);
 }
 
-/* key records among the variables: every setting back unchanged, keys back,
- * a clear, an update, and transfers both ways keep both */
-static void key_rec(uint8_t* rec, uint8_t v) { memset(rec, v, 48); rec[0] = 1; }
+/* key records in the combined store: settings unchanged, keys kept through copies */
 static void case_keys(void)
 {
     uint8_t rec[48], got[48];
@@ -488,116 +1000,98 @@ static void case_keys(void)
     key_rec(rec, 0x99);
     CHECK(Pmr171Flash_KeyPut(2, rec) == 0 && Pmr171Flash_KeyGet(2, got) == 1 && got[30] == 0x99);
     CHECK(Pmr171Flash_KeyGet(4, got) == -1 && Pmr171Flash_KeyPut(4, rec) == -1);
-    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    for (int round = 0; round < 2; round++)     /* 12 to 13, then back */
     {
-        long before = erases[10] + erases[11];
-        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
-        CHECK(erases[10] + erases[11] == before + 1);
+        copy_now();
         read_all();
         CHECK(Flash_Init() == HAL_OK);
         read_all();
         CHECK(Pmr171Flash_KeyGet(0, got) == 1 && got[47] == 0x11 && Pmr171Flash_KeyGet(1, got) == 0);
         CHECK(Pmr171Flash_KeyGet(2, got) == 1 && got[47] == 0x99 && Pmr171Flash_KeyGet(3, got) == 1 && got[47] == 0x44);
     }
-    CHECK(refused == 0);
+    CHECK(refused == 0 && erases[10] + erases[11] == 0);
 }
-
+/* copies both ways with every id set (was the page transfer) */
 static void case_transfer(void)
 {
     flash_blank();
     CHECK(Flash_Init() == HAL_OK);
     for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id ^ 0x5A5A));
-    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    for (int round = 0; round < 2; round++)     /* 12 to 13, then back */
     {
-        long before = erases[10] + erases[11];
-        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
-        CHECK(erases[10] + erases[11] == before + 1);
+        copy_now();
         read_all();
         CHECK(Flash_Init() == HAL_OK);
         read_all();
     }
-    CHECK(refused == 0);
+    CHECK(refused == 0 && erases[10] + erases[11] == 0);
 }
-
-static void power_loss(int tornmode)
+/* every id and every key, then a copy: its programs, and the saves until the next one */
+static void case_full_transfer(void)
 {
-    static uint8_t snap[WIN_SIZE], snapprog[NFW];
-    static uint16_t snapmodel[NB_OF_VAR];
+    uint8_t rec[48];
     flash_blank();
     CHECK(Flash_Init() == HAL_OK);
-    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
-    long before = erases[10] + erases[11];
-    for (int n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put(9, (uint16_t)(model[9] + 1));
-    CHECK(erases[10] + erases[11] == before + 1);   /* one transfer done */
-    for (uint32_t n = 0; n < 4094u - NB_OF_VAR - 1 && !fails; n++) put(11, (uint16_t)n);  /* page nearly full */
-    CHECK(!fails);
-    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW); memcpy(snapmodel, model, sizeof model);
-    long steps = 0;
-    for (long cutat = 0; ; cutat++)     /* each case stops at its first failure */
-    {
-        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
-        before = erases[10] + erases[11];
-        put(11, 0x7777);                        /* fills the last slot */
-        budget = cutat; torn = tornmode;
-        volatile bool lost = false;
-        if (setjmp(cut) == 0) Flash_WriteVariable(5, 0x5555);   /* starts the next transfer */
-        else lost = true;
-        budget = -1;
-        if (!lost)
-        {
-            model[5] = 0x5555;
-            CHECK(erases[10] + erases[11] == before + 1);
-            read_all();
-            break;
-        }
-        steps++;
-        CHECK(Flash_Init() == HAL_OK);          /* the boot after the power comes back */
-        uint16_t v = 0;
-        CHECK(Flash_ReadVariable(5, &v) == 0 && (v == model[5] || v == 0x5555));
-        model[5] = v;
-        read_all();
-        put(5, 0x1111);                         /* still writable */
-        read_all();
-        if (fails) return;
-        CHECK(cutat < 5000);                    /* a transfer is about 1027 steps */
-    }
-    CHECK(steps > NB_OF_VAR);                   /* every step of the transfer was cut once */
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 7u + 3u));
+    for (uint8_t k = 0; k < 4; k++) { key_rec(rec, (uint8_t)(k + 1)); CHECK(Pmr171Flash_KeyPut(k, rec) == 0); }
+    const long c = copies;
+    long cp = 0, n = 0;
+    for (; copies == c && n < 10000 && !fails; n++) { const long p = programs; put(100, (uint16_t)n); cp = programs - p; }
+    CHECK(copies == c + 1);
+    for (n = 0; copies == c + 1 && n < 10000 && !fails; n++) put(101, (uint16_t)n);
+    printf("    a copy with every setting and 4 keys: %ld programs; %ld saves to the next\n", cp, n - 1);
+    CHECK(copies == c + 2 && cp <= 100 && n > 3900);
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
     CHECK(refused == 0);
 }
-static void case_power_loss_before(void) { power_loss(0); }
-static void case_power_loss_torn(void) { power_loss(1); }
-
 /* watchdog-1: the IWDG refreshed just before each erase and program step and after each erase
- * (a sector erase takes seconds), so a long store write never meets the time-out. */
+ * (a sector erase takes seconds), so a long store write never meets the time-out */
 static void case_wdg_kicks(void)
 {
+    static const uint32_t w[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
     flash_blank();
     kicks = 0; unkicked = 0; kicked = false;
-    CHECK(Flash_Erase(10) == HAL_OK && erases[10] == 1);
+    CHECK(Flash_Erase(12) == HAL_OK && erases[12] == 1);
     CHECK(kicks == 2 && unkicked == 0 && kicked);        /* before and after the erase */
-    static const uint32_t w[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
     kicked = false;
-    CHECK(Flash_Program(0x08140000u, w) == HAL_OK && programs >= 1);
+    CHECK(Flash_Program(0x08180000u, w) == HAL_OK && programs >= 1);
     CHECK(unkicked == 0 && kicks >= 3);
+    flash_blank();                              /* a whole store's work: the migration, saves, copies */
+    v1_page_marks(0, 1);
+    v1_full(0, 1, true);
+    CHECK(Flash_Init() == HAL_OK);
+    copy_now();
+    copy_now();
+    CHECK(unkicked == 0 && erases_all() >= 1);
 }
-
+/* the guard: 10-11 refused now, 12-13 allowed, 0-9, 14 and 15 refused, before the HAL is called */
 static void case_guard(void)
 {
-    flash_blank();
-    uint32_t bad[] = { 0, 1, 9, 14, 15, 16 };
-    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(Flash_Erase(bad[i]) != HAL_OK);
-    CHECK(refused == 0);                        /* refused before the HAL is called */
-    CHECK(Flash_Erase(10) == HAL_OK && erases[10] == 1);
-    stub_flash_regs.OPTCR |= FLASH_OPTCR_SWAP_BANK;
-    CHECK(Flash_Erase(10) != HAL_OK && erases[10] == 1);
     static const uint32_t w[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
-    CHECK(Flash_Program(0x08140000u, w) != HAL_OK && *(volatile uint32_t *)0x08140000u == 0xFFFFFFFFu);
+    flash_blank();
+    static const uint32_t bad[] = { 0, 1, 9, 10, 11, 14, 15, 16 };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++)
+    {
+        pmr171_store_state[2] = 0;
+        CHECK(Flash_Erase(bad[i]) != HAL_OK && pmr171_store_state[2] == (PMR171_ST_GUARD | bad[i] << 8));
+    }
+    CHECK(Pmr171Flash_ChanErase(10) != 0 && Pmr171Flash_ChanErase(11) != 0 && Pmr171Flash_ChanErase(14) != 0);
+    CHECK(refused == 0 && erases_all() == 0);
+    static const uint32_t no[] = { 0x08000000u, 0x08140000u, 0x08160000u, 0x0817FFE0u, 0x081C0000u, 0x081E0000u };
+    for (unsigned i = 0; i < sizeof no / sizeof no[0]; i++)
+        CHECK(Flash_Program(no[i], w) != HAL_OK && Pmr171Flash_ChanProgram(no[i], w) != 0);
+    CHECK(refused == 0 && programs == 0 && page_blank(0) && page_blank(1));
+    CHECK(Flash_Erase(12) == HAL_OK && erases[12] == 1 && Flash_Erase(13) == HAL_OK && erases[13] == 1);
+    stub_flash_regs.OPTCR |= FLASH_OPTCR_SWAP_BANK;
+    CHECK(Flash_Erase(12) != HAL_OK && erases[12] == 1);
+    CHECK(Flash_Program(0x08180000u, w) != HAL_OK && *(volatile uint32_t *)0x08180000u == 0xFFFFFFFFu);
     stub_flash_regs.OPTCR = 0;
-    CHECK(Flash_Program(0x08140000u, w) == HAL_OK && *(volatile uint32_t *)0x08140000u == 1u);
+    CHECK(Flash_Program(0x08180000u, w) == HAL_OK && *(volatile uint32_t *)0x08180000u == 1u);
+    CHECK(Flash_Program(0x081BFFE0u, w) == HAL_OK && *(volatile uint32_t *)0x081BFFE0u == 1u && refused == 0);
 }
-
 #define CHAN_BASE 0x08180000u                 /* sector 12 */
-
 static void case_probe_double_ecc(void)
 {
     flash_blank();
@@ -607,7 +1101,6 @@ static void case_probe_double_ecc(void)
     CHECK((stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk) == 0 && stub_faultmask == 0);
     CHECK(Pmr171Flash_ChanReadable(CHAN_BASE) == 1 && Pmr171Flash_EccCount() == 1);
 }
-
 static void case_probe_single_ecc(void)
 {
     flash_blank();
@@ -620,89 +1113,11 @@ static void case_probe_single_ecc(void)
     CHECK(Pmr171Flash_ChanReadable(CHAN_BASE + 4) == 0 && Pmr171Flash_ChanReadable(0x081C0000u) == 0);
 }
 
-/* chanstore-reread finding 1: an unreadable word in the config store at boot */
-static void case_unreadable_marks(void)
-{
-    flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    put(7, 0x1234);
-    bad_set(WIN_BASE);                          /* page 10's marks and first slots */
-    (void)Flash_Init();                         /* the boot: no fault */
-    memset(has, 0, sizeof has);
-    put(9, 0x5678);
-    uint16_t v = 0;
-    CHECK(Flash_ReadVariable(9, &v) == 0 && v == 0x5678);
-    CHECK(refused == 0);
-}
-
-static void case_unreadable_tail(void)
-{
-    flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    for (uint16_t id = 0; id < 200; id++) put(id, (uint16_t)(id + 1));
-    bad_set(WIN_BASE + 4096u);                  /* slots 128-255: the last writes and blank slots */
-    (void)Flash_Init();
-    for (uint16_t id = 0; id < 100; id++)
-    {
-        uint16_t v = 0;
-        CHECK(Flash_ReadVariable(id, &v) == 0 && v == id + 1);
-    }
-    put(300, 0x4242);
-    uint16_t v = 0;
-    CHECK(Flash_ReadVariable(300, &v) == 0 && v == 0x4242);
-    CHECK(refused == 0);
-}
-
-
-/* writes until the valid page's last slot is taken: the next write starts a transfer */
-static void fill_page(void)
-{
-    for (uint32_t n = 0; pmr171_next_free_slot((uint8_t)pmr171_valid_page()) < PMR171_SLOTS && n < 5000 && !fails; n++)
-    {
-        put((uint16_t)(n % 5), (uint16_t)n);
-    }
-    CHECK(pmr171_next_free_slot((uint8_t)pmr171_valid_page()) == PMR171_SLOTS);
-}
-
-/* ids above the old limit (0x1ff): broadcast FM's 513-522, others' and the top one */
-static void case_high_ids(void)
-{
-    static const uint16_t ids[] = { 512, 513, 514, 515, 518, 522, 523, 700, 1000, NB_OF_VAR - 1 };
-    CHECK(NB_OF_VAR == 0x3ff);
-    CHECK(Flash_GetVirtAddrForId(NB_OF_VAR - 1) == 0xADFFu);    /* the top id: no wrap, far below 0xFFFF */
-    flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; i++) put(ids[i], (uint16_t)(0xC000u + ids[i]));
-    read_all();
-    for (int round = 0; round < 2 && !fails; round++)   /* page 0 to 1, then back */
-    {
-        long before = erases[10] + erases[11];
-        fill_page();
-        put(514, (uint16_t)(7 + round));
-        CHECK(erases[10] + erases[11] == before + 1);
-        read_all();
-        CHECK(Flash_Init() == HAL_OK);
-        read_all();
-    }
-    CHECK(refused == 0);
-}
-
-/* a store the old firmware wrote (ids 1-494, the format of docs/reports/store-h7.md, built by hand
- * here) boots unchanged: nothing written, every value read back, then a transfer keeps them */
-static void old_slot(uint32_t slot, uint16_t id, uint16_t v)
-{
-    uint32_t w[PMR171_FW_WORDS] = { 0 };
-    w[0] = (uint32_t)(0xAA01u + id) << 16 | v;
-    w[1] = ~w[0];
-    memcpy(flash + slot * FW, w, FW);
-    programmed[slot] = 1;
-    model[id] = v; has[id] = true;
-}
 /* bank 1 left unlocked at boot, bank 2 locked (store 0x05 on the radio, 1 Dec 2026): the
- * store still formats, saves, and keeps a setting over the next boot */
+ * store still starts, saves, and keeps a setting over the next boot */
 static void case_one_bank_unlocked(void)
 {
-    memset(flash, 0xFF, WIN_SIZE);
+    flash_blank();
     stub_flash_regs.CR1 = 0;
     stub_flash_regs.CR2 = FLASH_CR_LOCK;
     CHECK(Flash_Init() == HAL_OK);
@@ -714,149 +1129,85 @@ static void case_one_bank_unlocked(void)
     uint16_t v = 0;
     CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x1234);
 }
-
-static void case_old_store(void)
-{
-    static uint8_t snap[WIN_SIZE];
-    flash_blank();
-    memcpy(flash, pmr171_mark_receive, FW); programmed[0] = 1;
-    memcpy(flash + FW, pmr171_mark_valid, FW); programmed[1] = 1;
-    uint32_t slot = PMR171_SLOT_FIRST;
-    for (uint16_t id = 1; id <= 494; id++) old_slot(slot++, id, (uint16_t)(id * 5u + 2u));
-    for (uint16_t id = 7; id <= 494; id += 7) old_slot(slot++, id, (uint16_t)(0x8000u | id));   /* newer copies */
-    memcpy(snap, flash, WIN_SIZE);
-    CHECK(Flash_Init() == HAL_OK);
-    CHECK(memcmp(snap, flash, WIN_SIZE) == 0);  /* the boot writes nothing */
-    CHECK(programs == 0 && erases[10] + erases[11] == 0);
-    read_all();                                 /* 1-494 as written, 0 and 495-1022 absent */
-    fill_page();
-    put(3, 0x0303);                             /* the transfer */
-    CHECK(erases[10] == 1);
-    read_all();
-    CHECK(Flash_Init() == HAL_OK);
-    read_all();
-    CHECK(refused == 0);
-}
-
-/* every id written, then a full transfer: one record each, plus the two marks */
-static void case_full_transfer(void)
-{
-    flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 7u + 3u));
-    fill_page();
-    long before = programs, erased = erases[10] + erases[11];
-    uint8_t from = (uint8_t)pmr171_valid_page();
-    put(100, 0x1001);
-    uint8_t to = (uint8_t)pmr171_valid_page();
-    CHECK(to != from && erases[10] + erases[11] == erased + 1);
-    CHECK(programs - before == NB_OF_VAR + 2);  /* 1023 records and the receive and valid marks */
-    CHECK(pmr171_next_free_slot(to) == PMR171_SLOT_FIRST + NB_OF_VAR);  /* 1025 of 4096 slots */
-    CHECK(pmr171_next_free_slot(to) * 3 < PMR171_SLOTS);                /* about 3070 left for writes */
-    read_all();
-    CHECK(Flash_Init() == HAL_OK);
-    read_all();
-    CHECK(refused == 0);
-}
-static long erases_all(void) { return erases[10] + erases[11] + erases[12] + erases[13]; }
-
-/* this unit's start (1 Dec 2026): both banks locked, sectors 10-11 blank, the HAL back before
- * the flash is done. Image J stopped after the receive mark with Flash_Init 1. */
+/* this unit's start (1 Dec 2026): both banks locked, every sector blank, the HAL back before the
+ * flash is done: the store's base programmed in 12-13, no erase, the banks locked again */
 static void case_unit_start(void)
 {
     flash_blank();
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     CHECK(Flash_Init() == HAL_OK);
     CHECK(pmr171_store_state[0] == (3u << 16) && pmr171_store_state[2] == 0);
-    CHECK(pmr171_valid_page() == PAGE0 && erases_all() == 0 && programs == 2);
+    const long base = programs;
+    CHECK(pmr171_v1_page() == NO_VALID_PAGE && erases_all() == 0 && base > 0 && in_store(0) && page_blank(0) && page_blank(1));
     CHECK((stub_flash_regs.CR1 & FLASH_CR_LOCK) && (stub_flash_regs.CR2 & FLASH_CR_LOCK));
-    CHECK(Flash_UpdateVariable(7, 0x0055) == HAL_OK && pmr171_store_state[1] == (1u << 16));
+    CHECK(Flash_UpdateVariable(7, 0x0055) == HAL_OK && pmr171_store_state[1] == (1u << 16) && programs == base + 1);
     CHECK(Flash_Init() == HAL_OK);
     uint16_t v = 0;
-    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0055 && erases_all() == 0 && programs == 3);
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0055 && erases_all() == 0 && programs == base + 1);
 }
-
-/* the next boot from what image J left: page 0 only the receive mark, page 1 blank */
-static void case_receive_mark_only(void)
-{
-    flash_blank();
-    memcpy(flash, pmr171_mark_receive, FW);
-    programmed[0] = 1;
-    stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() != NO_VALID_PAGE && erases_all() <= 1);
-    const long e = erases_all(), p = programs;
-    CHECK(Flash_Init() == HAL_OK && erases_all() == e && programs == p);   /* no erase every boot */
-    uint16_t v = 0;
-    CHECK(Flash_UpdateVariable(9, 0x0123) == HAL_OK && Flash_Init() == HAL_OK);
-    CHECK(Flash_ReadVariable(9, &v) == 0 && v == 0x0123 && erases_all() == e);
-}
-
 /* bank 2 still locked after the unlock: nothing tried, the step named (store-review 5) */
 static void case_unlock_fails(void)
 {
+    uint8_t rec[48];
     flash_blank();
     unlock_fails = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     CHECK(Flash_Init() != HAL_OK);
     CHECK(pmr171_store_state[0] >> 16 == 7u && pmr171_store_state[2] == PMR171_ST_LOCKED);
-    CHECK(Flash_UpdateVariable(7, 1) == NO_VALID_PAGE);
-    CHECK(erases_all() == 0 && programs == 0 && stub_flash_regs.SR2 == 0 && flash[0] == 0xFF);
+    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && (pmr171_store_state[1] & 0xFFFFu) == HAL_ERROR);
+    key_rec(rec, 0x12);
+    CHECK(Pmr171Flash_KeyPut(0, rec) != 0);
+    CHECK(erases_all() == 0 && programs == 0 && stub_flash_regs.SR2 == 0 && flash[2 * SECT] == 0xFF);
 }
-
-/* the flash reports an error at the end of the valid mark's program: step, word and SR2 kept */
+/* the flash reports an error at the end of the store's second program: step, word and SR2 kept */
 static void case_flash_error_kept(void)
 {
     flash_blank();
     program_err_at = 1;
-    CHECK(Flash_Init() != HAL_OK);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_PROGRAM | 1u << 8));
+    CHECK(Flash_Init() != HAL_OK && in_store(1));
+    CHECK(pmr171_store_state[2] == (PMR171_ST_PROGRAM | where_of(1)));
     CHECK(pmr171_store_state[3] == FLASH_SR_OPERR && stub_flash_regs.SR2 == 0);
 }
-
 /* rx-readback: the first read after a program comes back flagged; a re-read passes and
  * the first bad read is kept */
 static void case_readback_flagged(void)
 {
     flash_blank();
     after_program_n = 1;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
+    CHECK(Flash_Init() == HAL_OK && in_store(0));
+    const uint32_t want = PMR171_ST_READBACK | PMR171_RB_UNREADABLE | where_of(0) | 2u << 26 | PMR171_RB_PASSED;
+    CHECK(pmr171_store_state[2] == want);
     CHECK(pmr171_store_state[3] == FLASH_SR_DBECCERR && stub_flash_regs.SR2 == 0);
     after_program_n = 1000;
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
     /* the first note stays: a later one never replaces it (store-review-3) */
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | PMR171_RB_UNREADABLE | 2u << 26 | PMR171_RB_PASSED));
+    CHECK(pmr171_store_state[2] == want);
 }
-
 /* rx-readback: a word that lands wrong fails after every read, with the word and value kept */
 static void case_readback_differs(void)
 {
     flash_blank();
     land_wrong = 1;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 23 | 15u << 26));
-    CHECK(pmr171_store_state[3] == (pmr171_mark_receive[3] ^ 1u));
+    CHECK(Flash_Init() != HAL_OK && in_store(0) && erases[10] + erases[11] == 0);
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | where_of(0) | 3u << 23 | 15u << 26));
+    CHECK(pmr171_store_state[3] == (prog_w[0][3] ^ 1u));
 }
-
-/* rx-readback item 4: the radio as image K left it (sector 10 only the receive mark, the
- * rest and sector 12 blank), each program's first read flagged: a valid page, at most one
- * erase, and the channel store's sectors read and take a program */
+/* rx-readback item 4: the radio as image K left it (sector 10 only the receive mark, the rest
+ * blank), each program's first read flagged: the store starts, no erase, 12-13 read and save */
 static void case_image_k_next_boot(void)
 {
     flash_blank();
-    memcpy(flash, pmr171_mark_receive, FW);
-    programmed[0] = 1;
+    v1_page_marks(0, 0);
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
     after_program_n = 1000;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() <= 1);
+    CHECK(pmr171_v1_page() == PAGE0);
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && in_store(0));
     CHECK(Pmr171Flash_Readable(CHAN_BASE, 0x40000u) == 1);
-    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
-    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && !memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW));
-    const long e = erases_all();
-    CHECK(e <= 1 && Flash_Init() == HAL_OK && erases_all() == e);
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
 }
-
 /* store-13, image O: every second program ends after the HAL's wait (EOP set late) and reads
  * blank for 5 reads: passed on a later read, never issued again, and [2] says so */
 static void case_image_o_late(void)
@@ -866,17 +1217,15 @@ static void case_image_o_late(void)
     late_reads = 5;
     late_eop = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 1u << 8 | 3u << 26 | PMR171_RB_PASSED | PMR171_RB_LATE));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(1));
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | where_of(1) | 3u << 26 | PMR171_RB_PASSED | PMR171_RB_LATE));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
-    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 }, x[8] = { 0x9ABCDEF0u, 8, 9 };
-    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && Pmr171Flash_ChanProgram(CHAN_BASE + 2 * FW, x) == 0);
-    CHECK(!memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW) && !memcmp(flash + (CHAN_BASE + 2 * FW - WIN_BASE), x, FW));
     uint16_t v = 0;
-    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
+    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_UpdateVariable(8, 0x0043) == HAL_OK);
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0042 && Flash_ReadVariable(8, &v) == 0 && v == 0x0043);
     CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0);
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0042 && Flash_ReadVariable(8, &v) == 0 && v == 0x0043);
 }
-
 /* store-13: reads served stale: each program ended inside the HAL's wait (the HAL took EOP),
  * yet the first 3 reads see the word erased: passed on a later read, no late bit */
 static void case_stale_read(void)
@@ -885,11 +1234,12 @@ static void case_stale_read(void)
     late_period = 1;
     late_reads = 3;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | 3u << 26 | PMR171_RB_PASSED));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(0));
+    CHECK(pmr171_store_state[2] == (PMR171_ST_READBACK | where_of(0) | 3u << 26 | PMR171_RB_PASSED));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_Init() == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
 }
-
 /* store-13: a program held past every read-back read, landing at the check before a second
  * issue: that word is no longer erased, so the store refuses the second issue itself */
 static void case_late_past_reads(void)
@@ -899,15 +1249,17 @@ static void case_late_past_reads(void)
     late_reads = PMR171_READBACK_TRIES;
     late_eop = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 1 && refused == 0);
-    const uint32_t want = PMR171_ST_READBACK | 15u << 26;
+    CHECK(Flash_Init() != HAL_OK && programs == 1 && refused == 0 && in_store(0));
+    const uint32_t want = PMR171_ST_READBACK | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    stub_flash_regs.CR2 = 0;
-    CHECK(!pmr171_fw_blank(WIN_BASE));
-    CHECK(Flash_Program(WIN_BASE, pmr171_mark_valid) == HAL_ERROR && programs == 1 && refused == 0);
+    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 1);   /* the failed base's sector, erased by the service */
+    stub_flash_regs.CR2 = 0;                    /* the same on a word programmed directly: landed, no second issue */
+    const uint32_t a = 0x081A0000u + 5 * FW;
+    CHECK(pmr171_fw_blank(a) && Flash_Program(a, prog_w[0]) == HAL_ERROR && programs == 2 && refused == 0);
+    CHECK(!pmr171_fw_blank(a));
+    CHECK(Flash_Program(a, prog_w[0]) == HAL_ERROR && programs == 2 && refused == 0);
     CHECK(pmr171_store_state[2] == want);
 }
-
 /* store-14, images R2 and R3: the HAL's wait saw the program end (EOP), yet every read-back
  * read and the check after it see the word erased: its own step, no second issue */
 static void case_stale_past_reads(void)
@@ -916,13 +1268,15 @@ static void case_stale_past_reads(void)
     late_period = 1;
     late_reads = 2 * PMR171_READBACK_TRIES;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 1 && refused == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_STALE | 15u << 26) && pmr171_store_state[3] == 0xFFFFFFFFu);
+    CHECK(Flash_Init() != HAL_OK && programs == 1 && refused == 0 && in_store(0));
+    const uint32_t want = PMR171_ST_STALE | where_of(0) | 15u << 26;
+    CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
+    CHECK(erases[10] + erases[11] == 0 && erases[12] + erases[13] == 1);   /* the failed base's sector, erased by the service */
+    stub_flash_regs.CR2 = 0;                    /* a direct program: its own step, no second issue, the first kept */
+    const uint32_t a = 0x081A0000u + 5 * FW;
+    CHECK(pmr171_fw_blank(a) && Flash_Program(a, prog_w[0]) == HAL_ERROR && programs == 2 && refused == 0);
+    CHECK(pmr171_store_state[2] == want);
 }
-
-/* store-15, image Y: the scan before the first program leaves each line in the D-cache as
- * erased; with no invalidate around the guarded loads every read-back of sector 10's mark
- * hits its line (step 10 after 16384 or more reads). After each step no line is left. */
 static void case_dcache_stale_line(void)
 {
     flash_blank();
@@ -934,7 +1288,6 @@ static void case_dcache_stale_line(void)
     CHECK(Flash_Init() == HAL_OK && refused == 0 && dc_count() == 0);
     read_all();
 }
-
 /* store-12, image N: every second program never runs: each such word is issued once more and
  * lands, and [2] keeps the first as a note (step 9, passed) */
 static void case_image_n_drop(void)
@@ -942,187 +1295,30 @@ static void case_image_n_drop(void)
     flash_blank();
     drop_period = 2;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() == PAGE0 && erases_all() == 0 && refused == 0);
-    CHECK(pmr171_store_state[2] == (PMR171_ST_REISSUE | 1u << 8 | 15u << 26 | PMR171_RB_PASSED));
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0 && in_store(1));
+    CHECK(pmr171_store_state[2] == (PMR171_ST_REISSUE | where_of(1) | 15u << 26 | PMR171_RB_PASSED));
     CHECK(pmr171_store_state[3] == 0xFFFFFFFFu);
-    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
-    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + FW, w) == 0 && !memcmp(flash + (CHAN_BASE + FW - WIN_BASE), w, FW));
+    uint16_t v = 0;
+    CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_UpdateVariable(8, 0x0043) == HAL_OK);
+    CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042 && Flash_ReadVariable(8, &v) == 0 && v == 0x0043);
 }
-
-/* every program dropped: the start fails after one second issue, and the channel store's
- * later failure leaves Flash_Init's, the first, in [2] (step 9, kept before the second issue) */
+/* every program dropped: the start fails after one second issue, and a later failure in 12-13
+ * leaves Flash_Init's, the first, in [2] (step 9, kept before the second issue) */
 static void case_first_failure_kept(void)
 {
     flash_blank();
     drop_period = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 2);
-    const uint32_t want = PMR171_ST_REISSUE | 15u << 26;
+    CHECK(Flash_Init() != HAL_OK && erases_all() == 0 && programs == 2 && in_store(0));
+    const uint32_t want = PMR171_ST_REISSUE | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    const uint32_t w[8] = { 0x12345678u, 1, 2, 3, 4, 5, 6, 7 };
-    CHECK(Pmr171Flash_ChanProgram(CHAN_BASE + 2 * FW, w) != 0 && programs == 4);
+    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4);   /* a save retries the migration's copy: one second issue */
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-}
-
-/* pf2-fix-2: the one-pass table (pmr171_tab_get) against a plain scan, one a look-up, as
- * pmr171_find did: the last good copy wins, a torn or unreadable slot is skipped */
-static bool ref_get(uint8_t page, uint16_t va, uint16_t* v)
-{
-    bool found = false;
-    for (uint32_t s = PMR171_SLOT_FIRST; s < PMR171_SLOTS; s++)
-    {
-        uint32_t q[PMR171_FW_WORDS];
-        if (pmr171_fw_read(pmr171_slot_addr(page, s), q, 2) && (q[0] >> 16) == va && q[1] == ~q[0])
-        {
-            *v = (uint16_t)q[0];
-            found = true;
-        }
-    }
-    return found;
-}
-/* every virtual address 0-1023 */
-static void tab_cmp(const char* what)
-{
-    const uint16_t page = pmr171_valid_page();
-    CHECK(page != NO_VALID_PAGE);
-    for (uint32_t id = 0; id <= NB_OF_VAR; id++)
-    {
-        uint16_t a = 0xDEAD, b = 0xBEEF;
-        const bool r = ref_get((uint8_t)page, Flash_GetVirtAddrForId((uint16_t)id), &b);
-        const uint16_t got = Flash_ReadVariable((uint16_t)id, &a);
-        if ((got == 0) != r || (r && a != b))
-        {
-            printf("    %s: id %u table %u/%04x scan %d/%04x\n", what, (unsigned)id, got, a, r, b);
-            fails++;
-            return;
-        }
-    }
-}
-/* a boot: RAM starts over */
-static void tab_reboot(void)
-{
-    pmr171_tab_page = 0xFF;
-    pmr171_tab_next = 0;
-    pmr171_tab_stale = true;
-    (void)Flash_Init();
-}
-static void raw_slot(uint8_t page, uint32_t s, uint32_t w0, uint32_t w1)
-{
-    uint32_t w[PMR171_FW_WORDS] = { 0 };
-    w[0] = w0;
-    w[1] = w1;
-    const uint32_t off = pmr171_slot_addr(page, s) - WIN_BASE;
-    memcpy(flash + off, w, FW);
-    programmed[off / FW] = 1;
-}
-#define SAVE_N 668u                            /* MAX_VAR_ADDR: the values a save writes */
-/* a save as UiConfiguration's: Flash_UpdateVariable over every value, the first changes of them new;
- * the same words as before: one program a changed value, in order, nothing else */
-static long save_reads(uint32_t changes)
-{
-    const uint8_t page = (uint8_t)pmr171_valid_page();
-    const uint32_t r0 = pmr171_tab_reads, s0 = pmr171_next_free_slot(page);
-    const long p0 = programs;
-    for (uint32_t id = 0; id < SAVE_N; id++)
-    {
-        const uint16_t v = (uint16_t)((has[id] ? model[id] : 0x4000u + id) ^ (id < changes ? 0x0101u : 0u));
-        if (Flash_UpdateVariable((uint16_t)id, v) != HAL_OK) { printf("    save: id %u\n", (unsigned)id); fails++; return -1; }
-        model[id] = v; has[id] = true;
-    }
-    if (programs - p0 != (long)changes) { printf("    save: %ld programs for %u changes\n", programs - p0, (unsigned)changes); fails++; return -1; }
-    for (uint32_t i = 0; i < changes; i++)
-    {
-        uint32_t q[PMR171_FW_WORDS];
-        const uint32_t w0 = (uint32_t)Flash_GetVirtAddrForId((uint16_t)i) << 16 | model[i];
-        if (!pmr171_fw_read(pmr171_slot_addr(page, s0 + i), q, 2) || q[0] != w0 || q[1] != ~w0)
-        {
-            printf("    save: slot %u not id %u's words\n", (unsigned)(s0 + i), (unsigned)i);
-            fails++;
-            return -1;
-        }
-    }
-    return (long)(pmr171_tab_reads - r0);
-}
-static void fill_to(uint32_t slot)
-{
-    for (uint32_t n = 0; pmr171_next_free_slot((uint8_t)pmr171_valid_page()) < slot && n < 5000 && !fails; n++)
-    {
-        put((uint16_t)(700 + n % 300), (uint16_t)n);   /* ids above the save's, high ones too */
-    }
-}
-static void case_table_vs_scan(void)
-{
-    long r[7];
-    flash_blank();
-    CHECK(Flash_Init() == HAL_OK);
-    tab_cmp("empty");
-    r[0] = save_reads(SAVE_N);                  /* empty page: every value new */
-    tab_cmp("first save");
-    fill_to(2048);
-    tab_reboot();
-    r[1] = save_reads(5);                       /* mid, first save after a boot */
-    tab_cmp("mid");
-    r[2] = save_reads(5);                       /* mid, the next */
-    tab_cmp("mid saved");
-    /* torn: ids 3 and 500 with a newer copy half written, then a good copy of 4 */
-    uint8_t page = (uint8_t)pmr171_valid_page();
-    uint32_t s = pmr171_next_free_slot(page);
-    uint32_t w = (uint32_t)Flash_GetVirtAddrForId(3) << 16 | 0x7777u;
-    raw_slot(page, s, w, 0xFFFFFFFFu);
-    w = (uint32_t)Flash_GetVirtAddrForId(500) << 16 | 0x7778u;
-    raw_slot(page, s + 1, w, ~w ^ 1u);
-    w = (uint32_t)Flash_GetVirtAddrForId(4) << 16 | 0x7779u;
-    raw_slot(page, s + 2, w, ~w);
-    model[4] = 0x7779u;
-    tab_reboot();
-    tab_cmp("torn");
-    fill_to(PMR171_SLOTS - 10);
-    tab_cmp("near full");
-    r[3] = save_reads(5);                       /* near full, no boot between */
-    tab_reboot();
-    r[4] = save_reads(5);                       /* near full, first after a boot */
-    fill_page();
-    tab_cmp("full");
-    put(1, 0x1111);                             /* a transfer */
-    CHECK(pmr171_valid_page() != page);
-    tab_cmp("after transfer");
-    r[5] = save_reads(5);                       /* just after a transfer */
-    tab_cmp("after transfer, saved");
-    /* the table on one page, two transfers with no look-up between: back on that page,
-     * shrunk, then grown past where the table stopped */
-    page = (uint8_t)pmr171_valid_page();
-    fill_page();
-    put(2, 0x2222);
-    CHECK(pmr171_valid_page() != page);
-    fill_page();
-    put(3, 0x3333);
-    CHECK(pmr171_valid_page() == page);
-    tab_cmp("shrunk");
-    fill_page();
-    put(2, 0x2223);
-    fill_page();
-    put(3, 0x3334);
-    CHECK(pmr171_valid_page() == page);
-    for (uint16_t i = 0; i < 40; i++) put(900, i);   /* past where the table stopped, before a look-up */
-    tab_cmp("grown past the table");
-    for (uint16_t i = 0; i < 4 && !fails; i++)    /* the stale mark: a look-up after each program */
-    {
-        put((uint16_t)(10 + i), (uint16_t)(0x5000u + i));
-        tab_cmp("after a program");
-    }
-    /* unreadable: 128 used slots */
-    bad_set(pmr171_slot_addr((uint8_t)pmr171_valid_page(), 128));
-    tab_reboot();
-    tab_cmp("unreadable");
-    r[6] = 0;
-    printf("    slot reads a save: empty %ld; mid %ld boot, %ld next; near full %ld next, %ld boot; after transfer %ld\n",
-           r[0], r[1], r[2], r[3], r[4], r[5]);
-    CHECK(refused == 0);
 }
 
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
-    { "watchdog: refreshed before each erase and program step, after each erase", case_wdg_kicks },
+    { "watchdog: refreshed before each erase and program step, after each erase; a store's work", case_wdg_kicks },
     { "image O: every second program ends late, passed on a later read, no second issue", case_image_o_late },
     { "read-back: reads served stale, passed on a later read", case_stale_read },
     { "read-back: held past every read, landed: no second issue", case_late_past_reads },
@@ -1132,31 +1328,38 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "every program dropped: one second issue, the first failure kept", case_first_failure_kept },
     { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },
     { "read-back: a word landed wrong, word and value kept", case_readback_differs },
-    { "image K's state at the next boot: valid page, channel store", case_image_k_next_boot },
+    { "image K's state at the next boot: the store starts, 12-13 read and save", case_image_k_next_boot },
     { "bank 1 left unlocked at boot: bank 2 still unlocked", case_one_bank_unlocked },
     { "this unit's start: both locked, blank, the HAL back early", case_unit_start },
-    { "the next boot: page 0 only the receive mark", case_receive_mark_only },
+    { "v1: page 0 only the receive mark", case_receive_mark_only },
     { "bank 2 still locked after the unlock: nothing tried", case_unlock_fails },
     { "a flash error at the end of a program: step and bits kept", case_flash_error_kept },
-    { "unreadable word: page 10's marks at boot", case_unreadable_marks },
-    { "unreadable word: the slots' tail at boot", case_unreadable_tail },
+    { "v1: unreadable marks at boot", case_unreadable_marks },
+    { "v1: the slots' tail unreadable at boot", case_unreadable_tail },
     { "first boot on blank sectors", case_blank },
-    { "stock leftovers, header 0x0000", case_stock_0000 },
-    { "stock leftovers, header 0xEEEE", case_stock_eeee },
-    { "stock leftovers, other header", case_stock_other },
-    { "stock leftovers, 0xFFFF over data", case_stock_ffff },
+    { "v1: stock leftovers, header 0x0000", case_stock_0000 },
+    { "v1: stock leftovers, header 0xEEEE", case_stock_eeee },
+    { "v1: stock leftovers, other header", case_stock_other },
+    { "v1: stock leftovers, 0xFFFF over data", case_stock_ffff },
+    { "v1: a valid page, either sector, the other erased or stock", case_v1_valid },
+    { "v1: power lost while copying (valid and receiving)", case_v1_copying },
+    { "v1: power lost while marking the copy valid (DONE)", case_v1_done },
+    { "v1: power lost after the copy (receiving, the old page gone)", case_v1_receive },
+    { "v1: pairs the store never leaves: nothing comes over", case_v1_pairs },
     { "every variable written and read back", case_every_variable },
-    { "page transfer, both ways", case_transfer },
-    { "ids above 511 survive transfers both ways", case_high_ids },
-    { "a store with ids 1-494 boots unchanged", case_old_store },
-    { "key records: settings unchanged, keys kept through transfers", case_keys },
-    { "a full transfer of 1023 ids fits", case_full_transfer },
-    { "power loss before each step of a transfer", case_power_loss_before },
-    { "power loss in the middle of each step", case_power_loss_torn },
-    { "guard refuses sectors 0-9, 14, 15", case_guard },
+    { "copies both ways", case_transfer },
+    { "ids above 511 from the v1 page and through copies", case_high_ids },
+    { "a store with ids 1-494 migrates whole", case_old_store },
+    { "key records: settings unchanged, keys kept through copies", case_keys },
+    { "every id and key: a copy and the room after it", case_full_transfer },
+    { "power loss before each step of the migration", case_power_loss_migrate_before },
+    { "power loss in the middle of each step of the migration", case_power_loss_migrate_torn },
+    { "power loss before each step of a copy", case_power_loss_copy_before },
+    { "power loss in the middle of each step of a copy", case_power_loss_copy_torn },
+    { "guard: 12-13 only; 0-11, 14, 15 refused", case_guard },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
-    { "the one-pass table against a scan a look-up; a save's words and slot reads", case_table_vs_scan },
+    { "the one-pass table against a scan a look-up; a save's programs", case_table_vs_scan },
 };
 
 int main(void)
@@ -1177,7 +1380,8 @@ int main(void)
         {
             /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
              * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
+            alarm(cases[i].fn == case_power_loss_migrate_before || cases[i].fn == case_power_loss_migrate_torn
+                  || cases[i].fn == case_power_loss_copy_before || cases[i].fn == case_power_loss_copy_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
