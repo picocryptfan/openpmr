@@ -21,6 +21,7 @@ typedef enum {
     /* the TX protection (txpr_reason_t), in its order */
     TXR_VSWR_HIGH, TXR_TOT, TXR_HIGH_TEMP, TXR_LOW_VOLTAGE, TXR_HIGH_VOLTAGE, TXR_NO_MODEL,
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
+    TXR_TX_NOT_KNOWN,   /* a TX switching value this band needs is not known (txswitch) */
     /* the rest */
     TXR_FM_OPEN,        /* broadcast FM is open */
     TXR_FREQ,           /* the oscillator can't tune the TX frequency */

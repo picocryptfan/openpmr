@@ -106,7 +106,7 @@
   const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
     'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR or TX timer setting out of range',
-    'audio clock stopped', 'no SWR reading'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
+    'audio clock stopped', 'no SWR reading', 'TX values not known'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
   ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
     'Crypt can\'t seal this mode'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
