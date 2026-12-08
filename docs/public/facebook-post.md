@@ -1,49 +1,24 @@
-Ready for test.8, held until the owner's TX tests: the lines marked TX settle after them. The owner posts it when they choose.
+Ready for test.9, held until the owner's TX tests: the lines marked TX-PENDING settle after them. The owner posts it when they choose.
 
 ---
 
-OpenPMR: open firmware for the Guohetec PMR-171, test build 8
+OpenPMR test build 9 is out: open firmware for the Guohetec PMR-171.
 
-I love this radio. The PMR-171 has an incredible amount of potential: HF, 6 m, 2 m and 70 cm in one box, with an SDR inside, small enough to run from a truck or carry on your back. It deserves firmware that does the hardware justice.
+TX-PENDING: one or two sentences on transmit, what the key-up tests showed
 
-The stock firmware is built on UHSDR, an open-source firmware, but its source has never been published. Fixes have been slow and patchy. Some features have never worked and don't look like they ever will. And remote control is moving to the maker's own server, behind a login. I don't want to log in to someone else's server to talk to a radio sitting next to me.
+Since test.6, the last build I posted:
+- The S-meter now uses your radio's own calibration. It read 15 to 20 dB high before.
+- New apps: ABOUT, GPS, FT8 (calls CQ and answers), TEXT, frequency hopping and APRS (receive only). Picking a mode turns its decoder on and tunes to its usual frequency.
+- The radio's own tuner has a short-press on/off and a T on the screen. UHSDR's old menu is gone: everything is in the Settings app.
+- The battery voltage shows by the clock, coloured by level, and noise reduction and the power key work.
+- JS8 CQ and HB lines go out as JS8Call's own heartbeat frames.
 
-So I'm building OpenPMR: open firmware for the PMR-171, based on UHSDR, and a companion app that controls and updates the radio over its USB-C cable. It's made for field use, from a truck or on your back, controlled from a laptop now and a phone or tablet next. Control stays between you and your radio.
+It's an early build, tested on one radio, mine. Most of the new things are built and tested on a computer, not yet seen on the radio or on the air. The known bugs and what isn't tested are on GitHub. Tell me what doesn't work, and I'll fix it and release promptly. If you try it, keep a copy of your stock firmware file first: that's your way back, by USB stick.
 
-Guohetec may not like what I'm doing. In the end I think it will help them too. A better radio is good for everyone who owns one.
-
-I know I'm criticizing buggy firmware while mine will be buggy at first too. That's where you come in. Tell me what doesn't work for you and what you'd like to see, and I'll fix it and release promptly. This community has been patient with this hardware for years, and it deserves fast, frequent updates and real support.
-
-Where it stands, on my radio, with test build 1.0-beta1-test.8:
-
-Working on the radio, seen on my radio: receive on SSB, AM and FM, the spectrum and waterfall, a Settings app with help text for every setting, and the Linux app connecting, taking control and changing settings. Updating over the USB-C cable works from the app, and installing or going back to stock by USB stick works too.
-
-Carried over from test.7, built and tested on a computer, not yet gone through on my radio: the S-meter on the radio's own calibration (it read 15 to 20 dB high in test.6), a red power bar while you transmit, battery voltage and seconds by the clock, noise reduction from the DSP panel and the NR key, and the ABOUT and GPS apps (I don't know yet if my radio has a GPS module, and without one it says "No GPS data").
-
-New in test.8, built and tested on a computer, not yet seen on my radio: picking a mode turns its decoder on and tunes to its usual frequency (FT8 on 7.074 MHz, JS8 on 7.078 MHz, FT8 on 70 cm at 432.174 MHz); an APRS tile that lists the stations it hears, receive only; a frequency hopping tile; a TEXT tile; the Links and Radio settings moved into the Settings app; a scope and waterfall drawn by OpenPMR's own code; a question at start-up on a radio that isn't a PMR-171; and short TUNE switching the radio's tuner on and off with a T on the screen. I looked for the extra memory chip on the radio and found none answering, and there's a fix for how the radio sets up its BK4819 chip after the screen draws, also unchecked on the radio.
-
-Built and tested on a computer, not yet on the air: FT8 and FT4, JS8 on the radio itself, WSPR, Hellschreiber, NAVTEX and DSC receive, SSTV both ways, weather fax, the CW decoder, keyer, Koch trainer, typed CW and QRSS, APRS with a KISS TNC, satellite passes with Doppler correction, GPS time and grid squares, scanning, the SWR sweep and ATU tuning, CAT and Hamlib, encryption and frequency hopping, contest exchanges, POTA and WWFF spots, repeater directory import, and channel sets for CB, marine, MURS and FRS/GMRS.
-
-Being built now: the rest of the Settings app, RTTY, FreeDATA's data modes, file and email transfer over HF, logging with ADIF, USB audio for your computer, settings and channel backup, and updates with a way back.
-
-Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remote (yours, not a server's), FreeDV, PSK31, Olivia and the other fldigi modes, CTCSS, DCS and DTMF, DMR and other digital voice, a voice keyer, spoken menus for blind operators, the DX cluster and spotting networks, LoTW and QRZ uploads, and WSJT-X, JS8Call and fldigi over USB audio.
-
-TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. test.7 was the first build built to transmit, and test.8 still is: PTT, CAT and the app key up through the TX rules, with the SWR trip, PA temperature, supply and TX timer checks, and hold `.` sends a carrier for tuning that any key, PTT or 30 seconds ends. The SWR trip's lowest setting is 2, with no off. Short TUNE switches the radio's own tuner on and off, but its relays are untested, so holding TUNE says the tune is held off. I haven't keyed it on the air yet; that comes next, carefully, with me at the radio. <!-- TX -->
-
-Test build 1.0-beta1-test.8 is out for anyone who wants to try it. The firmware, the Linux app and a tester guide are on the Releases page:
-https://github.com/picocryptfan/openpmr/releases
-It's an early build, tested on one radio, mine. TX Lock is on in a fresh install until the first transmit tests are done, and the known bugs are listed on GitHub. The S-meter fix isn't checked against a known signal yet. <!-- TX --> Read the tester guide first.
-
-Trying it should be stress free. OpenPMR never touches the part of the radio's memory where the stock firmware keeps your channels and settings, or the chip that holds your calibration. If you don't like it, put the stock firmware back by USB stick and your radio comes back the way you left it, settings and all. I've done it both ways on my own radio. Keep a copy of the stock firmware file for your version before you start: that's your way back. Once you're on OpenPMR, the app backs up the radio before every update, and backing up a stock radio from the app is coming.
-
-My radio is a PMR-171 whose main board is marked V4.2, though the stock firmware's About screen calls it hardware V4.0, so don't trust the stock's number to tell you your board version. I only own this one radio. OpenPMR never touches the bootloader, the part that installs firmware from a USB stick, so in theory any of Guohetec's radios on this platform should take the flash and go back to stock without a problem. Theory isn't proof, though. I need hardware compatibility tests on other radios to be sure, and to develop for them properly. If you have a different board version, a Q900 or a TBR-119, tell me what you have, and on anything but a PMR-171 keep to receive for now. If you'd like to lend or donate a radio for testing, I'll gladly take it ;)
-
-It's free to the community. If you find it valuable, give back in any amount or in any way you see fit: time, talent or treasure. Kind words and honest bug reports count too.
-
-If you have a PMR-171, share photos and describe problems in the comments, or join the SimpleX group and work with me there:
+Join the SimpleX group and work with me there:
 https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 
-The source, the plans and the known bugs:
+The source, the release and the known bugs:
 https://github.com/picocryptfan/openpmr
 
 The OpenPMR group on Facebook:
