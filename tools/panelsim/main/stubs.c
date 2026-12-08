@@ -338,9 +338,10 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_sta
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
-                               const uint8_t *data, size_t len) { return SOFTI2C_OK; }
+                               const uint8_t *data, size_t len) { sim_relay_writes++; return SOFTI2C_OK; }
 int Pmr171Codec_BusFree(void) { return 0; }
-expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { return EXP_OK; }
+unsigned sim_relay_writes;   /* exp 5 and 6 writes and bus writes: the T scenes count them (sim_main.c) */
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++; return EXP_OK; }
 uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
 expander_t pmr171_expanders;
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};

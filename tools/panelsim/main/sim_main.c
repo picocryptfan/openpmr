@@ -41,6 +41,9 @@
 #include "mainview.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "rfp_board.h"
+#include "expander.h"
+#include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -934,6 +937,11 @@ int main(int argc, char** argv)
 
     /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
      * the tick, the scope and waterfall rate counters, and a new block of samples */
+    /* the T scenes: the board as the radio's expanders identify it at start-up (the sim has no
+     * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
+     * tunoff starts with the tuner row on, as a start-up with the row set */
+    if (tun) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
     {
@@ -947,6 +955,25 @@ int main(int argc, char** argv)
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
+        if (tun == 1)   /* the relays held (no PMR171_TUNER_RELAYS): short TUNE, a band's stored match recalled
+                           by a band change and by long TUNE, long TUNE with it in use: no exp 5 or 6 write */
+        {
+            const uint32_t f0 = df.tune_new;
+            uint32_t ms = 100000u;
+            const unsigned w0 = sim_relay_writes;
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* off */
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* on */
+            Pmr171Tuner_SimState(2); (void)Pmr171Tuner_Tick(ms += 10u);    /* a stored match, recalled */
+            df.tune_new = f0 < 10000000u ? 14200000u : 7100000u; (void)Pmr171Tuner_Tick(ms += 10u);
+            df.tune_new = f0; (void)Pmr171Tuner_Tick(ms += 10u);           /* back: recalled on the band change */
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* off */
+            (void)Pmr171Tuner_Key(1); (void)Pmr171Tuner_Tick(ms += 10u);   /* long: the stored match */
+            (void)Pmr171Tuner_Key(1); (void)Pmr171Tuner_Tick(ms += 10u);   /* long, the match in use: a tune, held */
+            const unsigned w1 = sim_relay_writes;
+            (void)expander_set(&pmr171_expanders, EXP_ROW_LATCH, 0u, 0u);   /* the count itself counts */
+            fprintf(man, "# tuner relay writes %u, the count's own %u\n", w1 - w0, sim_relay_writes - w1);
+            if (w1 != w0 || sim_relay_writes != w1 + 1u || Pmr171Tuner_Busy()) { area("tunrelays", 0, 0, 1, 1, 2); }
+        }
         Pmr171Tuner_SimState(tun - 1);
         Pmr171MainView_TunerIcon();
         mv_box_t b;
