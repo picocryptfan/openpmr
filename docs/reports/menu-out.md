@@ -52,3 +52,9 @@ menu-out-fix-3: fork 4e8b1096, main 072f3660 and 9d0c268f (code), and this docs 
 - HELD: the rows check's comment now gives the coordinator's call and says the saved or imported values are kept. The list is unchanged.
 - Checks (unit tests on 9d0c268f and fork 4e8b1096): `test_settings` 6,404,305 checks, 0 failed; `test_menuwalk` ok; `test_uiapps` 55,220 checks, 0 failed; `node --test web/test/` rc 0; rows check 0 failing, and rc 1 with row 513 taken out. `firmware-pmr171` rc 0, 36 warnings, layout ok, legacy ok, bank 1 99,640 B free. ELF: `/home/user/Work/pmr171-open-source/build/flash/menu-out-4e8b1096.elf`. Panelsim: 105 of 106 scenes passed, including all three set scenes. `promptnone` failed ("RIGHT: prompt given it 1 times, menu moved 0 times"). It wasn't rerun, and its result before this fix is not known, since the main sim didn't link then.
 - Next: find out why `promptnone` fails (rerun once first); add the ROW_NEXT rows (the bit fields as settings-g89 did them, a colour list for the centre line, and choice rows for the TX meter and font); the owner decides on BAND_REGION.
+
+## Fix 4
+
+menu-out-fix-4: main 545079d8 (prompt scenes).
+- Prompt scenes: `promptmenu` and `promptnone` now open our Settings page's group list (UHSDR's menu is gone). RIGHT on the group list opens the selected group, so "moves" is read as: with no prompt, Settings goes from its group list to the group's first row; with a prompt asking, the prompt gets the key once and Settings stays on the group list. All three prompt scenes pass. Negatives (uikeys_glue.c:768, restored after): the asking route made `if (0)` fails promptmenu ("prompt given it 0 times, Settings Brightness"); made `if (k == UK_LR && !l)`, taking out the check that a prompt asks, fails promptnone ("Settings on its group list").
+- Next: ROW_NEXT rows (item 2), BAND_REGION (item 3).
