@@ -212,7 +212,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -686,8 +686,43 @@ static void prompt_scene(const char* s)
     steps(50);
 }
 
+/* owner-asks part 2: the model question at start-up. A saved model (2) other than the board's and
+ * 671 unanswered (stubs.c sim_ma_set): the question comes up by itself. modelask: the first question;
+ * modelno: its No (the knob's press), the TX question; modelyes: the knob to Yes, MENU, 671 = 1;
+ * modelown: No, then Yes on the TX question, 2; modelrx: No and No (the knob down and back), 3.
+ * modelnone: the saved model matches (no mismatch): never asked. */
+extern int sim_ma_applied;
+void sim_ma_set(int on, unsigned model);
+static void model_scene(const char* s)
+{
+    const int none = !strcmp(s, "modelnone"), ask = !strcmp(s, "modelask"), no = !strcmp(s, "modelno");
+    const int want = !strcmp(s, "modelyes") ? 1 : !strcmp(s, "modelown") ? 2 : !strcmp(s, "modelrx") ? 3 : 0;
+    pmr171_model_ask = 0;
+    sim_ma_applied = 0;
+    sim_ma_set(!none, 2u);
+    steps(100);
+    if (Pmr171UiApps_Up() != !none) { fprintf(stderr, "%s: question up %d\n", s, Pmr171UiApps_Up()); host_exit(2); }
+    if (none || ask) return;
+    if (want == 1) { Pmr171UiApps_Key(UK_TURN, false, -1); steps(10); Pmr171UiKeys_Event(false, KEY_MENU); }
+    else Pmr171UiApps_Key(UK_ENC, false, 0);   /* No (the pick it starts on) */
+    steps(50);
+    if (want != 1)
+    {
+        if (!Pmr171UiApps_Up() || pmr171_model_ask != 0 || sim_ma_applied) { fprintf(stderr, "%s: after No: up %d, 671 = %u, applied %d\n", s, Pmr171UiApps_Up(), pmr171_model_ask, sim_ma_applied); host_exit(2); }
+        if (no) return;
+        if (want == 2) Pmr171UiApps_Key(UK_TURN, false, -1);
+        else { Pmr171UiApps_Key(UK_TURN, false, -1); Pmr171UiApps_Key(UK_TURN, false, 1); }
+        steps(10);
+        Pmr171UiKeys_Event(false, KEY_MENU);
+        steps(50);
+    }
+    steps(100);   /* asked once: it does not come back */
+    if (Pmr171UiApps_Up() || pmr171_model_ask != want || sim_ma_applied != 1) { fprintf(stderr, "%s: up %d, 671 = %u (want %d), applied %d\n", s, Pmr171UiApps_Up(), pmr171_model_ask, want, sim_ma_applied); host_exit(2); }
+}
+
 static void ui_scene(const char* s)
 {
+    if (!strncmp(s, "model", 5)) { model_scene(s); return; }
     if (!strncmp(s, "prompt", 6)) { prompt_scene(s); return; }
     steps(300);   /* the key map starts; the mode's home screen opens by itself */
     if (!strncmp(s, "text", 4))
@@ -963,6 +998,13 @@ int main(int argc, char** argv)
         area("aboutlabels", 0, 48, 120, 176, 400);
         area("aboutvalues", 160, 48, 152, 176, 400);
         area("aboutmark", 316, 48, 2, 176, 300);
+    }
+    if (ui && (!strcmp(ui, "modelask") || !strcmp(ui, "modelno")))   /* the model question's page */
+    {
+        area("modeltitle", 0, 14, 320, 48, 150);
+        area("modellines", 0, 52, 320, 58, 150);
+        area("modelkeys", 12, 128, 296, 74, 400);
+        area("modelhint", 0, 214, 320, 20, 60);
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
