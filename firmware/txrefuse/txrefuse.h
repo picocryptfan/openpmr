@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: why a key-up was refused, one table for every path
+ * (tx-indicator).  Each refusal of a TX request (the TX policy, the TX
+ * protection, broadcast FM open, Hop, Crypt, the TX switch itself) names one
+ * reason here; the reason has a short text for the screen and a code for
+ * PTT_STATE's third byte (docs/protocol.md, "the TX check's own reason").
+ * Portable C11, no hardware: built into the firmware and the host tests.
+ */
+#ifndef TXREFUSE_H
+#define TXREFUSE_H
+#include <stdint.h>
+#include "txpolicy.h"
+#include "txprotect.h"
+
+typedef enum {
+    TXR_NONE = 0,
+    /* the TX policy (txp_result_t), the same numbers */
+    TXR_HW_BOUND, TXR_TX_LOCK, TXR_NO_REGION, TXR_REGION_BAND, TXR_BAD_MODE, TXR_BAD_REGION,
+    TXR_WIDE, TXR_BAD_RANGE, TXR_FILTER_UNKNOWN, TXR_FILTER_UNTIED, TXR_FILTER_MISMATCH,
+    TXR_LPF_MISMATCH, TXR_DMR_PATH, TXR_RX_ONLY, TXR_BOARD_UNKNOWN, TXR_NO_CALIB,
+    /* the TX protection (txpr_reason_t), in its order */
+    TXR_VSWR_HIGH, TXR_TOT, TXR_HIGH_TEMP, TXR_LOW_VOLTAGE, TXR_HIGH_VOLTAGE, TXR_NO_MODEL,
+    TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
+    /* the rest */
+    TXR_FM_OPEN,        /* broadcast FM is open */
+    TXR_FREQ,           /* the oscillator can't tune the TX frequency */
+    TXR_TX_DISABLED,    /* UHSDR's TX disable, by something other than TX lock */
+    TXR_BUSY,           /* asked from an interrupt: the switch can't run there */
+    TXR_HOP,            /* Hop on: no TX hops yet */
+    TXR_CRYPT,          /* Crypt on: this mode isn't sealed */
+    TXR_COUNT
+} txr_reason_t;
+
+#define TXR_WIRE_PROTECT 32u   /* PTT_STATE code of a protection reason: 32 + txpr_reason_t */
+#define TXR_WIRE_OTHER   48u   /* the rest: 48 + (reason - TXR_FM_OPEN) */
+
+txr_reason_t txr_from_txp(txp_result_t r);      /* TXR_NONE for TXP_OK or a value out of range */
+txr_reason_t txr_from_txpr(txpr_reason_t r);    /* TXR_NONE for TXPR_OK or a value out of range */
+const char  *txr_text(txr_reason_t r);          /* the screen's text; "" for TXR_NONE or out of range */
+uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for TXR_NONE or out of range */
+/* 1: the refusal's own glue shows the text; 0: another part already shows one (the TX
+ * protection's message, Hop's and Crypt's words in the strip), so the link gets the
+ * reason and the screen isn't told twice. */
+int          txr_screen(txr_reason_t r);
+#define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+#endif
