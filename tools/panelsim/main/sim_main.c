@@ -234,6 +234,7 @@ static void steps(int n);
 extern int16_t pmr171_eq_tx[3];
 extern int sim_n_fdv;
 extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
+uint8_t pmr171_fan_temp = 45, pmr171_fan_auto = 1;   /* settings-g89: the lights glue is not in the sim; its two fan settings (pmr171_lights_glue.c) */
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
 static void set_write_check(void)
 {
