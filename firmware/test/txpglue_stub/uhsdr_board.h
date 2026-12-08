@@ -7,6 +7,8 @@
 #include <stdint.h>
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_DIGI, DEMOD_FM, DEMOD_SAM, DEMOD_MAX_MODE };
 #define TX_DISABLE_ALWAYS 1
-struct stub_ts { uint8_t tx_disable; };
+#define CONFIGSTORE_IN_USE_ERROR 0x05
+#define CONFIGSTORE_IN_USE_FLASH 0xFF
+struct stub_ts { uint8_t tx_disable; uint8_t configstore_in_use; };
 extern struct stub_ts ts;
 #endif

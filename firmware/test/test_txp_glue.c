@@ -30,6 +30,7 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 
 int main(void)
 {
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;   /* the settings loaded */
     /* Filters, the default: the PA the row names. */
     CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
@@ -60,6 +61,10 @@ int main(void)
     ts.tx_disable = TX_DISABLE_ALWAYS;
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK && pmr171_tx_pa == TXP_PA_NONE);
     ts.tx_disable = 0;
+    /* store-v2-fix 1: no settings loaded (the store closed or not moved), so TX lock is not known: TX off */
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
+    CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_TX_LOCK && pmr171_tx_pa == TXP_PA_NONE);
+    ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
     /* Regional needs a region; its mirror follows the choice. */
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_REFUSED_NO_REGION && pmr171_tx_range == TXP_RANGE_WIDE);
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_COUNT) == TXP_REFUSED_BAD_RANGE);

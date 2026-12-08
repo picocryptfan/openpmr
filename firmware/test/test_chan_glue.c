@@ -23,6 +23,10 @@ static int fails;
 
 uint32_t HAL_GetTick(void) { return 0; }
 uint32_t Pmr171Fault_BootFaults(void) { return faults; }
+static uint32_t store_faults;
+uint32_t Pmr171Fault_StoreFaults(void) { return store_faults; }
+void Pmr171Fault_StoreBegin(void) {}
+void Pmr171Fault_StoreEnd(void) {}
 void Pmr171Fault_BootDone(void) {}
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len) { return !(bad && bad - addr < len); }
 int Pmr171Flash_ChanReadable(uint32_t addr) { return Pmr171Flash_Readable(addr, 32); }
@@ -82,9 +86,24 @@ static void case_menu_import_keeps(void)
     CHECK(Pmr171Chan_ImportStock() == 0 && n_waiting == 1);
 }
 
+/* store-v2-fix 1: three boot faults outside the store's code leave it open; three in it close it, TX off */
+static void case_boot_faults(void)
+{
+    faults = 3;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPut(7, 70) == 0);
+}
+static void case_store_faults(void)
+{
+    store_faults = 3;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Store_SetPut(7, 70) != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "TX OFF"));
+}
 static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
+    { "store-v2-fix 1: faults outside the store leave it open", case_boot_faults },
+    { "store-v2-fix 1: faults in the store close it, TX off", case_store_faults },
 };
 
 int main(void)

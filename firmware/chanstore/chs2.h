@@ -30,7 +30,8 @@
  * channels of the v1 store's good sector (or, on a store that never held ours, the
  * stock import) are copied into the other sector, header last. The old stores are
  * only read, so a cut anywhere before the header leaves them whole and the next
- * boot starts over; after the header the v1 sector is only an erase waiting.
+ * boot starts over. After the header the v1 sector is kept for a downgrade (a v1 build reads it
+ * beside ours, read only) until the first copy that needs it erases it.
  */
 #ifndef PMR171_CHS2_H
 #define PMR171_CHS2_H
@@ -61,6 +62,7 @@ struct chs2 {
     int8_t   active;               /* the sector with the newest good CHS2 header; -1 none */
     int8_t   v1;                   /* with none: the v1 store's good sector, -1 none */
     bool     dirty[2];
+    bool     fresh[2];             /* erased this boot: a copy may go in without another erase */
     bool     magic[2];
     bool     readonly;             /* a good header of another layout: never erased or written */
     bool     migrating;            /* chs2_migrate was called: a copy may build the first base */

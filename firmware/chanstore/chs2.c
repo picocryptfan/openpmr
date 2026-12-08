@@ -84,10 +84,8 @@ static int erase(struct chs2 *s, int i)
         return CHS_ERR_LAYOUT;
     if (!sector_ok(s->sector[i]))
         return CHS_ERR_SECTOR;
-    if (sector_blank(s, i)) {
-        s->dirty[i] = false;
-        return CHS_OK;
-    }
+    /* never skipped when it reads blank: a program cut with its landed half all ones reads as
+     * erased yet may have changed ECC cells, and takes no program (RM0433 p161, store-v2-fix 4) */
     if (s->erase_fails[i] >= CHANSTORE_ERASE_TRIES)
         return CHS_ERR_FLASH;
     if (s->fl->erase(s->fl->ctx, s->sector[i])) {
@@ -96,6 +94,7 @@ static int erase(struct chs2 *s, int i)
     }
     s->erase_fails[i] = 0;
     s->dirty[i] = false;
+    s->fresh[i] = true;
     return CHS_OK;
 }
 
@@ -257,8 +256,9 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
             s->v1 = (int8_t)pick;
         }
     }
+    /* a good v1 sector beside our active one is kept for a downgrade until a copy needs it (store-v2-fix 3) */
     for (int i = 0; i < 2; i++)
-        s->dirty[i] = i != s->active && i != s->v1 && !sector_blank(s, i);
+        s->dirty[i] = i != s->active && i != s->v1 && !(s->active >= 0 && k[i] == H_V1) && !sector_blank(s, i);
     index_store(s);
     return CHS_OK;
 }
@@ -358,10 +358,13 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
         return CHS_BUSY;                          /* thousands of programs: never in TX */
     const int from = cur(s);
     const int t = from < 0 ? (s->dirty[0] && !s->dirty[1] ? 1 : 0) : 1 - from;
+    if (!s->fresh[t])
+        s->dirty[t] = true;                       /* not erased this boot: it may only read as erased (fix 4) */
     int r = ready_other(s, t, may_erase);
     if (r)
         return r;
     s->dirty[t] = true;
+    s->fresh[t] = false;
     const uint16_t nc = s->model->channels;
     uint8_t chmap[MAPB], exmap[MAPB], rec[CHANSTORE_MAX_REC], tmp[CHS2_KEY_SIZE];
     memset(chmap, 0, sizeof chmap);
@@ -430,8 +433,8 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     }
     if (r != CHS_OK)
         return r;                                 /* t stays dirty: never read, erased before reuse */
-    if (from >= 0)
-        s->dirty[from] = true;                    /* the old copy, or the v1 store: an erase waiting */
+    if (from >= 0 && s->active >= 0)
+        s->dirty[from] = true;                    /* the old copy: an erase waiting; the v1 store is kept (fix 3) */
     s->gen = s->active >= 0 ? s->gen + 1u : 1u;
     s->active = (int8_t)t;
     s->v1 = -1;
@@ -441,6 +444,14 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     return CHS_OK;
 }
 
+/* The first base, from the migration's sources: on a store that never held ours, the stock
+ * import's channels. A save after a failed migration copy retries it the same way (store-v2-fix 2). */
+static int first_copy(struct chs2 *s, bool may_erase)
+{
+    const struct chs2_v1 *src = s->src;
+    const bool stock = s->v1 < 0 && src && src->chan && chs2_import_ok(s);
+    return copy(s, stock ? src->chan : NULL, stock ? src->chan_ctx : NULL, may_erase);
+}
 int chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase)
 {
     if (!s || !s->model)
@@ -462,8 +473,7 @@ int chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase)
             s->set_has[id >> 3] |= (uint8_t)(1u << (id & 7u));
         }
     }
-    const bool stock = s->v1 < 0 && src && src->chan && chs2_import_ok(s);
-    return copy(s, stock ? src->chan : NULL, stock ? src->chan_ctx : NULL, may_erase);
+    return first_copy(s, may_erase);
 }
 
 /* Append one entry to the log, a copy first when the log is full. *at: its word. */
@@ -474,7 +484,7 @@ static int append(struct chs2 *s, const uint8_t *e, uint16_t words, bool new_ext
     if (s->active < 0) {
         if (!s->migrating)
             return CHS_ERR_LAYOUT;                /* the old stores aren't read in yet */
-        const int r = copy(s, NULL, NULL, may_erase);
+        const int r = first_copy(s, may_erase);
         if (r)
             return r;
     }

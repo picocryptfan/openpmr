@@ -48,6 +48,7 @@ int Pmr171Store_Open(void)
 }
 int Pmr171Store_SetGet(uint16_t id, uint16_t* v) { return tcs_open && chs2_set_get(&tcs, id, v) ? 1 : 0; }
 int Pmr171Store_SetPut(uint16_t id, uint16_t v) { return tcs_open && chs2_set_put(&tcs, &id, &v, 1, true) == CHS_OK ? 0 : -1; }
+int Pmr171Store_SetPutN(const uint16_t* ids, const uint16_t* v, uint32_t n) { return tcs_open && chs2_set_put(&tcs, ids, v, n, true) == CHS_OK ? 0 : -1; }
 int Pmr171Store_KeyGet(uint8_t slot, uint8_t rec[48]) { if (!tcs_open) { memset(rec, 0, 48); return -1; } return chs2_key_get(&tcs, slot, rec); }
 int Pmr171Store_KeyPut(uint8_t slot, const uint8_t rec[48]) { return tcs_open && chs2_key_put(&tcs, slot, rec, true) == CHS_OK ? 0 : -1; }
 uint32_t Pmr171Store_SetRoom(void) { return tcs_open && !chs2_readonly(&tcs) && !chs2_needs_migration(&tcs) ? 0xFFFFu : 0u; }
@@ -336,10 +337,10 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     prog_n++;
     if (power_goes())
     {
-        if (torn)                              /* half landed; a half of all ones changed no cell: the word stays erased */
-        {
+        if (torn)                              /* half landed; even a half of all ones may leave ECC cells changed (RM0433 p161): */
+        {                                      /* the word is never taken as erased (store-v2-fix 4) */
             memcpy(d, src, FW / 2);
-            for (uint32_t i = 0; i < FW / 2; i++) if (src[i] != 0xFF) { programmed[(addr - WIN_BASE) / FW] = 1; break; }
+            programmed[(addr - WIN_BASE) / FW] = 1;
         }
         longjmp(cut, 1);
     }
@@ -1316,6 +1317,51 @@ static void case_first_failure_kept(void)
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
 }
 
+/* store-v2-fix 5: a save's settings written up to six a word */
+static void case_save_batch(void)
+{
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    const long p0 = (long)prog_n;
+    Pmr171Flash_SaveBegin();
+    for (uint16_t id = 20; id < 32; id++) CHECK(Flash_UpdateVariable(id, (uint16_t)(id + 0x300u)) == HAL_OK);
+    uint16_t v = 0;
+    CHECK(Flash_ReadVariable(25, &v) == 0 && v == 25u + 0x300u);   /* a waiting value reads back */
+    CHECK(Pmr171Flash_SaveEnd() == HAL_OK);
+    CHECK((long)prog_n - p0 == 2);
+    CHECK(Flash_Init() == HAL_OK && Flash_ReadVariable(31, &v) == 0 && v == 31u + 0x300u);
+}
+/* store-v2-fix 6: a valid page beside a receiving one (a v1 transfer cut): the receive page's records first */
+static void fw_put(uint32_t addr, const void* w) { memcpy((void*)(uintptr_t)addr, w, FW); programmed[(addr - WIN_BASE) / FW] = 1; }
+static void case_valid_beside_receive(void)
+{
+    flash_blank();
+    fw_put(pmr171_page_base(PAGE0), pmr171_mark_receive);
+    fw_put(pmr171_page_base(PAGE0) + FW, pmr171_mark_valid);
+    fw_put(pmr171_page_base(PAGE1), pmr171_mark_receive);
+    uint32_t w[PMR171_FW_WORDS] = { 0 };
+    w[0] = (uint32_t)(0xAA01u + 5u) << 16 | 0x1111u; w[1] = ~w[0];
+    fw_put(pmr171_slot_addr(PAGE0, PMR171_SLOT_FIRST), w);
+    w[0] = (uint32_t)(0xAA01u + 5u) << 16 | 0x2222u; w[1] = ~w[0];
+    fw_put(pmr171_slot_addr(PAGE1, PMR171_SLOT_FIRST), w);
+    for (uint32_t part = 0; part < 2; part++)       /* key slot 1 in the valid page */
+    {
+        memset(w, 0x5A, sizeof w);
+        w[0] = PMR171_KEY_TAG | 1u << 8 | part;
+        if (part == 0) ((uint8_t*)&w[2])[0] = 1;
+        w[1] = pmr171_key_check(w);
+        fw_put(pmr171_slot_addr(PAGE0, PMR171_SLOT_FIRST + 1u + part), w);
+    }
+    memset(w, 0, sizeof w);                          /* and its clear, the save that started the transfer */
+    w[0] = PMR171_KEY_TAG | 1u << 8;
+    w[1] = pmr171_key_check(w);
+    fw_put(pmr171_slot_addr(PAGE1, PMR171_SLOT_FIRST + 1u), w);
+    CHECK(Flash_Init() == HAL_OK);
+    uint16_t v = 0;
+    uint8_t rec[48];
+    CHECK(Flash_ReadVariable(5, &v) == 0 && v == 0x2222u);
+    CHECK(Pmr171Flash_KeyGet(1, rec) == 0);
+}
 static const struct { const char* name; void (*fn)(void); } cases[] =
 {
     { "watchdog: refreshed before each erase and program step, after each erase; a store's work", case_wdg_kicks },
@@ -1342,6 +1388,8 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "v1: stock leftovers, other header", case_stock_other },
     { "v1: stock leftovers, 0xFFFF over data", case_stock_ffff },
     { "v1: a valid page, either sector, the other erased or stock", case_v1_valid },
+    { "store-v2-fix 5: a save's settings six a word", case_save_batch },
+    { "store-v2-fix 6: valid page beside a receiving one", case_valid_beside_receive },
     { "v1: power lost while copying (valid and receiving)", case_v1_copying },
     { "v1: power lost while marking the copy valid (DONE)", case_v1_done },
     { "v1: power lost after the copy (receiving, the old page gone)", case_v1_receive },

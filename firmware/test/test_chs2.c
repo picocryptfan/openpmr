@@ -17,7 +17,7 @@ static int checks, fails;
 #define NCH 1000u
 #define REC 116u
 static uint8_t fl[2][SEC];
-static uint8_t bad[2][NW];           /* 1: the word faults on read (a torn program) */
+static uint8_t bad[2][NW];           /* a torn program: 1 the word faults on read, 2 it reads; either takes no program */
 static long ops, cut_at = -1;
 static int dead, reprog, outside;
 
@@ -29,11 +29,12 @@ static int f_prog(void *c, unsigned sec, uint32_t off, const uint8_t w[32])
     const int i = si(sec);
     if (i < 0 || off % 32 || off >= SEC) { outside++; return -1; }
     if (dead) return -1;
+    if (bad[i][off / 32]) { reprog++; return -1; }   /* not virgin: its ECC cells changed (store-v2-fix 4) */
     for (int k = 0; k < 32; k++)
         if (fl[i][off + k] != 0xFF) reprog++;
     if (ops++ == cut_at) {               /* torn: half the word, and every other cut a fault */
         memcpy(fl[i] + off, w, 16);
-        bad[i][off / 32] = (uint8_t)(cut_at & 1);
+        bad[i][off / 32] = (uint8_t)(cut_at & 1 ? 1 : 2);
         dead = 1;
         return -1;
     }
@@ -56,7 +57,7 @@ static int f_erase(void *c, unsigned sec)
     memset(bad[i], 0, NW);
     return 0;
 }
-static int f_read(void *c, unsigned sec, uint32_t off) { (void)c; return si(sec) >= 0 && !bad[si(sec)][off / 32]; }
+static int f_read(void *c, unsigned sec, uint32_t off) { (void)c; return si(sec) >= 0 && bad[si(sec)][off / 32] != 1; }
 static const struct chanstore_flash F = { NULL, f_map, f_prog, f_erase, f_read };
 
 /* the old settings page and key slots (sectors 10-11), as the migration's source sees them */
@@ -182,7 +183,7 @@ static void t_migrate(void)
     CHECK(matches(&st, &A));
     CHECK(chs2_live_words(&st) == 3733u && chs2_free_words(&st) == 4096u - 3733u);
     boot();
-    CHECK(matches(&st, &A) && st.v1 < 0 && st.dirty[v1]);
+    CHECK(matches(&st, &A) && st.v1 < 0 && !st.dirty[v1]);   /* kept for a downgrade (store-v2-fix 3) */
     /* a v1 build now: the store is another layout, read only; channels as at the migration */
     static struct chanstore old;
     CHECK(chanstore_open(&old, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK && chanstore_readonly(&old));
@@ -190,7 +191,7 @@ static void t_migrate(void)
     CHECK(chanstore_put(&old, 1, A.rec[2], true) == CHS_ERR_LAYOUT && !chanstore_service(&old, true));
     boot();
     CHECK(!chs2_service(&st, true) && matches(&st, &A));
-    CHECK(fl[v1][0] == 0xFF);                        /* now erased */
+    CHECK(memcmp(fl[v1], snap[v1], SEC) == 0);       /* still whole: the first copy that needs it erases it (t_fix) */
     CHECK(src_reads_bad == 0);
 }
 
@@ -328,6 +329,53 @@ static bool stock_src(void *c, uint16_t ch, uint8_t *rec)
     rec_of(rec, ch, 77);
     return true;
 }
+/* store-v2-fix: 3 the v1 sector kept until a copy needs it, 2 a failed first copy retried with
+ * the stock import, 4 a word torn with its landed half all ones taken as not erased */
+static void t_fix(void)
+{
+    make_v1(&A);
+    save();
+    boot();
+    const int v1 = st.v1;
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+    (void)chs2_service(&st, true);
+    boot();
+    (void)chs2_service(&st, true);
+    CHECK(memcmp(fl[v1], snap[v1], SEC) == 0 && matches(&st, &A));
+    static struct chanstore old1;
+    CHECK(chanstore_open(&old1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK && chanstore_get(&old1, 5)
+          && memcmp(chanstore_get(&old1, 5), A.rec[5], REC) == 0);   /* a v1 build still shows its channels */
+    const uint16_t id = 9;
+    for (uint16_t n = 0; n < 400 && st.active != v1; n++) {
+        CHECK(chs2_set_put(&st, &id, &n, 1, true) == CHS_OK);
+        A.set[9] = n;
+    }
+    CHECK(st.active == v1 && fl[v1][14] == CHS2_LAYOUT);   /* the first copy that needs it took it */
+    boot();
+    CHECK(matches(&st, &A));
+    wipe();
+    memset(&B, 0, sizeof B);
+    memset(pg_has, 0, sizeof pg_has);
+    memset(pg_key, 0, sizeof pg_key);
+    stock_n = 100;
+    for (uint16_t c = 0; c < stock_n; c++) { rec_of(B.rec[c], c, 77); B.ch[c] = 1; }
+    boot();
+    CHECK(chs2_import_ok(&st));
+    cut_at = ops + 6;
+    CHECK(chs2_migrate(&st, &SRC_STOCK, true) != CHS_OK && chs2_needs_migration(&st));
+    dead = 0;
+    cut_at = -1;
+    rec_of(B.rec[3], 3, 78);
+    CHECK(chs2_put(&st, 3, B.rec[3], true) == CHS_OK);   /* the retry imports the stock channels, then the edit */
+    boot();
+    CHECK(matches(&st, &B));
+    wipe();
+    bad[0][0] = 2;
+    boot();
+    CHECK(chs2_migrate(&st, NULL, true) == CHS_OK);
+    boot();
+    CHECK(!chs2_needs_migration(&st) && reprog == 0);
+}
 static void t_guard_fresh(void)
 {
     static struct chs2 g;
@@ -390,6 +438,7 @@ int main(void)
 {
     t_migrate();
     t_guard_fresh();
+    t_fix();
     t_full();
     t_migrate_cuts();
     t_copy_cuts();

@@ -132,11 +132,25 @@ static void t_no_start_key(void)
     CHECK(inside == 1 && start == 1 && outside == 0);
 }
 
+/* store-v2-fix 1: only faults inside the store's own boot code count toward closing it */
+static void t_store_faults(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); fault(); fault();
+    CHECK(Pmr171Fault_BootFaults() == 3u && Pmr171Fault_StoreFaults() == 0u);
+    for (int i = 0; i < 3; i++) { Pmr171Fault_StoreBegin(); fault(); }
+    CHECK(Pmr171Fault_StoreFaults() == 3u);
+    Pmr171Fault_StoreBegin(); Pmr171Fault_StoreEnd(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 3u);           /* outside it: no change */
+    Pmr171Fault_BootDone();
+    CHECK(Pmr171Fault_StoreFaults() == 0u);           /* the closed boot got through: the next reset tries the store */
+}
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
     t_tx_off_first();
+    t_store_faults();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
