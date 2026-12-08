@@ -17,7 +17,8 @@ Brief `docs/briefs/acall.md`. Base: main 17209222, fork 09f524e1. Branch `acall`
 - test_acall all passed; out: busy hold 6 fails, DELAY check 2, COUNT end 2, acl_stop 129, {CALL} check 1, {GRID} check 3, refusal end 6, fill at repeat 2.
 - test_uiapps (test_acall_keys) 0 failed; test_settings, test_menuwalk updated for group 12 and ids to 813 (pins, not weakened): 0 failed; cwtext glue 322 and rx-only 1, 0 failed.
 - `node --test web/test/`: 265 of 265.
-- Builds: see Checks. Not run (budget): panelsim (no A-CALL scene written), the full `make check test`.
+- Builds on fork f1060f2d (firmware-pmr171 rc=0): firmware-pmr171 rc 0, 36 warnings, layout ok, pins ok, bank 1 84,708 B free (floor 65,536 met); firmware-pmr171-rx rc 0, 36 warnings, layout ok, pins ok, bank 1 151,356 B free. ELF `build/flash/acall-f1060f2d.elf` (main checkout).
+- Not run (budget): panelsim (no A-CALL scene written), the full `make check test`.
 
 ## Not done
 - Slot texts and enables as settings rows and SET_TEXT: the table holds 256 rows (8-bit indices), 254 used. Listed in `development/hidden-settings.md`. Until then no text can be set: the app can't send anything yet.
