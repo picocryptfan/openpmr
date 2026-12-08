@@ -205,6 +205,13 @@ bool meters_temp_failed(const meters_t *m)
     return m->temp_tried && !meters_fan_temp_c(m, &d);
 }
 
+const char *meters_temp_row(const meters_t *m)
+{
+    if (!m->temp_tried)
+        return "not read";
+    return meters_temp_failed(m) ? "failed" : "ok";
+}
+
 bool meters_fan_temp_c(const meters_t *m, int16_t *deg_c)
 {
     if (m->have_temp || m->have_bat)

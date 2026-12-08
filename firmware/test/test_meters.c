@@ -5,6 +5,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "meters.h"
 
 static int fails;
@@ -86,8 +87,24 @@ static void test_tick(void)
     CHECK(meters_temp_failed(&m) && m.have_bat, "a failed NTC not failed after 3 averages");
 }
 
+/* legacy-temp: the start-up row's text from the NTC (meters_temp_row) */
+static void test_temp_row(void)
+{
+    meters_t m;
+    const uint16_t counts[] = { ntc_count_for(30), 0, 4095 };   /* 30 degC, shorted, open */
+    const char *const want[] = { "ok", "failed", "failed" };
+    for (unsigned k = 0; k < 3; k++) {
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        CHECK(strcmp(meters_temp_row(&m), "not read") == 0, "row %u before a read: %s", k, meters_temp_row(&m));
+        for (unsigned i = 0; i < METERS_TEMP_FIRST; i++)
+            meters_feed_adc1(&m, 1250, counts[k], 100);
+        CHECK(strcmp(meters_temp_row(&m), want[k]) == 0, "row %u at 4 reads: %s, want %s", k, meters_temp_row(&m), want[k]);
+    }
+}
+
 int main(void)
 {
+    test_temp_row();
     test_tick();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
