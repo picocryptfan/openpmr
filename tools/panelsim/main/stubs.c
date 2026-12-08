@@ -565,3 +565,12 @@ int Pmr171CwText_Busy(void) { return 0; }
 int Pmr171CwText_TakeDrop(void) { return 0; }
 int Pmr171Gps_Grid(char *out, int chars) { if (chars > 0) out[0] = 0; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { (void)ms; return 0; }
+/* musicapp: the "music" scene plays from a phone on family B, volume 9 (made-up values) */
+uint8_t pmr171_music_end;
+int Pmr171Bt_MusicOn(void) { return 1; }
+uint8_t Pmr171Bt_Link(void) { return 1; }
+int Pmr171Audio_Music(int open) { (void)open; return 0; }
+int Pmr171Audio_MusicOn(void) { return 1; }
+int Pmr171Audio_MusicWaiting(void) { return 0; }
+int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
+uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
