@@ -2493,6 +2493,21 @@ def test_nor_header_decoded():
     assert run.decode_nor_header(w)["probe_rc"] == -2
 
 
+def test_nor_diag_read_and_decoded():
+    run = load_run()
+    run.check_nor_ops(NOR_BASE, ["init", "mdw 0x%08x 8" % (NOR_BASE + 4144), "shutdown"])
+    for bad in ("mdw 0x%08x 9" % (NOR_BASE + 4144), "mdw 0x%08x 8" % (NOR_BASE + 4148)):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+    assert "mdw 0x%08x 8" % (NOR_BASE + 4144) in run.nor_header_cmds(NOR_BASE)
+    w = [0xFFFFFFE9, 50, 1, 0, 0x00070007, 0x04400000, 2 | 2 << 2 | 5 << 4 | 0 << 8 | 1 << 9, 0x1002]
+    d = run.decode_nor_diag(w)
+    assert d["fail"] == -23 and d["fails"] == 50 and d["pi2_af"] == 5 and d["pd7"] == 0 and d["pg3"] == 1
+    line = run.nor_diag_line(d)
+    assert "last -23 (display select PD7 low)" in line and "PI2 alternate AF5" in line and "PG3 alternate" in line, line
+    assert run.nor_diag_line(run.decode_nor_diag([0] * 8)) == "NOR bus: no failed transfer"
+
+
 def test_nor_chunk_status_needs_its_sequence_and_rc():
     run = load_run()
     a = NOR_BASE + 28

@@ -329,6 +329,10 @@ KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_AD
 NOR_ROWS = ("nor-read",)
 NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
 NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
+NOR_DIAG, NOR_DIAG_WORDS = 48 + 4096, 8   # nor-flash-2: the last failed transfer's SPI2 state
+NOR_FAIL = {-21: "from an interrupt", -22: "hspi2 not ready", -23: "display select PD7 low",
+            -24: "HAL_SPI_Transmit failed", -25: "HAL_SPI_TransmitReceive failed"}
+NOR_PIN_MODE = ("input", "output", "alternate", "analog")
 NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
 DEFAULT_NOR = "~/Work/pmr171-re/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
@@ -340,7 +344,7 @@ class RowDone(Exception):
 
 
 def nor_header_cmds(base):
-    return ["init", "mdw 0x%08x 12" % base, "shutdown"]
+    return ["init", "mdw 0x%08x 12" % base, "mdw 0x%08x %d" % (base + NOR_DIAG, NOR_DIAG_WORDS), "shutdown"]
 
 
 def decode_nor_header(w):
@@ -349,6 +353,24 @@ def decode_nor_header(w):
             "jedec": [w[2] & 0xFF, w[2] >> 8 & 0xFF, w[2] >> 16 & 0xFF], "size_from": w[2] >> 24,
             "sfdp": w[3], "jedec_bytes": w[4], "size": w[5], "req_seq": w[7], "done_seq": w[8],
             "probes": w[11]}
+
+
+def decode_nor_diag(w):
+    """The 8 words after the buffer: the last failed transfer, as it found SPI2."""
+    p = w[6]
+    return {"fail": w[0] - (1 << 32) if w[0] >> 31 else w[0], "fails": w[1], "state": w[2], "err": w[3],
+            "cfg1": w[4], "cfg2": w[5], "sr": w[7], "pg3_mode": p & 3, "pi2_mode": p >> 2 & 3,
+            "pi2_af": p >> 4 & 0xF, "pd7": p >> 8 & 1, "pg3": p >> 9 & 1, "ipsr": p >> 16 & 0x1FF}
+
+
+def nor_diag_line(d):
+    if d["fails"] == 0:
+        return "NOR bus: no failed transfer"
+    return ("NOR bus: %d failed transfers, last %d (%s); hspi2 state %d, error 0x%x; SPI2 CFG1 0x%08x, CFG2 0x%08x, "
+            "SR 0x%08x; PG3 %s, level %d; PI2 %s AF%d; PD7 level %d; IPSR %d"
+            % (d["fails"], d["fail"], NOR_FAIL.get(d["fail"], "?"), d["state"], d["err"], d["cfg1"], d["cfg2"],
+               d["sr"], NOR_PIN_MODE[d["pg3_mode"]], d["pg3"], NOR_PIN_MODE[d["pi2_mode"]], d["pi2_af"],
+               d["pd7"], d["ipsr"]))
 
 
 def nor_header_line(h):
@@ -381,6 +403,8 @@ def check_nor_ops(base, cmds):
         if m:
             a, n = int(m.group(1), 16), int(m.group(2) or 1)
             if base <= a and a + 4 * n <= base + NOR_HDR:
+                continue
+            if a == base + NOR_DIAG and n <= NOR_DIAG_WORDS:
                 continue
         m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", c)
         if m and int(m.group(1), 16) in (base + NOR_REQ_ADDR, base + NOR_REQ_SEQ):
@@ -417,7 +441,7 @@ def nor_read(args, rec, tmp):
     if not args.elf:
         raise Refused("nor-read needs the running image's ELF, for pmr171_nor's address")
     base, size, _ = nm_symbol(args.elf, NOR_SYM)
-    if base is None or size < NOR_HDR + NOR_BUF or not any(lo <= base and base + size <= hi for lo, hi in RAM_SPANS):
+    if base is None or size < NOR_DIAG + 4 * NOR_DIAG_WORDS or not any(lo <= base and base + size <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s has no pmr171_nor of %d bytes in RAM (built before nor-flash?)"
                       % (args.elf, NOR_HDR + NOR_BUF))
     nor_out_path(args.nor_dir, [0, 0, 0])         # refuses a folder in the repository before any session
@@ -435,9 +459,11 @@ def nor_read(args, rec, tmp):
     if w is None:
         raise RunError("no read of pmr171_nor at 0x%08x: %s" % (base, first_error(out)))
     h = decode_nor_header(w)
+    dw = words_at(parse_reads(out), base + NOR_DIAG, NOR_DIAG_WORDS)
     if h["magic"] != NOR_MAGIC:
         return 3, s + ["NOR probe not run (magic 0x%08x): is our firmware with the NOR glue running?" % h["magic"]]
     s.append(nor_header_line(h))
+    s.append(nor_diag_line(decode_nor_diag(dw)) if dw is not None else "NOR bus: no read of the failure words")
     if h["size"] == 0:
         return 3, s + ["no size known: nothing dumped"]
     addrs = list(range(0, h["size"], NOR_BUF))
