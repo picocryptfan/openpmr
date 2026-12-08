@@ -22,5 +22,4 @@ Test builds, in the main checkout's `build/flash/`. Test-only, never merged; rec
 - T1 `uhf-clk1plla-fbcfbe0b.elf` (main `uhf-birdies-clk1plla` 03cf33da): CLK1 stays exactly 22 MHz, now from PLL A at 792 MHz (26 x (30 + 6/13)) through an integer /36. CLK0 stays on PLL B; both PLLs are reset. The plan was host-checked (PLL A P1 0x0D3B, P2 1, P3 13; MS1 36; CLK1 control 0x4F). The fork never runs the TX plan, so PLL A is free. Divider jitter as the source: 432, 434 and 146 MHz drop toward the floor (a small leftover from PLL A's loop-filtered fractional feedback). The CLK0/CLK1 pair as the source: no change. Receive must work as before.
 - T2 `uhf-mcupll-c215c250.elf` (fork `uhf-birdies-mcupll` c215c250, main 158c5c49): MCU PLL inputs at 4, 3.2 and 4 MHz (PLL1 M4 N200, PLL2 M5 N96, PLL3 M4 N48), every output unchanged. PLL1 as the source: 146 and 434 vanish (not multiples of 4), 144, 148 and 432 may stay. Also check audio, USB CAT and the panel.
 - Neither changes: the source is hardware or crystal mixing. Compare with the stock firmware, then try CLK1 at drive code 0.
-
-Next: the coordinator flashes T1, then T2. Scan 143-149 and 430-440 MHz at 250 kHz, plus 433 and 145 MHz to confirm there are no odd-MHz lines.
+- Next: the coordinator flashes T1, then T2. Scan 143-149 and 430-440 MHz at 250 kHz, plus 433 and 145 MHz to confirm there are no odd-MHz lines.
