@@ -1,0 +1,19 @@
+# tx-cal-2: the stock's keyed expander state, PA9 by key source, VHF/UHF computed, the check struct (8 Dec 2026)
+Brief `docs/briefs/tx-cal-2.md`. Code: main `5bf443e5`, fork `9a314f2c` (all four items in one commit per repository, not one per item). Static and the local reads only; no device.
+
+## 1. Expander state (keyed reads key-1/key-9 against key-8, the receive read 3 s later at the same frequency; rows in the stock's object order)
+- Changed by key-up, back at unkey: exp 2 (0x22) bit 3: 0 receive, 1 keyed. Exp 5 (0x20) bit 14 (the source code's strobe): 1 receive, 0 keyed. Exp 6 (0x21) bits 0-3 (the source code): 4 receive, 5 keyed (only bit 0 moves). Nothing else differs; exp 1 bits 2, 3, 7 and 8-10 are alike keyed and in receive.
+- Exp 1 bits 8-10 read 7 keyed and after unkey (key-8, ep1-1), 0 in the 17:11 and 18:49 receive reads: the stock's unkey leaves them (as tx-static); the row's mic value 7 is what the keyed read holds (tx-cal's "not the 7" was a misreading of 0x478e). Kept: key-up writes them by source, unkey never.
+- Built: `txswitch.c:138-147` key-up: exp 6 bits 0-3 = 5 (VHF/UHF 7, static), exp 5 bit 14 low, PB1, exp 2 bit 3 (HF only: `exp2_key` `:59`, VHF/UHF none, no keyed read), exp 1. `:262-267` unkey: after exp 2 bits 3, 4 low, codes 6 then 4 (6 static only; end state measured) and bit 14 high. Tuner source known (`:31`): written as expander bits, not by the relay driver, so no `PMR171_TUNER_RELAYS` needed. `expander.c:53`/`:220` `expander_key_set`: exp 5 bit 14 is a TX-side bit, refused by `expander_set`; only the key-up's writes may move it (fork `pmr171_txswitch_glue.c:141`). Order inside steps 4-5 is the static one; the reads can't show order.
+## 2. PA9 on HF by key source
+- `txswitch.h` `TXSW_SRC_LINE`; `txswitch.c:141` PA9 with PB1 on HF only with it. Fork `pmr171_txswitch_glue.c:70`: set when the mic's PTT/straight key (dah) or the dit paddle is held at key-up; a CAT, link or tune key-up leaves PA9 low. VHF/UHF as before.
+## 3. VHF/UHF computed (static only; decode as setup-trace-3 §1 and hardware-reference step 10, no keyed VHF/UHF read: medium)
+- `eepromcal.c:361`/`:401` id 59 (33-38) into `vu_ok`/`vu_power`; out of range refuses VHF/UHF alone. `txswitch.c:302` `vu_cal`: ch1 `txsw_stock_drive(TXSW_VU)`, ch2 2 x TX level, 200 above 200 with range 1, cap 250 (with levels 0-100 neither limit can be reached). `:320` refused while `vu_confirm` (`PMR171_VU_CONFIRM 0`, `:35`) is 0; set, it also marks the VHF/UHF DAC entry known.
+## 4. The check without TX
+- Symbol `pmr171_txcal_check` (fork `pmr171_eepromcal_glue.c:33`), `txsw_cal_check_t` (`txswitch.h:168`), 52 bytes, filled at each start-up load: +0 magic 0x31435854, +4 hz (14,200,000), +8 load status (0 OK), +9 ok, +10 range, +11 hf_power (ts+0x23), +12 vu_ok, +13 vu_power (ts+0x27), +14 band index, +15 computed, +16 DAC ch1, +17 DAC ch2, +18..34 power table (17), +35..50 TX level (16), +51 pad. Values are computed whatever the known bits say; model unset reads as the PMR-171 (as the band index). `PMR171_DAC_HF` stays 0.
+## Tests (made-up values; each edit taken out on a copy: failures test_txswitch / test_txswitch_fill)
+- Key-up strobe low out 21/5; code as expander bits out (back to the tuner op) 2/2; exp 2 bit 3 out 10/2; unkey strobe high out 3/1; tuner source known 0 3; PA9 by line out 6/1; VHF/UHF confirm out 1; VHF/UHF ch1 not by `txsw_stock_drive` 3; check values out 1; check inputs (hf_power) out 1; VHF/UHF ch2 cap out 0 (unreachable, above). `test_eepromcal` id 59 load out: 2 failures. `test_expander` key bits out: 1 failure.
+## Checks
+- Running (chain `$CLAUDE_JOB_DIR/tmp/tc2-chain`).
+## Next
+- Coordinator: read `pmr171_txcal_check` in receive against the stock's live inputs; then `PMR171_DAC_HF`. A keyed VHF/UHF read settles the VHF/UHF code (7), its exp 2 bit (none written now) and `PMR171_VU_CONFIRM`.
