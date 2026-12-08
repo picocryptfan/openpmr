@@ -32,6 +32,12 @@ static void test_table(void)
     CHECK(hidden == 2u && in_groups == ST_ROWS - hidden, "every row but the two kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
+        CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
+              && strlen(e->zero) < ST_ZERO_W && strlen(e->help) < ST_HELP_W, "row %u: text set and within its limits", r);   /* st-pack */
+        for (unsigned i = 0; e->opt && e->opt[i] && e->opt[i][0]; i++)
+            CHECK(strlen(e->opt[i]) < ST_OPT_W, "row %u choice %u under %u bytes", r, i, ST_OPT_W);
+        for (int32_t v = e->lo; e->helps && v <= e->hi; v++)
+            CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
         CHECK(e->key < 672u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
