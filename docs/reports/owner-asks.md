@@ -26,3 +26,11 @@ Brief `docs/briefs/owner-asks-2.md`; branch `owner-asks`, both repositories.
 - **Finding, not fixed (budget): fuapps* fail** ("the update question is not up"): part 1 put the Model check row (671) first on the System page, before the firmware update row, so the scene's knob press opens 671's edit. Not from part 2's code (it changes no settings row).
 ## Next (part 2)
 - fuapps*: one more knob step to the update row in `fu_scene` (tools/panelsim/main/sim_main.c), or the update row first on the System page; then pickwspr60: the note drawn without covering WSPR's status line (hold that line while the note shows, as `Pmr171WsprUi_Tick` does). Then rerun panelsim all scenes.
+## Part 3
+Brief `docs/briefs/owner-asks-3.md`; branch `owner-asks`, both repositories (main 2ca72cc3, fork 10ddf54c).
+- **fuapps\***: the firmware update row back first on Settings › System, the Model check row (671) after it (`settings.h` order and the `settings.c` table entries swapped): people need the update row; the model answer is rare and asked at start-up anyway. The scenes are unchanged. Not run (below).
+- **pickwspr60**: on WSPR a key's message (the note too) now goes over the column names (y 22-38, `Pmr171WsprUi_Head` draws them back when it clears), so the status line (208-224) stays clear and keeps updating (`Pmr171WsprUi_Tick(.., true)`). The lost text was the note itself, cut at "tuned" in `build/panelsim/pickwspr60.png` (47 characters, about 8.4 px each in F11, 312 px room): `UK_MSG_NODIAL` is now "No usual frequency here: not retuned" (36 characters). Not run (below).
+- **Build** (main 2ca72cc3, fork 10ddf54c): `firmware-pmr171` rc 0, 36 warnings, layout ok, bank 1 66,524 B free (72 B less than part 2; floor 65,536).
+- **Not done (budget)**: panelsim and the host tests were started after the build and stopped unfinished at the call budget, so nothing shows these fixes pass yet.
+## Next (part 3)
+- Run `tools/capped.sh 6G ~/Work/.venv/bin/python -I tools/panelsim/check.py` (all scenes; pickwspr60, fuapps, fuappsref, fuappsout and the WSPR key-message scenes matter most) and `make -s -C firmware check test` (test_settings, test_menuwalk) on main 2ca72cc3, fork 10ddf54c.
