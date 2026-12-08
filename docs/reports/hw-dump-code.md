@@ -34,3 +34,7 @@ hw-dump-fix-2, 8 Dec 2026, on hw-dump-recheck items 1-3. Tests 7ebf4c90 (each fa
 3. a046f5d2: `FLASH_SIZES = {2048: 16 sectors}`; the guard refuses other sizes as before, and the flash read and the allowlist take their size from it. Test `test_flash_read_size_from_guards` (a test-only 1024 entry). No other size added: none is checked in RM0433 here.
 Not changed (not named): an expected RunError or OSError after the folder is made leaves no INCOMPLETE.txt (the summary's `complete` field covers group failures); the scrub still has no name boundary, so a home of `/home/al` also scrubs `/home/alice` to `~ice`.
 Checks on a046f5d2: hw-dump and swd/test_run 273 passed, 0 failed (338 s). Stand-in run of the script: rc 0, 7 lines, paths as `~`, summary 91 lines (unknown build), no INCOMPLETE.txt; `Target voltage: 3.2.1` gives rc 2 and one plain line. Next: the owner's OK for the device run on our unit.
+
+## Device runs (coordinator, our PMR-171 on test.8, read only)
+- 8 Dec 2026 11:09 UTC on d33983f4: rc 0 in 34 s; summary 90 lines, no path or user name; sectors 0 and 15 match the stock backup, 14 the runner's saved copy; diag after: no problems.
+- 8 Dec 2026 on c4a69adb (code a046f5d2): rc 0 in 33.1 s; printed paths as `~`; summary 91 lines, complete, not halted, no reset, flash 2048 KiB. Both runs' binaries deleted at once (calibration, RAM with GPS lines).
