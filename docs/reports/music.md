@@ -1,5 +1,4 @@
 # music: the MUSIC app
-
 Job `music`, branch `music` in both repositories (main from 0fa587c6, fork from eea147a2). Brief `docs/briefs/music.md`. Code: main a49f8a67, fork 4c7d9129.
 
 ## Built
