@@ -799,7 +799,7 @@ int main(int argc, char** argv)
     /* mchfMain's UI start-up, in its order, without the hardware steps */
     TransceiverStateInit();
     UiLcdHy28_Init();                   /* as Board_InitMinimal (uhsdr_board.c) */
-    if (mchf_display.DeviceCode != 0x7789 || ts.Layout != &LcdLayouts[LcdLayout_320x240])
+    if (mchf_display.DeviceCode != 0x7789 || ts.Layout != &pmr171_base_layout)
     {
         fprintf(stderr, "UiLcdHy28_Init did not pick the ST7789V at 320x240\n");
         return 2;
@@ -829,7 +829,8 @@ int main(int argc, char** argv)
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const int fdv = ui && !strncmp(ui, "fdv", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
     sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
-    const int cw = ui && !strncmp(ui, "text", 4), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
+    const int cwdec = !strcmp(scene, "cwdec");   /* the main screen in CW, the decoder on (legacy-layouts) */
+    const int cw = cwdec || (ui && !strncmp(ui, "text", 4)), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
     if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
@@ -839,6 +840,7 @@ int main(int argc, char** argv)
     vfo[v].band[band->band_mode].dial_value = freq;
     vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : (fdv || digi) ? DEMOD_DIGI : DEMOD_USB;
     if (fdv) ts.digital_mode = DigitalMode_FreeDV;
+    if (cwdec) { ts.cw_decoder_enable = true; sf_check = 1; }   /* no old text line, snap marks or speed box */
     if (digi) ts.digital_mode = DigitalMode_None;   /* DIGI: the demodulator on, no digital mode */
     if (split)      /* VFO B 5 kHz up, split on */
     {
@@ -868,7 +870,8 @@ int main(int argc, char** argv)
     if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */
     {
         fprintf(man, "none %d %d 150 40 FFE0\n", (int)L->TextMsgLine.x, (int)L->TextMsgLine.y);
-        fprintf(man, "none %d %d 64 60 FFE0 07E0\n", (int)L->SNAP_CARRIER.x - 27, (int)L->SNAP_CARRIER.y - 2);
+        fprintf(man, "none 0 120 64 60 FFE0 07E0\n");
+        if (cwdec) fprintf(man, "none 0 106 60 14 FFFF\n");   /* the decoder's old " --wpm" box (CW_DECODER_WPM 0,108), white */   /* UHSDR's 320x240 snap box spot (SNAP_CARRIER 27,122), no layout field now */
     }
     if (ui && !strcmp(ui, "settext"))   /* the part 8 review: the FT8 station row in its edit, 8th of 8 shown (y 156) */
     {

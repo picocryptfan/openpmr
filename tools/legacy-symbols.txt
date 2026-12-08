@@ -106,3 +106,5 @@ CwDecoder_WpmDisplayUpdate          A3
 FreeDv_DisplayBer                   A5
 FreeDv_DisplaySnr                   A5
 FreeDv_DisplayUpdate                A5
+# D1: UHSDR's layout table; the PMR-171 reads pmr171_base_layout (legacy-layouts)
+LcdLayouts                          D1
