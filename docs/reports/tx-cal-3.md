@@ -16,6 +16,6 @@
   - `test_eepromcal.c:276`: each 160-6 m band's index in each list, 14.0 and 14.35 MHz = 5, 7.0-7.2/7.3 MHz = 3. These pass on the old code, which was already right.
   - `test_txswitch.c:287`: plan stored, at offset 51. It doesn't compile on the old code.
   - Host runs: test_eepromcal 0 failures, test_txswitch and test_txswitch_fill all passed.
-- **Checks**: pending (chain started 19:49 UTC).
+- **Checks** (main d64790a0, fork 2d87f6a0): firmware-pmr171 rc 0, 36 warnings, layout, EEPROM and pins ok, bank 1 90,992 B free (floor 65,536); firmware-pmr171-rx rc 0, 36 warnings, layout and pins ok, bank 1 155,084 B free; `node --test web/test/` 264 of 264 passed; `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, every count line 0 failed. Panelsim not run (the merge check runs it). ELF `/home/user/Work/pmr171-open-source/build/flash/tx-cal-3-2d87f6a0.elf`, `pmr171_txcal_check` at 0x240545dc, 0x34 bytes.
 - **To settle 3 against 5**: during a stock key-up on 20 m, read u32 `0x24016f94` and `0x240003e4`, u8 `0x240003e0`, `0x2405d44b` (`ts+0xab`) and `0x2405d95d` (`ts+0x5bd`), and that list's entries 3 and 5.
 - **Next**: the coordinator's read above, then decide whether to import id 34 and add the cached-band rule and AIR. `PMR171_DAC_HF` stays 0.
