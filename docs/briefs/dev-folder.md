@@ -1,6 +1,6 @@
 # dev-folder: a public `development/` folder with the hidden-settings list and the hardware dump tool, and its README
 
-Agent: pmr171-dev, Sonnet medium (docs and file moves). Call budget 40, hard: 6 for reading, 22 for items 1-4, 12 for the checks and the report. Never guess (a hard rule since 8 Dec 2026): what you can't check, say is not known and what would settle it. Written 8 Dec 2026 15:10 UTC by the coordinator.
+Agent: pmr171-dev, Sonnet medium (docs and file moves). Call budget 40, hard: 6 for reading, 22 for items 1-4, 12 for the checks and the report. Never guess (a hard rule since 8 Dec 2026): what you can't check, say is not known and what would settle it. Written 8 Dec 2026 15:00 UTC by the coordinator.
 
 ## Why
 
