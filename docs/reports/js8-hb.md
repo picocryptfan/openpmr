@@ -1,6 +1,13 @@
 # js8-hb: CQ and HB lines as JS8Call's heartbeat frames
 
-Brief `docs/briefs/js8-hb.md`. Running record; final at the end of the job.
+Brief `docs/briefs/js8-hb.md`. Main `js8-hb` (base 560f1bde), fork `js8-hb` (base 811c603f).
 
-- Reference: `firmware/test/js8_hb_ref.sh` builds JS8Call's own `varicode.cpp`, `jsc*.cpp` and `decodedtext.cpp` (Qt 6 Core, host) and writes `test/data/js8_hb_ref.txt` (49 forms) and `js8_corpus_ref.txt` (332 lines): JS8Call's frames and `message()` per line. Run on the host, not tables derived by hand.
-- Next: tests on today's code (expect fails), then the port in `js8_build` and `js8_frame_line`.
+- TX (02835d65): `js8_build` ports `heartbeat_re` and `packHeartbeatMessage`: optional `@ALLCALL`/`@HB`, then CQ CQ CQ, CQ DX, CQ QRP, CQ CONTEST, CQ FIELD, CQ FD, CQ CQ, CQ, HB or HEARTBEAT (not before SNR), a grid, `\b`; the CQ number from `cqs`, HB 0. It goes before the directed frame and again after each heartbeat, as `buildMessageFrames` does. For a line that then starts with a heartbeat only, my call comes off the front ("K1ABC CQ") and spaces off the end, as in JS8Call; other lines go as before.
+- RX (02835d65; fork b2f18a90 calls it): the decode list line moved to `js8_frame_line` (5627a7aa, no change), now `K1ABC: @ALLCALL CQ DX FN84` or `K1ABC: @HB HEARTBEAT EM73`, JS8Call's `message()` without its trailing spaces. Before: `CQ K1ABC FN84` or `HB K1ABC EM73`, with no CQ variant.
+- Reference: JS8Call's own `buildMessageFrames` and `DecodedText`, built and run on the host (Qt 6 Core) by `firmware/test/js8_hb_ref.sh`, wrote `test/data/js8_hb_ref.txt` (the 49 forms of `js8_hb_forms.txt`) and `js8_corpus_ref.txt` (332 lines). Not tables derived by hand.
+- Tests (`test_js8 --hb`, also in the full run): on today's code (1f43e71e) 97 checks, 87 failed; on 02835d65, 0 failed. 42 forms frame for frame as JS8Call's (data after the heartbeat included), 7 that JS8Call doesn't send as a heartbeat not sent as one, 44 heartbeat frames shown as JS8Call shows them. Corpus: 7 lines change frame type (6, 143 to 148: free text to heartbeat), no others; lines equal to JS8Call's frame for frame, 308 before, 312 after.
+- On 02835d65 + fork b2f18a90: test_js8 515 checks 0 failed, test_js8run 88 checks 0 failed; firmware-pmr171 rc 0, 36 warnings, layout ok, bank 1 66,428 B free (floor 65,536), ELF `build/flash/js8-hb-b2f18a90.elf`.
+- Findings, not fixed: (1) corpus 145 to 147: the data frames after the heartbeat differ from JS8Call's (147: 2 frames, JS8Call 3); the test prints them and doesn't fail. 20 other corpus lines differ from JS8Call today; cause not traced (`js8_pack_data`'s choice of code is where to look). (2) JS8Call takes my call off the front of every line; ours only before a heartbeat, and `test_first_word` pins "K1ABC HERE" as free text with the call kept. (3) A joined `js8_msg` and oproto's JS8_MSG keep `cq` but not the CQ number, so the inbox and the phone can't show "CQ DX".
+- Not known: how JS8Call shows a heartbeat from a compound call (the reference uses K1ABC); `js8_hb_ref.sh` with another mycall would settle it.
+- `js8_hb_ref.sh` calls `/usr/lib/qt6/moc` by path. The firmware build ran through `tools/build-uhsdr.sh` without `tools/capped.sh` in front, against the brief.
+- Next: none.
