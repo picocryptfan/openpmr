@@ -221,6 +221,18 @@ static long define_of(const char *t, const char *name)
 }
 
 /* the store's ids and the defaults in its descriptor (defaults live there alone) */
+/* settings-g7-10: the hop rate steps through the hop glue's rates alone; Hop start and end step by the hop step (25 kHz with no glue) */
+static void test_hop(void)
+{
+    CHECK(st_step(ST_R_HOP_RATE, 10, 1) == 20 && st_step(ST_R_HOP_RATE, 10, -1) == 8 && st_step(ST_R_HOP_RATE, 50, 1) == 50
+          && st_step(ST_R_HOP_RATE, 1, -1) == 1 && st_step(ST_R_HOP_RATE, 3, 1) == 4 && st_step(ST_R_HOP_RATE, 3, -1) == 2, "hop rate steps");
+    CHECK(st_hop_rate(3, 0) == 2 && st_hop_rate(0, 0) == 1 && st_hop_rate(99, 0) == 50, "hop rate snaps down to a rate");
+    CHECK(st_step(ST_R_HOP_START, 0, 1) == 25 && st_step(ST_R_HOP_END, 100, -1) == 75 && st_step(ST_R_HOP_STEP, 25, 1) == 26, "hop start, end: the hop step");
+    char t[48];
+    st_text(ST_R_HOP_START, 145000, t, sizeof t);
+    CHECK(strcmp(t, "145000 kHz") == 0, "hop start shown in kHz: %s", t);
+}
+
 static void test_fork(void)
 {
     char *h = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h");
@@ -292,6 +304,14 @@ static void test_fork(void)
         { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
         { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
         { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" },
+        { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
+        { ST_R_CRYPT_RX, "EEPROM_PMR171_CRYPT_RX", 0, 1, 1, 0, "" }, { ST_R_OWN_ID, "EEPROM_PMR171_OWN_ID", 1, 255, 1, 0, "" },
+        { ST_R_TARGET_ID, "EEPROM_PMR171_TARGET_ID", 0, 255, 1, 0, "all" }, { ST_R_HOP_ON, "EEPROM_PMR171_HOP", 0, 1, 1, 0, "" },
+        { ST_R_HOP_SET, "EEPROM_PMR171_HOP_SET", 0, 1, 1, 0, "" }, { ST_R_HOP_START, "EEPROM_PMR171_HOP_START", 0, 999999, 1, 0, "dial" },   /* kHz: the glue stores Hz */
+        { ST_R_HOP_END, "EEPROM_PMR171_HOP_END", 0, 999999, 1, 0, "auto" }, { ST_R_HOP_STEP, "EEPROM_PMR171_HOP_STEP", 1, 1000, 1, 0, "" },
+        { ST_R_HOP_FIRST, "EEPROM_PMR171_HOP_MEM_FIRST", 1, 1000, 1, 0, "" }, { ST_R_HOP_LAST, "EEPROM_PMR171_HOP_MEM_LAST", 1, 1000, 1, 0, "" },
+        { ST_R_HOP_RATE, "EEPROM_PMR171_HOP_RATE", 1, 50, 1, 0, "" }, { ST_R_HOP_PATTERN, "EEPROM_PMR171_HOP_PATTERN", 0, 1, 1, 0, "" },
+        { ST_R_HOP_TIME, "EEPROM_PMR171_HOP_TIME", 0, 2, 1, 0, "" }, { ST_R_HOP_HOLD, "EEPROM_PMR171_HOP_HOLD", 5, 300, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -475,6 +495,7 @@ int main(void)
 #ifdef ST_FORK
     test_fonts();
     test_fork();
+    test_hop();
 #else
     printf("test_settings: no fork: fonts and the store's descriptor not checked\n");
 #endif

@@ -326,6 +326,15 @@ int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
 /* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
 uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
+/* settings-g7-10: the crypt and hop glue are not built here: their settings, and the hop's restart and the keys' reload counted */
+uint8_t pmr171_crypt_on, pmr171_crypt_slot = 1, pmr171_crypt_rx, pmr171_crypt_own = 1, pmr171_crypt_target;
+uint8_t pmr171_hop_on, pmr171_hop_set, pmr171_hop_rate = 10, pmr171_hop_pattern, pmr171_hop_time;
+uint32_t pmr171_hop_start, pmr171_hop_end;
+uint16_t pmr171_hop_step = 25, pmr171_hop_mem_first = 1, pmr171_hop_mem_last = 10, pmr171_hop_hold = 30;
+int sim_n_hop, sim_n_keys, sim_hop_refuse;
+void Pmr171Hop_Changed(void) { sim_n_hop++; if (sim_hop_refuse) pmr171_hop_on = 0; }
+const char *Pmr171Hop_Note(void) { return sim_hop_refuse ? "No key in the slot" : NULL; }
+void Pmr171Crypt_KeysChanged(void) { sim_n_keys++; }
 int sim_n_fdv;   /* settings-move-8: the panel's setter, counted (sim_main.c's set check) */
 static int32_t sim_fdv_v[3] = { 1, 1, -2 };   /* submode, squelch on, level: as before */
 int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl < 3u ? sim_fdv_v[ctl] : 0; }

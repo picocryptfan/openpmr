@@ -239,6 +239,8 @@ static void steps(int n);
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
 extern int sim_n_fdv;
+extern int sim_n_hop, sim_n_keys, sim_hop_refuse;   /* settings-g7-10: stubs.c */
+extern uint32_t pmr171_hop_start;
 extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
 uint8_t pmr171_fan_temp = 45, pmr171_fan_auto = 1;   /* settings-g89: the lights glue is not in the sim; its two fan settings (pmr171_lights_glue.c) */
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
@@ -256,7 +258,9 @@ static void set_write_check(void)
         ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
         ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
-        ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
+        ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,
+        ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END,
+        ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -304,6 +308,37 @@ static void set_write_check(void)
             if (sim_n_lo - lof != (m && r == ST_R_CW_PITCH)) sw_fail(r, "the LO and display: not updated once a write in CW alone");
             Pmr171UiApps_RowSet(r, was);
         }
+    }
+    {   /* settings-g7-10: the key slot and each hop row restart the hop on a change alone, the slot reloading the keys first, as UHSDR's cases */
+        static const uint8_t hr[] = { ST_R_CRYPT_SLOT, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST,
+            ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };
+        for (unsigned k = 0; k < sizeof hr; k++) {
+            const unsigned r = hr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].lo);
+            const int h = sim_n_hop, ks = sim_n_keys;
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop - h != 1 || sim_n_keys - ks != (r == ST_R_CRYPT_SLOT)) sw_fail(r, "the hop: not restarted once a change");
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop - h != 1 || sim_n_keys - ks != (r == ST_R_CRYPT_SLOT)) sw_fail(r, "the hop: restarted with no change");
+            (void)Pmr171UiApps_RowSetLink(r, was);
+        }
+        static const uint8_t pr[] = { ST_R_CRYPT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID };
+        for (unsigned k = 0; k < sizeof pr; k++) {
+            const unsigned r = pr[k]; const int32_t was = Pmr171UiApps_RowGet(r); const int h = sim_n_hop, ks = sim_n_keys;
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].lo); (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop != h || sim_n_keys != ks) sw_fail(r, "a crypt row: the hop restarted or the keys reloaded");
+            (void)Pmr171UiApps_RowSetLink(r, was);
+        }
+        const int32_t on = Pmr171UiApps_RowGet(ST_R_HOP_ON);
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_ON, 0);
+        sim_hop_refuse = 1;   /* the hop glue refuses the start: the row stays off and says why */
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_ON, 1) == 0 || Pmr171UiApps_RowGet(ST_R_HOP_ON) != 0) sw_fail(ST_R_HOP_ON, "a refused hop: not refused");
+        sim_hop_refuse = 0;
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_ON, on);
+        const int32_t rate = Pmr171UiApps_RowGet(ST_R_HOP_RATE), st = Pmr171UiApps_RowGet(ST_R_HOP_START);
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_RATE, 3) != 0 || Pmr171UiApps_RowGet(ST_R_HOP_RATE) != 2) sw_fail(ST_R_HOP_RATE, "a rate the glue lacks: not taken as the one below");
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_START, 145000) != 0 || pmr171_hop_start != 145000000u) sw_fail(ST_R_HOP_START, "kHz not stored as Hz");
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_RATE, rate); (void)Pmr171UiApps_RowSetLink(ST_R_HOP_START, st);
     }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
         static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };

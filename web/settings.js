@@ -36,6 +36,9 @@
     ['decoder', [540]], ['wefax lpm', [660]], ['wefax ioc', [661]],
     ['gps', [541]], ['gps clock', [542]], ['gps grid', [543]], ['aprs beacon', [544]], ['aprs ssid', [545]],   // settings-g7-10
     ['aprs path', [546]], ['aprs symbol', [547]], ['kiss tnc', [548]],
+    ['crypt', [619]], ['crypt key', [620]], ['crypt receive', [621]], ['own id', [622]], ['target id', [623]], ['hop', [624]], ['hop set', [625]],
+    ['hop start', [626, v => Math.round(v / 1000)]], ['hop end', [628, v => Math.round(v / 1000)]], ['hop step', [630]],   // Hz to the row's kHz
+    ['hop mem first', [631]], ['hop mem last', [632]], ['hop rate', [633]], ['hop pattern', [634]], ['hop time', [635]], ['hop hold', [636]],
     ['usb/sdr', [436]], ['rs-232 cat', [438]], ['ptt via virtual rts', [409]],   // settings-g89
     ['fan-en-temp', [498]], ['fan-auto', [499]], ['tuner', [566]], ['tuner auto', [567]], ['vswr-tuner', [568]],
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],

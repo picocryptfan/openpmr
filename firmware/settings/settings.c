@@ -46,6 +46,10 @@ static const st_help_t h_mask[] ST_BANK2 = {
 static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
 static const st_opt_t o_aprs_path[] ST_BANK2 = { "none", "WIDE1-1", "WIDE1-1,WIDE2-1", "" };   /* APRS_PATH_MAX 2 */
 static const st_opt_t o_aprs_sym[] ST_BANK2 = { "car", "house", "walker", "bicycle", "truck", "boat", "" };   /* APRS_SYM_MAX 5 */
+static const st_opt_t o_crypt_rx[] ST_BANK2 = { "clear and sealed", "sealed only", "" };   /* settings-g7-10 */
+static const st_opt_t o_hop_set[] ST_BANK2 = { "a range", "memories", "" };
+static const st_opt_t o_hop_pat[] ST_BANK2 = { "keyed", "stock order", "" };
+static const st_opt_t o_hop_time[] ST_BANK2 = { "auto", "GPS only", "bursts only", "" };
 static const st_opt_t o_usbsdr[] ST_BANK2 = { "receive audio", "I/Q for SDR", "" };   /* PMR171_USB_SDR_* */
 static const st_opt_t o_rs232[] ST_BANK2 = { "off", "stock baud", "4800", "9600", "19200", "38400", "57600", "115200", "" };   /* PMR171_RS232_* */
 static const st_opt_t o_swr[] ST_BANK2 = { "off", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "4.0", "4.1", "4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "4.8", "4.9", "5.0", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "6.0", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8", "6.9", "7.0", "7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "8.0", "" };   /* SWR x10 from 14 (off); 15 on: o_swr + 1 */
@@ -263,6 +267,38 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default. On: the radio turns itself off when the supply falls below the next row's voltage." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,
       "The supply voltage the low voltage shutdown acts at." },
+    { 619, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Crypt", "", "", o_offon, NULL,
+      "Seals data on the packet paths with the key slot's key. Keys are made in the Keys app." },   /* settings-g7-10: group 10 */
+    { 620, 9, ST_NUM, 0, A, 1, 1, 4, 1, "Key slot", "", "", NULL, NULL,
+      "Which of the 4 key slots Crypt and Hop use. The keys stay in the Keys app." },
+    { 621, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Crypt receive", "", "", o_crypt_rx, NULL,
+      "The frames taken: clear and sealed, or sealed only." },
+    { 622, 9, ST_NUM, 0, A, 1, 1, 255, 1, "Own id", "", "", NULL, NULL,
+      "This radio's id on sealed data, 1 to 255." },
+    { 623, 9, ST_NUM, 0, A, 1, 0, 255, 1, "Target id", "", "all", NULL, NULL,
+      "The id sealed data goes to, 1 to 255, or all." },
+    { 624, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Hop", "", "", o_offon, NULL,
+      "Receive hopping on the key slot's key. If the hop can't start, it stays off and says why." },
+    { 625, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop set", "", "", o_hop_set, NULL,
+      "What the hop covers: a range of frequencies, or a run of memories." },
+    { 626, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop start", " kHz", "dial", NULL, NULL,
+      "The range's first frequency, in steps of the hop step. Dial starts at the dial's frequency." },
+    { 628, 9, ST_NUM, 0, A, 1, 0, 999999, 1, "Hop end", " kHz", "auto", NULL, NULL,
+      "The range's last frequency. Auto ends 19 steps above the start." },
+    { 630, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop step", " kHz", "", NULL, NULL,
+      "The range's step, 1 to 1000 kHz." },
+    { 631, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop first memory", "", "", NULL, NULL,
+      "The first memory a memory hop uses." },
+    { 632, 9, ST_NUM, 0, A, 1, 1, 1000, 1, "Hop last memory", "", "", NULL, NULL,
+      "The last memory a memory hop uses." },
+    { 633, 9, ST_NUM, 0, A, 1, 1, 50, 1, "Hop rate", "/s", "", NULL, NULL,
+      "Hops a second: 1, 2, 4, 5, 8, 10, 20, 25, 40 or 50." },
+    { 634, 9, ST_LIST, 0, A, 1, 0, 1, 1, "Hop pattern", "", "", o_hop_pat, NULL,
+      "The order of the hops: from the key, or the stock firmware's order." },
+    { 635, 9, ST_LIST, 0, A, 1, 0, 2, 1, "Hop time", "", "", o_hop_time, NULL,
+      "What keeps the hop in time: auto, GPS only, or the bursts only." },
+    { 636, 9, ST_NUM, 0, A, 1, 5, 300, 5, "Hop hold", " s", "", NULL, NULL,
+      "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
@@ -280,7 +316,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Position and time", "The clock, GPS and APRS." },
     { "Links", "USB, RS-232 CAT, PTT by RTS." },
     { "Radio", "Fan, tuner, low voltage." },
-    { "Crypt and hopping", "In UHSDR's menu for now (apps, 0)." },
+    { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
     { "System", "Firmware update over USB." },
 };
 
@@ -354,6 +390,21 @@ void st_text(unsigned row, int32_t stored, char *buf, size_t n)
         snprintf(buf, n, "%ld%s", (long)(shown * r->mul), r->unit);
 }
 
+__attribute__((weak)) int32_t st_hop_step_khz(void) { return 25; }
+
+int32_t st_hop_rate(int32_t v, int dir)
+{
+    static const uint8_t rates[] = { 1, 2, 4, 5, 8, 10, 20, 25, 40, 50 };   /* hop_rate_ok's */
+    unsigned i = 0;
+    while (i + 1u < sizeof rates && rates[i + 1u] <= v)
+        i++;
+    if (dir > 0 && i + 1u < sizeof rates && rates[i] <= v)
+        i++;
+    else if (dir < 0 && i > 0 && rates[i] == v)
+        i--;
+    return rates[i];
+}
+
 int32_t st_step(unsigned row, int32_t stored, int dir)
 {
     if (row >= ST_ROWS || dir == 0)
@@ -364,11 +415,13 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
         const int32_t n = st_clamp(row, v + d * (v <= 10 || v >= 190 ? 1 : 5));
         return n == 11 ? 15 : n == 189 ? 185 : n;
     }
+    if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
+        return st_hop_rate(v, d);
     if (r->opt) {
         const int32_t k = r->hi - r->lo + 1;
         return r->lo + ((v - r->lo + d) % k + k) % k;
     }
-    const int32_t s = r->step > 0 ? r->step : 1;
+    const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
     return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */
 }
 
