@@ -1,5 +1,5 @@
 # tx-static: the stock's PTT pin and key/unkey sequence (static, 8 Dec 2026)
-Brief `docs/briefs/tx-static.md`. Read from the SWD dump's app (linked at 0x08020000) with `tools/stock-ana.sh` and a listing kept outside the repository (deleted). `ts` = `0x2405d3a0`. No device, no build, no code. Fork read at `fc1e3ea8`.
+Brief `docs/briefs/tx-static.md`. Read from the SWD dump's app (linked at 0x08020000) with `tools/stock-ana.sh` and a listing kept outside the repository (deleted). `ts` = `0x2405d3a0`. No device, no build, no code. Fork read at `fc1e3ea8`. Commits: `4a85abd7` (this report), `5644c7d4` (`docs/hardware-unknowns.md` rows 1, 2, 3, 8, 9, 34, new 46; HWR "TX/RX sequence"). Docs only: no build or test run.
 
 ## Findings so far
 - PTT = **PG10** (high for the code read; that it is the hand mic's own pin is not known until a read with it held), EXTI line 10, active low. `0x0806d1d4` reads "PTT held" as PC2 low or PG10 low. PA10 and PG10 both set up line 10 in one init routine, PA10 first (`0x0802f6cc`) then PG10 (`0x0802f830`). The HAL writes the line's port on each such call, so port G holds it. Pull-up and falling edge: from the `docs/pin-map.md` rows.
