@@ -104,6 +104,104 @@ int main(void)
     CHECK(txsw_tune_step(1, 0, 0) == TXSW_TUNE_NONE && txsw_tune_step(1, 1, 0) == TXSW_TUNE_NONE, "on under TX lock: no key-up");
     CHECK(txsw_tune_step(1, 0, 1) == TXSW_TUNE_KEY, "on: key-up");
 
+    /* tx-power: the stock's drive by power step, made-up inputs (0x08045f54 HF ch2, 0x08045590 VHF/UHF ch1) */
+    {
+        txsw_row_t s = r;                   /* every entry known, the gate set */
+        s.known |= 1u << TXSW_K_DRIVE_STEPS;
+        s.dac_step_ch[TXSW_HF] = 2; s.dac_step_ch[TXSW_VU] = 1;
+        s.dac_bias[TXSW_HF] = 100; s.dac_bias[TXSW_VU] = 60;
+        txsw_power_t w = { 1, 10, 5, 0, 100, 0, 100.0f };
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 25, "HF x1: 2 x 10 + 5");
+        w.band_index = 3;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 50, "HF index 3 or lower doubled");
+        w.band_index = 5; w.gain = 90.0f;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 22, "HF gain 0.9: 22.5 truncated");
+        w.trim = 150; w.gain = 120.0f;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 44, "HF 25 x 1.5 = 37, x 1.2 = 44 (each truncated)");
+        w.plus25 = 1;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 69, "HF +25");
+        w.power = 50;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 213, "HF 105 x 1.5 = 157, x 1.2 = 188, +25");
+        w.range = 1;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 200, "HF range 1: 200 above index 3");
+        w.band_index = 2;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 250, "HF doubled, cap 250");
+        w = (txsw_power_t){ 1, 10, 18, 0, 150, 0, 100.0f };
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 25, "HF index past 17: no table entry");
+        w.band_index = 17;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == 37, "HF index 17: its entry");
+        for (unsigned i = 0; i <= 17u; i++)          /* every band, every step of the 0-50 setting, x1 */
+            for (unsigned pw = 0; pw <= 50u; pw++) {
+                w = (txsw_power_t){ 1, (uint8_t)pw, (uint8_t)i, 0, 100, 0, 100.0f };
+                unsigned e = (2u * pw + 5u) << (i <= 3u ? 1 : 0);
+                CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == (int)(e > 250u ? 250u : e), "HF index %u power %u", i, pw);
+                w.range = 1;
+                e = (2u * pw + 5u) << (i <= 3u ? 1 : 0);
+                e = i <= 3u ? (e > 250u ? 250u : e) : (e > 200u ? 200u : e);
+                CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == (int)e, "HF range 1 index %u power %u", i, pw);
+            }
+        for (unsigned i = 11; i <= 15u; i++)
+            for (unsigned pw = 0; pw <= 50u; pw++) {
+                w = (txsw_power_t){ 1, (uint8_t)pw, (uint8_t)i, 0, 100, 0, 100.0f };
+                const int q = (int)pw - (i == 12u ? 0 : 4);
+                const int e = q < 0 ? 0 : (4 * q > 250 ? 250 : 4 * q);
+                CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == e, "VHF/UHF index %u power %u", i, pw);
+            }
+        w = (txsw_power_t){ 1, 35, 13, 0, 110, 0, 100.0f };
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == 164, "VHF/UHF 4 x (35 - 4 + 10)");
+        w.band_index = 12;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == 180, "VHF/UHF index 12: 4 x (35 + 10)");
+        w.band_index = 13; w.trim = 227;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == 250, "VHF/UHF trim +127, cap 250");
+        w.trim = 228;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == 0, "VHF/UHF trim 228 wraps to -128 (sxtb): 0");
+        w.trim = 100; w.power = 38;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == 136, "VHF/UHF power 38 on model 6: no cut");
+        s.model = 2;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == -1 && txsw_stock_drive(&s, TXSW_HF, &w) >= 0, "model 2 at 38: the cut not settled");
+        s.model = r.model;
+        w.range = 2;
+        CHECK(txsw_stock_drive(&s, TXSW_VU, &w) == -1 && txsw_stock_drive(&s, TXSW_HF, &w) == -1, "range 2 not settled");
+        w.range = 0; w.ok = 0;
+        CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == -1 && txsw_stock_drive(&s, TXSW_HF, NULL) == -1, "not ok, NULL");
+
+        /* the gate: clear, the filled value at every step; set, the formula on the step's channel */
+        CHECK((p->known & (1u << TXSW_K_DRIVE_STEPS)) == 0u, "PMR-171: the gate clear");
+        txsw_row_t gc = s;
+        gc.known &= ~(1u << TXSW_K_DRIVE_STEPS);
+        txsw_op_t o2[TXSW_MAX_OPS];
+        w = (txsw_power_t){ 1, 50, 5, 0, 150, 1, 120.0f };
+        for (unsigned k = 0; k < 3u; k++) {
+            const txsw_power_t *wp = k == 0u ? &w : (k == 1u ? NULL : &(txsw_power_t){ 0 });
+            const unsigned nh = txsw_drive_step(&gc, 7100000u, wp, ops), nf = txsw_drive(&gc, 7100000u, o2);
+            CHECK(nh == 4u && nh == nf && txsw_step_refused(&gc, 7100000u, wp) == 0u, "gate clear: may key (%u)", k);
+            for (unsigned j = 0; j < nh && j < nf; j++)
+                CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear: the filled value, op %u (%u)", j, k);
+        }
+        n = txsw_drive_step(&s, 7100000u, &w, ops);
+        CHECK(n == 4u && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 100) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 213), "gate set HF: bias ch1, drive ch2");
+        w.band_index = 13; w.power = 35; w.trim = 110;
+        n = txsw_drive_step(&s, 145500000u, &w, ops);
+        CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 41) && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 164)
+              && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 60), "gate set VHF/UHF: drive ch1 ramped, bias ch2");
+        CHECK(txsw_step_refused(&s, 7100000u, NULL) == 1u && txsw_drive_step(&s, 7100000u, NULL, ops) == 0u, "gate set, not settled: refused");
+        w.range = 2;
+        CHECK(txsw_step_refused(&s, 145500000u, &w) == 1u && txsw_drive_step(&s, 145500000u, &w, ops) == 0u, "gate set, range 2: refused");
+    }
+
+    /* tx-recheck finding A: a check while keyed can't move the latched key-up frequency */
+    {
+        txsw_latch_t l = { 0 };
+        txsw_latch_check(&l, 14200000u);
+        CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 3u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
+        txsw_latch_check(&l, 145000000u);   /* a TX check while keyed, nothing switched */
+        CHECK(l.key_hz == 14200000u, "latched: %lu", (unsigned long)l.key_hz);
+        CHECK(txsw_move_refused(&r, l.key_hz, 145000000u) == 1u, "the move to 145 MHz still refused");
+        txsw_latch_unkey(&l);
+        CHECK(!l.keyed, "unkeyed");
+        CHECK(txsw_latch_key(&l, 0u) == 0u && !l.keyed, "nothing switched: not keyed");
+    }
+
     if (fails) { printf("test_txswitch: %d failed\n", fails); return 1; }
     printf("test_txswitch: all passed\n");
     return 0;

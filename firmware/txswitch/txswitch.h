@@ -25,7 +25,10 @@ typedef enum {
     TXSW_K_PATHS,         /* the TX frequencies where the stock's band check (0x0806d1a0) settles PB1 or PA9 */
     TXSW_K_TUNER_SOURCE,  /* exp 5/6 source codes: the strobe's safety (held off until the SWD check, PMR171_TUNER_RELAYS) */
     TXSW_K_SKIP_FLAG,     /* byte 0x24033d80: when 1 the stock skips PB1/PA9 and the DACs; what sets it */
-    TXSW_K_COUNT
+    TXSW_K_COUNT,
+    TXSW_K_DRIVE_STEPS = TXSW_K_COUNT  /* not an entry a band needs but the gate: the sitting's keyed reads at
+                             two power steps match txsw_stock_drive(); while clear, every step uses the
+                             row's filled (lowest step's) drive value */
 } txsw_known_t;
 
 typedef struct { uint8_t port, pin; } txsw_pin_t;   /* port 0 = A, 1 = B ... */
@@ -44,6 +47,7 @@ typedef struct {
     txsw_path_t path[TXSW_MAX_PATHS];
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
+    uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -68,6 +72,35 @@ unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */
 unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
+/* The stock's drive at one power step (docs/hardware-reference.md, TX/RX sequence, step 10).
+ * The caller fills it from the calibration it loaded; ok 0 when it can't (a part not settled). */
+typedef struct {
+    uint8_t ok;          /* 1: every field below is the stock's */
+    uint8_t power;       /* the power setting: HF ts+0x23, VHF/UHF ts+0x27 */
+    uint8_t band_index;  /* the stock's band index ts+0xab (0-17) */
+    uint8_t range;       /* power range ts+0x128: 0 or 1 (other values are not settled) */
+    uint8_t trim;        /* the power table entry: ts+0x16d + index (range 0) or ts+0x17f + index (range 1);
+                            VHF/UHF band index 12 takes entry 12 */
+    uint8_t plus25;      /* HF: both bytes of 0x2405e1ec set */
+    float   gain;        /* HF: the float at 0x24017014 + 0x30 */
+} txsw_power_t;
+/* The drive DAC value (0-250) the stock writes for band group b at power *p: HF on channel 2
+ * (0x08045f54), VHF/UHF on channel 1 (0x08045590), in the stock's float steps and truncations.
+ * -1 when not settled: p NULL or not ok, a range other than 0 or 1, or the VHF/UHF cut by up to
+ * 20% (models 0-2 at power 38; its input 0x24034004 is not loaded). */
+int txsw_stock_drive(const txsw_row_t *r, txsw_band_t b, const txsw_power_t *p);
+/* Gate set and the step's drive not settled (txsw_stock_drive -1): 1, refused as not known. */
+unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p);
+/* Step 10 by power step: with TXSW_K_DRIVE_STEPS clear, txsw_drive() (the filled values);
+ * set, the stock's drive on the band's dac_step_ch and the filled bias on the other.
+ * None when refused. */
+unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops);
+/* Finding A (tx-recheck): the frequency each TX check passed for, and the one the PA switch
+ * was keyed at, latched when the key-up's steps ran; a check while keyed can't move it. */
+typedef struct { uint32_t check_hz, key_hz; uint8_t keyed; } txsw_latch_t;
+void txsw_latch_check(txsw_latch_t *l, uint32_t hz);
+unsigned txsw_latch_key(txsw_latch_t *l, unsigned n_ops);   /* n_ops from txsw_key_path: returns it */
+void txsw_latch_unkey(txsw_latch_t *l);
 /* The unkey's hardware steps: DACs 0, PB1 low, PA9 low, exp 2 bits 3 and 4 low, then
  * (keyed only, tuner source known) codes 6 then 4.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
