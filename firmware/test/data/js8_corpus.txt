@@ -1,0 +1,332 @@
+Good morning Dave, copy you 579 here in Moncton
+Thanks for the call VE1ABC, my name is Mike and QTH is Halifax NS
+Signal report 559 from FN84, antenna is a dipole at 30 feet
+Hello K1XYZ, you are 5 and 7 here, name is Bob
+73 and thanks for the QSO, hope to see you again
+CQ CQ CQ de W5ABC W5ABC grid EM12 K
+Rig is an Icom 7300 running 50 watts into a vertical
+Weather here is sunny and cold, minus 5 Celsius
+Copy all, good signal, band conditions are fair today
+My QTH is Boston Massachusetts, grid FN42, name Steve
+Thanks for the report, you are 599 plus in Ohio
+Using a end fed wire and a 9 to 1 unun
+Good evening from Newfoundland, snow is coming tonight
+DL1ABC QSL, thanks for the QSO, 73 from Canada
+Antenna is a long wire about 60 feet up in a tree
+QRP here at 5 watts, battery powered from a small solar panel
+Nice to meet you Jim, I am a new ham since last spring
+Band is noisy tonight, lots of QRN from storms
+Can you give me a signal report please
+Your signal is strong, S9 plus 10 over here
+Name is Pierre, QTH Quebec City, grid FN46
+Rain all day, 12 degrees and windy
+Going portable tomorrow, VE1ABC/P from the lighthouse
+Hi Tom, long time no hear, how is the family
+Running a KX3 at 10 watts to a magnetic loop
+Signal fading badly, can you repeat the last
+Thanks JA1XYZ, you are 449 here, very weak but readable
+Propagation is good on 20 meters this afternoon
+My grid is IO91 and I am in London England
+SNR is minus 12 here, copy is solid
+Good luck on the contest this weekend
+Checking in to the Maritime net, VE1XYZ from Halifax
+Net control is standing by for check ins
+Thanks for the net, 73 to all
+Late check in from VE9ABC in Fredericton, grid FN65
+Roger, will call again tomorrow at 1400 UTC
+I have a Yaesu FT-891 and a small amp
+QSB is bad now, signal going up and down
+Welcome to JS8, this is my first contact on the mode
+Frequency is 14.078 MHz USB, dial at 14.078
+Hello from Texas, name is Jim, grid EL29
+Temperature is 95 degrees and humid
+G4XYZ, your signal is great here in Maine
+Antenna problems today, SWR is 3 to 1 on 40 meters
+Fixed the coax, now SWR is 1.2 on 40
+Thank you for the QSO, VK2ABC, very far away
+Just got a DX contact with New Zealand ZL1ABC
+Working from my camper at a park near the lake
+Moving to 7.078 MHz, see you there
+Good night all, going to bed, 73
+Sorry my english is not good, I am learning
+Hola amigo, bienvenido, mi nombre es Carlos, LU1ABC
+Buenos dias, senal 55 aqui en Mendoza
+Bonjour, je suis a Montreal, mon nom est Marc
+Guten Tag, mein Name ist Hans, QTH Berlin, DL2ABC
+Thanks for the contact, EA3ABC in Barcelona, 73
+Antena is a simple dipole, low on the roof
+Recieve is good but I cant transmit yet, teh amp is broken
+My freqency is drifting a little bit, sorry
+Propogation poor today, only local stations
+Wil call you later, busy now, TNX es 73
+FB OM, UR RST 579, QTH Vancouver, NAME Ed
+TNX FER QSO ES 73, HPE CUAGN SOON
+Pse QSL, UR sigs are 599 here, QRM bad
+RIG here is FT991, ANT is vertical, PWR 20 W
+WX here is cloudy, TEMP 15 C, wind from west
+QRZ? Is the frequency in use?
+QSY to 10.130 MHz, will meet you there
+QRT now, thanks all, 73 es GN
+Got your message, will relay to W1ABC for you
+Please send my regards to the club members
+Meeting next Tuesday at 1900 at the community hall
+Field day is coming, who wants to help with antennas
+Bringing coffee and donuts for the volunteers
+Ice storm knocked out power for two days here
+Running the station on a generator right now
+Solar flux is 150, K index is 2, great conditions
+Sunspot number is 120 today, bands are wide open
+Heard you calling CQ but you did not hear me
+Try 3 db lower and see if that helps
+Your tones sound clean, no distortion at all
+Audio level is too high, reduce the drive
+Need to lower power, ALC is showing too much
+Set the dial frequency to 7.078, then offset 1500
+Clock is off by 2 seconds, please sync with NTP
+Your timing is late by 1.5 seconds, check the clock
+My computer clock was wrong, now fixed
+Try the Normal speed, Fast is too weak for this path
+Turbo mode is good for strong local signals only
+Slow mode might help with your QRP signal
+Let us try again on slow, I am hearing you faintly
+Decode is poor, many errors in your message
+Message is garbled, please repeat the callsign
+Your callsign again please, it did not copy
+Say again your grid square, I did not catch it
+My grid is FN85, near Saint John, New Brunswick
+We are at FN74 on the coast of Maine
+Grid is JO65AB, Poland, name is Piotr, SP5XYZ
+Grid is QF22 near Melbourne, VK3ABC, weather hot
+Grid is PM95, Tokyo, JA1ABC, very nice to work you
+Location is DM79 in Denver Colorado, W0ABC
+Home QTH is CN87 in Seattle, about 5 miles from the sound
+I am in grid EN34 in Minnesota, temperature minus 20
+We are 100 miles north of Toronto in FN04
+My grid FN84 and yours FN85, so only 20 miles apart
+Distance between us is 4500 km, nice DX
+That is a new country for me, thank you
+Your are my first contact in Africa, ZS6ABC, thank you
+First JS8 contact from this island, KH6ABC, Hawaii
+Hawaii calling, KH6XYZ, grid BL11, aloha
+Hello Ireland, EI2ABC, this is Canada calling
+This is F5XYZ in France, grid JN18, hello
+Italy here, I2ABC, grid JN45, bella conditions
+Sweden calling, SM5ABC, grid JO89, cold here
+Finland OH2ABC says hello and 73
+Norway LA1ABC, grid JP53, fjord view from my shack
+Here is UA3XYZ in Moscow, grid KO85, hello
+Argentina calling, LU2XYZ, grid GF05, summer here
+Brazil PY2XYZ, grid GG66, rainforest, hot and humid
+Chile CE3ABC, grid FF46, Santiago, nice to meet you
+Mexico XE1ABC, grid EK09, Mexico City, hola
+Cuba CO2ABC, grid EL83, Havana, hello from the island
+Jamaica 6Y5XYZ, grid FJ17, sunny and warm
+Puerto Rico KP4ABC, grid FK68, hurricane season is over
+Australia VK4XYZ, grid QG62, Brisbane, flooding here
+New Zealand ZL3ABC, grid RE66, Christchurch
+South Africa ZS1XYZ, grid JF96, Cape Town
+Spain EA5ABC, grid IM99, Valencia, sunny day
+Portugal CT1ABC, grid IM58, Lisbon, nice to hear you
+Netherlands PA3ABC, grid JO22, flat and windy
+Belgium ON4ABC, grid JO21, QRP only
+Switzerland HB9ABC, grid JN36, snow on the mountains
+Austria OE1ABC, grid JN88, Vienna
+Greece SV1ABC, grid KM17, Athens, summer, hot
+Turkey TA1ABC, grid KN41, Istanbul, hello
+Israel 4X1ABC, grid KM72, Tel Aviv
+India VU2ABC, grid MK83, Bangalore
+China BG1ABC, grid OM89, Beijing, 73
+Thailand HS0ABC, grid OK03, Bangkok, hot day
+Hello CQ DX, anyone on the band
+Is anyone on this frequency
+Frequency is clear, calling CQ on JS8
+CQ CQ de VE1ABC, grid FN84, K
+CQ DX de K1ABC, grid FN42, K
+CQ POTA de W3ABC, in a park, grid FM19
+CQ SOTA de N0CALL/P on the summit, grid DM78
+CQ contest de DL1XYZ, anyone listening
+HB, heartbeat from VE1ABC grid FN84
+Calling VE1ABC, VE1ABC, this is W2XYZ
+W2XYZ de VE1ABC, you are loud and clear
+VE1ABC de W2XYZ, thanks, you are 589 here
+W1AW/4 working from North Carolina, special event
+Special event station K1A for the anniversary
+Park on the air today, K-1234 in Nova Scotia
+Summit on the air, at 2500 meters, cold and windy
+Hiking with a QRP radio and a 20 foot wire
+Mobile in the car, VE1ABC/M, driving to work
+Maritime mobile, VE1ABC/MM on a ferry, grid FN85
+Operating from a boat on the bay, name is Gary
+Cabin in the woods, no power lines, only battery
+Kids are playing outside, so I am on the radio
+My wife says dinner is ready, have to go
+Got to run, my dog needs a walk
+Coffee break, back in 10 minutes
+Lunch time here, I am eating a sandwich
+Sorry for the delay, phone call, back now
+I will check the schedule and call back later
+Can we do a sked tomorrow at 2000 UTC on 14.078
+Sked confirmed, tomorrow 2000 UTC, 14.078
+I will be on at 1800 UTC on Saturday
+Are you going to the hamfest this year
+The hamfest is in June at the fairgrounds
+Looking for a good used 2 meter antenna
+Selling a tower, 50 feet, free to a good home
+Need help with my antenna tuner, it clicks but no match
+Tuner is not matching on 80 meters, why
+Check the ground, bad ground gives high SWR
+I added 4 radials, the vertical works much better now
+Put up a new inverted V on the weekend
+Antenna is up 40 feet, apex in a pine tree
+Loop is on the balcony, 3 feet wide
+Mag loop needs retuning for each frequency
+Using a screwdriver antenna on the truck
+Power supply is a 30 amp switching unit, quiet
+Battery is a 12 volt 100 amp hour lithium
+Solar panel gives 100 watts on a sunny day
+Charge controller is working fine
+Computer is a small laptop running Windows 10
+Using a Raspberry Pi with JS8Call, very low power
+Sound card interface is a Signalink USB
+CAT control works fine with the Hamlib software
+The PMR 171 is a tiny radio, I like it
+New open firmware on my PMR 171, working great
+Testing the new firmware, JS8 decode is working
+Can you copy me on the little radio
+This is a test of the portable handheld rig
+Radio is small, only 5 watts, but still works
+Uploaded the logs to QRZ and LOTW
+Your QSL card is in the mail, thanks
+Waiting for the QSL by mail, may take a while
+LOTW upload done, please confirm when you can
+Logbook updated, thank you for the contact
+Thanks for the nice chat, stay safe
+Best wishes to your family, 73
+Happy holidays to everyone on the net
+Merry Christmas from Canada, 73 and cheers
+Happy New Year to all, may it bring good DX
+Happy birthday to our friend Bill, VE1BIL
+Happy Thanksgiving, I am cooking a turkey
+Condolences on the loss of your friend
+Congratulations on your new license, welcome
+Congratulations on the upgrade to General
+Study hard, the exam is not so hard
+Passed my Advanced exam last week, so happy
+My license is 2 years old, still learning
+Elmer is helping me with my station, thanks Fred
+Thanks Fred, VE1FRD for the great advice
+Please tell Ed, VE1EDD, that I say hello
+Greetings from the Halifax amateur radio club
+Club call is VE1CLB, we meet on Thursdays
+Net is every day at 1200 UTC on 3.578
+Emergency net activated, please clear the frequency
+This is an emergency, I need to relay a message
+Power is out in my area, I am on battery
+Please relay to emergency services, road is blocked
+All is well here, we are safe and warm
+Check in for the emergency net, name Dave, status OK
+Roll call, W1ABC here, present
+Roll call, K2ABC here, present, grid FN30
+Roll call, N3ABC here, grid FM29, I have traffic
+Roll call, W4ABC here, grid EM73, nothing to report
+Traffic for VE1ABC, message number 12, 10 words
+Message is, arrived safely, will call tomorrow
+Please copy, message follows, 14 words
+Message received, thank you, signed Bill
+Relay this message to Halifax, VE1HFX
+I can relay to VE9XYZ if he is on
+Hello, relay for K1ABC via me
+Heard K1ABC on 14.078, he is 559 here
+Heard your signal at 579, but you did not reply
+W5ABC is 599 here, strong in Georgia
+W5ABC is a very strong signal tonight
+Look for N6ABC, he is on 20 meters now
+Tell VE3ABC that I called him, thanks
+Do you know the callsign of the net control
+Net control is VE1NET, with a strong signal
+Hi hi, funny story, my cat sat on the keyboard
+Hihi, the antenna fell down in the wind again
+LOL that is a funny story, thanks for sharing
+Haha, I laughed so hard, thanks
+Oops, I sent the wrong callsign, sorry
+Sorry about that, my mistake, 73
+No problem, glad to help, 73
+Yes I agree, the conditions are very good
+No I do not agree, it was better yesterday
+Maybe, I will see what I can do tomorrow
+Not sure, I will check and let you know
+Thank you very much, you are kind
+You are welcome, any time
+Please standby, I am changing bands
+Standby one moment, getting a pen
+Wait one, my phone is ringing
+Back again, sorry about that
+Let me change the antenna and try again
+Trying to tune up, please wait
+Tune is done, calling CQ again
+Power is 25 watts and signal is strong
+Power reduced to 10 watts, still strong
+Using 2 watts only, signal is still readable
+Max power is 100 watts, but I use 20
+We are at 20 meters, 14.078 USB
+Moving to 40 meters, 7.078 USB
+Moving to 30 meters, 10.130 USB
+Moving to 17 meters, 18.104 USB
+Moving to 15 meters, 21.078 USB
+Moving to 12 meters, 24.922 USB
+Moving to 10 meters, 28.078 USB
+Moving to 80 meters, 3.578 USB
+Moving to 160 meters, 1.842 USB
+Moving to 6 meters, 50.318 USB
+Six meters opened to Florida, sporadic E
+Es is open on 6 meters, many stations
+Aurora on the horizon, K index 6, bands closed
+Geomagnetic storm, poor HF conditions
+Solar storm today, bands are dead
+Good DX today, Japan, Australia and Europe
+Gray line is open, long path to Asia
+Sunrise is at 0700 here, sunset 1600
+Daylight savings ends tomorrow, change your clocks
+Time here is 1530 local, 1930 UTC
+Date today is 12 December, cold but sunny
+Winter is here, 10 inches of snow last night
+Spring is coming, the snow is melting
+Summer is hot, 35 degrees and no wind
+Fall colors are beautiful, red and orange
+Fog is thick this morning, can not see the tower
+Thunder in the distance, disconnecting the antenna
+Lightning storm, going QRT now
+Heavy rain, 50 mm today, flooding in the basement
+Wind is 60 km per hour, antenna is swaying
+High wind warning, taking down the antenna
+Hot and dry, forest fire danger is high
+Smoke from fires is thick, air quality is poor
+Power was restored after 3 hours
+Internet is down, using radio only
+Nice to hear you, long distance on low power
+Strong signal from Europe tonight on JS8
+Weak signal here, but copy is complete
+Copy is 100 percent, no errors
+Copy is poor, only parts of your message
+My signal report to you is minus 15 dB
+Your signal report is plus 5 dB, solid
+You are minus 20 dB, barely decoding
+SNR minus 8, lots of QSB
+Yes I read you minus 10, no problem
+Test message 1 2 3 4 5 6 7 8 9 0
+Quick brown fox jumps over the lazy dog
+The quick brown fox, 73 from W1ABC
+This is only a test, please ignore
+Testing the transmit audio, ignore this
+Hello World, this is JS8
+Hello everyone, I am new here
+Hello again, I am back on the air
+Hello from the north, QTH is Yellowknife, minus 30
+Hello from the south, QTH is Miami, plus 28
+Hello from the east coast, grid FN20, Philadelphia
+Hello from the west coast, grid CM87, San Francisco
+Hello from the prairies, grid DN70, Saskatoon
+Hello from the middle of nowhere, nobody around
+Yes, QSL, 73
+No copy, QRM here
+Sorry, not copying you now
