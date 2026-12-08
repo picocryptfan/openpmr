@@ -232,6 +232,14 @@ const char *Pmr171TxRefuse_Tick(void) { return NULL; }
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
+/* the TX switching (tx-path): no scene keys up, so no step runs */
+int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
+unsigned Pmr171TxSwitch_KeyOps(void *ops) { (void)ops; return 0; }
+unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
+unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
+void Pmr171TxSwitch_Other(const void *o) { (void)o; }
+void Pmr171TxSwitch_PinsInit(void) {}
+unsigned char pmr171_txsw_pins_up;
 void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */

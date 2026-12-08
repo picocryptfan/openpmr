@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * txswitch: the TX switching the stock does at key-up and unkey
+ * (docs/reports/tx-static.md, steps 1-11 and the unkey), as lists of steps in
+ * the stock's order, from a table keyed by model id and board variant.  Every
+ * value the stock files can't settle has a "known" bit; while one a band needs
+ * is clear, txsw_missing() says so, the key-up is refused and nothing switches.
+ * No hardware here: the glue (drivers/pmr171/pmr171_txswitch_glue.c) does the steps.
+ */
+#ifndef TXSWITCH_H
+#define TXSWITCH_H
+#include <stdint.h>
+
+#define TXSW_ANY_VARIANT 0u
+#define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
+#define TXSW_NONE        0xffu   /* no value: no write */
+#define TXSW_MAX_OPS     12u
+
+typedef enum { TXSW_HF = 0, TXSW_VU, TXSW_BANDS } txsw_band_t;
+
+/* The entries the stock files can't settle (docs/reports/tx-path.md, "Not known") */
+typedef enum {
+    TXSW_K_DAC_ROLES = 0, /* which DAC1 channel is the PA bias and which the drive */
+    TXSW_K_DAC_HF,        /* the HF step-10 values (0x08045f88-0x08046056: a calibration byte scaled by float factors) */
+    TXSW_K_DAC_VU,        /* the VHF/UHF step-10 values (ch1 4 x (ts+0x27 + trim) up to 250, ch2 a calibration byte) */
+    TXSW_K_BAND_SPLIT,    /* the frequency where the stock's band check (0x0806d1a0) picks PA9 over PB1 */
+    TXSW_K_TUNER_SOURCE,  /* exp 5/6 source codes: the strobe's safety (held off until the SWD check, PMR171_TUNER_RELAYS) */
+    TXSW_K_SKIP_FLAG,     /* byte 0x24033d80: when 1 the stock skips PB1/PA9 and the DACs; what sets it */
+    TXSW_K_COUNT
+} txsw_known_t;
+
+typedef struct { uint8_t port, pin; } txsw_pin_t;   /* port 0 = A, 1 = B ... */
+
+typedef struct {
+    uint8_t    model, variant;          /* variant 0: any */
+    txsw_pin_t key[TXSW_BANDS];         /* step 5: HF PB1, VHF/UHF PA9 */
+    uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: exp 5/6 source code, HF 5, VHF/UHF 7 */
+    uint8_t    tuner_rx[2];             /* unkey: 6 then 4 */
+    uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (none) */
+    uint8_t    exp1_first;              /* 8 */
+    uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
+    uint32_t   vu_from_hz;              /* TXSW_K_BAND_SPLIT */
+    uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
+    uint16_t   dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 12-bit right-aligned: TXSW_K_DAC_HF/VU */
+    uint32_t   known;                   /* bit per txsw_known_t */
+} txsw_row_t;
+
+typedef enum { TXSW_OP_TUNER = 1, TXSW_OP_PIN, TXSW_OP_EXP, TXSW_OP_DAC } txsw_kind_t;
+typedef struct {
+    uint8_t  kind;    /* txsw_kind_t */
+    uint8_t  a, b, n; /* PIN: port, pin; EXP: expander, first bit, bit count; DAC: channel */
+    uint16_t v;       /* PIN: level; TUNER: code; EXP: value; DAC: value */
+} txsw_op_t;
+
+const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
+/* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */
+uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
+/* Steps 4-6 (tuner code, PB1 or PA9, exp 1 bits 8-10); none while anything is missing. */
+unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
+/* Step 10 (the DACs); none while anything is missing. */
+unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
+/* The unkey's hardware steps: DACs 0, PB1 low, PA9 low, exp 2 bits 3 and 4 low, then
+ * (keyed only, tuner source known) codes 6 then 4.  With no row, nothing. */
+unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
+
+#endif

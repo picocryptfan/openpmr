@@ -45,6 +45,7 @@ typedef enum {
     TXPR_BAD_SETTING,    /* VSWR-THRESHOLD or TOT-TIMER out of range        */
     TXPR_NO_CLOCK,       /* the audio clock stopped (a trip while keyed)    */
     TXPR_NO_SWR,         /* keyed, threshold on: no SWR result came (trip)  */
+    TXPR_TX_NOT_KNOWN,   /* a TX switching value this band needs is not known (txswitch) */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
