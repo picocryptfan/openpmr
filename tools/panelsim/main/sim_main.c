@@ -373,6 +373,23 @@ static void set_write_check(void)
             if (rc == 0 || Pmr171UiApps_RowGet(r) != was) sw_fail(r, "a TX row: written while transmitting");
         }
     }
+    {   /* menu-out-fix-5: each bit-field row and each half of a pair changes only its own bits */
+        static const unsigned grp[][5] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0, 0 },
+                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED },
+                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 }, { ST_R_TCXO, ST_R_TCXO_UNIT, 0, 0, 0 } };
+        for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
+            int32_t v0[5] = { 0 };
+            for (unsigned j = 0; j < 5 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
+            for (unsigned i = 0; i < 5 && grp[g][i]; i++) {
+                const unsigned r = grp[g][i];
+                const int32_t nv = v0[i] == st_table[r].hi ? st_table[r].lo : st_table[r].hi;
+                Pmr171UiApps_RowSet(r, nv);
+                for (unsigned j = 0; j < 5 && grp[g][j]; j++)
+                    if (Pmr171UiApps_RowGet(grp[g][j]) != (j == i ? nv : v0[j])) sw_fail(r, "a bit-field row changed another row's bits");
+                Pmr171UiApps_RowSet(r, v0[i]);
+            }
+        }
+    }
     {   /* settings-g89: LOW_POWER_CONFIG's two rows each change their own bits; the tuner rows never start a tune */
         extern int Pmr171Tuner_Busy(void);
         const uint8_t c0 = ts.low_power_config;

@@ -147,7 +147,8 @@ static void test_tx(void)
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
-                       || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19);   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
+                       || r == ST_R_TX_FILTER || r == ST_R_TCXO;   /* menu-out-fix-5: the TX audio filter; the TCXO moves the TX frequency */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -298,6 +299,10 @@ static void test_fork(void)
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
         { ST_R_PTT_RTS, "EEPROM_ENABLE_PTT_RTS", 0, 1, 1, 0, "" },
+        { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" }, { ST_R_FREQ_FONT, "EEPROM_Freq_Display_Font", 0, 1, 1, 0, "" },   /* menu-out-fix-5 */
+        { ST_R_SM_ATTACK, "EEPROM_SMETER_ALPHAS", 1, 100, 1, 0, "" }, { ST_R_TX_METER, "EEPROM_METER_MODE", 0, 2, 1, 0, "" },
+        { ST_R_AM_ON, "EEPROM_AM_MODE_DISABLE", 0, 1, 1, 0, "" }, { ST_R_CWD_NOISE, "EEPROM_CW_DECODER_FLAGS", 0, 1, 1, 0, "" },
+        { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" }, { ST_R_TCXO, "EEPROM_TCXO_STATE", 0, 2, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
         { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
@@ -568,6 +573,44 @@ static void test_time(void)
     t_clock = 0;
 }
 
+/* menu-out-fix-5: the last ROW_NEXT fields as rows, found by label: store id (0: none of its own), group, kind, range,
+   TX flag, choices and help */
+static void test_rownext(void)
+{
+    static const struct { const char *label; unsigned key; uint8_t group, kind; int32_t lo, hi; int tx; unsigned n; const char *first; } w[] = {
+        { "TX carrier colour", 90, 0, ST_LIST, 0, 18, 0, 19, "white" },
+        { "Frequency font", 406, 0, ST_LIST, 0, 1, 0, 2, "old" },
+        { "S-meter attack", 412, 0, ST_NUM, 1, 100, 0, 0, NULL },
+        { "S-meter decay", 0, 0, ST_NUM, 1, 100, 0, 0, NULL },
+        { "TX meter", 156, 0, ST_LIST, 0, 2, 0, 3, "SWR" },
+        { "AM on Mode", 152, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW on Mode", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "Digital on Mode", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW noise cut", 430, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW spike cut", 0, 4, ST_LIST, 0, 2, 0, 3, "off" },
+        { "CW 3 Goertzel", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW tune helper", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW decoder LED", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "TX audio filter", 363, 2, ST_LIST, 0, 3, 1, 4, "standard" },
+        { "TCXO", 6, 8, ST_LIST, 0, 2, 1, 3, "off" },
+        { "TCXO unit", 0, 8, ST_LIST, 0, 1, 0, 2, "C" },
+    };
+    for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+        int r = -1;
+        for (unsigned j = 0; j < ST_ROWS && r < 0; j++)
+            if (strcmp(st_table[j].label, w[i].label) == 0) r = (int)j;
+        CHECK(r >= 0, "row \"%s\" in the table", w[i].label);
+        if (r < 0)
+            continue;
+        const st_entry_t *e = &st_table[r];
+        CHECK((w[i].key ? e->key == w[i].key : e->key >= ST_KEY_NONE) && e->group == w[i].group && e->kind == w[i].kind
+              && e->lo == w[i].lo && e->hi == w[i].hi && !!(e->flags & ST_F_TX) == w[i].tx && e->help[0] != 0,
+              "row \"%s\": store id, group, kind, range, TX flag, help", w[i].label);
+        if (w[i].n)
+            CHECK(st_choices((unsigned)r) == w[i].n && strcmp(e->opt[0], w[i].first) == 0, "row \"%s\": %u choices from %s", w[i].label, w[i].n, w[i].first);
+    }
+}
+
 int main(void)
 {
     test_time();
@@ -576,6 +619,7 @@ int main(void)
     test_s1();
     test_tz();
     test_display();
+    test_rownext();
     test_desc();
     test_table();
     test_text();

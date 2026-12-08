@@ -97,7 +97,7 @@ NOT_READ = [
     'STEP_SIZE_CONFIG', 'I2C1_SPEED', 'I2C2_SPEED',
     'AGC_CUSTOM_DECAY', 'METER_COLOUR_UP', 'METER_COLOUR_DOWN', 'SPECTRUM_TRACE_COLOUR', 'SPECTRUM_GRID_COLOUR',
     'SPECTRUM_SCALE_COLOUR', 'FILTER_DISP_COLOUR', 'Scope_TRACE_HL_BW', 'Scope_TRACE_HL_BW_BGR', 'DSP_NR_DECOR_BUFLEN',
-    'DSP_NR_FFT_NUMTAPS',
+    'DSP_NR_FFT_NUMTAPS', 'DSP_MODE_MASK',
 ]
 # HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
 # protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
@@ -118,10 +118,9 @@ HELD = [
 # the band edges radio_management.c names the band by. Nothing in firmware/ or drivers/pmr171 reads it; the TX range's
 # Regional uses its own region setting, so this is a second region value. menu-out-fix-4: it follows that setting now
 # (INTERNAL).
-ROW_NEXT = [
-    'AM_MODE_DISABLE', 'DSP_MODE_MASK', 'CW_DECODER_FLAGS', 'SMETER_ALPHAS', 'SPECTRUM_CENTRE_LINE_COLOUR', 'TX_FILTER',
-    'METER_MODE', 'Freq_Display_Font', 'TCXO_STATE',
-]
+# menu-out-fix-5: the rest are rows now; DSP_MODE_MASK onto NOT_READ (UiDriver_DspModeMaskInit, ui_driver.c:968, overwrites
+# it at start when no touch panel is found, and nothing in this image sets mchf_touchscreen.present).
+ROW_NEXT = []
 NOT_TRACED = []
 CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
 def store_ids(text):

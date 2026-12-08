@@ -74,6 +74,29 @@ static const st_help_t h_onsig[] ST_BANK2 = {
 
 #define A ST_M_ALL
 /* key, group, kind, flags, models, mul, lo, hi, step, label, unit, zero, choices, helps, help */
+/* menu-out-fix-5: UHSDR's colour list (mchf_color_t order), the TX meter, the frequency font, the CW decoder's spike canceller,
+   the TX filter (0 its own choice), the TCXO */
+static const st_opt_t o_colour[] ST_BANK2 = { "white", "grey", "blue", "red 1", "red 2", "red 3", "magenta", "green", "cyan", "yellow", "orange", "cream", "black", "grey 1", "grey 2", "grey 3", "grey 4", "grey 5", "grey 6", "" };
+static const st_opt_t o_ffont[] ST_BANK2 = { "old", "modern", "" };
+static const st_opt_t o_txmeter[] ST_BANK2 = { "SWR", "audio", "ALC", "" };
+static const st_opt_t o_cwspike[] ST_BANK2 = { "off", "spike", "short", "" };
+static const st_opt_t o_txfilt[] ST_BANK2 = { "standard", "soprano", "tenor", "bass", "" };
+static const st_opt_t o_tcxo[] ST_BANK2 = { "off", "on", "stop", "" };
+static const st_opt_t o_tcxounit[] ST_BANK2 = { "C", "F", "" };
+static const st_help_t h_cwspike[] ST_BANK2 = {
+    "No canceller.",
+    "Cancels single spikes.",
+    "Cancels pulses too short for a dit." };
+static const st_help_t h_txfilt[] ST_BANK2 = {
+    "0, the stored default: the same filter as soprano.",
+    "Soprano: the default filter.",
+    "Tenor: a wider filter with more treble.",
+    "Bass: a wider filter with more bass." };
+static const st_help_t h_tcxo[] ST_BANK2 = {
+    "No temperature correction.",
+    "Corrects the frequency for the oscillator's temperature.",
+    "No correction; the temperature is still read and shown." };
+
 const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 497, 0, ST_NUM, ST_F_REV, A, 1, 0, 5, 1, "Brightness", "", "", NULL, NULL, "How bright the screen is." },
     { 177, 0, ST_NUM, 0, A, 10, 0, 15, 1, "Screen sleep", " s", "off", NULL, NULL,
@@ -104,6 +127,17 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Fits the signal levels to the waterfall's colours, 10 to 225." },   /* menu-out-fix-2 */
     { 180, 0, ST_NUM, 0, A, 1, 1, 5, 1, "Waterfall step", "", "", NULL, NULL,
       "How many lines the waterfall moves in each screen update, 1 to 5." },   /* menu-out-fix-2 */
+    /* menu-out-fix-5 */
+    { 90, 0, ST_LIST, 0, A, 1, 0, 18, 1, "TX carrier colour", "", "", o_colour, NULL,
+      "Colour of the line that marks the TX carrier in the spectrum and waterfall. Grey 4 by default." },
+    { 406, 0, ST_LIST, 0, A, 1, 0, 1, 1, "Frequency font", "", "", o_ffont, NULL,
+      "Font of the frequency display: UHSDR's old one or its modern one. Old by default." },
+    { 412, 0, ST_NUM, 0, A, 1, 1, 100, 1, "S-meter attack", "", "", NULL, NULL,
+      "How quickly the S-meter rises with a signal. Higher is quicker. 50 by default." },
+    { ST_KEY_NONE + 33, 0, ST_NUM, 0, A, 1, 1, 100, 1, "S-meter decay", "", "", NULL, NULL,
+      "How quickly the S-meter falls when a signal fades. Higher is quicker. 5 by default." },
+    { 156, 0, ST_LIST, 0, A, 1, 0, 2, 1, "TX meter", "", "", o_txmeter, NULL,
+      "What the lower meter shows while transmitting. SWR by default." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
@@ -154,6 +188,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
       "Electret is recommended. Dynamic adds 14 dB: with an electret mic it distorts badly." },   /* menu-out-fix */
+    /* menu-out-fix-5 */
+    { 363, 2, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "TX audio filter", "", "", o_txfilt, h_txfilt,
+      "The filter on SSB and AM TX audio. Stored 0 by default, which uses the soprano filter." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
@@ -274,6 +311,23 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "SSB and FreeDV start on each band in its usual sideband, by its frequency." },   /* menu-out-fix-2 */
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
       "How many samples the CW decoder's Goertzel detector takes for each reading." },   /* menu-out-fix-2 */
+    /* menu-out-fix-5 */
+    { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
+      "Off by default: the Mode key skips AM. On: AM is one of its modes." },
+    { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
+      "On by default. Off: the Mode key skips CW." },
+    { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
+      "On by default. Off: the Mode key skips the digital modes." },
+    { 430, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW noise cut", "", "", o_offon, NULL,
+      "The CW decoder's noise canceller. On by default." },
+    { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
+      "The CW decoder's spike canceller or short-pulse canceller. Off by default." },
+    { ST_KEY_NONE + 37, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW 3 Goertzel", "", "", o_offon, NULL,
+      "The CW decoder uses three Goertzel detectors in place of one. Off by default." },
+    { ST_KEY_NONE + 38, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW tune helper", "", "", o_offon, NULL,
+      "Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default." },
+    { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
+      "Shows the CW decoder's signal LED. On by default." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -341,6 +395,11 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default. On: the radio turns itself off when the supply falls below the next row's voltage." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,
       "The supply voltage the low voltage shutdown acts at." },
+    /* menu-out-fix-5 */
+    { 6, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TCXO", "", "", o_tcxo, h_tcxo,
+      "Software TCXO: corrects the frequency for the oscillator's temperature, when the radio finds the sensor. On by default." },
+    { ST_KEY_NONE + 40, 8, ST_LIST, 0, A, 1, 0, 1, 1, "TCXO unit", "", "", o_tcxounit, NULL,
+      "The unit the TCXO temperature shows in. C by default." },
     { 619, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Crypt", "", "", o_offon, NULL,
       "Seals data on the packet paths with the key slot's key. Keys are made in the Keys app." },   /* settings-g7-10: group 10 */
     { 620, 9, ST_NUM, 0, A, 1, 1, 4, 1, "Key slot", "", "", NULL, NULL,
