@@ -24,7 +24,9 @@ The full firmware also fails if:
   - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
     switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
     allow-list as a PMR171_FULL_TX_* entry;
-  - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias);
+  - the DAC clock is enabled anywhere but HAL_DAC_MspInit, or at all with --rx (its
+    outputs, PA4/PA5, are TX-side: the PA bias and drive), or PA4/PA5 are set up
+    anywhere but there, as anything but analog with no pull, or written;
   - the I2C1 clock is enabled (its pins, PB6/PB7, are the Bluetooth module's USART1);
   - PD4 (TX-side, the encoder's A line, a PMR171_FULL_ENC_A entry) is set up anywhere
     but ENC_SETUP or as anything but an input with pull-up on its EXTI line (both
@@ -80,6 +82,11 @@ SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}, "FLASH_SEL": {"Pmr171Nor_Xfer"
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
 ENC_CFG = "in-irq-both up"
 FULL_NO_CLOCKS = {"DAC12", "I2C1"}
+# DAC1 set up as the stock's 0x0802f404/0x0802f46c (tx-drive, 8 Dec 2026): its clock and PA4/PA5
+# (analog, no pull) only in the HAL's DAC set-up; nothing in the receive-only image
+DAC_PINS = {"PA4", "PA5"}
+DAC_SETUP = {"HAL_DAC_MspInit"}
+DAC_CFG = "analog none"
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
@@ -116,6 +123,16 @@ def check(elf, allow, full=False, rx=False):
                 bad.append("%s (TX-side, encoder A) read outside the encoder: %s" % (name, ", ".join(out[:4])))
             if p["set"] or p["reset"]:
                 bad.append("%s (TX-side, encoder A) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+            continue
+        if full and not rx and name in DAC_PINS:
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - DAC_SETUP)
+            if out:
+                bad.append("%s (TX-side, DAC1) set up outside the DAC set-up: %s" % (name, ", ".join(out[:4])))
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - {DAC_CFG})
+            if modes:
+                bad.append("%s (TX-side, DAC1) set up as %s; only %s may" % (name, ", ".join(modes[:4]), DAC_CFG))
+            if p["set"] or p["reset"]:
+                bad.append("%s (TX-side, DAC1) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
             continue
         if full and name in TX_SIDE and allow.get(name) in KEY_LINES:
             out = sorted({fn(c["site"]) for c in p["cfg"]} - KEY_SETUP)
@@ -183,6 +200,8 @@ def check(elf, allow, full=False, rx=False):
     for f, recs in img.rcc.items():
         for site, names in recs:
             for n in names:
+                if n == "DAC12" and full and not rx and fn(site if isinstance(site, str) else "0x%x" % site) in DAC_SETUP:
+                    continue
                 if (n in FULL_NO_CLOCKS) if full else (n not in CLOCKS):
                     bad.append("clock %s enabled at 0x%08x" % (n, site))
     bad += unseen(r, allow, full, fn, {s[2].split(".")[0] for s in img.syms})
