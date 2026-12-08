@@ -54,7 +54,7 @@ Opus high, 8 Dec 2026. Main 764c10eb, fork 32ebf04d. No radio, nothing flashed; 
 - **4** Checked: no return between `Pmr171Flash_SaveBegin` (ui_configuration.c:1323) and `SaveEnd` (:1390); the TX return is before SaveBegin. A failed flush drops the pairs, reads then give the store's old values, so the next save writes them: `case_save_batch_fails` (passed at once: it checks code that was already right).
 - **5** In part: `Pmr171Chan_Closed`, `Pmr171Chan_ResetStore` (closed and not in TX only: erases 12 then 13, clears the store's fault count; the caller restarts and that boot migrates from 10-11), `Pmr171Fault_StoreClear`. Tests: `case_reset_open`, `case_reset_closed` (only 12 and 13 erased, sector 14 kept). Not done (call budget): the Settings row, its confirm, the restart and the panelsim scene.
 - **Failing before:** test_fault, test_chan_glue and test_txp_glue don't build on fork 6146e0f5 (the new functions); test_chs2 2 failed (`t_erase_cost`).
-- **Checks:** running.
+- **Checks** (main 764c10eb, fork 32ebf04d, 8 Dec 04:56-05:29 UTC): build rc 0, 36 warnings, layout ok, guard 63 checks 0 failed, bank 1 79,372 B free, ELF `build/flash/store-v2-32ebf04d.elf`; test_flash_store rc 0, 45/45; `make check test FLASH_SRC=/nonexistent` rc 0; panelsim rc 0, 81/81 scenes.
 
 ### Next
 1. Item 5's UI: a Settings row shown only while `Pmr171Chan_Closed()`, opening a confirm like the firmware update's (`UA_A_FWUPDATE`): "Channels not in the app's backup are lost. Settings and keys come back from the old page (10-11)." Yes: `Pmr171Chan_ResetStore()`, then `NVIC_SystemReset`. A panelsim scene for the row and the confirm.
