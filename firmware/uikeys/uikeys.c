@@ -218,6 +218,22 @@ const uint32_t uk_wspr_dial_hz[] = {
     50293000, 144489000, 0,
 };
 _Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
+const uint32_t uk_ft8_dial_hz[] = {
+    1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000, 24915000, 28074000,
+    50313000, 144174000, 0,
+};
+_Static_assert(sizeof uk_ft8_dial_hz / sizeof uk_ft8_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "an FT8 dial per band");
+uint32_t uk_ft8_dial(uint32_t hz)
+{
+    for (unsigned i = 0; i < uk_band_count; i++)
+        if (hz >= uk_bands[i].lo && hz <= uk_bands[i].hi) return uk_ft8_dial_hz[i];
+    return 0;
+}
+uint32_t uk_band_hz(unsigned band, unsigned mode)
+{
+    if (band >= uk_band_count) return 0;
+    return mode == UK_MD_FT8 && uk_ft8_dial_hz[band] ? uk_ft8_dial_hz[band] : uk_bands[band].hz;
+}
 uint32_t uk_wspr_dial(uint32_t hz)
 {
     for (unsigned i = 0; i < uk_band_count; i++)
@@ -414,7 +430,7 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         if (k != UK_BAND && !is_long) {
             o->act = UK_A_SET_BAND;
             o->arg = s->band[s->row];
-            o->hz = uk_bands[s->band[s->row]].hz;
+            o->hz = uk_band_hz(s->band[s->row], s->mode_now);   /* in FT8 the band's FT8 dial */
         } else {
             o->act = UK_A_CLOSE;
         }

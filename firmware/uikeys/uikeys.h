@@ -180,6 +180,13 @@ unsigned uk_mode_of(unsigned base, uint8_t v523);
  * (70 cm) or a frequency in no band. uk_wspr_dial_hz is by uk_bands' index. */
 extern const uint32_t uk_wspr_dial_hz[];
 uint32_t uk_wspr_dial(uint32_t hz);
+/* FT8's dial (USB, Hz) on the band holding hz, WSJT-X's; 0 for 70 cm (none here yet) or a frequency in no band.
+ * The FT8 tile tunes to it (app-ft8). uk_ft8_dial_hz is by uk_bands' index. */
+extern const uint32_t uk_ft8_dial_hz[];
+uint32_t uk_ft8_dial(uint32_t hz);
+/* The BAND list's frequency for band (uk_bands' index) in mode (a uk_mode): in FT8 (FT4 too) the band's
+ * FT8 dial, else, or on a band with none (70 cm), the band's own default (app-text). 0: no such band. */
+uint32_t uk_band_hz(unsigned band, unsigned mode);
 
 typedef struct { const char *key, *what; } uk_pair_t;
 

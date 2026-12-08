@@ -418,6 +418,22 @@ void Pmr171About_Uid(uint32_t w[3]) { w[0] = 0x00390021u; w[1] = 0x3438510Au; w[
  * place, JN58sc), moving at 41.4 km/h on 84.4 degrees; "gpsnone" no NMEA since the start */
 #include "uiapps.h"
 int sim_gps_fix;
+
+/* pmr171_hop_glue.c, not built here: "hfssoff" the default rows with no key; "hfss" on, synced from the GPS pulse,
+ * on its seventh channel; "hfssnosync" on with no sync, parked on the rendezvous channel. Made-up key id. */
+int sim_hop;
+void Pmr171Hop_Screen(struct ua_hop *h)
+{
+    memset(h, 0, sizeof *h);
+    h->start_hz = 145000000u; h->end_hz = 145475000u; h->step_khz = 25; h->mem_first = 1; h->mem_last = 10;
+    h->rate = 10; h->key_slot = 1;
+    if (!sim_hop)
+        return;
+    h->on = h->running = 1; h->n = 20; h->key_ok = 1; h->key_id = 0x1A2Bu;
+    if (sim_hop == 2) { h->sync = UA_HS_SYNCED; h->src = UA_HSRC_GPS; h->ch = 6; h->hz = 145150000u; }
+    else { h->sync = UA_HS_PARKED; h->parked = 1; h->ch = 12; h->hz = 145300000u; }
+}
+const char *Pmr171Hop_Ui(int what) { (void)what; return NULL; }
 void Pmr171Gps_Screen(struct ua_gps *g)
 {
     memset(g, 0, sizeof *g);
