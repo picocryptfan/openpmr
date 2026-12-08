@@ -78,6 +78,7 @@ enum st_row {
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK, ST_R_TZ,                                                                      /* 7 Position and time */
+    ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS,                                            /* 8 Links (settings-g89) */
     ST_R_FWUPDATE,                                                                     /* 11 System */
     ST_ROWS
 };

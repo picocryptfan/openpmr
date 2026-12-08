@@ -246,7 +246,8 @@ static void set_write_check(void)
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
-        ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL };   /* settings-move-8: FreeDV through its panel's setter */
+        ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
+        ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS };   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -293,6 +294,17 @@ static void set_write_check(void)
                 sw_fail(r, "the sidetone and the decoder's filter: not set once a write in CW alone");
             if (sim_n_lo - lof != (m && r == ST_R_CW_PITCH)) sw_fail(r, "the LO and display: not updated once a write in CW alone");
             Pmr171UiApps_RowSet(r, was);
+        }
+    }
+    {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
+        static const uint8_t txr[] = { ST_R_PTT_RTS };
+        const uint8_t m0 = ts.txrx_mode;
+        for (unsigned k = 0; k < sizeof txr; k++) {
+            const unsigned r = txr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
+            ts.txrx_mode = TRX_MODE_TX;
+            const int rc = Pmr171UiApps_RowSetLink(r, was == st_table[r].lo ? st_table[r].hi : st_table[r].lo);
+            ts.txrx_mode = m0;
+            if (rc == 0 || Pmr171UiApps_RowGet(r) != was) sw_fail(r, "a TX row: written while transmitting");
         }
     }
     /* settings-move-6: the CW decoder (the display again in CW alone, the red LED off) and FM's rows, as UHSDR's menu */

@@ -34,6 +34,7 @@
     ['fm sub tone det', [307]], ['fm tone burst', [303]],
     ['signal threshold', [410]], ['ft8', [523]], ['ft8 tx wd', [524]], ['olivia pair', [667]], ['olivia centre', [668]],   // settings-move-7
     ['decoder', [540]], ['wefax lpm', [660]], ['wefax ioc', [661]],
+    ['usb/sdr', [436]], ['rs-232 cat', [438]], ['ptt via virtual rts', [409]],   // settings-g89
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
