@@ -14,3 +14,9 @@ Brief `docs/briefs/owner-asks.md`. Branch `owner-asks` in both repositories (mai
 ## Next
 - Fork: in pmr171_expander_glue.c change `bool Pmr171Expander_ModelAsk(void)` to `_Bool Pmr171Expander_ModelAsk(void)`; commit, then run the brief's checks (build, ELF, panelsim, node, make check test).
 - The start-up question screen (uiapps glue, like the firmware update's question): ask when `Pmr171Expander_ModelAsk()`, show the saved model's name (`st_model_name`), write 671 through the settings setter; panelsim scenes for each question; a check that the link sets 671.
+
+## Part 2
+Brief `docs/briefs/owner-asks-2.md`. Running record; final counts below when the checks end.
+- Item 1, the build: fork a506a242, `Pmr171Expander_ModelAsk` now `_Bool` in the .c as in the header.
+- Item 2, the start-up question: in progress (uiapps glue `ma_*`, panelsim scenes model*).
+- Next: commit item 2, run the panelsim subset, then the brief's checks.
