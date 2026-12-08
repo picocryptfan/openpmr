@@ -74,6 +74,35 @@ int main(void)
     /* a table row never names a model outside 0-7 or an A outside 1-3 */
     for (size_t i = 0; i < rfp_board_row_count; i++)
         CHECK(rfp_board_rows[i].model <= 7 && rfp_board_rows[i].a >= 1 && rfp_board_rows[i].a <= 3 && rfp_board_rows[i].name);
+    /* owner-asks: the model question. Saved 0-7 against the PMR-171's row (A 2, every expander):
+     * asked only when the saved model names another; IS171 and OWNRISK give a known PMR-171,
+     * NONE and RXONLY unknown, an answer out of range unknown; a match ignores the answer. */
+    for (unsigned sm = 0; sm <= 0xFFu; sm++) {
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, (uint8_t)sm };
+        const int other = sm <= 7u && sm != 6u;
+        CHECK(rfp_board_mismatch(&in) == other);
+        for (unsigned ans = 0; ans <= 255u; ans++) {
+            memset(&b, 0x55, sizeof b);
+            const int want = !other || ans == RFP_ASK_IS171 || ans == RFP_ASK_OWNRISK;
+            const int got = rfp_board_apply(&in, (uint8_t)ans, &b);
+            CHECK(got == want);
+            CHECK(want ? (b.model == 6u && b.a == 2u && rfp_board_known(&b)) : (is_unknown(&b) && !rfp_board_known(&b)));
+        }
+    }
+    /* no row matched (bad A, a failed read, a missing expander): never asked, every answer unknown */
+    {
+        const rfp_board_inputs_t none[] = { { RFP_OK, 1u, 0u, 0u }, { RFP_IO, 2u, 0u, 0u }, { RFP_OK, 2u, 0x01u, 0u }, { RFP_OK, 0u, 0u, 3u } };
+        for (size_t i = 0; i < sizeof none / sizeof none[0]; i++) {
+            CHECK(rfp_board_mismatch(&none[i]) == 0);
+            for (unsigned ans = 0; ans < RFP_ASK_CHOICES; ans++) {
+                memset(&b, 0x55, sizeof b);
+                CHECK(rfp_board_apply(&none[i], (uint8_t)ans, &b) == 0 && is_unknown(&b));
+            }
+        }
+        rfp_board_inputs_t q = { RFP_OK, 2u, 0u, 0u };
+        CHECK(rfp_board_mismatch(NULL) == 0 && rfp_board_apply(NULL, RFP_ASK_IS171, &b) == 0 && is_unknown(&b));
+        CHECK(rfp_board_apply(&q, RFP_ASK_IS171, NULL) == 0);
+    }
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/rfpath board identity self-tests passed\n");
     return 0;

@@ -40,6 +40,21 @@ typedef struct {
     const char *name;
 } rfp_board_row_t;
 
+/* owner-asks (the owner, 8 Dec 2026): a saved model naming another radio than the matched row
+ * asks at start-up "Is this radio a PMR-171?" and, on no, "TX on this model is untested. Enable
+ * TX at your own risk?". The answer, kept in setting 671: */
+enum { RFP_ASK_NONE = 0,     /* not asked yet: receive only, and start-up asks */
+       RFP_ASK_IS171 = 1,    /* yes, a PMR-171: runs as one */
+       RFP_ASK_OWNRISK = 2,  /* not a PMR-171, TX at the user's own risk: the matched row's tables, every rule */
+       RFP_ASK_RXONLY = 3,   /* not a PMR-171, no TX: receive only */
+       RFP_ASK_CHOICES = 4 };
+/* 1: the variant and expanders match one row, but the saved model (0-7) names another: ask */
+int rfp_board_mismatch(const rfp_board_inputs_t *in);
+/* rfp_board_identify, then on a mismatch the answer: IS171 or OWNRISK give the matched row
+ * (known, so TX goes through txpolicy's every rule and protection as on a PMR-171); NONE and
+ * RXONLY leave it unknown (receive only). A matching or unread saved model ignores the answer. */
+int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *out);
+
 extern const rfp_board_row_t rfp_board_rows[];
 extern const size_t          rfp_board_row_count;
 

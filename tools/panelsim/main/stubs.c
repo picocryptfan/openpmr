@@ -280,6 +280,11 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 #include "pmr171_expander_glue.h"
 void Pmr171Expander_SpeakerAmp(void) { }
+rfp_board_inputs_t pmr171_board_in = { 0, 0, 0xFFu, 0xFFu };   /* owner-asks: no board read in the sim */
+int sim_ma, sim_ma_applied;   /* owner-asks part 2: the model* scenes' mismatch, and the answer's applies */
+void sim_ma_set(int on, unsigned model) { sim_ma = on; pmr171_board_in.saved_model = (uint8_t)model; }
+void Pmr171Expander_ApplyAnswer(void) { sim_ma_applied++; }
+_Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
 

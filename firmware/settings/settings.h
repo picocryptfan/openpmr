@@ -81,7 +81,7 @@ enum st_row {
     ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,    /* 9 Radio (settings-g89) */
     ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,
-    ST_R_FWUPDATE,                                                                     /* 11 System */
+    ST_R_FWUPDATE, ST_R_MODEL_ASK,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
     ST_ROWS
 };
 
