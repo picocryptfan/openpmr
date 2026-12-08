@@ -502,3 +502,24 @@ void Pmr171Sat_Menu(uint8_t on) { (void)on; }
 int Pmr171Chan_ImportStock(void) { sim_n_chan_import++; return 1; }
 int Pmr171Chan_LoadSets(void) { sim_n_chan_sets++; return 1; }
 void Pmr171Gps_StatusText(char *out, size_t n) { if (n) snprintf(out, n, "NO FIX"); }
+
+/* menu-out-fix-3: the Settings rows menu-out-fix and menu-out-fix-2 added (broadcast FM, CW beacon, Koch trainer, the SAM PLL,
+ * ALC decay and RTC calibration setters) call these; the panel simulator never runs the FM chip, the beacon or the trainer */
+#include "pmr171_fm_glue.h"
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_koch_glue.h"
+uint16_t pmr171_fm_freq;
+uint8_t pmr171_fm_vol;
+pmr171_fm_result_t Pmr171Fm_Open(void) { return (pmr171_fm_result_t)0; }
+void Pmr171Fm_Close(void) { }
+void Pmr171Fm_SetFreq(uint16_t f) { pmr171_fm_freq = f; }
+void Pmr171Fm_SetVol(uint8_t v) { pmr171_fm_vol = v; }
+const char *Pmr171CwBeacon_Start(void) { return NULL; }
+void Pmr171CwBeacon_Stop(void) { }
+int Pmr171CwBeacon_Running(void) { return 0; }
+const char *Pmr171Koch_Start(void) { return NULL; }
+void Pmr171Koch_Stop(void) { }
+int Pmr171Koch_Running(void) { return 0; }
+void AudioDriver_SetSamPllParameters(void) { }
+void AudioManagement_CalcALCDecay(void) { }
+bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }
