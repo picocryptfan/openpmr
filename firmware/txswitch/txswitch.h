@@ -40,7 +40,7 @@ typedef struct {
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
     uint32_t   vu_from_hz;              /* TXSW_K_BAND_SPLIT */
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
-    uint16_t   dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 12-bit right-aligned: TXSW_K_DAC_HF/VU */
+    uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -57,7 +57,8 @@ txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6 (tuner code, PB1 or PA9, exp 1 bits 8-10); none while anything is missing. */
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
-/* Step 10 (the DACs); none while anything is missing. */
+/* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
+ * channel 2; none while anything is missing. */
 unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
 /* The unkey's hardware steps: DACs 0, PB1 low, PA9 low, exp 2 bits 3 and 4 low, then
  * (keyed only, tuner source known) codes 6 then 4.  With no row, nothing. */

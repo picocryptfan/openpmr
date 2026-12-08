@@ -39,7 +39,7 @@ int main(void)
     r.vu_from_hz = 30000000u;
     r.dac_bias_ch = 2; r.dac_drive_ch = 1;
     r.dac_bias[TXSW_HF] = 100; r.dac_drive[TXSW_HF] = 200;
-    r.dac_bias[TXSW_VU] = 300; r.dac_drive[TXSW_VU] = 400;
+    r.dac_bias[TXSW_VU] = 30; r.dac_drive[TXSW_VU] = 240;
     CHECK(txsw_missing(&r, 7100000u) == 0u && txsw_missing(&r, 145500000u) == 0u, "all known: may key");
     CHECK(txsw_band(&r, 7100000u) == TXSW_HF && txsw_band(&r, 145500000u) == TXSW_VU, "bands");
 
@@ -54,9 +54,10 @@ int main(void)
     CHECK(txsw_key_path(&r, 145500000u, 2, ops) == 2u, "source 2: no exp 1 write");
 
     n = txsw_drive(&r, 7100000u, ops);
-    CHECK(n == 2u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 200) && is(&ops[1], TXSW_OP_DAC, 2, 0, 0, 100), "HF DACs, ch1 first");
+    CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 50) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 100)
+          && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 200) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 100), "HF DACs, ch1 ramped first");
     n = txsw_drive(&r, 145500000u, ops);
-    CHECK(n == 2u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 400) && is(&ops[1], TXSW_OP_DAC, 2, 0, 0, 300), "VHF/UHF DACs");
+    CHECK(n == 4u && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 240) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 30), "VHF/UHF DACs");
 
     for (unsigned k = 0; k < TXSW_K_COUNT; k++) {   /* any one entry a band needs, not known: refused */
         txsw_row_t q = r;

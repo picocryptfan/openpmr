@@ -10,12 +10,49 @@ enum { PA, PB };
 /* PMR-171 (docs/reports/tx-static.md).  Known: the pins (PB1 HF, PA9 VHF/UHF), the
  * tuner source codes (5/7, back 6 then 4), exp 1 bits 8-10 (1 for source 0, 7 for
  * the mic, none for source 2; table 0x080e9f70 entry 3), exp 2 bits 3 and 4.
- * Not known: everything left 0 below, with its bit clear in .known. */
+ * Not known: the entries below, each one line (docs/reports/tx-drive.md, "The fill").
+ * Filling one: put the read values in and its first field to 1; nothing else changes.
+ * A host test build sets them with -D (test_txswitch_fill). */
+#ifndef PMR171_DAC_ROLES
+#define PMR171_DAC_ROLES    0, 0u, 0u   /* known, bias channel, drive channel (1 and 2, either way) */
+#endif
+#ifndef PMR171_DAC_HF
+#define PMR171_DAC_HF       0, 0u, 0u   /* known, bias, drive: 8-bit, DHR8R1/DHR8R2 keyed on HF SSB */
+#endif
+#ifndef PMR171_DAC_VU
+#define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM */
+#endif
+#ifndef PMR171_BAND_SPLIT
+#define PMR171_BAND_SPLIT   0, 0u       /* known, the lowest frequency (Hz) on PA9 */
+#endif
+#ifndef PMR171_TUNER_SOURCE
+#define PMR171_TUNER_SOURCE 0           /* known: the exp 5/6 check passed (build with PMR171_TUNER_RELAYS too) */
+#endif
+#ifndef PMR171_SKIP_FLAG
+#define PMR171_SKIP_FLAG    0           /* known: 0x24033d80 reads 0 keyed (we never skip) */
+#endif
+#define F0(...) F0_(__VA_ARGS__, 0)
+#define F0_(a, ...) a
+#define F1(...) F1_(__VA_ARGS__, 0, 0)
+#define F1_(a, b, ...) b
+#define F2(...) F2_(__VA_ARGS__, 0, 0, 0)
+#define F2_(a, b, c, ...) c
+#define KN(k, e) ((F0(e) ? 1u : 0u) << (k))
+_Static_assert(!F0(PMR171_DAC_ROLES) || (F1(PMR171_DAC_ROLES) + F2(PMR171_DAC_ROLES) == 3u
+               && F1(PMR171_DAC_ROLES) != F2(PMR171_DAC_ROLES)), "DAC roles: channels 1 and 2");
+_Static_assert(F1(PMR171_DAC_HF) <= 255u && F2(PMR171_DAC_HF) <= 255u && F1(PMR171_DAC_VU) <= 255u
+               && F2(PMR171_DAC_VU) <= 255u, "DAC values are 8-bit");
 static const txsw_row_t rows[] = {
-    { TXSW_PMR171, TXSW_ANY_VARIANT,
-      { { PB, 1 }, { PA, 9 } }, { 5, 7 }, { 6, 4 }, { 1, 7, TXSW_NONE }, 8, { 3, 4 },
-      0u, 0u, 0u, { 0u, 0u }, { 0u, 0u },
-      0u },
+    { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
+      .key = { { PB, 1 }, { PA, 9 } }, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
+      .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
+      .vu_from_hz = F1(PMR171_BAND_SPLIT),
+      .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
+      .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
+      .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
+      .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)
+             | KN(TXSW_K_DAC_VU, PMR171_DAC_VU) | KN(TXSW_K_BAND_SPLIT, PMR171_BAND_SPLIT)
+             | KN(TXSW_K_TUNER_SOURCE, PMR171_TUNER_SOURCE) | KN(TXSW_K_SKIP_FLAG, PMR171_SKIP_FLAG) },
 };
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
@@ -69,11 +106,12 @@ unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops)
         return 0u;
     const txsw_band_t b = txsw_band(r, hz);
     unsigned n = 0;                         /* step 10: ch1 first, as the stock writes them */
-    const uint8_t first = r->dac_bias_ch < r->dac_drive_ch ? r->dac_bias_ch : r->dac_drive_ch;
-    const uint16_t v1 = first == r->dac_bias_ch ? r->dac_bias[b] : r->dac_drive[b];
-    const uint16_t v2 = first == r->dac_bias_ch ? r->dac_drive[b] : r->dac_bias[b];
-    n = put(ops, n, TXSW_OP_DAC, first, 0, 0, v1);
-    n = put(ops, n, TXSW_OP_DAC, first == 1u ? 2u : 1u, 0, 0, v2);
+    const uint8_t v1 = r->dac_bias_ch == 1u ? r->dac_bias[b] : r->dac_drive[b];
+    const uint8_t v2 = r->dac_bias_ch == 1u ? r->dac_drive[b] : r->dac_bias[b];
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v1 >> 2));      /* 0x0806cf28: v>>2, v>>1, v */
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v1 >> 1));
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v1);
+    n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v2);                       /* 0x0806cf58 */
     return n;
 }
 
