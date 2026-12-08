@@ -167,6 +167,7 @@ static void test_set(void)
         ua_init(&s);
         s.view = UA_V_SET;
         s.group = (uint8_t)g;
+        s.store_closed = 1;   /* store-v2-fix-4: Reset store shown too */
         ua_press(&s, UK_ENC, 0, 0, &io);
         uint8_t idx[ST_ROWS];
         const unsigned n = ua_set_rows(&s, idx);
@@ -177,7 +178,7 @@ static void test_set(void)
             if (w->kind == ST_ACTION) {
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
-                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_RESETSTORE ? UA_A_RESETSTORE : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
             } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
@@ -206,6 +207,28 @@ static void test_set(void)
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
     CHECK(seen == ST_ROWS, "every row on a page: %u", seen);
+    /* store-v2-fix-4: System's Reset store row only while the store is closed; its press asks for the confirm */
+    for (int closed = 0; closed < 2; closed++) {
+        ua_init(&s);
+        s.view = UA_V_SET;
+        s.group = (uint8_t)(ST_GROUPS - 1);
+        s.store_closed = (uint8_t)closed;
+        ua_press(&s, UK_ENC, 0, 0, &io);
+        uint8_t idx[ST_ROWS];
+        const unsigned n = ua_set_rows(&s, idx);
+        unsigned has = 0;
+        for (unsigned i = 0; i < n; i++)
+            has += idx[i] == ST_R_RESETSTORE;
+        CHECK(has == (unsigned)closed, "Reset store row %u times with the store %s", has, closed ? "closed" : "open");
+        for (unsigned i = 0; i < n; i++) {
+            sets = 0;
+            o = ua_press(&s, UK_ENC, 0, 0, &io);
+            CHECK(closed || o.act != UA_A_RESETSTORE, "store open: no row asks for Reset store");
+            if (idx[i] == ST_R_RESETSTORE)
+                CHECK(o.act == UA_A_RESETSTORE && sets == 0, "store closed: the row asks for the confirm");
+            ua_press(&s, UK_TURN, 0, 1, &io);
+        }
+    }
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
     s.view = UA_V_SET;

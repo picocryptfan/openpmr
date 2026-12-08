@@ -597,6 +597,53 @@ static void fu_scene(const char* s)
     if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 
+/* store-v2-fix-4: SET's Reset store row and its question, and the store's notes. rsopen: the store
+ * open, System's second row is not there (the knob stays on Firmware update, whose question comes
+ * up). rsrow: closed, the row picked. rsask: its question up, no text lost. rsno, rsyes, rsout: MENU
+ * says no, a short RIGHT yes (one reset, one restart), 30 s no. rsnote, rstxoff: the store's note and
+ * TX refusal through the notes' path, each narrower than the scope it is centred in. */
+extern int sim_store_closed, sim_store_resets, sim_restarts;
+extern const char *sim_txprotect_txt;
+bool Pmr171UiApps_ResetStoreUp(void);
+static void rs_fail(const char *s, const char *why) { fprintf(stderr, "%s: %s\n", s, why); host_exit(2); }
+static void rs_scene(const char *s)
+{
+    steps(100);
+    if (!strncmp(s, "rsnote", 6) || !strcmp(s, "rstxoff"))
+    {
+        const char *t = s[2] == 'n' ? "STORE NOT MOVED, TX OFF: RESTART" : "TX off: store";
+        if (UiLcdHy28_TextWidth(t, 0) > sd.Slayout->full.w) rs_fail(s, "the text is wider than the scope");
+        sim_txprotect_txt = t;
+        steps(30);   /* inside the note's 1 s */
+        return;
+    }
+    sim_store_closed = strcmp(s, "rsopen") != 0;
+    Pmr171UiKeys_Event(true, KEY_MENU);   /* the apps grid, tile 8 (Settings), System, its second row */
+    steps(50);
+    Pmr171UiApps_Key(UK_TURN, false, 7);
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, (int)ST_GROUPS - 1);
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    Pmr171UiApps_Key(UK_TURN, false, 1);
+    steps(50);
+    if (!strcmp(s, "rsrow")) { if (Pmr171UiApps_ResetStoreUp() || sim_fu_up()) rs_fail(s, "a question is up"); return; }
+    const uint16_t lost = pmr171_text_lost;
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    steps(50);
+    if (!strcmp(s, "rsopen")) { if (Pmr171UiApps_ResetStoreUp() || !sim_fu_up()) rs_fail(s, "store open: the press did not ask for the firmware update"); return; }
+    if (!Pmr171UiApps_ResetStoreUp()) rs_fail(s, "store closed: the question is not up");
+    if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
+    if (!strcmp(s, "rsask")) return;
+    if (!strcmp(s, "rsno")) Pmr171UiApps_Key(UK_MENU, false, 0);
+    else if (!strcmp(s, "rsyes")) Pmr171UiApps_Key(UK_LR, false, 1);
+    else { sim_ms += 31000u; }
+    steps(100);
+    const int yes = !strcmp(s, "rsyes");
+    if (Pmr171UiApps_ResetStoreUp()) rs_fail(s, "the question is still up");
+    if (sim_store_resets != yes || sim_restarts != yes) rs_fail(s, yes ? "yes: not one reset and one restart" : "no: the store was reset");
+    if (!yes && !Pmr171UiApps_Up()) rs_fail(s, "no: the Settings page is not back");
+}
+
 /* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while UHSDR's menu (promptmenu)
  * or the apps grid (promptapps) is up: a short RIGHT on the radio goes to the prompt (Pmr171Oproto_PanelKey),
  * not to the screen. promptnone: no prompt, and RIGHT still moves the menu. */
@@ -680,6 +727,7 @@ static void ui_scene(const char* s)
         steps(100);
     }
     else if (!strncmp(s, "fu", 2) || !strncmp(s, "sulink", 6)) { fu_scene(s); }
+    else if (!strncmp(s, "rs", 2)) { rs_scene(s); }
     else if (!strncmp(s, "modes", 5))
     {
         Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */

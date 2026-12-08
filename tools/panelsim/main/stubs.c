@@ -226,7 +226,13 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
 void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_txprotect_txt; sim_txprotect_txt = NULL; return t; }
+/* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
+int sim_store_closed, sim_store_resets, sim_restarts;
+int Pmr171Chan_Closed(void) { return sim_store_closed; }
+int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
+void Pmr171Chan_Restart(void) { sim_restarts++; }
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
 uint32_t HAL_GetTick(void) { return sim_ms; }   /* the PTT release timer's clock (radio_management.c) */

@@ -73,6 +73,7 @@ int ua_links_holder(const ua_links_t *l);
 typedef struct {
     uint8_t view, app, row;   /* row: Settings, the picked row on the group's page */
     uint8_t group, model;     /* Settings: the picked group (0-10); the model (settings.h ST_M_*) */
+    uint8_t store_closed;     /* Settings: the store is closed (the glue sets it): System shows Reset store */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -102,7 +103,8 @@ enum ua_act {
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
-    UA_A_FWUPDATE    /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_FWUPDATE,   /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
@@ -115,6 +117,10 @@ int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
 unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
+/* store-v2-fix-4: Reset store's question, drawn by the glue like the firmware update's */
+#define UA_RS_LINES 3u
+extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
+extern const char *const ua_rs_lines[UA_RS_LINES];
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);

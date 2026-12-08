@@ -78,6 +78,7 @@ enum st_row {
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK, ST_R_TZ,                                                                      /* 7 Position and time */
     ST_R_FWUPDATE,                                                                     /* 11 System */
+    ST_R_RESETSTORE,   /* store-v2-fix-4: shown only while the store is closed (ua_state_t store_closed) */
     ST_ROWS
 };
 

@@ -138,7 +138,25 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *o) { return st_rows(s->group, s->model ? s->model : ST_M_PMR171, o, ST_ROWS); }
+unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)
+{
+    const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, o, ST_ROWS);
+    unsigned k = 0;
+    for (unsigned i = 0; i < n; i++)   /* store-v2-fix-4: Reset store only while the store is closed */
+        if (o[i] != ST_R_RESETSTORE || s->store_closed)
+            o[k++] = o[i];
+    return k;
+}
+
+const char ua_rs_title[] = "Reset the store?";
+const char *const ua_rs_lines[UA_RS_LINES] = {
+    "Channels not in the app's backup are lost.",
+    "Settings and keys come back from the",
+    "old page (10-11).",
+};
+const char ua_rs_yes[] = "Yes, reset and restart";
+const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
+const char ua_rs_going[] = "Store reset. Restarting.";
 
 int ua_set_entry(const ua_state_t *s)
 {
@@ -329,6 +347,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
+        if (e == ST_R_RESETSTORE)
+            return out(UA_A_RESETSTORE, 0);
         if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))
             return none(s);
         if (st_table[e].kind == ST_TEXT) {
