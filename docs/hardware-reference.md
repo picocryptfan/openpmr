@@ -417,31 +417,39 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   1100, 2100, 4000 and relays 12-19 the values 15, 25, 45, 88, 155, 330, 660, 1200; relays
   0-3 have none. Guess: 4-11 the series inductors in nH (about 8.9 uH in all), 12-19 the
   shunt capacitors in pF (about 2.5 nF in all), 0-3 the network's configuration. The
-  configuration has four patterns of relays 0-3 (0 0 1 0, 1 1 1 0, 1 1 1 1, 1 1 0 0);
-  bypass uses the first (high). Which of the others puts the capacitors on the antenna side
-  and which on the radio side: not read (guess: the second and fourth). Confirm by SWD.
+  configuration has four patterns of relays 0-3 (0 0 1 0, 1 1 1 0, 1 1 1 1, 1 1 0 0); they
+  are the latched copy it starts from, and the wanted positions are their inverse (1 1 0 1,
+  0 0 0 1, 0 0 0 0, 0 0 1 1; hw-static-2, `docs/hardware-unknowns.md` row 45, high).
+  Bypass and start-up use the first (high). Which of the others puts the capacitors on the
+  antenna side and which on the radio side: not read (guess: the second and fourth).
+  Start-up pulses all 20 relays once: relays 0-3 to 1 1 0 1, relays 4-19 to 0 (row 45,
+  high). Confirm by SWD.
 - **Exp 6: source latch and tuner coils share it** (tuner-4, static reading of the stock).
   One writer moves the tuner: for each relay whose wanted position differs from the latched
   copy, it puts a coil code in that relay's group and waits 10 ms (5 ms before the batch),
   then copies the wanted positions into the latched copy (high). Group 0 (relays 0-3): exp 6
-  bit 12 high, code in bits 0-3, exp 5 bit 14 low, 10 ms, bit 14 high (high). Group 2 (12-19):
+  bit 12 high, code in bits 0-3, exp 5 bit 14 low, 10 ms, bit 14 high, exp 6 bit 12 high (high). Group 2 (12-19):
   exp 6 bit 14 high, code in bits 8-11, exp 5 bit 10 low, 10 ms, bit 10 high (high). Group 1
   (4-11): exp 6 bit 13 high, code in bits 4-7, exp 5 bit 10 low, bit 13 low; bit 10 stays low
   until the next group-2 pulse (high for the writes, guess for the effect). Nothing puts a
   group's earlier code back after a pulse (high). Polarity: groups 0 and 2 take the table's
-  code for position 0 and code + 1 for position 1; group 1 the reverse (medium: read from the
-  literal pool, not run). The receive/TX source state pulses group 0 through the same strobe:
+  code for position 0 and code + 1 for position 1; group 1 the reverse (high: read from the
+  writer's code, row 45). The receive/TX source state pulses group 0 through the same strobe:
   code 5 on its first case (held, strobe left low, while the tuner state is 2, a tune, unless a
-  setting is 1), code 6 then code 4 on the other three (high for the writes). So relays 2 and
-  3 (codes 4-7 if the table gives 2i) are likely the path's own relays as well as the
-  tuner's: relay 2 position 1 on key, 0 in receive (medium). The receive codes 4, 0xB, 0xA are
+  setting is 1), code 6 then code 4 on the other three (high for the writes). Relays 0-3's
+  codes in the table are 0/1, 10/11, 8/9 and 14/15 (row 45, high), so codes 4-7 are none of
+  them, and the earlier guess that relays 2 and 3 are the path's own relays does not fit;
+  what codes 4-7 in group 0 drive is not known. The receive codes 4, 0xB, 0xA are
   the last codes written, likely idle while the strobes are high; whether a strobe low drives
   the coil (enable) or latches it (edge) is not settled (guess: enable, since every relay has
   two codes and a group of 8 has no spare one). Exp 5 bits 9 and 13: the source code only.
   Our firmware: the tuner glue's relay writes are held off unless built with
   `PMR171_TUNER_RELAYS` (tuner-4): with them off it writes neither exp 5 nor exp 6 after
-  start-up, and no tune starts. Start-up still pulses exp 5 bits 14 and 10 once, about 8
-  bus half-bits each, with codes 4 and 0xA. Confirm by SWD before turning them on.
+  start-up, and no tune starts. Start-up runs the stock's relay sequence once (tuner-start,
+  row 45): 5 ms, group 0 codes 1, 11, 8, 15, 5 ms, group 1 codes 1, 3, 5, 7, 13, 15, 9, 11,
+  group 2 codes 0, 2, 4, 6, 12, 14, 8, 10, 10 ms after each, then group 0 codes 6 and 4 and
+  exp 5 bits 9 and 13 low; it ends at the receive levels above. Confirm by SWD before
+  turning the relay writes on.
 - **Expander output bits** (functions with one anchor unless noted):
   Expanders are numbered as the stock's objects in memory; their 7-bit bus addresses, read
   from the running stock (`panel-diag-run.md`), are 0x26, 0x25, 0x22, 0x23, 0x24, 0x20,
