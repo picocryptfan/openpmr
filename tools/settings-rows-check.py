@@ -201,9 +201,9 @@ for bit in defined:
         elif not o.endswith('.c') and o.lower() not in labels: bad.append('flag bit %s: owner row "%s" not found' % (bit, o))
     elif bit not in FLAG_NOT_READ: bad.append('flag bit %s: not a row, ours or not read' % bit)
 
-# hidden-settings: docs/hidden-settings.md names (in backticks) every entry of HELD, FLAG_HELD, NOT_READ, FLAG_NOT_READ,
+# hidden-settings: development/hidden-settings.md names (in backticks) every entry of HELD, FLAG_HELD, NOT_READ, FLAG_NOT_READ,
 # FLAG_TOUCH and INTERNAL, and names no store field with a row or flag bit with a row or an owner (those go unquoted).
-HID = Path(a.get('--hidden', R / 'docs/hidden-settings.md'))
+HID = Path(a.get('--hidden', R / 'development/hidden-settings.md'))
 named = set(re.findall(r'`([A-Za-z0-9_]+)`', HID.read_text()))
 for lname, lst in (('HELD', HELD), ('FLAG_HELD', FLAG_HELD), ('NOT_READ', NOT_READ), ('FLAG_NOT_READ', FLAG_NOT_READ), ('FLAG_TOUCH', FLAG_TOUCH), ('INTERNAL', INTERNAL)):
     for e in lst:
