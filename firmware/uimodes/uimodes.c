@@ -400,7 +400,14 @@ int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
  * uk_wspr_dial), JS8Call's for JS8; SSTV the calling frequencies; APRS the region's 2 m channel
  * (ITU 3 has no single one); NavTex 518 kHz and HF 4209.5 kHz at the decoder's 1000 Hz centre;
  * DSC the distress channels (HF at the decoder's 1700 Hz centre, VHF channel 70). Olivia,
- * Feld Hell and WeFax have no usual frequency here: they stay put. */
+ * Feld Hell and WeFax have no usual frequency here: they stay put.
+ * Sources (owner-asks, 8 Dec 2026): FT8 70 cm 432.174 MHz, the owner (8 Dec 2026). JS8 every
+ * row, 17 m 18.104 and 6 m 50.318 too: JS8Call's FrequencyList.cpp (third_party/js8call).
+ * SSTV ITU 1 80 m: the IARU Region 1 HF band plan's image centre of activity, 3735 kHz (was
+ * 3733, which no source gave); SSTV ITU 2 80 m 3.845 and 40 m 7.171: the ARRL band plan.
+ * DSC HF: the distress and safety channels 2187.5, 4207.5, 6312, 8414.5, 12577 and 16804.5 kHz
+ * (de.wikipedia "Digital Selective Calling"), each dial 1.7 kHz below for dsc_cfg_hf's
+ * centre_hz 1700 (firmware/dsc/dsc.c, set by decrx). */
 #define B160   1800000u,   2000000u
 #define B80    3500000u,   4000000u
 #define B60    5250000u,   5450000u
@@ -413,12 +420,14 @@ int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
 #define B10   28000000u,  29700000u
 #define B6    50000000u,  54000000u
 #define B2   144000000u, 148000000u
+#define B70  420000000u, 450000000u   /* 70 cm: ITU 2's 420-450 MHz, ITU 1 and 3's 430-440 inside */
 #define DR(m, itu, sb, ...) { UK_MD_##m, itu, UM_SB_##sb, __VA_ARGS__ }   /* ...: lo, hi (a B* span), dial */
 const um_dial_row_t um_dial_rows[] = {
     DR(FT8, 0, USB, B160, 1840000u), DR(FT8, 0, USB, B80, 3573000u), DR(FT8, 0, USB, B60, 5357000u),
     DR(FT8, 0, USB, B40, 7074000u), DR(FT8, 0, USB, B30, 10136000u), DR(FT8, 0, USB, B20, 14074000u),
     DR(FT8, 0, USB, B17, 18100000u), DR(FT8, 0, USB, B15, 21074000u), DR(FT8, 0, USB, B12, 24915000u),
     DR(FT8, 0, USB, B10, 28074000u), DR(FT8, 0, USB, B6, 50313000u), DR(FT8, 0, USB, B2, 144174000u),
+    DR(FT8, 0, USB, B70, 432174000u),
     DR(FT4, 0, USB, B80, 3575000u), DR(FT4, 0, USB, B40, 7047500u), DR(FT4, 0, USB, B30, 10140000u),
     DR(FT4, 0, USB, B20, 14080000u), DR(FT4, 0, USB, B17, 18104000u), DR(FT4, 0, USB, B15, 21140000u),
     DR(FT4, 0, USB, B12, 24919000u), DR(FT4, 0, USB, B10, 28180000u), DR(FT4, 0, USB, B6, 50318000u),
@@ -437,7 +446,7 @@ const um_dial_row_t um_dial_rows[] = {
     DR(DSC, 0, USB, 10500000u, 14499999u, 12575300u), DR(DSC, 0, USB, 14500000u, 29999999u, 16802800u),
     DR(DSC, 0, FM, 30000000u, 0xFFFFFFFFu, 156525000u),
     DR(APRS, 2, FM, B2, 144390000u), DR(APRS, 1, FM, B2, 144800000u),
-    DR(SSTV, 2, LSB, B80, 3845000u), DR(SSTV, 1, LSB, B80, 3733000u), DR(SSTV, 2, LSB, B40, 7171000u),
+    DR(SSTV, 2, LSB, B80, 3845000u), DR(SSTV, 1, LSB, B80, 3735000u), DR(SSTV, 2, LSB, B40, 7171000u),
     DR(SSTV, 0, USB, B20, 14230000u), DR(SSTV, 0, USB, B15, 21340000u), DR(SSTV, 0, USB, B10, 28680000u),
 };
 const unsigned um_dial_count = sizeof um_dial_rows / sizeof um_dial_rows[0];
