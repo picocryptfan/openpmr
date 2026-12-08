@@ -177,6 +177,10 @@ int main(void)
             CHECK(nh == 4u && nh == nf && txsw_step_refused(&gc, 7100000u, wp) == 0u, "gate clear: may key (%u)", k);
             for (unsigned j = 0; j < nh && j < nf; j++)
                 CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear: the filled value, op %u (%u)", j, k);
+            const unsigned nv = txsw_drive_step(&gc, 145500000u, wp, ops), nw = txsw_drive(&gc, 145500000u, o2);
+            CHECK(nv == 4u && nv == nw && txsw_step_refused(&gc, 145500000u, wp) == 0u, "gate clear VHF/UHF: may key (%u)", k);
+            for (unsigned j = 0; j < nv && j < nw; j++)
+                CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear VHF/UHF: the filled value, op %u (%u)", j, k);
         }
         n = txsw_drive_step(&s, 7100000u, &w, ops);
         const unsigned nf = txsw_drive(&s, 7100000u, o2);
