@@ -533,12 +533,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   `ts+0x5bd` ALL or AIR, 12-13 with ITU 1-3. Power range `R` = `ts+0x128` (0 or 1); power
   table `T[i]` = `ts+0x16d+i` (R 0) or `ts+0x17f+i` (R 1). Each conversion to an integer
   truncates (`vcvt.u32.f32`).
-  - HF, channel 2 (power-scaled): v = 2 x `ts+0x23` + 5 (`0x08045f8a`); v = trunc(v x (1 +
+  - HF, channel 2: v = 2 x `ts+0x23` + 5 (`0x08045f8a`); v = trunc(v x (1 +
     (T[i] - 100)/100)), factor 1 past index 17 (`0x08045fa0`-`0x08045fd0`); v = trunc(v x (1 +
     (g - 100)/100)), g the float at `0x24017014+0x30` (`0x08045fe0`-`0x08045ffe`); +25 when both
     bytes of `0x2405e1ec` are set (`0x08046016`); doubled on index 0-3 (`0x08045f7a`); above 200
-    on index 4 and up with R 1: 200 (`0x08046050`); cap 250 (`0x08046054`). `ts+0x23` is the HF
-    power setting, capped at 50 by its setup-screen edit (`0x08042806`); R swaps it with `ts+0x24`/`+0x25`
+    on index 4 and up with R 1: 200 (`0x08046050`); cap 250 (`0x08046054`). `ts+0x23` is a setup value, not the power step (keyed HF reads at two power settings, 8 Dec
+    2026, moved neither channel), capped at 50 by its setup-screen edit (`0x08042806`); R swaps it with `ts+0x24`/`+0x25`
     (`0x0804cb0e`, `0x0804cb8a`).
   - HF, channel 1 (fixed): min(2 x `0x24017014+0x2b9+i`, 250) (`0x080456ae`-`0x080456c4`), the
     imported TX level ids 547-562, unless byte `0x2405d2d0` is set (then the VHF/UHF rule).
@@ -548,7 +548,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     is 0-2, `ts+0x27` is 38 and the word `0x24033ffc+8` is 1500-1700 (`0x080455e6`-`0x080456ac`;
     never on the PMR-171, model 6); cap 250. `ts+0x27`'s default is 35 (`0x080547dc`).
   - VHF/UHF, channel 2 (fixed): 2 x `0x24017014+0x2b9+i`; above 200 with R 1: 200; cap 250.
-  - So the power-scaled channel is 2 on HF and 1 on VHF/UHF. Not settled: which `ts+0x23`/`ts+0x27`
+  - On HF neither channel follows the power step: the stock sets HF power elsewhere (not traced).
+    Not settled: which `ts+0x27`
     value each power step the user picks is (and its watts), what sets R and `0x2405d2d0`, and
     g (our import doesn't load it).
 
