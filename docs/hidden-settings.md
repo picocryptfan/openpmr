@@ -1,0 +1,63 @@
+# Hidden and removed settings
+
+Every UHSDR or stock setting we hide, hold back or removed, and why. The owner asked for this list (8 Dec 2026: "I want you to keep track of all the settings we have hidden or removed because it would be a bad idea to change them in one way or another"). The rows check (`tools/settings-rows-check.py`) keeps it true: every entry on its HELD, NOT_READ, TOUCH and INTERNAL lists (store fields and flag bits) needs its id in backticks here, and an id in backticks here must not have a settings row. A setting that has a row is named below without backticks. The lists and their comments are in the check; the design is `docs/settings-app.md` §1. Dates are 2026; "not known" means the code, reports and the owner's words don't say, and what would settle it is named.
+
+## 1. Held because changing them is risky
+
+No row in the settings app, panel or link. The store keeps whatever was saved or imported. A row for any of these fails the rows check. Job: menu-out-fix-2 and -3 (8 Dec; the coordinator's call, the owner hasn't decided otherwise), menu-out-fix-8 for the two scale bits.
+
+- `PA_BIAS`, `PA_CW_BIAS`: the PA bias, sent to DAC1. UHSDR's menu: Power adjust, "PA Bias" and "CW PA Bias (If >0 )". The stock's own menu: not known (settle it with a read of the stock's menu strings). The TX drive uses the same DAC, so a wrong value reaches the drive too. Now set by: the stock calibration import at start (`uhsdr_main.c:401`) or the defaults (`ui_driver.c:930-935`); our code doesn't write it.
+- `SENSOR_NULL`: UHSDR's "Pwr. Det. Null", the zero offset of the forward and reverse power sensors. Wrong, the power and SWR read wrong, and the SWR trip reads those. Now set by: the calibration import or the default.
+- `DETECTOR_COUPLING_COEFF_2200M`, `DETECTOR_COUPLING_COEFF_630M`, `DETECTOR_COUPLING_COEFF_160M`, `DETECTOR_COUPLING_COEFF_80M`, `DETECTOR_COUPLING_COEFF_40M`, `DETECTOR_COUPLING_COEFF_20M`, `DETECTOR_COUPLING_COEFF_15M`, `DETECTOR_COUPLING_COEFF_6M`: UHSDR's "Coupling Adj." per band. Scale the measured power, and the SWR trip reads that power, so a wrong one can weaken the trip. Now set by: the calibration import or the defaults.
+- `FLAGS2_LOW_BAND_BIAS_REDUCE` (below 8 MHz), `FLAGS2_HIGH_BAND_BIAS_REDUCE` (8 MHz up): UHSDR's "Reduce Power on Low Bands" and "...High Bands". They say how a band's power calibration value is read: off, it is divided by 100, not 400, so one toggle quadruples the drive amplitude against the calibration (`radio_management.c:489-490`, `:1513-1516`). The only bound is `TX_POWER_FACTOR_MAX_INTERNAL` (`:506-508`); its value was not checked (menu-out-review-3, finding 1). Fix-7 made two rows for them; fix-8 took them out (review-3). Now set by: the saved bits, kept as they are.
+- `FLAGS1_TX_OUTSIDE_BANDS`: UHSDR's "TX on Out-Of-Band Freq.". Our TX range setting (regional, filters, wide open) and TX lock govern where we transmit, so a second switch would fight them. On NOT_READ in the check: fix-6 skips UHSDR's cut (`radio_management.c:548` has no line in the image). Now set by: our TX policy (`Pmr171TxPolicy`), the TX range setting. Menu-out-fix-6 and -7.
+- SWR trip, store id VSWR_PROTECTION_THRESHOLD (has a row): range cut to 2-10 and never off. Before, 1 meant off (`PMR171_SWR_STEP` was the one-time step from it); off, the trip never fires. The stock's trip fires after 25 results in a row over the setting (`docs/stock-firmware.md`). Now: the panel and the link share one handler, a stored 1 loads as the default 3, and `txprotect` never treats any value as off. Job settings-fixes, 30 Nov; fork 515402cf, here fbceefe. The owner hadn't answered when it was built (the report says "as written"); no later answer is recorded.
+- Calibration (frequency, S-meter, voltmeter, per-band power and SWR trims, IQ), store id PMR171_CALIB_IMPORTED (has a row): shown read only in Settings › System; editing waits for its own design (`docs/settings-app.md` §7, question 2: recommended read only, "if you say nothing: read only"; the owner's answer is not recorded here). Wrong values spoil frequency, power readings or the drive.
+
+## 2. Removed because nothing uses them or they were dropped
+
+Each is a store field or flag bit with no row. NOT_READ means the built image never reads the stored value: no use of it has a line in the image's line table (checked in menu-out-fix-2 for fields, fix-7 for bits, 8 Dec). A row would do nothing. The saved value stays in the store.
+
+Never read, UHSDR's menu code is commented out or left out:
+- `WIDE_FILT_CW_DISABLE`, `NARROW_FILT_SSB_DISABLE`, `MAX_RX_GAIN`, `NB_AGC_TIME_CONST`, `WATERFALL_OFFSET`, `SPECTRUM_SCOPE_NOSIG_ADJUST`, `WATERFALL_NOSIG_ADJUST`, `FFT_WINDOW`, `S_METER`: commented out in the store's descriptor.
+- `AGC_CUSTOM_DECAY`, `DSP_NR_DECOR_BUFLEN`, `DSP_NR_FFT_NUMTAPS`: read only by UHSDR's menu or code this build leaves out. (Expert DSP and AGC values stay at their defaults; `docs/settings-app.md` §1, Dropped.)
+- `METER_COLOUR_UP`, `METER_COLOUR_DOWN`, `SPECTRUM_TRACE_COLOUR`, `SPECTRUM_GRID_COLOUR`, `SPECTRUM_SCALE_COLOUR`, `FILTER_DISP_COLOUR`, `Scope_TRACE_HL_BW`, `Scope_TRACE_HL_BW_BGR`: the same reason; `docs/settings-app.md` says the main view's layout table sets the scope, meter and grid colours.
+- `STEP_SIZE_CONFIG`, `I2C1_SPEED`, `I2C2_SPEED`: only overwritten at start (`uhsdr_main.c`); the bus speeds and the step button swap aren't for this board.
+- `DSP_MODE_MASK`: `UiDriver_DspModeMaskInit` (`ui_driver.c:968`) overwrites it at start when no touch panel is found, and nothing here sets a touch panel present. Menu-out-fix-5.
+- `TCXO_STATE`: UHSDR's "TCXO Off/On/Stop" and "TCXO Temp. (C/F)". The two rows menu-out-fix-5 made are gone: legacy-temp put the TCXO, temperature display and MCP9801 check under `PMR171_BOARD`, and in the integ-11 image nothing reads `df.temp_enabled` (only the store's load and save, and a clear at `ui_driver.c:2555`). Whether this board has the sensor: not known (a read of the board's parts list or the I2C bus would settle it). Job integ-11 and legacy-temp, 8 Dec.
+
+Flag bits never read:
+- `FLAGS1_SWAP_BAND_BTN`: UHSDR's "Band+/- Button Swap"; read only by UHSDR's band buttons (`ui_driver.c:890`), not in the image.
+- `FLAGS1_SWAP_FWDREV_SENSE`: UHSDR's "SWR/PWR Meter FWD/REV Swap"; `radio_management.c:2043` has no line in the image, and our meters code reads forward and reverse itself.
+- `FLAGS1_FREQ_LIMIT_RELAX`: UHSDR's "Freq. Limit Disable", already marked unused in UHSDR's menu; read only there. Our "Keep out-of-band" is a different bit, on a row.
+- `FLAGS1_SCOPE_LIGHT_ENABLE`: `ui_spectrum.c:805` has no line in the image.
+- `FLAGS2_TOUCHSCREEN_FLIP_XY`: no use outside its `#define`.
+- `FLAGS2_UI_INVERSE_SCROLLING`: UHSDR's "Menu Inverse Scrolling"; read only by UHSDR's menu code.
+- `FLAGS1_TX_OUTSIDE_BANDS`: see section 1.
+
+Read, but only for a touch panel, and none is fitted (kept apart from NOT_READ so a future touch board shows up; menu-out-fix-8):
+- `FLAGS1_REVERSE_X_TOUCHSCREEN` (`ui_driver.c:1013`), `FLAGS1_REVERSE_Y_TOUCHSCREEN` (`ui_driver.c:1021`).
+
+Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/settings-app.md` §1, "Dropped, with why", menu-out and menu-out-fix, 8 Dec):
+- Touchscreen via Menu (6), SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board.
+- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
+- Filter Selection (14): the BW key steps every path, as the stock does.
+- Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them.
+- DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
+- Transmit Disable, TX on Out-Of-Band Freq., Band Definition, Menu SW on TX disable: replaced by TX lock, TX range and Region.
+- Not dropped after all, now rows: transverter factor, Koch trainer, CW beacon, FM radio (questions 4 and 5 in §7 had "drop" as the default; the table shows rows for them). Per-band power adjust (30) and coupling (11) are the held fields in section 1.
+- The stock's own settings we don't offer: not known. Nobody has made that list; a pass of `docs/stock-firmware.md` against the settings table would settle it.
+
+## 3. Internal
+
+Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
+- `ZERO_LOC`, `NUMBER_OF_ENTRIES`, `VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_RELEASE`: the store's own bookkeeping (zero location, entry count, version).
+- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B).
+- `TScal0_High`, `TScal1_High`, `TScal2_High`, `TScal3_High`, `TScal4_High`, `TScal5_High`: the six touch panel calibration words; no touch panel.
+- `SPECTRUM_MAGNIFY`, `SPECTRUM_DB_DIV`, `SPECTRUM_SIZE`, `Scope_Graticule_Ypos`: set by the panel's span and range keys and the main view's layout at start (`pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`).
+- `TX_AUDIO_COMPRESS`: the panel's compressor item (`pmr171_menu_glue.c`). `DIGI_MODE_CONF`: set by the mode keys and apps (`ts.digital_mode`).
+- `PMR171_REGION_LOCK`: the TX range's Regional mirror. `PMR171_SWR_STEP`: the one-time flag for the SWR trip's step from 1 to 3 (`ui_configuration.c`). Both ours.
+- `DSP_NOTCH_DECOR_BUFLEN`, `DSP_NOTCH_FFT_NUMTAPS`: the notch buffer and taps; the store's range is one value each (128, 64), so there is nothing to choose.
+- `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
+
+Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
