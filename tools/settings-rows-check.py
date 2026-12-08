@@ -79,24 +79,41 @@ INTERNAL = [
     'ZERO_LOC', 'NUMBER_OF_ENTRIES', 'VERSION_MAJOR', 'VERSION_MINOR', 'VERSION_RELEASE', 'FLAGS1', 'FLAGS2', 'EXPFLAGS1',
     'AUDIO_GAIN', 'TX_POWER_LEVEL', 'DSP_MODE', 'VFO_MEM_MODE', 'MANUAL_NOTCH', 'MANUAL_PEAK', 'PMR171_RFG', 'PMR171_AB',
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
+    # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
+    # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);
+    # the TX range's Regional mirror and the one-time SWR step flag (ui_configuration.c); the notch buffer and taps, whose
+    # store range is one value (128, 64)
+    'SPECTRUM_MAGNIFY', 'SPECTRUM_DB_DIV', 'SPECTRUM_SIZE', 'Scope_Graticule_Ypos', 'TX_AUDIO_COMPRESS', 'DIGI_MODE_CONF',
+    'PMR171_REGION_LOCK', 'PMR171_SWR_STEP', 'DSP_NOTCH_DECOR_BUFLEN', 'DSP_NOTCH_FFT_NUMTAPS',
 ]
-NOT_TRACED = [
-    'TCXO_STATE', 'AGC_WDSP_HANG', 'AGC_WDSP_SLOPE', 'AGC_WDSP_TAU_DECAY_0', 'AGC_WDSP_TAU_DECAY_1', 'AGC_WDSP_TAU_DECAY_2',
-    'AGC_WDSP_TAU_DECAY_3', 'AGC_WDSP_TAU_DECAY_4', 'AGC_WDSP_TAU_HANG_DECAY', 'SPECTRUM_FILTER', 'AGC_CUSTOM_DECAY',
-    'METER_COLOUR_UP', 'METER_COLOUR_DOWN', 'SPECTRUM_TRACE_COLOUR', 'SPECTRUM_GRID_COLOUR', 'SPECTRUM_CENTRE_LINE_COLOUR',
-    'SPECTRUM_SCALE_COLOUR', 'PA_BIAS', 'PA_CW_BIAS', 'SENSOR_NULL', 'SPECTRUM_MAGNIFY', 'WIDE_FILT_CW_DISABLE',
-    'NARROW_FILT_SSB_DISABLE', 'AM_MODE_DISABLE', 'SPECTRUM_DB_DIV', 'SPECTRUM_AGC_RATE', 'METER_MODE', 'STEP_SIZE_CONFIG',
-    'DSP_NR_DECOR_BUFLEN', 'DSP_NR_FFT_NUMTAPS', 'DSP_NOTCH_DECOR_BUFLEN', 'DSP_NOTCH_FFT_NUMTAPS', 'DSP_NOTCH_CONV_RATE',
-    'MAX_RX_GAIN', 'TX_AUDIO_COMPRESS', 'NB_AGC_TIME_CONST', 'LSB_USB_AUTO_SELECT', 'DETECTOR_COUPLING_COEFF_2200M',
-    'DETECTOR_COUPLING_COEFF_630M', 'DETECTOR_COUPLING_COEFF_160M', 'DETECTOR_COUPLING_COEFF_80M',
-    'DETECTOR_COUPLING_COEFF_40M', 'DETECTOR_COUPLING_COEFF_20M', 'DETECTOR_COUPLING_COEFF_15M',
-    'DETECTOR_COUPLING_COEFF_6M', 'WATERFALL_VERTICAL_STEP_SIZE', 'WATERFALL_OFFSET', 'SPECTRUM_SIZE', 'WATERFALL_CONTRAST',
-    'SPECTRUM_SCOPE_NOSIG_ADJUST', 'WATERFALL_NOSIG_ADJUST', 'FFT_WINDOW', 'FILTER_DISP_COLOUR', 'CAT_XLAT', 'S_METER',
-    'DIGI_MODE_CONF', 'TX_FILTER', 'SAM_PLL_LOCKING_RANGE', 'SAM_PLL_STEP_RESPONSE', 'SAM_PLL_BANDWIDTH', 'I2C1_SPEED',
-    'I2C2_SPEED', 'SAM_FADE_LEVELER', 'RTC_CALIB', 'Scope_Graticule_Ypos', 'Freq_Display_Font', 'Scope_TRACE_HL_BW',
-    'Scope_TRACE_HL_BW_BGR', 'DSP_MODE_MASK', 'CW_DECODER_BLOCKSIZE', 'SMETER_ALPHAS', 'CW_DECODER_FLAGS', 'BAND_REGION',
-    'PMR171_REGION_LOCK', 'PMR171_SWR_STEP',
+# NOT_READ (menu-out-fix-2): the PMR-171 image never reads the stored value (no use of the field has a line in the
+# image's line table). The first 9 are commented out in the store's descriptor; STEP_SIZE_CONFIG and the I2C speeds
+# are only overwritten at start (uhsdr_main.c); the rest were read only by UHSDR's menu or code this build leaves out.
+NOT_READ = [
+    'WIDE_FILT_CW_DISABLE', 'NARROW_FILT_SSB_DISABLE', 'MAX_RX_GAIN', 'NB_AGC_TIME_CONST', 'WATERFALL_OFFSET',
+    'SPECTRUM_SCOPE_NOSIG_ADJUST', 'WATERFALL_NOSIG_ADJUST', 'FFT_WINDOW', 'S_METER',
+    'STEP_SIZE_CONFIG', 'I2C1_SPEED', 'I2C2_SPEED',
+    'AGC_CUSTOM_DECAY', 'METER_COLOUR_UP', 'METER_COLOUR_DOWN', 'SPECTRUM_TRACE_COLOUR', 'SPECTRUM_GRID_COLOUR',
+    'SPECTRUM_SCALE_COLOUR', 'FILTER_DISP_COLOUR', 'Scope_TRACE_HL_BW', 'Scope_TRACE_HL_BW_BGR', 'DSP_NR_DECOR_BUFLEN',
+    'DSP_NR_FFT_NUMTAPS',
 ]
+# HELD (menu-out-fix-2): read by the image, but a wrong value can weaken a protection, so no row until the owner
+# decides: the SWR sensor null and coupling factors feed the power and SWR the trip reads (pmr171_meters_glue.c);
+# the PA bias goes to DAC1 (Board_SetPaBiasValue), which the TX drive also uses.
+HELD = [
+    'PA_BIAS', 'PA_CW_BIAS', 'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',
+    'DETECTOR_COUPLING_COEFF_160M', 'DETECTOR_COUPLING_COEFF_80M', 'DETECTOR_COUPLING_COEFF_40M',
+    'DETECTOR_COUPLING_COEFF_20M', 'DETECTOR_COUPLING_COEFF_15M', 'DETECTOR_COUPLING_COEFF_6M',
+]
+# ROW_NEXT (menu-out-fix-2): read by the image; a row needs work this job didn't do: bit masks and packed pairs
+# (AM_MODE_DISABLE, DSP_MODE_MASK, CW_DECODER_FLAGS, SMETER_ALPHAS), a colour list, the TX filter's value 0 (TX),
+# the TX meter and frequency font (whether they show on this screen), the band region (band edges), the TCXO
+# (whether this board has the sensor: not known).
+ROW_NEXT = [
+    'AM_MODE_DISABLE', 'DSP_MODE_MASK', 'CW_DECODER_FLAGS', 'SMETER_ALPHAS', 'SPECTRUM_CENTRE_LINE_COLOUR', 'TX_FILTER',
+    'METER_MODE', 'Freq_Display_Font', 'BAND_REGION', 'TCXO_STATE',
+]
+NOT_TRACED = []
 CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
 def store_ids(text):
     macros = {m[0]: m[1] for m in re.findall(r'#define\s+(\w+)\(bandName\)\s*\\\n((?:.*\\\n)*.*\n)', text)}
@@ -106,13 +123,13 @@ def store_ids(text):
     return [n for n in re.findall(r'\{\s*ConfigEntry_\w+(?:\s*\|\s*\w+)?\s*,\s*EEPROM_(\w+)\s*,', text) if '##' not in n]
 store_bad = []
 for sid in dict.fromkeys(store_ids(CONFC.read_text())):
-    if sid in INTERNAL or sid in NOT_TRACED: continue
+    if sid in INTERNAL or sid in NOT_TRACED or sid in NOT_READ or sid in HELD or sid in ROW_NEXT: continue
     if sid not in defs: store_bad.append('store id EEPROM_%s: no #define' % sid)
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
 bad += store_bad
 
 for b in bad: print('FAIL', b)
-print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced, %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(bad)))
+print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced (internal %d, not read %d, held %d, row next %d), %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(INTERNAL), len(NOT_READ), len(HELD), len(ROW_NEXT), len(bad)))
 if '--list' in sys.argv:
     groups = {}
     for p, i, l in menu: groups.setdefault(p, []).append(l)

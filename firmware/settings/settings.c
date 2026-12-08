@@ -11,6 +11,7 @@ static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_mictype[] ST_BANK2 = { "electret", "dynamic", "" };   /* menu-out-fix: UHSDR's Mic Type, 0 and 14 dB */
 static const st_opt_t o_cwoff[] ST_BANK2 = { "TX", "RX", "shift", "" };   /* UHSDR's CW Freq. Offset */
 static const st_opt_t o_beacon[] ST_BANK2 = { "off", "QRSS", "DFCW", "" };
+static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" };   /* menu-out-fix-2: UHSDR's LSB/USB Auto Select */
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
@@ -95,6 +96,14 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Lower is faster. Off stops the waterfall." },
     { 179, 0, ST_LIST, 0, A, 1, 0, 4, 1, "Waterfall colours", "", "", o_wfcol, NULL, "The waterfall's colours." },
     { 670, 0, ST_LIST, 0, A, 1, 0, 2, 1, "Meter", "", "", o_meter, NULL, "What the VFO line shows on its right. Its key changes it too." },
+    { 82, 0, ST_NUM, 0, A, 1, 1, 20, 1, "Scope smoothing", "", "", NULL, NULL,
+      "The scope trace's low-pass filter, 1 to 20. Low: fast and nervous. High: slow and calm." },   /* menu-out-fix-2 */
+    { 155, 0, ST_NUM, 0, A, 1, 1, 50, 1, "Scope AGC rate", "", "", NULL, NULL,
+      "How fast the scope and waterfall levels follow the signal, 1 to 50." },   /* menu-out-fix-2 */
+    { 182, 0, ST_NUM, 0, A, 1, 10, 225, 5, "Waterfall contrast", "", "", NULL, NULL,
+      "Fits the signal levels to the waterfall's colours, 10 to 225." },   /* menu-out-fix-2 */
+    { 180, 0, ST_NUM, 0, A, 1, 1, 5, 1, "Waterfall step", "", "", NULL, NULL,
+      "How many lines the waterfall moves in each screen update, 1 to 5." },   /* menu-out-fix-2 */
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
@@ -166,6 +175,32 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On: a frequency outside the bands is saved and restored with the settings." },
     { 434, 3, ST_LIST, ST_F_TX, A, 1, 0, 8, 1, "RX filter model", "", "", o_rxmodel, NULL,
       "The stock firmware's model number, which picks the receive filter wiring. Not set: filters off." },
+    { 378, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "AGC hang", "", "", o_offon, NULL,
+      "On: after a signal drops, the AGC gain holds for a time, for pauses in speech." },   /* menu-out-fix-2 */
+    { 377, 3, ST_NUM, 0, A, 1, 0, 200, 1, "AGC slope", "", "", NULL, NULL,
+      "Loudest minus quietest signal after the AGC, in tenths of a dB, 0 to 200." },   /* menu-out-fix-2 */
+    { 380, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC decay v. long", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers with AGC at very long, in ms." },   /* menu-out-fix-2 */
+    { 383, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC decay long", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers with AGC at long, in ms." },   /* menu-out-fix-2 */
+    { 384, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC decay slow", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers with AGC at slow, in ms." },   /* menu-out-fix-2 */
+    { 385, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC decay medium", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers with AGC at medium, in ms." },   /* menu-out-fix-2 */
+    { 386, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC decay fast", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers with AGC at fast, in ms." },   /* menu-out-fix-2 */
+    { 381, 3, ST_NUM, 0, A, 1, 100, 5000, 10, "AGC hang decay", " ms", "", NULL, NULL,
+      "How fast the AGC gain recovers after the hang time, in ms." },   /* menu-out-fix-2 */
+    { 165, 3, ST_NUM, 0, A, 1, 0, 40, 1, "Notch speed", "", "", NULL, NULL,
+      "How fast the automatic notch adapts (its convergence rate), 0 to 40." },   /* menu-out-fix-2 */
+    { 366, 3, ST_NUM, 0, A, 1, 50, 8000, 10, "SAM lock range", " Hz", "", NULL, NULL,
+      "How far off an AM carrier the SAM PLL still locks, in Hz." },   /* menu-out-fix-2 */
+    { 367, 3, ST_NUM, 0, A, 1, 1, 100, 1, "SAM step response", "", "", NULL, NULL,
+      "The SAM PLL's damping. Larger locks faster when off tune, but is more sensitive." },   /* menu-out-fix-2 */
+    { 368, 3, ST_NUM, 0, A, 1, 15, 1000, 5, "SAM PLL bandwidth", " Hz", "", NULL, NULL,
+      "The SAM PLL's loop bandwidth. Smaller gives a more stable lock." },   /* menu-out-fix-2 */
+    { 371, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM fade leveler", "", "", o_offon, NULL,
+      "In AM and SAM: replaces a fast-fading carrier with a steadier one." },   /* menu-out-fix-2 */
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 13, 4, ST_NUM, 0, A, 1, 5, 48, 1, "CW speed", " wpm", "", NULL, NULL, "The keyer's speed in words a minute." },
@@ -235,6 +270,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The speed of each character, 5 to 60 wpm." },   /* menu-out-fix */
     { 666, 4, ST_NUM, 0, A, 1, 0, 60, 1, "Koch overall speed", " wpm", "none", NULL, NULL,
       "Farnsworth spacing: wider gaps between characters for this overall speed. None: no extra spacing." },   /* menu-out-fix */
+    { 175, 4, ST_LIST, 0, A, 1, 0, 2, 1, "LSB/USB auto", "", "", o_lsbusb, NULL,
+      "SSB and FreeDV start on each band in its usual sideband, by its frequency." },   /* menu-out-fix-2 */
+    { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
+      "How many samples the CW decoder's Goertzel detector takes for each reading." },   /* menu-out-fix-2 */
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -389,9 +428,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,
       "From RX to TX, audio and RF mute about this long, against clicks. Mic and line in: 40 ms anyway." },   /* menu-out-fix */
     { 157, 10, ST_NUM, ST_F_TX, A, 1, 0, 20, 1, "ALC release time", "", "", NULL, NULL,
-      "The compressor release time; set only with the TX compressor at custom." },   /* menu-out-fix */
+      "Compressor release. Set only at the panel's compressor CUS; acts only with TX compressor off." },   /* menu-out-fix */
     { 158, 10, ST_NUM, ST_F_TX, A, 1, 1, 25, 1, "ALC input gain", "", "", NULL, NULL,
-      "The compressor input gain; set only with the TX compressor at custom." },   /* menu-out-fix */
+      "Compressor input gain. Set only at the panel's compressor CUS; acts only with TX compressor off." },   /* menu-out-fix */
     { 145, 10, ST_NUM, ST_F_TX, A, 1, 0, 10, 1, "Transverter factor", "", "off", NULL, NULL,
       "With a transverter: the frequency shown is the radio's times this, plus its offset. Off: none." },   /* menu-out-fix */
     { 373, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "RX IQ auto", "", "", o_offon, NULL,
@@ -444,6 +483,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "TX IQ gain balance on 10m up, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
     { 425, 10, ST_NUM, ST_F_TX, A, 1, -128, 127, 1, "TX IQ ph. 10m+ CW", "", "", NULL, NULL,
       "TX IQ phase balance on 10m up, for CW, and all modes with translation off. -128 is off." },   /* menu-out-fix */
+    { 382, 10, ST_NUM, 0, A, 1, -487, 488, 1, "RTC calibration", " ppm", "", NULL, NULL,
+      "The clock's correction in ppm. 1 s a day is 11.57 ppm." },   /* menu-out-fix-2 */
+    { 315, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT IQ frequency", "", "", o_offon, NULL,
+      "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
 };
 #undef A
 

@@ -361,6 +361,28 @@ static void test_fork(void)
         { ST_R_TXIQ17, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE", -128, 127, 1, 0, "" },
         { ST_R_TXIQ18, "EEPROM_TX_IQ_10M_UP_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
         { ST_R_TXIQ19, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        /* menu-out-fix-2 */
+        { ST_R_SCOPE_FILT, "EEPROM_SPECTRUM_FILTER", 1, 20, 1, 0, "" },
+        { ST_R_SCOPE_AGC, "EEPROM_SPECTRUM_AGC_RATE", 1, 50, 1, 0, "" },
+        { ST_R_WF_CONTRAST, "EEPROM_WATERFALL_CONTRAST", 10, 225, 1, 0, "" },
+        { ST_R_WF_STEP, "EEPROM_WATERFALL_VERTICAL_STEP_SIZE", 1, 5, 1, 0, "" },
+        { ST_R_AGC_HANG, "EEPROM_AGC_WDSP_HANG", 0, 1, 1, 0, "" },
+        { ST_R_AGC_SLOPE, "EEPROM_AGC_WDSP_SLOPE", 0, 200, 1, 0, "" },
+        { ST_R_AGC_DEC0, "EEPROM_AGC_WDSP_TAU_DECAY_0", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC1, "EEPROM_AGC_WDSP_TAU_DECAY_1", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC2, "EEPROM_AGC_WDSP_TAU_DECAY_2", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC3, "EEPROM_AGC_WDSP_TAU_DECAY_3", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC4, "EEPROM_AGC_WDSP_TAU_DECAY_4", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_HANG_DEC, "EEPROM_AGC_WDSP_TAU_HANG_DECAY", 100, 5000, 1, 0, "" },
+        { ST_R_NOTCH_MU, "EEPROM_DSP_NOTCH_CONV_RATE", 0, 40, 1, 0, "" },
+        { ST_R_SAM_RANGE, "EEPROM_SAM_PLL_LOCKING_RANGE", 50, 8000, 1, 0, "" },
+        { ST_R_SAM_ZETA, "EEPROM_SAM_PLL_STEP_RESPONSE", 1, 100, 1, 0, "" },
+        { ST_R_SAM_BW, "EEPROM_SAM_PLL_BANDWIDTH", 15, 1000, 1, 0, "" },
+        { ST_R_SAM_FADE, "EEPROM_SAM_FADE_LEVELER", 0, 1, 1, 0, "" },
+        { ST_R_LSB_USB, "EEPROM_LSB_USB_AUTO_SELECT", 0, 2, 1, 0, "" },
+        { ST_R_CW_BLOCK, "EEPROM_CW_DECODER_BLOCKSIZE", 8, 128, 1, 0, "" },
+        { ST_R_RTC_CAL, "EEPROM_RTC_CALIB", -487, 488, 1, 0, "" },
+        { ST_R_CAT_XLAT, "EEPROM_CAT_XLAT", 0, 1, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
