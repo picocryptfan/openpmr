@@ -45,8 +45,8 @@ static void test_apps(void)
     for (unsigned i = 0; i < UA_APPS; i++) {
         CHECK(strcmp(ua_apps[i].name, m_name[i]) == 0 && strcmp(ua_apps[i].code, m_code[i]) == 0, "app %u", i);
         CHECK(ua_apps[i].what && ua_apps[i].what[0], "app %u text", i);
-        if (ua_apps[i].kind == UA_K_FT8)
-            continue;   /* the FT8 tile opens no view of ours: test_ft8 */
+        if (ua_apps[i].kind == UA_K_FT8 || ua_apps[i].kind == UA_K_TEXT)
+            continue;   /* the FT8 and TEXT tiles open no view of ours: test_ft8, test_text */
         /* MENU opens it; hold MENU goes back to the apps */
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
@@ -573,9 +573,44 @@ static void test_ft8(void)
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode not in the list stays, the dial back");
 }
 
+static void test_text(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    unsigned i = 0;
+    while (i < UA_APPS && strcmp(ua_apps[i].name, "TEXT")) i++;
+    CHECK(i < UA_APPS && ua_apps[i].kind == UA_K_TEXT, "text: the tile is built");
+    s.app = (uint8_t)i;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_TEXT && s.view == UA_V_NONE && o.tx == 0, "text: MENU sets the text mode, the apps close");
+    s.view = UA_V_APPS;
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_TEXT && s.view == UA_V_NONE, "text: the knob press too");
+    CHECK(ua_text_mode(UK_MD_CW) == UK_MD_CW && ua_text_mode(UK_MD_RTTY) == UK_MD_RTTY && ua_text_mode(UK_MD_PSK) == UK_MD_PSK, "text: the last text mode");
+    CHECK(ua_text_mode(UK_MD_USB) == UK_MD_CW && ua_text_mode(UK_MD_FT8) == UK_MD_CW && ua_text_mode(UK_MODES) == UK_MD_CW, "text: CW when none");
+    ua_ft8_t t = { 0 };
+    unsigned m = 0;
+    uint32_t hz = 1;
+    ua_text_begin(&t, UK_MD_RTTY, UK_MD_LSB, 7080000);
+    CHECK(t.on && t.to == UK_MD_RTTY && t.set == 7080000, "text: begun");
+    CHECK(ua_ft8_end(&t, UK_MD_RTTY, 7080000, &m, &hz) && m == UK_MD_LSB && hz == 0 && !t.on, "text: MENU puts the mode back, the dial stays");
+    ua_text_begin(&t, UK_MD_CW, UK_MD_USB, 14200000);
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 14025000, &m, &hz) && m == UK_MODES && hz == 0, "text: tuned, nothing put back");
+    ua_text_begin(&t, UK_MD_PSK, UK_MD_USB, 14070000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FM, 14070000, &m, &hz) && m == UK_MODES, "text: a mode picked stays");
+    ua_text_begin(&t, UK_MD_CW, UK_MD_CW, 7030000);
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7030000, &m, &hz), "text: the mode already, nothing to undo");
+    ua_text_begin(&t, UK_MD_USB, UK_MD_LSB, 7080000);
+    CHECK(t.to == UK_MD_CW && ua_ft8_end(&t, UK_MD_CW, 7080000, &m, &hz) && m == UK_MD_LSB, "text: not a text mode, CW");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(t.to == UK_MD_FT8, "text: FT8's begin still FT8");
+}
+
 int main(void)
 {
     test_ft8();
+    test_text();
     test_about();
     test_gps();
     test_apps();

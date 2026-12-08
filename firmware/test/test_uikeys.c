@@ -609,6 +609,21 @@ static void test_mode_key(void)
     CHECK(uk_wspr_dial(5357000) == 0 && uk_wspr_dial(433000000) == 0 && uk_wspr_dial(9000000) == 0);
     CHECK(uk_ft8_dial(7150000) == 7074000 && uk_ft8_dial(145000000) == 144174000 && uk_ft8_dial(5357000) == 5357000);
     CHECK(uk_ft8_dial(1999000) == 1840000 && uk_ft8_dial(433000000) == 0 && uk_ft8_dial(9000000) == 0);
+    {   /* app-text: the BAND list in FT8 picks the band's FT8 dial; 70 cm, with none, and other modes the default */
+        const uint32_t from[] = { 7150000, 145500000, 433500000, 145500000, 146000000 };
+        const uint8_t md[] = { UK_MD_FT8, UK_MD_FT8, UK_MD_FT8, UK_MD_USB, UK_MD_CW };
+        const uint32_t want[] = { 7074000, 144174000, 433000000, 145000000, 145000000 };
+        for (unsigned j = 0; j < 5; j++) {
+            uk_state_t s;
+            uk_init(&s, 100000, 2000000000u);
+            s.hz_now = from[j];
+            s.mode_now = md[j];
+            uk_press(&s, UK_BAND, 0, 0);
+            const uk_out_t o = uk_press(&s, UK_ENC, 0, 0);
+            CHECK(o.act == UK_A_SET_BAND && o.hz == want[j]);
+        }
+        CHECK(uk_band_hz(0, UK_MD_FT8) == 1840000 && uk_band_hz(uk_band_count, UK_MD_FT8) == 0 && uk_band_hz(uk_band_count - 1u, UK_MD_FT8) == uk_bands[uk_band_count - 1u].hz);
+    }
     for (unsigned b = 0; b < uk_band_count; b++)   /* each dial in its own band, its 200 Hz too */
         if (uk_wspr_dial_hz[b]) CHECK(uk_wspr_dial(uk_wspr_dial_hz[b]) == uk_wspr_dial_hz[b] && uk_wspr_dial(uk_wspr_dial_hz[b] + 1600) == uk_wspr_dial_hz[b]);
     {

@@ -20,7 +20,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "ABOUT", "ABT", "Version, serial number, licences.", UA_K_ABOUT },
     { "LINKS", "LNK", "USB, Bluetooth and LAN: who is in control.", UA_K_LINKS },
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_FT8 },
-    { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_NOT_BUILT },
+    { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_TEXT },
     { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
 };
 
@@ -100,6 +100,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
+    case UA_K_TEXT:  s->view = UA_V_NONE; return out(UA_A_TEXT, 0);  /* the glue sets the text mode: its screen opens */
     default:         s->view = UA_V_APP; break;
     }
     return out(UA_A_DRAW, 0);
@@ -603,6 +604,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
 void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set)
 {
     t->on = 1;
+    t->to = UK_MD_FT8;
     t->mode = (uint8_t)(mode < UK_MODES ? mode : UK_MODES);
     t->hz = hz;
     t->set = set;
@@ -617,9 +619,20 @@ int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, 
     t->on = 0;
     if (hz_now != t->set)
         return 0;   /* tuned in FT8: the radio is the operator's now */
-    if (mode_now == UK_MD_FT8 && t->mode != UK_MD_FT8)
-        *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays FT8) */
+    if (mode_now == t->to && t->mode != t->to)
+        *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays) */
     if (t->hz != hz_now)
         *hz = t->hz;
     return *mode < UK_MODES || *hz != 0;
+}
+
+unsigned ua_text_mode(unsigned last)
+{
+    return last == UK_MD_CW || last == UK_MD_RTTY || last == UK_MD_PSK ? last : UK_MD_CW;
+}
+
+void ua_text_begin(ua_ft8_t *t, unsigned to, unsigned mode, uint32_t hz)
+{
+    ua_ft8_begin(t, mode, hz, hz);
+    t->to = (uint8_t)ua_text_mode(to);
 }
