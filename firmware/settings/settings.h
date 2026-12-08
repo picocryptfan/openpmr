@@ -24,6 +24,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_F_TX      1u   /* TX-related: amber, refused while transmitting */
 #define ST_F_RESTART 2u   /* takes effect after a restart */
 #define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
+#define ST_F_GLUE   32u   /* settings-g11: the value's text from the glue (st_row_text), e.g. a satellite's next pass */
 #define ST_F_HIOFF  16u   /* hi shown as the zero text (the TX timer: 61 is off) */
 #define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
 
@@ -84,7 +85,10 @@ enum st_row {
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
     ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,
-    ST_R_FWUPDATE, ST_R_MODEL_ASK,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
+    ST_R_FWUPDATE, ST_R_MODEL_ASK,
+    ST_R_CHAN_IMPORT, ST_R_CHAN_SETS, ST_R_INFO_FW, ST_R_INFO_BASED, ST_R_INFO_BUILD, ST_R_INFO_BL, ST_R_INFO_CPU,   /* settings-g11 */
+    ST_R_INFO_FLASH, ST_R_INFO_RF, ST_R_INFO_RAM, ST_R_INFO_EEPROM, ST_R_INFO_CODEC, ST_R_INFO_RTC, ST_R_INFO_LICENCE,
+    ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
     ST_ROWS
 };
 
@@ -104,6 +108,8 @@ const char *st_model_name(unsigned id);
 #define ST_TEXT_MAX 32u
 extern const char st_text_chars[];
 void st_text_value(unsigned row, char *buf, size_t n);
+/* settings-g11: a ST_F_GLUE row's text for value v, by the glue (this weak default: empty, the number shown) */
+void st_row_text(unsigned row, int32_t v, char *buf, size_t n);
 /* The text entry's next character from c (dir > 0 forward, wrapping); a lower-case letter counts as its capital. */
 char st_text_step(char c, int dir);
 /* The value's text as the page shows it (a text row: its text, or the zero text when empty). */

@@ -10,6 +10,7 @@ static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", 
 static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
@@ -303,6 +304,44 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
+    { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,
+      "The stock firmware's channels again, replacing every channel stored now. Press twice. Not in TX." },
+    { ST_KEY_NONE + 10, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Load channel sets", "", "", o_open, NULL,
+      "Writes the region's CB, marine, 2 m, 70 cm, MURS and FRS/GMRS channels over 801-1000. Press twice." },
+    { ST_KEY_NONE + 11, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Firmware", "", "-", NULL, NULL,
+      "This firmware's version." },
+    { ST_KEY_NONE + 12, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Based on", "", "-", NULL, NULL,
+      "The open firmware this one is built on, and its version." },
+    { ST_KEY_NONE + 13, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Build", "", "-", NULL, NULL,
+      "When this firmware was built." },
+    { ST_KEY_NONE + 14, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Bootloader", "", "-", NULL, NULL,
+      "The bootloader's version." },
+    { ST_KEY_NONE + 15, 10, ST_INFO, 0, A, 1, 0, 0, 1, "CPU", "", "-", NULL, NULL,
+      "The processor fitted." },
+    { ST_KEY_NONE + 16, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Flash", "", "-", NULL, NULL,
+      "The processor's flash size in kB." },
+    { ST_KEY_NONE + 17, 10, ST_INFO, 0, A, 1, 0, 0, 1, "RF board", "", "-", NULL, NULL,
+      "The RF board found at start-up." },
+    { ST_KEY_NONE + 22, 10, ST_INFO, 0, A, 1, 0, 0, 1, "RAM", "", "-", NULL, NULL,
+      "The processor's RAM size in kB." },
+    { ST_KEY_NONE + 23, 10, ST_INFO, 0, A, 1, 0, 0, 1, "EEPROM", "", "-", NULL, NULL,
+      "The serial EEPROM's type and size. Our firmware never writes it." },
+    { ST_KEY_NONE + 24, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Audio codec", "", "-", NULL, NULL,
+      "Whether the audio codec answered on its I2C bus at start-up. Not a full test of the codec." },
+    { ST_KEY_NONE + 25, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Real time clock", "", "-", NULL, NULL,
+      "Whether the clock that keeps time while off was found." },
+    { ST_KEY_NONE + 26, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Licence", "", "-", NULL, NULL,
+      "GPLv3, no warranty; the licence text is COPYING in the source archive." },
+    { 435, 10, ST_INFO, 0, A, 1, 0, 1, 1, "Calibration", "", "", o_calib, NULL,
+      "The stock firmware's calibration from the radio's EEPROM: imported or not. Read only." },
+    { ST_KEY_NONE + 18, 10, ST_INFO, 0, A, 1, 0, 0, 1, "GPS fix", "", "-", NULL, NULL,
+      "The satellites and the 6-character grid with a fix, NO FIX without one, OFF with GPS off." },
+    { ST_KEY_NONE + 19, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "Satellite tracking", "", "", o_offon, NULL,
+      "Doppler tracking of the satellite sent from the app. Off stops it; on tracks the last one again." },
+    { ST_KEY_NONE + 20, 10, ST_NUM, ST_F_GLUE, A, 1, 0, 15, 1, "Satellite", "", "", NULL, NULL,
+      "The satellites from the app, each with its next pass: rise time UTC and peak elevation, or now." },
+    { ST_KEY_NONE + 21, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Track satellite", "", "", o_open, NULL,
+      "Tracks the satellite shown above, on the dial's frequency." },
 };
 #undef A
 
@@ -317,7 +356,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Links", "USB, RS-232 CAT, PTT by RTS." },
     { "Radio", "Fan, tuner, low voltage." },
     { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
-    { "System", "Firmware update over USB." },
+    { "System", "Update, channels, about, satellites." },
 };
 
 int32_t st_clamp(unsigned row, int32_t v)
@@ -326,6 +365,14 @@ int32_t st_clamp(unsigned row, int32_t v)
         return 0;
     const st_entry_t *r = &st_table[row];
     return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
+}
+
+__attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
+{
+    (void)row;
+    (void)v;
+    if (n)
+        buf[0] = 0;
 }
 
 __attribute__((weak)) const char *st_model_name(unsigned id)
@@ -367,6 +414,11 @@ void st_text(unsigned row, int32_t stored, char *buf, size_t n)
     if (n == 0)
         return;
     buf[0] = 0;
+    if (row < ST_ROWS && (st_table[row].flags & ST_F_GLUE)) {   /* settings-g11: the glue's text for the value, else the number */
+        st_row_text(row, st_clamp(row, stored), buf, n);
+        if (buf[0])
+            return;
+    }
     if (row < ST_ROWS && (st_table[row].kind == ST_TEXT || (st_table[row].kind == ST_INFO && !st_table[row].opt))) {   /* settings-g89: an info row with no choice: its text now */
         st_text_value(row, buf, n);
         if (buf[0] == 0)

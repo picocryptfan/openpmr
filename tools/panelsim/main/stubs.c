@@ -492,3 +492,12 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     aa_message(&sim_ast, "N3CALL-3", "BLN1", "Club meeting moved to Thursday", "", "N0CALL-9", 4800);
     sim_ast.msg[0].unread = 0;
 }
+
+/* settings-g11: the System rows' calls (pmr171_sat_glue.c, pmr171_chan_glue.c, pmr171_gps_glue.c and pmr171_eepromcal_glue.c are not built here) */
+int sim_n_chan_import, sim_n_chan_sets;
+uint8_t pmr171_calib_imported = 1;
+uint8_t Pmr171Sat_On(void) { return 0; }
+void Pmr171Sat_Menu(uint8_t on) { (void)on; }
+int Pmr171Chan_ImportStock(void) { sim_n_chan_import++; return 1; }
+int Pmr171Chan_LoadSets(void) { sim_n_chan_sets++; return 1; }
+void Pmr171Gps_StatusText(char *out, size_t n) { if (n) snprintf(out, n, "NO FIX"); }

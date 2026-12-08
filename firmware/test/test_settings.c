@@ -40,7 +40,8 @@ static void test_table(void)
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
-            CHECK(e->lo == 0 && e->hi == 0 && (st_choices(r) == 1 || (r == ST_R_TUNER_STATE && e->opt == NULL)), "action or info row %u: one choice", r);   /* settings-g89: the tuner state's text from the glue */
+            CHECK((e->lo == 0 && e->hi == 0 && (st_choices(r) == 1 || (e->kind == ST_INFO && e->opt == NULL && (r == ST_R_TUNER_STATE || r >= ST_R_INFO_FW))))
+                  || (r == ST_R_CALIB && e->hi == 1 && st_choices(r) == 2), "action or info row %u: one choice", r);   /* settings-g89: the tuner state's text from the glue */
         else
             CHECK(e->lo < e->hi, "row %u: lo below hi", r);
         if (e->kind == ST_NUM)
@@ -312,6 +313,7 @@ static void test_fork(void)
         { ST_R_HOP_FIRST, "EEPROM_PMR171_HOP_MEM_FIRST", 1, 1000, 1, 0, "" }, { ST_R_HOP_LAST, "EEPROM_PMR171_HOP_MEM_LAST", 1, 1000, 1, 0, "" },
         { ST_R_HOP_RATE, "EEPROM_PMR171_HOP_RATE", 1, 50, 1, 0, "" }, { ST_R_HOP_PATTERN, "EEPROM_PMR171_HOP_PATTERN", 0, 1, 1, 0, "" },
         { ST_R_HOP_TIME, "EEPROM_PMR171_HOP_TIME", 0, 2, 1, 0, "" }, { ST_R_HOP_HOLD, "EEPROM_PMR171_HOP_HOLD", 5, 300, 1, 0, "" },
+        { ST_R_CALIB, "EEPROM_PMR171_CALIB_IMPORTED", 0, 1, 1, 0, "" },   /* settings-g11: read only */
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

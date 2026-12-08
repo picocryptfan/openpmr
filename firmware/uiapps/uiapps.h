@@ -110,6 +110,7 @@ enum ua_act {
     UA_A_TEXT,       /* the TEXT tile: the glue sets the last text mode (ua_text_mode); its own text screen opens */
     UA_A_HOP         /* HFSS: arg UA_HOP_ON turns hopping on or off, UA_HOP_SET picks the other hop set (the glue
                       * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
+    , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 

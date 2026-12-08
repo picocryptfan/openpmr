@@ -180,7 +180,7 @@ static void test_set(void)
             if (w->kind == ST_ACTION) {
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
-                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
             } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);

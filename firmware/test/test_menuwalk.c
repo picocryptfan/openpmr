@@ -288,22 +288,16 @@ static void test_sat_list(void)   /* SAT LIST (sat-2): after SAT TRACK, an id af
         printf("menuwalk sat list: skipped, no fork\n");
         return;
     }
-    const char *tr = strstr(st, "CONFIG_PMR171_SAT_TRACK, NULL, \"SAT TRACK\"");
-    const char *ls = strstr(st, "CONFIG_PMR171_SAT_LIST, NULL, \"SAT LIST\"");
-    CHECK(tr && ls && ls > tr && strchr(tr, '\n') && strchr(tr, '\n') + 1 == strstr(tr, "    { MENU_PMR171_SET, MENU_ITEM, CONFIG_PMR171_SAT_LIST"));
+    static char gl[524288];   /* settings-g11: SAT TRACK and SAT LIST are table rows; their menu entries and cases are out */
+    CHECK(strstr(st, "\"SAT TRACK\"") == NULL && strstr(st, "\"SAT LIST\"") == NULL && strstr(st, "\"GPS FIX\"") == NULL);
+    CHECK(strstr(mn, "case CONFIG_PMR171_SAT_LIST:") == NULL && strstr(mn, "case CONFIG_PMR171_SAT_TRACK:") == NULL);
     const char *hold = strstr(ih, "CONFIG_PMR171_HOP_HOLD,"), *id = strstr(ih, "CONFIG_PMR171_SAT_LIST,");
     CHECK(hold && id && id > hold && strstr(ih, "CONFIG_PMR171_SAT_TRACK,") < hold);   /* the ids before it keep their numbers */
-    const char *c = strstr(mn, "case CONFIG_PMR171_SAT_LIST:");
-    const char *end = c ? strstr(c, "break;\n    }\n#endif") : NULL;
-    CHECK(c && end);
-    if (c && end) {
-        const char *def = strstr(c, "mode == MENU_PROCESS_VALUE_SETDEFAULT"), *pick = strstr(c, "Pmr171Sat_Pick(sat_row)");
-        const char *txt = strstr(c, "Pmr171Sat_RowText(sat_row, options, 32)");
-        CHECK(def && pick && txt && def < pick && pick < txt && txt < end);
-        CHECK(strstr(c, "Pmr171Sat_Count()") && strstr(c, "Pmr171Sat_Count()") < end);
-        const char *g = c;   /* inside the BOARD and CAT guard: the glue is in the CAT list */
-        while (g > mn && strncmp(g, "#if", 3)) g--;
-        CHECK(!strncmp(g, "#if defined(PMR171_BOARD) && defined(PMR171_CAT)", 48));
+    CHECK(st_table[ST_R_SAT_TRACK].kind == ST_ONOFF && st_table[ST_R_SAT_LIST].kind == ST_NUM && (st_table[ST_R_SAT_LIST].flags & ST_F_GLUE)
+          && st_table[ST_R_SAT_GO].kind == ST_ACTION && ST_R_SAT_GO == ST_R_SAT_LIST + 1 && st_table[ST_R_SAT_TRACK].group == 10);
+    if (read_src("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c", gl, sizeof gl)) {   /* the press tracks the set shown; the row's text its pass */
+        const char *go = strstr(gl, "if (r == ST_R_SAT_GO)");
+        CHECK(go && strstr(go, "Pmr171Sat_Pick(sat_row)") && strstr(gl, "Pmr171Sat_RowText((uint8_t)v, buf,") && strstr(gl, "sat_row = (uint8_t)(v < c ? v : c ? c - 1 : 0)"));
     }
     CHECK(strstr(au, "Pmr171Sat_") == NULL && strstr(au, "sat_next_pass") == NULL);   /* never in the audio interrupt */
 }

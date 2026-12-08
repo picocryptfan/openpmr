@@ -333,6 +333,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
+        if (st_table[e].kind == ST_ACTION && e != ST_R_CWKEYER)   /* settings-g11 */
+            return out(UA_A_ACT, (int32_t)e);
         if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))
             return none(s);
         if (st_table[e].kind == ST_TEXT) {
