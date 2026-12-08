@@ -1,11 +1,15 @@
 # power-limit: report
 
-Brief: `docs/briefs/power-limit.md`. Branch `power-limit` in both repositories.
+Brief `docs/briefs/power-limit.md`; branch `power-limit` in both repositories. Main 8afb201b, 9e2c… see git log; fork 463bf394 (item 1), 2f09491a (item 2).
 
-## Item 1, the watt limit
-- Core: `firmware/txprotect` gains `TXPR_WATT_HIGH` (txpr_reason_t 15, PTT_STATE third byte 47), inputs `fwd_w`, `watt_on`, `watt_w[2]`; the count is the SWR trip's (`swr_trip_count`, 25 results in a row), counted on each meter result (`swr_new`), during the scan and tune too. NaN counts as over. On with a limit outside 1-50 W refuses key-up as `TXPR_BAD_SETTING`. Message in two lines of at most 32: `TX OFF: 24.3 W OVER 21 W HF` / `LOWER POWER OR WATT LIMIT OFF`.
-- `firmware/txrefuse`: `TXR_WATT_HIGH`, wire 47, text "TX off: over the watt limit".
-- Tests: `test_watt` in `firmware/test/test_txprotect.c`; test_txrefuse's 47 check; web `oproto.test.js` 47 text.
+1. **Watt limit.** `firmware/txprotect/txprotect.c:127-141`: while keyed, each meter result (`swr_new`) with forward power over the band's limit (HF below `vu_from_hz`, 100 MHz; VHF/UHF from it) counts; `swr_trip_count` (25, the SWR trip's) in a row latches `TXPR_WATT_HIGH`, which unkeys and drops the PA as every trip does (PB1 and PA9 low). Counts during the scan and tune; NaN counts as over; one result under restarts the count. On with a limit outside 1-50 W refuses key-up as `TXPR_BAD_SETTING`. Off: no watt trip; SWR, temperature, battery and TX timer unchanged (tested). Message `txpr_watt_text` (`txprotect.c:204`), two lines of at most 32: `TX OFF: 24.3 W OVER 21 W HF` / `LOWER POWER OR WATT LIMIT OFF`; `UiDriver_ShowTxProtect` (fork `ui_driver.c:2988`) draws a `\n` text as two lines.
+   - New ids: store 672 Watt limit (on), 673 HF watt limit (21 W), 674 VHF/UHF watt limit (6 W), `EEPROM_FIRST_UNUSED` 675; Settings rows `ST_R_WATT_ON/HF/VU` after the TX timer, flagged TX; over the link and in the web app through the menu tree (no app change needed). Reason: `TXPR_WATT_HIGH` 15, `TXR_WATT_HIGH`, PTT_STATE third byte **47**, pushed to every link at the trip (`pmr171_txprotect_glue.c`, `Pmr171TxRefuse_Note`). Docs: `protocol.md`, `settings-app.md`, `stock-firmware.md` (ours, not the stock's).
+   - Defaults chosen: range 1-50 W each; the reading in the message capped at 99.9 W.
+2. **TX state over the link.** New message TX_STATE 0x34, not METERS: METERS has a fixed 10-byte payload clients check. 24 bytes at 5 Hz while keyed to any link taking METERS (fork `pmr171_oproto_glue.c`, before the spectrum send): path, PB1/PA9 from their output latches (bit 7 set up), DAC1 ch1 and ch2 read back (`HAL_DAC_GetValue`, the output register), `ts.tx_power_factor` x1000, forward and reflected 0.1 W, the trip's untrimmed SWR, PA temperature, supply, TX Hz, mode, the watt limit in force. Codec `firmware/oproto/oproto.c`; web `oproto.js` (`txStateRows`), `link.js` event `txstate`, `app.js` TX panel (`#tx-state`, hidden 1 s after the last). Not run on the radio.
+3. **The power reading.** `firmware/meters/meters.c:54-80`: the averaged forward ADC count plus `sensor_null` (offset, UHSDR's `swrm.sensor_null`) goes through UHSDR's bridge curve (two polynomials, split at 0.05 V) to dBm and W; the coupling setting applies to reflected only (forward takes `c = 0`); then x (1 + (trim - 100)/100) with the stock's per-band forward trim from the calibration import (`eepromcal_fwd_trim`, x1 when never imported; the stock's default trim 40 would read x0.4). Not checked against a real meter: the owner's external meter will settle it; until then the watt limit trips on this reading.
 
-## Next
-- Glue in the fork (settings, store ids, the meters feed, the screen's two lines, the link's PTT_STATE), then item 2.
+Tests (host): `test_txprotect` `test_watt` (19 checks; 6 fail with the latch line taken out of `txprotect.c`), `test_txrefuse` (47), `test_settings` (rows, store ids under 675, 12 TX rows), `test_oproto` (TX_STATE round trip and byte order), web `oproto.test.js` (TX_STATE decode, encode, panel rows; 47's text: it asserted 47 undefined before).
+
+Checks: pending (chain started 19:03 UTC).
+
+Next: the PA bias rows join the message and settings (next build); join `tx-cal` at merge (both may take store ids from 672 and the `ui_configuration` tables); the owner's meter check of forward power; whether other trips should also push PTT_STATE 33-46 at the trip, as the watt trip now does.
