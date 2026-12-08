@@ -24,9 +24,13 @@ uint16_t scope_fft_len(uint16_t w)
     return w > 256u ? 512u : 256u;   /* UiSpectrum_InitSpectrumDisplayData, RESOLUTION_320_240 */
 }
 
+static float (*log10_fn)(float) = log10f;
+
+void scope_set_log10(float (*f)(float)) { log10_fn = f ? f : log10f; }
+
 static float level(float m, float offset, float db_scale, float *min_level)
 {
-    const float sig = offset + log10f(m) * db_scale;   /* UiSpectrum_ScaleFFTValue */
+    const float sig = offset + log10_fn(m) * db_scale;   /* UiSpectrum_ScaleFFTValue */
     if (sig < *min_level) { *min_level = sig; }
     return sig < 1.0f ? 1.0f : sig;
 }

@@ -132,6 +132,8 @@ static int cols_equal(const float *a, const float *b, uint16_t n)
     return 1;
 }
 
+static float log1_test(float x) { (void)x; return 1.0f; }
+
 /* scope-draw: one column as the render draws it, and the rows two frames differ in */
 static void test_column(void)
 {
@@ -342,6 +344,16 @@ int main(void)
           && px[1 * W + 159] == SCOPE_PX_CENTRE && px[59 * W + 159] == SCOPE_PX_CENTRE && px[0 * W + 159] == SCOPE_PX_PANEL, "floor render pixels");
 
     test_column();
+    {   /* scope-draw: the log10 is the caller's choice; NULL goes back to log10f */
+        static float avg[N], ca[W], cb[W];
+        for (uint16_t i = 0; i < N; i++) { avg[i] = 1000.0f + (float)i; }
+        const float m0 = scope_columns(avg, N, 10.0f, 8.0f, W, ca);
+        scope_set_log10(log1_test);
+        const float m1 = scope_columns(avg, N, 10.0f, 8.0f, W, cb);
+        scope_set_log10(NULL);
+        const float m2 = scope_columns(avg, N, 10.0f, 8.0f, W, cb);
+        CHECK(m1 == 10.0f + 8.0f && m0 != m1 && m2 == m0 && cb[0] == ca[0], "scope_set_log10: %f %f %f", (double)m0, (double)m1, (double)m2);
+    }
     printf("test_scope: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

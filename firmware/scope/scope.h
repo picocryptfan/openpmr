@@ -49,6 +49,9 @@ uint16_t scope_fft_len(uint16_t w);
  * strongest of the bins it covers times n / w. Returns the lowest level before the clamp, for the AGC.
  * n at most 2 x SCOPE_W_MAX, w at most n. */
 float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, uint16_t w, float *cols);
+/* The log10 scope_columns uses: log10f until set (NULL sets it back). The firmware sets the fork's
+ * Math_log10f_fast, as UiSpectrum_ScaleFFTValue, so the screen is today's pixel for pixel. */
+void scope_set_log10(float (*f)(float));
 /* The display AGC: the next offset, which moves the lowest level towards SCOPE_FLOOR_ROWS. */
 float scope_agc(float offset, float agc_rate, float min_level);
 
