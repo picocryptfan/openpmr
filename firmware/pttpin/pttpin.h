@@ -8,7 +8,6 @@
  */
 #ifndef PTTPIN_H
 #define PTTPIN_H
-#include <stdbool.h>
 #include <stdint.h>
 
 #define PTTPIN_ANY_VARIANT   0u
@@ -41,16 +40,16 @@ typedef struct {
 #define PTTPIN_DO_DIT   8u   /* CwGen_DitIRQ */
 
 typedef struct {
-    bool cw_type;    /* CW, RTTY, PSK or CW text entry: the stock's "CW-type" modes */
-    bool straight;   /* keyer mode straight (the stock's KEY) */
-    bool rx_only;    /* UHSDR's TX_DISABLE_RXMODE */
+    _Bool cw_type;    /* CW, RTTY, PSK or CW text entry: the stock's "CW-type" modes */
+    _Bool straight;   /* keyer mode straight (the stock's KEY) */
+    _Bool rx_only;    /* UHSDR's TX_DISABLE_RXMODE */
 } pttpin_mode_t;
 
 const pttpin_row_t *pttpin_row(uint8_t model, uint8_t variant);   /* NULL: no row */
 pttpin_line_t pttpin_line(const pttpin_row_t *r, uint16_t exti_pin);  /* the EXTI callback's pin mask */
-unsigned pttpin_edge(pttpin_line_t line, bool pressed, const pttpin_mode_t *m);
+unsigned pttpin_edge(pttpin_line_t line, _Bool pressed, const pttpin_mode_t *m);
 /* The release, polled while keyed: held is the stock's "PTT held" (PTT or the
  * straight-key line low).  True when TX ends; a new press cancels the deadline. */
-bool pttpin_release(int64_t *deadline, bool held, int64_t now);
+_Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now);
 
 #endif

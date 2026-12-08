@@ -2,6 +2,7 @@
  * Host tests for pttpin: the model table, which line an EXTI pin is, what a
  * press does per line and mode, and the release hold.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include "pttpin.h"
 

@@ -24,7 +24,7 @@ const pttpin_row_t *pttpin_row(uint8_t model, uint8_t variant)
     return NULL;
 }
 
-static bool is_pin(pttpin_pin_t p, uint16_t exti_pin)
+static _Bool is_pin(pttpin_pin_t p, uint16_t exti_pin)
 {
     return p.port != PTTPIN_NO_PORT && p.pin < 16u && exti_pin == (uint16_t)(1u << p.pin);
 }
@@ -42,7 +42,7 @@ pttpin_line_t pttpin_line(const pttpin_row_t *r, uint16_t exti_pin)
     return PTTPIN_LINE_NONE;
 }
 
-unsigned pttpin_edge(pttpin_line_t line, bool pressed, const pttpin_mode_t *m)
+unsigned pttpin_edge(pttpin_line_t line, _Bool pressed, const pttpin_mode_t *m)
 {
     if (!pressed || m == NULL)
         return 0u;                          /* a bounce or the rising edge */
@@ -68,17 +68,17 @@ unsigned pttpin_edge(pttpin_line_t line, bool pressed, const pttpin_mode_t *m)
     }
 }
 
-bool pttpin_release(int64_t *deadline, bool held, int64_t now)
+_Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now)
 {
     if (held) {
         *deadline = PTTPIN_IDLE;            /* a new press cancels the deadline */
-        return false;
+        return 0;
     }
     if (*deadline == PTTPIN_IDLE)
         *deadline = now + PTTPIN_RELEASE_TICKS;
     if (*deadline < now) {                  /* the counter passed it */
         *deadline = PTTPIN_IDLE;
-        return true;
+        return 1;
     }
-    return false;
+    return 0;
 }
