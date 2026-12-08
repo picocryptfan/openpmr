@@ -6,9 +6,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 
 - **MCU:** STM32H743IIT6 (Cortex-M7, LQFP176 package), confirmed from the chip's own top
   marking. Its other marking lines read "AA097 VQ V" and "TWN AA 334" (owner's photo, 28 Nov
-  2026, kept locally): the last "V" is likely the silicon revision, rev V, which runs to
-  480 MHz where rev Y stops at 400 MHz, and 334 likely the date code (2023, week 34). Guess
-  until the SWD guard line shows `rev 0x2003` (rev V) or `0x1003` (rev Y).
+  2026, kept locally): the last "V" is the silicon revision, rev V, which runs to
+  480 MHz where rev Y stops at 400 MHz: settled, the SWD guard line read `rev 0x2003`
+  (`docs/reports/device-run-1.md`, 30 Nov 2026). 334 is likely the date code (2023, week 34).
 - **Board:** silkscreen "PMR-171 V4.2 GUOHE". Stock firmware reports `HW: V4.0` on its
   ABOUT screen.
 - **Board layout** (owner's photos, 28 Nov 2026, kept locally): the main board's silkscreen
@@ -33,7 +33,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   appear empty (tinned pads, no part), so each line reads whatever its pull gives. Which
   inputs read them, and what the stock does with them, is not traced yet. Our TX bound
   comes from the filters and PA and the locks are settings, so ALL_BAND_TX takes no part;
-  HW_VERSION may be why the stock reports V4.0 on a V4.2 board (guess).
+  The stock prints V4.0 for variant A 2 or 3 and V3.0 otherwise (hw-static); whether HW_VERSION feeds variant A is not known.
 - **SWD debug header:** `P6`, 5 pins next to the MCU. Pin 5 = `GND`, pin 3 = `SWDIO`
   (internal pull-up), pin 4 = `SWCLK` (internal pull-down), pins 1/2 = `3V3`/`NRST` in
   either order. `3V3` is sense-only — do not power the board from a debug probe; it runs
@@ -500,7 +500,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
 - **TX/RX sequence** (PTT handler `0x080473e8`; no delay calls between steps). Key:
   frequency set forced (`0x08046fd4`), PB12 high (red LED), PB9 low (green LED), the exp 5/6
   routine, exp 1 bits 2, 3, 7 (`0x0806d524`), then `0x0806d1a0(1)`: PB1 high, or PA9 high
-  when the band check `0x0804ee70` says so (guess: PB1 HF TX, PA9 VHF/UHF TX). Unkey: the
+  when the band check `0x0804ee70` says so (PA9 for 118-225 and 300-520 MHz, PB1 for HF and 6 m: hw-static, `docs/hardware-unknowns.md` row 1). Unkey: the
   exp 5/6 routine with 2, PB12 low, PB9 high, `0x0806d1a0(0)`: PB1 low, PA9 low, exp 2 bits 3
   and 4 low. Other callers of `0x0806d1a0`: `0x08046638`, `0x08048558`, `0x0807319c`, not
   traced. Confirm by SWD before driving.
