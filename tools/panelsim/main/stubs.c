@@ -226,6 +226,9 @@ int Pmr171Meters_Tick(uint32_t ms)
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_txrefuse_glue.h"
+void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
+const char *Pmr171TxRefuse_Tick(void) { return NULL; }
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }

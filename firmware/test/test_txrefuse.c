@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host self-tests for the key-up refusal table (txrefuse, tx-indicator): every
+ * reason has a text that fits the message line and a PTT_STATE code of its own,
+ * and every TX policy and TX protection refusal maps to one. */
+#include <stdio.h>
+#include <string.h>
+#include "txrefuse.h"
+
+static int fails;
+#define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
+
+int main(void)
+{
+    uint8_t seen[256] = { 0 };
+    for (int r = TXR_NONE + 1; r < TXR_COUNT; r++) {
+        const char *t = txr_text((txr_reason_t)r);
+        CHECK(t[0] != 0);
+        CHECK(strlen(t) <= TXR_TEXT_MAX);
+        CHECK(!strncmp(t, "TX off: ", 8) || !strcmp(t, "TX lock is on"));
+        const uint8_t w = txr_wire((txr_reason_t)r);
+        CHECK(w != 0);
+        CHECK(w != (uint8_t)TXP_RESULT_COUNT);   /* 17 stays "no TX check reason" */
+        CHECK(!seen[w]);
+        seen[w] = 1;
+        for (int q = TXR_NONE + 1; q < r; q++)
+            CHECK(strcmp(t, txr_text((txr_reason_t)q)) != 0);   /* each text says one thing */
+    }
+    CHECK(txr_text(TXR_NONE)[0] == 0 && txr_wire(TXR_NONE) == 0 && !txr_screen(TXR_NONE));
+    CHECK(txr_text(TXR_COUNT)[0] == 0 && txr_wire(TXR_COUNT) == 0 && !txr_screen(TXR_COUNT));
+    /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
+    CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
+    CHECK(txr_from_txp(TXP_RESULT_COUNT) == TXR_NONE);
+    for (int p = TXP_OK + 1; p < TXP_RESULT_COUNT; p++) {
+        const txr_reason_t r = txr_from_txp((txp_result_t)p);
+        CHECK(r != TXR_NONE);
+        CHECK(txr_wire(r) == p);
+        CHECK(txr_screen(r));   /* nothing else shows a policy refusal */
+    }
+    CHECK(!strcmp(txr_text(txr_from_txp(TXP_REFUSED_TX_LOCK)), "TX lock is on"));
+    CHECK(!strcmp(txr_text(txr_from_txp(TXP_REFUSED_REGION_BAND)), "TX off: outside your TX range"));
+    /* the TX protection: 32 + its reason; its own message is on the screen already */
+    CHECK(txr_from_txpr(TXPR_OK) == TXR_NONE);
+    CHECK(txr_from_txpr(TXPR_REASON_COUNT) == TXR_NONE);
+    for (int p = TXPR_OK + 1; p < TXPR_REASON_COUNT; p++) {
+        const txr_reason_t r = txr_from_txpr((txpr_reason_t)p);
+        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_NO_SWR);
+        CHECK(txr_wire(r) == TXR_WIRE_PROTECT + p);
+        CHECK(!txr_screen(r));
+    }
+    CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
+    /* the rest from 48 */
+    CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
+    CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
+    CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
+    printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
+    return fails != 0;
+}

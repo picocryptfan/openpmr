@@ -228,3 +228,12 @@ test('needsControl matches the control column of docs/protocol.md', () => {
   assert.ok(want.length >= 19, 'rows found: ' + want.length);
   for (const n of want) assert.ok(O.needsControl(O.T[n], { on: true }), n + ' needs control');
 });
+
+test('TX check refusals past the policy list have texts (tx-indicator)', () => {
+  assert.equal(O.TX_CHECKS_MORE[16], 'no calibration loaded');
+  assert.equal(O.TX_CHECKS_MORE[33], 'SWR too high');            // 32 + TXPR_VSWR_HIGH
+  assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
+  assert.equal(O.TX_CHECKS_MORE[48], 'broadcast FM open');
+  assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
+  assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named
+});

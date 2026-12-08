@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the key-up refusal reasons' table (txrefuse.h). */
+#include "txrefuse.h"
+
+_Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXP_REFUSED_NO_CALIB + 1 == TXP_RESULT_COUNT,
+               "the TX policy's reasons are txr's first, in the same numbers");
+_Static_assert(TXR_NO_SWR - TXR_VSWR_HIGH + 2 == (int)TXPR_REASON_COUNT,
+               "every TX protection reason has its txr reason");
+
+static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
+    [TXR_NONE]            = { "", 0 },
+    [TXR_HW_BOUND]        = { "TX off: outside the filters", 1 },
+    [TXR_TX_LOCK]         = { "TX lock is on", 1 },
+    [TXR_NO_REGION]       = { "TX off: pick a region first", 1 },
+    [TXR_REGION_BAND]     = { "TX off: outside your TX range", 1 },
+    [TXR_BAD_MODE]        = { "TX off: this mode can't send", 1 },
+    [TXR_BAD_REGION]      = { "TX off: unknown region", 1 },
+    [TXR_WIDE]            = { "TX off: outside wide open", 1 },
+    [TXR_BAD_RANGE]       = { "TX off: unknown TX range", 1 },
+    [TXR_FILTER_UNKNOWN]  = { "TX off: filter board unknown", 1 },
+    [TXR_FILTER_UNTIED]   = { "TX off: no filter for this freq", 1 },
+    [TXR_FILTER_MISMATCH] = { "TX off: filter mismatch", 1 },
+    [TXR_LPF_MISMATCH]    = { "TX off: low-pass mismatch", 1 },
+    [TXR_DMR_PATH]        = { "TX off: DMR TX not traced yet", 1 },
+    [TXR_RX_ONLY]         = { "TX off: receive-only firmware", 1 },
+    [TXR_BOARD_UNKNOWN]   = { "TX off: model not known", 1 },
+    [TXR_NO_CALIB]        = { "TX off: no calibration loaded", 1 },
+    [TXR_VSWR_HIGH]       = { "TX off: SWR too high", 0 },
+    [TXR_TOT]             = { "TX off: TX timer ran out", 0 },
+    [TXR_HIGH_TEMP]       = { "TX off: PA too hot", 0 },
+    [TXR_LOW_VOLTAGE]     = { "TX off: battery low", 0 },
+    [TXR_HIGH_VOLTAGE]    = { "TX off: supply too high", 0 },
+    [TXR_NO_MODEL]        = { "TX off: no limits for model", 0 },
+    [TXR_NO_BAND]         = { "TX off: TX frequency unknown", 0 },
+    [TXR_NO_TEMP]         = { "TX off: PA temp unknown", 0 },
+    [TXR_NO_VOLTAGE]      = { "TX off: battery unknown", 0 },
+    [TXR_BAD_SETTING]     = { "TX off: SWR or timer setting", 0 },
+    [TXR_NO_CLOCK]        = { "TX off: audio clock stopped", 0 },
+    [TXR_NO_SWR]          = { "TX off: no SWR reading", 0 },
+    [TXR_FM_OPEN]         = { "TX off: FM broadcast is open", 1 },
+    [TXR_FREQ]            = { "TX off: can't tune that freq", 1 },
+    [TXR_TX_DISABLED]     = { "TX off: TX is disabled", 1 },
+    [TXR_BUSY]            = { "TX off: busy, press again", 1 },
+    [TXR_HOP]             = { "TX off: no TX while hopping", 0 },
+    [TXR_CRYPT]           = { "TX off: Crypt can't seal mode", 0 },
+};
+
+txr_reason_t txr_from_txp(txp_result_t r)
+{
+    return (r > TXP_OK && r < TXP_RESULT_COUNT) ? (txr_reason_t)r : TXR_NONE;
+}
+
+txr_reason_t txr_from_txpr(txpr_reason_t r)
+{
+    return (r > TXPR_OK && r < TXPR_REASON_COUNT) ? (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1) : TXR_NONE;
+}
+
+const char *txr_text(txr_reason_t r)
+{
+    return ((unsigned)r < TXR_COUNT && tab[r].text) ? tab[r].text : "";
+}
+
+uint8_t txr_wire(txr_reason_t r)
+{
+    if (r <= TXR_NONE || r >= TXR_COUNT)
+        return 0;
+    if (r <= TXR_NO_CALIB)
+        return (uint8_t)r;
+    if (r <= TXR_NO_SWR)
+        return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));
+    return (uint8_t)(TXR_WIRE_OTHER + (unsigned)(r - TXR_FM_OPEN));
+}
+
+int txr_screen(txr_reason_t r)
+{
+    return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
+}

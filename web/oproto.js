@@ -101,6 +101,14 @@
   const TX_CHECKS = ['', 'outside the filters and PA', 'TX lock on', 'no region selected', 'outside the region\'s bands',
     'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',
     'low-pass mismatch', 'DMR TX path not traced', 'receive-only image', 'unknown board: receive only'];
+  // tx-indicator (firmware/txrefuse): the refusals past that list, by code: 16 the policy's no calibration,
+  // the TX protection's from 33 (32 + its reason), the other refusals from 48
+  const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
+  ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
+    'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR or TX timer setting out of range',
+    'audio clock stopped', 'no SWR reading'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
+  ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
+    'Crypt can\'t seal this mode'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
     'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX',
     'not on this link: keys go over USB or Bluetooth'];
@@ -844,7 +852,7 @@
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
-    Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
+    Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
