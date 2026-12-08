@@ -216,10 +216,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Where the time comes from. FT8 needs it right to within a second." },
     { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
       "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
-    { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
-      "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
+      "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
 };
 #undef A
 
