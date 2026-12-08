@@ -621,8 +621,8 @@ static void test_flagrows(void)
     static const struct { const char *label; unsigned key; uint8_t group; int tx; } w[] = {
         { "Knobs follow TX", 0, 0, 0 },
         { "SSB TX filter", 170, 2, 1 }, { "AM TX filter", 0, 2, 1 }, { "TX mutes line out", 0, 2, 1 },
-        { "Low band power scale", 298, 2, 1 }, { "High band power scale", 0, 2, 1 },
-        { "Dynamic tuning", 0, 3, 0 }, { "Smooth dynamic tuning", 427, 3, 0 },
+        { "Low band scale", 298, 2, 1 }, { "High band scale", 0, 2, 1 },
+        { "Dynamic tuning", 0, 3, 0 }, { "Smooth tuning", 427, 3, 0 },
         { "FM on Mode", 0, 4, 0 }, { "SAM on Mode", 0, 4, 0 },
         { "CAT in sandbox", 0, 7, 0 },
     };
