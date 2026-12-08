@@ -550,7 +550,6 @@ static void mode_exit(const char* s)
 
 /* tiletext (app-text): from USB on the main view, the TEXT tile opens CW (no text mode used yet) and its
  * text screen; MENU held opens the apps and puts USB back; the tile again: the text screen is the frame. */
-bool Pmr171UiModes_Up(void);
 static void tile_text(const char* s)
 {
     steps(100);
