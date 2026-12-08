@@ -44,6 +44,8 @@ static const st_help_t h_mask[] ST_BANK2 = {
     "Not a PMR-171: TX is untested here, on at your own risk, every rule and protection kept.",
     "Not a PMR-171: receive only." };
 static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
+static const st_opt_t o_aprs_path[] ST_BANK2 = { "none", "WIDE1-1", "WIDE1-1,WIDE2-1", "" };   /* APRS_PATH_MAX 2 */
+static const st_opt_t o_aprs_sym[] ST_BANK2 = { "car", "house", "walker", "bicycle", "truck", "boat", "" };   /* APRS_SYM_MAX 5 */
 static const st_opt_t o_usbsdr[] ST_BANK2 = { "receive audio", "I/Q for SDR", "" };   /* PMR171_USB_SDR_* */
 static const st_opt_t o_rs232[] ST_BANK2 = { "off", "stock baud", "4800", "9600", "19200", "38400", "57600", "115200", "" };   /* PMR171_RS232_* */
 static const st_opt_t o_swr[] ST_BANK2 = { "off", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "3.0", "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "4.0", "4.1", "4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "4.8", "4.9", "5.0", "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "6.0", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8", "6.9", "7.0", "7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "8.0", "" };   /* SWR x10 from 14 (off); 15 on: o_swr + 1 */
@@ -219,6 +221,22 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Where the time comes from. FT8 needs it right to within a second." },
     { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
       "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
+    { 541, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS", "", "", o_offon, NULL,
+      "Reads the GPS module for the position, the grid and UTC." },   /* settings-g7-10: group 7 */
+    { 542, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS sets the clock", "", "", o_offon, NULL,
+      "Sets the clock from GPS UTC while there is a fix. Clock source from GPS turns it on." },
+    { 543, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Grid from GPS", "", "", o_offon, NULL,
+      "Sets the station grid from the GPS position while a fix is held." },
+    { 544, 6, ST_NUM, 0, A, 1, 0, 60, 1, "APRS beacon", " min", "off", NULL, NULL,
+      "Sends an APRS position beacon on FM every so many minutes. Off sends none." },
+    { 545, 6, ST_NUM, 0, A, 1, 0, 15, 1, "APRS SSID", "", "", NULL, NULL,
+      "The SSID after the station's call in APRS, 0 to 15." },
+    { 546, 6, ST_LIST, 0, A, 1, 0, 2, 1, "APRS path", "", "", o_aprs_path, NULL,
+      "The digipeater path the beacon asks for." },
+    { 547, 6, ST_LIST, 0, A, 1, 0, 5, 1, "APRS symbol", "", "", o_aprs_sym, NULL,
+      "The symbol the beacon shows on a map." },
+    { 548, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
+      "Sends frames from a KISS program on the link on the air." },
     { 436, 7, ST_LIST, 0, A, 1, 0, 1, 1, "USB to the PC", "", "", o_usbsdr, NULL,
       "What the radio sends the PC over USB: the receive audio, or I/Q for SDR programs." },
     { 438, 7, ST_LIST, 0, A, 1, 0, 7, 1, "RS-232 CAT", "", "", o_rs232, NULL,
@@ -259,7 +277,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Receive", "Tuning step, AGC, NB, NR, notch." },
     { "Modes", "CW, FM and the digital modes." },
     { "Scan", "What a scan covers and how it stops." },
-    { "Position and time", "Where the clock comes from." },
+    { "Position and time", "The clock, GPS and APRS." },
     { "Links", "USB, RS-232 CAT, PTT by RTS." },
     { "Radio", "Fan, tuner, low voltage." },
     { "Crypt and hopping", "In UHSDR's menu for now (apps, 0)." },

@@ -324,6 +324,8 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_fdv.h"
 int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
+/* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
+uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
 int sim_n_fdv;   /* settings-move-8: the panel's setter, counted (sim_main.c's set check) */
 static int32_t sim_fdv_v[3] = { 1, 1, -2 };   /* submode, squelch on, level: as before */
 int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl < 3u ? sim_fdv_v[ctl] : 0; }

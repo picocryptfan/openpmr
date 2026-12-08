@@ -288,6 +288,10 @@ static void test_fork(void)
         { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
         { ST_R_MODEL_ASK, "EEPROM_PMR171_MODEL_ASK", 0, 3, 1, 0, "" },   /* owner-asks */
+        { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
+        { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
+        { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
+        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
