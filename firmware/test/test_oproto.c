@@ -130,6 +130,15 @@ static void t_messages(void)
     M(OP_STATE); m.u.state.rx_hz = 14074000u; m.u.state.tx_hz = 14074000u; m.u.state.mode = 7; m.u.state.filter_hz = 3000; m.u.state.power_dw = 50; roundtrip(&m, 5);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | OPROTO_SET_POWER; m.u.state_set.v.rx_hz = 7074000u; m.u.state_set.v.mode = 6; m.u.state_set.v.power_dw = 100; roundtrip(&m, 6);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
+    M(OP_TX_STATE); m.u.tx_state.band = 1; m.u.tx_state.pins = 0x82; m.u.tx_state.dac1 = 4095; m.u.tx_state.dac2 = 200;
+    m.u.tx_state.factor_x1000 = 1234; m.u.tx_state.fwd_dw = 243; m.u.tx_state.rev_dw = 7; m.u.tx_state.swr_x100 = 141;
+    m.u.tx_state.pa_temp_x10 = -50; m.u.tx_state.supply_mv = 13800; m.u.tx_state.tx_hz = 145500000u; m.u.tx_state.mode = 5;
+    m.u.tx_state.watt_limit = 6; roundtrip(&m, 0);   /* power-limit */
+    {   /* the wire: 24 bytes after the header, little-endian, in the documented order */
+        uint8_t f[64]; int n = oproto_msg_encode(&m, f, sizeof f);
+        CHECK(n == 24 && f[0] == 1 && f[1] == 0x82 && f[2] == 0xFF && f[3] == 0x0F && f[18] == 0x60 && f[23] == 6,
+              "TX_STATE: 24 bytes in order (%d)", n);
+    }
     M(OP_METERS); m.u.meters.signal_dbm_x10 = -1234; m.u.meters.swr_x100 = 150; m.u.meters.battery_mv = 12100; m.u.meters.pa_temp_x10 = -50; roundtrip(&m, 0);
     M(OP_SUBSCRIBE); m.u.sub.stream = OPS_SPECTRUM; m.u.sub.rate = 10; m.u.sub.points = 512; roundtrip(&m, 7);
     M(OP_SUBSCRIBED); m.u.sub.stream = OPS_SPECTRUM; m.u.sub.rate = 10; m.u.sub.points = 256; roundtrip(&m, 7);

@@ -229,6 +229,27 @@ test('needsControl matches the control column of docs/protocol.md', () => {
   for (const n of want) assert.ok(O.needsControl(O.T[n], { on: true }), n + ' needs control');
 });
 
+test('TX_STATE decodes and the TX panel shows it (power-limit)', () => {
+  const p = new Uint8Array([1, 0x83, 0xFF, 0x0F, 200, 0, 0xD2, 0x04, 243, 0, 7, 0, 141, 0, 0xCE, 0xFF, 0xE8, 0x35,
+    0x60, 0x27, 0xAC, 0x08, 5, 6]);
+  const f = O.decodePayload(O.T.TX_STATE, p);
+  assert.deepEqual(f, { band: 1, pins: 0x83, dac1: 4095, dac2: 200, factor_x1000: 1234, fwd_dw: 243, rev_dw: 7, swr_x100: 141,
+    pa_temp_x10: -50, supply_mv: 13800, tx_hz: 145500000, mode: 5, watt_limit: 6 });
+  assert.deepEqual(Array.from(O.encodePayload(O.T.TX_STATE, f)), Array.from(p));
+  assert.ok(O.RADIO_TYPES.has(O.T.TX_STATE));
+  const rows = Object.fromEntries(O.txStateRows(f));
+  assert.equal(rows.Path, 'VHF/UHF');
+  assert.equal(rows.Pins, 'PB1 1, PA9 1');
+  assert.equal(rows.DAC1, '4095, 200');
+  assert.equal(rows['Power factor'], '1.234');
+  assert.equal(rows.Forward, '24.3 W');
+  assert.equal(rows.SWR, '1.41');
+  assert.equal(rows.Supply, '13.80 V');
+  assert.equal(rows['Watt limit'], '6 W');
+  assert.equal(Object.fromEntries(O.txStateRows({ ...f, pins: 0, pa_temp_x10: -32768, watt_limit: 0 })).Pins, 'not set up');
+  assert.equal(Object.fromEntries(O.txStateRows({ ...f, watt_limit: 0 }))['Watt limit'], 'off');
+});
+
 test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[16], 'no calibration loaded');
   assert.equal(O.TX_CHECKS_MORE[33], 'SWR too high');            // 32 + TXPR_VSWR_HIGH

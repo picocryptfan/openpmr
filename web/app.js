@@ -7,7 +7,7 @@
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
-    'lo', 'span', 'hi', 'ptt', 'ptt-why']) ui[id] = $(id);
+    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state']) ui[id] = $(id);
 
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
@@ -81,6 +81,7 @@
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
       .on('meters', showMeters)
+      .on('txstate', showTxState)
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
       .on('ptt', showPtt)
@@ -267,6 +268,19 @@
     ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
     ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
     ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+  }
+
+  // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
+  let txStateTimer = 0;
+  function showTxState(f) {
+    const t = ui['tx-state'];
+    t.replaceChildren(...O.txStateRows(f).map(([k, v]) => {
+      const tr = document.createElement('tr'), th = document.createElement('th'), td = document.createElement('td');
+      th.textContent = k; td.textContent = v; tr.append(th, td); return tr;
+    }));
+    t.hidden = false;
+    clearTimeout(txStateTimer);
+    txStateTimer = setTimeout(() => { t.hidden = true; }, 1000);
   }
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
