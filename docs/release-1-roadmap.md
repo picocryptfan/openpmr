@@ -9,6 +9,19 @@ Written 3 Dec 2026 02:25 UTC by the coordinator, after the owner's "We got a ton
 - Never yet tried on the radio: a key-up, an install by USB stick, going back to stock without SWD, settings kept after power-off.
 - So the first release waits on tests on the radio, which need the owner's time, more than on code.
 
+## Beta 1 now: TX working and every app (8 Dec 2026)
+
+The owner, 8 Dec 2026: "We need to do a release first with tx working and all the apps we have built so far." Published so far: only test.5 and test.6, both pre-releases; test.7 and test.8 were built, not published. No build has switched TX yet: `Board_EnableTXSignalPath` has been a stub since 27 Nov 2026 and the mic PTT isn't read (`docs/reports/ptt-trace.md`).
+
+TX, in order, each step after the one before:
+1. tx-static (running): the stock's PTT input and its TX switching sequence, from the stock files.
+2. ptt-pin and tx-switch (Opus high): read the mic PTT and switch TX as the stock does; tx-indicator (running): the on-screen TX sign and every refusal shown.
+3. An Opus xhigh review of the TX path, traced end to end with file:line (GUIDE §5).
+4. With the owner there, the P6 wires secured: the stock keyed with SWD reads to confirm the pins, then our build.
+5. T0-T8 of `docs/test-record.md` on our build, each key-up with the owner's OK.
+
+In the build: the radio's apps on master (ABOUT, GPS, FT8, TEXT, APRS, HFSS, VSWR, LINKS, KEYS, A-CALL, MUSIC, DMR), the web app, the desktop app (`app/`), battery-colour, the `development/` folder (hidden settings, hardware dump). Held out: store-v2 until its device run passes (the owner's OK). Then `docs/release-checklist.md` steps 1-7; the tag and publishing need the owner's word.
+
 ## The owner's decisions (3 Dec 2026)
 
 - "You can have agents working on features getting them ready while we put effort into tx tests and USB flashing. As long as its safe to recover to stock via USB we will release it"
@@ -76,4 +89,4 @@ The owner, 3 Dec 2026: "push daily updates on the github after release until the
 
 ## When
 
-No date until the first key-ups, which will find things. A guess, labelled as one: with a device session every day or two, a candidate in about 3 weeks, and public about 2 weeks after the tester round starts.
+No date until the first key-ups on our build. (A labelled guess of the timing stood here until 8 Dec 2026; removed under the never-guess rule.)
