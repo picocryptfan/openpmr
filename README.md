@@ -98,6 +98,8 @@ The update never touches the bootloader, so the stick stays a way back to the st
 
 I flash test builds and read the radio's state over SWD with an ST-Link V2, the common USB-stick kind (mine reports firmware V2J37S7), and openocd. It goes on the board's 5-pin header `P6` beside the MCU: pin 3 `SWDIO`, pin 4 `SWCLK`, pin 5 `GND`, and the board's `3V3` (pin 1 or 2) only as a sense line. Never power the radio from the probe; it runs on its own supply. Back up the whole flash before you write anything: it holds your radio's own data, and nobody else's backup can replace it. [docs/device-runs.md](docs/device-runs.md) has the steps and the guards, and `tools/swd/run.py` runs them.
 
+[development/](development/README.md) has the list of hidden settings and a read-only hardware dump tool for other radios.
+
 ## Known bugs
 
 - The S-meter in test.8 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
