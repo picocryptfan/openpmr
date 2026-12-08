@@ -24,7 +24,8 @@ The full firmware also fails if:
   - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
     switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
     allow-list as a PMR171_FULL_TX_* entry;
-  - the DAC clock is enabled anywhere but HAL_DAC_MspInit, or at all with --rx (its
+  - the DAC clock is enabled anywhere but the DAC set-up (HAL_DAC_MspInit, inlined
+    into MX_DAC1_Init), or at all with --rx (its
     outputs, PA4/PA5, are TX-side: the PA bias and drive), or PA4/PA5 are set up
     anywhere but there, as anything but analog with no pull, or written;
   - the I2C1 clock is enabled (its pins, PB6/PB7, are the Bluetooth module's USART1);
@@ -85,8 +86,10 @@ FULL_NO_CLOCKS = {"DAC12", "I2C1"}
 # DAC1 set up as the stock's 0x0802f404/0x0802f46c (tx-drive, 8 Dec 2026): its clock and PA4/PA5
 # (analog, no pull) only in the HAL's DAC set-up; nothing in the receive-only image
 DAC_PINS = {"PA4", "PA5"}
-DAC_SETUP = {"HAL_DAC_MspInit"}
-DAC_CFG = "analog none"
+# (the LTO build inlines the MSP set-up into MX_DAC1_Init; pinmap can't read the pull there and
+# shows "?": the source sets GPIO_NOPULL, dac.c)
+DAC_SETUP = {"HAL_DAC_MspInit", "MX_DAC1_Init"}
+DAC_CFG = {"analog none", "analog ?"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
@@ -128,9 +131,9 @@ def check(elf, allow, full=False, rx=False):
             out = sorted({fn(c["site"]) for c in p["cfg"]} - DAC_SETUP)
             if out:
                 bad.append("%s (TX-side, DAC1) set up outside the DAC set-up: %s" % (name, ", ".join(out[:4])))
-            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - {DAC_CFG})
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - DAC_CFG)
             if modes:
-                bad.append("%s (TX-side, DAC1) set up as %s; only %s may" % (name, ", ".join(modes[:4]), DAC_CFG))
+                bad.append("%s (TX-side, DAC1) set up as %s; only %s may" % (name, ", ".join(modes[:4]), "analog, no pull"))
             if p["set"] or p["reset"]:
                 bad.append("%s (TX-side, DAC1) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
             continue
