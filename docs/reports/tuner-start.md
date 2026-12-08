@@ -7,4 +7,4 @@
 - Docs (c21d176f): hardware reference tuner paragraphs: relay 0-3 patterns are the latched copy (wanted is the inverse), group 1 polarity read from code, codes 4-7 fit none of relays 0-3's codes, our start-up sentence.
 - Brief vs code: hw-unknowns is at 354bec60, not dd6279d5; row 45 is there.
 - Not changed: the tuner glue's relay state (`rly`) is not told the positions the start-up leaves; `tuner.h` still says "code 2i sets relay i" (a guess row 45's table does not fit). Next job's call.
-- Checks: build pending.
+- Checks on main 4399bd39 + fork 3c83b9db: `tools/build-uhsdr.sh firmware-pmr171` rc 0, warnings 36, errors 0, layout ok, bank 1 81,468 B free (floor 65,536); ELF `build/flash/tuner-start-3c83b9db.elf` (main checkout) exists. test_expander all pass, test_tuner 573 checks 0 failed, test_mainview 0 failed, test_rfpath and test_fmchip pass. Panelsim has no scene filter, so its tuner scenes were not run alone: the coordinator's whole panelsim covers them.
