@@ -21,7 +21,7 @@ Also gating: DAC1 isn't started (no `MX_DAC1_Init`; the pin check fails an image
 `test_pttpin`: hold 0 (5 fail), no straight-key check (1), PC2 in every mode (1), no cancel (3). `test_txswitch`: key gate out (crash), drive gate out (6), steps 4/5 swapped (3), tuner codes always (2), VHF/UHF values not needed (2).
 
 ## Checks
-Pending.
+Builds on main `01f5bc2e`, fork `51613f9f`: `firmware-pmr171` rc 0, 36 warnings, layout ok, bank 1 97,944 B free (floor 65,536), pins ok; `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, bank 1 157,756 B free. ELF `build/flash/tx-path-51613f9f.elf` (9,269,528 B). The pin check gained two rules (`72ab8ee1`, `01f5bc2e`): the key lines may be set up as EXTI inputs in `Pmr171PttPin_Init` only, never written; `Pmr171TxSwitch_PinsInit` counts as TX switching. `node --test web/test/` 263 pass, 0 fail (main `72ab8ee1`; `web/` unchanged since). Panelsim at `72ab8ee1` failed to link (the new symbols); stubs added `e09ebbc8`, rerun: PANELSIM. `make check test`: MAKE.
 
 ## Next
-Final checks on the last commits, then the hand-back.
+NEXT
