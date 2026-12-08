@@ -550,3 +550,18 @@ int Pmr171Koch_Running(void) { return 0; }
 void AudioDriver_SetSamPllParameters(void) { }
 void AudioManagement_CalcALCDecay(void) { }
 bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }
+
+/* acall-2: A-CALL's glue (pmr171_acall_glue.c) is built in; the TEXT sender, the GPS and the TX refusal notes are not:
+ * the sender takes every text at once and is never busy (the "acallrun" scene's run waits out its DELAY), no grid,
+ * no GPS time, no refusal noted */
+#include "pmr171_gps_glue.h"
+#include "pmr171_txrefuse_glue.h"
+volatile uint32_t pmr171_txr_count;
+volatile uint8_t pmr171_txr_last;
+int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
+{ (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
+void Pmr171CwText_Cancel(void) { }
+int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_TakeDrop(void) { return 0; }
+int Pmr171Gps_Grid(char *out, int chars) { if (chars > 0) out[0] = 0; return 0; }
+int Pmr171Gps_UtcMs(uint32_t *ms) { (void)ms; return 0; }
