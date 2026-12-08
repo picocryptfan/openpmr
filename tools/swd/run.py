@@ -320,6 +320,157 @@ KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
 KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
 
 
+# nor-read (nor-flash): the SPI NOR's probe result and a dump of the whole chip, the chip read only.
+# The fork's pmr171_nor_glue.c keeps pmr171_nor (its address from the running image's ELF): a 48-byte
+# header (magic, probe result, JEDEC ID, sizes, the request words) and a 4 KB buffer. The row writes
+# only the two request words (+24 the chip address, +28 the sequence); the firmware's main loop reads
+# that chunk with 03 reads into the buffer and raises done_seq (+32). Nothing goes to the NOR or to
+# flash. The dump goes under ~/Work/pmr171-re/swd/, never into a repository.
+NOR_ROWS = ("nor-read",)
+NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
+NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
+NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
+DEFAULT_NOR = "~/Work/pmr171-re/swd"
+NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class RowDone(Exception):
+    """A row that ran its own sessions (nor-read): the generic flow has nothing left to do."""
+
+
+def nor_header_cmds(base):
+    return ["init", "mdw 0x%08x 12" % base, "shutdown"]
+
+
+def decode_nor_header(w):
+    """The 12 header words: a dict of the probe's result."""
+    return {"magic": w[0], "probe_rc": w[1] - (1 << 32) if w[1] >> 31 else w[1],
+            "jedec": [w[2] & 0xFF, w[2] >> 8 & 0xFF, w[2] >> 16 & 0xFF], "size_from": w[2] >> 24,
+            "sfdp": w[3], "jedec_bytes": w[4], "size": w[5], "req_seq": w[7], "done_seq": w[8],
+            "probes": w[11]}
+
+
+def nor_header_line(h):
+    return ("NOR: JEDEC ID %s, size %d bytes (%s; SFDP %d, JEDEC %d), probe rc %d after %d tries"
+            % (" ".join("%02X" % b for b in h["jedec"]), h["size"], NOR_FROM.get(h["size_from"], "?"),
+               h["sfdp"], h["jedec_bytes"], h["probe_rc"], h["probes"]))
+
+
+def nor_chunk_cmds(base, addrs, seq0, path_of, wait_ms):
+    """One session: per chunk, the address, the sequence, a wait, the status words, the buffer."""
+    cmds = ["init"]
+    for i, a in enumerate(addrs):
+        cmds += ["mww 0x%08x 0x%08x" % (base + NOR_REQ_ADDR, a),
+                 "mww 0x%08x 0x%08x" % (base + NOR_REQ_SEQ, (seq0 + i + 1) & M32),
+                 "sleep %d" % wait_ms, "mdw 0x%08x 4" % (base + NOR_REQ_SEQ),
+                 "dump_image %s 0x%08x 0x%x" % (tcl_path(path_of(i)), base + NOR_BUF_OFF, NOR_BUF)]
+    return cmds + ["shutdown"]
+
+
+M32 = 0xFFFFFFFF
+NOR_DUMP_FORM = re.compile(r"dump_image \{[^{}\[\]$;\\\n\r]+\} 0x([0-9a-f]{8}) 0x([0-9a-f]+)")
+
+
+def check_nor_ops(base, cmds):
+    """nor-read's last check: reads inside pmr171_nor, writes only to its two request words."""
+    for c in cmds:
+        if c in ("init", "shutdown") or re.fullmatch(r"sleep [0-9]{1,4}", c):
+            continue
+        m = re.fullmatch(r"mdw 0x([0-9a-f]{8})( [0-9]{1,2})?", c)
+        if m:
+            a, n = int(m.group(1), 16), int(m.group(2) or 1)
+            if base <= a and a + 4 * n <= base + NOR_HDR:
+                continue
+        m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", c)
+        if m and int(m.group(1), 16) in (base + NOR_REQ_ADDR, base + NOR_REQ_SEQ):
+            continue
+        m = NOR_DUMP_FORM.fullmatch(c)
+        if m and int(m.group(1), 16) == base + NOR_BUF_OFF and int(m.group(2), 16) == NOR_BUF:
+            continue
+        raise Refused("internal: %r: row nor-read reads pmr171_nor and writes only its request words"
+                      % c[:80])
+
+
+def nor_chunk_status(reads, base, n, seq0):
+    """Per chunk of a session: (done, read rc, length) and whether it holds its data."""
+    out = []
+    for i in range(n):
+        w = words_at(reads, base + NOR_REQ_SEQ, 4, nth=i)
+        seq = (seq0 + i + 1) & M32
+        ok = w is not None and w[0] == seq and w[1] == seq and w[2] == 0
+        out.append((ok, w[3] if ok else 0))
+    return out
+
+
+def nor_out_path(nor_dir, jedec):
+    d = os.path.realpath(os.path.expanduser(nor_dir))
+    if d == REPO_ROOT or d.startswith(REPO_ROOT + os.sep):
+        raise Refused("the NOR dump goes outside the repository (%s is in it)" % d)
+    return os.path.join(d, "nor-%s-%s.bin" % (utc("%Y%m%dT%H%M%SZ"), "".join("%02x" % b for b in jedec)))
+
+
+def nor_read(args, rec, tmp):
+    """nor-read's sessions: the header, then the chip in batches of 4 KB chunks, a failed chunk once more."""
+    if not args.write and not args.dry_run:
+        raise Refused("nor-read writes pmr171_nor's two request words in RAM: it needs --write")
+    if not args.elf:
+        raise Refused("nor-read needs the running image's ELF, for pmr171_nor's address")
+    base, size, _ = nm_symbol(args.elf, NOR_SYM)
+    if base is None or size < NOR_HDR + NOR_BUF or not any(lo <= base and base + size <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s has no pmr171_nor of %d bytes in RAM (built before nor-flash?)"
+                      % (args.elf, NOR_HDR + NOR_BUF))
+    nor_out_path(args.nor_dir, [0, 0, 0])         # refuses a folder in the repository before any session
+    if args.dry_run:
+        return 0, ["dry run, nothing sent", "header: " + "; ".join(nor_header_cmds(base)),
+                   "chunk: " + "; ".join(nor_chunk_cmds(base, [0], 0, lambda i: "<tmp>/c.bin", NOR_WAIT_MS))]
+    g, line = run_guards(rec)
+    s = [line]
+    if g["level"] != 0:
+        raise Refused("readout protection level %d: nor-read needs level 0" % g["level"])
+    cmds = nor_header_cmds(base)
+    check_nor_ops(base, cmds)
+    _, out = openocd(cmds, 60, rec, "nor header")
+    w = words_at(parse_reads(out), base, 12)
+    if w is None:
+        raise RunError("no read of pmr171_nor at 0x%08x: %s" % (base, first_error(out)))
+    h = decode_nor_header(w)
+    if h["magic"] != NOR_MAGIC:
+        return 3, s + ["NOR probe not run (magic 0x%08x): is our firmware with the NOR glue running?" % h["magic"]]
+    s.append(nor_header_line(h))
+    if h["size"] == 0:
+        return 3, s + ["no size known: nothing dumped"]
+    addrs = list(range(0, h["size"], NOR_BUF))
+    data, seq = {}, h["done_seq"]
+    for wait in (NOR_WAIT_MS, NOR_RETRY_WAIT_MS):
+        todo = [a for a in addrs if a not in data]
+        for k in range(0, len(todo), NOR_BATCH):
+            part = todo[k:k + NOR_BATCH]
+            path_of = lambda i, k=k: os.path.join(tmp, "nor-%d.bin" % (k + i))
+            cmds = nor_chunk_cmds(base, part, seq, path_of, wait)
+            check_nor_ops(base, cmds)
+            _, out = openocd(cmds, 120 + len(part) * wait // 1000, rec, "nor chunks 0x%06x" % part[0])
+            for i, (ok, n) in enumerate(nor_chunk_status(parse_reads(out), base, len(part), seq)):
+                p = path_of(i)
+                if ok and os.path.exists(p):
+                    b = open(p, "rb").read()
+                    if len(b) == NOR_BUF and n == min(NOR_BUF, h["size"] - part[i]):
+                        data[part[i]] = b[:n]
+            seq = (seq + len(part)) & M32
+    missing = [a for a in addrs if a not in data]
+    if missing:
+        return 1, s + ["%d of %d chunks not read (first at 0x%06x): no dump written" % (len(missing), len(addrs), missing[0])]
+    dump = b"".join(data[a] for a in addrs)
+    path = nor_out_path(args.nor_dir, h["jedec"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(dump)
+    used = sum(1 for a in range(0, len(dump), 4096) if dump[a:a + 4096].count(0xFF) != len(dump[a:a + 4096]))
+    s += ["dump: %s, %d bytes, sha256 %s" % (path, len(dump), hashlib.sha256(dump).hexdigest()),
+          "4 KB sectors not blank: %d of %d" % (used, (len(dump) + 4095) // 4096)]
+    return 0, s
+
+
 def key_word(code, long_press):
     return KEY_MAGIC << 16 | (2 if long_press else 1) << 8 | code
 
@@ -2933,7 +3084,8 @@ def run_rom_dfu(rec, cmds):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS)
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS)
+    ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
                     "the running image's ELF, for uwTick and the PC's function and line")
@@ -2994,6 +3146,10 @@ def main(argv=None):
         rec.add(line)
     ctx = {}
     try:
+        if args.row == "nor-read":
+            code, s = nor_read(args, rec, tmp)
+            summary += s
+            raise RowDone
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
             print("dry run, nothing sent")
@@ -3083,6 +3239,8 @@ def main(argv=None):
                 else:
                     code, s = decode_verify(ctx, rec)
             summary += s
+    except RowDone:
+        pass
     except Refused as e:
         summary.append("refused: %s" % e)
         code = 2

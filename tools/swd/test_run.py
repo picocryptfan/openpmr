@@ -2452,3 +2452,62 @@ def test_key_not_taken_is_withdrawn(rig):
     p = rig.run("key", "--write", "--key", "5")
     assert p.returncode == 3 and "not taken in 500 ms: withdrawn (now 0x00000000)" in p.stdout, p.stdout
     assert rig.calls()[-1] == run.key_cmds(0x4B590105)
+
+
+# nor-read (nor-flash): the SPI NOR read through pmr171_nor's buffer
+NOR_BASE = 0x240370c0
+
+
+def test_nor_read_needs_write_and_the_elf(rig):
+    for args, why in ((["nor-read"], "it needs --write"),
+                      (["nor-read", "--write"], "needs the running image's ELF")):
+        p = rig.run(*args)
+        assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_nor_cmds_touch_only_the_request_words():
+    run = load_run()
+    cmds = run.nor_chunk_cmds(NOR_BASE, [0, 4096], 5, lambda i: "/x/c%d.bin" % i, 30)
+    run.check_nor_ops(NOR_BASE, cmds)
+    run.check_nor_ops(NOR_BASE, run.nor_header_cmds(NOR_BASE))
+    assert "mww 0x%08x 0x00001000" % (NOR_BASE + 24) in cmds and "mww 0x%08x 0x00000007" % (NOR_BASE + 28) in cmds
+    for bad in ("mww 0x%08x 0x00000001" % NOR_BASE, "mww 0x%08x 0x00000001" % (NOR_BASE + 32),
+                "mww 0x08020000 0x00000001", "mdw 0x%08x 13" % NOR_BASE, "mdw 0x%08x" % (NOR_BASE + 48),
+                "dump_image {/x/c.bin} 0x%08x 0x1000" % NOR_BASE,
+                "dump_image {/x/c.bin} 0x%08x 0x2000" % (NOR_BASE + 48),
+                "reset run", "halt", "mwb 0x%08x 0x01" % (NOR_BASE + 24), "flash erase_sector 0 0 0"):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+
+
+def test_nor_header_decoded():
+    run = load_run()
+    w = [0x314F524E, 0, 0x011840EF, 16 << 20, 16 << 20, 16 << 20, 0, 3, 3, 0, 0, 1]
+    h = run.decode_nor_header(w)
+    assert h["magic"] == run.NOR_MAGIC and h["jedec"] == [0xEF, 0x40, 0x18] and h["size_from"] == 1
+    assert h["size"] == 16 << 20 and h["done_seq"] == 3
+    line = run.nor_header_line(h)
+    assert "JEDEC ID EF 40 18" in line and "16777216 bytes (SFDP" in line, line
+    w[1] = 0xFFFFFFFE
+    assert run.decode_nor_header(w)["probe_rc"] == -2
+
+
+def test_nor_chunk_status_needs_its_sequence_and_rc():
+    run = load_run()
+    a = NOR_BASE + 28
+    out = "\n".join(["0x%08x: 00000006 00000006 00000000 00001000" % a,
+                     "0x%08x: 00000007 00000006 00000000 00001000" % a,      # not served yet
+                     "0x%08x: 00000008 00000008 fffffffe 00000000" % a])     # the bus was busy
+    st = run.nor_chunk_status(run.parse_reads(out), NOR_BASE, 4, 5)
+    assert st == [(True, 4096), (False, 0), (False, 0), (False, 0)], st
+
+
+def test_nor_dump_stays_out_of_the_repository(tmp_path):
+    run = load_run()
+    with pytest.raises(run.Refused):
+        run.nor_out_path(run.REPO_ROOT, [1, 2, 3])
+    with pytest.raises(run.Refused):
+        run.nor_out_path(os.path.join(run.REPO_ROOT, "docs"), [1, 2, 3])
+    p = run.nor_out_path(str(tmp_path), [0xEF, 0x40, 0x18])
+    assert p.startswith(str(tmp_path)) and p.endswith("-ef4018.bin")

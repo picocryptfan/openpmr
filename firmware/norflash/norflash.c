@@ -4,6 +4,11 @@
 
 #include <stddef.h>
 
+/* kept whole in the image (used, and read through a volatile pointer below), so the
+ * build's check finds the list the gate really reads, not a copy folded into compares */
+#if defined(__GNUC__)
+__attribute__((used))
+#endif
 const uint8_t norflash_guard[8] = { 'N', 'F', 'r', 'o',
     NORFLASH_CMD_READ, NORFLASH_CMD_RDSR1, NORFLASH_CMD_RDID, NORFLASH_CMD_SFDP };
 
@@ -13,9 +18,10 @@ __attribute__((noinline))
 #endif
 int norflash_cmd_ok(uint8_t cmd)
 {
+    const volatile uint8_t *g = norflash_guard;
     for (unsigned i = 4; i < sizeof norflash_guard; i++)
     {
-        if (norflash_guard[i] == cmd)
+        if (g[i] == cmd)
         {
             return 1;
         }
