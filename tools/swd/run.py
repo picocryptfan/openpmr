@@ -1199,7 +1199,7 @@ DMA_RX = r"^panel DMA: runs \d+, fallbacks \d+, timed out \d+, waterfall lines (
 def bk_lines(w, nw):
     """The BK4819 glue's write sequences (nor-flash-3): run, and skipped with a write not sent."""
     if nw < DIAG_WORDS_BK:
-        return ["BK4819 writes: not in this image (an older build), nothing to read"]
+        return []   # an older image: no line, so the capped summary keeps the lines it had
     return ["BK4819 writes: %d sequences run, %d skipped (a write not sent)" % (w[21] >> 16, w[21] & 0xFFFF)]
 
 

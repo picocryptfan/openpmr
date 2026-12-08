@@ -2560,5 +2560,5 @@ def test_diag_bk4819_sequences():
     w = [0] * 22
     w[21] = 7 << 16 | 2
     assert run.bk_lines(w, 22) == ["BK4819 writes: 7 sequences run, 2 skipped (a write not sent)"]
-    assert "not in this image" in run.bk_lines(w[:21], 21)[0]
+    assert run.bk_lines(w[:21], 21) == []
     assert run.DIAG_WORDS_BK == 22
