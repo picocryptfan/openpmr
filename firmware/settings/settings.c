@@ -166,6 +166,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
+    { 672, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Watt limit", "", "", o_offon, NULL,
+      "On by default. Transmit stops when the forward power goes over the band's limit below." },   /* power-limit */
+    { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "HF watt limit", " W", "", NULL, NULL,
+      "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
+    { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
+      "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 5, 1, "Tune power", "", "", o_tunepwr, NULL, "The power a tune uses." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },

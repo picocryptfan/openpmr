@@ -38,6 +38,7 @@ enum oproto_type {
     OP_STATE_GET = 0x20, OP_STATE = 0x21, OP_STATE_SET = 0x22, OP_METERS = 0x23,
     OP_SUBSCRIBE = 0x24, OP_SUBSCRIBED = 0x25,
     OP_PTT = 0x30, OP_PTT_STATE = 0x31, OP_KEY = 0x32, OP_KEY_DONE = 0x33,
+    OP_TX_STATE = 0x34,                 /* power-limit: our TX state while keyed, on the METERS stream */
     OP_SPECTRUM = 0x40,
     OP_TEXT = 0x50, OP_TEXT_SEND = 0x51, OP_TEXT_STATE = 0x52, OP_TEXT_STATE_GET = 0x53,
     OP_MEM_GET = 0x60, OP_MEM = 0x61, OP_MEM_SET = 0x62,
@@ -236,6 +237,8 @@ struct oproto_msg {
         struct { uint8_t stream, rate; uint16_t points; } sub;           /* SUBSCRIBE, SUBSCRIBED */
         struct { uint8_t on; } ptt;
         struct { uint8_t on, reason, txcheck; } ptt_state;
+        struct { uint8_t band, pins; uint16_t dac1, dac2, factor_x1000, fwd_dw, rev_dw, swr_x100; int16_t pa_temp_x10;
+                 uint16_t supply_mv; uint32_t tx_hz; uint8_t mode, watt_limit; } tx_state;   /* 24 bytes */
         struct { uint16_t frame; uint32_t centre_hz, span_hz; int16_t floor_dbm_x10; uint8_t step_x10;
                  uint16_t count; const uint8_t *points; uint8_t scale; } spectrum;   /* scale: sent when not 0 */
         struct { uint8_t source, flags; uint16_t len; const uint8_t *text; } text;   /* TEXT, TEXT_SEND */
