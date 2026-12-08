@@ -118,7 +118,6 @@ UiSpectrum_DrawLine                 D7s
 UiSpectrum_DrawFrequencyBar         D7s
 UiSpectrum_CalculateDisplayFilterBW D7s
 UiSpectrum_CreateDrawArea           D7s
-UiSprectrum_CheckNewGraticulePos    D7s
 UiSpectrum_Clear                    D7s
 UiSpectrum_ScaleFFT                 D7s
 UiSpectrum_ScaleFFTValue            D7s
