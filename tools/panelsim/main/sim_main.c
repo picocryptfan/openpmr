@@ -374,17 +374,20 @@ static void set_write_check(void)
         }
     }
     {   /* menu-out-fix-5: each bit-field row and each half of a pair changes only its own bits */
-        static const unsigned grp[][5] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0, 0 },
-                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED },
-                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 }, { ST_R_TCXO, ST_R_TCXO_UNIT, 0, 0, 0 } };
+        static const unsigned grp[][8] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0 },
+                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, 0 },
+                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0 }, { ST_R_TCXO, ST_R_TCXO_UNIT, 0 },
+                                           /* menu-out-fix-7: FLAGS1's rows, then FLAGS2's (the key beep follows its volume, so not here) */
+                                           { ST_R_TXUI_SW, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX, ST_R_DYN_TUNE, ST_R_SAM_ON, ST_R_CAT_SANDBOX, 0 },
+                                           { ST_R_PWR_LOW_RED, ST_R_PWR_HIGH_RED, ST_R_FM_MODE_ON, ST_R_OOB_KEEP, ST_R_FM_DEV, 0 } };
         for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
-            int32_t v0[5] = { 0 };
-            for (unsigned j = 0; j < 5 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
-            for (unsigned i = 0; i < 5 && grp[g][i]; i++) {
+            int32_t v0[8] = { 0 };
+            for (unsigned j = 0; j < 8 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
+            for (unsigned i = 0; i < 8 && grp[g][i]; i++) {
                 const unsigned r = grp[g][i];
                 const int32_t nv = v0[i] == st_table[r].hi ? st_table[r].lo : st_table[r].hi;
                 Pmr171UiApps_RowSet(r, nv);
-                for (unsigned j = 0; j < 5 && grp[g][j]; j++)
+                for (unsigned j = 0; j < 8 && grp[g][j]; j++)
                     if (Pmr171UiApps_RowGet(grp[g][j]) != (j == i ? nv : v0[j])) sw_fail(r, "a bit-field row changed another row's bits");
                 Pmr171UiApps_RowSet(r, v0[i]);
             }

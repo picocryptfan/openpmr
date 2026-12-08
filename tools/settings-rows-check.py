@@ -72,11 +72,11 @@ for p, i, l in left:
     bad.append('UHSDR menu still has "%s" (%s), a table row now' % (l, i))
 
 # menu-out-fix: every field the store (ui_configuration.c's descriptor, its band macros expanded) loads has a row, by store id,
-# or is named below. INTERNAL: not a setting (bookkeeping, flag words whose bits are rows, state the panel's own keys and knobs
+# or is named below. INTERNAL: not a setting (bookkeeping, state the panel's own keys and knobs
 # set, a touch panel this board lacks). NOT_TRACED: not yet traced, whether this image reads it or not (menu-out-fix's Next):
 # each comes off this list into a row, or into INTERNAL or a dropped-and-unread note, with its reason.
 INTERNAL = [
-    'ZERO_LOC', 'NUMBER_OF_ENTRIES', 'VERSION_MAJOR', 'VERSION_MINOR', 'VERSION_RELEASE', 'FLAGS1', 'FLAGS2', 'EXPFLAGS1',
+    'ZERO_LOC', 'NUMBER_OF_ENTRIES', 'VERSION_MAJOR', 'VERSION_MINOR', 'VERSION_RELEASE',
     'AUDIO_GAIN', 'TX_POWER_LEVEL', 'DSP_MODE', 'VFO_MEM_MODE', 'MANUAL_NOTCH', 'MANUAL_PEAK', 'PMR171_RFG', 'PMR171_AB',
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
@@ -122,6 +122,34 @@ HELD = [
 # it at start when no touch panel is found, and nothing in this image sets mchf_touchscreen.present).
 ROW_NEXT = []
 NOT_TRACED = []
+# menu-out-fix-7: FLAGS1, FLAGS2 and EXPFLAGS1 are checked bit by bit. Each bit uhsdr_board.h defines is a row (its
+# label), owned by a row or our code that sets it (OURS: the row or file), or NOT_READ (no use has a line in
+# menu-out-b5a1988a.elf's line table, or only the touch panel's set-up reads it). The glue must name each row's bit.
+BOARD = Path(a.get('--board', R / 'uhsdr/mchf-eclipse/hardware/uhsdr_board.h'))
+GLUE = Path(a.get('--glue', R / 'uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c'))
+FLAG_ROWS = {
+    'FLAGS1_TX_AUTOSWITCH_UI_DISABLE': 'Knobs follow TX', 'FLAGS1_SSB_TX_FILTER_DISABLE': 'SSB TX filter',
+    'FLAGS1_AM_TX_FILTER_DISABLE': 'AM TX filter', 'FLAGS1_MUTE_LINEOUT_TX': 'TX mutes line out',
+    'FLAGS2_LOW_BAND_BIAS_REDUCE': 'Low band power scale', 'FLAGS2_HIGH_BAND_BIAS_REDUCE': 'High band power scale',
+    'FLAGS1_DYN_TUNE_ENABLE': 'Dynamic tuning', 'EXPFLAGS1_SMOOTH_DYNAMIC_TUNE': 'Smooth dynamic tuning',
+    'FLAGS2_FM_MODE_ENABLE': 'FM on Mode', 'FLAGS1_SAM_ENABLE': 'SAM on Mode', 'FLAGS1_CAT_IN_SANDBOX': 'CAT in sandbox',
+}
+FLAG_OURS = {
+    'FLAGS2_KEY_BEEP_ENABLE': 'Key beep', 'FLAGS2_FREQ_MEM_LIMIT_RELAX': 'Keep out-of-band',
+    'FLAGS2_FM_MODE_DEVIATION_5KHZ': 'FM deviation',
+    'FLAGS1_SCOPE_ENABLED': 'pmr171_mainview_glue.c', 'FLAGS1_WFALL_ENABLED': 'pmr171_mainview_glue.c',
+}
+FLAG_NOT_READ = {
+    'FLAGS1_SWAP_BAND_BTN': 'read only by UHSDR band buttons (ui_driver.c:890), not in the image',
+    'FLAGS1_SWAP_FWDREV_SENSE': 'radio_management.c:2043 has no line in the image; our meters glue reads FWD and REV',
+    'FLAGS1_FREQ_LIMIT_RELAX': "read only by UHSDR's menu",
+    'FLAGS1_SCOPE_LIGHT_ENABLE': 'ui_spectrum.c:805 has no line in the image',
+    'FLAGS1_TX_OUTSIDE_BANDS': "our TX range governs out-of-band TX; fix-6 skips UHSDR's cut (radio_management.c:548 has no line)",
+    'FLAGS1_REVERSE_X_TOUCHSCREEN': 'only the touch panel set-up reads it (ui_driver.c:1013); this image finds no touch panel',
+    'FLAGS1_REVERSE_Y_TOUCHSCREEN': 'only the touch panel set-up reads it (ui_driver.c:1021); this image finds no touch panel',
+    'FLAGS2_TOUCHSCREEN_FLIP_XY': 'no use outside its #define',
+    'FLAGS2_UI_INVERSE_SCROLLING': "read only by UHSDR's menu (ui_menu.c, ui_menu_internal.c)",
+}
 CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
 def store_ids(text):
     macros = {m[0]: m[1] for m in re.findall(r'#define\s+(\w+)\(bandName\)\s*\\\n((?:.*\\\n)*.*\n)', text)}
@@ -137,8 +165,19 @@ for sid in dict.fromkeys(store_ids(CONFC.read_text())):
     if sid not in defs: store_bad.append('store id EEPROM_%s: no #define' % sid)
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
 bad += store_bad
+glue = GLUE.read_text()
+for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_\w+)\s+0x', BOARD.read_text(), re.M):
+    if bit in FLAG_ROWS:
+        if FLAG_ROWS[bit].lower() not in labels: bad.append('flag bit %s: no row "%s"' % (bit, FLAG_ROWS[bit]))
+        elif bit not in glue: bad.append('flag bit %s: the glue does not name it' % bit)
+    elif bit in FLAG_OURS:
+        o = FLAG_OURS[bit]
+        if o.endswith('.c') and not (GLUE.parent / o).exists(): bad.append('flag bit %s: owner %s not found' % (bit, o))
+        elif not o.endswith('.c') and o.lower() not in labels: bad.append('flag bit %s: owner row "%s" not found' % (bit, o))
+    elif bit not in FLAG_NOT_READ: bad.append('flag bit %s: not a row, ours or not read' % bit)
 
 for b in bad: print('FAIL', b)
+print('settings-rows-check: flag bits %d rows, %d ours, %d not read' % (len(FLAG_ROWS), len(FLAG_OURS), len(FLAG_NOT_READ)))
 print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced (internal %d, not read %d, held %d, row next %d), %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(INTERNAL), len(NOT_READ), len(HELD), len(ROW_NEXT), len(bad)))
 if '--list' in sys.argv:
     groups = {}

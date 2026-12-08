@@ -138,6 +138,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "How quickly the S-meter falls when a signal fades. Higher is quicker. 5 by default." },
     { 156, 0, ST_LIST, 0, A, 1, 0, 2, 1, "TX meter", "", "", o_txmeter, NULL,
       "What the lower meter shows while transmitting. SWR by default." },
+    /* menu-out-fix-7: FLAGS1, FLAGS2 and EXPFLAGS1 bits the image reads, one row each */
+    { ST_KEY_NONE + 41, 0, ST_ONOFF, 0, A, 1, 0, 1, 1, "Knobs follow TX", "", "", o_offon, NULL,
+      "On by default: on TX and back, the AFG/STG/CMP and WPM/MIC/LIN indicators switch between their RX and TX items." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
@@ -191,6 +194,17 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* menu-out-fix-5 */
     { 363, 2, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "TX audio filter", "", "", o_txfilt, h_txfilt,
       "The filter on SSB and AM TX audio. Stored 0 by default, which uses the soprano filter." },
+    /* menu-out-fix-7 */
+    { 170, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "SSB TX filter", "", "", o_offon, NULL,
+      "On by default: SSB TX audio is filtered. Off: it goes out unfiltered." },
+    { ST_KEY_NONE + 42, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "AM TX filter", "", "", o_offon, NULL,
+      "On by default: AM TX audio is filtered. Off: it goes out unfiltered." },
+    { ST_KEY_NONE + 43, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX mutes line out", "", "", o_offon, NULL,
+      "Off by default: with frequency translation off, or in CW, the line out carries one of the TX channels. On: muted on TX." },
+    { 298, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Low band power scale", "", "", o_offon, NULL,
+      "On by default: below 8 MHz each power calibration value counts a quarter as much. Off: four times as much." },
+    { ST_KEY_NONE + 44, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "High band power scale", "", "", o_offon, NULL,
+      "On by default: from 8 MHz up each power calibration value counts a quarter as much. Off: four times as much." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 6, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
@@ -238,6 +252,11 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The SAM PLL's loop bandwidth. Smaller gives a more stable lock." },   /* menu-out-fix-2 */
     { 371, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM fade leveler", "", "", o_offon, NULL,
       "In AM and SAM: replaces a fast-fading carrier with a steadier one." },   /* menu-out-fix-2 */
+    /* menu-out-fix-7 */
+    { ST_KEY_NONE + 45, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Dynamic tuning", "", "", o_offon, NULL,
+      "Off by default. On: the tuning step grows when the knob turns fast." },
+    { 427, 3, ST_ONOFF, 0, A, 1, 0, 1, 1, "Smooth dynamic tuning", "", "", o_offon, NULL,
+      "Off by default. On, with dynamic tuning: the step follows the knob's speed smoothly, not in jumps." },
     { ST_KEY_NONE + 1, 4, ST_ACTION, 0, A, 1, 0, 0, 1, "CW keyer", "", "", o_open, NULL,
       "Speed, keyer, pitch and break-in. Also: MODE twice, turn to CW, press the right arrow." },
     { 13, 4, ST_NUM, 0, A, 1, 5, 48, 1, "CW speed", " wpm", "", NULL, NULL, "The keyer's speed in words a minute." },
@@ -328,6 +347,11 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default." },
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
+    /* menu-out-fix-7 */
+    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,
+      "Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes." },
+    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,
+      "Off by default: the Mode key skips SAM. On: SAM is one of its modes." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -375,6 +399,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "CAT on the RS-232 jack, off or at a baud. Stock baud is the model's own: 9600 on the PMR-171." },
     { 409, 7, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "PTT by USB RTS", "", "", o_offon, NULL,
       "The USB serial port's RTS line keys the transmitter, for programs that key that way." },
+    /* menu-out-fix-7 */
+    { ST_KEY_NONE + 48, 7, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT in sandbox", "", "", o_offon, NULL,
+      "Off by default. On: frequency changes by CAT don't switch bands or change the frequencies set by hand." },
     { 498, 8, ST_NUM, 0, A, 1, 30, 70, 1, "Fan on at", " C", "", NULL, NULL,
       "The PA temperature the fan starts at, in degrees C." },
     { 499, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Fan follows temp", "", "", o_offon, NULL,
