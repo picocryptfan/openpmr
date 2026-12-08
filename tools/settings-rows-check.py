@@ -201,6 +201,18 @@ for bit in defined:
         elif not o.endswith('.c') and o.lower() not in labels: bad.append('flag bit %s: owner row "%s" not found' % (bit, o))
     elif bit not in FLAG_NOT_READ: bad.append('flag bit %s: not a row, ours or not read' % bit)
 
+# hidden-settings: docs/hidden-settings.md names (in backticks) every entry of HELD, FLAG_HELD, NOT_READ, FLAG_NOT_READ,
+# FLAG_TOUCH and INTERNAL, and names no store field with a row or flag bit with a row or an owner (those go unquoted).
+HID = Path(a.get('--hidden', R / 'docs/hidden-settings.md'))
+named = set(re.findall(r'`([A-Za-z0-9_]+)`', HID.read_text()))
+for lname, lst in (('HELD', HELD), ('FLAG_HELD', FLAG_HELD), ('NOT_READ', NOT_READ), ('FLAG_NOT_READ', FLAG_NOT_READ), ('FLAG_TOUCH', FLAG_TOUCH), ('INTERNAL', INTERNAL)):
+    for e in lst:
+        if e not in named: bad.append('%s: %s has no line in %s' % (lname, e, HID.name))
+listed = set(HELD) | set(FLAG_HELD) | set(NOT_READ) | set(FLAG_NOT_READ) | set(FLAG_TOUCH) | set(INTERNAL)
+for tok in sorted(named - listed):
+    if tok in FLAG_ROWS or tok in FLAG_OURS: bad.append('%s names %s, a flag bit with a row or an owner and on no hidden list' % (HID.name, tok))
+    elif tok in defs and defs[tok] in keys: bad.append('%s names %s, a store field with a row and on no hidden list' % (HID.name, tok))
+
 for b in bad: print('FAIL', b)
 print('settings-rows-check: flag bits %d rows, %d ours, %d held, %d touch only, %d not read' % (len(FLAG_ROWS), len(FLAG_OURS), len(FLAG_HELD), len(FLAG_TOUCH), len(FLAG_NOT_READ)))
 print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced (internal %d, not read %d, held %d, row next %d), %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(INTERNAL), len(NOT_READ), len(HELD), len(ROW_NEXT), len(bad)))
