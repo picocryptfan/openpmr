@@ -548,6 +548,16 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     is 0-2, `ts+0x27` is 38 and the word `0x24033ffc+8` is 1500-1700 (`0x080455e6`-`0x080456ac`;
     never on the PMR-171, model 6); cap 250. `ts+0x27`'s default is 35 (`0x080547dc`).
   - VHF/UHF, channel 2 (fixed): 2 x `0x24017014+0x2b9+i`; above 200 with R 1: 200; cap 250.
+  - TX power (tx-hfpower, static): HF power is the DSP's I/Q level, not a DAC. Key-up (`0x08047642`) and level
+    changes call `0x08045e78` (UHSDR's power-level change), which calls `0x08045978(i, 0)` (both level-table entries at
+    `0x080e6178` have 0 mW, so UHSDR's sqrt scale never applies). It sets the float `ts+0x44` (UHSDR's tx_power_factor)
+    = min(f, 0.55) (`0x08045d26`-`0x08045d42`); the TX path multiplies the I and Q gains by it (`0x08039a86`-`0x08039a9c`).
+    S = the power setting, `0x24017014+0x2df` (0-20) with R 0, `+0x2de` (0-10) with R 1 (`0x08048dd8`). On HF
+    (`0x0804ee70` false), by variant A `ts+0x5cf`: A 0-2: f = u16 `0x24017014+0x286+2i` / 100 x 0.55 (`0x08045ce0`);
+    A 2 only, and no scan (`ts+0x142`, `ts+0x5b0` clear): f x S/20 (R 0) or S/10 (R 1), 0 for R above 1
+    (`0x08045d86`-`0x08045de8`). A 3 and up: f = B[i][k] / 100 x 0.55, B the bytes `0x2401756c+20i+k`, k = max(S-1, 0)
+    (`0x08045d60`), with no S/20 factor. B is part of the block `0x24017418`, 0x2a8 bytes, kept at serial EEPROM chip
+    address 0x1000 (read `0x0804a394`, written `0x0804a5f4`). No 8 MHz /400 divisor in the stock's HF path.
   - On HF neither channel follows the power step: the stock sets HF power elsewhere (not traced).
     Not settled: which `ts+0x27`
     value each power step the user picks is (and its watts), what sets R and `0x2405d2d0`, and
