@@ -165,7 +165,9 @@ void Psk_Modem_Init(uint32_t output_sample_rate) { }
 psk_modulator_t Psk_Modulator_GetState(void) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
 void Psk_Modulator_PrepareTx(void) { }
 psk_modulator_t Psk_Modulator_SetState(psk_modulator_t newState) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
-void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { }
+RTC_TimeTypeDef sim_rtc; int sim_n_rtcset;   /* settings-time: the RTC the Time rows set; read back only once set, so other scenes stay as they were */
+void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { if (sim_n_rtcset) *sTime = sim_rtc; }
+HAL_StatusTypeDef HAL_RTC_SetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { sim_rtc = *sTime; sim_n_rtcset++; return HAL_OK; }
 void Rtty_Modem_Init(uint32_t output_sample_rate) { }
 bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }

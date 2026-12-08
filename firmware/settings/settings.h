@@ -26,6 +26,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
 #define ST_F_GLUE   32u   /* settings-g11: the value's text from the glue (st_row_text), e.g. a satellite's next pass */
 #define ST_F_HIOFF  16u   /* hi shown as the zero text (the TX timer: 61 is off) */
+#define ST_F_HAND   64u   /* settings-time: shown on the page only while the clock (552) is set by hand */
 #define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
 
 #define ST_M_PMR171  1u   /* the model mask, as the receive filters are keyed */
@@ -78,7 +79,7 @@ enum st_row {
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
-    ST_R_CLOCK, ST_R_TZ, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
+    ST_R_CLOCK, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
     ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,    /* 9 Radio (settings-g89) */
     ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,
@@ -123,6 +124,10 @@ int32_t st_hop_step_khz(void);
 /* A typed value as shown (x mul, reversed) to the stored one, clamped. */
 int32_t st_from_shown(unsigned row, int32_t shown);
 const char *st_help(unsigned row, int32_t stored);
+/* settings-time: the clock source row's value (0 GPS, 1 laptop, 2 by hand), by the glue; a weak 0 here for host builds */
+int32_t st_clock_src(void);
+/* settings-time: the row's condition holds, so the page shows it (a ST_F_HAND row: the clock set by hand) */
+int st_shown(unsigned row);
 /* The row with this key, or -1. */
 int st_find(unsigned key);
 /* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */

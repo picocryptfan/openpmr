@@ -226,6 +226,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Where the time comes from. FT8 needs it right to within a second." },
     { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
       "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
+    { ST_KEY_NONE + 27, 6, ST_NUM, ST_F_HAND, A, 1, 0, 23, 1, "Time: hour", "", "", NULL, NULL,   /* settings-time: UHSDR's RTC Hour, Min, Seconds */
+      "The clock's hour in UTC. Shown while the clock is set by hand." },
+    { ST_KEY_NONE + 28, 6, ST_NUM, ST_F_HAND, A, 1, 0, 59, 1, "Time: minute", "", "", NULL, NULL,
+      "The clock's minute. Shown while the clock is set by hand." },
+    { ST_KEY_NONE + 29, 6, ST_NUM, ST_F_HAND, A, 1, 0, 59, 1, "Time: second", "", "", NULL, NULL,
+      "The clock's second. Shown while the clock is set by hand." },
     { 541, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS", "", "", o_offon, NULL,
       "Reads the GPS module for the position, the grid and UTC." },   /* settings-g7-10: group 7 */
     { 542, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "GPS sets the clock", "", "", o_offon, NULL,
@@ -374,6 +380,9 @@ __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_
     if (n)
         buf[0] = 0;
 }
+
+__attribute__((weak)) int32_t st_clock_src(void) { return 0; }   /* settings-time: the glue's pmr171_clock_src */
+int st_shown(unsigned row) { return row < ST_ROWS && (!(st_table[row].flags & ST_F_HAND) || st_clock_src() == 2); }
 
 __attribute__((weak)) const char *st_model_name(unsigned id)
 {

@@ -17,7 +17,7 @@ ALIAS = {
     '"Save Out-Of-Band Freq."': ['Keep out-of-band'], '"CW decoder enable"': ['CW decoder'], '"Signal threshold"': ['CW threshold'],
     'none yet': ['CW break-in'], '`ts.fm_sql_threshold`': ['FM squelch'], '"FM Deviation"': ['FM deviation'],
     '"FreeDV Mode"': ['FreeDV mode'], '"FreeDV Squelch threshold"': ['FreeDV SNR squelch'], '"OLIVIA PAIR"': ['Olivia pair'],
-    '"OLIVIA CENTRE"': ['Olivia centre'], '"RTC Hour"': ['Time'], '"RTC Min"': ['Time'], '"RTC Seconds"': ['Time'],
+    '"OLIVIA CENTRE"': ['Olivia centre'], '"RTC Hour"': ['Time: hour'], '"RTC Min"': ['Time: minute'], '"RTC Seconds"': ['Time: second'],
     '"PTT via virtual RTS"': ['PTT by USB RTS'], '"TUNER"': ['Antenna tuner'], '"TUNER AUTO"': ['Auto tune at SWR'], '"VSWR-TUNER"': ['Tuner accepts SWR'],
     '"TUNER TIME"': ['Tuner time limit'], '"TUNER STEPS"': ['Tuner readings'], '"Low Voltage Threshold"': ['Low voltage cutoff', 'Low voltage at'],
     "today's SET row": ['Firmware update'], 'CONFIG_PMR171_CHAN_IMPORT': ['Import channels'], '_CHAN_SETS': ['Load channel sets'],

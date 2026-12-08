@@ -481,8 +481,27 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "off") && st_clamp(ST_R_TX_COMP, 11) == 10, "TX compressor: off, 1-10: '%s'", t);
 }
 
+static int32_t t_clock;
+int32_t st_clock_src(void) { return t_clock; }   /* settings-time: settings.c's weak one replaced */
+static void test_time(void)
+{   /* settings-time: group 7's Time, UHSDR's RTC Hour, Min, Seconds; the page shows them while the clock is set by hand alone */
+    static const unsigned r[] = { ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S };
+    static const int32_t hi[] = { 23, 59, 59 };
+    for (unsigned k = 0; k < 3; k++) {
+        const st_entry_t *e = &st_table[r[k]];
+        CHECK(r[k] == ST_R_TZ + 1 + k && e->group == 6 && e->kind == ST_NUM && e->flags == ST_F_HAND && e->lo == 0 && e->hi == hi[k]
+              && e->step == 1 && e->mul == 1 && e->key == ST_KEY_NONE + 27 + k && st_find(e->key) == (int)r[k], "Time row %u", k);
+        for (int32_t c = 0; c < 3; c++) {
+            t_clock = c;
+            CHECK(st_shown(r[k]) == (c == 2) && st_shown(ST_R_CLOCK) && st_shown(ST_R_TZ), "Time row %u with the clock %d", k, (int)c);
+        }
+    }
+    t_clock = 0;
+}
+
 int main(void)
 {
+    test_time();
     test_sound();
     test_transmit();
     test_s1();

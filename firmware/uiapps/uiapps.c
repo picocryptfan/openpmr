@@ -142,7 +142,14 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *o) { return st_rows(s->group, s->model ? s->model : ST_M_PMR171, o, ST_ROWS); }
+unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
+{
+    uint8_t a[ST_ROWS]; unsigned k = 0;
+    const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
+    for (unsigned i = 0; i < n; i++)
+        if (st_shown(a[i])) o[k++] = a[i];
+    return k;
+}
 
 int ua_set_entry(const ua_state_t *s)
 {

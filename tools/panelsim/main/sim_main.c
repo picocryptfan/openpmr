@@ -340,6 +340,28 @@ static void set_write_check(void)
         if (Pmr171UiApps_RowSetLink(ST_R_HOP_START, 145000) != 0 || pmr171_hop_start != 145000000u) sw_fail(ST_R_HOP_START, "kHz not stored as Hz");
         (void)Pmr171UiApps_RowSetLink(ST_R_HOP_RATE, rate); (void)Pmr171UiApps_RowSetLink(ST_R_HOP_START, st);
     }
+    {   /* settings-time: the Time rows set the RTC on a change alone, the other fields kept, as UHSDR's RTC Hour, Min, Seconds; shown by hand alone */
+        extern RTC_TimeTypeDef sim_rtc; extern int sim_n_rtcset;
+        static const uint8_t tr[] = { ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S };
+        const int32_t clk = Pmr171UiApps_RowGet(ST_R_CLOCK);
+        sim_rtc.Hours = 12; sim_rtc.Minutes = 34; sim_rtc.Seconds = 56; sim_n_rtcset = 1;
+        for (unsigned k = 0; k < sizeof tr; k++) {
+            const unsigned r = tr[k]; const int n = sim_n_rtcset;
+            const RTC_TimeTypeDef was = sim_rtc;
+            Pmr171UiApps_RowSet(r, Pmr171UiApps_RowGet(r));
+            if (sim_n_rtcset != n) sw_fail(r, "the RTC: set with no change");
+            Pmr171UiApps_RowSet(r, st_table[r].hi);
+            if (sim_n_rtcset - n != 1 || Pmr171UiApps_RowGet(r) != st_table[r].hi) sw_fail(r, "the RTC: not set once a change");
+            if (sim_rtc.DayLightSaving != RTC_DAYLIGHTSAVING_NONE || sim_rtc.StoreOperation != RTC_STOREOPERATION_SET) sw_fail(r, "the RTC: daylight saving or store operation not as UHSDR's");
+            if ((r != ST_R_TIME_H && sim_rtc.Hours != was.Hours) || (r != ST_R_TIME_M && sim_rtc.Minutes != was.Minutes) || (r != ST_R_TIME_S && sim_rtc.Seconds != was.Seconds))
+                sw_fail(r, "the RTC: another field changed");
+        }
+        for (int32_t c = 0; c < 3; c++) {
+            Pmr171UiApps_RowSet(ST_R_CLOCK, c);
+            if (st_shown(ST_R_TIME_H) != (c == 2) || !st_shown(ST_R_TZ)) sw_fail(ST_R_TIME_H, "the Time rows: not shown by hand alone");
+        }
+        Pmr171UiApps_RowSet(ST_R_CLOCK, clk); sim_n_rtcset = 0;
+    }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
         static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
         const uint8_t m0 = ts.txrx_mode;
