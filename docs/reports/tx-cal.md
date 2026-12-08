@@ -13,7 +13,8 @@ Brief `docs/briefs/tx-cal.md`. Main `80673ed7`, fork `fe0c7ee2`. Static (stock i
 - Fork: `pmr171_eepromcal_glue.c:33` `Pmr171EepromCal_LoadTx` (one read, buffer cleared), called at `uhsdr_main.c:414` (not in the receive-only image); `pmr171_txswitch_glue.c:49` refuses as not known without the inputs, `:74` drives from them.
 
 ## Local check (EEPROM reads of 30 Nov against the 8 Dec keyed HF reads; DOR = DHR8 << 4)
-- Not exact. Channel 1 (TX level) matches at one band index. Channel 2 matches there only with the other range's power table than the range the 30 Nov read holds; none with the loaded one. Whether the range changed in the 8 days is not known, so `PMR171_DAC_HF` stays not known (`txswitch.c:21`).
+- Not exact. Channel 1 (TX level) matches at one band index. Channel 2 matches there only with the other range's power table than the range the 30 Nov read holds; none with the loaded one.
+- The coordinator's live receive read (stock, 8 Dec 18:49 UTC) against the 30 Nov EEPROM read: `ts+0x23`-`+0x25`, `ts+0x27`, both power tables (17/17 each), the TX level (16/16) equal the ids above; g is 100; `0x2405d2d0` 0; `0x2405e1ec` not both set. Only the range `ts+0x128` differs from id 12. The formula on the live inputs gives both keyed HF channels exactly, at band index 3 (the only index that does). So the decode holds; whether the EEPROM's id 12 now equals the live range (changed since 30 Nov) is not known: a fresh EEPROM read settles it. Until then `PMR171_DAC_HF` stays not known (`txswitch.c:21`), the coordinator's call.
 
 ## The fill
 - Skip flag filled (0 in both keyed reads). DAC roles filled: HF's pair, per band `dac_step_ch`; a VHF/UHF fill stops the build unless the roles are its own. HF values: computed, not known (above). VHF/UHF: not known (`txswitch.c:26`).
