@@ -641,6 +641,7 @@ static void rs_scene(const char *s)
     steps(100);
     const int yes = !strcmp(s, "rsyes");
     if (Pmr171UiApps_ResetStoreUp()) rs_fail(s, "the question is still up");
+    if (pmr171_text_lost != lost) rs_fail(s, "after the answer: text does not fit");
     if (sim_store_resets != yes || sim_restarts != yes) rs_fail(s, yes ? "yes: not one reset and one restart" : "no: the store was reset");
     if (!yes && !Pmr171UiApps_Up()) rs_fail(s, "no: the Settings page is not back");
 }

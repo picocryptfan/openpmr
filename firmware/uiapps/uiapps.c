@@ -148,15 +148,15 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)
     return k;
 }
 
-const char ua_rs_title[] = "Reset the store?";
+const char ua_rs_title[] = "Reset store, restart?";
 const char *const ua_rs_lines[UA_RS_LINES] = {
-    "Channels not in the app's backup are lost.",
-    "Settings and keys come back from the",
-    "old page (10-11).",
+    "Channels not in the app's backup",
+    "are lost. Settings and keys come",
+    "back from the old page (10-11).",
 };
-const char ua_rs_yes[] = "Yes, reset and restart";
+const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";
-const char ua_rs_going[] = "Store reset. Restarting.";
+const char ua_rs_going[] = "Store reset, restarting";
 
 int ua_set_entry(const ua_state_t *s)
 {
