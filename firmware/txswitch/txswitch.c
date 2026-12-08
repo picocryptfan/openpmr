@@ -14,19 +14,32 @@ enum { PA, PB };
  * Filling one: put the read values in and its first field to 1; nothing else changes.
  * A host test build sets them with -D (test_txswitch_fill). */
 #ifndef PMR171_DAC_ROLES
-#define PMR171_DAC_ROLES    0, 0u, 0u   /* known, bias channel, drive channel (1 and 2, either way) */
+#define PMR171_DAC_ROLES    1, 1u, 2u   /* known, bias channel, drive channel: HF's (ch1 the TX level, ch2 the
+                                           power-scaled); per band in dac_step_ch (tx-power), VHF/UHF the other way */
 #endif
 #ifndef PMR171_DAC_HF
-#define PMR171_DAC_HF       0, 0u, 0u   /* known, bias, drive: 8-bit, DHR8R1/DHR8R2 keyed on HF SSB */
+#define PMR171_DAC_HF       1, 0u, 0u   /* known: the HF values are computed from the radio's own calibration
+                                           (txsw_drive_cal), these two not used.  1 since 8 Dec 2026: on the test
+                                           radio our check at 7.1 MHz (band index 3, pmr171_txcal_check40) gave
+                                           the same two values as the stock's keyed HF read on that index */
 #endif
 #ifndef PMR171_DAC_VU
-#define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM */
+#define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM.  The one place to
+                                           confirm VHF/UHF, after its keyed read; the roles above must then
+                                           be VHF/UHF's (drive ch1), or the build stops */
 #endif
 #ifndef PMR171_TUNER_SOURCE
-#define PMR171_TUNER_SOURCE 0           /* known: the exp 5/6 check passed (build with PMR171_TUNER_RELAYS too) */
+#define PMR171_TUNER_SOURCE 1           /* known: exp 6 bits 0-3 and exp 5 bit 14 as the stock's keyed HF reads against
+                                           receive (8 Dec 2026); written as expander bits, not by the relay driver */
+#endif
+#ifndef PMR171_VU_CONFIRM
+#define PMR171_VU_CONFIRM   0           /* 1 once a keyed VHF/UHF read matches txsw_drive_cal's VHF/UHF values */
 #endif
 #ifndef PMR171_SKIP_FLAG
-#define PMR171_SKIP_FLAG    0           /* known: 0x24033d80 reads 0 keyed (we never skip) */
+#define PMR171_SKIP_FLAG    1           /* known: 0x24033d80 reads 0 keyed (we never skip): the stock's keyed HF reads, 8 Dec 2026 */
+#endif
+#ifndef PMR171_DRIVE_STEPS
+#define PMR171_DRIVE_STEPS  0           /* the gate: 1 once keyed reads at two power steps match txsw_stock_drive() */
 #endif
 #define F0(...) F0_(__VA_ARGS__, 0)
 #define F0_(a, ...) a
@@ -37,12 +50,15 @@ enum { PA, PB };
 #define KN(k, e) ((F0(e) ? 1u : 0u) << (k))
 _Static_assert(!F0(PMR171_DAC_ROLES) || (F1(PMR171_DAC_ROLES) + F2(PMR171_DAC_ROLES) == 3u
                && F1(PMR171_DAC_ROLES) != F2(PMR171_DAC_ROLES)), "DAC roles: channels 1 and 2");
-_Static_assert(F1(PMR171_DAC_HF) <= 255u && F2(PMR171_DAC_HF) <= 255u && F1(PMR171_DAC_VU) <= 255u
-               && F2(PMR171_DAC_VU) <= 255u, "DAC values are 8-bit");
+_Static_assert(!F0(PMR171_DAC_VU) || F2(PMR171_DAC_ROLES) == 1u, "VHF/UHF filled: its drive is channel 1 (dac_step_ch)");
+_Static_assert(F1(PMR171_DAC_HF) <= 250u && F2(PMR171_DAC_HF) <= 250u && F1(PMR171_DAC_VU) <= 250u
+               && F2(PMR171_DAC_VU) <= 250u, "DAC values at most 250, the stock's cap (tx-review-3 finding 6)");
 static const txsw_row_t rows[] = {
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
-      .key = { { PB, 1 }, { PA, 9 } }, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
+      .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 1u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
+      .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .exp2_key = { 3, TXSW_NONE },
+      .vu_confirm = PMR171_VU_CONFIRM,
       /* The TX path (docs/reports/tx-split.md, tx-drive.md item 3).  The stock's 0x0806d1a0 keys
        * PA9 when 0x0804ee70 finds the band index (0x0804591c: start <= f <= start + size, first
        * match) 12-13 with the ITU 1-3 lists, 11-15 with ALL and AIR, else PB1; it refuses TX in
@@ -60,11 +76,13 @@ static const txsw_row_t rows[] = {
       .path = { { 0u, 73999999u, TXSW_HF }, { 118000000u, 225000000u, TXSW_VU },
                 { 300000000u, 520000000u, TXSW_VU } },
       .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
+      .dac_step_ch = { 2u, 1u },
       .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
       .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
       .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)
-             | KN(TXSW_K_DAC_VU, PMR171_DAC_VU) | K(TXSW_K_PATHS)
-             | KN(TXSW_K_TUNER_SOURCE, PMR171_TUNER_SOURCE) | KN(TXSW_K_SKIP_FLAG, PMR171_SKIP_FLAG) },
+             | KN(TXSW_K_DAC_VU, PMR171_DAC_VU) | (PMR171_VU_CONFIRM ? K(TXSW_K_DAC_VU) : 0u) | K(TXSW_K_PATHS)
+             | KN(TXSW_K_TUNER_SOURCE, PMR171_TUNER_SOURCE) | KN(TXSW_K_SKIP_FLAG, PMR171_SKIP_FLAG)
+             | KN(TXSW_K_DRIVE_STEPS, PMR171_DRIVE_STEPS) },
 };
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
@@ -118,10 +136,18 @@ unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op
         return 0u;                          /* refused: nothing switches */
     const txsw_band_t b = txsw_band(r, hz);
     unsigned n = 0;
-    n = put(ops, n, TXSW_OP_TUNER, 0, 0, 0, r->tuner_tx[b]);                     /* step 4 */
+    n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_tx[b]);  /* step 4: the code, */
+    n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 0u);          /* its strobe low while keyed */
     n = put(ops, n, TXSW_OP_PIN, r->key[b].port, r->key[b].pin, 0, 1u);          /* step 5 */
-    if (source < 3u && r->exp1_src[source] != TXSW_NONE)                         /* step 6 */
-        n = put(ops, n, TXSW_OP_EXP, 1, r->exp1_first, 3, r->exp1_src[source]);
+    if (b == TXSW_HF && r->hf_vu_pin && (source & TXSW_SRC_LINE))  /* PA9 with PB1 on a mic or paddle key-up, as
+                                               keyed on HF; the stock's press handler sets it before any check
+                                               (0x0809529c), here only once every check passed */
+        n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 1u);
+    if (r->exp2_key[b] != TXSW_NONE)                                             /* with the pin (0x0806d1a0) */
+        n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_key[b], 1, 1u);
+    const uint8_t s = (uint8_t)(source & 3u);
+    if (s < 3u && r->exp1_src[s] != TXSW_NONE)                                   /* step 6 */
+        n = put(ops, n, TXSW_OP_EXP, 1, r->exp1_first, 3, r->exp1_src[s]);
     return n;
 }
 
@@ -140,6 +166,90 @@ unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops)
     return n;
 }
 
+/* The stock's float-to-unsigned conversion (vcvt.u32.f32): toward zero, negative and NaN 0, saturating */
+static uint32_t f2u(float x)
+{
+    if (!(x > 0.0f))
+        return 0u;
+    return x >= 4294967296.0f ? 0xffffffffu : (uint32_t)x;
+}
+
+int txsw_stock_drive(const txsw_row_t *r, txsw_band_t b, const txsw_power_t *p)
+{
+    if (r == NULL || p == NULL || !p->ok || p->range > 1u || b >= TXSW_BANDS)
+        return -1;
+    uint32_t v;
+    if (b == TXSW_HF) {                     /* 0x08045f88-0x08046056, channel 2 */
+        v = 2u * p->power + 5u;
+        float t = 0.0f;                     /* 0x08046068: no table entry past index 17 */
+        if (p->band_index <= 17u)
+            t = ((float)p->trim - 100.0f) / 100.0f;
+        v = f2u((float)v * (t + 1.0f));
+        const float g = (p->gain - 100.0f) / 100.0f;   /* 0x24017014 + 0x30 */
+        v = f2u((float)v * (g + 1.0f));
+        if (p->plus25)
+            v += 25u;                       /* 0x08046016 */
+        if (p->band_index <= 3u)
+            v <<= 1;                        /* 0x08045f7a */
+        else if (v > 200u && p->range == 1u)
+            v = 200u;                       /* 0x08046050 */
+    } else {                                /* 0x080455a2-0x08045668, channel 1 */
+        if (r->model <= 2u && p->power == 38u)
+            return -1;                      /* the cut by up to 20% (0x080455e6-0x080456ac): not loaded */
+        const int32_t t = (int8_t)(uint8_t)(p->trim - 100u);           /* sxtb */
+        const int32_t s = (int32_t)p->power - (p->band_index == 12u ? 0 : 4) + t;
+        v = s < 0 ? 0u : (uint32_t)s * 4u;
+    }
+    return v > 250u ? 250 : (int)v;
+}
+
+unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p)
+{
+    if (r == NULL || !(r->known & K(TXSW_K_DRIVE_STEPS)))
+        return 0u;                          /* the gate: the filled value, as before */
+    const txsw_band_t b = txsw_band(r, hz);
+    if (b == TXSW_HF)
+        return 0u;                          /* HF: keyed reads at two power settings moved neither channel */
+    return (b >= TXSW_BANDS || txsw_stock_drive(r, b, p) < 0) ? 1u : 0u;
+}
+
+unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops)
+{
+    if (r == NULL || !(r->known & K(TXSW_K_DRIVE_STEPS)) || txsw_band(r, hz) == TXSW_HF)
+        return txsw_drive(r, hz, ops);      /* the gate, and HF: the filled values at every step */
+    if (txsw_refused(r, hz) != TXSW_MAY_KEY || txsw_step_refused(r, hz, p))
+        return 0u;
+    const txsw_band_t b = txsw_band(r, hz);
+    const uint8_t d = (uint8_t)txsw_stock_drive(r, b, p);
+    const uint8_t v1 = r->dac_step_ch[b] == 1u ? d : r->dac_bias[b];
+    const uint8_t v2 = r->dac_step_ch[b] == 1u ? r->dac_bias[b] : d;
+    unsigned n = 0;
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v1 >> 2));      /* 0x0806cf28: v>>2, v>>1, v */
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v1 >> 1));
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v1);
+    n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v2);                       /* 0x0806cf58 */
+    return n;
+}
+
+void txsw_latch_check(txsw_latch_t *l, uint32_t hz)
+{
+    l->check_hz = hz;
+}
+
+unsigned txsw_latch_key(txsw_latch_t *l, unsigned n_ops)
+{
+    if (n_ops != 0u) {                      /* steps 4-6 ran for the frequency just checked */
+        l->keyed = 1u;
+        l->key_hz = l->check_hz;
+    }
+    return n_ops;
+}
+
+void txsw_latch_unkey(txsw_latch_t *l)
+{
+    l->keyed = 0u;
+}
+
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
 {
     if (r == NULL)
@@ -151,18 +261,42 @@ unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
     n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 0u); /* 0x0806d174: PA9 low */
     n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_bits[0], 1, 0u);                     /* exp 2 bits 3 and 4 low */
     n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_bits[1], 1, 0u);
-    if (keyed && (r->known & K(TXSW_K_TUNER_SOURCE))) {                          /* codes 6 then 4 */
-        n = put(ops, n, TXSW_OP_TUNER, 0, 0, 0, r->tuner_rx[0]);
-        n = put(ops, n, TXSW_OP_TUNER, 0, 0, 0, r->tuner_rx[1]);
+    if (keyed && (r->known & K(TXSW_K_TUNER_SOURCE))) {                          /* codes 6 then 4, */
+        n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_rx[0]);
+        n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_rx[1]);
+        n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 1u);      /* then the strobe high */
     }
     return n;
 }
 
-unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz)
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_index, uint32_t hz, uint8_t index)
 {
     if (txsw_refused(r, hz) != TXSW_MAY_KEY)
         return 1u;                          /* no path, or a value not known: unkey */
+    if (index != key_index)
+        return 1u;                          /* the DAC values were for the key-up's index: unkey, checked again */
     return txsw_band(r, hz) != txsw_band(r, key_hz) ? 1u : 0u;  /* the PA switch would change */
+}
+
+uint8_t txsw_source(int from_line, int dah)
+{
+    return (uint8_t)((dah ? 1u : 0u) | (from_line ? TXSW_SRC_LINE : 0u));
+}
+
+txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed)
+{
+    if (failed >= n)
+        return TXSW_KEY_DONE;
+    for (unsigned i = 0; i < failed && i < TXSW_MAX_OPS; i++)
+        if (ops[i].kind == TXSW_OP_PIN && ops[i].v != 0u)
+            return TXSW_KEY_UNKEY;          /* a TX pin went high before it */
+    return TXSW_KEY_REFUSE;
+}
+
+uint16_t txsw_count_add(uint16_t count, unsigned fails)
+{
+    const unsigned c = (unsigned)count + fails;
+    return (uint16_t)(c > 0xffffu || c < fails ? 0xffffu : c);
 }
 
 txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune)
@@ -170,4 +304,93 @@ txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune)
     if (on)
         return may_tune ? TXSW_TUNE_KEY : TXSW_TUNE_NONE;
     return (tx_on || may_tune) ? TXSW_TUNE_UNKEY : TXSW_TUNE_NONE;
+}
+/* HF step 10 from c: v[0] channel 1, v[1] channel 2.  -1 when it can't. */
+int txsw_hf_cal(const txsw_row_t *r, uint8_t bi, const txsw_cal_t *c, uint8_t v[2])
+{
+    if (r == NULL || c == NULL || !c->ok || c->range > 1u || bi >= TXSW_LEVEL_SLOTS || c->level[bi] > TXSW_LEVEL_MAX)
+        return -1;
+    const txsw_power_t p = { .ok = 1u, .power = c->hf_power, .band_index = bi, .range = c->range,
+                             .trim = c->trim[bi], .plus25 = 0u, .gain = TXSW_GAIN_KEYUP };
+    const int step = txsw_stock_drive(r, TXSW_HF, &p);   /* 0x08045f54 */
+    if (step < 0)
+        return -1;
+    const unsigned lvl = 2u * c->level[bi];               /* 0x080456ae: 0x2405d2d0 never set */
+    const uint8_t fixed = (uint8_t)(lvl > 250u ? 250u : lvl);
+    v[0] = r->dac_step_ch[TXSW_HF] == 1u ? (uint8_t)step : fixed;
+    v[1] = r->dac_step_ch[TXSW_HF] == 1u ? fixed : (uint8_t)step;
+    return 0;
+}
+/* VHF/UHF step 10 from c (tx-cal-2; static only, hardware-reference.md TX/RX sequence step 10):
+ * ch1 0x08045590 with power ts+0x27, ch2 2 x TX level, 200 above 200 with range 1, cap 250. */
+static int vu_cal(const txsw_row_t *r, uint8_t bi, const txsw_cal_t *c, uint8_t v[2])
+{
+    if (r == NULL || c == NULL || !c->ok || !c->vu_ok || c->range > 1u || bi >= TXSW_LEVEL_SLOTS
+            || c->level[bi] > TXSW_LEVEL_MAX)
+        return -1;
+    const txsw_power_t p = { .ok = 1u, .power = c->vu_power, .band_index = bi, .range = c->range,
+                             .trim = c->trim[bi], .plus25 = 0u, .gain = TXSW_GAIN_KEYUP };
+    const int step = txsw_stock_drive(r, TXSW_VU, &p);
+    if (step < 0)
+        return -1;
+    unsigned lvl = 2u * c->level[bi];
+    if (lvl > 200u && c->range == 1u)
+        lvl = 200u;
+    const uint8_t fixed = (uint8_t)(lvl > 250u ? 250u : lvl);
+    v[0] = r->dac_step_ch[TXSW_VU] == 1u ? (uint8_t)step : fixed;
+    v[1] = r->dac_step_ch[TXSW_VU] == 1u ? fixed : (uint8_t)step;
+    return 0;
+}
+unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c)
+{
+    uint8_t v[2];
+    const txsw_band_t b = txsw_band(r, hz);
+    if (b == TXSW_HF)
+        return txsw_hf_cal(r, band_index, c, v) < 0 ? 1u : 0u;
+    if (b == TXSW_VU)
+        return (!r->vu_confirm || vu_cal(r, band_index, c, v) < 0) ? 1u : 0u;
+    return 0u;
+}
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        const txsw_power_t *p, txsw_op_t *ops)
+{
+    (void)p;
+    const txsw_band_t b = txsw_band(r, hz);
+    uint8_t v[2];
+    if (b >= TXSW_BANDS || txsw_refused(r, hz) != TXSW_MAY_KEY || txsw_cal_refused(r, hz, band_index, c))
+        return 0u;
+    if ((b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : vu_cal(r, band_index, c, v)) < 0)
+        return 0u;
+    unsigned n = 0;
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 2));    /* 0x0806cf28: v>>2, v>>1, v */
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 1));
+    n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v[0]);
+    n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v[1]);                     /* 0x0806cf58 */
+    return n;
+}
+void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
+                         uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status)
+{
+    txsw_cal_check_t k = { 0 };
+    k.hz = hz;
+    k.status = status;
+    k.band_index = band_index;
+    k.plan = plan;
+    if (c != NULL) {
+        k.ok = c->ok; k.range = c->range; k.hf_power = c->hf_power; k.vu_ok = c->vu_ok; k.vu_power = c->vu_power;
+        for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++)
+            k.trim[i] = c->trim[i];
+        for (unsigned i = 0; i < TXSW_LEVEL_SLOTS; i++)
+            k.level[i] = c->level[i];
+    }
+    uint8_t v[2] = { 0, 0 };
+    const txsw_band_t b = txsw_band(r, hz);
+    const int got = b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : b == TXSW_VU ? vu_cal(r, band_index, c, v) : -1;
+    if (got == 0) {
+        k.computed = 1u;
+        k.dac[0] = v[0];
+        k.dac[1] = v[1];
+    }
+    k.magic = TXSW_CHECK_MAGIC;
+    *o = k;
 }

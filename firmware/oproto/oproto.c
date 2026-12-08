@@ -132,6 +132,12 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_PTT_STATE:
         w8(&w, m->u.ptt_state.on); w8(&w, m->u.ptt_state.reason); w8(&w, m->u.ptt_state.txcheck);
         break;
+    case OP_TX_STATE:
+        w8(&w, m->u.tx_state.band); w8(&w, m->u.tx_state.pins); w16(&w, m->u.tx_state.dac1); w16(&w, m->u.tx_state.dac2);
+        w16(&w, m->u.tx_state.factor_x1000); w16(&w, m->u.tx_state.fwd_dw); w16(&w, m->u.tx_state.rev_dw);
+        w16(&w, m->u.tx_state.swr_x100); w16(&w, (uint16_t)m->u.tx_state.pa_temp_x10); w16(&w, m->u.tx_state.supply_mv);
+        w32(&w, m->u.tx_state.tx_hz); w8(&w, m->u.tx_state.mode); w8(&w, m->u.tx_state.watt_limit);
+        break;
     case OP_SPECTRUM:
         if (m->u.spectrum.count > OPROTO_SRC_POINTS) return -1;
         w16(&w, m->u.spectrum.frame); w32(&w, m->u.spectrum.centre_hz); w32(&w, m->u.spectrum.span_hz);
@@ -528,6 +534,12 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     case OP_PTT_STATE:
         m->u.ptt_state.on = r8(&r); m->u.ptt_state.reason = r8(&r); m->u.ptt_state.txcheck = r8(&r);
+        break;
+    case OP_TX_STATE:
+        m->u.tx_state.band = r8(&r); m->u.tx_state.pins = r8(&r); m->u.tx_state.dac1 = r16(&r); m->u.tx_state.dac2 = r16(&r);
+        m->u.tx_state.factor_x1000 = r16(&r); m->u.tx_state.fwd_dw = r16(&r); m->u.tx_state.rev_dw = r16(&r);
+        m->u.tx_state.swr_x100 = r16(&r); m->u.tx_state.pa_temp_x10 = (int16_t)r16(&r); m->u.tx_state.supply_mv = r16(&r);
+        m->u.tx_state.tx_hz = r32(&r); m->u.tx_state.mode = r8(&r); m->u.tx_state.watt_limit = r8(&r);
         break;
     case OP_SPECTRUM:
         m->u.spectrum.frame = r16(&r); m->u.spectrum.centre_hz = r32(&r); m->u.spectrum.span_hz = r32(&r);
@@ -1171,7 +1183,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
-    case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
+    case OP_TX_STATE: case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE: case OP_SET_DESC_R:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
@@ -1579,4 +1591,11 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len)
 {
     if (port != 0u || (flags & (uint8_t)~OPROTO_PACKET_OWN)) return OPE_BAD_VALUE;
     return len >= OPROTO_PACKET_MIN && len <= OPROTO_PACKET_MAX ? OPE_OK : OPE_BAD_LENGTH;
+}
+
+uint16_t oproto_x10(float v)
+{
+    if (!(v > 0.0f))
+        return 0;                           /* NaN and negatives: casting them is undefined */
+    return v >= 6553.5f ? 65535u : (uint16_t)(v * 10.0f);
 }

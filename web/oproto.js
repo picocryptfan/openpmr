@@ -31,7 +31,7 @@
   const T = {
     HELLO: 0x01, HELLO_ACK: 0x02, BYE: 0x03, PING: 0x04, PONG: 0x05, ERROR: 0x06,
     CONTROL: 0x10, ACCESS: 0x11, STATE_GET: 0x20, STATE: 0x21, STATE_SET: 0x22, METERS: 0x23,
-    SUBSCRIBE: 0x24, SUBSCRIBED: 0x25, PTT: 0x30, PTT_STATE: 0x31, SPECTRUM: 0x40,
+    SUBSCRIBE: 0x24, SUBSCRIBED: 0x25, PTT: 0x30, PTT_STATE: 0x31, TX_STATE: 0x34, SPECTRUM: 0x40,
     TEXT: 0x50, TEXT_SEND: 0x51, MEM_GET: 0x60, MEM: 0x61, MEM_SET: 0x62,
     CHAN_INFO_GET: 0x63, CHAN_INFO: 0x64, CHAN_READ: 0x65, CHAN: 0x66, CHAN_END: 0x67, CHAN_SET: 0x6C,
     LOG_GET: 0x68, LOG_REC: 0x69, LOG_END: 0x6A, LOG_ADD: 0x6B, AUDIO: 0x70,
@@ -105,11 +105,28 @@
   // the TX protection's from 33 (32 + its reason), the other refusals from 48
   const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
-    'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR or TX timer setting out of range',
+    'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR, TX timer or watt limit setting out of range',
     'audio clock stopped', 'no SWR reading', 'TX values not known',
-    'TX path not known here'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
+    'TX path not known here', 'over the watt limit: lower the power or turn the watt limit off'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
   ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
-    'Crypt can\'t seal this mode'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
+    'Crypt can\'t seal this mode', 'a TX switching step failed'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
+  // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows
+  function txStateRows(f) {
+    const pins = (f.pins & 0x80) ? `PB1 ${f.pins & 1}, PA9 ${(f.pins >> 1) & 1}` : 'not set up';
+    return [
+      ['Path', f.band === 0 ? 'HF' : f.band === 1 ? 'VHF/UHF' : 'unknown'],
+      ['TX', `${(f.tx_hz / 1e6).toFixed(6)} MHz ${MODES[f.mode] || f.mode}`],
+      ['Pins', pins],
+      ['DAC1', `${f.dac1}, ${f.dac2}`],
+      ['Power factor', (f.factor_x1000 / 1000).toFixed(3)],
+      ['Forward', (f.fwd_dw / 10).toFixed(1) + ' W'],
+      ['Reflected', (f.rev_dw / 10).toFixed(1) + ' W'],
+      ['SWR', f.swr_x100 ? (f.swr_x100 / 100).toFixed(2) : '–'],
+      ['PA', f.pa_temp_x10 === -32768 ? 'unknown' : (f.pa_temp_x10 / 10).toFixed(1) + ' °C'],
+      ['Supply', (f.supply_mv / 1000).toFixed(2) + ' V'],
+      ['Watt limit', f.watt_limit ? f.watt_limit + ' W' : 'off'],
+    ];
+  }
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
     'busy', 'not for this side', 'TX refused', 'not stored', '', '', '', 'receive-only image: this firmware has no TX',
     'not on this link: keys go over USB or Bluetooth'];
@@ -150,6 +167,9 @@
     [T.SUBSCRIBED]: ['BBH', ['stream', 'rate', 'points']],
     [T.PTT]: ['B', ['on']],
     [T.PTT_STATE]: ['BBB', ['on', 'reason', 'txcheck']],
+    // power-limit: our TX state while keyed, 5 Hz on the METERS stream
+    [T.TX_STATE]: ['BBHHHHHHhHIBB', ['band', 'pins', 'dac1', 'dac2', 'factor_x1000', 'fwd_dw', 'rev_dw', 'swr_x100',
+      'pa_temp_x10', 'supply_mv', 'tx_hz', 'mode', 'watt_limit']],
     [T.SPECTRUM]: ['HIIhBH', ['frame', 'centre_hz', 'span_hz', 'floor_dbm_x10', 'step_x10', '_n'],
       ['points', 'n16', SRC_POINTS, false]],
     [T.TEXT]: ['BB', ['source', 'flags'], ['text', 'rest', null, true]],
@@ -220,7 +240,7 @@
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
-  const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE,
+  const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE, T.TX_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
@@ -853,7 +873,7 @@
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
-    Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
+    Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,

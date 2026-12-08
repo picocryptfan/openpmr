@@ -139,6 +139,7 @@
       switch (fr.type) {
         case T.STATE: this.state = f; this.emit('state', f); break;
         case T.METERS: this.emit('meters', f); break;
+        case T.TX_STATE: this.emit('txstate', f); break;   // power-limit
         case T.SPECTRUM:
           if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
           this.lastFrame = f.frame;

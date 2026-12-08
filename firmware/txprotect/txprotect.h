@@ -9,6 +9,8 @@
  * trip is latched until TXPR_RELEASE_MS pass with no key request at all.  Any input that reads as unknown or out of range refuses
  * key-up with its own reason.  Every limit is in a table keyed by model id and
  * board variant; the temperature and battery limits are bounds, not settings.
+ * The watt limit (power-limit) is a setting: HF and VHF/UHF in whole watts, on or
+ * off; over it for the SWR trip's count of results in a row trips as the SWR does.
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -30,6 +32,11 @@
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
+#define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
+#define TXPR_WATT_MAX     50u
+#define TXPR_WATT_HF_DEFAULT 21u /* the owner's figures, 8 Dec 2026 */
+#define TXPR_WATT_VU_DEFAULT 6u
+#define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 
 typedef enum {
     TXPR_OK = 0,
@@ -47,6 +54,7 @@ typedef enum {
     TXPR_NO_SWR,         /* keyed, threshold on: no SWR result came (trip)  */
     TXPR_TX_NOT_KNOWN,   /* a TX switching value this band needs is not known (txswitch) */
     TXPR_TX_PATH_UNKNOWN, /* no TX path known at this frequency (txswitch's paths) */
+    TXPR_WATT_HIGH,      /* forward power over the band's watt limit (a trip) */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
@@ -83,6 +91,9 @@ typedef struct {
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
+    float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
+    _Bool    watt_on;        /* the watt limit on (power-limit) */
+    uint8_t  watt_w[2];      /* the limit, [0] HF, [1] VHF/UHF (vu_from_hz), TXPR_WATT_MIN-MAX W */
 } txpr_in_t;
 
 typedef struct {
@@ -103,6 +114,10 @@ typedef struct {
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed;
     uint8_t  swr_count;
+    uint8_t  watt_count;     /* results in a row over the watt limit */
+    uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
+    _Bool    watt_vu;        /*   and the band, 1 VHF/UHF */
+    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
     uint32_t tx_ms;
     txpr_reason_t keyup;
 } txpr_t;
@@ -111,6 +126,9 @@ void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
+/* The last watt trip's message, two lines split by '\n', each at most 32 characters:
+ * "TX OFF: 24.3 W OVER 21 W HF" and "LOWER POWER OR WATT LIMIT OFF". */
+void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
 
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.

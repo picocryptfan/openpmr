@@ -23,6 +23,7 @@ typedef enum {
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
     TXR_TX_NOT_KNOWN,   /* a TX switching value this band needs is not known (txswitch) */
     TXR_TX_PATH_UNKNOWN, /* no TX path known at this frequency (txswitch) */
+    TXR_WATT_HIGH,      /* forward power over the band's watt limit (power-limit): 47 on the wire */
     /* the rest */
     TXR_FM_OPEN,        /* broadcast FM is open */
     TXR_FREQ,           /* the oscillator can't tune the TX frequency */
@@ -30,6 +31,7 @@ typedef enum {
     TXR_BUSY,           /* asked from an interrupt: the switch can't run there */
     TXR_HOP,            /* Hop on: no TX hops yet */
     TXR_CRYPT,          /* Crypt on: this mode isn't sealed */
+    TXR_SWITCH_FAILED,  /* a TX switching step (an expander write) failed at key-up: 54 on the wire */
     TXR_COUNT
 } txr_reason_t;
 

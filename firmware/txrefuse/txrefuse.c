@@ -4,7 +4,7 @@
 
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXP_REFUSED_NO_CALIB + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
-_Static_assert(TXR_TX_PATH_UNKNOWN - TXR_VSWR_HIGH + 2 == (int)TXPR_REASON_COUNT,
+_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_REASON_COUNT,
                "every TX protection reason has its txr reason");
 
 static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
@@ -34,17 +34,19 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_NO_BAND]         = { "TX off: TX frequency unknown", 0 },
     [TXR_NO_TEMP]         = { "TX off: PA temp unknown", 0 },
     [TXR_NO_VOLTAGE]      = { "TX off: battery unknown", 0 },
-    [TXR_BAD_SETTING]     = { "TX off: SWR or timer setting", 0 },
+    [TXR_BAD_SETTING]     = { "TX off: SWR/timer/watt setting", 0 },
     [TXR_NO_CLOCK]        = { "TX off: audio clock stopped", 0 },
     [TXR_NO_SWR]          = { "TX off: no SWR reading", 0 },
     [TXR_TX_NOT_KNOWN]    = { "TX off: TX values not known", 0 },
     [TXR_TX_PATH_UNKNOWN] = { "TX off: TX path not known here", 0 },
+    [TXR_WATT_HIGH]       = { "TX off: over the watt limit", 0 },
     [TXR_FM_OPEN]         = { "TX off: FM broadcast is open", 1 },
     [TXR_FREQ]            = { "TX off: can't tune that freq", 1 },
     [TXR_TX_DISABLED]     = { "TX off: TX is disabled", 1 },
     [TXR_BUSY]            = { "TX off: busy, press again", 1 },
     [TXR_HOP]             = { "TX off: no TX while hopping", 0 },
     [TXR_CRYPT]           = { "TX off: Crypt can't seal mode", 0 },
+    [TXR_SWITCH_FAILED]   = { "TX off: TX switching failed", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)
@@ -68,7 +70,7 @@ uint8_t txr_wire(txr_reason_t r)
         return 0;
     if (r <= TXR_NO_CALIB)
         return (uint8_t)r;
-    if (r <= TXR_TX_PATH_UNKNOWN)
+    if (r <= TXR_WATT_HIGH)
         return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));
     return (uint8_t)(TXR_WIRE_OTHER + (unsigned)(r - TXR_FM_OPEN));
 }

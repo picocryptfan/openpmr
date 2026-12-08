@@ -1,0 +1,21 @@
+# tx-cal-3: the PA DAC band index as the stock picks it
+
+- **The brief and the stock differ, so the index is unchanged.** In every list the stock starts with (ALL, ITU 1-3, AIR), 14.0-14.35 MHz gives index 5. Index 3 is 7.0-7.2 MHz (ITU 1 and 3), 7.0-7.3 (ITU 2) or 7-10.1 (ALL and AIR). So our 5 at 14.2 MHz is what the stock's function gives. The keyed read's index 3 means the frequency the stock had stored was not in 14-14.35 MHz, or its lists in RAM had been edited. Which of these is not known. Index 3 was rechecked by the formula in `tx-power.md`: no other index gives both keyed values. No HF refusal was added, because the list changes no 160-6 m index except at band edges (below).
+- **Index source** (stock): `0x08045f54` computes ch2 with index r4 = `0x0804591c`(u32 at `0x24016f94`). That is `df.tune_new` (DialFrequency at `0x24016f90`, UHSDR's dial frequency at +4). Ch1's TX level is indexed by `ts+0xab`. `0x0804591c` tries the cached band `0x240003e0` first, then entries 0-16 of the list at `*0x240003e4` (in when start <= f <= start + size), and gives 17 when none matches. Because the cached band goes first, at an edge two entries share (for example 3.5 MHz in ALL) the result depends on the last band. Ours always takes the first match.
+- **Active list**: `*0x240003e4` = region table `0x080e619c`[`ts+0x5bd`], 8-byte rows of list and name: 0 ALL `0x240004c0`, 1 ITU_R1 `0x24000478`, 2 ITU_R2 `0x24000430`, 3 ITU_R3 `0x240003e8`, 4 AIR `0x24000508`. The data copy (`0x08131638` to `0x24000000`) puts their start-up values at `0x08131af8`, `ab0`, `a68`, `a20` and `b40`, and starts the pointer at ITU_R3.
+- **`ts+0x5bd` (region)**: store descriptor at `0x080e7f1c`, id 34, default 3 (ITU_R3), range 0-4.
+  - Written at start-up at `0x0804a286`. It is forced to 0 (ALL) when `ts+0x5a2` is 3 or 5; what `ts+0x5a2` means is not known.
+  - Also written by the menu (`0x08043afc`), by `0x0805895c` (from `ts+0x51b`, capped by the count at `0x080e6198`) and by a reset (`0x08095580`, to 3).
+  - Our import does not load id 34. Ours takes the list from our own region setting (`pmr171_eepromcal_glue.c:86`, our default gives ALL); AIR has no table in `eepromcal`.
+- **List edges that differ** inside a ham band: ALL gives 1 for 5.332-5.3515 MHz, where ITU gives 2. At shared edges in ALL and AIR, the cached band decides.
+- **Changed**:
+  - `firmware/txswitch/txswitch.h:179`: the check struct's byte 51 (was pad) is `plan`, the list id in the stock's numbering.
+  - `txswitch.c:354`: fills it.
+  - Fork `pmr171_eepromcal_glue.c:40`: passes `Pmr171EepromCal_Plan()`. Main d64790a0, fork 2d87f6a0.
+- **Tests**:
+  - `test_eepromcal.c:276`: each 160-6 m band's index in each list, 14.0 and 14.35 MHz = 5, 7.0-7.2/7.3 MHz = 3. These pass on the old code, which was already right.
+  - `test_txswitch.c:287`: plan stored, at offset 51. It doesn't compile on the old code.
+  - Host runs: test_eepromcal 0 failures, test_txswitch and test_txswitch_fill all passed.
+- **Checks** (main d64790a0, fork 2d87f6a0): firmware-pmr171 rc 0, 36 warnings, layout, EEPROM and pins ok, bank 1 90,992 B free (floor 65,536); firmware-pmr171-rx rc 0, 36 warnings, layout and pins ok, bank 1 155,084 B free; `node --test web/test/` 264 of 264 passed; `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, every count line 0 failed. Panelsim not run (the merge check runs it). ELF `/home/user/Work/pmr171-open-source/build/flash/tx-cal-3-2d87f6a0.elf`, `pmr171_txcal_check` at 0x240545dc, 0x34 bytes.
+- **To settle 3 against 5**: during a stock key-up on 20 m, read u32 `0x24016f94` and `0x240003e4`, u8 `0x240003e0`, `0x2405d44b` (`ts+0xab`) and `0x2405d95d` (`ts+0x5bd`), and that list's entries 3 and 5.
+- **Next**: the coordinator's read above, then decide whether to import id 34 and add the cached-band rule and AIR. `PMR171_DAC_HF` stays 0.

@@ -2,6 +2,7 @@
  * PMR-171 open firmware: TX protection (see txprotect.h).
  */
 #include <stddef.h>
+#include <stdio.h>
 #include "txprotect.h"
 
 /* Units: degC, 10 mV (firmware/meters' battery, VOLTMETER applied), Hz.
@@ -59,6 +60,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
         p->tx_ms = 0;
         p->swr_count = 0;
+        p->watt_count = 0;
         p->hot_keyed = 0;
         p->swr_wait_ms = 0;
     }
@@ -81,6 +83,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
+    const _Bool watt_ok = !in->watt_on ||
+        (in->watt_w[0] >= TXPR_WATT_MIN && in->watt_w[0] <= TXPR_WATT_MAX &&
+         in->watt_w[1] >= TXPR_WATT_MIN && in->watt_w[1] <= TXPR_WATT_MAX);
     const _Bool temp_ok = b && in->temp_known &&
                           in->temp_c >= b->temp_min_c && in->temp_c <= b->temp_max_c;
     const _Bool bat_ok = b && in->bat_known &&
@@ -126,6 +131,21 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 p->latch = TXPR_VSWR_HIGH;
             }
         }
+        /* the watt limit: the SWR trip's count of results in a row over it, during the
+         * scan and tune too; off, or no frequency to pick the band by: no watt trip */
+        if (p->latch == TXPR_OK && in->swr_new && in->watt_on && watt_ok && in->freq_hz != 0) {
+            const _Bool vu = in->freq_hz >= b->vu_from_hz;
+            const uint8_t lim = in->watt_w[vu];
+            if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
+                p->watt_count = 0;
+            else if (++p->watt_count >= b->swr_trip_count) {
+                p->watt_count = 0;
+                p->latch = TXPR_WATT_HIGH;
+                p->watt_limit = lim;
+                p->watt_vu = vu;
+                p->watt_read_dw = !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
+            }
+        }
         /* the timer at every power level; out of range: the longest limit */
         const uint8_t tot = tot_ok ? in->tot_s : TXPR_TOT_MAX;
         if (p->latch == TXPR_OK && tot <= TXPR_TOT_MAX) {
@@ -146,7 +166,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     txpr_reason_t r = TXPR_OK;
     if (p->latch != TXPR_OK)       r = p->latch;
     else if (!b)                   r = TXPR_NO_MODEL;
-    else if (!swr_ok || !tot_ok)   r = TXPR_BAD_SETTING;
+    else if (!swr_ok || !tot_ok || !watt_ok) r = TXPR_BAD_SETTING;
     else if (p->clock_still_ms >= TXPR_CLOCK_STALL_MS) r = TXPR_NO_CLOCK;
     else if (in->freq_hz == 0)     r = TXPR_NO_BAND;
     else if (!temp_ok)             r = TXPR_NO_TEMP;
@@ -180,8 +200,18 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_NO_SWR]       = "NO TX: NO SWR READING",
         [TXPR_TX_NOT_KNOWN] = "NO TX: TX VALUES NOT KNOWN",
         [TXPR_TX_PATH_UNKNOWN] = "NO TX: TX PATH NOT KNOWN HERE",
+        [TXPR_WATT_HIGH]    = "TX OFF: OVER THE WATT LIMIT",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
+}
+
+void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
+{
+    if (n == 0)
+        return;
+    snprintf(buf, n, "TX OFF: %u.%u W OVER %u W %s\nLOWER POWER OR WATT LIMIT OFF",
+             (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u),
+             (unsigned)p->watt_limit, p->watt_vu ? "V/UHF" : "HF");
 }
 
 uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,

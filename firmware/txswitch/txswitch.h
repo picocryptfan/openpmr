@@ -25,7 +25,10 @@ typedef enum {
     TXSW_K_PATHS,         /* the TX frequencies where the stock's band check (0x0806d1a0) settles PB1 or PA9 */
     TXSW_K_TUNER_SOURCE,  /* exp 5/6 source codes: the strobe's safety (held off until the SWD check, PMR171_TUNER_RELAYS) */
     TXSW_K_SKIP_FLAG,     /* byte 0x24033d80: when 1 the stock skips PB1/PA9 and the DACs; what sets it */
-    TXSW_K_COUNT
+    TXSW_K_COUNT,
+    TXSW_K_DRIVE_STEPS = TXSW_K_COUNT  /* not an entry a band needs but the gate: the sitting's keyed reads at
+                             two power steps match txsw_stock_drive(); while clear, every step uses the
+                             row's filled (lowest step's) drive value */
 } txsw_known_t;
 
 typedef struct { uint8_t port, pin; } txsw_pin_t;   /* port 0 = A, 1 = B ... */
@@ -35,8 +38,19 @@ typedef struct { uint32_t lo_hz, hi_hz; uint8_t band; } txsw_path_t;   /* lo_hz 
 typedef struct {
     uint8_t    model, variant;          /* variant 0: any */
     txsw_pin_t key[TXSW_BANDS];         /* step 5: HF PB1, VHF/UHF PA9 */
-    uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: exp 5/6 source code, HF 5, VHF/UHF 7 */
+    uint8_t    hf_vu_pin;               /* 1: on HF the VHF/UHF pin (PA9) goes high with PB1 on a key-up from a line on
+                                           the radio (TXSW_SRC_LINE: the mic's PTT or the paddle), as the stock's keyed
+                                           HF read; never on a CAT, link or tune key-up (only its press handler
+                                           0x0809529c sets it: tx-cal) */
+    uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: the source code, HF 5, VHF/UHF 7 */
     uint8_t    tuner_rx[2];             /* unkey: 6 then 4 */
+    uint8_t    src_exp, src_first;      /* the code's 4 bits: exp 6 bits 0-3 (4 in receive, 5 keyed on HF) */
+    uint8_t    strobe_exp, strobe_bit;  /* its strobe, exp 5 bit 14: low while keyed, high in receive (the
+                                           stock's keyed HF reads against receive at the same frequency, 8 Dec 2026) */
+    uint8_t    exp2_key[TXSW_BANDS];    /* step 5: the exp 2 bit set with the pin: HF 3 (the same reads);
+                                           VHF/UHF TXSW_NONE (no keyed read: none written) */
+    uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
+                                           calibration; 0 refuses VHF/UHF as not known */
     uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (none) */
     uint8_t    exp1_first;              /* 8 */
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
@@ -44,6 +58,7 @@ typedef struct {
     txsw_path_t path[TXSW_MAX_PATHS];
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
+    uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -63,19 +78,67 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
  * frequency) before TXSW_NOT_KNOWN (txsw_missing() not 0). */
 typedef enum { TXSW_MAY_KEY = 0, TXSW_NO_PATH, TXSW_NOT_KNOWN } txsw_refuse_t;
 txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
-/* Steps 4-6 (tuner code, PB1 or PA9, exp 1 bits 8-10); none while anything is missing. */
+/* Steps 4-6, none while anything is missing: the source code then its strobe low; PB1 (HF) or PA9,
+ * on HF PA9 too when source has TXSW_SRC_LINE; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
+ * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
+#define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
+/* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
+ * the radio (the mic's PTT or the paddle), never a CAT, link or tune key-up; dah: the mic's PTT line is
+ * held (exp 1's code 1).  TXSW_SRC_LINE only from from_line, whatever the lines read. */
+uint8_t txsw_source(int from_line, int dah);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */
 unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
+/* The stock's drive at one power step (docs/hardware-reference.md, TX/RX sequence, step 10).
+ * The caller fills it from the calibration it loaded; ok 0 when it can't (a part not settled). */
+typedef struct {
+    uint8_t ok;          /* 1: every field below is the stock's */
+    uint8_t power;       /* VHF/UHF the power setting ts+0x27; HF ts+0x23, a setup value, not the power step */
+    uint8_t band_index;  /* the stock's band index ts+0xab (0-17) */
+    uint8_t range;       /* power range ts+0x128: 0 or 1 (other values are not settled) */
+    uint8_t trim;        /* the power table entry: ts+0x16d + index (range 0) or ts+0x17f + index (range 1);
+                            VHF/UHF band index 12 takes entry 12 */
+    uint8_t plus25;      /* HF: both bytes of 0x2405e1ec set */
+    float   gain;        /* HF: the float at 0x24017014 + 0x30 */
+} txsw_power_t;
+/* The drive DAC value (0-250) the stock writes for band group b at power *p: HF on channel 2
+ * (0x08045f54), VHF/UHF on channel 1 (0x08045590), in the stock's float steps and truncations.
+ * -1 when not settled: p NULL or not ok, a range other than 0 or 1, or the VHF/UHF cut by up to
+ * 20% (models 0-2 at power 38; its input 0x24034004 is not loaded). */
+int txsw_stock_drive(const txsw_row_t *r, txsw_band_t b, const txsw_power_t *p);
+/* Gate set, VHF/UHF, and the step's drive not settled (txsw_stock_drive -1): 1, refused as not known. */
+unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p);
+/* Step 10 by power step: with TXSW_K_DRIVE_STEPS clear, and on HF always (the stock's keyed HF
+ * DAC values didn't move between two power settings, 8 Dec 2026), txsw_drive() (the filled
+ * values); set, on VHF/UHF, the stock's drive on the band's dac_step_ch and the filled bias on the other.
+ * None when refused. */
+unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops);
+/* Finding A (tx-recheck): the frequency each TX check passed for, and the one the PA switch
+ * was keyed at, latched when the key-up's steps ran; a check while keyed can't move it. */
+typedef struct { uint32_t check_hz, key_hz; uint8_t keyed; } txsw_latch_t;
+void txsw_latch_check(txsw_latch_t *l, uint32_t hz);
+unsigned txsw_latch_key(txsw_latch_t *l, unsigned n_ops);   /* n_ops from txsw_key_path: returns it */
+void txsw_latch_unkey(txsw_latch_t *l);
 /* The unkey's hardware steps: DACs 0, PB1 low, PA9 low, exp 2 bits 3 and 4 low, then
- * (keyed only, tuner source known) codes 6 then 4.  With no row, nothing. */
+ * (keyed only, tuner source known) codes 6 then 4 and the strobe high.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
 
 /* Keyed at key_hz, a move to hz: 1 (unkey fully first) when hz may not key (no path, or a
- * value its band needs is not known) or its band, PB1's or PA9's with its own drive values,
- * differs from key_hz's; 0 (stays keyed) inside the same band.  With no row, 1. */
-unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz);
+ * value its band needs is not known), its band, PB1's or PA9's with its own drive values,
+ * differs from key_hz's, or the stock's band index (key_index at key_hz, index at hz; the
+ * DAC values depend on it: tx-review-3 finding 2) differs; 0 (stays keyed) inside the same
+ * band and index.  With no row, 1. */
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_index, uint32_t hz, uint8_t index);
+
+/* tx-review-3 finding 3: a key-up's steps ran up to failed (n: every step ran), stopping at the
+ * first that failed.  TXSW_KEY_REFUSE: it failed before any TX pin went high (refused, the
+ * reason shown); TXSW_KEY_UNKEY: after one did (unkey fully).  Either way the caller undoes
+ * every step with txsw_unkey's. */
+typedef enum { TXSW_KEY_DONE = 0, TXSW_KEY_REFUSE, TXSW_KEY_UNKEY } txsw_key_fail_t;
+txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed);
+/* The unkey's failed steps added to a count for the diagnostics, held at 65535 */
+uint16_t txsw_count_add(uint16_t count, unsigned fails);
 
 /* RadioManagement_Tune's step.  On: TXSW_TUNE_KEY when may_tune (TX not disabled, not SAM).
  * Off: TXSW_TUNE_UNKEY whenever TX is on (tx_on), whatever TX lock and the mode, or when
@@ -83,4 +146,55 @@ unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz);
 typedef enum { TXSW_TUNE_NONE = 0, TXSW_TUNE_KEY, TXSW_TUNE_UNKEY } txsw_tune_t;
 txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune);
 
+/* ---- Step 10 from the radio's own calibration (tx-cal; docs/reports/tx-cal.md) ----
+ * HF: the stock's 0x08045f54 on dac_step_ch (txsw_stock_drive with power ts+0x23 as its start-up
+ * loads it, the range's power-table entry, gain 100 as at every key-up, no +25) and min(2 x TX level,
+ * 250) (0x080456ae) on the other channel.  The glue fills it at start-up from the serial EEPROM,
+ * read only.  VHF/UHF (tx-cal-2, static only): ch1 txsw_stock_drive(TXSW_VU) with power ts+0x27
+ * (id 59), ch2 2 x TX level, 200 above 200 with range 1, cap 250; refused while vu_confirm is 0. */
+#define TXSW_CAL_SLOTS   17u    /* power-table entries: band index 0-16 */
+#define TXSW_LEVEL_SLOTS 16u    /* TX level: band index 0-15 */
+#define TXSW_LEVEL_MAX   100u   /* above: none held */
+#define TXSW_GAIN_KEYUP  100.0f /* 0x24017014+0x30: 100 at start-up (0x080547e6), set to it again in receive (0x080483ce) */
+typedef struct {
+    uint8_t ok;                       /* 1: loaded, every field in its range */
+    uint8_t range;                    /* ts+0x128: 0 or 1 */
+    uint8_t hf_power;                 /* ts+0x23 */
+    uint8_t trim[TXSW_CAL_SLOTS];     /* the range's power table, by band index */
+    uint8_t level[TXSW_LEVEL_SLOTS];  /* TX level ids 547-562, by band index */
+    uint8_t vu_ok;                    /* 1: vu_power loaded, in its range */
+    uint8_t vu_power;                 /* ts+0x27: id 59 (33-38) */
+} txsw_cal_t;
+/* The HF values at band_index: v[0] channel 1, v[1] channel 2; -1 when c can't give them.  The
+ * known bits are not looked at (the check below shows them before PMR171_DAC_HF is set). */
+int txsw_hf_cal(const txsw_row_t *r, uint8_t band_index, const txsw_cal_t *c, uint8_t v[2]);
+/* 1 (refused as not known) when c can't give both channels at band_index (c NULL or not loaded,
+ * a range not 0 or 1, no TX level for the band); on VHF/UHF also while vu_confirm is 0 or id 59
+ * isn't loaded.  No path: 0 (txsw_refused says so). */
+unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c);
+/* Step 10 from c (channel 1 ramped v>>2, v>>1, v, then channel 2), none when refused.  p is
+ * not used since tx-cal-2 (kept for the callers). */
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        const txsw_power_t *p, txsw_op_t *ops);
+
+/* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
+ * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */
+#define TXSW_CHECK_MAGIC 0x31435854u  /* "TXC1" */
+typedef struct {
+    uint32_t magic;                   /*  0: TXSW_CHECK_MAGIC once filled */
+    uint32_t hz;                      /*  4: the frequency the values are for (14.2 MHz) */
+    uint8_t  status;                  /*  8: the load's eepromcal_status_t (0 OK) */
+    uint8_t  ok, range, hf_power;     /*  9, 10, 11: txsw_cal_t's */
+    uint8_t  vu_ok, vu_power;         /* 12, 13 */
+    uint8_t  band_index;              /* 14: the stock's band index of hz */
+    uint8_t  computed;                /* 15: 1 dac[] holds the values; 0 they can't be computed */
+    uint8_t  dac[2];                  /* 16, 17: channel 1, channel 2 (8-bit, as DHR8R1/2) */
+    uint8_t  trim[TXSW_CAL_SLOTS];    /* 18-34: the range's power table */
+    uint8_t  level[TXSW_LEVEL_SLOTS]; /* 35-50: the TX level */
+    uint8_t  plan;                    /* 51: the band list band_index is from, as the stock numbers its region
+                                         ts+0x5bd (store id 34): 0 ALL, 1-3 ITU 1-3 (4 AIR, not in eepromcal) */
+} txsw_cal_check_t;
+_Static_assert(sizeof(txsw_cal_check_t) == 52u, "the check's layout");
+void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
+                         uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
 #endif

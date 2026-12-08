@@ -336,7 +336,7 @@ static void test_table(void)
     CHECK(mw_all_find(ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
     CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00C, &e));   /* menu-out: UHSDR's item, text and group ids are gone */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 671, &e) && e.row == ST_R_MODEL_ASK);   /* owner-asks: the model question's answer */
-    CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 672, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table */
+    CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 675, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table; power-limit: 672-674 (the watt limit) */
     mw_all_begin(&a, 0);                /* no row on this model: nothing (menu-out) */
     CHECK(!mw_all_next(&a, &e));
 

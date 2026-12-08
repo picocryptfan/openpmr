@@ -43,7 +43,7 @@ int main(void)
     CHECK(txr_from_txpr(TXPR_REASON_COUNT) == TXR_NONE);
     for (int p = TXPR_OK + 1; p < TXPR_REASON_COUNT; p++) {
         const txr_reason_t r = txr_from_txpr((txpr_reason_t)p);
-        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_TX_PATH_UNKNOWN);
+        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_WATT_HIGH);
         CHECK(txr_wire(r) == TXR_WIRE_PROTECT + p);
         CHECK(!txr_screen(r));
     }
@@ -54,10 +54,17 @@ int main(void)
     /* no TX path known at the frequency (tx-split): 46, the strip shows "NO TX: TX PATH NOT KNOWN HERE" */
     CHECK(txr_from_txpr(TXPR_TX_PATH_UNKNOWN) == TXR_TX_PATH_UNKNOWN && txr_wire(TXR_TX_PATH_UNKNOWN) == 46);
     CHECK(!strcmp(txr_text(TXR_TX_PATH_UNKNOWN), "TX off: TX path not known here") && !txr_screen(TXR_TX_PATH_UNKNOWN));
+    /* the watt limit's trip (power-limit): 47, the protection's own two-line message is on the screen */
+    CHECK(txr_from_txpr(TXPR_WATT_HIGH) == TXR_WATT_HIGH && txr_wire(TXR_WATT_HIGH) == 47);
+    CHECK(!strcmp(txr_text(TXR_WATT_HIGH), "TX off: over the watt limit") && !txr_screen(TXR_WATT_HIGH));
+    CHECK(txr_wire(TXR_FM_OPEN) == 48);   /* the other refusals keep their codes */
     /* the rest from 48 */
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
+    /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */
+    CHECK(txr_wire(TXR_SWITCH_FAILED) == 54 && txr_screen(TXR_SWITCH_FAILED)
+          && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

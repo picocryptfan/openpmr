@@ -152,4 +152,24 @@ eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t mode
                                     eepromcal_value_t out[EEPROMCAL_COUNT], eepromcal_bands_t *bands,
                                     unsigned *flagged, uint16_t *bad_id);
 
+/* ---- The HF drive's inputs (docs/reports/tx-cal.md) ----
+ * Where the stock loads them at every start-up, per model (the PMR-171's ids; other models
+ * not traced, ok 0): the power range ts+0x128 id 12 (0-2); ts+0x23 from id 479 with range 0
+ * and id 478 with range 1 (0x080548fe-0x08054926, after the store's load); the power table
+ * ts+0x16d + i (range 0) ids 131 then 115-130, ts+0x17f + i (range 1) ids 113 then 97-112,
+ * each 0-220 (the descriptors at 0x080e6464). ok 0 for a range of 2 (ts+0x23 not loaded) or
+ * any id outside the stock's range. Read only. */
+#define EEPROMCAL_TX_SLOTS 17u   /* power-table entries: band index 0-16 */
+typedef struct {
+    uint8_t ok;                        /* 1: every field below loaded, in its range */
+    uint8_t range;                     /* 0 or 1 */
+    uint8_t hf_power;                  /* ts+0x23 */
+    uint8_t trim[EEPROMCAL_TX_SLOTS];  /* the range's power table, by band index */
+    uint8_t vu_ok;                     /* 1: vu_power loaded (tx-cal-2); 0 leaves the rest as it is */
+    uint8_t vu_power;                  /* ts+0x27, VHF/UHF: id 59 (33-38) */
+} eepromcal_txcal_t;
+/* After eepromcal_check_board: its status (*out ok 0 unless EEPROMCAL_OK), EEPROMCAL_BADARG for no out. */
+eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                           eepromcal_txcal_t *out);
+
 #endif

@@ -49,6 +49,9 @@ const uint16_t expander_rx_band[EXPANDER_COUNT] = { [2] = 0x0018 };
 /* See expander.h: expander 5 bits 9 and 13 select broadcast FM audio, under a hold. */
 const uint16_t expander_fm_audio_bits[EXPANDER_COUNT] = { [5] = 0x2200 };
 
+/* See expander.h: the key-up's own TX-side bits. */
+const uint16_t expander_key_bits[EXPANDER_COUNT] = { [5] = 0x4000 };
+
 expander_status_t expander_fm_audio(expander_t *ex, int on)
 {
     if (!ex)
@@ -182,7 +185,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     return failed;
 }
 
-static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t value, int owner)
+static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t value, int owner, uint16_t key)
 {
     if (!ex || !ex->bus || n >= EXPANDER_COUNT)
         return EXP_BADARG;
@@ -197,7 +200,7 @@ static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t
         ex->fm_refused++;
         return EXP_REFUSED_TX; /* the held bits are FM's alone */
     }
-    if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n] & ~fm)
+    if ((next ^ e->output) & e->tx_side & ~expander_rx_band[n] & ~fm & ~key)
         return EXP_REFUSED_TX;
     if (fm_off & (fm_off - 1u))
         return EXP_REFUSED_TX; /* two FM source bits at once: never seen */
@@ -211,12 +214,17 @@ static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t
 
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
 {
-    return put(ex, n, mask, value, 0);
+    return put(ex, n, mask, value, 0, 0u);
+}
+
+expander_status_t expander_key_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    return n < EXPANDER_COUNT ? put(ex, n, mask, value, 0, expander_key_bits[n]) : EXP_BADARG;
 }
 
 expander_status_t expander_fm_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
 {
-    return put(ex, n, mask, value, 1);
+    return put(ex, n, mask, value, 1, 0u);
 }
 
 expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on)
