@@ -251,6 +251,27 @@ def say(text):
     print(scrub(text))
 
 
+def one_line(e):
+    """An unexpected exception as one line: its type and first line, the home folder as ~,
+    and every other path cut to its base name."""
+    text = scrub("%s: %s" % (type(e).__name__, e)).splitlines()[0] if str(e) else type(e).__name__
+    return re.sub(r"[^\s'\"]*[\\/]", "", text)[:160]
+
+
+TURN_OFF = "Turn the radio off and on now: openocd's debug settings stay until then."
+
+
+def mark_incomplete(st, why):
+    """A run cut short: a note in the private folder that it isn't a whole dump."""
+    if st is None:
+        return
+    try:
+        write(st.path("INCOMPLETE.txt"), ("This dump stopped before the end (%s): it isn't whole. "
+                                          "Run the script again into a new folder.\n" % why).encode())
+    except OSError:
+        pass
+
+
 def clean(text, n=60):
     return re.sub(r"[^A-Za-z0-9 ._/+()-]", "?", text.strip())[:n] or "not given"
 
@@ -289,9 +310,12 @@ def run_guards(st):
     if "open failed" in out or not re.search(r"Target voltage|STLINK", out):
         raise Refused("the probe isn't answering (%s): check its USB cable and driver"
                       % first_error(out))
-    m = re.search(r"Target voltage: ([0-9.]+)", out)
+    m = re.search(r"Target voltage: (\S*)", out)
     if not m:
         raise Refused("the probe gave no target voltage")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+", m.group(1)):
+        raise Refused("the probe gave a target voltage this script can't read (%s)"
+                      % clean(m.group(1), 20))
     v = float(m.group(1))
     st.g["voltage"] = v
     if not V_MIN <= v <= V_MAX:
@@ -745,6 +769,24 @@ def parse(argv):
 
 
 def main(argv=None):
+    """Ctrl-C and any unexpected exception end with one plain line, never a traceback."""
+    ctx = {}
+    try:
+        return run_main(argv, ctx)
+    except KeyboardInterrupt:
+        mark_incomplete(ctx.get("st"), "stopped by Ctrl-C")
+        say("stopped: nothing more was read.")
+        rc = 130
+    except Exception as e:     # noqa: BLE001 -- a traceback would print the script's full path
+        mark_incomplete(ctx.get("st"), "stopped by an unexpected error")
+        say("error: %s" % one_line(e))
+        rc = 1
+    if ctx.get("connected"):
+        say(TURN_OFF)
+    return rc
+
+
+def run_main(argv, ctx):
     args = parse(argv)
     os.umask(0o077)
     try:
@@ -755,6 +797,7 @@ def main(argv=None):
             return 2
         st = State(None, args)
         st.out = out_folder(args, st.utc)
+        ctx["connected"] = True
         say(run_guards(st))
     except Refused as e:
         say("refused: %s" % e)
@@ -765,6 +808,7 @@ def main(argv=None):
     rc = 0
     try:
         make_folder(st)
+        ctx["st"] = st
         if st.stop == "level1":
             say("The flash is read-protected (RDP level 1): only the guard fields were read. "
                   "If the TX light is on or the screen is frozen, turn the radio off now.")
@@ -784,6 +828,7 @@ def main(argv=None):
                     break
                 say("%s: %d bytes in %.1f s" % (name, st.bytes[name], st.secs[name]))
         fields = dict(write_outputs(st))
+        ctx.pop("st")
     except Refused as e:
         say("refused: %s" % e)
         return 2
@@ -797,7 +842,7 @@ def main(argv=None):
         say("The radio reset during the read: the dumps may not match one another.")
     say("private dump (your backup; never post it): %s" % st.out)
     say("summary to post: %s" % st.path("summary.md"))
-    say("Turn the radio off and on now: openocd's debug settings stay until then.")
+    say(TURN_OFF)
     return rc
 
 
