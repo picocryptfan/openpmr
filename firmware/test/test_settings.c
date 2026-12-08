@@ -40,7 +40,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 675u || (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->key < 814u ||   /* acall: 675-813 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
@@ -149,7 +149,7 @@ static void test_tx(void)
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
-                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION
+                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
@@ -400,6 +400,9 @@ static void test_fork(void)
         { ST_R_CW_BLOCK, "EEPROM_CW_DECODER_BLOCKSIZE", 8, 128, 1, 0, "" },
         { ST_R_RTC_CAL, "EEPROM_RTC_CALIB", -487, 488, 1, 0, "" },
         { ST_R_CAT_XLAT, "EEPROM_CAT_XLAT", 0, 1, 1, 0, "" },
+        { ST_R_ACL_MODE, "EEPROM_PMR171_ACL_MODE", 0, 2, 1, 0, "" },
+        { ST_R_ACL_COUNT, "EEPROM_PMR171_ACL_COUNT", 1, 99, 1, 0, "" },
+        { ST_R_ACL_DELAY, "EEPROM_PMR171_ACL_DELAY", 1, 60, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

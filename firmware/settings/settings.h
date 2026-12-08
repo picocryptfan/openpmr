@@ -36,7 +36,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_M_NONE    0u   /* a row kept for its store id, on no model's page (decoders-mode: ids 523, 540) */
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
-#define ST_GROUPS    11u
+#define ST_GROUPS    12u
 /* st-pack: the rows' text is stored at its own length (const char *); these are the limits it was sized for,
  * each with its NUL, which test_settings enforces: a choice under ST_OPT_W bytes (the glue's text buffers),
  * a help under ST_HELP_W, a label, unit and zero text under ST_LABEL_W, ST_UNIT_W and ST_ZERO_W. */
@@ -54,7 +54,7 @@ typedef const char *st_help_t;
 
 typedef struct {
     uint16_t key;
-    uint8_t group;                  /* 0-10: Display ... System */
+    uint8_t group;                  /* 0-11: Display ... System, A-CALL */
     uint8_t kind, flags, models;
     uint8_t mul;                    /* a number shown as value x mul */
     int32_t lo, hi, step;           /* stored range; the knob's step (int32: the CW threshold runs to 50000) */
@@ -100,6 +100,8 @@ enum st_row {
     ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,
     ST_R_FREQ_CAL, ST_R_DBM_CAL, ST_R_VOLT_CAL, ST_R_IQ_MODE, ST_R_RX_CODEC, ST_R_TX_MUTE, ST_R_ALC_REL, ST_R_ALC_GAIN, ST_R_XVTR_MULT, ST_R_IQ_AUTO,   /* 11 System: calibration and expert values (menu-out-fix) */
     ST_R_RXIQ0, ST_R_RXIQ1, ST_R_RXIQ2, ST_R_RXIQ3, ST_R_TXIQ0, ST_R_TXIQ1, ST_R_TXIQ2, ST_R_TXIQ3, ST_R_TXIQ4, ST_R_TXIQ5, ST_R_TXIQ6, ST_R_TXIQ7, ST_R_TXIQ8, ST_R_TXIQ9, ST_R_TXIQ10, ST_R_TXIQ11, ST_R_TXIQ12, ST_R_TXIQ13, ST_R_TXIQ14, ST_R_TXIQ15, ST_R_TXIQ16, ST_R_TXIQ17, ST_R_TXIQ18, ST_R_TXIQ19, ST_R_RTC_CAL, ST_R_CAT_XLAT,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
+    ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall). The slots' enables (678-685) and texts (686-813)
+                                                      * wait for 16-bit row indices: the table holds 256 rows at most */
     ST_ROWS
 };
 
