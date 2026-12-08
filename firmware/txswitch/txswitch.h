@@ -76,7 +76,7 @@ unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
  * The caller fills it from the calibration it loaded; ok 0 when it can't (a part not settled). */
 typedef struct {
     uint8_t ok;          /* 1: every field below is the stock's */
-    uint8_t power;       /* the power setting: HF ts+0x23, VHF/UHF ts+0x27 */
+    uint8_t power;       /* VHF/UHF the power setting ts+0x27; HF ts+0x23, a setup value, not the power step */
     uint8_t band_index;  /* the stock's band index ts+0xab (0-17) */
     uint8_t range;       /* power range ts+0x128: 0 or 1 (other values are not settled) */
     uint8_t trim;        /* the power table entry: ts+0x16d + index (range 0) or ts+0x17f + index (range 1);
@@ -89,10 +89,11 @@ typedef struct {
  * -1 when not settled: p NULL or not ok, a range other than 0 or 1, or the VHF/UHF cut by up to
  * 20% (models 0-2 at power 38; its input 0x24034004 is not loaded). */
 int txsw_stock_drive(const txsw_row_t *r, txsw_band_t b, const txsw_power_t *p);
-/* Gate set and the step's drive not settled (txsw_stock_drive -1): 1, refused as not known. */
+/* Gate set, VHF/UHF, and the step's drive not settled (txsw_stock_drive -1): 1, refused as not known. */
 unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p);
-/* Step 10 by power step: with TXSW_K_DRIVE_STEPS clear, txsw_drive() (the filled values);
- * set, the stock's drive on the band's dac_step_ch and the filled bias on the other.
+/* Step 10 by power step: with TXSW_K_DRIVE_STEPS clear, and on HF always (the stock's keyed HF
+ * DAC values didn't move between two power settings, 8 Dec 2026), txsw_drive() (the filled
+ * values); set, on VHF/UHF, the stock's drive on the band's dac_step_ch and the filled bias on the other.
  * None when refused. */
 unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops);
 /* Finding A (tx-recheck): the frequency each TX check passed for, and the one the PA switch

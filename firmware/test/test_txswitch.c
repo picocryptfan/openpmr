@@ -179,12 +179,15 @@ int main(void)
                 CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear: the filled value, op %u (%u)", j, k);
         }
         n = txsw_drive_step(&s, 7100000u, &w, ops);
-        CHECK(n == 4u && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 100) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 213), "gate set HF: bias ch1, drive ch2");
+        const unsigned nf = txsw_drive(&s, 7100000u, o2);
+        CHECK(n == 4u && n == nf && is(&ops[2], o2[2].kind, 1, 0, 0, o2[2].v) && is(&ops[3], o2[3].kind, 2, 0, 0, o2[3].v),
+              "gate set, HF: the filled values (no step on HF)");
+        CHECK(txsw_step_refused(&s, 7100000u, NULL) == 0u && txsw_drive_step(&s, 7100000u, NULL, ops) == 4u, "gate set, HF: never refused for the step");
         w.band_index = 13; w.power = 35; w.trim = 110;
         n = txsw_drive_step(&s, 145500000u, &w, ops);
         CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 41) && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 164)
               && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 60), "gate set VHF/UHF: drive ch1 ramped, bias ch2");
-        CHECK(txsw_step_refused(&s, 7100000u, NULL) == 1u && txsw_drive_step(&s, 7100000u, NULL, ops) == 0u, "gate set, not settled: refused");
+        CHECK(txsw_step_refused(&s, 145500000u, NULL) == 1u && txsw_drive_step(&s, 145500000u, NULL, ops) == 0u, "gate set, not settled: refused");
         w.range = 2;
         CHECK(txsw_step_refused(&s, 145500000u, &w) == 1u && txsw_drive_step(&s, 145500000u, &w, ops) == 0u, "gate set, range 2: refused");
     }

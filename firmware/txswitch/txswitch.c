@@ -187,13 +187,15 @@ unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t 
     if (r == NULL || !(r->known & K(TXSW_K_DRIVE_STEPS)))
         return 0u;                          /* the gate: the filled value, as before */
     const txsw_band_t b = txsw_band(r, hz);
+    if (b == TXSW_HF)
+        return 0u;                          /* HF: keyed reads at two power settings moved neither channel */
     return (b >= TXSW_BANDS || txsw_stock_drive(r, b, p) < 0) ? 1u : 0u;
 }
 
 unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops)
 {
-    if (r == NULL || !(r->known & K(TXSW_K_DRIVE_STEPS)))
-        return txsw_drive(r, hz, ops);
+    if (r == NULL || !(r->known & K(TXSW_K_DRIVE_STEPS)) || txsw_band(r, hz) == TXSW_HF)
+        return txsw_drive(r, hz, ops);      /* the gate, and HF: the filled values at every step */
     if (txsw_refused(r, hz) != TXSW_MAY_KEY || txsw_step_refused(r, hz, p))
         return 0u;
     const txsw_band_t b = txsw_band(r, hz);
