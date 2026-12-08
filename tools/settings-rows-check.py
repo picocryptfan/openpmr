@@ -123,14 +123,13 @@ HELD = [
 ROW_NEXT = []
 NOT_TRACED = []
 # menu-out-fix-7: FLAGS1, FLAGS2 and EXPFLAGS1 are checked bit by bit. Each bit uhsdr_board.h defines is a row (its
-# label), owned by a row or our code that sets it (OURS: the row or file), or NOT_READ (no use has a line in
-# menu-out-b5a1988a.elf's line table, or only the touch panel's set-up reads it). The glue must name each row's bit.
+# label), owned by a row or our code that sets it (OURS: the row or file), HELD or TOUCH (fix-8, below), or NOT_READ (no
+# use has a line in menu-out-b5a1988a.elf's line table). The glue must name each row's bit.
 BOARD = Path(a.get('--board', R / 'uhsdr/mchf-eclipse/hardware/uhsdr_board.h'))
 GLUE = Path(a.get('--glue', R / 'uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c'))
 FLAG_ROWS = {
     'FLAGS1_TX_AUTOSWITCH_UI_DISABLE': 'Knobs follow TX', 'FLAGS1_SSB_TX_FILTER_DISABLE': 'SSB TX filter',
     'FLAGS1_AM_TX_FILTER_DISABLE': 'AM TX filter', 'FLAGS1_MUTE_LINEOUT_TX': 'TX mutes line out',
-    'FLAGS2_LOW_BAND_BIAS_REDUCE': 'Low band scale', 'FLAGS2_HIGH_BAND_BIAS_REDUCE': 'High band scale',
     'FLAGS1_DYN_TUNE_ENABLE': 'Dynamic tuning', 'EXPFLAGS1_SMOOTH_DYNAMIC_TUNE': 'Smooth tuning',
     'FLAGS2_FM_MODE_ENABLE': 'FM on Mode', 'FLAGS1_SAM_ENABLE': 'SAM on Mode', 'FLAGS1_CAT_IN_SANDBOX': 'CAT in sandbox',
 }
@@ -145,11 +144,25 @@ FLAG_NOT_READ = {
     'FLAGS1_FREQ_LIMIT_RELAX': "read only by UHSDR's menu",
     'FLAGS1_SCOPE_LIGHT_ENABLE': 'ui_spectrum.c:805 has no line in the image',
     'FLAGS1_TX_OUTSIDE_BANDS': "our TX range governs out-of-band TX; fix-6 skips UHSDR's cut (radio_management.c:548 has no line)",
-    'FLAGS1_REVERSE_X_TOUCHSCREEN': 'only the touch panel set-up reads it (ui_driver.c:1013); this image finds no touch panel',
-    'FLAGS1_REVERSE_Y_TOUCHSCREEN': 'only the touch panel set-up reads it (ui_driver.c:1021); this image finds no touch panel',
     'FLAGS2_TOUCHSCREEN_FLIP_XY': 'no use outside its #define',
     'FLAGS2_UI_INVERSE_SCROLLING': "read only by UHSDR's menu (ui_menu.c, ui_menu_internal.c)",
 }
+# HELD (menu-out-fix-8, from review-3): read on every key-up, but they say how the power calibration values are read,
+# not a user choice: off, a band's value is divided by 100, not 400 (radio_management.c, RadioManagement_IsPowerFactorReduce),
+# so one toggle quadruples the drive against the calibration. No row; the store's saved bits stay as they are. A row for
+# either (the glue naming the bit) fails.
+FLAG_HELD = {
+    'FLAGS2_LOW_BAND_BIAS_REDUCE': 'below 8 MHz: a toggle quadruples the drive against the calibration',
+    'FLAGS2_HIGH_BAND_BIAS_REDUCE': 'from 8 MHz up: a toggle quadruples the drive against the calibration',
+}
+# TOUCH (menu-out-fix-8): read (each has lines in the image), but only to set up a touch panel; none fitted, so a future
+# touch board shows up here and not on NOT_READ, which stays "no line in the image".
+FLAG_TOUCH = {
+    'FLAGS1_REVERSE_X_TOUCHSCREEN': 'read only to set up a touch panel (ui_driver.c:1013); none fitted',
+    'FLAGS1_REVERSE_Y_TOUCHSCREEN': 'read only to set up a touch panel (ui_driver.c:1021); none fitted',
+}
+# menu-out-fix-8: FLAGS2's bits are checked one by one below, and no row carries its id since the scale rows went
+BIT_CHECKED = ['FLAGS2']
 CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
 def store_ids(text):
     macros = {m[0]: m[1] for m in re.findall(r'#define\s+(\w+)\(bandName\)\s*\\\n((?:.*\\\n)*.*\n)', text)}
@@ -161,13 +174,16 @@ store_bad = []
 for sid in dict.fromkeys(store_ids(CONFC.read_text())):
     # menu-out-fix-6: a HELD field gets no row; one with a row fails, before the lists are skipped
     if sid in HELD and sid in defs and defs[sid] in keys: store_bad.append('store field EEPROM_%s (%d) is HELD but has a row' % (sid, defs[sid]))
-    if sid in INTERNAL or sid in NOT_TRACED or sid in NOT_READ or sid in HELD or sid in ROW_NEXT: continue
+    if sid in BIT_CHECKED or sid in INTERNAL or sid in NOT_TRACED or sid in NOT_READ or sid in HELD or sid in ROW_NEXT: continue
     if sid not in defs: store_bad.append('store id EEPROM_%s: no #define' % sid)
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
 bad += store_bad
 glue = GLUE.read_text()
-for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAULT)\w+)\s+0x', BOARD.read_text(), re.M):
-    if bit in FLAG_ROWS:
+for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAULT)\w+)[ \t]+\S', BOARD.read_text(), re.M):
+    if bit in FLAG_HELD:
+        if bit in FLAG_ROWS or re.search(r'\b%s\b' % bit, glue): bad.append('flag bit %s is HELD but has a row (the glue names it)' % bit)
+    elif bit in FLAG_TOUCH: pass
+    elif bit in FLAG_ROWS:
         if FLAG_ROWS[bit].lower() not in labels: bad.append('flag bit %s: no row "%s"' % (bit, FLAG_ROWS[bit]))
         elif bit not in glue: bad.append('flag bit %s: the glue does not name it' % bit)
     elif bit in FLAG_OURS:
@@ -177,7 +193,7 @@ for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAUL
     elif bit not in FLAG_NOT_READ: bad.append('flag bit %s: not a row, ours or not read' % bit)
 
 for b in bad: print('FAIL', b)
-print('settings-rows-check: flag bits %d rows, %d ours, %d not read' % (len(FLAG_ROWS), len(FLAG_OURS), len(FLAG_NOT_READ)))
+print('settings-rows-check: flag bits %d rows, %d ours, %d held, %d touch only, %d not read' % (len(FLAG_ROWS), len(FLAG_OURS), len(FLAG_HELD), len(FLAG_TOUCH), len(FLAG_NOT_READ)))
 print('settings-rows-check: %d rows of §1, %d table rows, %d UHSDR menu entries left, %d store fields not traced (internal %d, not read %d, held %d, row next %d), %d failing' % (n, len(keys), len(menu), len(NOT_TRACED), len(INTERNAL), len(NOT_READ), len(HELD), len(ROW_NEXT), len(bad)))
 if '--list' in sys.argv:
     groups = {}

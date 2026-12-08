@@ -535,11 +535,14 @@ build/test_cryptlink: $(CLK) cryptlink/cryptlink.h $(CDT) cryptdata/cryptdata.h 
 
 # settings-time: every row docs/settings-app.md §1 lists is in the settings table and no UHSDR menu entry is
 # left for one (tools/settings-rows-check.py); its negative: a copy of the table with the Time rows out must fail.
+# menu-out-fix-8: and a flag bit written (1u << 15), and a row for a HELD scale bit.
 check: check-rows
 .PHONY: check-rows
 check-rows: | build
 	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),python3 -I ../tools/settings-rows-check.py | tail -1,@echo "rows check: skipped, no ../uhsdr")
 	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),grep -v '"Time: ' settings/settings.c > build/rows-neg-table.c && ! python3 -I ../tools/settings-rows-check.py --table build/rows-neg-table.c >/dev/null && echo "rows check negative: fails with the Time rows out")
+	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),{ cat ../uhsdr/mchf-eclipse/hardware/uhsdr_board.h; echo '#define FLAGS1_ROWS_NEG (1u << 15)'; } > build/rows-neg-board.h && python3 -I ../tools/settings-rows-check.py --board build/rows-neg-board.h | grep -q 'flag bit FLAGS1_ROWS_NEG: not a row' && echo "rows check negative: fails with a bit written (1u << 15)")
+	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),{ cat ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c; echo 'case 0: return (ts.flags2 & FLAGS2_HIGH_BAND_BIAS_REDUCE) != 0;'; } > build/rows-neg-glue.c && python3 -I ../tools/settings-rows-check.py --glue build/rows-neg-glue.c | grep -q 'FLAGS2_HIGH_BAND_BIAS_REDUCE is HELD but has a row' && echo "rows check negative: fails with a row for a HELD scale bit")
 
 # hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
 # txpolicy. Its own lines, so test and check gain it without touching their lists.
