@@ -355,8 +355,9 @@ int main(void)
             tun_rly_step(&R, 1, cur, &a);
             if (a.kind == TUN_RLY_PULSE) {
                 CHECK(!held, "one coil at a time (tick %d)", tick);
-                const unsigned first = a.group == 0 ? 0u : a.group == 1 ? 4u : 12u;
-                if (a.code != 2u * (a.relay - first) + (a.on ? 0u : 1u) || a.code > 15u || a.on != ((R.want >> a.relay) & 1u))
+                static const uint8_t base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
+                const unsigned up = a.group == 1 ? !a.on : a.on;   /* row 45: +1 for 1 in groups 0 and 2, for 0 in group 1 */
+                if (a.code != base[a.relay] + up || a.code > 15u || a.on != ((R.want >> a.relay) & 1u))
                     bad_code++;
                 seen |= 1u << a.relay; held = 1; hold_ms = ms; pulses++;
             } else if (a.kind == TUN_RLY_RELEASE) {
@@ -367,7 +368,7 @@ int main(void)
             tun_rly_done(&R, &a, 1);
         }
         CHECK(!tun_rly_busy(&R) && pulses == (int)TUN_RLY_N && seen == (1u << TUN_RLY_N) - 1u, "unknown relays: each pulsed once (%d)", pulses);
-        CHECK(bad_code == 0, "coil codes: 2i on, 2i+1 off, in its group (%d bad)", bad_code);
+        CHECK(bad_code == 0, "coil codes: the stock's table, row 45 (%d bad)", bad_code);
         CHECK(bad_restore == 0, "the group's code from before latched back (%d bad)", bad_restore);
         CHECK(min_hold >= (int)TUN_RLY_HOLD_MS, "each coil held at least 10 ms (%d)", min_hold);
         CHECK(R.latched == R.want && R.known == (1u << TUN_RLY_N) - 1u && R.pulses == TUN_RLY_N, "positions known");
@@ -396,9 +397,29 @@ int main(void)
         CHECK(R.fails == 1 && ((R.latched ^ R.want) & 1u), "a failed pulse: not counted as moved");
         tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
         tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
-        CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0 && a.code == 1 && tun_rly_busy(&R), "retried, held a tick");
+        CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0 && !a.on && a.code == 0 && tun_rly_busy(&R), "retried, held a tick");
         tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
         CHECK(!tun_rly_busy(&R), "then done");
+    }
+    {   /* the relays after the stock's start-up sequence (row 45) */
+        static const uint8_t seq[TUN_RLY_N] = { 1, 11, 8, 15, 1, 3, 5, 7, 13, 15, 9, 11, 0, 2, 4, 6, 12, 14, 8, 10 };
+        int bad = 0;
+        for (unsigned i = 0; i < TUN_RLY_N; i++)
+            if (tun_rly_code(i, (TUN_RLY_START >> i) & 1u) != seq[i]) bad++;
+        CHECK(bad == 0, "the start-up positions' codes are the stock's sequence (%d bad)", bad);
+        tun_rly_t R; memset(&R, 0xA5, sizeof R); R.pulses = R.fails = 0;
+        tun_rly_startup(&R);
+        CHECK(R.want == 0xBu && R.latched == 0xBu && R.known == (1u << TUN_RLY_N) - 1u && !tun_rly_busy(&R),
+              "start-up: relays 0, 1 and 3 at 1, all known, nothing to move");
+        uint8_t cur[3] = { 4, 0xB, 0xA };   /* the codes the sequence ends with */
+        tun_rly_act_t a; int pulses = 0; uint32_t seen = 0;
+        R.want = 0xBu ^ (1u << 2) ^ (1u << 4) ^ (1u << 13);   /* the first band match */
+        for (int tick = 0; tick < 20 && tun_rly_busy(&R); tick++) {
+            tun_rly_step(&R, 1, cur, &a);
+            if (a.kind == TUN_RLY_PULSE) { pulses++; seen |= 1u << a.relay; }
+            tun_rly_done(&R, &a, 1);
+        }
+        CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 4) | (1u << 13)), "the first band match: only what differs (%d)", pulses);
     }
 
     printf("test_tuner: %d checks, %d failed\n", checks, fails);

@@ -2452,3 +2452,113 @@ def test_key_not_taken_is_withdrawn(rig):
     p = rig.run("key", "--write", "--key", "5")
     assert p.returncode == 3 and "not taken in 500 ms: withdrawn (now 0x00000000)" in p.stdout, p.stdout
     assert rig.calls()[-1] == run.key_cmds(0x4B590105)
+
+
+# nor-read (nor-flash): the SPI NOR read through pmr171_nor's buffer
+NOR_BASE = 0x240370c0
+
+
+def test_nor_read_needs_write_and_the_elf(rig):
+    for args, why in ((["nor-read"], "it needs --write"),
+                      (["nor-read", "--write"], "needs the running image's ELF")):
+        p = rig.run(*args)
+        assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_nor_cmds_touch_only_the_request_words():
+    run = load_run()
+    cmds = run.nor_chunk_cmds(NOR_BASE, [0, 4096], 5, lambda i: "/x/c%d.bin" % i, 30)
+    run.check_nor_ops(NOR_BASE, cmds)
+    run.check_nor_ops(NOR_BASE, run.nor_header_cmds(NOR_BASE))
+    assert "mww 0x%08x 0x00001000" % (NOR_BASE + 24) in cmds and "mww 0x%08x 0x00000007" % (NOR_BASE + 28) in cmds
+    for bad in ("mww 0x%08x 0x00000001" % NOR_BASE, "mww 0x%08x 0x00000001" % (NOR_BASE + 32),
+                "mww 0x08020000 0x00000001", "mdw 0x%08x 13" % NOR_BASE, "mdw 0x%08x" % (NOR_BASE + 48),
+                "dump_image {/x/c.bin} 0x%08x 0x1000" % NOR_BASE,
+                "dump_image {/x/c.bin} 0x%08x 0x2000" % (NOR_BASE + 48),
+                "reset run", "halt", "mwb 0x%08x 0x01" % (NOR_BASE + 24), "flash erase_sector 0 0 0"):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+
+
+def test_nor_header_decoded():
+    run = load_run()
+    w = [0x314F524E, 0, 0x011840EF, 16 << 20, 16 << 20, 16 << 20, 0, 3, 3, 0, 0, 1]
+    h = run.decode_nor_header(w)
+    assert h["magic"] == run.NOR_MAGIC and h["jedec"] == [0xEF, 0x40, 0x18] and h["size_from"] == 1
+    assert h["size"] == 16 << 20 and h["done_seq"] == 3
+    line = run.nor_header_line(h)
+    assert "JEDEC ID EF 40 18" in line and "16777216 bytes (SFDP" in line, line
+    w[1] = 0xFFFFFFFE
+    assert run.decode_nor_header(w)["probe_rc"] == -2
+
+
+def test_nor_diag_read_and_decoded():
+    run = load_run()
+    run.check_nor_ops(NOR_BASE, ["init", "mdw 0x%08x 8" % (NOR_BASE + 4144), "shutdown"])
+    for bad in ("mdw 0x%08x 9" % (NOR_BASE + 4144), "mdw 0x%08x 8" % (NOR_BASE + 4148)):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+    assert "mdw 0x%08x 8" % (NOR_BASE + 4144) in run.nor_header_cmds(NOR_BASE)
+    w = [0xFFFFFFE9, 50, 1, 0, 0x00070007, 0x04400000, 2 | 2 << 2 | 5 << 4 | 0 << 8 | 1 << 9, 0x1002]
+    d = run.decode_nor_diag(w)
+    assert d["fail"] == -23 and d["fails"] == 50 and d["pi2_af"] == 5 and d["pd7"] == 0 and d["pg3"] == 1
+    line = run.nor_diag_line(d)
+    assert "last -23 (display select PD7 low)" in line and "PI2 alternate AF5" in line and "PG3 alternate" in line, line
+    assert run.nor_diag_line(run.decode_nor_diag([0] * 8)) == "NOR bus: no failed transfer"
+
+
+def test_nor_chunk_status_needs_its_sequence_and_rc():
+    run = load_run()
+    a = NOR_BASE + 28
+    out = "\n".join(["0x%08x: 00000006 00000006 00000000 00001000" % a,
+                     "0x%08x: 00000007 00000006 00000000 00001000" % a,      # not served yet
+                     "0x%08x: 00000008 00000008 fffffffe 00000000" % a])     # the bus was busy
+    st = run.nor_chunk_status(run.parse_reads(out), NOR_BASE, 4, 5)
+    assert st == [(True, 4096), (False, 0), (False, 0), (False, 0)], st
+
+
+def test_nor_dump_stays_out_of_the_repository(tmp_path):
+    run = load_run()
+    with pytest.raises(run.Refused):
+        run.nor_out_path(run.REPO_ROOT, [1, 2, 3])
+    with pytest.raises(run.Refused):
+        run.nor_out_path(os.path.join(run.REPO_ROOT, "docs"), [1, 2, 3])
+    p = run.nor_out_path(str(tmp_path), [0xEF, 0x40, 0x18])
+    assert p.startswith(str(tmp_path)) and p.endswith("-ef4018.bin")
+
+
+def test_nor_snapshot_read_and_decoded():
+    """nor-flash-3: the 26 words from 4176, read only with a new image, decoded per rate and pin."""
+    run = load_run()
+    cmds = run.nor_header_cmds(NOR_BASE, True)
+    assert "mdw 0x%08x 26" % (NOR_BASE + 4176) in cmds
+    run.check_nor_ops(NOR_BASE, cmds)
+    assert not any("0x%08x" % (NOR_BASE + 4176) in c for c in run.nor_header_cmds(NOR_BASE))
+    for bad in ("mdw 0x%08x 27" % (NOR_BASE + 4176), "mww 0x%08x 0x1" % (NOR_BASE + 4176)):
+        with pytest.raises(run.Refused):
+            run.check_nor_ops(NOR_BASE, ["init", bad, "shutdown"])
+    rx0 = bytes([0xFF, 0xEF, 0x40, 0x18, 0xFF, 0xFF, 0xFF, 0xFF, 0x17, 0xFF, 0xFF, 0xFF, 0xFF, 0xEF, 0x17,
+                 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0xFF] + list(range(8)) + [0, 0, 0])
+    pins = [0x0101, 0x0052, 0x0052, 0x0052, 0x0101, 0x0101, 0x0101 | 1 << 2, 0x0101]
+    b = struct.pack("<IiiIII8H", 2, 0, -23, 0x70000007, 0x04400000, 0x1002, *pins) + rx0 + bytes(32)
+    w = list(struct.unpack("<26I", b))
+    d = run.decode_nor_snap(w)
+    lines = run.nor_snap_lines(d)
+    assert "2 snapshots" in lines[0] and "CFG1 0x70000007" in lines[0], lines
+    assert "9F: FF | EF 40 18" in lines[1] and "AB: FF FF FF FF | 17" in lines[1] and "90: FF FF FF FF | EF 17" in lines[1], lines
+    assert "05: FF | 00" in lines[1] and "03 @0: FF FF FF FF | 00 01 02 03 04 05 06 07" in lines[1], lines
+    assert "rc -23 (display select PD7 low)" in lines[2], lines
+    assert "PG3 output no pull AF0 level 1" in lines[3] and "PI2 alternate no pull AF5 level 0" in lines[3], lines
+    assert "PD6 output pull-up AF0 level 1" in lines[3], lines
+    assert run.nor_snap_lines(run.decode_nor_snap([0] * 26)) == ["NOR raw: no snapshot taken"]
+
+
+def test_diag_bk4819_sequences():
+    """nor-flash-3: pmr171_diag.bk_seq (+84): skipped in bits 0-15, run in 16-31; older layouts say so."""
+    run = load_run()
+    w = [0] * 22
+    w[21] = 7 << 16 | 2
+    assert run.bk_lines(w, 22) == ["BK4819 writes: 7 sequences run, 2 skipped (a write not sent)"]
+    assert run.bk_lines(w[:21], 21) == []
+    assert run.DIAG_WORDS_BK == 22

@@ -213,13 +213,19 @@ _Bool        tun_swr_trip_held(const tun_t *t);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
- * 0-3 in group 0, 4-11 in group 1, 12-19 in group 2; code 2i sets relay i of its
- * group, 2i+1 clears it (which is which: a guess, see the hardware reference).
+ * 0-3 in group 0, 4-11 in group 1, 12-19 in group 2.  The stock's codes
+ * (docs/hardware-unknowns.md row 45; its table at 0x080e9d44, byte 12i+8): a base
+ * per relay, 0 10 8 14 for relays 0-3, 0 2 4 6 12 14 8 10 for relays 4-11 and the
+ * same for 12-19; +1 for position 1 in groups 0 and 2, +1 for position 0 in
+ * group 1.  A position is the stock's "wanted" value; which one puts an element
+ * in is not known (the layout's invert).  The stock's start-up sequence
+ * (expander_start_ms) leaves relays 0, 1 and 3 at 1, the rest at 0: TUN_RLY_START.
  * One coil at a time: a pulse latches a coil's code for one 10 ms tick, the next
  * tick latches the group's code from before back.  Only relays whose position
  * differs from the wanted one, or is not known, are pulsed. */
 #define TUN_RLY_N       20u
 #define TUN_RLY_HOLD_MS 10u
+#define TUN_RLY_START   0x0000Bu   /* positions after the start-up sequence, bit = relay */
 typedef enum { TUN_RLY_NONE, TUN_RLY_PULSE, TUN_RLY_RELEASE } tun_rly_kind_t;
 typedef struct { uint8_t kind, group, code, relay, on; } tun_rly_act_t;
 typedef struct {
@@ -228,6 +234,10 @@ typedef struct {
     uint32_t pulses, fails;
 } tun_rly_t;
 unsigned tun_rly_group(unsigned relay);
+uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets relay to on */
+/* The state the start-up sequence leaves: every relay known, at TUN_RLY_START, so
+ * the first move pulses only the relays that differ. */
+void     tun_rly_startup(tun_rly_t *r);
 _Bool    tun_rly_busy(const tun_rly_t *r);
 /* The next step, at most one per tick: the release of the coil held since the
  * last tick, or the next relay's pulse (allowed 0: only the release).  cur is

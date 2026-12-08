@@ -320,6 +320,224 @@ KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
 KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
 
 
+# nor-read (nor-flash): the SPI NOR's probe result and a dump of the whole chip, the chip read only.
+# The fork's pmr171_nor_glue.c keeps pmr171_nor (its address from the running image's ELF): a 48-byte
+# header (magic, probe result, JEDEC ID, sizes, the request words) and a 4 KB buffer. The row writes
+# only the two request words (+24 the chip address, +28 the sequence); the firmware's main loop reads
+# that chunk with 03 reads into the buffer and raises done_seq (+32). Nothing goes to the NOR or to
+# flash. The dump goes under ~/Work/pmr171-re/swd/, never into a repository.
+NOR_ROWS = ("nor-read",)
+NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
+NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
+NOR_DIAG, NOR_DIAG_WORDS = 48 + 4096, 8   # nor-flash-2: the last failed transfer's SPI2 state
+NOR_SNAP, NOR_SNAP_WORDS = 48 + 4096 + 32, 26   # nor-flash-3: the raw replies at every probe attempt
+NOR_SNAP_FRAMES = (("9F", 1, 3), ("AB", 4, 1), ("90", 4, 2), ("05", 1, 1), ("03 @0", 4, 8))
+NOR_SNAP_RATES = ("/4 (stock)", "/256")
+NOR_SNAP_PINS = ("PG3", "PI1", "PI2", "PI3", "PD7", "PB13", "PD6", "PG7")
+NOR_PULL = ("no pull", "pull-up", "pull-down", "pull ?")
+NOR_FAIL = {-21: "from an interrupt", -22: "hspi2 not ready", -23: "display select PD7 low",
+            -24: "HAL_SPI_Transmit failed", -25: "HAL_SPI_TransmitReceive failed"}
+NOR_PIN_MODE = ("input", "output", "alternate", "analog")
+NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
+DEFAULT_NOR = "~/Work/pmr171-re/swd"
+NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class RowDone(Exception):
+    """A row that ran its own sessions (nor-read): the generic flow has nothing left to do."""
+
+
+def nor_header_cmds(base, snap=False):
+    return ["init", "mdw 0x%08x 12" % base, "mdw 0x%08x %d" % (base + NOR_DIAG, NOR_DIAG_WORDS)] + \
+        (["mdw 0x%08x %d" % (base + NOR_SNAP, NOR_SNAP_WORDS)] if snap else []) + ["shutdown"]
+
+
+def decode_nor_snap(w):
+    """The 26 words from 4176 (nor-flash-3): the last probe attempt's raw replies, SPI2 and the pins."""
+    b = b"".join((x & M32).to_bytes(4, "little") for x in w)
+    rates = []
+    for r in range(2):
+        rx, o, frames = b[40 + 32 * r:72 + 32 * r], 0, []
+        for name, ntx, nrx in NOR_SNAP_FRAMES:
+            frames.append((name, list(rx[o:o + ntx]), list(rx[o + ntx:o + ntx + nrx])))
+            o += ntx + nrx
+        rc = w[1 + r]
+        rates.append({"rc": rc - (1 << 32) if rc >> 31 else rc, "frames": frames})
+    pins = [int.from_bytes(b[24 + 2 * i:26 + 2 * i], "little") for i in range(8)]
+    return {"seq": w[0], "cfg1": w[3], "cfg2": w[4], "sr": w[5], "rates": rates,
+            "pins": [{"mode": p & 3, "pull": p >> 2 & 3, "af": p >> 4 & 0xF, "level": p >> 8 & 1} for p in pins]}
+
+
+def nor_snap_lines(d):
+    if d["seq"] == 0:
+        return ["NOR raw: no snapshot taken"]
+    out = ["NOR raw: %d snapshots; SPI2 before them CFG1 0x%08x, CFG2 0x%08x, SR 0x%08x" % (d["seq"], d["cfg1"], d["cfg2"], d["sr"])]
+    for name, r in zip(NOR_SNAP_RATES, d["rates"]):
+        fr = "; ".join("%s: %s | %s" % (n, " ".join("%02X" % x for x in c), " ".join("%02X" % x for x in a))
+                       for n, c, a in r["frames"])
+        out.append("NOR raw %s, rc %d%s: %s" % (name, r["rc"], " (%s)" % NOR_FAIL.get(r["rc"], "?") if r["rc"] else "", fr))
+    out.append("NOR pins: " + "; ".join("%s %s %s AF%d level %d" % (n, NOR_PIN_MODE[p["mode"]], NOR_PULL[p["pull"]], p["af"], p["level"])
+                                        for n, p in zip(NOR_SNAP_PINS, d["pins"])))
+    return out
+
+
+def decode_nor_header(w):
+    """The 12 header words: a dict of the probe's result."""
+    return {"magic": w[0], "probe_rc": w[1] - (1 << 32) if w[1] >> 31 else w[1],
+            "jedec": [w[2] & 0xFF, w[2] >> 8 & 0xFF, w[2] >> 16 & 0xFF], "size_from": w[2] >> 24,
+            "sfdp": w[3], "jedec_bytes": w[4], "size": w[5], "req_seq": w[7], "done_seq": w[8],
+            "probes": w[11]}
+
+
+def decode_nor_diag(w):
+    """The 8 words after the buffer: the last failed transfer, as it found SPI2."""
+    p = w[6]
+    return {"fail": w[0] - (1 << 32) if w[0] >> 31 else w[0], "fails": w[1], "state": w[2], "err": w[3],
+            "cfg1": w[4], "cfg2": w[5], "sr": w[7], "pg3_mode": p & 3, "pi2_mode": p >> 2 & 3,
+            "pi2_af": p >> 4 & 0xF, "pd7": p >> 8 & 1, "pg3": p >> 9 & 1, "ipsr": p >> 16 & 0x1FF}
+
+
+def nor_diag_line(d):
+    if d["fails"] == 0:
+        return "NOR bus: no failed transfer"
+    return ("NOR bus: %d failed transfers, last %d (%s); hspi2 state %d, error 0x%x; SPI2 CFG1 0x%08x, CFG2 0x%08x, "
+            "SR 0x%08x; PG3 %s, level %d; PI2 %s AF%d; PD7 level %d; IPSR %d"
+            % (d["fails"], d["fail"], NOR_FAIL.get(d["fail"], "?"), d["state"], d["err"], d["cfg1"], d["cfg2"],
+               d["sr"], NOR_PIN_MODE[d["pg3_mode"]], d["pg3"], NOR_PIN_MODE[d["pi2_mode"]], d["pi2_af"],
+               d["pd7"], d["ipsr"]))
+
+
+def nor_header_line(h):
+    return ("NOR: JEDEC ID %s, size %d bytes (%s; SFDP %d, JEDEC %d), probe rc %d after %d tries"
+            % (" ".join("%02X" % b for b in h["jedec"]), h["size"], NOR_FROM.get(h["size_from"], "?"),
+               h["sfdp"], h["jedec_bytes"], h["probe_rc"], h["probes"]))
+
+
+def nor_chunk_cmds(base, addrs, seq0, path_of, wait_ms):
+    """One session: per chunk, the address, the sequence, a wait, the status words, the buffer."""
+    cmds = ["init"]
+    for i, a in enumerate(addrs):
+        cmds += ["mww 0x%08x 0x%08x" % (base + NOR_REQ_ADDR, a),
+                 "mww 0x%08x 0x%08x" % (base + NOR_REQ_SEQ, (seq0 + i + 1) & M32),
+                 "sleep %d" % wait_ms, "mdw 0x%08x 4" % (base + NOR_REQ_SEQ),
+                 "dump_image %s 0x%08x 0x%x" % (tcl_path(path_of(i)), base + NOR_BUF_OFF, NOR_BUF)]
+    return cmds + ["shutdown"]
+
+
+M32 = 0xFFFFFFFF
+NOR_DUMP_FORM = re.compile(r"dump_image \{[^{}\[\]$;\\\n\r]+\} 0x([0-9a-f]{8}) 0x([0-9a-f]+)")
+
+
+def check_nor_ops(base, cmds):
+    """nor-read's last check: reads inside pmr171_nor, writes only to its two request words."""
+    for c in cmds:
+        if c in ("init", "shutdown") or re.fullmatch(r"sleep [0-9]{1,4}", c):
+            continue
+        m = re.fullmatch(r"mdw 0x([0-9a-f]{8})( [0-9]{1,2})?", c)
+        if m:
+            a, n = int(m.group(1), 16), int(m.group(2) or 1)
+            if base <= a and a + 4 * n <= base + NOR_HDR:
+                continue
+            if (a == base + NOR_DIAG and n <= NOR_DIAG_WORDS) or (a == base + NOR_SNAP and n <= NOR_SNAP_WORDS):
+                continue
+        m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", c)
+        if m and int(m.group(1), 16) in (base + NOR_REQ_ADDR, base + NOR_REQ_SEQ):
+            continue
+        m = NOR_DUMP_FORM.fullmatch(c)
+        if m and int(m.group(1), 16) == base + NOR_BUF_OFF and int(m.group(2), 16) == NOR_BUF:
+            continue
+        raise Refused("internal: %r: row nor-read reads pmr171_nor and writes only its request words"
+                      % c[:80])
+
+
+def nor_chunk_status(reads, base, n, seq0):
+    """Per chunk of a session: (done, read rc, length) and whether it holds its data."""
+    out = []
+    for i in range(n):
+        w = words_at(reads, base + NOR_REQ_SEQ, 4, nth=i)
+        seq = (seq0 + i + 1) & M32
+        ok = w is not None and w[0] == seq and w[1] == seq and w[2] == 0
+        out.append((ok, w[3] if ok else 0))
+    return out
+
+
+def nor_out_path(nor_dir, jedec):
+    d = os.path.realpath(os.path.expanduser(nor_dir))
+    if d == REPO_ROOT or d.startswith(REPO_ROOT + os.sep):
+        raise Refused("the NOR dump goes outside the repository (%s is in it)" % d)
+    return os.path.join(d, "nor-%s-%s.bin" % (utc("%Y%m%dT%H%M%SZ"), "".join("%02x" % b for b in jedec)))
+
+
+def nor_read(args, rec, tmp):
+    """nor-read's sessions: the header, then the chip in batches of 4 KB chunks, a failed chunk once more."""
+    if not args.write and not args.dry_run:
+        raise Refused("nor-read writes pmr171_nor's two request words in RAM: it needs --write")
+    if not args.elf:
+        raise Refused("nor-read needs the running image's ELF, for pmr171_nor's address")
+    base, size, _ = nm_symbol(args.elf, NOR_SYM)
+    if base is None or size < NOR_DIAG + 4 * NOR_DIAG_WORDS or not any(lo <= base and base + size <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s has no pmr171_nor of %d bytes in RAM (built before nor-flash?)"
+                      % (args.elf, NOR_HDR + NOR_BUF))
+    nor_out_path(args.nor_dir, [0, 0, 0])         # refuses a folder in the repository before any session
+    snap = size >= NOR_SNAP + 4 * NOR_SNAP_WORDS  # nor-flash-3's images: the raw snapshot
+    if args.dry_run:
+        return 0, ["dry run, nothing sent", "header: " + "; ".join(nor_header_cmds(base, snap)),
+                   "chunk: " + "; ".join(nor_chunk_cmds(base, [0], 0, lambda i: "<tmp>/c.bin", NOR_WAIT_MS))]
+    g, line = run_guards(rec)
+    s = [line]
+    if g["level"] != 0:
+        raise Refused("readout protection level %d: nor-read needs level 0" % g["level"])
+    cmds = nor_header_cmds(base, snap)
+    check_nor_ops(base, cmds)
+    _, out = openocd(cmds, 60, rec, "nor header")
+    w = words_at(parse_reads(out), base, 12)
+    if w is None:
+        raise RunError("no read of pmr171_nor at 0x%08x: %s" % (base, first_error(out)))
+    h = decode_nor_header(w)
+    dw = words_at(parse_reads(out), base + NOR_DIAG, NOR_DIAG_WORDS)
+    if h["magic"] != NOR_MAGIC:
+        return 3, s + ["NOR probe not run (magic 0x%08x): is our firmware with the NOR glue running?" % h["magic"]]
+    s.append(nor_header_line(h))
+    s.append(nor_diag_line(decode_nor_diag(dw)) if dw is not None else "NOR bus: no read of the failure words")
+    if snap:
+        sw = words_at(parse_reads(out), base + NOR_SNAP, NOR_SNAP_WORDS)
+        s += nor_snap_lines(decode_nor_snap(sw)) if sw is not None else ["NOR raw: no read of the snapshot words"]
+    else:
+        s.append("NOR raw: not in this image (built before nor-flash-3)")
+    if h["size"] == 0:
+        return 3, s + ["no size known: nothing dumped"]
+    addrs = list(range(0, h["size"], NOR_BUF))
+    data, seq = {}, h["done_seq"]
+    for wait in (NOR_WAIT_MS, NOR_RETRY_WAIT_MS):
+        todo = [a for a in addrs if a not in data]
+        for k in range(0, len(todo), NOR_BATCH):
+            part = todo[k:k + NOR_BATCH]
+            path_of = lambda i, k=k: os.path.join(tmp, "nor-%d.bin" % (k + i))
+            cmds = nor_chunk_cmds(base, part, seq, path_of, wait)
+            check_nor_ops(base, cmds)
+            _, out = openocd(cmds, 120 + len(part) * wait // 1000, rec, "nor chunks 0x%06x" % part[0])
+            for i, (ok, n) in enumerate(nor_chunk_status(parse_reads(out), base, len(part), seq)):
+                p = path_of(i)
+                if ok and os.path.exists(p):
+                    b = open(p, "rb").read()
+                    if len(b) == NOR_BUF and n == min(NOR_BUF, h["size"] - part[i]):
+                        data[part[i]] = b[:n]
+            seq = (seq + len(part)) & M32
+    missing = [a for a in addrs if a not in data]
+    if missing:
+        return 1, s + ["%d of %d chunks not read (first at 0x%06x): no dump written" % (len(missing), len(addrs), missing[0])]
+    dump = b"".join(data[a] for a in addrs)
+    path = nor_out_path(args.nor_dir, h["jedec"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(dump)
+    used = sum(1 for a in range(0, len(dump), 4096) if dump[a:a + 4096].count(0xFF) != len(dump[a:a + 4096]))
+    s += ["dump: %s, %d bytes, sha256 %s" % (path, len(dump), hashlib.sha256(dump).hexdigest()),
+          "4 KB sectors not blank: %d of %d" % (used, (len(dump) + 4095) // 4096)]
+    return 0, s
+
+
 def key_word(code, long_press):
     return KEY_MAGIC << 16 | (2 if long_press else 1) << 8 | code
 
@@ -656,6 +874,7 @@ def write_cmds(chunks):
 DIAG_SYM, DIAG_WORDS, DIAG_MAGIC = "pmr171_diag", 16, 0x44494147   # the fork's pmr171_power_glue.h
 DIAG_WORDS_RX = 18                                  # rx-sound's images: rx_set and rx_store
 DIAG_WORDS_DMA = 21                                 # rx-panel-dma's: lcd_dma, lcd_dma_fb, wf_lines at +72, +76, +80
+DIAG_WORDS_BK = 22                                  # nor-flash-3's: bk_seq at +84
 DEMOD_NAMES = {0: "USB", 1: "LSB", 2: "CW", 3: "AM", 4: "SAM", 5: "FM", 6: "DIGI", 7: "SSB stereo", 8: "IQ"}
 AGC_NAMES = ("very long", "long", "slow", "medium", "fast", "off")
 STORE_NAMES = {0x00: "serial EEPROM", 0x05: "error, no store", 0xAA: "RAM cache", 0xFF: "flash"}
@@ -871,7 +1090,7 @@ def decode_diag(reads, ctx, rec):
         % (pk[0] & 1, pk[1] & 1, pk[0] >> 8 & 1, pk[1] >> 8 & 1, (pk[0] >> 16) * 10,
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
-        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + screen_lines(w1, w2) + \
+        % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + screen_lines(w1, w2) + \
         (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
@@ -975,6 +1194,13 @@ def stamp_epoch(path):
 
 
 DMA_RX = r"^panel DMA: runs \d+, fallbacks \d+, timed out \d+, waterfall lines (\d+)$"
+
+
+def bk_lines(w, nw):
+    """The BK4819 glue's write sequences (nor-flash-3): run, and skipped with a write not sent."""
+    if nw < DIAG_WORDS_BK:
+        return []   # an older image: no line, so the capped summary keeps the lines it had
+    return ["BK4819 writes: %d sequences run, %d skipped (a write not sent)" % (w[21] >> 16, w[21] & 0xFFFF)]
 
 
 def dma_lines(w, rec, ctx, nw):
@@ -1413,7 +1639,7 @@ def prepare(args, tmp, dry_run):
         if getattr(args, "since", None):
             ctx["since"] = read_since(args.since)
             ctx["since_wf"] = since_wf(args.since)
-        for n in (DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
+        for n in (DIAG_WORDS_BK, DIAG_WORDS_DMA, DIAG_WORDS_RX, DIAG_WORDS):    # the newest layout the symbol's size holds
             ctx["diag_n"] = n
             try:
                 a = diag_symbol(args.elf, words=n)
@@ -2933,7 +3159,8 @@ def run_rom_dfu(rec, cmds):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
-    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS)
+    ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS)
+    ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
                     "the running image's ELF, for uwTick and the PC's function and line")
@@ -2994,6 +3221,10 @@ def main(argv=None):
         rec.add(line)
     ctx = {}
     try:
+        if args.row == "nor-read":
+            code, s = nor_read(args, rec, tmp)
+            summary += s
+            raise RowDone
         cmds, ctx = prepare(args, tmp, args.dry_run)
         if args.dry_run:
             print("dry run, nothing sent")
@@ -3083,6 +3314,8 @@ def main(argv=None):
                 else:
                     code, s = decode_verify(ctx, rec)
             summary += s
+    except RowDone:
+        pass
     except Refused as e:
         summary.append("refused: %s" % e)
         code = 2
