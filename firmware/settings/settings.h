@@ -24,7 +24,9 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_F_TX      1u   /* TX-related: amber, refused while transmitting */
 #define ST_F_RESTART 2u   /* takes effect after a restart */
 #define ST_F_STORED  4u   /* stored only: nothing in this image acts on it yet, drawn with " *" */
+#define ST_F_GLUE   32u   /* settings-g11: the value's text from the glue (st_row_text), e.g. a satellite's next pass */
 #define ST_F_HIOFF  16u   /* hi shown as the zero text (the TX timer: 61 is off) */
+#define ST_F_HAND   64u   /* settings-time: shown on the page only while the clock (552) is set by hand */
 #define ST_F_REV     8u   /* a number shown as hi - stored (brightness: 0 stored is brightest) */
 
 #define ST_M_PMR171  1u   /* the model mask, as the receive filters are keyed */
@@ -59,29 +61,39 @@ typedef struct {
 typedef struct { char name[20]; char desc[64]; } st_group_t;
 
 /* The rows, in the table's order: by group, then as the group's page shows them. */
+/* menu-out-fix-7: ST_R_TXUI_SW to ST_R_CAT_SANDBOX, one bit each of FLAGS1, FLAGS2 or EXPFLAGS1 */
 enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
-    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER,
+    ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER, ST_R_SCOPE_FILT, ST_R_SCOPE_AGC, ST_R_WF_CONTRAST, ST_R_WF_STEP, ST_R_TXLINE_COL, ST_R_FREQ_FONT, ST_R_SM_ATTACK, ST_R_SM_DECAY, ST_R_TX_METER, ST_R_TXUI_SW,   /* menu-out-fix-5 */
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
-    ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
+    ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
     ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
-    ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL,
+    ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL, ST_R_MIC_TYPE, ST_R_TX_FILTER, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX,   /* menu-out-fix-5 */
     ST_R_STEP, ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN,   /* 4 Receive */
     ST_R_NOTCH_W, ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP,
-    ST_R_RX_MODEL,
+    ST_R_RX_MODEL, ST_R_AGC_HANG, ST_R_AGC_SLOPE, ST_R_AGC_DEC0, ST_R_AGC_DEC1, ST_R_AGC_DEC2, ST_R_AGC_DEC3, ST_R_AGC_DEC4, ST_R_AGC_HANG_DEC, ST_R_NOTCH_MU, ST_R_SAM_RANGE, ST_R_SAM_ZETA, ST_R_SAM_BW, ST_R_SAM_FADE, ST_R_DYN_TUNE, ST_R_DYN_SMOOTH,   /* menu-out-fix-2 */
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
     ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
     ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
     ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
+    ST_R_CW_OFFSET, ST_R_BEACON_ON, ST_R_BEACON_MODE, ST_R_BEACON_DOT, ST_R_KOCH_ON, ST_R_KOCH_LESSON, ST_R_KOCH_WPM, ST_R_KOCH_EFF, ST_R_LSB_USB, ST_R_CW_BLOCK, ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, ST_R_FM_MODE_ON, ST_R_SAM_ON,   /* menu-out-fix, menu-out-fix-5 */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
-    ST_R_CLOCK, ST_R_TZ,                                                                      /* 7 Position and time */
-    ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS,                                            /* 8 Links (settings-g89) */
+    ST_R_CLOCK, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
+    ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_CAT_SANDBOX,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,    /* 9 Radio (settings-g89) */
-    ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,
-    ST_R_FWUPDATE, ST_R_MODEL_ASK,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
+    ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,   /* integ-11: the TCXO rows out (nothing in the image reads the field) */
+    ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
+    ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
+    ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,
+    ST_R_FWUPDATE, ST_R_MODEL_ASK,
+    ST_R_CHAN_IMPORT, ST_R_CHAN_SETS, ST_R_INFO_FW, ST_R_INFO_BASED, ST_R_INFO_BUILD, ST_R_INFO_BL, ST_R_INFO_CPU,   /* settings-g11 */
+    ST_R_INFO_FLASH, ST_R_INFO_RF, ST_R_INFO_RAM, ST_R_INFO_EEPROM, ST_R_INFO_CODEC, ST_R_INFO_RTC, ST_R_INFO_LICENCE,
+    ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,
+    ST_R_FREQ_CAL, ST_R_DBM_CAL, ST_R_VOLT_CAL, ST_R_IQ_MODE, ST_R_RX_CODEC, ST_R_TX_MUTE, ST_R_ALC_REL, ST_R_ALC_GAIN, ST_R_XVTR_MULT, ST_R_IQ_AUTO,   /* 11 System: calibration and expert values (menu-out-fix) */
+    ST_R_RXIQ0, ST_R_RXIQ1, ST_R_RXIQ2, ST_R_RXIQ3, ST_R_TXIQ0, ST_R_TXIQ1, ST_R_TXIQ2, ST_R_TXIQ3, ST_R_TXIQ4, ST_R_TXIQ5, ST_R_TXIQ6, ST_R_TXIQ7, ST_R_TXIQ8, ST_R_TXIQ9, ST_R_TXIQ10, ST_R_TXIQ11, ST_R_TXIQ12, ST_R_TXIQ13, ST_R_TXIQ14, ST_R_TXIQ15, ST_R_TXIQ16, ST_R_TXIQ17, ST_R_TXIQ18, ST_R_TXIQ19, ST_R_RTC_CAL, ST_R_CAT_XLAT,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
     ST_ROWS
 };
 
@@ -101,15 +113,25 @@ const char *st_model_name(unsigned id);
 #define ST_TEXT_MAX 32u
 extern const char st_text_chars[];
 void st_text_value(unsigned row, char *buf, size_t n);
+/* settings-g11: a ST_F_GLUE row's text for value v, by the glue (this weak default: empty, the number shown) */
+void st_row_text(unsigned row, int32_t v, char *buf, size_t n);
 /* The text entry's next character from c (dir > 0 forward, wrapping); a lower-case letter counts as its capital. */
 char st_text_step(char c, int dir);
 /* The value's text as the page shows it (a text row: its text, or the zero text when empty). */
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
+/* settings-g7-10: the hop rates the hop glue takes (1 2 4 5 8 10 20 25 40 50 a second): dir 0 the rate at or below v, else the next one up or down */
+int32_t st_hop_rate(int32_t v, int dir);
+/* the hop step in kHz, the knob's step for Hop start and Hop end: the hop glue's; a weak 25 here when no glue links (host tests) */
+int32_t st_hop_step_khz(void);
 /* A typed value as shown (x mul, reversed) to the stored one, clamped. */
 int32_t st_from_shown(unsigned row, int32_t shown);
 const char *st_help(unsigned row, int32_t stored);
+/* settings-time: the clock source row's value (0 GPS, 1 laptop, 2 by hand), by the glue; a weak 0 here for host builds */
+int32_t st_clock_src(void);
+/* settings-time: the row's condition holds, so the page shows it (a ST_F_HAND row: the clock set by hand) */
+int st_shown(unsigned row);
 /* The row with this key, or -1. */
 int st_find(unsigned key);
 /* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */

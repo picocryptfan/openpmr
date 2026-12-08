@@ -101,7 +101,6 @@ enum ua_act {
     UA_A_MARKER,     /* VSWR: the marker moved */
     UA_A_ALLOW,      /* links: the link code's accept key (it checks the press) */
     UA_A_REFUSE,     /* links: the link code's refuse or take-back key */
-    UA_A_UHSDR_MENU, /* apps: key 0 opens UHSDR's own menu (every setting not on SET yet) */
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
@@ -110,6 +109,7 @@ enum ua_act {
     UA_A_TEXT,       /* the TEXT tile: the glue sets the last text mode (ua_text_mode); its own text screen opens */
     UA_A_HOP         /* HFSS: arg UA_HOP_ON turns hopping on or off, UA_HOP_SET picks the other hop set (the glue
                       * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
+    , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 

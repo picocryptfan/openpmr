@@ -165,7 +165,9 @@ void Psk_Modem_Init(uint32_t output_sample_rate) { }
 psk_modulator_t Psk_Modulator_GetState(void) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
 void Psk_Modulator_PrepareTx(void) { }
 psk_modulator_t Psk_Modulator_SetState(psk_modulator_t newState) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
-void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { }
+RTC_TimeTypeDef sim_rtc; int sim_n_rtcset;   /* settings-time: the RTC the Time rows set; read back only once set, so other scenes stay as they were */
+void Rtc_GetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { if (sim_n_rtcset) *sTime = sim_rtc; }
+HAL_StatusTypeDef HAL_RTC_SetTime(RTC_HandleTypeDef *hrtc, RTC_TimeTypeDef *sTime, uint32_t Format) { sim_rtc = *sTime; sim_n_rtcset++; return HAL_OK; }
 void Rtty_Modem_Init(uint32_t output_sample_rate) { }
 bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
@@ -213,14 +215,16 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef* hadc)
  * here the supply is the scene's volts (pwmt.voltage in 10 mV steps) and the SWR
  * bridge reads nothing */
 #include "pmr171_meters_glue.h"
-int Pmr171Meters_HandleVoltage(void)
+int Pmr171Meters_Tick(uint32_t ms)
 {
+    (void)ms;
     const uint32_t v = (uint32_t)(sim_adc_volts * 100.0f + 0.5f);
     const int changed = pwmt.voltage != v;
     pwmt.voltage = v;
     return changed;
 }
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
+const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
 #include "pmr171_txprotect_glue.h"
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
@@ -324,6 +328,17 @@ void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n
 #include "pmr171_fdv.h"
 int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
 void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
+/* settings-g7-10: the GPS and APRS glue are not built here; their settings as plain values */
+uint8_t pmr171_gps_en = 1, pmr171_gps_grid = 1, pmr171_aprs_int, pmr171_aprs_ssid = 9, pmr171_aprs_path = 1, pmr171_aprs_sym, pmr171_kiss_tnc;
+/* settings-g7-10: the crypt and hop glue are not built here: their settings, and the hop's restart and the keys' reload counted */
+uint8_t pmr171_crypt_on, pmr171_crypt_slot = 1, pmr171_crypt_rx, pmr171_crypt_own = 1, pmr171_crypt_target;
+uint8_t pmr171_hop_on, pmr171_hop_set, pmr171_hop_rate = 10, pmr171_hop_pattern, pmr171_hop_time;
+uint32_t pmr171_hop_start, pmr171_hop_end;
+uint16_t pmr171_hop_step = 25, pmr171_hop_mem_first = 1, pmr171_hop_mem_last = 10, pmr171_hop_hold = 30;
+int sim_n_hop, sim_n_keys, sim_hop_refuse;
+void Pmr171Hop_Changed(void) { sim_n_hop++; if (sim_hop_refuse) pmr171_hop_on = 0; }
+const char *Pmr171Hop_Note(void) { return sim_hop_refuse ? "No key in the slot" : NULL; }
+void Pmr171Crypt_KeysChanged(void) { sim_n_keys++; }
 int sim_n_fdv;   /* settings-move-8: the panel's setter, counted (sim_main.c's set check) */
 static int32_t sim_fdv_v[3] = { 1, 1, -2 };   /* submode, squelch on, level: as before */
 int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl < 3u ? sim_fdv_v[ctl] : 0; }
@@ -481,3 +496,32 @@ void Pmr171Aprs_Screen(aa_screen_t *v)
     aa_message(&sim_ast, "N3CALL-3", "BLN1", "Club meeting moved to Thursday", "", "N0CALL-9", 4800);
     sim_ast.msg[0].unread = 0;
 }
+
+/* settings-g11: the System rows' calls (pmr171_sat_glue.c, pmr171_chan_glue.c, pmr171_gps_glue.c and pmr171_eepromcal_glue.c are not built here) */
+int sim_n_chan_import, sim_n_chan_sets;
+uint8_t Pmr171Sat_On(void) { return 0; }
+void Pmr171Sat_Menu(uint8_t on) { (void)on; }
+int Pmr171Chan_ImportStock(void) { sim_n_chan_import++; return 1; }
+int Pmr171Chan_LoadSets(void) { sim_n_chan_sets++; return 1; }
+void Pmr171Gps_StatusText(char *out, size_t n) { if (n) snprintf(out, n, "NO FIX"); }
+
+/* menu-out-fix-3: the Settings rows menu-out-fix and menu-out-fix-2 added (broadcast FM, CW beacon, Koch trainer, the SAM PLL,
+ * ALC decay and RTC calibration setters) call these; the panel simulator never runs the FM chip, the beacon or the trainer */
+#include "pmr171_fm_glue.h"
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_koch_glue.h"
+uint16_t pmr171_fm_freq;
+uint8_t pmr171_fm_vol;
+pmr171_fm_result_t Pmr171Fm_Open(void) { return (pmr171_fm_result_t)0; }
+void Pmr171Fm_Close(void) { }
+void Pmr171Fm_SetFreq(uint16_t f) { pmr171_fm_freq = f; }
+void Pmr171Fm_SetVol(uint8_t v) { pmr171_fm_vol = v; }
+const char *Pmr171CwBeacon_Start(void) { return NULL; }
+void Pmr171CwBeacon_Stop(void) { }
+int Pmr171CwBeacon_Running(void) { return 0; }
+const char *Pmr171Koch_Start(void) { return NULL; }
+void Pmr171Koch_Stop(void) { }
+int Pmr171Koch_Running(void) { return 0; }
+void AudioDriver_SetSamPllParameters(void) { }
+void AudioManagement_CalcALCDecay(void) { }
+bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }

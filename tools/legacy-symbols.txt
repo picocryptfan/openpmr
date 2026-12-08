@@ -125,3 +125,30 @@ UiSpectrum_ScaleFFT2SpectrumWidth   D7s
 UiSpectrum_Pmr171MaxBins            D7s
 UiSpectrum_SpectrumTopBar_GetText   D7s
 pmr171_scope_old                    D7s
+# MENU: UHSDR's menu, its descriptor tables and handlers (menu-out)
+groups                              MENU
+topGroup                            MENU
+baseGroup                           MENU
+confGroup                           MENU
+displayGroup                        MENU
+cwGroup                             MENU
+filterGroup                         MENU
+powGroup                            MENU
+men2touchGroup                      MENU
+infoGroup                           MENU
+bluetoothGroup                      MENU
+pmr171SetGroup                      MENU
+debugGroup                          MENU
+hall_of_fameGroup                   MENU
+UiMenu_UpdateItem                   MENU
+UiMenu_RenderMenu                   MENU
+UiMenu_RenderChangeItem             MENU
+UiMenu_RenderChangeItemValue        MENU
+UiMenu_IsEnabled                    MENU
+UiDriverMenuItemChangeUInt8         MENU
+# H3: UHSDR's LO temperature (MCP9801 on I2C1, PB6/PB7: the Bluetooth module's USART1 on the PMR-171) (legacy-temp)
+SoftTcxo_Init                       H3
+SoftTcxo_HandleLoTemperatureDrift   H3
+tcxo_table_20m                      H3
+MX_I2C1_Init                        H3
+hi2c1                               H3

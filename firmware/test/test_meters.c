@@ -5,6 +5,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "meters.h"
 
 static int fails;
@@ -31,8 +32,80 @@ static double bridge_w(double count, double null_v, double c_db)
 
 static int near(double a, double b, double rel) { return fabs(a - b) <= rel * fabs(b) + 1e-6; }
 
+/* legacy-temp: the meters own the 80 ms read cadence (meters_tick) */
+static uint16_t tick_bat = 1250, tick_ntc;
+static unsigned tick_reads;
+static uint16_t tick_read(uint8_t adc, uint8_t ch)
+{
+    tick_reads++;
+    return adc == 1 && ch == 3 ? tick_bat : adc == 1 && ch == 9 ? tick_ntc : 0;
+}
+/* the NTC count that converts to deg_c (the conversion falls as the count rises) */
+static uint16_t ntc_count_for(int16_t deg_c)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    int16_t d;
+    for (uint16_t c = 4095; c > 0; c--)
+        if (meters_temp_c(b, c, &d) && d == deg_c)
+            return c;
+    return 0;
+}
+static void test_tick(void)
+{
+    meters_t m;
+    int16_t d;
+    tick_ntc = ntc_count_for(30);
+    CHECK(tick_ntc != 0, "no NTC count for 30 degC");
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    tick_reads = 0;
+    const uint32_t t0 = 0xfffffd00u;   /* the millisecond clock wraps during the run */
+    CHECK(!meters_tick(&m, t0, tick_read, 100) && tick_reads == 0, "a read at the first tick");
+    for (uint32_t t = 10; t < 320; t += 10)
+        meters_tick(&m, t0 + t, tick_read, 100);
+    CHECK(tick_reads == 2 * 3, "%u reads by 310 ms, want 6 (3 of each)", tick_reads);
+    CHECK(!meters_fan_temp_c(&m, &d) && !meters_temp_failed(&m), "a fan value before 320 ms");
+    meters_tick(&m, t0 + 320, tick_read, 100);
+    CHECK(meters_fan_temp_c(&m, &d) && d == 30, "no fan value at 320 ms (4 reads)");
+    bool avg = false;
+    for (uint32_t t = 330; t < 2560; t += 10) {
+        avg |= meters_tick(&m, t0 + t, tick_read, 100);
+        CHECK(!meters_pa_temp_c(&m, &d) && !m.have_bat, "known at %u ms, before 32 reads", (unsigned)t);
+    }
+    CHECK(!avg && tick_reads == 2 * 31, "%u reads by 2550 ms, want 62", tick_reads);
+    CHECK(meters_tick(&m, t0 + 2560, tick_read, 100), "no average at 32 reads (2560 ms)");
+    CHECK(meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv > 0, "the first average not known");
+    CHECK(!meters_tick(&m, t0 + 2600, tick_read, 100) && tick_reads == 64, "a read 40 ms after the last");
+    CHECK(!meters_tick(&m, t0 + 2640, tick_read, 100) && tick_reads == 66, "no read 80 ms after the last");
+    /* a failed NTC (shorted: count 0) stays unknown, at 4 reads and at every average */
+    tick_ntc = 0;
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    meters_tick(&m, 5, tick_read, 100);
+    for (uint32_t t = 85; t <= 5 + 3 * 2560; t += 80) {
+        meters_tick(&m, t, tick_read, 100);
+        CHECK(!meters_pa_temp_c(&m, &d) && !meters_fan_temp_c(&m, &d), "a failed NTC known at %u ms", (unsigned)t);
+    }
+    CHECK(meters_temp_failed(&m) && m.have_bat, "a failed NTC not failed after 3 averages");
+}
+
+/* legacy-temp: the start-up row's text from the NTC (meters_temp_row) */
+static void test_temp_row(void)
+{
+    meters_t m;
+    const uint16_t counts[] = { ntc_count_for(30), 0, 4095 };   /* 30 degC, shorted, open */
+    const char *const want[] = { "ok", "failed", "failed" };
+    for (unsigned k = 0; k < 3; k++) {
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        CHECK(strcmp(meters_temp_row(&m), "not read") == 0, "row %u before a read: %s", k, meters_temp_row(&m));
+        for (unsigned i = 0; i < METERS_TEMP_FIRST; i++)
+            meters_feed_adc1(&m, 1250, counts[k], 100);
+        CHECK(strcmp(meters_temp_row(&m), want[k]) == 0, "row %u at 4 reads: %s, want %s", k, meters_temp_row(&m), want[k]);
+    }
+}
+
 int main(void)
 {
+    test_temp_row();
+    test_tick();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {
