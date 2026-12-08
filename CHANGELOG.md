@@ -11,7 +11,7 @@ TX-PENDING: what the first key-up tests showed, in the owner's words, and whethe
 - UHSDR's oscillator temperature probe no longer runs on the Bluetooth module's lines at start-up
 - JS8: CQ and HB lines go out as JS8Call's own heartbeat frames (CQ CQ CQ, CQ DX, CQ QRP, HB and the rest), and the decode list shows them as JS8Call does, as in K1ABC: @ALLCALL CQ DX FN84
 - JS8: on a 332-line test set from JS8Call's own code, every line now builds frame for frame as JS8Call builds it (19 lines with a comma or full stop and one compound-call line were wrong before). Checked on a computer, not on the air
-- The settings table takes about a fifth of the room it did, which frees flash for more settings
+- The settings table takes under a quarter of the room it did (10.9 kB, from 46.6 kB), which frees flash for more settings
 
 ## 1.0-beta1-test.8 - 2026-12-08
 
