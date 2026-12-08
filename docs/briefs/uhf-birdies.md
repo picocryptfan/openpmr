@@ -1,0 +1,11 @@
+# uhf-birdies: find the 2 MHz comb on 2 m and 70 cm
+
+Agent: pmr171-dev, Opus high. Call budget 40, hard: 18 for reading and working out, 12 for the test builds, 10 for the report. Run times: the firmware build about 2.5 min (one at a time, the build lock). Written 8 Dec 2026 00:08 UTC by the coordinator. Past about 150k tokens of context: commit, push, write what's left in the report and stop.
+
+Read `docs/reports/uhf-scan-2026-12-08.md` first (14 lines): lines every 2 MHz from 144 to 450 MHz, strongest near 432-434 MHz. Worktree `/home/user/Work/pmr171-wt/uhf-birdies`, branch `uhf-birdies` in both repositories (main c2f13dba, fork fbcfbe0b).
+
+1. List every periodic signal the firmware sets up on the PMR-171 and its frequency, from the clock tree in the fork (`SystemClock_Config`, the PLL1-3 dividers, the kernel clocks) and each peripheral's own divider: SPI2 to the panel (`/8` of pll3_p), the I2S/SAI codec clocks (MCLK, bit clock, frame), timers and PWM (backlight, beeps, encoders, the tick), FMC/SDRAM, QSPI, USB, the I2C buses, the PLL chip's reference (`spipll`, `si5351`), and anything else. Mark each whose fundamental or a sub-harmonic is 2 MHz or 1 MHz, or whose harmonics land on 144, 146, 148, 432 and 434 MHz exactly. `docs/hardware-reference.md` (grep: regulator, DC-DC, buck, clock, crystal, TCXO) for the hardware ones the firmware can't change.
+2. For the one or two best suspects the firmware sets, make a test build each that moves it (another divider, so the comb would move or vanish) without breaking what uses it, built with `tools/build-uhsdr.sh firmware-pmr171`, the ELF copied to `/home/user/Work/pmr171-open-source/build/flash/uhf-<what>-<fork hash>.elf`. Test-only branches (`uhf-birdies-<what>`), never merged; say what each changes and what to expect at 432, 434 and 146 MHz.
+3. No `openocd`, no radio, no USB serial port: the coordinator flashes and scans. Leave `STATUS.md`, `README.md`, `CHANGELOG.md`, `tools/swd/` alone. Scratch under `$CLAUDE_JOB_DIR/tmp/ub-*`; every run through `tools/capped.sh`.
+
+Report `docs/reports/uhf-birdies.md`, at most 25 lines: the table of clocks with their frequencies and which fit, the suspects ranked with your confidence, the test builds and what each should show, Next. Hand back at most 4 lines.
