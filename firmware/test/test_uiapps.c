@@ -639,6 +639,28 @@ static void test_acall_keys(void)
     CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_KEY, "acall: 9 is another key");
     o = ua_press(&s, UK_TURN, 0, 1, &io);
     CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_UP, "acall: knob up");
+    {   /* acall-2: the right arrow on a slot opens its text entry; t9's keys out, the press sets, a hold leaves */
+        ua_state_t e = s;
+        e.acl_row = UA_ACL_R_MODE;
+        o = ua_press(&e, UK_LR, 0, 1, &io);
+        CHECK(!e.acl_edit && !(o.act == UA_A_ACALL && o.arg == UA_ACL_EDIT), "acall: right arrow off a slot opens nothing");
+        e.acl_row = UA_ACL_R_ON1 + 4;
+        o = ua_press(&e, UK_LR, 0, 1, &io);
+        CHECK(e.acl_edit && o.act == UA_A_ACALL && o.arg == UA_ACL_EDIT, "acall: right arrow on slot 5 opens its text");
+        for (int k = 0; k <= 9; k++) {
+            o = ua_press(&e, UK_NUM, 0, k, &io);
+            CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + k, "acall: %d types in the entry, not a send", k);
+        }
+        o = ua_press(&e, UK_TURN, 0, -1, &io); CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_NEXT, "acall: knob, next pick");
+        o = ua_press(&e, UK_UD, 0, 1, &io);    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_NEXT, "acall: up, next pick");
+        o = ua_press(&e, UK_LR, 0, 1, &io);    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_ACCEPT, "acall: right, moves on");
+        o = ua_press(&e, UK_LR, 0, -1, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_DEL, "acall: left, deletes");
+        o = ua_press(&e, UK_MODE, 0, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_MODE, "acall: MODE, t9's mode");
+        o = ua_press(&e, UK_DOT, 0, 0, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_PHRASE, "acall: dot, a phrase");
+        o = ua_press(&e, UK_ENC, 0, 0, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SAVE && e.view == UA_V_ACALL, "acall: press sets");
+        o = ua_press(&e, UK_MENU, 0, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SAVE, "acall: MENU sets");
+        o = ua_press(&e, UK_MENU, 1, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_CANCEL && e.view == UA_V_ACALL, "acall: a hold leaves it, stays on A-CALL");
+    }
     o = ua_press(&s, UK_TURN, 0, -1, &io);
     CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_DOWN, "acall: knob down");
     for (unsigned i = 1; i <= UA_ACL_ROWS; i++) {

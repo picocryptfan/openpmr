@@ -84,6 +84,7 @@ typedef struct {
     uint8_t tpos;            /* the text entry's place in it */
     uint8_t about_top;       /* About: the first list row shown */
     uint8_t acl_row;         /* A-CALL: the field the knob changes, UA_ACL_R_* */
+    uint8_t acl_edit;        /* A-CALL: a slot's text entry is open (acall-2; the glue runs t9 and clears it) */
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
     uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
     uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
@@ -118,7 +119,10 @@ enum ua_act {
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
-enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY };
+enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY,
+       UA_ACL_EDIT, UA_ACL_SAVE, UA_ACL_CANCEL,   /* acall-2: the picked slot's text entry: open, set, leave as it was */
+       UA_ACL_T9 = 0x30 };                        /* + a t9 key (t9.h): 0-9, then NEXT, ACCEPT, DEL, MODE, PHRASE */
+enum { UA_T9_NEXT = 10, UA_T9_ACCEPT, UA_T9_DEL, UA_T9_MODE, UA_T9_PHRASE };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
 void ua_init(ua_state_t *s);

@@ -102,7 +102,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
     case UA_K_HOP:   s->view = UA_V_HOP; break;
-    case UA_K_ACALL: s->view = UA_V_ACALL; s->acl_row = 0; break;
+    case UA_K_ACALL: s->view = UA_V_ACALL; s->acl_row = 0; s->acl_edit = 0; break;
     case UA_K_FM:    s->view = UA_V_FM; break;   /* the glue turns the chip on, and off when the view goes */
     case UA_K_APRS:  s->view = UA_V_APRS; s->aprs_view = UA_APRS_LIST; s->aprs_sel = s->aprs_top = 0; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
@@ -483,6 +483,24 @@ static ua_out_t hop_key(ua_state_t *s, unsigned key, int is_long, int arg)
  * held goes back (the glue ends a run on leaving). Every other key comes out as UA_ACL_KEY: it ends a run. */
 static ua_out_t acall_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
+    /* acall-2: a slot's text on the keypad through t9, with the SET text edit's keys: the knob or up and down the
+     * next pick, the right arrow moves on, the left deletes the one before; the press or MENU sets it (refused: the
+     * entry stays), a hold leaves it as it was. 0-9 type, MODE switches t9's mode, the dot key fills a phrase. */
+    if (s->acl_edit) {
+        if (key == UK_ENC || key == UK_MENU)
+            return out(UA_A_ACALL, is_long ? UA_ACL_CANCEL : UA_ACL_SAVE);
+        int k = -1;
+        if (key == UK_NUM && !is_long && arg >= 0 && arg <= 9) k = arg;
+        else if ((key == UK_TURN || key == UK_UD) && arg != 0) k = UA_T9_NEXT;
+        else if (key == UK_LR && arg != 0) k = arg > 0 ? UA_T9_ACCEPT : UA_T9_DEL;
+        else if (key == UK_MODE) k = UA_T9_MODE;
+        else if (key == UK_DOT) k = UA_T9_PHRASE;
+        return k < 0 ? none(s) : out(UA_A_ACALL, UA_ACL_T9 + k);
+    }
+    if (key == UK_LR && arg > 0 && s->acl_row >= UA_ACL_R_ON1 && s->acl_row < UA_ACL_ROWS) {   /* the picked slot's text */
+        s->acl_edit = 1;
+        return out(UA_A_ACALL, UA_ACL_EDIT);
+    }
     if ((key == UK_ENC || key == UK_MENU) && is_long)
         return back_to_apps(s);
     if (key == UK_NUM && !is_long && arg >= 1 && arg <= 8)

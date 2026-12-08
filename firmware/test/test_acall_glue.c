@@ -94,6 +94,43 @@ int main(void)
     Pmr171Acall_Ui(UA_ACL_SEND + 7, 0);
     CHECK(sends == 2 && !Pmr171Acall_Running());
 
+    {   /* acall-2: a slot's text typed on the keypad (t9, multi-tap), set on the slot's row; cancel; too long refused */
+        char b[48];
+        const int K = UA_ACL_T9;
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_DELAY) == 0);          /* not a slot: no entry */
+        CHECK(Pmr171Acall_SetText(4, "OLD") == 0);
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        Pmr171Acall_Line(7, b, sizeof b);
+        CHECK(!strcmp(b, "5> OLD_"));
+        for (int i = 0; i < 3; i++) CHECK(Pmr171Acall_Ui(K + UA_T9_DEL, 0) == 1);
+        const int keys[] = { 2, 2, 2, 7, 7, 0, 3 };
+        for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) { now_ms += 100; CHECK(Pmr171Acall_Ui(K + keys[i], 0) == 1); }
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(!strncmp(b, "ABC ", 4));
+        now_ms += 1500;
+        (void)Pmr171Acall_Poll(1);                                         /* multi-tap's letter closes at its timeout */
+        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 0);
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));
+        b[0] = 0;
+        Pmr171Acall_RowText(ST_R_ACL_TEXT5, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));                                         /* the slot's row: what SET_TEXT and the web read */
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        CHECK(Pmr171Acall_Ui(K + 5, 0) == 1 && Pmr171Acall_Ui(UA_ACL_CANCEL, 0) == 0);
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));                                         /* a hold leaves it as it was */
+        CHECK(Pmr171Acall_SetText(4, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB") == 0);
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        CHECK(Pmr171Acall_Ui(K + 2, 0) == 1 && Pmr171Acall_Ui(K + UA_T9_ACCEPT, 0) == 1);
+        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 1);                        /* 33: refused, the entry stays */
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(!strcmp(b, "32 characters at most"));
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB"));
+        (void)Pmr171Acall_Poll(0);                                         /* leaving the screen closes it */
+        Pmr171Acall_Line(7, b, sizeof b);
+        CHECK(strncmp(b, "5> ", 3) != 0);
+    }
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
