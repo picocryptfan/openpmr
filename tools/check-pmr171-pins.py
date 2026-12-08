@@ -58,6 +58,10 @@ TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA
 # Pmr171TxSwitch_PinsInit (pmr171_txswitch_glue.c): PB1 and PA9 set up as outputs, low,
 # called only from RadioManagement_SwitchTxRx at the first RF key-up (tx-path, 8 Dec 2026)
 TX_FUNCS = {"RadioManagement_SwitchTxRx", "Pmr171TxSwitch_PinsInit"}
+# Pmr171TxSwitch_PinsLow (the same glue): the trip's and the fault's PB1 and PA9 low, as the
+# stock's trip; it may only write those two low, never set one up or high (tx-fix, 8 Dec 2026)
+TX_LOW_FUNCS = {"Pmr171TxSwitch_PinsLow"}
+TX_LOW_PINS = {"PB1", "PA9"}
 # the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
 # there and nowhere else, and never written as outputs
 SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
@@ -148,11 +152,12 @@ def check(elf, allow, full=False, rx=False):
                 bad.append("%s (TX-side, key line) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
             continue
         if full and name in TX_SIDE:
-            sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
+            low = [s for s in p["reset"] if not rx and name in TX_LOW_PINS and fn(s) in TX_LOW_FUNCS]
+            sites = [c["site"] for c in p["cfg"]] + p["set"] + [s for s in p["reset"] if s not in low]
             out = sorted({fn(s) for s in sites} - tx_funcs)
             if out:
                 bad.append("%s (TX-side) set up or written outside the TX switch: %s" % (name, ", ".join(out[:4])))
-            elif sites and not allow.get(name, "").startswith("TX_"):
+            elif (sites or low) and not allow.get(name, "").startswith("TX_"):
                 bad.append("%s (TX-side) driven by the TX switch without a PMR171_FULL_TX_ entry" % name)
             continue
         used = [k for k in ("cfg", "set", "reset", "read") if p[k]]
@@ -245,6 +250,8 @@ def unseen(r, allow, full, fn, names):
         if any(k.startswith("TX_") for k in allow.values()):  # none yet: the TX switch drives no pin
             rules.append(("a TX-side pin driven in %s" % ", ".join(sorted(TX_FUNCS)),
                           sites(TX_SIDE, ["cfg", "set", "reset"], TX_FUNCS)))
+            rules += [("%s written low in %s" % (n, ", ".join(sorted(TX_LOW_FUNCS))),
+                       sites([n], ["reset"], TX_LOW_FUNCS)) for n in sorted(TX_LOW_PINS)]
         rules += [("the expander bus used in %s" % f, sites(BUS, ["cfg", "set", "reset", "read"], {f}))
                   for f in sorted(BUS_FUNCS)]
     return ["rule never exercised: %s not seen" % what for what, hit in rules if not hit]

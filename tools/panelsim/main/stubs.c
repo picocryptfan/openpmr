@@ -239,6 +239,8 @@ unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 void Pmr171TxSwitch_Other(const void *o) { (void)o; }
 void Pmr171TxSwitch_PinsInit(void) {}
+void Pmr171TxSwitch_PinsLow(void) {}
+int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 unsigned char pmr171_txsw_pins_up;
 void Pmr171TxProtect_SwrResult(float swr) { (void)swr; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
