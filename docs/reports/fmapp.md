@@ -20,8 +20,13 @@ Every FM transfer (poll, menu, RADIO) and the TX switch's expander writes (`Swit
 ## Tests (`firmware/test/test_fmapp.c`), each failing with code taken out
 Keys, presets (store, recall, empty, 0 is preset 10), steps, volume; saved ids (ten distinct ids below FIRST_UNUSED, each in `ui_configuration.c`); rows; TX hand-over and bus rule on the real chip driver and simulated expanders. Taken out: the close in `fa_tx_handover` (fails :201-203 and the bus rule :208); the recall's tune (:48, :53, :56); the store's write (:43-56); going on after a failed close (:212); preset 10's store row (:120). `test_uiapps` and `test_settings` changed for the 14th tile and the new group. Panelsim scene `radio` added; not run with code taken out (budget).
 
-## Checks
-(running)
+## Checks (here `08b52522`, fork `23441bcd`)
+- `firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok (57), eeprom and nor ok, bank 1 87,460 B free (floor 65,536). ELF `/home/user/Work/pmr171-open-source/build/flash/fmapp-23441bcd.elf`, 9,369,444 B, checked to exist. `firmware-pmr171-rx`: rc 0, 36 warnings, layout ok, pins ok (53), bank 1 152,648 B free.
+- Host: `test_fmapp` ok, `test_uiapps` 57,799 checks 0 failed, `test_settings` 6,407,825 checks 0 failed, `test_fmchip` passed (run one by one).
+- Not run (call budget): panelsim (stopped by me after 15 min, before it finished: no result), `node --test web/test/`, `make -s -C firmware check test`.
+
+## Ids and rows (for the merge with acall, which took 675-813)
+New store ids: 2, 675-676 (presets 9-10), FIRST_UNUSED 677: they clash with acall's and need renumbering at the merge. Settings rows: none added (3 moved into the new group), so the table stays at 251 rows, under the 256-row limit.
 
 ## Next
-Review; then a device run: RADIO plays, seek, presets survive a power cycle, PTT with RADIO open closes it and keys up only after the lines are back.
+Run panelsim, web tests and `make check test` on the final commits; renumber 675-676 at the merge; review; then a device run: RADIO plays, seek, presets survive a power cycle, PTT with RADIO open closes it and keys up only after the lines are back.
