@@ -338,6 +338,16 @@ def test_flash_flags_and_swap(rig):
     assert "bank 2 before DBECCERR" in f["ecc_flags"] and f["swap_bank"] == "1"
 
 
+def test_gate_refuses_a_write(rig, capsys):
+    """The allowlist check just before sending: a group holding a write is refused whole."""
+    rig.mp.setattr(hd, "GROUPS", (("registers", lambda st: hd.reg_cmds(st)[:-1]
+                                   + ["mww 0x58024400 0x1", "shutdown"]),) + hd.GROUPS[1:])
+    assert rig.run() == 2
+    assert "not sent: 'mww 0x58024400 0x1'" in capsys.readouterr().out
+    assert len(rig.sessions()) == 1 and rig.dumps() == []
+    assert not any(c.startswith("mww") for s in rig.sessions() for c in s)
+    assert os.listdir(rig.out) == [".gitignore"]
+
 def test_plan_sends_nothing(rig, capsys):
     assert rig.run("--plan", receive=False) == 0
     assert not rig.log.exists()
