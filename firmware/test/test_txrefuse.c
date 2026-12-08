@@ -43,11 +43,17 @@ int main(void)
     CHECK(txr_from_txpr(TXPR_REASON_COUNT) == TXR_NONE);
     for (int p = TXPR_OK + 1; p < TXPR_REASON_COUNT; p++) {
         const txr_reason_t r = txr_from_txpr((txpr_reason_t)p);
-        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_NO_SWR);
+        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_TX_PATH_UNKNOWN);
         CHECK(txr_wire(r) == TXR_WIRE_PROTECT + p);
         CHECK(!txr_screen(r));
     }
     CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
+    /* txswitch's refusal: 45 on the wire, the protection's strip shows "NO TX: TX VALUES NOT KNOWN" */
+    CHECK(txr_from_txpr(TXPR_TX_NOT_KNOWN) == TXR_TX_NOT_KNOWN && txr_wire(TXR_TX_NOT_KNOWN) == 45);
+    CHECK(!strcmp(txr_text(TXR_TX_NOT_KNOWN), "TX off: TX values not known") && !txr_screen(TXR_TX_NOT_KNOWN));
+    /* no TX path known at the frequency (tx-split): 46, the strip shows "NO TX: TX PATH NOT KNOWN HERE" */
+    CHECK(txr_from_txpr(TXPR_TX_PATH_UNKNOWN) == TXR_TX_PATH_UNKNOWN && txr_wire(TXR_TX_PATH_UNKNOWN) == 46);
+    CHECK(!strcmp(txr_text(TXR_TX_PATH_UNKNOWN), "TX off: TX path not known here") && !txr_screen(TXR_TX_PATH_UNKNOWN));
     /* the rest from 48 */
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));

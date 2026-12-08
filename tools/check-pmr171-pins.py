@@ -24,7 +24,10 @@ The full firmware also fails if:
   - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
     switching function (RadioManagement_SwitchTxRx), or there by a pin not on the
     allow-list as a PMR171_FULL_TX_* entry;
-  - the DAC clock is enabled (its outputs, PA4/PA5, are TX-side: the PA bias);
+  - the DAC clock is enabled anywhere but the DAC set-up (HAL_DAC_MspInit, inlined
+    into MX_DAC1_Init), or at all with --rx (its
+    outputs, PA4/PA5, are TX-side: the PA bias and drive), or PA4/PA5 are set up
+    anywhere but there, as anything but analog with no pull, or written;
   - the I2C1 clock is enabled (its pins, PB6/PB7, are the Bluetooth module's USART1);
   - PD4 (TX-side, the encoder's A line, a PMR171_FULL_ENC_A entry) is set up anywhere
     but ENC_SETUP or as anything but an input with pull-up on its EXTI line (both
@@ -52,7 +55,13 @@ BUS_FUNCS = {"Pmr171I2c_PinsInit", "Pmr171I2c_SclHigh", "Pmr171I2c_SclLow",
 # accounts for them); the SPI2/SPI4 bus pins of that list are not TX lines
 TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA15 PC7 "
                "PF10 PG6 PG11 PH1 PH4 PH15 PI0 PI10 PI11").split())
-TX_FUNCS = {"RadioManagement_SwitchTxRx"}
+# Pmr171TxSwitch_PinsInit (pmr171_txswitch_glue.c): PB1 and PA9 set up as outputs, low,
+# called only from RadioManagement_SwitchTxRx at the first RF key-up (tx-path, 8 Dec 2026)
+TX_FUNCS = {"RadioManagement_SwitchTxRx", "Pmr171TxSwitch_PinsInit"}
+# Pmr171TxSwitch_PinsLow (the same glue): the trip's and the fault's PB1 and PA9 low, as the
+# stock's trip; it may only write those two low, never set one up or high (tx-fix, 8 Dec 2026)
+TX_LOW_FUNCS = {"Pmr171TxSwitch_PinsLow"}
+TX_LOW_PINS = {"PB1", "PA9"}
 # the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
 # there and nowhere else, and never written as outputs
 SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
@@ -65,11 +74,26 @@ UART7_FUNCS = {"Pmr171Uart_PinsInit"}
 # neither key nor switch anything (the coordinator, 29 Nov 2026)
 ENC_A = "PD4"
 ENC_SETUP = {"Pmr171Keys_EncoderInit"}
+# the fork's drivers/pmr171/pmr171_pttpin_glue.c: the wired PTT and key lines (PG10, PC2,
+# PB8: PMR171_FULL_PTT, _KEY_DAH, _KEY_DIT entries) stay on the TX-side list but may be set
+# up there as inputs with pull-up on their EXTI line (falling edge), as the stock does, and
+# are never written: an input switches nothing, and the TX switch still runs only in
+# TX_FUNCS after every TX check (tx-path, 8 Dec 2026, as the encoder's rule above)
+KEY_LINES = {"PTT", "KEY_DAH", "KEY_DIT"}
+KEY_SETUP = {"Pmr171PttPin_Init"}
+KEY_CFG = "in-irq-fall up"
 # A *_SEL pin its own driver lowers around each transfer: written low only there.
 SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}, "FLASH_SEL": {"Pmr171Nor_Xfer"}}
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
 ENC_CFG = "in-irq-both up"
 FULL_NO_CLOCKS = {"DAC12", "I2C1"}
+# DAC1 set up as the stock's 0x0802f404/0x0802f46c (tx-drive, 8 Dec 2026): its clock and PA4/PA5
+# (analog, no pull) only in the HAL's DAC set-up; nothing in the receive-only image
+DAC_PINS = {"PA4", "PA5"}
+# (the LTO build inlines the MSP set-up into MX_DAC1_Init; pinmap can't read the pull there and
+# shows "?": the source sets GPIO_NOPULL, dac.c)
+DAC_SETUP = {"HAL_DAC_MspInit", "MX_DAC1_Init"}
+DAC_CFG = {"analog none", "analog ?"}
 CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
@@ -107,12 +131,33 @@ def check(elf, allow, full=False, rx=False):
             if p["set"] or p["reset"]:
                 bad.append("%s (TX-side, encoder A) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
             continue
+        if full and not rx and name in DAC_PINS:
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - DAC_SETUP)
+            if out:
+                bad.append("%s (TX-side, DAC1) set up outside the DAC set-up: %s" % (name, ", ".join(out[:4])))
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - DAC_CFG)
+            if modes:
+                bad.append("%s (TX-side, DAC1) set up as %s; only %s may" % (name, ", ".join(modes[:4]), "analog, no pull"))
+            if p["set"] or p["reset"]:
+                bad.append("%s (TX-side, DAC1) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+            continue
+        if full and name in TX_SIDE and allow.get(name) in KEY_LINES:
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - KEY_SETUP)
+            if out:
+                bad.append("%s (TX-side, key line) set up outside the key set-up: %s" % (name, ", ".join(out[:4])))
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - {KEY_CFG})
+            if modes:
+                bad.append("%s (TX-side, key line) set up as %s; only %s may" % (name, ", ".join(modes[:4]), KEY_CFG))
+            if p["set"] or p["reset"]:
+                bad.append("%s (TX-side, key line) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+            continue
         if full and name in TX_SIDE:
-            sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
+            low = [s for s in p["reset"] if not rx and name in TX_LOW_PINS and fn(s) in TX_LOW_FUNCS]
+            sites = [c["site"] for c in p["cfg"]] + p["set"] + [s for s in p["reset"] if s not in low]
             out = sorted({fn(s) for s in sites} - tx_funcs)
             if out:
                 bad.append("%s (TX-side) set up or written outside the TX switch: %s" % (name, ", ".join(out[:4])))
-            elif sites and not allow.get(name, "").startswith("TX_"):
+            elif (sites or low) and not allow.get(name, "").startswith("TX_"):
                 bad.append("%s (TX-side) driven by the TX switch without a PMR171_FULL_TX_ entry" % name)
             continue
         used = [k for k in ("cfg", "set", "reset", "read") if p[k]]
@@ -163,6 +208,8 @@ def check(elf, allow, full=False, rx=False):
     for f, recs in img.rcc.items():
         for site, names in recs:
             for n in names:
+                if n == "DAC12" and full and not rx and fn(site if isinstance(site, str) else "0x%x" % site) in DAC_SETUP:
+                    continue
                 if (n in FULL_NO_CLOCKS) if full else (n not in CLOCKS):
                     bad.append("clock %s enabled at 0x%08x" % (n, site))
     bad += unseen(r, allow, full, fn, {s[2].split(".")[0] for s in img.syms})
@@ -203,6 +250,8 @@ def unseen(r, allow, full, fn, names):
         if any(k.startswith("TX_") for k in allow.values()):  # none yet: the TX switch drives no pin
             rules.append(("a TX-side pin driven in %s" % ", ".join(sorted(TX_FUNCS)),
                           sites(TX_SIDE, ["cfg", "set", "reset"], TX_FUNCS)))
+            rules += [("%s written low in %s" % (n, ", ".join(sorted(TX_LOW_FUNCS))),
+                       sites([n], ["reset"], TX_LOW_FUNCS)) for n in sorted(TX_LOW_PINS)]
         rules += [("the expander bus used in %s" % f, sites(BUS, ["cfg", "set", "reset", "read"], {f}))
                   for f in sorted(BUS_FUNCS)]
     return ["rule never exercised: %s not seen" % what for what, hit in rules if not hit]

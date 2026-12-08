@@ -78,6 +78,7 @@ Ways to settle: (a) static trace of the stock image; (b) read-only SWD read of t
 | 42 | Board version | teardown upper shot reads "PMR-171 V4.2 GUOHE" at this size, like this unit | row 11 |
 | 43 | ADC2, PF3 analog | unused by the stock (HWR); PF3 unknown (full-pins) | (a) with row 35 |
 | 44 | Mode offset `+0x1f8`, flags at `0x2400dd04` | firmware, not hardware (HWR). hw-static-2: `0x08036174` reads the word `0x2405d3a0+0x1f8`; when it is not 0 and the argument is 0, speaker volume 0 and handset mode 1; the flags not reached | (a) with job 1 |
+| 48 | PB1, PA9 (TX switch), PA4, PA5 (DAC1) between reset and set-up | PB1/PA9 are set up only at the first RF key-up, PA4/PA5 by `Board_Dac_Init`; after any reset (a watchdog's in TX too) all four float until then (tx-review-2 finding 5). Board pull-downs on these lines: not known | the schematic, or a meter on each line with the MCU held in reset |
 
 ## Plan, in order
 

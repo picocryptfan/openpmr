@@ -6,6 +6,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include "txprotect.h"
 #include "meters.h"
 
@@ -159,6 +160,7 @@ static void test_unknown(void)
     key(); tick(); CHECK(out.unkey && out.pa_off, "no row while keyed: PA off, unkey");
     CHECK(txpr_board(TXPR_PMR171, 3) == txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT), "variant falls back to any");
     CHECK(txpr_text(TXPR_VSWR_HIGH)[0] == 'V' && txpr_text(TXPR_REASON_COUNT)[0] == 'N', "texts");
+    CHECK(!strcmp(txpr_text(TXPR_TX_PATH_UNKNOWN), "NO TX: TX PATH NOT KNOWN HERE"), "no TX path text");
 }
 
 static void test_rekey(void)

@@ -208,6 +208,10 @@ case $what in
                        echo "pins check FAIL: it misses PB13 written low outside the BK4819 driver"; rc=1
                      elif ! grep -q 'FAIL: PB13 .* in Pmr171NegTest_PtrLow' "$OUT/pins-negtest.txt"; then
                        echo "pins check FAIL: it misses PB13 written low in a function reached only through a pointer"; rc=1
+                     elif ! grep -q 'FAIL: clock DAC12 enabled' "$OUT/pins-negtest.txt"; then
+                       echo "pins check FAIL: it misses the DAC clock enabled outside the DAC set-up"; rc=1
+                     elif ! grep -q 'FAIL: PA5 (TX-side, DAC1) set up outside the DAC set-up' "$OUT/pins-negtest.txt"; then
+                       echo "pins check FAIL: it misses PA5 set up outside the DAC set-up"; rc=1
                      else echo "pins check negative test ok: $(grep -c 'FAIL: P' "$OUT/pins-negtest.txt") pin problems, $(grep -cE 'FAIL: (PA9|PG4) ' "$OUT/pins-negtest.txt") on PA9/PG4, $(grep -c 'FAIL: PD4 ' "$OUT/pins-negtest.txt") on PD4, $(grep -c 'FAIL: PB13 ' "$OUT/pins-negtest.txt") on PB13"; fi
                    fi ;;
   firmware-pmr171-rx)  # the full image, receive only (-DPMR171_RX_ONLY): every TX request refused
