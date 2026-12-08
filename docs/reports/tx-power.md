@@ -17,7 +17,6 @@ Brief `docs/briefs/tx-power.md`. Main `22ba40e4` (code), fork `83bee5f6`; static
 - Formula: spot values and every index 0-17 x power 0-50 (HF, both ranges) and 11-15 x 0-50 (VHF/UHF). Gain step merged into one multiply: 3 fail; doubling out: 410; range-1 cap out: 1; sxtb out: 1; index-12 rule out: 51.
 - Gate (clear: filled value whatever the power; set: HF filled, VHF/UHF formula on ch1, NULL refused): gate check out: 9 fail; HF rule out: 1.
 - Finding A (keyed at 14.2 MHz, a check at 145 MHz, the move still refused): `txsw_latch_check` also writing `key_hz`: 2 fail.
-
 ## Checks
 On main `a6fecdbd`, fork `83bee5f6` (before the HF change): `firmware-pmr171` rc 0, 36 warnings, layout ok, bank 1 92,592 B free (floor 65,536), pins ok; ELF `build/flash/tx-power-83bee5f6.elf` (9,313,348 B). Receive-only: firmware-pmr171-rx rc=0 123s warnings=36 errors=0 build rx rc=0; layout: bank 1 762420 B used, 155084 B free; sectors 8-9 211. Panelsim: stopped before its result. Then stopped (the coordinator's HF reads changed the code): web tests and `make check test` not run. On final main `22ba40e4`: `test_txswitch` and `test_txswitch_fill` pass; the builds, panelsim, web and `make check test` need a rerun there (fork unchanged).
 
