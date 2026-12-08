@@ -3,7 +3,7 @@
 Brief `docs/briefs/apps-fix.md`. Base main 0c633a4c, fork 1942d228. Branch `apps-fix` in both. Code: main 27d1c67c, fork 354fc286.
 
 ## Joins (`origin/music`: main d29c3f81, fork c3a74a79)
-- Main, 5 files: `uiapps.c:106` both open cases kept, MUSIC's tile line added (its doubled comment cut to one); `check.py:37` and `sim_main.c:221` scene lists: "music" after "acallrun"; `sim_main.c:936` music's app (4) after RADIO's; `stubs.c:554` both stub blocks; `mainbuild.py:28` "musicapp" added to acall-2's list.
+- Main, 5 files: `uiapps.c:106-108` both open cases kept, MUSIC's tile line added (its doubled comment cut to one); `check.py:37` and `sim_main.c:221` scene lists: "music" after "acallrun"; `sim_main.c:943` music's case after RADIO's; `stubs.c:554`, `:568` both stub blocks; `mainbuild.py:27` "musicapp" added to acall-2's list.
 - Fork, 1 file: `pmr171_uiapps_glue.c:2573` acall-2's A-CALL case (closing the entry) and music's MUSIC case both kept.
 
 ## Scenes (panelsim on the merge: 108 of 116; `music` passed there)
@@ -15,4 +15,4 @@ Brief `docs/briefs/apps-fix.md`. Base main 0c633a4c, fork 1942d228. Branch `apps
 Running (chain started 23:42 UTC on main 27d1c67c, fork 354fc286).
 
 ## Next
-- MUSIC, GPS, APRS and HFSS redraws have the same `banded(16, 212, ...)` over the key line (`pmr171_uiapps_glue.c:2589`, `:2681`, `:2688`, `:2697`, `:2707`); no scene catches them yet. Not changed here (the brief named A-CALL and RADIO).
+- MUSIC, GPS, APRS and HFSS redraws have the same `banded(16, 212, ...)` over the key line (`pmr171_uiapps_glue.c:2589`, `:2609`, `:2681`, `:2688`, `:2697`, `:2707`); no scene catches them yet. Not changed here (the brief named A-CALL and RADIO).
