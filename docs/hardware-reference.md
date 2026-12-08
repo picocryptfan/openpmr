@@ -538,7 +538,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
     (g - 100)/100)), g the float at `0x24017014+0x30` (`0x08045fe0`-`0x08045ffe`); +25 when both
     bytes of `0x2405e1ec` are set (`0x08046016`); doubled on index 0-3 (`0x08045f7a`); above 200
     on index 4 and up with R 1: 200 (`0x08046050`); cap 250 (`0x08046054`). `ts+0x23` is the HF
-    power setting, edited 0-50 in a setup screen (`0x08042806`); R swaps it with `ts+0x24`/`+0x25`
+    power setting, capped at 50 by its setup-screen edit (`0x08042806`); R swaps it with `ts+0x24`/`+0x25`
     (`0x0804cb0e`, `0x0804cb8a`).
   - HF, channel 1 (fixed): min(2 x `0x24017014+0x2b9+i`, 250) (`0x080456ae`-`0x080456c4`), the
     imported TX level ids 547-562, unless byte `0x2405d2d0` is set (then the VHF/UHF rule).
