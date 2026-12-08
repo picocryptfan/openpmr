@@ -290,11 +290,11 @@ static void test_table(void)
     struct mw_all a;
     struct mw_entry e;
     unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 };
-    uint16_t ids[256], last_group = 0;
+    uint16_t ids[320], last_group = 0;
     int prev_group = -1;
     bool order = true, parents = true, unique = true;
     mw_all_begin(&a, ST_M_PMR171);
-    while (mw_all_next(&a, &e) && n < 256) {   /* menu-out-fix: 213 entries now */
+    while (mw_all_next(&a, &e) && n < 320) {   /* menu-out-fix: 213 entries now; menu-out-fix-7: 261, the test's buffer raised */
         CHECK(e.pos == n);
         for (unsigned j = 0; j < n; j++)
             unique &= ids[j] != e.id;

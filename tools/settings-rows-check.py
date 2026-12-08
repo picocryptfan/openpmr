@@ -130,8 +130,8 @@ GLUE = Path(a.get('--glue', R / 'uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps
 FLAG_ROWS = {
     'FLAGS1_TX_AUTOSWITCH_UI_DISABLE': 'Knobs follow TX', 'FLAGS1_SSB_TX_FILTER_DISABLE': 'SSB TX filter',
     'FLAGS1_AM_TX_FILTER_DISABLE': 'AM TX filter', 'FLAGS1_MUTE_LINEOUT_TX': 'TX mutes line out',
-    'FLAGS2_LOW_BAND_BIAS_REDUCE': 'Low band power scale', 'FLAGS2_HIGH_BAND_BIAS_REDUCE': 'High band power scale',
-    'FLAGS1_DYN_TUNE_ENABLE': 'Dynamic tuning', 'EXPFLAGS1_SMOOTH_DYNAMIC_TUNE': 'Smooth dynamic tuning',
+    'FLAGS2_LOW_BAND_BIAS_REDUCE': 'Low band scale', 'FLAGS2_HIGH_BAND_BIAS_REDUCE': 'High band scale',
+    'FLAGS1_DYN_TUNE_ENABLE': 'Dynamic tuning', 'EXPFLAGS1_SMOOTH_DYNAMIC_TUNE': 'Smooth tuning',
     'FLAGS2_FM_MODE_ENABLE': 'FM on Mode', 'FLAGS1_SAM_ENABLE': 'SAM on Mode', 'FLAGS1_CAT_IN_SANDBOX': 'CAT in sandbox',
 }
 FLAG_OURS = {
@@ -166,7 +166,7 @@ for sid in dict.fromkeys(store_ids(CONFC.read_text())):
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
 bad += store_bad
 glue = GLUE.read_text()
-for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_\w+)\s+0x', BOARD.read_text(), re.M):
+for bit in re.findall(r'^#define\s+((?:FLAGS1|FLAGS2|EXPFLAGS1)_(?!CONFIG_DEFAULT)\w+)\s+0x', BOARD.read_text(), re.M):
     if bit in FLAG_ROWS:
         if FLAG_ROWS[bit].lower() not in labels: bad.append('flag bit %s: no row "%s"' % (bit, FLAG_ROWS[bit]))
         elif bit not in glue: bad.append('flag bit %s: the glue does not name it' % bit)
