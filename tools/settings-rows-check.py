@@ -85,6 +85,8 @@ INTERNAL = [
     # store range is one value (128, 64)
     'SPECTRUM_MAGNIFY', 'SPECTRUM_DB_DIV', 'SPECTRUM_SIZE', 'Scope_Graticule_Ypos', 'TX_AUDIO_COMPRESS', 'DIGI_MODE_CONF',
     'PMR171_REGION_LOCK', 'PMR171_SWR_STEP', 'DSP_NOTCH_DECOR_BUFLEN', 'DSP_NOTCH_FFT_NUMTAPS',
+    # menu-out-fix-4: UHSDR's band-edge set follows our region setting (Pmr171TxPolicy_BandFollow): no row of its own
+    'BAND_REGION',
 ]
 # NOT_READ (menu-out-fix-2): the PMR-171 image never reads the stored value (no use of the field has a line in the
 # image's line table). The first 9 are commented out in the store's descriptor; STEP_SIZE_CONFIG and the I2C speeds
@@ -114,10 +116,11 @@ HELD = [
 # UiDriver_UpdateLcdFreq (ui_driver.c:2860), both lines in menu-out-fe191915.elf's line table, so neither is NOT_READ.
 # BAND_REGION (bandinfo_idx) is UHSDR's band-edge set: read at load (ui_configuration.c:1247), it picks bandInfo,
 # the band edges radio_management.c names the band by. Nothing in firmware/ or drivers/pmr171 reads it; the TX range's
-# Regional uses its own region setting, so this is a second region value: left for the coordinator.
+# Regional uses its own region setting, so this is a second region value. menu-out-fix-4: it follows that setting now
+# (INTERNAL).
 ROW_NEXT = [
     'AM_MODE_DISABLE', 'DSP_MODE_MASK', 'CW_DECODER_FLAGS', 'SMETER_ALPHAS', 'SPECTRUM_CENTRE_LINE_COLOUR', 'TX_FILTER',
-    'METER_MODE', 'Freq_Display_Font', 'BAND_REGION', 'TCXO_STATE',
+    'METER_MODE', 'Freq_Display_Font', 'TCXO_STATE',
 ]
 NOT_TRACED = []
 CONFC = Path(a.get('--confc', R / 'uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c'))
