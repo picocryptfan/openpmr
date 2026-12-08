@@ -1,0 +1,13 @@
+# swd-ours: hardware-unknowns rows 11, 22 and 36 read over SWD on test.8, read only
+
+Agent: pmr171-dev, Sonnet (a scripted device run). Call budget 25, hard: 5 for reading, 12 for the runs, 8 for the doc rows and the report. Never guess (a hard rule since 8 Dec 2026): what you can't read, say is not known and what would settle it.
+
+Worktree `/home/user/Work/pmr171-wt/hw-unknowns`, branch `hw-unknowns` (main 5fc918c1). Read `docs/hardware-unknowns.md` rows 11, 22, 36 and "Plan, in order" item 2, and `tools/swd/run.py`'s usage. The radio runs test.8 (ELF `~/Work/rc/1.0-beta1-test.8/fw.1.elf`); leave it running it.
+
+Read only: never halt, reset, flash or write anything. Use `tools/capped.sh 1500M python3 -I tools/swd/run.py symbol --sym ...` where a word-aligned symbol does, else one script of read-only openocd `mdw`/`mdb` reads (`openocd -f interface/stlink.cfg -c "set DUAL_BANK 1" -f target/stm32h7x.cfg -c "gdb_port disabled" -c "tcl_port disabled" -c "telnet_port disabled" -c init -c "mdw ADDR N" -c shutdown`), every run through `tools/capped.sh`. Take each address from the ELF (`arm-none-eabi-nm`) or RM0433 (`~/Work/pmr171-docs/rm0433.pdf`, read by `pdftotext -f N -l M`), and name it.
+
+1. **Row 36, RTC backup**: RCC_BDCR (LSEON, LSERDY, RTCSEL, RTCEN) and RTC_TR read twice a few seconds apart: is LSE running and is the RTC counting?
+2. **Row 22, GPS**: `pmr171_gps_en`; USART2 CR1 and ISR; the GPS glue's receive ring head (`rx_head` in `pmr171_gps_glue.c`; LTO made several `rx_head` symbols, the coordinator saw one at 0x2403d590 beside `rx_tail` 0x2403d58c and a `line_errors` 0x2403d594, not proven to be the GPS glue's: prove which with the debug info or the disassembly of `USART2_IRQHandler`), read twice 5 s apart, plus `line_errors`. Bytes arriving means a module is fitted and talking; none, with the port running, means not known whether it is unfitted, unpowered or silent (say which reads would tell those apart).
+3. **Row 11, straps**: `pmr171_diag.exp0_in` (word 14 of `pmr171_diag`, check against `pmr171_power_glue.h`): exp 0 input bits 6-7 and the read's status bits.
+
+Update the three rows in `docs/hardware-unknowns.md` with what was read (values, addresses, times from `date -u`), and the plan's item 2. Report `docs/reports/swd-ours.md`, at most 20 lines. No key-up, no USB serial port, no flash write; sectors 0, 14 and 15 and the serial EEPROM never touched. Leave `STATUS.md`, `README.md`, `CHANGELOG.md` alone. Scratch under `$CLAUDE_JOB_DIR/tmp/swo-*`. Commit and push after each step. Hand back at most 4 lines. Written 8 Dec 2026 by the coordinator.
