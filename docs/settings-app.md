@@ -21,6 +21,11 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Scope AGC rate | SPECTRUM_AGC_RATE (155) | 1-50 | store |
 | | Waterfall contrast | WATERFALL_CONTRAST (182) | 10-225 | store |
 | | Waterfall step | WATERFALL_VERTICAL_STEP_SIZE (180) | 1-5 | store |
+| | TX carrier colour (menu-out-fix: the line marking the TX carrier in the spectrum and waterfall) | SPECTRUM_CENTRE_LINE_COLOUR (90) | 0-18: white, grey, blue, red 1-3, magenta, green, cyan, yellow, orange, cream, black, grey 1-6 | grey 4 |
+| | Frequency font (menu-out-fix: the frequency display) | Freq_Display_Font (406) | old, modern | old |
+| | S-meter attack; S-meter decay (menu-out-fix: how fast the meter rises and falls; higher is quicker) | SMETER_ALPHAS (412), the two halves of one field; `no store id of its own` for decay | 1-100; 1-100 | 50; 5 |
+| | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
+| | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |
 | 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
 | | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
 | | Line out level | LINEOUT_GAIN | UHSDR's | store |
@@ -39,6 +44,10 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | TX_BASS_GAIN, TX_TREBLE_GAIN; PMR171_EQ_TX_* (652-654) | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
 | | VOX (TX); VOX level | PMR171_VOX_EN; PMR171_VOX_THRESHOLD | off, on; 0-100; in TX only arming it is refused, off or down never | store (off; 1) |
 | | Mic type (TX, menu-out-fix) | MIC_BOOST (16) | electret, dynamic (14 dB) | store |
+| | TX audio filter (TX): the filter on SSB and AM TX audio | TX_FILTER (363) | standard (0, the same filter as soprano), soprano, tenor (wider, more treble), bass (wider, more bass) | standard (0) |
+| | SSB TX filter (TX): off sends SSB TX audio unfiltered | FLAGS1 (170), `bit SSB_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
+| | AM TX filter (TX): off sends AM TX audio unfiltered | FLAGS1 (170), `bit AM_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
+| | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
@@ -60,6 +69,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | SAM step response | SAM_PLL_STEP_RESPONSE (367) | 1-100 | store |
 | | SAM PLL bandwidth | SAM_PLL_BANDWIDTH (368) | 15-1000 Hz | store |
 | | SAM fade leveler | SAM_FADE_LEVELER (371) | off, on | store |
+| | Dynamic tuning: on, the tuning step grows when the knob turns fast | FLAGS1 (170), `bit DYN_TUNE_ENABLE` | off, on | off |
+| | Smooth tuning: with dynamic tuning on, the step follows the knob speed smoothly | EXPFLAGS1 (427), `bit SMOOTH_DYNAMIC_TUNE` | off, on | off |
 | 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay (in the table, settings-move-5) | CW_KEYER_SPEED (13), CW_KEYER_MODE (14), CW_KEYER_WEIGHT (388), SIDETONE_FREQ (80, TX), CW_SIDETONE_GAIN (15), PADDLE_REVERSE (88), CW_RX_DELAY (89, TX) | 5-48 wpm; iambic B, iambic A, straight key, ultimatic; 50-150 %; 400-2000 Hz in 10; 0 off to 15; off, on; 0-500 ms in 10 | store (iambic B) |
 | | CW: decoder, threshold, practice, break-in | "CW decoder enable", "Signal threshold", PMR171_CW_PRACTICE (stored only), none yet | off, on; UHSDR's | store; off |
 | | FM: squelch, deviation, TX tone, RX tone, tone burst | `ts.fm_sql_threshold`, "FM Deviation", FM_SUBAUDIBLE_TONE_GEN, _DET, FM_TONE_BURST_MODE | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | store (12); store; off |
@@ -72,6 +83,10 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Koch trainer: on, lesson, speed, overall speed (sidetone only) | `Pmr171Koch_Start`, not kept; PMR171_KOCH_LESSON (664), _WPM (665), _EFF (666) | off, on; 1-39; 5-60 wpm; none, 1-60 wpm | off; store (1; 20; none) |
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
 | | CW decoder block | CW_DECODER_BLOCKSIZE (411) | 8-128 | store |
+| | CW keyer: opens the keyer screen (speed, keyer, pitch, break-in; MODE twice, turn to CW, right arrow does the same) | `no store id`, an action | press the knob | - |
+| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key skips that mode | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits AM, CW, DIGI, on = bit clear; CW and Digital have no store id of their own | off, on, each | off; on; on |
+| | FM on Mode; SAM on Mode: off, the Mode key skips that mode (FM stays reachable on 10m with LSB/USB auto on) | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | off; off |
+| | CW decoder: noise cut; spike cut; 3 Goertzel; tune helper; LED | CW_DECODER_FLAGS (430): `bit 0, bits 1-2, bit 3, bit 4, bit 5`; only noise cut has the store id as its row | off, on; off, spike, short pulse; off, on; off, on (the yellow line into the green box); off, on | on; off; off; on; on |
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
 | 7 Position and time | Clock | 552 (GPS clock follows it) | from GPS, from the laptop, set by hand | from GPS |
@@ -79,19 +94,25 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
 | | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
+| | GPS sets the clock: while there is a fix; the Clock source "from GPS" turns it on | PMR171_GPS_CLOCK (542) | off, on | on |
 | 8 Links | USB audio (R?); RS-232 CAT (R?) | PMR171_USB_SDR; PMR171_RS232 | audio, SDR; off, on at the stock baud | audio; on |
 | | PTT by the virtual RTS line | "PTT via virtual RTS" | off, on | store |
+| | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
+| | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
-| | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | as the store | off; step 25 |
+| | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, memories; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last memory 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, stock order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
 | 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
 | | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
 | | Frequency translation (TX), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
+| | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |
+| | About: RAM size, audio codec found, clock found, licence (GPLv3 text in the source archive), GPS fix (satellites and 6-character grid, NO FIX, or OFF) | `no store id`, info lines | info | - |
+| | Satellites: tracking on or off; the list sent from the app with each next pass (rise UTC and peak elevation, or now); track the one shown on the dial frequency | `no store id`, Pmr171Sat glue (`Pmr171Sat_Menu`) | off, on; list; an action, press the knob | off; -; - |
 | | Transverter factor (TX) | XVERTER_DISP (145) | off, 1-10 | store |
 | | RX IQ auto correction; RX IQ gain and phase, 80m and 10m | IQ_AUTO_CORRECTION (373); RX_IQ_* (19-20, 141-142) | off, on; -128 (off) to 127 | store |
 | | TX IQ gain and phase (TX), 80m, 20m, 15m, 10m, 10m up, with translation on and off (CW) | TX_IQ_* (17-18, 139-140, 168, 300-301, 358, 414-425) | -128 (off) to 127 | store |
