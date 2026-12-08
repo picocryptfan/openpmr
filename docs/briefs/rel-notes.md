@@ -1,6 +1,6 @@
 # rel-notes: the public text for test.9: changelog, GitHub release description, README, Facebook post
 
-Agent: pmr171-dev, Sonnet medium (docs). Call budget 45, hard: 10 for reading, 28 for items 1-4, 7 for the check and the report. Never guess (a hard rule since 8 Dec 2026): every line comes from a commit, a report or a test result you opened; what you can't settle, leave out and name in the report. Written 8 Dec 2026 15:20 UTC by the coordinator.
+Agent: pmr171-dev, Sonnet medium (docs). Call budget 45, hard: 10 for reading, 28 for items 1-4, 7 for the check and the report. Never guess (a hard rule since 8 Dec 2026): every line comes from a commit, a report or a test result you opened; what you can't settle, leave out and name in the report. Written 8 Dec 2026 15:03 UTC by the coordinator.
 
 ## Why
 
