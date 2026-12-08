@@ -62,6 +62,9 @@ int main(void)
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
+    /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */
+    CHECK(txr_wire(TXR_SWITCH_FAILED) == 54 && txr_screen(TXR_SWITCH_FAILED)
+          && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

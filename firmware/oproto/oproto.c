@@ -1592,3 +1592,10 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len)
     if (port != 0u || (flags & (uint8_t)~OPROTO_PACKET_OWN)) return OPE_BAD_VALUE;
     return len >= OPROTO_PACKET_MIN && len <= OPROTO_PACKET_MAX ? OPE_OK : OPE_BAD_LENGTH;
 }
+
+uint16_t oproto_x10(float v)
+{
+    if (!(v > 0.0f))
+        return 0;                           /* NaN and negatives: casting them is undefined */
+    return v >= 6553.5f ? 65535u : (uint16_t)(v * 10.0f);
+}

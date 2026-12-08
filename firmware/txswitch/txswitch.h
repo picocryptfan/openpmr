@@ -82,6 +82,10 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
  * on HF PA9 too when source has TXSW_SRC_LINE; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
  * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
 #define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
+/* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
+ * the radio (the mic's PTT or the paddle), never a CAT, link or tune key-up; dah: the mic's PTT line is
+ * held (exp 1's code 1).  TXSW_SRC_LINE only from from_line, whatever the lines read. */
+uint8_t txsw_source(int from_line, int dah);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */
@@ -121,9 +125,20 @@ void txsw_latch_unkey(txsw_latch_t *l);
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
 
 /* Keyed at key_hz, a move to hz: 1 (unkey fully first) when hz may not key (no path, or a
- * value its band needs is not known) or its band, PB1's or PA9's with its own drive values,
- * differs from key_hz's; 0 (stays keyed) inside the same band.  With no row, 1. */
-unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz);
+ * value its band needs is not known), its band, PB1's or PA9's with its own drive values,
+ * differs from key_hz's, or the stock's band index (key_index at key_hz, index at hz; the
+ * DAC values depend on it: tx-review-3 finding 2) differs; 0 (stays keyed) inside the same
+ * band and index.  With no row, 1. */
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_index, uint32_t hz, uint8_t index);
+
+/* tx-review-3 finding 3: a key-up's steps ran up to failed (n: every step ran), stopping at the
+ * first that failed.  TXSW_KEY_REFUSE: it failed before any TX pin went high (refused, the
+ * reason shown); TXSW_KEY_UNKEY: after one did (unkey fully).  Either way the caller undoes
+ * every step with txsw_unkey's. */
+typedef enum { TXSW_KEY_DONE = 0, TXSW_KEY_REFUSE, TXSW_KEY_UNKEY } txsw_key_fail_t;
+txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed);
+/* The unkey's failed steps added to a count for the diagnostics, held at 65535 */
+uint16_t txsw_count_add(uint16_t count, unsigned fails);
 
 /* RadioManagement_Tune's step.  On: TXSW_TUNE_KEY when may_tune (TX not disabled, not SAM).
  * Off: TXSW_TUNE_UNKEY whenever TX is on (tx_on), whatever TX lock and the mode, or when

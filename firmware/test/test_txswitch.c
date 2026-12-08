@@ -116,7 +116,7 @@ int main(void)
     CHECK(txsw_unkey(&r, 0, ops) == 6u, "never keyed: no tuner codes");
 
     /* tx-fix finding 1: unfilled, every move unkeys (nothing is known) */
-    CHECK(txsw_move_refused(p, 14200000u, 14250000u) == 1u, "unfilled: a move unkeys");
+    CHECK(txsw_move_refused(p, 14200000u, 3u, 14250000u, 3u) == 1u, "unfilled: a move unkeys");
     /* tx-fix finding 2: the tune carrier off ends TX, TX lock (may_tune 0) or not */
     CHECK(txsw_tune_step(0, 1, 0) == TXSW_TUNE_UNKEY, "CW, carrier on, TX lock on: off unkeys");
     CHECK(txsw_tune_step(0, 1, 1) == TXSW_TUNE_UNKEY && txsw_tune_step(0, 0, 1) == TXSW_TUNE_UNKEY, "off unkeys");
@@ -223,7 +223,29 @@ int main(void)
         CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 5u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
         txsw_latch_check(&l, 145000000u);   /* a TX check while keyed, nothing switched */
         CHECK(l.key_hz == 14200000u, "latched: %lu", (unsigned long)l.key_hz);
-        CHECK(txsw_move_refused(&r, l.key_hz, 145000000u) == 1u, "the move to 145 MHz still refused");
+        CHECK(txsw_move_refused(&r, l.key_hz, 3u, 145000000u, 3u) == 1u, "the move to 145 MHz still refused");
+        /* tx-review-3 finding 2: keyed at the stock's index 3 (ch2 doubled), a move to an HF
+         * frequency at index 5 unkeys; inside index 3 it stays keyed */
+        CHECK(txsw_move_refused(&r, l.key_hz, 3u, 21200000u, 5u) == 1u, "index 3 to 5: unkeyed");
+        CHECK(txsw_move_refused(&r, l.key_hz, 3u, 14250000u, 3u) == 0u, "inside index 3: stays keyed");
+        CHECK(txsw_move_refused(&r, l.key_hz, 0u, 14250000u, 3u) == 1u, "index 0 to 3: unkeyed");
+        /* finding 3: the first failed step before PB1 refuses; after it, unkey fully */
+        txsw_op_t k[TXSW_MAX_OPS];
+        const unsigned kn = txsw_key_path(&r, 14200000u, 1, k);   /* code, strobe, PB1, exp 2, exp 1 */
+        CHECK(kn == 5u && k[2].kind == TXSW_OP_PIN, "the key path: PB1 third");
+        CHECK(txsw_key_failed(k, kn, kn) == TXSW_KEY_DONE, "none failed");
+        CHECK(txsw_key_failed(k, kn, 0u) == TXSW_KEY_REFUSE && txsw_key_failed(k, kn, 1u) == TXSW_KEY_REFUSE,
+              "the code or its strobe failed: refused");
+        CHECK(txsw_key_failed(k, kn, 3u) == TXSW_KEY_UNKEY && txsw_key_failed(k, kn, 4u) == TXSW_KEY_UNKEY,
+              "exp 2 or exp 1 failed after PB1: unkey");
+        CHECK(txsw_count_add(0u, 2u) == 2u && txsw_count_add(65534u, 3u) == 65535u && txsw_count_add(7u, 0u) == 7u,
+              "unkey failures counted, held at 65535");
+        /* finding 5: PA9 with PB1 on HF only from a line key-up, whatever the lines read */
+        CHECK(txsw_source(0, 1) == 1u && txsw_source(1, 1) == (1u | TXSW_SRC_LINE) && txsw_source(1, 0) == TXSW_SRC_LINE,
+              "the source from the caller");
+        CHECK(txsw_key_path(&r, 14200000u, txsw_source(0, 1), k) == 5u, "CAT, link or tune with the PTT held: PB1 alone");
+        CHECK(txsw_key_path(&r, 14200000u, txsw_source(1, 1), k) == 6u && is(&k[3], TXSW_OP_PIN, 0, 9, 0, 1u),
+              "the mic's PTT: PA9 with PB1");
         txsw_latch_unkey(&l);
         CHECK(!l.keyed, "unkeyed");
         CHECK(txsw_latch_key(&l, 0u) == 0u && !l.keyed, "nothing switched: not keyed");

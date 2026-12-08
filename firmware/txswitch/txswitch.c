@@ -50,8 +50,8 @@ enum { PA, PB };
 _Static_assert(!F0(PMR171_DAC_ROLES) || (F1(PMR171_DAC_ROLES) + F2(PMR171_DAC_ROLES) == 3u
                && F1(PMR171_DAC_ROLES) != F2(PMR171_DAC_ROLES)), "DAC roles: channels 1 and 2");
 _Static_assert(!F0(PMR171_DAC_VU) || F2(PMR171_DAC_ROLES) == 1u, "VHF/UHF filled: its drive is channel 1 (dac_step_ch)");
-_Static_assert(F1(PMR171_DAC_HF) <= 255u && F2(PMR171_DAC_HF) <= 255u && F1(PMR171_DAC_VU) <= 255u
-               && F2(PMR171_DAC_VU) <= 255u, "DAC values are 8-bit");
+_Static_assert(F1(PMR171_DAC_HF) <= 250u && F2(PMR171_DAC_HF) <= 250u && F1(PMR171_DAC_VU) <= 250u
+               && F2(PMR171_DAC_VU) <= 250u, "DAC values at most 250, the stock's cap (tx-review-3 finding 6)");
 static const txsw_row_t rows[] = {
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
       .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 1u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
@@ -268,11 +268,34 @@ unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
     return n;
 }
 
-unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint32_t hz)
+unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_index, uint32_t hz, uint8_t index)
 {
     if (txsw_refused(r, hz) != TXSW_MAY_KEY)
         return 1u;                          /* no path, or a value not known: unkey */
+    if (index != key_index)
+        return 1u;                          /* the DAC values were for the key-up's index: unkey, checked again */
     return txsw_band(r, hz) != txsw_band(r, key_hz) ? 1u : 0u;  /* the PA switch would change */
+}
+
+uint8_t txsw_source(int from_line, int dah)
+{
+    return (uint8_t)((dah ? 1u : 0u) | (from_line ? TXSW_SRC_LINE : 0u));
+}
+
+txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed)
+{
+    if (failed >= n)
+        return TXSW_KEY_DONE;
+    for (unsigned i = 0; i < failed && i < TXSW_MAX_OPS; i++)
+        if (ops[i].kind == TXSW_OP_PIN && ops[i].v != 0u)
+            return TXSW_KEY_UNKEY;          /* a TX pin went high before it */
+    return TXSW_KEY_REFUSE;
+}
+
+uint16_t txsw_count_add(uint16_t count, unsigned fails)
+{
+    const unsigned c = (unsigned)count + fails;
+    return (uint16_t)(c > 0xffffu || c < fails ? 0xffffu : c);
 }
 
 txsw_tune_t txsw_tune_step(int on, int tx_on, int may_tune)
