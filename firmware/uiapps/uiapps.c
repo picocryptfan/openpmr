@@ -26,7 +26,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "RADIO", "RAD", "Broadcast FM: seek, presets, volume.", UA_K_FM },
 };
 
-const uint8_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
+const uint16_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
 
 int32_t ua_menu_row_default(unsigned row) { return row == ST_R_STEP ? 2 : (row < ST_ROWS ? st_table[row].lo : 0); }
 
@@ -146,9 +146,9 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
+unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
 {
-    uint8_t a[ST_ROWS]; unsigned k = 0;
+    uint16_t a[ST_ROWS]; unsigned k = 0;
     const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
     for (unsigned i = 0; i < n; i++)
         if (st_shown(a[i])) o[k++] = a[i];
@@ -157,7 +157,7 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row 
 
 int ua_set_entry(const ua_state_t *s)
 {
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(s, idx);
     return s->view == UA_V_SETPAGE && s->row < n ? idx[s->row] : -1;
 }
@@ -315,7 +315,7 @@ static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
  * the left arrow or a hold goes back to the group list */
 static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(s, idx);
     const int ok = io != NULL && io->get != NULL && io->set != NULL;
     if (s->edit && s->row < n && ok)
@@ -326,7 +326,7 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
         if (n == 0)
             return none(s);
         const int old = s->row;
-        s->row = (uint8_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)n - 1);
+        s->row = (uint16_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)n - 1);
         s->msg = NULL;
         return out(UA_A_ROW, old);
     }

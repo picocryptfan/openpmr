@@ -20,7 +20,7 @@ static void test_table(void)
 {
     unsigned in_groups = 0;
     for (unsigned g = 0; g < ST_GROUPS; g++) {
-        uint8_t idx[ST_ROWS];
+        uint16_t idx[ST_ROWS];
         const unsigned n = st_rows(g, ST_M_PMR171, idx, ST_ROWS);
         in_groups += n;
         CHECK(st_groups[g].name[0] && st_groups[g].desc[0], "group %u named and described", g);
@@ -407,7 +407,16 @@ static void test_fork(void)
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
         stored += st_table[r].key < ST_KEY_NONE;
-    CHECK(stored == sizeof all / sizeof all[0], "every row with a store id is pinned here: %u", stored);
+    unsigned acl = 0;   /* apps-join: A-CALL's slot rows, pinned by their base ids: on 678 + n, text 686 + 16 n */
+    for (unsigned n = 0; n < 8; n++) {
+        const st_entry_t *on = &st_table[ST_R_ACL_ON1 + 2u * n], *tx = &st_table[ST_R_ACL_TEXT1 + 2u * n];
+        CHECK((long)on->key == define_of(h, "EEPROM_PMR171_ACL_ON") + (long)n && on->kind == ST_ONOFF && on->lo == 0 && on->hi == 1
+              && on->group == st_table[ST_R_ACL_MODE].group && !(on->flags & ST_F_TX), "A-CALL slot %u on: id, range, group", n + 1);
+        CHECK((long)tx->key == define_of(h, "EEPROM_PMR171_ACL_TEXT") + 16L * n && tx->kind == ST_TEXT && tx->hi == (int32_t)ST_TEXT_MAX
+              && tx->group == st_table[ST_R_ACL_MODE].group && !(tx->flags & ST_F_TX) && !strcmp(tx->zero, "empty"), "A-CALL slot %u text: id, length, group", n + 1);
+        acl += 2u;
+    }
+    CHECK(stored == sizeof all / sizeof all[0] + acl, "every row with a store id is pinned here: %u", stored);
     for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
         const st_entry_t *e = &st_table[all[i].row];
         CHECK(define_of(h, all[i].id) == (long)e->key, "%s is row %u's key", all[i].id, all[i].row);

@@ -100,9 +100,9 @@ enum st_row {
     ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,
     ST_R_FREQ_CAL, ST_R_DBM_CAL, ST_R_VOLT_CAL, ST_R_IQ_MODE, ST_R_RX_CODEC, ST_R_TX_MUTE, ST_R_ALC_REL, ST_R_ALC_GAIN, ST_R_XVTR_MULT, ST_R_IQ_AUTO,   /* 11 System: calibration and expert values (menu-out-fix) */
     ST_R_RXIQ0, ST_R_RXIQ1, ST_R_RXIQ2, ST_R_RXIQ3, ST_R_TXIQ0, ST_R_TXIQ1, ST_R_TXIQ2, ST_R_TXIQ3, ST_R_TXIQ4, ST_R_TXIQ5, ST_R_TXIQ6, ST_R_TXIQ7, ST_R_TXIQ8, ST_R_TXIQ9, ST_R_TXIQ10, ST_R_TXIQ11, ST_R_TXIQ12, ST_R_TXIQ13, ST_R_TXIQ14, ST_R_TXIQ15, ST_R_TXIQ16, ST_R_TXIQ17, ST_R_TXIQ18, ST_R_TXIQ19, ST_R_RTC_CAL, ST_R_CAT_XLAT,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
-    ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall). The slots' enables (678-685) and texts (686-813)
-                                                      * wait for 16-bit row indices: the table holds 256 rows at most */
-    ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,   /* 13 Broadcast FM (fmapp): RADIO's station and volume; its presets are stored (ui_configuration.c) but have no rows: a row index is a byte */
+    ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall); apps-join: each slot's on (678-685) and text (686 + 16 n) */
+    ST_R_ACL_ON1, ST_R_ACL_TEXT1, ST_R_ACL_ON2, ST_R_ACL_TEXT2, ST_R_ACL_ON3, ST_R_ACL_TEXT3, ST_R_ACL_ON4, ST_R_ACL_TEXT4, ST_R_ACL_ON5, ST_R_ACL_TEXT5, ST_R_ACL_ON6, ST_R_ACL_TEXT6, ST_R_ACL_ON7, ST_R_ACL_TEXT7, ST_R_ACL_ON8, ST_R_ACL_TEXT8,
+    ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,   /* 13 Broadcast FM (fmapp): RADIO's station and volume; its presets are stored (ui_configuration.c) and have no rows yet */
     ST_ROWS
 };
 
@@ -144,7 +144,7 @@ int st_shown(unsigned row);
 /* The row with this key, or -1. */
 int st_find(unsigned key);
 /* The rows of a group (0-10) on a model, in order, into out (up to max): their count. */
-unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max);
+unsigned st_rows(unsigned group, unsigned model, uint16_t *out, unsigned max);   /* apps-join: row indices are 16 bits, the table may pass 256 rows */
 /* The choices a list row names ("" ends them). */
 unsigned st_choices(unsigned row);
 /* SET_DESC_R's text (docs/protocol.md 0x88) for a client whose longest payload is room bytes: the choice count

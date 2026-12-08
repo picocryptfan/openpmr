@@ -175,7 +175,7 @@ static void test_set(void)
         s.view = UA_V_SET;
         s.group = (uint8_t)g;
         ua_press(&s, UK_ENC, 0, 0, &io);
-        uint8_t idx[ST_ROWS];
+        uint16_t idx[ST_ROWS];
         const unsigned n = ua_set_rows(&s, idx);
         for (unsigned i = 0; i < n; i++, seen++) {
             const unsigned r = idx[i];
@@ -214,7 +214,7 @@ static void test_set(void)
     }
     CHECK(seen == ST_ROWS - 2u, "every row but 523 and 540 (decoders-mode) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
-        uint8_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
+        uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
         const unsigned n6 = ua_set_rows(&s, ix), a6 = st_rows(6, ST_M_PMR171, all, ST_ROWS);
         for (unsigned i = 0; i < n6; i++) hid += ix[i] >= ST_R_TIME_H && ix[i] <= ST_R_TIME_S;
@@ -374,7 +374,7 @@ static void test_text_entry(void)
     s.view = UA_V_SET;
     snprintf(tstore, sizeof tstore, "VE1AB");
     ua_press(&s, UK_NUM, 0, 5, &tio);
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(&s, idx);
     unsigned i = 0;
     while (i < n && idx[i] != ST_R_FT8_STATION)
@@ -653,6 +653,35 @@ static void test_acall_keys(void)
     CHECK(s.view == UA_V_APPS && o.act == UA_A_DRAW, "acall: hold MENU goes back");
 }
 
+/* apps-join: rows past 255 (8-bit indices wrapped them): found in their group, shown on the page, stepped, saved by their key */
+static void test_rows_past_256(void)
+{
+    CHECK(ST_ROWS > 256u && ST_R_FM_VOL > 255u, "rows past 255: %u, FM volume %u", (unsigned)ST_ROWS, (unsigned)ST_R_FM_VOL);
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_SETPAGE;
+    s.group = st_table[ST_R_FM_VOL].group;
+    uint16_t idx[ST_ROWS];
+    const unsigned n = ua_set_rows(&s, idx);
+    unsigned at = n;
+    for (unsigned i = 0; i < n; i++)
+        if (idx[i] == ST_R_FM_VOL) at = i;
+    CHECK(at < n, "FM volume on its page");
+    s.row = (uint16_t)at;
+    CHECK(ua_set_entry(&s) == (int)ST_R_FM_VOL, "the page shows FM volume: %d", ua_set_entry(&s));
+    store[514] = 5;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(store[514] == 6 && store[sk(ST_R_FM_VOL & 0xFFu)] != 6, "stepped and saved by its key 514: %ld", (long)store[514]);
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    s.group = st_table[ST_R_ACL_TEXT8].group;
+    unsigned seen = 0;
+    const unsigned m = ua_set_rows(&s, idx);
+    for (unsigned i = 0; i < m; i++)
+        seen += idx[i] == ST_R_ACL_TEXT8 || idx[i] == ST_R_ACL_ON8;
+    CHECK(seen == 2, "A-CALL's slot 8 rows on its page");
+}
+
 static void test_hop(void)
 {
     ua_state_t s;
@@ -801,6 +830,7 @@ int main(void)
     test_text();
     test_about();
     test_gps();
+    test_rows_past_256();
     test_hop();
     test_apps();
     test_set();

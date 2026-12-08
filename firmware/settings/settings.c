@@ -566,6 +566,38 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Sends per press of 1-8. The stock stores 1-99." },
     { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,
       "Seconds in receive between sends." },
+    { 678, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 1 on", "", "", o_offon, NULL,
+      "Slot 1 sends when on (key 1 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 686, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 1 text", "", "empty", NULL, NULL,
+      "What slot 1 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 679, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 2 on", "", "", o_offon, NULL,
+      "Slot 2 sends when on (key 2 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 702, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 2 text", "", "empty", NULL, NULL,
+      "What slot 2 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 680, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 3 on", "", "", o_offon, NULL,
+      "Slot 3 sends when on (key 3 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 718, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 3 text", "", "empty", NULL, NULL,
+      "What slot 3 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 681, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 4 on", "", "", o_offon, NULL,
+      "Slot 4 sends when on (key 4 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 734, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 4 text", "", "empty", NULL, NULL,
+      "What slot 4 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 682, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 5 on", "", "", o_offon, NULL,
+      "Slot 5 sends when on (key 5 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 750, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 5 text", "", "empty", NULL, NULL,
+      "What slot 5 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 683, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 6 on", "", "", o_offon, NULL,
+      "Slot 6 sends when on (key 6 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 766, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 6 text", "", "empty", NULL, NULL,
+      "What slot 6 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 684, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 7 on", "", "", o_offon, NULL,
+      "Slot 7 sends when on (key 7 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 782, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 7 text", "", "empty", NULL, NULL,
+      "What slot 7 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 685, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 8 on", "", "", o_offon, NULL,
+      "Slot 8 sends when on (key 8 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 798, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 8 text", "", "empty", NULL, NULL,
+      "What slot 8 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
     { ST_KEY_NONE + 30, 12, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
       "Broadcast FM on the speaker, as RADIO. Off at power-up; PTT or any TX turns it off first." },   /* menu-out-fix */
     { 513, 12, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
@@ -739,12 +771,12 @@ int st_find(unsigned key)
     return -1;
 }
 
-unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max)
+unsigned st_rows(unsigned group, unsigned model, uint16_t *out, unsigned max)
 {
     unsigned n = 0;
     for (unsigned i = 0; i < ST_ROWS; i++)
         if (st_table[i].group == group && (st_table[i].models & model) && n < max)
-            out[n++] = (uint8_t)i;
+            out[n++] = (uint16_t)i;
     return n;
 }
 

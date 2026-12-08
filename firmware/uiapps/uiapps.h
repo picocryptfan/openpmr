@@ -48,7 +48,7 @@ extern const ua_app_t ua_apps[UA_APPS];
 /* The SET rows UHSDR's menu shows as items, in the order of the fork's CONFIG_PMR171_KEY_LABELS to
  * _TUNE_STEP (ui_menu_internal.h), so the web app reaches them; each the SET row's range and text (settings.h ST_R_*). */
 #define UA_MENU_ROWS 5u
-extern const uint8_t ua_menu_rows[UA_MENU_ROWS];
+extern const uint16_t ua_menu_rows[UA_MENU_ROWS];
 int32_t ua_menu_row_default(unsigned row);   /* the stored default (ui_configuration.c): 100 Hz for the step, else lo */
 
 /* Each setting's value by its row in st_table (the glue maps a row to its variable). */
@@ -71,7 +71,8 @@ typedef struct { uint8_t bits[2]; uint8_t mic_asking; } ua_links_t;
 int ua_links_holder(const ua_links_t *l);
 
 typedef struct {
-    uint8_t view, app, row;   /* row: Settings, the picked row on the group's page */
+    uint8_t view, app;
+    uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
     uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
@@ -128,7 +129,7 @@ void ua_open_apps(ua_state_t *s);
 int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
+unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
