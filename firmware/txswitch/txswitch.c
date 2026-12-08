@@ -345,12 +345,13 @@ unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, co
     return n;
 }
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
-                         uint32_t hz, uint8_t band_index, uint8_t status)
+                         uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status)
 {
     txsw_cal_check_t k = { 0 };
     k.hz = hz;
     k.status = status;
     k.band_index = band_index;
+    k.plan = plan;
     if (c != NULL) {
         k.ok = c->ok; k.range = c->range; k.hf_power = c->hf_power; k.vu_ok = c->vu_ok; k.vu_power = c->vu_power;
         for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++)

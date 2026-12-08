@@ -176,9 +176,10 @@ typedef struct {
     uint8_t  dac[2];                  /* 16, 17: channel 1, channel 2 (8-bit, as DHR8R1/2) */
     uint8_t  trim[TXSW_CAL_SLOTS];    /* 18-34: the range's power table */
     uint8_t  level[TXSW_LEVEL_SLOTS]; /* 35-50: the TX level */
-    uint8_t  pad;                     /* 51 */
+    uint8_t  plan;                    /* 51: the band list band_index is from, as the stock numbers its region
+                                         ts+0x5bd (store id 34): 0 ALL, 1-3 ITU 1-3 (4 AIR, not in eepromcal) */
 } txsw_cal_check_t;
 _Static_assert(sizeof(txsw_cal_check_t) == 52u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
-                         uint32_t hz, uint8_t band_index, uint8_t status);
+                         uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
 #endif

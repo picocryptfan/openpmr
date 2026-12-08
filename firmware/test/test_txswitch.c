@@ -282,16 +282,16 @@ int main(void)
         CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) == 0u, "the PMR-171 row: refused while PMR171_DAC_HF is 0");
         /* tx-cal-2: the check without TX, the loaded inputs and the values at 14.2 MHz */
         txsw_cal_check_t k;
-        txsw_cal_check_fill(&k, p, &c, 14200000u, 5u, 0u);
+        txsw_cal_check_fill(&k, p, &c, 14200000u, 5u, 2u, 0u);
         CHECK(k.magic == TXSW_CHECK_MAGIC && k.hz == 14200000u && k.computed == 1u && k.dac[0] == 120u && k.dac[1] == 210u
-              && k.ok == 1u && k.range == 0u && k.hf_power == 50u && k.vu_ok == 1u && k.vu_power == 35u && k.band_index == 5u
+              && k.ok == 1u && k.range == 0u && k.hf_power == 50u && k.vu_ok == 1u && k.vu_power == 35u && k.band_index == 5u && k.plan == 2u
               && k.trim[5] == 200u && k.trim[7] == 90u && k.level[7] == 33u && k.level[15] == 60u,
               "check: the PMR-171 row's values, refused or not (%u %u %u)", k.computed, k.dac[0], k.dac[1]);
         CHECK(offsetof(txsw_cal_check_t, status) == 8u && offsetof(txsw_cal_check_t, band_index) == 14u
               && offsetof(txsw_cal_check_t, dac) == 16u && offsetof(txsw_cal_check_t, trim) == 18u
-              && offsetof(txsw_cal_check_t, level) == 35u, "check: the layout");
+              && offsetof(txsw_cal_check_t, level) == 35u && offsetof(txsw_cal_check_t, plan) == 51u, "check: the layout");
         bad = c, bad.ok = 0u;
-        txsw_cal_check_fill(&k, p, &bad, 14200000u, 5u, 3u);
+        txsw_cal_check_fill(&k, p, &bad, 14200000u, 5u, 2u, 3u);
         CHECK(k.magic == TXSW_CHECK_MAGIC && k.computed == 0u && k.dac[0] == 0u && k.dac[1] == 0u && k.status == 3u,
               "check: not loaded, no values");
     }
