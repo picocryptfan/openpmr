@@ -338,7 +338,13 @@ void js8_frame_line(const struct js8_frame *f, char *out, size_t n)
     char num[8] = "";
     if (f->num != JS8_NO_NUM) snprintf(num, sizeof num, " %+d", f->num);
     switch (f->kind) {
-    case JS8_K_HEARTBEAT: snprintf(out, n, "%s %s %s", f->cq ? "CQ" : "HB", f->call, f->grid); break;
+    case JS8_K_HEARTBEAT: {
+        /* as JS8Call's DecodedText::tryUnpackHeartbeat, "CALL: @ALLCALL CQ DX GRID" or "CALL: @HB HEARTBEAT GRID",
+         * without the spaces it ends with */
+        const char *h = f->cq ? js8_cqs[f->hb & 7u] : js8_hbs[f->hb & 7u];
+        snprintf(out, n, "%s: %s %s%s%s", f->call, f->cq ? "@ALLCALL" : "@HB", !f->cq && !strcmp(h, "HB") ? "HEARTBEAT" : h, f->grid[0] ? " " : "", f->grid);
+        break;
+    }
     case JS8_K_COMPOUND: snprintf(out, n, "%s %s", f->call, f->grid); break;
     case JS8_K_COMPOUND_DIRECTED: case JS8_K_DIRECTED: snprintf(out, n, "%s: %s%s%s", f->from, f->to, c ? c : "", num); break;
     default: snprintf(out, n, "%s", f->text); break;
@@ -507,6 +513,39 @@ static int match_cmd(const char *s, int *len)
     return best;
 }
 
+/* JS8Call's heartbeat_re (varicode.cpp): ^\s*([@](ALLCALL|HB)\s+)?(CQ CQ CQ|CQ DX|CQ QRP|CQ CONTEST|CQ FIELD|CQ FD|
+ * CQ CQ|CQ|HB|HEARTBEAT(?!\s+SNR))(\s[A-R]{2}[0-9]{2})?\b. The characters it takes, or 0; *cq, *num and grid as
+ * packHeartbeatMessage sets them: a CQ's number in cqs, 0 for HB and HEARTBEAT */
+static bool wordc(char c) { return isalnum((unsigned char)c) || c == '_'; }
+static bool spc(char c) { return isspace((unsigned char)c) != 0; }
+static bool a_r(char c) { return c >= 'A' && c <= 'R'; }
+static size_t hb_match(const char *s, bool *cq, uint8_t *num, char grid[5])
+{
+    static const char *const type[] = { "CQ CQ CQ", "CQ DX", "CQ QRP", "CQ CONTEST", "CQ FIELD", "CQ FD", "CQ CQ", "CQ", "HB", "HEARTBEAT" };
+    size_t p = 0;
+    while (spc(s[p])) p++;
+    size_t pre = !strncmp(s + p, "@ALLCALL", 8) ? 8 : !strncmp(s + p, "@HB", 3) ? 3 : 0;
+    if (pre) {   /* without its spaces the group isn't there, and no type starts with @ */
+        if (!spc(s[p + pre])) return 0;
+        for (p += pre; spc(s[p]); p++) ;
+    }
+    for (unsigned i = 0; i < sizeof type / sizeof type[0]; i++) {
+        size_t L = strlen(type[i]), q = p + L;
+        if (strncmp(s + p, type[i], L)) continue;
+        if (i == 9) { size_t r = q; while (spc(s[r])) r++; if (r > q && !strncmp(s + r, "SNR", 3)) continue; }
+        const char *g = s + q + 1;
+        if (spc(s[q]) && a_r(g[0]) && a_r(g[1]) && isdigit((unsigned char)g[2]) && isdigit((unsigned char)g[3]) && !wordc(g[4])) {
+            memcpy(grid, g, 4); grid[4] = 0; q += 5;
+        } else if (wordc(s[q])) continue;
+        else grid[0] = 0;
+        *cq = i < 8;
+        *num = 0;
+        if (*cq) for (uint8_t k = 0; k < 8; k++) if (!strcmp(js8_cqs[k], type[i])) { *num = k; break; }
+        return q;
+    }
+    return 0;
+}
+
 int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char *text, struct js8_air *out, int max)
 {
     char t[JS8_TEXT_LEN + 1], me[JS8_CALL_LEN], to[JS8_CALL_LEN];
@@ -514,39 +553,59 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
     upcase(me, mycall, sizeof me);
     int nf = 0;
     const char *rest = t;
-    /* "TO CMD": as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only when
-     * JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept */
-    size_t at = t[0] == '@';
-    size_t tl = at + strspn(t + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
-    if (tl > 0 && tl < JS8_CALL_LEN) {
-        memcpy(to, t, tl); to[tl] = 0;
-        int cl = 0;
-        int cmd = match_cmd(t + tl, &cl);
-        bool pt = false;
-        bool to_ok = tl > at && strcmp(to, me) && js8_call_valid(to) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
-        if (cmd != -99 && to_ok && js8_text_check(s, t) == 0) {
-            const char *after = t + tl + cl;
-            int num = JS8_NO_NUM;
-            if ((cmd_flags(cmd) & JS8_CF_SNR) && *after == ' ') {
-                char *e;
-                long v = strtol(after + 1, &e, 10);
-                if (e != after + 1) { num = (int)v; after = e; }
-            }
-            bool fc = js8_call_compound(me), tc = js8_call_compound(to);
-            if (nf + 3 > max) return -1;
-            if (fc && js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
-            if (js8_pack_directed(fc ? "<....>" : me, tc ? "<....>" : to, cmd, num, 0, &out[nf++])) return -1;
-            if (tc && js8_pack_compound(to, NULL, -99, 0, 0, &out[nf++])) return -1;
-            rest = after;
-            while (*rest == ' ') rest++;
+    bool cq, sent = false;
+    uint8_t hbn;
+    char grid[5];
+    {   /* JS8Call's buildMessageFrames takes my call off the front and the spaces off the end; here only of a line
+         * that then starts with a heartbeat, the others go as before */
+        size_t ml = strlen(me);
+        const char *h = t;
+        if (ml && !strncmp(t, me, ml) && (t[ml] == ':' || t[ml] == ' ')) for (h = t + ml + 1; spc(*h); h++) ;
+        if (hb_match(h, &cq, &hbn, grid)) {
+            size_t L = strlen(t);
+            while (L && spc(t[L - 1])) t[--L] = 0;
+            rest = h;
         }
     }
     while (*rest) {
         if (nf >= max) return -1;
-        int c = js8_pack_data(s, rest, 0, &out[nf]);
-        if (c <= 0) return -1;
-        nf++;
-        rest += c;
+        if (sent) {
+            int c = js8_pack_data(s, rest, 0, &out[nf]);
+            if (c <= 0) return -1;
+            nf++;
+            rest += c;
+            continue;
+        }
+        sent = true;   /* JS8Call: heartbeats first, again after each, then a directed frame, then data only */
+        size_t hl = hb_match(rest, &cq, &hbn, grid);
+        if (hl && !js8_pack_heartbeat(me, grid, cq, hbn, 0, &out[nf])) { nf++; rest += hl; sent = false; continue; }
+        /* "TO CMD": as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only when
+         * JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept */
+        size_t at = rest[0] == '@';
+        size_t tl = at + strspn(rest + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
+        if (tl > 0 && tl < JS8_CALL_LEN) {
+            memcpy(to, rest, tl); to[tl] = 0;
+            int cl = 0;
+            int cmd = match_cmd(rest + tl, &cl);
+            bool pt = false;
+            bool to_ok = tl > at && strcmp(to, me) && js8_call_valid(to) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
+            if (cmd != -99 && to_ok && js8_text_check(s, t) == 0) {
+                const char *after = rest + tl + cl;
+                int num = JS8_NO_NUM;
+                if ((cmd_flags(cmd) & JS8_CF_SNR) && *after == ' ') {
+                    char *e;
+                    long v = strtol(after + 1, &e, 10);
+                    if (e != after + 1) { num = (int)v; after = e; }
+                }
+                bool fc = js8_call_compound(me), tc = js8_call_compound(to);
+                if (nf + 3 > max) return -1;
+                if (fc && js8_pack_compound(me, mygrid, -99, 0, 0, &out[nf++])) return -1;
+                if (js8_pack_directed(fc ? "<....>" : me, tc ? "<....>" : to, cmd, num, 0, &out[nf++])) return -1;
+                if (tc && js8_pack_compound(to, NULL, -99, 0, 0, &out[nf++])) return -1;
+                rest = after;
+                while (*rest == ' ') rest++;
+            }
+        }
     }
     if (!nf) return -1;
     out[0].i3 |= JS8_I3_FIRST;

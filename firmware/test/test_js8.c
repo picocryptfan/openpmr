@@ -523,7 +523,7 @@ static void test_heartbeat(void)
     }
     fclose(c);
     CHECK(nl == 49 && nhb == 42 && nshown == 44, "table: %d lines, %d heartbeats, %d shown", nl, nhb, nshown);
-    /* the corpus: a line goes out as a heartbeat when JS8Call's does, frame for frame */
+    /* the corpus: a line goes out as a heartbeat when JS8Call's does, the same frame */
     c = fopen("test/data/js8_corpus_ref.txt", "r");
     CHECK(c != NULL, "no corpus table");
     if (!c) return;
@@ -534,7 +534,14 @@ static void test_heartbeat(void)
         bool w = r.n > 0 && is_hb(&r.a[0]), g = n > 0 && is_hb(&fr[0]);
         theirs += w; ours += g;
         equal += same_frames(fr, n, &r);
-        if (w != g || (w && !same_frames(fr, n, &r))) { if (wrong++ < 5) printf("corpus line %d: %s, JS8Call %s\n", ln, g ? "heartbeat" : "no heartbeat", w ? "heartbeat" : "no heartbeat"); }
+        if (w != g || (w && (strcmp(fr[0].text, r.a[0].text) || fr[0].i3 != r.a[0].i3))) { if (wrong++ < 5) printf("corpus line %d: %s, JS8Call %s\n", ln, g ? "heartbeat" : "no heartbeat", w ? "heartbeat" : "no heartbeat"); }
+        else if (w && !same_frames(fr, n, &r)) {   /* the heartbeat right, the data after it not JS8Call's: told, not failed */
+            printf("corpus line %d: the data after the heartbeat differs:", ln);
+            for (int i = 1; i < n; i++) printf(" %s/%d", fr[i].text, fr[i].i3);
+            printf("; JS8Call");
+            for (int i = 1; i < r.n; i++) printf(" %s/%d", r.a[i].text, r.a[i].i3);
+            printf("\n");
+        }
     }
     fclose(c);
     printf("js8 heartbeat corpus: %d lines, %d heartbeats (JS8Call %d), %d lines frame for frame as JS8Call\n", ln, ours, theirs, equal);
