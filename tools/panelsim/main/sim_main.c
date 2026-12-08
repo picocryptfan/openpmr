@@ -21,6 +21,7 @@
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"
+#include "pmr171_modekey_glue.h"   /* decoders-mode: Pmr171ModeKey_Now */
 #include "uiapps.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
@@ -209,7 +210,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -548,6 +549,34 @@ static void mode_exit(const char* s)
     if (Pmr171UiModes_Up() || !Pmr171MainView_Active()) mode_fail(s, "USB picked: the main view is not back");
 }
 
+/* decoders-mode: a digital mode picked from the Modes list starts its decoder on its usual
+ * frequency (pickft8: USB on 7.150 MHz, FT8 picked: 7.074 USB, the FT8 screen up, no text
+ * decoder), or stays put and says so on a band with none (pickwspr60: WSPR on 60 m). */
+extern uint8_t pmr171_decoder;   /* pmr171_dec_glue.h */
+static void mode_pick(const char* s)
+{
+    const int ft8 = !strcmp(s, "pickft8");
+    if (!ft8 && strcmp(s, "pickwspr60"))
+        return;
+    const unsigned to = ft8 ? UK_MD_FT8 : UK_MD_WSPR;
+    const uint32_t from_hz = ft8 ? 7150000u : 5357000u, want_hz = ft8 ? 7074000u : 5357000u;
+    df.tune_new = from_hz;
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+    steps(20);
+    if (Pmr171ModeKey_Now() != UK_MD_USB || df.tune_new != from_hz) mode_fail(s, "not USB on the start frequency");
+    Pmr171UiKeys_Event(false, KEY_MODE);
+    steps(50);
+    const int d = (int)uk_mode_row(to) - (int)uk_mode_row(UK_MD_USB);
+    for (int i = 0; i < (d < 0 ? -d : d); i++) { Pmr171UiKeys_TakeTurn(d < 0 ? -1 : 1); steps(5); }
+    steps(20);
+    Pmr171UiKeys_Event(false, KEY_MENU);   /* the pick */
+    steps(100);
+    if (pmr171_ft8_mode != (ft8 ? 1u : 7u) || pmr171_decoder != 0u) mode_fail(s, "the decoder is not the mode's");
+    if (ts.dmod_mode != DEMOD_USB || df.tune_new != want_hz) mode_fail(s, "not USB on the mode's start frequency");
+    if (ts.txrx_mode != TRX_MODE_RX) mode_fail(s, "not in receive");
+    if (!Pmr171UiModes_Up()) mode_fail(s, "the mode's screen is not up");
+}
+
 static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
 /* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
  * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
@@ -705,7 +734,7 @@ static void ui_scene(const char* s)
         Pmr171MainView_TxPower(12.5f);
         steps(30);
     }
-    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
+    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4) && strncmp(s, "pick", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
@@ -862,7 +891,7 @@ int main(int argc, char** argv)
         UiDriver_TaskHandler_MainTasks();
     }
 
-    if (ui) { ui_scene(ui); mode_exit(ui); }
+    if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */
