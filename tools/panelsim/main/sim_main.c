@@ -374,17 +374,20 @@ static void set_write_check(void)
         }
     }
     {   /* menu-out-fix-5: each bit-field row and each half of a pair changes only its own bits */
-        static const unsigned grp[][5] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0, 0 },
-                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED },
-                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 } };
+        static const unsigned grp[][8] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0 },
+                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, 0 },
+                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0 },
+                                           /* menu-out-fix-7: FLAGS1's rows, then FLAGS2's (the key beep follows its volume, so not here) */
+                                           { ST_R_TXUI_SW, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX, ST_R_DYN_TUNE, ST_R_SAM_ON, ST_R_CAT_SANDBOX, 0 },
+                                           { ST_R_PWR_LOW_RED, ST_R_PWR_HIGH_RED, ST_R_FM_MODE_ON, ST_R_OOB_KEEP, ST_R_FM_DEV, 0 } };
         for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
-            int32_t v0[5] = { 0 };
-            for (unsigned j = 0; j < 5 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
-            for (unsigned i = 0; i < 5 && grp[g][i]; i++) {
+            int32_t v0[8] = { 0 };
+            for (unsigned j = 0; j < 8 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
+            for (unsigned i = 0; i < 8 && grp[g][i]; i++) {
                 const unsigned r = grp[g][i];
                 const int32_t nv = v0[i] == st_table[r].hi ? st_table[r].lo : st_table[r].hi;
                 Pmr171UiApps_RowSet(r, nv);
-                for (unsigned j = 0; j < 5 && grp[g][j]; j++)
+                for (unsigned j = 0; j < 8 && grp[g][j]; j++)
                     if (Pmr171UiApps_RowGet(grp[g][j]) != (j == i ? nv : v0[j])) sw_fail(r, "a bit-field row changed another row's bits");
                 Pmr171UiApps_RowSet(r, v0[i]);
             }
@@ -984,6 +987,55 @@ static void ui_scene(const char* s)
     }
 }
 
+/* menu-out-fix-6: a key-up our TX policy passes (range Filters, the default) keeps the user's level outside UHSDR's
+ * band set, never 5 or 50 mW, and its factor is never more than either band beside it gives: 7.25 MHz in ITU 1
+ * (UHSDR's Region 1 40 m ends at 7.2) and 27.185 MHz with no region (no set has 11 m) */
+static float32_t txpwr_pf(uint8_t band_mode, int full)
+{
+    return ts.pwr_adj[full ? ADJ_FULL_POWER : ADJ_REF_PWR][band_mode]
+        / (RadioManagement_IsPowerFactorReduce(RadioManagement_GetBandInfo(band_mode)->tune) ? 400.0f : 100.0f);
+}
+static void txpwr_check(void)
+{
+    static const struct { uint32_t f; uint8_t region, lo, hi; } c[] = {
+        { 7250000, TXP_REGION_ITU1, BAND_MODE_40, BAND_MODE_30 }, { 27185000, TXP_REGION_NONE, BAND_MODE_12, BAND_MODE_10 } };
+    const uint8_t level = ts.power_level, mode = ts.dmod_mode, region = pmr171_region, range = pmr171_tx_range;
+    const uint32_t tune = df.tune_old;
+    uint8_t adj[2][MAX_BAND_NUM];
+    for (unsigned k = 0; k < sizeof adj; k++) adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
+    for (unsigned k = 0; k < MAX_BAND_NUM; k++) { ts.pwr_adj[0][k] = 90; ts.pwr_adj[1][k] = 95; }   /* made-up calibration: */
+    ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_40] = 40; ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_30] = 45;     /* the sim's store is blank */
+    ts.pwr_adj[ADJ_FULL_POWER][BAND_MODE_12] = 30; ts.pwr_adj[ADJ_REF_PWR][BAND_MODE_10] = 35;
+    pmr171_tx_range = TXP_RANGE_FILTERS;
+    ts.dmod_mode = DEMOD_USB;
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
+        for (uint8_t lvl = PA_LEVEL_FULL; lvl <= PA_LEVEL_LOW; lvl++)
+        {
+            if (Pmr171TxPolicy_SetRegion(c[i].region) != TXP_OK) { fprintf(stderr, "txpwr: region %u refused\n", c[i].region); host_exit(2); }
+            df.tune_old = c[i].f;
+            const BandInfo* b = RadioManagement_GetBand(c[i].f);
+            if (!RadioManagement_IsGenericBand(b)) { fprintf(stderr, "txpwr: %lu Hz is in %s\n", (unsigned long)c[i].f, b->name); host_exit(2); }
+            /* our policy passes both (range Filters): not run here, the sim's filter selection is a stub that refuses all */
+            ts.power_level = PA_LEVEL_MINIMAL;
+            (void)RadioManagement_SetPowerLevel(b, lvl);
+            const int32_t mw = mchf_power_levelsInfo.levels[lvl].mW;
+            const int32_t want = (mw == 0 || mw > mchf_pa.reference_power) ? 0 : mw;
+            const int full = want == 0;
+            const float32_t lo = txpwr_pf(c[i].lo, full), hi = txpwr_pf(c[i].hi, full);
+            const float32_t bound = (lo < hi ? lo : hi) * (full ? 1.0f : sqrtf((float32_t)want / mchf_pa.reference_power));
+            if (ts.power != want) { fprintf(stderr, "txpwr: %lu Hz level %u: %ld mW, expected %ld\n", (unsigned long)c[i].f, lvl, (long)ts.power, (long)want); host_exit(2); }
+            if (!(ts.tx_power_factor > 0 && ts.tx_power_factor <= bound * 1.0001f))
+            { fprintf(stderr, "txpwr: %lu Hz level %u: factor %f, the bands beside it %f\n", (unsigned long)c[i].f, lvl, (double)ts.tx_power_factor, (double)bound); host_exit(2); }
+        }
+    (void)Pmr171TxPolicy_SetRegion(region);
+    pmr171_tx_range = range;
+    for (unsigned k = 0; k < sizeof adj; k++) ts.pwr_adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM] = adj[k / MAX_BAND_NUM][k % MAX_BAND_NUM];
+    ts.dmod_mode = mode;
+    df.tune_old = tune;
+    ts.power_level = PA_LEVEL_MINIMAL;
+    (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(tune), level);
+}
+
 void Pmr171MainView_SetDisplay(uint8_t d);   /* pmr171_mainview_glue.h */
 
 
@@ -996,6 +1048,7 @@ int main(int argc, char** argv)
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
+    const int txpwr = strcmp(scene, "txpwr") == 0;   /* menu-out-fix-6: as main, after the power check */
     const int zoom = strcmp(scene, "zoom") == 0;   /* scope-draw: the main view at span 2 (a quarter of the I/Q rate) */
     const int l25 = strcmp(scene, "l25") == 0, l12 = strcmp(scene, "l12") == 0;   /* the 2/5 and 1/2 layouts (main is 1/3) */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
@@ -1004,7 +1057,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1048,6 +1101,7 @@ int main(int argc, char** argv)
     UiDriver_StartUpScreenFinish();
     pmr171_text_lost = 0;   /* each scene counts its own: the start-up screen's text is the startup and startfail scenes' (they stop above) */
     put(REC_SCENE, 0);      /* and the covered-text check starts again here */
+    if (txpwr) txpwr_check();
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
