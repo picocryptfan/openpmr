@@ -9,5 +9,8 @@ Brief `docs/briefs/owner-asks.md`. Branch `owner-asks` in both repositories (mai
 - **Not built (item 1):** the start-up screen asking the two questions, its panelsim scenes, and a check that the link can set 671 (it is a settings row, found by test_menuwalk; the link's own path not run). `Pmr171Expander_ModelAsk()` already says when to ask.
 - Quick runs on main 24c5b093/fork 52855d9c: test_uiapps, test_txpolicy, test_uikeys, test_txp_glue 0 failed; node --test web/test 263/263.
 
+- **Checks on main 75dea409, fork 8d651539: FAILED.** `tools/build-uhsdr.sh firmware-pmr171` rc=1, 1 error: pmr171_expander_glue.c:190 conflicting types for `Pmr171Expander_ModelAsk` (the .c says `bool`, UHSDR's int; the header `_Bool`), so the bool order check failed too. No ELF. panelsim and `make -s -C firmware check test` were stopped unfinished at the call budget: no counts. An earlier run (fork 52855d9c) failed on `<stdbool.h>` in the glue header, fixed in 8d651539.
+
 ## Next
-- The start-up question screen (uiapps glue, like the firmware update's question): ask when `Pmr171Expander_ModelAsk()`, show the saved model's name (`st_model_name`), write 671 through the settings setter; panelsim scenes for each question.
+- Fork: in pmr171_expander_glue.c change `bool Pmr171Expander_ModelAsk(void)` to `_Bool Pmr171Expander_ModelAsk(void)`; commit, then run the brief's checks (build, ELF, panelsim, node, make check test).
+- The start-up question screen (uiapps glue, like the firmware update's question): ask when `Pmr171Expander_ModelAsk()`, show the saved model's name (`st_model_name`), write 671 through the settings setter; panelsim scenes for each question; a check that the link sets 671.
