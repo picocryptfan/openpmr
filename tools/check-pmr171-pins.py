@@ -52,7 +52,9 @@ BUS_FUNCS = {"Pmr171I2c_PinsInit", "Pmr171I2c_SclHigh", "Pmr171I2c_SclLow",
 # accounts for them); the SPI2/SPI4 bus pins of that list are not TX lines
 TX_SIDE = set(("PB1 PA9 PA5 PA4 PF0 PF1 PF2 PC2 PB8 PA10 PG10 PD4 PB5 PI9 PA8 PA15 PC7 "
                "PF10 PG6 PG11 PH1 PH4 PH15 PI0 PI10 PI11").split())
-TX_FUNCS = {"RadioManagement_SwitchTxRx"}
+# Pmr171TxSwitch_PinsInit (pmr171_txswitch_glue.c): PB1 and PA9 set up as outputs, low,
+# called only from RadioManagement_SwitchTxRx at the first RF key-up (tx-path, 8 Dec 2026)
+TX_FUNCS = {"RadioManagement_SwitchTxRx", "Pmr171TxSwitch_PinsInit"}
 # the fork's drivers/pmr171/pmr171_sai.c: the SAI2 pins (PMR171_FULL_SAI2_*) are set up
 # there and nowhere else, and never written as outputs
 SAI_FUNCS = {"Pmr171Sai_MspInit", "HAL_SAI_MspInit"}
