@@ -5,11 +5,10 @@
  * repeats kept once, an unread count; distance and bearing from our position; the screen's texts.
  * aprsapp.c has no packet code (panelsim builds it); aprsapp_rx.c files a received AX.25 frame.
  * Positions are signed micro-degrees, north and east positive. Portable C11, no allocation.
- * RAM: AA_STATIONS x 112 B + AA_MSGS x 100 B, about 3.3 KB.
+ * No <stdbool.h> here: UHSDR's glue has its own bool. RAM: AA_STATIONS x 112 B + AA_MSGS x 100 B, about 3.3 KB.
  */
 #ifndef AA_APRSAPP_H
 #define AA_APRSAPP_H
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -61,7 +60,7 @@ unsigned aa_stations(const aa_store_t *a, uint8_t *order);   /* newest first: th
 unsigned aa_messages(const aa_store_t *a, uint8_t *order);   /* newest first */
 unsigned aa_unread(const aa_store_t *a);
 void aa_seen(aa_store_t *a);                           /* every message read */
-bool aa_bulletin(const char *to);
+int  aa_bulletin(const char *to);
 
 /* great-circle distance in metres and the bearing in whole degrees (0 north, 90 east) from 1 to 2 */
 void aa_dist_brg(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2, uint32_t *metres, uint16_t *deg);
@@ -74,13 +73,13 @@ void aa_symbol_text(char table, char code, char *out, size_t n);   /* "car (/>)"
 
 /* the station list's row: the call, the distance and bearing (or "no position"/"no GPS fix"), the age, the comment */
 typedef struct aa_row { char call[AA_CALL]; char where[24]; char age[8]; char comment[AA_COMMENT]; } aa_row_t;
-void aa_station_row(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r);
+void aa_station_row(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r);
 /* the detail's rows: label and value */
 #define AA_DETAIL_ROWS 8u
 typedef struct aa_pair { const char *label; char value[AA_COMMENT + 4]; } aa_pair_t;
-unsigned aa_detail_rows(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_pair_t *out);
+unsigned aa_detail_rows(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_pair_t *out);
 /* the beacon's line: "Beacon off", "Beacon 10 min, last 3m ago", "Beacon 10 min, none sent yet" */
-void aa_beacon_text(unsigned minutes, bool sent, uint32_t ago_s, char *out, size_t n);
+void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n);
 
 /* what the screen reads (the glue fills it): the store, aged; our position; the beacon; receive on or off */
 typedef struct aa_screen {

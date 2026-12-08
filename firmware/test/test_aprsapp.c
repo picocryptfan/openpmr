@@ -2,6 +2,7 @@
  * Host test of firmware/aprsapp: distance and bearing, the texts, the station table (replacement,
  * ageing, newest first), the message store (ours and bulletins, repeats, unread) and frames filed.
  * Calls and places are made up. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

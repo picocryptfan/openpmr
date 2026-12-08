@@ -2,6 +2,7 @@
  * PMR-171 open firmware: the APRS app's station table, message store and texts (aprsapp.h). */
 #include "aprsapp.h"
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -56,7 +57,7 @@ aa_station_t *aa_heard(aa_store_t *a, const char *call, const int32_t *lat, cons
     return s;
 }
 
-bool aa_bulletin(const char *to)   /* "BLN" and a digit or a letter: a bulletin or an announcement */
+int aa_bulletin(const char *to)   /* "BLN" and a digit or a letter: a bulletin or an announcement */
 {
     return to && (to[0] == 'B' || to[0] == 'b') && (to[1] == 'L' || to[1] == 'l') && (to[2] == 'N' || to[2] == 'n') && to[3];
 }
@@ -214,7 +215,7 @@ void aa_symbol_text(char table, char code, char *out, size_t n)
     snprintf(out, n, "%c%c", table ? table : '?', code ? code : '?');
 }
 
-void aa_station_row(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r)
+void aa_station_row(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_row_t *r)
 {
     put(r->call, sizeof r->call, s->call);
     if (!s->has_pos) snprintf(r->where, sizeof r->where, "no position");
@@ -229,7 +230,7 @@ void aa_station_row(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_
     put(r->comment, sizeof r->comment, s->comment);
 }
 
-unsigned aa_detail_rows(const aa_station_t *s, bool fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_pair_t *o)
+unsigned aa_detail_rows(const aa_station_t *s, int fix, int32_t my_lat, int32_t my_lon, uint32_t now, aa_pair_t *o)
 {
     static const char *const lab[AA_DETAIL_ROWS] = { "Call", "Position", "Grid", "Distance", "Path", "Symbol", "Heard", "Comment" };
     for (unsigned i = 0; i < AA_DETAIL_ROWS; i++) { o[i].label = lab[i]; o[i].value[0] = 0; }
@@ -259,7 +260,7 @@ unsigned aa_detail_rows(const aa_station_t *s, bool fix, int32_t my_lat, int32_t
     return AA_DETAIL_ROWS;
 }
 
-void aa_beacon_text(unsigned minutes, bool sent, uint32_t ago_s, char *out, size_t n)
+void aa_beacon_text(unsigned minutes, int sent, uint32_t ago_s, char *out, size_t n)
 {
     char t[8];
     if (!minutes) { snprintf(out, n, "Beacon off"); return; }
