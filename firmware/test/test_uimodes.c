@@ -300,9 +300,70 @@ static void test_exit(void)
     CHECK(uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_USB, 0) == UK_MD_USB, "WSPR is USB with v523 7; 0 is USB");
 }
 
+/* decoders-mode: where a digital mode starts, not forced */
+static void test_dial(void)
+{
+    uint32_t mem[UM_DIAL_ROWS] = { 0 };
+    um_dial_t d = um_dial_start(UK_MD_FT8, UM_RG_CANADA, 7150000u, mem);
+    CHECK(d.hz == 7074000u && d.sb == UM_SB_USB && d.width == UM_DIAL_BW && !d.remembered, "FT8 on 40 m: 7.074 USB, 3 kHz");
+    CHECK(um_dial_start(UK_MD_JS8, UM_RG_ITU2, 7001000u, mem).hz == 7078000u, "JS8 on 40 m");
+    CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU1, 7200000u, mem).hz == 7038600u, "WSPR on 40 m");
+    CHECK(um_dial_start(UK_MD_FT4, UM_RG_US, 14200000u, mem).hz == 14080000u, "FT4 on 20 m");
+    d = um_dial_start(UK_MD_NAVTEX, UM_RG_ITU2, 7150000u, mem);
+    CHECK(d.hz == 517000u && d.sb == UM_SB_USB, "NavTex: 518 kHz at the decoder's 1000 Hz");
+    CHECK(um_dial_start(UK_MD_NAVTEX, UM_RG_ITU2, 4000000u, mem).hz == 4208500u, "NavTex near 4 MHz: 4209.5 kHz");
+    CHECK(um_dial_start(UK_MD_NAVTEX, UM_RG_ITU2, 145000000u, mem).hz == 0u, "NavTex from 2 m: none");
+    d = um_dial_start(UK_MD_APRS, UM_RG_CANADA, 146520000u, mem);
+    CHECK(d.hz == 144390000u && d.sb == UM_SB_FM && d.width == 0u, "APRS in Canada: 144.39 FM");
+    CHECK(um_dial_start(UK_MD_APRS, UM_RG_ITU1, 145500000u, mem).hz == 144800000u, "APRS in ITU 1: 144.8");
+    CHECK(um_dial_start(UK_MD_APRS, UM_RG_ITU3, 145500000u, mem).hz == 0u, "APRS in ITU 3: none");
+    CHECK(um_dial_start(UK_MD_APRS, UM_RG_ITU2, 7100000u, mem).hz == 0u, "APRS from 40 m: none");
+    d = um_dial_start(UK_MD_SSTV, UM_RG_ITU2, 3900000u, mem);
+    CHECK(d.hz == 3845000u && d.sb == UM_SB_LSB, "SSTV on 80 m: LSB");
+    CHECK(um_dial_start(UK_MD_SSTV, UM_RG_ITU1, 3600000u, mem).hz == 3733000u, "SSTV, ITU 1, 80 m");
+    CHECK(um_dial_start(UK_MD_DSC, UM_RG_ITU2, 8000000u, mem).hz == 8412800u, "DSC near 8 MHz");
+    d = um_dial_start(UK_MD_DSC, UM_RG_ITU2, 145000000u, mem);
+    CHECK(d.hz == 156525000u && d.sb == UM_SB_FM, "DSC from VHF: channel 70");
+    CHECK(uk_mode_dec(UK_MD_DSC, d.hz) == 3u && uk_mode_dec(UK_MD_DSC, 2185800u) == 2u && uk_mode_dec(UK_MD_NAVTEX, 517000u) == 1u
+          && uk_mode_dec(UK_MD_FT8, 7074000u) == 0u && uk_mode_dec(UK_MD_USB, 0u) == 0u, "the decoder per mode");
+    for (unsigned m = 0; m < UK_MODES; m++) {
+        const uint8_t v = uk_mode_dec(m, 7000000u);
+        CHECK(v == 0u || uk_mode_heard(UK_MD_USB, 0, v) == m, "%s: its decoder heard as the mode", uk_mode_name[m]);
+        const uint8_t w = uk_mode_523(m, 1, 3);
+        CHECK(v == 0u || w == 0u, "%s: one decoder at a time", uk_mode_name[m]);
+        CHECK(!um_dial_digital(m) || v != 0u || w != 0u, "%s: a digital mode runs a decoder", uk_mode_name[m]);
+    }
+    CHECK(uk_mode_heard(UK_MD_LSB, 0, 0) == UK_MD_LSB && uk_mode_heard(UK_MD_USB, 7, 0) == UK_MD_WSPR, "no decoder: as uk_mode_of");
+    CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, 5357000u, mem).hz == 0u, "WSPR on 60 m: none, stays put");
+    CHECK(um_dial_start(UK_MD_HELL, UM_RG_ITU2, 7100000u, mem).hz == 0u && um_dial_start(UK_MD_WEFAX, UM_RG_ITU2, 7100000u, mem).hz == 0u
+          && um_dial_start(UK_MD_OLIVIA, UM_RG_ITU2, 7100000u, mem).hz == 0u, "no usual Feld Hell, WeFax or Olivia frequency");
+    CHECK(um_dial_start(UK_MD_USB, UM_RG_ITU2, 7100000u, mem).hz == 0u && !um_dial_digital(UK_MD_USB) && um_dial_digital(UK_MD_HELL), "USB: no dial");
+    um_dial_leave(UK_MD_JS8, UM_RG_ITU2, 7080500u, mem);   /* not forced: the operator's last frequency wins */
+    d = um_dial_start(UK_MD_JS8, UM_RG_ITU2, 7200000u, mem);
+    CHECK(d.hz == 7080500u && d.remembered, "JS8 back on 40 m: where it was left");
+    CHECK(um_dial_start(UK_MD_JS8, UM_RG_ITU2, 14200000u, mem).hz == 14078000u, "20 m: the table's");
+    CHECK(um_dial_start(UK_MD_FT8, UM_RG_ITU2, 7200000u, mem).hz == 7074000u, "FT8 on 40 m: its own");
+    um_dial_leave(UK_MD_USB, UM_RG_ITU2, 7200000u, mem);
+    um_dial_leave(UK_MD_JS8, UM_RG_ITU2, 9000000u, mem);   /* in no band: nothing kept */
+    CHECK(um_dial_start(UK_MD_JS8, UM_RG_ITU2, 7000000u, mem).hz == 7080500u, "left outside the band: kept as it was");
+    CHECK(um_dial_start(UK_MD_JS8, UM_RG_ITU2, 7000000u, NULL).hz == 7078000u, "no memory: the table's");
+    CHECK(um_dial_count <= UM_DIAL_ROWS, "a remembered frequency per row");
+    for (unsigned i = 0; i < um_dial_count; i++) {   /* the table: each dial in its span, found from itself */
+        const um_dial_row_t *r = &um_dial_rows[i];
+        CHECK(um_dial_digital(r->mode) && r->lo <= r->dial && r->dial <= r->hi && r->itu <= 3u, "row %u", i);
+        CHECK(um_dial_row(r->mode, r->itu, r->dial) == (int)i, "row %u: found from its own dial", i);
+        if (r->mode == UK_MD_FT8 || r->mode == UK_MD_FT4 || r->mode == UK_MD_JS8 || r->mode == UK_MD_WSPR)
+            CHECK(r->sb == UM_SB_USB, "row %u: the WSJT and JS8 modes are USB", i);
+        if (r->mode == UK_MD_WSPR) CHECK(uk_wspr_dial(r->dial) == r->dial, "row %u: WSPR as uk_wspr_dial", i);
+    }
+    for (unsigned b = 0; b < uk_band_count; b++)
+        if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
+}
+
 int main(void)
 {
     test_exit();
+    test_dial();
     test_home();
     test_fdv();
     test_text();

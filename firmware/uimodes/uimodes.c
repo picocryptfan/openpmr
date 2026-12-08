@@ -395,3 +395,97 @@ int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
     }
     return r;
 }
+
+/* decoders-mode: the dial table (uimodes.h). Dials: WSJT-X's for FT8, FT4 and WSPR (WSPR as
+ * uk_wspr_dial), JS8Call's for JS8; SSTV the calling frequencies; APRS the region's 2 m channel
+ * (ITU 3 has no single one); NavTex 518 kHz and HF 4209.5 kHz at the decoder's 1000 Hz centre;
+ * DSC the distress channels (HF at the decoder's 1700 Hz centre, VHF channel 70). Olivia,
+ * Feld Hell and WeFax have no usual frequency here: they stay put. */
+#define B160   1800000u,   2000000u
+#define B80    3500000u,   4000000u
+#define B60    5250000u,   5450000u
+#define B40    7000000u,   7300000u
+#define B30   10100000u,  10150000u
+#define B20   14000000u,  14350000u
+#define B17   18068000u,  18168000u
+#define B15   21000000u,  21450000u
+#define B12   24890000u,  24990000u
+#define B10   28000000u,  29700000u
+#define B6    50000000u,  54000000u
+#define B2   144000000u, 148000000u
+#define DR(m, itu, sb, ...) { UK_MD_##m, itu, UM_SB_##sb, __VA_ARGS__ }   /* ...: lo, hi (a B* span), dial */
+const um_dial_row_t um_dial_rows[] = {
+    DR(FT8, 0, USB, B160, 1840000u), DR(FT8, 0, USB, B80, 3573000u), DR(FT8, 0, USB, B60, 5357000u),
+    DR(FT8, 0, USB, B40, 7074000u), DR(FT8, 0, USB, B30, 10136000u), DR(FT8, 0, USB, B20, 14074000u),
+    DR(FT8, 0, USB, B17, 18100000u), DR(FT8, 0, USB, B15, 21074000u), DR(FT8, 0, USB, B12, 24915000u),
+    DR(FT8, 0, USB, B10, 28074000u), DR(FT8, 0, USB, B6, 50313000u), DR(FT8, 0, USB, B2, 144174000u),
+    DR(FT4, 0, USB, B80, 3575000u), DR(FT4, 0, USB, B40, 7047500u), DR(FT4, 0, USB, B30, 10140000u),
+    DR(FT4, 0, USB, B20, 14080000u), DR(FT4, 0, USB, B17, 18104000u), DR(FT4, 0, USB, B15, 21140000u),
+    DR(FT4, 0, USB, B12, 24919000u), DR(FT4, 0, USB, B10, 28180000u), DR(FT4, 0, USB, B6, 50318000u),
+    DR(FT4, 0, USB, B2, 144170000u),
+    DR(JS8, 0, USB, B160, 1842000u), DR(JS8, 0, USB, B80, 3578000u), DR(JS8, 0, USB, B40, 7078000u),
+    DR(JS8, 0, USB, B30, 10130000u), DR(JS8, 0, USB, B20, 14078000u), DR(JS8, 0, USB, B17, 18104000u),
+    DR(JS8, 0, USB, B15, 21078000u), DR(JS8, 0, USB, B12, 24922000u), DR(JS8, 0, USB, B10, 28078000u),
+    DR(JS8, 0, USB, B6, 50318000u), DR(JS8, 0, USB, B2, 144178000u),
+    DR(WSPR, 0, USB, B160, 1836600u), DR(WSPR, 0, USB, B80, 3568600u), DR(WSPR, 0, USB, B40, 7038600u),
+    DR(WSPR, 0, USB, B30, 10138700u), DR(WSPR, 0, USB, B20, 14095600u), DR(WSPR, 0, USB, B17, 18104600u),
+    DR(WSPR, 0, USB, B15, 21094600u), DR(WSPR, 0, USB, B12, 24924600u), DR(WSPR, 0, USB, B10, 28124600u),
+    DR(WSPR, 0, USB, B6, 50293000u), DR(WSPR, 0, USB, B2, 144489000u),
+    DR(NAVTEX, 0, USB, 3200000u, 5199999u, 4208500u), DR(NAVTEX, 0, USB, 0u, 29999999u, 517000u),
+    DR(DSC, 0, USB, 0u, 3199999u, 2185800u), DR(DSC, 0, USB, 3200000u, 5199999u, 4205800u),
+    DR(DSC, 0, USB, 5200000u, 7299999u, 6310300u), DR(DSC, 0, USB, 7300000u, 10499999u, 8412800u),
+    DR(DSC, 0, USB, 10500000u, 14499999u, 12575300u), DR(DSC, 0, USB, 14500000u, 29999999u, 16802800u),
+    DR(DSC, 0, FM, 30000000u, 0xFFFFFFFFu, 156525000u),
+    DR(APRS, 2, FM, B2, 144390000u), DR(APRS, 1, FM, B2, 144800000u),
+    DR(SSTV, 2, LSB, B80, 3845000u), DR(SSTV, 1, LSB, B80, 3733000u), DR(SSTV, 2, LSB, B40, 7171000u),
+    DR(SSTV, 0, USB, B20, 14230000u), DR(SSTV, 0, USB, B15, 21340000u), DR(SSTV, 0, USB, B10, 28680000u),
+};
+const unsigned um_dial_count = sizeof um_dial_rows / sizeof um_dial_rows[0];
+_Static_assert(sizeof um_dial_rows / sizeof um_dial_rows[0] <= UM_DIAL_ROWS, "a remembered frequency per row");
+
+int um_dial_digital(unsigned m)
+{
+    switch (m) {
+    case UK_MD_FT8: case UK_MD_FT4: case UK_MD_JS8: case UK_MD_WSPR: case UK_MD_OLIVIA: case UK_MD_NAVTEX:
+    case UK_MD_DSC: case UK_MD_HELL: case UK_MD_APRS: case UK_MD_SSTV: case UK_MD_WEFAX: return 1;
+    default: return 0;
+    }
+}
+
+unsigned um_dial_itu(unsigned region)
+{
+    return region == UM_RG_ITU1 ? 1u : region == UM_RG_ITU3 ? 3u
+         : region == UM_RG_ITU2 || region == UM_RG_CANADA || region == UM_RG_US ? 2u : 0u;
+}
+
+int um_dial_row(unsigned mode, unsigned region, uint32_t hz)
+{
+    const unsigned itu = um_dial_itu(region);
+    for (unsigned i = 0; i < um_dial_count; i++) {
+        const um_dial_row_t *r = &um_dial_rows[i];
+        if (r->mode == mode && hz >= r->lo && hz <= r->hi && (r->itu == 0 || itu == 0 || r->itu == itu))
+            return (int)i;
+    }
+    return -1;
+}
+
+um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint32_t *mem)
+{
+    um_dial_t d = { 0, 0, UM_SB_USB, 0 };
+    const int i = um_dial_row(mode, region, hz);
+    if (i < 0)
+        return d;
+    const um_dial_row_t *r = &um_dial_rows[i];
+    d.remembered = mem && mem[i] >= r->lo && mem[i] <= r->hi && mem[i] != 0;
+    d.hz = d.remembered ? mem[i] : r->dial;
+    d.sb = r->sb;
+    d.width = r->sb == UM_SB_FM ? 0u : (uint16_t)UM_DIAL_BW;
+    return d;
+}
+
+void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem)
+{
+    const int i = um_dial_row(mode, region, hz);
+    if (i >= 0 && mem)
+        mem[i] = hz;
+}

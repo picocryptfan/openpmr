@@ -31,6 +31,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_M_TBR119  2u
 #define ST_M_Q900    4u
 #define ST_M_ALL     7u
+#define ST_M_NONE    0u   /* a row kept for its store id, on no model's page (decoders-mode: ids 523, 540) */
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
 #define ST_GROUPS    11u
