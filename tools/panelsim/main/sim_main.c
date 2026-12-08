@@ -906,7 +906,7 @@ static void ui_scene(const char* s)
         if (drawn != (bool)tx || b.w == 0) { area("txmark", 0, 0, 1, 1, 2); }   /* the mark's state wrong: fails */
         if (tx)
         {
-            fprintf(man, "some txmark %u %u %u %u %04X 20\n", b.x, b.y, b.w, b.h, red);
+            fprintf(man, "some txmark %u %u %u %u %04X 10\n", b.x, b.y, b.w, b.h, red);   /* "TX" in the strip font leaves 15 pixels of the exact red (the rest anti-aliased); none when absent */
             fprintf(man, "only txmark %u %u %u %u %04X %04X\n", b.x, b.y, b.w, b.h, red,
                     (unsigned)mv_rgb565(Pmr171MainView_Layout()->col->strip));
         }
