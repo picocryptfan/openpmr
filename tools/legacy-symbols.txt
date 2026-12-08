@@ -146,3 +146,9 @@ UiMenu_RenderChangeItem             MENU
 UiMenu_RenderChangeItemValue        MENU
 UiMenu_IsEnabled                    MENU
 UiDriverMenuItemChangeUInt8         MENU
+# H3: UHSDR's LO temperature (MCP9801 on I2C1, PB6/PB7: the Bluetooth module's USART1 on the PMR-171) (legacy-temp)
+SoftTcxo_Init                       H3
+SoftTcxo_HandleLoTemperatureDrift   H3
+tcxo_table_20m                      H3
+MX_I2C1_Init                        H3
+hi2c1                               H3
