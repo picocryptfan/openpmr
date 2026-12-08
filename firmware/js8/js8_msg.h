@@ -47,6 +47,7 @@ void     js8_an50_unpack(uint64_t v, char out[JS8_CALL_LEN]);
 uint16_t js8_grid_pack(const char *g);
 void     js8_grid_unpack(uint16_t v, char out[5]);
 bool     js8_call_compound(const char *call);
+bool     js8_call_valid(const char *call);     /* JS8Call would send a directed frame to it */
 int      js8_cmd_find(const char *key);        /* the value of a command, or -99 */
 const char *js8_cmd_name(int value);           /* its name, NULL if none */
 

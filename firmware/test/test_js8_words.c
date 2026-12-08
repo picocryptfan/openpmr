@@ -48,8 +48,9 @@ static void pieces(const struct js8_air *a, FILE *o)
     }
 }
 
-/* the whole line as data frames, the way js8_build() sends the text after a "TO CMD": js8_build() on a line that starts
- * with any word reads that word as the callsign it sends to (a finding in the report), which would hide the first word */
+/* the whole line as data frames, the way js8_build() sends free text: js8_build() sends 6 corpus lines as directed
+ * frames, as JS8Call does (test_first_word in test_js8.c), and these figures count every line as free text, as
+ * tools/js8/js8_words.py does */
 static int build_data(const char *text, struct js8_air *a, int max)
 {
     char t[JS8_TEXT_LEN + 1];
