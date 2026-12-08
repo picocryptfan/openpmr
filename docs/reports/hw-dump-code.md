@@ -1,6 +1,12 @@
 # hw-dump-code: report
 
-Job hw-dump-code, 8 Dec 2026, branch `hw-dump`. Running record; final at the end of the job.
+Job hw-dump-code, 8 Dec 2026, branch `hw-dump`; code at 303adc45. Spec: `docs/hw-dump-design.md`, built with the design report's four recommendations.
 
-- Done: `tools/hw-dump/hw_dump.py`, `tools/hw-dump/test_hw_dump.py`, stand-in additions (file map, hang, banner); 25 tests pass on the first code commit.
-- Next: mutation checks of the tests, `CONTRIBUTING-HARDWARE.md`, the issue template, the stand-in run, the full check.
+- Files: `tools/hw-dump/hw_dump.py` 751 lines (cap 900), `tools/hw-dump/test_hw_dump.py` 366, `tools/swd/standin_openocd.py` +16 (RAM file map, `STANDIN_HANG`, `STANDIN_BANNER`; nothing else changed), `CONTRIBUTING-HARDWARE.md` 60, `.github/ISSUE_TEMPLATE/hardware-dump.md` 19 (this branch only). Build table: stock A, sectors 1-9 SHA-256 `d8361fb18ad36a91434e46e113c8bdcadac1ffbefc4cbece6c8322d420811648`, from the local backup (hash only).
+- Tests (section 5, all present): refusals x11, RDP 0x55, full run, privacy, clocks, known and unknown build, strings, probe pulled, hang, halted at start and at end, BSY/DBECCERR/SWAP_BANK, `--plan`, allowlist, shared constants. Every run checks the argv log against the allowlist and run.py's openocd arguments. The code came before the tests, so none failed first; instead 24 mutations of the code were run (`$CLAUDE_JOB_DIR/tmp/hwc-mut/mut.py`): 23 made their test fail; the one that passed kept a timeout (8 s), so it isn't a gap.
+- Check on 303adc45: `tools/hw-dump/` 25 passed, `tools/swd/test_run.py` 225 passed (250 in 276 s).
+- Stand-in run (made-up image): guards ok 3.21 V, rev 0x2003 (V), RDP level 0, flash 2048 KiB; registers 132888 bytes, flash 2097168, ram 1085444; exit 0; summary.md 90 lines, `complete: yes`, `strings: V3.7.6@0x040101`, `known_build: unknown`.
+- Choices: the three clock-enable words (AHB2ENR, AHB4ENR, APB4ENR) are read in the guard session, since they decide which areas the later sessions read; the design put them in the registers group. Level 1 exits 2 with a guard-only summary; a halted core at the start exits 3 after the guards. `expanders` gives the 8 object words, since what marks an expander "started" is not known. A tester's script id is its commit when it sits in a git checkout, and always its file's SHA-256.
+- Spec conflict: section 3's field list comes to 86 fields (unknown build) or 92 (known), over its own cap of 80 lines; the cap is set at 100 here (`SUMMARY_MAX`). Needs a decision: a higher cap, or fewer fields.
+- Not known: whether F_SIZE and DHCSR read on an RDP level 1 chip; what openocd prints when `dump_image` hits a double ECC error (here the flash group fails, exit 1, and `ecc_flags` holds only the read before); run time on the radio; macOS and Windows (not tried); the P6 pin 1/2 order (the guide gives a multimeter check to a 3.3 V point, or a photo first); what clone ST-Links report as target voltage.
+- Next: an Opus xhigh review of this branch, then one read-only device run on our unit (runner at Sonnet): time it, and check rev 0x2003, RDP level 0 and `known_build` stock A against our records.
