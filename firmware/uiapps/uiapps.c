@@ -129,7 +129,7 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
         if (is_long)
             return none(s);
         if (arg == 0)
-            return out(UA_A_UHSDR_MENU, 0);
+            return none(s);   /* menu-out: 0 opened UHSDR's menu, gone */
         {
             const unsigned i = (s->app / UA_PER_PAGE) * UA_PER_PAGE + (unsigned)arg - 1u;
             if (arg > 0 && arg <= 9 && i < UA_APPS)

@@ -80,7 +80,7 @@ static void test_apps(void)
     ua_out_t o = ua_press(&s, UK_NUM, 0, 2, &io);
     CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 2 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
-    CHECK(o.act == UA_A_UHSDR_MENU && s.view == UA_V_APPS, "0: UHSDR's menu");
+    CHECK(o.act == UA_A_MSG && s.view == UA_V_APPS, "0: nothing (menu-out: UHSDR's menu is gone)");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
     s.app = 0;
     o = ua_press(&s, UK_LR, 0, -1, &io);

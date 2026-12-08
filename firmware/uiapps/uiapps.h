@@ -101,7 +101,6 @@ enum ua_act {
     UA_A_MARKER,     /* VSWR: the marker moved */
     UA_A_ALLOW,      /* links: the link code's accept key (it checks the press) */
     UA_A_REFUSE,     /* links: the link code's refuse or take-back key */
-    UA_A_UHSDR_MENU, /* apps: key 0 opens UHSDR's own menu (every setting not on SET yet) */
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
