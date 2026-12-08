@@ -36,12 +36,36 @@ int main(void)
 
     txsw_row_t r = *p;                      /* made up: every entry known */
     r.known = (1u << TXSW_K_COUNT) - 1u;
-    r.vu_from_hz = 30000000u;
     r.dac_bias_ch = 2; r.dac_drive_ch = 1;
     r.dac_bias[TXSW_HF] = 100; r.dac_drive[TXSW_HF] = 200;
     r.dac_bias[TXSW_VU] = 30; r.dac_drive[TXSW_VU] = 240;
     CHECK(txsw_missing(&r, 7100000u) == 0u && txsw_missing(&r, 145500000u) == 0u, "all known: may key");
     CHECK(txsw_band(&r, 7100000u) == TXSW_HF && txsw_band(&r, 145500000u) == TXSW_VU, "bands");
+
+    /* the paths (docs/reports/tx-split.md): each range keys the stock's pin, each edge, the gaps refused */
+    static const struct { uint32_t hz; int band; } at[] = {
+        { 135700u, TXSW_HF }, { 7100000u, TXSW_HF }, { 50100000u, TXSW_HF }, { 73999999u, TXSW_HF },
+        { 74000000u, -1 }, { 100000000u, -1 }, { 117999999u, -1 },
+        { 118000000u, TXSW_VU }, { 145500000u, TXSW_VU }, { 225000000u, TXSW_VU },
+        { 225000001u, -1 }, { 250000000u, -1 }, { 299999999u, -1 },
+        { 300000000u, TXSW_VU }, { 435000000u, TXSW_VU }, { 520000000u, TXSW_VU },
+        { 520000001u, -1 }, { 1000000000u, -1 }, { 0xffffffffu, -1 },
+    };
+    for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+        const uint32_t hz = at[i].hz;
+        const unsigned long f = hz;
+        if (at[i].band < 0) {
+            CHECK(txsw_refused(&r, hz) == TXSW_NO_PATH && txsw_band(&r, hz) == TXSW_BANDS, "%lu Hz: no path", f);
+            CHECK(txsw_key_path(&r, hz, 1, ops) == 0u && txsw_drive(&r, hz, ops) == 0u, "%lu Hz: nothing switches", f);
+            CHECK(txsw_refused(p, hz) == TXSW_NO_PATH, "%lu Hz: the path's reason first", f);
+        } else {
+            const int hf = at[i].band == TXSW_HF;
+            n = txsw_key_path(&r, hz, 1, ops);
+            CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == 3u && is(&ops[1], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
+                  && txsw_drive(&r, hz, ops) == 4u, "%lu Hz: %s", f, hf ? "PB1" : "PA9");
+            CHECK(txsw_refused(p, hz) == TXSW_NOT_KNOWN, "%lu Hz: the PMR-171's DAC values not known", f);
+        }
+    }
 
     n = txsw_key_path(&r, 7100000u, 1, ops);
     CHECK(n == 3u, "HF key steps %u", n);

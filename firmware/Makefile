@@ -272,7 +272,7 @@ build/test_txswitch: $(TXSW) test/test_txswitch.c | build
 
 # the PMR-171 row filled with made-up values, each entry by its one line (txswitch.c)
 TXSW_FILL = -D'PMR171_DAC_ROLES=1,2u,1u' -D'PMR171_DAC_HF=1,40u,200u' -D'PMR171_DAC_VU=1,30u,100u' \
-            -D'PMR171_BAND_SPLIT=1,118000000u' -DPMR171_TUNER_SOURCE=1 -DPMR171_SKIP_FLAG=1
+            -DPMR171_TUNER_SOURCE=1 -DPMR171_SKIP_FLAG=1
 build/test_txswitch_fill: $(TXSW) test/test_txswitch_fill.c | build
 	$(CC) $(CFLAGS) $(TXSW_FILL) $^ -o $@
 

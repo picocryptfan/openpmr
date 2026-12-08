@@ -22,13 +22,15 @@ typedef enum {
     TXSW_K_DAC_ROLES = 0, /* which DAC1 channel is the PA bias and which the drive */
     TXSW_K_DAC_HF,        /* the HF step-10 values (0x08045f88-0x08046056: a calibration byte scaled by float factors) */
     TXSW_K_DAC_VU,        /* the VHF/UHF step-10 values (ch1 4 x (ts+0x27 + trim) up to 250, ch2 a calibration byte) */
-    TXSW_K_BAND_SPLIT,    /* the frequency where the stock's band check (0x0806d1a0) picks PA9 over PB1 */
+    TXSW_K_PATHS,         /* the TX frequencies where the stock's band check (0x0806d1a0) settles PB1 or PA9 */
     TXSW_K_TUNER_SOURCE,  /* exp 5/6 source codes: the strobe's safety (held off until the SWD check, PMR171_TUNER_RELAYS) */
     TXSW_K_SKIP_FLAG,     /* byte 0x24033d80: when 1 the stock skips PB1/PA9 and the DACs; what sets it */
     TXSW_K_COUNT
 } txsw_known_t;
 
 typedef struct { uint8_t port, pin; } txsw_pin_t;   /* port 0 = A, 1 = B ... */
+#define TXSW_MAX_PATHS 4u
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t band; } txsw_path_t;   /* lo_hz to hi_hz, both in: band */
 
 typedef struct {
     uint8_t    model, variant;          /* variant 0: any */
@@ -38,7 +40,8 @@ typedef struct {
     uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (none) */
     uint8_t    exp1_first;              /* 8 */
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
-    uint32_t   vu_from_hz;              /* TXSW_K_BAND_SPLIT */
+    uint8_t    n_paths;                 /* TXSW_K_PATHS: every TX frequency in none is refused */
+    txsw_path_t path[TXSW_MAX_PATHS];
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint32_t   known;                   /* bit per txsw_known_t */
@@ -52,9 +55,14 @@ typedef struct {
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+/* The band of the path this frequency keys; TXSW_BANDS when none is known for it. */
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 /* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
+/* Why a key-up here is refused: TXSW_NO_PATH (the row's paths hold no path for the
+ * frequency) before TXSW_NOT_KNOWN (txsw_missing() not 0). */
+typedef enum { TXSW_MAY_KEY = 0, TXSW_NO_PATH, TXSW_NOT_KNOWN } txsw_refuse_t;
+txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6 (tuner code, PB1 or PA9, exp 1 bits 8-10); none while anything is missing. */
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then

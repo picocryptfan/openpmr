@@ -23,9 +23,10 @@ int main(void)
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 0);
     CHECK(p != NULL, "PMR-171 row");
     CHECK(p->known == (1u << TXSW_K_COUNT) - 1u, "every entry known from its one line: 0x%x", (unsigned)p->known);
-    CHECK(p->vu_from_hz == 118000000u && p->dac_bias_ch == 2u && p->dac_drive_ch == 1u, "the lines' values");
+    CHECK(p->n_paths == 3u && p->dac_bias_ch == 2u && p->dac_drive_ch == 1u, "the lines' values");
     CHECK(txsw_missing(p, 7100000u) == 0u && txsw_missing(p, 145500000u) == 0u, "both bands may key");
-    CHECK(txsw_band(p, 117999999u) == TXSW_HF && txsw_band(p, 118000000u) == TXSW_VU, "the split");
+    CHECK(txsw_band(p, 73999999u) == TXSW_HF && txsw_band(p, 118000000u) == TXSW_VU
+          && txsw_refused(p, 100000000u) == TXSW_NO_PATH, "the paths");
 
     /* HF, the mic: tuner 5, PB1 high, exp 1 bits 8-10 = 7; then ch1 200 ramped, ch2 40 */
     unsigned n = txsw_key_path(p, 7100000u, 1, ops);
