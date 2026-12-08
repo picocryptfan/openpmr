@@ -37,14 +37,20 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
 #define ST_GROUPS    11u
+/* st-pack: the rows' text is stored at its own length (const char *); these are the limits it was sized for,
+ * each with its NUL, which test_settings enforces: a choice under ST_OPT_W bytes (the glue's text buffers),
+ * a help under ST_HELP_W, a label, unit and zero text under ST_LABEL_W, ST_UNIT_W and ST_ZERO_W. */
 #define ST_OPT_W     24u
 #define ST_HELP_W    120u
+#define ST_LABEL_W   24u
+#define ST_UNIT_W    5u
+#define ST_ZERO_W    8u
 #define ST_LABEL_PX  180       /* a label's room in P171_FONT_16 */
 #define ST_HELP_PX   308       /* the help's line in P171_FONT_14, 3 lines */
 #define ST_HELP_LINES 3u
 
-typedef char st_opt_t[ST_OPT_W];     /* a choice's name; a list ends with "" */
-typedef char st_help_t[ST_HELP_W];
+typedef const char *st_opt_t;       /* a choice's name; a list ends with "" */
+typedef const char *st_help_t;
 
 typedef struct {
     uint16_t key;
@@ -52,7 +58,7 @@ typedef struct {
     uint8_t kind, flags, models;
     uint8_t mul;                    /* a number shown as value x mul */
     int32_t lo, hi, step;           /* stored range; the knob's step (int32: the CW threshold runs to 50000) */
-    char label[24], unit[5], zero[8];   /* zero: the text for 0 shown ("off"), or "" */
+    const char *label, *unit, *zero;   /* never NULL; zero: the text for 0 shown ("off"), or "" */
     const st_opt_t *opt;            /* choices from lo, or NULL for a number */
     const st_help_t *helps;         /* one help per choice, or NULL */
     st_help_t help;
