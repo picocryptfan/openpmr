@@ -1313,10 +1313,12 @@ static void case_first_failure_kept(void)
     flash_blank();
     drop_period = 1;
     stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
-    CHECK(Flash_Init() != HAL_OK && erases_all() == 1 && programs == 2 && in_store(0));
+    /* two erases of 12: the migration's copy, then chs2_service's of the dirty target its failed
+     * programs left (fix 4: a sector that reads blank is erased all the same) */
+    CHECK(Flash_Init() != HAL_OK && erases[12] == 2 && erases_all() == 2 && programs == 2 && in_store(0));
     const uint32_t want = PMR171_ST_REISSUE | where_of(0) | 15u << 26;
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
-    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4);   /* a save retries the migration's copy: one second issue */
+    CHECK(Flash_UpdateVariable(7, 1) != HAL_OK && programs == 4 && erases_all() == 2);   /* a save retries the migration's copy: one second issue, no erase (12 erased this boot) */
     CHECK(pmr171_store_state[2] == want && pmr171_store_state[3] == 0xFFFFFFFFu);
 }
 
