@@ -131,7 +131,10 @@ CONNECT_WRITES = ("openocd's own writes on connect (0.12.0, the Cortex-M examine
                   "DEMCR = TRCENA, every FPB comparator and DWT function zeroed, DBGMCU debug "
                   "clock, low-power and watchdog freeze bits, trace clock and trace funnel; "
                   "they stay until the radio is turned off")
-DUMP_AREAS = {(FLASH_BASE, 16 * SECTOR), (SYSMEM, SYSMEM_SIZE)} | {(a, n) for _, a, n, _ in RAM}
+# F_SIZE (KiB) to the bytes read from FLASH_BASE: only the 2 MiB map is known (16 sectors of
+# 128 KiB, bank 2 at 0x08100000); any other size is refused by the guards, never assumed
+FLASH_SIZES = {2048: 16 * SECTOR}
+DUMP_AREAS = {(FLASH_BASE, n) for n in FLASH_SIZES.values()} | {(SYSMEM, SYSMEM_SIZE)} | {(a, n) for _, a, n, _ in RAM}
 
 
 def allowed(c):
@@ -353,9 +356,9 @@ def run_guards(st):
     enr = [word(reads, a) for a in (AHB2ENR, AHB4ENR, APB4ENR)]
     if rc != 0 or dh is None or fs is None or None in enr:
         raise Refused("the chip stopped answering during the guards: %s" % first_error(out))
-    if fs & 0xFFFF != 2048:
-        raise Refused("flash size %d KiB, not 2048: another sector map, so nothing is read"
-                      % (fs & 0xFFFF))
+    if fs & 0xFFFF not in FLASH_SIZES:
+        raise Refused("flash size %d KiB, not %s: another sector map, so nothing is read"
+                      % (fs & 0xFFFF, " or ".join(str(k) for k in sorted(FLASH_SIZES))))
     st.enr = dict(zip((AHB2ENR, AHB4ENR, APB4ENR), enr))
     if dh & S_HALT:
         st.stop = "halted"
@@ -378,7 +381,8 @@ def reg_cmds(st):
 def flash_cmds(st):
     sr = ["mdw 0x%08x" % a for _, a in FLASH_SR]
     return (["init"] + sr + ["dump_image %s 0x%08x 0x%x" % (tcl(st.path("flash.bin")),
-                                                            FLASH_BASE, 16 * SECTOR)]
+                                                            FLASH_BASE,
+                                                            FLASH_SIZES[st.g["flash_kib"]])]
             + sr + ["shutdown"])
 
 
@@ -746,6 +750,7 @@ def print_plan(args):
         def on(self, clock):
             return True
     st = All(out_folder(args, datetime.datetime.now(datetime.timezone.utc)), args)
+    st.g["flash_kib"] = max(FLASH_SIZES)      # the plan shows the largest known read
     say("openocd arguments: %s" % " ".join(OPENOCD_CFG))
     for name, fn in (("guards", lambda s: guard_cmds()),) + GROUPS:
         cmds = fn(st)
