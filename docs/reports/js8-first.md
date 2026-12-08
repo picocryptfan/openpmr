@@ -12,5 +12,7 @@ Brief `docs/briefs/js8-first.md`. Branch `js8-first`.
 - `test_js8_words` sends through its own `build_data` (all free text, as `tools/js8/js8_words.py` does), not `js8_build`: its pins moved by 0; its comment now says so. Pinning `js8_build`'s sending instead would move the radio figures and part ways with the Python tool: the coordinator's call.
 - Not covered: JS8Call sends lines starting "CQ" or "HB" as heartbeat frames (`packHeartbeatMessage`, checked before the directed one); `js8_build` sends them as free text, before and after this fix.
 - After the fix (0c20eb8d): test_js8 418 checks 0 failed, test_js8run 88/0, test_js8_words OK (953 frames 53461 bits, unchanged).
+- `tools/build-uhsdr.sh firmware-pmr171` on 0c20eb8d: rc=2, warnings 25, errors 39, all in the fork's glue (`pmr171_hop_glue.c`: `UA_HS_SYNCED` and like undeclared; `pmr171_scope_glue.c` doesn't compile). This worktree's `uhsdr/` is at 40e15d1b (a local merge of scope-draw, not origin/pmr171 fbcfbe0b), and nothing under `firmware/` at e38bcaf3 defines `UA_HS_*`: a fork and main out of step, not this change. Layout and bank 1 free not known (no image).
+- `make -C firmware check test`: not run, the call budget ran out in the build's 10-minute CPU queue.
 
-Next: `tools/build-uhsdr.sh firmware-pmr171`, then `make -C firmware check test`, on 0c20eb8d.
+Next: put `uhsdr/` at the fork commit that pairs with main e38bcaf3 (or merge this branch onto the main that pairs with 40e15d1b), then run the firmware build and `make -s -C firmware check test` on 0c20eb8d's code.
