@@ -1,10 +1,17 @@
 # tx-fix: tx-review-2's findings 1, 2, 4 and 7 (8 Dec 2026)
-Brief `docs/briefs/tx-fix.md`. Main from 6a172455, fork from 3ca6874e, branch `tx-fix` in both. In progress.
+Brief `docs/briefs/tx-fix.md`. Main from 6a172455, fork from 3ca6874e; branch `tx-fix` in both. Fork paths under `uhsdr/mchf-eclipse/`. Code: main 2de50890, 45ff132b, d0744b53; fork 087bd2b8. No device, no key-up.
 
-## Findings
-- 1: `txsw_move_refused` (`firmware/txswitch/txswitch.c`); tests in `test_txswitch_fill.c` fail with the band compare taken out (2 FAIL).
-- 2: `txsw_tune_step`; test in `test_txswitch.c` fails with `tx_on` taken out (1 FAIL).
-- 5: `docs/hardware-unknowns.md` row 48.
+## Per finding
+1. **Keyed move (high).** `txsw_move_refused(row, key_hz, hz)` (`firmware/txswitch/txswitch.c:161`): 1 when `hz` may not key (no path, a value not known) or its band (PB1 or PA9 with its own drive values) differs from `key_hz`'s. Glue `Pmr171TxSwitch_MoveRefused` (`pmr171_txswitch_glue.c:69`, 0 when nothing was switched). `RadioManagement_ChangeFrequency`'s TX branch (`radio_management.c:821-851`) unkeys on it as on a policy refusal (Tune(false), else SwitchTxRx(RX), else `tx_stop_req`), the dial back at the TX frequency so the RX switch's own frequency set doesn't move the filters first; once in RX (not split) `df.tune_new` is set to the asked frequency and the main loop moves there in RX. This catches every source (CAT, encoder, link, recall, `df.tune_new`) since all reach this branch keyed. Unkey chosen: the stock's behaviour on a keyed frequency change is not in `docs/stock-firmware.md` or the tx reports (not known). A move inside the band stays keyed (the relay rule after it still holds a move that would switch a relay). Tests `test_txswitch_fill.c:55-70`: 14.200 keyed gives PB1; 14.200 to 145.000 refused; the unkey drops PB1 and PA9; PA9 only from a new key-up at 145.000; 14.200 to 14.250 and 145.000 to 145.500 stay; 145.000 to 7.100 refused; into 100, 230 and 600 MHz (no path) refused; no row refused. `test_txswitch.c:98`: unfilled, every move refused. With the band compare taken out (`return 0u`): 2 FAIL (`:58`, `:66`).
+2. **Tune off under TX lock (medium).** `txsw_tune_step(on, tx_on, may_tune)` (`txswitch.c:168`); `RadioManagement_Tune` (`radio_management.c:636-641`) keys only when TX isn't disabled and not SAM, and its off switches to RX whenever `ts.txrx_mode` is TX, TX lock or mode aside. Test `test_txswitch.c:100-106` (CW carrier on, TX lock on: off unkeys; on under lock: no key-up). With `tx_on` taken out: 1 FAIL (`:101`). The recheck's call of `Tune(false)` (`radio_management.c:1112-1114`) is by reading; no host harness runs `SwitchTxRx` (panelsim stubs it).
+3. **PB1/PA9 at the trip and fault (low).** `Pmr171TxSwitch_PinsLow` (`pmr171_txswitch_glue.c:110`, noinline): both low once `pmr171_txsw_pins_up`; called from `Pmr171TxProtect_PaOff` (`pmr171_txprotect_glue.c:80`, TX image only); its comment fixed. Pin check (`tools/check-pmr171-pins.py:61-64, 155-160`, rules at the end): that one function may write only PB1 and PA9 and only low, not in `--rx`; two rules need each written low there. Test: the full ELF passes (`pins ok`, both rules seen); the same check with the allowance taken out fails naming `Pmr171TxSwitch_PinsLow` for PB1 and PA9. Not run: an image with the `PaOff` call taken out (a third build).
+4. **Key-up's frequency (low).** `SwitchTxRx` clamps `tune_new` with `Pmr171Tune_Clamp` before every TX check (`radio_management.c:1229-1235`), so the checks, `key_hz` and `ChangeFrequency` see one frequency. No test fails before it: the review found the case not shown reachable (the bound would have to pass the clamp's limits), and no host harness runs `SwitchTxRx`.
+5. **Lines at reset.** `docs/hardware-unknowns.md` row 48 (the table's numbers already repeat 45-46; the next free one).
+
+TX lock and TX range defaults untouched (`firmware/txpolicy` not changed).
+
+## Checks
+Pending.
 
 ## Next
-Fork: glue `Pmr171TxSwitch_MoveRefused`, ChangeFrequency's TX branch, `Tune`, `PaOff`, the key-up clamp; pin check; builds and checks.
+Panelsim on d0744b53 (its first run, on 45ff132b, failed at link: `txsw_tune_step`, fixed by d0744b53).
