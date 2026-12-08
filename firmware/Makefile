@@ -904,3 +904,15 @@ check-aprsapp:
 	$(CC) $(CFLAGS) -Iaprsapp -fsyntax-only $(AAP)
 build/test_aprsapp: $(AAP) aprsapp/aprsapp.h aprsapp/aprsapp_rx.h packet/aprs.c packet/ax25.c test/test_aprsapp.c | build
 	$(CC) $(CFLAGS) -Iaprsapp $(filter %.c,$^) -o $@ -lm
+
+# norflash (nor-flash): the read-only SPI NOR core, its guard list, SFDP and JEDEC sizes, chunked reads
+NORF     = norflash/norflash.c
+test: run-norflash
+check: check-norflash
+.PHONY: run-norflash check-norflash
+run-norflash: build/test_norflash
+	./build/test_norflash
+check-norflash:
+	$(CC) $(CFLAGS) -Inorflash -fsyntax-only $(NORF)
+build/test_norflash: $(NORF) norflash/norflash.h test/test_norflash.c | build
+	$(CC) $(CFLAGS) -Inorflash $(filter %.c,$^) -o $@
