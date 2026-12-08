@@ -65,7 +65,7 @@ UART7_FUNCS = {"Pmr171Uart_PinsInit"}
 ENC_A = "PD4"
 ENC_SETUP = {"Pmr171Keys_EncoderInit"}
 # A *_SEL pin its own driver lowers around each transfer: written low only there.
-SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}}
+SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}, "FLASH_SEL": {"Pmr171Nor_Xfer"}}
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
 ENC_CFG = "in-irq-both up"
 FULL_NO_CLOCKS = {"DAC12"}

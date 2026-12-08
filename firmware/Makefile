@@ -911,3 +911,26 @@ check-aprsapp:
 	$(CC) $(CFLAGS) -Iaprsapp -fsyntax-only $(AAP)
 build/test_aprsapp: $(AAP) aprsapp/aprsapp.h aprsapp/aprsapp_rx.h packet/aprs.c packet/ax25.c test/test_aprsapp.c | build
 	$(CC) $(CFLAGS) -Iaprsapp $(filter %.c,$^) -o $@ -lm
+
+# norflash (nor-flash): the read-only SPI NOR core, its guard list, SFDP and JEDEC sizes, chunked reads
+NORF     = norflash/norflash.c
+test: run-norflash
+check: check-norflash
+.PHONY: run-norflash check-norflash
+run-norflash: build/test_norflash
+	./build/test_norflash
+check-norflash:
+	$(CC) $(CFLAGS) -Inorflash -fsyntax-only $(NORF)
+build/test_norflash: $(NORF) norflash/norflash.h test/test_norflash.c | build
+	$(CC) $(CFLAGS) -Inorflash $(filter %.c,$^) -o $@
+
+# nor-flash-3: the fork's BK4819 glue (uhsdr/, gitignored) over the bk4819 core: skipped when it isn't there
+BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
+BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)
+test: run-bkglue
+.PHONY: run-bkglue
+run-bkglue: $(BKG_T)
+	$(if $(BKG_T),timeout 60 ./build/test_bk_glue,@echo "bk glue: skipped, no $(BKG_SRC)")
+build/test_bk_glue: test/test_bk_glue.c $(wildcard test/bkglue_stub/*.h) $(BKG_SRC) $(BK) | build
+	cp $(BKG_SRC) build/bkg_src.c
+	$(CC) $(CFLAGS) -Itest/bkglue_stub -I$(dir $(BKG_SRC)) -Ibk4819 -DGLUE_SRC='"$(abspath build/bkg_src.c)"' test/test_bk_glue.c $(BK) -o $@
