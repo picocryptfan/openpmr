@@ -505,13 +505,30 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   state (exp 2 output 0x2040) in the order output, polarity, configuration, so no pin
   ever drives a level other than its start-up one.
 
-- **TX/RX sequence** (PTT handler `0x080473e8`; no delay calls between steps). Key:
-  frequency set forced (`0x08046fd4`), PB12 high (red LED), PB9 low (green LED), the exp 5/6
-  routine, exp 1 bits 2, 3, 7 (`0x0806d524`), then `0x0806d1a0(1)`: PB1 high, or PA9 high
-  when the band check `0x0804ee70` says so (PA9 for 118-225 and 300-520 MHz, PB1 for HF and 6 m: hw-static, `docs/hardware-unknowns.md` row 1). Unkey: the
-  exp 5/6 routine with 2, PB12 low, PB9 high, `0x0806d1a0(0)`: PB1 low, PA9 low, exp 2 bits 3
-  and 4 low. Other callers of `0x0806d1a0`: `0x08046638`, `0x08048558`, `0x0807319c`, not
-  traced. Confirm by SWD before driving.
+- **TX/RX sequence** (stock, tx-static, static reading of the SWD dump; `docs/reports/tx-static.md`).
+  PTT: PG10 on EXTI line 10, active low (`0x0806d1d4` reads PC2 or PG10 low as held; PG10's
+  set-up at `0x0802f830` follows PA10's at `0x0802f6cc`, so line 10 is on port G). The press
+  (callback `0x08095174`, case `0x080951f8`) sets the PTT source byte `ts+0x1c` to 1, sets PA9
+  high at once, before any check (`0x0809529c`), and raises the TX request (`0x080460e0`). The
+  keying routine `0x0804781c` then calls the TX/RX switch `0x080473e8`. Release is polled: 3 ticks of
+  `ts+0x1e8` after the PTT reads released (tick unit not known). PC2 (line 2) and PB8 (line
+  8) are the paddles and act only in CW, RTTY, BPSK or with `ts+0x11d` set. Key, in order:
+  countdown `ts+0x224` = 2; both DAC1 channels to 0 (`0x0806cf28` steps channel 1 down
+  through v/4, v/2, v; `0x0806cf58` channel 2); TX audio source and codec mic power
+  (`0x08036174`); a busy-wait until the audio routines count `ts+0x224` to 0; exp 5/6 source
+  code 5 (HF) or 7 (VHF/UHF) by the band check (`0x0805ccc4`); PB1 high on HF or PA9 high on
+  VHF/UHF (`0x0806d1a0`, skipped when byte `0x24033d80` is 1); exp 1 bits 8-10 = 7 for the mic
+  PTT, 1 for source 0 (`0x0806d524`, table `0x080e9f70` entry 3: mask 0xf8ff, shift 8); PB12 high,
+  PB9 low; the frequency set with TX (`0x08046fd4(1,f,1)`); `0x08045e78`, `0x08034cd4`; codec
+  to TX (`0x080361d4(1)`); DAC channel 1 from the power setting `ts+0x27` plus a band trim
+  (`0x08045590`) and channel 2 from a calibration byte (`0x08045f54`), both up to 250 (8-bit);
+  `ts+0x224` set again (60 or 15 x `ts+0x21d`), then the state `ts+0xaf` = 1. With the TX-range
+  hook `0x08046db8` returning 2 it doesn't key; with any `ts+0x1e1` bit set it keys with no RF
+  steps. Unkey: countdown and DACs 0, RX frequency set, wait, DACs 0, PB1 low, PA9 low with
+  exp 2 bits 3 and 4 low (`0x0806d174`), exp 5/6 codes 6 then 4, audio source back, PB12 low,
+  PB9 high, codec to RX, state 0; exp 1 bits 8-10 aren't written back. The SWR trip
+  (`0x080469ee`) drops the DACs, PB1, PA9 and exp 2 bits 3-4 but leaves the radio keyed. Which
+  DAC channel is bias and which drive is not known. Confirm by SWD before driving.
 
 ## SPI4 PLL: the receive LO (spi4-pll, static reading)
 
