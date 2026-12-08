@@ -247,7 +247,8 @@ static void set_write_check(void)
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
         ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
-        ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS };   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
+        ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
+        ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT };   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -297,7 +298,7 @@ static void set_write_check(void)
         }
     }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
-        static const uint8_t txr[] = { ST_R_PTT_RTS };
+        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
         const uint8_t m0 = ts.txrx_mode;
         for (unsigned k = 0; k < sizeof txr; k++) {
             const unsigned r = txr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
@@ -305,6 +306,24 @@ static void set_write_check(void)
             const int rc = Pmr171UiApps_RowSetLink(r, was == st_table[r].lo ? st_table[r].hi : st_table[r].lo);
             ts.txrx_mode = m0;
             if (rc == 0 || Pmr171UiApps_RowGet(r) != was) sw_fail(r, "a TX row: written while transmitting");
+        }
+    }
+    {   /* settings-g89: LOW_POWER_CONFIG's two rows each change their own bits; the tuner rows never start a tune */
+        extern int Pmr171Tuner_Busy(void);
+        const uint8_t c0 = ts.low_power_config;
+        ts.low_power_config = 0;
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 156); Pmr171UiApps_RowSet(ST_R_LOWV_ON, 1);
+        if (ts.low_power_config != (LOW_POWER_ENABLE | 126u)) sw_fail(ST_R_LOWV_ON, "low voltage: not the enable bit and the threshold's");
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 30);
+        if (ts.low_power_config != LOW_POWER_ENABLE) sw_fail(ST_R_LOWV_AT, "low voltage: the threshold changed the enable bit");
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 118); Pmr171UiApps_RowSet(ST_R_LOWV_ON, 0);
+        if (ts.low_power_config != 88u) sw_fail(ST_R_LOWV_ON, "low voltage: the enable changed the threshold");
+        ts.low_power_config = c0;
+        for (unsigned r = ST_R_TUNER_ON; r <= ST_R_TUNER_STEPS; r++) {
+            const int32_t was = Pmr171UiApps_RowGet(r);
+            Pmr171UiApps_RowSet(r, st_table[r].hi);
+            if (Pmr171Tuner_Busy()) sw_fail(r, "a tuner row started a tune");
+            Pmr171UiApps_RowSet(r, was);
         }
     }
     /* settings-move-6: the CW decoder (the display again in CW alone, the red LED off) and FM's rows, as UHSDR's menu */

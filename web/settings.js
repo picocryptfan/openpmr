@@ -35,6 +35,8 @@
     ['signal threshold', [410]], ['ft8', [523]], ['ft8 tx wd', [524]], ['olivia pair', [667]], ['olivia centre', [668]],   // settings-move-7
     ['decoder', [540]], ['wefax lpm', [660]], ['wefax ioc', [661]],
     ['usb/sdr', [436]], ['rs-232 cat', [438]], ['ptt via virtual rts', [409]],   // settings-g89
+    ['fan-en-temp', [498]], ['fan-auto', [499]], ['tuner', [566]], ['tuner auto', [567]], ['vswr-tuner', [568]],
+    ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
   const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
