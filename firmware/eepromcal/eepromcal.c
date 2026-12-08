@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: the unit's calibration from the serial EEPROM, read only. */
+#include <string.h>
 #include "eepromcal.h"
 
 #define U8(id, lo, hi)  { id, EEPROMCAL_U8, lo, hi }
@@ -61,12 +62,18 @@ uint16_t eepromcal_uhsdr_id(uint16_t stock_id)
 
 size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len)
 {
-    if (!bus || !img || len == 0 || len > 0x10000u)
+    return eepromcal_read_at(bus, 0u, img, len);
+}
+
+size_t eepromcal_read_at(const softi2c_bus_t *bus, uint16_t addr, uint8_t *img, size_t len)
+{
+    if (!bus || !img || len == 0 || (size_t)addr + len > 0x10000u)
         return 0;
     size_t off = 0;
     while (off < len) {
         size_t n = len - off < SOFTI2C_MAX_LEN ? len - off : SOFTI2C_MAX_LEN;
-        const uint8_t a[2] = { (uint8_t)(off >> 8), (uint8_t)off };
+        const size_t at = addr + off;
+        const uint8_t a[2] = { (uint8_t)(at >> 8), (uint8_t)at };
         if (softi2c_write_read(bus, EEPROMCAL_ADDR7, a, 2, img + off, n) != SOFTI2C_OK)
             break;
         off += n;
@@ -405,4 +412,91 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
     }
     *out = v;
     return st;
+}
+
+/* ---- The HF power factor (eepromcal.h) ---- */
+const uint16_t eepromcal_hfp_row_ids[EEPROMCAL_HFP_SLOTS] = {
+    510u, 511u, 512u, 513u, 514u, 515u, 516u, 517u, 518u, 519u, 520u, 524u, 0u, 0u, 525u, 526u, 0u };
+
+typedef struct { uint8_t model, variant; } hfp_row_t;
+static const hfp_row_t hfp_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT }, /* the PMR-171's stock image (hf-power) */
+};
+
+static int hfp_traced(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof hfp_rows / sizeof hfp_rows[0]; i++)
+        if (hfp_rows[i].model == model
+                && (hfp_rows[i].variant == EEPROMCAL_ANY_VARIANT || hfp_rows[i].variant == variant))
+            return 1;
+    return 0;
+}
+
+eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const uint8_t *blk, size_t blk_len,
+                                         uint8_t model, uint8_t variant, eepromcal_hfp_t *out)
+{
+    if (!out)
+        return EEPROMCAL_BADARG;
+    memset(out, 0, sizeof *out);
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++)
+        out->row[i] = EEPROMCAL_HFP_UNSET;
+    const eepromcal_status_t st = eepromcal_check_board(img, len, model, variant, NULL);
+    if (st != EEPROMCAL_OK || !hfp_traced(model, variant))
+        return st;                      /* the check guarantees len covers id 588 */
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++) {
+        const uint16_t id = eepromcal_hfp_row_ids[i];
+        const uint16_t v = id ? txcal_id(img, id) : EEPROMCAL_HFP_UNSET;
+        out->row[i] = v <= EEPROMCAL_HFP_ROW_MAX ? v : EEPROMCAL_HFP_UNSET;
+    }
+    out->row_ok = 1u;
+    if (!blk || blk_len != EEPROMCAL_BLOCK_LEN)
+        return st;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++)
+        for (unsigned k = 0; k < EEPROMCAL_HFP_STEPS; k++) {
+            const uint8_t v = blk[EEPROMCAL_BLOCK_B + EEPROMCAL_HFP_STEPS * i + k];
+            if (v > EEPROMCAL_HFP_B_MAX) {
+                memset(out->b, 0, sizeof out->b);
+                return st;
+            }
+            out->b[i][k] = v;
+        }
+    out->b_ok = 1u;
+    return st;
+}
+
+uint8_t eepromcal_hfp_smax(uint8_t range)
+{
+    return range == 0u ? 20u : range == 1u ? 10u : 0u;
+}
+
+uint8_t eepromcal_hfp_step(uint32_t mw, uint8_t range)
+{
+    const uint8_t top = eepromcal_hfp_smax(range);
+    if (top == 0u || mw == 0u)
+        return top;
+    const uint32_t s = mw / 1000u;
+    return s < 1u ? 1u : s > top ? top : (uint8_t)s;
+}
+
+int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
+                         uint8_t range, uint8_t s, float *f)
+{
+    const uint8_t top = eepromcal_hfp_smax(range);
+    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s > top || band_index >= EEPROMCAL_HFP_SLOTS)
+        return 0;
+    float v;
+    if (variant <= 2u) {
+        const uint16_t r = t->row[band_index];
+        if (!t->row_ok || r > EEPROMCAL_HFP_ROW_MAX)
+            return 0;
+        v = (float)r / 100.0f * EEPROMCAL_HFP_CAP;
+        if (variant == 2u)
+            v = v * (float)s / (float)top;  /* the stock's S0 / 20 or S1 / 10 */
+    } else {
+        if (!t->b_ok)
+            return 0;
+        v = (float)t->b[band_index][s > 0u ? s - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
+    }
+    *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+    return 1;
 }

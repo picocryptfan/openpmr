@@ -504,6 +504,92 @@ static void test_blank_out_of_range(void)
     CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OUT_OF_RANGE && bad == 7);
 }
 
+/* hf-power: the stock's HF power rule (eepromcal_hfp_*) on made-up tables */
+static uint8_t blk[EEPROMCAL_BLOCK_LEN];
+#define P6 EEPROMCAL_MODEL_PMR171
+static void test_hfp(void)
+{
+    eepromcal_hfp_t t;
+    float f = -1.0f;
+    make_image(15);
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++)
+        if (eepromcal_hfp_row_ids[i])
+            put(eepromcal_hfp_row_ids[i], (int32_t)(40u + 10u * i));
+    for (unsigned i = 0; i < sizeof blk; i++)
+        blk[i] = (uint8_t)(i % 97u);
+    /* the ids, in the descriptors' order: 12, 13 and 16 have none */
+    CHECK(eepromcal_hfp_row_ids[0] == 510 && eepromcal_hfp_row_ids[10] == 520 && eepromcal_hfp_row_ids[11] == 524
+          && eepromcal_hfp_row_ids[12] == 0 && eepromcal_hfp_row_ids[13] == 0 && eepromcal_hfp_row_ids[14] == 525
+          && eepromcal_hfp_row_ids[15] == 526 && eepromcal_hfp_row_ids[16] == 0);
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) == EEPROMCAL_OK && t.row_ok && t.b_ok);
+    CHECK(t.row[3] == 70 && t.row[11] == 150 && t.row[12] == EEPROMCAL_HFP_UNSET && t.row[16] == EEPROMCAL_HFP_UNSET);
+    CHECK(t.b[2][5] == (EEPROMCAL_BLOCK_B + 45u) % 97u && t.b[16][19] == (EEPROMCAL_BLOCK_B + 339u) % 97u);
+    /* A 2 (this radio's): row / 100 x 0.55 x S / 20 on range 0, x S / 10 on range 1 */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.70f * 0.55f * 0.5f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 20, &f) && near(f, 0.70f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f * 0.5f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 2, &f) && near(f, 0.70f * 0.55f * 0.2f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f) && near(f, 0.0f));
+    /* A 0 and 1: the row alone, S not taken */
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 10, &f) && near(f, 0.70f * 0.55f));
+    /* A 3: B[i][max(S - 1, 0)] / 100 x 0.55, no S factor */
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 6, &f) && near(f, (float)t.b[2][5] / 100.0f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 1, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 0, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 10, &f) && near(f, (float)t.b[4][9] / 100.0f * 0.55f));
+    /* the cap at 0.55 */
+    t.row[3] = 250;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 4, &f) && near(f, 2.5f * 0.55f * 0.2f));
+    /* not known refuses (0), never a default: no slot, no band, a range or step the stock lacks,
+     * another model, nothing loaded */
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 11, &f)
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 21, &f));
+    CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
+    CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
+    put(513, 251);                       /* band 3's row out of range: that band alone refused */
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) == EEPROMCAL_OK && t.row_ok);
+    CHECK(t.row[3] == EEPROMCAL_HFP_UNSET && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 0, 10, &f) && near(f, 0.80f * 0.55f * 0.5f));
+    blk[EEPROMCAL_BLOCK_B + 7u] = 0xFF;  /* a blank or bad B: A 3 refused, A 2 still keys */
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 3, &t) == EEPROMCAL_OK && t.row_ok && !t.b_ok);
+    CHECK(!eepromcal_hfp_factor(P6, 3, &t, 4, 0, 10, &f) && eepromcal_hfp_factor(P6, 2, &t, 4, 0, 10, &f));
+    blk[EEPROMCAL_BLOCK_B + 7u] = 7u;
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk - 1u, P6, 3, &t) == EEPROMCAL_OK && !t.b_ok);
+    CHECK(eepromcal_extract_hfp(img, sizeof img, NULL, 0, P6, 3, &t) == EEPROMCAL_OK && !t.b_ok);
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, 0u, 2, &t) == EEPROMCAL_OK && !t.row_ok && !t.b_ok);
+    img[0] = 3u;                         /* a type the check refuses: nothing loaded */
+    CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok && !t.b_ok
+          && t.row[4] == EEPROMCAL_HFP_UNSET && !eepromcal_hfp_factor(P6, 2, &t, 4, 0, 10, &f));
+    CHECK(eepromcal_extract_hfp(NULL, 0, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok);
+    /* the mapping: our levels (full, 5 W, 2 W, 1 W, 0.5 W) to the stock's S */
+    CHECK(eepromcal_hfp_step(0, 0) == 20 && eepromcal_hfp_step(5000, 0) == 5 && eepromcal_hfp_step(2000, 0) == 2
+          && eepromcal_hfp_step(1000, 0) == 1 && eepromcal_hfp_step(500, 0) == 1);
+    CHECK(eepromcal_hfp_step(0, 1) == 10 && eepromcal_hfp_step(5000, 1) == 5 && eepromcal_hfp_step(500, 1) == 1
+          && eepromcal_hfp_step(50000, 1) == 10 && eepromcal_hfp_step(50000, 0) == 20);
+    CHECK(eepromcal_hfp_step(0, 2) == 0 && eepromcal_hfp_step(5000, 2) == 0);
+    CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 10 && eepromcal_hfp_smax(2) == 0);
+}
+
+/* the block at chip address 0x1000, read only over the simulated bus */
+static void test_read_at(void)
+{
+    uint8_t b[EEPROMCAL_BLOCK_LEN];
+    sim_reset(2);
+    for (unsigned i = 0; i < sizeof b; i++)
+        devs[8].mem[(EEPROMCAL_BLOCK_ADDR + i) & (SIM_EEPROM_SIZE - 1u)] = (uint8_t)(i * 3u + 1u);
+    /* the model holds 4 KB, so 0x1000 wraps to 0: 0x1010 must start 0x10 bytes in */
+    CHECK(eepromcal_read_at(&bus, EEPROMCAL_BLOCK_ADDR, b, sizeof b) == sizeof b);
+    CHECK(b[0] == 1u && b[EEPROMCAL_BLOCK_LEN - 1u] == (uint8_t)((EEPROMCAL_BLOCK_LEN - 1u) * 3u + 1u));
+    CHECK(eepromcal_read_at(&bus, EEPROMCAL_BLOCK_ADDR + 0x10u, b, 4u) == 4u && b[0] == 0x31u);
+    CHECK(eepromcal_read_at(&bus, 0xFFF0u, b, 0x20u) == 0u);
+    CHECK(write_cycles == 0);
+}
+
 int main(void)
 {
     test_good();
@@ -519,6 +605,8 @@ int main(void)
     test_blank_type();
     test_blank_out_of_range();
     test_txcal();
+    test_hfp();
+    test_read_at();
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
