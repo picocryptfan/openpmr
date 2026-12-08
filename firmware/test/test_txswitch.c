@@ -21,11 +21,11 @@ int main(void)
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 1);
     CHECK(p != NULL, "PMR-171 row");
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
-    CHECK(txsw_missing(p, 7100000u) != 0u && txsw_missing(p, 145500000u) != 0u, "not known yet: refused on both bands");
-    CHECK(txsw_missing(p, 7100000u) == 1u << TXSW_K_DAC_HF,
-          "HF: roles, skip flag and tuner source filled; the computed values' match not");
+    /* HF filled since 8 Dec 2026 (the computed values matched the stock's keyed read); VHF/UHF not yet */
+    CHECK(txsw_missing(p, 7100000u) == 0u, "HF: every entry filled");
     CHECK(txsw_missing(p, 145500000u) & 1u << TXSW_K_DAC_VU, "VHF/UHF values not known");
-    CHECK(txsw_key_path(p, 7100000u, 1, ops) == 0u && txsw_drive(p, 145500000u, ops) == 0u, "nothing switches");
+    CHECK(txsw_key_path(p, 7100000u, 1, ops) != 0u, "HF: the key path runs");
+    CHECK(txsw_key_path(p, 145500000u, 1, ops) == 0u && txsw_drive(p, 145500000u, ops) == 0u, "VHF/UHF: nothing switches");
     CHECK(txsw_missing(NULL, 7100000u) == (1u << TXSW_K_COUNT) - 1u, "no row: all missing");
     CHECK(txsw_key_path(NULL, 7100000u, 1, ops) == 0u && txsw_unkey(NULL, 1, ops) == 0u, "no row: nothing");
 
@@ -68,7 +68,8 @@ int main(void)
             n = txsw_key_path(&r, hz, 1, ops);
             CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == (hf ? 5u : 4u) && is(&ops[2], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
                   && txsw_drive(&r, hz, ops) == 4u, "%lu Hz: %s", f, hf ? "PB1" : "PA9");
-            CHECK(txsw_refused(p, hz) == TXSW_NOT_KNOWN, "%lu Hz: the PMR-171's DAC values not known", f);
+            CHECK(txsw_refused(p, hz) == (hf ? TXSW_MAY_KEY : TXSW_NOT_KNOWN), "%lu Hz: the PMR-171's row: %s", f,
+                  hf ? "HF may key (filled 8 Dec 2026)" : "VHF/UHF values not known");
         }
     }
 
@@ -115,8 +116,13 @@ int main(void)
           && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 1), "keyed: codes 6 then 4, the strobe high last");
     CHECK(txsw_unkey(&r, 0, ops) == 6u, "never keyed: no tuner codes");
 
-    /* tx-fix finding 1: unfilled, every move unkeys (nothing is known) */
-    CHECK(txsw_move_refused(p, 14200000u, 3u, 14250000u, 3u) == 1u, "unfilled: a move unkeys");
+    /* tx-fix finding 1: unfilled, every move unkeys (nothing is known); HF filled since 8 Dec 2026 */
+    {
+        txsw_row_t u = *p;
+        u.known &= ~(1u << TXSW_K_DAC_HF);
+        CHECK(txsw_move_refused(&u, 14200000u, 3u, 14250000u, 3u) == 1u, "unfilled: a move unkeys");
+        CHECK(txsw_move_refused(p, 14200000u, 3u, 14250000u, 3u) == 0u, "HF filled: a move in the band and index stays keyed");
+    }
     /* tx-fix finding 2: the tune carrier off ends TX, TX lock (may_tune 0) or not */
     CHECK(txsw_tune_step(0, 1, 0) == TXSW_TUNE_UNKEY, "CW, carrier on, TX lock on: off unkeys");
     CHECK(txsw_tune_step(0, 1, 1) == TXSW_TUNE_UNKEY && txsw_tune_step(0, 0, 1) == TXSW_TUNE_UNKEY, "off unkeys");
@@ -301,7 +307,12 @@ int main(void)
               "VHF/UHF: id 59 not loaded, refused");
         bad = c, bad.level[12] = TXSW_LEVEL_MAX + 1u;
         CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u, "VHF/UHF: no TX level, refused");
-        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) == 0u, "the PMR-171 row: refused while PMR171_DAC_HF is 0");
+        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) != 0u, "the PMR-171 row: HF keys on the computed values (PMR171_DAC_HF 1)");
+        {
+            txsw_row_t u = *p;
+            u.known &= ~(1u << TXSW_K_DAC_HF);
+            CHECK(txsw_drive_cal(&u, 7100000u, 5u, &c, NULL, o) == 0u, "HF unfilled: refused");
+        }
         /* tx-cal-2: the check without TX, the loaded inputs and the values at 14.2 MHz */
         txsw_cal_check_t k;
         txsw_cal_check_fill(&k, p, &c, 14200000u, 5u, 2u, 0u);
