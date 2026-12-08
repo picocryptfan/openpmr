@@ -108,3 +108,20 @@ FreeDv_DisplaySnr                   A5
 FreeDv_DisplayUpdate                A5
 # D1: UHSDR's layout table; the PMR-171 reads pmr171_base_layout (legacy-layouts)
 LcdLayouts                          D1
+# D7s: UHSDR's scope and waterfall drawing (scope-out); the glue draws from firmware/scope. A build with
+# PMR171_SCOPE_OLD=1 links them on purpose (the frame-time count) and its check skips these lines
+UiSpectrum_RedrawSpectrum           D7s
+UiSpectrum_DrawWaterfall            D7s
+UiSpectrum_DrawScope                D7s
+UiSpectrum_ScopeStandard_UpdateVerticalDataLine D7s
+UiSpectrum_DrawLine                 D7s
+UiSpectrum_DrawFrequencyBar         D7s
+UiSpectrum_CalculateDisplayFilterBW D7s
+UiSpectrum_CreateDrawArea           D7s
+UiSpectrum_Clear                    D7s
+UiSpectrum_ScaleFFT                 D7s
+UiSpectrum_ScaleFFTValue            D7s
+UiSpectrum_ScaleFFT2SpectrumWidth   D7s
+UiSpectrum_Pmr171MaxBins            D7s
+UiSpectrum_SpectrumTopBar_GetText   D7s
+pmr171_scope_old                    D7s
