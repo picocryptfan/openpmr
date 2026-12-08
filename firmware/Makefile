@@ -191,6 +191,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 30 ./build/test_fxclock
 	timeout 30 ./build/test_fxrun
 	timeout 300 ./build/test_js8
+	timeout 60 ./build/test_js8_words
 	timeout 30 ./build/test_js8run
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -349,6 +350,12 @@ $(JS8_TAB): ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cp
 	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@
 build/test_js8: $(ARN) $(JS8) $(JS8_TAB) test/test_js8.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $^ -o $@ -lm
+# the radio's word list, as its image builds it: the first 10,800 words, 16-bit indexes (test_js8_words pins today's cap)
+build/js8_tables_radio.c: ../tools/js8/gen_tables.py $(JS8_DIR)/JS8.cpp $(JS8_DIR)/varicode.cpp $(JS8_DIR)/jsc_map.cpp | build
+	python3 -I ../tools/js8/gen_tables.py $(JS8_DIR) $@ --words 10800
+build/test_js8_words: $(ARN) js8/js8_msg.c js8/js8.h js8/js8_msg.h build/js8_tables_radio.c test/test_js8_words.c test/data/js8_corpus.txt test/data/js8_corpus_full.txt | build
+	$(CC) $(CFLAGS) -DJS8_JSC_IDX16 -Iarena -Ijs8 $(filter build/js8_tables_radio.c test/test_js8_words.c,$^) -o $@ -lm
+test: build/test_js8_words
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
 # JS8's decode table: ten slots of four signals a cell, each submode
