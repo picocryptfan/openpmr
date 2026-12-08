@@ -40,7 +40,7 @@ static void test_table(void)
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
-            CHECK(e->lo == 0 && e->hi == 0 && st_choices(r) == 1, "action or info row %u: one choice", r);
+            CHECK(e->lo == 0 && e->hi == 0 && (st_choices(r) == 1 || (r == ST_R_TUNER_STATE && e->opt == NULL)), "action or info row %u: one choice", r);   /* settings-g89: the tuner state's text from the glue */
         else
             CHECK(e->lo < e->hi, "row %u: lo below hi", r);
         if (e->kind == ST_NUM)
@@ -141,7 +141,8 @@ static void test_tx(void)
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
-                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION;   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION
+                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE);   /* settings-g89 */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -278,6 +279,13 @@ static void test_fork(void)
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
+        { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
+        { ST_R_PTT_RTS, "EEPROM_ENABLE_PTT_RTS", 0, 1, 1, 0, "" },
+        { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
+        { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
+        { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
+        { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
+        { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)

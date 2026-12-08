@@ -40,6 +40,11 @@
 #include "sim_main.h"
 #include "mainview.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_txpolicy_glue.h"
+#include "rfp_board.h"
+#include "expander.h"
+#include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -235,6 +240,7 @@ static void steps(int n);
 extern int16_t pmr171_eq_tx[3];
 extern int sim_n_fdv;
 extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
+uint8_t pmr171_fan_temp = 45, pmr171_fan_auto = 1;   /* settings-g89: the lights glue is not in the sim; its two fan settings (pmr171_lights_glue.c) */
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
 static void set_write_check(void)
 {
@@ -247,7 +253,9 @@ static void set_write_check(void)
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
-        ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL };   /* settings-move-8: FreeDV through its panel's setter */
+        ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
+        ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
+        ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT };   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -293,6 +301,35 @@ static void set_write_check(void)
             if (sim_n_dds - dd != (m && r == ST_R_CW_PITCH) || sim_n_cwdec - dc != (m && r == ST_R_CW_PITCH))
                 sw_fail(r, "the sidetone and the decoder's filter: not set once a write in CW alone");
             if (sim_n_lo - lof != (m && r == ST_R_CW_PITCH)) sw_fail(r, "the LO and display: not updated once a write in CW alone");
+            Pmr171UiApps_RowSet(r, was);
+        }
+    }
+    {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
+        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
+        const uint8_t m0 = ts.txrx_mode;
+        for (unsigned k = 0; k < sizeof txr; k++) {
+            const unsigned r = txr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
+            ts.txrx_mode = TRX_MODE_TX;
+            const int rc = Pmr171UiApps_RowSetLink(r, was == st_table[r].lo ? st_table[r].hi : st_table[r].lo);
+            ts.txrx_mode = m0;
+            if (rc == 0 || Pmr171UiApps_RowGet(r) != was) sw_fail(r, "a TX row: written while transmitting");
+        }
+    }
+    {   /* settings-g89: LOW_POWER_CONFIG's two rows each change their own bits; the tuner rows never start a tune */
+        extern int Pmr171Tuner_Busy(void);
+        const uint8_t c0 = ts.low_power_config;
+        ts.low_power_config = 0;
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 156); Pmr171UiApps_RowSet(ST_R_LOWV_ON, 1);
+        if (ts.low_power_config != (LOW_POWER_ENABLE | 126u)) sw_fail(ST_R_LOWV_ON, "low voltage: not the enable bit and the threshold's");
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 30);
+        if (ts.low_power_config != LOW_POWER_ENABLE) sw_fail(ST_R_LOWV_AT, "low voltage: the threshold changed the enable bit");
+        Pmr171UiApps_RowSet(ST_R_LOWV_AT, 118); Pmr171UiApps_RowSet(ST_R_LOWV_ON, 0);
+        if (ts.low_power_config != 88u) sw_fail(ST_R_LOWV_ON, "low voltage: the enable changed the threshold");
+        ts.low_power_config = c0;
+        for (unsigned r = ST_R_TUNER_ON; r <= ST_R_TUNER_STEPS; r++) {
+            const int32_t was = Pmr171UiApps_RowGet(r);
+            Pmr171UiApps_RowSet(r, st_table[r].hi);
+            if (Pmr171Tuner_Busy()) sw_fail(r, "a tuner row started a tune");
             Pmr171UiApps_RowSet(r, was);
         }
     }
@@ -827,10 +864,12 @@ int main(int argc, char** argv)
     const int zoom = strcmp(scene, "zoom") == 0;   /* scope-draw: the main view at span 2 (a quarter of the I/Q rate) */
     const int l25 = strcmp(scene, "l25") == 0, l12 = strcmp(scene, "l12") == 0;   /* the 2/5 and 1/2 layouts (main is 1/3) */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
+    /* the strip's T (tuner-switch): off, on, a match, a failed tune */
+    const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !zoom && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -904,6 +943,11 @@ int main(int argc, char** argv)
 
     /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
      * the tick, the scope and waterfall rate counters, and a new block of samples */
+    /* the T scenes: the board as the radio's expanders identify it at start-up (the sim has no
+     * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
+     * tunoff starts with the tuner row on, as a start-up with the row set */
+    if (tun) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
     {
@@ -915,6 +959,43 @@ int main(int argc, char** argv)
     }
 
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
+    {
+        if (tun == 1)   /* the relays held (no PMR171_TUNER_RELAYS): short TUNE, a band's stored match recalled
+                           by a band change and by long TUNE, long TUNE with it in use: no exp 5 or 6 write */
+        {
+            const uint32_t f0 = df.tune_new;
+            uint32_t ms = 100000u;
+            const unsigned w0 = sim_relay_writes;
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* off */
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* on */
+            Pmr171Tuner_SimState(2); (void)Pmr171Tuner_Tick(ms += 10u);    /* a stored match, recalled */
+            df.tune_new = f0 < 10000000u ? 14200000u : 7100000u; (void)Pmr171Tuner_Tick(ms += 10u);
+            df.tune_new = f0; (void)Pmr171Tuner_Tick(ms += 10u);           /* back: recalled on the band change */
+            (void)Pmr171Tuner_Key(0); (void)Pmr171Tuner_Tick(ms += 10u);   /* off */
+            (void)Pmr171Tuner_Key(1); (void)Pmr171Tuner_Tick(ms += 10u);   /* long: the stored match */
+            (void)Pmr171Tuner_Key(1); (void)Pmr171Tuner_Tick(ms += 10u);   /* long, the match in use: a tune, held */
+            const unsigned w1 = sim_relay_writes;
+            (void)expander_set(&pmr171_expanders, EXP_ROW_LATCH, 0u, 0u);   /* the count itself counts */
+            fprintf(man, "# tuner relay writes %u, the count's own %u\n", w1 - w0, sim_relay_writes - w1);
+            if (w1 != w0 || sim_relay_writes != w1 + 1u || Pmr171Tuner_Busy()) { area("tunrelays", 0, 0, 1, 1, 2); }
+        }
+        const int sr = Pmr171Tuner_SimState(tun - 1);
+        Pmr171MainView_TunerIcon();
+        mv_box_t b;
+        const uint32_t col[4] = { MV_TUN_OFF, MV_FG, MV_TUN_MATCHED, MV_DIM };
+        const int boxed = Pmr171MainView_TunerBox(&b);
+        fprintf(man, "# tuner start %d icon %d box %d\n", sr, Pmr171Tuner_Icon(), boxed);   /* start: tuner.h's tun_result_t, -1 none */
+        fprintf(man, "# tx policy %d at %lu mode %d\n", (int)Pmr171TxPolicy_CheckTx(df.tune_new, ts.dmod_mode, NULL), df.tune_new, ts.dmod_mode);   /* txpolicy.h's txp_result_t */
+        if (!boxed || Pmr171Tuner_Icon() != tun) { area("tunicon", 0, 0, 1, 1, 2); }   /* no T, or the wrong state: fails */
+        else   /* the T in its state's colour, and every pixel of the box that colour blended on the strip (its soft
+                  edges), nothing else: a list of the other states' colours matched an edge (white at alpha 4 is 5289) */
+        {
+            fprintf(man, "some tunT %u %u %u %u %04X 6\n", b.x, b.y, b.w, b.h, (unsigned)mv_rgb565(col[tun - 1]));
+            fprintf(man, "only tunT %u %u %u %u %04X %04X\n", b.x, b.y, b.w, b.h, (unsigned)mv_rgb565(col[tun - 1]),
+                    (unsigned)mv_rgb565(Pmr171MainView_Layout()->col->strip));
+        }
+    }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */

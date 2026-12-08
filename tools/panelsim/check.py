@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs")
+               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -466,6 +466,28 @@ def check_areas(p, manifest):
             n = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] in bad)
             if n:
                 errs.append(f"none ({x},{y} {w}x{h}): {n} pixels of {' '.join(cols)} where nothing of that colour belongs")
+            continue
+        if line.startswith("only "):   # every pixel one colour blended on one background (tuner-switch-3: the T, its soft edges)
+            _, name, x, y, w, h, fg, bg = line.split()
+            x, y, w, h = map(int, (x, y, w, h))
+            can = {blend565(int(fg, 16), int(bg, 16), a) for a in range(16)}
+            bad = {}
+            for yy in range(y, y + h):
+                for xx in range(x, x + w):
+                    v = p.frame[yy * W + xx]
+                    if v not in can:
+                        bad[v] = bad.get(v, 0) + 1
+            if bad:
+                errs.append(f"only {name} ({x},{y} {w}x{h}): {sum(bad.values())} pixels not {fg} on {bg}: "
+                            + " ".join(f"{'none' if k is None else format(k, '04X')}x{n}" for k, n in sorted(bad.items(), key=lambda t: -t[1])[:6]))
+            continue
+        if line.startswith("some "):   # at least this many pixels of one colour (tuner-switch: the strip's T in its state's colour)
+            _, name, x, y, w, h, col, least = line.split()
+            x, y, w, h, least = map(int, (x, y, w, h, least))
+            n = sum(1 for yy in range(y, y + h) for xx in range(x, x + w) if p.frame[yy * W + xx] == int(col, 16))
+            p.areas.append(f"{name} {n}/{least}")
+            if n < least:
+                errs.append(f"some {name} ({x},{y} {w}x{h}): {n} pixels of {col}, want {least} or more")
             continue
         if line.startswith("most "):   # no more than this many lit pixels (settext: an edit, not a filled bar)
             _, name, x, y, w, h, most = line.split()

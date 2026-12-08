@@ -341,14 +341,14 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 2u && groups == 8);   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 2u && groups == 10);   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
-    CHECK(e.row == MW_ROW_MENU && e.id == 0xC001 && e.parent == 0xD00C && e.pos == ST_ROWS - 2u + 9u);
+    CHECK(e.row == MW_ROW_MENU && e.id == 0xC001 && e.parent == 0xD00C && e.pos == ST_ROWS - 2u + 11u);
     CHECK(mw_all_next(&a, &e) && e.id == 7 && e.parent == 0xC001);   /* UHSDR's own parents kept below the top */
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS - 2u + 9u + 9u);
+    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS - 2u + 11u + 9u);
     CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0xA004, &e) && e.row == MW_ROW_MENU);   /* a text line's id from UHSDR's order */
     CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 671, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table */
     mw_all_begin(&a, get, NULL, 0);                /* no row on this model: "UHSDR menu" first */

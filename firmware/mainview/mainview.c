@@ -235,3 +235,14 @@ unsigned mv_txpower_milli(unsigned mw, unsigned full_w)
     if (mw >= full_w * 1000u) return 1000u;
     return mw / full_w;   /* mw * 1000 / (full_w * 1000) */
 }
+
+uint32_t mv_tuner_rgb(unsigned icon)
+{
+    switch (icon) {
+    case 1: return MV_TUN_OFF;
+    case 2: return MV_FG;
+    case 3: return MV_TUN_MATCHED;
+    case 4: return MV_DIM;
+    default: return 0;
+    }
+}
