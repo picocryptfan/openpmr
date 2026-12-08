@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.7 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. test.7 is the first build that can transmit, and I haven't yet tested that on the air, so TX lock is on when your radio has no setting saved (Settings › Transmit). <!-- TX -->
+These are early test builds. The latest is 1.0-beta1-test.8 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. test.7 was the first build that can transmit, and test.8 keeps that, and I haven't yet tested that on the air, so TX lock is on when your radio has no setting saved (Settings › Transmit). <!-- TX -->
 
 ## What works on the radio
 
