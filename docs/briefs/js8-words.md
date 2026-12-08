@@ -1,6 +1,6 @@
 # js8-words: how often the radio's capped JS8 word list shows "?"
 
-Agent: pmr171-dev, Sonnet. Call budget 25. Host only: no radio, no build of the firmware image. Written 8 Dec 2026 03:05 UTC by the coordinator.
+Agent: pmr171-dev, Sonnet. Call budget 25. Host only: no radio, no build of the firmware image. Written 8 Dec 2026 02:58 UTC by the coordinator.
 
 The radio keeps JSC's first 10,800 words (`tools/js8/gen_tables.py --words`, `firmware/js8/js8_tables.h`); JS8Call has 262,144. On the radio a received word past the cap shows "?" (`js8_jsc_decode`, `firmware/js8/js8_msg.c`); the app has the full list. The radio's sender only uses words inside its cap, so other stations always decode it, at some cost in length. The owner wants to know how much this matters.
 
