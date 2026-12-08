@@ -80,7 +80,7 @@ int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p)
     uint32_t b0, b1;
     p->n = 0;
     if (ratio(p, REG_PLL_B, vco, xtal_hz, 15, 90, 0, 0) < 0
-        || ratio(p, REG_MS0, vco, SI5351_CLK0_HZ, 8, 2048, 0, &b0) < 0
+        || ratio(p, REG_MS0, 34, 1, 8, 2048, 0, &b0) < 0 /* uhf-birdies test: CLK0 832 / 34 = 24.47 MHz, not 26 */
         || ratio(p, REG_MS1, vco, SI5351_CLK1_HZ, 8, 2048, 0, &b1) < 0) return -1;
     si5351_write_t *w = add(p, REG_CLK0, 3);
     w->val[0] = (uint8_t)((b0 ? 0 : CLK_INT) | CLK_SRC_PLLB | CLK_SRC_MS | DRIVE_CLK0);
