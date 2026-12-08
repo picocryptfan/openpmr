@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM, UA_V_MUSIC };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM, UA_K_MUSIC };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      14u
 #define UA_PER_PAGE  12u
@@ -114,6 +114,7 @@ enum ua_act {
     , UA_A_ACALL     /* A-CALL: arg UA_ACL_SEND + slot, UA_ACL_UP or _DOWN (the field acl_row), UA_ACL_ROW (acl_row
                       * moved), UA_ACL_KEY (another key): the glue ends a run on any of them first (firmware/acall) */
     , UA_A_FM        /* RADIO: arg fa_pack(fa_key(...)); the glue applies it (fmapp.h) */
+    , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */

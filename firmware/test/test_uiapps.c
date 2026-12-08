@@ -3,6 +3,7 @@
  * through their ids and ranges, Links, VSWR (nothing sends) and the linked view. */
 #include <stdio.h>
 #include <string.h>
+#include "musicapp.h"
 #include "uiapps.h"
 #include "uikeys.h"
 
@@ -57,8 +58,15 @@ static void test_apps(void)
                            : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
                            : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS
                            : !strcmp(m_name[i], "A-CALL") ? UA_V_ACALL
+                           : !strcmp(m_name[i], "MUSIC") ? UA_V_MUSIC
                            : !strcmp(m_name[i], "RADIO") ? UA_V_FM : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
+        if (want == UA_V_MUSIC) {   /* musicapp: the press turns Bluetooth audio on or off, the knob its volume */
+            o = ua_press(&s, UK_ENC, 0, 0, &io);
+            CHECK(o.act == UA_A_MUSIC && mu_unpack(o.arg).op == MU_OP_TOGGLE && s.view == UA_V_MUSIC, "MUSIC press");
+            o = ua_press(&s, UK_TURN, 0, 2, &io);
+            CHECK(o.act == UA_A_MUSIC && mu_unpack(o.arg).op == MU_OP_VOL && mu_unpack(o.arg).val == 2, "MUSIC knob");
+        }
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
         /* the knob press does the same */
