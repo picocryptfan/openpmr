@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0-beta1-test.9 - 2026-12-08
+
+The ninth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.8:
+
+TX-PENDING: what the first key-up tests showed, in the owner's words, and whether the tuner now tunes
+- UHSDR's own menu is gone from the radio. MENU and the Apps grid use only the Settings app, and Apps then 0 says there is nothing there. The settings that were only in the old menu are Settings rows now: Broadcast FM (Sound), CW beacon and Koch trainer (Modes). The panel items (mic gain, compressor, FM deviation, tones, noise reduction, notch) show the Settings app's text
+- The battery voltage is coloured by level: red under 13.20 V, yellow under 14.00 V, green from 14.00 V on a 4-cell pack (the low-voltage setting raises the red and yellow edges when it is set higher). I picked the edges from common Li-ion cell figures, and haven't measured this pack's charge at each
+- PA temperature: the radio reads it on its own 80 ms timer, and start-up shows a "PA temperature" row, ok or failed (a failed one holds the start-up screen 6 s or until a key)
+- UHSDR's oscillator temperature probe no longer runs on the Bluetooth module's lines at start-up
+- JS8: CQ and HB lines go out as JS8Call's own heartbeat frames (CQ CQ CQ, CQ DX, CQ QRP, HB and the rest), and the decode list shows them as JS8Call does, as in K1ABC: @ALLCALL CQ DX FN84
+- JS8: on a 332-line test set from JS8Call's own code, every line now builds frame for frame as JS8Call builds it (19 lines with a comma or full stop and one compound-call line were wrong before). Checked on a computer, not on the air
+- The settings table takes about a fifth of the room it did, which frees flash for more settings
+
 ## 1.0-beta1-test.8 - 2026-12-08
 
 The eighth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.7:
