@@ -1,6 +1,6 @@
 # nor-flash: report
 
-Brief `docs/briefs/nor-flash.md`. Branch `nor-flash` in both repositories.
+Brief `docs/briefs/nor-flash.md`. Branch `nor-flash` in both repositories (main repo, fork `uhsdr/`).
 
 ## A. What the stock does with the chip (V3.7.6, static, image base 0x08020000)
 
@@ -11,3 +11,25 @@ Brief `docs/briefs/nor-flash.md`. Branch `nor-flash` in both repositories.
 - So at run time the stock writes only NOR sector 0 (0x000-0xFFF), and only bytes 0x359-0x35A change (the rest of the sector is written back as read). No fonts, pictures, voice, DMR, music, settings or channels come from the chip (no other read path exists); settings live in internal flash bank 2 (`docs/reports/calib-format.md`).
 - Factory data: not known. Anything a factory tool or the bootloader put on the chip outside slot 428 is invisible to this static read; the bootloader's strings name a SPI flash and `Flash RESET` (`docs/stock-firmware.md`), not traced here. A full dump (`nor-read`) settles both.
 - SPI2 for the chip in stock: 8-bit, mode 0, kernel clock / 4 (board-chips); 3-byte addresses only, so at most 16 MB is addressed.
+
+## B. Read-only driver (nothing flashed, no device used)
+
+- `firmware/norflash/` (f0abac45, e49ec2e5): commands 03, 05, 9F, 5A only; `norflash_guard` ('NFro' 03 05 9F 5A) is the list the gate `norflash_cmd_ok` reads; JEDEC capacity code and SFDP density (both JESD216 forms) to a size, SFDP first, capped at 16 MB; reads in 256-byte transactions, bound by the size. Host test `test_norflash`: all 256 command bytes (4 pass), a refused command never reaches the bus, sizes, bad SFDP, no chip, bus failure, reads at any start and length.
+- Fork glue `drivers/pmr171/pmr171_nor_glue.c` (fork 0b3ec7c9): `Pmr171Nor_Xfer` is the one place PG3 goes low; it refuses a command outside the list before the select, and shares SPI2 as the BK4819 glue does (not from an interrupt, not during a panel transfer, 8 MHz, mode 0). `Pmr171Nor_Poll` in the CAT poll list: the probe on the first main-loop passes (50 tries on a busy bus), then any chunk `nor-read` asks for. RAM struct `pmr171_nor` (48-byte header, 4 KB buffer, 4144 B .bss).
+- Check `tools/check-pmr171-nor.sh` in `tools/build-uhsdr.sh` (2564bd4b): the list's 8 bytes in the image, no NOR writer's name in symbols or debug info, `Pmr171Nor_Xfer` calls the gate. Negative test `tools/nor-negtest/rogue_nor.c` (06 in the list, `norflash_sector_erase`, an ungated select): fails all three. The pin check holds PG3 low to `Pmr171Nor_Xfer`.
+- Build 1 found LTO had folded the list into compares (check 1 failed: a finding, not hidden); the list is now `used` and read through a volatile pointer (e49ec2e5).
+- Runner row `nor-read` (e49ec2e5): needs the running ELF and `--write` (it writes only the two request words in RAM; checked per command), RDP level 0; prints the ID and size, dumps the chip in 64-chunk sessions (one retry with a longer wait) to `~/Work/pmr171-re/swd/nor-<UTC>-<id>.bin` (a folder in the repository is refused), with SHA-256 and the count of non-blank 4 KB sectors. Five new tests in `tools/swd/test_run.py`; the whole dump through the stand-in openocd is not tested.
+- Checks, main e49ec2e5 with fork 0b3ec7c9: `tools/build-uhsdr.sh firmware-pmr171` rc=0, 36 warnings, layout ok, bank 1 free 67,864 B, nor ok, pins ok, every negative test ok, no FAIL line; `tools/swd/test_run.py` 222 passed; `test_norflash` all passed (f0abac45). Not run (call budget): panelsim, the whole `make -s -C firmware check test`. Defaults: 8 MHz (the stock's rate is not known), 4 KB buffer.
+
+## The design: the whole word list on the NOR
+
+- Size, measured with `tools/js8/gen_tables.py` on `firmware/third_party/js8call`: 262,144 words, 1,913,881 bytes of text, 65,536 of checkpoints, 1,048,576 of sorted index (4 bytes a word), 116 of segments: 3,028,109 bytes. Today's list: 10,800 words, 66,801 bytes of text.
+- Layout: NOR sector 0 (0x000000-0x000FFF, the stock's slot 428 and whatever else is there) never erased or written; the tables start at 0x010000 (a 64 KB block of their own): a header (magic, version, word count, each table's offset and length, SHA-256 of the payload, header CRC), payload from 0x011000. Anything else the dump shows in use stays out too. Needs a 4 MB chip or larger; on 2 MB the index must shrink or go: settled by `nor-read`'s size.
+- Getting it there: the app sends the tables over the link in chunks; a later job adds the write path (06, 20, 02, bounded to 0x010000 and up, never sector 0, in receive only) with its own check change, only with the owner's OK.
+- On the radio: at start-up, header checks, then the SHA-256 over the payload in main-loop chunks (about 3 s of reads at 8 MHz, not measured); the JS8 word lookups switch to NOR reads only after it passes, and stay on the internal 10,800 words when the header is missing, wrong or the hash fails.
+
+## Next
+
+1. Run panelsim and `make -s -C firmware check test` on these commits (not run here).
+2. Coordinator: flash the build, then `tools/swd/run.py nor-read ELF --write` with the owner's OK; read ID, size and which 4 KB sectors hold data, and update the design's layout to that.
+3. Docs out of date: `docs/hardware-reference.md` chips row (commands 05/15, slot use), `docs/device-runs.md` (no `nor-read` row yet), `docs/working.md` (the new check).
