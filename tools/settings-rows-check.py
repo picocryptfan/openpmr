@@ -97,9 +97,10 @@ NOT_READ = [
     'SPECTRUM_SCALE_COLOUR', 'FILTER_DISP_COLOUR', 'Scope_TRACE_HL_BW', 'Scope_TRACE_HL_BW_BGR', 'DSP_NR_DECOR_BUFLEN',
     'DSP_NR_FFT_NUMTAPS',
 ]
-# HELD (menu-out-fix-2): read by the image, but a wrong value can weaken a protection, so no row until the owner
-# decides: the SWR sensor null and coupling factors feed the power and SWR the trip reads (pmr171_meters_glue.c);
-# the PA bias goes to DAC1 (Board_SetPaBiasValue), which the TX drive also uses.
+# HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
+# protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
+# (pmr171_meters_glue.c); the PA bias goes to DAC1 (Board_SetPaBiasValue), which the TX drive also uses. Their saved
+# or imported values are kept: the store loads and saves them as before. A list of its own, never folded into another.
 HELD = [
     'PA_BIAS', 'PA_CW_BIAS', 'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',
     'DETECTOR_COUPLING_COEFF_160M', 'DETECTOR_COUPLING_COEFF_80M', 'DETECTOR_COUPLING_COEFF_40M',
@@ -109,6 +110,11 @@ HELD = [
 # (AM_MODE_DISABLE, DSP_MODE_MASK, CW_DECODER_FLAGS, SMETER_ALPHAS), a colour list, the TX filter's value 0 (TX),
 # the TX meter and frequency font (whether they show on this screen), the band region (band edges), the TCXO
 # (whether this board has the sensor: not known).
+# menu-out-fix-3: METER_MODE is read by UiDriver_HandleTXMeters (ui_driver.c:5123) and Freq_Display_Font by
+# UiDriver_UpdateLcdFreq (ui_driver.c:2860), both lines in menu-out-fe191915.elf's line table, so neither is NOT_READ.
+# BAND_REGION (bandinfo_idx) is UHSDR's band-edge set: read at load (ui_configuration.c:1247), it picks bandInfo,
+# the band edges radio_management.c names the band by. Nothing in firmware/ or drivers/pmr171 reads it; the TX range's
+# Regional uses its own region setting, so this is a second region value: left for the coordinator.
 ROW_NEXT = [
     'AM_MODE_DISABLE', 'DSP_MODE_MASK', 'CW_DECODER_FLAGS', 'SMETER_ALPHAS', 'SPECTRUM_CENTRE_LINE_COLOUR', 'TX_FILTER',
     'METER_MODE', 'Freq_Display_Font', 'BAND_REGION', 'TCXO_STATE',
