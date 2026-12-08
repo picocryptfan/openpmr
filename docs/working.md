@@ -16,7 +16,7 @@ Each job gets its own worktree and a branch named after it, and a fork worktree 
 
 - `git worktree add ~/Work/pmr171-wt/<job> -b <job> origin/master`
 - `git -C uhsdr worktree add ~/Work/pmr171-wt/<job>/uhsdr -b <job> origin/pmr171`
-- In each, `git config user.name trashphyer` and `git config user.email trashphyer@pm.me`.
+- In each, `git config user.name` and `git config user.email` set to the main checkout's own (`tools/wt-new.sh` copies them).
 - `git -C ~/Work/pmr171-wt/<job> -c protocol.file.allow=always submodule update --init -q`: the FT8 and JS8 libraries under `firmware/third_party/` are submodules cloned from this checkout (without the `-c` git refuses the local path), and the builds and tests need them (30 Nov 2026: a job's build failed without them).
 - Copy `build/uhsdr/fw-i40h7.elf` and `fw-i40h7-pmr171.elf` into the worktree's `build/uhsdr/`: the checks compare against them. The rx build's own ELF is `build/uhsdr/fw-i40h7-pmr171-rx.elf`; the layout check, `symbol` and `diag` run on that one, never on `fw-i40h7.elf` (upstream's).
 

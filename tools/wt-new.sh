@@ -13,9 +13,12 @@ git fetch -q origin
 git -C uhsdr fetch -q origin
 git worktree add -q "$W" -b "$job" "$mb"
 git -C uhsdr worktree add -q "$W/uhsdr" -b "$job" "$fb"
+# the identity comes from the main checkout's own git config, so no address is written here
+name=$(git -C "$main" config user.name); email=$(git -C "$main" config user.email)
+[ -n "$name" ] && [ -n "$email" ] || { echo "wt-new: set user.name and user.email in $main first" >&2; exit 2; }
 for d in "$W" "$W/uhsdr"; do
-  git -C "$d" config user.name trashphyer
-  git -C "$d" config user.email trashphyer@pm.me
+  git -C "$d" config user.name "$name"
+  git -C "$d" config user.email "$email"
 done
 git -C "$W" -c protocol.file.allow=always submodule update --init -q
 mkdir -p "$W/build/uhsdr"
