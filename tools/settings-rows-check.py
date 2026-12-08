@@ -131,6 +131,8 @@ def store_ids(text):
     return [n for n in re.findall(r'\{\s*ConfigEntry_\w+(?:\s*\|\s*\w+)?\s*,\s*EEPROM_(\w+)\s*,', text) if '##' not in n]
 store_bad = []
 for sid in dict.fromkeys(store_ids(CONFC.read_text())):
+    # menu-out-fix-6: a HELD field gets no row; one with a row fails, before the lists are skipped
+    if sid in HELD and sid in defs and defs[sid] in keys: store_bad.append('store field EEPROM_%s (%d) is HELD but has a row' % (sid, defs[sid]))
     if sid in INTERNAL or sid in NOT_TRACED or sid in NOT_READ or sid in HELD or sid in ROW_NEXT: continue
     if sid not in defs: store_bad.append('store id EEPROM_%s: no #define' % sid)
     elif defs[sid] not in keys: store_bad.append('store field EEPROM_%s (%d) has no row and is not on the internal list' % (sid, defs[sid]))
