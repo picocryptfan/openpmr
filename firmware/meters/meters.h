@@ -16,6 +16,7 @@
 
 #define METERS_BAT_SAMPLES  32u    /* stock: ADC1 inputs 3 and 9, 32 reads per average */
 #define METERS_TEMP_FIRST   4u     /* the first temperature from 4 reads, then every 32 */
+#define METERS_READ_MS      80u    /* one battery and one NTC read every 80 ms (UHSDR's voltage state did it before) */
 #define METERS_PWR_SAMPLES  5u     /* stock: ADC3 inputs 1 and 2, 5 reads per average */
 #define METERS_DBM_NONE     (-99.0f)
 
@@ -88,11 +89,21 @@ typedef struct {
     uint32_t battery_10mv;
     int16_t temp_c;
     meters_power_t pwr;
+    uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
+    bool ticking;
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
 /* One battery and one NTC read; true when a new average is ready. */
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal);
+/* The ADC read the glue gives meters_tick: (ADC, input) to a count, 0 on a failed conversion. */
+typedef uint16_t (*meters_read_fn)(uint8_t adc, uint8_t ch);
+/* The read cadence: called on every main-loop tick with the millisecond clock (it may
+ * wrap). The first call starts the clock; then one battery and one NTC read through read()
+ * each time METERS_READ_MS or more has passed since the last, fed to meters_feed_adc1, so
+ * the fan's first value comes at the 4th read (320 ms) and the first average at the 32nd
+ * (2.56 s). True when a new average is ready. */
+bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
 /* One forward and one reflected read; true when new power and SWR are ready. */
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale);

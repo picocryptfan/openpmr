@@ -160,6 +160,21 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
     return true;
 }
 
+bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal)
+{
+    if (!m->ticking) {
+        m->ticking = true;
+        m->last_ms = ms;
+        return false;
+    }
+    if (ms - m->last_ms < METERS_READ_MS)
+        return false;
+    m->last_ms = ms;   /* from this read: a stalled loop reads once, never a burst */
+    uint16_t bat = read(m->b->in.battery_adc, m->b->in.battery_ch);
+    uint16_t ntc = read(m->b->in.temp_adc, m->b->in.temp_ch);
+    return meters_feed_adc1(m, bat, ntc, cal);
+}
+
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale)
 {
