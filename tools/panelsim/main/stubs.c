@@ -280,6 +280,11 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 #include "pmr171_expander_glue.h"
 void Pmr171Expander_SpeakerAmp(void) { }
+rfp_board_inputs_t pmr171_board_in = { 0, 0, 0xFFu, 0xFFu };   /* owner-asks: no board read in the sim */
+int sim_ma, sim_ma_applied;   /* owner-asks part 2: the model* scenes' mismatch, and the answer's applies */
+void sim_ma_set(int on, unsigned model) { sim_ma = on; pmr171_board_in.saved_model = (uint8_t)model; }
+void Pmr171Expander_ApplyAnswer(void) { sim_ma_applied++; }
+_Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
 
@@ -338,9 +343,10 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_sta
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
-                               const uint8_t *data, size_t len) { return SOFTI2C_OK; }
+                               const uint8_t *data, size_t len) { sim_relay_writes++; return SOFTI2C_OK; }
 int Pmr171Codec_BusFree(void) { return 0; }
-expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { return EXP_OK; }
+unsigned sim_relay_writes;   /* exp 5 and 6 writes and bus writes: the T scenes count them (sim_main.c) */
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++; return EXP_OK; }
 uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
 expander_t pmr171_expanders;
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};

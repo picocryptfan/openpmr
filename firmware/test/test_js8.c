@@ -404,8 +404,68 @@ static void test_cut(void)
     }
 }
 
+/* the first word of a line is a directed frame's "to" only when JS8Call would make it one: packDirectedMessage in
+ * varicode.cpp takes it only when Varicode::isValidCallsign() does (a base call, a compound call or a group) and a
+ * command follows. The corpus pin is what test/js8_directed.py prints, JS8Call's own patterns run in Python. */
+static const int js8_corpus_directed[] = { 14, 150, 151, 152, 241, 242 };
+
+static void test_first_word(void)
+{
+    static const struct { const char *text, *to, *rest; } dir[] = {
+        { "VE1ABC HELLO THERE", "VE1ABC", "HELLO THERE" },
+        { "VE1/KN4CRD HELLO", "VE1/KN4CRD", "HELLO" },          /* compound, prefix form */
+        { "KN4CRD/MM HELLO", "KN4CRD/MM", "HELLO" },            /* compound, suffix form */
+        { "KN4CRD/P HELLO", "KN4CRD/P", "HELLO" },              /* portable */
+        { "@ALLCALL HELLO", "@ALLCALL", "HELLO" },
+        { "@HAMS HELLO", "@HAMS", "HELLO" },                    /* a group JS8Call has no number for */
+        { "MP3 FILES", "MP3", "FILES" },                        /* a word JS8Call reads as a call: it sends it so too */
+        { "AND/OR THIS", "AND/OR", "THIS" },                    /* the same: a slash makes it a compound call */
+    };
+    static const char *text[] = {
+        "GOOD MORNING DAVE",
+        "K9 UNIT HERE",              /* looks like a call, but two characters: JS8Call's base pattern rejects it */
+        "599 HERE",
+        "G4XYZ, YOUR SIGNAL",        /* a call with no command after it */
+        "K1ABC HERE",                /* my own call */
+        "@VERYLONGGROUP HELLO",      /* longer than any call or group */
+        "@@AB HELLO",
+    };
+    struct js8_air fr[16]; struct js8_msg m; int done;
+    for (size_t i = 0; i < sizeof dir / sizeof dir[0]; i++) {
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", dir[i].text, fr, 16);
+        if (n > 0) join_all(fr, n, -1, &m, &done);
+        CHECK(n > 0 && done == 1 && !strcmp(m.to, dir[i].to) && !strcmp(m.text, dir[i].rest), "'%s': directed to '%s' text '%s'", dir[i].text, n > 0 ? m.to : "", n > 0 ? m.text : "");
+    }
+    for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) {
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", text[i], fr, 16);
+        struct js8_frame f;
+        bool data = n > 0 && !js8_frame_unpack(&fr[0], &f) && f.kind != JS8_K_DIRECTED;
+        if (n > 0) join_all(fr, n, -1, &m, &done);
+        CHECK(data && done == 1 && !m.to[0] && !strcmp(m.text, text[i]), "'%s': free text, got to '%s' text '%s'", text[i], n > 0 ? m.to : "", n > 0 ? m.text : "");
+    }
+    FILE *c = fopen("test/data/js8_corpus.txt", "r");
+    CHECK(c != NULL, "no corpus (run from the firmware folder)");
+    if (!c) return;
+    char line[400];
+    int ln = 0, ndir = 0, wrong = 0;
+    while (fgets(line, sizeof line, c)) {
+        line[strcspn(line, "\r\n")] = 0;
+        ln++;
+        bool want = false;
+        for (size_t k = 0; k < sizeof js8_corpus_directed / sizeof js8_corpus_directed[0]; k++) want |= js8_corpus_directed[k] == ln;
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", line, fr, 16);
+        struct js8_frame f;
+        bool got = n > 0 && !js8_frame_unpack(&fr[0], &f) && f.kind == JS8_K_DIRECTED;
+        ndir += got;
+        if (n <= 0 || got != want) { if (wrong++ < 5) printf("corpus line %d: %s, JS8Call %s\n", ln, n <= 0 ? "not built" : got ? "directed" : "free text", want ? "directed" : "free text"); }
+    }
+    fclose(c);
+    CHECK(ln == 332 && wrong == 0, "corpus: %d lines, %d directed (JS8Call 6), %d built otherwise than JS8Call would", ln, ndir, wrong);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
     test_modem();
@@ -414,6 +474,7 @@ int main(int argc, char **argv)
     test_frames();
     test_codes();
     test_messages();
+    test_first_word();
     test_over_air();
     test_station();
     for (int s = 0; s < JS8_NSUB; s++) printf("js8 arena %s: %zu B\n", js8_sub(s)->name, high[s]);

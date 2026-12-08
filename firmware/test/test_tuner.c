@@ -237,6 +237,40 @@ int main(void)
     CHECK(tun_recall(&T, 7100000u, &out) == TUN_RES_NO_MATCH && out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm),
           "no match stored: bypass");
 
+    /* the TUNE key as the stock's handlers, the main view's T, the SWR trip held for a tune */
+    {
+        tun_key_in_t k = { .allowed = 1 };
+        setup(&T, &pc, &cfg);
+        CHECK(tun_icon(&T, 0) == TUN_ICON_OFF && tun_icon(&T, 1) == TUN_ICON_ON && !tun_swr_trip_held(&T), "T: off, on");
+        CHECK(tun_key(&T, &k, 0, 14200000u) == TUN_KEY_ON && strcmp(tun_key_text(TUN_KEY_ON), "Tuner on") == 0, "short: on");
+        k.on = 1;
+        CHECK(tun_key(&T, &k, 0, 14200000u) == TUN_KEY_OFF && strcmp(tun_key_text(TUN_KEY_OFF), "Tuner off") == 0, "short: off");
+        CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_START, "long, no match stored: a tune");
+        k.allowed = 0;
+        CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_HELD && strcmp(tun_key_text(TUN_KEY_HELD), "Tune held off: relays untested") == 0,
+              "long while tunes are held off: held, nothing keyed");
+        k.allowed = 1;
+        k.tx = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SENDING, "no tune while sending"); k.tx = 0;
+        k.sweep = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SWEEP, "no tune in the SWR sweep"); k.sweep = 0;
+        CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_ON, "the SWR trip held for the tune");
+        CHECK(tun_key(&T, &k, 0, 14200000u) == TUN_KEY_STOP && tun_key(&T, &k, 1, 14200000u) == TUN_KEY_STOP, "any press stops a tune");
+        run(&T, &s20, 0, 0, TXPR_OK, &pc);
+        CHECK(!tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_MATCHED && tun_icon(&T, 0) == TUN_ICON_OFF, "T green on a match, held no more");
+        CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_START, "long with the band's match in use: a new tune");
+        tun_bypass(&T, &out);
+        CHECK(tun_key(&T, &k, 1, 14100000u) == TUN_KEY_RECALL, "long: the band's stored match, no carrier");
+        k.on = 0; CHECK(tun_key(&T, &k, 1, 14100000u) == TUN_KEY_RECALL, "the tuner off: the match too"); k.on = 1;
+        CHECK(tun_key(&T, &k, 1, 7100000u) == TUN_KEY_START, "another band, none stored: a tune");
+        tun_start(&T, 7100000u); tun_bypass(&T, &out);
+        CHECK(tun_icon(&T, 1) == TUN_ICON_FAILED && tun_icon(&T, 0) == TUN_ICON_OFF, "a tune with no match: grey");
+        tun_recall(&T, 14100000u, &out);
+        CHECK(tun_icon(&T, 1) == TUN_ICON_MATCHED, "a recalled match: green");
+        tun_recall(&T, 3600000u, &out);
+        CHECK(tun_icon(&T, 1) == TUN_ICON_ON, "another band, none stored: white");
+        tun_init(&T, NULL, NULL, NULL);
+        CHECK(tun_icon(&T, 1) == TUN_ICON_NONE && tun_key(&T, &k, 0, 14200000u) == TUN_KEY_NO_TUNER, "no tuner: no T");
+    }
+
     /* the TX policy */
     setup(&T, &pc, &cfg);
     txp_set_tx_lock(&pc.pol, 1);

@@ -320,7 +320,9 @@ static void test_dial(void)
     CHECK(um_dial_start(UK_MD_APRS, UM_RG_ITU2, 7100000u, mem).hz == 0u, "APRS from 40 m: none");
     d = um_dial_start(UK_MD_SSTV, UM_RG_ITU2, 3900000u, mem);
     CHECK(d.hz == 3845000u && d.sb == UM_SB_LSB, "SSTV on 80 m: LSB");
-    CHECK(um_dial_start(UK_MD_SSTV, UM_RG_ITU1, 3600000u, mem).hz == 3733000u, "SSTV, ITU 1, 80 m");
+    CHECK(um_dial_start(UK_MD_SSTV, UM_RG_ITU1, 3600000u, mem).hz == 3735000u, "SSTV, ITU 1, 80 m: IARU R1's 3735 kHz");
+    CHECK(um_dial_start(UK_MD_FT8, UM_RG_ITU2, 435000000u, mem).hz == 432174000u, "FT8, 70 cm: 432.174 MHz (the owner)");
+    CHECK(um_dial_start(UK_MD_FT8, UM_RG_ITU1, 432000000u, mem).sb == UM_SB_USB, "FT8, 70 cm: USB");
     CHECK(um_dial_start(UK_MD_DSC, UM_RG_ITU2, 8000000u, mem).hz == 8412800u, "DSC near 8 MHz");
     d = um_dial_start(UK_MD_DSC, UM_RG_ITU2, 145000000u, mem);
     CHECK(d.hz == 156525000u && d.sb == UM_SB_FM, "DSC from VHF: channel 70");

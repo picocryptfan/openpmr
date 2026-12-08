@@ -1,0 +1,12 @@
+# owner-asks-2: the model questions on screen, the build fixed, the checks
+
+Agent: pmr171-dev, Opus high (TX permission code). Call budget 45, hard: 5 for reading, 22 for the code and scenes, 18 for the checks and the report. Run times on this busy machine: a build 3-6 min, panelsim 15-25 min, `make -C firmware check test` 30-45 min; run long ones detached with a summary file and wait in calls of at most 280 s (the waits count). Never hand back with a run going: plan the budget so the last run ends inside it. Never guess (a hard rule since 8 Dec 2026): what you can't check, say is not known and what would settle it.
+
+Worktree `/home/user/Work/pmr171-wt/owner-asks`, branch `owner-asks` in both repositories (main 1c084772, fork 8d651539). Read `docs/reports/owner-asks.md` and `docs/briefs/owner-asks.md` item 1.
+
+1. The build: `Pmr171Expander_ModelAsk` at `pmr171_expander_glue.c:190` is declared `bool` (UHSDR's int) against the header's `_Bool`: make them agree.
+2. The start-up questions on screen (item 1 of the first brief): "Is this radio a PMR-171?" with what was read, then on No "TX on this model is untested. Enable TX at your own risk?", drawn by our own view code (never UHSDR's draw code), answered with the knob and MENU as other prompts are; a panelsim scene for each question and each answer, with box manifests; the answers reach setting 671 through the logic already built.
+3. The hidden-note check: show it fails on the code before item 3's fix (main 24c5b093 or the commit before the fix), as the first brief asked.
+4. The checks on your final code: `tools/build-uhsdr.sh firmware-pmr171` (rc 0, warnings at most 36, layout ok, bank 1 free stated: the merged master is at about 68.8 KB, the floor 65,536 B, so say how much this branch adds; ELF to `/home/user/Work/pmr171-open-source/build/flash/owner-asks-<fork hash>.elf`), panelsim all scenes, `node --test web/test/`, `make -s -C firmware check test`: rc 0 with counts.
+
+TX Lock's default and the TX range's default stay as they are; every protection holds. Other jobs run beside you: `store-v2-fix`, `scope-out`, `tuner-switch`. Stay out of their files. No device, no `openocd`, no key-up. Leave `STATUS.md`, `README.md`, `CHANGELOG.md`, `tools/swd/` alone. Scratch under `$CLAUDE_JOB_DIR/tmp/oa2-*`. Every run through `tools/capped.sh`. Commit and push after each step, in both repositories where both change. Report: a section "Part 2" in `docs/reports/owner-asks.md`, at most 15 lines. Hand back at most 4 lines. Written 8 Dec 2026 by the coordinator.

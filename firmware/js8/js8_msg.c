@@ -147,6 +147,59 @@ bool js8_call_compound(const char *call)
     return js8_call_pack(call, &port) == 0;
 }
 
+/* JS8Call's Varicode::isValidCallsign() (varicode.cpp): what a directed frame may be sent to */
+static bool alnum_uc(char c) { return isdigit((unsigned char)c) || isupper((unsigned char)c); }
+static bool letter_digit(const char *s)   /* the pattern [0-9][A-Z]|[A-Z][0-9] */
+{
+    for (; s[0] && s[1]; s++)
+        if ((isdigit((unsigned char)s[0]) && isupper((unsigned char)s[1])) || (isupper((unsigned char)s[0]) && isdigit((unsigned char)s[1]))) return true;
+    return false;
+}
+static bool basecall(const char *s, size_t n)
+{
+    for (int i = 0; i < js8_nbasecalls; i++) if (strlen(js8_basecalls[i].name) == n && !strncmp(s, js8_basecalls[i].name, n)) return true;
+    return false;
+}
+/* the extended part of compound_callsign_pattern: [A-Z0-9/@][A-Z0-9/]{0,2}[/]?[A-Z0-9/]{0,3}[/]?[A-Z0-9/]{0,3} */
+static bool extended(const char *e, size_t n)
+{
+    if (!n || !(alnum_uc(e[0]) || e[0] == '/' || e[0] == '@')) return false;
+    for (size_t i = 1; i < n; i++) if (!(alnum_uc(e[i]) || e[i] == '/')) return false;
+    const char *r = e + 1;
+    size_t rn = n - 1;
+    for (size_t g1 = 0; g1 <= 2; g1++) for (size_t s1 = 0; s1 <= 1; s1++) for (size_t g2 = 0; g2 <= 3; g2++) for (size_t s2 = 0; s2 <= 1; s2++) {
+        size_t used = g1 + s1 + g2 + s2;
+        if (used > rn || rn - used > 3) continue;
+        if (s1 && r[g1] != '/') continue;
+        if (s2 && r[g1 + s1 + g2] != '/') continue;
+        return true;
+    }
+    return false;
+}
+bool js8_call_valid(const char *c)
+{
+    size_t L = strlen(c);
+    if (basecall(c, L)) return true;
+    /* base_callsign_pattern, the whole word: [0-9A-Z]?[0-9A-Z][0-9][A-Z]{0,3} and an optional /P */
+    size_t b = L >= 2 && !strcmp(c + L - 2, "/P") ? L - 2 : L;
+    for (size_t d = 1; d <= 2; d++) {
+        if (b < d + 1 || b > d + 4 || !isdigit((unsigned char)c[d])) continue;
+        bool ok = true;
+        for (size_t i = 0; i < d; i++) ok = ok && alnum_uc(c[i]);
+        for (size_t i = d + 1; i < b; i++) ok = ok && isupper((unsigned char)c[i]);
+        if (ok) return L > 2 && letter_digit(c);
+    }
+    /* compound_callsign_pattern, the whole word: an optional @, the extended part, ending on a letter or digit */
+    if (!L || !alnum_uc(c[L - 1]) || !((c[0] == '@' && extended(c + 1, L - 1)) || extended(c, L))) return false;
+    /* isValidCompoundCallsign() */
+    size_t slashes = 0;
+    for (size_t i = 0; i < L; i++) slashes += c[i] == '/';
+    if (L - slashes > 9) return false;
+    const char *sl = strchr(c, '/');
+    if (sl) return !basecall(c, (size_t)(sl - c));
+    return c[0] == '@' || (L > 2 && letter_digit(c));
+}
+
 int js8_cmd_find(const char *key)
 {
     for (int i = 0; i < js8_ncmds; i++) if (!strcmp(js8_cmds[i].key, key)) return js8_cmds[i].value;
@@ -448,14 +501,16 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
     upcase(me, mycall, sizeof me);
     int nf = 0;
     const char *rest = t;
-    /* "TO CMD": the first word a call or group and a command after it */
-    size_t tl = strspn(t, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/@");
+    /* "TO CMD": as JS8Call's directed_re, an optional @ and [A-Z0-9/]+, then a command; directed only when
+     * JS8Call's isValidCallsign() takes the word, else the whole line is free text with its first word kept */
+    size_t at = t[0] == '@';
+    size_t tl = at + strspn(t + at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/");
     if (tl > 0 && tl < JS8_CALL_LEN) {
         memcpy(to, t, tl); to[tl] = 0;
         int cl = 0;
         int cmd = match_cmd(t + tl, &cl);
         bool pt = false;
-        bool to_ok = strcmp(to, me) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
+        bool to_ok = tl > at && strcmp(to, me) && js8_call_valid(to) && (js8_call_pack(to, &pt) || js8_an50_pack(to));
         if (cmd != -99 && to_ok && js8_text_check(s, t) == 0) {
             const char *after = t + tl + cl;
             int num = JS8_NO_NUM;
