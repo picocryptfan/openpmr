@@ -18,9 +18,10 @@ enum { PA, PB };
                                            power-scaled); per band in dac_step_ch (tx-power), VHF/UHF the other way */
 #endif
 #ifndef PMR171_DAC_HF
-#define PMR171_DAC_HF       0, 0u, 0u   /* known: the HF values are computed from the radio's own calibration
-                                           (txsw_drive_cal), these two not used; 1 once a keyed HF read with
-                                           fresh ts+0x128 and ts+0x23 reads matches it (tx-cal: not yet) */
+#define PMR171_DAC_HF       1, 0u, 0u   /* known: the HF values are computed from the radio's own calibration
+                                           (txsw_drive_cal), these two not used.  1 since 8 Dec 2026: on the test
+                                           radio our check at 7.1 MHz (band index 3, pmr171_txcal_check40) gave
+                                           the same two values as the stock's keyed HF read on that index */
 #endif
 #ifndef PMR171_DAC_VU
 #define PMR171_DAC_VU       0, 0u, 0u   /* known, bias, drive: the same, keyed on 2 m FM.  The one place to
