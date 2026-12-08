@@ -105,9 +105,9 @@
   // the TX protection's from 33 (32 + its reason), the other refusals from 48
   const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
-    'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR or TX timer setting out of range',
+    'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR, TX timer or watt limit setting out of range',
     'audio clock stopped', 'no SWR reading', 'TX values not known',
-    'TX path not known here'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
+    'TX path not known here', 'over the watt limit: lower the power or turn the watt limit off'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
   ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
     'Crypt can\'t seal this mode'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',

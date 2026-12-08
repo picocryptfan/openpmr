@@ -235,7 +235,7 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
   assert.equal(O.TX_CHECKS_MORE[45], 'TX values not known');     // 32 + TXPR_TX_NOT_KNOWN
   assert.equal(O.TX_CHECKS_MORE[46], 'TX path not known here');  // 32 + TXPR_TX_PATH_UNKNOWN
-  assert.equal(O.TX_CHECKS_MORE[47], undefined);                 // 47: the gap before the other refusals
+  assert.equal(O.TX_CHECKS_MORE[47], 'over the watt limit: lower the power or turn the watt limit off'); // 32 + TXPR_WATT_HIGH (power-limit)
   assert.equal(O.TX_CHECKS_MORE[48], 'broadcast FM open');
   assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
   assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named

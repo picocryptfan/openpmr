@@ -23,6 +23,7 @@ typedef enum {
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
     TXR_TX_NOT_KNOWN,   /* a TX switching value this band needs is not known (txswitch) */
     TXR_TX_PATH_UNKNOWN, /* no TX path known at this frequency (txswitch) */
+    TXR_WATT_HIGH,      /* forward power over the band's watt limit (power-limit): 47 on the wire */
     /* the rest */
     TXR_FM_OPEN,        /* broadcast FM is open */
     TXR_FREQ,           /* the oscillator can't tune the TX frequency */
