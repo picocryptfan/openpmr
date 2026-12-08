@@ -1,6 +1,6 @@
 # acall-2: A-CALL finished: panelsim, texts on the keypad, web presets on the slots (report)
 
-Brief `docs/briefs/acall-2.md`. Base main 0fa587c6, fork eea147a2. Branch `acall-2` in both. Code: main aa111b07, fork 457e5ab1.
+Brief `docs/briefs/acall-2.md`. Base main 0fa587c6, fork eea147a2. Branch `acall-2` in both. Code: main 5ac4a5ee, fork 1942d228.
 
 ## Built
 - panelsim (main ee60a3ef, aa111b07): `tools/panelsim/mainbuild.py` builds the real `pmr171_acall_glue.c`, `acall/acall.c`, `cwtext/cwtext.c` (`cwt_expand`) and `t9`. Stubs (`tools/panelsim/main/stubs.c:554`): the TEXT sender (takes every text, never busy, so a run reaches its DELAY), `Pmr171Gps_Grid`/`_UtcMs` (no grid, no GPS time), `pmr171_txr_count`/`_last` (no refusal). Scenes (`sim_main.c:940`, areas `:1291`): `acall` (idle), `acallrun` (CW, slot 1 a made-up text, COUNT 3, key 1, a second into its DELAY), `radiopre` (RADIO, a long 1 stores the station on preset 1 too). RADIO's screen has no preset list to show; `radiopre` shows its preset line changed.
@@ -11,8 +11,12 @@ Brief `docs/briefs/acall-2.md`. Base main 0fa587c6, fork eea147a2. Branch `acall
 ## Tests (the new ones did not build before: no entry codes, no slot functions)
 - `test_acall_glue` 83 checks, 0 failed (`:97`: multi-tap "CQ D" set on slot 5's row and read by `RowText`, cancel, 33 refused with the entry kept, leaving closes). `test_uiapps` 59,011, 0 failed (`:642`). `node --test`: 266 of 266 (`cw.test.js:92`); `pages.test.js:31` and `settings.test.js:25` pin the demo's groups and item count: updated for the new group (63 to 80 items), not weakened.
 
-## Checks
-- Running (chain `$CLAUDE_JOB_DIR/tmp/ac2-chain`, started 22:59Z on main aa111b07, fork 457e5ab1).
+## Checks (main 5ac4a5ee, fork 1942d228; logs `$CLAUDE_JOB_DIR/tmp/ac2-chain`)
+- `firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok (57), eeprom and nor ok, bank 1 75,620 B free (floor 65,536 met). ELF `/home/user/Work/pmr171-open-source/build/flash/acall-2-1942d228.elf`, 9,474,736 B, checked to exist. `firmware-pmr171-rx`: rc 0, 36 warnings, layout ok, pins ok (53), bank 1 141,632 B free. The first build on fork 457e5ab1 failed to link (t9 needs `ita2_letters`/`_figures`): fixed in 1942d228.
+- `node --test web/test/`: 266 of 266. panelsim: rc 1, 107 of 115 scenes pass, 0 new warnings. `acall` and `radio` pass. Failed: `acallrun` (10 errors) and `radiopre` (3): the redraw after a key covers the help bar (a draw over x 0-319, y 216-227: `acall_body`'s `rect(0, 16, W, 212)` reaches y 227; RADIO's redraw does the same). `setfm` ("Bluetooth music" selected, "Broadcast FM" expected), `fuapps`, `fuappsref`, `fuappsout` ("the update question is not up"): scenes this job didn't touch; panelsim had not run since before acall, so when they broke is not known.
+- `make -s -C firmware check test`: not run on the final code (stopped for the call budget). `test_acall_glue` and `test_uiapps` ran on the same firmware code (aa111b07; later commits touched only the fork Makefile and panelsim).
 
 ## Next
-- The checks' results here. Then: MODE and the dot key reaching the A-CALL screen on the radio (not checked on a device); the help bar while typing still shows A-CALL's keys.
+1. Keep A-CALL's and RADIO's body redraws above the help bar (y 216), rerun panelsim; look into `setfm` and the three `fu*` scenes.
+2. `make -s -C firmware check test FLASH_SRC=/nonexistent` on the final code.
+3. On the radio: MODE and the dot key reaching the A-CALL screen (not checked on a device); the help bar while typing still shows A-CALL's keys.
