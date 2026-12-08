@@ -197,6 +197,7 @@ def test_full_run(rig, capsys):
     assert names == fields_list("stock")
     assert f["stock"] == "unknown build" and f["complete"] == "yes" and f["halted"] == "no"
     assert f["rev_id"] == "0x2003 (V)" and f["package"] == "5 (TQFP176/UFBGA176)"
+    assert f["ram_sram123"] == str(0x48000) and f["ram_backup"] == "4096"
     assert f["sysmem_sha256"] == hashlib.sha256(bytes(0x20000)).hexdigest()
 
 

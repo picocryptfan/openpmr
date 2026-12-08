@@ -617,9 +617,11 @@ def ram_fields(st):
             if n in names:
                 parts.append((n, str(size) if "ram-%s.bin" % n in st.files else
                               "skipped (not clocked)" if not st.on(clk) else "not read"))
-        v = parts[0][1]
-        if len({x for _, x in parts}) == 1:
-            return str(sum(int(x) for _, x in parts)) if v.isdigit() else v
+        vals = [x for _, x in parts]
+        if all(x.isdigit() for x in vals):
+            return str(sum(int(x) for x in vals))
+        if len(set(vals)) == 1:
+            return vals[0]
         return ", ".join("%s %s" % p for p in parts)
     return [("ram_itcm", one(("itcm",))), ("ram_dtcm", one(("dtcm",))), ("ram_axi", one(("axi",))),
             ("ram_sram123", one(("sram1", "sram2", "sram3"))), ("ram_sram4", one(("sram4",))),
