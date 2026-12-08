@@ -242,8 +242,9 @@ def scrub(text):
     """The home folder as ~, so pasted output carries no user name."""
     h = os.path.expanduser("~").rstrip("/\\")
     if len(h) > 3:
-        for form in sorted({h, h.replace("\\", "/")}, key=len, reverse=True):
-            text = text.replace(form, "~")
+        # either slash, doubled or not (Python's repr in OSError messages), in any case
+        pat = r"[\\/]+".join(re.escape(p) for p in re.split(r"[\\/]+", h))
+        text = re.sub(pat, lambda m: "~", text, flags=re.I)
     return text
 
 
