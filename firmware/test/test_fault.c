@@ -152,17 +152,47 @@ static void t_store_faults(void)
     CHECK(Pmr171Fault_StoreFaults() == 3u);
     Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_StoreFaults() == 0u);
 }
+/* store-v2-fix-5 3: a fault in an interrupt while the mark is set is not the store's;
+ * 5: a watchdog reset (a hang) with the mark still set is, counted at the next boot */
+static void t_store_irq_hang(void)
+{
+    uint32_t *frame = (uint32_t *)0x2001FE00u;
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; stub_rcc.RSR = 0;
+    frame[7] = 0x01000035u; fault_frame = frame;                  /* stacked xPSR: exception 53, an interrupt */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 0u && count_get() == 1u && FAULT_WORDS[4] == 0u);
+    frame[7] = 0x01000000u;                                       /* thread mode: the store's own */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    fault_frame = NULL;                                           /* no frame read: counted, as before */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 2u);
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 3u && FAULT_WORDS[4] == 0u && stub_rcc.RSR == 0u);   /* flags removed */
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 3u);   /* once */
+    memset((void*)FAULT_WORDS, 0, 32);                            /* no count yet: the hang still counts */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && count_get() == 0u);
+    stub_rcc.RSR = 0x00400000u; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();   /* another reset: not counted */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    boot_done = true; Pmr171Fault_StoreBegin(); boot_done = false;   /* a mark set after the boot got through */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && FAULT_WORDS[4] == 0u);   /* as a fault then: not counted */
+}
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
+    void* hb = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (hb != (void*)0x20000000u) { printf("fault: can't map 0x20000000 (the heartbeat, written with a frame)\n"); return 2; }
     t_tx_off_first();
     t_store_faults();
+    t_store_irq_hang();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
-    printf("fault: %s\n", fails ? "FAILED" : "6/6 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "7/7 tests passed");
     return fails ? 1 : 0;
 }
