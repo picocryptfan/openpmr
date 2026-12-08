@@ -7,7 +7,7 @@ Main `06808935`, fork `58e6ec28` (branch `app-ft8` in both). Brief: `docs/briefs
 - **Defaults I chose**: 70 cm has no FT8 dial (a guess: its use varies), so the tile leaves the frequency there. 2 m is 144.174 MHz. A frequency in no band keeps its dial.
 - **Tests**: `test_uiapps` gained `test_ft8` (11 checks: tile, MENU, knob, digit, and 8 return cases). `test_uikeys` gained 2 FT8 dial checks. Both fail to build before the change (`UA_K_FT8`, `uk_ft8_dial` missing). The apps loop skips FT8, which opens no view of ours, and `test_ft8` covers it. Before the full run: test_uiapps 22,749 checks, 0 failed; uikeys 12,746, 0 failed.
 - **Panelsim**: no new scene. The tile opens the existing `ft8` screen, which `ft8`, `ft8apps` and `ft8exit` already cover.
-- **Checks** (chain on main `06808935`, fork `58e6ec28`): PENDING.
+- **Checks** (one chain on main `06808935`, fork `58e6ec28`): build rc 0, 36 warnings (base 36), flash guard 59/59, layout, legacy and EEPROM checks ok. Bank 1 has 81,436 B free, above the 65,536 B floor. ELF `/home/user/Work/pmr171-open-source/build/flash/app-ft8-58e6ec28.elf` (exists, 9,271,236 B). Panelsim rc 0, 81/81 scenes pass. `make -C firmware check test` rc 0, with no test reporting a failure.
 - **Finding**: the BAND list's 2 m and 70 cm rows (`uk_bands` hz 145.000 and 433.000 MHz) are not FT8 dials, though `docs/screen-plan.md` §3 says BAND in FT8 lists each band's FT8 frequency. That is for a later job.
 - **Next tiles** (what exists, rough size):
   - TEXT: the CW, RTTY and PSK31 text screen exists (`uimodes` `UM_H_TEXT`, `pmr171_cwtext_glue.c` 548 lines). It's the FT8 job's pattern again (set the last text mode and its screen opens). Small, about 100 lines.
