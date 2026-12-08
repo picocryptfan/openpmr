@@ -175,54 +175,40 @@ uint8_t mw_row_flags(unsigned row)
     return (uint8_t)(MW_MF_ON | ((f & ST_F_TX) ? MW_MF_TX : 0u) | ((f & ST_F_RESTART) ? MW_MF_RESTART : 0u));
 }
 
-void mw_all_begin(struct mw_all *a, mw_get_fn get, void *ctx, unsigned model)
+void mw_all_begin(struct mw_all *a, unsigned model)
 {
-    mw_begin(&a->it, get, ctx);
-    a->pos = 0; a->r = 0; a->model = (uint8_t)model; a->phase = 0; a->group = 0xFFu;
+    a->pos = 0; a->r = 0; a->model = (uint8_t)model; a->group = 0xFFu;
 }
 
+/* The settings table's groups and rows on this model, in order: the whole menu (menu-out: UHSDR's tree is gone). */
 bool mw_all_next(struct mw_all *a, struct mw_entry *e)
 {
-    if (a->phase == 0) {
-        unsigned r = a->r;
-        while (r < ST_ROWS && !(st_table[r].models & a->model))
-            r++;
-        if (r < ST_ROWS) {
-            const st_entry_t *s = &st_table[r];
-            e->pos = a->pos++;
-            if (s->group != a->group) {         /* a group comes before its first row; empty groups are left out */
-                a->group = s->group;
-                a->r = (uint16_t)r;
-                e->row = MW_ROW_GROUP; e->id = (uint16_t)(MW_ID_SGROUP + s->group + 1u); e->parent = 0;
-                e->d.group = 0; e->d.kind = MW_GROUP; e->d.number = s->group; e->d.ref = &st_groups[s->group];
-                return true;
-            }
-            a->r = (uint16_t)(r + 1u);
-            e->row = (int16_t)r; e->id = mw_row_id(r); e->parent = (uint16_t)(MW_ID_SGROUP + s->group + 1u);
-            e->d.group = s->group; e->d.kind = s->kind == ST_INFO ? MW_INFO : MW_ITEM; e->d.number = s->key; e->d.ref = s;
-            return true;
-        }
+    unsigned r = a->r;
+    while (r < ST_ROWS && !(st_table[r].models & a->model))
+        r++;
+    if (r >= ST_ROWS) {
         a->r = (uint16_t)r;
-        a->phase = 1;
+        return false;
     }
-    if (a->phase == 1) {
-        a->phase = 2;
-        e->pos = a->pos++; e->row = MW_ROW_UHSDR; e->id = MW_ID_UHSDR; e->parent = 0;
-        e->d.group = 0; e->d.kind = MW_GROUP; e->d.number = 0; e->d.ref = NULL;
+    const st_entry_t *s = &st_table[r];
+    e->pos = a->pos++;
+    if (s->group != a->group) {         /* a group comes before its first row; empty groups are left out */
+        a->group = s->group;
+        a->r = (uint16_t)r;
+        e->row = MW_ROW_GROUP; e->id = (uint16_t)(MW_ID_SGROUP + s->group + 1u); e->parent = 0;
+        e->d.group = 0; e->d.kind = MW_GROUP; e->d.number = s->group; e->d.ref = &st_groups[s->group];
         return true;
     }
-    if (!mw_next(&a->it, e))
-        return false;
-    if (e->parent == 0)
-        e->parent = MW_ID_UHSDR;
-    e->pos = a->pos++;                          /* a text line keeps its id from UHSDR's own order */
+    a->r = (uint16_t)(r + 1u);
+    e->row = (int16_t)r; e->id = mw_row_id(r); e->parent = (uint16_t)(MW_ID_SGROUP + s->group + 1u);
+    e->d.group = s->group; e->d.kind = s->kind == ST_INFO ? MW_INFO : MW_ITEM; e->d.number = s->key; e->d.ref = s;
     return true;
 }
 
-bool mw_all_find(mw_get_fn get, void *ctx, unsigned model, uint16_t id, struct mw_entry *e)
+bool mw_all_find(unsigned model, uint16_t id, struct mw_entry *e)
 {
     struct mw_all a;
-    mw_all_begin(&a, get, ctx, model);
+    mw_all_begin(&a, model);
     while (mw_all_next(&a, e))
         if (e->id == id)
             return true;

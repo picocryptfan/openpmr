@@ -217,7 +217,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -239,6 +239,8 @@ static void steps(int n);
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
 extern int sim_n_fdv;
+extern int sim_n_hop, sim_n_keys, sim_hop_refuse;   /* settings-g7-10: stubs.c */
+extern uint32_t pmr171_hop_start;
 extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
 uint8_t pmr171_fan_temp = 45, pmr171_fan_auto = 1;   /* settings-g89: the lights glue is not in the sim; its two fan settings (pmr171_lights_glue.c) */
 static void sw_fail(unsigned row, const char *what) { fprintf(stderr, "set: row %u: %s\n", row, what); host_exit(2); }
@@ -255,7 +257,10 @@ static void set_write_check(void)
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
         ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
-        ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT };   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
+        ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
+        ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,
+        ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END,
+        ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
     for (unsigned k = 0; k < sizeof moved; k++)
     {
         const unsigned r = moved[k];
@@ -304,6 +309,59 @@ static void set_write_check(void)
             Pmr171UiApps_RowSet(r, was);
         }
     }
+    {   /* settings-g7-10: the key slot and each hop row restart the hop on a change alone, the slot reloading the keys first, as UHSDR's cases */
+        static const uint8_t hr[] = { ST_R_CRYPT_SLOT, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST,
+            ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };
+        for (unsigned k = 0; k < sizeof hr; k++) {
+            const unsigned r = hr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].lo);
+            const int h = sim_n_hop, ks = sim_n_keys;
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop - h != 1 || sim_n_keys - ks != (r == ST_R_CRYPT_SLOT)) sw_fail(r, "the hop: not restarted once a change");
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop - h != 1 || sim_n_keys - ks != (r == ST_R_CRYPT_SLOT)) sw_fail(r, "the hop: restarted with no change");
+            (void)Pmr171UiApps_RowSetLink(r, was);
+        }
+        static const uint8_t pr[] = { ST_R_CRYPT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID };
+        for (unsigned k = 0; k < sizeof pr; k++) {
+            const unsigned r = pr[k]; const int32_t was = Pmr171UiApps_RowGet(r); const int h = sim_n_hop, ks = sim_n_keys;
+            (void)Pmr171UiApps_RowSetLink(r, st_table[r].lo); (void)Pmr171UiApps_RowSetLink(r, st_table[r].hi);
+            if (sim_n_hop != h || sim_n_keys != ks) sw_fail(r, "a crypt row: the hop restarted or the keys reloaded");
+            (void)Pmr171UiApps_RowSetLink(r, was);
+        }
+        const int32_t on = Pmr171UiApps_RowGet(ST_R_HOP_ON);
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_ON, 0);
+        sim_hop_refuse = 1;   /* the hop glue refuses the start: the row stays off and says why */
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_ON, 1) == 0 || Pmr171UiApps_RowGet(ST_R_HOP_ON) != 0) sw_fail(ST_R_HOP_ON, "a refused hop: not refused");
+        sim_hop_refuse = 0;
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_ON, on);
+        const int32_t rate = Pmr171UiApps_RowGet(ST_R_HOP_RATE), st = Pmr171UiApps_RowGet(ST_R_HOP_START);
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_RATE, 3) != 0 || Pmr171UiApps_RowGet(ST_R_HOP_RATE) != 2) sw_fail(ST_R_HOP_RATE, "a rate the glue lacks: not taken as the one below");
+        if (Pmr171UiApps_RowSetLink(ST_R_HOP_START, 145000) != 0 || pmr171_hop_start != 145000000u) sw_fail(ST_R_HOP_START, "kHz not stored as Hz");
+        (void)Pmr171UiApps_RowSetLink(ST_R_HOP_RATE, rate); (void)Pmr171UiApps_RowSetLink(ST_R_HOP_START, st);
+    }
+    {   /* settings-time: the Time rows set the RTC on a change alone, the other fields kept, as UHSDR's RTC Hour, Min, Seconds; shown by hand alone */
+        extern RTC_TimeTypeDef sim_rtc; extern int sim_n_rtcset;
+        static const uint8_t tr[] = { ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S };
+        const int32_t clk = Pmr171UiApps_RowGet(ST_R_CLOCK);
+        sim_rtc.Hours = 12; sim_rtc.Minutes = 34; sim_rtc.Seconds = 56; sim_n_rtcset = 1;
+        for (unsigned k = 0; k < sizeof tr; k++) {
+            const unsigned r = tr[k]; const int n = sim_n_rtcset;
+            const RTC_TimeTypeDef was = sim_rtc;
+            Pmr171UiApps_RowSet(r, Pmr171UiApps_RowGet(r));
+            if (sim_n_rtcset != n) sw_fail(r, "the RTC: set with no change");
+            Pmr171UiApps_RowSet(r, st_table[r].hi);
+            if (sim_n_rtcset - n != 1 || Pmr171UiApps_RowGet(r) != st_table[r].hi) sw_fail(r, "the RTC: not set once a change");
+            if (sim_rtc.DayLightSaving != RTC_DAYLIGHTSAVING_NONE || sim_rtc.StoreOperation != RTC_STOREOPERATION_SET) sw_fail(r, "the RTC: daylight saving or store operation not as UHSDR's");
+            if ((r != ST_R_TIME_H && sim_rtc.Hours != was.Hours) || (r != ST_R_TIME_M && sim_rtc.Minutes != was.Minutes) || (r != ST_R_TIME_S && sim_rtc.Seconds != was.Seconds))
+                sw_fail(r, "the RTC: another field changed");
+        }
+        for (int32_t c = 0; c < 3; c++) {
+            Pmr171UiApps_RowSet(ST_R_CLOCK, c);
+            if (st_shown(ST_R_TIME_H) != (c == 2) || !st_shown(ST_R_TZ)) sw_fail(ST_R_TIME_H, "the Time rows: not shown by hand alone");
+        }
+        Pmr171UiApps_RowSet(ST_R_CLOCK, clk); sim_n_rtcset = 0;
+    }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
         static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
         const uint8_t m0 = ts.txrx_mode;
@@ -313,6 +371,23 @@ static void set_write_check(void)
             const int rc = Pmr171UiApps_RowSetLink(r, was == st_table[r].lo ? st_table[r].hi : st_table[r].lo);
             ts.txrx_mode = m0;
             if (rc == 0 || Pmr171UiApps_RowGet(r) != was) sw_fail(r, "a TX row: written while transmitting");
+        }
+    }
+    {   /* menu-out-fix-5: each bit-field row and each half of a pair changes only its own bits */
+        static const unsigned grp[][5] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0, 0 },
+                                           { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED },
+                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 }, { ST_R_TCXO, ST_R_TCXO_UNIT, 0, 0, 0 } };
+        for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
+            int32_t v0[5] = { 0 };
+            for (unsigned j = 0; j < 5 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);
+            for (unsigned i = 0; i < 5 && grp[g][i]; i++) {
+                const unsigned r = grp[g][i];
+                const int32_t nv = v0[i] == st_table[r].hi ? st_table[r].lo : st_table[r].hi;
+                Pmr171UiApps_RowSet(r, nv);
+                for (unsigned j = 0; j < 5 && grp[g][j]; j++)
+                    if (Pmr171UiApps_RowGet(grp[g][j]) != (j == i ? nv : v0[j])) sw_fail(r, "a bit-field row changed another row's bits");
+                Pmr171UiApps_RowSet(r, v0[i]);
+            }
         }
     }
     {   /* settings-g89: LOW_POWER_CONFIG's two rows each change their own bits; the tuner rows never start a tune */
@@ -681,45 +756,41 @@ static void fu_scene(const char* s)
     if (sim_fu_up() || !Pmr171UiApps_Up()) { fprintf(stderr, "%s: after 30 s: question %d, apps %d\n", s, sim_fu_up(), Pmr171UiApps_Up()); host_exit(2); }
 }
 
-/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while UHSDR's menu (promptmenu)
- * or the apps grid (promptapps) is up: a short RIGHT on the radio goes to the prompt (Pmr171Oproto_PanelKey),
- * not to the screen. promptnone: no prompt, and RIGHT still moves the menu. */
-extern int sim_prompt, sim_pk_calls, sim_menu_moves;
+/* prompt-any: a link's "allow control?" prompt asking (scene.c's sim_prompt) while the apps grid (promptapps) or our
+ * Settings page's group list (promptmenu; UHSDR's menu is gone, menu-out-fix-4) is up: a short RIGHT on the radio goes
+ * to the prompt (Pmr171Oproto_PanelKey), not to the screen, and Settings stays on its group list. promptnone: no
+ * prompt, and RIGHT reaches Settings: it opens the selected group (Pmr171UiApps_SetSelLabel goes from none to a row). */
+extern int sim_prompt, sim_pk_calls;
 static void prompt_scene(const char* s)
 {
     const int asking = strcmp(s, "promptnone") != 0, apps = !strcmp(s, "promptapps");
     sim_link_bits[0] = UA_L_UP;
     steps(100);
-    if (apps)
+    Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
+    steps(50);
+    if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
+    if (!apps)
     {
-        Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU: the apps grid */
-        steps(50);
-        if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: hold MENU: the apps grid is not up\n", s); host_exit(2); }
-    }
-    else
-    {
-        ts.menu_mode = 1;                     /* UHSDR's menu, its opening key up: our keys are its encoders */
-        Pmr171UiKeys_Who(0);
+        Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, SET: its group list */
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        steps(20);
+        if (Pmr171UiApps_SetSelLabel() != NULL) { fprintf(stderr, "%s: Settings did not open on its group list\n", s); host_exit(2); }
     }
     sim_prompt = asking;
     sim_link_bits[0] = asking ? (UA_L_UP | 4) : UA_L_UP;
-    sim_pk_calls = sim_menu_moves = 0;
+    sim_pk_calls = 0;
     Pmr171UiKeys_Event(false, KEY_RIGHT);
     Pmr171UiKeys_Poll();
-    const int menu_ok = apps || (asking ? sim_menu_moves == 0 : sim_menu_moves == 1);
-    if ((asking && sim_pk_calls != 1) || !menu_ok)
+    const char* row = apps ? NULL : Pmr171UiApps_SetSelLabel();
+    const int set_ok = apps || (asking ? row == NULL : row != NULL);
+    if ((asking && sim_pk_calls != 1) || !set_ok)
     {
-        fprintf(stderr, "%s: RIGHT: prompt given it %d times, menu moved %d times\n", s, sim_pk_calls, sim_menu_moves);
+        fprintf(stderr, "%s: RIGHT: prompt given it %d times, Settings %s\n", s, sim_pk_calls, row ? row : "on its group list");
         host_exit(2);
     }
-    if (apps && asking && !Pmr171UiApps_Up()) { fprintf(stderr, "%s: the apps grid went\n", s); host_exit(2); }
+    if (asking && !Pmr171UiApps_Up()) { fprintf(stderr, "%s: the apps screen went\n", s); host_exit(2); }
     sim_prompt = 0;
     sim_link_bits[0] = UA_L_UP;
-    if (!apps)
-    {
-        ts.menu_mode = 0;
-        Pmr171UiKeys_Who(0);
-    }
     steps(50);
 }
 
@@ -843,6 +914,19 @@ static void ui_scene(const char* s)
             }
             if (!strcmp(s, "set")) { set_write_check(); set_help_walk(); }
             if (!strcmp(s, "setgroups")) Pmr171UiApps_Key(UK_TURN, false, 2);   /* Transmit, with its TX state */
+            if (!strncmp(s, "setsys", 6))   /* settings-g11: System, its info rows; or Import channels, pressed once then again */
+            {
+                extern int sim_n_chan_import;
+                Pmr171UiApps_Key(UK_TURN, false, 10); Pmr171UiApps_Key(UK_ENC, false, 0);
+                Pmr171UiApps_Key(UK_TURN, false, strcmp(s, "setsys") ? 2 : 4);
+                if (!strcmp(s, "setsysimp"))
+                {
+                    Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (sim_n_chan_import != 0) sw_fail(ST_R_CHAN_IMPORT, "import: done on the first press");
+                    Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (sim_n_chan_import != 1) sw_fail(ST_R_CHAN_IMPORT, "import: not done on the second press");
+                }
+            }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "settext")) {   /* Modes, the FT8 station row: "VE1" typed, the entry on the 1 */
                 Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -851,6 +935,20 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
+            if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 13); }   /* menu-out-fix: Sound, broadcast FM */
+            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon */
+            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer */
+            {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
+                static const struct { const char *scene, *label; } want[] = {
+                    { "setfm", "Broadcast FM" }, { "setbeacon", "CW beacon" }, { "setkoch", "Koch trainer" } };
+                for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++)
+                    if (!strcmp(s, want[i].scene))
+                    {
+                        const char *l = Pmr171UiApps_SetSelLabel();
+                        if (!l || strcmp(l, want[i].label))
+                        { fprintf(stderr, "%s: selected row \"%s\", expected \"%s\"\n", s, l ? l : "(none)", want[i].label); host_exit(2); }
+                    }
+            }
             if (!strcmp(s, "setclip"))   /* smeter-fix: Receive, then the ADC clips and stops: UHSDR's old S-meter scale must not draw over the page */
             {
                 Pmr171UiApps_Key(UK_NUM, false, 4);

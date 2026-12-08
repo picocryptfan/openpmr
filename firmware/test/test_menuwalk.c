@@ -20,18 +20,7 @@ static bool get(void *ctx, uint16_t g, uint16_t i, struct mw_desc *d)
     return true;
 }
 
-/* The fork's refused lists hold the items this firmware refuses during TX and the actions it never runs. */
-static int list_has(const char *src, const char *list, const char *name)
-{
-    const char *a = strstr(src, list), *b = a ? strstr(a, "};") : NULL;
-    if (!a || !b) return 0;
-    const size_t n = strlen(name);
-    for (const char *p = a; (p = strstr(p, name)) && p < b; p += n)
-        if ((p[n] == ',' || p[n] == ' ' || p[n] == '\n') && (p[-1] == ' ' || p[-1] == ','))
-            return 1;
-    return 0;
-}
-
+/* menu-out: the glue lists no UHSDR item, and the TX rows those items became keep the TX flag. */
 static void test_lists(void)
 {
     static char src[65536];
@@ -39,18 +28,11 @@ static void test_lists(void)
     if (!f) { printf("menuwalk lists: skipped, no fork\n"); return; }
     src[fread(src, 1, sizeof src - 1, f)] = 0;
     fclose(f);
-    static const char *const tx[] = { "CONFIG_FREQUENCY_CALIBRATE",
-        "MENU_CW_OFFSET_MODE", "MENU_CW_AUTO_MODE_SELECT", "MENU_FM_DEV_MODE", "MENU_FM_GEN_SUBAUDIBLE_TONE",
-        "MENU_DIGITAL_MODE_SELECT",   /* settings-move-6: the tone burst, a TX row in the table (test_settings) */ "CONFIG_VSWR_PROTECTION_THRESHOLD" };
-    static const char *const act[] = { "CONFIG_RTC_START", "MENU_DEBUG_CLONEOUT", "MENU_DEBUG_CLONEIN", "MENU_RESTORE_CONFIG" };
-    for (unsigned i = 0; i < sizeof tx / sizeof *tx; i++) {
-        if (!list_has(src, "tx_ids[] = {", tx[i])) printf("not in tx_ids: %s\n", tx[i]);
-        CHECK(list_has(src, "tx_ids[] = {", tx[i]));
-    }
-    for (unsigned i = 0; i < sizeof act / sizeof *act; i++) {
-        if (!list_has(src, "action_ids[] = {", act[i])) printf("not in action_ids: %s\n", act[i]);
-        CHECK(list_has(src, "action_ids[] = {", act[i]));
-    }
+    /* menu-out: UHSDR's items no longer go over the link, so the glue has no tx_ids or action_ids for them;
+     * the TX ones that became rows keep the TX flag, so SET_VALUE still waits for receive */
+    CHECK(strstr(src, "tx_ids[]") == NULL && strstr(src, "action_ids[]") == NULL && strstr(src, "UiMenu_UpdateItem") == NULL);
+    CHECK(strstr(src, "MenuDescriptor") == NULL && strstr(src, "groups[") == NULL);
+    CHECK((mw_row_flags(ST_R_FM_DEV) & MW_MF_TX) && (mw_row_flags(ST_R_FM_TONE_TX) & MW_MF_TX) && (mw_row_flags(ST_R_SWR) & MW_MF_TX));
     CHECK(mw_can_change(MW_K_NUMBER, 0x03u, true) == MW_ERR_BUSY);   /* a tx_ids item (flag 2) during TX */
     CHECK(mw_can_change(MW_K_LIST, 0x03u, true) == MW_ERR_BUSY);
     CHECK(mw_can_change(MW_K_NUMBER, 0x03u, false) == 0);
@@ -288,37 +270,31 @@ static void test_sat_list(void)   /* SAT LIST (sat-2): after SAT TRACK, an id af
         printf("menuwalk sat list: skipped, no fork\n");
         return;
     }
-    const char *tr = strstr(st, "CONFIG_PMR171_SAT_TRACK, NULL, \"SAT TRACK\"");
-    const char *ls = strstr(st, "CONFIG_PMR171_SAT_LIST, NULL, \"SAT LIST\"");
-    CHECK(tr && ls && ls > tr && strchr(tr, '\n') && strchr(tr, '\n') + 1 == strstr(tr, "    { MENU_PMR171_SET, MENU_ITEM, CONFIG_PMR171_SAT_LIST"));
+    static char gl[524288];   /* settings-g11: SAT TRACK and SAT LIST are table rows; their menu entries and cases are out */
+    CHECK(strstr(st, "\"SAT TRACK\"") == NULL && strstr(st, "\"SAT LIST\"") == NULL && strstr(st, "\"GPS FIX\"") == NULL);
+    CHECK(strstr(mn, "case CONFIG_PMR171_SAT_LIST:") == NULL && strstr(mn, "case CONFIG_PMR171_SAT_TRACK:") == NULL);
     const char *hold = strstr(ih, "CONFIG_PMR171_HOP_HOLD,"), *id = strstr(ih, "CONFIG_PMR171_SAT_LIST,");
     CHECK(hold && id && id > hold && strstr(ih, "CONFIG_PMR171_SAT_TRACK,") < hold);   /* the ids before it keep their numbers */
-    const char *c = strstr(mn, "case CONFIG_PMR171_SAT_LIST:");
-    const char *end = c ? strstr(c, "break;\n    }\n#endif") : NULL;
-    CHECK(c && end);
-    if (c && end) {
-        const char *def = strstr(c, "mode == MENU_PROCESS_VALUE_SETDEFAULT"), *pick = strstr(c, "Pmr171Sat_Pick(sat_row)");
-        const char *txt = strstr(c, "Pmr171Sat_RowText(sat_row, options, 32)");
-        CHECK(def && pick && txt && def < pick && pick < txt && txt < end);
-        CHECK(strstr(c, "Pmr171Sat_Count()") && strstr(c, "Pmr171Sat_Count()") < end);
-        const char *g = c;   /* inside the BOARD and CAT guard: the glue is in the CAT list */
-        while (g > mn && strncmp(g, "#if", 3)) g--;
-        CHECK(!strncmp(g, "#if defined(PMR171_BOARD) && defined(PMR171_CAT)", 48));
+    CHECK(st_table[ST_R_SAT_TRACK].kind == ST_ONOFF && st_table[ST_R_SAT_LIST].kind == ST_NUM && (st_table[ST_R_SAT_LIST].flags & ST_F_GLUE)
+          && st_table[ST_R_SAT_GO].kind == ST_ACTION && ST_R_SAT_GO == ST_R_SAT_LIST + 1 && st_table[ST_R_SAT_TRACK].group == 10);
+    if (read_src("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c", gl, sizeof gl)) {   /* the press tracks the set shown; the row's text its pass */
+        const char *go = strstr(gl, "if (r == ST_R_SAT_GO)");
+        CHECK(go && strstr(go, "Pmr171Sat_Pick(sat_row)") && strstr(gl, "Pmr171Sat_RowText((uint8_t)v, buf,") && strstr(gl, "sat_row = (uint8_t)(v < c ? v : c ? c - 1 : 0)"));
     }
     CHECK(strstr(au, "Pmr171Sat_") == NULL && strstr(au, "sat_next_pass") == NULL);   /* never in the audio interrupt */
 }
 
-/* the settings table first, its ids stable; UHSDR's tree under "UHSDR menu" */
+/* the settings table, its ids stable, and nothing else (menu-out) */
 static void test_table(void)
 {
     struct mw_all a;
     struct mw_entry e;
     unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 };
-    uint16_t ids[200], last_group = 0;
+    uint16_t ids[256], last_group = 0;
     int prev_group = -1;
     bool order = true, parents = true, unique = true;
-    mw_all_begin(&a, get, NULL, ST_M_PMR171);
-    while (mw_all_next(&a, &e) && n < 200) {
+    mw_all_begin(&a, ST_M_PMR171);
+    while (mw_all_next(&a, &e) && n < 256) {   /* menu-out-fix: 213 entries now */
         CHECK(e.pos == n);
         for (unsigned j = 0; j < n; j++)
             unique &= ids[j] != e.id;
@@ -334,26 +310,22 @@ static void test_table(void)
             seen[e.row]++;
             parents &= e.parent == last_group && st_table[e.row].group == prev_group;
             CHECK(e.id == (st_table[e.row].key >= ST_KEY_NONE ? st_table[e.row].key : 0x4000u + st_table[e.row].key));
-        } else if (e.row == MW_ROW_UHSDR) {
-            CHECK(e.id == 0xD00C && e.parent == 0 && e.pos == rows + groups);
         } else {
             break;
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 2u && groups == 10);   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 2u && groups == 11);   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
-    CHECK(e.row == MW_ROW_MENU && e.id == 0xC001 && e.parent == 0xD00C && e.pos == ST_ROWS - 2u + 11u);
-    CHECK(mw_all_next(&a, &e) && e.id == 7 && e.parent == 0xC001);   /* UHSDR's own parents kept below the top */
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 5, &e) && e.row == MW_ROW_MENU && e.pos == ST_ROWS - 2u + 11u + 9u);
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0xA004, &e) && e.row == MW_ROW_MENU);   /* a text line's id from UHSDR's order */
-    CHECK(mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 671, &e) && e.row == ST_R_MODEL_ASK);   /* owner-asks: the model question's answer */
-    CHECK(!mw_all_find(get, NULL, ST_M_PMR171, 0x4000 + 672, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table */
-    mw_all_begin(&a, get, NULL, 0);                /* no row on this model: "UHSDR menu" first */
-    CHECK(mw_all_next(&a, &e) && e.row == MW_ROW_UHSDR && e.pos == 0);
+    CHECK(n == rows + groups && !mw_all_next(&a, &e));   /* menu-out: the table only, no "UHSDR menu" after it */
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
+    CHECK(mw_all_find(ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
+    CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00C, &e));   /* menu-out: UHSDR's item, text and group ids are gone */
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 671, &e) && e.row == ST_R_MODEL_ASK);   /* owner-asks: the model question's answer */
+    CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 672, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table */
+    mw_all_begin(&a, 0);                /* no row on this model: nothing (menu-out) */
+    CHECK(!mw_all_next(&a, &e));
 
     CHECK(mw_row_kind(ST_R_TXLOCK) == MW_K_ONOFF && mw_row_kind(ST_R_TXRANGE) == MW_K_LIST);
     CHECK(mw_row_kind(ST_R_SWR) == MW_K_NUMBER && mw_row_kind(ST_R_CWKEYER) == MW_K_ACTION);

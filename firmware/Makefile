@@ -533,6 +533,14 @@ check-cryptlink:
 build/test_cryptlink: $(CLK) cryptlink/cryptlink.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_cryptlink.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Icryptlink -Icryptdata -Icrypt -Ikeyslot -Irng -Ipacket $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
+# settings-time: every row docs/settings-app.md §1 lists is in the settings table and no UHSDR menu entry is
+# left for one (tools/settings-rows-check.py); its negative: a copy of the table with the Time rows out must fail.
+check: check-rows
+.PHONY: check-rows
+check-rows: | build
+	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),python3 -I ../tools/settings-rows-check.py | tail -1,@echo "rows check: skipped, no ../uhsdr")
+	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),grep -v '"Time: ' settings/settings.c > build/rows-neg-table.c && ! python3 -I ../tools/settings-rows-check.py --table build/rows-neg-table.c >/dev/null && echo "rows check negative: fails with the Time rows out")
+
 # hop (hop-crypt): pattern, cells and the TX check per dwell, over crypt, rfpath and
 # txpolicy. Its own lines, so test and check gain it without touching their lists.
 HOP      = hop/hop.c

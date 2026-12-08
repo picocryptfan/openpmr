@@ -15,6 +15,11 @@ struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found
 static int fails, variant_known = 1;
 static int rechecks;
 void RadioManagement_Pmr171TxRecheck(void) { rechecks++; }
+static const BandInfo *set_bands[5][1];
+const BandInfoSet bandInfos[] = { { set_bands[0], "R1+2+3" }, { set_bands[1], "Region 1" }, { set_bands[2], "Region 2" },
+                                  { set_bands[3], "Region 3" }, { set_bands[4], "Thailand" } };
+uint8_t bandinfo_idx = 4;   /* a saved Thailand: no region of ours picks it */
+BandInfo_c **bandInfo;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
 
 /* The switch glue, over our real tables, for this unit's variant. */
@@ -103,6 +108,25 @@ int main(void)
     CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
     Pmr171TxPolicy_Tick();
     CHECK(rechecks == after_region + 2);
+
+    /* menu-out-fix-4: UHSDR's band-edge set (BAND_REGION) follows our region, from the setter and from each
+     * main-loop pass after anything that set only the region (a store load, an import): the two can't differ */
+    static const uint8_t want[TXP_REGION_COUNT] = { 0, 1, 2, 3, 2, 2 };
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK);
+    for (uint8_t r = 0; r < TXP_REGION_COUNT; r++)
+    {
+        bandinfo_idx = 4; bandInfo = NULL;
+        CHECK(Pmr171TxPolicy_SetRegion(r) == TXP_OK);
+        CHECK(bandinfo_idx == want[r] && bandInfo == bandInfos[want[r]].bands);
+        bandinfo_idx = 4; bandInfo = NULL;
+        Pmr171TxPolicy_Tick();
+        CHECK(bandinfo_idx == want[r] && bandInfo == bandInfos[want[r]].bands);
+        pmr171_region = r;   /* as the store loads it, then ui_configuration.c's call */
+        bandinfo_idx = 4;
+        Pmr171TxPolicy_BandFollow();
+        CHECK(bandinfo_idx == want[r] && Pmr171TxPolicy_BandSet(pmr171_region) == bandinfo_idx);
+    }
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_COUNT) != TXP_OK && bandinfo_idx == want[pmr171_region]);
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("txp glue: all passed\n");
     return 0;

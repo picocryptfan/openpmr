@@ -129,7 +129,7 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
         if (is_long)
             return none(s);
         if (arg == 0)
-            return out(UA_A_UHSDR_MENU, 0);
+            return none(s);   /* menu-out: 0 opened UHSDR's menu, gone */
         {
             const unsigned i = (s->app / UA_PER_PAGE) * UA_PER_PAGE + (unsigned)arg - 1u;
             if (arg > 0 && arg <= 9 && i < UA_APPS)
@@ -142,7 +142,14 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *o) { return st_rows(s->group, s->model ? s->model : ST_M_PMR171, o, ST_ROWS); }
+unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
+{
+    uint8_t a[ST_ROWS]; unsigned k = 0;
+    const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
+    for (unsigned i = 0; i < n; i++)
+        if (st_shown(a[i])) o[k++] = a[i];
+    return k;
+}
 
 int ua_set_entry(const ua_state_t *s)
 {
@@ -333,6 +340,8 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
             return out(UA_A_CW_PANEL, 0);
         if (e == ST_R_FWUPDATE)
             return out(UA_A_FWUPDATE, 0);
+        if (st_table[e].kind == ST_ACTION && e != ST_R_CWKEYER)   /* settings-g11 */
+            return out(UA_A_ACT, (int32_t)e);
         if (!ok || st_table[e].kind == ST_ACTION || st_table[e].kind == ST_INFO || (st_table[e].kind == ST_TEXT && io->text_set == NULL))
             return none(s);
         if (st_table[e].kind == ST_TEXT) {

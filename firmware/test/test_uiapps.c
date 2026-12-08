@@ -31,6 +31,8 @@ static int set(void *ctx, unsigned row, int32_t v)
     return 0;
 }
 static const ua_io_t io = { get, set, NULL, NULL };
+static int32_t ua_clock = 2;   /* settings-time: the clock set by hand, so the Time rows are on their page */
+int32_t st_clock_src(void) { return ua_clock; }
 /* settings-move-8: a text row's value and set */
 static char tstore[ST_TEXT_MAX + 1];
 static int trefuse, tsets;
@@ -78,7 +80,7 @@ static void test_apps(void)
     ua_out_t o = ua_press(&s, UK_NUM, 0, 2, &io);
     CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 2 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
-    CHECK(o.act == UA_A_UHSDR_MENU && s.view == UA_V_APPS, "0: UHSDR's menu");
+    CHECK(o.act == UA_A_MSG && s.view == UA_V_APPS, "0: nothing (menu-out: UHSDR's menu is gone)");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
     s.app = 0;
     o = ua_press(&s, UK_LR, 0, -1, &io);
@@ -180,7 +182,7 @@ static void test_set(void)
             if (w->kind == ST_ACTION) {
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
-                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : UA_A_FWUPDATE) && sets == 0 && !s.edit, "action row %u", r);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
             } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
@@ -209,6 +211,14 @@ static void test_set(void)
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
     CHECK(seen == ST_ROWS - 2u, "every row but 523 and 540 (decoders-mode) on a page: %u", seen);
+    {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
+        uint8_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
+        ua_clock = 0; ua_init(&s); s.group = 6;
+        const unsigned n6 = ua_set_rows(&s, ix), a6 = st_rows(6, ST_M_PMR171, all, ST_ROWS);
+        for (unsigned i = 0; i < n6; i++) hid += ix[i] >= ST_R_TIME_H && ix[i] <= ST_R_TIME_S;
+        CHECK(hid == 0 && n6 + 3u == a6, "the Time rows hidden unless set by hand: %u of %u", n6, a6);
+        ua_clock = 2;
+    }
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
     s.view = UA_V_SET;

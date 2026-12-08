@@ -24,14 +24,12 @@ enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTIO
 #define MW_ID_GROUP  0xC000u
 #define MW_ID_ROW    0x4000u    /* + store id: a row of the settings table */
 #define MW_ID_SGROUP 0xD000u    /* + the group's number (1-11): a group of the settings table */
-#define MW_ID_UHSDR  (MW_ID_SGROUP + ST_GROUPS + 1u)   /* "UHSDR menu": UHSDR's tree under it */
 #define MW_MF_ON     0x01u      /* MENU_ITEM flags, as docs/protocol.md */
 #define MW_MF_TX     0x02u
 #define MW_MF_RESTART 0x04u
 #define MW_MF_HIDDEN 0x08u      /* its show-when is false now */
 #define MW_ROW_MENU  (-1)       /* mw_entry.row: an entry of UHSDR's tree */
 #define MW_ROW_GROUP (-2)       /* a group of the table: d.number its index (0-10), d.ref its st_group_t */
-#define MW_ROW_UHSDR (-3)       /* the group UHSDR's tree is listed under */
 #define MW_DEPTH     4u
 #define MW_SET_MAX   1000u      /* SET_VALUE: the most handler steps one request takes */
 #define MW_ERR_BAD   3          /* ERROR 3: unknown, read-only, out of range */
@@ -76,10 +74,10 @@ uint16_t mw_row_id(unsigned row);
 uint8_t mw_row_kind(unsigned row);
 uint8_t mw_row_flags(unsigned row);
 /* The whole walk: the table's groups and rows on this model (ST_M_*), then "UHSDR menu" and UHSDR's tree. */
-struct mw_all { struct mw_iter it; uint16_t pos, r; uint8_t model, phase, group; };
-void mw_all_begin(struct mw_all *a, mw_get_fn get, void *ctx, unsigned model);
+struct mw_all { uint16_t pos, r; uint8_t model, group; };   /* menu-out: the table only */
+void mw_all_begin(struct mw_all *a, unsigned model);
 bool mw_all_next(struct mw_all *a, struct mw_entry *e);
-bool mw_all_find(mw_get_fn get, void *ctx, unsigned model, uint16_t id, struct mw_entry *e);
+bool mw_all_find(unsigned model, uint16_t id, struct mw_entry *e);
 /* SET_VALUE on a row: 0 with *v clamped into the row's range, MW_ERR_BAD (an action, info or text row) or
  * MW_ERR_BUSY (a TX row while TX is on or asked for). */
 int mw_row_value(unsigned row, bool tx_busy, int32_t *v);

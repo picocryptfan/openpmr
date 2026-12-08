@@ -17,12 +17,17 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (off; 5) |
 | | Signal in dBm | DISPLAY_DBM | off and UHSDR's two dBm readouts | off |
 | | Spectrum speed; waterfall speed; waterfall colours | SPEC_SCOPE_SPEED; WATERFALL_SPEED; WATERFALL_COLOR_SCHEME | UHSDR's | store |
+| | Scope smoothing | SPECTRUM_FILTER (82) | 1-20 | store |
+| | Scope AGC rate | SPECTRUM_AGC_RATE (155) | 1-50 | store |
+| | Waterfall contrast | WATERFALL_CONTRAST (182) | 10-225 | store |
+| | Waterfall step | WATERFALL_VERTICAL_STEP_SIZE (180) | 1-5 | store |
 | 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
 | | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
 | | Line out level | LINEOUT_GAIN | UHSDR's | store |
 | | RX bass, treble | BASS_GAIN, TREBLE_GAIN | -20 to 20 dB | 2, 0 |
 | | RX EQ 500 Hz, 1 kHz, 2 kHz | PMR171_EQ_RX_* (649-651) | -20 to 20 dB | 0 |
 | | Bluetooth volume, mic, music | PMR171_BT_VOL, _BT_MIC, _BT_MUSIC_VOL | 0 to PMR171_BT_LEVEL_MAX | store |
+| | Broadcast FM: on, station, volume (menu-out-fix; the presets stay out: nothing reads them without the menu) | `pmr171_fm_open`, not kept; PMR171_FM_FREQ (513), PMR171_FM_VOL (514) | off, on; 87.5-108.0 MHz in 100 kHz; 0-15 | off; store (93.8 MHz; 6) |
 | 3 Transmit | TX lock (TX) | TX_DISABLE (`ts.tx_disable` TX_DISABLE_ALWAYS) | off, on | off |
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
@@ -33,6 +38,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX compressor | PMR171_TX_COMP (655) | off, 1-10 | off |
 | | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | TX_BASS_GAIN, TX_TREBLE_GAIN; PMR171_EQ_TX_* (652-654) | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
 | | VOX (TX); VOX level | PMR171_VOX_EN; PMR171_VOX_THRESHOLD | off, on; 0-100; in TX only arming it is refused, off or down never | store (off; 1) |
+| | Mic type (TX, menu-out-fix) | MIC_BOOST (16) | electret, dynamic (14 dB) | store |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
@@ -41,6 +47,19 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
 | | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
 | | Receive filter model | PMR171_RFPATH_MODEL (434), a TX row | 0-7 and not set; each id's name from the fork's model table (`Pmr171_ModelName`), none written in the table | the board's (6 on the PMR-171) |
+| | AGC hang | AGC_WDSP_HANG (378) | off, on | store |
+| | AGC slope | AGC_WDSP_SLOPE (377) | 0-200 | store |
+| | AGC decay v. long | AGC_WDSP_TAU_DECAY_0 (380) | 100-5000 ms | store |
+| | AGC decay long | AGC_WDSP_TAU_DECAY_1 (383) | 100-5000 ms | store |
+| | AGC decay slow | AGC_WDSP_TAU_DECAY_2 (384) | 100-5000 ms | store |
+| | AGC decay medium | AGC_WDSP_TAU_DECAY_3 (385) | 100-5000 ms | store |
+| | AGC decay fast | AGC_WDSP_TAU_DECAY_4 (386) | 100-5000 ms | store |
+| | AGC hang decay | AGC_WDSP_TAU_HANG_DECAY (381) | 100-5000 ms | store |
+| | Notch speed | DSP_NOTCH_CONV_RATE (165) | 0-40 | store |
+| | SAM lock range | SAM_PLL_LOCKING_RANGE (366) | 50-8000 Hz | store |
+| | SAM step response | SAM_PLL_STEP_RESPONSE (367) | 1-100 | store |
+| | SAM PLL bandwidth | SAM_PLL_BANDWIDTH (368) | 15-1000 Hz | store |
+| | SAM fade leveler | SAM_FADE_LEVELER (371) | off, on | store |
 | 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay (in the table, settings-move-5) | CW_KEYER_SPEED (13), CW_KEYER_MODE (14), CW_KEYER_WEIGHT (388), SIDETONE_FREQ (80, TX), CW_SIDETONE_GAIN (15), PADDLE_REVERSE (88), CW_RX_DELAY (89, TX) | 5-48 wpm; iambic B, iambic A, straight key, ultimatic; 50-150 %; 400-2000 Hz in 10; 0 off to 15; off, on; 0-500 ms in 10 | store (iambic B) |
 | | CW: decoder, threshold, practice, break-in | "CW decoder enable", "Signal threshold", PMR171_CW_PRACTICE (stored only), none yet | off, on; UHSDR's | store; off |
 | | FM: squelch, deviation, TX tone, RX tone, tone burst | `ts.fm_sql_threshold`, "FM Deviation", FM_SUBAUDIBLE_TONE_GEN, _DET, FM_TONE_BURST_MODE | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | store (12); store; off |
@@ -48,6 +67,11 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | FT8: decoding, TX watchdog, station (call and grid, text) | PMR171_FT8, PMR171_FT8_WD, PMR171_FT8_STATION (8 words) | UHSDR's; text | store; empty |
 | | Olivia: pair, centre | "OLIVIA PAIR", "OLIVIA CENTRE" | 16 pairs; 500-2500 Hz | store |
 | | WeFax: lines a minute, IOC; text decoder | PMR171_WEFAX_LPM, _IOC (660-661); PMR171_DECODER | 60, 90, 120, 240; 576, 288; UHSDR's | 120; 576; store |
+| | CW offset (TX), menu-out-fix | CW_OFFSET_MODE (173) | TX, RX, shift | store |
+| | CW beacon: on (TX; stopping it never refused), mode (TX), dot length (TX) | `Pmr171CwBeacon_Start`, not kept; PMR171_CW_BEACON_MODE (662), _DOT (663) | off, on; off, QRSS, DFCW; 1-120 s | off; store (off; 3 s) |
+| | Koch trainer: on, lesson, speed, overall speed (sidetone only) | `Pmr171Koch_Start`, not kept; PMR171_KOCH_LESSON (664), _WPM (665), _EFF (666) | off, on; 1-39; 5-60 wpm; none, 1-60 wpm | off; store (1; 20; none) |
+| | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
+| | CW decoder block | CW_DECODER_BLOCKSIZE (411) | 8-128 | store |
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
 | 7 Position and time | Clock | 552 (GPS clock follows it) | from GPS, from the laptop, set by hand | from GPS |
@@ -65,16 +89,24 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
+| | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
+| | Frequency translation (TX), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
+| | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
+| | Transverter factor (TX) | XVERTER_DISP (145) | off, 1-10 | store |
+| | RX IQ auto correction; RX IQ gain and phase, 80m and 10m | IQ_AUTO_CORRECTION (373); RX_IQ_* (19-20, 141-142) | off, on; -128 (off) to 127 | store |
+| | TX IQ gain and phase (TX), 80m, 20m, 15m, 10m, 10m up, with translation on and off (CW) | TX_IQ_* (17-18, 139-140, 168, 300-301, 358, 414-425) | -128 (off) to 127 | store |
+| | RTC calibration | RTC_CALIB (382) | -487-488 ppm | store |
+| | CAT IQ frequency | CAT_XLAT (315) | off, on | store |
 
 Dropped, with why (UHSDR's ids, so nothing else changes):
 - Touchscreen via Menu (6): no touch panel. SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board (TCXO: to check).
 - FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
-- Per-band power adjust (30), coupling (11), IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal., Pwr. Det. Null, FWD/REV swap, dBm calibrate: the stock's calibration, shown read only in System.
+- Per-band power adjust (30), coupling (11), Pwr. Det. Null, FWD/REV swap: the stock's calibration, shown read only in System. IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal. and dBm calibrate came back in System (menu-out-fix): the image reads them.
 - Scope, meter and waterfall-grid colours (7), frequency font, menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions, S-meter attack and decay: the main view's layout table sets them.
-- DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), RX codec gain, RX/TX freq xlate, max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
+- DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), RX codec gain and RX/TX freq xlate (back in System, menu-out-fix: the image reads them), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
 - Transmit Disable, TX on Out-Of-Band Freq., Band Definition, Menu SW on TX disable: replaced by TX lock, TX range and Region.
-- XVTR offsets (3), Koch lessons (4), CW beacon (3): questions 4 and 5. FM radio (8 items), SAT TRACK and SAT LIST, GPS FIX, TUNER STATE, Bluetooth family: moved to their apps, not dropped. Hall of Fame: in About.
+- XVTR offsets (2; the factor is in System), Koch lessons (4) and CW beacon (3) now in Modes, FM radio in Sound (menu-out-fix; questions 4 and 5). SAT TRACK and SAT LIST, GPS FIX, TUNER STATE, Bluetooth family: moved to their apps, not dropped. Hall of Fame: in About.
 
 ## 2. The screens
 

@@ -40,7 +40,8 @@ static void test_table(void)
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
-            CHECK(e->lo == 0 && e->hi == 0 && (st_choices(r) == 1 || (r == ST_R_TUNER_STATE && e->opt == NULL)), "action or info row %u: one choice", r);   /* settings-g89: the tuner state's text from the glue */
+            CHECK((e->lo == 0 && e->hi == 0 && (st_choices(r) == 1 || (e->kind == ST_INFO && e->opt == NULL && (r == ST_R_TUNER_STATE || r >= ST_R_INFO_FW))))
+                  || (r == ST_R_CALIB && e->hi == 1 && st_choices(r) == 2), "action or info row %u: one choice", r);   /* settings-g89: the tuner state's text from the glue */
         else
             CHECK(e->lo < e->hi, "row %u: lo below hi", r);
         if (e->kind == ST_NUM)
@@ -143,7 +144,11 @@ static void test_tx(void)
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
-                       || r == ST_R_MODEL_ASK;   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_MODEL_ASK
+                       || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
+                       || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
+                       || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
+                       || r == ST_R_TX_FILTER || r == ST_R_TCXO;   /* menu-out-fix-5: the TX audio filter; the TCXO moves the TX frequency */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -221,6 +226,18 @@ static long define_of(const char *t, const char *name)
 }
 
 /* the store's ids and the defaults in its descriptor (defaults live there alone) */
+/* settings-g7-10: the hop rate steps through the hop glue's rates alone; Hop start and end step by the hop step (25 kHz with no glue) */
+static void test_hop(void)
+{
+    CHECK(st_step(ST_R_HOP_RATE, 10, 1) == 20 && st_step(ST_R_HOP_RATE, 10, -1) == 8 && st_step(ST_R_HOP_RATE, 50, 1) == 50
+          && st_step(ST_R_HOP_RATE, 1, -1) == 1 && st_step(ST_R_HOP_RATE, 3, 1) == 4 && st_step(ST_R_HOP_RATE, 3, -1) == 2, "hop rate steps");
+    CHECK(st_hop_rate(3, 0) == 2 && st_hop_rate(0, 0) == 1 && st_hop_rate(99, 0) == 50, "hop rate snaps down to a rate");
+    CHECK(st_step(ST_R_HOP_START, 0, 1) == 25 && st_step(ST_R_HOP_END, 100, -1) == 75 && st_step(ST_R_HOP_STEP, 25, 1) == 26, "hop start, end: the hop step");
+    char t[48];
+    st_text(ST_R_HOP_START, 145000, t, sizeof t);
+    CHECK(strcmp(t, "145000 kHz") == 0, "hop start shown in kHz: %s", t);
+}
+
 static void test_fork(void)
 {
     char *h = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h");
@@ -282,12 +299,95 @@ static void test_fork(void)
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
         { ST_R_PTT_RTS, "EEPROM_ENABLE_PTT_RTS", 0, 1, 1, 0, "" },
+        { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" }, { ST_R_FREQ_FONT, "EEPROM_Freq_Display_Font", 0, 1, 1, 0, "" },   /* menu-out-fix-5 */
+        { ST_R_SM_ATTACK, "EEPROM_SMETER_ALPHAS", 1, 100, 1, 0, "" }, { ST_R_TX_METER, "EEPROM_METER_MODE", 0, 2, 1, 0, "" },
+        { ST_R_AM_ON, "EEPROM_AM_MODE_DISABLE", 0, 1, 1, 0, "" }, { ST_R_CWD_NOISE, "EEPROM_CW_DECODER_FLAGS", 0, 1, 1, 0, "" },
+        { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" }, { ST_R_TCXO, "EEPROM_TCXO_STATE", 0, 2, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
         { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
         { ST_R_TUNER_STEPS, "EEPROM_PMR171_TUNER_STEPS", 2, 100, 10, 0, "" }, { ST_R_TUNER_STATE, "EEPROM_PMR171_TUNER_MATCH", 0, 0, 1, 0, "none" },
         { ST_R_LOWV_AT, "EEPROM_LOW_POWER_CONFIG", 30, 156, 100, 0, "" },   /* 0.1 V: the stored threshold + 30 */
         { ST_R_MODEL_ASK, "EEPROM_PMR171_MODEL_ASK", 0, 3, 1, 0, "" },   /* owner-asks */
+        { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
+        { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
+        { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
+        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" },
+        { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
+        { ST_R_CRYPT_RX, "EEPROM_PMR171_CRYPT_RX", 0, 1, 1, 0, "" }, { ST_R_OWN_ID, "EEPROM_PMR171_OWN_ID", 1, 255, 1, 0, "" },
+        { ST_R_TARGET_ID, "EEPROM_PMR171_TARGET_ID", 0, 255, 1, 0, "all" }, { ST_R_HOP_ON, "EEPROM_PMR171_HOP", 0, 1, 1, 0, "" },
+        { ST_R_HOP_SET, "EEPROM_PMR171_HOP_SET", 0, 1, 1, 0, "" }, { ST_R_HOP_START, "EEPROM_PMR171_HOP_START", 0, 999999, 1, 0, "dial" },   /* kHz: the glue stores Hz */
+        { ST_R_HOP_END, "EEPROM_PMR171_HOP_END", 0, 999999, 1, 0, "auto" }, { ST_R_HOP_STEP, "EEPROM_PMR171_HOP_STEP", 1, 1000, 1, 0, "" },
+        { ST_R_HOP_FIRST, "EEPROM_PMR171_HOP_MEM_FIRST", 1, 1000, 1, 0, "" }, { ST_R_HOP_LAST, "EEPROM_PMR171_HOP_MEM_LAST", 1, 1000, 1, 0, "" },
+        { ST_R_HOP_RATE, "EEPROM_PMR171_HOP_RATE", 1, 50, 1, 0, "" }, { ST_R_HOP_PATTERN, "EEPROM_PMR171_HOP_PATTERN", 0, 1, 1, 0, "" },
+        { ST_R_HOP_TIME, "EEPROM_PMR171_HOP_TIME", 0, 2, 1, 0, "" }, { ST_R_HOP_HOLD, "EEPROM_PMR171_HOP_HOLD", 5, 300, 1, 0, "" },
+        { ST_R_CALIB, "EEPROM_PMR171_CALIB_IMPORTED", 0, 1, 1, 0, "" },   /* settings-g11: read only */
+        /* menu-out-fix */
+        { ST_R_FM_FREQ, "EEPROM_PMR171_FM_FREQ", 8750, 10800, 10, 0, "" },
+        { ST_R_FM_VOL, "EEPROM_PMR171_FM_VOL", 0, 15, 1, 0, "" },
+        { ST_R_MIC_TYPE, "EEPROM_MIC_BOOST", 0, 1, 1, 0, "" },
+        { ST_R_CW_OFFSET, "EEPROM_CW_OFFSET_MODE", 0, 2, 1, 0, "" },
+        { ST_R_BEACON_MODE, "EEPROM_PMR171_CW_BEACON_MODE", 0, 2, 1, 0, "" },
+        { ST_R_BEACON_DOT, "EEPROM_PMR171_CW_BEACON_DOT", 1, 120, 1, 0, "" },
+        { ST_R_KOCH_LESSON, "EEPROM_PMR171_KOCH_LESSON", 1, 39, 1, 0, "" },
+        { ST_R_KOCH_WPM, "EEPROM_PMR171_KOCH_WPM", 5, 60, 1, 0, "" },
+        { ST_R_KOCH_EFF, "EEPROM_PMR171_KOCH_EFF", 0, 60, 1, 0, "none" },
+        { ST_R_FREQ_CAL, "EEPROM_FREQ_CAL", -1499, 1499, 1, 0, "" },
+        { ST_R_DBM_CAL, "EEPROM_DBM_CALIBRATE", -100, 100, 1, 0, "" },
+        { ST_R_VOLT_CAL, "EEPROM_VOLTMETER_CALIBRATE", 0, 200, 1, 0, "" },
+        { ST_R_IQ_MODE, "EEPROM_FREQ_CONV_MODE", 0, 4, 1, 0, "" },
+        { ST_R_RX_CODEC, "EEPROM_RX_CODEC_GAIN", 0, 9, 1, 0, "auto" },
+        { ST_R_TX_MUTE, "EEPROM_TXRX_SWITCH_AUDIO_MUTE_DELAY", 0, 25, 10, 0, "" },
+        { ST_R_ALC_REL, "EEPROM_ALC_DECAY_TIME", 0, 20, 1, 0, "" },
+        { ST_R_ALC_GAIN, "EEPROM_ALC_POSTFILT_TX_GAIN", 1, 25, 1, 0, "" },
+        { ST_R_XVTR_MULT, "EEPROM_XVERTER_DISP", 0, 10, 1, 0, "off" },
+        { ST_R_IQ_AUTO, "EEPROM_IQ_AUTO_CORRECTION", 0, 1, 1, 0, "" },
+        { ST_R_RXIQ0, "EEPROM_RX_IQ_80M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ1, "EEPROM_RX_IQ_80M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ2, "EEPROM_RX_IQ_10M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_RXIQ3, "EEPROM_RX_IQ_10M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ0, "EEPROM_TX_IQ_80M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ1, "EEPROM_TX_IQ_80M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ2, "EEPROM_TX_IQ_80M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ3, "EEPROM_TX_IQ_80M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ4, "EEPROM_TX_IQ_20M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ5, "EEPROM_TX_IQ_20M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ6, "EEPROM_TX_IQ_20M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ7, "EEPROM_TX_IQ_20M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ8, "EEPROM_TX_IQ_15M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ9, "EEPROM_TX_IQ_15M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ10, "EEPROM_TX_IQ_15M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ11, "EEPROM_TX_IQ_15M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ12, "EEPROM_TX_IQ_10M_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ13, "EEPROM_TX_IQ_10M_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ14, "EEPROM_TX_IQ_10M_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ15, "EEPROM_TX_IQ_10M_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ16, "EEPROM_TX_IQ_10M_UP_GAIN_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ17, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ18, "EEPROM_TX_IQ_10M_UP_GAIN_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        { ST_R_TXIQ19, "EEPROM_TX_IQ_10M_UP_PHASE_BALANCE_TRANS_OFF", -128, 127, 1, 0, "" },
+        /* menu-out-fix-2 */
+        { ST_R_SCOPE_FILT, "EEPROM_SPECTRUM_FILTER", 1, 20, 1, 0, "" },
+        { ST_R_SCOPE_AGC, "EEPROM_SPECTRUM_AGC_RATE", 1, 50, 1, 0, "" },
+        { ST_R_WF_CONTRAST, "EEPROM_WATERFALL_CONTRAST", 10, 225, 1, 0, "" },
+        { ST_R_WF_STEP, "EEPROM_WATERFALL_VERTICAL_STEP_SIZE", 1, 5, 1, 0, "" },
+        { ST_R_AGC_HANG, "EEPROM_AGC_WDSP_HANG", 0, 1, 1, 0, "" },
+        { ST_R_AGC_SLOPE, "EEPROM_AGC_WDSP_SLOPE", 0, 200, 1, 0, "" },
+        { ST_R_AGC_DEC0, "EEPROM_AGC_WDSP_TAU_DECAY_0", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC1, "EEPROM_AGC_WDSP_TAU_DECAY_1", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC2, "EEPROM_AGC_WDSP_TAU_DECAY_2", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC3, "EEPROM_AGC_WDSP_TAU_DECAY_3", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_DEC4, "EEPROM_AGC_WDSP_TAU_DECAY_4", 100, 5000, 1, 0, "" },
+        { ST_R_AGC_HANG_DEC, "EEPROM_AGC_WDSP_TAU_HANG_DECAY", 100, 5000, 1, 0, "" },
+        { ST_R_NOTCH_MU, "EEPROM_DSP_NOTCH_CONV_RATE", 0, 40, 1, 0, "" },
+        { ST_R_SAM_RANGE, "EEPROM_SAM_PLL_LOCKING_RANGE", 50, 8000, 1, 0, "" },
+        { ST_R_SAM_ZETA, "EEPROM_SAM_PLL_STEP_RESPONSE", 1, 100, 1, 0, "" },
+        { ST_R_SAM_BW, "EEPROM_SAM_PLL_BANDWIDTH", 15, 1000, 1, 0, "" },
+        { ST_R_SAM_FADE, "EEPROM_SAM_FADE_LEVELER", 0, 1, 1, 0, "" },
+        { ST_R_LSB_USB, "EEPROM_LSB_USB_AUTO_SELECT", 0, 2, 1, 0, "" },
+        { ST_R_CW_BLOCK, "EEPROM_CW_DECODER_BLOCKSIZE", 8, 128, 1, 0, "" },
+        { ST_R_RTC_CAL, "EEPROM_RTC_CALIB", -487, 488, 1, 0, "" },
+        { ST_R_CAT_XLAT, "EEPROM_CAT_XLAT", 0, 1, 1, 0, "" },
     };
     unsigned stored = 0, ranged = 0;
     for (unsigned r = 0; r < ST_ROWS; r++)
@@ -455,13 +555,71 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "off") && st_clamp(ST_R_TX_COMP, 11) == 10, "TX compressor: off, 1-10: '%s'", t);
 }
 
+static int32_t t_clock;
+int32_t st_clock_src(void) { return t_clock; }   /* settings-time: settings.c's weak one replaced */
+static void test_time(void)
+{   /* settings-time: group 7's Time, UHSDR's RTC Hour, Min, Seconds; the page shows them while the clock is set by hand alone */
+    static const unsigned r[] = { ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S };
+    static const int32_t hi[] = { 23, 59, 59 };
+    for (unsigned k = 0; k < 3; k++) {
+        const st_entry_t *e = &st_table[r[k]];
+        CHECK(r[k] == ST_R_TZ + 1 + k && e->group == 6 && e->kind == ST_NUM && e->flags == ST_F_HAND && e->lo == 0 && e->hi == hi[k]
+              && e->step == 1 && e->mul == 1 && e->key == ST_KEY_NONE + 27 + k && st_find(e->key) == (int)r[k], "Time row %u", k);
+        for (int32_t c = 0; c < 3; c++) {
+            t_clock = c;
+            CHECK(st_shown(r[k]) == (c == 2) && st_shown(ST_R_CLOCK) && st_shown(ST_R_TZ), "Time row %u with the clock %d", k, (int)c);
+        }
+    }
+    t_clock = 0;
+}
+
+/* menu-out-fix-5: the last ROW_NEXT fields as rows, found by label: store id (0: none of its own), group, kind, range,
+   TX flag, choices and help */
+static void test_rownext(void)
+{
+    static const struct { const char *label; unsigned key; uint8_t group, kind; int32_t lo, hi; int tx; unsigned n; const char *first; } w[] = {
+        { "TX carrier colour", 90, 0, ST_LIST, 0, 18, 0, 19, "white" },
+        { "Frequency font", 406, 0, ST_LIST, 0, 1, 0, 2, "old" },
+        { "S-meter attack", 412, 0, ST_NUM, 1, 100, 0, 0, NULL },
+        { "S-meter decay", 0, 0, ST_NUM, 1, 100, 0, 0, NULL },
+        { "TX meter", 156, 0, ST_LIST, 0, 2, 0, 3, "SWR" },
+        { "AM on Mode", 152, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW on Mode", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "Digital on Mode", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW noise cut", 430, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW spike cut", 0, 4, ST_LIST, 0, 2, 0, 3, "off" },
+        { "CW 3 Goertzel", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW tune helper", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "CW decoder LED", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
+        { "TX audio filter", 363, 2, ST_LIST, 0, 3, 1, 4, "standard" },
+        { "TCXO", 6, 8, ST_LIST, 0, 2, 1, 3, "off" },
+        { "TCXO unit", 0, 8, ST_LIST, 0, 1, 0, 2, "C" },
+    };
+    for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+        int r = -1;
+        for (unsigned j = 0; j < ST_ROWS && r < 0; j++)
+            if (strcmp(st_table[j].label, w[i].label) == 0) r = (int)j;
+        CHECK(r >= 0, "row \"%s\" in the table", w[i].label);
+        if (r < 0)
+            continue;
+        const st_entry_t *e = &st_table[r];
+        CHECK((w[i].key ? e->key == w[i].key : e->key >= ST_KEY_NONE) && e->group == w[i].group && e->kind == w[i].kind
+              && e->lo == w[i].lo && e->hi == w[i].hi && !!(e->flags & ST_F_TX) == w[i].tx && e->help[0] != 0,
+              "row \"%s\": store id, group, kind, range, TX flag, help", w[i].label);
+        if (w[i].n)
+            CHECK(st_choices((unsigned)r) == w[i].n && strcmp(e->opt[0], w[i].first) == 0, "row \"%s\": %u choices from %s", w[i].label, w[i].n, w[i].first);
+    }
+}
+
 int main(void)
 {
+    test_time();
     test_sound();
     test_transmit();
     test_s1();
     test_tz();
     test_display();
+    test_rownext();
     test_desc();
     test_table();
     test_text();
@@ -471,6 +629,7 @@ int main(void)
 #ifdef ST_FORK
     test_fonts();
     test_fork();
+    test_hop();
 #else
     printf("test_settings: no fork: fonts and the store's descriptor not checked\n");
 #endif
