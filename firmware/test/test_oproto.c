@@ -134,6 +134,9 @@ static void t_messages(void)
     m.u.tx_state.factor_x1000 = 1234; m.u.tx_state.fwd_dw = 243; m.u.tx_state.rev_dw = 7; m.u.tx_state.swr_x100 = 141;
     m.u.tx_state.pa_temp_x10 = -50; m.u.tx_state.supply_mv = 13800; m.u.tx_state.tx_hz = 145500000u; m.u.tx_state.mode = 5;
     m.u.tx_state.watt_limit = 6; roundtrip(&m, 0);   /* power-limit */
+    /* tx-review-3 finding 7: TX_STATE's watts, NaN and negatives 0 */
+    CHECK(oproto_x10(24.37f) == 243u && oproto_x10(-1.0f) == 0u && oproto_x10(0.0f / 0.0f) == 0u
+          && oproto_x10(1e9f) == 65535u && oproto_x10(6553.4f) == 65534u, "TX_STATE's watts clamped");
     {   /* the wire: 24 bytes after the header, little-endian, in the documented order */
         uint8_t f[64]; int n = oproto_msg_encode(&m, f, sizeof f);
         CHECK(n == 24 && f[0] == 1 && f[1] == 0x82 && f[2] == 0xFF && f[3] == 0x0F && f[18] == 0x60 && f[23] == 6,

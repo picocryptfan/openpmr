@@ -46,6 +46,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_BUSY]            = { "TX off: busy, press again", 1 },
     [TXR_HOP]             = { "TX off: no TX while hopping", 0 },
     [TXR_CRYPT]           = { "TX off: Crypt can't seal mode", 0 },
+    [TXR_SWITCH_FAILED]   = { "TX off: TX switching failed", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

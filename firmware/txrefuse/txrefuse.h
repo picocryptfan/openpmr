@@ -31,6 +31,7 @@ typedef enum {
     TXR_BUSY,           /* asked from an interrupt: the switch can't run there */
     TXR_HOP,            /* Hop on: no TX hops yet */
     TXR_CRYPT,          /* Crypt on: this mode isn't sealed */
+    TXR_SWITCH_FAILED,  /* a TX switching step (an expander write) failed at key-up: 54 on the wire */
     TXR_COUNT
 } txr_reason_t;
 

@@ -495,4 +495,7 @@ void oproto_link_ptt_result(struct oproto_link *l, int seq, bool on, uint8_t rea
 /* The link dropped: PTT off, listen-only, a new HELLO needed. */
 void oproto_link_close(struct oproto_link *l);
 
+/* A reading in tenths for a u16 field: NaN and negatives 0, held at 65535 (TX_STATE's watts) */
+uint16_t oproto_x10(float v);
+
 #endif

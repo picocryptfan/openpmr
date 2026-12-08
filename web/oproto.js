@@ -109,7 +109,7 @@
     'audio clock stopped', 'no SWR reading', 'TX values not known',
     'TX path not known here', 'over the watt limit: lower the power or turn the watt limit off'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
   ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
-    'Crypt can\'t seal this mode'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
+    'Crypt can\'t seal this mode', 'a TX switching step failed'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows
   function txStateRows(f) {
     const pins = (f.pins & 0x80) ? `PB1 ${f.pins & 1}, PA9 ${(f.pins >> 1) & 1}` : 'not set up';
