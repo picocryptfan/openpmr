@@ -169,6 +169,7 @@ typedef struct {
     txp_result_t  refused;
     txpr_reason_t tripped;
     uint8_t       auto_band;        /* the band the auto trigger last fired on */
+    uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
 const tun_layout_t *tun_layout(uint8_t model, uint8_t variant);
@@ -192,6 +193,23 @@ _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
 const char  *tun_result_text(tun_result_t r);
+
+/* The TUNE key as the stock's handlers (setup-trace-5, tuner-3): short turns the tuner on and off
+ * (off: bypassed; on: the band's stored match); long recalls the band's stored match, or starts a
+ * tune when none is stored or it is already in use.  Any press during a tune stops it.  allowed: 0
+ * while tunes are held off (the glue's relay hold). */
+typedef enum { TUN_KEY_NO_TUNER, TUN_KEY_STOP, TUN_KEY_ON, TUN_KEY_OFF, TUN_KEY_SWEEP, TUN_KEY_SENDING,
+               TUN_KEY_RECALL, TUN_KEY_HELD, TUN_KEY_START, TUN_KEY_COUNT } tun_key_t;
+typedef struct { uint8_t busy, on, tx, sweep, allowed; } tun_key_in_t;
+tun_key_t    tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_t hz);
+const char  *tun_key_text(tun_key_t k);
+/* The main view's T, as the stock's: off dim grey, on white, matched (state 1) green, a failed
+ * tune grey; none with no tuner. */
+typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED } tun_icon_t;
+tun_icon_t   tun_icon(const tun_t *t, int on);
+/* The stock skips its SWR trip for the whole tune (the scan's keyed flag): 1 while a tune runs.
+ * The TX timer and every other protection still hold. */
+_Bool        tun_swr_trip_held(const tun_t *t);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * 20 latching relays, two coil codes each in one of three 4-bit groups: relays

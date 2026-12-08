@@ -40,6 +40,7 @@
 #include "sim_main.h"
 #include "mainview.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_tuner_glue.h"
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -855,10 +856,12 @@ int main(int argc, char** argv)
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     const int l25 = strcmp(scene, "l25") == 0, l12 = strcmp(scene, "l12") == 0;   /* the 2/5 and 1/2 layouts (main is 1/3) */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
+    /* the strip's T (tuner-switch): off, on, a match, a failed tune */
+    const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -942,6 +945,21 @@ int main(int argc, char** argv)
     }
 
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
+    {
+        Pmr171Tuner_SimState(tun - 1);
+        Pmr171MainView_TunerIcon();
+        mv_box_t b;
+        const uint32_t col[4] = { MV_TUN_OFF, MV_FG, MV_TUN_MATCHED, MV_DIM };
+        if (!Pmr171MainView_TunerBox(&b) || Pmr171Tuner_Icon() != tun) { area("tunicon", 0, 0, 1, 1, 2); }   /* no T, or the wrong state: fails */
+        else
+        {
+            fprintf(man, "some tunT %u %u %u %u %04X 6\n", b.x, b.y, b.w, b.h, (unsigned)mv_rgb565(col[tun - 1]));
+            fprintf(man, "none %u %u %u %u", b.x, b.y, b.w, b.h);
+            for (int i = 0; i < 4; i++) { if (i != tun - 1) fprintf(man, " %04X", (unsigned)mv_rgb565(col[i])); }
+            fprintf(man, "\n");
+        }
+    }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */

@@ -397,6 +397,7 @@ static void end_abort(tun_t *t, tun_result_t r)
 {
     t->phase = P_IDLE;
     t->result = r;
+    t->failed = 1;
     go_bypass(t);
 }
 
@@ -409,6 +410,7 @@ static void end_search(tun_t *t, tun_result_t above)
         set_relays(t, tun_pattern(t->lay, t->best_side, lm, cm));
         t->state = TUN_MATCHED;
         t->result = TUN_RES_MATCHED;
+        t->failed = 0;
         if (t->band != TUN_NO_BAND) {
             tun_match_t *m = &t->match[t->band];
             m->stored = 1; m->side = t->best_side; m->l_mask = lm; m->c_mask = cm;
@@ -433,6 +435,7 @@ tun_result_t tun_start(tun_t *t, uint32_t hz)
     if (t->band != TUN_NO_BAND) memset(&t->match[t->band], 0, sizeof t->match[0]);
     t->tripped = TXPR_OK;
     t->result = TUN_RES_NONE;
+    t->failed = 0;
     t->state = TUN_TUNING;
     t->phase = P_PREP;
     t->phase_ms = t->keyed_ms = 0;
@@ -528,13 +531,14 @@ tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out)
     if (!t->lay) { emit(t, out); return TUN_RES_NO_TUNER; }
     if (t->phase != P_IDLE) { emit(t, out); return TUN_RES_BUSY; }
     uint8_t b = tun_band(hz);
-    if (b != t->band) t->auto_band = TUN_NO_BAND;
+    if (b != t->band) { t->auto_band = TUN_NO_BAND; t->failed = 0; }
     t->band = b; t->hz = hz;
     tun_result_t r;
     if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides) {
         const tun_match_t *m = &t->match[b];
         set_relays(t, tun_pattern(t->lay, m->side, m->l_mask, m->c_mask));
         t->state = TUN_MATCHED;
+        t->failed = 0;
         r = TUN_RES_RECALLED;
     } else {
         go_bypass(t);
@@ -550,7 +554,7 @@ void tun_bypass(tun_t *t, tun_out_t *out)
 {
     memset(out, 0, sizeof *out);
     if (t->lay) {
-        if (t->phase != P_IDLE) end_abort(t, TUN_RES_STOP); else go_bypass(t);
+        if (t->phase != P_IDLE) end_abort(t, TUN_RES_STOP); else { go_bypass(t); t->failed = 0; }
     }
     emit(t, out);
     out->changed = 1;
@@ -632,4 +636,42 @@ void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
     r->latched = (r->latched & ~(1u << act->relay)) | ((uint32_t)act->on << act->relay);
     r->known |= 1u << act->relay;
     r->pulses++;
+}
+
+tun_key_t tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_t hz)
+{
+    if (!t->lay) return TUN_KEY_NO_TUNER;
+    if (k->busy || t->phase != P_IDLE) return TUN_KEY_STOP;
+    if (!is_long) return k->on ? TUN_KEY_OFF : TUN_KEY_ON;
+    if (k->sweep) return TUN_KEY_SWEEP;
+    if (k->tx) return TUN_KEY_SENDING;
+    const uint8_t b = tun_band(hz);
+    if (b != TUN_NO_BAND && t->match[b].stored && t->match[b].side < t->lay->n_sides &&
+        !(k->on && t->state == TUN_MATCHED && t->band == b))
+        return TUN_KEY_RECALL;   /* the stock's handler: a stored match first, no carrier */
+    return k->allowed ? TUN_KEY_START : TUN_KEY_HELD;
+}
+
+const char *tun_key_text(tun_key_t k)
+{
+    static const char *const txt[TUN_KEY_COUNT] = {
+        "No tuner on this board", "Stopping the tune", "Tuner on", "Tuner off", "The SWR sweep is running",
+        "No tune while sending", "Tuner on: the band's match", "Tune held off: relays untested",
+        "Tuning, lowest power: TUNE stops",
+    };
+    return (unsigned)k < TUN_KEY_COUNT ? txt[k] : "";
+}
+
+tun_icon_t tun_icon(const tun_t *t, int on)
+{
+    if (!t->lay) return TUN_ICON_NONE;
+    if (!on) return TUN_ICON_OFF;
+    if (t->phase != P_IDLE) return TUN_ICON_ON;
+    if (t->state == TUN_MATCHED) return TUN_ICON_MATCHED;
+    return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
+}
+
+_Bool tun_swr_trip_held(const tun_t *t)
+{
+    return t->lay && t->phase != P_IDLE;
 }

@@ -68,6 +68,11 @@ int mv_step_char(uint32_t step_hz);
  * "PA L 50 mW"; out holds 24. */
 const char *mv_fmt_pa(int high, uint32_t mw, char *out);
 
+/* The strip's T, as the stock's (tuner.h's tun_icon_t): 1 off, dim grey; 2 on, white; 3 matched,
+ * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */
+enum { MV_TUN_OFF = 0x55524b, MV_TUN_MATCHED = 0x5fd35f };
+uint32_t mv_tuner_rgb(unsigned icon);
+
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; out holds 11. */
 const char *mv_fmt_freq(uint32_t hz, char *out);
 /* 2400 -> "2.4k", 12000 -> "12k", 500 -> "500"; out holds 8. */
