@@ -178,6 +178,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_BAD_SETTING]  = "NO TX: SETTING",
         [TXPR_NO_CLOCK]     = "NO TX: AUDIO CLOCK",
         [TXPR_NO_SWR]       = "NO TX: NO SWR READING",
+        [TXPR_TX_NOT_KNOWN] = "NO TX: TX VALUES NOT KNOWN",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }
