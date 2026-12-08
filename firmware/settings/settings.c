@@ -152,12 +152,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 493, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth mic", "", "", NULL, NULL,
       "The Bluetooth module's mic level, on modules that have one." },
     { 494, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth music", "", "", NULL, NULL, "The Bluetooth volume while MUSIC is open." },
-    { ST_KEY_NONE + 30, 1, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
-      "The broadcast FM receiver on the speaker. Not kept at power off; TX is refused while on." },   /* menu-out-fix */
-    { 513, 1, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
-      "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
-    { 514, 1, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
-      "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
     { 169, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX lock", "", "", o_offon, NULL,
       "Off by default. On, the radio will not transmit at all until you turn it off here." },
     { 490, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TX range", "", "", o_range, h_range, "" },
@@ -572,6 +566,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Sends per press of 1-8. The stock stores 1-99." },
     { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,
       "Seconds in receive between sends." },
+    { ST_KEY_NONE + 30, 12, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
+      "Broadcast FM on the speaker, as RADIO. Off at power-up; PTT or any TX turns it off first." },   /* menu-out-fix */
+    { 513, 12, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
+      "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
+    { 514, 12, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
+      "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
 };
 #undef A
 
@@ -588,6 +588,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
     { "System", "Update, channels, about, satellites." },
     { "A-CALL", "Auto-call texts, COUNT, DELAY." },
+    { "Broadcast FM", "Station, volume, presets." },
 };
 
 int32_t st_clamp(unsigned row, int32_t v)

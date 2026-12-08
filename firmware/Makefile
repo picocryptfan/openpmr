@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Iinclude -Ipttpin -Itxswitch
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Iinclude -Ipttpin -Itxswitch
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -35,7 +35,7 @@ FMC      = fmchip/fmchip.c
 LGT      = lights/lights.c
 MV       = mainview/mainview.c
 UIK      = uikeys/uikeys.c
-UIA      = uiapps/uiapps.c settings/settings.c
+UIA      = uiapps/uiapps.c settings/settings.c fmapp/fmapp.c
 UIM      = uimodes/uimodes.c
 PWK      = power/power_key.c
 VOX      = vox/vox.c
@@ -119,7 +119,7 @@ KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -168,6 +168,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_btmod
 	./build/test_btmod_rx
 	timeout 60 ./build/test_fmchip
+	timeout 60 ./build/test_fmapp
 	timeout 60 ./build/test_opctl
 	timeout 60 ./build/test_opports
 	./build/test_rxpanel
@@ -238,6 +239,9 @@ build/test_expander: $(EXP) $(RFP) $(RX4) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_fmchip: $(FMC) $(EXP) $(EEC) $(BTM) test/test_fmchip.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_fmapp: fmapp/fmapp.c settings/settings.c $(FMC) $(EXP) $(EEC) test/test_fmapp.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build

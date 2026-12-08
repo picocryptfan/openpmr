@@ -532,6 +532,15 @@ pmr171_fm_result_t Pmr171Fm_Open(void) { return (pmr171_fm_result_t)0; }
 void Pmr171Fm_Close(void) { }
 void Pmr171Fm_SetFreq(uint16_t f) { pmr171_fm_freq = f; }
 void Pmr171Fm_SetVol(uint8_t v) { pmr171_fm_vol = v; }
+/* fmapp: the "radio" scene plays 101.1 MHz in stereo, RSSI 42, preset 3 stored on it (made-up values) */
+uint16_t pmr171_fm_presets[PMR171_FM_PRESETS] = { 0, 0, 10110 };
+void Pmr171Fm_Seek(int up) { (void)up; }
+void Pmr171Fm_Screen(fa_screen_t *o)
+{
+    memset(o, 0, sizeof *o);
+    o->open = 1; o->rssi = 42; o->stereo = 1; o->vol = 6; o->preset = -1;
+    o->freq = 10110;
+}
 const char *Pmr171CwBeacon_Start(void) { return NULL; }
 void Pmr171CwBeacon_Stop(void) { }
 int Pmr171CwBeacon_Running(void) { return 0; }

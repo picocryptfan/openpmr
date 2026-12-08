@@ -14,12 +14,12 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
-#define UA_APPS      13u
+#define UA_APPS      14u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
 
@@ -72,7 +72,7 @@ int ua_links_holder(const ua_links_t *l);
 
 typedef struct {
     uint8_t view, app, row;   /* row: Settings, the picked row on the group's page */
-    uint8_t group, model;     /* Settings: the picked group (0-10); the model (settings.h ST_M_*) */
+    uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -112,6 +112,7 @@ enum ua_act {
                       * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
     , UA_A_ACALL     /* A-CALL: arg UA_ACL_SEND + slot, UA_ACL_UP or _DOWN (the field acl_row), UA_ACL_ROW (acl_row
                       * moved), UA_ACL_KEY (another key): the glue ends a run on any of them first (firmware/acall) */
+    , UA_A_FM        /* RADIO: arg fa_pack(fa_key(...)); the glue applies it (fmapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */

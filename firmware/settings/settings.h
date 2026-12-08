@@ -36,7 +36,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_M_NONE    0u   /* a row kept for its store id, on no model's page (decoders-mode: ids 523, 540) */
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
-#define ST_GROUPS    12u
+#define ST_GROUPS    13u
 /* st-pack: the rows' text is stored at its own length (const char *); these are the limits it was sized for,
  * each with its NUL, which test_settings enforces: a choice under ST_OPT_W bytes (the glue's text buffers),
  * a help under ST_HELP_W, a label, unit and zero text under ST_LABEL_W, ST_UNIT_W and ST_ZERO_W. */
@@ -54,7 +54,7 @@ typedef const char *st_help_t;
 
 typedef struct {
     uint16_t key;
-    uint8_t group;                  /* 0-11: Display ... System, A-CALL */
+    uint8_t group;                  /* 0-12: Display ... System, A-CALL, Broadcast FM */
     uint8_t kind, flags, models;
     uint8_t mul;                    /* a number shown as value x mul */
     int32_t lo, hi, step;           /* stored range; the knob's step (int32: the CW threshold runs to 50000) */
@@ -72,7 +72,7 @@ enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
     ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER, ST_R_SCOPE_FILT, ST_R_SCOPE_AGC, ST_R_WF_CONTRAST, ST_R_WF_STEP, ST_R_TXLINE_COL, ST_R_FREQ_FONT, ST_R_SM_ATTACK, ST_R_SM_DECAY, ST_R_TX_METER, ST_R_TXUI_SW,   /* menu-out-fix-5 */
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
-    ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC, ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,
+    ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
     ST_R_TOT, ST_R_WATT_ON, ST_R_WATT_HF, ST_R_WATT_VU, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
     ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL, ST_R_MIC_TYPE, ST_R_TX_FILTER, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX,   /* menu-out-fix-5 */
@@ -102,6 +102,7 @@ enum st_row {
     ST_R_RXIQ0, ST_R_RXIQ1, ST_R_RXIQ2, ST_R_RXIQ3, ST_R_TXIQ0, ST_R_TXIQ1, ST_R_TXIQ2, ST_R_TXIQ3, ST_R_TXIQ4, ST_R_TXIQ5, ST_R_TXIQ6, ST_R_TXIQ7, ST_R_TXIQ8, ST_R_TXIQ9, ST_R_TXIQ10, ST_R_TXIQ11, ST_R_TXIQ12, ST_R_TXIQ13, ST_R_TXIQ14, ST_R_TXIQ15, ST_R_TXIQ16, ST_R_TXIQ17, ST_R_TXIQ18, ST_R_TXIQ19, ST_R_RTC_CAL, ST_R_CAT_XLAT,                                                     /* 11 System: the update row first, people need it; the model answer is rare (owner-asks-3) */
     ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall). The slots' enables (678-685) and texts (686-813)
                                                       * wait for 16-bit row indices: the table holds 256 rows at most */
+    ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,   /* 13 Broadcast FM (fmapp): RADIO's station and volume; its presets are stored (ui_configuration.c) but have no rows: a row index is a byte */
     ST_ROWS
 };
 
