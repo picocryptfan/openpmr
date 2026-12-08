@@ -3,8 +3,8 @@
 Branch `tuner-switch` in both repositories: main 2034d001 (code), fork 1dbfa733, from 430f5f88/8a915088.
 
 ## Item 0 (settings-g89's Next 1-2), on an export of 430f5f88/8a915088 with the submodules
-- panelsim: 88/88 scenes pass (57054cee's link fix holds). `make -s -C firmware check test`: PENDING (base run).
-- The new checks with their behaviour out (low voltage threshold setter writing the whole byte; `ST_F_TX` off row 409), one panelsim run with both: PENDING.
+- panelsim: 88/88 scenes pass (57054cee's link fix holds). `make -s -C firmware check test`: rc 0. Nothing to fix.
+- With both settings-g89 edits out in one run: 87/88, set fails at its first: "row 99: a TX row: written while transmitting" (`ST_F_TX` off row 409). The low voltage edit alone (setter writing the whole byte): a second run, pid 2672746, log tmp/ts-run-mut2, not finished at hand-back. Edits made in a scratch export only.
 
 ## What the stock does, what was built
 - 1, short TUNE: the stock's on/off flag; off bypassed, on the band's stored match (outside TX). Already in the glue; now through `tun_key` (firmware/tuner), messages "Tuner on" / "Tuner off". Row 566 (store, Settings, link) unchanged.
@@ -17,7 +17,7 @@ Branch `tuner-switch` in both repositories: main 2034d001 (code), fork 1dbfa733,
 - test_tuner +21 checks (573): recall branch out, off branch out, `tun_swr_trip_held` returning 0, failed-grey out, matched-green out, the held branch out: each failed. test_mainview: the green colour swapped for MV_FG failed. The glue's wiring (`swr_scan`, the redraw) has no host test; panelsim's scenes cover the T's drawing.
 
 ## Checks on main efb28ca9 (code 2034d001), fork 1dbfa733
-- Build rc 0, 36 warnings, layout ok, bank 1 82,036 B free (floor 65,536); ELF `build/flash/tuner-switch-1dbfa733.elf` (9,278,564 B). panelsim, web, make: PENDING.
+- Build rc 0, 36 warnings, layout ok, bank 1 82,036 B free (floor 65,536); ELF `build/flash/tuner-switch-1dbfa733.elf` (9,278,564 B). web: 263 pass, 0 fail. panelsim: 88/92, FAIL: the four T scenes (tunoff, tunon, tunmatch, tunfail) show no T: the sim's tunicon guard (no box, or the icon not the scene's) tripped, most likely because the sim's board is not identified, so `Pmr171Tuner_Icon` is none (a guess, not traced). `make -s -C firmware check test`: still running at hand-back (chain pid 2639396, log tmp/ts-final/make.log, summary tmp/ts-final/sum.txt).
 
 ## Next
-- Fill the PENDING lines from the runs (logs in the job's tmp/ts-run0b, ts-run-mut, ts-final).
+- Out of calls. 1: find why the sim has no T (`rfp_board_known(&pmr171_board)` in the sim; the scenes may need the board set as PMR-171 before `Pmr171Tuner_SimState`), fix, rerun panelsim. 2: read tmp/ts-final/sum.txt for make's result and tmp/ts-run-mut2/sum.txt for the low voltage edit (expect set to fail on "the enable bit and the threshold's"). 3: then delete tmp/ts-mut.
