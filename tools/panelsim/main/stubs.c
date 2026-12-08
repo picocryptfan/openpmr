@@ -242,7 +242,7 @@ void Pmr171TxSwitch_PinsInit(void) {}
 void Pmr171TxSwitch_PinsLow(void) {}
 int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 unsigned char pmr171_txsw_pins_up;
-void Pmr171TxProtect_SwrResult(float swr, float fwd_w) { (void)swr; }
+void Pmr171TxProtect_SwrResult(float swr, float fwd_w) { (void)swr; (void)fwd_w; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
