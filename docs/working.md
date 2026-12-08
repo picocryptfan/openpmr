@@ -30,6 +30,8 @@ The coordinator merges job branches with merge commits (CORE §3.4), into `pmr17
 
 A brief's Checks for a job that changes fork code come from `tools/merge-check.sh`, narrowed to the part the change reaches; a job that changes or adds a call in `ui_driver.c`, `ui_menu.c` or a `pmr171_*_glue.c` file always runs panelsim, since a missing stub only shows there (check 36, 4 Dec 2026: parity-fix-2 called `Pmr171Flash_FreeSlots` from `ui_driver.c` with no stub, and its brief had no panelsim). The checks: besides the builds and tests, `tools/panelsim/check.py` (it links `ui_driver.c` and other fork files against `tools/panelsim/main/stubs.c`, so a new call needs a stub there) and the other `tools/*/check.py` it runs. A job that must not run beside a merge check waits on its lock, `flock -w 590 ~/Work/pmr171-open-source/build/merge-check.lock true`, never on a `pgrep -f` pattern, which also matches the waiting shell and any shell whose command holds the name (2 Dec 2026).
 
+`tools/merge-check.sh` always checks the main checkout (`~/Work/pmr171-open-source` and its `uhsdr/`), wherever it is started from: merge the branches into `master` and `pmr171` there, run it, and push when it passes. A merge made in another worktree is not what it checks (8 Dec 2026: a run started from the `integ-8` worktree checked master for an hour).
+
 ## Tracing the stock image
 
 `tools/stock-ana.sh CMDS` runs `~/Work/pmr171-re/tools/ana.py` on the SWD backup's app (the flash dump from offset `0x20000`), never on `vendor/.../FW-NEW.bin`, which differs from the radio. The app copy and its cache stay in `~/Work/pmr171-ana`, outside every repository. `STOCK_ANA_PART=boot` reads the bootloader (sector 0, linked at `0x08000000`) from `~/Work/pmr171-ana-boot`.
