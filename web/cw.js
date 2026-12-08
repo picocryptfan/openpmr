@@ -147,7 +147,36 @@
     return { ms: total + 150, stop: () => { try { osc.stop(); } catch (e) { /* already stopped */ } } };
   }
 
-  const api = { MORSE, KOCH, LESSONS, PRESETS, times, elements, duration, expand, utcMin, lesson, grade, record, Sender, play };
+  // The presets are A-CALL's eight slots on the radio (firmware/acall, Settings group 12): one store, so a text set on
+  // the radio's keypad shows here and one saved here shows there. Item ids are 0x4000 + the store id.
+  const SLOTS = 8, SLOT_MAX = 32;
+  const slotItem = n => 0x4000 + 686 + 16 * n;   // "Slot n+1 text", up to 32 characters
+  const slotOnItem = n => 0x4000 + 678 + n;      // "Slot n+1 on"
+  // The radio shows an empty text row as its zero text, "empty" (settings.h st_text_value).
+  const slotText = s => (s && s.text && s.text !== 'empty' ? s.text : '');
+  // Every slot as { n, on, text } over the link (SET_GET); null when the radio has no A-CALL rows.
+  async function readSlots(session, T) {
+    const out = [];
+    for (let n = 0; n < SLOTS; n++) {
+      let t, o;
+      try { t = await session.request(T.SET_GET, { item: slotItem(n) }, [T.SETTING]); o = await session.request(T.SET_GET, { item: slotOnItem(n) }, [T.SETTING]); }
+      catch (e) { return null; }
+      out.push({ n, on: !!o.value, text: slotText(t) });
+    }
+    return out;
+  }
+  async function readSlot(session, T, n) {
+    const t = await session.request(T.SET_GET, { item: slotItem(n) }, [T.SETTING]), o = await session.request(T.SET_GET, { item: slotOnItem(n) }, [T.SETTING]);
+    return { n, on: !!o.value, text: slotText(t) };
+  }
+  // SET_TEXT on the slot's row; the radio refuses a text over 32 characters or one with a character it can't hold.
+  async function writeSlot(session, T, n, text) {
+    const t = String(text).trim();
+    if (t.length > SLOT_MAX) throw new Error('A slot holds ' + SLOT_MAX + ' characters at most.');
+    return slotText(await session.request(T.SET_TEXT, { item: slotItem(n), text: t }, [T.SETTING]));
+  }
+
+  const api = { MORSE, KOCH, LESSONS, PRESETS, SLOTS, SLOT_MAX, slotItem, slotOnItem, readSlots, readSlot, writeSlot, times, elements, duration, expand, utcMin, lesson, grade, record, Sender, play };
   root.OprotoCw = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

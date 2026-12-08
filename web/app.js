@@ -698,7 +698,9 @@
   function cwEnable() {
     const on = control() && session.has(O.Cap.TEXT_SEND);
     $('cw-send').disabled = !on;
-    for (const b of $('cw-presets').children) b.disabled = !on;
+    for (const b of $('cw-presets').children) b.disabled = !on || !b.dataset.text;
+    $('cw-slot-save').disabled = !(session && session.has(O.Cap.TEXT_SEND));
+    if (session && !cwSlotsRead) { cwSlotsRead = true; cwSlotsShow(); }
   }
   function cwShowQueue() {
     const now = performance.now();
@@ -747,10 +749,33 @@
     cwShowQueue();
     cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
   });
-  for (const p of Cw.PRESETS) {
+  // The presets are A-CALL's eight slots on the radio (Cw.readSlots): read when the link opens and again at each press
+  let cwSlotsRead = false;
+  async function cwSlotsShow() {
+    const slots = session ? await Cw.readSlots(session, O.T).catch(() => null) : null;
+    for (const b of $('cw-presets').children) {
+      const s = slots && slots[+b.dataset.n];
+      b.dataset.text = s ? s.text : '';
+      b.textContent = (+b.dataset.n + 1) + (s && s.text ? ': ' + s.text : ': empty');
+      b.title = s && s.text ? s.text : 'Empty: set it below or on the radio’s A-CALL screen.';
+    }
+    if (!slots && session) cwSay('This radio has no A-CALL slots, so there are no presets.');
+    cwEnable();
+  }
+  $('cw-slot-save').addEventListener('click', async () => {
+    const n = +$('cw-slot').value;
+    try { const t = await Cw.writeSlot(session, O.T, n, $('cw-slot-text').value); cwSay('Slot ' + (n + 1) + ' saved on the radio: ' + (t || 'empty') + '.'); }
+    catch (e) { cwSay('The radio refused it: ' + (e.message || 'letters, digits and signs only, 32 at most') + '.'); }
+    cwSlotsShow();
+  });
+  for (let n = 0; n < Cw.SLOTS; n++) {
+    $('cw-slot').add(new Option('Slot ' + (n + 1), n));
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = p.name; b.title = p.text; b.disabled = true;
-    b.addEventListener('click', () => {
+    b.type = 'button'; b.dataset.n = n; b.dataset.text = ''; b.textContent = (n + 1) + ': empty'; b.disabled = true;
+    b.addEventListener('click', async () => {
+      let p;
+      try { p = await Cw.readSlot(session, O.T, n); } catch (e) { cwSay('The radio did not answer for slot ' + (n + 1) + '.'); return; }
+      if (!p.text) { cwSay('Slot ' + (n + 1) + ' is empty.'); cwSlotsShow(); return; }
       const r = Cw.expand(p.text, { call: cwSet.call, grid: cwSet.grid, utcMin: Cw.utcMin(new Date()), serial: cwSet.nr });
       if (r.missing.length) { cwSay('Set your ' + r.missing.join(' and ') + ' in CW settings first.'); return; }
       if (!cwQueue(r.text)) return;

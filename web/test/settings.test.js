@@ -22,7 +22,7 @@ test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 63); // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
+  assert.equal(st.items.length, 80); // acall-2: A-CALL's group, its 8 slot on and 8 slot text rows // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
   assert.equal(st.groups().length, 7);
   assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));

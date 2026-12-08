@@ -87,3 +87,33 @@ test('a CW session: send, echo, clear, control ends', async () => {
   assert.equal(s.textSend('X'), false);
   await s.close();
 });
+
+// acall-2: the presets are A-CALL's slot rows on the radio, one store both ways
+test('presets read and write A-CALL slot rows', async () => {
+  const clock = { t: 1000 };
+  const radio = new DemoRadio();
+  const tr = new DemoTransport({ radio, now: () => clock.t, auto: false });
+  const s = new Session(tr, { name: 'node test', now: () => clock.t });
+  const done = async p => { let r, e, end = false; p.then(v => { r = v; end = true; }, x => { e = x; end = true; });
+    for (let i = 0; i < 2000 && !end; i++) { clock.t += 5; radio.tick(clock.t); await flush(); }
+    assert.ok(end, 'no answer'); if (e) throw e; return r; };
+  await done(s.open());
+  s.askControl(); await flush(); radio.operatorAccept(); await flush();
+  assert.equal(Cw.slotItem(0), 0x4000 + 686); assert.equal(Cw.slotItem(7), 0x4000 + 798); assert.equal(Cw.slotOnItem(7), 0x4000 + 685);
+  let slots = await done(Cw.readSlots(s, O.T));
+  assert.equal(slots.length, 8);
+  assert.deepEqual(slots[0], { n: 0, on: true, text: 'CQ CQ DE {CALL} {CALL} K' });
+  assert.deepEqual(slots[2], { n: 2, on: true, text: '' });   // the radio's "empty" is no text
+  assert.equal(slots[5].on, false);
+  // saved here: the radio's row holds it
+  assert.equal(await done(Cw.writeSlot(s, O.T, 2, 'TU 5NN {NR} ')), 'TU 5NN {NR}');
+  assert.equal(radio.menu.find(m => m.item === Cw.slotItem(2)).value, 'TU 5NN {NR}');
+  // set on the radio (as its keypad does, on the same row): the web reads it
+  radio.menu.find(m => m.item === Cw.slotItem(6)).value = 'QRZ DE {CALL}';
+  assert.equal((await done(Cw.readSlot(s, O.T, 6))).text, 'QRZ DE {CALL}');
+  slots = await done(Cw.readSlots(s, O.T));
+  assert.equal(slots[2].text, 'TU 5NN {NR}'); assert.equal(slots[6].text, 'QRZ DE {CALL}');
+  // 33 characters: refused before the link
+  await assert.rejects(done(Cw.writeSlot(s, O.T, 1, 'X'.repeat(33))));
+  assert.equal(radio.menu.find(m => m.item === Cw.slotItem(1)).value, '');
+});

@@ -28,7 +28,7 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   await st.read(s);
   assert.equal(S.PAGES, undefined, 'no list of labels in the app');
   const pages = st.pages();
-  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005], ['System', 0xD00B]]);
+  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005], ['A-CALL', 0xD00A], ['System', 0xD00B]]);
   const tx = pages[2].rows;
   assert.deepEqual(tx.map(r => [r.label, r.item.item]), [['TX lock', R(169)], ['TX range', R(490)], ['Region', R(433)], ['SWR trip', R(426)]]);
   assert.ok(tx.every(r => r.item.tx && r.note === ''));

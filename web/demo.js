@@ -52,6 +52,8 @@
     [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
     [0xD004, 0, 0, ON, 'Receive'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
     [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
+    [0xD00A, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00A, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
+      [R(686 + 16 * n), 0xD00A, 6, ON, 'Slot ' + (n + 1) + ' text', n === 0 ? 'CQ CQ DE {CALL} {CALL} K' : '', 0, 32, '', 'What the slot sends, up to 32 characters.']]),   // acall: the slots, as the radio's group 12
     [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
     [U, 0, 0, ON, 'UHSDR menu'],
     [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
@@ -555,7 +557,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value] : m.value + m.unit;
+      const text = m.kind === 6 && m.value === '' && /^Slot \d text$/.test(m.label) ? 'empty' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value] : m.value + m.unit;
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }
