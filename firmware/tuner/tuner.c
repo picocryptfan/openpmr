@@ -587,9 +587,24 @@ const char *tun_result_text(tun_result_t r)
 }
 
 /* ---- the relay planner ------------------------------------------------------ */
-static const uint8_t rly_first[3] = { 0u, 4u, 12u };
+static const uint8_t rly_base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
 
 unsigned tun_rly_group(unsigned relay) { return relay < 4u ? 0u : relay < 12u ? 1u : 2u; }
+
+uint8_t tun_rly_code(unsigned relay, unsigned on)
+{
+    if (relay >= TUN_RLY_N)
+        return 0u;
+    const unsigned up = tun_rly_group(relay) == 1u ? !on : !!on;
+    return (uint8_t)(rly_base[relay] + up);
+}
+
+void tun_rly_startup(tun_rly_t *r)
+{
+    r->want = r->latched = TUN_RLY_START;
+    r->known = (1u << TUN_RLY_N) - 1u;
+    r->hold = 0;
+}
 
 static uint32_t rly_todo(const tun_rly_t *r)
 {
@@ -619,7 +634,7 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
     act->group = (uint8_t)g;
     act->relay = (uint8_t)n;
     act->on = (uint8_t)((r->want >> n) & 1u);
-    act->code = (uint8_t)(2u * (n - rly_first[g]) + (act->on ? 0u : 1u));
+    act->code = tun_rly_code(n, act->on);
     r->g = (uint8_t)g;
     r->prev = (uint8_t)(cur[g] & 0xFu);
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
