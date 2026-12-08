@@ -111,6 +111,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - Crypt and hopping isn't in the Settings app yet.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
 - TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio. <!-- TX -->
+- From the code, not yet seen on the air: outside the ham bands (CB, marine and the like), test.8 cuts TX power to about 5 mW, because UHSDR's old band table still sets the power there. The ham bands aren't affected. A fix is being built. <!-- TX -->
 - I don't know whether the GPS app has a module to read on my radio.
 
 ## Testing
