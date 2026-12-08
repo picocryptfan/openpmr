@@ -21,8 +21,9 @@ int main(void)
     CHECK(p != NULL, "PMR-171 row");
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
     CHECK(txsw_missing(p, 7100000u) != 0u && txsw_missing(p, 145500000u) != 0u, "not known yet: refused on both bands");
-    CHECK((txsw_missing(p, 7100000u) & (1u << TXSW_K_DAC_ROLES | 1u << TXSW_K_DAC_HF | 1u << TXSW_K_SKIP_FLAG)) == 0u
-          && (txsw_missing(p, 7100000u) & 1u << TXSW_K_TUNER_SOURCE), "HF: roles, values, skip flag filled; tuner source not");
+    CHECK((txsw_missing(p, 7100000u) & (1u << TXSW_K_DAC_ROLES | 1u << TXSW_K_SKIP_FLAG)) == 0u
+          && (txsw_missing(p, 7100000u) & (1u << TXSW_K_TUNER_SOURCE | 1u << TXSW_K_DAC_HF)) == (1u << TXSW_K_TUNER_SOURCE | 1u << TXSW_K_DAC_HF),
+          "HF: roles and skip flag filled; tuner source and the computed values' match not");
     CHECK(txsw_missing(p, 145500000u) & 1u << TXSW_K_DAC_VU, "VHF/UHF values not known");
     CHECK(txsw_key_path(p, 7100000u, 1, ops) == 0u && txsw_drive(p, 145500000u, ops) == 0u, "nothing switches");
     CHECK(txsw_missing(NULL, 7100000u) == (1u << TXSW_K_COUNT) - 1u, "no row: all missing");
