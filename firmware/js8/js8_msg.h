@@ -32,6 +32,8 @@ struct js8_frame {
 #define JS8_NO_NUM (-99)
 
 int js8_frame_unpack(const struct js8_air *a, struct js8_frame *f);   /* 0, or -1 */
+/* a frame as the decode list shows it */
+void js8_frame_line(const struct js8_frame *f, char *out, size_t n);
 int js8_pack_heartbeat(const char *call, const char *grid, bool cq, uint8_t num, uint8_t i3, struct js8_air *a);
 int js8_pack_compound(const char *call, const char *grid, int cmd, int num, uint8_t i3, struct js8_air *a);
 int js8_pack_directed(const char *from, const char *to, int cmd, int num, uint8_t i3, struct js8_air *a);
@@ -71,6 +73,7 @@ struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
     int  cmd, num;
     bool heartbeat, cq, lost;     /* lost: a slot came without its frame */
+    uint8_t hb;                   /* a heartbeat's CQ or HB number: js8_cqs[hb] or js8_hbs[hb] */
     char text[JS8_TEXT_LEN];
     uint16_t hz;
     int8_t snr;

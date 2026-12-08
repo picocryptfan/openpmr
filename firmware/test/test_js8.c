@@ -182,6 +182,8 @@ static void test_frames(void)
     CHECK(c == 11 && (f.kind == JS8_K_DATA || f.kind == JS8_K_DATA_JSC) && !strcmp(f.text, "HELLO WORLD"), "data %d %s", c, f.text);
     c = js8_pack_data(JS8_NORMAL, "QZXJ", 0, &a); air_rt(&a, &f, "huffman data");
     CHECK(c == 4 && !strcmp(f.text, "QZXJ"), "huffman %d %s kind %d", c, f.text, f.kind);
+    c = js8_pack_data(JS8_NORMAL, "WIL CALL YOU LATER, BUSY NOW", 0, &a); air_rt(&a, &f, "a comma later on");
+    CHECK(c == 13 && f.kind == JS8_K_DATA_JSC && !strcmp(f.text, "WIL CALL YOU "), "a character Huffman lacks: JS8Call's word code, %d '%s' kind %d", c, f.text, f.kind);
     c = js8_pack_data(JS8_TURBO, "HOW ARE YOU", 0, &a); air_rt(&a, &f, "fast data");
     CHECK(f.kind == JS8_K_FAST_DATA && (a.i3 & JS8_I3_DATA) && !strncmp(f.text, "HOW ARE YOU", (size_t)c), "fast %d %s", c, f.text);
 }
@@ -426,7 +428,6 @@ static void test_first_word(void)
         "K9 UNIT HERE",              /* looks like a call, but two characters: JS8Call's base pattern rejects it */
         "599 HERE",
         "G4XYZ, YOUR SIGNAL",        /* a call with no command after it */
-        "K1ABC HERE",                /* my own call */
         "@VERYLONGGROUP HELLO",      /* longer than any call or group */
         "@@AB HELLO",
     };
@@ -443,6 +444,20 @@ static void test_first_word(void)
         if (n > 0) join_all(fr, n, -1, &m, &done);
         CHECK(data && done == 1 && !m.to[0] && !strcmp(m.text, text[i]), "'%s': free text, got to '%s' text '%s'", text[i], n > 0 ? m.to : "", n > 0 ? m.text : "");
     }
+    /* JS8Call's AUTO_REMOVE_MYCALL: my call and a space or colon come off the front of every line, then the spaces */
+    static const char *const mine[][2] = { { "K1ABC HERE", "HERE" }, { "K1ABC:  GOOD MORNING", "GOOD MORNING" }, { "K1ABC VE1ABC SNR?", "VE1ABC SNR?" } };
+    for (size_t i = 0; i < sizeof mine / sizeof mine[0]; i++) {
+        struct js8_air g[16];
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", mine[i][0], fr, 16), w = js8_build(JS8_NORMAL, "K1ABC", "FN20", mine[i][1], g, 16);
+        bool same = n > 0 && n == w;
+        for (int k = 0; same && k < n; k++) same = !strcmp(fr[k].text, g[k].text) && fr[k].i3 == g[k].i3;
+        CHECK(same, "'%s' goes as '%s' (%d frames, %d)", mine[i][0], mine[i][1], n, w);
+    }
+    {   /* only my call: a longer word that starts with it stays */
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", "K1ABCD, HERE", fr, 16);
+        if (n > 0) join_all(fr, n, -1, &m, &done);
+        CHECK(n > 0 && done == 1 && !strcmp(m.text, "K1ABCD, HERE"), "'K1ABCD, HERE' kept: '%s'", n > 0 ? m.text : "");
+    }
     FILE *c = fopen("test/data/js8_corpus.txt", "r");
     CHECK(c != NULL, "no corpus (run from the firmware folder)");
     if (!c) return;
@@ -455,7 +470,9 @@ static void test_first_word(void)
         for (size_t k = 0; k < sizeof js8_corpus_directed / sizeof js8_corpus_directed[0]; k++) want |= js8_corpus_directed[k] == ln;
         int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", line, fr, 16);
         struct js8_frame f;
-        bool got = n > 0 && !js8_frame_unpack(&fr[0], &f) && f.kind == JS8_K_DIRECTED;
+        /* directed: a directed frame first, or JS8Call's compound pair (my compound frame, then a compound directed) */
+        bool got = n > 0 && !js8_frame_unpack(&fr[0], &f) && (f.kind == JS8_K_DIRECTED ||
+                   (f.kind == JS8_K_COMPOUND && n > 1 && !js8_frame_unpack(&fr[1], &f) && f.kind == JS8_K_COMPOUND_DIRECTED));
         ndir += got;
         if (n <= 0 || got != want) { if (wrong++ < 5) printf("corpus line %d: %s, JS8Call %s\n", ln, n <= 0 ? "not built" : got ? "directed" : "free text", want ? "directed" : "free text"); }
     }
@@ -463,8 +480,108 @@ static void test_first_word(void)
     CHECK(ln == 332 && wrong == 0, "corpus: %d lines, %d directed (JS8Call 6), %d built otherwise than JS8Call would", ln, ndir, wrong);
 }
 
+/* heartbeats: test/js8_hb_ref.sh built JS8Call's own Varicode::buildMessageFrames and DecodedText on the host
+ * and wrote what they give for each line ("text<TAB>frame/bits...<TAB>|<TAB>message() of each frame") */
+struct ref { char text[400]; int n; struct js8_air a[16]; char shown[16][80]; };
+static bool ref_read(FILE *c, struct ref *r)
+{
+    char line[1200], *fld[40];
+    if (!fgets(line, sizeof line, c)) return false;
+    line[strcspn(line, "\r\n")] = 0;
+    int nf = 0;
+    for (char *p = line; nf < 40; ) { fld[nf++] = p; char *t = strchr(p, '\t'); if (!t) break; *t = 0; p = t + 1; }
+    int k = 1;   /* the text may hold a tab: it runs to the first frame */
+    while (k < nf && !(strlen(fld[k]) >= 14 && fld[k][12] == '/')) k++;
+    r->text[0] = 0;
+    for (int i = 0; i < k; i++) snprintf(r->text + strlen(r->text), sizeof r->text - strlen(r->text), "%s%s", i ? "\t" : "", fld[i]);
+    r->n = 0;
+    for (; k < nf && strcmp(fld[k], "|") && r->n < 16; k++, r->n++) {
+        memcpy(r->a[r->n].text, fld[k], 12); r->a[r->n].text[12] = 0; r->a[r->n].i3 = (uint8_t)atoi(fld[k] + 13);
+    }
+    for (int i = 0; i < r->n; i++) {
+        snprintf(r->shown[i], sizeof r->shown[i], "%s", k + 1 + i < nf ? fld[k + 1 + i] : "");
+        size_t L = strlen(r->shown[i]);
+        while (L && r->shown[i][L - 1] == ' ') r->shown[i][--L] = 0;   /* JS8Call ends a heartbeat with spaces */
+    }
+    return true;
+}
+static bool is_hb(const struct js8_air *a) { struct js8_frame f; return !js8_frame_unpack(a, &f) && f.kind == JS8_K_HEARTBEAT; }
+static bool same_frames(const struct js8_air *a, int n, const struct ref *r)
+{
+    if (n != r->n) return false;
+    for (int i = 0; i < n; i++) if (strcmp(a[i].text, r->a[i].text) || a[i].i3 != r->a[i].i3) return false;
+    return true;
+}
+
+static void test_heartbeat(void)
+{
+    struct js8_air fr[16];
+    struct ref r;
+    FILE *c = fopen("test/data/js8_hb_ref.txt", "r");
+    CHECK(c != NULL, "no heartbeat table (run from the firmware folder)");
+    if (!c) return;
+    int nl = 0, nhb = 0, nshown = 0;
+    while (ref_read(c, &r)) {
+        nl++;
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", r.text, fr, 16);
+        if (r.n > 0 && is_hb(&r.a[0])) {
+            nhb++;
+            CHECK(same_frames(fr, n, &r), "'%s': %d frames, first %s/%d; JS8Call %d, first %s/%d", r.text, n, n > 0 ? fr[0].text : "", n > 0 ? fr[0].i3 : 0, r.n, r.a[0].text, r.a[0].i3);
+        } else
+            CHECK(n > 0 && !is_hb(&fr[0]), "'%s': JS8Call sends no heartbeat, we do (%d frames)", r.text, n);
+        for (int i = 0; i < r.n; i++) {   /* receive: each of JS8Call's heartbeat frames shown as JS8Call shows it */
+            struct js8_frame f;
+            if (js8_frame_unpack(&r.a[i], &f) || f.kind != JS8_K_HEARTBEAT) continue;
+            char got[80];
+            js8_frame_line(&f, got, sizeof got);
+            nshown++;
+            CHECK(!strcmp(got, r.shown[i]), "'%s' frame %d shown '%s', JS8Call '%s'", r.text, i, got, r.shown[i]);
+        }
+    }
+    fclose(c);
+    CHECK(nl == 49 && nhb == 42 && nshown == 44, "table: %d lines, %d heartbeats, %d shown", nl, nhb, nshown);
+    /* the corpus: a line goes out as a heartbeat when JS8Call's does, the same frame */
+    c = fopen("test/data/js8_corpus_ref.txt", "r");
+    CHECK(c != NULL, "no corpus table");
+    if (!c) return;
+    int ln = 0, ours = 0, theirs = 0, wrong = 0, equal = 0, ndiff = 0;
+    while (ref_read(c, &r)) {
+        ln++;
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", r.text, fr, 16);
+        bool w = r.n > 0 && is_hb(&r.a[0]), g = n > 0 && is_hb(&fr[0]);
+        theirs += w; ours += g;
+        equal += same_frames(fr, n, &r);
+        if (w != g || (w && (strcmp(fr[0].text, r.a[0].text) || fr[0].i3 != r.a[0].i3))) { if (wrong++ < 5) printf("corpus line %d: %s, JS8Call %s\n", ln, g ? "heartbeat" : "no heartbeat", w ? "heartbeat" : "no heartbeat"); }
+        else if (!same_frames(fr, n, &r) && wrong + ndiff++ < 25) {   /* every frame JS8Call's, data included */
+            printf("corpus line %d '%s': ours", ln, r.text);
+            for (int i = 0; i < n; i++) printf(" %s/%d", fr[i].text, fr[i].i3);
+            printf("; JS8Call");
+            for (int i = 0; i < r.n; i++) printf(" %s/%d", r.a[i].text, r.a[i].i3);
+            printf("\n");
+        }
+    }
+    fclose(c);
+    printf("js8 heartbeat corpus: %d lines, %d heartbeats (JS8Call %d), %d lines frame for frame as JS8Call\n", ln, ours, theirs, equal);
+    CHECK(ln == 332 && theirs == 7 && wrong == 0, "corpus: %d lines, %d heartbeats, JS8Call %d, %d otherwise", ln, ours, theirs, wrong);
+    CHECK(equal == 332, "corpus: %d of %d lines frame for frame as JS8Call", equal, ln);
+    /* joined, a heartbeat keeps its CQ or HB number and reads as JS8Call shows it: to @ALLCALL or @HB, then the text */
+    static const struct { const char *text, *to, *shown; bool cq; uint8_t num; } hbj[] = {
+        { "CQ DX FN84", "@ALLCALL", "CQ DX FN84", true, 1 }, { "CQ CONTEST", "@ALLCALL", "CQ CONTEST", true, 3 },
+        { "CQ CQ CQ EM73", "@ALLCALL", "CQ CQ CQ EM73", true, 0 }, { "HB EM73", "@HB", "HEARTBEAT EM73", false, 0 },
+        { "CQ FD DE W3ABC", "@ALLCALL", "CQ FD DE W3ABC", true, 5 },
+    };
+    for (size_t i = 0; i < sizeof hbj / sizeof hbj[0]; i++) {
+        struct js8_msg m; int done = 0;
+        int n = js8_build(JS8_NORMAL, "K1ABC", "FN20", hbj[i].text, fr, 16);
+        if (n > 0) join_all(fr, n, -1, &m, &done);
+        CHECK(n > 0 && done == 1 && m.heartbeat && m.cq == hbj[i].cq && m.hb == hbj[i].num && !strcmp(m.from, "K1ABC") && !strcmp(m.to, hbj[i].to) && !strcmp(m.text, hbj[i].shown),
+              "'%s' joined: cq %d number %d to '%s' text '%s'", hbj[i].text, n > 0 ? m.cq : 0, n > 0 ? m.hb : 0, n > 0 ? m.to : "", n > 0 ? m.text : "");
+    }
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
@@ -475,6 +592,7 @@ int main(int argc, char **argv)
     test_codes();
     test_messages();
     test_first_word();
+    test_heartbeat();
     test_over_air();
     test_station();
     for (int s = 0; s < JS8_NSUB; s++) printf("js8 arena %s: %zu B\n", js8_sub(s)->name, high[s]);
