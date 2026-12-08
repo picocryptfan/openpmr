@@ -824,12 +824,13 @@ int main(int argc, char** argv)
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
+    const int zoom = strcmp(scene, "zoom") == 0;   /* scope-draw: the main view at span 2 (a quarter of the I/Q rate) */
     const int l25 = strcmp(scene, "l25") == 0, l12 = strcmp(scene, "l12") == 0;   /* the 2/5 and 1/2 layouts (main is 1/3) */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !zoom && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -868,6 +869,7 @@ int main(int argc, char** argv)
     UiDriver_Init();
     if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
     if (spec_only || wf_only || l25 || l12) { Pmr171MainView_SetDisplay(spec_only ? 4 : wf_only ? 3 : l25 ? 1 : 2); }   /* as NR hold steps them (mainview.h mv_disp) */
+    if (zoom) { sd.magnify = 2; }
     AudioFilter_SetDefaultMemories();
     UiDriver_StartUpScreenFinish();
     pmr171_text_lost = 0;   /* each scene counts its own: the start-up screen's text is the startup and startfail scenes' (they stop above) */

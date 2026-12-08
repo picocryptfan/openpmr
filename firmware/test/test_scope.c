@@ -132,6 +132,54 @@ static int cols_equal(const float *a, const float *b, uint16_t n)
     return 1;
 }
 
+static float log1_test(float x) { (void)x; return 1.0f; }
+
+/* scope-draw: one column as the render draws it, and the rows two frames differ in */
+static void test_column(void)
+{
+    static float a[W], b[W];
+    static uint8_t ra[W * H], rb[W * H];
+    uint8_t col[H];
+    uint16_t fa[W], la[W], fb[W], lb[W];
+    scope_t s;
+    scope_init(&s, W, H, 0, 48000u, 0);
+    for (uint16_t x = 0; x < W; x++)
+    {
+        a[x] = 3.0f + (float)((x * 7u) % 11u) + (x % 53u == 0 ? 40.0f : 0.0f) + (x == 100 ? 90.0f : 0.0f);
+        b[x] = 3.0f + (float)((x * 5u) % 13u) + (x % 47u == 0 ? 30.0f : 0.0f) + (x == 200 ? 70.0f : 0.0f);
+    }
+    const scope_span_t band = { 150, 190 };
+    const uint16_t mk[1] = { 160 };
+    scope_render(&s, a, band, mk, 1, ra);
+    scope_render(&s, b, band, mk, 1, rb);
+    scope_tops(&s, a, fa, la);
+    scope_tops(&s, b, fb, lb);
+    int bad_col = 0, bad_rows = 0, empty = 0, row0 = 0;
+    for (uint16_t x = 0; x < W; x++)
+    {
+        const int in_band = x >= band.x0 && x <= band.x1, m = x == mk[0];
+        scope_column(&s, x, fb[x], lb[x], in_band, m, 0, H, col);
+        for (uint16_t y = 0; y < H; y++) { if (col[y] != rb[(size_t)y * W + x]) { bad_col++; } }
+        uint16_t y0, y1;
+        scope_changed_rows(&s, fa[x], la[x], fb[x], lb[x], &y0, &y1);
+        if (y0 >= y1) { empty++; }
+        if (y0 == 0 && y1 > 0) { row0++; }
+        for (uint16_t y = 0; y < H; y++)
+        {
+            if ((y < y0 || y >= y1) && ra[(size_t)y * W + x] != rb[(size_t)y * W + x]) { bad_rows++; }
+        }
+    }
+    CHECK(bad_col == 0, "scope_column: %d pixels differ from the render", bad_col);
+    CHECK(bad_rows == 0, "scope_changed_rows: %d changed pixels outside the rows", bad_rows);
+    CHECK(row0 == 0, "scope_changed_rows: row 0 in %d columns", row0);
+    CHECK(empty < (int)W, "scope_changed_rows: no column changed");
+    uint16_t y0, y1;
+    scope_changed_rows(&s, fa[5], la[5], fa[5], la[5], &y0, &y1);
+    CHECK(y0 >= y1, "scope_changed_rows: rows for an unchanged column");
+    scope_column(&s, 7, 30, 28, 0, 0, 25, 33, col);
+    CHECK(col[0] == SCOPE_PX_PANEL && col[3] == SCOPE_PX_TOP && col[5] == SCOPE_PX_TOP && col[6] == SCOPE_PX_FILL, "scope_column: a part column");
+}
+
 int main(void)
 {
     static float avg[N], cols[W], gold[W];
@@ -295,6 +343,17 @@ int main(void)
           && px[20 * W + 100] == SCOPE_PX_PANEL && px[44 * W + 100] == SCOPE_PX_TOP && px[59 * W + 100] == SCOPE_PX_FILL
           && px[1 * W + 159] == SCOPE_PX_CENTRE && px[59 * W + 159] == SCOPE_PX_CENTRE && px[0 * W + 159] == SCOPE_PX_PANEL, "floor render pixels");
 
+    test_column();
+    {   /* scope-draw: the log10 is the caller's choice; NULL goes back to log10f */
+        static float avg[N], ca[W], cb[W];
+        for (uint16_t i = 0; i < N; i++) { avg[i] = 1000.0f + (float)i; }
+        const float m0 = scope_columns(avg, N, 10.0f, 8.0f, W, ca);
+        scope_set_log10(log1_test);
+        const float m1 = scope_columns(avg, N, 10.0f, 8.0f, W, cb);
+        scope_set_log10(NULL);
+        const float m2 = scope_columns(avg, N, 10.0f, 8.0f, W, cb);
+        CHECK(m1 == 10.0f + 8.0f && m0 != m1 && m2 == m0 && cb[0] == ca[0], "scope_set_log10: %f %f %f", (double)m0, (double)m1, (double)m2);
+    }
     printf("test_scope: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

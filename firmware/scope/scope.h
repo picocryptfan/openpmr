@@ -49,6 +49,9 @@ uint16_t scope_fft_len(uint16_t w);
  * strongest of the bins it covers times n / w. Returns the lowest level before the clamp, for the AGC.
  * n at most 2 x SCOPE_W_MAX, w at most n. */
 float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, uint16_t w, float *cols);
+/* The log10 scope_columns uses: log10f until set (NULL sets it back). The firmware sets the fork's
+ * Math_log10f_fast, as UiSpectrum_ScaleFFTValue, so the screen is today's pixel for pixel. */
+void scope_set_log10(float (*f)(float));
 /* The display AGC: the next offset, which moves the lowest level towards SCOPE_FLOOR_ROWS. */
 float scope_agc(float offset, float agc_rate, float min_level);
 
@@ -73,6 +76,16 @@ void scope_tops(const scope_t *s, const float *cols, uint16_t *fill_top, uint16_
  * markers' columns the centre line from row 1, the trace line and the fill. No edge labels. */
 void scope_render(const scope_t *s, const float *cols, scope_span_t band,
                   const uint16_t *markers, uint8_t n_markers, uint8_t *px);
+
+/* One column's pixel kinds, rows y0 to y1 - 1, as scope_render draws it: fill_top and line_top from
+ * scope_tops, in_band inside the passband, marker a marker's column. The glue draws a column's
+ * changed rows from this (scope-draw). */
+void scope_column(const scope_t *s, uint16_t x, uint16_t fill_top, uint16_t line_top, int in_band, int marker,
+                  uint16_t y0, uint16_t y1, uint8_t *out);
+/* The rows a column's kinds can differ in between two frames with the same passband and markers:
+ * y0 to y1 - 1 (empty when y0 >= y1), never row 0. */
+void scope_changed_rows(const scope_t *s, uint16_t old_fill, uint16_t old_line, uint16_t new_fill, uint16_t new_line,
+                        uint16_t *y0, uint16_t *y1);
 
 /* The edge labels "MHz.kHz" of the box's lowest and highest frequency, for the label row
  * h - SCOPE_LABEL_ROWS (left one at x SCOPE_LABEL_PAD, the right one ending SCOPE_LABEL_PAD from
