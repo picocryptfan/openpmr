@@ -10,7 +10,7 @@ title: "Hardware dump: <model>, <board text>"
 
 **Your computer's system, and the openocd version:**
 
-**What the script printed** (paste it as it is):
+**What the script printed** (paste it as it is; it shows your home folder as `~`. If you chose a folder outside it with `--out`, take your user name out of that path):
 
 ```
 ```
