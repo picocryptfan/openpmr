@@ -14,10 +14,10 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      13u
 #define UA_PER_PAGE  12u
@@ -102,7 +102,11 @@ enum ua_act {
     UA_A_MSG,        /* only the bottom line's message changed */
     UA_A_CW_PANEL,   /* SET's CW keyer row: the CW keyer panel over the home screen */
     UA_A_KEYS,       /* Keys: the glue hands the key to firmware/keyscreen */
-    UA_A_FWUPDATE    /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_FWUPDATE,   /* SET's firmware update row: the glue asks for the confirm (firmware/fwupdate) */
+    UA_A_FT8,        /* the FT8 tile: the glue sets FT8 and the band's FT8 dial; the mode's own screen opens */
+    UA_A_TEXT,       /* the TEXT tile: the glue sets the last text mode (ua_text_mode); its own text screen opens */
+    UA_A_HOP         /* HFSS: arg UA_HOP_ON turns hopping on or off, UA_HOP_SET picks the other hop set (the glue
+                      * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
 };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
@@ -118,6 +122,19 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
+
+/* The FT8 tile (app-ft8): the radio as it was before it, so coming back from FT8 puts it back.
+ * mode is a uk_mode (UK_MODES: one not in the list), hz the dial before, set the dial the tile left. */
+typedef struct { uint8_t on, mode, to; uint32_t hz, set; } ua_ft8_t;   /* to: the mode the tile set (FT8, or TEXT's) */
+void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set);
+/* Leaving FT8 (or TEXT's mode), mode_now the uk_mode heard (still t->to when MENU opened the apps) and hz_now the dial.
+ * Tuned in FT8 (hz_now not the dial the tile set): nothing put back. Else MENU puts the mode back, a mode
+ * the operator picked stays, and the dial goes back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
+int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz);
+/* The TEXT tile (app-text): the text mode it sets, last (a uk_mode) if CW, RTTY or PSK31, else CW. */
+unsigned ua_text_mode(unsigned last);
+/* The TEXT tile set mode to, from mode at dial hz (the dial stays): ua_ft8_end puts it back as FT8's. */
+void ua_text_begin(ua_ft8_t *t, unsigned to, unsigned mode, uint32_t hz);
 
 typedef struct { const char *key, *what; } ua_pair_t;
 size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
@@ -178,5 +195,34 @@ int ua_gps_data(const ua_gps_t *g);
 int ua_gps_heading(const ua_gps_t *g, int *dd);
 /* the rows, in order (UA_GPS_ROWS of them): status, latitude, longitude, height, speed, heading, UTC, time from, sunrise, sunset */
 unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *out);
+
+/* HFSS (frequency hopping, kept from the stock): what the screen shows, read by the glue (Pmr171Hop_Screen)
+ * twice a second. Sync and source numbered as hopsync's hs_state and hs_src (the glue checks they match). */
+enum { UA_HOP_ON = 0, UA_HOP_SET = 1 };
+enum { UA_HS_NONE = 0, UA_HS_SYNCED, UA_HS_HOLD, UA_HS_PARKED };
+enum { UA_HSRC_NONE = 0, UA_HSRC_GPS, UA_HSRC_APP, UA_HSRC_BURST, UA_HSRC_OWN };
+typedef struct ua_hop {
+    uint8_t on;                    /* the Hop row */
+    uint8_t running;               /* hopping now: the set built, the key read */
+    uint8_t set;                   /* the Hop set row: 0 range, 1 memories */
+    uint16_t n;                    /* the running set's channels; 0 when not running (worked out from the rows) */
+    uint32_t start_hz, end_hz;     /* the range as used: the dial and start + 19 steps put in for 0 */
+    uint16_t step_khz, mem_first, mem_last;
+    uint8_t rate, pattern, time;   /* hops a second; hop_pattern (0 keyed, 1 stock); hop_time (0 auto, 1 GPS, 2 bursts) */
+    uint8_t key_slot, key_ok;      /* the Crypt key's slot (1-4), and a key in it */
+    uint16_t key_id;               /* the key's id (never the key) */
+    uint8_t sync, src;             /* UA_HS_*, UA_HSRC_* of the hop clock now */
+    uint8_t parked;                /* on the rendezvous channel: no trusted time */
+    uint16_t ch;                   /* the current hop: its index in the set (0 first) */
+    uint32_t hz;                   /* and its channel's frequency; 0 none yet */
+    uint32_t refused;              /* TX hops refused since the start */
+    const char *note;              /* why the last start was refused (Pmr171Hop_Note), or NULL */
+} ua_hop_t;
+#define UA_HOP_ROWS 9u
+/* The set's channel count: the running set's, else the rows' (range: (end - start) / step + 1, 0 when end is
+ * below start or the step 0; memories: last - first + 1, 0 when last is below first). */
+unsigned ua_hop_channels(const ua_hop_t *h);
+/* The rows, in order (UA_HOP_ROWS of them): hopping, hop set, channels, rate, pattern, key, sync, time from, now */
+unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *out);
 
 #endif

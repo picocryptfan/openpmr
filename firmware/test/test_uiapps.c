@@ -45,12 +45,15 @@ static void test_apps(void)
     for (unsigned i = 0; i < UA_APPS; i++) {
         CHECK(strcmp(ua_apps[i].name, m_name[i]) == 0 && strcmp(ua_apps[i].code, m_code[i]) == 0, "app %u", i);
         CHECK(ua_apps[i].what && ua_apps[i].what[0], "app %u text", i);
+        if (ua_apps[i].kind == UA_K_FT8 || ua_apps[i].kind == UA_K_TEXT)
+            continue;   /* the FT8 and TEXT tiles open no view of ours: test_ft8, test_text */
         /* MENU opens it; hold MENU goes back to the apps */
         s.view = UA_V_APPS; s.app = (uint8_t)i;
         ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
-                           : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS : UA_V_APP;
+                           : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
+                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -205,7 +208,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS, "every row on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 2u, "every row but 523 and 540 (decoders-mode) on a page: %u", seen);
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
     s.view = UA_V_SET;
@@ -534,10 +537,182 @@ static void test_about(void)
     CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "about: hold the knob back");
 }
 
+static void test_ft8(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    unsigned i = 0;
+    while (i < UA_APPS && strcmp(ua_apps[i].name, "FT8")) i++;
+    CHECK(i < UA_APPS && ua_apps[i].kind == UA_K_FT8, "ft8: the tile is built");
+    s.app = (uint8_t)i;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_FT8 && s.view == UA_V_NONE && o.tx == 0, "ft8: MENU sets FT8, the apps close");
+    s.view = UA_V_APPS;
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_FT8 && s.view == UA_V_NONE, "ft8: the knob press too");
+    s.view = UA_V_APPS;
+    s.app = (uint8_t)((i / UA_PER_PAGE) * UA_PER_PAGE);
+    o = ua_press(&s, UK_NUM, 0, (int)(i % UA_PER_PAGE + 1u), &io);
+    CHECK(i % UA_PER_PAGE + 1u > 9u ? o.act == UA_A_MSG && s.view == UA_V_APPS : o.act == UA_A_FT8, "ft8: its digit");
+    ua_ft8_t t = { 0 };
+    unsigned m = 0;
+    uint32_t hz = 1;
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: not opened, nothing to undo");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
+    ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 14074000, &m, &hz), "ft8: FT8 already, nothing to undo");
+    ua_ft8_begin(&t, UK_MODES + 3u, 7150000, 7074000);
+    CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode not in the list stays, the dial back");
+}
+
+static void test_text(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    unsigned i = 0;
+    while (i < UA_APPS && strcmp(ua_apps[i].name, "TEXT")) i++;
+    CHECK(i < UA_APPS && ua_apps[i].kind == UA_K_TEXT, "text: the tile is built");
+    s.app = (uint8_t)i;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(o.act == UA_A_TEXT && s.view == UA_V_NONE && o.tx == 0, "text: MENU sets the text mode, the apps close");
+    s.view = UA_V_APPS;
+    o = ua_press(&s, UK_ENC, 0, 0, &io);
+    CHECK(o.act == UA_A_TEXT && s.view == UA_V_NONE, "text: the knob press too");
+    CHECK(ua_text_mode(UK_MD_CW) == UK_MD_CW && ua_text_mode(UK_MD_RTTY) == UK_MD_RTTY && ua_text_mode(UK_MD_PSK) == UK_MD_PSK, "text: the last text mode");
+    CHECK(ua_text_mode(UK_MD_USB) == UK_MD_CW && ua_text_mode(UK_MD_FT8) == UK_MD_CW && ua_text_mode(UK_MODES) == UK_MD_CW, "text: CW when none");
+    ua_ft8_t t = { 0 };
+    unsigned m = 0;
+    uint32_t hz = 1;
+    ua_text_begin(&t, UK_MD_RTTY, UK_MD_LSB, 7080000);
+    CHECK(t.on && t.to == UK_MD_RTTY && t.set == 7080000, "text: begun");
+    CHECK(ua_ft8_end(&t, UK_MD_RTTY, 7080000, &m, &hz) && m == UK_MD_LSB && hz == 0 && !t.on, "text: MENU puts the mode back, the dial stays");
+    ua_text_begin(&t, UK_MD_CW, UK_MD_USB, 14200000);
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 14025000, &m, &hz) && m == UK_MODES && hz == 0, "text: tuned, nothing put back");
+    ua_text_begin(&t, UK_MD_PSK, UK_MD_USB, 14070000);
+    CHECK(!ua_ft8_end(&t, UK_MD_FM, 14070000, &m, &hz) && m == UK_MODES, "text: a mode picked stays");
+    ua_text_begin(&t, UK_MD_CW, UK_MD_CW, 7030000);
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7030000, &m, &hz), "text: the mode already, nothing to undo");
+    ua_text_begin(&t, UK_MD_USB, UK_MD_LSB, 7080000);
+    CHECK(t.to == UK_MD_CW && ua_ft8_end(&t, UK_MD_CW, 7080000, &m, &hz) && m == UK_MD_LSB, "text: not a text mode, CW");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(t.to == UK_MD_FT8, "text: FT8's begin still FT8");
+}
+
+/* HFSS: the tile, its keys and its rows (off, on and synced, parked with no sync, refused) */
+static void test_hop(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_APPS;
+    s.app = 3;
+    CHECK(!strcmp(ua_apps[3].name, "HFSS") && ua_apps[3].kind == UA_K_HOP, "hop: tile 4");
+    ua_out_t o = ua_press(&s, UK_ENC, 0, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_HOP, "hop: opens");
+    o = ua_press(&s, UK_ENC, 0, 0, NULL);
+    CHECK(o.act == UA_A_HOP && o.arg == UA_HOP_ON && o.tx == 0 && s.view == UA_V_HOP, "hop: the press turns it on or off");
+    o = ua_press(&s, UK_NUM, 0, 1, NULL);
+    CHECK(o.act == UA_A_HOP && o.arg == UA_HOP_ON, "hop: 1 turns it on or off");
+    o = ua_press(&s, UK_NUM, 0, 2, NULL);
+    CHECK(o.act == UA_A_HOP && o.arg == UA_HOP_SET && o.tx == 0, "hop: 2 picks the hop set");
+    o = ua_press(&s, UK_NUM, 0, 5, NULL);
+    CHECK(o.act != UA_A_HOP && o.act != UA_A_DRAW && s.view == UA_V_HOP, "hop: 5 does nothing");
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act != UA_A_HOP && o.act != UA_A_DRAW && s.view == UA_V_HOP, "hop: the knob does nothing");
+    o = ua_press(&s, UK_MENU, 0, 0, NULL);
+    CHECK(o.act != UA_A_HOP && s.view == UA_V_HOP, "hop: MENU short stays");
+    const ua_pair_t *p;
+    CHECK(ua_bar(&s, &p) == 3 && !strcmp(p[0].what, "on/off") && !strcmp(p[1].key, "2") && !strcmp(p[2].what, "hold: back"), "hop: bar");
+    o = ua_press(&s, UK_MENU, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == 3, "hop: hold MENU back");
+    ua_press(&s, UK_ENC, 0, 0, NULL);
+    o = ua_press(&s, UK_ENC, 1, 0, NULL);
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "hop: the press held goes back");
+
+    /* off, the default rows: the dial 145.000 MHz, 20 channels 25 kHz apart, 10 a second, slot 1 with no key */
+    ua_hop_t h;
+    memset(&h, 0, sizeof h);
+    h.start_hz = 145000000u; h.end_hz = 145475000u; h.step_khz = 25; h.mem_first = 1; h.mem_last = 10;
+    h.rate = 10; h.key_slot = 1;
+    ua_about_row_t r[UA_HOP_ROWS];
+    CHECK(ua_hop_rows(&h, r) == UA_HOP_ROWS, "hop: row count");
+    CHECK(!strcmp(r[0].label, "Hopping") && !strcmp(r[0].value, "Off"), "hop: off %s", r[0].value);
+    CHECK(!strcmp(r[1].value, "145.000-145.475 MHz") && !strcmp(r[2].value, "20, 25 kHz apart"), "hop: set %s, %s", r[1].value, r[2].value);
+    CHECK(!strcmp(r[3].value, "10 hops/s, 100 ms each") && !strcmp(r[4].value, "Keyed"), "hop: rate %s pattern %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[5].label, "Key") && !strcmp(r[5].value, "Slot 1: no key"), "hop: key %s", r[5].value);
+    CHECK(!strcmp(r[6].value, "No sync yet") && !strcmp(r[7].value, "None (auto)") && !strcmp(r[8].value, "-"), "hop: sync %s, %s, %s", r[6].value, r[7].value, r[8].value);
+    h.note = "Crosses a filter edge";
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[0].value, "Off: Crosses a filter edge"), "hop: refused %s", r[0].value);
+    h.note = NULL;
+    h.on = 1;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[0].value, "On, starts in receive") && !strcmp(r[8].value, "-"), "hop: on, waiting %s", r[0].value);
+
+    /* on and synced from the GPS pulse: the running set's count, the key's id (never the key), the current hop */
+    h.running = 1; h.n = 20; h.key_ok = 1; h.key_id = 0x1A2Bu; h.sync = UA_HS_SYNCED; h.src = UA_HSRC_GPS; h.time = 1;
+    h.ch = 6; h.hz = 145150000u; h.pattern = 1; h.rate = 8;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[0].value, "On") && !strcmp(r[5].value, "Slot 1, id 1A2B"), "hop: on %s, key %s", r[0].value, r[5].value);
+    CHECK(!strcmp(r[3].value, "8 hops/s, 125 ms each") && !strcmp(r[4].value, "Stock"), "hop: rate %s pattern %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[6].value, "Synced") && !strcmp(r[7].value, "GPS pulse (GPS only)") && !strcmp(r[8].value, "Ch 7: 145.150 MHz"), "hop: synced %s, %s, %s", r[6].value, r[7].value, r[8].value);
+    h.src = UA_HSRC_APP; h.time = 0; h.sync = UA_HS_HOLD;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[6].value, "Holding") && !strcmp(r[7].value, "Phone or laptop (auto)"), "hop: hold %s, %s", r[6].value, r[7].value);
+    h.src = UA_HSRC_BURST; h.time = 2;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[7].value, "Sync burst (bursts only)"), "hop: burst %s", r[7].value);
+    /* on with no sync: parked on the rendezvous channel */
+    h.sync = UA_HS_PARKED; h.src = UA_HSRC_NONE; h.parked = 1; h.ch = 12; h.hz = 145300000u; h.time = 0;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[6].value, "No sync") && !strcmp(r[7].value, "None (auto)") && !strcmp(r[8].value, "Meet ch 13: 145.300 MHz"), "hop: parked %s, %s, %s", r[6].value, r[7].value, r[8].value);
+    h.sync = UA_HS_HOLD; h.src = UA_HSRC_OWN; h.parked = 0;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[7].value, "Own clock (auto)"), "hop: own clock %s", r[7].value);
+    h.sync = 9; h.src = 9; h.time = 9;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[6].value, "?") && !strcmp(r[7].value, "? (?)"), "hop: out of range %s, %s", r[6].value, r[7].value);
+
+    /* the channel count: the running set's, else the rows' */
+    CHECK(ua_hop_channels(&h) == 20, "hop: running count");
+    h.running = 0;
+    h.start_hz = 7000000u; h.end_hz = 7010000u; h.step_khz = 1;
+    CHECK(ua_hop_channels(&h) == 11, "hop: range count %u", ua_hop_channels(&h));
+    h.end_hz = 7000999u;
+    CHECK(ua_hop_channels(&h) == 1, "hop: a part step %u", ua_hop_channels(&h));
+    h.end_hz = 6999000u;
+    CHECK(ua_hop_channels(&h) == 0, "hop: end below start");
+    h.end_hz = 7010000u; h.step_khz = 0;
+    CHECK(ua_hop_channels(&h) == 0, "hop: no step");
+    h.start_hz = 7000000u; h.end_hz = 7999000u; h.step_khz = 1;
+    ua_hop_rows(&h, r);
+    CHECK(ua_hop_channels(&h) == 1000 && !strcmp(r[1].value, "7.000-7.999 MHz") && !strcmp(r[2].value, "1000, 1 kHz apart"), "hop: HF %s, %s", r[1].value, r[2].value);
+    h.set = 1; h.mem_first = 5; h.mem_last = 12;
+    ua_hop_rows(&h, r);
+    CHECK(ua_hop_channels(&h) == 8 && !strcmp(r[1].value, "Memories 5-12") && !strcmp(r[2].value, "8"), "hop: memories %s, %s", r[1].value, r[2].value);
+    h.mem_last = 4;
+    CHECK(ua_hop_channels(&h) == 0, "hop: last below first");
+    h.rate = 0;
+    ua_hop_rows(&h, r);
+    CHECK(!strcmp(r[3].value, "-"), "hop: no rate %s", r[3].value);
+}
+
 int main(void)
 {
+    test_ft8();
+    test_text();
     test_about();
     test_gps();
+    test_hop();
     test_apps();
     test_set();
     test_menu_rows();

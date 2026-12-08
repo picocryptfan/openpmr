@@ -37,7 +37,7 @@ SPI_TypeDef sim_spi2;
 SPI_HandleTypeDef hspi2;
 SRAM_HandleTypeDef hsram1;
 DMA_Stream_TypeDef sim_dma1_stream4;
-const LcdLayout LcdLayouts[3] = { { { 320, 240 } }, { { 480, 320 } }, { { 800, 480 } } };
+const LcdLayout pmr171_base_layout = { { 320, 240 } };
 uint8_t disp_resolution;
 TransceiverState ts;
 static FILE* rec;

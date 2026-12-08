@@ -21,6 +21,7 @@
 #include "audio_driver.h"
 #include "keys.h"
 #include "uikeys.h"
+#include "pmr171_modekey_glue.h"   /* decoders-mode: Pmr171ModeKey_Now */
 #include "uiapps.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
@@ -113,6 +114,7 @@ static const char* stream_path;
 static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
+extern int sim_hop;       /* stubs.c: the hfss scenes' hopping state */
 extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 extern uint32_t sim_ms;
 void HAL_Delay(uint32_t ms)
@@ -209,7 +211,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -548,6 +550,48 @@ static void mode_exit(const char* s)
     if (Pmr171UiModes_Up() || !Pmr171MainView_Active()) mode_fail(s, "USB picked: the main view is not back");
 }
 
+/* tiletext (app-text): from USB on the main view, the TEXT tile opens CW (no text mode used yet) and its
+ * text screen; MENU held opens the apps and puts USB back; the tile again: the text screen is the frame. */
+static void tile_text(const char* s)
+{
+    steps(100);
+    if (ts.dmod_mode != DEMOD_CW || !Pmr171UiModes_Up() || Pmr171UiApps_Up()) mode_fail(s, "the tile: no CW text screen");
+    Pmr171UiKeys_Event(true, KEY_MENU);
+    steps(100);
+    if (!Pmr171UiApps_Up() || ts.dmod_mode != DEMOD_USB) mode_fail(s, "MENU held: not the apps on USB");
+    Pmr171UiApps_Key(UK_ENC, false, 0);
+    steps(100);
+    if (ts.dmod_mode != DEMOD_CW || !Pmr171UiModes_Up() || Pmr171UiApps_Up()) mode_fail(s, "the tile again: no CW text screen");
+}
+
+/* decoders-mode: a digital mode picked from the Modes list starts its decoder on its usual
+ * frequency (pickft8: USB on 7.150 MHz, FT8 picked: 7.074 USB, the FT8 screen up, no text
+ * decoder), or stays put and says so on a band with none (pickwspr60: WSPR on 60 m). */
+extern uint8_t pmr171_decoder;   /* pmr171_dec_glue.h */
+static void mode_pick(const char* s)
+{
+    const int ft8 = !strcmp(s, "pickft8");
+    if (!ft8 && strcmp(s, "pickwspr60"))
+        return;
+    const unsigned to = ft8 ? UK_MD_FT8 : UK_MD_WSPR;
+    const uint32_t from_hz = ft8 ? 7150000u : 5357000u, want_hz = ft8 ? 7074000u : 5357000u;
+    df.tune_new = from_hz;
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+    steps(20);
+    if (Pmr171ModeKey_Now() != UK_MD_USB || df.tune_new != from_hz) mode_fail(s, "not USB on the start frequency");
+    Pmr171UiKeys_Event(false, KEY_MODE);
+    steps(50);
+    const int d = (int)uk_mode_row(to) - (int)uk_mode_row(UK_MD_USB);
+    for (int i = 0; i < (d < 0 ? -d : d); i++) { Pmr171UiKeys_TakeTurn(d < 0 ? -1 : 1); steps(5); }
+    steps(20);
+    Pmr171UiKeys_Event(false, KEY_MENU);   /* the pick */
+    steps(100);
+    if (pmr171_ft8_mode != (ft8 ? 1u : 7u) || pmr171_decoder != 0u) mode_fail(s, "the decoder is not the mode's");
+    if (ts.dmod_mode != DEMOD_USB || df.tune_new != want_hz) mode_fail(s, "not USB on the mode's start frequency");
+    if (ts.txrx_mode != TRX_MODE_RX) mode_fail(s, "not in receive");
+    if (!Pmr171UiModes_Up()) mode_fail(s, "the mode's screen is not up");
+}
+
 static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
 /* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
  * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
@@ -705,14 +749,14 @@ static void ui_scene(const char* s)
         Pmr171MainView_TxPower(12.5f);
         steps(30);
     }
-    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4))
+    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4) && strncmp(s, "pick", 4))
     {
         Pmr171UiKeys_Event(true, KEY_MENU);   /* hold MENU on the main screen: the apps grid */
         steps(50);
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { sim_gps_fix = !strcmp(s, "gps"); Pmr171UiApps_Key(UK_TURN, false, !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
+            else { sim_gps_fix = !strcmp(s, "gps"); sim_hop = !strcmp(s, "hfss") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : 9); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -737,6 +781,7 @@ static void ui_scene(const char* s)
                 for (int i = 0; i < 10; i++) { ads.adc_clip = true; steps(4); }
                 steps(20);
             }
+            if (!strcmp(s, "tiletext")) tile_text(s);   /* tile 12 (TEXT) */
             if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 5);   /* the knob down past the end: the last rows */
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
@@ -781,7 +826,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !fm && !split && !strong && !startup_stop && !ui && !spec_only && !wf_only && !l25 && !l12 && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -799,7 +844,7 @@ int main(int argc, char** argv)
     /* mchfMain's UI start-up, in its order, without the hardware steps */
     TransceiverStateInit();
     UiLcdHy28_Init();                   /* as Board_InitMinimal (uhsdr_board.c) */
-    if (mchf_display.DeviceCode != 0x7789 || ts.Layout != &LcdLayouts[LcdLayout_320x240])
+    if (mchf_display.DeviceCode != 0x7789 || ts.Layout != &pmr171_base_layout)
     {
         fprintf(stderr, "UiLcdHy28_Init did not pick the ST7789V at 320x240\n");
         return 2;
@@ -829,7 +874,8 @@ int main(int argc, char** argv)
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
     const int fdv = ui && !strncmp(ui, "fdv", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
     sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
-    const int cw = ui && !strncmp(ui, "text", 4), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
+    const int cwdec = !strcmp(scene, "cwdec");   /* the main screen in CW, the decoder on (legacy-layouts) */
+    const int cw = cwdec || (ui && !strncmp(ui, "text", 4)), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
     if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
@@ -839,6 +885,7 @@ int main(int argc, char** argv)
     vfo[v].band[band->band_mode].dial_value = freq;
     vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : (fdv || digi) ? DEMOD_DIGI : DEMOD_USB;
     if (fdv) ts.digital_mode = DigitalMode_FreeDV;
+    if (cwdec) { ts.cw_decoder_enable = true; sf_check = 1; }   /* no old text line, snap marks or speed box */
     if (digi) ts.digital_mode = DigitalMode_None;   /* DIGI: the demodulator on, no digital mode */
     if (split)      /* VFO B 5 kHz up, split on */
     {
@@ -862,13 +909,14 @@ int main(int argc, char** argv)
         UiDriver_TaskHandler_MainTasks();
     }
 
-    if (ui) { ui_scene(ui); mode_exit(ui); }
+    if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
     if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */
     {
         fprintf(man, "none %d %d 150 40 FFE0\n", (int)L->TextMsgLine.x, (int)L->TextMsgLine.y);
-        fprintf(man, "none %d %d 64 60 FFE0 07E0\n", (int)L->SNAP_CARRIER.x - 27, (int)L->SNAP_CARRIER.y - 2);
+        fprintf(man, "none 0 120 64 60 FFE0 07E0\n");
+        if (cwdec) fprintf(man, "none 0 106 60 14 FFFF\n");   /* the decoder's old " --wpm" box (CW_DECODER_WPM 0,108), white */   /* UHSDR's 320x240 snap box spot (SNAP_CARRIER 27,122), no layout field now */
     }
     if (ui && !strcmp(ui, "settext"))   /* the part 8 review: the FT8 station row in its edit, 8th of 8 shown (y 156) */
     {
@@ -887,6 +935,11 @@ int main(int argc, char** argv)
         area("gpscaption", 204, 150, 116, 18, 40);
         area("gpsgrid", 204, 170, 116, 30, 60);
     }
+    if (ui && !strncmp(ui, "hfss", 4))   /* the HFSS screen: its labels and values */
+    {
+        area("hoplabels", 0, 17, 80, 207, 300);
+        area("hopvalues", 120, 17, 200, 207, 300);
+    }
     if (ui && !strncmp(ui, "about", 5))   /* the About screen: its title, its rows, the scroll's mark */
     {
         area("abouttitle", 0, 16, 120, 32, 60);    /* "OpenPMR" */
@@ -896,7 +949,8 @@ int main(int argc, char** argv)
     }
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
-    area("smeter", L->SM_IND.x, L->SM_IND.y, L->SM_IND.w, L->SM_IND.h, 200);
+    { const mv_layout_t* m = Pmr171MainView_Layout();   /* the main view's S-meter: no SM_IND in our layout (legacy-layouts) */
+      area("smeter", m->smeter.x, m->smeter.y, m->smeter.w, m->smeter.h, 200); }
     if (!wf_only) area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300);
     /* where the scenes' settings show, for check.py's comparison of the scenes */
     const uint32_t th = UiLcdHy28_TextHeight(0);

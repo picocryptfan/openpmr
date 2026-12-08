@@ -163,12 +163,14 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * never changes and a new mode takes the next free bit: FreeDV is bit 9, WSPR bit 10, DIGI bit 11.
  * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
-               UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI, UK_MODES };
+               UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI,
+               UK_MD_FT4, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX,   /* decoders-mode */
+               UK_MODES };
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
 extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
 #define UK_ID_MODE_KEYS   553u                       /* EEPROM_PMR171_MODE_KEYS: the press list, a bit per uk_mode */
-#define UK_MODE_KEYS_ALL  ((1u << UK_MODES) - 1u)
+#define UK_MODE_KEYS_ALL  0xFFFu                     /* the old list's 12 bits: id 553 is read by nothing, kept as it was */
 #define UK_MODE_KEYS_DEF  UK_MODE_KEYS_ALL          /* every mode on */
 /* Config id 523 for a mode: FT8 the last FT8 or FT4 choice (1, 2; 1 when none), JS8 its
  * last submode (3-6; 3 when none), WSPR 7, every other mode 0 (off). */
@@ -176,10 +178,23 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js);
 /* The mode heard from UHSDR's: base one of LSB, USB, CW, AM, FM, RTTY, PSK (UK_MODES for
  * another), and id 523's value. */
 unsigned uk_mode_of(unsigned base, uint8_t v523);
+/* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
+ * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
+ * DSC 2 on HF or 3 from 30 MHz up, Feld Hell 4, APRS 5, SSTV 6, WeFax 7), 0 for every other mode.
+ * uk_mode_heard: uk_mode_of, with a decoder on (540's vdec) its mode. */
+uint8_t uk_mode_dec(unsigned mode, uint32_t hz);
+unsigned uk_mode_heard(unsigned base, uint8_t v523, uint8_t vdec);
 /* WSPR's dial (USB, Hz) on the band holding hz, WSJT-X's default; 0 for a band without one
  * (70 cm) or a frequency in no band. uk_wspr_dial_hz is by uk_bands' index. */
 extern const uint32_t uk_wspr_dial_hz[];
 uint32_t uk_wspr_dial(uint32_t hz);
+/* FT8's dial (USB, Hz) on the band holding hz, WSJT-X's; 0 for 70 cm (none here yet) or a frequency in no band.
+ * The FT8 tile tunes to it (app-ft8). uk_ft8_dial_hz is by uk_bands' index. */
+extern const uint32_t uk_ft8_dial_hz[];
+uint32_t uk_ft8_dial(uint32_t hz);
+/* The BAND list's frequency for band (uk_bands' index) in mode (a uk_mode): in FT8 (FT4 too) the band's
+ * FT8 dial, else, or on a band with none (70 cm), the band's own default (app-text). 0: no such band. */
+uint32_t uk_band_hz(unsigned band, unsigned mode);
 
 typedef struct { const char *key, *what; } uk_pair_t;
 
@@ -241,6 +256,7 @@ uint32_t uk_entry_hz(const char *e);
 #define UK_MSG_TX   "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
 #define UK_MSG_NO_CAL "No calibration found: TX off"
 #define UK_MSG_NONE "Nothing on this key here"
+#define UK_MSG_NODIAL "No usual frequency for it here: tuned as it was"   /* decoders-mode */
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
 /* The DOT hold's carrier (tx-review finding 1): any key or a PTT press ends it, and it has its

@@ -218,6 +218,22 @@ const uint32_t uk_wspr_dial_hz[] = {
     50293000, 144489000, 0,
 };
 _Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
+const uint32_t uk_ft8_dial_hz[] = {
+    1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000, 24915000, 28074000,
+    50313000, 144174000, 0,
+};
+_Static_assert(sizeof uk_ft8_dial_hz / sizeof uk_ft8_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "an FT8 dial per band");
+uint32_t uk_ft8_dial(uint32_t hz)
+{
+    for (unsigned i = 0; i < uk_band_count; i++)
+        if (hz >= uk_bands[i].lo && hz <= uk_bands[i].hi) return uk_ft8_dial_hz[i];
+    return 0;
+}
+uint32_t uk_band_hz(unsigned band, unsigned mode)
+{
+    if (band >= uk_band_count) return 0;
+    return mode == UK_MD_FT8 && uk_ft8_dial_hz[band] ? uk_ft8_dial_hz[band] : uk_bands[band].hz;
+}
 uint32_t uk_wspr_dial(uint32_t hz)
 {
     for (unsigned i = 0; i < uk_band_count; i++)
@@ -300,9 +316,11 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI" };
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI",
+    "FT4", "Olivia", "NavTex", "DSC", "Feld Hell", "APRS", "SSTV", "WeFax" };
 const uint8_t uk_mode_list[UK_MODES] = {
-    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8 };
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8,
+    UK_MD_FT4, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX };
 
 unsigned uk_mode_row(unsigned m)
 {
@@ -312,7 +330,10 @@ unsigned uk_mode_row(unsigned m)
 }
 uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 {
-    if (mode == UK_MD_FT8) return last_ft == 2u ? 2u : 1u;
+    (void)last_ft;   /* decoders-mode: FT4 is a mode of its own */
+    if (mode == UK_MD_FT8) return 1u;
+    if (mode == UK_MD_FT4) return 2u;
+    if (mode == UK_MD_OLIVIA) return 8u;
     if (mode == UK_MD_JS8) return last_js >= 3u && last_js <= 6u ? last_js : 3u;
     if (mode == UK_MD_WSPR) return 7u;
     return 0;
@@ -320,7 +341,9 @@ uint8_t uk_mode_523(unsigned mode, uint8_t last_ft, uint8_t last_js)
 
 unsigned uk_mode_of(unsigned base, uint8_t v523)
 {
-    if (base == UK_MD_USB && (v523 == 1u || v523 == 2u)) return UK_MD_FT8;
+    if (base == UK_MD_USB && v523 == 1u) return UK_MD_FT8;
+    if (base == UK_MD_USB && v523 == 2u) return UK_MD_FT4;
+    if (base == UK_MD_USB && v523 == 8u) return UK_MD_OLIVIA;
     if (base == UK_MD_USB && v523 >= 3u && v523 <= 6u) return UK_MD_JS8;
     if (base == UK_MD_USB && v523 == 7u) return UK_MD_WSPR;
     switch (base) {
@@ -328,6 +351,26 @@ unsigned uk_mode_of(unsigned base, uint8_t v523)
     case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: return base;
     default: return UK_MODES;
     }
+}
+
+uint8_t uk_mode_dec(unsigned mode, uint32_t hz)
+{
+    switch (mode) {
+    case UK_MD_NAVTEX: return 1u;
+    case UK_MD_DSC:    return hz >= 30000000u ? 3u : 2u;
+    case UK_MD_HELL:   return 4u;
+    case UK_MD_APRS:   return 5u;
+    case UK_MD_SSTV:   return 6u;
+    case UK_MD_WEFAX:  return 7u;
+    default:           return 0u;
+    }
+}
+
+unsigned uk_mode_heard(unsigned base, uint8_t v523, uint8_t vdec)
+{
+    static const uint8_t of_dec[8] = { UK_MODES, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX };
+    if (vdec >= 1u && vdec <= 7u) return of_dec[vdec];
+    return uk_mode_of(base, v523);
 }
 
 int uk_covered(const uk_state_t *s) { return s->panel != UK_P_NONE || s->entry_on; }
@@ -340,7 +383,8 @@ void uk_modes_open(uk_state_t *s)
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI };
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI,
+    UK_P_M_FT8, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_FM, UK_P_M_SSB, UK_P_M_SSB };   /* decoders-mode: the sideband's page; APRS FM's */
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
 
@@ -414,7 +458,7 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
         if (k != UK_BAND && !is_long) {
             o->act = UK_A_SET_BAND;
             o->arg = s->band[s->row];
-            o->hz = uk_bands[s->band[s->row]].hz;
+            o->hz = uk_band_hz(s->band[s->row], s->mode_now);   /* in FT8 the band's FT8 dial */
         } else {
             o->act = UK_A_CLOSE;
         }

@@ -99,4 +99,24 @@ size_t um_bar(const um_state_t *s, const um_pair_t **out);
 #define UM_MSG_AFC   "The AFC nudge comes in a later image"
 #define UM_MSG_MARK  "Marking calls comes in a later image"
 #define UM_MSG_IDLE  "Nothing is sending"
+/* decoders-mode: where a digital mode starts (the owner, 7 Dec 2026). um_dial_rows is one table
+ * for every digital mode, by uikeys.h's uk_mode, ITU region and the span the radio is tuned in:
+ * the usual dial (the frequency shown: USB or LSB's carrier, FM's channel), its sideband, and a
+ * filter of about 3 kHz. Not forced: the operator's last frequency in the mode on that span
+ * (um_dial_leave) wins next time. A mode with no row for the span stays put. Nothing here tunes
+ * or keys; the glue tunes to what um_dial_start gives, in receive only. */
+enum { UM_SB_USB = 0, UM_SB_LSB, UM_SB_FM };
+enum { UM_RG_NONE = 0, UM_RG_ITU1, UM_RG_ITU2, UM_RG_ITU3, UM_RG_CANADA, UM_RG_US };   /* txpolicy.h txp_region_t */
+typedef struct { uint8_t mode, itu, sb; uint32_t lo, hi, dial; } um_dial_row_t;   /* itu 0: every region */
+extern const um_dial_row_t um_dial_rows[];
+extern const unsigned um_dial_count;
+#define UM_DIAL_ROWS 96u    /* um_dial_mem's size: one remembered frequency per row */
+#define UM_DIAL_BW   3000u  /* the filter width for USB and LSB; FM keeps its own */
+typedef struct { uint32_t hz; uint16_t width; uint8_t sb, remembered; } um_dial_t;   /* hz 0: none here */
+int um_dial_digital(unsigned mode);                             /* 1: a mode that starts on a dial (FT8 to WeFax) */
+unsigned um_dial_itu(unsigned region);                          /* txp_region_t -> ITU region, 0 for none */
+int um_dial_row(unsigned mode, unsigned region, uint32_t hz);   /* the row for hz, -1 for none */
+um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint32_t *mem);
+void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem);   /* the mode left at hz */
+
 #endif

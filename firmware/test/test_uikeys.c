@@ -593,13 +593,13 @@ static void test_panels(void)
 /* mode-key: the stored press list's bits, id 523, the default. */
 static void test_mode_key(void)
 {
-    CHECK(UK_MODE_KEYS_DEF == 0xFFFu && UK_MODES == 12 && UK_MD_DIGI == 11);
+    CHECK(UK_MODE_KEYS_DEF == 0xFFFu && UK_MODES == 20 && UK_MD_DIGI == 11);
     CHECK(UK_ID_MODE_KEYS == 553u);
     /* id 523: FT8 keeps FT4, JS8 its submode, every other mode off */
-    CHECK(uk_mode_523(UK_MD_FT8, 0, 0) == 1 && uk_mode_523(UK_MD_FT8, 2, 0) == 2 && uk_mode_523(UK_MD_FT8, 1, 5) == 1);
+    CHECK(uk_mode_523(UK_MD_FT8, 0, 0) == 1 && uk_mode_523(UK_MD_FT8, 2, 0) == 1 && uk_mode_523(UK_MD_FT4, 1, 0) == 2 && uk_mode_523(UK_MD_OLIVIA, 1, 3) == 8 && uk_mode_523(UK_MD_FT8, 1, 5) == 1);
     CHECK(uk_mode_523(UK_MD_JS8, 2, 0) == 3 && uk_mode_523(UK_MD_JS8, 2, 5) == 5 && uk_mode_523(UK_MD_JS8, 0, 7) == 3);
     for (unsigned i = 0; i < UK_MODES; i++)
-        if (i != UK_MD_FT8 && i != UK_MD_JS8 && i != UK_MD_WSPR) CHECK(uk_mode_523(i, 2, 5) == 0);
+        if (i != UK_MD_FT8 && i != UK_MD_JS8 && i != UK_MD_WSPR && i != UK_MD_FT4 && i != UK_MD_OLIVIA) CHECK(uk_mode_523(i, 2, 5) == 0);
     /* WSPR: id 523's 7, bit 10, after FT8 in the list, its own panel, and its dial by band */
     CHECK(uk_mode_523(UK_MD_WSPR, 2, 5) == 7 && uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_LSB, 7) == UK_MD_LSB);
     CHECK(UK_MD_WSPR == 10 && strcmp(uk_mode_name[UK_MD_WSPR], "WSPR") == 0 && uk_mode_panel(UK_MD_WSPR) == UK_P_M_WSPR);
@@ -607,6 +607,23 @@ static void test_mode_key(void)
     CHECK(uk_wspr_dial(10136000) == 10138700 && uk_wspr_dial(14074000) == 14095600 && uk_wspr_dial(1840000) == 1836600);
     CHECK(uk_wspr_dial(50313000) == 50293000 && uk_wspr_dial(145000000) == 144489000 && uk_wspr_dial(28074000) == 28124600);
     CHECK(uk_wspr_dial(5357000) == 0 && uk_wspr_dial(433000000) == 0 && uk_wspr_dial(9000000) == 0);
+    CHECK(uk_ft8_dial(7150000) == 7074000 && uk_ft8_dial(145000000) == 144174000 && uk_ft8_dial(5357000) == 5357000);
+    CHECK(uk_ft8_dial(1999000) == 1840000 && uk_ft8_dial(433000000) == 0 && uk_ft8_dial(9000000) == 0);
+    {   /* app-text: the BAND list in FT8 picks the band's FT8 dial; 70 cm, with none, and other modes the default */
+        const uint32_t from[] = { 7150000, 145500000, 433500000, 145500000, 146000000 };
+        const uint8_t md[] = { UK_MD_FT8, UK_MD_FT8, UK_MD_FT8, UK_MD_USB, UK_MD_CW };
+        const uint32_t want[] = { 7074000, 144174000, 433000000, 145000000, 145000000 };
+        for (unsigned j = 0; j < 5; j++) {
+            uk_state_t s;
+            uk_init(&s, 100000, 2000000000u);
+            s.hz_now = from[j];
+            s.mode_now = md[j];
+            uk_press(&s, UK_BAND, 0, 0);
+            const uk_out_t o = uk_press(&s, UK_ENC, 0, 0);
+            CHECK(o.act == UK_A_SET_BAND && o.hz == want[j]);
+        }
+        CHECK(uk_band_hz(0, UK_MD_FT8) == 1840000 && uk_band_hz(uk_band_count, UK_MD_FT8) == 0 && uk_band_hz(uk_band_count - 1u, UK_MD_FT8) == uk_bands[uk_band_count - 1u].hz);
+    }
     for (unsigned b = 0; b < uk_band_count; b++)   /* each dial in its own band, its 200 Hz too */
         if (uk_wspr_dial_hz[b]) CHECK(uk_wspr_dial(uk_wspr_dial_hz[b]) == uk_wspr_dial_hz[b] && uk_wspr_dial(uk_wspr_dial_hz[b] + 1600) == uk_wspr_dial_hz[b]);
     {
@@ -614,7 +631,7 @@ static void test_mode_key(void)
         uk_out_t o = uk_press(&w, UK_MODE, 1, 0);   /* hold MODE: WSPR's settings */
         CHECK(o.act == UK_A_PANEL && o.panel == UK_P_M_WSPR && w.panel == UK_P_M_WSPR);
     }
-    CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
+    CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT4 && uk_mode_of(UK_MD_USB, 1) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 8) == UK_MD_OLIVIA && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
     CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_LSB);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
     {   /* the menu's FreeDV Squelch (CONFIG_PMR171_FDV_SQL): 0 off, 1 on, as this panel row */
@@ -715,7 +732,7 @@ static void test_mode_key(void)
     uk_press(&s, UK_TURN, 0, 99);
     CHECK(s.row == UK_MODES - 1);
     o = uk_press(&s, UK_ENC, 0, 0);   /* the knob press picks the row's mode and closes */
-    CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_JS8 && o.closed == 1 && s.panel == UK_P_NONE);
+    CHECK(o.act == UK_A_SET_MODE && o.arg == uk_mode_list[UK_MODES - 1] && o.closed == 1 && s.panel == UK_P_NONE);   /* decoders-mode: WeFax last */
     uk_modes_open(&s);
     o = uk_press(&s, UK_MENU, 0, 0);   /* MENU the same */
     CHECK(o.act == UK_A_SET_MODE && o.arg == UK_MD_CW && o.closed == 1 && s.panel == UK_P_NONE);

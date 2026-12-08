@@ -879,3 +879,15 @@ check-dspctl:
 	$(CC) $(CFLAGS) -Idspctl -fsyntax-only $(DSPC)
 build/test_dspctl: $(DSPC) dspctl/dspctl.h test/test_dspctl.c | build
 	$(CC) $(CFLAGS) -Idspctl $(filter %.c,$^) -o $@
+
+# scope-model: the main view's scope and waterfall as numbers (purge D7, step 1)
+SCOPE    = scope/scope.c
+test: run-scope
+check: check-scope
+.PHONY: run-scope check-scope
+run-scope: build/test_scope
+	timeout 60 ./build/test_scope
+check-scope:
+	$(CC) $(CFLAGS) -Iscope -fsyntax-only $(SCOPE)
+build/test_scope: $(SCOPE) scope/scope.h $(MV) test/test_scope.c | build
+	$(CC) $(CFLAGS) -Iscope $(SCOPE) $(MV) test/test_scope.c -o $@ -lm
