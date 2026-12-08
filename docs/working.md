@@ -40,7 +40,8 @@ A job's main and fork bases pair: the fork commit the main commit was built and 
 
 ## Builds and tests
 
-- `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-negtest|firmware-pmr171-boot]`: summary only, logs in `build/`.
+- `tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-negtest|firmware-pmr171-boot|firmware-pmr171-rx]`: summary only, logs in `build/`.
+- A job that changes fork code builds `firmware-pmr171-rx` as well as `firmware-pmr171`: the merge check builds both, and code that calls TX-only functions breaks only the receive-only image (8 Dec 2026: integ-11's merge check failed on the beacon row after nine fix jobs had built only `firmware-pmr171`).
 - Every test, simulator and runner goes through `tools/capped.sh` (4 GB, no swap, its own unit): a runaway is killed alone instead of the session. It runs in a systemd unit that passes only PATH, HOME and CLAUDE_JOB_DIR: give any other variable inside it, `tools/capped.sh env NAME=value CMD` (8 Dec 2026: `PMR171_SCOPE_OLD=1 tools/capped.sh ...` quietly built the default image).
 - `make -C firmware check test` (5-15 min, longer when other jobs load the machine: the store test's power-loss cases take 2-3 min each; run it detached); `python -m pytest -q` in `pmr171/`; `~/Work/.venv/bin/python -I tools/panelsim/check.py`; `tools/pinmap/check.py`.
 - One heavy build at a time: the machine is shared. `tools/build-uhsdr.sh` waits for load, memory and our other builds, then builds at low priority; any other heavy job checks the same first.
