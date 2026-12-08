@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "txprotect.h"
+#include "meters.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -228,8 +229,68 @@ static void test_swr_step(void)
     t = 5; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 5, "a set threshold stays");
 }
 
+/* legacy-temp: the meters' output fed through, as the glue does each 10 ms tick:
+ * meters_tick first, then the PA temperature into the protection's input */
+static meters_t fed_m;
+static uint32_t fed_ms;
+static uint16_t fed_ntc;
+static uint16_t fed_read(uint8_t adc, uint8_t ch)
+{
+    return adc == 1 && ch == 9 ? fed_ntc : adc == 1 && ch == 3 ? 1250 : 0;
+}
+static uint16_t fed_count(int16_t deg_c)   /* the NTC count that converts to deg_c */
+{
+    int16_t d;
+    for (uint16_t c = 4095; c > 0; c--)
+        if (meters_temp_c(fed_m.b, c, &d) && d == deg_c)
+            return c;
+    return 0;
+}
+/* 10 ms ticks up to a new average; *other counts the ticks before it not refused for TXPR_NO_TEMP */
+static txpr_reason_t fed_to_average(unsigned *ticks_n, unsigned *other)
+{
+    txpr_reason_t r = TXPR_OK;
+    *ticks_n = 0; *other = 0;
+    for (;;) {
+        fed_ms += 10;
+        const _Bool avg = meters_tick(&fed_m, fed_ms, fed_read, 100);
+        int16_t t = 0;
+        in.temp_known = meters_pa_temp_c(&fed_m, &t);
+        in.temp_c = t;
+        r = tick();
+        ++*ticks_n;
+        if (avg || *ticks_n >= 1000)
+            return r;
+        if (r != TXPR_NO_TEMP)
+            ++*other;
+    }
+}
+static void test_meters_fed(void)
+{
+    fresh();
+    meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    unsigned n, other;
+    fed_ms = 0;
+    fed_ntc = fed_count(30);
+    CHECK(fed_ntc && fed_count(b->temp_on_c) && fed_count(b->temp_off_c), "no NTC counts");
+    txpr_reason_t r = fed_to_average(&n, &other);
+    CHECK(n == 257 && other == 0, "before the first average: %u ticks, %u not refused (want 257, 0)", n, other);
+    CHECK(r == TXPR_OK, "30 degC at the first average refused: %d", (int)r);
+    fed_ntc = fed_count(b->temp_on_c);
+    r = fed_to_average(&n, &other);
+    CHECK(n == 256 && other == 256 - 1 && r == TXPR_HIGH_TEMP, "hot (%d degC): %d", b->temp_on_c, (int)r);
+    fed_ntc = fed_count((int16_t)(b->temp_off_c + 1));
+    CHECK(fed_to_average(&n, &other) == TXPR_HIGH_TEMP, "one above temp_off_c cleared");
+    fed_ntc = fed_count(b->temp_off_c);
+    CHECK(fed_to_average(&n, &other) == TXPR_OK, "temp_off_c not cleared");
+    fed_ntc = 0;   /* the NTC fails: unknown again */
+    CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
+}
+
 int main(void)
 {
+    test_meters_fed();
     test_temp();
     test_battery();
     test_swr();

@@ -261,8 +261,8 @@ build/test_usbid: $(USBID) test/test_usbid.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_meters: $(MTR) test/test_meters.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
-build/test_txprotect: $(TXPR) test/test_txprotect.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_swrsweep: $(SWS) $(TXP) test/test_swrsweep.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm

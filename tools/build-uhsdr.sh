@@ -99,8 +99,8 @@ legacyneg() {  # the legacy symbol check must fail on a test object holding a li
   if "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r"; then
     echo "legacy check negative test FAIL: it passes a listed symbol"; return 1
   fi
-  if ! grep -qx '  Si570_Init' "$r" || ! grep -qx '  UiDriver_HandleTouchScreen' "$r" || ! grep -qx '  UiSpectrum_DrawWaterfall' "$r"; then
-    echo "legacy check negative test FAIL: it misses Si570_Init (global), UiDriver_HandleTouchScreen or UiSpectrum_DrawWaterfall (statics)"; return 1
+  if ! grep -qx '  Si570_Init' "$r" || ! grep -qx '  UiDriver_HandleTouchScreen' "$r" || ! grep -qx '  UiSpectrum_DrawWaterfall' "$r" || ! grep -qx '  hi2c1' "$r"; then
+    echo "legacy check negative test FAIL: it misses Si570_Init, hi2c1 (globals), UiDriver_HandleTouchScreen or UiSpectrum_DrawWaterfall (statics)"; return 1
   fi
   if PMR171_CHECK_NM=false "$ROOT/tools/check-legacy-symbols.sh" "$o" > "$r" 2>&1; then
     echo "legacy check negative test FAIL: it passes when nm fails"; return 1

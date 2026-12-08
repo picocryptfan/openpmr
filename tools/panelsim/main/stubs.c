@@ -215,14 +215,16 @@ uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef* hadc)
  * here the supply is the scene's volts (pwmt.voltage in 10 mV steps) and the SWR
  * bridge reads nothing */
 #include "pmr171_meters_glue.h"
-int Pmr171Meters_HandleVoltage(void)
+int Pmr171Meters_Tick(uint32_t ms)
 {
+    (void)ms;
     const uint32_t v = (uint32_t)(sim_adc_volts * 100.0f + 0.5f);
     const int changed = pwmt.voltage != v;
     pwmt.voltage = v;
     return changed;
 }
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
+const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
 #include "pmr171_txprotect_glue.h"
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
