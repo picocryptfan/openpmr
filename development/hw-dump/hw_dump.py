@@ -10,7 +10,7 @@ writes to it: every command passes an allowlist of reads just before it is sent,
 - the private dump (flash.bin, ram-*.bin, regs.txt, manifest.json): the radio's firmware,
   calibration and owner's settings. Keep it as your backup; never post it.
 - summary.md: the fields to paste into a hardware dump issue, and nothing else.
-Python 3 standard library only; see CONTRIBUTING-HARDWARE.md. Exit codes: 0 done, 1 openocd
+Python 3 standard library only; see development/hw-dump/README.md. Exit codes: 0 done, 1 openocd
 or run error, 2 refused, 3 a check failed (the core was halted).
 """
 
@@ -182,7 +182,7 @@ def openocd(cmds, title, st):
             raise Refused("not sent: %r isn't on the read-only allowlist" % c)
     exe = shutil.which("openocd")
     if not exe:
-        raise RunError("openocd isn't on PATH: install it as CONTRIBUTING-HARDWARE.md says")
+        raise RunError("openocd isn't on PATH: install it as development/hw-dump/README.md says")
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]

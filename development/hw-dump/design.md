@@ -66,7 +66,7 @@ Fields:
 
 ## 4. The tester's side
 
-One file, `tools/hw-dump/hw_dump.py`, Python 3 standard library only, and one command:
+One file, `development/hw-dump/hw_dump.py`, Python 3 standard library only, and one command:
 
     python3 hw_dump.py --model TBR-119 --board "<silkscreen text>" --radio-on-receive
 
@@ -82,7 +82,7 @@ Wiring. PMR-171 (board V4.2): header `P6` next to the MCU: pin 3 SWDIO, pin 4 SW
 
 It prints at most 20 lines: the guard line (as run.py's), one line per group with bytes and seconds, the two paths with the home folder as `~`, and "Turn the radio off and on now: openocd's debug settings stay until then." It reads about 3.2 MiB (2 MiB flash, about 1 MiB RAM, 128 KiB system memory, the registers). On our PMR-171 with an ST-Link V2 at openocd's default clock it took 34 s (8 Dec 2026: registers 1.5 s, flash 20.7 s, RAM 10.7 s); the guide says about 35 s.
 
-`CONTRIBUTING-HARDWARE.md`, at the top of the repository, at most 80 lines, written for the tester and for their AI coding assistant (named by kind). It says:
+`development/hw-dump/README.md`, in this folder, at most 80 lines, written for the tester and for their AI coding assistant (named by kind). It says:
 1. What you send back: the contents of summary.md, in a new issue from the hardware template, with the model and the board's silkscreen.
 2. Run only `hw_dump.py`, with the options shown. Never run openocd or any other flash tool against the radio, never edit the script, never add openocd options.
 3. Never open, read, upload or summarize the .bin files, regs.txt or manifest.json: they hold the radio's firmware, its calibration and its owner's settings, and reading them would send them to your AI service. Read only summary.md and the lines the script prints.
@@ -93,7 +93,7 @@ It prints at most 20 lines: the guard line (as run.py's), one line per group wit
 
 ## 5. Tests without a radio
 
-`tools/hw-dump/test_hw_dump.py` runs the script against `tools/swd/standin_openocd.py`, extended where it lacks: `dump_image` of RAM areas from a file map, a hang mode, and the F_SIZE, UID, DHCSR and RCC words through `STANDIN_MEM`. Every test checks the argv log (`STANDIN_LOG`): each command sent is on the allowlist and inside the table.
+`development/hw-dump/test_hw_dump.py` runs the script against `tools/swd/standin_openocd.py`, extended where it lacks: `dump_image` of RAM areas from a file map, a hang mode, and the F_SIZE, UID, DHCSR and RCC words through `STANDIN_MEM`. Every test checks the argv log (`STANDIN_LOG`): each command sent is on the allowlist and inside the table.
 - Refusals, each exit 2 with no area read: no probe, no target, voltage 2.5 V and 3.6 V, CPUID not an M7, DEV_ID 0x451, an unlisted REV_ID, F_SIZE 1024, missing `--radio-on-receive`, an output folder inside a git work tree, an existing folder.
 - RDP 0x55: only the guard session runs; the summary holds the guard fields only.
 - A full run: every file at its size, manifest hashes matching, summary fields exactly the list in section 3, no more and no fewer.
@@ -109,7 +109,7 @@ It prints at most 20 lines: the guard line (as run.py's), one line per group wit
 ## 6. The code job
 
 hw-dump-code, Opus high (code for other people's radios and data), budget 70 calls, in its own worktree and branch:
-- `tools/hw-dump/hw_dump.py`, capped at 900 lines; `tools/hw-dump/test_hw_dump.py`; the stand-in's additions; `CONTRIBUTING-HARDWARE.md`; `.github/ISSUE_TEMPLATE/hardware-dump.md` with the summary block; the build table's first entry, our unit's stock app hash from the local backup (hash only, nothing else from it).
+- `development/hw-dump/hw_dump.py`, capped at 900 lines; `development/hw-dump/test_hw_dump.py`; the stand-in's additions; `development/hw-dump/README.md`; `.github/ISSUE_TEMPLATE/hardware-dump.md` with the summary block; the build table's first entry, our unit's stock app hash from the local backup (hash only, nothing else from it).
 - Tests: section 5, run through the project's summary script, on its final commit.
 - Then a review at Opus xhigh, then one scripted device run on our unit (read-only, a runner at Sonnet): it times the run and checks the summary against our records (rev 0x2003, RDP level 0, our known build).
 - Phase 2, its own job: the same command on a radio running our image reads our diag record (board id, expanders that answered, EEPROM type) at the symbol from the release's ELF.

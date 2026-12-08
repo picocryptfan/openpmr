@@ -2,7 +2,7 @@
 
 OpenPMR has to run on every PMR-171, TBR-119 and Q900, and these radios differ: board revisions, chip revisions and stock firmware builds. One read-only command tells us which ones your radio has. You keep a full backup of your radio; we get a short summary that is safe to post in a public issue.
 
-The script, `tools/hw-dump/hw_dump.py`, ran on a real radio for the first time on 8 Dec 2026, the project's own PMR-171: it took about 35 s with an ST-Link V2 at openocd's default clock, reading about 3.2 MiB. That was the version before a review's fixes; the fixed version has run against a stand-in for openocd only.
+The script, `development/hw-dump/hw_dump.py`, ran on a real radio for the first time on 8 Dec 2026, the project's own PMR-171: it took about 35 s with an ST-Link V2 at openocd's default clock, reading about 3.2 MiB. That was the version before a review's fixes; the fixed version has run against a stand-in for openocd only.
 
 ## What you need
 
@@ -34,7 +34,7 @@ TBR-119 and Q900: the header isn't known yet. Post a photo of the board around t
 
 ## Run it
 
-    python3 tools/hw-dump/hw_dump.py --model TBR-119 --board "<the text printed on the board>"
+    python3 development/hw-dump/hw_dump.py --model TBR-119 --board "<the text printed on the board>"
 
 Without `--radio-on-receive` it prints a checklist and stops. Check each item on the radio: it runs on its own battery and is in receive, with VOX, beacons and every timed transmit off. Then run the same command with `--radio-on-receive` added. `--plan` prints every openocd command the script would send, without a probe.
 

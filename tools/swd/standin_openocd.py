@@ -35,7 +35,7 @@ STANDIN_MEM "on": {"reset" | "at_entry" | "step" | "aircr" | "aircr_kr": {"0x...
 STANDIN_MEM "on": {"rom": {...}} words set by a reset run with 0x99 at 0x38000000 (the stock
                  bootloader's jump to the ROM): the mark goes to 0
 STANDIN_MEM "files": {"0x...": path}  dump_image at that address reads the file (zeros past
-                 its end), for RAM areas and the system memory (tools/hw-dump)
+                 its end), for RAM areas and the system memory (development/hw-dump)
 STANDIN_HANG     a command prefix: the stand-in hangs at the first command starting with it
 STANDIN_BANNER   a line printed first, as openocd's version banner
 STANDIN_USB      a folder: a reset run into the ROM makes a 0483:df11 device there (sysfs

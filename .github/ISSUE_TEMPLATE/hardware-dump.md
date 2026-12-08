@@ -1,6 +1,6 @@
 ---
 name: Hardware dump
-about: The summary from tools/hw-dump/hw_dump.py, for a PMR-171, TBR-119 or Q900
+about: The summary from development/hw-dump/hw_dump.py, for a PMR-171, TBR-119 or Q900
 title: "Hardware dump: <model>, <board text>"
 ---
 

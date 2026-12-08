@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hw_dump as hd  # noqa: E402
 
-STANDIN = os.path.join(HERE, "..", "swd", "standin_openocd.py")
+STANDIN = os.path.join(HERE, "..", "..", "tools", "swd", "standin_openocd.py")
 MiB = 1 << 20
 NEVER = ("halt", "reset", "resume", "step", "bp", "mww", "mwh", "mwb", "flash", "program",
          "load_image", "reg", "mmw")
@@ -417,7 +417,7 @@ def test_key_written_whole_and_binary(rig):
 
 def test_clone_pins():
     """Finding 3: a clone's 3.3V and 5V pins stay off the radio, in the checklist and the guide."""
-    guide = open(os.path.join(HERE, "..", "..", "CONTRIBUTING-HARDWARE.md")).read()
+    guide = open(os.path.join(HERE, "README.md")).read()
     for text in (hd.CHECKLIST, guide):
         assert "3.3V and 5V pins" in text and "clone" in text
 
@@ -528,7 +528,7 @@ def test_allowlist():
 
 
 def test_shared_constants():
-    spec = importlib.util.spec_from_file_location("swd_run", os.path.join(HERE, "..", "swd", "run.py"))
+    spec = importlib.util.spec_from_file_location("swd_run", os.path.join(HERE, "..", "..", "tools", "swd", "run.py"))
     run = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run)
     for n in ("FLASH_BASE", "SECTOR", "CPUID", "IDCODE", "OPTSR_CUR", "DEV_IDS", "V_MIN", "V_MAX",
