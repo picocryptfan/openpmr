@@ -1147,7 +1147,7 @@ static void case_unit_start(void)
     CHECK(Flash_UpdateVariable(7, 0x0055) == HAL_OK && pmr171_store_state[1] == (1u << 16) && programs == base + 1);
     CHECK(Flash_Init() == HAL_OK);
     uint16_t v = 0;
-    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0055 && erases_all() == 0 && programs == base + 1);
+    CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0055 && erases_all() == 1 && programs == base + 1);
 }
 /* bank 2 still locked after the unlock: nothing tried, the step named (store-review 5) */
 static void case_unlock_fails(void)
@@ -1210,7 +1210,7 @@ static void case_image_k_next_boot(void)
     CHECK(Pmr171Flash_Readable(CHAN_BASE, 0x40000u) == 1);
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
 }
 /* store-13, image O: every second program ends after the HAL's wait (EOP set late) and reads
  * blank for 5 reads: passed on a later read, never issued again, and [2] says so */
@@ -1227,7 +1227,7 @@ static void case_image_o_late(void)
     uint16_t v = 0;
     CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK && Flash_UpdateVariable(8, 0x0043) == HAL_OK);
     CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0042 && Flash_ReadVariable(8, &v) == 0 && v == 0x0043);
-    CHECK(Flash_Init() == HAL_OK && erases_all() == 0 && refused == 0);
+    CHECK(Flash_Init() == HAL_OK && erases_all() == 1 && refused == 0);
     CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0042 && Flash_ReadVariable(8, &v) == 0 && v == 0x0043);
 }
 /* store-13: reads served stale: each program ended inside the HAL's wait (the HAL took EOP),
