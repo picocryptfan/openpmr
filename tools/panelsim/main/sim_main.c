@@ -376,7 +376,7 @@ static void set_write_check(void)
     {   /* menu-out-fix-5: each bit-field row and each half of a pair changes only its own bits */
         static const unsigned grp[][5] = { { ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, 0, 0 },
                                            { ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED },
-                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 }, { ST_R_TCXO, ST_R_TCXO_UNIT, 0, 0, 0 } };
+                                           { ST_R_SM_ATTACK, ST_R_SM_DECAY, 0, 0, 0 } };
         for (unsigned g = 0; g < sizeof grp / sizeof grp[0]; g++) {
             int32_t v0[5] = { 0 };
             for (unsigned j = 0; j < 5 && grp[g][j]; j++) v0[j] = Pmr171UiApps_RowGet(grp[g][j]);

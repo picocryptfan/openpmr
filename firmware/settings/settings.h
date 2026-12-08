@@ -83,7 +83,7 @@ enum st_row {
     ST_R_CLOCK, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
     ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,    /* 9 Radio (settings-g89) */
-    ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT, ST_R_TCXO, ST_R_TCXO_UNIT,   /* menu-out-fix-5 */
+    ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,   /* integ-11: the TCXO rows out (nothing in the image reads the field) */
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
     ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,

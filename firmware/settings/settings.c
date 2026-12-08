@@ -75,14 +75,12 @@ static const st_help_t h_onsig[] ST_BANK2 = {
 #define A ST_M_ALL
 /* key, group, kind, flags, models, mul, lo, hi, step, label, unit, zero, choices, helps, help */
 /* menu-out-fix-5: UHSDR's colour list (mchf_color_t order), the TX meter, the frequency font, the CW decoder's spike canceller,
-   the TX filter (0 its own choice), the TCXO */
+   the TX filter (0 its own choice) */
 static const st_opt_t o_colour[] ST_BANK2 = { "white", "grey", "blue", "red 1", "red 2", "red 3", "magenta", "green", "cyan", "yellow", "orange", "cream", "black", "grey 1", "grey 2", "grey 3", "grey 4", "grey 5", "grey 6", "" };
 static const st_opt_t o_ffont[] ST_BANK2 = { "old", "modern", "" };
 static const st_opt_t o_txmeter[] ST_BANK2 = { "SWR", "audio", "ALC", "" };
 static const st_opt_t o_cwspike[] ST_BANK2 = { "off", "spike", "short", "" };
 static const st_opt_t o_txfilt[] ST_BANK2 = { "standard", "soprano", "tenor", "bass", "" };
-static const st_opt_t o_tcxo[] ST_BANK2 = { "off", "on", "stop", "" };
-static const st_opt_t o_tcxounit[] ST_BANK2 = { "C", "F", "" };
 static const st_help_t h_cwspike[] ST_BANK2 = {
     "No canceller.",
     "Cancels single spikes.",
@@ -92,10 +90,6 @@ static const st_help_t h_txfilt[] ST_BANK2 = {
     "Soprano: the default filter.",
     "Tenor: a wider filter with more treble.",
     "Bass: a wider filter with more bass." };
-static const st_help_t h_tcxo[] ST_BANK2 = {
-    "No temperature correction.",
-    "Corrects the frequency for the oscillator's temperature.",
-    "No correction; the temperature is still read and shown." };
 
 const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 497, 0, ST_NUM, ST_F_REV, A, 1, 0, 5, 1, "Brightness", "", "", NULL, NULL, "How bright the screen is." },
@@ -395,11 +389,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default. On: the radio turns itself off when the supply falls below the next row's voltage." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,
       "The supply voltage the low voltage shutdown acts at." },
-    /* menu-out-fix-5 */
-    { 6, 8, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TCXO", "", "", o_tcxo, h_tcxo,
-      "Software TCXO: corrects the frequency for the oscillator's temperature, when the radio finds the sensor. On by default." },
-    { ST_KEY_NONE + 40, 8, ST_LIST, 0, A, 1, 0, 1, 1, "TCXO unit", "", "", o_tcxounit, NULL,
-      "The unit the TCXO temperature shows in. C by default." },
     { 619, 9, ST_ONOFF, 0, A, 1, 0, 1, 1, "Crypt", "", "", o_offon, NULL,
       "Seals data on the packet paths with the key slot's key. Keys are made in the Keys app." },   /* settings-g7-10: group 10 */
     { 620, 9, ST_NUM, 0, A, 1, 1, 4, 1, "Key slot", "", "", NULL, NULL,

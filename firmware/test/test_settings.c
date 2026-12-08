@@ -148,7 +148,7 @@ static void test_tx(void)
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
                        || r == ST_R_XVTR_MULT || (r >= ST_R_TXIQ0 && r <= ST_R_TXIQ19)
-                       || r == ST_R_TX_FILTER || r == ST_R_TCXO;   /* menu-out-fix-5: the TX audio filter; the TCXO moves the TX frequency */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
+                       || r == ST_R_TX_FILTER;   /* menu-out-fix-5: the TX audio filter; integ-11: the TCXO rows out */   /* owner-asks: the model question's answer gates TX */   /* settings-move-8 */   /* settings-move-7 */   /* settings-move-6 */   /* settings-move-5: the link's TX items */   /* settings-move-2: the link's TX items; VOX: the glue refuses only arming it; settings-move-4: the filter wiring */
         CHECK(((st_table[r].flags & ST_F_TX) != 0) == tx, "row %u TX flag", r);
     }
     char t[48];
@@ -302,7 +302,7 @@ static void test_fork(void)
         { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" }, { ST_R_FREQ_FONT, "EEPROM_Freq_Display_Font", 0, 1, 1, 0, "" },   /* menu-out-fix-5 */
         { ST_R_SM_ATTACK, "EEPROM_SMETER_ALPHAS", 1, 100, 1, 0, "" }, { ST_R_TX_METER, "EEPROM_METER_MODE", 0, 2, 1, 0, "" },
         { ST_R_AM_ON, "EEPROM_AM_MODE_DISABLE", 0, 1, 1, 0, "" }, { ST_R_CWD_NOISE, "EEPROM_CW_DECODER_FLAGS", 0, 1, 1, 0, "" },
-        { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" }, { ST_R_TCXO, "EEPROM_TCXO_STATE", 0, 2, 1, 0, "" },
+        { ST_R_TX_FILTER, "EEPROM_TX_FILTER", 0, 3, 1, 0, "" },
         { ST_R_FAN_TEMP, "EEPROM_PMR171_FAN_TEMP", 30, 70, 1, 0, "" }, { ST_R_FAN_AUTO, "EEPROM_PMR171_FAN_AUTO", 0, 1, 1, 0, "" },
         { ST_R_TUNER_ON, "EEPROM_PMR171_TUNER_ON", 0, 1, 1, 0, "" }, { ST_R_TUNER_AUTO, "EEPROM_PMR171_TUNER_AUTO", 14, 80, 1, 0, "" },
         { ST_R_TUNER_ACCEPT, "EEPROM_PMR171_TUNER_ACCEPT", 15, 80, 1, 0, "" }, { ST_R_TUNER_TIME, "EEPROM_PMR171_TUNER_TIME", 2, 40, 1, 0, "" },
@@ -592,8 +592,6 @@ static void test_rownext(void)
         { "CW tune helper", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
         { "CW decoder LED", 0, 4, ST_ONOFF, 0, 1, 0, 0, NULL },
         { "TX audio filter", 363, 2, ST_LIST, 0, 3, 1, 4, "standard" },
-        { "TCXO", 6, 8, ST_LIST, 0, 2, 1, 3, "off" },
-        { "TCXO unit", 0, 8, ST_LIST, 0, 1, 0, 2, "C" },
     };
     for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
         int r = -1;

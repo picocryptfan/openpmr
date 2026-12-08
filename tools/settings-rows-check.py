@@ -98,6 +98,10 @@ NOT_READ = [
     'AGC_CUSTOM_DECAY', 'METER_COLOUR_UP', 'METER_COLOUR_DOWN', 'SPECTRUM_TRACE_COLOUR', 'SPECTRUM_GRID_COLOUR',
     'SPECTRUM_SCALE_COLOUR', 'FILTER_DISP_COLOUR', 'Scope_TRACE_HL_BW', 'Scope_TRACE_HL_BW_BGR', 'DSP_NR_DECOR_BUFLEN',
     'DSP_NR_FFT_NUMTAPS', 'DSP_MODE_MASK',
+    # integ-11: legacy-temp put SoftTcxo, the TCXO display and the MCP9801 check under PMR171_BOARD; no line that reads
+    # df.temp_enabled is in the integ-11 image's line table (only the store's load and save, and the clear at
+    # ui_driver.c:2555), so the two TCXO rows menu-out-fix-5 made went
+    'TCXO_STATE',
 ]
 # HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
 # protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
