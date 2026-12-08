@@ -816,7 +816,7 @@ RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")
 NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verify_image",
          "0x52002", "reset halt")
 WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x2001FF0C, 0x580244D0, 0x58004800, 0xE000ED0C,
-            0x24070000, 0x24070002, 0xE000ED14}
+            0x24070000, 0x24070002, 0xE000ED14, 0x2001FF10}
 DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe",
           "mww 0x2001ff0c 0x5aa5c33c"]
 DTCM_1 = (["init", "mdw 0x08020004", "halt", "mdw 0x2001ff0c"] + DTCM_W
@@ -895,7 +895,7 @@ def test_verify_store_refusals_and_read_error(rig):
     assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
     del rig.env["STANDIN_FAIL_AT"]
     p = rig.run("verify-store", "--reset")
-    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state take --reset" in p.stdout
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state, store-fault take --reset" in p.stdout
     rig.mem["words"][OPTSR] = 0x0BC6BBF0
     rig.log.unlink()
     p = rig.run("verify-store")
@@ -2452,3 +2452,196 @@ def test_key_not_taken_is_withdrawn(rig):
     p = rig.run("key", "--write", "--key", "5")
     assert p.returncode == 3 and "not taken in 500 ms: withdrawn (now 0x00000000)" in p.stdout, p.stdout
     assert rig.calls()[-1] == run.key_cmds(0x4B590105)
+
+
+# store-run (docs/briefs/store-run.md): save-store --span 10-13, restore-store --from, store-fault
+
+ST = slice(10 * SEC, 14 * SEC)
+
+
+def test_save_store_span_10_13(rig):
+    rig.flash.write_bytes(pattern(7))
+    p = rig.run("save-store", "--span", "10-13", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0 and "sectors 10-13 read twice, identical" in p.stdout, p.stdout
+    d = stores(rig)[0]
+    assert (d / "sectors10-13.bin").read_bytes() == pattern(7)[ST]
+    assert (d / "sectors10-13.bin.sha256").read_text().split() == [
+        hashlib.sha256(pattern(7)[ST]).hexdigest(), "sectors10-13.bin"]
+    assert [c.split()[2:] for c in rig.calls()[1][1:3]] == [["0x08140000", "0x80000"]] * 2
+    assert rig.flash.read_bytes() == pattern(7)
+
+
+def test_span_and_from_only_on_their_rows(rig):
+    assert "only save-store takes --span" in rig.run("verify-store", "--span", "10-13").stdout
+    p = rig.run("restore-app", "--from", "x.bin", "--dry-run")
+    assert p.returncode == 2 and "only restore-store takes --from" in p.stdout, p.stdout
+
+
+def saved_stores(rig, data, sha=True):
+    d = rig.tmp / "stores" / "store-x"
+    d.mkdir(parents=True)
+    f = d / "sectors10-13.bin"
+    f.write_bytes(data)
+    if sha:
+        (d / "sectors10-13.bin.sha256").write_text(
+            "%s  sectors10-13.bin\n" % hashlib.sha256(data[:4 * SEC]).hexdigest())
+    return f
+
+
+def test_restore_store_from_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 0, p.stdout
+    assert "restore-store: stores (sectors 10-13) restored from sectors10-13.bin and verified" in p.stdout
+    dev = rig.flash.read_bytes()
+    assert dev[ST] == pattern(9)[ST]
+    assert dev[:10 * SEC] == old[:10 * SEC] and dev[14 * SEC:] == old[14 * SEC:]
+
+
+def test_restore_store_from_file_failure_names_the_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode != 0 and "restore-store --from %s --write" % f in p.stdout, p.stdout
+    assert "restore-store --write" not in p.stdout.replace("--from %s --write" % f, ""), p.stdout
+
+
+@pytest.mark.parametrize("data,sha,line", [
+    (pattern(9)[10 * SEC:15 * SEC], True, "not 0x80000 (sectors 10-13): one longer would reach sector 14"),
+    (pattern(9)[10 * SEC:16 * SEC], True, "one longer would reach sector 14"),
+    (pattern(9)[10 * SEC:14 * SEC - 1], True, "not 0x80000"),
+    (pattern(9)[ST], False, ".sha256 missing or empty: nothing written")],
+    ids=["sectors 10-14", "sectors 10-15", "short", "no sha256"])
+def test_restore_store_from_file_refused(rig, data, sha, line):
+    record_hash(rig)
+    f = saved_stores(rig, data, sha)
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 2 and line in p.stdout, p.stdout
+    assert not any("write_image" in c for cmds in rig.calls() for c in cmds)
+    assert rig.flash.read_bytes() == old
+
+
+def test_restore_store_from_file_hash_differs(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    f.write_bytes(pattern(8)[ST])
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 2 and "doesn't match its .sha256: nothing written" in p.stdout, p.stdout
+    assert rig.flash.read_bytes() == old
+
+
+SF_STOP, SF_ENTRY = 0x080768CC, 0x080202F8
+SF_CMDS = ["init", "halt", "bp 0x080768cc 2 hw", "reset run", "wait_halt 30000", "reg pc",
+           "mdw 0x2001ff00 8", "rbp 0x080768cc", "mww 0x2001ff10 0x53544f52", "mdw 0x2001ff00 8",
+           "bp 0x080202f8 2 hw", "reg pc 0x00200000", "resume", "sleep 3000", "halt", "reg pc",
+           "mdw 0x2001ff00 8", "mdw 0x580244d0", "rbp 0x080202f8", "resume", "shutdown"]
+
+
+def sf_elf(rig, stop=SF_STOP):
+    return str(make_sym_elf(rig.tmp / "sv.elf", [("Pmr171Chan_Init", stop | 1, 64, 2),
+                                                 ("Reset_Handler", SF_ENTRY | 1, 8, 2)]))
+
+
+def test_store_fault_dry_run(rig):
+    p = rig.run("store-fault", sf_elf(rig), "--dry-run")
+    assert p.returncode == 0 and dry(p, "row store-fault: ") == SF_CMDS, p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("fault,line", [
+    ({"0x2001ff10": 0, "0x2001ff14": 1, "0x2001ff18": 0xFFFFFFFE},
+     "[5]-[6] kept over the restart and the bootloader, the store fault counted"),
+    ({"0x2001ff10": 0, "0x2001ff14": 0, "0x2001ff18": 0},
+     "[5]-[6] not as the fault path left them")])
+def test_store_fault(rig, fault, line):
+    rig.mem["words"] = {"0x2001ff00": 0x464C5431, "0x2001ff14": 0, "0x2001ff18": 0xFFFFFFFF}
+    rig.mem["on"] = {"fault": fault}
+    p = rig.run("store-fault", sf_elf(rig), "--reset")
+    assert p.returncode == 0 and line in p.stdout, p.stdout
+    assert "mark set: [4] the store's mark, [5]-[6] 00000000 ffffffff (store faults 0)" in p.stdout
+    assert "stop at Pmr171Chan_Init 0x080768cc: pc 0x080768cc" in p.stdout
+    assert reset_sessions(rig) == [SF_CMDS]
+
+
+@pytest.mark.parametrize("args,line", [
+    (["--sym", "nothing"], "no nothing in its symbols"),
+    (["--sym", "Reset_Handler"], None),
+    ([], None)])
+def test_store_fault_refused(rig, args, line):
+    elf = sf_elf(rig, 0x08140000 if line is None and not args else SF_STOP)
+    p = rig.run("store-fault", elf, "--reset", *args)
+    if args == ["--sym", "Reset_Handler"]:          # a stop the row allows: its own list
+        assert p.returncode == 0, p.stdout
+        return
+    want = line or "Pmr171Chan_Init at 0x08140000 is not in sectors 1-9"
+    assert p.returncode == 2 and want in p.stdout, p.stdout
+    assert rig.calls() == [] or all(c == GUARDS for c in rig.calls())
+    assert "needs --reset" in rig.run("store-fault", sf_elf(rig)).stdout
+
+
+def test_store_fault_openocd_failure(rig):
+    rig.env["STANDIN_FAIL_AT"] = "wait_halt"
+    p = rig.run("store-fault", sf_elf(rig), "--reset")
+    assert p.returncode == 1 and "openocd failed" in p.stdout and "breakpoint set" in p.stdout
+    sf = [cmds for cmds in rig.calls() if "wait_halt 30000" in cmds]
+    assert len(sf) == 1 and not any(c.startswith("mww") for c in sf[0][:sf[0].index("wait_halt 30000")])
+
+
+def make_full_elf(path, segs, syms):
+    """make_elf's segments and make_sym_elf's symbols in one file."""
+    make_elf(path, segs)
+    d = bytearray(path.read_bytes())
+    strtab, ents = b"\0", b"\0" * 16
+    for name, value, size, typ in syms:
+        ents += struct.pack("<IIIBBH", len(strtab), value, size, 0x10 | typ, 0, 0xFFF1)  # absolute
+        strtab += name.encode() + b"\0"
+    sym_off = len(d)
+    str_off = sym_off + len(ents)
+    sh_off = str_off + len(strtab)
+    d += (ents + strtab + b"\0" * 40
+          + struct.pack("<10I", 0, 2, 0, 0, sym_off, len(ents), 2, 1, 4, 16)
+          + struct.pack("<10I", 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0))
+    struct.pack_into("<I", d, 32, sh_off)
+    struct.pack_into("<HH", d, 46, 40, 3)
+    path.write_bytes(bytes(d))
+    return path
+
+
+def test_store_run_dry_run(rig):
+    record_hash(rig)
+    syms = [("pmr171_diag", 0x2400240C, 64, 1), ("Pmr171Chan_Init", SF_STOP | 1, 64, 2),
+            ("Reset_Handler", SF_ENTRY | 1, 8, 2)]
+    new = make_full_elf(rig.tmp / "new.elf", [(0x08020000, b"\1" * 256)], syms)
+    old = make_full_elf(rig.tmp / "old.elf", [(0x08020000, b"\2" * 256)], syms)
+    nm = rig.bindir / "arm-none-eabi-nm"           # diag's symbols, as the diag tests do
+    nm.write_text("#!/bin/sh\necho '2400240c 00000040 B pmr171_diag'\n")
+    nm.chmod(0o755)
+    env = dict(os.environ, PATH="%s:%s" % (rig.bindir, os.environ["PATH"]),
+               PMR171_SWD_PROC=str(rig.proc), STORE_DIR=str(rig.tmp / "stores"),
+               SWD_ARGS="--runs-dir %s --backup %s" % (rig.runs, rig.backup))
+    p = subprocess.run(["bash", str(HERE / "store-run.sh"), "--dry-run", str(new), str(old)],
+                       env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                       timeout=300)
+    assert p.returncode == 0 and p.stdout.rstrip().endswith("store-run: all steps done"), p.stdout[-3000:]
+    rows = [ln[3:].split()[0] for ln in p.stdout.splitlines()
+            if ln.startswith("== ") and not ln.startswith("== step")]
+    assert rows == ["verify-protected", "save-store", "diag", "flash-boot-test", "diag", "save-store",
+                    "store-fault", "diag", "flash-boot-test", "diag", "verify-protected"], rows
+    assert "row store-fault: " + "; ".join(SF_CMDS) in p.stdout
+    addrs = [int(a, 16) for a in re.findall(r"flash write_image erase \{[^}]*\} (0x[0-9a-f]+)", p.stdout)]
+    assert len(addrs) == 2 and all(a == 0x08020000 for a in addrs), addrs
+    assert "(dry run: restore-store --from <step 1's sectors10-13.bin> --write)" in p.stdout
+    assert rig.calls() == [] and not (rig.tmp / "stores").exists()
+
+
+def test_store_run_refuses_a_store_dir_in_the_repository(rig):
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    p = subprocess.run(["bash", str(HERE / "store-run.sh"), "--dry-run", str(elf), str(elf)],
+                       env=dict(os.environ, STORE_DIR=str(HERE)), capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    assert p.returncode == 2 and "is in the repository: refused" in p.stdout, p.stdout

@@ -237,7 +237,13 @@ WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
               "verify-protected") + WRITE_ROWS     # need RDP level 0
-RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state",
+              "store-fault")  # need --reset, level 0
+# save-store --span: (start, length, file, words, temporary name)
+SPANS = {"14": (0x08000000 + 14 * 0x20000, 0x20000, "sector14.bin", "sector 14", "s14"),
+         "10-13": (STORE_LO, STORE_W_HI - STORE_LO, "sectors10-13.bin", "sectors 10-13", "s10-13")}
+# restore-store: what it writes, and the command a failure names (--from sets both)
+_STORE_RESTORE = {"cmd": "restore-store --write", "what": "stock stores (sectors 10-13) restored"}
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ", IWDG_KICK)
@@ -292,7 +298,27 @@ FAULT_CMDS = ["init", "halt", "mdw 0x%08x" % CFSR, "mwh 0x%08x 0x6808" % TEST_CO
               "reg faultmask 1", "mmw 0x%08x 0x00000100 0" % CCR,
               "reg pc 0x%08x" % TEST_CODE, "step", "reg pc", "mdw 0x%08x" % CFSR,
               "mdw 0x%08x" % BFAR, "reset run", "shutdown"]
+# store-fault (store-v2-review-2 finding 4): pmr171_fault.c's DTCM words. [0]-[2] the fault count
+# (magic, n, ~n), [4] the store's mark, [5]-[6] the store's fault count (n, ~n)
+STORE_MARK, FAULT_MAGIC = 0x53544F52, 0x464C5431
+SF_SYM = "Pmr171Chan_Init"   # a stop in the boot's store step (stage 0x18): thread mode, boot not done
+SF_WAIT_MS, SF_SETTLE_MS = 30000, 3000
+
+
+def store_fault_cmds(stop, entry):
+    """Stop at `stop` from a reset, set the store's mark, fetch from a reserved address (a bus
+    fault in thread mode, which the fault path counts as the store's), then stop at the app's
+    reset vector `entry` after the fault path's restart and read the words the restart left."""
+    rd = "mdw 0x%08x 8" % DTCM_REC
+    return ["init", "halt", "bp 0x%08x 2 hw" % stop, "reset run", "wait_halt %d" % SF_WAIT_MS,
+            "reg pc", rd, "rbp 0x%08x" % stop, "mww 0x%08x 0x%08x" % (DTCM_REC + 16, STORE_MARK),
+            rd, "bp 0x%08x 2 hw" % entry, "reg pc 0x%08x" % TEST_LOAD, "resume",
+            "sleep %d" % SF_SETTLE_MS, "halt", "reg pc", rd, "mdw 0x%08x" % RCC_RSR,
+            "rbp 0x%08x" % entry, "resume", "shutdown"]
+
+
 RESET_ALLOWED = {
+    "store-fault": {c for c in store_fault_cmds(APP_LO, APP_LO) if not c.startswith(("bp ", "rbp "))},
     "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
                                       if not c.startswith(("bp ", "rbp "))},
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
@@ -1263,7 +1289,7 @@ def check_ops(row, cmds):
         for c in cmds:
             if c in RESET_ALLOWED[row]:
                 continue
-            m = BP_FORM.fullmatch(c) if row == "dtcm-reset" else None
+            m = BP_FORM.fullmatch(c) if row in ("dtcm-reset", "store-fault") else None
             a = int(m.group(1) or m.group(2), 16) if m else None
             if a is None or not (APP_LO <= a < APP_HI and a % 2 == 0):
                 raise Refused("internal: %r is not one of row %s's commands" % (c, row))
@@ -1286,6 +1312,10 @@ def prepare(args, tmp, dry_run):
     row, ctx = args.row, {}
     if getattr(args, "since", None) and row != "diag":
         raise Refused("only diag takes --since")
+    if getattr(args, "span", "14") != "14" and row != "save-store":
+        raise Refused("only save-store takes --span")
+    if getattr(args, "from_file", None) and row != "restore-store":
+        raise Refused("only restore-store takes --from")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
     if row in RAM_ROWS and not args.write and not dry_run:
@@ -1301,10 +1331,10 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "store-fault"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
-    elif args.elf and row != "core-state":
+    elif args.elf and row not in ("core-state", "store-fault"):
         raise Refused("only flash-boot-test, diag, key-code and core-state take a file")
     if row == "gpio" and not args.label:
         raise Refused("gpio needs --label (rx, tx or a key name)")
@@ -1470,6 +1500,17 @@ def prepare(args, tmp, dry_run):
         return iwdg_cmds(False), ctx
     if row == "fault-ignore":
         return list(FAULT_CMDS), ctx
+    if row == "store-fault":
+        syms, name = elf_symbols(args.elf), args.sym or SF_SYM
+        for n in (name, "Reset_Handler"):
+            if n not in syms:
+                raise Refused("%s: no %s in its symbols" % (args.elf, n))
+        stop, entry = syms[name][0] & ~1, syms["Reset_Handler"][0] & ~1
+        for n, a in ((name, stop), ("Reset_Handler", entry)):
+            if not APP_LO <= a < APP_HI:
+                raise Refused("%s at 0x%08x is not in sectors 1-9" % (n, a))
+        ctx.update(sf_sym=name, stop=stop, entry=entry)
+        return store_fault_cmds(stop, entry), ctx
     if row == "core-state":
         ctx["syms"] = elf_symbols(args.elf) if args.elf else None
         ctx["tick"] = ctx["syms"].get("uwTick", (None,))[0] if ctx["syms"] else None
@@ -1481,8 +1522,9 @@ def prepare(args, tmp, dry_run):
         ctx["folder"] = os.path.join(args.store_dir, "store-" + ctx["stamp"])
         if os.path.exists(ctx["folder"]):
             raise Refused("%s exists: not overwriting it" % ctx["folder"])
-        ctx["dumps"] = [os.path.join(tmp, "s14-%d.bin" % i) for i in (1, 2)]
-        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), S14_LO, SECTOR)
+        ctx["span"] = lo, n, _, _, tag = SPANS[getattr(args, "span", "14")]
+        ctx["dumps"] = [os.path.join(tmp, "%s-%d.bin" % (tag, i)) for i in (1, 2)]
+        return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), lo, n)
                             for d in ctx["dumps"]] + ["shutdown"]), ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
@@ -1504,7 +1546,8 @@ def prepare(args, tmp, dry_run):
     if row == "restore-app":
         lo, img = APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE]
     elif row == "restore-store":  # the config and channel stores our image writes
-        lo, img = STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]
+        lo, img = STORE_LO, (store_file(args.from_file) if getattr(args, "from_file", None)
+                             else backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE])
     elif row == "restore-all":    # one halted session: the stores, then the app
         parts = [(STORE_LO, backup[STORE_LO - FLASH_BASE:STORE_W_HI - FLASH_BASE]),
                  (APP_LO, backup[APP_LO - FLASH_BASE:APP_HI - FLASH_BASE])]
@@ -2363,26 +2406,48 @@ def decode_protected(ctx, rec):
     return 0, s + ["verify-protected: sectors 0, 14, 15 match the backup"]
 
 
+def store_file(path):
+    """restore-store --from: a save-store --span 10-13 file, checked against its .sha256. Exactly
+    sectors 10-13 long, so no byte of it can reach sector 14 or 15."""
+    data, n = read_file(path), STORE_W_HI - STORE_LO
+    if data is None:
+        raise Refused("can't read %s" % path)
+    if len(data) != n:
+        raise Refused("%s is %d bytes, not 0x%x (sectors 10-13): one longer would reach sector 14;"
+                      " nothing written" % (path, len(data), n))
+    try:
+        with open(path + ".sha256") as f:
+            want = f.read().split()[0]
+    except (OSError, IndexError):
+        raise Refused("%s.sha256 missing or empty: nothing written" % path)
+    if hashlib.sha256(data).hexdigest() != want:
+        raise Refused("%s doesn't match its .sha256: nothing written" % path)
+    _STORE_RESTORE.update(cmd="restore-store --from %s --write" % path,
+                          what="stores (sectors 10-13) restored from %s" % os.path.basename(path))
+    return data
+
+
 def decode_save(ctx, rec):
+    lo, n, name, what, _ = ctx.get("span", SPANS["14"])
     a, b = read_file(ctx["dumps"][0]), read_file(ctx["dumps"][1])
-    if a is None or b is None or len(a) != SECTOR or len(b) != SECTOR:
-        raise RunError("readback of sector 14 missing or short")
+    if a is None or b is None or len(a) != n or len(b) != n:
+        raise RunError("readback of %s missing or short" % what)
     ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
-    rec.add("sector 14 read 1 sha256 %s, read 2 %s" % (ha[:16], hb[:16]))
+    rec.add("%s read 1 sha256 %s, read 2 %s" % (what, ha[:16], hb[:16]))
     if a != b:
-        return 3, ["save-store: the two reads of sector 14 differ (%s, %s): nothing saved"
-                   % (ha[:16], hb[:16])]
+        return 3, ["save-store: the two reads of %s differ (%s, %s): nothing saved"
+                   % (what, ha[:16], hb[:16])]
     try:
         os.makedirs(ctx["folder"])
-        p = os.path.join(ctx["folder"], "sector14.bin")
+        p = os.path.join(ctx["folder"], name)
         with open(p, "wb") as f:
             f.write(a)
         with open(p + ".sha256", "w") as f:
-            f.write("%s  sector14.bin\n" % ha)
+            f.write("%s  %s\n" % (ha, name))
     except OSError as e:
         raise RunError("can't save to %s: %s" % (ctx["folder"], e.strerror))
     rec.add("saved %s sha256 %s" % (p, ha[:16]))
-    return 0, ["save-store: sector 14 read twice, identical; sha256 %s" % ha[:16],
+    return 0, ["save-store: %s read twice, identical; sha256 %s" % (what, ha[:16]),
                "saved: %s" % p]
 
 
@@ -2527,6 +2592,46 @@ def run_fault(rec):
                       "flag decides alone")]
 
 
+def sf_words(w):
+    """Words [4]-[6] of the fault record, decoded as pmr171_fault.c reads them."""
+    mark = {STORE_MARK: "the store's mark", 0: "0", 0x5354524C: "the late mark"}.get(w[4], "0x%08x" % w[4])
+    ok = w[0] == FAULT_MAGIC and w[5] == ~w[6] & 0xFFFFFFFF and w[5] <= 99
+    return "[4] %s, [5]-[6] %08x %08x (%s)" % (mark, w[5], w[6], "store faults %d" % w[5] if ok
+                                               else "no store count: store_get reads 0")
+
+
+def run_store_fault(rec, cmds, ctx):
+    check_ops("store-fault", cmds)
+    stop, entry, name = ctx["stop"], ctx["entry"], ctx["sf_sym"]
+    rc, out = openocd(cmds, 120, rec, "store-fault")
+    if rc != 0:
+        raise RunError("openocd failed: %s; the core may be left halted, or running with a "
+                       "breakpoint set: run probe, and power-cycle the radio if it isn't running"
+                       % first_error(out))
+    reads = parse_reads(out)
+    pcs = [int(v, 16) for v in re.findall(r"^\s*pc \(/\d+\): (0x[0-9a-fA-F]+)", out, re.M)]
+    w = [words_at(reads, DTCM_REC, 8, i) for i in (0, 1, 2)]
+    rsr = words_at(reads, RCC_RSR, 1)
+    if len(pcs) < 3 or None in w or rsr is None:
+        raise RunError("store-fault reads missing in openocd output")
+    s = ["stop at %s 0x%08x: pc 0x%08x; 0x%08x-1f: %s" % (name, stop, pcs[0], DTCM_REC, hexes(w[0])),
+         "mark set: %s" % sf_words(w[1]),
+         "after the restart, stop at the app's reset vector 0x%08x: pc 0x%08x; %s; RCC_RSR 0x%08x"
+         % (entry, pcs[2], hexes(w[2]), rsr[0]), "words at the app's entry: " + sf_words(w[2])]
+    rec.add(*s)
+    if pcs[0] != stop:
+        return 3, s + ["store-fault: the core didn't stop at %s: the fault was forced elsewhere; "
+                       "not settled" % name]
+    if pcs[2] != entry:
+        return 3, s + ["store-fault: the core didn't stop at the app's reset vector after the "
+                       "restart: the words are as the boot left them; not settled"]
+    kept = w[2][5] == w[1][5] + 1 and w[2][6] == ~w[2][5] & 0xFFFFFFFF and w[2][0] == FAULT_MAGIC
+    return 0, s + ["store-fault: %s; run diag for the count the boot reads"
+                   % ("[5]-[6] kept over the restart and the bootloader, the store fault counted"
+                      if kept else "[5]-[6] not as the fault path left them: changed by the "
+                      "restart or the bootloader, or the fault not counted")]
+
+
 def elf_symbols(path):
     """{name: (value, size, type)} from a 32-bit ARM ELF's symbol table ({} with none)."""
     import struct
@@ -2663,13 +2768,14 @@ POWER_CYCLE = ("power the radio off and on now: the IWDG a fault started keeps r
 
 
 def again(row):
-    return "flash-boot-test ELF --write" if row == "flash-boot-test" else row + " --write"
+    return ("flash-boot-test ELF --write" if row == "flash-boot-test" else
+            _STORE_RESTORE["cmd"] if row == "restore-store" else row + " --write")
 
 
 def restores(chunks):
     """The restores for the sectors these parts reach, in the plan's order: the stores first."""
     secs = sorted({x for addr, data, _, _ in chunks for x in sectors(addr, len(data))})
-    return secs, ((["restore-store --write"] if any(x >= 10 for x in secs) else [])
+    return secs, (([_STORE_RESTORE["cmd"]] if any(x >= 10 for x in secs) else [])
                   + (["restore-app --write"] if any(x <= 9 for x in secs) else []))
 
 
@@ -2751,7 +2857,7 @@ def run_write(row, cmds, ctx, rec):
             return 3, s + ["%s: readback differs; run %s"
                            % (row, " then ".join(todo(row, ctx["chunks"])[1]))] + tail
     rec.add(*s[-len(ctx["chunks"]):])
-    what = {"restore-app": "stock app restored", "restore-store": "stock stores (sectors 10-13) restored",
+    what = {"restore-app": "stock app restored", "restore-store": _STORE_RESTORE["what"],
             "restore-all": "stock stores (sectors 10-13) then app (sectors 1-9) restored in "
                            "one halted session"}.get(row, "image written" if len(ctx["chunks"]) > 1 else "boot-test image written")
     return 0, s + ["%s: %s and verified; core reset and running" % (row, what)] + tail
@@ -2968,6 +3074,11 @@ def main(argv=None):
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
+    ap.add_argument("--span", choices=tuple(SPANS), default="14",
+                    help="save-store: the sectors to save (default 14; 10-13 the stores our image writes)")
+    ap.add_argument("--from", dest="from_file",
+                    help="restore-store: write sectors 10-13 from this save-store --span 10-13 file "
+                         "(checked against its .sha256) instead of the backup")
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
@@ -3030,6 +3141,8 @@ def main(argv=None):
                 code, s = run_core(rec, cmds, ctx)
             elif args.row == "rom-dfu":
                 code, s = run_rom_dfu(rec, cmds)
+            elif args.row == "store-fault":
+                code, s = run_store_fault(rec, cmds, ctx)
             elif args.row in RESET_ROWS:
                 code, s = RESET_RUNS[args.row](rec)
             elif args.row == "watch":

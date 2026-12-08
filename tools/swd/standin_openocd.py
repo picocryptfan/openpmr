@@ -267,6 +267,11 @@ def main():
         elif parts[0] == "mmw":
             a, st, cl = (int(x, 16) for x in parts[1:4])
             words[a] = (word(a) | st) & ~cl
+        elif c == "resume" and regs.get("pc") == 0x00200000 and bps:
+            regs["pc"] = min(bps)          # store-fault: the forced fault's restart, to the breakpoint
+            words.update(on.get("fault", {}))
+        elif parts[0] == "wait_halt":
+            continue
         elif parts[0] == "mwh" or c in ("halt", "resume"):
             continue
         elif c == "step":
