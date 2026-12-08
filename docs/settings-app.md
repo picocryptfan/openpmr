@@ -22,7 +22,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Waterfall contrast | WATERFALL_CONTRAST (182) | 10-225 | store |
 | | Waterfall step | WATERFALL_VERTICAL_STEP_SIZE (180) | 1-5 | store |
 | | TX carrier colour (menu-out-fix: the line marking the TX carrier in the spectrum and waterfall) | SPECTRUM_CENTRE_LINE_COLOUR (90) | 0-18: white, grey, blue, red 1-3, magenta, green, cyan, yellow, orange, cream, black, grey 1-6 | grey 4 |
-| | Frequency font (menu-out-fix: the frequency display) | Freq_Display_Font (406) | old, modern | old |
+| | Frequency font (menu-out-fix: the frequency display) | `Freq_Display_Font` (406) | old, modern | old |
 | | S-meter attack; S-meter decay (menu-out-fix: how fast the meter rises and falls; higher is quicker) | SMETER_ALPHAS (412), the two halves of one field; `no store id of its own` for decay | 1-100; 1-100 | 50; 5 |
 | | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
 | | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |
@@ -84,7 +84,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
 | | CW decoder block | CW_DECODER_BLOCKSIZE (411) | 8-128 | store |
 | | CW keyer: opens the keyer screen (speed, keyer, pitch, break-in; MODE twice, turn to CW, right arrow does the same) | `no store id`, an action | press the knob | - |
-| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key skips that mode | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits AM, CW, DIGI, on = bit clear; CW and Digital have no store id of their own | off, on, each | off; on; on |
+| | AM on Mode; CW on Mode; Digital on Mode: off, the Mode key skips that mode | AM_MODE_DISABLE (152), `ts.demod_mode_disable` bits `AM, CW, DIGI`, on = bit clear; `CW and Digital have no store id of their own` | off, on, each | off; on; on |
 | | FM on Mode; SAM on Mode: off, the Mode key skips that mode (FM stays reachable on 10m with LSB/USB auto on) | `FLAGS2 bit FM_MODE_ENABLE`; `FLAGS1 bit SAM_ENABLE`, no store id of their own | off, on, each | off; off |
 | | CW decoder: noise cut; spike cut; 3 Goertzel; tune helper; LED | CW_DECODER_FLAGS (430): `bit 0, bits 1-2, bit 3, bit 4, bit 5`; only noise cut has the store id as its row | off, on; off, spike, short pulse; off, on; off, on (the yellow line into the green box); off, on | on; off; off; on; on |
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
@@ -112,7 +112,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
 | | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |
 | | About: RAM size, audio codec found, clock found, licence (GPLv3 text in the source archive), GPS fix (satellites and 6-character grid, NO FIX, or OFF) | `no store id`, info lines | info | - |
-| | Satellites: tracking on or off; the list sent from the app with each next pass (rise UTC and peak elevation, or now); track the one shown on the dial frequency | `no store id`, Pmr171Sat glue (`Pmr171Sat_Menu`) | off, on; list; an action, press the knob | off; -; - |
+| | Satellites: tracking on or off; the list sent from the app with each next pass (rise UTC and peak elevation, or now); track the one shown on the dial frequency | `no store id; the satellite glue, Pmr171Sat_Menu` | off, on; list; an action, press the knob | off; -; - |
 | | Transverter factor (TX) | XVERTER_DISP (145) | off, 1-10 | store |
 | | RX IQ auto correction; RX IQ gain and phase, 80m and 10m | IQ_AUTO_CORRECTION (373); RX_IQ_* (19-20, 141-142) | off, on; -128 (off) to 127 | store |
 | | TX IQ gain and phase (TX), 80m, 20m, 15m, 10m, 10m up, with translation on and off (CW) | TX_IQ_* (17-18, 139-140, 168, 300-301, 358, 414-425) | -128 (off) to 127 | store |
@@ -124,10 +124,16 @@ Dropped, with why (UHSDR's ids, so nothing else changes):
 - FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Per-band power adjust (30), coupling (11), Pwr. Det. Null, FWD/REV swap: the stock's calibration, shown read only in System. IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal. and dBm calibrate came back in System (menu-out-fix): the image reads them.
-- Scope, meter and waterfall-grid colours (7), frequency font, menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions, S-meter attack and decay: the main view's layout table sets them.
+- Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them. (The TX carrier colour, frequency font, S-meter attack and decay and TX meter came back as rows in menu-out-fix: the image reads them.)
 - DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), RX codec gain and RX/TX freq xlate (back in System, menu-out-fix: the image reads them), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
 - Transmit Disable, TX on Out-Of-Band Freq., Band Definition, Menu SW on TX disable: replaced by TX lock, TX range and Region.
 - XVTR offsets (2; the factor is in System), Koch lessons (4) and CW beacon (3) now in Modes, FM radio in Sound (menu-out-fix; questions 4 and 5). SAT TRACK and SAT LIST, GPS FIX, TUNER STATE, Bluetooth family: moved to their apps, not dropped. Hall of Fame: in About.
+
+Lists the rows check keeps (`tools/settings-rows-check.py`), each with why a store field or flag bit has no row:
+- HELD, 11 calibration fields and 2 band-scale bits: the image reads them, but a wrong value can weaken a protection, so they get no row and the store keeps their saved or imported values. SENSOR_NULL and the 8 DETECTOR_COUPLING_COEFF fields (2200m, 630m, 160m, 80m, 40m, 20m, 15m, 6m) feed the power and SWR the trip reads; PA_BIAS and PA_CW_BIAS go to the PA bias DAC, which the TX drive also uses. The two bits, FLAGS2 LOW_BAND_BIAS_REDUCE (below 8 MHz) and HIGH_BAND_BIAS_REDUCE (8 MHz up), say how a band's power calibration is read: off, it is divided by 100 and not 400, so one toggle quadruples the drive against the calibration. A row for any of them fails the check.
+- NOT_READ, 25 store fields and 7 flag bits: the image never reads the stored value (no use has a line in the built image's line table), so a row would do nothing. Some were only read by UHSDR's menu or code this build leaves out; the step size and the two I2C speeds are overwritten at start; TCXO_STATE came off the rows when legacy-temp put the temperature code under the board switch. The 7 bits are the band-button and FWD/REV swaps, the frequency limit relax, the scope light, UHSDR's TX outside bands (our TX range governs that), the touch screen's X/Y flip and menu inverse scrolling.
+- Touch-only bits, 2: FLAGS1 REVERSE_X_TOUCHSCREEN and REVERSE_Y_TOUCHSCREEN are read only to set up a touch panel, and none is fitted. They are kept apart from NOT_READ, so a future touch board shows up here.
+- INTERNAL, 30 store fields that are no setting: bookkeeping (the entry count, the version, the zero location), state the panel's own keys and knobs set (audio gain, TX power, DSP mode, memory mode, the manual notch and peak, RF gain, A/B, spectrum magnify, scale, size and graticule, the compressor level, the digital mode), the six touch panel calibration words (no touch panel), the TX range's Regional mirror and the one-time SWR step flag, the notch buffer length and taps (one value each), and BAND_REGION, which follows our region setting.
 
 ## 2. The screens
 
