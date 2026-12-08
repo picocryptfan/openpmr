@@ -107,7 +107,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.8 numbers every tile and has fixes for the rest, not yet seen on the radio.
 - The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. Auto-call has no texts stored yet. <!-- TX -->
 - The JS8 word list is capped at 10,800 words, so a word outside it shows as "?". In my test text about 9.6% of words and 53% of lines showed one; grid squares were the worst, 97%. Whether to raise the cap waits on flash space.
-- I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix for how the radio sets up its BK4819 chip after the screen has drawn; I haven't checked it on the radio.
+- I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
 - Crypt and hopping isn't in the Settings app yet.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
 - TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio. <!-- TX -->
