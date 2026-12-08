@@ -12,4 +12,5 @@ Conflicts, all resolved by keeping both sides:
 
 Host tests of the conflicted files, on main 1b3dc65b (fork 27a443e0): test_settings 230302 checks 0 failed, test_menuwalk ok, test_uiapps 25573 checks 0 failed.
 
-Build `tools/build-uhsdr.sh firmware-pmr171` on main 1b3dc65b + fork 27a443e0: running.
+Build `tools/build-uhsdr.sh firmware-pmr171` on main 1b3dc65b + fork 27a443e0: rc 0, 134 s, warnings 36, errors 0, flash guard 59 checks 0 failed, layout ok, bank 1 847592 B used and 69912 B free (floor 65536 B), bool order check 173 files 0 failing.
+Not run here (the coordinator's merge check): the whole panelsim, which covers the check.py and sim_main.c conflicts, and `make check test`.
