@@ -298,6 +298,7 @@ static bool walk_table(struct mw_entry *out, unsigned cap, unsigned *n)
 static void test_table(void)
 {
     static struct mw_entry all[320], cut[320];   /* menu-out-fix: 213 entries now; menu-out-fix-7: 261, the test's buffer raised */
+    struct mw_all a;
     struct mw_entry e;
     unsigned n = 0, rows = 0, groups = 0, seen[ST_ROWS] = { 0 }, total = 0, part = 0;
     uint16_t ids[320], last_group = 0;
