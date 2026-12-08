@@ -129,12 +129,12 @@ static void recv(const char *path)
 /* ---- the test: today's cap, pinned. The pins come from tools/js8/js8_words.py (the same figures, in Python) ---- */
 #define PIN_CAP 10800
 #define PIN_LINES 332             /* corpus lines */
-#define PIN_RADIO_FRAMES 0        /* the radio's own sending of the corpus */
-#define PIN_RADIO_BITS 0
-#define PIN_FULL_FRAMES 0         /* JS8Call's full list sending it (test/data/js8_corpus_full.txt) */
-#define PIN_FULL_BITS 0
-#define PIN_Q_LINES 0             /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write */
-#define PIN_Q_WORDS 0             /* and the "?" in all of them */
+#define PIN_RADIO_FRAMES 953        /* the radio's own sending of the corpus */
+#define PIN_RADIO_BITS 53461
+#define PIN_FULL_FRAMES 898         /* JS8Call's full list sending it (test/data/js8_corpus_full.txt) */
+#define PIN_FULL_BITS 49868
+#define PIN_Q_LINES 176             /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write */
+#define PIN_Q_WORDS 256             /* and the "?" in all of them */
 
 static int count(const char *s, char c) { int n = 0; for (; *s; s++) n += *s == c; return n; }
 
