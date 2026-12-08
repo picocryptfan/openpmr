@@ -11,9 +11,9 @@ static int failed, checks;
 
 /* the mockup's APPS, in its order, less Q-CHAT and MESSAGE (removed 3 Dec 2026) */
 static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "HFSS", "MUSIC", "VSWR",
-                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
+                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS", "RADIO" };
 static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", "APR", "SET",
-                                      "ABT", "LNK", "FT8", "TXT", "KEY" };
+                                      "ABT", "LNK", "FT8", "TXT", "KEY", "RAD" };
 
 /* a fake store: each row's value by its key (a store id, or 1000 + n for the keys with none) */
 static unsigned sk(unsigned row) { const unsigned k = st_table[row].key; return k < 1000u ? k : 1000u + (k & 0xFFu); }
@@ -55,7 +55,8 @@ static void test_apps(void)
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
                            : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
-                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS : UA_V_APP;
+                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS
+                           : !strcmp(m_name[i], "RADIO") ? UA_V_FM : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
@@ -74,11 +75,11 @@ static void test_apps(void)
             CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG, "digit %u", d);
         s.view = UA_V_APPS;
     }
-    /* page 2 has app 13 only */
+    /* page 2 has apps 13 and 14 only (fmapp: RADIO is 14) */
     CHECK(sizeof m_name / sizeof *m_name == UA_APPS && sizeof m_code / sizeof *m_code == UA_APPS, "the list's length");
     s.app = 12;
-    ua_out_t o = ua_press(&s, UK_NUM, 0, 2, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 2 on page 2");
+    ua_out_t o = ua_press(&s, UK_NUM, 0, 3, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 3 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
     CHECK(o.act == UA_A_MSG && s.view == UA_V_APPS, "0: nothing (menu-out: UHSDR's menu is gone)");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
