@@ -11,7 +11,11 @@ Brief `docs/briefs/tx-fix.md`. Main from 6a172455, fork from 3ca6874e; branch `t
 TX lock and TX range defaults untouched (`firmware/txpolicy` not changed).
 
 ## Checks
-Pending.
+- Builds on main 45ff132b, fork 087bd2b8: `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok (negative test ok), eeprom ok, bank 1 92,672 B free (floor 65,536 met); ELF `/home/user/Work/pmr171-open-source/build/flash/tx-fix-087bd2b8.elf` (9,311,408 B, checked). `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, pins ok, bank 1 155,084 B free.
+- `node --test web/test/` on 45ff132b: 264 tests, 264 pass, 0 fail.
+- Panelsim on main cb7d37e5 (d0744b53 plus the report), fork 087bd2b8: rc 0, 111/111 scenes, 0 new warnings. Its first run, on 45ff132b, failed at link (`txsw_tune_step`; d0744b53 adds `firmware/txswitch/txswitch.c` to its sources).
+- `test_txswitch`, `test_txswitch_fill` built and run alone on 2de50890: all passed.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent`: **not run to the end.** Started on 45ff132b, stopped by me after about 1 min (its unit stopped, group checked empty) to fit panelsim in the call budget. Nothing it reads changed after 45ff132b except the panelsim source list.
 
 ## Next
-Panelsim on d0744b53 (its first run, on 45ff132b, failed at link: `txsw_tune_step`, fixed by d0744b53).
+Run `make -s -C firmware check test FLASH_SRC=/nonexistent` on the final commits (main this report's, fork 087bd2b8). Then a review of this fix before the first key-up. Build outputs left in the worktree's `build/` (not removed: the folder may hold files I didn't make).
