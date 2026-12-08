@@ -150,9 +150,9 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)
 
 const char ua_rs_title[] = "Reset store, restart?";
 const char *const ua_rs_lines[UA_RS_LINES] = {
-    "Channels not in the app's backup",
-    "are lost. Settings and keys come",
-    "back from the old page (10-11).",
+    "Settings and keys as before the",    /* store-v2-fix-5 1: SetPut and KeyPut went */
+    "move: later changes are lost, and",  /* to 12-13 only after the move */
+    "channels not in the app's backup.",
 };
 const char ua_rs_yes[] = "Yes, reset";
 const char ua_rs_refused[] = "Not reset: in TX, or the erase failed";

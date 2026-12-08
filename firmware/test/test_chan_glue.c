@@ -149,6 +149,19 @@ static void case_reset_closed(void)
     CHECK(erased == (1u << 12 | 1u << 13) && cleared == 1 && store_faults == 0);
     CHECK(s12[0] == 0xFF && s12[63] == 0xFF && s12[CHANSTORE_SECTOR_SIZE] == 0xFF && s14[100] == 0x42);
 }
+void NVIC_SystemReset(void) { }   /* Pmr171Chan_Restart: not called by these cases */
+/* store-v2-fix-5 6: in TX, Reset store erases nothing and keeps the count (its only TX guard) */
+static void case_reset_tx(void)
+{
+    uint8_t* s12 = (uint8_t*)(uintptr_t)WIN;
+    memset(s12, 0x00, 64); memset(s12 + CHANSTORE_SECTOR_SIZE, 0x00, 64);
+    store_faults = 3;
+    CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 1);
+    erased = 0; cleared = 0; ts.txrx_mode = TRX_MODE_TX;
+    const int r = Pmr171Chan_ResetStore();
+    ts.txrx_mode = TRX_MODE_RX;
+    CHECK(r == 0 && erased == 0 && cleared == 0 && store_faults == 3 && s12[0] == 0x00);
+}
 static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
@@ -158,6 +171,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "store-v2-fix-3 2: the mark over every store use", case_mark_whole },
     { "store-v2-fix-3 5: Reset store refused while open", case_reset_open },
     { "store-v2-fix-3 5: Reset store erases 12-13 only", case_reset_closed },
+    { "store-v2-fix-5 6: Reset store refused in TX", case_reset_tx },
 };
 
 int main(void)

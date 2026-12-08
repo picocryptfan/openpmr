@@ -557,8 +557,17 @@ static void test_about(void)
     CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "about: hold the knob back");
 }
 
+/* store-v2-fix-5 1: Reset store's question says settings and keys go back to before the move */
+static void test_rs_text(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_lines[i]); strcat(all, " "); }
+    CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back"),
+          "Reset store's text: %s", all);
+}
 int main(void)
 {
+    test_rs_text();
     test_about();
     test_gps();
     test_apps();

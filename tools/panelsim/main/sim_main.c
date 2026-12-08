@@ -210,7 +210,8 @@ extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 static const char* const UI_SCENES[] = { "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone",
-                                           "rsopen", "rsrow", "rsask", "rsno", "rsyes", "rsout", "rsnote", "rstxoff" };
+                                           "rsopen", "rsrow", "rsask", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
+                                           "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -635,8 +636,29 @@ static void rs_scene(const char *s)
     if (!Pmr171UiApps_ResetStoreUp()) rs_fail(s, "store closed: the question is not up");
     if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
     if (!strcmp(s, "rsask")) return;
+    if (!strcmp(s, "rslink"))   /* store-v2-fix-5 2: a link's RIGHT is dropped; the question stays */
+    {
+        Pmr171UiKeys_FromLink(true);
+        Pmr171UiKeys_Event(false, KEY_RIGHT);
+        Pmr171UiKeys_FromLink(false);
+        steps(100);
+        if (!Pmr171UiApps_ResetStoreUp() || sim_store_resets || sim_restarts) rs_fail(s, "a link's key answered the question");
+        return;
+    }
+    if (!strcmp(s, "rsrestore"))   /* store-v2-fix-5 4: the page put back (an update's question gone) says no */
+    {
+        Pmr171UiApps_Restore();
+        steps(50);
+        Pmr171UiApps_Key(UK_LR, false, 1);
+        steps(100);
+        if (sim_store_resets || sim_restarts) rs_fail(s, "a RIGHT after Restore said yes");
+        return;
+    }
     if (!strcmp(s, "rsno")) Pmr171UiApps_Key(UK_MENU, false, 0);
     else if (!strcmp(s, "rsyes")) Pmr171UiApps_Key(UK_LR, false, 1);
+    else if (!strcmp(s, "rsleft")) Pmr171UiApps_Key(UK_LR, false, -1);   /* store-v2-fix-5 6: each no */
+    else if (!strcmp(s, "rslong")) Pmr171UiApps_Key(UK_LR, true, 1);
+    else if (!strcmp(s, "rsenc")) Pmr171UiApps_Key(UK_ENC, false, 0);
     else { sim_ms += 31000u; }
     steps(100);
     const int yes = !strcmp(s, "rsyes");
