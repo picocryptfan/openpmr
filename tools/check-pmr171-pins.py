@@ -65,6 +65,14 @@ UART7_FUNCS = {"Pmr171Uart_PinsInit"}
 # neither key nor switch anything (the coordinator, 29 Nov 2026)
 ENC_A = "PD4"
 ENC_SETUP = {"Pmr171Keys_EncoderInit"}
+# the fork's drivers/pmr171/pmr171_pttpin_glue.c: the wired PTT and key lines (PG10, PC2,
+# PB8: PMR171_FULL_PTT, _KEY_DAH, _KEY_DIT entries) stay on the TX-side list but may be set
+# up there as inputs with pull-up on their EXTI line (falling edge), as the stock does, and
+# are never written: an input switches nothing, and the TX switch still runs only in
+# TX_FUNCS after every TX check (tx-path, 8 Dec 2026, as the encoder's rule above)
+KEY_LINES = {"PTT", "KEY_DAH", "KEY_DIT"}
+KEY_SETUP = {"Pmr171PttPin_Init"}
+KEY_CFG = "in-irq-fall up"
 # A *_SEL pin its own driver lowers around each transfer: written low only there.
 SEL_LOW_FUNCS = {"BK4819_SEL": {"Pmr171Bk_Send"}, "FLASH_SEL": {"Pmr171Nor_Xfer"}}
 ENC_READ = ENC_SETUP | {"Pmr171Keys_EncoderEdge"}
@@ -106,6 +114,16 @@ def check(elf, allow, full=False, rx=False):
                 bad.append("%s (TX-side, encoder A) read outside the encoder: %s" % (name, ", ".join(out[:4])))
             if p["set"] or p["reset"]:
                 bad.append("%s (TX-side, encoder A) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
+            continue
+        if full and name in TX_SIDE and allow.get(name) in KEY_LINES:
+            out = sorted({fn(c["site"]) for c in p["cfg"]} - KEY_SETUP)
+            if out:
+                bad.append("%s (TX-side, key line) set up outside the key set-up: %s" % (name, ", ".join(out[:4])))
+            modes = sorted({"%s %s" % (c.get("mode", "?"), c.get("pull", "?")) for c in p["cfg"]} - {KEY_CFG})
+            if modes:
+                bad.append("%s (TX-side, key line) set up as %s; only %s may" % (name, ", ".join(modes[:4]), KEY_CFG))
+            if p["set"] or p["reset"]:
+                bad.append("%s (TX-side, key line) written as an output at %s" % (name, " ".join((p["set"] + p["reset"])[:4])))
             continue
         if full and name in TX_SIDE:
             sites = [c["site"] for c in p["cfg"]] + p["set"] + p["reset"]
