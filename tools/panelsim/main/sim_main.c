@@ -591,6 +591,8 @@ static void mode_pick(const char* s)
     if (ts.dmod_mode != DEMOD_USB || df.tune_new != want_hz) mode_fail(s, "not USB on the mode's start frequency");
     if (ts.txrx_mode != TRX_MODE_RX) mode_fail(s, "not in receive");
     if (!Pmr171UiModes_Up()) mode_fail(s, "the mode's screen is not up");
+    /* owner-asks: on a span with no row the screen itself says so (it covers the key line) */
+    if (!ft8 && (Pmr171UiModes_Msg() == NULL || strcmp(Pmr171UiModes_Msg(), UK_MSG_NODIAL) != 0)) mode_fail(s, "the mode's screen does not say there is no usual frequency");
 }
 
 static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */

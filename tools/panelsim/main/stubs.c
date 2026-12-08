@@ -280,6 +280,9 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 float Codec_VolumeSpkrStep(uint8_t step) { (void)step; return 1.0f; }
 #include "pmr171_expander_glue.h"
 void Pmr171Expander_SpeakerAmp(void) { }
+rfp_board_inputs_t pmr171_board_in = { 0, 0, 0xFFu, 0xFFu };   /* owner-asks: no board read in the sim */
+void Pmr171Expander_ApplyAnswer(void) { }
+bool Pmr171Expander_ModelAsk(void) { return false; }
 
 /* the text screen's copy of a decoder's character (pmr171_uimodes_glue.c is not in this build) */
 

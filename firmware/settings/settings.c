@@ -37,6 +37,12 @@ static const st_opt_t o_tunepwr[] ST_BANK2 = { "full", "5 W", "2 W", "1 W", "0.5
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
+static const st_opt_t o_mask[] ST_BANK2 = { "not asked", "PMR-171", "TX at own risk", "receive only", "" };   /* owner-asks: rfp_board.h RFP_ASK_* */
+static const st_help_t h_mask[] ST_BANK2 = {
+    "Asked at the next start if the saved model names another radio. Until then, receive only.",
+    "This radio is a PMR-171: it runs as one, TX under every usual rule.",
+    "Not a PMR-171: TX is untested here, on at your own risk, every rule and protection kept.",
+    "Not a PMR-171: receive only." };
 static const st_opt_t o_meter[] ST_BANK2 = { "S units", "dBm", "supply volts", "" };   /* the main view's meter choice */
 static const st_opt_t o_open[] ST_BANK2 = { "press the knob", "" };
 static const st_opt_t o_keyer[] ST_BANK2 = { "iambic B", "iambic A", "straight key", "ultimatic", "" };   /* CW_KEYER_MODE_* */
@@ -210,6 +216,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Where the time comes from. FT8 needs it right to within a second." },
     { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
       "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
+    { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
+      "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
 };

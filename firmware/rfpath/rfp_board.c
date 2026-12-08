@@ -17,24 +17,50 @@ static const rfp_board_row_t *row_for(const rfp_board_t *b)
     return NULL;
 }
 
-int rfp_board_identify(const rfp_board_inputs_t *in, rfp_board_t *out)
+/* the one row the variant and the expanders match, the saved model aside; NULL for none or two */
+static const rfp_board_row_t *board_row(const rfp_board_inputs_t *in)
 {
     const rfp_board_row_t *hit = NULL;
     int hits = 0;
-    if (out == NULL) return 0;
-    out->model = RFP_BOARD_UNKNOWN;
-    out->a = RFP_BOARD_UNKNOWN;
-    if (in == NULL || in->a_status != RFP_OK || in->a < 1u || in->a > 3u) return 0;
+    if (in == NULL || in->a_status != RFP_OK || in->a < 1u || in->a > 3u) return NULL;
     for (size_t i = 0; i < rfp_board_row_count; i++) {
         const rfp_board_row_t *r = &rfp_board_rows[i];
         if (r->a == in->a && (in->exp_failed & r->exp_needed) == 0u) { hit = r; hits++; }
     }
-    if (hits != 1) return 0;
+    return hits == 1 ? hit : NULL;
+}
+
+int rfp_board_identify(const rfp_board_inputs_t *in, rfp_board_t *out)
+{
+    const rfp_board_row_t *hit;
+    if (out == NULL) return 0;
+    out->model = RFP_BOARD_UNKNOWN;
+    out->a = RFP_BOARD_UNKNOWN;
+    hit = board_row(in);
+    if (hit == NULL) return 0;
     /* the stock's saved model names another radio: a TBR-119 or Q900 built like this
      * board would match its row, so receive only (the setting proves nothing, but a
      * unit of this model set to another only loses TX) */
     if (in->saved_model <= 7u && in->saved_model != hit->model) return 0;
     out->model = hit->model;
+    out->a = hit->a;
+    return 1;
+}
+
+int rfp_board_mismatch(const rfp_board_inputs_t *in)
+{
+    const rfp_board_row_t *hit = board_row(in);
+    return hit != NULL && in->saved_model <= 7u && in->saved_model != hit->model;
+}
+
+int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *out)
+{
+    const rfp_board_row_t *hit;
+    if (rfp_board_identify(in, out)) return 1;   /* the saved model matches, or none was read: never asked */
+    if (out == NULL || !rfp_board_mismatch(in)) return 0;
+    if (answer != RFP_ASK_IS171 && answer != RFP_ASK_OWNRISK) return 0;   /* not asked yet, or receive only */
+    hit = board_row(in);
+    out->model = hit->model;   /* the matched row's tables: the PMR-171's, the only row today */
     out->a = hit->a;
     return 1;
 }
