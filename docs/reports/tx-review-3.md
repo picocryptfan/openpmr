@@ -25,3 +25,13 @@ Key-up at the lowest power: safe once tx-cal-3's index is in, under the conditio
 - Item 5: neither diff has a TX lock or TX range line.
 
 Not known: `fwd_w` against a wattmeter; whether the TX policy allows a split across paths.
+
+## Re-check (main 27e23e9c, fork 09f524e1; read only)
+
+- The fixes hold. Finding 2: `txsw_move_refused` (`txswitch.c:275`) unkeys when the index changes; an index outside every band can't key (`txsw_hf_cal`), so a move off a band unkeys too. Finding 3: on the key path, `Run` stops at the first failed expander or DAC step. `radio_management.c:1361-1373` then runs the full unkey, drops the PTT, notes `TXR_SWITCH_FAILED` (54) and goes on as a switch to receive. `DriveOps` then gives nothing because the latch is cleared. Failures in step 10 and in the unkey are counted, never stopped on. Finding 5: PA9 goes high on HF only after `Request_TxOnLine` (the PTT pin and the mic and paddle lines), never in tune. Finding 6: the assert is now at most 250. Finding 7: `oproto_x10`.
+- Nothing new keys or drives a pin before the checks pass; the failure path only sets pins low. One low risk, not checked: `tx_from_line` is cleared only at `KeyOps` or by `Request_TxOn`. After a refused line key-up, a key-up that sets `ts.ptt_req` without `Request_TxOn` would still set PA9 on HF, the stock's line-key-up state.
+- Finding 1: the 7.1 MHz match settles the range only if ch2 there is below 250. Index 3 doubles ch2 under both ranges, so the 250 cap can hide which range was used, and ch1 (2 x TX level) never depends on the range. Ch2's value isn't in the reports. If it was 250, compare `pmr171_txcal_check` +10 with the stock's live `ts+0x128` from the 18:49 UTC read before keying.
+- At 14.2 MHz (index 5: no doubling, and the 200 cap under range 1), no stock keyed read exists to compare against. Its values come from the formula that matched at index 3.
+- A link key-up leaves PA9 low on HF. The trace says this is the stock's own state for a key-up that doesn't come from a line, but no stock keyed read covers it.
+- The planned first key-up is safe on this build once the range point above is settled: 14.200 MHz from the link's PTT, USB with no audio, then an FM carrier at the lowest step, 2 s each, HF watt limit 1 W. Watch TX_STATE: pins (PB1 1, PA9 0), DACs equal to `pmr171_txcal_check` +16/+17, and forward power. The watts at the lowest step and the accuracy of `fwd_w` are still not known, so the 1 W limit is the guard; its trip message shows the reading.
+- Nothing was built or run here. `tx-fix-2.md` reports `make check test` rc 0, web 265/265 and panelsim 111/111 on its own commits, not on 27e23e9c.
