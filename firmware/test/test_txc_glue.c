@@ -16,6 +16,9 @@ static struct { int ev; unsigned a, v; } evs[256];
 static unsigned nev, delays;
 static uint32_t busy_ms;        /* SPI2 busy this long: every unkey BK4819 write fails */
 static int zero_if;
+static int cal_ok = 1;
+static int32_t cal;
+int Pmr171EepromCal_BkCal(int32_t *c) { if (!cal_ok) return -1; *c = cal; return 0; }
 
 static void ev(int e, unsigned a, unsigned v)
 {
@@ -115,6 +118,17 @@ int main(void)
         unkey();
         nev = 0;
         CHECK(Pmr171TxCarrier_Move(14300000u) == 0 && nev == 0 && !Pmr171TxCarrier_MoveRefused(14300000u), "unkeyed: no move");
+    }
+    /* finding 4: the BK4819 calibration c from id 546 at key-up; not loaded refuses */
+    {
+        txc_in_t in;
+        cal = 1000;     /* made up: +100 ppm */
+        CHECK(txc_fill(&in, 14200000u) && in.bk_cal == 1000, "c from the store: %ld", (long)in.bk_cal);
+        CHECK(Pmr171TxCarrier_Refused(14200000u) == 0u, "c loaded: may key");
+        cal_ok = 0;
+        CHECK(!txc_fill(&in, 14200000u) && Pmr171TxCarrier_Refused(14200000u) != 0u, "c not loaded: refused");
+        cal_ok = 1;
+        cal = 0;
     }
     /* finding 6: step 8's failure path in the stock's unkey order */
     {
