@@ -200,6 +200,19 @@ static void run_end(void)
     run_err = 0;
     (void)run_sector;
 }
+/* store-16: test.9's first start over the stock (9 Dec 2026, twice): the format's second program
+ * failed, PGSERR2 seen by the HAL, the word left erased; a restart's single program of the same word
+ * passed. RM0433 4.7.3: a write that reaches bank 2 before PG2 is rejected and changes nothing. Here,
+ * with pg_race on, every program of a start but its first reaches the flash before the HAL's own set
+ * of PG2, unless the store read PG2 set in CR2 before the call. */
+static int pg_race, pg_race_n;
+static bool pg_seen;
+uint32_t stub_cr2_read(void)
+{
+    const uint32_t v = stub_flash_regs.CR2;
+    if (v & FLASH_CR_PG) pg_seen = true;
+    return v;
+}
 uint32_t stub_sr2_read(void)
 {
     uint32_t v = stub_flash_regs.SR2;
@@ -288,6 +301,14 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
     {
         stub_flash_regs.SR2 |= FLASH_SR_PGSERR;
         return HAL_OK;
+    }
+    const bool pg_early = pg_seen;
+    pg_seen = false;
+    stub_flash_regs.CR2 &= ~FLASH_CR_PG;       /* the HAL clears PG2 as it ends */
+    if (pg_race && pg_race_n++ > 0 && !pg_early)
+    {
+        pFlash.ErrorCode = HAL_FLASH_ERROR_PGS_BANK2;   /* the wait saw PGSERR2 and cleared it */
+        return HAL_ERROR;
     }
     if (type != FLASH_TYPEPROGRAM_FLASHWORD || addr % FW != 0 || addr < WIN_BASE
         || addr - WIN_BASE > WIN_SIZE - FW || programmed[(addr - WIN_BASE) / FW])
@@ -736,6 +757,33 @@ static void case_unit_start(void)
 }
 
 /* the next boot from what image J left: page 0 only the receive mark, page 1 blank */
+/* store-16: the first start over the stock (and over a blank store) ends with a valid store, nothing
+ * left failed, and a restart neither erases nor programs */
+static void case_pg_late(void)
+{
+    for (int over_stock = 1; over_stock >= 0; over_stock--)
+    {
+        flash_blank();
+        if (over_stock)
+        {
+            fill_stock(0, 0x4F21, false);
+            fill_stock(1, 0x4F21, false);
+        }
+        stub_flash_regs.CR1 = stub_flash_regs.CR2 = FLASH_CR_LOCK;
+        pg_race = 1;
+        pg_race_n = 0;
+        CHECK(Flash_Init() == HAL_OK && pmr171_valid_page() != NO_VALID_PAGE);
+        CHECK((pmr171_store_state[0] & 0xFFFFu) == 0 && (pmr171_store_state[2] & 0xFFu) == 0);
+        CHECK(memcmp(flash + FW, pmr171_mark_valid, FW) == 0 && refused == 0);
+        pg_race_n = 0;                             /* a restart */
+        const long e = erases_all(), p = programs;
+        CHECK(Flash_Init() == HAL_OK && erases_all() == e && programs == p);
+        uint16_t v = 0;
+        CHECK(Flash_UpdateVariable(9, 0x0123) == HAL_OK && Flash_ReadVariable(9, &v) == 0 && v == 0x0123);
+        CHECK(!(stub_flash_regs.CR2 & FLASH_CR_PG));
+        pg_race = 0;
+    }
+}
 static void case_receive_mark_only(void)
 {
     flash_blank();
@@ -1087,6 +1135,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "read-back: held past every read, landed: no second issue", case_late_past_reads },
     { "read-back: erased throughout though the HAL saw EOP (R2, R3): step 10, no second issue", case_stale_past_reads },
     { "D-cache at FAULTMASK: a line loaded erased is not read after the program (image Y)", case_dcache_stale_line },
+    { "PG2 set after the word's writes (test.9 over the stock): set and read back first, store valid", case_pg_late },
     { "image N: every second program never runs, issued once more", case_image_n_drop },
     { "every program dropped: one second issue, the first failure kept", case_first_failure_kept },
     { "read-back: a flagged first read, passed on a re-read", case_readback_flagged },
