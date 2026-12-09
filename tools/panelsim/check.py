@@ -34,7 +34,7 @@ OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "rxmark", "txmark")
+               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "aboutpick", "aboutscroll", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "rxmark", "txmark")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -623,6 +623,20 @@ FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update ques
            ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"))
 
 
+def check_about_scroll(frames):
+    """about-scroll: the picked value three characters along against its start: the value area of the picked
+    row (y 195-215) differs, and nothing else on the panel does (the other rows, the key line)."""
+    a, b = frames.get("aboutpick"), frames.get("aboutscroll")
+    if a is None or b is None:
+        return 0
+    row = lambda k: 195 <= k // W < 216
+    inside = sum(1 for k in range(W * H) if row(k) and 120 <= k % W < 316 and a[k] != b[k])
+    outside = sum(1 for k in range(W * H) if not row(k) and a[k] != b[k])
+    ok = inside > 0 and outside == 0
+    print(f"aboutscroll against aboutpick: {inside} pixels differ in the picked row's value, {outside} elsewhere, want some and none: {'ok' if ok else 'FAIL'}")
+    return not ok
+
+
 def check_fu(frames):
     bad = 0
     for a, b, (x, y, w, h), what in FU_SAME:
@@ -689,6 +703,7 @@ def main():
     failed += check_grid_clean(frames)
     failed += check_apps_grid(frames)
     failed += check_fu(frames)
+    failed += check_about_scroll(frames)
     n = len(SCENES) + len(MAIN_SCENES)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
