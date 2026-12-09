@@ -13,3 +13,21 @@ Scripts are in `$JOB/tmp/s1/` (`$JOB` = `/home/user/.claude/jobs/8d7d82b5`), loc
 - **Where the brief and the code differ**: ours' step isn't 1/20 of FULL. Its factor reads 0.092 at step 12 against 0.193 at FULL (`run-ssb-m5-s12.log`, `full1.log`), which is about 1/25 a step. So step 5 is about 0.2 of FULL by that factor, and L records the factor for every rung.
 - **Not known**: how long ours takes to save after a CAT change (10 s is my choice), whether `reset run` leaves the receive path as a power-off would (device-runs, Known limits), and whether a poll this long stays under the stock's 0.4 s gap. If Q stock stops on "poll gap", raise `groups()` from 4 to 6.
 - **Order for the coordinator** (the radio runs ours, test.9; tell the owner before each key-up; each step one call, `cd $JOB/tmp/s1 && python3 -I s1.py ...`): 1 `R --fw ours`, 2 `prep --fw ours`, 3 `Q --fw ours`, 4 `L --fw ours`, 5 `restore --fw ours`, 6 `swap --to stock`, 7 `R --fw stock`, 8 `V`, 9 `stocksit.py rx --band 40m --hz 7165000 --mode NFM --secs 2` for the `--lbt` value, 10 `Q --fw stock --lbt N`, 11 `L --fw stock --lbt N`, 12 `restore --fw stock`, 13 `swap --to ours`, 14 `compare.py` on the six files.
+
+## Results, sitting 1 (9 Dec 2026, 21:30-22:13 UTC, the coordinator)
+40 m, 7.170 MHz (7.165 was busy), FM by CAT, 2 s key-ups, ST-Link on, the tuner as left. Ours: test.9, R 45 of 45, Q at step 5, L steps 5-8 and 10-11. The stock (`restore-all` at 21:51): R 35 of 35, V 15 of 15, Q at setting 5, L settings 5-9. Every unkey verified; the radio's meter never above 0.11 W. Evidence: `$JOB/tmp/s1/logs/` (local), `compare.md` there.
+
+| Drive | DMA peak, fraction of full scale | Forward W, the radio's own meter (median keyed) |
+|---|---|---|
+| ours step 5 / 6 / 7 / 8 | 0.034 / 0.040 / 0.047 / 0.054 | 0.01 (the meter's floor) each |
+| ours step 10 / 11 | 0.067 / 0.072 | 0.059 / 0.084 |
+| stock setting 5 / 6 / 7 | 0.042 / 0.051 / 0.059 | 0.01 each |
+| stock setting 8 / 9 | 0.067 / 0.076 | 0.062 / 0.094 |
+
+1. **Digital level**: a stock setting is 0.0084 of full scale, our step 0.0067: one setting is 1.25 of our steps, so the stock's 8 is our 10 exactly (matches item 11 of tx-selftest-9dec: S10's factor 1.05 x our step 12).
+2. **At the same level the two give the same power** (0.067 of full scale: 0.062 W stock, 0.059 W ours). Avenues 3 and 5 agree in receive and keyed: SAI2 A (CR1, CR2, FRCR, SLOTR), DMA2 stream 6 (CR, PAR), DAC1's set-up and both outputs while keyed, the sensor null. So from the I/Q factor to the forward detector, at 0.1 W and under, ours and the stock are the same chain.
+3. **Pins (avenue 6)**: the stock holds PA8, PA15, PC9-PC12, PE3, PF10, PG7, PG11, PH9-PH12, PH15, PI0, PI10 and PI11 high in receive and keyed alike; ours leaves them analog or low. Most are known (the DMR module's host port and lines, Ethernet's reset, touch select: hardware-reference); the plan's row on PA8, PA15 and 12 more (set to the stock's levels, no change) stands.
+4. **V/UHF (row 16), the stock's own values, receive only**: both DAC1 channels compute above zero on 2 m and 70 cm; the trip latch, the skip flag and `ts+0x1e1` are clear. The BK4819 PA word's gain field computes to its lowest step on 2 m (its band byte is zero) and above it on 70 cm. Whether the lowest step means no RF: not known. A lead for 2 m only.
+5. **The run itself**: SWD failed once 0.6 s into ours' step 11 (0.085 W), so the ladder stopped there; the stock's ladder stopped at setting 9 on its own SWR reading (2.83 at 0.094 W). Below 0.1 W both meters read SWR 2.6-2.9 at 7.170 MHz: whether real or noise at that level is not known. The evening band's S-meter floor was -80 to -81 dBm, so the -85 dBm listen limit never cleared; -79 dBm was used, and 4 tries were needed. CAT 0x28 can't select our steps 4, 9, 14, 19 and 24. The stock was keyed 4 times at setting 5 instead of once: the retry script took keyed runs for refused ones (fixed, and its parser read none of the stock's polls: fixed, 56 tests pass).
+
+**What this leaves**: the shortfall isn't in our chain at low drive. Left: the radio's own meter against the owner's above 0.3 W, the mic's SSB path, and anything that changes above 0.3 W. Only sitting 2 (the owner's meter, ST-Link unplugged) settles those.
