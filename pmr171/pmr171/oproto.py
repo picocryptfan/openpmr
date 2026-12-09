@@ -15,7 +15,7 @@ import zlib
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 5
+MAJOR, MINOR = 1, 6
 # PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
 PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
@@ -309,7 +309,8 @@ _LAYOUT = {
 
 # STATE_SET: mask bit, field, format
 _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
-               (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"))
+               (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"),
+               (0x20, "power_step", "B"))   # 1.6: the power step, the radio holds it to 1-25
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
@@ -353,6 +354,9 @@ def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
+    if mtype == T.STATE and "power_step" in fields:   # 1.6: a radio in steps adds u8 power step
+        rest = {k: v for k, v in fields.items() if k != "power_step"}
+        return encode_payload(mtype, rest) + bytes((fields["power_step"],))
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
     if mtype in _UPD_TYPES:
@@ -404,6 +408,10 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
 
 
 def decode_payload(mtype: int, p: bytes) -> dict:
+    if mtype == T.STATE and len(p) > 14:   # 1.6: then u8 power step; anything after it is ignored
+        out = decode_payload(mtype, p[:14])
+        out["power_step"] = p[14]
+        return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:
         mtype = T(mtype)
@@ -436,7 +444,7 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         if not p:
             raise OprotoError(Err.BAD_LENGTH, "STATE_SET: empty")
         mask, i, out = p[0], 1, {"mask": p[0]}
-        if mask & ~0x1F:
+        if mask & ~0x3F:
             raise OprotoError(Err.BAD_VALUE, f"STATE_SET mask 0x{mask:02x}")
         for bit, name, fmt in _SET_FIELDS:
             if mask & bit:

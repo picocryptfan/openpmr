@@ -327,7 +327,8 @@ def test_payload_errors():
         return e.value.code
     assert code(T.STATE, bytes(13)) == Err.BAD_LENGTH
     assert code(T.STATE_SET, b"\x05\x01\x02\x03\x04") == Err.BAD_LENGTH
-    assert code(T.STATE_SET, b"\x20") == Err.BAD_VALUE
+    assert code(T.STATE_SET, b"\x40") == Err.BAD_VALUE   # 1.6: bits 0-5 known
+    assert code(T.STATE_SET, b"\x20") == Err.BAD_LENGTH  # bit 5 with no step
     assert code(T.PTT, b"\x02") == Err.BAD_VALUE
     assert code(T.HELLO, b"\x01\x00\x3f\x00\x00") == Err.BAD_VALUE
     assert code(T.HELLO, b"\x01\x00\x00\x04\x05ab") == Err.BAD_LENGTH
@@ -659,3 +660,12 @@ def test_ft8_clock_sources():
     assert O.FT8_CLOCKS[O.FT8_CLOCK_GPS] == "gps" and len(O.FT8_CLOCKS) == 4
     h = (Path(__file__).resolve().parents[2] / "firmware/oproto/oproto.h").read_text()
     assert "OPROTO_FT8_CLOCK_GPS = 3" in h
+
+def test_state_power_step():
+    """1.6: STATE's u8 power step after the 14 bytes, and STATE_SET's bit 5."""
+    f = {"rx_hz": 14200000, "tx_hz": 14200000, "mode": 1, "flags": 0, "filter_hz": 2400, "power_dw": 0, "power_step": 5}
+    p = encode_payload(T.STATE, f)
+    assert len(p) == 15 and p[14] == 5 and decode_payload(T.STATE, p) == f
+    assert "power_step" not in decode_payload(T.STATE, p[:14])
+    s = encode_payload(T.STATE_SET, {"power_step": 25})
+    assert s == bytes((0x20, 25)) and decode_payload(T.STATE_SET, s) == {"mask": 0x20, "power_step": 25}
