@@ -203,15 +203,17 @@ int chanui_set_step(uint16_t idx, uint8_t step)
     return memcmp(o, e, sizeof e) ? chan_set_ext(idx, e) : 0;
 }
 
-/* Layout 2; a layout 1 extension (no step byte) reads with the step its level recalls as; any other
- * version as none. A level or step out of range reads as 0, as the VFO. Nothing is written here. */
+/* Layout 1; any other version reads as none. A level out of range reads as 0, as the VFO. Byte 5 out
+ * returns the step: the stored one while byte 2 is its nearest level, else byte 2's level's step (0
+ * stored, out of range, or a level an older build changed). Nothing is written here. */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
 {
-    if (chan_get_ext(idx, e) != 0 || (e[0] != CHANUI_EXT_V1 && e[0] != CHANUI_EXT_VERSION))
+    if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION)
         memset(e, 0, CHAN_EXT_SIZE);
     if (e[CHANUI_EXT_POWER] > CHANUI_POWERS) e[CHANUI_EXT_POWER] = 0;
-    if (e[0] == CHANUI_EXT_V1) e[CHANUI_EXT_STEP] = chanui_power_step(e[CHANUI_EXT_POWER]);
-    if (e[CHANUI_EXT_STEP] > CHANUI_STEPS) e[CHANUI_EXT_STEP] = 0;
+    const uint8_t s = e[CHANUI_EXT_STEP];
+    const bool kept = s >= 1 && s <= CHANUI_STEPS && chanui_power_from_step(s) == e[CHANUI_EXT_POWER];
+    e[CHANUI_EXT_STEP] = kept ? s : chanui_power_step(e[CHANUI_EXT_POWER]);
     e[0] = CHANUI_EXT_VERSION;
 }
 

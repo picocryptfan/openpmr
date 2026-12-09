@@ -247,7 +247,7 @@ static void t_chan(void)
 }
 
 /* chan-steps: POWER_STEP on a radio in steps only; 0-25 stored in our extension, 26 refused with nothing
- * written; a layout 1 extension reads as the step its level recalls as. */
+ * written; an extension with byte 5 at 0 (any build before) reads as the step its level recalls as. */
 static void t_steps(void)
 {
     static uint8_t buf[1024];
@@ -275,7 +275,7 @@ static void t_steps(void)
     }
     c.power_step = 26; c.rx_hz = 146000000;
     CHECK(chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000 && chanui_ext_step(3) == 25);
-    const uint8_t v1[CHAN_EXT_SIZE] = { CHANUI_EXT_V1, 0, 4 };
+    const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4 };
     CHECK(chan_set_ext(3, v1) == 0 && memmap_chan_get(3, buf, 1022, &a) == OPE_OK && got(&a).power_step == 6);
     chanui_power_steps(false);
     chan_init(&BE);

@@ -27,13 +27,15 @@
 #include "channel_manager.h"
 #include "scan.h"
 
-/* Our extension (chanstore's 16 bytes), layout 2 (chan-steps). Skip stays in the record's flags.
- * Layout 1 had no step byte: read as layout 2 with the step its level recalls as (chanui_power_step),
- * rewritten as layout 2 only by the next edit of that channel, through chan_set_ext. */
-#define CHANUI_EXT_VERSION 2u
-#define CHANUI_EXT_V1      1u
+/* Our extension (chanstore's 16 bytes), layout 1. Skip stays in the record's flags. Byte 5, the step
+ * (chan-steps-2), was 0 in every layout 1 extension any earlier build wrote, and older builds read and
+ * keep it without using it. 0 there means byte 2's level, as before (chanui_power_step); a step 1..25
+ * counts only while byte 2 is still its nearest level (chanui_power_from_step), so a level changed by
+ * an older build wins over a step it left behind. Byte 2 is written as the step's nearest level, so an
+ * older build reads the DCS and a power near the step. */
+#define CHANUI_EXT_VERSION 1u
 #define CHANUI_EXT_POWER   2u     /* 0 as the VFO, 1 minimal .. 5 full (UHSDR's levels) */
-#define CHANUI_EXT_STEP    5u     /* 0 as the VFO, 1..CHANUI_STEPS (layout 2)          */
+#define CHANUI_EXT_STEP    5u     /* 0 byte 2's level, 1..CHANUI_STEPS (chan-steps-2)  */
 #define CHANUI_STEPS       25u    /* PMR171_POWER_STEPS                                */
 #define CHANUI_EXT_DCS     3u     /* 0 none, 1..OPROTO_DCS_CODES: oproto_dcs[n - 1]   */
 #define CHANUI_EXT_DCS_INV 4u     /* bit 0: inverted (I), else normal (N)              */

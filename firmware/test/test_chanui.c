@@ -450,8 +450,30 @@ static void t_scanrange(void)
     CHECK(chanui_prio(10, &t) && t.hz == chan_get(9)->rx_hz && t.mode == chan_get(9)->rx_mode);
 }
 
-/* chan-steps: the step in our extension. A layout 1 extension reads with its level's step and is not
- * written by a read; every step 0-25 round-trips; 26 is refused, or read as 0 (as the VFO). */
+/* What a build before chan-steps-2 reads of our extension (chanui.c at c78af1bd: ext_read and
+ * chanui_ext_power), by its own numbers: version 1 or none, the level in byte 2 (above 5: as the VFO), the
+ * DCS in bytes 3 and 4. */
+static void old_read(uint16_t idx, uint8_t *lv, uint8_t *dcs, uint8_t *inv)
+{
+    uint8_t e[CHAN_EXT_SIZE];
+    if (chan_get_ext(idx, e) != 0 || e[0] != 1) memset(e, 0, sizeof e);
+    *lv = e[2] <= 5 ? e[2] : 0;
+    *dcs = e[3];
+    *inv = e[4] & 1;
+}
+
+/* An older build sees the DCS and the step's nearest level, a power not above the step. */
+static int old_sees(uint16_t idx, uint8_t step)
+{
+    uint8_t lv, dcs, inv;
+    old_read(idx, &lv, &dcs, &inv);
+    return dcs == 0x11 && inv == 1 && lv == (step ? chanui_power_from_step(step) : 0) && chanui_power_step(lv) <= step;
+}
+
+/* chan-steps(-2): the step in our extension, layout 1. A record with byte 5 at 0 (every one written
+ * before) reads with its level's step and is not written by a read; every step 0-25 round-trips and an
+ * older build reads its DCS and nearest level; a level an older build changes wins over the step left in
+ * byte 5; 26 is refused, or read as 0 (as the VFO). */
 static void t_steps(void)
 {
     static const uint8_t old_step[CHANUI_POWERS + 2] = { 0, 1, 1, 2, 6, 25, 0 };   /* 6: no level, as the VFO */
@@ -460,25 +482,37 @@ static void t_steps(void)
     put(7, 145500000, 145500000, "S", 0);
     chan_init(&BE);
     for (uint8_t p = 0; p <= CHANUI_POWERS + 1; p++) {
-        const uint8_t v1[CHAN_EXT_SIZE] = { CHANUI_EXT_V1, 0, p, 0x11, 1 };
+        const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, p, 0x11, 1 };
         CHECK(chan_set_ext(7, v1) == 0);
         const int n = stores;
         CHECK(chanui_ext_step(7) == old_step[p] && chanui_ext_power(7) == (p <= CHANUI_POWERS ? p : 0));
-        CHECK(EXT[7][0] == CHANUI_EXT_V1 && EXT[7][CHANUI_EXT_STEP] == 0 && stores == n);   /* a read writes nothing */
+        CHECK(EXT[7][0] == 1 && EXT[7][CHANUI_EXT_STEP] == 0 && stores == n);   /* a read writes nothing */
     }
     chanui_power_steps(true);
-    {   /* the next edit writes layout 2, the DCS kept */
-        const uint8_t v1[CHAN_EXT_SIZE] = { CHANUI_EXT_V1, 0, 4, 0x11, 1 };
+    {   /* the next edit keeps layout 1 and the DCS */
+        const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4, 0x11, 1 };
         CHECK(chan_set_ext(7, v1) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0);
         CHECK(EXT[7][0] == CHANUI_EXT_VERSION && EXT[7][CHANUI_EXT_STEP] == 7 && EXT[7][CHANUI_EXT_POWER] == 4 &&
               EXT[7][CHANUI_EXT_DCS] == 0x11 && EXT[7][CHANUI_EXT_DCS_INV] == 1);
     }
     for (uint8_t s = 0; s <= CHANUI_STEPS; s++) {   /* the link's set, and a save from the VFO in steps */
         CHECK(chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
+        CHECK(EXT[7][0] == 1 && old_sees(7, s));
         CHECK(chanui_set_step(7, 0) == 0 && chanui_ext_step(7) == 0);
         const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, s };
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s &&
-              chanui_ext_power(7) == (s ? chanui_power_from_step(s) : 0));
+              chanui_ext_power(7) == (s ? chanui_power_from_step(s) : 0) && old_sees(7, s));
+    }
+    {   /* an older build edits: its level wins over the step it left; its DCS edit keeps the step */
+        uint8_t e[CHAN_EXT_SIZE];
+        CHECK(chanui_set_step(7, 10) == 0 && chan_get_ext(7, e) == 0 && e[2] == 4);
+        e[3] = 0x12;
+        CHECK(chan_set_ext(7, e) == 0 && chanui_ext_step(7) == 10);
+        e[2] = 3;
+        CHECK(chan_set_ext(7, e) == 0 && chanui_ext_step(7) == 2 && chanui_ext_power(7) == 3);
+        e[2] = 0;
+        CHECK(chan_set_ext(7, e) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
+        CHECK(chanui_set_step(7, CHANUI_STEPS) == 0);
     }
     CHECK(chanui_set_step(7, 26) == -1 && chanui_ext_step(7) == 25 && chanui_set_step(8, 5) == -1);   /* 8 empty */
     {
