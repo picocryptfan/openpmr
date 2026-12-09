@@ -127,7 +127,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - With all 1000 channels in use, a new channel extra (power step, DCS, level) is refused after 55 of them: the link answers "not stored". From the code, not tried on the radio.
 - A channel's power step can come back stale after an older build changes that channel's power to the same level or saves over it.
 - A mode set from the app's link (not CAT) is dropped for FM when "FM on Mode" is off, and for AM when AM is off.
-- From the code, not yet seen on the air: outside the ham bands (CB, marine and the like), test.8 and test.9 cut TX power to about 5 mW, because UHSDR's old band table still sets the power there. The ham bands aren't affected. A fix is being built. <!-- TX -->
+- From the code, not yet seen on the air: test.8 cut TX power to about 5 mW outside the ham bands (CB, marine and the like), from UHSDR's old band table. test.9 no longer does: the TX range setting decides where TX is allowed, and the power step holds there. <!-- TX -->
 - I don't know whether my radio has the compass module, or the GPS app a module to read.
 
 ## Testing

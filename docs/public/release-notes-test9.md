@@ -57,6 +57,7 @@ In test.7:
 - The S-meter uses your radio's own calibration (it read 15 to 20 dB high in test.6), and a red 0 to 25 W power bar shows while you transmit. The battery voltage and seconds show by the clock.
 - The power key's short press works; MENU and the knob press are separate keys. Noise reduction turns on from the DSP panel and the NR key.
 - New apps: ABOUT and GPS. The app lists GitHub releases without a token.
+- Outside the ham bands (CB, marine and the like), TX power is no longer cut to about 5 mW, as test.8 did from UHSDR's old band table: the TX range setting decides where TX is allowed, and the power step holds there. From the code, not yet tried on the air.
 
 ## What works
 
@@ -90,7 +91,6 @@ Built and tested on a computer, never tried on the radio: everything marked "not
 - Full power on 40 m is about 1.2 to 1.3 W by the radio's own meter, where the stock firmware gave about 21 W on my meter. Cause not found. <!-- TX -->
 - The radio's own power and SWR readings haven't been checked against an outside meter. <!-- TX -->
 - A key-up in SSB may go out on the other sideband: the sideband after the radio's mixing hasn't been checked on a receiver. <!-- TX -->
-- Outside the ham bands (CB, marine and the like), TX power is cut to about 5 mW, because UHSDR's old band table still sets the power there. This is from the code, not seen on the air; a fix is being built. <!-- TX -->
 - Channel extras (power step, DCS, level) share a small area of the radio's memory. With all 1000 channels in use, a new extra is refused after 55 of them: the link answers "not stored", and the channel's own record is already written. Read from the code, not tried on the radio.
 - A channel's power step can come back stale. If an older build changes a channel's power to the same level, or saves over it, the step this build stored stays, and this build shows it again.
 - A mode set from the app's link (not CAT) is still dropped for FM when "FM on Mode" is off, and for AM when AM is off. WFM has no mode in this firmware.
