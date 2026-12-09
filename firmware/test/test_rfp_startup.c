@@ -47,6 +47,10 @@ int main(void)
         CHECK(rfp_su_eeprom_type((uint8_t)m, 2) == 0u && rfp_su_row_or_pmr171((uint8_t)m, 2) == p, "model %u", m);
     }
     CHECK(rfp_su_row_or_pmr171(RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN) == p, "unknown board: the PMR-171's checks");
+    /* only the screen falls back: the calibration read refuses an unknown model's blank byte 0 */
+    CHECK(eepromcal_blank_type(RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN) == EEPROMCAL_TYPE_UNKNOWN
+          && eepromcal_blank_type(1u, 2u) == EEPROMCAL_TYPE_UNKNOWN
+          && eepromcal_blank_type(EEPROMCAL_MODEL_PMR171, 1u) == EEPROMCAL_TYPE_UNKNOWN, "unknown model or variant: no PMR-171 fallback");
     /* the labels, one per row, none empty and short enough for a start-up row */
     for (int i = 0; i < RFP_SU_COUNT; i++) CHECK(rfp_su_label((rfp_su_check_t)i)[0] && strlen(rfp_su_label((rfp_su_check_t)i)) < 24, "label %d", i);
     CHECK(!strcmp(rfp_su_label(RFP_SU_TX_CAL), "TX calibration") && rfp_su_label(RFP_SU_COUNT)[0] == 0, "labels");

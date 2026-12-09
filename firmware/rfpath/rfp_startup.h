@@ -32,7 +32,9 @@ extern const unsigned rfp_su_row_count;
 /* The row for (model, variant), NULL for none. */
 const rfp_su_row_t *rfp_su_row(uint8_t model, uint8_t variant);
 /* The row the start-up screen uses: the board's, or the PMR-171's when the board isn't in the
- * table (the strip says unknown board then; the calibration read takes the same fallback). */
+ * table (the strip says unknown board then). Only the screen falls back: the calibration read
+ * (eepromcal_blank_type) takes rfp_su_row, so an unknown model or variant gets chip type 0 and a
+ * blank byte 0 is refused, never read as the PMR-171's type 16. */
 const rfp_su_row_t *rfp_su_row_or_pmr171(uint8_t model, uint8_t variant);
 /* The fixed chip type for (model, variant), 0 when not known. */
 uint8_t rfp_su_eeprom_type(uint8_t model, uint8_t variant);
