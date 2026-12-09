@@ -294,8 +294,8 @@ build/test_usbid: $(USBID) test/test_usbid.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_meters: $(MTR) test/test_meters.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
-build/test_keyup_ops: $(TXSW) test/test_keyup_ops.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_keyup_ops: $(TXSW) $(EEC) softi2c/softi2c.c test/test_keyup_ops.c test/keyup_ops_recorded.h | build
+	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
 
 build/test_rfp_startup: $(EEC) $(EXP) $(BRD) $(RFP) test/test_rfp_startup.c | build
 	$(CC) $(CFLAGS) $^ -o $@

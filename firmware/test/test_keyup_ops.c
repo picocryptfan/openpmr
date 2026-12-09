@@ -1,47 +1,47 @@
-/* legacy-startup (purge job 3, T2): the key-up's hardware writes, before and after UHSDR's
- * RadioManagement_SetPaBias left the PMR-171 build, are the same ops in the same order.
+/* legacy-startup: a pin of the txswitch key-up op list, as the firmware builds it, compared op for
+ * op against a recorded list (keyup_ops_recorded.h), so a changed write, a dropped one or a new
+ * order fails here.
  *
- * The key-up in radio_management.c (RadioManagement_SwitchTxRx, PMR171_BOARD):
- *   1. RadioManagement_DisablePaBias: Board_SetPaBiasValue(0), DAC1 channel 1 then 2 to 0
- *   2. Pmr171TxSwitch_KeyOps: txsw_key_path_x (pins, expanders, tuner)
- *   3. (before) RadioManagement_SetPaBias: Board_SetPaBiasValue(bias * 2 + BIAS_OFFSET)
- *   4. Pmr171TxSwitch_DriveOps: txsw_drive_cal (step 10, the DACs)
- * pmr171_bias_writes copies Board_SetPaBiasValue's PMR171_BOARD branch (uhsdr_board.c): 0 writes
- * both channels 0; any other value returns before a write. Step 3's value is never 0 (BIAS_OFFSET
- * 25), so step 3 wrote nothing, for every bias and CW bias. The pinned hash holds steps 1, 2, 4. */
+ * Built as pmr171_txswitch_glue.c builds it on the PMR-171 (model 6, variant A 2):
+ *   Pmr171TxSwitch_KeyUpRefused: txsw_latch_check(&latch, hz)
+ *   Pmr171TxSwitch_KeyOps:   txsw_latch_key(&latch, txsw_key_path_x(row, latch.check_hz, src, exp2_hf(hz), ops))
+ *                            (exp2_hf: 1 off HF, else txsw_exp2_stock(variant B 6, A 2, hz))
+ *   Pmr171TxSwitch_DriveOps: latch.keyed ? txsw_drive_cal(row, latch.key_hz, band index, &cal, power() NULL, ops) : 0
+ * The recorded lists: 13 frequencies x 2 sources at the band index the firmware takes
+ * (Pmr171EepromCal_BandIndex: eepromcal_band_index, plan all). The hash: every band index, 416 cases.
+ * One calibration, variant A 2 and the stock's exp 2 value only.
+ *
+ * Not covered: radio_management.c's order of the calls (RadioManagement_DisablePaBias first, the
+ * key ops, then the drive at step 10) and uhsdr_board.c's Board_SetPaBiasValue; those are not
+ * txswitch's. `test_keyup_ops --record` prints the lists to record. */
 #include <stdio.h>
 #include <string.h>
 #include "txswitch.h"
+#include "eepromcal.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-#define BIAS_OFFSET 25u   /* ui_configuration.h */
-#define MAXOPS (2u + 2u * TXSW_MAX_OPS + 2u)
+#define MAXOPS (2u * TXSW_MAX_OPS)
+#define VARIANT_B 6u   /* the stock's id 63: the model, as Pmr171RfPath_GetVariant gives it */
+#define VARIANT_A 2u
 
-static unsigned pmr171_bias_writes(uint32_t bias, txsw_op_t *o)
+typedef struct { uint32_t hz; uint8_t src, bi, n; txsw_op_t ops[MAXOPS]; } keyup_rec_t;
+#include "keyup_ops_recorded.h"
+
+static int exp2_hf(const txsw_row_t *r, uint32_t hz)
 {
-    if (bias != 0) return 0;   /* "UHSDR's own bias value isn't ours" */
-    o[0] = (txsw_op_t){ TXSW_OP_DAC, 1, 0, 0, 0 };
-    o[1] = (txsw_op_t){ TXSW_OP_DAC, 2, 0, 0, 0 };
-    return 2;
+    return txsw_band(r, hz) != TXSW_HF ? 1 : txsw_exp2_stock(VARIANT_B, VARIANT_A, hz);
 }
 
-/* RadioManagement_SetPaBias's value, as it was */
-static uint32_t old_bias(uint8_t pa_bias, uint8_t pa_cw_bias, int cw)
+static unsigned keyup(const txsw_row_t *r, uint32_t hz, uint8_t src, uint8_t bi, const txsw_cal_t *c, txsw_op_t *o)
 {
-    uint32_t v = (pa_cw_bias && cw) ? pa_cw_bias : pa_bias;
-    v = v * 2 + BIAS_OFFSET;
-    return v > 255 ? 255 : v;
-}
-
-static unsigned keyup(const txsw_row_t *r, uint32_t hz, uint8_t src, uint8_t bi, const txsw_cal_t *c,
-                      int before, uint32_t bias, txsw_op_t *o)
-{
-    unsigned n = pmr171_bias_writes(0, o);
-    n += txsw_key_path_x(r, hz, src, txsw_exp2_stock(TXSW_PMR171, 2, hz), o + n);
-    if (before) n += pmr171_bias_writes(bias, o + n);
-    n += txsw_drive_cal(r, hz, bi, c, NULL, o + n);
+    txsw_latch_t latch;
+    memset(&latch, 0, sizeof latch);
+    txsw_latch_check(&latch, hz);
+    unsigned n = txsw_latch_key(&latch, txsw_key_path_x(r, latch.check_hz, src, exp2_hf(r, latch.check_hz), o));
+    if (latch.keyed)
+        n += txsw_drive_cal(r, latch.key_hz, bi, c, NULL, o + n);
     return n;
 }
 
@@ -54,39 +54,69 @@ static uint32_t fnv(uint32_t h, const txsw_op_t *o, unsigned n)
     return (h ^ n) * 16777619u;
 }
 
-int main(void)
+static const uint32_t hzs[] = { 1900000u, 3600000u, 5350000u, 7100000u, 10120000u, 14200000u, 18100000u,
+                                21200000u, 24900000u, 28500000u, 50100000u, 145000000u, 435000000u };
+#define NHZ (sizeof hzs / sizeof hzs[0])
+
+int main(int argc, char **argv)
 {
-    static const uint32_t hz[] = { 1900000u, 3600000u, 5350000u, 7100000u, 10120000u, 14200000u, 18100000u,
-                                   21200000u, 24900000u, 28500000u, 50100000u, 145000000u, 435000000u };
+    const int record = argc > 1 && strcmp(argv[1], "--record") == 0;
     const txsw_row_t *r = txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT);
     CHECK(r != NULL, "the PMR-171's TX row");
     if (!r) return 1;
     txsw_cal_t c = { .ok = 1u, .range = 1u, .hf_power = 23u, .vu_ok = 1u, .vu_power = 36u };
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) c.trim[i] = (uint8_t)(90u + i);
     for (unsigned i = 0; i < TXSW_LEVEL_SLOTS; i++) c.level[i] = (uint8_t)(40u + 3u * i);
+
+    /* the recorded lists, op for op */
+    unsigned compared = 0;
+    if (record) printf("/* test_keyup_ops --record: hz, source, band index, count, ops {kind, a, b, n, v} */\n"
+                       "static const keyup_rec_t keyup_recorded[] = {\n");
+    for (unsigned f = 0; f < NHZ; f++)
+        for (uint8_t src = 0; src < 2; src++) {
+            const uint8_t bi = eepromcal_band_index(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ALL, hzs[f]);
+            txsw_op_t got[MAXOPS];
+            const unsigned n = keyup(r, hzs[f], src, bi, &c, got);
+            if (record) {
+                printf("    { %luu, %u, %u, %u, {", (unsigned long)hzs[f], src, bi, n);
+                for (unsigned i = 0; i < n; i++)
+                    printf("%s{%u,%u,%u,%u,%u}", i ? "," : " ", got[i].kind, got[i].a, got[i].b, got[i].n, got[i].v);
+                printf(" } },\n");
+                continue;
+            }
+            const keyup_rec_t *e = NULL;
+            for (unsigned k = 0; k < sizeof keyup_recorded / sizeof keyup_recorded[0]; k++)
+                if (keyup_recorded[k].hz == hzs[f] && keyup_recorded[k].src == src) e = &keyup_recorded[k];
+            CHECK(e != NULL, "%lu Hz source %u: no recorded list", (unsigned long)hzs[f], src);
+            if (!e) continue;
+            CHECK(e->bi == bi, "%lu Hz: band index %u, recorded %u", (unsigned long)hzs[f], bi, e->bi);
+            CHECK(n == e->n, "%lu Hz source %u: %u ops, recorded %u", (unsigned long)hzs[f], src, n, e->n);
+            for (unsigned i = 0; i < n && i < e->n; i++) {
+                const txsw_op_t *g = &got[i], *w = &e->ops[i];
+                CHECK(g->kind == w->kind && g->a == w->a && g->b == w->b && g->n == w->n && g->v == w->v,
+                      "%lu Hz source %u op %u: {%u,%u,%u,%u,%u}, recorded {%u,%u,%u,%u,%u}", (unsigned long)hzs[f], src, i,
+                      g->kind, g->a, g->b, g->n, g->v, w->kind, w->a, w->b, w->n, w->v);
+            }
+            compared++;
+        }
+    if (record) { printf("};\n"); return 0; }
+
+    /* every band index at every frequency: the hash */
     uint32_t h = 2166136261u;
     unsigned cases = 0, dacs = 0;
-    for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
+    for (unsigned f = 0; f < NHZ; f++)
         for (uint8_t src = 0; src < 2; src++)
             for (uint8_t bi = 0; bi < TXSW_LEVEL_SLOTS; bi++) {
-                txsw_op_t after[MAXOPS], before[MAXOPS];
-                const unsigned na = keyup(r, hz[f], src, bi, &c, 0, 0, after);
-                for (unsigned pb = 0; pb < 256; pb += 5)
-                    for (unsigned cwb = 0; cwb < 256; cwb += 51)
-                        for (int cw = 0; cw < 2; cw++) {
-                            const unsigned nb = keyup(r, hz[f], src, bi, &c, 1, old_bias((uint8_t)pb, (uint8_t)cwb, cw), before);
-                            CHECK(nb == na && memcmp(before, after, na * sizeof *after) == 0,
-                                  "%lu Hz source %u band %u bias %u cw bias %u: before %u ops, after %u", (unsigned long)hz[f], src, bi, pb, cwb, nb, na);
-                        }
-                CHECK(na >= 2 && after[0].kind == TXSW_OP_DAC && after[0].a == 1 && after[0].v == 0
-                      && after[1].kind == TXSW_OP_DAC && after[1].a == 2 && after[1].v == 0, "step 1: both DACs 0 first");
-                for (unsigned i = 2; i < na; i++) dacs += after[i].kind == TXSW_OP_DAC;
-                h = fnv(h, after, na);
+                txsw_op_t got[MAXOPS];
+                const unsigned n = keyup(r, hzs[f], src, bi, &c, got);
+                for (unsigned i = 0; i < n; i++) dacs += got[i].kind == TXSW_OP_DAC;
+                h = fnv(h, got, n);
                 cases++;
             }
-    /* The ops as the base commit (fork 6b2686b0) gives them: a change to any write or its order moves it */
-    const uint32_t pinned = 0x73ff3629u;
-    printf("keyup ops: %u cases, %u step-10 DAC writes, hash 0x%08lx\n", cases, dacs, (unsigned long)h);
+    /* taken with firmware/txswitch as at main 30fd2657 (unchanged by this job) */
+    const uint32_t pinned = 0xed93a909u;
+    printf("keyup ops: %u lists compared, %u cases hashed, %u DAC writes, hash 0x%08lx\n", compared, cases, dacs, (unsigned long)h);
+    CHECK(compared == 2u * NHZ, "%u lists compared", compared);
     CHECK(h == pinned, "hash 0x%08lx, pinned 0x%08lx", (unsigned long)h, (unsigned long)pinned);
     printf("test_keyup_ops: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
