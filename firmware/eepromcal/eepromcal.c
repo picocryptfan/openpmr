@@ -2,6 +2,7 @@
  * PMR-171 open firmware: the unit's calibration from the serial EEPROM, read only. */
 #include <string.h>
 #include "eepromcal.h"
+#include "rfp_startup.h"
 
 #define U8(id, lo, hi)  { id, EEPROMCAL_U8, lo, hi }
 #define U16(id, lo, hi) { id, EEPROMCAL_U16, lo, hi }
@@ -101,21 +102,11 @@ eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len)
     return header_check(img);
 }
 
-/* A blank type byte's type, keyed by model id and board variant A. */
-typedef struct { uint8_t model, variant, type; } type_row_t;
-static const type_row_t type_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, 2u, 16u },                           /* the stock's RAM cache: 30 Nov and 7 Dec 2026 */
-    { 0u /* Q900 */, EEPROMCAL_ANY_VARIANT, EEPROMCAL_TYPE_UNKNOWN }, /* not measured */
-    /* TBR-119: its model id isn't known yet, so no row: unknown */
-};
-
+/* A blank type byte's type: the chip type fixed per model id and board variant A in the
+ * start-up table (rfp_startup.c), never probed. */
 uint8_t eepromcal_blank_type(uint8_t model, uint8_t variant)
 {
-    for (size_t i = 0; i < sizeof type_rows / sizeof type_rows[0]; i++)
-        if (type_rows[i].model == model &&
-            (type_rows[i].variant == variant || type_rows[i].variant == EEPROMCAL_ANY_VARIANT))
-            return type_rows[i].type;
-    return EEPROMCAL_TYPE_UNKNOWN;
+    return rfp_su_eeprom_type(model, variant);
 }
 
 eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
