@@ -72,17 +72,19 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   with an AK8963-class magnetometer at 0x0C-0x0F (WIA 0x48) in bypass. GPS: USART2 RX
   PA3, UART4 TX PH13, 9600 8N1; PB5 (EXTI, rising) feeds the hop sync only, not the
   clock. Whether either module is fitted on this unit is not verified.
-- **DMR voice:** no dedicated vocoder chip identified on the main board. Reportedly
-  available as a separate add-on module (purchased alongside the radio); which UART it
-  uses is not yet identified. The stock image drives no DMR baseband chip on any bus
-  (dmr-trace). It detects the module on PI9 (an input, apps-trace); the DMR stack drives
-  PB9 and PB12 as a complementary pair (audio routing is a guess) and PG6, PG7 and PC7
-  (LEDs or PTT, a guess), and reads PG10. USART1 carries the DMR stack's replies and debug
-  text as well as the Bluetooth module's traffic (polled).
+- **DMR voice** (corrected 9 Dec 2026, dmr-1 and dmr-static-2; `docs/dmr-design.md`): no
+  vocoder chip on the main board; the add-on module's SCT3258 does DMR and dPMR with its
+  vocoder on chip. The stock drives the SCT3258's 8-bit host port by bit-banging GPIOs, not
+  a UART or other peripheral: data PH12-PH9 and PC12-PC9, select PH15, read/write PI0,
+  strobe PG11, status PH14, reset PI10. It detects the module on PI9 (an input, apps-trace).
+  At a DMR key-up the stock's frequency-set routine hands the key to the DMR stack and skips
+  the BK4819 tune; with DMR on it sets bit 10 of the expander object at `0x24000B3C`
+  (expander 5 if the objects are 12 bytes apart: medium). USART1 still carries a packet
+  server's and debug replies (dmr-trace); PB9 and PB12's DMR role is not traced.
 - **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
   shielded board of its own, soldered to the main board by its edge pads. On it: an
-  LQFP-64 marked "SCT3258TD" (likely the DMR baseband and vocoder: a guess from the "DMR
-  TX" label, no datasheet seen); a TI QFN-32 marked "AIC3204" (likely a TLV320AIC3204
+  LQFP-64 marked "SCT3258TD" (Wuxi Sicomm's SCT3258 DMR and dPMR baseband with an
+  on-chip vocoder: dmr-1, from the maker's datasheet); a TI QFN-32 marked "AIC3204" (likely a TLV320AIC3204
   codec, separate from the ADDAC one); a Beken QFN-32 marked "BK4819" (a single-chip FM
   transceiver, roughly 18-660 and 840-1300 MHz, the one in several low-cost handhelds; here
   likely the module's own receiver and low-level transmitter, which would make the module a
@@ -153,7 +155,8 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   guess). Not traced: what calls the read (no direct call found) and how a mic key's bit
   is cleared (the no-key path clears none). Our `firmware/keys/keys_map.c` holds the map
   with a confidence per key. PC9-PC12 with PH9-PH12 are an 8-bit bus switched between
-  input and output by `0x0808f2a0` (read as one byte): not the keys.
+  input and output by `0x0808f2a0` (read as one byte): not the keys, the DMR module's host
+  port (dmr-1).
 - **Interrupt inputs** (stock): EXTI lines 2 (PC2), 4 (PD4, both edges), 5 (PB5, rising),
   8 (PB8), 9 (PI9), 10 (PA10/PG10) and 12 (PG12; the stock also sets PG12 up as a
   push-pull output its fan routine writes, `docs/pin-map.md` PG12 row and
