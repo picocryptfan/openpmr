@@ -1,16 +1,16 @@
-Test build 9, to post when the release is out. One line, marked [radio: after the flash test], is filled in after the final build is flashed and tried. The owner posts it when they choose. The test.8 post is kept below.
+Test build 9, ready to post. The owner posts it when they choose. The test.8 post is kept below.
 
 ---
 
 OpenPMR test build 9 is out for the Guohetec PMR-171. It puts out RF on HF for the first time.
 
-In test key-ups on 40 m (FM and USB), full power gave about 1.2 to 1.3 W by the radio's own meter. The stock firmware gave about 21 W on my meter. That gap is a known bug, and I haven't found the cause. Other HF bands aren't tried, and 2 m and 70 cm are refused for now. [radio: after the flash test]
+In test key-ups on 40 m (FM and USB), full power gave about 1.2 to 1.3 W by the radio's own meter. The stock firmware gave about 21 W on my meter. That gap is a known bug, and I haven't found the cause. Other HF bands aren't tried, and 2 m and 70 cm are refused for now. The release build itself keyed cleanly on 40 m in USB and FM at a low power step.
 
 Also new, tested on a computer only: a power step for each channel, and a GPS compass.
 
 I need testers with an outside power or SWR meter. Turn TX Lock off, start at power step 1, and go up one step at a time only while the SWR stays low, never above what your antenna and meter are rated for. Send me the band, frequency, mode, step, the meter's watts and SWR, which meter, and what the radio's own meter showed.
 
-Test build, one radio, mine. Keep your stock FW-NEW.bin.
+Test build, one radio, mine. Keep your stock FW-NEW.bin. After installing over the stock firmware, turn the radio off and on once before use.
 
 SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 GitHub: https://github.com/picocryptfan/openpmr

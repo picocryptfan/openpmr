@@ -6,7 +6,7 @@ This text covers everything since the last published build, test.6. [CHANGELOG.m
 
 ## TX in this build
 
-This is the first build that has put out RF, on HF only. What follows comes from test key-ups on 9 Dec 2026, on 40 m only, in FM and USB, with the antenna through the radio's tuner (there is no dummy load). They ran on test builds of this code made that day. The final build's key-up: [radio: after the flash test]
+This is the first build that has put out RF, on HF only. What follows comes from test key-ups on 9 Dec 2026, on 40 m only, in FM and USB, with the antenna through the radio's tuner (there is no dummy load). They ran on test builds of this code made that day. The release build itself, on my radio on 9 Dec 2026, at 7.165 MHz and power step 12 for 2 s: 0.2 W in USB with a 1 kHz tone and 0.1 W in FM by the radio's own meter, SWR 1.9 and 2.3, and it unkeyed cleanly both times. The radio's meter reads in steps of 0.1 W.
 
 - The TX intermediate frequency now comes from your radio's own calibration store. RF came out only with that value; a fixed 45 MHz gave none.
 - At full power on 40 m (7.240 MHz, FM) the radio's own meter read about 1.2 to 1.3 W forward, SWR about 1.5. The stock firmware gave about 21 W at full power on this radio, on my meter (8 Dec 2026). That gap is a known bug, and I haven't found the cause. At the lowest steps the radio's meter reads nothing.
@@ -81,6 +81,7 @@ Built and tested on a computer, never tried on the radio: everything marked "not
 
 ## Known bugs
 
+- The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
 - The S-meter isn't checked against a known signal yet.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - Noise reduction had no audible effect in test.6. Since test.7 it turns on from the DSP panel and the NR key; I haven't listened to it yet.
@@ -117,6 +118,8 @@ Before you start, keep a copy of the stock `FW-NEW.bin` for the version your rad
 1. By USB stick, through the stock bootloader: the first install, and the way back to stock. The tester guide has the steps.
 2. From the app, over the USB-C cable, once the radio runs OpenPMR (Linux for now): "Update the radio" backs up, writes, checks and restarts.
 3. From the command line: `pmr171 fw update FW-NEW.bin`.
+
+After the first install over the stock firmware, turn the radio off and on once before you use it (see the known bugs).
 
 ## Report a problem
 

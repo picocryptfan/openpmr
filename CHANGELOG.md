@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0-beta1-test.9 - (date when published)
+## 1.0-beta1-test.9 - 2026-12-09
 
 The ninth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.8:
 
@@ -27,6 +27,7 @@ The ninth build for testers, not a release. TX Lock is on in this build when you
 - Key-ups are decided by our own rules above 32 MHz. Refused with their own reasons: 2 m and 70 cm (57, "TX off: V/UHF drive not known"), FM from 17 MHz (58, "TX off: FM >17 MHz not known"), and from 60 MHz up unless the radio read that band's meter factor from its store (59, "TX off: meter cal not known"). Built and tested on a computer. <!-- TX -->
 - First RF, on 9 Dec 2026, on 40 m only (FM and USB, the antenna through the tuner, no dummy load): at full power about 1.2 to 1.3 W forward by the radio's own meter, SWR about 1.5, against about 21 W from the stock firmware on my meter. A known bug, cause not found. The radio's own power and SWR readings aren't checked against an outside meter yet. Other HF bands and 6 m USB below 60 MHz are not yet tried; VHF and UHF are the next build's work. <!-- TX -->
 - DMR: groundwork only, tested on a computer (the packet layer and call logic for the DMR module); nothing to use yet
+- The start that first reads your radio's calibration now keeps it. Before, that one start ran on default calibration values (the S-meter read about 25 dB high) and saved them over it, until the start after.
 
 ## 1.0-beta1-test.8 - 2026-12-08
 
