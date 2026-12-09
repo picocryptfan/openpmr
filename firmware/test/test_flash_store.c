@@ -240,6 +240,19 @@ HAL_StatusTypeDef HAL_FLASHEx_Unlock_Bank2(void)
 }
 static bool bank2_locked(void) { return stub_flash_regs.CR2 & FLASH_CR_LOCK; }
 static long program_err_at = -1;               /* that program ends with OPERR */
+/* dmr-bootblock-fix: a flash step that fails at run time, not a power cut: the erase or program
+ * at err_at (counted from 0 over both) returns HAL_ERROR and changes nothing; with err_sticky
+ * every later one fails too */
+static long err_at = -1, err_steps;
+static int err_sticky, err_fired;
+static bool err_goes(void)
+{
+    if (err_at < 0) return false;
+    if (err_fired && err_sticky) return true;
+    if (err_steps++ != err_at) return false;
+    err_fired = 1;
+    return true;
+}
 static long drop_period;                       /* store-12: every drop_period-th program is dropped */
 
 static bool power_goes(void)
@@ -263,6 +276,7 @@ HAL_StatusTypeDef HAL_FLASHEx_Erase(FLASH_EraseInitTypeDef* e, uint32_t* sectorE
         refused++;
         return HAL_ERROR;
     }
+    if (err_goes()) return HAL_ERROR;
     uint8_t* s = flash + (sector - 10) * SECT;
     bad_erased(s);
     if (power_goes())
@@ -295,6 +309,7 @@ HAL_StatusTypeDef HAL_FLASH_Program(uint32_t type, uint32_t addr, uint64_t data)
         refused++;
         return HAL_ERROR;
     }
+    if (err_goes()) return HAL_ERROR;
     uint8_t* d = flash + (addr - WIN_BASE);
     const uint8_t* src = (const uint8_t*)(uintptr_t)data;
     if (power_goes())
@@ -587,6 +602,155 @@ static void power_loss(int tornmode)
 }
 static void case_power_loss_before(void) { power_loss(0); }
 static void case_power_loss_torn(void) { power_loss(1); }
+
+/* dmr-bootblock-fix (review dmr-bootblock 1, 4): a store move made by each kind of write (op 0 a
+ * blob record, 1 a key, 2 a variable), with variables, key 1 and blob record 0 present */
+static uint8_t fx_r0[2048], fx_r1[2048], fx_rn[2048], fx_r1b[2048], fx_got[2048];
+static void move_setup(int op, uint32_t want_free)
+{
+    uint8_t key[48];
+    flash_blank();
+    err_at = -1;
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id + 100u));
+    key_rec(key, 0x33);
+    CHECK(Pmr171Flash_KeyPut(1, key) == 0);
+    blob_rec(fx_r0, 0x10); CHECK(Pmr171Flash_BlobPut(0, fx_r0) == 0);
+    blob_rec(fx_r1, 0x20); CHECK(Pmr171Flash_BlobPut(1, fx_r1) == 0);
+    blob_rec(fx_rn, 0x55); blob_rec(fx_r1b, 0x66);
+    (void)op;
+    for (uint32_t n = 0; Pmr171Flash_FreeSlots() > want_free && !fails; n++) put(11, (uint16_t)n);
+    CHECK(Pmr171Flash_FreeSlots() == want_free);
+}
+static int move_op(int op)
+{
+    uint8_t key[48];
+    key_rec(key, 0x44);
+    return op == 0 ? Pmr171Flash_BlobPut(0, fx_rn) : op == 1 ? Pmr171Flash_KeyPut(2, key)
+         : Flash_WriteVariable(5, 0x5555) == HAL_OK ? 0 : -1;
+}
+/* the store before the op (newer false) or after it; key 1 kept or cleared */
+static void move_check(int op, bool newer, bool key1)
+{
+    uint8_t k[48];
+    if (op == 2 && newer) model[5] = 0x5555;
+    read_all();
+    CHECK(Pmr171Flash_KeyGet(1, k) == (key1 ? 1 : 0) && (!key1 || k[47] == 0x33));
+    CHECK(Pmr171Flash_KeyGet(2, k) == (op == 1 && newer ? 1 : 0));
+    CHECK(Pmr171Flash_BlobGet(0, fx_got) == 1 && !memcmp(fx_got, op == 0 && newer ? fx_rn : fx_r0, 2048));
+    CHECK(Pmr171Flash_BlobGet(1, fx_got) == 1 && !memcmp(fx_got, fx_r1, 2048));
+}
+/* a flash error at each step of the move (sticky: at every step from there on). The caller is
+ * told; with one failed step the store reads as before and the half-filled page is erased; a
+ * variable write and a key clear after it are taken (sticky: refused), and the next start keeps
+ * what was taken: the review's case lost variable 7 and brought key 1 back */
+static void move_error(int op, int sticky)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    static uint16_t snapmodel[NB_OF_VAR];
+    move_setup(op, op == 0 ? 40u : op == 1 ? 1u : 0u);
+    if (fails) return;
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW); memcpy(snapmodel, model, sizeof model);
+    long steps = 0;
+    for (long at = 0; ; at++)
+    {
+        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
+        CHECK(Flash_Init() == HAL_OK);
+        err_at = at; err_sticky = sticky; err_fired = 0; err_steps = 0;
+        const int rc = move_op(op);
+        if (!err_fired)
+        {
+            err_at = -1;
+            CHECK(rc == 0);
+            move_check(op, true, true);
+            break;
+        }
+        steps++;
+        CHECK(rc != 0);                         /* the caller is told */
+        const uint16_t vp = pmr171_valid_page();
+        if (vp != NO_VALID_PAGE && !sticky)
+        {
+            move_check(op, false, true);
+            CHECK(page_blank(vp == PAGE0 ? 1 : 0));
+        }
+        const bool wv = Flash_WriteVariable(7, 0xBEEF) == HAL_OK, wk = Pmr171Flash_KeyPut(1, NULL) == 0;
+        err_at = -1;
+        CHECK(vp == NO_VALID_PAGE || sticky || (wv && wk));
+        CHECK((vp != NO_VALID_PAGE && !sticky) || (!wv && !wk));
+        if (wv) model[7] = 0xBEEF;
+        CHECK(Flash_Init() == HAL_OK);          /* the next start */
+        uint8_t k[48];
+        uint16_t v = 0;
+        bool newer = op == 0 ? Pmr171Flash_BlobGet(0, fx_got) == 1 && !memcmp(fx_got, fx_rn, 2048)
+                   : op == 1 ? Pmr171Flash_KeyGet(2, k) == 1 : Flash_ReadVariable(5, &v) == 0 && v == 0x5555;
+        CHECK(vp == NO_VALID_PAGE ? newer : sticky || !newer);
+        move_check(op, newer, !wk);
+        put(9, 0x1234);                         /* still writable */
+        read_all();
+        if (fails) { printf("    op %d sticky %d: first failure at step %ld\n", op, sticky, at); return; }
+        CHECK(at < 8000);
+    }
+    CHECK(steps > 2);
+    CHECK(refused == 0);
+}
+static void case_move_error_blob(void) { move_error(0, 0); move_error(0, 1); }
+static void case_move_error_key(void) { move_error(1, 0); move_error(1, 1); }
+static void case_move_error_var(void) { move_error(2, 0); move_error(2, 1); }
+
+/* power cut before or in each step: op 0 a blob record that moves the store, 1 a variable write
+ * that moves it with blob records present, 2 a blob record inside the page. The next start reads
+ * every variable, key and record whole, old or new, and takes writes (the review's harness) */
+static void move_cut(int tornmode, int op)
+{
+    static uint8_t snap[WIN_SIZE], snapprog[NFW];
+    static uint16_t snapmodel[NB_OF_VAR];
+    uint8_t kgot[48];
+    move_setup(op, op == 0 ? 40u : op == 1 ? 0u : 1000u);
+    if (fails) return;
+    memcpy(snap, flash, WIN_SIZE); memcpy(snapprog, programmed, NFW); memcpy(snapmodel, model, sizeof model);
+    long steps = 0;
+    for (long cutat = 0; ; cutat++)
+    {
+        dc_reset(); memcpy(flash, snap, WIN_SIZE); memcpy(programmed, snapprog, NFW); memcpy(model, snapmodel, sizeof model);
+        CHECK(Flash_Init() == HAL_OK);
+        long before = erases[10] + erases[11];
+        budget = cutat; torn = tornmode;
+        volatile bool lost = false;
+        volatile int rc = 0;
+        if (setjmp(cut) == 0) rc = op == 1 ? (int)Flash_WriteVariable(5, 0x5555) : Pmr171Flash_BlobPut(0, fx_rn);
+        else lost = true;
+        budget = -1;
+        if (!lost)
+        {
+            CHECK(rc == 0);
+            if (op == 1) model[5] = 0x5555;
+            CHECK(erases[10] + erases[11] == before + (op == 2 ? 0 : 1));
+            read_all();
+            CHECK(Pmr171Flash_BlobGet(0, fx_got) == 1 && !memcmp(fx_got, op == 1 ? fx_r0 : fx_rn, 2048));
+            CHECK(Pmr171Flash_BlobGet(1, fx_got) == 1 && !memcmp(fx_got, fx_r1, 2048));
+            break;
+        }
+        steps++;
+        CHECK(Flash_Init() == HAL_OK);
+        uint16_t v = 0;
+        CHECK(Flash_ReadVariable(5, &v) == 0 && (v == model[5] || v == 0x5555));
+        model[5] = v;
+        read_all();
+        CHECK(Pmr171Flash_BlobGet(0, fx_got) == 1 && (!memcmp(fx_got, fx_r0, 2048) || (op != 1 && !memcmp(fx_got, fx_rn, 2048))));
+        CHECK(Pmr171Flash_BlobGet(1, fx_got) == 1 && !memcmp(fx_got, fx_r1, 2048));
+        CHECK(Pmr171Flash_KeyGet(1, kgot) == 1 && kgot[47] == 0x33);
+        CHECK(Pmr171Flash_BlobPut(1, fx_r1b) == 0 && Pmr171Flash_BlobGet(1, fx_got) == 1 && !memcmp(fx_got, fx_r1b, 2048));
+        put(5, 0x1111);
+        read_all();
+        if (fails) { printf("    op %d torn %d: first failure at cut %ld\n", op, tornmode, cutat); return; }
+        CHECK(cutat < 8000);
+    }
+    CHECK(steps > (op == 2 ? 80 : 1000));
+    CHECK(refused == 0);
+}
+static void case_move_cut_blob(void) { move_cut(0, 0); if (!fails) move_cut(1, 0); }
+static void case_move_cut_var(void) { move_cut(0, 1); if (!fails) move_cut(1, 1); }
+static void case_move_cut_inside(void) { move_cut(0, 2); if (!fails) move_cut(1, 2); }
 
 /* watchdog-1: the IWDG refreshed just before each erase and program step and after each erase
  * (a sector erase takes seconds), so a long store write never meets the time-out. */
@@ -1175,6 +1339,12 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
+    { "a flash error at each step of a blob record's store move", case_move_error_blob },
+    { "a flash error at each step of a key's store move", case_move_error_key },
+    { "a flash error at each step of a variable's store move", case_move_error_var },
+    { "power loss at each step of a blob record's store move", case_move_cut_blob },
+    { "power loss at each step of a variable's store move, records present", case_move_cut_var },
+    { "power loss at each step of a blob record inside the page", case_move_cut_inside },
     { "guard refuses sectors 0-9, 14, 15", case_guard },
     { "probe: a double ECC error on the read", case_probe_double_ecc },
     { "probe: a single ECC flag cleared and counted", case_probe_single_ecc },
@@ -1199,7 +1369,9 @@ int main(void)
         {
             /* a case that loops fails by SIGALRM, never hangs make; a power-loss case cuts each of a
              * transfer's 1027 steps, with a boot and two full reads after each */
-            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600 : 60);
+            alarm(cases[i].fn == case_power_loss_before || cases[i].fn == case_power_loss_torn || cases[i].fn == case_table_vs_scan ? 600
+                  : cases[i].fn == case_move_cut_blob || cases[i].fn == case_move_cut_var || cases[i].fn == case_move_cut_inside
+                    || cases[i].fn == case_move_error_blob || cases[i].fn == case_move_error_key || cases[i].fn == case_move_error_var ? 900 : 60);
             cases[i].fn();
             fflush(stdout);
             _exit(fails ? 1 : 0);
