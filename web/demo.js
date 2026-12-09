@@ -39,8 +39,9 @@
   // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
   const ON = 1, TXR = 3, RS = 5;
   // First the settings table as the radio lists it (settings-link): groups 0xD000 + number, rows 0x4000 + store id,
-  // each with a help (the 10th field) for SET_DESC; then UHSDR's tree under "UHSDR menu", 0xD00C.
-  const U = 0xD00C, R = k => 0x4000 + k;
+  // each with a help (the 10th field) for SET_DESC, at the radio's own group ids (A-CALL 0xD00C, Broadcast FM 0xD00D);
+  // then UHSDR's tree under "UHSDR menu", as an older radio sent it after its table's groups (apps-fix-2).
+  const U = 0xD00E, R = k => 0x4000 + k;
   const DEMO_MENU = [
     [0xD001, 0, 0, ON, 'Display'], [R(497), 0xD001, 2, ON, 'Brightness', 5, 0, 5, '', 'How bright the screen is.'],
     [R(177), 0xD001, 2, ON, 'Screen sleep', 0, 0, 15, ' s', 'The screen goes dark after this long with no key; off keeps it on.'],
@@ -52,9 +53,11 @@
     [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
     [0xD004, 0, 0, ON, 'Receive'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
     [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
-    [0xD00A, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00A, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
-      [R(686 + 16 * n), 0xD00A, 6, ON, 'Slot ' + (n + 1) + ' text', n === 0 ? 'CQ CQ DE {CALL} {CALL} K' : '', 0, 32, '', 'What the slot sends, up to 32 characters.']]),   // acall: the slots, as the radio's group 12
     [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
+    [0xD00C, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00C, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
+      [R(686 + 16 * n), 0xD00C, 6, ON, 'Slot ' + (n + 1) + ' text', n === 0 ? 'CQ CQ DE {CALL} {CALL} K' : '', 0, 32, '', 'What the slot sends, up to 32 characters.']]),   // acall: the slots, as the radio's group 12
+    [0xD00D, 0, 0, ON, 'Broadcast FM'], [R(513), 0xD00D, 2, ON, 'FM station', 9690, 8750, 10800, ' kHz', 'The broadcast station RADIO plays.'],
+    [R(514), 0xD00D, 2, ON, 'FM volume', 8, 0, 15, '', 'How loud RADIO plays.'],
     [U, 0, 0, ON, 'UHSDR menu'],
     [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],

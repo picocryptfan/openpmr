@@ -28,7 +28,9 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   await st.read(s);
   assert.equal(S.PAGES, undefined, 'no list of labels in the app');
   const pages = st.pages();
-  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005], ['A-CALL', 0xD00A], ['System', 0xD00B]]);
+  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D]]);   // apps-fix-2: the radio's ids
+  assert.deepEqual(pages[7].rows.map(r => [r.label, r.item.item]), [['FM station', R(513)], ['FM volume', R(514)]]);
+  assert.equal(pages[7].rows[0].item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
   const tx = pages[2].rows;
   assert.deepEqual(tx.map(r => [r.label, r.item.item]), [['TX lock', R(169)], ['TX range', R(490)], ['Region', R(433)], ['SWR trip', R(426)]]);
   assert.ok(tx.every(r => r.item.tx && r.note === ''));
@@ -104,7 +106,8 @@ test('the whole menu: UHSDR\'s groups under "UHSDR menu", none of the table\'s',
   const { s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.byId.get(0xD00C).label, 'UHSDR menu');
+  assert.equal(st.byId.get(0xD00E).label, 'UHSDR menu');
+  assert.equal(st.uhsdr(), 0xD00E, 'found by its label');
   assert.deepEqual(st.groups().map(g => g.label), ['Receive', 'Transmit', 'CW', 'Display', 'System', 'Crypt and hop', 'DSP']);
   assert.deepEqual(st.search('swr').map(i => i.item), [R(426)]);
 });
