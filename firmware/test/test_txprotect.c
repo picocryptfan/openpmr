@@ -311,6 +311,11 @@ static void test_power_store_step(void)
     }
     l = 3; t = 7; d = TXPR_MARK_STEPS;
     CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-25 store: kept");
+    /* power-steps-3: a fresh store is step 5 (level 20) in steps, marked; else UHSDR's level 2 stays */
+    l = 2; d = 0;
+    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 20 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
+    l = 2; d = 0;
+    CHECK(txpr_power_fresh(&l, &d, 0) == 0 && l == 2 && d == 0, "fresh store not in steps: UHSDR's default");
 }
 
 /* legacy-temp: the meters' output fed through, as the glue does each 10 ms tick:

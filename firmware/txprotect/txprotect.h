@@ -162,5 +162,10 @@ uint8_t       txpr_drive_step(uint8_t old_level);
  * to the step of the same drive, rounded down (old x 25 / 20), "as TX power" stays.  A radio not in steps keeps
  * UHSDR's levels and *done stays 0.  Returns 1 when it changed the levels. */
 int           txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps);
+/* power-steps-3: a fresh store's TX power on a radio in steps (steps 1) is step 5 (the owner, 9 Dec
+ * 2026: "Yes to your power recommendations"), *done TXPR_MARK_STEPS; not in steps, UHSDR's default
+ * level stays and *done 0.  Returns 1 when it set them. */
+#define TXPR_FRESH_STEP  5u
+int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 
 #endif

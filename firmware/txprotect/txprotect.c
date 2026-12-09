@@ -246,6 +246,15 @@ uint8_t txpr_drive_step(uint8_t old_level)
     return old_level < TXPR_OLD_LEVELS ? step[old_level] : 1u;
 }
 
+int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)
+{
+    if (!steps)
+        return 0;
+    *level = (uint8_t)(TXPR_POWER_STEPS - TXPR_FRESH_STEP);
+    *done = TXPR_MARK_STEPS;
+    return 1;
+}
+
 int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
 {
     if (!steps || *done >= TXPR_MARK_STEPS)
