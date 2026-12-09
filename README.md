@@ -22,7 +22,9 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.8 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. test.7 was the first build that can transmit, and test.8 keeps that, and I haven't yet tested that on the air, so TX lock is on when your radio has no setting saved (Settings › Transmit). <!-- TX -->
+These are early test builds. The latest is 1.0-beta1-test.9 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. TX isn't confirmed on the air yet, so TX lock is on when your radio has no setting saved (Settings › Transmit). [TX: filled in after the key-up test] <!-- TX -->
+
+The release text for this build, from test.6 on, is [docs/public/release-notes-test9.md](docs/public/release-notes-test9.md).
 
 ## What works on the radio
 
@@ -38,6 +40,9 @@ Only what I have seen work on the radio:
 
 Written and tested on a computer, never tried on the radio. [docs/coverage.md](docs/coverage.md) lists every row and its state.
 
+- New in test.9: three apps. A-CALL sends a stored text in CW, RTTY or PSK31 from 8 slots, typed on the keypad. RADIO is the broadcast FM receiver (knob steps 100 kHz, seek, volume, 10 presets, no RDS). MUSIC plays Bluetooth music and ends when you key up. A-CALL's sending is TX. <!-- TX -->
+- New in test.9: ABOUT's knob picks a line and a long one scrolls; Settings gains GPS, APRS beacon, KISS TNC, and Crypt and hopping, and UHSDR's old menu is out of the PMR-171 build; the PA temperature has a start-up row (ok, or failed in red); the battery voltage is coloured by level; JS8 CQ and HB lines are built as JS8Call's heartbeat frames; black boxes over the scope under a link panel are fixed.
+- New in test.9: the GPS app's compass. The radio probes the three sensor modules the stock firmware knows and shows heading, pitch and roll; without a module it shows the GPS course when moving. I don't know yet whether my radio has the module.
 - Decoders and modes: FT8, FT4, JS8, RTTY, PSK31, the CW decoder and keyer, Hellschreiber, NAVTEX, DSC, SSTV, WeFax. New in test.8: picking a mode turns its decoder on and tunes to its usual frequency (FT8 7.074 MHz, JS8 7.078 MHz, 70 cm FT8 432.174 MHz, and so on, by ITU region); the modes list gains FT4, Olivia, NAVTEX, DSC, Hellschreiber, APRS, SSTV and WeFax. JS8 free text now keeps its first word, as JS8Call does.
 - Packet: a KISS TNC and APRS at 1200 baud. New in test.8: the APRS tile, receive only, a list of stations heard with distance and direction once the GPS has a fix. Mic-E, objects, items and weather positions aren't decoded yet.
 - New apps and screens in test.8: the HFSS tile (frequency hopping: on or off, hop set, rate, key slot, sync; memories as a hop set and TX hops are still refused), the TEXT tile (opens the last text mode, CW, RTTY or PSK31), and FT8's BAND list (a pick tunes to the band's FT8 frequency, 70 cm excepted).
@@ -53,6 +58,9 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - The new ABOUT app (version, build, board, serial number, calibration source, licence) and GPS app (grid square, position, speed, heading, height, satellites, sunrise and sunset, compass). I don't know yet whether my radio has a GPS module fitted: without one the GPS app says "No GPS data".
 - The battery voltage and seconds by the clock, the power key's short press, MENU and the knob press as separate keys, and noise reduction from the DSP panel and the NR key. These are built and tested on a computer, not yet seen on the radio.
 - The SWR trip's lowest setting is 2, with no off. <!-- TX -->
+- New in test.9, power as steps 1 to 25 as the stock firmware sets it, in place of UHSDR's five watt levels. A new setting starts at step 5. Steps are not watts: none is measured. <!-- TX -->
+- New in test.9, a watt limit, on by default and the safeguard for those steps: forward power over 21 W on HF (below 100 MHz) or 6 W on VHF and UHF for 25 readings in a row stops transmit, as the SWR trip does. Both are settings, 1 to 50 W. <!-- TX -->
+- New in test.9, a refused key-up says why (every TX rule and protection has its own text and a TX mark on the main screen); the wired mic PTT is read; the TX path switches by band as the stock does, and a key-up is refused while a band's values aren't known. HF drive values are filled in, VHF and UHF still refuse. None of it has been seen to put out RF. <!-- TX -->
 - The calibration read on radios whose calibration chip has no type byte, as mine. With no calibration, or a value out of range, the radio refuses to transmit and says "No calibration found: TX off".
 
 ## In the works
@@ -102,23 +110,23 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-- The S-meter in test.8 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
+- The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.
-- Noise reduction had no audible effect on the radio in test.6. test.8 turns it on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
-- On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.8 numbers every tile and has fixes for the rest, not yet seen on the radio.
-- The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. Auto-call has no texts stored yet. <!-- TX -->
+- Noise reduction had no audible effect on the radio in test.6. since test.7 it turns on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
+- On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 and test.8 number every tile and have fixes for the rest, not yet seen on the radio.
+- The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
 - The JS8 word list is capped at 10,800 words, so a word outside it shows as "?". In my test text about 9.6% of words and 53% of lines showed one; grid squares were the worst, 97%. Whether to raise the cap waits on flash space.
 - I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
 - Crypt and hopping isn't in the Settings app yet.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
-- TX has never been keyed on this firmware, and JS8 has never decoded a real signal on the radio. <!-- TX -->
-- From the code, not yet seen on the air: outside the ham bands (CB, marine and the like), test.8 cuts TX power to about 5 mW, because UHSDR's old band table still sets the power there. The ham bands aren't affected. A fix is being built. <!-- TX -->
-- I don't know whether the GPS app has a module to read on my radio.
+- TX has not been confirmed on the air on this firmware, and JS8 has never decoded a real signal on the radio. [TX: filled in after the key-up test] <!-- TX -->
+- From the code, not yet seen on the air: outside the ham bands (CB, marine and the like), test.8 and test.9 cut TX power to about 5 mW, because UHSDR's old band table still sets the power there. The ham bands aren't affected. A fix is being built. <!-- TX -->
+- I don't know whether my radio has the compass module, or the GPS app a module to read.
 
 ## Testing
 
-Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS and TEXT tiles, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
+Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS, TEXT, A-CALL, RADIO and MUSIC tiles, the GPS compass, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
 
 ## Report a problem
 
