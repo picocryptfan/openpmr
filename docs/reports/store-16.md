@@ -17,6 +17,8 @@ Main `store-16` (7e9c92a4 test), fork `store-16` (3da190ae record, 9de6ba87 fix)
 - `test_flash_store` case "PG2 set after the word's writes": the stub refuses each program of a start but its first (PGSERR2, nothing written) unless the store read PG2 set first; over the stock and over a blank store. Fix out (fork 3da190ae): FAIL at line 775, `Flash_Init` (the run was cut at 200 s after it, so no full count). Fix in: 36/36 (main 7e9c92a4, fork 9de6ba87).
 
 ## Device rows (ELF F `store-16-9de6ba87.elf`; each: `restore-all --write`, 60 s, `flash-boot-test --write`, reads at 30 s, `reset run`, reads at 30 s)
-- F1 21:02-21:05, F2 21:05-21:09: start 1 `pmr171_store_state` 0x30000 0x750000 0 0, `pmr171_hal_rec` 0x378 (none refused), import 1, store 0xFF, dBm non-zero; restart 0x30000 0xffff 0 0, import 2 (ALREADY), store 0xFF.
+- F1 21:02-21:05, F2 21:05-21:09, F3 21:09-21:12, each the same: start 1 `pmr171_store_state` 0x30000 0x750000 0 0, `pmr171_hal_rec` 0x378 (none refused), import 1, store 0xFF, dBm non-zero; restart 0x30000 0xffff 0 0, import 2 (ALREADY), store 0xFF.
 
-Next: F3, then T9 (test.9 again, control), then F4 (the radio left on F); panelsim, node, check in the chain.
+- T9 21:12-21:16, control, test.9's own ELF (fork 097bd2ea): failed as on the coordinator's two runs: 0x30001 0xffff 0x106 0x2, import 3 (no store), store 0x05, dBm constant zero; restart 0x30000 0x750000 0 0, import 1, store 0xFF, dBm non-zero. So test.9 fails 3 of 3, while E (no fix) passed 1 of 1 and F 3 of 3: F's passes alone don't prove the fix; the host case does, for the race it models.
+
+Next: F4 (the radio left on F); panelsim, node, check in the chain.
