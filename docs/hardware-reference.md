@@ -710,6 +710,52 @@ reads (`docs/reports/board-model.md`). The stock's default for it is 0 (Q900), s
 whose setting was never saved reads as unknown. The vendor PMR-171 file is not the build on our
 unit (the dump differs from it throughout), so addresses traced on the dump don't carry over.
 
+## Third-party teardown (aramd.net, Feb 2026)
+
+Thank you to Aram (aramder) for this teardown: https://aramd.net/PMR-171-Teardown/.
+
+Source: a public teardown by Aram, https://aramd.net/PMR-171-Teardown/ (dated 27 Feb 2026 on the
+page; read 9 Dec 2026). It is from another unit, from photos and datasheets: its author says
+the block diagrams are inferred from typical use and placement, not traced, and some
+assumptions are probably wrong. Our `vendor/board-photos/online/` files named `aramd-*` are
+photos from the same page, so several of our unknowns rows already cite its photos; this
+section adds what its text and diagrams say. Status: **confirmed** = our own reading or run
+backs it; **consistent** = fits our docs, nothing of ours proves it; **differs** = our docs and
+the page disagree (both stated, neither picked); **new** = we had no entry. Rows of `docs/hardware-unknowns.md` are "UR".
+
+| Part as named | Role the page gives | Status and where |
+|---|---|---|
+| STM32H743IIT6 | main MCU | confirmed: top marking in the owner's photo, rev V read over SWD (UR 40; first Hardware bullet) |
+| LAN8720A | Ethernet PHY on RMII | consistent: stock's PHY strings, reset line PE3 and link routine name a LAN8720 (UR 23); marking on this unit not read. The page says its stock Ethernet seems not to work yet |
+| WM8731L | audio codec, I2S from the MCU | confirmed in code, not in marking: the stock and our firmware drive a WM8731-class register set on the soft I2C bus (codec rows above; UR 15); this unit's marking not read |
+| GS8554 | conditions the codec's audio before the TX switch mixer | new: no entry. The page shows one audio feed into the mixer; our docs call the exciter I/Q (guess), so how many channels reach it is not known |
+| CBTLV3253 | analog mux used as a switching mixer at the 49.95 MHz TX IF | consistent, arithmetic only: CLK2 = 4 x the TX IF (Synthesizers per range); a run with CLK2 at 4 x the unit's stored IF gave RF, 45 MHz and +-12 or 24 kHz did not (`docs/reports/txif-import.md`). Part name new |
+| 74LCX74 | divides CLK2 (199.8 MHz) by 4 to 49.95 MHz | consistent: a "LCX74" is legible beside the BK4819 in the photo (UR 9, 16); the 199.8 MHz figure is the page's, our value is 4 x the stored IF |
+| 49910GQ9 | the 49.95 MHz IF filter | not checked: our board reading has silkscreen "IF 49.95M" and "LO 49.95M" on two parts (Board layout); the page names a filter and no 49.95 MHz crystal, and its marking reads 49910, whose link to 49.95 MHz we haven't checked. See UR 61 |
+| LT5560 | upconversion mixer, output = LO - 49.95 MHz | consistent: dial = (dial + IF) - IF is what our BK4819 tuning and CLK2 rule give (UR 9); which oscillator is the LO differs, below |
+| FM3418 | the TX path select (three sources) and the RF switches of the TX bank (eight in its diagram) and RX bank (four) | partly: our photo count of the TX bank's small QFN switches is four (UR 5); the page's diagram has eight. Labels differ too: UR 5 |
+| NCA9555 | I/O expander driving the bank switches | consistent: eight 16-bit PCA9555-class expanders on soft I2C PH7/PH8, bank on exp 7 bits 0-9 (Expander output bits); "NCA9555" legible in one photo (UR 39) |
+| MS5351M | LO generator: CLK0 26 MHz to the BK4819, CLK1 22 MHz (destination unknown), CLK2 199.8 MHz to the divider, plus the LT5560's LO | partly: our Si5351-class part at 7-bit 0x60 follows the Si5351 register scheme and CLK2 follows the TX IF (txif-import), so the register match is backed by that run; CLK1 22 MHz in receive is in the stock (below; UR 60); whether the MS5351M is the Si5351's equal in every register is not checked. LO source differs, below |
+| BK4819 | FM transceiver on the main board, its own analog FM output a TX source | consistent: a BK4819 beside "26MHZ" in the photo (UR 16); SPI2 select PB13 |
+| MSi001 | RX tuner: HF input pin 39, VHF/UHF pins 10, 3, 6 and 24/25, 24 MHz reference typical | consistent: the stock's SPI4 words match the msi001 register layout (UR 13); the page's pin map is from a community board, not this one |
+| RDA5807M | FM broadcast receiver | consistent: RDA5807-class at 7-bit 0x11 (UR 37); not yet heard on this unit |
+| TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known (UR 66) |
+| SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below; UR 63) |
+| HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR 62) |
+| RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W |
+| RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49) |
+| "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
+| MPU-6050 | motion sensor, used as a compass | partly: the stock probes MPU-9250 class, LSM303DLHC class, then MPU-6050 class at 0x68 (UR 21); which one this unit has is not known |
+| SCT3258-side link "HPI" to the DMR module, module self-contained | DMR module on a host port; its TX RF goes to the TX path select | consistent: the stock bit-bangs the SCT3258's host port (UR 28) and a u.FL "DMR TX" runs to P3 (DMR module bullet) |
+| LNA ("TAt"), protection diode, splitter and combiner, SP8T | RX front end; the LNA's bias switched by a GPIO | new: no entry. Which expander bit or pin switches it: not known (UR 65) |
+| reference oscillator | reportedly a TCXO, +-0.5 ppm | not checked: our code holds 26 MHz for the Si5351 arithmetic (a RAM copy); the part itself is unread |
+
+The questions the brief asked, each with both sides:
+- **LO of the upconversion mixer.** The page: the MS5351M, through a balun and a "LO filter", at the dial plus the IF. Its own clock list gives CLK0 to the BK4819, CLK1 to nowhere known and CLK2 to the divider, so it names no free output for a dial-tracking LO. Ours (stock, static): above 17 MHz FM the BK4819 is tuned to the dial; below it and in every other mode the Si5351 gets CLK2 = 4 x the TX IF and the BK4819 is tuned to dial + the TX IF with its audio muted. The lines read name only CLK1 and CLK2 values for the Si5351, but whether CLK0 changes in TX is not stated there. Our runs (`docs/reports/tx-selftest-9dec.md` item 5): moving the TX IF moved both oscillators and the RF stayed put, which fits either side. Not known. Would settle it: the LO balun's input traced on the board or in a close photo; or, with the owner there at the lowest power, a key-up with the BK4819 moved a few kHz from dial + IF and CLK2 left alone, read on a receiver (RF follows the BK4819 if it is the LO).
+- **CLK1's 22 MHz.** Ours: the stock sets CLK1 to 22 MHz on every receive (Synthesizers per range). The page: destination not found; it notes the MSi001 usually runs on 24 MHz. Arithmetic: the stock divides the SPI4 PLL's VCO by 88 MHz, which is 4 x 22 MHz, so a link from CLK1 to the MSi001's reference is possible; not traced. Also differs: our Board layout says a 22 MHz crystal in the LO section, while the page reads 22 MHz as a label on CLK1 and the code holds 26 MHz for the chip's reference. Would settle it: a close photo of the LO section; a continuity trace from the CLK1 pin; a test build that moves CLK1 and a known carrier that moves with it.
+- **Three TX sources at the path switch.** Page: superhet (the LT5560 output), the BK4819's own FM output, and the DMR module. Ours: FM above 17 MHz keys the BK4819 alone (audio on), the other modes use the superhet, and a DMR key-up has its own path (UR 3, 28, 59); exp 5/6 source codes 5 (HF) and 7 (VHF/UHF) on key-up, 6 then 4 on unkey. Consistent in count; which expander bits are the FM3418's select lines, and what codes 4-7 pick, is not known (UR 3).
+- **Analog switches by the codec.** SN74CBT3251 and SN74LV4066A are candidates for what exp 1 bits 8-10 (code 7 for the mic PTT, 1 for source 0) and PB12 high / PB9 low on key-up (reverse on unkey) switch. Three select bits would fit a part with three select pins (the datasheets are not fetched: unchecked). Role of PB9 and PB12: UR 38. Not known. Would settle it: the traces from those pins and bits in a close photo, then a receive-only SWD toggle with the owner there.
+
 ## Known gaps
 
 - Pin map: `docs/pin-map.md`, from the stock image (97 pins, 43 with two anchors). The
