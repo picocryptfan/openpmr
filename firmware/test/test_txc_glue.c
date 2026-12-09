@@ -16,8 +16,7 @@ enum { EV_SI = 1, EV_BK, EV_EXP, EV_TUNE, EV_SW };
 static struct { int ev; unsigned a, v; } evs[256];
 static unsigned nev, delays;
 static uint32_t busy_ms;        /* SPI2 busy this long: every unkey BK4819 write fails */
-static unsigned si_fail, exp_fail, unkeys;   /* tries of each that fail; full unkeys asked */
-static void unkey_now(void) { unkeys++; }
+static unsigned si_fail, exp_fail;   /* tries of each that fail */
 static int zero_if;
 static int cal_ok = 1;
 static int32_t cal;
@@ -113,8 +112,8 @@ int main(void)
     {
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key 14.2");
         nev = 0;
-        CHECK(Pmr171TxCarrier_Move(14200000u, unkey_now) == 0 && nev == 0, "no move: nothing written");
-        CHECK(Pmr171TxCarrier_Move(14250000u, unkey_now) == 0, "move to 14.25");
+        CHECK(Pmr171TxCarrier_Move(14200000u) == 0 && nev == 0, "no move: nothing written");
+        CHECK(Pmr171TxCarrier_Move(14250000u) == 0, "move to 14.25");
         const int i38 = find(EV_BK, 0x38, 0xFFFFFu, 0);
         CHECK(count(EV_SI) == txc_seq.si.n && txc_seq.si.n > 0 && evs[0].ev == EV_SI && i38 > 0
               && find(EV_SI, 0xFFFFu, 0xFFFFFu, (unsigned)i38) < 0, "move: the Si5351 first, then 0x38/0x39");
@@ -123,12 +122,12 @@ int main(void)
         CHECK(!Pmr171TxCarrier_MoveRefused(14260000u), "an AM move may go on");
         ts.dmod_mode = DEMOD_CW;
         nev = 0;
-        CHECK(Pmr171TxCarrier_MoveRefused(14260000u) && Pmr171TxCarrier_Move(14260000u, unkey_now) != 0 && nev == 0,
+        CHECK(Pmr171TxCarrier_MoveRefused(14260000u) && Pmr171TxCarrier_Move(14260000u) != 0 && nev == 0,
               "a move step 8 refuses writes nothing and unkeys");
         ts.dmod_mode = DEMOD_AM;
         unkey();
         nev = 0;
-        CHECK(Pmr171TxCarrier_Move(14300000u, unkey_now) == 0 && nev == 0 && !Pmr171TxCarrier_MoveRefused(14300000u), "unkeyed: no move");
+        CHECK(Pmr171TxCarrier_Move(14300000u) == 0 && nev == 0 && !Pmr171TxCarrier_MoveRefused(14300000u), "unkeyed: no move");
     }
     /* finding 4: the BK4819 calibration c from id 546 at key-up; not loaded refuses */
     {
@@ -175,24 +174,27 @@ int main(void)
         CHECK(Pmr171TxCarrier_Refused(14200000u) != 0u && Pmr171TxCarrier_Refused(7100000u) != 0u
               && Pmr171TxCarrier_Faulted(), "every key-up refused until a restart");
     }
-    /* tx-review-5 finding 3: a keyed move whose write fails runs the full unkey at once */
+    /* tx-review-5 finding 3: a keyed move whose write fails refuses every move from then, so the
+     * caller's off-band path (RadioManagement_ChangeFrequency, called again) unkeys at once */
     {
         txc_fault = 0;
         pmr171_txc_unkey_fails = 0;
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key");
         nev = 0;
-        unkeys = 0;
         si_fail = 1000000u;     /* the move's Si5351 TX state doesn't go out */
-        CHECK(Pmr171TxCarrier_Move(14250000u, unkey_now) != 0 && unkeys == 1u && nev == 0, "failed move: unkeyed at once");
+        CHECK(Pmr171TxCarrier_Move(14250000u) != 0 && nev == 0, "failed move: 1, nothing written");
         si_fail = 0;
+        CHECK(Pmr171TxCarrier_MoveRefused(14250000u) && Pmr171TxCarrier_MoveRefused(14200000u), "failed move: every move refused");
+        unkey();
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && !Pmr171TxCarrier_MoveRefused(14250000u), "a new key-up clears it");
         nev = 0;
         busy_ms = 1000000u;     /* 0x38/0x39 dropped */
-        CHECK(Pmr171TxCarrier_Move(14300000u, unkey_now) != 0 && unkeys == 2u && count(EV_BK) == 0u, "dropped 0x38: unkeyed at once");
+        CHECK(Pmr171TxCarrier_Move(14300000u) != 0 && count(EV_BK) == 0u && Pmr171TxCarrier_MoveRefused(14300000u),
+              "dropped 0x38: refused, the caller unkeys");
         busy_ms = 0;
-        CHECK(Pmr171TxCarrier_Move(14350000u, unkey_now) == 0 && unkeys == 2u, "a move that goes out: no unkey");
-        ts.dmod_mode = DEMOD_CW;
-        CHECK(Pmr171TxCarrier_Move(14360000u, unkey_now) != 0 && unkeys == 3u, "a refused move: unkeyed at once");
-        ts.dmod_mode = DEMOD_AM;
+        unkey();
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && Pmr171TxCarrier_Move(14350000u) == 0
+              && !Pmr171TxCarrier_MoveRefused(14360000u), "a move that goes out: no refusal");
         unkey();
     }
     /* tx-review-5 finding 4: the unkey's Si5351 receive state and exp 7 code retried and latched */
