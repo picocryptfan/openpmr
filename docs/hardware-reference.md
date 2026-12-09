@@ -731,23 +731,23 @@ the page disagree (both stated, neither picked); **new** = we had no entry. Rows
 | GS8554 | conditions the codec's audio before the TX switch mixer | new: no entry. The page shows one audio feed into the mixer; our docs call the exciter I/Q (guess), so how many channels reach it is not known |
 | CBTLV3253 | analog mux used as a switching mixer at the 49.95 MHz TX IF | consistent, arithmetic only: CLK2 = 4 x the TX IF (Synthesizers per range); a run with CLK2 at 4 x the unit's stored IF gave RF, 45 MHz and +-12 or 24 kHz did not (`docs/reports/txif-import.md`). Part name new |
 | 74LCX74 | divides CLK2 (199.8 MHz) by 4 to 49.95 MHz | consistent: a "LCX74" is legible beside the BK4819 in the photo (UR 9, 16); the 199.8 MHz figure is the page's, our value is 4 x the stored IF |
-| 49910GQ9 | the 49.95 MHz IF filter | not checked: our board reading has silkscreen "IF 49.95M" and "LO 49.95M" on two parts (Board layout); the page names a filter and no 49.95 MHz crystal, and its marking reads 49910, whose link to 49.95 MHz we haven't checked. See UR new rows |
+| 49910GQ9 | the 49.95 MHz IF filter | not checked: our board reading has silkscreen "IF 49.95M" and "LO 49.95M" on two parts (Board layout); the page names a filter and no 49.95 MHz crystal, and its marking reads 49910, whose link to 49.95 MHz we haven't checked. See UR 61 |
 | LT5560 | upconversion mixer, output = LO - 49.95 MHz | consistent: dial = (dial + IF) - IF is what our BK4819 tuning and CLK2 rule give (UR 9); which oscillator is the LO differs, below |
 | FM3418 | the TX path select (three sources) and the RF switches of the TX bank (eight in its diagram) and RX bank (four) | partly: our photo count of the TX bank's small QFN switches is four (UR 5); the page's diagram has eight. Labels differ too: UR 5 |
 | NCA9555 | I/O expander driving the bank switches | consistent: eight 16-bit PCA9555-class expanders on soft I2C PH7/PH8, bank on exp 7 bits 0-9 (Expander output bits); "NCA9555" legible in one photo (UR 39) |
-| MS5351M | LO generator: CLK0 26 MHz to the BK4819, CLK1 22 MHz (destination unknown), CLK2 199.8 MHz to the divider, plus the LT5560's LO | partly: our Si5351-class part at 7-bit 0x60 follows the Si5351 register scheme and CLK2 follows the TX IF (txif-import), so the register match is backed by that run; CLK1 22 MHz in receive is in the stock (below); whether the MS5351M is the Si5351's equal in every register is not checked. LO source differs, below |
+| MS5351M | LO generator: CLK0 26 MHz to the BK4819, CLK1 22 MHz (destination unknown), CLK2 199.8 MHz to the divider, plus the LT5560's LO | partly: our Si5351-class part at 7-bit 0x60 follows the Si5351 register scheme and CLK2 follows the TX IF (txif-import), so the register match is backed by that run; CLK1 22 MHz in receive is in the stock (below; UR 60); whether the MS5351M is the Si5351's equal in every register is not checked. LO source differs, below |
 | BK4819 | FM transceiver on the main board, its own analog FM output a TX source | consistent: a BK4819 beside "26MHZ" in the photo (UR 16); SPI2 select PB13 |
 | MSi001 | RX tuner: HF input pin 39, VHF/UHF pins 10, 3, 6 and 24/25, 24 MHz reference typical | consistent: the stock's SPI4 words match the msi001 register layout (UR 13); the page's pin map is from a community board, not this one |
 | RDA5807M | FM broadcast receiver | consistent: RDA5807-class at 7-bit 0x11 (UR 37); not yet heard on this unit |
-| TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known |
-| SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below) |
-| HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR new) |
+| TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known (UR 66) |
+| SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below; UR 63) |
+| HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR 62) |
 | RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W |
 | RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49) |
-| "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR new) |
+| "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
 | MPU-6050 | motion sensor, used as a compass | partly: the stock probes MPU-9250 class, LSM303DLHC class, then MPU-6050 class at 0x68 (UR 21); which one this unit has is not known |
 | SCT3258-side link "HPI" to the DMR module, module self-contained | DMR module on a host port; its TX RF goes to the TX path select | consistent: the stock bit-bangs the SCT3258's host port (UR 28) and a u.FL "DMR TX" runs to P3 (DMR module bullet) |
-| LNA ("TAt"), protection diode, splitter and combiner, SP8T | RX front end; the LNA's bias switched by a GPIO | new: no entry. Which expander bit or pin switches it: not known (UR new) |
+| LNA ("TAt"), protection diode, splitter and combiner, SP8T | RX front end; the LNA's bias switched by a GPIO | new: no entry. Which expander bit or pin switches it: not known (UR 65) |
 | reference oscillator | reportedly a TCXO, +-0.5 ppm | not checked: our code holds 26 MHz for the Si5351 arithmetic (a RAM copy); the part itself is unread |
 
 The questions the brief asked, each with both sides:
