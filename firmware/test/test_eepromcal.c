@@ -615,6 +615,42 @@ static void test_read_at(void)
     CHECK(write_cycles == 0);
 }
 
+/* tx-vu-2: a band keys only with its coupling factor from the unit's store */
+static void test_cpl_held(void)
+{
+    /* UHSDR's coupling table, its edges; none from 60 MHz (6 m's row ends there) */
+    CHECK(eepromcal_cpl_band(0) == 0 && eepromcal_cpl_band(199999) == 0 && eepromcal_cpl_band(200000) == 1);
+    CHECK(eepromcal_cpl_band(1800000) == 2 && eepromcal_cpl_band(3500000) == 3 && eepromcal_cpl_band(7299000) == 4);
+    CHECK(eepromcal_cpl_band(8000000) == 5 && eepromcal_cpl_band(14200000) == 5 && eepromcal_cpl_band(28500000) == 6);
+    CHECK(eepromcal_cpl_band(32000000) == 7 && eepromcal_cpl_band(50125000) == 7 && eepromcal_cpl_band(59999999) == 7);
+    CHECK(eepromcal_cpl_band(60000000) == EEPROMCAL_CPL_NONE && eepromcal_cpl_band(65000000) == EEPROMCAL_CPL_NONE
+          && eepromcal_cpl_band(146520000) == EEPROMCAL_CPL_NONE);
+    CHECK(eepromcal_cpl_ids[2] == 311 && eepromcal_cpl_ids[7] == 312);
+    /* from a good image every factor is held; a blank 312 (6 m) is not, the others stay */
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    unsigned flagged = 99;
+    uint8_t raw = 0;
+    make_image(15);
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        CHECK(eepromcal_cpl_held(v, k, &raw) == 1);
+    CHECK(eepromcal_cpl_held(v, EEPROMCAL_CPL_NONE, &raw) == 0 && eepromcal_cpl_held(NULL, 0, &raw) == 0);
+    put(312, 0xFFFF);
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    CHECK(eepromcal_cpl_held(v, 7, &raw) == 0 && eepromcal_cpl_held(v, 6, &raw) == 1);
+    put(312, 0); put(94, 251);                                    /* out of range (1-250) */
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    CHECK(eepromcal_cpl_held(v, 7, &raw) == 0 && eepromcal_cpl_held(v, 4, &raw) == 0);
+    put(312, 250); put(94, 1);
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    CHECK(eepromcal_cpl_held(v, 7, &raw) == 1 && raw == 250 && eepromcal_cpl_held(v, 4, &raw) == 1 && raw == 1);
+    /* an image that fails the check: none held */
+    img[1] = 0xFF;
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) != EEPROMCAL_OK);
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        CHECK(eepromcal_cpl_held(v, k, &raw) == 0);
+}
+
 int main(void)
 {
     test_good();
@@ -623,6 +659,7 @@ int main(void)
     test_short_read();
     test_band_map();
     test_bands();
+    test_cpl_held();
     test_band_index();
     test_swr_trim();
     test_bias();
@@ -646,6 +683,26 @@ int main(void)
         put(546, 0xFFFF);
         CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OUT_OF_RANGE);
         CHECK(eepromcal_bk_cal(img, sizeof img - 1u, &c) == EEPROMCAL_SHORT);
+    }
+    {   /* txif-import: the TX IF, id 74 the high 16 bits, id 73 the low; made-up values */
+        static const uint32_t ok[] = { 71250000u, 45000000u, 200000000u };
+        static const uint32_t bad[] = { 44999999u, 200000001u, 0u, 0xFFFFFFFFu };
+        uint32_t raw = 0, hz = 0;
+        memset(img, 0, sizeof img);
+        for (unsigned i = 0; i < sizeof ok / sizeof ok[0]; i++)
+        {
+            put(74, (uint16_t)(ok[i] >> 16));
+            put(73, (uint16_t)(ok[i] & 0xFFFFu));
+            CHECK(eepromcal_tx_if(img, sizeof img, &raw, &hz) == EEPROMCAL_OK && hz == ok[i] && raw == ok[i]);
+        }
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        {
+            put(74, (uint16_t)(bad[i] >> 16));
+            put(73, (uint16_t)(bad[i] & 0xFFFFu));
+            CHECK(eepromcal_tx_if(img, sizeof img, &raw, &hz) == EEPROMCAL_OUT_OF_RANGE && raw == bad[i] && hz == 200000000u);
+        }
+        CHECK(eepromcal_tx_if(img, sizeof img - 1u, &raw, &hz) == EEPROMCAL_SHORT);
+        CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
     }
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;

@@ -1,0 +1,24 @@
+# chan-steps-review (9 Dec 2026; brief `docs/briefs/chan-steps-review.md`)
+Read only: main 6a496cd7..2109659b (`firmware/` and `web/` unchanged since 1ff2f258, the commit chan-steps-2 tested), fork bd6ced7d..1b39b083. No code change, build, device step or test run (code as tested: test_chanui 0 failed, web 273/273). Mutations below are by reading, not run.
+
+## Must fix before release
+None found.
+
+## Should fix
+1. Stale step after an older build's same-level edit or save (needs a decision). `chanui.c:215` keeps byte 5 while byte 2 is its nearest level, and an older build's write can leave byte 2 the same. Input: this build sets ch 5 to step 24 (byte 2 = 4, byte 5 = 24). On master (6a496cd7 + fork bd6ced7d) ch 5 shows "step 6". Turning power +1 then -1 there (old `chanui.c:224-228` writes byte 2 only), or saves the VFO at any step 6-24 over ch 5 (old `chanui.c:120-122` writes nothing when byte 2 is unchanged). Back on this build, ch 5 shows and recalls step 24. test.6 does the same through its medium level. The extension's bytes are identical before and after such a write, so no check byte can see it. Options: accept it and list it in README's known bugs, or use a layout older builds read as none (chan-steps-2 rejected that because they lose DCS). Every TX protection still holds.
+2. A channel made over the link inherits a cleared channel's step. `chan_write_record` leaves the extension when RX goes to 0 (`channel_manager.c:113-131`). `memmap.c:295` sets the step only when 0x0D is sent, while the radio's own save starts a new channel's extension clean (`chanui.c:120`). Input: ch 9 at step 20, CHAN_SET 9 {RX 0}, then CHAN_SET 9 {RX 146520000} without 0x0D. CHAN answers POWER_STEP 20 and a recall applies step 20. The web's new row does this: `app.js:491` shows "as VFO" and sends no 0x0D. So does a CSV row with no "Power step". DCS already carried over the same way, and so did the level (step 6 or 25 on master); now it can be any step. Fix: when idx was not in use before the set, start the step (or the whole extension, as `chanui_store_vfo` does) clean unless 0x0D is sent.
+3. Test gap: no test sends a CHAN_SET without 0x0D on a radio in steps (`test_memmap.c:261-274` always sends it). With `c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)` dropped at `memmap.c:295`, every such set would store step 0, and by reading no test fails.
+
+## Notes
+4. An older build reads steps 7-24 as step 6 and 3-5 as 2: the power is never above the step, but it isn't always near it, as `chanui.h:35` and the chan-steps report say. The test checks "not above" (`old_sees`).
+5. Capacity: with all 1000 channels in use, a new extension entry is refused after 55 (`chanstore.h:31,37`, `chanstore.c:261,344`: 4001 + E + 41 > 4096 words). A CHAN_SET with 0x0D then answers NOT_STORED, with its record already written (`memmap.c:296-297`). The limit was already there for DCS and level; the bulk "power step" makes it easier to reach.
+6. `docs/protocol.md` says a radio not in steps ignores 0x0D. This build refuses 26 with ERROR 3 on any model (`oproto.c:1118`); older builds skip the unknown tag.
+7. `channels.js:20` (`|| !info`): on a radio without the CHANNELS cap the bulk label reads "power step, 1-25", but `bulkPower` asks for watts. That path always failed before (no levels); only the label is new.
+8. The 25 steps are fixed in `oproto.h:170`, `oproto.js` CHAN_STEP_MAX, `chanui.h` CHANUI_STEPS and the web's labels. CHAN_INFO carries no step count, so a model with another count needs a protocol change.
+
+## Checked and holds (by reading)
+- Look-for 1: `ext_read` (`chanui.c:209-218`) writes nothing. Byte 5 = 0 reads as the level's step, as master's recall did (fork bd6ced7d glue:125). DCS bytes 3-4 aren't touched. Edits go only through `chan_set_ext`, then `c_store_ext`, then `chanstore_put_ext`. test.6 has the same layout 1.
+- Look-for 2: an older build keeps bytes 5-15 on its DCS and power edits, and a different level wins (`t_steps`). Older parsers skip 0x0D (`tag_size` -1).
+- Look-for 3: recall sets the step with the same `RadioManagement_SetPowerLevel` call as STATE_SET bit 5 (glue:125, `pmr171_oproto_glue.c:402`), held by `txpr_level_held`, the AM limit and the stock's range. The watt limit and trips act at TX (`pmr171_txprotect_glue.c`). TX lock and TX range aren't touched, and per-channel TX off isn't stored yet (`memmap.h`).
+- Look-for 4: 26 is refused in the parse, before any write (the test checks RX and step unchanged). CSV round-trips 0-25. A watts model gets no 0x0D in CHAN_INFO or CHAN, and its web paths and the demo are unchanged.
+- Look-for 5: `t_steps` fails with the nearest-level rule dropped (expects 2 after byte 2 = 3), with byte 2 not the nearest level (`old_sees`), and with a write on read (store count). The fork glue has no host test, as the report says.

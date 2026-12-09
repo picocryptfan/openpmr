@@ -23,7 +23,7 @@ FORK_SRC = [
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
-TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c"]  # the receive tuning limits
+TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c"]  # the receive tuning limits
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",

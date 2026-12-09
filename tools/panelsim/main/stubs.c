@@ -233,6 +233,7 @@ const char *Pmr171TxRefuse_Tick(void) { return NULL; }
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
+int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 unsigned Pmr171TxSwitch_KeyOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
@@ -241,6 +242,9 @@ int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
+int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
+int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 17 MHz taken as known */
+int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
@@ -317,6 +321,9 @@ _Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 #include <stdint.h>
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
 int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr171_eepromcal_result == 0x02; }   /* as pmr171_eepromcal_glue.c */
+#include "txswitch.h"
+volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
+txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }

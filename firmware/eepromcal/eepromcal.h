@@ -116,6 +116,17 @@ extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
+ * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
+ * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 8u
+#define EEPROMCAL_CPL_NONE  0xFFu
+extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
+/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+uint8_t eepromcal_cpl_band(uint32_t freq_hz);
+/* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
+ * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
+int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default
@@ -190,6 +201,15 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 #define EEPROMCAL_BK_CAL_ID   546u
 #define EEPROMCAL_BK_CAL_MAX  1499
 eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
+/* txif-import: the TX IF, settings +0x4c, in Hz. Not a descriptor row: the stock's load (0x0804a370) reads it
+ * with 0x08049a4e as id 74 (high 16 bits) and id 73 (low 16 bits). Valid: the stock's menu clamp. raw gets the
+ * value as read (any status but BADARG and SHORT); hz only when OK. Out of range or 0xFFFFFFFF (never written):
+ * EEPROMCAL_OUT_OF_RANGE, and every key-up that uses the IF is refused (never the stock's 45 MHz default). */
+#define EEPROMCAL_TX_IF_ID_LO 73u
+#define EEPROMCAL_TX_IF_ID_HI 74u
+#define EEPROMCAL_TX_IF_MIN   45000000u
+#define EEPROMCAL_TX_IF_MAX   200000000u
+eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
 #define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
 #define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
 #define EEPROMCAL_HFP_ROW_MAX 250u    /* the descriptors' range */

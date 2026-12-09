@@ -1200,7 +1200,6 @@ int main(int argc, char** argv)
     if (lsbtr) { extern volatile int32_t sim_translate_hz; sim_translate_hz = -12000; }
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
-    if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
     if (spec_only || wf_only || l25 || l12) { Pmr171MainView_SetDisplay(spec_only ? 4 : wf_only ? 3 : l25 ? 1 : 2); }   /* as NR hold steps them (mainview.h mv_disp) */
     if (zoom) { sd.magnify = 2; }
     AudioFilter_SetDefaultMemories();
@@ -1262,7 +1261,7 @@ int main(int argc, char** argv)
         const uint16_t px = sd.Slayout->full.x, py = sd.Slayout->full.y + 4, pw = sd.Slayout->full.w;
         static const char* const pl[3] = { "Allow a client on USB", "to control and transmit?", "RIGHT: allow   LEFT: refuse" };
         if (!old) Pmr171Scope_Overlay(py, py + 42);
-        for (int i = 0; i < 3; i++) UiLcdHy28_PrintTextCentered(px, py + 14 * i, pw, pl[i], Yellow, Black, 0);
+        for (int i = 0; i < 3; i++) Pmr171Font_PrintCentered(px, py + 14 * i, pw, pl[i], Yellow, Black, P171_FONT_13);
         for (uint32_t tick = 0; tick < TICKS; tick++)
         {
             if (tick % FEED == 0) { feed_spectrum(100 + tick / FEED); }
@@ -1277,7 +1276,7 @@ int main(int argc, char** argv)
             fprintf(man, "none %u %u %u %u %04X %04X %04X\n", (unsigned)(px + (pw - tw) / 2), (unsigned)(py + 14), (unsigned)tw, (unsigned)th, mc->top, mc->fill, mc->bg);
         else
         {
-            for (int i = 0; i < 3; i++) UiLcdHy28_PrintTextCentered(px, py + 14 * i, pw, pl[i], Black, Black, 0);
+            for (int i = 0; i < 3; i++) Pmr171Font_PrintCentered(px, py + 14 * i, pw, pl[i], Black, Black, P171_FONT_13);
             if (!old) Pmr171Scope_Overlay(0, 0);
             for (uint32_t tick = 0; tick < TICKS; tick++)
             {

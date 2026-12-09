@@ -1064,7 +1064,7 @@ static int tag_size(uint8_t t)
         return 4;
     case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS:
         return 2;
-    case OPT_MODE: case OPT_POWER: case OPT_FLAGS: case OPT_DMR_TYPE: case OPT_DMR_CC: case OPT_DMR_SLOT:
+    case OPT_MODE: case OPT_POWER: case OPT_POWER_STEP: case OPT_FLAGS: case OPT_DMR_TYPE: case OPT_DMR_CC: case OPT_DMR_SLOT:
         return 1;
     case OPT_NAME: case OPT_RAW:
         return 0;
@@ -1101,6 +1101,7 @@ int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_cha
         case OPT_TX_DCS: c->tx_dcs = r16(&q); break;
         case OPT_MODE: c->mode = r8(&q); break;
         case OPT_POWER: c->power = r8(&q); break;
+        case OPT_POWER_STEP: c->power_step = r8(&q); break;
         case OPT_FLAGS: c->flags = r8(&q); break;
         case OPT_DMR_TYPE: c->dmr_type = r8(&q); break;
         case OPT_DMR_CC: c->dmr_cc = r8(&q); break;
@@ -1114,6 +1115,7 @@ int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_cha
     for (unsigned i = 0; i < c->name_len; i++) if (c->name[i] < 0x20 || c->name[i] > 0x7E) return OPE_BAD_VALUE;
     if ((c->rx_dcs & 0x7E00u) || (c->tx_dcs & 0x7E00u)) return OPE_BAD_VALUE;
     if (c->flags & ~(OPROTO_CF_SKIP | OPROTO_CF_TX_OFF)) return OPE_BAD_VALUE;
+    if (c->power_step > OPROTO_CHAN_STEP_MAX) return OPE_BAD_VALUE;
     if (c->dmr_type > 2 || c->dmr_cc > 15) return OPE_BAD_VALUE;
     if ((c->have & OPROTO_TAG_BIT(OPT_DMR_SLOT)) && (c->dmr_slot < 1 || c->dmr_slot > 2)) return OPE_BAD_VALUE;
     return OPE_OK;
@@ -1123,7 +1125,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
 {
     struct wr w = { p, cap, 0, 0 };
     static const uint8_t ORDER[] = { OPT_RX_HZ, OPT_TX_HZ, OPT_MODE, OPT_RX_TONE, OPT_TX_TONE, OPT_RX_DCS, OPT_TX_DCS,
-                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_DMR_OWN,
+                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_POWER_STEP, OPT_DMR_OWN,
                                      OPT_DMR_CALL, OPT_DMR_TYPE, OPT_DMR_CC, OPT_DMR_SLOT, OPT_RAW };
     for (unsigned k = 0; k < sizeof ORDER; k++) {
         uint8_t t = ORDER[k];
@@ -1145,6 +1147,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
         case OPT_TX_DCS: w16(&w, c->tx_dcs); break;
         case OPT_MODE: w8(&w, c->mode); break;
         case OPT_POWER: w8(&w, c->power); break;
+        case OPT_POWER_STEP: w8(&w, c->power_step); break;
         case OPT_FLAGS: w8(&w, c->flags); break;
         case OPT_DMR_TYPE: w8(&w, c->dmr_type); break;
         case OPT_DMR_CC: w8(&w, c->dmr_cc); break;

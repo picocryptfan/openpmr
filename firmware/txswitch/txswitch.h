@@ -78,6 +78,9 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
  * frequency) before TXSW_NOT_KNOWN (txsw_missing() not 0). */
 typedef enum { TXSW_MAY_KEY = 0, TXSW_NO_PATH, TXSW_NOT_KNOWN } txsw_refuse_t;
 txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
+/* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
+ * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
+unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6, none while anything is missing: the source code then its strobe low; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
  * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
@@ -205,8 +208,11 @@ typedef struct {
     float    hf_pf[TXSW_HFP_LEVELS];  /* 52-71 (hf-power): tx_power_factor at hz for steps 1, 5, 10,
                                          15, 20 (power-steps) by the stock's HF rule (eepromcal_hfp_factor); -1 refused
                                          as not known or not that rule. The magic stays: bytes 0-51 as before */
+    uint32_t tx_if_hz;                /* 72-75 (txif-import): settings +0x4c as read from ids 74 and 73, in or out of range */
+    uint8_t  tx_if_status;            /* 76: its eepromcal_status_t (0 OK: step 8 uses it; else refused as not known) */
+    uint8_t  tx_if_pad[3];            /* 77-79 */
 } txsw_cal_check_t;
-_Static_assert(sizeof(txsw_cal_check_t) == 72u, "the check's layout");
+_Static_assert(sizeof(txsw_cal_check_t) == 80u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
 #endif

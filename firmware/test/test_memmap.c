@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host tests for firmware/memmap: MEM to and from the channel record, both ways. */
 #include "memmap.h"
+#include "chanui.h"
 #include "cat_proto.h"
 #include <stdio.h>
 #include <string.h>
@@ -245,8 +246,68 @@ static void t_chan(void)
     memset(ROM, 0, sizeof ROM); stores = 0;
 }
 
+/* chan-steps: POWER_STEP on a radio in steps only; 0-25 stored in our extension, 26 refused with nothing
+ * written; an extension with byte 5 at 0 (any build before) reads as the step its level recalls as. */
+static void t_steps(void)
+{
+    static uint8_t buf[1024];
+    struct oproto_msg a;
+    struct oproto_chan_info ci;
+    struct oproto_chan c;
+    static const struct chan_backend bx = { ld, st, band, ldx, stx };
+    memset(ROM, 0, sizeof ROM); memset(has_ext, 0, sizeof has_ext); refuse = 0;
+    chan_init(&bx);
+    memset(&c, 0, sizeof c);
+    c.have = OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_POWER_STEP);
+    c.rx_hz = 145500000; c.power_step = 7;
+    chanui_power_steps(false);
+    memmap_chan_info(&CL, &ci);
+    CHECK(!(ci.fields & OPROTO_TAG_BIT(OPT_POWER_STEP)));
+    CHECK(chan_set(3, &c, &a, buf) == OPE_OK && !(got(&a).have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && !has_ext[3]);
+    chanui_power_steps(true);
+    memmap_chan_info(&CL, &ci);
+    CHECK(ci.fields & OPROTO_TAG_BIT(OPT_POWER_STEP));
+    for (unsigned s = 0; s <= OPROTO_CHAN_STEP_MAX; s++) {
+        c.power_step = (uint8_t)s;
+        CHECK(chan_set(3, &c, &a, buf) == OPE_OK);
+        const struct oproto_chan g = got(&a);
+        CHECK((g.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && g.power_step == s && chanui_ext_step(3) == s);
+    }
+    c.power_step = 26; c.rx_hz = 146000000;
+    CHECK(chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000 && chanui_ext_step(3) == 25);
+    const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4 };
+    CHECK(chan_set_ext(3, v1) == 0 && memmap_chan_get(3, buf, 1022, &a) == OPE_OK && got(&a).power_step == 6);
+    /* chan-steps-3: a set without 0x0D keeps a channel's step, level and DCS; a slot not in use starts
+     * clean (as the radio's own save), with 0x0D or without, on either kind of radio */
+    struct oproto_chan k = { .have = OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_POWER_STEP), .rx_hz = 146520000, .power_step = 20 };
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && chanui_ext_step(9) == 20);
+    uint8_t x[CHAN_EXT_SIZE];
+    CHECK(chan_get_ext(9, x) == 0 && x[CHANUI_EXT_POWER] != 0);
+    x[CHANUI_EXT_DCS] = 7; x[CHANUI_EXT_DCS_INV] = 1;
+    CHECK(chan_set_ext(9, x) == 0);
+    k.have = OPROTO_TAG_BIT(OPT_RX_HZ); k.power_step = 0; k.rx_hz = 146550000;          /* in use */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 20 && !memcmp(EXT[9], x, sizeof x));
+    k.rx_hz = 0;                                                                        /* cleared */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && !memcmp(EXT[9], x, sizeof x));
+    k.rx_hz = 146520000;                                                                /* made again */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 0 && chanui_ext_step(9) == 0);
+    CHECK(chanui_ext_power(9) == 0 && !EXT[9][CHANUI_EXT_DCS] && !EXT[9][CHANUI_EXT_DCS_INV]);
+    k.rx_hz = 0;
+    CHECK(chan_set_ext(9, x) == 0 && chan_set(9, &k, &a, buf) == OPE_OK);
+    k.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); k.power_step = 3; k.rx_hz = 146520000;     /* made again, 0x0D */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 3 && chanui_ext_step(9) == 3);
+    CHECK(!EXT[9][CHANUI_EXT_DCS] && !EXT[9][CHANUI_EXT_DCS_INV]);
+    chanui_power_steps(false);
+    k.have = OPROTO_TAG_BIT(OPT_RX_HZ); k.rx_hz = 0;
+    CHECK(chan_set_ext(9, x) == 0 && chan_set(9, &k, &a, buf) == OPE_OK);
+    k.rx_hz = 146520000;                                                                /* a watts model */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && chanui_ext_power(9) == 0 && !EXT[9][CHANUI_EXT_DCS]);
+    chan_init(&BE);
+}
+
 int main(void)
 {
+    t_steps();
     t_tables(); t_layout(); t_chan(); t_both_ways(); t_refused(); t_not_stored();
     printf("memmap: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

@@ -57,7 +57,10 @@ int main(void)
     /* the watt limit's trip (power-limit): 47, the protection's own two-line message is on the screen */
     CHECK(txr_from_txpr(TXPR_WATT_HIGH) == TXR_WATT_HIGH && txr_wire(TXR_WATT_HIGH) == 47);
     CHECK(!strcmp(txr_text(TXR_WATT_HIGH), "TX off: over the watt limit") && !txr_screen(TXR_WATT_HIGH));
-    CHECK(txr_wire(TXR_FM_OPEN) == 48);   /* the other refusals keep their codes */
+    CHECK(txr_wire(TXR_FM_OPEN) == 48);
+    /* txif-import: the TX IF not known, 56 on the wire, its own text on the screen (no protection strip) */
+    CHECK(txr_wire(TXR_TX_IF_UNKNOWN) == 56 && !strcmp(txr_text(TXR_TX_IF_UNKNOWN), "TX off: TX IF not known")
+          && txr_screen(TXR_TX_IF_UNKNOWN));   /* the other refusals keep their codes */
     /* the rest from 48 */
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
@@ -67,6 +70,13 @@ int main(void)
           && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
     CHECK(txr_wire(TXR_UNKEY_FAILED) == 55 && txr_screen(TXR_UNKEY_FAILED)
           && !strcmp(txr_text(TXR_UNKEY_FAILED), "TX off: unkey failed, restart"));
+    /* tx-vu: VHF/UHF's drive and FM above 17 MHz not known: 57 and 58, their own text on the screen */
+    CHECK(txr_wire(TXR_VU_UNKNOWN) == 57 && !strcmp(txr_text(TXR_VU_UNKNOWN), "TX off: V/UHF drive not known")
+          && txr_screen(TXR_VU_UNKNOWN));
+    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >17 MHz not known")
+          && txr_screen(TXR_FM_HI_UNKNOWN));
+    /* tx-vu-2: the band's meter factors not the unit's own: 59, its own text */
+    CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

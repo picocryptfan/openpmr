@@ -1,0 +1,14 @@
+# teardown-notes: the aramd.net PMR-171 teardown against our hardware docs (9 Dec 2026)
+
+Source: https://aramd.net/PMR-171-Teardown/ (Aram, 27 Feb 2026), another unit, inferred by its author, not traced. Docs only; no device; nothing from the page copied.
+- Branch `teardown-notes`. Commits: README thanks (owner's word, 9 Dec: credit and thank Aram) 418bfaf7; hardware-reference section adf0d7be (the part table and the four questions; row references added in the commit after the unknowns one); pa-study note b99cdc74; unknowns rows and report in the commits that follow.
+- Confirmed by our own work: MCU (marking and rev V). Consistent, nothing of ours proves it: LAN8720A, WM8731L, CBTLV3253 and 74LCX74 as a 4x clock mixer (CLK2 = 4 x TX IF, the txif-import sweep), LT5560 arithmetic, NCA9555 expanders, BK4819 on the main board, MSi001, RDA5807M, DMR module on a host port, three TX sources at the path switch (count only; the select bits are not known).
+- Differs, not settled: (1) the LT5560's LO: the page's MS5351M against our BK4819 at dial + IF (the page's three clocks leave no free output; our runs fit either); (2) the TX bank: its eight FM3418 and labels 131-300 / LPF 4000 against our four QFN switches and 131-200 / LPF400MHz; (3) its HMC482ST89 count (text: one per chain; diagram: one on the main board); (4) our "22 MHz crystal" in the LO section against the page's label on CLK1 and our 26 MHz reference in code.
+- CLK1's 22 MHz: destination still unknown; the stock's 88 MHz PLL divisor is 4 x 22 MHz (arithmetic), so the MSi001's reference is one candidate, not traced.
+- The page's analog switches near the codec (SN74CBT3251, SN74LV4066A) are candidates for exp 1 bits 8-10 and PB9/PB12; unknown, how to settle is in row 63.
+- New unknowns rows 60-66: CLK1 destination, LO filter and the two "49.95M" silkscreen parts, TX gain blocks' supply or enable, the analog switches by the codec, transistors "BK 235" and "UFF 3E", the RX LNA and its bias switch, the audio amplifiers and GS8554. Teardown lines on rows 5, 9, 13, 15, 16, 21, 23, 37, 38, 39 and 49; summary item 7 added.
+- PA: pa-study §3 note: RD06HHF1 (page: 30 MHz / 6 W) and two RD15HVF1 against the stock's 21 W on 40 m and our 21 W default HF limit: needs checking on the board (final's marking and count, one forward power read). No advice given.
+- Not done or not checked: the MS5351M's datasheet against the Si5351's registers; the SN74CBT3251 and 4066 datasheets; the page's photos (not fetched; our `vendor/board-photos/online/aramd-*` are from the same page). Docs made out of date: none known; `docs/public/`, STATUS.md, CHANGELOG untouched, README gained "## Thanks" only.
+
+## Next
+The owner's close photos listed in rows 60-64, then a lowest-power key-up with the BK4819 moved (row 9) with the owner at the radio.

@@ -168,14 +168,14 @@ static void scene_test(void)
     UiLcdHy28_BacklightEnable(true);
     UiLcdHy28_LcdClear(Black);
 
-    /* each font, one line each, left column */
+    /* each UHSDR font number, one line each, left column: our font's blends since legacy-fonts */
     uint16_t y = 2;
     for (uint8_t f = 0; f < 6; f++)
     {
         const char* t = f == 5 ? "1409" : "Ag09";   /* the 8-bit font holds digits only */
         const uint16_t w = UiLcdHy28_TextWidth(t, f), h = UiLcdHy28_TextHeight(f);
         UiLcdHy28_PrintText(2, y, t, White, Black, f);
-        box(f == 5 ? "text8" : "text", 2, y, w, h, White, Black);
+        box("blend", 2, y, w, h, White, Black);   /* legacy-fonts: UHSDR's font numbers draw in our font on the PMR-171 */
         y += h + 2;
     }
     /* our font (pmr171_font.c), each size, right column below the rectangles */

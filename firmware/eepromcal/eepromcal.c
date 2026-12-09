@@ -2,6 +2,7 @@
  * PMR-171 open firmware: the unit's calibration from the serial EEPROM, read only. */
 #include <string.h>
 #include "eepromcal.h"
+#include "rfp_startup.h"
 
 #define U8(id, lo, hi)  { id, EEPROMCAL_U8, lo, hi }
 #define U16(id, lo, hi) { id, EEPROMCAL_U16, lo, hi }
@@ -101,21 +102,11 @@ eepromcal_status_t eepromcal_check(const uint8_t *img, size_t len)
     return header_check(img);
 }
 
-/* A blank type byte's type, keyed by model id and board variant A. */
-typedef struct { uint8_t model, variant, type; } type_row_t;
-static const type_row_t type_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, 2u, 16u },                           /* the stock's RAM cache: 30 Nov and 7 Dec 2026 */
-    { 0u /* Q900 */, EEPROMCAL_ANY_VARIANT, EEPROMCAL_TYPE_UNKNOWN }, /* not measured */
-    /* TBR-119: its model id isn't known yet, so no row: unknown */
-};
-
+/* A blank type byte's type: the chip type fixed per model id and board variant A in the
+ * start-up table (rfp_startup.c), never probed. */
 uint8_t eepromcal_blank_type(uint8_t model, uint8_t variant)
 {
-    for (size_t i = 0; i < sizeof type_rows / sizeof type_rows[0]; i++)
-        if (type_rows[i].model == model &&
-            (type_rows[i].variant == variant || type_rows[i].variant == EEPROMCAL_ANY_VARIANT))
-            return type_rows[i].type;
-    return EEPROMCAL_TYPE_UNKNOWN;
+    return rfp_su_eeprom_type(model, variant);
 }
 
 eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
@@ -205,6 +196,33 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
         b->swr[k] = EEPROMCAL_TRIM_X1;
     for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
         b->bias[k] = EEPROMCAL_BIAS_UNSET;
+}
+
+const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 91, 92, 311, 93, 94, 95, 96, 312 };
+static const uint32_t cpl_upper[EEPROMCAL_CPL_BANDS] = {
+    200000u, 600000u, 2500000u, 4250000u, 8000000u, 16000000u, 32000000u, 60000000u };
+
+uint8_t eepromcal_cpl_band(uint32_t freq_hz)
+{
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        if (freq_hz < cpl_upper[k])
+            return k;
+    return EEPROMCAL_CPL_NONE;
+}
+
+int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw)
+{
+    if (!v || cpl_band >= EEPROMCAL_CPL_BANDS)
+        return 0;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+        if (v[i].id == eepromcal_cpl_ids[cpl_band]) {
+            if (!v[i].ok || v[i].raw > 0xFFu)
+                return 0;
+            if (raw)
+                *raw = (uint8_t)v[i].raw;
+            return 1;
+        }
+    return 0;
 }
 
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
@@ -546,5 +564,28 @@ eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c)
         return EEPROMCAL_OUT_OF_RANGE;
     }
     *c = v;
+    return EEPROMCAL_OK;
+}
+
+eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz)
+{
+    if (img == NULL || hz == NULL)
+    {
+        return EEPROMCAL_BADARG;
+    }
+    if (len < EEPROMCAL_IMAGE_LEN)
+    {
+        return EEPROMCAL_SHORT;
+    }
+    const uint32_t v = (uint32_t)txcal_id(img, EEPROMCAL_TX_IF_ID_HI) << 16 | txcal_id(img, EEPROMCAL_TX_IF_ID_LO);
+    if (raw != NULL)
+    {
+        *raw = v;
+    }
+    if (v < EEPROMCAL_TX_IF_MIN || v > EEPROMCAL_TX_IF_MAX)
+    {
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *hz = v;
     return EEPROMCAL_OK;
 }
