@@ -48,6 +48,9 @@ typedef struct { uint32_t ErrorCode; } FLASH_ProcessTypeDef;
 /* each read of SR2 by the store's wait: time passes, a running erase or program ends */
 uint32_t stub_sr2_read(void);
 #define PMR171_FLASH_SR2() stub_sr2_read()
+#define FLASH_CR_PG                 0x00000002u   /* store-16: PG2, FLASH_CR2 bit 1 (RM0433; the fork's stm32h743xx.h) */
+uint32_t stub_cr2_read(void);
+#define PMR171_FLASH_CR2() stub_cr2_read()
 typedef struct { volatile uint32_t OPTCR, SR2, CCR2, CR1, CR2; } stub_flash_regs_t;
 extern stub_flash_regs_t stub_flash_regs;
 #define FLASH (&stub_flash_regs)
