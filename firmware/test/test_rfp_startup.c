@@ -51,6 +51,9 @@ int main(void)
     CHECK(eepromcal_blank_type(RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN) == EEPROMCAL_TYPE_UNKNOWN
           && eepromcal_blank_type(1u, 2u) == EEPROMCAL_TYPE_UNKNOWN
           && eepromcal_blank_type(EEPROMCAL_MODEL_PMR171, 1u) == EEPROMCAL_TYPE_UNKNOWN, "unknown model or variant: no PMR-171 fallback");
+    /* review 1: the clock synth is one of the PMR-171's own checks */
+    CHECK(RFP_SU_COUNT == 6 && strcmp(rfp_su_label(RFP_SU_SYNTH), "clock synth") == 0, "clock synth row");
+    CHECK(p && p->how[RFP_SU_SYNTH] == RFP_SU_RUN, "PMR-171 runs the clock synth check");
     /* the labels, one per row, none empty and short enough for a start-up row */
     for (int i = 0; i < RFP_SU_COUNT; i++) CHECK(rfp_su_label((rfp_su_check_t)i)[0] && strlen(rfp_su_label((rfp_su_check_t)i)) < 24, "label %d", i);
     CHECK(!strcmp(rfp_su_label(RFP_SU_TX_CAL), "TX calibration") && rfp_su_label(RFP_SU_COUNT)[0] == 0, "labels");
