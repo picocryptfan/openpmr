@@ -634,7 +634,10 @@ def check_about_scroll(frames):
     outside = sum(1 for k in range(W * H) if not row(k) and a[k] != b[k])
     ok = inside > 0 and outside == 0
     print(f"aboutscroll against aboutpick: {inside} pixels differ in the picked row's value, {outside} elsewhere, want some and none: {'ok' if ok else 'FAIL'}")
-    return not ok
+    # the pick's highlight: the picked row's empty left edge is not the colour of an unpicked row's (the area counts above take any non-black pixel, background too)
+    hi = all(f[200 * W + 2] is not None and f[200 * W + 2] != f[100 * W + 2] and f[200 * W + 2] != f[60 * W + 2] for f in (a, b))
+    print(f"the picked row's highlight differs from the unpicked rows' background: {'ok' if hi else 'FAIL'}")
+    return not ok or not hi
 
 
 def check_fu(frames):
