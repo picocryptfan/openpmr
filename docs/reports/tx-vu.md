@@ -26,3 +26,9 @@ Docs: `docs/protocol.md` PTT_STATE codes 56-58 added.
 Checks (fork e15ba728; main 6daf8d5d code, 78b17547 with the panelsim stubs): `firmware-pmr171` rc 0, 36 warnings, layout, pins (57), legacy ok, bank 1 free 83,696 B (floor 65,536); `firmware-pmr171-rx` rc 0, 36 warnings, layout, pins (53), legacy ok, 155,052 B free. ELF `build/flash/tx-vu-e15ba728.elf` exists. panelsim 126/126 scenes (78b17547). `node --test web/test/` 269/269 (5a2ff89e). The five touched host suites pass. `make check test`: NOT run to the end; stopped at test_hopsync for the call budget (no failure seen before it).
 
 Next: `make -s -C firmware check test FLASH_SRC=/nonexistent` on 78b17547 (or the merge); then the coordinator's 50.125 MHz USB key-up, the only table row not refused by our code.
+
+## tx-vu-2 (9 Dec 2026)
+
+1. **CAT mode in TX** (fork 015ef962, main 8b7bfeb7): `cat_dispatch.c` 0x0A ignored while keyed (echo kept); `glue_set_mode` returns in TX (`pmr171_cat_glue.c:226`). `t_cat_mode_keyed` (`test_cat.c`): the review's three inputs, each failing with the fix out (6 checks).
+3. **CAT FM**: (5, 5) is WFM, which has no UHSDR mode (`mode_from_cat` false, by design). (6, 6) NFM: `IsApplicableDemodMode(DEMOD_FM)` (`radio_management.c:2156`) needs "FM on Mode" (`FLAGS2_FM_MODE_ENABLE`, off by default, a Mode-key setting per its own help text) or 10 m; at 7.165 MHz it's false unless that setting was on (the unit's setting then: not known). Bug: fixed in `cat_mode_applies` (NFM applies when UHSDR's I/Q shift is on). `t_cat_mode` NFM rows fail with the fix out (2 checks). Same drop on the link's SET (`pmr171_oproto_glue.c:391`) and for AM (off by default): not changed, for review.
+Next: item 2 (coupling factors).
