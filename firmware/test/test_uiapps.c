@@ -424,7 +424,7 @@ static void test_gps(void)
 {
     /* the NMEA reference fix (gps/test: JN58sc), moving at 41.4 km/h on 84.4 degrees */
     ua_gps_t g = { 1000u, 1, 8, 0x1Fu, 481173000, 115166667, 5454, 414, 844, 2094, 3, 23, 1, 12u * 3600000u + 35u * 60000u + 19000u,
-                   "JN58sc28", 0, 6 * 60 + 5, 17 * 60 + 9, 0, 0, 0 };
+                   "JN58sc28", 0, 6 * 60 + 5, 17 * 60 + 9, 0, 0, 0, 0, 0, 0 };
     ua_about_row_t r[UA_GPS_ROWS];
     int dd;
     memset(r, 0x55, sizeof r);
@@ -446,8 +446,21 @@ static void test_gps(void)
     ua_gps_rows(&g, r);
     CHECK(!strcmp(r[5].value, "270.5 deg") && ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: compass %s", r[5].value);
     g.speed_dkmh = UA_GPS_MOVING_DKMH;
-    CHECK(ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: moving: the course over the compass");
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_COMPASS && dd == 2705, "gps: moving: the compass over the course");
+    {
+        char cap[32];
+        ua_gps_caption(&g, UA_HD_COMPASS, cap, sizeof cap);
+        CHECK(!strcmp(cap, "Compass"), "gps: caption %s", cap);
+        g.attitude = 1; g.pitch_dd = 25; g.roll_dd = -14;
+        ua_gps_caption(&g, UA_HD_COMPASS, cap, sizeof cap);
+        CHECK(!strcmp(cap, "Compass P+3 R-1"), "gps: caption with tilt %s", cap);
+        g.pitch_dd = -905; g.roll_dd = 1800;
+        ua_gps_caption(&g, UA_HD_NONE, cap, sizeof cap);
+        CHECK(!strcmp(cap, "No compass P-91 R+180"), "gps: caption, no heading %s", cap);
+        g.attitude = 0;
+    }
     g.compass = 0;
+    CHECK(ua_gps_heading(&g, &dd) == UA_HD_COURSE && dd == 844, "gps: moving, no compass: the course");
     /* the polar answers */
     g.sun = 1; ua_gps_rows(&g, r);
     CHECK(!strcmp(r[8].value, "up all day") && !strcmp(r[9].value, "up all day"), "gps: midnight sun");

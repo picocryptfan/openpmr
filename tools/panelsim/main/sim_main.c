@@ -123,7 +123,7 @@ static void dump(void);
 extern int sim_hop;       /* stubs.c: the hfss scenes' hopping state */
 void sim_aprs_heard(void);   /* stubs.c: a station the list has not shown */
 extern int sim_aprs;      /* stubs.c: the aprs scenes' stations and messages */
-extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
+extern int sim_gps_fix, sim_gps_compass;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 extern uint32_t sim_ms;
 void HAL_Delay(uint32_t ms)
 {
@@ -219,7 +219,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -941,7 +941,7 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
+            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun") || !strcmp(s, "gpscompass"); sim_gps_compass = !strcmp(s, "gpscompass"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
                    if (!strcmp(s, "aprsdetail")) { Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); }
                    if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1);
                    if (!strcmp(s, "radiopre")) Pmr171UiApps_Key(UK_NUM, true, 1);   /* a long 1: the station stored on preset 1 too */
@@ -1347,12 +1347,19 @@ int main(int argc, char** argv)
     }
     if (ui && !strncmp(ui, "gps", 3))   /* the GPS screen: its rows, the rose, its caption, the locator */
     {
-        const int fix = !strcmp(ui, "gps");
+        const int fix = !strcmp(ui, "gps") || !strcmp(ui, "gpscompass");
         area("gpslabels", 0, 17, 70, 210, 300);
         area("gpsvalues", 70, 17, 134, 210, fix ? 600 : 150);
         area("gpsrose", 204, 34, 116, 116, 150);
         area("gpscaption", 204, 150, 116, 18, 40);
         area("gpsgrid", 204, 170, 116, 30, 60);
+        if (!strcmp(ui, "gpscompass"))   /* the compass module over the course (84.4, east): the needle west at 270.5; the tilt in the caption */
+        {
+            const mv_colours_t *mc = Pmr171MainView_Layout()->col;
+            fprintf(man, "some gpsneedle %u %u %u %u %04X 8\n", 262u - 28u, 92u - 4u, 22u, 8u, (unsigned)mv_rgb565(mc->amb));
+            const unsigned w = (unsigned)Pmr171Font_Width("Compass P+3 R-1", P171_FONT_14);
+            fprintf(man, "some gpscaptilt %u %u %u %u %04X 4\n", 262u - w / 2u, 150u, 9u, 18u, (unsigned)mv_rgb565(mc->fg));
+        }
     }
     if (ui && (!strcmp(ui, "aprs") || !strcmp(ui, "aprsmsgs")))   /* the APRS list and messages: the head line and the rows */
     {

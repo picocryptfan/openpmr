@@ -459,6 +459,7 @@ void Pmr171About_Uid(uint32_t w[3]) { w[0] = 0x00390021u; w[1] = 0x3438510Au; w[
  * place, JN58sc), moving at 41.4 km/h on 84.4 degrees; "gpsnone" no NMEA since the start */
 #include "uiapps.h"
 int sim_gps_fix;
+int sim_gps_compass;   /* "gpscompass": the fix above, and the compass module at 270.5 degrees, tilted +2.5 and -1.4 */
 
 /* pmr171_hop_glue.c, not built here: "hfssoff" the default rows with no key; "hfss" on, synced from the GPS pulse,
  * on its seventh channel; "hfssnosync" on with no sync, parked on the rendezvous channel. Made-up key id. */
@@ -480,6 +481,7 @@ void Pmr171Gps_Screen(struct ua_gps *g)
     memset(g, 0, sizeof *g);
     g->line_age_ms = 0xFFFFFFFFu;
     g->sun = -1;
+    if (sim_gps_compass) { g->compass = 1; g->compass_dd = 2705; g->attitude = 1; g->pitch_dd = 25; g->roll_dd = -14; }
     if (!sim_gps_fix)
         return;
     g->line_age_ms = 200u; g->fix = 1; g->sats = 9; g->flags = 0x1Fu;

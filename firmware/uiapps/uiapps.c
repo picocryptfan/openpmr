@@ -667,16 +667,28 @@ int ua_gps_data(const ua_gps_t *g) { return g->line_age_ms < UA_GPS_NODATA_MS; }
 int ua_gps_heading(const ua_gps_t *g, int *dd)
 {
     const unsigned need = UA_GPS_F_SPEED | UA_GPS_F_COURSE;
-    if (ua_gps_data(g) && g->fix && (g->flags & need) == need && g->speed_dkmh >= UA_GPS_MOVING_DKMH && g->course_dd < 3600u) {
-        *dd = g->course_dd;
-        return UA_HD_COURSE;
-    }
     if (g->compass && g->compass_dd < 3600u) {
         *dd = g->compass_dd;
         return UA_HD_COMPASS;
     }
+    if (ua_gps_data(g) && g->fix && (g->flags & need) == need && g->speed_dkmh >= UA_GPS_MOVING_DKMH && g->course_dd < 3600u) {
+        *dd = g->course_dd;
+        return UA_HD_COURSE;
+    }
     *dd = 0;
     return UA_HD_NONE;
+}
+
+static int whole_deg(int dd) { return dd >= 0 ? (dd + 5) / 10 : -((-dd + 5) / 10); }
+
+void ua_gps_caption(const ua_gps_t *g, int hd, char *out, size_t n)
+{
+    if (!n) return;
+    const char *src = hd == UA_HD_COURSE ? "GPS course" : hd == UA_HD_COMPASS ? "Compass" : "No compass";
+    if (g->attitude)
+        snprintf(out, n, "%s P%+d R%+d", src, whole_deg(g->pitch_dd), whole_deg(g->roll_dd));
+    else
+        snprintf(out, n, "%s", src);
 }
 
 static void gps_hm(char *t, size_t n, int16_t m) { snprintf(t, n, "%02d:%02d UTC", m / 60, m % 60); }
