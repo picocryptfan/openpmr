@@ -15,13 +15,17 @@ Brief `docs/briefs/hf-power.md`. Main `hf-power` (base f4c97774), fork `hf-power
 Our five levels by mW: full → the top step (20 on range 0, 10 on range 1), 5 W → 5, 2 W → 2, 1 W → 1, 0.5 W → 1 (the fold-back's level: the lowest step that drives). The range is the imported `ts+0x128` (id 12). On this radio (A 2), f = row[i] x 0.55 x S/top. The screen still shows UHSDR's labels (FULL, 5W, 2W, 1W, 0.5W) and the link's STATE `power_dw` the level's mW / 100 (0 for full): neither is measured watts. Other models and VHF/UHF keep UHSDR's factor; no TX check, protection, default, `PMR171_DAC_VU` or `PMR171_VU_CONFIRM` changed.
 
 ## Check struct (main 95621c03)
-`txsw_cal_check_t` gains `float hf_pf[5]` at bytes 52-71 (our levels in order, -1 refused or not this rule); size 52 → 72, magic stays `TXC1` (bytes 0-51 unchanged). Filled for `pmr171_txcal_check` (14.2 MHz) and `pmr171_txcal_check40` (7.1 MHz). Address: see Checks (from the ELF).
+`txsw_cal_check_t` gains `float hf_pf[5]` at bytes 52-71 (our levels in order, -1 refused or not this rule); size 52 → 72, magic stays `TXC1` (bytes 0-51 unchanged). Filled for `pmr171_txcal_check` (14.2 MHz) and `pmr171_txcal_check40` (7.1 MHz). In the ELF: `pmr171_txcal_check` 0x24054a74 (72 bytes; `hf_pf` from 0x24054aa8), `pmr171_txcal_check40` 0x24054a2c. New RAM: `pmr171_hfp` 376 B, `pmr171_hfp_blk` 680 B.
 
 ## Tests (`test_hfp`, `test_read_at` in `test_eepromcal.c`, made-up tables)
 Each failed with its code taken out (scratch copies): S factor line removed (6 checks), cap removed (2), row range check removed (3), mapping clamp removed (2), k = S (3), B's b_ok check removed (1), B's range check removed (2), read_at ignoring the address (1).
 
-## Checks
-Running.
+## Checks (main 95621c03 + fork 38b09af8; final main adds only the panelsim stub and docs)
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 36 warnings, layout, eeprom, nor and pins ok, bank 1 88,832 B free (floor 65,536). ELF `/home/user/Work/pmr171-open-source/build/flash/hf-power-38b09af8.elf` (9,364,876 B, exists).
+- `firmware-pmr171-rx`: rc 0, 36 warnings, layout, eeprom and pins ok, bank 1 154,968 B free.
+- `node --test web/test/`: rc 0, 265 of 265 pass.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent`: rc 0, no FAIL line, no suite with a failure (`firmware/` is the same at main 78946018).
+- panelsim: the first run failed its main build (undefined `Pmr171EepromCal_HfFactor`): stub added (main 78946018). Rerun on main 78946018 + fork 38b09af8: 111/111 scenes pass, 0 warnings; its rc was not captured (run detached without it).
 
 ## Next
-Read `pmr171_txcal_check.hf_pf` over SWD in receive, then compare a key-up at the lowest power with the stock's `ts+0x44`.
+The coordinator merges both branches (main 78946018 and this report, fork 38b09af8). Read `pmr171_txcal_check.hf_pf` over SWD in receive, then compare a key-up at the lowest power with the stock's `ts+0x44`.
