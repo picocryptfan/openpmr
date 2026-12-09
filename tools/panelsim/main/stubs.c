@@ -329,6 +329,7 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed) { (void)hz; (void)step; return keyed; }   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
+int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the

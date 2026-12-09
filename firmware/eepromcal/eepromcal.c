@@ -61,6 +61,27 @@ uint16_t eepromcal_uhsdr_id(uint16_t stock_id)
     return band < 0 ? 0 : (uint16_t)(base + (unsigned)band);
 }
 
+int eepromcal_import_id(const eepromcal_store_ids_t *ids, uint16_t id)
+{
+    if (ids == NULL || id == 0)
+        return 0;
+    if (id == ids->mark || (id >= ids->fwd && id < ids->fwd + EEPROMCAL_FWD_SLOTS)
+        || (id >= ids->swr && id < ids->swr + EEPROMCAL_SWR_SLOTS)
+        || (id >= ids->level && id < ids->level + EEPROMCAL_BIAS_SLOTS))
+        return 1;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+        if (eepromcal_uhsdr_id(eepromcal_table[i].stock_id) == id)
+            return 1;
+    return 0;
+}
+
+int eepromcal_load_default(const eepromcal_store_ids_t *ids, uint16_t id, int load_default, int marked)
+{
+    if (load_default && marked && eepromcal_import_id(ids, id))
+        return 0;   /* import-boot: the store's value, checked against the entry's range as any read */
+    return load_default != 0;
+}
+
 size_t eepromcal_read(const softi2c_bus_t *bus, uint8_t *img, size_t len)
 {
     return eepromcal_read_at(bus, 0u, img, len);

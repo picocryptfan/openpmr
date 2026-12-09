@@ -85,6 +85,17 @@ uint8_t eepromcal_saved_model(const uint8_t *img, size_t len);
  * 115-131 go through the stock's band slots to UHSDR's band order. 0: none. */
 uint16_t eepromcal_uhsdr_id(uint16_t stock_id);
 
+/* import-boot: the store's ids for what the import writes besides the table's: the bases of
+ * the forward trims, the SWR trims and the TX levels, and the import's mark (ui_configuration.h). */
+typedef struct { uint16_t fwd, swr, level, mark; } eepromcal_store_ids_t;
+/* 1: the import writes id (a table id as UHSDR's, a trim, a TX level or the mark), else 0. */
+int eepromcal_import_id(const eepromcal_store_ids_t *ids, uint16_t id);
+/* A settings load: 1 gives id its default. A defaults load (a store without our record, as on
+ * the start that imports, or defaults asked for) still reads an id the import writes from the
+ * store while the store holds the mark (marked), so RAM holds the unit's calibration and no
+ * save writes defaults over it. Every other id: load_default as given. */
+int eepromcal_load_default(const eepromcal_store_ids_t *ids, uint16_t id, int load_default, int marked);
+
 /* Fills out[] in table order. Anything but EEPROMCAL_OK imports nothing: every
  * entry has ok 0. *flagged gets the number of entries with ok 0. */
 eepromcal_status_t eepromcal_extract(const uint8_t *img, size_t len,
