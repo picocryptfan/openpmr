@@ -693,9 +693,9 @@ static void move_error(int op, int sticky)
     CHECK(steps > 2);
     CHECK(refused == 0);
 }
-static void case_move_error_blob(void) { move_error(0, 0); move_error(0, 1); }
-static void case_move_error_key(void) { move_error(1, 0); move_error(1, 1); }
-static void case_move_error_var(void) { move_error(2, 0); move_error(2, 1); }
+static void case_move_error_blob(void) { move_error(0, 0); if (!fails) move_error(0, 1); }
+static void case_move_error_key(void) { move_error(1, 0); if (!fails) move_error(1, 1); }
+static void case_move_error_var(void) { move_error(2, 0); if (!fails) move_error(2, 1); }
 
 /* power cut before or in each step: op 0 a blob record that moves the store, 1 a variable write
  * that moves it with blob records present, 2 a blob record inside the page. The next start reads
