@@ -9,6 +9,7 @@
 #include "softi2c.h"
 #include "expander.h"
 #include "eepromcal.h"
+#include "meters.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -696,6 +697,69 @@ static void test_cpl_take(void)
     CHECK(eepromcal_cpl_take(v, calc) == 0 && calc[0] == 77 && calc[7] == 77);
 }
 
+/* tx-vu-4: the trips' reading at hz on ITU 2 from the same detector counts */
+static void trip_at(const eepromcal_bands_t *b, uint32_t hz, uint16_t fc, uint16_t rc, float *swr, float *w)
+{
+    uint16_t d, o;
+    meters_t m;
+    eepromcal_fwd_trims_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ITU2, b, hz, &d, &o);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(&m, fc, rc, 100, 100, d, o);
+    *swr = m.trip_swr;
+    *w = m.trip_fwd_w;
+}
+
+static void test_trip_between(void)
+{
+    eepromcal_bands_t b;
+    memset(&b, EEPROMCAL_TRIM_X1, sizeof b);
+    const uint16_t fc = 3000, rc = 1500;
+    float s20, w20, s17, w17, s, w, sx1, wx1;
+    {   /* tx-review-8's input: 20 m forward trim 40 (the stock's default); 17 m 120 */
+        uint16_t d, o;
+        b.fwd[5] = 40; b.fwd[6] = 120;
+        eepromcal_fwd_trims_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ITU2, &b, 15000000u, &d, &o);
+        CHECK(d == 40 && o == 120);
+        eepromcal_fwd_trims_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ITU2, &b, 14350000u, &d, &o);
+        CHECK(d == 40 && o == 40);
+        trip_at(&b, 14350000u, fc, rc, &s20, &w20);
+        trip_at(&b, 18100000u, fc, rc, &s17, &w17);
+        trip_at(&b, 15000000u, fc, rc, &s, &w);
+        memset(&b, EEPROMCAL_TRIM_X1, sizeof b);
+        trip_at(&b, 15000000u, fc, rc, &sx1, &wx1);   /* x1, as before the fix */
+        CHECK(w20 >= 0.08f && s20 > sx1 && w17 > wx1);  /* the input reads looser at x1 for both trips */
+        CHECK(s == s20 && w == w17);    /* each trip as at the band it takes its value from */
+    }
+    {   /* the other way round: 20 m 120, 17 m 40 */
+        b.fwd[5] = 120; b.fwd[6] = 40;
+        trip_at(&b, 14350000u, fc, rc, &s20, &w20);
+        trip_at(&b, 18100000u, fc, rc, &s17, &w17);
+        trip_at(&b, 15000000u, fc, rc, &s, &w);
+        CHECK(s == s17 && w == w20);
+    }
+    {   /* every 1 kHz from 20 m's top to 17 m's bottom: never looser than either neighbour */
+        b.fwd[5] = 40; b.fwd[6] = 120;
+        trip_at(&b, 14350000u, fc, rc, &s20, &w20);
+        trip_at(&b, 18068000u, fc, rc, &s17, &w17);
+        unsigned bad = 0;
+        for (uint32_t hz = 14351000u; hz < 18068000u; hz += 1000u) {
+            trip_at(&b, hz, fc, rc, &s, &w);
+            bad += !(s >= s20 && s >= s17 && w >= w20 && w >= w17);
+        }
+        CHECK(bad == 0);
+    }
+}
+
+static void test_hfp_move(void)
+{
+    /* tx-review-8 finding 2: key-up at 14.200 (20 m's 0.50), moved to 15.500 (the lower of 20 m and 17 m: 0.40) */
+    CHECK(eepromcal_hfp_move(0.50f, 1, 0.40f) == 0.40f);
+    CHECK(eepromcal_hfp_move(0.40f, 1, 0.50f) == 0.40f);   /* back again: never raised */
+    CHECK(eepromcal_hfp_move(0.50f, -1, 0.0f) == 0.0f);    /* not known there: no drive */
+    CHECK(eepromcal_hfp_move(0.50f, 0, 0.0f) == 0.50f);    /* not the HF rule: as it is */
+}
+
 int main(void)
 {
     test_good();
@@ -707,6 +771,8 @@ int main(void)
     test_cpl_held();
     test_cpl_take();
     test_cpl_factor();
+    test_trip_between();
+    test_hfp_move();
     test_band_index();
     test_swr_trim();
     test_bias();

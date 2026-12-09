@@ -159,6 +159,11 @@ uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, ui
 /* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index);
+/* tx-vu-4: the meter's forward trims at freq_hz for the trips: *drive the band the drive comes from
+ * (eepromcal_band_index_tx), *other the band on the other side between bands (its trim; x1 for a band
+ * with no slot, 630 m), else *drive. The meter works out both, and each trip takes the more cautious. */
+void eepromcal_fwd_trims_tx(uint8_t model, uint8_t variant, uint8_t plan, const eepromcal_bands_t *b,
+                            uint32_t freq_hz, uint16_t *drive, uint16_t *other);
 /* The stock's trimmed SWR: swr x trim/100 taken only when smaller, and above
  * SWR 8 only on index 0-1; never below 1. An SWR under 1 or NaN comes back as is. */
 float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index);
@@ -277,6 +282,10 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
  * or past 25, a band index with no slot, or the slot's value not loaded. */
+/* tx-vu-4: the power factor after a move while keyed: never above what a key-up at the new frequency
+ * gets. ret and at_new are the HF rule's answer there (1 with its factor, -1 not known: 0, no drive;
+ * 0 not that rule: keyed as it is); the lower of keyed and at_new, never raised. */
+float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
 

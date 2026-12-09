@@ -396,6 +396,15 @@ uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index)
     return b->fwd[band_index];
 }
 
+void eepromcal_fwd_trims_tx(uint8_t model, uint8_t variant, uint8_t plan, const eepromcal_bands_t *b,
+                            uint32_t freq_hz, uint16_t *drive, uint16_t *other)
+{
+    uint8_t o;
+    const uint8_t k = eepromcal_band_index_tx(model, variant, plan, freq_hz, &o);
+    *drive = eepromcal_fwd_trim(b, k);
+    *other = o != EEPROMCAL_NO_BAND ? eepromcal_fwd_trim(b, o) : *drive;
+}
+
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index)
 {
     if (!b || band_index >= EEPROMCAL_SWR_SLOTS || b->swr[band_index] > EEPROMCAL_TRIM_MAX)
@@ -483,6 +492,13 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 }
 
 /* ---- The HF power factor (eepromcal.h) ---- */
+float eepromcal_hfp_move(float keyed, int ret, float at_new)
+{
+    if (ret < 0)
+        return 0.0f;
+    return ret > 0 && at_new < keyed ? at_new : keyed;
+}
+
 const uint16_t eepromcal_hfp_row_ids[EEPROMCAL_HFP_SLOTS] = {
     510u, 511u, 512u, 513u, 514u, 515u, 516u, 517u, 518u, 519u, 520u, 524u, 0u, 0u, 525u, 526u, 0u };
 

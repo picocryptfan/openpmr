@@ -135,7 +135,8 @@ bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 {
-    *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f } };
+    *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f }, .pwr_other = { .swr = 1.0f },
+                     .trip_swr = 1.0f };
     m->temp_tried = false;
 }
 
@@ -178,12 +179,25 @@ bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal)
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale)
 {
+    return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
+}
+
+bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
+                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale)
+{
     m->fwd_sum += fwd_count;
     m->rev_sum += rev_count;
     if (++m->pwr_n < METERS_PWR_SAMPLES)
         return false;
-    meters_power(m->b, m->fwd_sum / METERS_PWR_SAMPLES, m->rev_sum / METERS_PWR_SAMPLES,
-                 sensor_null, coupling, fwd_scale, &m->pwr);
+    const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
+    meters_power(m->b, fa, ra, sensor_null, coupling, fwd_scale, &m->pwr);
+    if (other_scale != fwd_scale)
+        meters_power(m->b, fa, ra, sensor_null, coupling, other_scale, &m->pwr_other);
+    else
+        m->pwr_other = m->pwr;
+    const float s = m->pwr.swr, so = m->pwr_other.swr;
+    m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
+    m->trip_fwd_w = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;

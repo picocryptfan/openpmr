@@ -89,6 +89,8 @@ typedef struct {
     uint32_t battery_10mv;
     int16_t temp_c;
     meters_power_t pwr;
+    meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
+    float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
 } meters_t;
@@ -107,6 +109,11 @@ bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
 /* One forward and one reflected read; true when new power and SWR are ready. */
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale);
+/* tx-vu-4: as meters_feed_pwr (m->pwr at fwd_scale, the drive's band), and the same averages at
+ * other_scale too: trip_swr the larger SWR (NaN when either is, as over), trip_fwd_w the larger
+ * forward watts, so neither trip reads looser than at either scale. Equal scales: m->pwr's own. */
+bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
+                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
  * The fan rule takes this. */
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c);

@@ -272,8 +272,8 @@ build/test_keys: $(KEY) test/test_keys.c | build
 build/test_spipll: $(SPL) test/test_spipll.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_eepromcal: $(EXP) $(EEC) test/test_eepromcal.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
