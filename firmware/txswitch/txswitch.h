@@ -194,8 +194,8 @@ typedef struct {
     uint8_t  level[TXSW_LEVEL_SLOTS]; /* 35-50: the TX level */
     uint8_t  plan;                    /* 51: the band list band_index is from, as the stock numbers its region
                                          ts+0x5bd (store id 34): 0 ALL, 1-3 ITU 1-3 (4 AIR, not in eepromcal) */
-    float    hf_pf[TXSW_HFP_LEVELS];  /* 52-71 (hf-power): tx_power_factor at hz for our levels full, 5 W, 2 W,
-                                         1 W, 0.5 W by the stock's HF rule (eepromcal_hfp_factor); -1 refused
+    float    hf_pf[TXSW_HFP_LEVELS];  /* 52-71 (hf-power): tx_power_factor at hz for steps 1, 5, 10,
+                                         15, 20 (power-steps) by the stock's HF rule (eepromcal_hfp_factor); -1 refused
                                          as not known or not that rule. The magic stays: bytes 0-51 as before */
 } txsw_cal_check_t;
 _Static_assert(sizeof(txsw_cal_check_t) == 72u, "the check's layout");
