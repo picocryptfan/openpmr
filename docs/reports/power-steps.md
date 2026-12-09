@@ -28,6 +28,13 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 - A saved level from an earlier build reads as another step (level 4, 0.5W, becomes step 16; tune 5 becomes step 15) if the config persists on this radio: not checked.
 - CHAN_INFO's power list and channel power are still UHSDR's levels; on other models (TBR-119, Q900) the Tune power labels would read as steps. Both for a later job.
 
-## Stored power (power-steps-2, in progress)
-- Code: main 578a8a4c, fork ae8c34dd. Take-outs done (A txprotect 7 FAIL, B chanui label 4, C skip-2 2, D old map 4).
-- Next: the chain `$CLAUDE_JOB_DIR/tmp/ps2-chain/chain.sh` (started 02:10Z), then this section's final text.
+## Stored power (power-steps-2, 9 Dec 2026; brief `docs/briefs/power-steps-2.md`; main 578a8a4c, fork ae8c34dd + 810074a1)
+- Store: new id `EEPROM_PMR171_PWR_STEPS` 816 (`ui_configuration.h`, FIRST_UNUSED 817), a marker no earlier build wrote. After the load (`ui_configuration.c`, after the VSWR step), marker 0 on a radio in steps: `txpr_power_store_step` (`firmware/txprotect/txprotect.c`) sets TX power to step 1; tune keeps its meaning (old 5 "as TX power" stays, old levels to the step of the same drive: 20, 5, 2, 1, 1); marker 1. A fresh store (defaults) is only marked: its default stays UHSDR's MEDIUM, step 18 (not changed here, for the coordinator). Other models: not marked, levels unchanged.
+- Channels: `chanui_power_step` (`firmware/chanui/chanui.c`) 1..5 to steps 1, 1, 2, 5, 20; recall in steps uses it (`pmr171_chanui_glue.c` recall); a save from the VFO stores `chanui_power_from_step` (never above the step); the channel programmer shows "step N" and a turn skips 1 W (same step as min). Other models keep UHSDR's names.
+- Brief vs code: CHAN_INFO on the PMR-171 lists no power levels and the channel tags carry no power (`memmap_chan_info`, `memmap.h:44`), so CHAN_INFO and the web channel view had nothing to change; no web test added.
+- Tests: test_txprotect `test_power_store_step` (old store values 4, 5, marker 0): `*level` line taken out, 7 FAIL. test_chanui steps block: step label out 4 FAIL; skip-2 out 2 FAIL; old level map back 4 FAIL. test_fmapp's pinned FIRST_UNUSED 816 changed to 817 (the new id).
+- Checks: `firmware-pmr171` on fork ae8c34dd rc 0, 38 warnings (2 new: volatile `ts` passed to the store step), layout ok, pins ok, bank 1 71,204 B free; fixed in 810074a1, not rebuilt. ELF of ae8c34dd: `build/flash/power-steps-2-ae8c34dd.elf` (9,517,708 B), not the final code. Host test_txprotect, test_chanui, test_fmapp, test_menuwalk 0 failed (main 578a8a4c). Not run: rx build, panelsim, web, make check test (the rerun on 810074a1 waited 12 min on the build lock and was stopped at the budget).
+- Owner's ask (02:33 UTC, steps only, watt limit beside SWR): not done. Left: UHSDR's five levels and names survive for non-steps models (`radio_management.c` mchf table, `chanui.c:464` names, web `app.js` power_dw paths, 4); where the watt limit rows sit against "SWR trip" (`settings.c:161`) not checked.
+
+## Next
+- Run `$CLAUDE_JOB_DIR/tmp/ps2-chain2/chain.sh` (new log folder) on main HEAD + fork 810074a1: both builds (warnings back to 36), web, panelsim, make check test; then the owner's steps-only and watt-limit-group job.
