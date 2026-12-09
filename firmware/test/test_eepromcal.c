@@ -760,6 +760,92 @@ static void test_hfp_move(void)
     CHECK(eepromcal_hfp_move(0.50f, 0, 0.0f) == 0.50f);    /* not the HF rule: as it is */
 }
 
+/* import-boot: a blank store, the import as Pmr171EepromCal_Import writes it, a settings load
+ * with no record (every setting its default), then the start-up saves writing RAM back. The ids
+ * the import wrote and its mark stay the imported values in RAM and in the store; any other id
+ * gets its default; Loaded() (the mark) is true only when RAM holds them. Made-up values. */
+#define IB_IDS 1024u
+static uint16_t ib_store[IB_IDS], ib_ram[IB_IDS], ib_want[IB_IDS];
+static uint8_t ib_has[IB_IDS], ib_wanted[IB_IDS];
+static const eepromcal_store_ids_t ib_ids = { 440, 456, 470, 435 };   /* ui_configuration.h */
+static void ib_write(uint16_t id, uint16_t v) { ib_store[id] = v; ib_has[id] = 1; }
+static uint16_t ib_default(uint16_t id) { return (uint16_t)(0xA500u ^ id); }   /* never an imported value */
+static int ib_marked(void) { return ib_has[ib_ids.mark] && ib_store[ib_ids.mark] == 1; }
+static void ib_import(int ok)
+{
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    eepromcal_bands_t b;
+    unsigned fl = 1;
+    uint16_t bad = 1;
+    make_image(EEPROMCAL_TYPE_BLANK);
+    put_groups(90, 110, 50);
+    CHECK(eepromcal_import(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, v, &b, &fl, &bad) == EEPROMCAL_OK);
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+        if (v[i].ok) ib_write(v[i].id, v[i].raw);
+    for (unsigned k = 0; k < EEPROMCAL_FWD_SLOTS; k++)
+        if (b.fwd[k] != EEPROMCAL_TRIM_X1) ib_write((uint16_t)(ib_ids.fwd + k), b.fwd[k]);
+    for (unsigned k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        if (b.swr[k] != EEPROMCAL_TRIM_X1) ib_write((uint16_t)(ib_ids.swr + k), b.swr[k]);
+    for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
+        if (b.bias[k] <= EEPROMCAL_BIAS_MAX) ib_write((uint16_t)(ib_ids.level + k), b.bias[k]);
+    if (ok) ib_write(ib_ids.mark, 1);   /* a write that failed leaves no mark (STORE_FAILED) */
+}
+/* UiConfiguration_ReadConfigEntries over every id, then UiConfiguration_SaveEepromValues */
+static void ib_load(int load_default)
+{
+    const int marked = ib_marked();
+    for (uint16_t id = 1; id < IB_IDS; id++)
+        ib_ram[id] = !eepromcal_load_default(&ib_ids, id, load_default, marked) && ib_has[id] ? ib_store[id] : ib_default(id);
+}
+static void ib_save(void) { for (uint16_t id = 1; id < IB_IDS; id++) ib_write(id, ib_ram[id]); }
+static void test_import_boot(void)
+{
+    CHECK(eepromcal_import_id(&ib_ids, 435) && eepromcal_import_id(&ib_ids, 379) && eepromcal_import_id(&ib_ids, 440)
+          && eepromcal_import_id(&ib_ids, 469) && eepromcal_import_id(&ib_ids, 485) && eepromcal_import_id(&ib_ids, 97)
+          && eepromcal_import_id(&ib_ids, 131) && eepromcal_import_id(&ib_ids, 91));
+    CHECK(!eepromcal_import_id(&ib_ids, 0) && !eepromcal_import_id(&ib_ids, 3) && !eepromcal_import_id(&ib_ids, 486)
+          && !eepromcal_import_id(&ib_ids, 114) && !eepromcal_import_id(&ib_ids, 436) && !eepromcal_import_id(NULL, 435));
+    CHECK(eepromcal_load_default(&ib_ids, 379, 0, 1) == 0 && eepromcal_load_default(&ib_ids, 379, 1, 0) == 1
+          && eepromcal_load_default(&ib_ids, 3, 1, 1) == 1 && eepromcal_load_default(&ib_ids, 3, 0, 1) == 0);
+    for (int ok = 1; ok >= 0; ok--)
+    {
+        memset(ib_has, 0, sizeof ib_has);   /* a blank store */
+        ib_import(ok);
+        ib_write(3, 0x1234u);   /* a stale setting the import doesn't write */
+        unsigned n = 0;
+        for (uint16_t id = 1; id < IB_IDS; id++)
+        {
+            ib_wanted[id] = ib_has[id] && eepromcal_import_id(&ib_ids, id);
+            ib_want[id] = ib_store[id];
+            n += ib_wanted[id];
+        }
+        CHECK(n >= EEPROMCAL_COUNT);
+        ib_load(1);   /* no record: every setting its default */
+        ib_save();    /* the start-up saves */
+        ib_save();
+        unsigned held = 0, kept = 0;
+        for (uint16_t id = 1; id < IB_IDS; id++)
+        {
+            if (ib_wanted[id])
+            {
+                held += ib_ram[id] == ib_want[id];
+                kept += ib_store[id] == ib_want[id];
+            }
+            else
+                CHECK(ib_ram[id] == ib_default(id) && ib_store[id] == ib_default(id));
+        }
+        CHECK(ib_marked() == ok);   /* Loaded() at the next start: ALREADY only with the mark */
+        if (ok)
+            CHECK(held == n && kept == n);   /* Loaded() is true and RAM holds the imported values */
+        else
+            CHECK(held == 0);                /* no mark: Loaded() false, every id its default */
+        ib_load(0);   /* the next start, with our record */
+        if (ok)
+            for (uint16_t id = 1; id < IB_IDS; id++)
+                if (ib_wanted[id]) CHECK(ib_ram[id] == ib_want[id]);
+    }
+}
+
 int main(void)
 {
     test_good();
@@ -773,6 +859,7 @@ int main(void)
     test_cpl_factor();
     test_trip_between();
     test_hfp_move();
+    test_import_boot();
     test_band_index();
     test_swr_trim();
     test_bias();
