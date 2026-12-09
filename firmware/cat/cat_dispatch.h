@@ -178,9 +178,12 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 /* tx-vu: whether a CAT mode set (0x0A) applies its mode: LSB and USB on any frequency (the operator's
- * choice; UHSDR's LSB/USB auto-select only steers the Mode key), the others as the radio's own enable
- * says (applicable 1).  1 applies, 0 doesn't. */
-int cat_mode_applies(uint8_t cat_mode, int applicable);
+ * choice; UHSDR's LSB/USB auto-select only steers the Mode key); NFM wherever the radio can receive FM
+ * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says, which only steers the Mode key
+ * (tx-vu-2); the others as the radio's own enable says (enabled 1).  1 applies, 0 doesn't.
+ * A 0x0A while keyed never reaches set_mode (tx-vu-2: the mode is not changed in TX, as the link's
+ * SET and the Mode key do). */
+int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
 
 /* Feed received bytes from one interface, into that interface's own parser; a
  * frame's reply goes out on the interface that completed it.  An iface outside

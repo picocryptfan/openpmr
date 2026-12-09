@@ -88,9 +88,13 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
         cat_parser_init(&c->parser[i]);
 }
 
-int cat_mode_applies(uint8_t cat_mode, int applicable)
+int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path)
 {
-    return (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB) ? 1 : (applicable != 0);
+    if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB)
+        return 1;
+    if (cat_mode == CAT_M_NFM)
+        return fm_path != 0;
+    return enabled != 0;
 }
 
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id)
@@ -177,8 +181,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 8 && o->set_freq) o->set_freq(be32(d), be32(d + 4));
         echo(c, fr);
         return;
-    case CAT_SET_MODE:                         /* 0x0A: A mode, B mode      */
-        if (dl >= 2 && o->set_mode) o->set_mode(d[0], d[1]);
+    case CAT_SET_MODE:                         /* 0x0A: A mode, B mode; */
+        if (dl >= 2 && o->set_mode && !in_tx(c))   /* ignored in TX; echo   */
+            o->set_mode(d[0], d[1]);
         echo(c, fr);
         return;
     case CAT_STATUS:                           /* 0x0B: build the big reply */

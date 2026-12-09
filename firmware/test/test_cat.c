@@ -140,10 +140,11 @@ static bool k_in_tx(void)                { return k.keyed; }
 static uint32_t k_tick(void)             { return 0x01020304u; }
 static uint8_t k_status(uint8_t out[27]) { memset(out, 0, 27); out[22] = 0x85; out[23] = 0x47; return 24; }
 /* the radio side's PTT hook: every key goes through the TX policy check */
+static txp_mode_t k_txm = TXP_MODE_USB;   /* the mode the key-up is checked in */
 static void k_ptt(bool tx)
 {
     k.key_calls++;
-    k.keyed = tx ? txp_check(&k.txp, k.tx_hz, TXP_MODE_USB) == TXP_OK : false;
+    k.keyed = tx ? txp_check(&k.txp, k.tx_hz, k_txm) == TXP_OK : false;
 }
 
 static struct cat_ctx kc;
@@ -728,10 +729,39 @@ static void t_spectrum_reply(void)
 /* tx-vu: a CAT mode set applies LSB and USB on any frequency; the others as the radio's enable says */
 static void t_cat_mode(void)
 {
-    CHECK(cat_mode_applies(CAT_M_USB, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0) == 1);
-    CHECK(cat_mode_applies(CAT_M_USB, 1) == 1);
-    CHECK(cat_mode_applies(CAT_M_AM, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0) == 0);
-    CHECK(cat_mode_applies(CAT_M_AM, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 0, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 1, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 0, 1) == 0 && cat_mode_applies(CAT_M_CWR, 0, 1) == 0);
+    CHECK(cat_mode_applies(CAT_M_AM, 1, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 1, 0) == 1);
+    /* tx-vu-2: NFM at 7.165 MHz with "FM on Mode" off (its default): applies; without the FM path, not */
+    CHECK(cat_mode_applies(CAT_M_NFM, 0, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_NFM, 1, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0, 0) == 0);
+}
+
+/* tx-vu-2 (tx-review-6 finding 1): a 0x0A while keyed changes nothing; the echo still goes */
+static int km_calls; static uint8_t km_a;
+static void k_mode(uint8_t a, uint8_t b) { (void)b; km_calls++; km_a = a; }
+static void t_cat_mode_keyed(void)
+{
+    static const struct { uint32_t hz; uint8_t before, keyed; txp_mode_t m; } row[] = {
+        { 14200000u, CAT_M_USB, CAT_M_CWR, TXP_MODE_USB },   /* CW on the key-up's carrier     */
+        { 28500000u, CAT_M_AM,  CAT_M_NFM, TXP_MODE_AM },    /* FM above 17 MHz on the IF path */
+        {  7299000u, CAT_M_LSB, CAT_M_USB, TXP_MODE_LSB },   /* USB past 7.3 MHz, the row's edge */
+    };
+    for (unsigned i = 0; i < sizeof row / sizeof row[0]; i++) {
+        k_reset();
+        static struct cat_radio_ops mops;
+        mops = *kc.ops; mops.set_mode = k_mode; kc.ops = &mops;
+        km_calls = 0;
+        k.tx_hz = row[i].hz; k_txm = row[i].m;
+        CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(row[i].before, row[i].before)) == 1 && km_calls == 1);
+        CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.keyed);
+        CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(row[i].keyed, row[i].keyed)) == 1 && is_echo());
+        CHECK(km_calls == 1 && km_a == row[i].before);
+        CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && !k.keyed);
+        CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(row[i].keyed, row[i].keyed)) == 1 && km_calls == 2);
+    }
+    k_txm = TXP_MODE_USB;
 }
 
 int main(void)
@@ -740,7 +770,7 @@ int main(void)
     t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
-    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode();
+    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;
