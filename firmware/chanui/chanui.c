@@ -159,6 +159,21 @@ uint16_t chanui_scan_first(const struct chanui *u)
     return u->cur;
 }
 
+static bool power_steps;
+static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };   /* power-steps-3 */
+
+void chanui_power_steps(bool on) { power_steps = on; }
+
+uint8_t chanui_power_step(uint8_t p) { return p <= CHANUI_POWERS ? power_step_of[p] : 0; }
+
+uint8_t chanui_power_from_step(uint8_t step)
+{
+    uint8_t p = 1;
+    for (uint8_t i = 1; i <= CHANUI_POWERS; i++)
+        if (power_step_of[i] <= step && power_step_of[i] > power_step_of[p]) p = i;   /* 1 W never: min's step */
+    return p;
+}
+
 uint8_t chanui_ext_power(uint16_t idx)
 {
     uint8_t e[CHAN_EXT_SIZE];
@@ -208,6 +223,8 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
     }
     case CUI_I_POWER:
         e[CHANUI_EXT_POWER] = (uint8_t)wrap(e[CHANUI_EXT_POWER] + delta, CHANUI_POWERS + 1);
+        if (power_steps && delta && e[CHANUI_EXT_POWER] == 2)   /* 1 W: step 1, as min */
+            e[CHANUI_EXT_POWER] = (uint8_t)wrap(2 + (delta > 0 ? 1 : -1), CHANUI_POWERS + 1);
         return chan_set_ext(idx, e);
     default:
         return 0;
@@ -472,7 +489,12 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
         if (off % 1000) snprintf(b, n, "%+lld Hz", (long long)off);
         else snprintf(b, n, "%+lld kHz", (long long)(off / 1000));
         break;
-    case CUI_I_POWER: snprintf(b, n, "%s", power_names[e[CHANUI_EXT_POWER] <= CHANUI_POWERS ? e[CHANUI_EXT_POWER] : 0]); break;
+    case CUI_I_POWER: {
+        const uint8_t p = e[CHANUI_EXT_POWER] <= CHANUI_POWERS ? e[CHANUI_EXT_POWER] : 0;
+        if (power_steps && p) snprintf(b, n, "step %u", (unsigned)chanui_power_step(p));
+        else snprintf(b, n, "%s", power_names[p]);
+        break;
+    }
     case CUI_I_SKIP:  snprintf(b, n, "%s", (r->flags & CHAN_FLAG_SKIP) ? "yes" : "no"); break;
     case CUI_I_NAME:  snprintf(b, n, "%.12s", r->name); break;
     default: break;

@@ -239,3 +239,39 @@ int txpr_swr_step(uint8_t *threshold, uint8_t *done)
     *threshold = TXPR_SWR_DEFAULT;
     return 1;
 }
+
+uint8_t txpr_drive_step(uint8_t old_level)
+{
+    static const uint8_t step[TXPR_OLD_LEVELS] = { 25, 6, 2, 1, 1 };
+    return old_level < TXPR_OLD_LEVELS ? step[old_level] : 1u;
+}
+
+int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)
+{
+    if (!steps)
+        return 0;
+    *level = (uint8_t)(TXPR_POWER_STEPS - TXPR_FRESH_STEP);
+    *done = TXPR_MARK_STEPS;
+    return 1;
+}
+
+int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
+{
+    if (!steps || *done >= TXPR_MARK_STEPS)
+        return 0;
+    const uint8_t was = *done;
+    *done = TXPR_MARK_STEPS;
+    *level = (uint8_t)(TXPR_POWER_STEPS - 1u);   /* step 1: the user turns it up */
+    if (was == 1u) {                             /* power-steps-2's 1-20 */
+        if (*tune >= TXPR_OLD_TUNE_AS_TX)
+            *tune = TXPR_TUNE_AS_TX;
+        else {
+            const uint8_t s = (uint8_t)((TXPR_OLD_STEPS - *tune) * TXPR_POWER_STEPS / TXPR_OLD_STEPS);
+            *tune = (uint8_t)(TXPR_POWER_STEPS - (s < 1u ? 1u : s));
+        }
+    } else if (*tune < TXPR_OLD_LEVELS)
+        *tune = (uint8_t)(TXPR_POWER_STEPS - txpr_drive_step(*tune));
+    else if (*tune == TXPR_OLD_LEVELS)
+        *tune = TXPR_TUNE_AS_TX;
+    return 1;
+}

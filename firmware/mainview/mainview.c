@@ -144,6 +144,14 @@ const char *mv_fmt_pa(int high, uint32_t mw, char *out)
     return out;
 }
 
+const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out)
+{
+    const char r = high ? 'H' : 'L';
+    if (set && set != step) snprintf(out, 24, "PA %c %u (%u)", r, (unsigned)step, (unsigned)set);
+    else snprintf(out, 24, "PA %c %u", r, (unsigned)step);
+    return out;
+}
+
 const char *mv_fmt_freq(uint32_t hz, char *out)
 {
     char t[16];

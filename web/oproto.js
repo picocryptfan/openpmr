@@ -7,7 +7,7 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 5 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 6 };
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   // the eight modes, then the channel-only ones
@@ -237,7 +237,7 @@
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
-    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H']];
+    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-25
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
@@ -632,6 +632,7 @@
     names.forEach((n, i) => { put(dv, at, fmt[i], n === '_n' ? data.length : (fields[n] || 0)); at += SIZE[fmt[i]]; });
     out.set(data, head);
     if (type === T.SPECTRUM && fields.scale) return concat([out, Uint8Array.of(fields.scale)]);
+    if (type === T.STATE && fields.power_step) return concat([out, Uint8Array.of(fields.power_step)]); // 1.6: a radio in steps
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
       const t = new Uint8Array(16), d = new DataView(t.buffer); PONG_COUNTS.forEach((k, i) => d.setUint32(4 * i, (fields[k] || 0) >>> 0, true)); return concat([out, t]);
     }
@@ -679,7 +680,7 @@
     if (type === T.STATE_SET) {
       if (!p.length) throw new OprotoError(Err.BAD_LENGTH, 'STATE_SET: empty');
       const mask = p[0], out = { mask };
-      if (mask & ~0x1F) throw new OprotoError(Err.BAD_VALUE, 'STATE_SET mask ' + mask);
+      if (mask & ~0x3F) throw new OprotoError(Err.BAD_VALUE, 'STATE_SET mask ' + mask);
       let at = 1;
       for (const [bit, name, c] of SET_FIELDS) {
         if (!(mask & bit)) continue;
@@ -712,6 +713,7 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
+    if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-25, only from a radio in steps
     if (type === T.PONG && p.length > size) { // 1.2: the link's drop counts, all four or none
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));
       PONG_COUNTS.forEach((k, i) => { out[k] = dv.getUint32(size + 4 * i, true); });

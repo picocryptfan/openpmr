@@ -120,7 +120,7 @@ test('payload errors carry the radio error codes', () => {
   const code = (t, p) => { try { O.decodePayload(t, Uint8Array.from(p)); } catch (e) { return e.code; } return 0; };
   assert.equal(code(0x7F, []), O.Err.UNKNOWN_TYPE);
   assert.equal(code(O.T.PING, [1, 2]), O.Err.BAD_LENGTH);
-  assert.equal(code(O.T.STATE_SET, [0x20]), O.Err.BAD_VALUE);
+  assert.equal(code(O.T.STATE_SET, [0x40]), O.Err.BAD_VALUE); // 0x20 is the power step since 1.6
   assert.equal(code(O.T.STATE_SET, [0x04, 9]), O.Err.BAD_VALUE);
   assert.equal(code(O.T.HELLO, [1, 0, 32, 0, 0]), O.Err.BAD_VALUE);
   assert.equal(code(O.T.PTT, [2]), O.Err.BAD_VALUE);

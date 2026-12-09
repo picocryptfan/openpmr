@@ -65,6 +65,8 @@ int main(void)
     CHECK(strcmp(mv_fmt_pa(0, 5000, b), "PA L 5 W") == 0 && strcmp(mv_fmt_pa(1, 0, b), "PA H full") == 0);
     CHECK(strcmp(mv_fmt_pa(0, 500, b), "PA L 0.5 W") == 0 && strcmp(mv_fmt_pa(0, 50, b), "PA L 50 mW") == 0);
     CHECK(strcmp(mv_fmt_pa(1, 2500, b), "PA H 2.5 W") == 0 && strcmp(mv_fmt_pa(0, 20000, b), "PA L 20 W") == 0);
+    CHECK(strcmp(mv_fmt_pstep(1, 20, 20, b), "PA H 20") == 0 && strcmp(mv_fmt_pstep(0, 1, 1, b), "PA L 1") == 0);   /* power-steps */
+    CHECK(strcmp(mv_fmt_pstep(0, 10, 15, b), "PA L 10 (15)") == 0 && strcmp(mv_fmt_pstep(0, 7, 0, b), "PA L 7") == 0);
     CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
     CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.12") == 0 || strlen(b) == 10);
     CHECK(strcmp(mv_fmt_width(2400, b), "2.4k") == 0 && strcmp(mv_fmt_width(12000, b), "12k") == 0);
