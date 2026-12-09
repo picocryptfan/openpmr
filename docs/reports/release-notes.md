@@ -11,3 +11,11 @@ Branch `release-notes`, brief `docs/briefs/release-notes.md`. Nothing published:
 - README's "outside the ham bands TX power is about 5 mW, a fix is being built" is carried over from the test.8 text; I did not find whether it was fixed.
 - Link check: every repository path in the new text exists (`ls`); the three URLs are as in the brief. No unit calibration values, no personal details.
 - No code, build, device or test run: docs only.
+
+## release-notes-2 (9 Dec 2026)
+- Files: `docs/public/release-notes-test9.md` (new "TX in this build", "What to test", "Thanks", more known bugs, channel steps, start-up checks, CAT mode, DMR groundwork), `CHANGELOG.md` (test.9 date still "(date when published)"), `README.md` (status, built-not-checked, known bugs, testing), `docs/public/facebook-post.md` (new post of about 170 words on top, test.8 post kept, three links last). Commits d8c117fa, da82a36b, a2c570da.
+- Placeholders: no `[TX: ...]` left. One `[radio: after the flash test]` in the release text's TX section and one in the post (the final build's key-up on 40 m).
+- Sources: `tx-selftest-9dec` (key-ups, items 1-10), `txif-import`, `tx-vu` and tx-vu-2 (57-59, CAT mode), `chan-steps` 1-3 and `chan-steps-review` notes, `legacy-startup`, `legacy-fonts`, `teardown-notes` (thanks line copied word for word from README), `dmr-proto`, `dmr-static-2`. TX Lock menu path from `docs/tester-guide.md` ("TX Lock is on").
+- Not recorded, so not claimed: that the 9 Dec key-ups ran on the final test.9 build (they ran on `txif-import`/`tx-vu` builds; the text says so); the meter that read the stock's 21 W (the record says "the owner's meter", written "my meter"; average or peak not known); 6 m below 60 MHz on this radio (keys only if the store holds 6 m's values); whether the "about 5 mW outside the ham bands" line was fixed (carried over; `menu-out-review-2` item 1 is unclear on it); whether any new item was seen on the radio.
+- Added to known bugs from the records: full-power gap, readings unchecked, SSB sideband (`txif-import` item 3), channel extension limit (55 with 1000 channels, `chan-steps-review` note 5), stale channel step (review finding 1, accepted gap), link SET dropping FM and AM, start-up warning cut at 47 characters.
+- Checks: new repository paths exist (`ls`), the three URLs exact, `grep "\[TX:"` finds none. No code, build or device run.
