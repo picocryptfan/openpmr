@@ -561,8 +561,8 @@ run-dmrboot: build/test_dmrboot
 	./build/test_dmrboot
 check-dmrboot:
 	$(CC) $(CFLAGS) -Idmrboot -Ifwwriter -fsyntax-only $(DMB)
-build/test_dmrboot: $(DMB) dmrboot/dmrboot.h fwwriter/fwwriter.c fwwriter/fwwriter.h test/test_dmrboot.c | build
-	$(CC) $(CFLAGS) -Idmrboot -Ifwwriter $(filter %.c,$^) -o $@
+build/test_dmrboot: $(DMB) dmrboot/dmrboot.h fwwriter/fwwriter.c fwwriter/fwwriter.h oproto/oproto.c oproto/oproto.h test/test_dmrboot.c | build
+	$(CC) $(CFLAGS) -Idmrboot -Ifwwriter -Ioproto $(filter %.c,$^) -o $@
 
 # cryptdata (crypt-data): the sealed data frame, its replay window, APRS-style
 # and chat, over crypt, keyslot, rng and packet's AX.25 frame
