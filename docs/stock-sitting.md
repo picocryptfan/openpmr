@@ -1,0 +1,58 @@
+# The stock sitting the coordinator runs alone: power and chip readings, VHF/UHF drive
+
+Plan from `docs/briefs/stock-sit.md` (9 Dec 2026), static only. Addresses are the stock's (SWD backup's app, linked at `0x08020000`). `ts` = `0x2405d3a0`, `swrm` = `0x24016fc0`, `store` = `0x24017014`. Each address names its source: a report under `docs/reports/`, or "this job" for a read of the image with `tools/stock-ana.sh` (listing kept outside the repository). No value from this unit is written here; the scripts' logs stay local. Nobody is at the radio: no mic, no buttons, no external meter. The stock may itself be broken (the owner, 8 Dec): the script's own stops decide.
+
+Scripts (local only, `$CLAUDE_JOB_DIR/tmp/sit/`): `stocksit.py` (key-up, receive poll, range), `stockrx.sh` (the receive reads), `test_stocksit.py` (21 tests). Every form has `--dry`.
+
+## 1. Keying the stock alone
+
+| Question | Answer | Source, confidence |
+|---|---|---|
+| Does CAT 0x07 key and unkey? | Yes. 0x07 data 0 is switch case 0 (`0x08057c1e`): the key source `ts+0x1c` = 0 when byte `0x2400dd1c` is 1, else 2; then the software key `0x08094308` (sets `0x240799f5`, so a PTT release can't unkey); reply 07 00. Data 1 is case 1 (`0x08057c5e`): the unkey `0x08094370` (clears the request, sets `ts+0xb2`, clears `0x240799f5`; the next keying pass unkeys); reply 07 01. **But** when the s16 `ts+0x64` is 1, data 1 calls `0x080579ac` instead (it toggles `ts+0x64`) and does not unkey | this job (table `0x08057b4a`, literals `0x08057dc4` = `ts`, `0x08057dc8` = `0x2400dd1c`); cat-trace; tx-static; high. Meaning of `ts+0x64`: not known |
+| TX audio on a CAT key-up | source 0 is the mic (silent here); source 2 keeps the audio source setting `ts+0x131`. So USB on 40 m makes RF only with source 2 and the PC's tone on the radio's USB sound card | tx-static step 2; medium |
+| TX timer | `0x080578f4`, once a second, setting `ts+0x5b6` (40-60 s, 61 OFF), count `0x24033e08`, stopped while byte `store+0` is non-zero. On HF only with `ts+0x128` = 0; on VHF/UHF always. At 40 s it is far behind the script's 3 s | protect-trace, -3, -4; high for code |
+| The stock's VSWR trip | setting `ts+0x455` (1 = OFF, 2-10); one SWR result per 6 ticks of 10 ms; 25 results over it in a row (about 1.5 s) set DACs 0, PB1/PA9 low, latch `swrm+0x3d`; the radio **stays keyed** with no output. Skipped while `ts+0x142` is set | protect-trace-3, -2, setup-trace-4; high (tick medium) |
+| Power by CAT (0x28, case 40 `0x080583fc`) | `ts+0x128` = 1: `store+0x2de` = d0/10 (clamp 0-10), any band. `ts+0x128` = 0: `store+0x2df` = d0/5 (clamp 0-20) **only when** the V/UHF test `0x0804ee70` is false; on 2 m and 70 cm nothing is written. Then the label redraws (`0x0804fc00`) | this job (`0x080583fc`-`0x08058462`); high |
+| Range by CAT (0x2C, case 44 `0x080584dc`) | acts only when d0 equals `ts+0x128`, the lock `ts+0x5d` is clear and `0x0804ee70` is false (HF): calls `0x08056c1c`. So the range changes only on HF | this job; high for the conditions, the toggle's body not read |
+| How a setting reaches the drive | HF (variant A 2): I/Q factor `ts+0x44` = row x 0.55 x S/top (S `store+0x2df` 0-20 on range 0, `+0x2de` 0-10 on range 1), taken at the next key-up by `0x08045978`; HF DACs don't move with it. VHF/UHF FM from 17 MHz: BK4819 direct, DAC1 ch1 = 4 x (`ts+0x27` (less 4 on index 12) + (int8)(T[i] - 100)), T the Full table on range 0, the 5W table on range 1; ch2 = 2 x L[i], at most 200 on range 1. Whether S moves V/UHF FM at all: not known | hf-power, pa-study, tx-power; this job for the routine's start; high for the code |
+| Lowest setting | HF: range 0, S 1 (S 0 gives no I/Q drive on A 2). Nearest 5 W by the stock's own scale: S 5 on range 0 (top 20; the "%u W" label, medium on units). 2 m and 70 cm: range 1 (the 5W tables and the 200 cap: the lower drive by the stock's own design), S1 = 1, range set by 0x2C on 40 m before the band move | from the rows above |
+| Frequency, mode | CAT 0x09 (VFO A and B, big-endian Hz), 0x0A (USB 0, NFM 6), each echoed; band 0x1D (12 = 2 m, 13 = 70 cm) is ignored while `ts+0x5d` is set or in TX. The script checks the band index `ts+0xab` (3, 12, 13) by SWD before keying | cat-trace, `firmware/cat/cat_proto.h`, setup-trace-4; medium for 0x0A's codes on the stock |
+| A second way to unkey | the SWD byte write `0x240799f5` = 0 (what `0x08094370` clears) lets the release poll unkey, the PTT lines being released (tx-static: deadline 3 ticks). In the script only with `--swd-unkey`, after three CAT rounds fail | medium: the write is a race with the main loop |
+| No safe last resort known | halting the core while keyed leaves PB1/PA9 driven; a reset leaves them floating until set up (unknowns row 48: pull-downs not known). Never halt while keyed | device-runs, unknowns row 48 |
+
+The script refuses before keying when (one SWD read, no halt): `ts+0xaf` is 1, any `ts+0x1e1` bit is set (keys with no RF), `0x24033d80` is 1 (skips PB1/PA9 and the DACs), `ts+0x142` is set (trip skipped), `ts+0x64` is 1, the band index or range isn't the one asked, or the HF setting byte doesn't read back as sent.
+
+## 2. The stop
+
+- Readings (`swrm`): forward and reflected ADC sums +0/+4 (float, one ADC3 channel 1 and 2 reading per tick, this job `0x08046664`-`0x08046680`), count +0x2a (0-5), forward W +8, reflected W +0xc, SWR +0x20, sensor null +0x2b, trip latch +0x3d (adc-meters, protect-trace-3; the W and SWR fields' float type from UHSDR's struct, medium). TX flag `ts+0xaf` (tx-static step 11).
+- The stock's watts (adc-meters): u = (null - 100)/1000 + avg x 2.5/4095; UHSDR's mcHF curve; reflected + (coupling[band] - 100)/10 dB; forward x trim/100, the trim `store+0x264+2 x (band index)` (`0x24017278`, default 40). SWR: below 0.05 W forward, 1; otherwise reflected less 0.1 (or 0.05) x forward, the usual formula, capped 14.
+- HF (40 m): the stock's own forward W is a watt figure on its own scale (its trim read from this unit). Stop at forward over the cap (default and most 5 W), SWR over 2.5 (the stock's field, and the stock's rule recomputed from its W fields), the latch set.
+- VHF/UHF: the same bridge channel and curve, with the forward trim of index 12 or 13 and a coupling slot whose band for 2 m and 70 cm is not traced. Whether the V/UHF PA's output passes that bridge at all is not known (unknowns rows 47, 53). So the figure can't be called watts: the script also stops on the **raw rise**, the forward ADC average over its receive baseline, at the count where the stock's untrimmed HF curve reads the cap (2 W gives about 1,460 counts). Why that number: it holds the detector voltage to what means the cap on HF; it is no watt limit on V/UHF. The average is used only at counts 1-4 (at 5 the sums may already be divided).
+- Freshness: every poll must change the sums or the count; three unchanged polls, a gap over 0.4 s, a NaN, a read error or the poll session ending all stop. The D-cache can lag an AXI SRAM read (device-runs, Known limits): staleness reads as no fresh reading.
+- The poll is one openocd session with no halt (`read_memory` in a Tcl loop, every 50 ms plus read time, capped at the key time + 8 s). Unkey: CAT 0x07 1 three times, then checked: three fresh polls in a row with `ts+0xaf` 0, forward under 0.05 W and the raw within 50 counts of receive (the 9 Dec reads saw 4-9 counts over receive at under 0.05 W, tx-selftest 3). Three rounds; then the SWD write if allowed; else "UNKEY NOT VERIFIED".
+
+## 3. The read list (each read: the question it settles)
+
+Receive, `stockrx.sh` (one session, no halt):
+- R1 DAC `0x40007400` x16 (CR, DOR1 `+0x2c`, DOR2 `+0x30`, MCR `+0x3c`): rf-pa 6 (buffer and mode against ours).
+- R2 GPIOA-K `0x58020000 + 0x400k`, MODER to AFRH: rf-pa 1 (PA8, PA15, the 12 untraced outputs), unknowns rows 12, 35; the PA8/PA15 conflict between `stock-rx-1` and `device-run-1`.
+- R3 SYSCFG EXTICR1-4 `0x58000408`, EXTI `0x58000000`/`+4`/`+0x80`/`+0x88`: PTT lines (tx-static), row 12 (fan line 12).
+- R4 expander caches `0x24000b20` x24 words: per-band relays and codes (rows 4, 6 with a CAT band step), the base for the keyed reads.
+- R5 `ts` whole (0x600 bytes): `+0x1c`, `+0x22`-`+0x27`, `+0x44` (HF factor), `+0x4c` TX IF, `+0x50`, `+0x64`, `+0xab`, `+0xaf`, `+0x128`, `+0x131`, `+0x142`, `+0x143`, `+0x16d`/`+0x17f` (T tables), `+0x1e1`, `+0x1e6`, `+0x1f4`/`+0x1f5`, `+0x1f8` (rf-pa 4: the translate), `+0x22c`, `+0x455`, `+0x5a2`, `+0x5b0`, `+0x5b6`, `+0x5bd`, `+0x5cf`: reasons 57 and 58's inputs, the refusals above.
+- R6 `store` (0x600 bytes): `+0x2a8`-`+0x2b7` and `+0x2e0` (the 0x36 PA word from 17 MHz: reason 58), `+0x2b9` TX levels, `+0x286` HF rows, `+0x2de`/`+0x2df`, `+0x30` g, `+0x0c` SWR trims, `+0x264` forward trims (reason 59 and the stop), `+0x5dc` BK4819 c.
+- R7 table A/B `0x24017418` (0x2a8 bytes). R8 `0x24016f80` x32 words: `swrm`, trip count `0x24016f82`, flag `0x24016f8c`, coupling slots `swrm+0x2c` (reason 59: which slots the stock holds).
+- R9 `0x24033d80`, `0x2400dd1c`, `0x240799f4`, `0x24033e08`, `0x2405e1ec`. R10 `ts+0x1e8` twice 10 s apart (the tick unit, tx-static).
+- Not settled statically, so not in the list: the stock's S-meter word (listen first uses the CAT 0x39 spectrum instead, its units not known in dB), the stock's TX gain words and DMA I/Q level (rf-pa 3; no address in the repository), a RAM copy of the BK4819 key-up words, the USART1 receive buffer (row 25).
+
+Keyed, `stocksit.py key` (every poll: `swrm`, `ts+0xaf`, `0x240799f5`, DOR1/DOR2, GPIOA/B ODR, `ts+0x44`, `ts+0x1c`; every fifth poll: expander caches, GPIOA-K, `ts+0x1f8`, `ts+0x224`):
+- 40 m USB, range 0, S 1 then S 5, with the tone: `rf-pa` 2 (the stock's own power figure at a carrier against ours), 3 (I/Q factor `ts+0x44`), 4 (`ts+0x1f8` keyed), 6 (DOR and MCR keyed), 1 (PA8/PA15 keyed); tx-power (HF power is set by the factor, not the DACs, at two settings).
+- 2 m and 70 cm NFM, range 1, S1 1: reason 57 (DOR1/DOR2 keyed, against `ts+0x27`, T[i], L[i] from R5-R6), 58 (the 0x36 inputs; the 0x43 word stays static work), 59 and row 47 (the stock's own W, SWR and raw forward on V/UHF), the GPIO and expander state (tx-static's keyed read list), `ts+0x1f8`.
+- After each unkey: the same, back to receive (tx-static: exp 1 bits 8-10 aren't written back).
+
+## 5. The order of the sitting
+
+Each write needs the owner's OK in the thread; each key-up follows the owner's 8 Dec rule (lowest power, the owner told first). Times: `verify-app` about 3 min (device-runs, session row 4); the rest were not recorded in the files read: time each step and note it.
+1. `restore-all --write` (device-runs; stores then app in one halted session, never 14 or 15). 2. `verify-app`, `verify-store`. 3. A reset can leave the receiver wrong until a power-off (device-runs, Known limits); nobody can power-cycle it, so `stocksit.py rx` on each band first: a spectrum that is all spikes means listen first can't be trusted, and the sitting stops there.
+4. `stockrx.sh rx1`. 5. 40 m: `stocksit.py rx`, then `key` at S 1 (2 s), then S 5 (2 s); USB with the tone, or NFM if source 0 (mic) was read. 6. `stocksit.py range --to 1` on 40 m. 7. 2 m (146.52 MHz) and 70 cm (446.0 MHz) NFM: `rx`, then `key` 2 s each. 8. `range --to 0` on 40 m, `stockrx.sh rx2`. 9. `flash-boot-test` of ours, `diag`.
+- If the radio turns off: SWD gets no answer once the rail is cut (device-runs, rx-power plan step 8), and nobody can press Power. Stop there; the radio waits for the owner. A key-up left not verified: the log says so; tell the owner at once.
+- Hand-off: the logs (local) give, per key-up, the stop or "time", the unkey check and every read.
