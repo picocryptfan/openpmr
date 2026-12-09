@@ -183,6 +183,13 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
  * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
  * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
  * the 0x2a8-byte block the stock reads from chip address 0x1000 (0x0804a394). Read only. */
+/* tx-carrier-2: the BK4819's reference calibration c, 0.1 ppm (stock id 546, its descriptor at
+ * 0x080e6464 + 24 x 19: ts+0x5dc, Int32_16, -1499..1499, the calibration flag; 0x0805f580 reads
+ * it). EEPROMCAL_OK and *c in range; EEPROMCAL_OUT_OF_RANGE outside it or 0xFFFF (never
+ * written); EEPROMCAL_SHORT for a short image. Nothing else read. */
+#define EEPROMCAL_BK_CAL_ID   546u
+#define EEPROMCAL_BK_CAL_MAX  1499
+eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
 #define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
 #define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
 #define EEPROMCAL_HFP_ROW_MAX 250u    /* the descriptors' range */

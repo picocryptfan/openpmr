@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host stub for test_txc_glue: the one radio management call the glue makes. */
+#ifndef TXCGLUE_STUB_RM_H
+#define TXCGLUE_STUB_RM_H
+#include <stdbool.h>
+#include <stdint.h>
+bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode);
+#endif

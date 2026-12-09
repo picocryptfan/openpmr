@@ -72,6 +72,37 @@ int main(void)
     refused(0x36, 0xFFB8); refused(0x36, 0xFF90); refused(0x36, 0x0080); refused(0x36, 0x0001);
     allowed(0x30, 0x0000); allowed(0x30, 0xBFF1); allowed(0x36, 0x0000); allowed(0x37, 0x1F0F);
 
+    /* keyed writes: the stock's values go out only when keyed; anything else stays refused */
+    {
+        static const uint16_t ok30[] = { 0xC0FA, 0xC1FE }, ok36[] = { 0xFFB8, 0xFFBF, 0xFF90, 0xFF97 };
+        static const uint16_t no30[] = { 0x0002, 0x000E, 0xC0FB, 0xBFFF, 0xC1FF }, no36[] = { 0xFFFF, 0xFF80, 0x0080, 0xFFC0, 0xFF98, 0x0001 };
+        for (unsigned i = 0; i < 2; i++)
+        {
+            nlog = 0;
+            CHECK(bk4819_write_keyed(&bk, 0x30, ok30[i], 0) == BK4819_REFUSED_TX && nlog == 0, "unkeyed 30 %04x sent", ok30[i]);
+            CHECK(bk4819_write_keyed(&bk, 0x30, ok30[i], 1) == BK4819_OK && nlog == 1 && log_val[0] == ok30[i], "keyed 30 %04x not sent", ok30[i]);
+        }
+        for (unsigned i = 0; i < 4; i++)
+        {
+            nlog = 0;
+            CHECK(bk4819_write_keyed(&bk, 0x36, ok36[i], 0) == BK4819_REFUSED_TX && nlog == 0, "unkeyed 36 %04x sent", ok36[i]);
+            CHECK(bk4819_write_keyed(&bk, 0x36, ok36[i], 1) == BK4819_OK && nlog == 1 && log_val[0] == ok36[i], "keyed 36 %04x not sent", ok36[i]);
+            refused(0x36, ok36[i]);
+        }
+        for (unsigned i = 0; i < 5; i++)
+        {
+            nlog = 0;
+            CHECK(bk4819_write_keyed(&bk, 0x30, no30[i], 1) == BK4819_REFUSED_TX && nlog == 0, "keyed 30 %04x sent", no30[i]);
+        }
+        for (unsigned i = 0; i < 6; i++)
+        {
+            nlog = 0;
+            CHECK(bk4819_write_keyed(&bk, 0x36, no36[i], 1) == BK4819_REFUSED_TX && nlog == 0, "keyed 36 %04x sent", no36[i]);
+        }
+        nlog = 0;
+        CHECK(bk4819_write_keyed(&bk, 0x37, 0x1D0F, 0) == BK4819_OK && nlog == 1, "keyed path refused a receive write");
+    }
+
     /* receive-on: exactly the stock's three writes */
     nlog = 0;
     CHECK(bk4819_rx_on(&bk) == BK4819_OK && nlog == 3, "rx_on sent %u", nlog);

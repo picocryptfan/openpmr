@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the stock's TX frequency set (key-up step 8, 0x08046fd4(1,f,1))
+ * and its undo, as lists of writes; portable C11 (docs/reports/tx-carrier.md).
+ *
+ * Key-up, outside FM or FM below 17 MHz (or with the 5 kHz deviation flag): the Si5351
+ * to its transmit state (CLK2 = 4 x (TX IF + offset), 0x0804537c(1)); BK4819 audio
+ * muted (0x50 0xBB20, 0x0805f4ce); BK4819 at dial + TX IF (0x38/0x39, 0x0805f580) and
+ * its transmit-on (0x0805f4ec): PA 0x36 0xFFB8, 0x37 0x1D0F, 0x52 0x028F, 0x30 0,
+ * 0x40 0, 0x43 0x0050, 150 ms, 0x30 0xC0FA; exp 0 bit 2 and exp 7 bit 15 high
+ * (0x0806cd60(1)); exp 7 bits 11-12 the tune's code (0x080473ac).
+ * FM from 17 MHz: no Si5351 write; 0x50 0x3B20 (0x0805f4dc); sub-tone (0x0805f790,
+ * off: 0x51 0); BK4819 at the dial; transmit-on with the PA value from the store's
+ * per-band level, 0x40 0x34D0, 0x43 0x7F20, 0x43 the bandwidth word (0x0805f454(2)),
+ * 150 ms, 0x30 0xC1FE; exp 7 bit 15 low (0x0806cd60(2)); exp 7 code 3.
+ * Unkey (the receive frequency set, 0x08046fd4(0,f,0)): the Si5351 receive state, then
+ * the receive tune (the caller's), then the BK4819 receive-on (0x0805f5e8) and the exp 7
+ * code. Exp 0 bit 2 and exp 7 bit 15 are left as they are: the stock never lowers them.
+ * A value not known refuses the whole key-up: nothing is listed.
+ */
+#ifndef TXCARRIER_H
+#define TXCARRIER_H
+#include <stdint.h>
+#include "si5351_plan.h"
+
+#define TXC_MAX_OPS        32u
+#define TXC_FM_HI_HZ       17000000u  /* the stock's FM test: above 16 999 999 Hz */
+#define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value */
+#define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value */
+#define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
+
+typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_OTHER } txc_mode_t;
+typedef enum {
+    TXC_MAY = 0,
+    TXC_NK_CW,      /* the CW offset 0x080454a8 reads ts+0x1f4/+0x1f5/+0x142: not mapped to ours */
+    TXC_NK_MODE,    /* a mode the stock's offsets (0x0804552c) were not decoded for */
+    TXC_NK_TONE,    /* FM from 17 MHz with a sub-tone: the tone word table not decoded */
+    TXC_NK_FM_PA,   /* FM from 17 MHz: 0x36 from the store's per-band level, not read */
+    TXC_NK_FM_BW,   /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word not decoded */
+    TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
+} txc_refuse_t;
+
+typedef enum { TXC_OP_SI = 1, TXC_OP_BK, TXC_OP_WAIT, TXC_OP_EXP, TXC_OP_TUNE } txc_kind_t;
+typedef struct {
+    uint8_t  kind;    /* txc_kind_t */
+    uint8_t  a, b, n; /* SI: plan index; BK: register; EXP: expander, first bit, bit count */
+    uint16_t v;       /* BK: value; WAIT: ms; EXP: value from bit b */
+} txc_op_t;           /* TUNE: the receive tune goes here (the caller's) */
+typedef struct {
+    si5351_plan_t si;
+    uint8_t  n;
+    txc_op_t op[TXC_MAX_OPS];
+} txc_seq_t;
+
+typedef struct {
+    uint32_t dial_hz;
+    uint8_t  mode;        /* txc_mode_t */
+    uint8_t  fm_5k;       /* ts+0x1e6 bit 1, UHSDR's FLAGS2_FM_MODE_DEVIATION_5KHZ */
+    uint8_t  tone;        /* a sub-tone is on (ts+0x22c non-zero) */
+    uint8_t  code_swap;   /* variant A 2 or 3: exp 7 codes 1 and 2 swapped (0x0805ef10) */
+    uint32_t xtal_hz;     /* the Si5351's crystal */
+    uint32_t tx_if_hz;    /* settings +0x4c */
+    int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
+    int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
+    int32_t  pa36_fm_hi;  /* FM from 17 MHz: 0x36's value, -1 not known */
+    int32_t  bw43_fm_hi;  /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
+} txc_in_t;
+
+int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 17 MHz, 2.5 kHz deviation */
+uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF, or the dial when txc_fm_hi */
+uint8_t txc_exp7_code(const txc_in_t *in);          /* exp 7 bits 11-12's code, 0-3 */
+txc_refuse_t txc_refused(const txc_in_t *in);
+/* The key-up's writes in the stock's order; none (n 0) when refused. */
+txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s);
+/* The unkey's: Si5351 receive state, TUNE, BK4819 receive-on, exp 7 code. -1: no plan. */
+int txc_unkey(const txc_in_t *in, txc_seq_t *s);
+/* The Si5351 TX offset, the stock's rule from ts+0x1f8, which is UHSDR's ts.iq_freq_mode
+ * (the stock keeps UHSDR's config store): 1-4 give +6, -6, +12, -12 kHz, the values of
+ * AudioDriver_GetTranslateFreq, so CLK2 follows our TX DSP's translation; 0 for any
+ * other value, in CW, and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF). */
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if);
+/* A TX move while keyed that isn't refused (the stock re-runs its frequency set): the
+ * Si5351 TX state (none for FM from 17 MHz), then 0x38/0x39 at the new dial; none when refused. */
+txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s);
+#endif

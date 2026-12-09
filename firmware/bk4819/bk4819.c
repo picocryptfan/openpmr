@@ -46,6 +46,31 @@ int bk4819_write_is_tx(uint8_t reg, uint16_t value)
     return 0;
 }
 
+int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
+{
+    if (reg == 0x30)
+    {
+        return value == 0xC0FAu || value == 0xC1FEu;
+    }
+    if (reg == 0x36)
+    {
+        return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u;
+    }
+    return 0;
+}
+
+bk4819_status_t bk4819_write_keyed(const bk4819_t *bk, uint8_t reg, uint16_t value, int keyed)
+{
+    uint8_t f[3];
+    if (bk4819_write_is_tx(reg, value) && !(keyed && bk4819_tx_value_is_stock(reg, value)))
+    {
+        return BK4819_REFUSED_TX;
+    }
+    bk4819_frame(reg, value, f);
+    bk->send(bk->ctx, f);
+    return BK4819_OK;
+}
+
 bk4819_status_t bk4819_write(const bk4819_t *bk, uint8_t reg, uint16_t value)
 {
     uint8_t f[3];

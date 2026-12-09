@@ -632,6 +632,21 @@ int main(void)
     test_txcal();
     test_hfp();
     test_read_at();
+    {   /* tx-carrier-2: the BK4819 calibration, id 546, made-up values */
+        int32_t c = 7;
+        memset(img, 0, sizeof img);
+        put(546, -1499);
+        CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OK && c == -1499);
+        put(546, 1234);
+        CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OK && c == 1234);
+        put(546, 1500);
+        CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OUT_OF_RANGE && c == 1234);
+        put(546, -1500);
+        CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OUT_OF_RANGE);
+        put(546, 0xFFFF);
+        CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OUT_OF_RANGE);
+        CHECK(eepromcal_bk_cal(img, sizeof img - 1u, &c) == EEPROMCAL_SHORT);
+    }
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

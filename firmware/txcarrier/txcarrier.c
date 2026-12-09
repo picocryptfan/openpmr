@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: the stock's TX frequency set and its undo (txcarrier.h). */
+#include "txcarrier.h"
+#include "bk4819.h"
+
+static void op(txc_seq_t *s, uint8_t kind, uint8_t a, uint8_t b, uint8_t n, uint16_t v)
+{
+    if (s->n < TXC_MAX_OPS)
+    {
+        s->op[s->n].kind = kind;
+        s->op[s->n].a = a;
+        s->op[s->n].b = b;
+        s->op[s->n].n = n;
+        s->op[s->n].v = v;
+        s->n++;
+    }
+}
+
+static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
+{
+    op(s, TXC_OP_BK, reg, 0, 0, v);
+}
+
+int txc_fm_hi(const txc_in_t *in)
+{
+    return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
+}
+
+uint32_t txc_bk_hz(const txc_in_t *in)
+{
+    return txc_fm_hi(in) ? in->dial_hz : in->dial_hz + in->tx_if_hz;
+}
+
+uint8_t txc_exp7_code(const txc_in_t *in)
+{
+    uint8_t c = txc_fm_hi(in) ? 3u : 1u;   /* 0x0804733a-0x08047352 */
+    if (in->code_swap && (c == 1u || c == 2u))
+    {
+        c ^= 3u;
+    }
+    return c;
+}
+
+/* bit 11 takes the code's high bit, bit 12 its low bit (0x080473ac-0x080473c2) */
+static void exp7_code(const txc_in_t *in, txc_seq_t *s)
+{
+    const uint8_t c = txc_exp7_code(in);
+    op(s, TXC_OP_EXP, 7, 11, 2, (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1)));
+}
+
+txc_refuse_t txc_refused(const txc_in_t *in)
+{
+    uint16_t lo, hi;
+    if (in->mode == TXC_CW)
+    {
+        return TXC_NK_CW;
+    }
+    if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM)
+    {
+        return TXC_NK_MODE;
+    }
+    if (txc_fm_hi(in))
+    {
+        if (in->tone)
+        {
+            return TXC_NK_TONE;
+        }
+        if (in->pa36_fm_hi < 0 || in->pa36_fm_hi > 0xFFFF || !bk4819_tx_value_is_stock(0x36, (uint16_t)in->pa36_fm_hi))
+        {
+            return TXC_NK_FM_PA;
+        }
+        if (in->bw43_fm_hi < 0 || in->bw43_fm_hi > 0xFFFF)
+        {
+            return TXC_NK_FM_BW;
+        }
+    }
+    else
+    {
+        si5351_plan_t p;
+        uint32_t out;
+        if (si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &p, &out) != 0)
+        {
+            return TXC_BAD;
+        }
+    }
+    return bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi) == BK4819_OK ? TXC_MAY : TXC_BAD;
+}
+
+txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
+{
+    uint16_t lo = 0, hi = 0;
+    uint32_t out;
+    const int fm_hi = txc_fm_hi(in);
+    const txc_refuse_t r = txc_refused(in);
+    s->n = 0;
+    s->si.n = 0;
+    if (r != TXC_MAY)
+    {
+        return r;
+    }
+    (void)bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi);
+    if (!fm_hi)
+    {
+        (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
+        for (uint8_t i = 0; i < s->si.n; i++)
+        {
+            op(s, TXC_OP_SI, i, 0, 0, 0);
+        }
+        bk(s, 0x50, 0xBB20);
+    }
+    else
+    {
+        bk(s, 0x50, 0x3B20);
+        bk(s, 0x51, 0x0000);           /* sub-tone off */
+    }
+    bk(s, 0x38, lo);
+    bk(s, 0x39, hi);
+    bk(s, 0x36, fm_hi ? (uint16_t)in->pa36_fm_hi : 0xFFB8u);
+    bk(s, 0x37, 0x1D0F);
+    bk(s, 0x52, 0x028F);
+    bk(s, 0x30, 0x0000);
+    if (fm_hi)
+    {
+        bk(s, 0x40, 0x34D0);
+        bk(s, 0x43, 0x7F20);
+        bk(s, 0x43, (uint16_t)in->bw43_fm_hi);
+    }
+    else
+    {
+        bk(s, 0x40, 0x0000);
+        bk(s, 0x43, 0x0050);
+    }
+    op(s, TXC_OP_WAIT, 0, 0, 0, TXC_WAIT_MS);
+    bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
+    if (!fm_hi)
+    {
+        op(s, TXC_OP_EXP, 0, 2, 1, 1);
+        op(s, TXC_OP_EXP, 7, 15, 1, 1);
+    }
+    else
+    {
+        op(s, TXC_OP_EXP, 7, 15, 1, 0);
+    }
+    exp7_code(in, s);
+    return TXC_MAY;
+}
+
+int txc_unkey(const txc_in_t *in, txc_seq_t *s)
+{
+    s->n = 0;
+    if (si5351_rx_plan(in->xtal_hz, &s->si) != 0)
+    {
+        s->si.n = 0;
+        return -1;
+    }
+    for (uint8_t i = 0; i < s->si.n; i++)
+    {
+        op(s, TXC_OP_SI, i, 0, 0, 0);
+    }
+    op(s, TXC_OP_TUNE, 0, 0, 0, 0);
+    bk(s, 0x37, 0x1F0F);
+    bk(s, 0x30, 0x0000);
+    bk(s, 0x30, 0xBFF1);
+    exp7_code(in, s);
+    return 0;
+}
+
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if)
+{
+    static const int32_t hz[5] = { 0, 6000, -6000, 12000, -12000 };  /* FREQ_IQ_CONV_* 0-4 */
+    if (zero_if || mode == TXC_CW || iq_mode < 1 || iq_mode > 4)
+    {
+        return 0;
+    }
+    return hz[iq_mode];
+}
+
+txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
+{
+    uint16_t lo = 0, hi = 0;
+    uint32_t out;
+    const txc_refuse_t r = txc_refused(in);
+    s->n = 0;
+    s->si.n = 0;
+    if (r != TXC_MAY)
+    {
+        return r;
+    }
+    (void)bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi);
+    if (!txc_fm_hi(in))
+    {
+        (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
+        for (uint8_t i = 0; i < s->si.n; i++)
+        {
+            op(s, TXC_OP_SI, i, 0, 0, 0);
+        }
+    }
+    bk(s, 0x38, lo);
+    bk(s, 0x39, hi);
+    return TXC_MAY;
+}

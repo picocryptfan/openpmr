@@ -528,3 +528,23 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
     *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
     return 1;
 }
+
+eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c)
+{
+    if (img == NULL || c == NULL)
+    {
+        return EEPROMCAL_BADARG;
+    }
+    if (len < EEPROMCAL_IMAGE_LEN)
+    {
+        return EEPROMCAL_SHORT;
+    }
+    const uint16_t raw = txcal_id(img, EEPROMCAL_BK_CAL_ID);
+    const int32_t v = (int16_t)raw;
+    if (raw == 0xFFFFu || v < -EEPROMCAL_BK_CAL_MAX || v > EEPROMCAL_BK_CAL_MAX)
+    {
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *c = v;
+    return EEPROMCAL_OK;
+}
