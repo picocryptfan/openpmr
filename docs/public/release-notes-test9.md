@@ -57,7 +57,6 @@ In test.7:
 - The S-meter uses your radio's own calibration (it read 15 to 20 dB high in test.6), and a red 0 to 25 W power bar shows while you transmit. The battery voltage and seconds show by the clock.
 - The power key's short press works; MENU and the knob press are separate keys. Noise reduction turns on from the DSP panel and the NR key.
 - New apps: ABOUT and GPS. The app lists GitHub releases without a token.
-- Outside the ham bands (CB, marine and the like), TX power is no longer cut to about 5 mW, as test.8 did from UHSDR's old band table: the TX range setting decides where TX is allowed, and the power step holds there. From the code, not yet tried on the air.
 
 ## What works
 

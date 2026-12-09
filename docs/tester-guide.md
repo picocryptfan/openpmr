@@ -24,7 +24,7 @@ The stock firmware is not in this folder. It belongs to Guohetec. Before you sta
 
 ## TX Lock is on
 
-On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Settings › Transmit › TX lock on the radio and set it to off, or change "TX lock" on the app's settings page. TX range has three choices (regional, filters, wide open); the default is filters. The SWR trip and the other protections stay on in all three.
+On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Settings › Transmit › TX lock on the radio and set it to off, or change "TX lock" on the app's settings page. The SWR trip and the other protections stay on.
 
 test.7 was the first build built to transmit, and test.8 still is: PTT, CAT and the app key up through the TX rules and the protections (SWR trip, PA temperature, supply, TX timer). I haven't tried it on the air yet. <!-- TX -->
 

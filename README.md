@@ -16,7 +16,7 @@ What I want to give the community, which has been patient with this platform for
 
 - Fast, frequent support and updates, free.
 - A companion app that makes the radio much simpler and more capable to use. I'm building it for the field: from a truck, on your back, controlled from a phone or tablet. The Linux app comes first.
-- TX that isn't locked to a region. The TX range is a setting: a region's bands, what the filters cover (the default), or wide open. The protections stay on in all three. Custom regions are coming.
+- TX that isn't locked to a region, with the protections always on. Custom regions are coming.
 
 OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work and what you'd like to see, and I'll fix and release promptly.
 
@@ -127,7 +127,6 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - With all 1000 channels in use, a new channel extra (power step, DCS, level) is refused after 55 of them: the link answers "not stored". From the code, not tried on the radio.
 - A channel's power step can come back stale after an older build changes that channel's power to the same level or saves over it.
 - A mode set from the app's link (not CAT) is dropped for FM when "FM on Mode" is off, and for AM when AM is off.
-- From the code, not yet seen on the air: test.8 cut TX power to about 5 mW outside the ham bands (CB, marine and the like), from UHSDR's old band table. test.9 no longer does: the TX range setting decides where TX is allowed, and the power step holds there. <!-- TX -->
 - I don't know whether my radio has the compass module, or the GPS app a module to read.
 
 ## Testing

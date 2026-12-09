@@ -108,7 +108,6 @@ The second build for testers, not a release. TX Lock is on in this build. Change
 - The radio's "update firmware?" question is a page of its own, in plain words, and stays on top until answered.
 - FreeDV's text no longer draws over the mode list or stays on screen in other modes; the boot screen stays 2 s.
 - A watchdog restarts the radio by itself if its main loop ever stalls.
-- The Regional TX range also covers the region's CB, marine, MURS, FRS/GMRS and PMR446 channels.
 - Channel sets: CB, marine VHF, MURS, FRS/GMRS and 2 m and 70 cm calling channels by region, loaded at first start.
 
 ## 1.0-beta1-test.1 - 2026-12-04
