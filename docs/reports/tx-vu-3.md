@@ -6,4 +6,6 @@
 
 2. **The store's coupling factor wins at start-up, 50-150 only** (fork f09494fb, main 8d9f93ad). `eepromcal_cpl_take` (`eepromcal.c`): a band is held only when the store's factor is 50-150 (59 refuses the rest), and its factor goes in `calc[]`. `Pmr171EepromCal_LoadTx` keeps them; `Pmr171EepromCal_UseCoupling` copies them into `swrm.coupling_calc` right after `UiDriver_Init` (`uhsdr_main.c`), so UHSDR's saved value no longer wins. `test_cpl_take` (`test_eepromcal.c`): 4 checks fail with the 50-150 check out. The order in `uhsdr_main.c` has no host test (main isn't host-built).
 
-Next: item 3 (refusal 59 and the meter, one frequency).
+3. **Refusal 59 and the meter pick the coupling band from one frequency** (fork aac8a079, main fb6508b3). `pmr171_meters_glue.c` takes the factor from `eepromcal_cpl_factor(tx_hz)` (`eepromcal.c`: `eepromcal_cpl_band` of the TX dial, the same function and frequency 59 checks, `radio_management.c:1449` `tune_new`), no longer `ts.coupling_band` (set from the LO, :1047-1053); 60 MHz up stays x1. `test_cpl_factor`: every edge of the table, 59.995 MHz gives 6 m's factor, 60 MHz the default. The glue's old `ts.coupling_band` read has no host model, so no host test fails with the glue edit out.
+
+Next: item 4 (sweep between ham bands).
