@@ -28,3 +28,9 @@ Each failed with its code taken out (scratch copies): S factor line removed (6 c
 
 ## Next
 The coordinator merges both branches (main 78946018 and this report, fork 38b09af8). Read `pmr171_txcal_check.hf_pf` over SWD in receive, then compare a key-up at the lowest power with the stock's `ts+0x44`.
+
+## Fixes (hf-fix, brief `docs/briefs/hf-fix.md`, after `docs/reports/hf-review.md`)
+- Finding 1 (main cb25d5ea): `eepromcal_hfp_smax` is the stock's saved top, 20 on range 0 (id 585), 5 on range 1 (id 584) (`eepromcal.c:467`); the divisor stays 20 or 10, `eepromcal_hfp_sdiv` (`:481`, used at `:509`). FULL on range 1 now asks S 5 (row x 0.55 x 5/10); S over 5 on range 1 is refused. Test `test_eepromcal.c:534` (range 1 at full gives S 5's factor) and the changed mapping checks (`:553`, `:576`, `:579`) failed before (a scratch copy with the old top 10: 4 failures). Two older checks that asked S 10 on range 1 for A 0 and A 3 now ask S 5. The Mapping section above (full → 10 on range 1) is superseded.
+- Finding 3 (main b1640ba7, fork c8af8bdb): `eepromcal_hfp_path` (`eepromcal.c:472`) gives -1 (TX values not known) when the board isn't known and the TX row's model (`pmr171_rfpath_model`, as the TX switch's `row()`) is the PMR-171 on HF; `Pmr171EepromCal_HfFactor` (`pmr171_eepromcal_glue.c:42-50`) returns it, so the key-up is refused and the factor is 0. Test `test_eepromcal.c:582-586`; `:582` failed before (old rule: 1 failure).
+- Finding 4 (main 1197c840): `eepromcal.h:177-185` and the Variant and rule section above: range 2 refused; defaults 50 for 510-519, 100 for 520, 524, 525, 526. Finding 2 (labels) waits for the owner.
+- Checks: running (main 1197c840, fork c8af8bdb).
