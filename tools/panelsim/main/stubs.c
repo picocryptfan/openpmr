@@ -491,6 +491,11 @@ void Pmr171Gps_Screen(struct ua_gps *g)
 #include "aprsapp.h"
 int sim_aprs;
 static aa_store_t sim_ast;
+void sim_aprs_heard(void)
+{
+    const int32_t la = 45010000, lo = -75010000;
+    aa_heard(&sim_ast, "N9NEW-1", &la, &lo, '/', '>', "new", "", 5200u);
+}
 void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n) { (void)f; (void)n; }
 void Pmr171Aprs_Screen(aa_screen_t *v)
 {
