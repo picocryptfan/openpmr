@@ -1200,7 +1200,6 @@ int main(int argc, char** argv)
     if (lsbtr) { extern volatile int32_t sim_translate_hz; sim_translate_hz = -12000; }
     UiDriver_StartUpScreenInit();
     UiDriver_Init();
-    if (!strcmp(scene, "startup")) { ts.pa_bias = 96; }   /* after the settings load, which sets 0 */
     if (spec_only || wf_only || l25 || l12) { Pmr171MainView_SetDisplay(spec_only ? 4 : wf_only ? 3 : l25 ? 1 : 2); }   /* as NR hold steps them (mainview.h mv_disp) */
     if (zoom) { sd.magnify = 2; }
     AudioFilter_SetDefaultMemories();

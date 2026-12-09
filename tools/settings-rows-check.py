@@ -107,13 +107,16 @@ NOT_READ = [
     # df.temp_enabled is in the integ-11 image's line table (only the store's load and save, and the clear at
     # ui_driver.c:2555), so the two TCXO rows menu-out-fix-5 made went
     'TCXO_STATE',
+    # legacy-startup (purge job 3, T2): RadioManagement_SetPaBias, UHSDR's start-up bias check and its TX message are out of
+    # the PMR-171 build and ts.pa_bias with them; the bias and drive at a key-up are firmware/txswitch's. The stored values stay.
+    'PA_BIAS', 'PA_CW_BIAS',
 ]
 # HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
 # protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
-# (pmr171_meters_glue.c); the PA bias goes to DAC1 (Board_SetPaBiasValue), which the TX drive also uses. Their saved
+# (pmr171_meters_glue.c). (The PA bias pair moved to NOT_READ in legacy-startup.) Their saved
 # or imported values are kept: the store loads and saves them as before. A list of its own, never folded into another.
 HELD = [
-    'PA_BIAS', 'PA_CW_BIAS', 'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',
+    'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',
     'DETECTOR_COUPLING_COEFF_160M', 'DETECTOR_COUPLING_COEFF_80M', 'DETECTOR_COUPLING_COEFF_40M',
     'DETECTOR_COUPLING_COEFF_20M', 'DETECTOR_COUPLING_COEFF_15M', 'DETECTOR_COUPLING_COEFF_6M',
 ]
