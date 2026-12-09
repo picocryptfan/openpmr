@@ -133,7 +133,7 @@ Send it as a GitHub issue on this repository, post it in the OpenPMR group on Fa
 
 ## Thanks
 
-Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal chains on the board, which gave our hardware research its leads.
+Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes.
 
 ## Licence and sources
 
