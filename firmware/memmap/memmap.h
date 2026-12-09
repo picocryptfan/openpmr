@@ -41,8 +41,9 @@ int  memmap_set(const struct oproto_msg *set, const struct memmap_limits *lim, s
  * Tags this model keeps: RX, TX, mode, RX and TX tone (the 55-tone table), name (not on a DMR channel: its
  * fields overlay the name), offset (TX minus RX, not stored), flags (skip only; TX off is not stored yet),
  * the DMR ids, call type, colour code and slot (overlay order from the stock 0x40, a guess), and raw (the
- * record with the named bytes zeroed). No DCS, power or step: not in the stock record, and the per-channel
- * extension (channels-store) is not merged yet. */
+ * record with the named bytes zeroed). No DCS, power index or step Hz: not in the stock record. On a radio in
+ * power steps (chanui_power_steps_on, set from the model table), also POWER_STEP (chan-steps): the step our
+ * per-channel extension holds, 0 as the VFO; CHAN_INFO's fields list it only then. */
 #define MEMMAP_CHAN_FIELDS (OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_TX_HZ) | OPROTO_TAG_BIT(OPT_MODE) | \
     OPROTO_TAG_BIT(OPT_RX_TONE) | OPROTO_TAG_BIT(OPT_TX_TONE) | OPROTO_TAG_BIT(OPT_NAME) | \
     OPROTO_TAG_BIT(OPT_OFFSET_HZ) | OPROTO_TAG_BIT(OPT_FLAGS) | OPROTO_TAG_BIT(OPT_DMR_OWN) | \
@@ -55,7 +56,7 @@ uint8_t memmap_chan_mode_to_op(uint8_t rec_mode);
 uint8_t memmap_chan_mode_from_op(uint8_t op_mode);
 void memmap_chan_info(const struct memmap_chan_limits *lim, struct oproto_chan_info *out);
 /* The record as tags into p (cap bytes), raw when with_raw: their length, or -1 when they don't fit. */
-int  memmap_to_chan(const chan_record_t *rec, bool with_raw, uint8_t *p, size_t cap);
+int  memmap_to_chan(const chan_record_t *rec, bool with_raw, int step, uint8_t *p, size_t cap);   /* step < 0: no POWER_STEP */
 /* Parsed CHAN_SET tags onto rec (as stored before): OPE_OK, or OPE_BAD_VALUE with rec untouched. */
 int  memmap_from_chan(chan_record_t *rec, const struct oproto_chan *c, const struct memmap_chan_limits *lim);
 /* CHAN for idx, its tags in buf (cap: the client's max payload less 2; raw left out when it won't fit). */

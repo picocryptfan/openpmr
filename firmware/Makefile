@@ -696,7 +696,7 @@ build/test_cwpanel: $(RXP) test/test_cwpanel.c | build
 scan-size: | build
 	printf '#include "scan.h"\nstruct scan sc_state;\n' > build/sc_ram.c
 	for f in $(SCN) $(MMP) build/sc_ram.c; do arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard \
-	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Iscan -Imemmap -Ichannel -Ioproto -Icat -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
+	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Iscan -Imemmap -Ichannel -Ioproto -Icat -Ichanui -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t build/scan.arm.o build/memmap.arm.o build/sc_ram.arm.o
 build/test_scan: $(SCN) test/test_scan.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -715,7 +715,7 @@ build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_memmap: $(MMP) channel/channel_manager.c $(OPR) test/test_memmap.c | build
+build/test_memmap: $(MMP) $(CUI) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_chanui: $(CUI) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
 	$(CC) $(CFLAGS) $^ -o $@

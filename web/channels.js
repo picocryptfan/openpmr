@@ -8,8 +8,27 @@
   const M = root.OprotoMem || require('./memories.js');
   const T = O.T;
   const DMR_KEYS = ['dmr_own', 'dmr_call', 'dmr_type', 'dmr_cc', 'dmr_slot'];
-  const FIELDS = ['rx_hz', 'tx_hz', 'mode', 'rx_tone', 'tx_tone', 'rx_dcs', 'tx_dcs', 'name', 'power', 'step_hz', 'flags', ...DMR_KEYS];
+  const FIELDS = ['rx_hz', 'tx_hz', 'mode', 'rx_tone', 'tx_tone', 'rx_dcs', 'tx_dcs', 'name', 'power', 'power_step', 'step_hz', 'flags', ...DMR_KEYS];
   const inUse = c => !!(c && c.rx_hz);
+  // chan-steps: a radio whose CHAN_INFO lists POWER_STEP keeps a power step per channel (0 as the VFO, 1-25);
+  // other models keep their power levels in watts, by the model's own table.
+  const steps = info => !!(info && (info.fields & (1 << O.TAG_OF.power_step)));
+  function powerOptions(info) {
+    if (steps(info)) return [['as VFO', 0], ...Array.from({ length: O.CHAN_STEP_MAX }, (_, n) => ['step ' + (n + 1), n + 1])];
+    return [['', '']].concat((info ? info.power_dw : []).map((p, n) => [p / 10 + ' W', n]));
+  }
+  const bulkPowerLabel = info => steps(info) || !info ? 'power step, 1-25' : 'power W';
+  // The bulk edit's power: the fields to set, or { error } to show.
+  function bulkPower(v, info) {
+    if (steps(info)) {
+      const s = String(v).trim() === '' ? NaN : Number(v);
+      if (!Number.isInteger(s) || s < 0 || s > O.CHAN_STEP_MAX) return { error: 'Type a power step from 1 to 25, or 0 to use the VFO’s.' };
+      return { power_step: s };
+    }
+    const w = parseFloat(v) * 10, p = info ? info.power_dw : [];
+    if (!(w > 0) || !p.length) return { error: 'Type the power in watts, such as 5; the nearest of the radio’s levels is used.' };
+    return { power: p.reduce((best, x, n) => (Math.abs(x - w) < Math.abs(p[best] - w) ? n : best), 0) };
+  }
   const fromMem = m => (m.flags & 1) ? { index: m.index, rx_hz: m.rx_hz, tx_hz: m.tx_hz, mode: m.mode, tx_tone: m.tone_dhz, name: m.name,
     flags: m.flags & 2 ? O.CF_SKIP : 0 } : { index: m.index, rx_hz: 0 };
   const empty = i => ({ index: i, rx_hz: 0 });
@@ -85,7 +104,7 @@
       ? String(a.name || '').localeCompare(String(b.name || '')) : (a[k] || 0) - (b[k] || 0)) || a.index - b.index);
   }
   // --- CSV in our columns ---
-  const COLUMNS = ['Channel', 'Name', 'RX MHz', 'TX MHz', 'Mode', 'RX tone', 'TX tone', 'RX DCS', 'TX DCS', 'Power', 'Step kHz',
+  const COLUMNS = ['Channel', 'Name', 'RX MHz', 'TX MHz', 'Mode', 'RX tone', 'TX tone', 'RX DCS', 'TX DCS', 'Power', 'Power step', 'Step kHz',
     'Skip', 'TX off', 'DMR own id', 'DMR call id', 'DMR call type', 'Colour code', 'Slot'];
   const CALL_TYPES = ['group', 'private', 'all'];
   const tone = t => t ? (t / 10).toFixed(1) : '';
@@ -103,7 +122,8 @@
     for (const c of work.filter(inUse)) {
       const dmr = c.mode === 9;
       lines.push([c.index, c.name || '', M.mhz(c.rx_hz), M.mhz(c.tx_hz || c.rx_hz), O.CHAN_MODES[c.mode || 0], tone(c.rx_tone), tone(c.tx_tone),
-        dcs(c.rx_dcs), dcs(c.tx_dcs), c.power === undefined ? '' : c.power, c.step_hz ? c.step_hz / 1000 : '', c.flags & O.CF_SKIP ? 'yes' : '',
+        dcs(c.rx_dcs), dcs(c.tx_dcs), c.power === undefined ? '' : c.power,
+        c.power_step === undefined ? '' : c.power_step, c.step_hz ? c.step_hz / 1000 : '', c.flags & O.CF_SKIP ? 'yes' : '',
         c.flags & O.CF_TX_OFF ? 'yes' : '', dmr ? c.dmr_own : '', dmr ? c.dmr_call : '', dmr ? CALL_TYPES[c.dmr_type || 0] : '',
         dmr ? c.dmr_cc : '', dmr ? c.dmr_slot : ''].map(csvCell).join(','));
     }
@@ -116,6 +136,8 @@
     if (!(c.mode >= 0)) throw new Error('Unknown mode.');
     for (const t of [c.rx_tone, c.tx_tone]) if (Number.isNaN(t) || (t && !O.TONES.includes(t))) throw new Error('A tone is not in the radio\'s 55-tone table.');
     if (Number.isNaN(c.rx_dcs) || Number.isNaN(c.tx_dcs)) throw new Error('A DCS code is not one of the 104 standard codes.');
+    if (c.power_step !== undefined && !(Number.isInteger(c.power_step) && c.power_step >= 0 && c.power_step <= O.CHAN_STEP_MAX))
+      throw new Error('The power step must be 0 (as the VFO) or 1 to 25.');
     if ((c.name || '').length > nameMax || /[^\x20-\x7e]/.test(c.name || '')) throw new Error('The name must be up to ' + nameMax + ' plain ASCII characters.');
     for (const k of Object.keys(c)) if (c[k] === undefined || Number.isNaN(c[k])) delete c[k];
     return c;
@@ -163,7 +185,7 @@
     const mode = O.CHAN_MODES.findIndex(x => x.toLowerCase() === get(r, 'Mode').toLowerCase());
     const c = { index: Number(get(r, 'Channel')), rx_hz: rx, tx_hz: txt === '' ? rx : M.hzOf(txt), mode: mode < 0 ? NaN : mode,
       rx_tone: toneOf(get(r, 'RX tone')), tx_tone: toneOf(get(r, 'TX tone')), rx_dcs: dcsOf(get(r, 'RX DCS')), tx_dcs: dcsOf(get(r, 'TX DCS')),
-      power: num(get(r, 'Power')), step_hz: get(r, 'Step kHz') === '' ? undefined : Math.round(Number(get(r, 'Step kHz')) * 1000),
+      power: num(get(r, 'Power')), power_step: num(get(r, 'Power step')), step_hz: get(r, 'Step kHz') === '' ? undefined : Math.round(Number(get(r, 'Step kHz')) * 1000),
       flags: (yes(get(r, 'Skip')) ? O.CF_SKIP : 0) | (yes(get(r, 'TX off')) ? O.CF_TX_OFF : 0) };
     if (mode === 9) {
       Object.assign(c, { dmr_own: num(get(r, 'DMR own id')), dmr_call: num(get(r, 'DMR call id')),
@@ -264,7 +286,8 @@
     return plan;
   }
   const api = { readAll, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
-    parseCsv, exportChirp, backup, restorePlan, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf };
+    parseCsv, exportChirp, backup, restorePlan, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
+    steps, powerOptions, bulkPower, bulkPowerLabel };
   root.OprotoChan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

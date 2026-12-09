@@ -12,7 +12,7 @@
   const DEMO_MEMS = 100, DEMO_NAME_MAX = 12, TONES_ALL = O.TONES;
   // Made up for the demo: every tag but raw, one range, four power levels.
   const DEMO_INFO = { count: DEMO_MEMS, name_len: DEMO_NAME_MAX, raw_len: 0,
-    fields: Object.keys(O.TAGS).map(Number).filter(t => t !== 0x7F).reduce((a, t) => (a | (1 << t)) >>> 0, 0),
+    fields: Object.keys(O.TAGS).map(Number).filter(t => t !== 0x7F && t !== 0x0D).reduce((a, t) => (a | (1 << t)) >>> 0, 0),
     tones: O.bitmap([...Array(55).keys()], 7), dcs: O.bitmap([...Array(104).keys()], 13),
     ranges: [[100000, 470000000]], power_dw: [10, 50, 100, 200] };
   const DEMO_SEED = [[146520000, 146520000, 5, 0, 'Simplex', 0], [147060000, 147660000, 5, 1000, 'Demo rptr', 0],

@@ -4,6 +4,7 @@
  */
 #include "memmap.h"
 #include "cat_proto.h"
+#include "chanui.h"
 #include <string.h>
 #include <stddef.h>
 
@@ -157,13 +158,14 @@ void memmap_chan_info(const struct memmap_chan_limits *lim, struct oproto_chan_i
 {
     memset(o, 0, sizeof *o);
     o->count = CHAN_COUNT; o->name_len = CHAN_NAME_LEN; o->raw_len = CHAN_RECORD_SIZE; o->fields = MEMMAP_CHAN_FIELDS;
+    if (chanui_power_steps_on()) o->fields |= OPROTO_TAG_BIT(OPT_POWER_STEP);   /* chan-steps */
     for (unsigned i = 0; i < OPROTO_TONES; i++)
         if (memmap_tone_index(oproto_tones[i]) > 0) o->tones[i / 8] |= (uint8_t)(1u << (i % 8));
     o->n_ranges = lim->n_ranges > OPROTO_CHAN_RANGES ? OPROTO_CHAN_RANGES : lim->n_ranges;
     for (unsigned i = 0; i < o->n_ranges; i++) { o->range[i].lo_hz = lim->range[i].lo_hz; o->range[i].hi_hz = lim->range[i].hi_hz; }
 }
 
-int memmap_to_chan(const chan_record_t *r, bool with_raw, uint8_t *p, size_t cap)
+int memmap_to_chan(const chan_record_t *r, bool with_raw, int step, uint8_t *p, size_t cap)
 {
     struct oproto_chan c;
     memset(&c, 0, sizeof c);
@@ -177,6 +179,7 @@ int memmap_to_chan(const chan_record_t *r, bool with_raw, uint8_t *p, size_t cap
         c.mode = b[R_DMR] ? 9 : memmap_chan_mode_to_op(r->rx_mode);
         c.rx_tone = memmap_tone_dhz(r->rx_ctcss); c.tx_tone = memmap_tone_dhz(r->tx_ctcss);
         c.flags = (r->flags & CHAN_FLAG_SKIP) ? OPROTO_CF_SKIP : 0;
+        if (step >= 0) { c.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); c.power_step = (uint8_t)step; }
         if (b[R_DMR]) {
             c.have |= OPROTO_TAG_BIT(OPT_DMR_OWN) | OPROTO_TAG_BIT(OPT_DMR_CALL) | OPROTO_TAG_BIT(OPT_DMR_TYPE) |
                       OPROTO_TAG_BIT(OPT_DMR_CC) | OPROTO_TAG_BIT(OPT_DMR_SLOT);
@@ -267,8 +270,9 @@ int memmap_from_chan(chan_record_t *rec, const struct oproto_chan *c, const stru
 int memmap_chan_get(uint16_t idx, uint8_t *buf, size_t cap, struct oproto_msg *answer)
 {
     if (idx >= CHAN_COUNT) return OPE_BAD_VALUE;
-    int n = memmap_to_chan(chan_get(idx), true, buf, cap);
-    if (n < 0) n = memmap_to_chan(chan_get(idx), false, buf, cap);
+    const int st = chanui_power_steps_on() ? chanui_ext_step(idx) : -1;   /* chan-steps */
+    int n = memmap_to_chan(chan_get(idx), true, st, buf, cap);
+    if (n < 0) n = memmap_to_chan(chan_get(idx), false, st, buf, cap);
     if (n < 0) return OPE_BAD_LENGTH;
     memset(answer, 0, sizeof *answer);
     answer->type = OP_CHAN; answer->u.chan.index = idx; answer->u.chan.len = (uint16_t)n; answer->u.chan.tags = buf;
@@ -288,6 +292,10 @@ int memmap_chan_set(const struct oproto_msg *set, const struct memmap_chan_limit
     if (e != OPE_OK) return e;
     const int w = chan_write_record(idx, &r);
     if (w) return w == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
+    if ((c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && chanui_power_steps_on() && r.rx_hz) {   /* chan-steps */
+        const int s = chanui_set_step(idx, c.power_step);
+        if (s) return s == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
+    }
     return memmap_chan_get(idx, buf, cap, answer);
 }
 

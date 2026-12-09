@@ -27,9 +27,16 @@
 #include "channel_manager.h"
 #include "scan.h"
 
-/* Our extension (chanstore's 16 bytes), layout 1. Skip stays in the record's flags. */
+/* Our extension (chanstore's 16 bytes), layout 1. Skip stays in the record's flags. Byte 5, the step
+ * (chan-steps-2), was 0 in every layout 1 extension any earlier build wrote, and older builds read and
+ * keep it without using it. 0 there means byte 2's level, as before (chanui_power_step); a step 1..25
+ * counts only while byte 2 is still its nearest level (chanui_power_from_step), so a level changed by
+ * an older build wins over a step it left behind. Byte 2 is written as the step's nearest level, so an
+ * older build reads the DCS and a power near the step. */
 #define CHANUI_EXT_VERSION 1u
-#define CHANUI_EXT_POWER   2u     /* 0 as the VFO, 1 minimal .. 5 full                */
+#define CHANUI_EXT_POWER   2u     /* 0 as the VFO, 1 minimal .. 5 full (UHSDR's levels) */
+#define CHANUI_EXT_STEP    5u     /* 0 byte 2's level, 1..CHANUI_STEPS (chan-steps-2)  */
+#define CHANUI_STEPS       25u    /* PMR171_POWER_STEPS                                */
 #define CHANUI_EXT_DCS     3u     /* 0 none, 1..OPROTO_DCS_CODES: oproto_dcs[n - 1]   */
 #define CHANUI_EXT_DCS_INV 4u     /* bit 0: inverted (I), else normal (N)              */
 #define CHANUI_POWERS      5u
@@ -62,8 +69,9 @@ enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_
 enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 
 /* The VFO as the glue read it on entering channel mode; modes as the record's (CAT modes). */
-struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power; };
-/* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full. */
+struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power, step; };
+/* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full; step: the VFO's
+ * power step 1..25 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
 struct chanui_range { uint16_t lo, hi; };   /* channel indexes, both included */
 
 struct chanui_name { char c[CHAN_NAME_LEN + 1]; uint8_t len, cur; };
@@ -121,11 +129,14 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN]);
 int  chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN]);
 int  chanui_edit(uint16_t idx, uint8_t item, int delta);                  /* 0, -1, CHAN_NOT_STORED */
 uint8_t chanui_ext_power(uint16_t idx);                                   /* 0 as the VFO, 1..5 */
+uint8_t chanui_ext_step(uint16_t idx);                                    /* 0 as the VFO, 1..25 */
+int     chanui_set_step(uint16_t idx, uint8_t step);                      /* 0 stored; -1 not in use or step > 25 */
 /* power-steps-2: on a radio whose power is a step 1-25 (the PMR-171 family), a channel's power
  * 1..5 recalls as the step no higher than the same drive (0.5 W 1, 1 W 1, 2 W 2, 5 W 6,
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
  * Other models keep UHSDR's names. */
 void    chanui_power_steps(bool on);
+bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */
 uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */
 /* The screen: an 8-character label (the channel number) and the text line; the cursor's column or -1. */

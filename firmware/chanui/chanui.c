@@ -118,7 +118,10 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     ext_read(idx, x);
     memcpy(o, x, sizeof o);
     if (!was) memset(x + 1, 0, CHAN_EXT_SIZE - 1);
-    x[CHANUI_EXT_POWER] = v->power <= CHANUI_POWERS ? v->power : 0;
+    const uint8_t lv = v->power <= CHANUI_POWERS ? v->power : 0;
+    const bool st = v->step && v->step <= CHANUI_STEPS;          /* chan-steps: the VFO's step as it is */
+    x[CHANUI_EXT_STEP] = st ? v->step : chanui_power_step(lv);
+    x[CHANUI_EXT_POWER] = st ? chanui_power_from_step(v->step) : lv;
     return memcmp(o, x, sizeof x) ? chan_set_ext(idx, x) : 0;
 }
 
@@ -163,6 +166,7 @@ static bool power_steps;
 static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };   /* power-steps-3 */
 
 void chanui_power_steps(bool on) { power_steps = on; }
+bool chanui_power_steps_on(void) { return power_steps; }
 
 uint8_t chanui_power_step(uint8_t p) { return p <= CHANUI_POWERS ? power_step_of[p] : 0; }
 
@@ -177,16 +181,40 @@ uint8_t chanui_power_from_step(uint8_t step)
 uint8_t chanui_ext_power(uint16_t idx)
 {
     uint8_t e[CHAN_EXT_SIZE];
-    if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION) return 0;
-    return e[CHANUI_EXT_POWER] <= CHANUI_POWERS ? e[CHANUI_EXT_POWER] : 0;
+    ext_read(idx, e);
+    return e[CHANUI_EXT_POWER];
 }
 
+uint8_t chanui_ext_step(uint16_t idx)
+{
+    uint8_t e[CHAN_EXT_SIZE];
+    ext_read(idx, e);
+    return e[CHANUI_EXT_STEP];
+}
+
+int chanui_set_step(uint16_t idx, uint8_t step)
+{
+    if (!chanui_in_use(idx) || step > CHANUI_STEPS) return -1;
+    uint8_t e[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];
+    ext_read(idx, e);
+    memcpy(o, e, sizeof o);
+    e[CHANUI_EXT_STEP] = step;
+    e[CHANUI_EXT_POWER] = step ? chanui_power_from_step(step) : 0;
+    return memcmp(o, e, sizeof e) ? chan_set_ext(idx, e) : 0;
+}
+
+/* Layout 1; any other version reads as none. A level out of range reads as 0, as the VFO. Byte 5 out
+ * returns the step: the stored one while byte 2 is its nearest level, else byte 2's level's step (0
+ * stored, out of range, or a level an older build changed). Nothing is written here. */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
 {
-    if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION) {
+    if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION)
         memset(e, 0, CHAN_EXT_SIZE);
-        e[0] = CHANUI_EXT_VERSION;
-    }
+    if (e[CHANUI_EXT_POWER] > CHANUI_POWERS) e[CHANUI_EXT_POWER] = 0;
+    const uint8_t s = e[CHANUI_EXT_STEP];
+    const bool kept = s >= 1 && s <= CHANUI_STEPS && chanui_power_from_step(s) == e[CHANUI_EXT_POWER];
+    e[CHANUI_EXT_STEP] = kept ? s : chanui_power_step(e[CHANUI_EXT_POWER]);
+    e[0] = CHANUI_EXT_VERSION;
 }
 
 int chanui_edit(uint16_t idx, uint8_t item, int delta)
@@ -222,9 +250,13 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
         return chan_set_ext(idx, e);
     }
     case CUI_I_POWER:
-        e[CHANUI_EXT_POWER] = (uint8_t)wrap(e[CHANUI_EXT_POWER] + delta, CHANUI_POWERS + 1);
-        if (power_steps && delta && e[CHANUI_EXT_POWER] == 2)   /* 1 W: step 1, as min */
-            e[CHANUI_EXT_POWER] = (uint8_t)wrap(2 + (delta > 0 ? 1 : -1), CHANUI_POWERS + 1);
+        if (power_steps) {                                        /* chan-steps: any step, 0 as the VFO */
+            e[CHANUI_EXT_STEP] = (uint8_t)wrap(e[CHANUI_EXT_STEP] + delta, CHANUI_STEPS + 1);
+            e[CHANUI_EXT_POWER] = e[CHANUI_EXT_STEP] ? chanui_power_from_step(e[CHANUI_EXT_STEP]) : 0;
+        } else {
+            e[CHANUI_EXT_POWER] = (uint8_t)wrap(e[CHANUI_EXT_POWER] + delta, CHANUI_POWERS + 1);
+            e[CHANUI_EXT_STEP] = chanui_power_step(e[CHANUI_EXT_POWER]);
+        }
         return chan_set_ext(idx, e);
     default:
         return 0;
@@ -490,9 +522,9 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
         else snprintf(b, n, "%+lld kHz", (long long)(off / 1000));
         break;
     case CUI_I_POWER: {
-        const uint8_t p = e[CHANUI_EXT_POWER] <= CHANUI_POWERS ? e[CHANUI_EXT_POWER] : 0;
-        if (power_steps && p) snprintf(b, n, "step %u", (unsigned)chanui_power_step(p));
-        else snprintf(b, n, "%s", power_names[p]);
+        const uint8_t p = e[CHANUI_EXT_POWER];
+        if (power_steps && e[CHANUI_EXT_STEP]) snprintf(b, n, "step %u", (unsigned)e[CHANUI_EXT_STEP]);
+        else snprintf(b, n, "%s", power_names[power_steps ? 0 : p]);
         break;
     }
     case CUI_I_SKIP:  snprintf(b, n, "%s", (r->flags & CHAN_FLAG_SKIP) ? "yes" : "no"); break;

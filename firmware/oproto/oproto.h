@@ -155,6 +155,7 @@ enum oproto_tag {
     OPT_RX_HZ = 0x01, OPT_TX_HZ = 0x02, OPT_MODE = 0x03, OPT_RX_TONE = 0x04, OPT_TX_TONE = 0x05,
     OPT_RX_DCS = 0x06, OPT_TX_DCS = 0x07, OPT_NAME = 0x08, OPT_POWER = 0x09, OPT_STEP_HZ = 0x0A,
     OPT_OFFSET_HZ = 0x0B, OPT_FLAGS = 0x0C,
+    OPT_POWER_STEP = 0x0D,              /* 1.6 (chan-steps): u8 power step, 0 as the VFO, 1-25 */
     OPT_DMR_OWN = 0x10, OPT_DMR_CALL = 0x11, OPT_DMR_TYPE = 0x12, OPT_DMR_CC = 0x13, OPT_DMR_SLOT = 0x14,
     OPT_RAW = 0x7F,                     /* the model's record, the bytes the named tags carry zeroed */
 };
@@ -166,6 +167,7 @@ enum oproto_tag {
 #define OPROTO_DCS_INVERT       0x8000u /* DCS: the code's octal value in bits 0-8, bit 15 inverted */
 #define OPROTO_CHAN_RANGES      4u
 #define OPROTO_CHAN_POWERS      8u
+#define OPROTO_CHAN_STEP_MAX    25u     /* POWER_STEP: 0 as the VFO, 1-25 */
 #define OPROTO_TONES            55u
 #define OPROTO_DCS_CODES        104u
 extern const uint16_t oproto_tones[OPROTO_TONES];     /* 0.1 Hz; CHAN_INFO's tone bitmap indexes it */
@@ -181,7 +183,7 @@ struct oproto_chan {
     uint32_t have, rx_hz, tx_hz, step_hz, dmr_own, dmr_call;
     int32_t offset_hz;
     uint16_t rx_tone, tx_tone, rx_dcs, tx_dcs;
-    uint8_t mode, power, flags, dmr_type, dmr_cc, dmr_slot, name_len, raw_len;
+    uint8_t mode, power, power_step, flags, dmr_type, dmr_cc, dmr_slot, name_len, raw_len;
     const uint8_t *name, *raw;
 };
 /* Tags (n bytes) into c: OPE_OK; OPE_BAD_LENGTH when a tag runs past the end or a fixed one has the wrong
