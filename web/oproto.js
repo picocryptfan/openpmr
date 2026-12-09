@@ -49,6 +49,7 @@
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
     UPDATE_BEGIN: 0xB8, UPDATE_STATE: 0xB9, UPDATE_CHUNK: 0xBA, UPDATE_ACK: 0xBB, UPDATE_END: 0xBC, FLASH_READ: 0xBD,
     FLASH_DATA: 0xBE, UPDATE_GET: 0xBF,
+    DMRBOOT_BEGIN: 0xC0, DMRBOOT_CHUNK: 0xC1, DMRBOOT_END: 0xC2, DMRBOOT_STATE: 0xC3,   // dmrboot.js; firmware/dmrboot
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -214,6 +215,10 @@
     [T.NOISE_STATE]: ['BBIHH', ['flags', 'nr_type', 'nb_pulses', 'notch_hz', 'notch_bw_hz']],   // noise.js reads it
     [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
     [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
+    [T.DMRBOOT_BEGIN]: ['', [], ['raw', 'rest', null, false]], // dmrboot.js builds and reads them as they are
+    [T.DMRBOOT_CHUNK]: ['', [], ['raw', 'rest', null, false]],
+    [T.DMRBOOT_END]: ['', [], ['raw', 'rest', null, false]],
+    [T.DMRBOOT_STATE]: ['', [], ['raw', 'rest', null, false]],
     [T.KEY_CLEAR]: ['B', ['slot']],
     [T.SAT_LIST]: ['', [], ['raw', 'rest', null, false]], // sat.js listParse reads the radio's list
     [T.SAT_SET]: ['', [], ['raw', 'rest', null, false]],  // sat.js setPayload
@@ -240,7 +245,7 @@
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-25
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
-    T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
+    T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.DMRBOOT_BEGIN, T.DMRBOOT_CHUNK, T.DMRBOOT_END]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE, T.TX_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,

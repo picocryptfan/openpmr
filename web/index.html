@@ -798,6 +798,11 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
     <p class="hint">The page writes only the app's flash sectors (1 to 9) through the chip's own ROM updater (DFU), writes the vector table last and reads everything back before the radio restarts. Sector 0 (the bootloader), sectors 10 to 15 and the option bytes are never touched. The updater shows up as "DFU in FS Mode", USB id 0483:df11: on Linux it needs the udev rule the start script offers to install, on Windows the WinUSB driver. A radio whose firmware can't restart into the updater gets there with the SWD steps in <code>docs/device-runs.md</code>; if the updater is gone, the stock file on a USB stick brings the radio back (<code>docs/install.md</code>).</p>
   </details>
+  <fieldset id="dmrboot"><legend>DMR module start-up code</legend>
+    <p class="hint">The DMR module needs 2,048 bytes of start-up code from its maker each time it starts. It's the maker's code, so it can't ship with this firmware: the page finds it in your own stock update file (FW-NEW.bin) by its SHA-256 and sends it to the radio, which keeps it in its settings flash. The file stays on this computer. DMR itself isn't built yet, so nothing uses the stored code so far.</p>
+    <p><label>Your stock update file <input id="dmrboot-file" type="file" accept=".bin"></label> <button id="dmrboot-send" type="button" disabled>Send to the radio</button></p>
+    <p id="dmrboot-say" role="status" aria-live="polite"></p>
+  </fieldset>
 </section>
 </main>
 <script src="oproto.js"></script>
@@ -837,6 +842,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 <script src="wefax.js"></script>
 <script src="wefax-ui.js"></script>
 <script src="keys-ui.js"></script>
+<script src="dmrboot.js"></script>
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
 <script src="repeaters-ui.js"></script>

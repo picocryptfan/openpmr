@@ -197,6 +197,10 @@ class T(enum.IntEnum):
     FLASH_READ = 0xBD
     FLASH_DATA = 0xBE
     UPDATE_GET = 0xBF
+    DMRBOOT_BEGIN = 0xC0                          # the DMR boot block, tools/dmrboot.py and firmware/dmrboot
+    DMRBOOT_CHUNK = 0xC1
+    DMRBOOT_END = 0xC2
+    DMRBOOT_STATE = 0xC3
 
 
 class Err(enum.IntEnum):
@@ -316,7 +320,8 @@ CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.A
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT,
                  T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
-                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ}   # and PTT on; PACKET from a client sends it
+                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ,
+                 T.DMRBOOT_BEGIN, T.DMRBOOT_CHUNK, T.DMRBOOT_END}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -1028,6 +1033,9 @@ def _wefax_line_decode(p: bytes) -> dict:
 
 _JS8_CODEC[T.KEY_LIST] = (_key_list_encode, _key_list_decode)
 _JS8_CODEC[T.KEY_SET] = (_key_set_encode, _key_set_decode)
+# the DMR boot block's messages go as they are: tools/dmrboot.py builds them, firmware/dmrboot checks them
+for _t in (T.DMRBOOT_BEGIN, T.DMRBOOT_CHUNK, T.DMRBOOT_END, T.DMRBOOT_STATE):
+    _JS8_CODEC[_t] = (lambda f: bytes(f.get("raw", b"")), lambda p: {"raw": bytes(p)})
 _JS8_CODEC[T.WEFAX_LINE] = (_wefax_line_encode, _wefax_line_decode)
 
 
