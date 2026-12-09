@@ -1122,6 +1122,7 @@ int main(int argc, char** argv)
     const int batgreen = strcmp(scene, "batgreen") == 0, batyellow = strcmp(scene, "batyellow") == 0;   /* battery-colour */
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
+    const int prompt = !strcmp(scene, "promptup") ? 1 : !strcmp(scene, "promptgone") ? 2 : 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     const int txpwr = strcmp(scene, "txpwr") == 0;   /* menu-out-fix-6: as main, after the power check */
     const int zoom = strcmp(scene, "zoom") == 0;   /* scope-draw: the main view at span 2 (a quarter of the I/Q rate) */
@@ -1222,6 +1223,43 @@ int main(int argc, char** argv)
         UiDriver_TaskHandler_MainTasks();
     }
 
+    if (prompt)   /* scope-fix: the link's CONTROL prompt as panel_draw draws it (pmr171_oproto_glue.c), the scope
+                     under it while it is up; promptgone: then erased as panel_draw erases it, the rows given back */
+    {
+        extern void Pmr171Scope_Overlay(uint16_t y0, uint16_t y1);
+        const int old = getenv("SCF_OLD") != NULL;   /* the code before the fix: no overlay rows, nothing given back */
+        const uint16_t px = sd.Slayout->full.x, py = sd.Slayout->full.y + 4, pw = sd.Slayout->full.w;
+        static const char* const pl[3] = { "Allow a client on USB", "to control and transmit?", "RIGHT: allow   LEFT: refuse" };
+        if (!old) Pmr171Scope_Overlay(py, py + 42);
+        for (int i = 0; i < 3; i++) UiLcdHy28_PrintTextCentered(px, py + 14 * i, pw, pl[i], Yellow, Black, 0);
+        for (uint32_t tick = 0; tick < TICKS; tick++)
+        {
+            if (tick % FEED == 0) { feed_spectrum(100 + tick / FEED); }
+            if (ts.scope_scheduler) { ts.scope_scheduler--; }
+            if (ts.waterfall.scheduler) { ts.waterfall.scheduler--; }
+            ts.sysclock++;
+            UiDriver_TaskHandler_MainTasks();
+        }
+        const pmr171_mv_scope_t* mc = Pmr171MainView_Scope();
+        const uint16_t tw = UiLcdHy28_TextWidth(pl[1], 0), th = UiLcdHy28_TextHeight(0);
+        if (prompt == 1)   /* the middle line's box holds only the prompt: no trace, fill or background drawn over it */
+            fprintf(man, "none %u %u %u %u %04X %04X %04X\n", (unsigned)(px + (pw - tw) / 2), (unsigned)(py + 14), (unsigned)tw, (unsigned)th, mc->top, mc->fill, mc->bg);
+        else
+        {
+            for (int i = 0; i < 3; i++) UiLcdHy28_PrintTextCentered(px, py + 14 * i, pw, pl[i], Black, Black, 0);
+            if (!old) Pmr171Scope_Overlay(0, 0);
+            for (uint32_t tick = 0; tick < TICKS; tick++)
+            {
+                if (tick % FEED == 0) { feed_spectrum(200 + tick / FEED); }
+                if (ts.scope_scheduler) { ts.scope_scheduler--; }
+                if (ts.waterfall.scheduler) { ts.waterfall.scheduler--; }
+                ts.sysclock++;
+                UiDriver_TaskHandler_MainTasks();
+            }
+            /* the scope's box below row 0: no black left where the prompt was */
+            fprintf(man, "none %u %u %u %u 0000\n", (unsigned)sd.Slayout->scope.x, (unsigned)(sd.scope_ystart + 1), (unsigned)sd.Slayout->scope.w, (unsigned)(sd.scope_size - 1));
+        }
+    }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
