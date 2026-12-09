@@ -326,6 +326,7 @@ int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr
 volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed) { (void)hz; (void)step; return keyed; }   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
