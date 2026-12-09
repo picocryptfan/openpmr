@@ -39,6 +39,8 @@ Rows that read or write flash (`verify-app`, `verify-store`, `restore-app`, `fla
 
 Every `openocd` session also turns off its GDB, Tcl and telnet ports, and the runner checks each row's commands against the row's allowed list before sending.
 
+A setting written into RAM by SWD for a test (TX lock, the watt limit, the TX audio source) can be stored by the firmware's own saves: on 9 Dec 2026 a TX lock of 0 and a 5 W limit set that way were still there after a restart. The run puts each one back by SWD before it ends, gives the radio a CAT change so a save follows, restarts it and reads the value back.
+
 ## Before an image is offered
 
 A parity check comes first (3 Dec 2026, after image AA): what changed since the last image is checked against the stock for what the owner would feel (draw times, waits, anything that blocks the main loop, defaults), from the code, panelsim and the parity reports (`docs/reports/parity-ui.md`, `parity-radio.md`); panelsim's end frames are compared with the last image's and each difference is explained.
