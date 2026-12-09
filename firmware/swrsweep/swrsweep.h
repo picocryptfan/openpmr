@@ -62,6 +62,7 @@ typedef enum {
     SWS_STOP_POWER,       /* the power is not the sweep's level */
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed */
     SWS_STOP_NO_READING,  /* a whole pass read no point: forward under SWS_MIN_CALC_W */
+    SWS_STOP_REFUSED,     /* not in TX when keyed: a TX refusal was noted (sws_t.why) */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -89,6 +90,7 @@ typedef struct {
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;          /* a new forward and reflected reading this tick */
+    const char   *refusal;          /* a TX refusal's text noted since the key-up was asked; NULL none */
     float         fwd_w, rev_w;
 } sws_in_t;
 
@@ -115,6 +117,7 @@ typedef struct {
     sws_stop_t    stop;
     txp_result_t  refused;
     txpr_reason_t tripped;
+    const char   *why;          /* SWS_STOP_REFUSED: the refusal's text */
 } sws_t;
 
 void        sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz);

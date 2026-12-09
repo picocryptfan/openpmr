@@ -190,6 +190,28 @@ static void test_unread(void)
           && s.swr[4] != SWS_UNREAD && s.best_swr != SWS_UNREAD, "partly low: done, the low points unread");
 }
 
+static void test_refused(void)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_t s; sws_init(&s);
+    rig_t r; rig_reset(&r); r.res_hz = 14100000u;
+    sws_start(&s, &c, &p);
+    tick(&s, &r);                 /* tuned */
+    tick(&s, &r);                 /* key-up asked */
+    static const char why[] = "TX off: TX values not known";
+    r.keyed = 0; r.in.refusal = why;   /* the TX switch refused it */
+    sws_out_t o = tick(&s, &r);
+    CHECK(s.stop == SWS_STOP_REFUSED && s.why == why && !o.key, "key-up refused: stops with the refusal's text");
+    sws_init(&s); rig_reset(&r); r.res_hz = 14100000u;
+    sws_start(&s, &c, &p);
+    tick(&s, &r); tick(&s, &r);
+    r.keyed = 0;
+    tick(&s, &r);
+    CHECK(s.stop == SWS_STOP_UNKEYED, "out of TX with no refusal noted: TX dropped");
+}
+
 static void test_scan_level(void)
 {
     CHECK(sws_scan_level(1, 0, 4) == 0, "stock HF rule: the full level, the stock's scan drive");
@@ -324,6 +346,7 @@ int main(void)
     test_sweep();
     test_unread();
     test_scan_level();
+    test_refused();
     test_stops();
     test_policy_mid();
     test_tot_live();

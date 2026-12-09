@@ -149,7 +149,12 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         const uint8_t tot = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX
                             ? in->tot_s : SWS_KEY_CAP_S;
         if (s->keyed_ms >= (uint32_t)tot * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
-        if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
+        if (!in->keyed)
+        {
+            s->why = in->refusal;
+            stop(s, in->refusal ? SWS_STOP_REFUSED : SWS_STOP_UNKEYED, o);
+            return;
+        }
         if (!in->power_is_scan) { stop(s, SWS_STOP_POWER, o); return; }
     }
 
@@ -228,7 +233,7 @@ const char *sws_stop_text(sws_stop_t r)
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power changed", "TX dropped",
-        "No SWR reading: power too low",
+        "No SWR reading: power too low", "Key-up refused",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }
