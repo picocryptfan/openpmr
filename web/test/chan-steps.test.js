@@ -32,6 +32,7 @@ test('a steps model: the view and the bulk edit in steps', () => {
 test('a watts model keeps its own levels', () => {
   assert.deepEqual(C.powerOptions(WATTS), [['', ''], ['1 W', 0], ['5 W', 1], ['10 W', 2]]);
   assert.equal(C.bulkPowerLabel(WATTS), 'power W');
+  assert.equal(C.bulkPowerLabel(null), 'power W'); // chan-steps-3: no channels capability, bulkPower asks for watts
   assert.deepEqual(C.bulkPower('6', WATTS), { power: 1 });
   assert.ok(C.bulkPower('6', { ...WATTS, power_dw: [] }).error);
 });

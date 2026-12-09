@@ -192,20 +192,28 @@ uint8_t chanui_ext_step(uint16_t idx)
     return e[CHANUI_EXT_STEP];
 }
 
-int chanui_set_step(uint16_t idx, uint8_t step)
+int chanui_set_step(uint16_t idx, uint8_t step) { return chanui_link_ext(idx, false, step); }
+
+int chanui_link_ext(uint16_t idx, bool fresh, int step)
 {
-    if (!chanui_in_use(idx) || step > CHANUI_STEPS) return -1;
+    if (!chanui_in_use(idx) || step > (int)CHANUI_STEPS) return -1;
     uint8_t e[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];
     ext_read(idx, e);
     memcpy(o, e, sizeof o);
-    e[CHANUI_EXT_STEP] = step;
-    e[CHANUI_EXT_POWER] = step ? chanui_power_from_step(step) : 0;
+    if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);              /* chan-steps-3: as chanui_store_vfo */
+    if (step >= 0) {
+        e[CHANUI_EXT_STEP] = (uint8_t)step;
+        e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
+    }
     return memcmp(o, e, sizeof e) ? chan_set_ext(idx, e) : 0;
 }
 
 /* Layout 1; any other version reads as none. A level out of range reads as 0, as the VFO. Byte 5 out
- * returns the step: the stored one while byte 2 is its nearest level, else byte 2's level's step (0
- * stored, out of range, or a level an older build changed). Nothing is written here. */
+ * returns the step: the stored one while byte 2 is its level (chanui_power_from_step), else byte 2's
+ * level's step (0 stored, out of range, or a level an older build changed). Nothing is written here.
+ * Known gap, accepted (chan-steps-review finding 1): an older build's write that leaves byte 2 as it
+ * was (its power turned up and back, or a save at that level) keeps byte 5 too, so back on this build
+ * the channel recalls the step it had before, not the step that build showed. No byte tells them apart. */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
 {
     if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION)

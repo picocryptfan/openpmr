@@ -288,12 +288,14 @@ int memmap_chan_set(const struct oproto_msg *set, const struct memmap_chan_limit
     int e = oproto_chan_parse(set->u.chan.tags, set->u.chan.len, true, &c);
     if (e != OPE_OK) return e;
     chan_record_t r = *chan_get(idx);
+    const bool fresh = !chanui_in_use(idx);   /* chan-steps-3: a new channel's extension starts clean */
     e = memmap_from_chan(&r, &c, lim);
     if (e != OPE_OK) return e;
     const int w = chan_write_record(idx, &r);
     if (w) return w == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
-    if ((c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && chanui_power_steps_on() && r.rx_hz) {   /* chan-steps */
-        const int s = chanui_set_step(idx, c.power_step);
+    const bool step = (c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && chanui_power_steps_on();   /* chan-steps */
+    if (r.rx_hz && (fresh || step)) {
+        const int s = chanui_link_ext(idx, fresh, step ? c.power_step : -1);
         if (s) return s == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
     }
     return memmap_chan_get(idx, buf, cap, answer);
