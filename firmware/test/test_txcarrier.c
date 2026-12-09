@@ -136,6 +136,20 @@ static void round_trip(const char *what, const txc_in_t *in)
 
 int main(void)
 {
+    {   /* tx-vu: FM from 17 MHz with a BK4819 direct value not known is its own refusal (TXR_FM_HI_UNKNOWN) */
+        txc_in_t in = base(146520000u, TXC_FM);
+        CHECK(txc_fm_hi_unknown(&in) == 1, "146.52 FM: 0x36 not read");
+        in = base(50200000u, TXC_FM);
+        CHECK(txc_fm_hi_unknown(&in) == 1, "50.2 FM: 0x36 not read");
+        in.tone = 1; in.pa36_fm_hi = 0xFFBA; in.bw43_fm_hi = 0x1234;   /* made up */
+        CHECK(txc_fm_hi_unknown(&in) == 1, "a sub-tone: the tone table not decoded");
+        in.tone = 0;
+        CHECK(txc_fm_hi_unknown(&in) == 0, "both values known, no tone: not this reason");
+        in = base(7240000u, TXC_FM);
+        CHECK(txc_fm_hi_unknown(&in) == 0, "FM below 17 MHz: the Si5351 path");
+        in = base(50125000u, TXC_SSB);
+        CHECK(txc_fm_hi_unknown(&in) == 0, "USB: not FM");
+    }
     /* HF SSB at 14.2 MHz: Si5351 TX plan, BK4819 at 59.2 MHz, its transmit-on, exp writes */
     {
         const want_t t[] = HF_TAIL(59200000u, 2);

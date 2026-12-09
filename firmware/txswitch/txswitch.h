@@ -78,6 +78,9 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz);
  * frequency) before TXSW_NOT_KNOWN (txsw_missing() not 0). */
 typedef enum { TXSW_MAY_KEY = 0, TXSW_NO_PATH, TXSW_NOT_KNOWN } txsw_refuse_t;
 txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
+/* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
+ * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
+unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6, none while anything is missing: the source code then its strobe low; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
  * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */

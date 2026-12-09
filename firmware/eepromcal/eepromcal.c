@@ -198,6 +198,33 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
         b->bias[k] = EEPROMCAL_BIAS_UNSET;
 }
 
+const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 91, 92, 311, 93, 94, 95, 96, 312 };
+static const uint32_t cpl_upper[EEPROMCAL_CPL_BANDS] = {
+    200000u, 600000u, 2500000u, 4250000u, 8000000u, 16000000u, 32000000u, 60000000u };
+
+uint8_t eepromcal_cpl_band(uint32_t freq_hz)
+{
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        if (freq_hz < cpl_upper[k])
+            return k;
+    return EEPROMCAL_CPL_NONE;
+}
+
+int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw)
+{
+    if (!v || cpl_band >= EEPROMCAL_CPL_BANDS)
+        return 0;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
+        if (v[i].id == eepromcal_cpl_ids[cpl_band]) {
+            if (!v[i].ok || v[i].raw > 0xFFu)
+                return 0;
+            if (raw)
+                *raw = (uint8_t)v[i].raw;
+            return 1;
+        }
+    return 0;
+}
+
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
 static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
                      unsigned max, uint8_t *dst, uint16_t *first_bad)

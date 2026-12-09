@@ -116,6 +116,17 @@ extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
+ * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
+ * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 8u
+#define EEPROMCAL_CPL_NONE  0xFFu
+extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
+/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+uint8_t eepromcal_cpl_band(uint32_t freq_hz);
+/* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
+ * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
+int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default

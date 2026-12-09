@@ -80,6 +80,9 @@ int txc_if_ok(uint32_t tx_if_hz);                   /* TXC_TX_IF_MIN-TXC_TX_IF_M
 uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF, or the dial when txc_fm_hi */
 uint8_t txc_exp7_code(const txc_in_t *in);          /* exp 7 bits 11-12's code, 0-3 */
 txc_refuse_t txc_refused(const txc_in_t *in);
+/* tx-vu: 1 when the key-up is FM from 17 MHz (the BK4819 direct) and refused for a value of that path not
+ * known (TXC_NK_TONE, TXC_NK_FM_PA, TXC_NK_FM_BW): its own reason, txrefuse's TXR_FM_HI_UNKNOWN. */
+int txc_fm_hi_unknown(const txc_in_t *in);
 /* The key-up's writes in the stock's order; none (n 0) when refused. */
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s);
 /* The unkey's: Si5351 receive state, TUNE, BK4819 receive-on, exp 7 code. -1: no plan. */
