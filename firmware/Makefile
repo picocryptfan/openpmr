@@ -552,6 +552,18 @@ crypt-size: | build
 	arm-none-eabi-size build/m7/crypt.o build/m7/crypt_all.o
 	@cat build/m7/crypt.su build/m7/mono.su build/m7/mono_ed.su | sort -k2 -n -r | head -3
 
+# dmrboot (dmr-bootblock): the DMR boot block's link messages and store record, over fwwriter's SHA-256
+DMB      = dmrboot/dmrboot.c
+test: run-dmrboot
+check: check-dmrboot
+.PHONY: run-dmrboot check-dmrboot
+run-dmrboot: build/test_dmrboot
+	./build/test_dmrboot
+check-dmrboot:
+	$(CC) $(CFLAGS) -Idmrboot -Ifwwriter -fsyntax-only $(DMB)
+build/test_dmrboot: $(DMB) dmrboot/dmrboot.h fwwriter/fwwriter.c fwwriter/fwwriter.h test/test_dmrboot.c | build
+	$(CC) $(CFLAGS) -Idmrboot -Ifwwriter $(filter %.c,$^) -o $@
+
 # cryptdata (crypt-data): the sealed data frame, its replay window, APRS-style
 # and chat, over crypt, keyslot, rng and packet's AX.25 frame
 CDT      = cryptdata/cryptdata.c
