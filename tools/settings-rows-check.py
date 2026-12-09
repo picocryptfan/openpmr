@@ -87,6 +87,9 @@ INTERNAL = [
     'PMR171_REGION_LOCK', 'PMR171_SWR_STEP', 'DSP_NOTCH_DECOR_BUFLEN', 'DSP_NOTCH_FFT_NUMTAPS',
     # menu-out-fix-4: UHSDR's band-edge set follows our region setting (Pmr171TxPolicy_BandFollow): no row of its own
     'BAND_REGION',
+    # fmapp, apps-join: broadcast FM presets 9 and 10, stored by the RADIO screen's long press; presets have no rows
+    # (1-8 are EEPROM_PMR171_FM_PRESET + n, which this walk doesn't see)
+    'PMR171_FM_PRESET_9', 'PMR171_FM_PRESET_10',
 ]
 # NOT_READ (menu-out-fix-2): the PMR-171 image never reads the stored value (no use of the field has a line in the
 # image's line table). The first 9 are commented out in the store's descriptor; STEP_SIZE_CONFIG and the I2C speeds
