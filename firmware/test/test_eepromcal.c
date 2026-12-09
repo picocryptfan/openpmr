@@ -527,20 +527,30 @@ static void test_hfp(void)
     /* A 2 (this radio's): row / 100 x 0.55 x S / 20 on range 0, x S / 10 on range 1 */
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.70f * 0.55f * 0.5f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 20, &f) && near(f, 0.70f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f * 0.5f));
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 2, &f) && near(f, 0.70f * 0.55f * 0.2f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 10, &f) && near(f, 0.70f * 0.55f * 0.5f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 4, &f) && near(f, 0.70f * 0.55f * 0.2f));
     /* hf-fix finding 1: range 1 at full asks S 5, the stock's top saved S1, so FULL gives the
      * stock's row x 0.55 x 5 / 10, never twice it */
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(0, 1), &f) && near(f, 0.80f * 0.55f * 0.5f));
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f) && near(f, 0.0f));
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(20, 1), &f) && near(f, 0.80f * 0.55f * 0.5f));
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f));   /* power-steps: no step 0 */
     /* A 0 and 1: the row alone, S not taken */
     CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f));
     /* A 3: B[i][max(S - 1, 0)] / 100 x 0.55, no S factor */
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 6, &f) && near(f, (float)t.b[2][5] / 100.0f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 1, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 0, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 5, &f) && near(f, (float)t.b[4][4] / 100.0f * 0.55f));
+    CHECK(!eepromcal_hfp_factor(P6, 3, &t, 2, 0, 0, &f));
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 10, &f) && near(f, (float)t.b[4][4] / 100.0f * 0.55f));
+    /* power-steps: step / 20 at steps 1-20 on range 0; range 1 holds the step at 10, the stock's top S1 5 of /10 */
+    for (uint8_t s = 1; s <= 20; s++) {
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 20.0f));
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)(s > 10u ? 10u : s) / 20.0f));
+        CHECK(eepromcal_hfp_step(s, 0) == s && eepromcal_hfp_step(s, 1) == (s > 10u ? 10u : s));
+    }
+    CHECK(eepromcal_hfp_step(0, 0) == 1 && eepromcal_hfp_step(0, 1) == 1 && eepromcal_hfp_step(25, 0) == 20 && eepromcal_hfp_step(5, 2) == 0);
+    CHECK(eepromcal_hfp_stepmax(0) == 20 && eepromcal_hfp_stepmax(1) == 10 && eepromcal_hfp_stepmax(2) == 0);
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 20, &f) && near(f, 0.70f * 0.55f * 5.0f / 10.0f));   /* never past S1 5 of /10 */
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 7, &f) && near(f, (float)t.b[4][2] / 100.0f * 0.55f));   /* A 3: S1 = 7 / 2 = 3 */
     /* the cap at 0.55 */
     t.row[3] = 250;
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.55f));
@@ -550,8 +560,8 @@ static void test_hfp(void)
      * another model, nothing loaded */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 6, &f)
-          && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 10, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 6, &f)
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 21, &f)
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 0, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 0, &f)
           && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 21, &f));
     CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
@@ -570,12 +580,11 @@ static void test_hfp(void)
     CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok && !t.b_ok
           && t.row[4] == EEPROMCAL_HFP_UNSET && !eepromcal_hfp_factor(P6, 2, &t, 4, 0, 10, &f));
     CHECK(eepromcal_extract_hfp(NULL, 0, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok);
-    /* the mapping: our levels (full, 5 W, 2 W, 1 W, 0.5 W) to the stock's S */
-    CHECK(eepromcal_hfp_step(0, 0) == 20 && eepromcal_hfp_step(5000, 0) == 5 && eepromcal_hfp_step(2000, 0) == 2
-          && eepromcal_hfp_step(1000, 0) == 1 && eepromcal_hfp_step(500, 0) == 1);
-    CHECK(eepromcal_hfp_step(0, 1) == 5 && eepromcal_hfp_step(5000, 1) == 5 && eepromcal_hfp_step(500, 1) == 1
-          && eepromcal_hfp_step(50000, 1) == 5 && eepromcal_hfp_step(50000, 0) == 20);
-    CHECK(eepromcal_hfp_step(0, 2) == 0 && eepromcal_hfp_step(5000, 2) == 0);
+    /* power-steps: the step in effect, held to the range's top (20, or 10 on range 1); range 2 none */
+    CHECK(eepromcal_hfp_step(20, 0) == 20 && eepromcal_hfp_step(5, 0) == 5 && eepromcal_hfp_step(1, 0) == 1);
+    CHECK(eepromcal_hfp_step(20, 1) == 10 && eepromcal_hfp_step(11, 1) == 10 && eepromcal_hfp_step(10, 1) == 10
+          && eepromcal_hfp_step(1, 1) == 1 && eepromcal_hfp_step(255, 0) == 20);
+    CHECK(eepromcal_hfp_step(1, 2) == 0 && eepromcal_hfp_step(20, 2) == 0);
     CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 5 && eepromcal_hfp_smax(2) == 0);
     /* hf-fix finding 3: on the PMR-171's TX row a board not known refuses HF (-1), never UHSDR's
      * factor (0); a known PMR-171 takes the rule (1); other models and VHF/UHF stay UHSDR's */

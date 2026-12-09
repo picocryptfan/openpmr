@@ -108,6 +108,10 @@ uint8_t cat_power_scale(uint8_t range, uint8_t d0);
 uint8_t cat_power_percent(uint8_t range, uint8_t v);
 /* 0x2C (spectrum-trace § 5): d0 equal to the current range steps it to the next
  * of count, wrapping; any other d0 leaves it. */
+/* power-steps: 0x28's value as our step 1-20 (step / 20 of the row): range 0 the stock's S0 = d0 / 5
+ * (0-20), range 1 its S1 = d0 / 10 of /10 as step 2 x S1, at most 10 (S1 5, the stock's top); the
+ * stock's 0 (no drive) is step 1. */
+uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
 /* 0x55-0x59, 0x60-0x64 to the stock's calibration id (bw-cat-trace § 4), else -1.
  * 0x60 and 0x61 carry the value + 100 on the wire (cat_cal_offset). */

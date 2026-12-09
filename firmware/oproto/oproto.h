@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            5u
+#define OPROTO_MINOR            6u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -146,7 +146,8 @@ enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT =
 #define OPROTO_SET_MODE         0x04u
 #define OPROTO_SET_FILTER       0x08u
 #define OPROTO_SET_POWER        0x10u
-#define OPROTO_SET_ALL          0x1Fu
+#define OPROTO_SET_STEP         0x20u   /* 1.6 (power-steps): u8 power step 1-20 */
+#define OPROTO_SET_ALL          0x3Fu
 
 /* Channels (1.1, capability bit 9): CHAN and CHAN_SET carry u16 index, then tags: u8 tag, u8 length, value. */
 #define OPROTO_CAP_CHANNELS     (1u << 9)
@@ -218,7 +219,7 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
-struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; };
+struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; };   /* power_step 1.6: 0 none */
 
 /* One message. Text, names, points and samples point into the frame they came from. */
 struct oproto_msg {

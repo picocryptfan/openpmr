@@ -40,7 +40,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
-static const st_opt_t o_tunepwr[] ST_BANK2 = { "full", "5 W", "2 W", "1 W", "0.5 W", "as TX power", "" };   /* UHSDR's PA_LEVEL_* */
+static const st_opt_t o_tunepwr[] ST_BANK2 = { "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
+    "5", "4", "3", "2", "1", "as TX power", "" };   /* power-steps: the level index is 20 - step, 20 keep the TX step */
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -167,7 +168,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
     { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
       "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 5, 1, "Tune power", "", "", o_tunepwr, NULL, "The power a tune uses." },
+    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 20, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "The power step a tune uses, 1-20 (20 the most). Steps are not watts: none is measured yet." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },

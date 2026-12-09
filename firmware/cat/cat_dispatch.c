@@ -404,6 +404,13 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v)
     return range ? (uint8_t)clampi(v * 10, 0, 100) : (uint8_t)clampi(v * 5, 0, 100);
 }
 
+uint8_t cat_power_step(uint8_t range, uint8_t d0)
+{
+    const uint8_t v = cat_power_scale(range, d0);
+    const uint8_t s = range ? (uint8_t)(v * 2u > 10u ? 10u : v * 2u) : v;   /* S1 of /10 is step 2 x S1, at most 10 */
+    return s < 1u ? 1u : s;
+}
+
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
 {
     if (!count || d0 != range)

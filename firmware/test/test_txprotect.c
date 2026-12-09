@@ -254,6 +254,12 @@ static void test_watchdogs(void)
 static void test_step_held(void)
 {
     txpr_step_t s = { 0 };
+    {   /* power-steps: the PMR-171's 20 steps as level 20 - step: the fold-back goes to index 19, step 1, and back */
+        txpr_step_t s20 = {0};
+        CHECK(txpr_step(&s20, 1, 1, 5, 5, 19) == 19, "steps: hot goes to step 1");
+        CHECK(txpr_step(&s20, 1, 1, 19, 19, 19) == TXPR_LEVEL_KEEP, "steps: held at step 1");
+        CHECK(txpr_step(&s20, 0, 0, 19, 19, 19) == 5, "steps: unkeyed, the user's step 15 back");
+    }
     CHECK(txpr_step(&s, 0, 1, 0, 0, 4) == TXPR_LEVEL_KEEP, "cool: keep");
     CHECK(txpr_step(&s, 1, 1, 0, 0, 4) == 4, "hot: lowest");
     CHECK(txpr_step(&s, 1, 1, 4, 4, 4) == TXPR_LEVEL_KEEP, "held at the lowest");
