@@ -20,7 +20,9 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 ## Checks (chain on main 742746fd + fork f16235d1; later main commits are web and docs only)
 - `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok, bank 1 71,884 B free (floor 65,536). ELF `/home/user/Work/pmr171-open-source/build/flash/power-steps-f16235d1.elf` (9,512,548 B, exists), `pmr171_txcal_check` 0x24054f28.
 - `node --test web/test/` rc 0, 269/269 (main b945923c).
-- firmware-pmr171-rx, panelsim, make check test: running.
+- `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, pins ok, bank 1 138,296 B free.
+- panelsim rc 0, 117 scenes ok, `pwrstep` among them (0 host or new fork warnings).
+- `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, no FAIL line, no nonzero "failed" count.
 
 ## Next
 - A saved level from an earlier build reads as another step (level 4, 0.5W, becomes step 16; tune 5 becomes step 15) if the config persists on this radio: not checked.
