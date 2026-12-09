@@ -1043,7 +1043,7 @@ static void pwrstep_set(void)
     const BandInfo* b = RadioManagement_GetBand(df.tune_new);
     (void)RadioManagement_SetPowerLevel(b, (power_level_t)(PMR171_POWER_STEPS - 7u));
     char pw[24];
-    if (RadioManagement_PowerLevels()->count != PMR171_POWER_STEPS || RadioManagement_PowerLevelMin() != 19u
+    if (RadioManagement_PowerLevels()->count != PMR171_POWER_STEPS || RadioManagement_PowerLevelMin() != PMR171_POWER_STEPS - 1u
             || RadioManagement_PowerStepSet() != 7u || RadioManagement_PowerStep() != 7u
             || strcmp(mv_fmt_pstep(0, RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw), "PA L 7") != 0)
     { fprintf(stderr, "pwrstep: %u levels, lowest %u, step %u of %u\n", (unsigned)RadioManagement_PowerLevels()->count,

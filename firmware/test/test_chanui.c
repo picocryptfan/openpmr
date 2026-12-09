@@ -236,13 +236,13 @@ static void t_menu(void)
     CHECK(strstr(line, "full") != NULL);
     /* power-steps-2: in steps, the step a channel's power recalls as, no higher than its drive */
     CHECK(chanui_power_step(0) == 0 && chanui_power_step(1) == 1 && chanui_power_step(2) == 1 &&
-          chanui_power_step(3) == 2 && chanui_power_step(4) == 5 && chanui_power_step(5) == 20);
-    CHECK(chanui_power_from_step(20) == 5 && chanui_power_from_step(19) == 4 && chanui_power_from_step(5) == 4 &&
-          chanui_power_from_step(4) == 3 && chanui_power_from_step(2) == 3 && chanui_power_from_step(1) == 1 &&
+          chanui_power_step(3) == 2 && chanui_power_step(4) == 6 && chanui_power_step(5) == 25);
+    CHECK(chanui_power_from_step(25) == 5 && chanui_power_from_step(24) == 4 && chanui_power_from_step(6) == 4 &&
+          chanui_power_from_step(5) == 3 && chanui_power_from_step(2) == 3 && chanui_power_from_step(1) == 1 &&
           chanui_power_from_step(0) == 1);
     chanui_power_steps(true);
     {
-        static const char *const want[] = { "step 20", "step 5", "step 2", "step 1", "as VFO" };
+        static const char *const want[] = { "step 25", "step 6", "step 2", "step 1", "as VFO" };
         static const uint8_t p_want[] = { 5, 4, 3, 1, 0 };
         for (unsigned i = 0; i < 5; i++) {
             if (i) chanui_turn(&u, -1);

@@ -160,7 +160,7 @@ uint16_t chanui_scan_first(const struct chanui *u)
 }
 
 static bool power_steps;
-static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 5, 20 };
+static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };   /* power-steps-3 */
 
 void chanui_power_steps(bool on) { power_steps = on; }
 

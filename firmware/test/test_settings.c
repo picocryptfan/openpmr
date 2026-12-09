@@ -278,7 +278,7 @@ static void test_fork(void)
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
         { ST_R_WATT_ON, "EEPROM_PMR171_WATT_ON", 0, 1, 1, 0, "" }, { ST_R_WATT_HF, "EEPROM_PMR171_WATT_HF", 1, 50, 1, 0, "" },
-        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 20, 1, 0, "" },
+        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -569,12 +569,18 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
     CHECK(!strcmp(t, "60 s") && st_clamp(ST_R_TOT, 0) == 40 && st_step(ST_R_TOT, 60, 1) == 61, "TX timer: 40-60 s, then off: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 20, t, sizeof t);
-    CHECK(!strcmp(t, "as TX power"), "tune power: 20 keeps the TX power: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 25, t, sizeof t);
+    CHECK(!strcmp(t, "as TX power"), "tune power: 25 keeps the TX power: '%s'", t);
     st_text(ST_R_TUNE_PWR, 0, t, sizeof t);   /* power-steps: steps, never watts */
-    CHECK(!strcmp(t, "20"), "tune power: 0 is step 20: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 19, t, sizeof t);
-    CHECK(!strcmp(t, "1"), "tune power: 19 is step 1: '%s'", t);
+    CHECK(!strcmp(t, "25"), "tune power: 0 is step 25: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 24, t, sizeof t);
+    CHECK(!strcmp(t, "1"), "tune power: 24 is step 1: '%s'", t);
+    CHECK(st_table[ST_R_TUNE_PWR].hi == 25, "tune power: 0-25");
+    /* power-steps-3: the watt limit right after the SWR trip, in its group, ids kept */
+    CHECK(ST_R_WATT_ON == ST_R_SWR + 1 && ST_R_WATT_HF == ST_R_SWR + 2 && ST_R_WATT_VU == ST_R_SWR + 3
+          && st_table[ST_R_SWR + 1].key == 672 && st_table[ST_R_SWR + 2].key == 673 && st_table[ST_R_SWR + 3].key == 674
+          && st_table[ST_R_WATT_ON].group == st_table[ST_R_SWR].group && st_table[ST_R_WATT_VU].group == st_table[ST_R_SWR].group
+          && st_table[ST_R_SWR].key == 426 && st_table[ST_R_TOT].key == 437, "watt limit beside the SWR trip");
     st_text(ST_R_MIC_SRC, 3, t, sizeof t);
     CHECK(!strcmp(t, "USB audio"), "TX audio: 3 is USB: '%s'", t);
     CHECK(st_table[ST_R_TX_EQ1K].key == st_table[ST_R_TX_EQ500].key + 1 && st_table[ST_R_TX_EQ2K].key == st_table[ST_R_TX_EQ500].key + 2

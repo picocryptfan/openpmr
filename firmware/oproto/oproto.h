@@ -146,7 +146,7 @@ enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT =
 #define OPROTO_SET_MODE         0x04u
 #define OPROTO_SET_FILTER       0x08u
 #define OPROTO_SET_POWER        0x10u
-#define OPROTO_SET_STEP         0x20u   /* 1.6 (power-steps): u8 power step 1-20 */
+#define OPROTO_SET_STEP         0x20u   /* 1.6 (power-steps): u8 power step 1-25 */
 #define OPROTO_SET_ALL          0x3Fu
 
 /* Channels (1.1, capability bit 9): CHAN and CHAN_SET carry u16 index, then tags: u8 tag, u8 length, value. */
