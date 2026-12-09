@@ -17,9 +17,11 @@ Branch `compass` (main and fork). Written 9 Dec 2026 UTC. Stock: the V3.7.6 app 
 - App: `ua_gps_heading` (`firmware/uiapps/uiapps.c:650`) takes the compass first, the GPS course when moving and no compass; `ua_gps_caption` (:667) adds `P+3 R-1` (whole degrees), drawn at `pmr171_uiapps_glue.c:1418` (the tilt alone if too wide).
 - Tests: `test_compass` 359 checks (probe none/each type/busy/held bus, the stock's write sequences and waits, reads from hand-set register values: no recording exists, orientations swept within 0.5 degree); `test_uiapps` 59017 checks, the old "course over the compass" check reversed for the brief's order. Each fails with its code taken out (mutations on scratch copies): AK axis swap 3 FAIL, tilt 2, busy retry 2, probe order 5, compass first 2, caption 2. Panelsim scene `gpscompass` (course east, compass 270.5): amber needle pixels west and the caption's first letter; not run with its code taken out.
 
-## Checks
-- (pending)
+## Checks (main 9b4d5c76, fork eade9033; chain 02:15-02:36 UTC)
+- `firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok, eeprom ok, flash guard 59/0; bank 1 69,228 B free (floor 65,536). ELF `build/flash/compass-eade9033.elf` (9,551,932 B), checked to exist.
+- Not finished: `firmware-pmr171-rx` (stopped at the call budget after about 10 min, most of it queued behind other jobs' builds; its log had reached the flash guard, 59/0, no rc line), node, panelsim, `make check test`: none ran to an end. Host tests run alone: test_compass 359/0, test_uiapps 59017/0.
 
 ## Next
+- Run the unfinished checks on fork eade9033 / main 9b4d5c76: the rx build, `node --test web/test/`, panelsim (the new `gpscompass` scene's two pixel checks have never run), `make -s -C firmware check test FLASH_SRC=/nonexistent`. Script: `$CLAUDE_JOB_DIR/tmp/cmp-chain/chain.sh` (it reruns the mutations first).
 - Device (coordinator): read `pmr171_compass` (24 bytes) in receive; type 0 with every ack 0 means no module plugged in. With one: check the heading against a known bearing; the module's mounting sets which axis is "forward" (not known).
 - The `mPa` value on the stock's screen is a pressure from an unknown part: a row for `docs/hardware-unknowns.md`.
