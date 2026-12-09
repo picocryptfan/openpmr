@@ -11,7 +11,9 @@ Main `scope-fix` 3fa99555 (on 29306de1), fork `scope-fix` 11d89bf1 (on 899e46e8)
 - Tests: panelsim `promptup` (the middle line's box holds no trace, fill or background colour after 2,000 ticks) and `promptgone` (no black left in the scope box after the erase). `SCF_OLD=1` runs them the old way (no overlay): see Checks for whether each failed before.
 
 ## Checks
-(running: chain pid 242025, summary `$CLAUDE_JOB_DIR/tmp/scf-chain/sum.txt`)
+On main 3fa99555, fork 11d89bf1: `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok, bank 1 71,964 B free (floor 65,536 met); ELF `/home/user/Work/pmr171-open-source/build/flash/scope-fix-11d89bf1.elf` (9,513,656 B, checked). `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, pins ok, bank 1 138,272 B free.
+Not run (out of calls; the chain was stopped at 02:32 UTC, nothing left running): panelsim (with the fix and with `SCF_OLD=1`), `node --test web/test/`, `make -s -C firmware check test FLASH_SRC=/nonexistent`. So whether `promptup` and `promptgone` fail before the fix and pass after is not known yet.
 
 ## Next
+- Run `/home/user/.claude/jobs/8d7d82b5/tmp/scf-chain/chain.sh DIR` (or its panelsim, node and make steps only): `promptgone` and `promptup` must fail under `SCF_OLD=1` and pass without it, with all other scenes passing. If `promptup` passes under `SCF_OLD=1` too, the scope does not overdraw the prompt in panelsim; then the CONTROL prompt part is "not reproduced" (the coordinator: it did show at 02:17:57 UTC), and that half of the fix can be argued either way.
 - SWD reads, in receive, with a CONTROL request pending (ACCESS 1): `pmr171_oproto_glue.c` statics `shown_what` (1 B), `panel_ms` (4 B), `ports` (the `ctl.prompt` field); on the fault screen, `st_old` (320 B) in `pmr171_scope_glue.c`: all 0x8x says the cache believed the black columns drawn.
