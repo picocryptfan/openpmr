@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0-beta1-test.9 - (date when published)
+
+The ninth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.8:
+
+- Three new apps. A-CALL sends a stored text in CW, RTTY or PSK31 (8 slots, a count and a delay in its Settings group; any key, PTT or a refusal stops it). RADIO is the broadcast FM receiver: the knob steps 100 kHz, up and down seek, left and right set the volume, keys 1 to 9 and 0 call presets 1 to 10 and a long press stores one; it has no RDS. MUSIC plays Bluetooth music: a press turns it on and off, the knob sets the volume, and it ends by itself when you key up
+- A-CALL's texts are typed on the keypad (multi-tap, digits and predictive entry with the radio's own word list), and the web app's CW presets are the same eight slots
+- Power on the PMR-171 is a step from 1 to 25, as the stock firmware sets it, in place of UHSDR's five watt levels. A new setting starts at step 5. The step shows on the main screen ("PA L 7"); Settings › Transmit has it as Tune power. Steps are not watts: the one reading so far is full power on 40 m (last item). <!-- TX -->
+- A watt limit, on by default: if the forward power stays over 21 W on HF (below 100 MHz) or 6 W on VHF and UHF for 25 readings in a row, transmit stops, as it does for the SWR trip. Both limits are settings, 1 to 50 W, next to the SWR trip. <!-- TX -->
+- The link carries the power step (protocol 1.6) and a TX state message at 5 Hz while keyed. <!-- TX -->
+- A refused key-up says why: every TX policy, protection and other refusal has its own text and code, and the main screen shows a TX mark. <!-- TX -->
+- The wired mic PTT is read, the TX path switches by band as the stock firmware does, and a key-up is refused while a band's values are not known. A move to another band while keyed unkeys. On key-up the radio sets the transmit frequency as the stock does. HF drive values are filled in; VHF and UHF still refuse. RF has since been seen on 40 m only (last item). <!-- TX -->
+- GPS app: a compass. The radio probes the three sensor modules the stock firmware knows and shows heading, with pitch and roll under it; with no module it shows the GPS course when moving. Whether this radio has the module fitted isn't known
+- ABOUT: the knob picks a line, and a picked line too long for the screen scrolls
+- Settings: GPS, APRS beacon and KISS TNC (group 7) and Crypt and hopping (group 10) are in the Settings app, and UHSDR's old menu is out of the build on the PMR-171. Settings can have more than 255 rows, and the web app shows every group the radio lists, A-CALL and Broadcast FM included
+- Black boxes over the scope while the app's control question or a link panel was up are fixed; GPS, HFSS, APRS and MUSIC screens no longer redraw over the key line
+- The PA temperature is read by OpenPMR's own code, and start-up shows a "PA temperature" row (ok, or failed in red). UHSDR's old LO temperature probe no longer runs on the Bluetooth module's lines
+- The battery voltage is coloured by level, from the stock firmware's levels and a 4-cell pack's
+- JS8: CQ and HB lines are built and shown as JS8Call's heartbeat frames
+- For owners of other models: `development/hw-dump/hw_dump.py` reads a radio's flash, RAM and registers over SWD, read only, so you can send us a hardware dump (see `development/README.md`)
+- More of UHSDR's old code is out of the build, and bank 1 has more room for what comes next
+- Channels store a power step from 1 to 25. Recalling a channel applies its step; a channel with no step keeps the main screen's. A channel an older build saved with a power level reads as a step (minimum and 1 W as 1, low as 2, medium as 6, full as 25); an older build reads this build's step as a level not above it. The web app's channel view, bulk edit and CSV carry the step. A new channel made over the link starts with no extras from an old one. Built and tested on a computer
+- The start-up checks come from our own table for each model, with a "clock synth" row and a "TX calibration" row on the PMR-171. UHSDR's PA bias code and its text printing are out of the build, and messages are drawn in our font. Built and tested on a computer
+- Setting the mode by CAT: USB and LSB take effect at any frequency (below 10 MHz USB was dropped silently), NFM takes effect, and a mode change is ignored while keyed. Built and tested on a computer
+- The TX IF comes from the radio's own calibration store, read at start-up and checked. A fixed 45 MHz gave no RF. <!-- TX -->
+- Key-ups are decided by our own rules above 32 MHz. Refused with their own reasons: 2 m and 70 cm (57, "TX off: V/UHF drive not known"), FM from 17 MHz (58, "TX off: FM >17 MHz not known"), and from 60 MHz up unless the radio read that band's meter factor from its store (59, "TX off: meter cal not known"). Built and tested on a computer. <!-- TX -->
+- First RF, on 9 Dec 2026, on 40 m only (FM and USB, the antenna through the tuner, no dummy load): at full power about 1.2 to 1.3 W forward by the radio's own meter, SWR about 1.5, against about 21 W from the stock firmware on my meter. A known bug, cause not found. The radio's own power and SWR readings aren't checked against an outside meter yet. Other HF bands and 6 m USB below 60 MHz are not yet tried; VHF and UHF are the next build's work. <!-- TX -->
+- DMR: groundwork only, tested on a computer (the packet layer and call logic for the DMR module); nothing to use yet
+
 ## 1.0-beta1-test.8 - 2026-12-08
 
 The eighth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.7:
@@ -80,7 +108,6 @@ The second build for testers, not a release. TX Lock is on in this build. Change
 - The radio's "update firmware?" question is a page of its own, in plain words, and stays on top until answered.
 - FreeDV's text no longer draws over the mode list or stays on screen in other modes; the boot screen stays 2 s.
 - A watchdog restarts the radio by itself if its main loop ever stalls.
-- The Regional TX range also covers the region's CB, marine, MURS, FRS/GMRS and PMR446 channels.
 - Channel sets: CB, marine VHF, MURS, FRS/GMRS and 2 m and 70 cm calling channels by region, loaded at first start.
 
 ## 1.0-beta1-test.1 - 2026-12-04

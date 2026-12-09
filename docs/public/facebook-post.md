@@ -1,3 +1,25 @@
+Test build 9, to post when the release is out. One line, marked [radio: after the flash test], is filled in after the final build is flashed and tried. The owner posts it when they choose. The test.8 post is kept below.
+
+---
+
+OpenPMR test build 9 is out for the Guohetec PMR-171. It puts out RF on HF for the first time.
+
+In test key-ups on 40 m (FM and USB), full power gave about 1.2 to 1.3 W by the radio's own meter. The stock firmware gave about 21 W on my meter. That gap is a known bug, and I haven't found the cause. Other HF bands aren't tried, and 2 m and 70 cm are refused for now. [radio: after the flash test]
+
+Also new, tested on a computer only: a power step for each channel, and a GPS compass.
+
+I need testers with an outside power or SWR meter. Turn TX Lock off, start at power step 1, and go up one step at a time only while the SWR stays low, never above what your antenna and meter are rated for. Send me the band, frequency, mode, step, the meter's watts and SWR, which meter, and what the radio's own meter showed.
+
+Test build, one radio, mine. Keep your stock FW-NEW.bin.
+
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 8:
+
 Ready for test.8, held until the owner's TX tests: the lines marked TX settle after them. The owner posts it when they choose.
 
 ---
@@ -28,7 +50,7 @@ Being built now: the rest of the Settings app, RTTY, FreeDATA's data modes, file
 
 Planned: Bluetooth and phone control, an Android app, Windows, the Ethernet remote (yours, not a server's), FreeDV, PSK31, Olivia and the other fldigi modes, CTCSS, DCS and DTMF, DMR and other digital voice, a voice keyer, spoken menus for blind operators, the DX cluster and spotting networks, LoTW and QRZ uploads, and WSJT-X, JS8Call and fldigi over USB audio.
 
-TX isn't locked to a region. Pick your region's bands, what the filters cover, or wide open, with the SWR trip and the other protections on in all of them. Custom regions are coming. test.7 was the first build built to transmit, and test.8 still is: PTT, CAT and the app key up through the TX rules, with the SWR trip, PA temperature, supply and TX timer checks, and hold `.` sends a carrier for tuning that any key, PTT or 30 seconds ends. The SWR trip's lowest setting is 2, with no off. Short TUNE switches the radio's own tuner on and off, but its relays are untested, so holding TUNE says the tune is held off. I haven't keyed it on the air yet; that comes next, carefully, with me at the radio. <!-- TX -->
+TX isn't locked to a region, and the SWR trip and the other protections stay on. Custom regions are coming. test.7 was the first build built to transmit, and test.8 still is: PTT, CAT and the app key up through the TX rules, with the SWR trip, PA temperature, supply and TX timer checks, and hold `.` sends a carrier for tuning that any key, PTT or 30 seconds ends. The SWR trip's lowest setting is 2, with no off. Short TUNE switches the radio's own tuner on and off, but its relays are untested, so holding TUNE says the tune is held off. I haven't keyed it on the air yet; that comes next, carefully, with me at the radio. <!-- TX -->
 
 Test build 1.0-beta1-test.8 is out for anyone who wants to try it. The firmware, the Linux app and a tester guide are on the Releases page:
 https://github.com/picocryptfan/openpmr/releases
