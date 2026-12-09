@@ -29,4 +29,5 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 - CHAN_INFO's power list and channel power are still UHSDR's levels; on other models (TBR-119, Q900) the Tune power labels would read as steps. Both for a later job.
 
 ## Stored power (power-steps-2, in progress)
-- Next: the take-out checks, then the build and test chain.
+- Code: main 578a8a4c, fork ae8c34dd. Take-outs done (A txprotect 7 FAIL, B chanui label 4, C skip-2 2, D old map 4).
+- Next: the chain `$CLAUDE_JOB_DIR/tmp/ps2-chain/chain.sh` (started 02:10Z), then this section's final text.
