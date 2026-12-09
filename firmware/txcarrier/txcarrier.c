@@ -48,6 +48,11 @@ static void exp7_code(const txc_in_t *in, txc_seq_t *s)
     op(s, TXC_OP_EXP, 7, 11, 2, (uint16_t)(((c >> 1) & 1u) | ((c & 1u) << 1)));
 }
 
+int txc_if_ok(uint32_t tx_if_hz)
+{
+    return tx_if_hz >= TXC_TX_IF_MIN && tx_if_hz <= TXC_TX_IF_MAX;
+}
+
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;
@@ -58,6 +63,10 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM)
     {
         return TXC_NK_MODE;
+    }
+    if (!txc_fm_hi(in) && !txc_if_ok(in->tx_if_hz))
+    {
+        return TXC_NK_IF;      /* txif-import: the unit's TX IF, never the 45 MHz default */
     }
     if (!txc_fm_hi(in) && in->iq_path != TXC_IQ_PLAIN && in->iq_path != TXC_IQ_MIRROR
             && (in->mode == TXC_SSB || in->si_offset_hz != 0))
@@ -182,11 +191,15 @@ int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_pat
 
 uint8_t txc_iq_path(uint8_t a, uint8_t b)
 {
-    /* Rows by variant A 1-3, model B 0-7. No board's exciter is known yet: the 74LCX74 and the mixer
-     * beside the BK4819 (teardown photos) don't say which quadrature phase leads. */
+    /* Rows by variant A 1-3, model B 0-7. The teardown photos (the 74LCX74, the mixer beside the BK4819)
+     * don't say which quadrature phase leads. PMR-171 (model 6) on A 2, plain: the coordinator's IF sweep
+     * on 9 Dec 2026 (7.240 MHz FM, CAT key-up, the forward detector, docs/reports/txif-import.md): with
+     * UHSDR's -12 kHz translation and CLK2 at 4 x (IF - 12 kHz) the signal passed only at the unit's own IF,
+     * not 24 kHz either side, where a mirrored path would put it. The SSB sideband after the BK4819's
+     * mixing is not shown by it (hardware-unknowns row 9). Every other row is not known. */
     static const uint8_t tab[3][8] = {
         { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
-        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
+        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_PLAIN, TXC_IQ_NK },
         { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
     };
     return (a >= 1u && a <= 3u && b <= 7u) ? tab[a - 1u][b] : (uint8_t)TXC_IQ_NK;

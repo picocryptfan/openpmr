@@ -48,6 +48,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_CRYPT]           = { "TX off: Crypt can't seal mode", 0 },
     [TXR_SWITCH_FAILED]   = { "TX off: TX switching failed", 1 },
     [TXR_UNKEY_FAILED]    = { "TX off: unkey failed, restart", 1 },
+    [TXR_TX_IF_UNKNOWN]   = { "TX off: TX IF not known", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

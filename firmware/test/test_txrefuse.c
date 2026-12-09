@@ -57,7 +57,10 @@ int main(void)
     /* the watt limit's trip (power-limit): 47, the protection's own two-line message is on the screen */
     CHECK(txr_from_txpr(TXPR_WATT_HIGH) == TXR_WATT_HIGH && txr_wire(TXR_WATT_HIGH) == 47);
     CHECK(!strcmp(txr_text(TXR_WATT_HIGH), "TX off: over the watt limit") && !txr_screen(TXR_WATT_HIGH));
-    CHECK(txr_wire(TXR_FM_OPEN) == 48);   /* the other refusals keep their codes */
+    CHECK(txr_wire(TXR_FM_OPEN) == 48);
+    /* txif-import: the TX IF not known, 56 on the wire, its own text on the screen (no protection strip) */
+    CHECK(txr_wire(TXR_TX_IF_UNKNOWN) == 56 && !strcmp(txr_text(TXR_TX_IF_UNKNOWN), "TX off: TX IF not known")
+          && txr_screen(TXR_TX_IF_UNKNOWN));   /* the other refusals keep their codes */
     /* the rest from 48 */
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));

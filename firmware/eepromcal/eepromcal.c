@@ -548,3 +548,26 @@ eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c)
     *c = v;
     return EEPROMCAL_OK;
 }
+
+eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz)
+{
+    if (img == NULL || hz == NULL)
+    {
+        return EEPROMCAL_BADARG;
+    }
+    if (len < EEPROMCAL_IMAGE_LEN)
+    {
+        return EEPROMCAL_SHORT;
+    }
+    const uint32_t v = (uint32_t)txcal_id(img, EEPROMCAL_TX_IF_ID_HI) << 16 | txcal_id(img, EEPROMCAL_TX_IF_ID_LO);
+    if (raw != NULL)
+    {
+        *raw = v;
+    }
+    if (v < EEPROMCAL_TX_IF_MIN || v > EEPROMCAL_TX_IF_MAX)
+    {
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *hz = v;
+    return EEPROMCAL_OK;
+}
