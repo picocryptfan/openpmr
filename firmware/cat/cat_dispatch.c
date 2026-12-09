@@ -193,12 +193,13 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         echo(c, fr);                           /* echo goes first, before   */
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
-    case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B   */
-        if (dl >= 1 && o->select_vfo) o->select_vfo(d[0] == 1);
+    case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
+        if (dl >= 1 && o->select_vfo && !in_tx(c))  /* ignored in TX; echo  */
+            o->select_vfo(d[0] == 1);
         echo(c, fr);
         return;
-    case CAT_SPLIT:                            /* 0x1C                      */
-        if (dl >= 1 && o->set_split) o->set_split(d[0] != 0);
+    case CAT_SPLIT:                            /* 0x1C: ignored in TX; echo */
+        if (dl >= 1 && o->set_split && !in_tx(c)) o->set_split(d[0] != 0);
         echo(c, fr);
         return;
     case CAT_BAND: {                           /* 0x1D: ignored in TX; echo */
