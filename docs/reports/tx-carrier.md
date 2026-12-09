@@ -37,3 +37,8 @@ Main c258e6de, fork 27e13768. Glue paths are `drivers/pmr171/`; rm = `drivers/ui
 Defaults chosen: 50 tries for the unkey wait (bounds a display DMA transfer; the transfer's real length is not measured), and 0xFFFF for id 546 treated as not written.
 Checks (main c258e6de, fork 27e13768; chain 03:43-04:09 UTC): `firmware-pmr171` rc 0, 36 warnings, flash guard 59/59, layout, EEPROM, NOR and pins ok, bank 1 67 668 B free (floor 65 536); ELF `build/flash/tx-carrier-27e13768.elf` (9 563 880 B, checked). `firmware-pmr171-rx` rc 0, 36 warnings, layout, EEPROM and pins ok, bank 1 137 384 B free. Panelsim rc 0 (116/116). `node --test web/test/` 267/267. `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0: no failing check; only the flash store skipped (FLASH_SRC); txc glue, txcarrier, eepromcal, txrefuse, bk glue ok. The report commit after this changed no code.
 Next: the step-1 key-up needs id 546 loaded from this unit's EEPROM (otherwise it is refused, as the brief asks), then the receiver check of F1's sign (hardware-unknowns row 9).
+
+## Review 5 fixes (tx-carrier-3, 9 Dec 2026)
+
+Running record; power-steps merged in (main d8fe3e4c, fork d1b06f50, no conflicts) since finding 5 lives there.
+Next: fork glue for findings 1-5, glue tests, then checks.
