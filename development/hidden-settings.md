@@ -64,3 +64,9 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
+
+## UHSDR's power levels on the PMR-171 (power-steps, 9 Dec 2026)
+
+- Hidden: UHSDR's five power levels, FULL, 5W, 2W, 1W and 0.5W, on the screen, in Settings (Tune power), in CAT 0x28 and on the link. The PMR-171 shows and takes the stock's step instead, 1-20 (20 the most).
+- Why: none of those watt figures was ever measured on this radio, and 0.5W gave the same drive as 1W (`docs/reports/hf-review.md` finding 2). The owner, 9 Dec 2026: "Yeah do 1-20". The drive is the stock's rule at the step (row / 100 x 0.55 x step / 20, capped at 0.55; range 1 holds the step at 10). Watts come back only once a measurement ties steps to watts.
+- Other models keep UHSDR's levels. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
