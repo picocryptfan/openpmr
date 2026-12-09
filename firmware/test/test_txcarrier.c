@@ -214,6 +214,55 @@ int main(void)
         in = base(14200000u, TXC_FM);
         round_trip("FM 14.2", &in);
     }
+    /* tx-carrier-2, finding 1: the Si5351 offset follows ts.iq_freq_mode by the stock's rule,
+     * and the RF at 14.2 MHz is the dial: BK4819 - CLK2/4 + our DSP's translation */
+    {
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };  /* UHSDR's GetTranslateFreq */
+        for (int32_t m = 0; m <= 4; m++)
+        {
+            txc_in_t in = base(14200000u, TXC_SSB);
+            txc_seq_t s;
+            si5351_plan_t p;
+            uint32_t out = 0;
+            in.si_offset_hz = txc_si_offset(m, TXC_SSB, 0);
+            CHECK(in.si_offset_hz == tr[m], "iq mode %d: offset %ld", (int)m, (long)in.si_offset_hz);
+            CHECK(txc_key(&in, &s) == TXC_MAY, "iq mode %d: key", (int)m);
+            CHECK(si5351_tx_plan(in.xtal_hz, in.tx_if_hz, tr[m], &p, &out) == 0 && plan_eq(&s.si, &p),
+                  "iq mode %d: CLK2 not 4 x (IF + offset)", (int)m);
+            uint32_t bk_hz = 0;
+            for (unsigned i = 0; i < s.n; i++)
+            {
+                if (s.op[i].kind == TXC_OP_BK && s.op[i].a == 0x38) bk_hz |= s.op[i].v;
+                if (s.op[i].kind == TXC_OP_BK && s.op[i].a == 0x39) bk_hz |= (uint32_t)s.op[i].v << 16;
+            }
+            const int64_t rf = (int64_t)bk_hz * 10 - (int64_t)out / 4 + tr[m];
+            CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
+        }
+        CHECK(txc_si_offset(4, TXC_CW, 0) == 0 && txc_si_offset(3, TXC_SSB, 1) == 0
+              && txc_si_offset(5, TXC_SSB, 0) == 0 && txc_si_offset(-1, TXC_AM, 0) == 0
+              && txc_si_offset(1, TXC_AM, 0) == 6000 && txc_si_offset(2, TXC_FM, 0) == -6000,
+              "no offset in CW, at zero IF or outside 1-4");
+    }
+    /* finding 5: a TX move re-runs the frequency set: the Si5351 TX state, then 0x38/0x39 */
+    {
+        txc_in_t in = base(14250000u, TXC_SSB);
+        txc_seq_t s;
+        si5351_plan_t p;
+        uint32_t out;
+        in.si_offset_hz = -12000;
+        CHECK(txc_retune(&in, &s) == TXC_MAY, "retune 14.25");
+        CHECK(si5351_tx_plan(in.xtal_hz, in.tx_if_hz, -12000, &p, &out) == 0 && plan_eq(&s.si, &p), "retune: Si5351 TX plan");
+        const want_t w[] = { BKW(0x38, LO(59250000u)), BKW(0x39, HI(59250000u)) };
+        expect("retune 14.25", &s, p.n, w, 2);
+        in = base(14250000u, TXC_CW);
+        CHECK(txc_retune(&in, &s) == TXC_NK_CW && s.n == 0 && s.si.n == 0, "a refused retune lists nothing");
+        in = base(145500000u, TXC_FM);
+        in.pa36_fm_hi = 0xFFB8;
+        in.bw43_fm_hi = 0x0000;
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.si.n == 0, "FM from 17 MHz: no Si5351 write");
+        const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)) };
+        expect("retune FM 145.5", &s, 0, w2, 2);
+    }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

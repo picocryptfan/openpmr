@@ -983,6 +983,18 @@ build/test_norflash: $(NORF) norflash/norflash.h test/test_norflash.c | build
 	$(CC) $(CFLAGS) -Inorflash $(filter %.c,$^) -o $@
 
 # nor-flash-3: the fork's BK4819 glue (uhsdr/, gitignored) over the bk4819 core: skipped when it isn't there
+# the fork's tx-carrier glue (uhsdr/, gitignored), its hardware calls stubbed: skipped when it isn't there (tx-carrier-2)
+TXCG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
+TXCG_INC ?= $(dir $(TXCG_SRC))
+TXCG_T = $(if $(wildcard $(TXCG_SRC)),build/test_txc_glue)
+test: run-txcglue
+.PHONY: run-txcglue
+run-txcglue: $(TXCG_T)
+	$(if $(TXCG_T),timeout 60 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) txcarrier/txcarrier.c $(BK) $(SIP) | build
+	cp $(TXCG_SRC) build/txcg_src.c
+	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' test/test_txc_glue.c txcarrier/txcarrier.c $(BK) $(SIP) -o $@
+
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)
 test: run-bkglue

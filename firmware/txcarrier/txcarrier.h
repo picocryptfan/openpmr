@@ -26,6 +26,7 @@
 #define TXC_FM_HI_HZ       17000000u  /* the stock's FM test: above 16 999 999 Hz */
 #define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value */
 #define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value */
+#define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_OTHER } txc_mode_t;
 typedef enum {
@@ -58,7 +59,7 @@ typedef struct {
     uint8_t  code_swap;   /* variant A 2 or 3: exp 7 codes 1 and 2 swapped (0x0805ef10) */
     uint32_t xtal_hz;     /* the Si5351's crystal */
     uint32_t tx_if_hz;    /* settings +0x4c */
-    int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8: 0 when that word is outside 1-4 */
+    int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
     int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
     int32_t  pa36_fm_hi;  /* FM from 17 MHz: 0x36's value, -1 not known */
     int32_t  bw43_fm_hi;  /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
@@ -72,4 +73,12 @@ txc_refuse_t txc_refused(const txc_in_t *in);
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s);
 /* The unkey's: Si5351 receive state, TUNE, BK4819 receive-on, exp 7 code. -1: no plan. */
 int txc_unkey(const txc_in_t *in, txc_seq_t *s);
+/* The Si5351 TX offset, the stock's rule from ts+0x1f8, which is UHSDR's ts.iq_freq_mode
+ * (the stock keeps UHSDR's config store): 1-4 give +6, -6, +12, -12 kHz, the values of
+ * AudioDriver_GetTranslateFreq, so CLK2 follows our TX DSP's translation; 0 for any
+ * other value, in CW, and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF). */
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if);
+/* A TX move while keyed that isn't refused (the stock re-runs its frequency set): the
+ * Si5351 TX state (none for FM from 17 MHz), then 0x38/0x39 at the new dial; none when refused. */
+txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s);
 #endif

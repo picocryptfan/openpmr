@@ -65,6 +65,8 @@ int main(void)
     /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */
     CHECK(txr_wire(TXR_SWITCH_FAILED) == 54 && txr_screen(TXR_SWITCH_FAILED)
           && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
+    CHECK(txr_wire(TXR_UNKEY_FAILED) == 55 && txr_screen(TXR_UNKEY_FAILED)
+          && !strcmp(txr_text(TXR_UNKEY_FAILED), "TX off: unkey failed, restart"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

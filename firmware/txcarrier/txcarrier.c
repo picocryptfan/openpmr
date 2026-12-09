@@ -164,3 +164,38 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s)
     exp7_code(in, s);
     return 0;
 }
+
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if)
+{
+    static const int32_t hz[5] = { 0, 6000, -6000, 12000, -12000 };  /* FREQ_IQ_CONV_* 0-4 */
+    if (zero_if || mode == TXC_CW || iq_mode < 1 || iq_mode > 4)
+    {
+        return 0;
+    }
+    return hz[iq_mode];
+}
+
+txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
+{
+    uint16_t lo = 0, hi = 0;
+    uint32_t out;
+    const txc_refuse_t r = txc_refused(in);
+    s->n = 0;
+    s->si.n = 0;
+    if (r != TXC_MAY)
+    {
+        return r;
+    }
+    (void)bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi);
+    if (!txc_fm_hi(in))
+    {
+        (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
+        for (uint8_t i = 0; i < s->si.n; i++)
+        {
+            op(s, TXC_OP_SI, i, 0, 0, 0);
+        }
+    }
+    bk(s, 0x38, lo);
+    bk(s, 0x39, hi);
+    return TXC_MAY;
+}

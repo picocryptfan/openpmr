@@ -260,5 +260,6 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[48], 'broadcast FM open');
   assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2
+  assert.equal(O.TX_CHECKS_MORE[55], 'a write at the last unkey failed: restart the radio'); // tx-carrier-2
   assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named
 });

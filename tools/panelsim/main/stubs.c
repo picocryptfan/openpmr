@@ -240,6 +240,10 @@ unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
+int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
+int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
+int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
+void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
 void Pmr171TxSwitch_PinsInit(void) {}
 void Pmr171TxSwitch_PinsLow(void) {}
 int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
