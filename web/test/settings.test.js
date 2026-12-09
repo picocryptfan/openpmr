@@ -22,7 +22,7 @@ test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 63); // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
+  assert.equal(st.items.length, 83); // apps-fix-2: Broadcast FM's group and its 2 rows // acall-2: A-CALL's group, its 8 slot on and 8 slot text rows // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
   assert.equal(st.groups().length, 7);
   assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));
@@ -152,4 +152,23 @@ test('CW paces by the radio\'s queue, and clear cancels it', async () => {
   s.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' });
   await flush();
   assert.deepEqual([states.at(-1).queued, radio.cwq], [0, '']);
+});
+
+// apps-fix-2: the table's groups have no fixed count. A-CALL (0xD00C) and Broadcast FM (0xD00D) are table pages on this
+// radio, as a later group would be; only the group labelled "UHSDR menu" holds UHSDR's tree, wherever it sits.
+test('every table group the radio sends is a page, past 0xD00C too; the UHSDR menu by its label', () => {
+  const st = new S.Settings();
+  const row = (key, parent, label) => ({ kind: 2, item: 0x4000 + key, parent, label, value: { item: 0x4000 + key, min: 0, max: 15, value: 3, text: '3' } });
+  st.items = [{ kind: 0, item: 0xD00B, parent: 0, label: 'System' }, { kind: 0, item: 0xD00C, parent: 0, label: 'A-CALL' },
+    row(678, 0xD00C, 'Slot 1 on'), { kind: 0, item: 0xD00D, parent: 0, label: 'Broadcast FM' }, row(514, 0xD00D, 'FM volume'),
+    { kind: 0, item: 0xD01F, parent: 0, label: 'Later' }, row(900, 0xD01F, 'Later row'),
+    { kind: 0, item: 0xD020, parent: 0, label: 'UHSDR menu' }, { kind: 0, item: 1, parent: 0xD020, label: 'Receive' },
+    { kind: 2, item: 10, parent: 1, label: 'RF gain', value: { item: 10, min: 0, max: 100, value: 50, text: '50' } }];
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  assert.deepEqual(st.pages().map(p => [p.title, p.rows.map(r => r.item.item)]),
+    [['System', []], ['A-CALL', [0x4000 + 678]], ['Broadcast FM', [0x4000 + 514]], ['Later', [0x4000 + 900]]]);
+  assert.deepEqual(st.groups().map(g => g.label), ['Receive']);
+  assert.equal(st.match({ item: 0x4000 + 514, label: 'Sound / FM volume', value: 5 }), st.byId.get(0x4000 + 514), 'a restore takes FM volume by id');
+  const { changes } = st.plan([{ item: 0x4000 + 514, label: 'Sound / FM volume', value: 5, text: '5' }]);
+  assert.equal(changes.length, 1);
 });

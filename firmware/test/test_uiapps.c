@@ -3,6 +3,7 @@
  * through their ids and ranges, Links, VSWR (nothing sends) and the linked view. */
 #include <stdio.h>
 #include <string.h>
+#include "musicapp.h"
 #include "uiapps.h"
 #include "uikeys.h"
 
@@ -11,9 +12,9 @@ static int failed, checks;
 
 /* the mockup's APPS, in its order, less Q-CHAT and MESSAGE (removed 3 Dec 2026) */
 static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "HFSS", "MUSIC", "VSWR",
-                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS" };
+                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS", "RADIO" };
 static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", "APR", "SET",
-                                      "ABT", "LNK", "FT8", "TXT", "KEY" };
+                                      "ABT", "LNK", "FT8", "TXT", "KEY", "RAD" };
 
 /* a fake store: each row's value by its key (a store id, or 1000 + n for the keys with none) */
 static unsigned sk(unsigned row) { const unsigned k = st_table[row].key; return k < 1000u ? k : 1000u + (k & 0xFFu); }
@@ -55,8 +56,17 @@ static void test_apps(void)
         const uint8_t want = !strcmp(m_name[i], "Settings") ? UA_V_SET : !strcmp(m_name[i], "LINKS") ? UA_V_LINKS
                            : !strcmp(m_name[i], "VSWR") ? UA_V_SWR : !strcmp(m_name[i], "KEYS") ? UA_V_KEYS
                            : !strcmp(m_name[i], "ABOUT") ? UA_V_ABOUT : !strcmp(m_name[i], "GPS") ? UA_V_GPS
-                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS : UA_V_APP;
+                           : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS
+                           : !strcmp(m_name[i], "A-CALL") ? UA_V_ACALL
+                           : !strcmp(m_name[i], "MUSIC") ? UA_V_MUSIC
+                           : !strcmp(m_name[i], "RADIO") ? UA_V_FM : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
+        if (want == UA_V_MUSIC) {   /* musicapp: the press turns Bluetooth audio on or off, the knob its volume */
+            o = ua_press(&s, UK_ENC, 0, 0, &io);
+            CHECK(o.act == UA_A_MUSIC && mu_unpack(o.arg).op == MU_OP_TOGGLE && s.view == UA_V_MUSIC, "MUSIC press");
+            o = ua_press(&s, UK_TURN, 0, 2, &io);
+            CHECK(o.act == UA_A_MUSIC && mu_unpack(o.arg).op == MU_OP_VOL && mu_unpack(o.arg).val == 2, "MUSIC knob");
+        }
         o = ua_press(&s, UK_MENU, 1, 0, &io);
         CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == i, "app %u back", i);
         /* the knob press does the same */
@@ -74,11 +84,11 @@ static void test_apps(void)
             CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG, "digit %u", d);
         s.view = UA_V_APPS;
     }
-    /* page 2 has app 13 only */
+    /* page 2 has apps 13 and 14 only (fmapp: RADIO is 14) */
     CHECK(sizeof m_name / sizeof *m_name == UA_APPS && sizeof m_code / sizeof *m_code == UA_APPS, "the list's length");
     s.app = 12;
-    ua_out_t o = ua_press(&s, UK_NUM, 0, 2, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 2 on page 2");
+    ua_out_t o = ua_press(&s, UK_NUM, 0, 3, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 3 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
     CHECK(o.act == UA_A_MSG && s.view == UA_V_APPS, "0: nothing (menu-out: UHSDR's menu is gone)");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
@@ -173,7 +183,7 @@ static void test_set(void)
         s.view = UA_V_SET;
         s.group = (uint8_t)g;
         ua_press(&s, UK_ENC, 0, 0, &io);
-        uint8_t idx[ST_ROWS];
+        uint16_t idx[ST_ROWS];
         const unsigned n = ua_set_rows(&s, idx);
         for (unsigned i = 0; i < n; i++, seen++) {
             const unsigned r = idx[i];
@@ -212,7 +222,7 @@ static void test_set(void)
     }
     CHECK(seen == ST_ROWS - 2u, "every row but 523 and 540 (decoders-mode) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
-        uint8_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
+        uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
         const unsigned n6 = ua_set_rows(&s, ix), a6 = st_rows(6, ST_M_PMR171, all, ST_ROWS);
         for (unsigned i = 0; i < n6; i++) hid += ix[i] >= ST_R_TIME_H && ix[i] <= ST_R_TIME_S;
@@ -372,7 +382,7 @@ static void test_text_entry(void)
     s.view = UA_V_SET;
     snprintf(tstore, sizeof tstore, "VE1AB");
     ua_press(&s, UK_NUM, 0, 5, &tio);
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(&s, idx);
     unsigned i = 0;
     while (i < n && idx[i] != ST_R_FT8_STATION)
@@ -619,6 +629,89 @@ static void test_text(void)
 }
 
 /* HFSS: the tile, its keys and its rows (off, on and synced, parked with no sync, refused) */
+/* A-CALL: the tile opens its screen; 1-8 send, the knob changes the field, its press moves it, any other key comes out */
+static void test_acall_keys(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_open_apps(&s);
+    CHECK(!strcmp(ua_apps[1].name, "A-CALL") && ua_apps[1].kind == UA_K_ACALL, "acall: tile 2");
+    s.app = 1;
+    ua_out_t o = ua_press(&s, UK_MENU, 0, 0, &io);
+    CHECK(s.view == UA_V_ACALL && o.act == UA_A_DRAW && s.acl_row == UA_ACL_R_MODE, "acall: opens");
+    for (int k = 1; k <= 8; k++) {
+        o = ua_press(&s, UK_NUM, 0, k, &io);
+        CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SEND + k - 1 && s.view == UA_V_ACALL, "acall: key %d sends", k);
+    }
+    o = ua_press(&s, UK_NUM, 0, 9, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_KEY, "acall: 9 is another key");
+    o = ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_UP, "acall: knob up");
+    {   /* acall-2: the right arrow on a slot opens its text entry; t9's keys out, the press sets, a hold leaves */
+        ua_state_t e = s;
+        e.acl_row = UA_ACL_R_MODE;
+        o = ua_press(&e, UK_LR, 0, 1, &io);
+        CHECK(!e.acl_edit && !(o.act == UA_A_ACALL && o.arg == UA_ACL_EDIT), "acall: right arrow off a slot opens nothing");
+        e.acl_row = UA_ACL_R_ON1 + 4;
+        o = ua_press(&e, UK_LR, 0, 1, &io);
+        CHECK(e.acl_edit && o.act == UA_A_ACALL && o.arg == UA_ACL_EDIT, "acall: right arrow on slot 5 opens its text");
+        for (int k = 0; k <= 9; k++) {
+            o = ua_press(&e, UK_NUM, 0, k, &io);
+            CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + k, "acall: %d types in the entry, not a send", k);
+        }
+        o = ua_press(&e, UK_TURN, 0, -1, &io); CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_NEXT, "acall: knob, next pick");
+        o = ua_press(&e, UK_UD, 0, 1, &io);    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_NEXT, "acall: up, next pick");
+        o = ua_press(&e, UK_LR, 0, 1, &io);    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_ACCEPT, "acall: right, moves on");
+        o = ua_press(&e, UK_LR, 0, -1, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_DEL, "acall: left, deletes");
+        o = ua_press(&e, UK_MODE, 0, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_MODE, "acall: MODE, t9's mode");
+        o = ua_press(&e, UK_DOT, 0, 0, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_T9 + UA_T9_PHRASE, "acall: dot, a phrase");
+        o = ua_press(&e, UK_ENC, 0, 0, &io);   CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SAVE && e.view == UA_V_ACALL, "acall: press sets");
+        o = ua_press(&e, UK_MENU, 0, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_SAVE, "acall: MENU sets");
+        o = ua_press(&e, UK_MENU, 1, 0, &io);  CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_CANCEL && e.view == UA_V_ACALL, "acall: a hold leaves it, stays on A-CALL");
+    }
+    o = ua_press(&s, UK_TURN, 0, -1, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_DOWN, "acall: knob down");
+    for (unsigned i = 1; i <= UA_ACL_ROWS; i++) {
+        o = ua_press(&s, UK_ENC, 0, 0, &io);
+        CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_ROW && s.acl_row == i % UA_ACL_ROWS, "acall: row %u", i);
+    }
+    o = ua_press(&s, UK_BAND, 0, 0, &io);
+    CHECK(o.act == UA_A_ACALL && o.arg == UA_ACL_KEY, "acall: BAND ends a run");
+    const ua_pair_t *b;
+    CHECK(ua_bar(&s, &b) == 4 && !strcmp(b[0].key, "1-8"), "acall: the bar");
+    o = ua_press(&s, UK_MENU, 1, 0, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_DRAW, "acall: hold MENU goes back");
+}
+
+/* apps-join: rows past 255 (8-bit indices wrapped them): found in their group, shown on the page, stepped, saved by their key */
+static void test_rows_past_256(void)
+{
+    CHECK(ST_ROWS > 256u && ST_R_FM_VOL > 255u, "rows past 255: %u, FM volume %u", (unsigned)ST_ROWS, (unsigned)ST_R_FM_VOL);
+    ua_state_t s;
+    ua_init(&s);
+    s.view = UA_V_SETPAGE;
+    s.group = st_table[ST_R_FM_VOL].group;
+    uint16_t idx[ST_ROWS];
+    const unsigned n = ua_set_rows(&s, idx);
+    unsigned at = n;
+    for (unsigned i = 0; i < n; i++)
+        if (idx[i] == ST_R_FM_VOL) at = i;
+    CHECK(at < n, "FM volume on its page");
+    s.row = (uint16_t)at;
+    CHECK(ua_set_entry(&s) == (int)ST_R_FM_VOL, "the page shows FM volume: %d", ua_set_entry(&s));
+    store[514] = 5;
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(store[514] == 6 && store[sk(ST_R_FM_VOL & 0xFFu)] != 6, "stepped and saved by its key 514: %ld", (long)store[514]);
+    ua_press(&s, UK_ENC, 0, 0, &io);
+    s.group = st_table[ST_R_ACL_TEXT8].group;
+    unsigned seen = 0;
+    const unsigned m = ua_set_rows(&s, idx);
+    for (unsigned i = 0; i < m; i++)
+        seen += idx[i] == ST_R_ACL_TEXT8 || idx[i] == ST_R_ACL_ON8;
+    CHECK(seen == 2, "A-CALL's slot 8 rows on its page");
+}
+
 static void test_hop(void)
 {
     ua_state_t s;
@@ -762,10 +855,12 @@ static void test_aprs(void)
 int main(void)
 {
     test_aprs();
+    test_acall_keys();
     test_ft8();
     test_text();
     test_about();
     test_gps();
+    test_rows_past_256();
     test_hop();
     test_apps();
     test_set();

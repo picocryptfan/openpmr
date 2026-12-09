@@ -17,6 +17,7 @@
 #include "ui_spectrum.h"
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
+#include "pmr171_acall_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "audio_driver.h"
 #include "keys.h"
@@ -217,7 +218,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -721,6 +722,13 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
 int sim_fu_up(void);   /* stubs.c */
 int sim_fu_gone(void);
 void sim_su_begin(void);
+/* apps-fix: a SET group's place in the list by its name (A-CALL and Broadcast FM came after System) */
+static int sim_group(const char* name)
+{
+    for (unsigned g = 0; g < ST_GROUPS; g++)
+        if (!strcmp(st_groups[g].name, name)) return (int)g;
+    fprintf(stderr, "no SET group \"%s\"\n", name); host_exit(2); return 0;
+}
 static void fu_scene(const char* s)
 {
     const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
@@ -732,7 +740,7 @@ static void fu_scene(const char* s)
         steps(50);
         Pmr171UiApps_Key(UK_TURN, false, 7);
         Pmr171UiApps_Key(UK_ENC, false, 0);
-        Pmr171UiApps_Key(UK_TURN, false, (int)ST_GROUPS - 1);   /* Settings, System: the firmware update row */
+        Pmr171UiApps_Key(UK_TURN, false, sim_group("System"));   /* Settings, System: the firmware update row */
         Pmr171UiApps_Key(UK_ENC, false, 0);
         steps(50);
     }
@@ -932,9 +940,12 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { sim_gps_fix = !strcmp(s, "gps"); sim_hop = !strcmp(s, "hfss") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
+            else { sim_gps_fix = !strcmp(s, "gps"); sim_hop = !strcmp(s, "hfss") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strcmp(s, "music") ? 4 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
                    if (!strcmp(s, "aprsdetail")) { Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); }
-                   if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1); }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
+                   if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1);
+                   if (!strcmp(s, "radiopre")) Pmr171UiApps_Key(UK_NUM, true, 1);   /* a long 1: the station stored on preset 1 too */
+                   if (!strcmp(s, "acallrun"))   /* acall-2: CW, slot 1 a made-up text, COUNT 3, key 1, then a second into its DELAY */
+                   { ts.dmod_mode = DEMOD_CW; (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -965,7 +976,7 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
-            if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 13); }   /* menu-out-fix: Sound, broadcast FM */
+            if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
             if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon */
             if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
@@ -1283,6 +1294,21 @@ int main(int argc, char** argv)
     {
         area("aprslabels", 0, 17, 80, 200, 300);
         area("aprsvalues", 120, 17, 200, 200, 300);
+    }
+    if (ui && !strncmp(ui, "acall", 5))   /* acall-2: A-CALL's fields and slots, and its state line */
+    {
+        area("aclrows", 0, 17, 320, 176, 300);
+        area("aclstate", 0, 196, 320, 18, 30);
+    }
+    if (ui && !strncmp(ui, "radio", 5))   /* fmapp: the RADIO screen, its labels and values */
+    {
+        area("fmlabels", 0, 17, 80, 115, 300);
+        area("fmvalues", 120, 17, 200, 115, 300);
+    }
+    if (ui && !strcmp(ui, "music"))   /* musicapp: the MUSIC screen, its labels and values */
+    {
+        area("mulabels", 0, 17, 80, 115, 300);
+        area("muvalues", 120, 17, 200, 115, 300);
     }
     if (ui && !strncmp(ui, "hfss", 4))   /* the HFSS screen: its labels and values */
     {

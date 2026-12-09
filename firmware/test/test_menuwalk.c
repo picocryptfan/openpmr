@@ -328,15 +328,24 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 2u && groups == 11);   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 2u && groups == 13);   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 169, &e) && e.row == ST_R_TXLOCK && e.parent == 0xD003);
     CHECK(mw_all_find(ST_M_PMR171, 0x1001, &e) && e.row == ST_R_CWKEYER && e.parent == 0xD005);
-    CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00C, &e));   /* menu-out: UHSDR's item, text and group ids are gone */
+    CHECK(!mw_all_find(ST_M_PMR171, 5, &e) && !mw_all_find(ST_M_PMR171, 0xA004, &e) && !mw_all_find(ST_M_PMR171, 0xD00E, &e));   /* apps-join: 0xD00D is Broadcast FM */   /* acall: 0xD00C is A-CALL */   /* menu-out: UHSDR's item, text and group ids are gone */
     CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 671, &e) && e.row == ST_R_MODEL_ASK);   /* owner-asks: the model question's answer */
-    CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 675, &e));   /* settings-finish: 669 (time zone) and 670 (meter) joined the table; power-limit: 672-674 (the watt limit) */
+    CHECK(!mw_all_find(ST_M_PMR171, 0x4000 + 816, &e));   /* apps-join: 814-815 FM presets 9-10 */   /* acall: 675-813 */
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 513, &e) && e.row == ST_R_FM_FREQ && e.parent == 0xD00D);   /* apps-join: Broadcast FM is group 13 */
+    {   /* apps-join: rows past 255 over the link, by their ids; SET_VALUE and SET_TEXT on them */
+        int32_t v = 99;
+        CHECK(ST_R_FM_VOL > 255u && mw_all_find(ST_M_PMR171, 0x4000 + 514, &e) && e.row == ST_R_FM_VOL && mw_row_value((unsigned)e.row, false, &v) == 0 && v == 15);
+        CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 798, &e) && e.row == ST_R_ACL_TEXT8 && e.parent == 0xD00C && mw_row_kind(ST_R_ACL_TEXT8) == mw_row_kind(ST_R_FT8_STATION));
+        CHECK(mw_row_text(ST_R_ACL_TEXT8, true, 32) == 0 && mw_row_text(ST_R_ACL_TEXT8, false, 33) == MW_ERR_BAD);
+        CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 685, &e) && e.row == ST_R_ACL_ON8 && !(mw_row_flags(ST_R_ACL_ON8) & MW_MF_TX));
+    }
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000 + 675, &e) && e.row == ST_R_ACL_MODE && e.parent == 0xD00C);   /* settings-finish: 669 (time zone) and 670 (meter) joined the table; power-limit: 672-674 (the watt limit) */
     mw_all_begin(&a, 0);                /* no row on this model: nothing (menu-out) */
     CHECK(!mw_all_next(&a, &e));
 

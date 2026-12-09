@@ -20,6 +20,7 @@ static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: s
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
+static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "" };   /* acall.h acl_mode */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
     "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
@@ -151,12 +152,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 493, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth mic", "", "", NULL, NULL,
       "The Bluetooth module's mic level, on modules that have one." },
     { 494, 1, ST_NUM, 0, A, 1, 0, 15, 1, "Bluetooth music", "", "", NULL, NULL, "The Bluetooth volume while MUSIC is open." },
-    { ST_KEY_NONE + 30, 1, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
-      "The broadcast FM receiver on the speaker. Not kept at power off; TX is refused while on." },   /* menu-out-fix */
-    { 513, 1, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
-      "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
-    { 514, 1, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
-      "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
     { 169, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "TX lock", "", "", o_offon, NULL,
       "Off by default. On, the radio will not transmit at all until you turn it off here." },
     { 490, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "TX range", "", "", o_range, h_range, "" },
@@ -564,6 +559,51 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The clock's correction in ppm. 1 s a day is 11.57 ppm." },   /* menu-out-fix-2 */
     { 315, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT IQ frequency", "", "", o_offon, NULL,
       "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
+    /* acall: the A-CALL app (firmware/acall); 675-685, then each slot's text 16 ids from 686 */
+    { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "A-CALL mode", "", "", o_aclmode, NULL,
+      "How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode." },
+    { 676, 11, ST_NUM, 0, A, 1, 1, 99, 1, "A-CALL count", "", "", NULL, NULL,
+      "Sends per press of 1-8. The stock stores 1-99." },
+    { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,
+      "Seconds in receive between sends." },
+    { 678, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 1 on", "", "", o_offon, NULL,
+      "Slot 1 sends when on (key 1 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 686, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 1 text", "", "empty", NULL, NULL,
+      "What slot 1 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 679, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 2 on", "", "", o_offon, NULL,
+      "Slot 2 sends when on (key 2 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 702, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 2 text", "", "empty", NULL, NULL,
+      "What slot 2 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 680, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 3 on", "", "", o_offon, NULL,
+      "Slot 3 sends when on (key 3 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 718, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 3 text", "", "empty", NULL, NULL,
+      "What slot 3 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 681, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 4 on", "", "", o_offon, NULL,
+      "Slot 4 sends when on (key 4 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 734, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 4 text", "", "empty", NULL, NULL,
+      "What slot 4 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 682, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 5 on", "", "", o_offon, NULL,
+      "Slot 5 sends when on (key 5 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 750, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 5 text", "", "empty", NULL, NULL,
+      "What slot 5 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 683, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 6 on", "", "", o_offon, NULL,
+      "Slot 6 sends when on (key 6 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 766, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 6 text", "", "empty", NULL, NULL,
+      "What slot 6 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 684, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 7 on", "", "", o_offon, NULL,
+      "Slot 7 sends when on (key 7 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 782, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 7 text", "", "empty", NULL, NULL,
+      "What slot 7 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { 685, 11, ST_ONOFF, 0, A, 1, 0, 1, 1, "Slot 8 on", "", "", o_offon, NULL,
+      "Slot 8 sends when on (key 8 on the A-CALL screen). Slots 1-4 are on at first." },   /* apps-join */
+    { 798, 11, ST_TEXT, 0, A, 1, 0, 32, 1, "Slot 8 text", "", "empty", NULL, NULL,
+      "What slot 8 sends, 32 characters at most. {CALL}, {GRID}, {UTC} and {NR} are filled in at each send." },   /* apps-join */
+    { ST_KEY_NONE + 30, 12, ST_ONOFF, 0, A, 1, 0, 1, 1, "Broadcast FM", "", "", o_offon, NULL,
+      "Broadcast FM on the speaker, as RADIO. Off at power-up; PTT or any TX turns it off first." },   /* menu-out-fix */
+    { 513, 12, ST_NUM, 0, A, 10, 8750, 10800, 10, "FM station", " kHz", "", NULL, NULL,
+      "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
+    { 514, 12, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
+      "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
 };
 #undef A
 
@@ -579,6 +619,8 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Radio", "Fan, tuner, low voltage." },
     { "Crypt and hopping", "Crypt, its ids, and receive hopping." },
     { "System", "Update, channels, about, satellites." },
+    { "A-CALL", "Auto-call texts, COUNT, DELAY." },
+    { "Broadcast FM", "Station, volume, presets." },
 };
 
 int32_t st_clamp(unsigned row, int32_t v)
@@ -729,12 +771,12 @@ int st_find(unsigned key)
     return -1;
 }
 
-unsigned st_rows(unsigned group, unsigned model, uint8_t *out, unsigned max)
+unsigned st_rows(unsigned group, unsigned model, uint16_t *out, unsigned max)
 {
     unsigned n = 0;
     for (unsigned i = 0; i < ST_ROWS; i++)
         if (st_table[i].group == group && (st_table[i].models & model) && n < max)
-            out[n++] = (uint8_t)i;
+            out[n++] = (uint16_t)i;
     return n;
 }
 

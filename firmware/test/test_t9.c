@@ -269,6 +269,17 @@ int main(void)
     t9_set_alpha(&t, T9_ALPHA_FT8);
     CHECK(!strcmp(t9_text(&t), ""));
 
+    /* apps-fix-2: a target's own limit (A-CALL's slot, 32): keys stop there, pending letter included */
+    for (int bounded = 0; bounded < 2; bounded++) {
+        t9_init(&t, T9_ALPHA_ANY);
+        t.mode = T9_MULTITAP;
+        if (bounded) t9_set_max(&t, 32);
+        for (int i = 0; i < 40; i++) (void)t9_key(&t, 2 + (i & 1), (uint32_t)(10 * i));   /* at the limit the open key still turns */
+        CHECK(t.len + strlen(t9_pending(&t)) == (bounded ? 32u : 40u) && t9_left(&t) == (bounded ? 0 : (int)T9_TEXT_MAX - 40));
+        CHECK(t9_key(&t, 4, 1000) == !bounded);                    /* a new letter: refused at 32 */
+        CHECK(t.len + strlen(t9_pending(&t)) == (bounded ? 32u : 41u));
+    }
+
     if (fails) { printf("t9: %d FAILED\n", fails); return 1; }
     printf("t9: all passed\n");
     return 0;

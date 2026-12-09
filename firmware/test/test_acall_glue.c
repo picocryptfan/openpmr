@@ -1,0 +1,140 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host test of the fork's A-CALL glue (pmr171_acall_glue.c, copied to build/) with the settings table and the
+ * link's item walk (apps-join): a slot's text set over the link (SET_TEXT: the item id, mw_row_text, the glue's
+ * row set) is what the run sends; the slots' on and text rows sit past row 255 and are reached by their ids. */
+#include <stdio.h>
+#include <string.h>
+#include "uhsdr_board.h"
+#include "radio_management.h"
+#include "settings.h"
+#include "menuwalk.h"
+#include "uiapps.h"
+#include AGL_SRC
+
+struct stub_ts ts;
+struct stub_df df;
+static uint32_t now_ms;
+uint32_t HAL_GetTick(void) { return now_ms; }
+bool Board_PttDahLinePressed(void) { return false; }
+static txp_result_t policy = TXP_OK;
+txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
+void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }
+int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
+int Pmr171Gps_UtcMs(uint32_t *ms) { *ms = 0; return 0; }
+volatile uint32_t pmr171_txr_count;
+volatile uint8_t pmr171_txr_last;
+static char sent[300];
+static unsigned sends, sent_target;
+int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
+{
+    (void)port;
+    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; }
+    return 0;
+}
+void Pmr171CwText_Cancel(void) {}
+int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_TakeDrop(void) { return 0; }
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+/* the link's SET_TEXT as pmr171_menu_glue.c runs it, then the uiapps glue's text_set for an A-CALL row */
+static int link_text(uint16_t id, const char *t)
+{
+    struct mw_entry e;
+    if (!mw_all_find(ST_M_PMR171, id, &e) || e.row < 0) return MW_ERR_BAD;
+    const int r = mw_row_text((unsigned)e.row, false, (unsigned)strlen(t));
+    return r ? r : Pmr171Acall_RowSetText((unsigned)e.row, t);
+}
+
+int main(void)
+{
+    struct mw_entry e;
+    CHECK(ST_ROWS > 256u && ST_R_ACL_ON1 > 0u && ST_R_ACL_TEXT8 > 255u);
+    for (unsigned n = 0; n < 8; n++) {                 /* each slot's rows: found by id, in group 12 (0xD00C) */
+        CHECK(mw_all_find(ST_M_PMR171, (uint16_t)(0x4000u + 678u + n), &e) && e.row == (int)(ST_R_ACL_ON1 + 2u * n) && e.parent == 0xD00C);
+        CHECK(Pmr171Acall_RowOn((unsigned)e.row) == (int)n && Pmr171Acall_RowSetText((unsigned)e.row, "X") == -1);
+        CHECK(mw_all_find(ST_M_PMR171, (uint16_t)(0x4000u + 686u + 16u * n), &e) && e.row == (int)(ST_R_ACL_TEXT1 + 2u * n) && e.parent == 0xD00C);
+        CHECK(Pmr171Acall_RowOn((unsigned)e.row) == -1 && st_table[e.row].kind == ST_TEXT && st_table[e.row].hi == 32);
+        CHECK(Pmr171Acall_Get(3u + n) == (n < 4u));   /* slots 1-4 on at first */
+    }
+    CHECK(Pmr171Acall_RowSetText(ST_R_FT8_STATION, "X") == -1 && Pmr171Acall_RowSetText(ST_R_ACL_DELAY, "X") == -1);
+
+    ts.dmod_mode = DEMOD_CW;
+    df.tune_new = 7030000u;
+    /* slot 3: a text with a field, set over the link, then key 3 */
+    CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} {CALL} K") == 0);
+    char buf[40];
+    CHECK(Pmr171Acall_RowText(ST_R_ACL_TEXT3, buf, sizeof buf) == 1 && !strcmp(buf, "CQ DE {CALL} {CALL} K"));
+    Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+    CHECK(sends == 1 && sent_target == 1u && !strcmp(sent, "CQ DE VE1XYZ VE1XYZ K"));
+    Pmr171Acall_Ui(UA_ACL_KEY, 0);                     /* any key ends the run */
+    CHECK(!Pmr171Acall_Running());
+
+    /* slot 8, past row 255 by the most: 32 characters, off at first; on over its row, then sent as set */
+    const char *full = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+    CHECK(link_text(0x4000u + 686u + 112u, full) == 0);
+    Pmr171Acall_Ui(UA_ACL_SEND + 7, 0);
+    CHECK(sends == 1);                                  /* off: nothing sent */
+    Pmr171Acall_Ui(UA_ACL_KEY, 0);
+    CHECK(mw_all_find(ST_M_PMR171, 0x4000u + 685u, &e) && e.row == (int)ST_R_ACL_ON8);
+    int32_t v = 1;
+    CHECK(mw_row_value((unsigned)e.row, true, &v) == 0 && v == 1);   /* not a TX row: its send has every TX check */
+    Pmr171Acall_Set(3u + (unsigned)Pmr171Acall_RowOn((unsigned)e.row), v);
+    Pmr171Acall_Ui(UA_ACL_SEND + 7, 0);
+    CHECK(sends == 2 && !strcmp(sent, full));
+    Pmr171Acall_Ui(UA_ACL_KEY, 0);
+
+    /* refused: 33 characters (the link), a character the store can't hold (the glue); the text kept */
+    CHECK(link_text(0x4000u + 686u + 112u, "0123456789ABCDEFGHIJKLMNOPQRSTUVW") == MW_ERR_BAD);
+    CHECK(link_text(0x4000u + 686u + 112u, "caf\xc3\xa9") == 1);
+    CHECK(Pmr171Acall_RowText(ST_R_ACL_TEXT8, buf, sizeof buf) == 1 && !strcmp(buf, full));
+    /* the TX policy's refusal still stops the send */
+    policy = TXP_REFUSED_HW_BOUND;
+    Pmr171Acall_Ui(UA_ACL_SEND + 7, 0);
+    CHECK(sends == 2 && !Pmr171Acall_Running());
+
+    {   /* acall-2: a slot's text typed on the keypad (t9, multi-tap), set on the slot's row; cancel; too long refused */
+        char b[48];
+        const int K = UA_ACL_T9;
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_DELAY) == 0);          /* not a slot: no entry */
+        CHECK(Pmr171Acall_SetText(4, "OLD") == 0);
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        Pmr171Acall_Line(7, b, sizeof b);
+        CHECK(!strcmp(b, "5> OLD_"));
+        for (int i = 0; i < 3; i++) CHECK(Pmr171Acall_Ui(K + UA_T9_DEL, 0) == 1);
+        const int keys[] = { 2, 2, 2, 7, 7, 0, 3 };
+        for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) { now_ms += 100; CHECK(Pmr171Acall_Ui(K + keys[i], 0) == 1); }
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(!strncmp(b, "ABC ", 4));
+        now_ms += 1500;
+        (void)Pmr171Acall_Poll(1);                                         /* multi-tap's letter closes at its timeout */
+        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 0);
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));
+        b[0] = 0;
+        Pmr171Acall_RowText(ST_R_ACL_TEXT5, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));                                         /* the slot's row: what SET_TEXT and the web read */
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        CHECK(Pmr171Acall_Ui(K + 5, 0) == 1 && Pmr171Acall_Ui(UA_ACL_CANCEL, 0) == 0);
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "CQ D"));                                         /* a hold leaves it as it was */
+        CHECK(Pmr171Acall_SetText(4, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB") == 0);
+        CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(strstr(b, " 0 left.") != NULL);                              /* apps-fix-2: full at what a slot saves */
+        CHECK(Pmr171Acall_Ui(K + 2, 0) == 1);                              /* a 33rd: the key is refused, the entry stays */
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(!strcmp(b, "32 characters at most"));
+        now_ms += 1500;
+        (void)Pmr171Acall_Poll(1);
+        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 0);                        /* what was typed is what the slot takes */
+        Pmr171Acall_Text(4, b, sizeof b);
+        CHECK(!strcmp(b, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB"));
+        (void)Pmr171Acall_Poll(0);                                         /* leaving the screen closes it */
+        Pmr171Acall_Line(7, b, sizeof b);
+        CHECK(strncmp(b, "5> ", 3) != 0);
+    }
+    printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

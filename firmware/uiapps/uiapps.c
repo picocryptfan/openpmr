@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * uiapps: the apps grid, SET, Links, VSWR, the linked view and the "not built" page
  * (uiapps.h). */
+#include "fmapp.h"
+#include "musicapp.h"
 #include "uiapps.h"
 #include "uikeys.h"
 #include <stdio.h>
@@ -10,10 +12,10 @@
  * Nothing stores or sends an app's position, so the shift moves no number on the wire or in the store. */
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
-    { "A-CALL", "ACL", "Auto-call messages, sent from keys 1-4.", UA_K_NOT_BUILT },
+    { "A-CALL", "ACL", "Auto-call texts in CW, RTTY or PSK31, sent from keys 1-8.", UA_K_ACALL },
     { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
-    { "MUSIC", "MUS", "Plays audio files.", UA_K_NOT_BUILT },
+    { "MUSIC", "MUS", "A phone's music over Bluetooth to the speaker.", UA_K_MUSIC },
     { "VSWR", "SWR", "SWR sweep across the band.", UA_K_SWR },
     { "APRS", "APR", "APRS stations and messages heard. Receive only.", UA_K_APRS },
     { "Settings", "SET", "Every setting, in groups.", UA_K_SET },
@@ -22,9 +24,10 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "FT8", "FT8", "The FT8 screen. Sets the mode to FT8.", UA_K_FT8 },
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_TEXT },
     { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
+    { "RADIO", "RAD", "Broadcast FM: seek, presets, volume.", UA_K_FM },
 };
 
-const uint8_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
+const uint16_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
 
 int32_t ua_menu_row_default(unsigned row) { return row == ST_R_STEP ? 2 : (row < ST_ROWS ? st_table[row].lo : 0); }
 
@@ -100,6 +103,9 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
     case UA_K_HOP:   s->view = UA_V_HOP; break;
+    case UA_K_ACALL: s->view = UA_V_ACALL; s->acl_row = 0; s->acl_edit = 0; break;
+    case UA_K_FM:    s->view = UA_V_FM; break;   /* the glue turns the chip on, and off when the view goes */
+    case UA_K_MUSIC: s->view = UA_V_MUSIC; break;   /* the glue turns Bluetooth audio on, and off when the view goes */
     case UA_K_APRS:  s->view = UA_V_APRS; s->aprs_view = UA_APRS_LIST; s->aprs_sel = s->aprs_top = 0; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
     case UA_K_TEXT:  s->view = UA_V_NONE; return out(UA_A_TEXT, 0);  /* the glue sets the text mode: its screen opens */
@@ -142,9 +148,9 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
+unsigned ua_set_rows(const ua_state_t *s, uint16_t *o)   /* settings-time: a row whose condition is false is hidden (st_shown) */
 {
-    uint8_t a[ST_ROWS]; unsigned k = 0;
+    uint16_t a[ST_ROWS]; unsigned k = 0;
     const unsigned n = st_rows(s->group, s->model ? s->model : ST_M_PMR171, a, ST_ROWS);
     for (unsigned i = 0; i < n; i++)
         if (st_shown(a[i])) o[k++] = a[i];
@@ -153,7 +159,7 @@ unsigned ua_set_rows(const ua_state_t *s, uint8_t *o)   /* settings-time: a row 
 
 int ua_set_entry(const ua_state_t *s)
 {
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(s, idx);
     return s->view == UA_V_SETPAGE && s->row < n ? idx[s->row] : -1;
 }
@@ -311,7 +317,7 @@ static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
  * the left arrow or a hold goes back to the group list */
 static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
-    uint8_t idx[ST_ROWS];
+    uint16_t idx[ST_ROWS];
     const unsigned n = ua_set_rows(s, idx);
     const int ok = io != NULL && io->get != NULL && io->set != NULL;
     if (s->edit && s->row < n && ok)
@@ -322,7 +328,7 @@ static ua_out_t page_key(ua_state_t *s, unsigned key, int is_long, int arg, cons
         if (n == 0)
             return none(s);
         const int old = s->row;
-        s->row = (uint8_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)n - 1);
+        s->row = (uint16_t)clampi(old + (key == UK_UD ? -arg : arg), 0, (int)n - 1);
         s->msg = NULL;
         return out(UA_A_ROW, old);
     }
@@ -473,6 +479,59 @@ static ua_out_t hop_key(ua_state_t *s, unsigned key, int is_long, int arg)
     if (key == UK_NUM && arg == 2)
         return out(UA_A_HOP, UA_HOP_SET);
     return none(s);
+}
+
+/* A-CALL: 1-8 send that slot, the knob changes the field, its press picks the next; MENU or the press
+ * held goes back (the glue ends a run on leaving). Every other key comes out as UA_ACL_KEY: it ends a run. */
+static ua_out_t acall_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    /* acall-2: a slot's text on the keypad through t9, with the SET text edit's keys: the knob or up and down the
+     * next pick, the right arrow moves on, the left deletes the one before; the press or MENU sets it (refused: the
+     * entry stays), a hold leaves it as it was. 0-9 type, MODE switches t9's mode, the dot key fills a phrase. */
+    if (s->acl_edit) {
+        if (key == UK_ENC || key == UK_MENU)
+            return out(UA_A_ACALL, is_long ? UA_ACL_CANCEL : UA_ACL_SAVE);
+        int k = -1;
+        if (key == UK_NUM && !is_long && arg >= 0 && arg <= 9) k = arg;
+        else if ((key == UK_TURN || key == UK_UD) && arg != 0) k = UA_T9_NEXT;
+        else if (key == UK_LR && arg != 0) k = arg > 0 ? UA_T9_ACCEPT : UA_T9_DEL;
+        else if (key == UK_MODE) k = UA_T9_MODE;
+        else if (key == UK_DOT) k = UA_T9_PHRASE;
+        return k < 0 ? none(s) : out(UA_A_ACALL, UA_ACL_T9 + k);
+    }
+    if (key == UK_LR && arg > 0 && s->acl_row >= UA_ACL_R_ON1 && s->acl_row < UA_ACL_ROWS) {   /* the picked slot's text */
+        s->acl_edit = 1;
+        return out(UA_A_ACALL, UA_ACL_EDIT);
+    }
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    if (key == UK_NUM && !is_long && arg >= 1 && arg <= 8)
+        return out(UA_A_ACALL, UA_ACL_SEND + arg - 1);
+    if (key == UK_TURN || key == UK_UD)
+        return out(UA_A_ACALL, arg > 0 ? UA_ACL_UP : UA_ACL_DOWN);
+    if (key == UK_ENC) {
+        s->acl_row = (uint8_t)((s->acl_row + 1u) % UA_ACL_ROWS);
+        return out(UA_A_ACALL, UA_ACL_ROW);
+    }
+    return out(UA_A_ACALL, UA_ACL_KEY);
+}
+
+/* MUSIC: musicapp.h's keys; MENU or the press held goes back */
+static ua_out_t mu_key_ua(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    const mu_cmd_t c = mu_key(key, is_long, arg);
+    return c.op ? out(UA_A_MUSIC, mu_pack(c)) : none(s);
+}
+
+/* RADIO: fmapp.h's keys; MENU or the press held goes back */
+static ua_out_t fm_key(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    const fa_cmd_t c = fa_key(key, is_long, arg);
+    return c.op ? out(UA_A_FM, fa_pack(c)) : none(s);
 }
 
 /* APRS: see uiapps.h; nothing here sends */
@@ -694,7 +753,10 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_ABOUT: return about_key(s, key, is_long, arg);
     case UA_V_GPS:   return gps_key(s, key, is_long);
     case UA_V_HOP:   return hop_key(s, key, is_long, arg);
+    case UA_V_FM:    return fm_key(s, key, is_long, arg);
+    case UA_V_MUSIC: return mu_key_ua(s, key, is_long, arg);
     case UA_V_APRS:  return aprs_key(s, key, is_long, arg);
+    case UA_V_ACALL: return acall_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
         if ((key == UK_MENU || key == UK_ENC) && is_long && s->keys_page == 0)
             return back_to_apps(s);
@@ -721,7 +783,10 @@ static const ua_pair_t b_swr[] = { { "knob", "marker" }, { "MENU", "sweep" }, { 
 static const ua_pair_t b_app[] = { { "MENU", "hold: back" } };
 static const ua_pair_t b_about[] = { { "knob", "scroll" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_gps[] = { { "MENU", "hold: back" } };
+static const ua_pair_t b_fm[] = { { "knob", "tune" }, { "\xe2\x96\xb2\xe2\x96\xbc", "seek" }, { "0-9", "preset, hold: store" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_mu[] = { { "press", "on/off" }, { "knob", "volume" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_acall[] = { { "1-8", "send" }, { "knob", "change" }, { "press", "next" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "messages" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsd[] = { { "knob", "next" }, { "press", "list" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsm[] = { { "knob", "scroll" }, { "1", "list" }, { "MENU", "hold: back" } };
@@ -738,6 +803,9 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_ABOUT: *o = b_about; return 2;
     case UA_V_GPS:   *o = b_gps; return 1;
     case UA_V_HOP:   *o = b_hop; return 3;
+    case UA_V_ACALL: *o = b_acall; return 4;
+    case UA_V_FM:    *o = b_fm; return 4;
+    case UA_V_MUSIC: *o = b_mu; return 3;
     case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : b_aprs; return 3;
     default:         *o = NULL;    return 0;
     }

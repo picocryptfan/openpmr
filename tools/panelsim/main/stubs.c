@@ -532,6 +532,15 @@ pmr171_fm_result_t Pmr171Fm_Open(void) { return (pmr171_fm_result_t)0; }
 void Pmr171Fm_Close(void) { }
 void Pmr171Fm_SetFreq(uint16_t f) { pmr171_fm_freq = f; }
 void Pmr171Fm_SetVol(uint8_t v) { pmr171_fm_vol = v; }
+/* fmapp: the "radio" scene plays 101.1 MHz in stereo, RSSI 42, preset 3 stored on it (made-up values) */
+uint16_t pmr171_fm_presets[PMR171_FM_PRESETS] = { 0, 0, 10110 };
+void Pmr171Fm_Seek(int up) { (void)up; }
+void Pmr171Fm_Screen(fa_screen_t *o)
+{
+    memset(o, 0, sizeof *o);
+    o->open = 1; o->rssi = 42; o->stereo = 1; o->vol = 6; o->preset = -1;
+    o->freq = 10110;
+}
 const char *Pmr171CwBeacon_Start(void) { return NULL; }
 void Pmr171CwBeacon_Stop(void) { }
 int Pmr171CwBeacon_Running(void) { return 0; }
@@ -541,3 +550,27 @@ int Pmr171Koch_Running(void) { return 0; }
 void AudioDriver_SetSamPllParameters(void) { }
 void AudioManagement_CalcALCDecay(void) { }
 bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }
+
+/* acall-2: A-CALL's glue (pmr171_acall_glue.c) is built in; the TEXT sender, the GPS and the TX refusal notes are not:
+ * the sender takes every text at once and is never busy (the "acallrun" scene's run waits out its DELAY), no grid,
+ * no GPS time, no refusal noted */
+#include "pmr171_gps_glue.h"
+#include "pmr171_txrefuse_glue.h"
+volatile uint32_t pmr171_txr_count;
+volatile uint8_t pmr171_txr_last;
+int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
+{ (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
+void Pmr171CwText_Cancel(void) { }
+int Pmr171CwText_Busy(void) { return 0; }
+int Pmr171CwText_TakeDrop(void) { return 0; }
+int Pmr171Gps_Grid(char *out, int chars) { if (chars > 0) out[0] = 0; return 0; }
+int Pmr171Gps_UtcMs(uint32_t *ms) { (void)ms; return 0; }
+/* musicapp: the "music" scene plays from a phone on family B, volume 9 (made-up values) */
+uint8_t pmr171_music_end;
+int Pmr171Bt_MusicOn(void) { return 1; }
+uint8_t Pmr171Bt_Link(void) { return 1; }
+int Pmr171Audio_Music(int open) { (void)open; return 0; }
+int Pmr171Audio_MusicOn(void) { return 1; }
+int Pmr171Audio_MusicWaiting(void) { return 0; }
+int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
+uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }

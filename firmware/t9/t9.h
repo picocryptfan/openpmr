@@ -47,6 +47,7 @@ typedef struct {
     uint8_t mt_idx;
     uint32_t mt_at;
     int8_t mt_start;                               /* multi-tap: where the open word began, -1 none */
+    uint8_t max;                                   /* the target's own limit under the alphabet's, 0 none (t9_set_max) */
     t9_learned_t learned[T9_LEARN_MAX];            /* most used first */
     uint8_t nlearned, learned_dirty;               /* dirty: the glue stores the table */
     const t9_fields_t *fields;
@@ -72,6 +73,7 @@ void t9_tick(t9_t *t, uint32_t now_ms);              /* closes multi-tap's lette
 const char *t9_text(const t9_t *t);
 const char *t9_pending(const t9_t *t);              /* "" when nothing is pending */
 void t9_commit(t9_t *t);                             /* pending into the text (before sending) */
+void t9_set_max(t9_t *t, unsigned n);                /* a lower limit than the alphabet's, as A-CALL's 32 */
 int t9_left(const t9_t *t);                          /* characters left under the target's limit */
 
 /* Pure helpers. */

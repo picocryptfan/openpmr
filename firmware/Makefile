@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Iinclude -Ipttpin -Itxswitch
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Iinclude -Ipttpin -Itxswitch
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -35,7 +35,7 @@ FMC      = fmchip/fmchip.c
 LGT      = lights/lights.c
 MV       = mainview/mainview.c
 UIK      = uikeys/uikeys.c
-UIA      = uiapps/uiapps.c settings/settings.c
+UIA      = uiapps/uiapps.c settings/settings.c fmapp/fmapp.c musicapp/musicapp.c
 UIM      = uimodes/uimodes.c
 PWK      = power/power_key.c
 VOX      = vox/vox.c
@@ -113,13 +113,17 @@ SENDG_T = $(if $(wildcard $(FT8G_SRC)),build/test_send_glue build/test_send_glue
 # the fork's typed CW glue (uhsdr/, gitignored): skipped when it isn't there
 CWG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cwtext_glue.c
 CWG_T = $(if $(wildcard $(CWG_SRC)),build/test_cwtext_glue build/test_cwtext_glue_rx)
+# the fork's A-CALL glue (uhsdr/, gitignored), with the settings table and the link's walk: skipped when it isn't there (apps-join;
+# no sign-compare or format-truncation: the radio's flags don't have them)
+AGL_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_acall_glue.c
+AGL_T = $(if $(wildcard $(AGL_SRC)),build/test_acall_glue)
 # the fork's decoder text glue (uhsdr/, gitignored): skipped when it isn't there
 KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -168,6 +172,8 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_btmod
 	./build/test_btmod_rx
 	timeout 60 ./build/test_fmchip
+	timeout 60 ./build/test_fmapp
+	timeout 60 ./build/test_musicapp
 	timeout 60 ./build/test_opctl
 	timeout 60 ./build/test_opports
 	./build/test_rxpanel
@@ -185,6 +191,8 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_memmap
 	timeout 60 ./build/test_chanui
 	timeout 60 ./build/test_cwtext
+	timeout 60 ./build/test_acall
+	$(if $(AGL_T),timeout 60 ./build/test_acall_glue)
 	timeout 60 ./build/test_t9
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
@@ -237,6 +245,12 @@ build/test_expander: $(EXP) $(RFP) $(RX4) test/test_expander.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_fmchip: $(FMC) $(EXP) $(EEC) $(BTM) test/test_fmchip.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_musicapp: musicapp/musicapp.c $(BTM) $(KPT) test/test_musicapp.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_fmapp: fmapp/fmapp.c settings/settings.c $(FMC) $(EXP) $(EEC) test/test_fmapp.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_rfpath: $(EXP) $(RFP) test/test_rfpath.c | build
@@ -560,7 +574,7 @@ build/test_cryptlink: $(CLK) cryptlink/cryptlink.h $(CDT) cryptdata/cryptdata.h 
 check: check-rows
 .PHONY: check-rows
 check-rows: | build
-	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),python3 -I ../tools/settings-rows-check.py | tail -1,@echo "rows check: skipped, no ../uhsdr")
+	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),bash -o pipefail -c 'python3 -I ../tools/settings-rows-check.py | tail -1',@echo "rows check: skipped, no ../uhsdr")
 	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),grep -v '"Time: ' settings/settings.c > build/rows-neg-table.c && ! python3 -I ../tools/settings-rows-check.py --table build/rows-neg-table.c >/dev/null && echo "rows check negative: fails with the Time rows out")
 	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),{ cat ../uhsdr/mchf-eclipse/hardware/uhsdr_board.h; echo '#define FLAGS1_ROWS_NEG (1u << 15)'; } > build/rows-neg-board.h && python3 -I ../tools/settings-rows-check.py --board build/rows-neg-board.h | grep -q 'flag bit FLAGS1_ROWS_NEG: not a row' && echo "rows check negative: fails with a bit written (1u << 15)")
 	$(if $(wildcard ../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c),{ cat ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c; echo 'case 0: return (ts.flags2 & FLAGS2_HIGH_BAND_BIAS_REDUCE) != 0;'; } > build/rows-neg-glue.c && python3 -I ../tools/settings-rows-check.py --glue build/rows-neg-glue.c | grep -q 'FLAGS2_HIGH_BAND_BIAS_REDUCE is HELD but has a row' && echo "rows check negative: fails with a row for a HELD scale bit")
@@ -694,6 +708,8 @@ build/test_chanui: $(CUI) $(MMP) channel/channel_manager.c $(OPR) test/test_chan
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build
+	$(CC) $(CFLAGS) $^ -o $@
 build/test_t9: $(T9) cwtext/ita2.c test/test_t9.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 # typed CW and the ITA2 encoder on the M7 at -Os, and one sender's state
@@ -731,6 +747,9 @@ build/test_send_glue: test/test_send_glue.c $(wildcard test/sendglue_stub/*.h) $
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
 	$(CC) $(CFLAGS) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c | build
+	cp $(AGL_SRC) build/agl_src.c
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c -o $@
 build/test_cwtext_glue: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*.h) $(CWG_SRC) $(CWT) $(OPR) | build
 	cp $(CWG_SRC) build/cwg_src.c
 	$(CC) $(CFLAGS) -Itest/cwglue_stub -I$(dir $(CWG_SRC)) -DCWG_SRC='"$(abspath build/cwg_src.c)"' test/test_cwtext_glue.c $(CWT) -o $@

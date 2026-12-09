@@ -8,9 +8,12 @@
   const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
 
   // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
-  // group's number, and their rows, each id 0x4000 + its store id (stable across builds); UHSDR's own tree follows
-  // under "UHSDR menu", 0xD00C. SET_DESC gives a row's choices, step, unit and help.
-  const SGROUP = 0xD000, UHSDR = 0xD00C;
+  // group's number, and their rows, each id 0x4000 + its store id (stable across builds); an older radio's UHSDR tree
+  // follows under a group labelled "UHSDR menu" in the same range (0xD00C then; this radio's A-CALL is 0xD00C and
+  // Broadcast FM 0xD00D), so that group is found by its label and the table has no fixed count of groups (apps-fix-2).
+  // SET_DESC gives a row's choices, step, unit and help.
+  const SGROUP = 0xD000, UHSDR_LABEL = 'UHSDR menu';
+  const sgroupId = id => id > SGROUP && id < SGROUP + 0x1000;   // 0xD000 + a group's number
   // A backup from before the table (version 1) names UHSDR's menu items, and these went with the table (6 Dec 2026):
   // the old label's last part, the row's store id, and the old value turned into the row's (BACKLIGHT counted 5 as
   // the brightest, the row's store value 0).
@@ -44,8 +47,6 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
-  const inTable = i => i.parent > SGROUP && i.parent < UHSDR;
-  const tableGroup = i => i.kind === 0 && i.item > SGROUP && i.item < UHSDR;
   // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
   function descParse(f) {
     const b = f.raw instanceof Uint8Array ? f.raw : new Uint8Array(f.raw || []), dec = new TextDecoder();
@@ -57,10 +58,20 @@
   }
   class Settings {
     constructor() { this.items = []; this.byId = new Map(); }
+    // The id of the "UHSDR menu" group, 0 when the radio sends none (kept for the items list it was found in)
+    uhsdr() {
+      if (this.uhsdrOf !== this.items) {
+        const u = this.items.find(i => i.kind === 0 && i.parent === 0 && sgroupId(i.item) && i.label === UHSDR_LABEL);
+        this.uhsdrOf = this.items; this.uhsdrId = u ? u.item : 0;
+      }
+      return this.uhsdrId;
+    }
+    inTable(i) { return sgroupId(i.parent) && i.parent !== this.uhsdr(); }
+    tableGroup(i) { return i.kind === 0 && sgroupId(i.item) && i.item !== this.uhsdr(); }
     // The radio's Settings groups and their rows, as its own table lists them: [{ title, item, rows: [{ label, item,
     // note, help }] }]. None from a radio without the table: its whole menu is all there is.
     pages() {
-      return this.items.filter(tableGroup).map(g => ({ title: g.label, item: g, rows: this.items.filter(i => i.parent === g.item && i.kind !== 0)
+      return this.items.filter(g => this.tableGroup(g)).map(g => ({ title: g.label, item: g, rows: this.items.filter(i => i.parent === g.item && i.kind !== 0)
         .map(i => ({ label: i.label, item: i, note: '', help: i.desc ? i.desc.help : '' })) }));
     }
     // A row's choices, step, unit and help, by SET_DESC from choice 0 on until all have come.
@@ -87,7 +98,7 @@
       for (const i of this.items) {
         if (i.kind === 0) continue;
         this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
-        if (inTable(i)) await this.desc(session, i);
+        if (this.inTable(i)) await this.desc(session, i);
         if (onEach) onEach(i);
       }
       return this.items;
@@ -97,7 +108,7 @@
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
     setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
     // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
-    groups() { return this.items.filter(i => i.kind === 0 && (i.parent === 0 || i.parent === UHSDR) && i.item !== UHSDR && !tableGroup(i)); }
+    groups() { const u = this.uhsdr(); return this.items.filter(i => i.kind === 0 && (i.parent === 0 || (u && i.parent === u)) && i.item !== u && !this.tableGroup(i)); }
     children(parent) { return this.items.filter(i => i.parent === parent && i.kind !== 0); }
     path(i) { const p = this.byId.get(i.parent); return p ? p.label + ' / ' + i.label : i.label; }
     // Items whose label, group or value text holds every word of the query.
@@ -112,10 +123,10 @@
     // else by label, so a file from before the table finds its rows.
     match(s) {
       const low = x => String(x).toLowerCase(), i = this.byId.get(s.item);
-      if (i && valued(i) && (inTable(i) || low(this.path(i)) === low(s.label))) return i;
+      if (i && valued(i) && (this.inTable(i) || low(this.path(i)) === low(s.label))) return i;
       const last = low(String(s.label).split(' / ').pop());
       return this.items.find(x => valued(x) && low(this.path(x)) === low(s.label))
-        || this.items.find(x => valued(x) && inTable(x) && low(x.label) === last) || null;
+        || this.items.find(x => valued(x) && this.inTable(x) && low(x.label) === last) || null;
     }
     // What a restore would change: [{ item, label, before, after, tx, restart }]; items this radio lacks in missing.
     // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.

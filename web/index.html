@@ -243,6 +243,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
     <button id="cw-clear" type="button" disabled>Clear queue</button>
   </form>
   <div class="cw-presets" id="cw-presets"></div>
+  <p><label for="cw-slot">Preset</label> <select id="cw-slot"></select> <input id="cw-slot-text" maxlength="32" placeholder="CQ CQ DE {CALL} K">
+    <button id="cw-slot-save" type="button" disabled>Save to radio</button></p>
   <p>Queue: <span id="cw-queue">empty</span></p>
   <p id="cw-why" class="hint" role="status" aria-live="polite">The decoder’s text shows here as it arrives. Sending needs control, as transmit does. The radio keys it with its own keyer.</p>
   <details id="kbd" open>

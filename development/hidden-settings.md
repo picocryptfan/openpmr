@@ -49,6 +49,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 - Not dropped after all, now rows: transverter factor, Koch trainer, CW beacon, FM radio (question 4 in §7 had "drop" as the default and has no answer from the owner; the table shows rows for them). The transverter offsets themselves are dropped: the owner, 8 Dec 2026, "Remove it" (question 5). Per-band power adjust (30) and coupling (11) are the held fields in section 1.
 - The stock's own settings we don't offer: not known. Nobody has made that list; a pass of `docs/stock-firmware.md` against the settings table would settle it.
 
+
 ## 3. Internal
 
 Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
@@ -60,5 +61,6 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `PMR171_REGION_LOCK`: the TX range's Regional mirror. `PMR171_SWR_STEP`: the one-time flag for the SWR trip's step from 1 to 3 (`ui_configuration.c`). Both ours.
 - `DSP_NOTCH_DECOR_BUFLEN`, `DSP_NOTCH_FFT_NUMTAPS`: the notch buffer and taps; the store's range is one value each (128, 64), so there is nothing to choose.
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
+- `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.

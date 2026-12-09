@@ -44,7 +44,12 @@ int t9_key_of(char c)
     return -1;
 }
 
-static unsigned lim(const t9_t *t) { unsigned l = t9_limit(t->alpha); return l < T9_TEXT_MAX ? l : T9_TEXT_MAX; }
+static unsigned lim(const t9_t *t)
+{
+    unsigned l = t9_limit(t->alpha);
+    if (t->max && t->max < l) l = t->max;   /* apps-fix-2: a target that saves less than the alphabet allows */
+    return l < T9_TEXT_MAX ? l : T9_TEXT_MAX;
+}
 static unsigned used(const t9_t *t) { return t->len + (unsigned)strlen(t->cand); }
 
 static void put(t9_t *t, const char *s)
@@ -245,6 +250,12 @@ void t9_tick(t9_t *t, uint32_t now_ms)
 
 const char *t9_text(const t9_t *t) { return t->text; }
 const char *t9_pending(const t9_t *t) { return t->cand; }
+void t9_set_max(t9_t *t, unsigned n)
+{
+    t->max = (uint8_t)(n < T9_TEXT_MAX ? n : 0u);
+    if (t->len > lim(t)) { t->len = (uint8_t)lim(t); t->text[t->len] = '\0'; }
+}
+
 int t9_left(const t9_t *t) { return (int)lim(t) - (int)used(t); }
 
 /* A space in any mode: what's pending goes in first, learned as at 0. */

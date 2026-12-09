@@ -14,12 +14,12 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM, UA_V_MUSIC };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM, UA_K_MUSIC };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
-#define UA_APPS      13u
+#define UA_APPS      14u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
 
@@ -48,7 +48,7 @@ extern const ua_app_t ua_apps[UA_APPS];
 /* The SET rows UHSDR's menu shows as items, in the order of the fork's CONFIG_PMR171_KEY_LABELS to
  * _TUNE_STEP (ui_menu_internal.h), so the web app reaches them; each the SET row's range and text (settings.h ST_R_*). */
 #define UA_MENU_ROWS 5u
-extern const uint8_t ua_menu_rows[UA_MENU_ROWS];
+extern const uint16_t ua_menu_rows[UA_MENU_ROWS];
 int32_t ua_menu_row_default(unsigned row);   /* the stored default (ui_configuration.c): 100 Hz for the step, else lo */
 
 /* Each setting's value by its row in st_table (the glue maps a row to its variable). */
@@ -71,8 +71,9 @@ typedef struct { uint8_t bits[2]; uint8_t mic_asking; } ua_links_t;
 int ua_links_holder(const ua_links_t *l);
 
 typedef struct {
-    uint8_t view, app, row;   /* row: Settings, the picked row on the group's page */
-    uint8_t group, model;     /* Settings: the picked group (0-10); the model (settings.h ST_M_*) */
+    uint8_t view, app;
+    uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
+    uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -82,6 +83,8 @@ typedef struct {
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
     uint8_t about_top;       /* About: the first list row shown */
+    uint8_t acl_row;         /* A-CALL: the field the knob changes, UA_ACL_R_* */
+    uint8_t acl_edit;        /* A-CALL: a slot's text entry is open (acall-2; the glue runs t9 and clears it) */
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
     uint8_t aprs_sel, aprs_top;   /* APRS: the station picked (newest first), the first message shown */
     uint8_t aprs_n, aprs_m;  /* APRS: the stations and messages held, set by the glue before each key */
@@ -109,8 +112,18 @@ enum ua_act {
     UA_A_TEXT,       /* the TEXT tile: the glue sets the last text mode (ua_text_mode); its own text screen opens */
     UA_A_HOP         /* HFSS: arg UA_HOP_ON turns hopping on or off, UA_HOP_SET picks the other hop set (the glue
                       * changes the Hop rows as UHSDR's menu and SET_VALUE do, then restarts the hop: Pmr171Hop_Ui) */
+    , UA_A_ACALL     /* A-CALL: arg UA_ACL_SEND + slot, UA_ACL_UP or _DOWN (the field acl_row), UA_ACL_ROW (acl_row
+                      * moved), UA_ACL_KEY (another key): the glue ends a run on any of them first (firmware/acall) */
+    , UA_A_FM        /* RADIO: arg fa_pack(fa_key(...)); the glue applies it (fmapp.h) */
+    , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
+/* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
+enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
+enum { UA_ACL_SEND = 0x10, UA_ACL_UP = 0x20, UA_ACL_DOWN, UA_ACL_ROW, UA_ACL_KEY,
+       UA_ACL_EDIT, UA_ACL_SAVE, UA_ACL_CANCEL,   /* acall-2: the picked slot's text entry: open, set, leave as it was */
+       UA_ACL_T9 = 0x30 };                        /* + a t9 key (t9.h): 0-9, then NEXT, ACCEPT, DEL, MODE, PHRASE */
+enum { UA_T9_NEXT = 10, UA_T9_ACCEPT, UA_T9_DEL, UA_T9_MODE, UA_T9_PHRASE };
 typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
 void ua_init(ua_state_t *s);
@@ -121,7 +134,7 @@ void ua_open_apps(ua_state_t *s);
 int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
-unsigned ua_set_rows(const ua_state_t *s, uint8_t *out);
+unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);
