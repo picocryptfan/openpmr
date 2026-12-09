@@ -12,6 +12,7 @@ I need testers with an outside power or SWR meter. Turn TX Lock off, start at po
 
 Test build, one radio, mine. Keep your stock FW-NEW.bin. After installing over the stock firmware, turn the radio off and on once before use.
 
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.9
 SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 GitHub: https://github.com/picocryptfan/openpmr
 Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/

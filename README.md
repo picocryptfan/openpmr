@@ -22,7 +22,7 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.9 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page once it is published. It has run on one radio, mine. TX has put out RF on HF only, on 40 m, at about 1.2 to 1.3 W at full power (see the known bugs), so TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest is 1.0-beta1-test.9 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on one radio, mine. TX has put out RF on HF only, on 40 m, at about 1.2 to 1.3 W at full power (see the known bugs), so TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
 The release text for this build, from test.6 on, is [docs/public/release-notes-test9.md](docs/public/release-notes-test9.md).
 
