@@ -29,7 +29,8 @@ static void ev(int e, unsigned a, unsigned v)
 {
     if (nev < 256u) { evs[nev].ev = e; evs[nev].a = a; evs[nev].v = v; nev++; }
 }
-int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 1; return 1; }
+static uint8_t var_a = 1, var_b = 0;
+int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = var_a; v->b = var_b; return 1; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)g; return d == DEMOD_CW || zero_if; }
 void HAL_Delay(uint32_t ms) { delays++; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
@@ -249,6 +250,30 @@ int main(void)
         if_hz = 58500000u;
         ts.dmod_mode = DEMOD_AM;
         CHECK(!Pmr171TxCarrier_IfRefused(14200000u), "AM, the TX IF loaded: not refused for it (%u)", Pmr171TxCarrier_Refused(14200000u));
+    }
+    {   /* txif-import: the PMR-171 (model 6) on A 2 plain: FM translated -12 kHz keys with CLK2 at
+         * 4 x (IF - 12 kHz), as the sweep passed; another model, or the PMR-171 on another A, still refused */
+        static const struct { uint8_t a, b; unsigned want; } r[] = {
+            { 2, 6, 0u }, { 2, 5, (unsigned)TXC_NK_IQ }, { 2, 7, (unsigned)TXC_NK_IQ }, { 1, 6, (unsigned)TXC_NK_IQ }, { 3, 6, (unsigned)TXC_NK_IQ } };
+        txc_in_t in;
+        txc_fault = 0;
+        busy_ms = 0;
+        ts.dmod_mode = DEMOD_FM;
+        ts.iq_freq_mode = 4;    /* FREQ_IQ_CONV_M12KHZ */
+        for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++)
+        {
+            var_a = r[i].a;
+            var_b = r[i].b;
+            CHECK(Pmr171TxCarrier_Refused(7240000u) == r[i].want, "FM 7.24, A %u model %u: %u", r[i].a, r[i].b, Pmr171TxCarrier_Refused(7240000u));
+        }
+        var_a = 2;
+        var_b = 6;
+        CHECK(txc_fill(&in, 7240000u) && in.iq_path == TXC_IQ_PLAIN && in.si_offset_hz == -12000, "PMR-171 A 2: plain, CLK2's offset -12 kHz");
+        ts.dmod_mode = DEMOD_USB;
+        CHECK(Pmr171TxCarrier_Refused(7240000u) == 0u, "PMR-171 A 2: SSB passes step 8 (its sideband waits on the receiver check)");
+        var_a = 1;
+        var_b = 0;
+        ts.iq_freq_mode = 0;
     }
     return fails != 0;
 }

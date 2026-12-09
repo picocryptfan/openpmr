@@ -191,11 +191,15 @@ int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_pat
 
 uint8_t txc_iq_path(uint8_t a, uint8_t b)
 {
-    /* Rows by variant A 1-3, model B 0-7. No board's exciter is known yet: the 74LCX74 and the mixer
-     * beside the BK4819 (teardown photos) don't say which quadrature phase leads. */
+    /* Rows by variant A 1-3, model B 0-7. The teardown photos (the 74LCX74, the mixer beside the BK4819)
+     * don't say which quadrature phase leads. PMR-171 (model 6) on A 2, plain: the coordinator's IF sweep
+     * on 9 Dec 2026 (7.240 MHz FM, CAT key-up, the forward detector, docs/reports/txif-import.md): with
+     * UHSDR's -12 kHz translation and CLK2 at 4 x (IF - 12 kHz) the signal passed only at the unit's own IF,
+     * not 24 kHz either side, where a mirrored path would put it. The SSB sideband after the BK4819's
+     * mixing is not shown by it (hardware-unknowns row 9). Every other row is not known. */
     static const uint8_t tab[3][8] = {
         { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
-        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
+        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_PLAIN, TXC_IQ_NK },
         { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
     };
     return (a >= 1u && a <= 3u && b <= 7u) ? tab[a - 1u][b] : (uint8_t)TXC_IQ_NK;

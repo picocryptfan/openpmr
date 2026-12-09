@@ -289,10 +289,11 @@ int main(void)
                     CHECK(rf_c == 14200000 && rf_t == 14200000 + (lsb ? -1000 : 1000),
                           "iq %u mode %d %s: carrier %lld, tone %lld", iq, (int)m, lsb ? "LSB" : "USB", (long long)rf_c, (long long)rf_t);
                 }
-        /* not known (every board in the table today): SSB refused, a translated AM or FM refused */
+        /* txif-import: the PMR-171 (model 6) on A 2 plain, from the IF sweep; every other row not known:
+         * SSB refused there, a translated AM or FM refused */
         for (uint8_t a = 0; a <= 4; a++)
             for (uint8_t b = 0; b <= 9; b++)
-                CHECK(txc_iq_path(a, b) == TXC_IQ_NK, "table %u/%u: not known", a, b);
+                CHECK(txc_iq_path(a, b) == ((a == 2u && b == 6u) ? TXC_IQ_PLAIN : TXC_IQ_NK), "table %u/%u", a, b);
         txc_in_t in = base(14200000u, TXC_SSB);
         in.iq_path = TXC_IQ_NK;
         CHECK(txc_refused(&in) == TXC_NK_IQ, "not known: SSB at zero translation refused");
