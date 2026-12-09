@@ -487,8 +487,9 @@
       if (k === 'mode' || k === 'power') {
         el = document.createElement('select');
         if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else { el.add(new Option('', '')); (chInfo ? chInfo.power_dw : []).forEach((p, n) => el.add(new Option(p / 10 + ' W', n))); }
-        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : c.power === undefined ? '' : c.power;
+        else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
+        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
+          : c.power === undefined ? '' : c.power;
       } else if (k === 'skip') {
         el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
       } else {
@@ -534,6 +535,7 @@
     try {
       const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
       chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
+      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo);
       chShow();
       const used = chWork.filter(C.inUse).length;
       chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
@@ -560,6 +562,7 @@
       const hz = v === '' ? c.rx_hz : M.hzOf(v);
       if (!(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.'; else c.tx_hz = hz;
     } else if (k === 'mode') c.mode = +el.value;
+    else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
     else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
     else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
     else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
@@ -616,9 +619,8 @@
       if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
       f = { step_hz: s };
     } else {
-      const w = parseFloat(v) * 10, p = chInfo ? chInfo.power_dw : [];
-      if (!(w > 0) || !p.length) { chSay('Type the power in watts, such as 5; the nearest of the radio’s levels is used.'); return; }
-      f = { power: p.reduce((best, x, n) => (Math.abs(x - w) < Math.abs(p[best] - w) ? n : best), 0) };
+      f = C.bulkPower(v, chInfo); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
+      if (f.error) { chSay(f.error); return; }
     }
     if (f) for (const i of list) chWork[i] = clone(chWork[i]);
     if (f) C.bulkSet(chWork, list, f);
