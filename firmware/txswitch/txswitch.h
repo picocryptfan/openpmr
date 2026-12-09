@@ -87,6 +87,14 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
  * held (exp 1's code 1).  TXSW_SRC_LINE only from from_line, whatever the lines read. */
 uint8_t txsw_source(int from_line, int dah);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
+/* tx-review-5 finding 2: exp 2 bit 3 at an HF key-up as the stock's 0x0806cfc4 (f in Hz, model the
+ * stock's id 63, a its +0x5cf: variant A, which its start-up reads from row 0 as rfp does): model 3 never
+ * raises it below 71 MHz (0x0806d046: bits 1-4 low); model <= 2 with A <= 1 goes to 0x0806d0f0, the band
+ * index of 0x0804591c and the region (0x0804fcf8), not decoded to the end: not known; else raised up
+ * to 174 MHz (0x0806d008: f / 1e6 <= 174), bit 4 low. 1 raise, 0 not, -1 not known (refuse). */
+int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz);
+/* txsw_key_path with the HF exp 2 bit as txsw_exp2_stock says: raised only when exp2 > 0. */
+unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int exp2, txsw_op_t *ops);
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */
 unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);

@@ -167,5 +167,11 @@ int           txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done
  * level stays and *done 0.  Returns 1 when it set them. */
 #define TXPR_FRESH_STEP  5u
 int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
+/* tx-review-5 finding 5. steps: the power levels table is the steps one. In steps the TX level is held
+ * to 0..TXPR_POWER_STEPS-1 (steps 25..1): above it (a store's 25) is step 1. */
+uint8_t       txpr_level_held(uint8_t level, int steps);
+/* The step a level is: 1-25 in steps, 0 not in steps. */
+uint8_t       txpr_step_set(uint8_t level, int steps);
+
 
 #endif

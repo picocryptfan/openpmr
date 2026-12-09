@@ -392,6 +392,11 @@ int main(void)
     test_step_held();
     test_swr_step();
     test_power_store_step();
+    /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
+    CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");
+    for (uint8_t l = 0; l < 25; l++)
+        CHECK(txpr_step_set(l, 1) == 25 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 25u - l);
+    CHECK(txpr_step_set(25, 0) == 0 && txpr_step_set(4, 0) == 0 && txpr_level_held(25, 0) == 25, "not in steps: 0, level kept");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

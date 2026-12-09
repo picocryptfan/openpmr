@@ -130,7 +130,23 @@ static unsigned put(txsw_op_t *ops, unsigned n, uint8_t kind, uint8_t a, uint8_t
     return n + 1u;
 }
 
+int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz)
+{
+    if (a < 1u || a > 3u || model > 8u)
+        return -1;                          /* the stock's ranges: id 63 0-8, A 1-3 */
+    if (model <= 2u && a <= 1u)
+        return -1;                          /* 0x0806d0f0: not decoded to the end */
+    if (model == 3u)
+        return hz < 71000000u ? 0 : -1;     /* 0x0806d046: below 71 MHz r5 = 0 */
+    return hz / 1000000u <= 174u ? 1 : 0;
+}
+
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops)
+{
+    return txsw_key_path_x(r, hz, source, 1, ops);
+}
+
+unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int exp2, txsw_op_t *ops)
 {
     if (txsw_refused(r, hz) != TXSW_MAY_KEY)
         return 0u;                          /* refused: nothing switches */
@@ -143,7 +159,7 @@ unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op
                                                keyed on HF; the stock's press handler sets it before any check
                                                (0x0809529c), here only once every check passed */
         n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 1u);
-    if (r->exp2_key[b] != TXSW_NONE)                                             /* with the pin (0x0806d1a0) */
+    if (r->exp2_key[b] != TXSW_NONE && (b != TXSW_HF || exp2 > 0))              /* with the pin (0x0806d1a0); HF: txsw_exp2_stock */
         n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_key[b], 1, 1u);
     const uint8_t s = (uint8_t)(source & 3u);
     if (s < 3u && r->exp1_src[s] != TXSW_NONE)                                   /* step 6 */

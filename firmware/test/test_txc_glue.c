@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host tests for the fork's tx-carrier glue (pmr171_txcarrier_glue.c, included with its
- * hardware calls recorded; tx-carrier-2, the fixes of tx-review-4's findings 1, 2, 5, 6).
+ * hardware calls recorded; tx-carrier-2, the fixes of tx-review-4's findings 1, 2, 5, 6;
+ * tx-carrier-3, tx-review-5's findings 1, 3, 4).
  */
 #include <stdio.h>
 #include <string.h>
@@ -15,6 +16,7 @@ enum { EV_SI = 1, EV_BK, EV_EXP, EV_TUNE, EV_SW };
 static struct { int ev; unsigned a, v; } evs[256];
 static unsigned nev, delays;
 static uint32_t busy_ms;        /* SPI2 busy this long: every unkey BK4819 write fails */
+static unsigned si_fail, exp_fail;   /* tries of each that fail */
 static int zero_if;
 static int cal_ok = 1;
 static int32_t cal;
@@ -27,7 +29,7 @@ static void ev(int e, unsigned a, unsigned v)
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 1; return 1; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)g; return d == DEMOD_CW || zero_if; }
 void HAL_Delay(uint32_t ms) { delays++; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
-int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; ev(EV_SI, reg, (unsigned)len); return 0; }
+int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 {
     if (busy_ms != 0u) return 1;  /* the BK4819 glue drops a write while SPI2 isn't free */
@@ -36,7 +38,7 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     return 0;
 }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return hz < 30000000u; }
-int Pmr171TxSwitch_Other(const txsw_op_t *o) { ev(EV_EXP, o->a, o->v); return 0; }
+int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }
 unsigned Pmr171TxSwitch_Run(const txsw_op_t *ops, unsigned n, int stop) { (void)ops; ev(EV_SW, n, (unsigned)stop); return n; }
 static void rx_tune(void) { ev(EV_TUNE, 0, 0); }
@@ -69,23 +71,30 @@ static void unkey(void) { Pmr171TxCarrier_Unkey(0); Pmr171TxCarrier_Unkey(1); }
 
 int main(void)
 {
-    static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };   /* UHSDR's GetTranslateFreq */
-    /* finding 1: CLK2 = 4 x (TX IF + our translation); the RF at 14.2 MHz is the dial */
+    /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB
+     * refused at every translation, AM and FM refused when translated, AM at zero translation keys
+     * with CLK2 = 4 x IF and the BK4819 at dial + IF; the TX DSP's sideband is left as UHSDR's */
     for (int32_t m = 0; m <= 4; m++)
+    {
+        ts.dmod_mode = DEMOD_USB;
+        ts.iq_freq_mode = m;
+        nev = 0;
+        CHECK(Pmr171TxCarrier_Refused(14200000u) == (unsigned)TXC_NK_IQ && Pmr171TxCarrier_Key(14200000u) == 1
+              && nev == 0, "USB, iq mode %d: refused, nothing written", (int)m);
+        ts.dmod_mode = DEMOD_AM;
+        CHECK((Pmr171TxCarrier_Refused(14200000u) == 0u) == (m == 0), "AM, iq mode %d: %s", (int)m, m ? "refused" : "may key");
+    }
     {
         txc_in_t in;
         si5351_plan_t p;
         uint32_t out = 0;
-        ts.dmod_mode = DEMOD_USB;
-        ts.iq_freq_mode = m;
+        ts.dmod_mode = DEMOD_AM;
+        ts.iq_freq_mode = 0;
         nev = 0;
-        CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == tr[m], "iq mode %d: offset %ld", (int)m, (long)in.si_offset_hz);
-        CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "iq mode %d: key", (int)m);
-        CHECK(si5351_tx_plan(SI5351_CLK0_HZ, TXC_TX_IF_DEFAULT, tr[m], &p, &out) == 0
-              && plan_eq(&p, &txc_seq.si) && count(EV_SI) == p.n,
-              "iq mode %d: CLK2's writes not 4 x (IF + offset)", (int)m);
-        const int64_t rf = (int64_t)bk_hz() - (int64_t)out / 4 + tr[m];
-        CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
+        CHECK(txc_fill(&in, 14200000u) && in.iq_path == TXC_IQ_NK && in.si_offset_hz == 0, "AM: not known, no offset");
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && !Pmr171TxCarrier_InvertSb(), "AM at zero translation: keys, sideband as UHSDR's");
+        CHECK(si5351_tx_plan(SI5351_CLK0_HZ, TXC_TX_IF_DEFAULT, 0, &p, &out) == 0 && plan_eq(&p, &txc_seq.si)
+              && bk_hz() == 14200000u + TXC_TX_IF_DEFAULT && bk_hz() - out / 4u == 14200000u, "AM: the carrier on the dial");
         unkey();
     }
     {
@@ -96,7 +105,8 @@ int main(void)
         zero_if = 0;
         ts.dmod_mode = DEMOD_CW;
         CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == 0, "CW: no offset");
-        ts.dmod_mode = DEMOD_LSB;
+        ts.dmod_mode = DEMOD_AM;
+        ts.iq_freq_mode = 0;
     }
     /* finding 5: a keyed move rewrites the Si5351 TX state and 0x38/0x39; none unkeyed or unmoved */
     {
@@ -109,12 +119,12 @@ int main(void)
               && find(EV_SI, 0xFFFFu, 0xFFFFFu, (unsigned)i38) < 0, "move: the Si5351 first, then 0x38/0x39");
         CHECK(bk_hz() == 14250000u - 12000u + 45000000u + 12000u, "move: BK4819 at %lu", (unsigned long)bk_hz());
         CHECK(count(EV_BK) == 2u && count(EV_EXP) == 0u, "move: only 0x38/0x39");
-        CHECK(!Pmr171TxCarrier_MoveRefused(14260000u), "an SSB move may go on");
+        CHECK(!Pmr171TxCarrier_MoveRefused(14260000u), "an AM move may go on");
         ts.dmod_mode = DEMOD_CW;
         nev = 0;
         CHECK(Pmr171TxCarrier_MoveRefused(14260000u) && Pmr171TxCarrier_Move(14260000u) != 0 && nev == 0,
               "a move step 8 refuses writes nothing and unkeys");
-        ts.dmod_mode = DEMOD_LSB;
+        ts.dmod_mode = DEMOD_AM;
         unkey();
         nev = 0;
         CHECK(Pmr171TxCarrier_Move(14300000u) == 0 && nev == 0 && !Pmr171TxCarrier_MoveRefused(14300000u), "unkeyed: no move");
@@ -163,6 +173,56 @@ int main(void)
         busy_ms = 0;
         CHECK(Pmr171TxCarrier_Refused(14200000u) != 0u && Pmr171TxCarrier_Refused(7100000u) != 0u
               && Pmr171TxCarrier_Faulted(), "every key-up refused until a restart");
+    }
+    /* tx-review-5 finding 3: a keyed move whose write fails refuses every move from then, so the
+     * caller's off-band path (RadioManagement_ChangeFrequency, called again) unkeys at once */
+    {
+        txc_fault = 0;
+        pmr171_txc_unkey_fails = 0;
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key");
+        nev = 0;
+        si_fail = 1000000u;     /* the move's Si5351 TX state doesn't go out */
+        CHECK(Pmr171TxCarrier_Move(14250000u) != 0 && nev == 0, "failed move: 1, nothing written");
+        si_fail = 0;
+        CHECK(Pmr171TxCarrier_MoveRefused(14250000u) && Pmr171TxCarrier_MoveRefused(14200000u), "failed move: every move refused");
+        unkey();
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && !Pmr171TxCarrier_MoveRefused(14250000u), "a new key-up clears it");
+        nev = 0;
+        busy_ms = 1000000u;     /* 0x38/0x39 dropped */
+        CHECK(Pmr171TxCarrier_Move(14300000u) != 0 && count(EV_BK) == 0u && Pmr171TxCarrier_MoveRefused(14300000u),
+              "dropped 0x38: refused, the caller unkeys");
+        busy_ms = 0;
+        unkey();
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && Pmr171TxCarrier_Move(14350000u) == 0
+              && !Pmr171TxCarrier_MoveRefused(14360000u), "a move that goes out: no refusal");
+        unkey();
+    }
+    /* tx-review-5 finding 4: the unkey's Si5351 receive state and exp 7 code retried and latched */
+    {
+        txc_fault = 0;
+        pmr171_txc_unkey_fails = 0;
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key");
+        nev = 0;
+        si_fail = 5u;
+        exp_fail = 5u;
+        unkey();
+        CHECK(!Pmr171TxCarrier_Faulted() && find(EV_SI, 0xFFFFu, 0xFFFFFu, 0) >= 0 && find(EV_EXP, 0xFFFFu, 0xFFFFFu, 0) >= 0,
+              "a few failed tries: retried, written, no latch");
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "key");
+        si_fail = 1000000u;
+        delays = 0;
+        Pmr171TxCarrier_Unkey(0);
+        si_fail = 0;
+        CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails >= 1u && Pmr171TxCarrier_Refused(14200000u) == 0x200u,
+              "Si5351 receive state never out: latched, %u counted", (unsigned)pmr171_txc_unkey_fails);
+        Pmr171TxCarrier_Unkey(1);
+        txc_fault = 0;
+        pmr171_txc_unkey_fails = 0;
+        txc_keyed = 1;          /* as after a key-up */
+        exp_fail = 1000000u;
+        Pmr171TxCarrier_Unkey(1);
+        exp_fail = 0;
+        CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails == 1u, "exp 7 code never out: latched");
     }
     printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

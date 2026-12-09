@@ -37,7 +37,13 @@ typedef enum {
     TXC_NK_FM_PA,   /* FM from 17 MHz: 0x36 from the store's per-band level, not read */
     TXC_NK_FM_BW,   /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word not decoded */
     TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
+    TXC_NK_IQ,      /* SSB, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
 } txc_refuse_t;
+/* tx-review-5 finding 1: the exciter, our baseband to the IF: plain IF = LO + bb, mirrored IF = LO - bb.
+ * The BK4819 at dial + IF mirrors again (RF = BK - IF). With q = +1 plain, -1 mirrored, the carrier at
+ * baseband -t (UHSDR's TX) lands on the dial when CLK2's offset is q x t, and SSB on the named sideband
+ * when the DSP's sideband is inverted on a plain path (txc_invert_sb). Not known refuses (TXC_NK_IQ). */
+typedef enum { TXC_IQ_NK = 0, TXC_IQ_PLAIN, TXC_IQ_MIRROR } txc_iq_t;
 
 typedef enum { TXC_OP_SI = 1, TXC_OP_BK, TXC_OP_WAIT, TXC_OP_EXP, TXC_OP_TUNE } txc_kind_t;
 typedef struct {
@@ -61,6 +67,7 @@ typedef struct {
     uint32_t tx_if_hz;    /* settings +0x4c */
     int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
     int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
+    uint8_t  iq_path;     /* txc_iq_t, from the model table (txc_iq_path) */
     int32_t  pa36_fm_hi;  /* FM from 17 MHz: 0x36's value, -1 not known */
     int32_t  bw43_fm_hi;  /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
 } txc_in_t;
@@ -76,8 +83,14 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s);
 /* The Si5351 TX offset, the stock's rule from ts+0x1f8, which is UHSDR's ts.iq_freq_mode
  * (the stock keeps UHSDR's config store): 1-4 give +6, -6, +12, -12 kHz, the values of
  * AudioDriver_GetTranslateFreq, so CLK2 follows our TX DSP's translation; 0 for any
- * other value, in CW, and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF). */
-int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if);
+ * other value, in CW, and where the mode transmits at zero IF (RadioManagement_IsTxAtZeroIF).
+ * tx-review-5 finding 1: times q, -1 on a mirrored exciter (txc_iq_t); the stock's sign otherwise. */
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_path);
+/* The model table: the exciter's txc_iq_t by board variant A (1-3) and model B (0-7); TXC_IQ_NK for
+ * every board until a receiver check of a USB key-up (docs/hardware-unknowns.md row 9). */
+uint8_t txc_iq_path(uint8_t a, uint8_t b);
+/* 1: UHSDR's TX sideband inverted (its is_lsb flipped) on the HF IF path, a plain exciter. */
+int txc_invert_sb(uint8_t iq_path);
 /* A TX move while keyed that isn't refused (the stock re-runs its frequency set): the
  * Si5351 TX state (none for FM from 17 MHz), then 0x38/0x39 at the new dial; none when refused. */
 txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s);

@@ -45,6 +45,7 @@ static txc_in_t base(uint32_t hz, uint8_t mode)
     in.tx_if_hz = TXC_TX_IF_DEFAULT;
     in.pa36_fm_hi = -1;
     in.bw43_fm_hi = -1;
+    in.iq_path = TXC_IQ_PLAIN;   /* the tests before tx-review-5: a plain exciter */
     return in;
 }
 
@@ -224,7 +225,7 @@ int main(void)
             txc_seq_t s;
             si5351_plan_t p;
             uint32_t out = 0;
-            in.si_offset_hz = txc_si_offset(m, TXC_SSB, 0);
+            in.si_offset_hz = txc_si_offset(m, TXC_SSB, 0, TXC_IQ_PLAIN);
             CHECK(in.si_offset_hz == tr[m], "iq mode %d: offset %ld", (int)m, (long)in.si_offset_hz);
             CHECK(txc_key(&in, &s) == TXC_MAY, "iq mode %d: key", (int)m);
             CHECK(si5351_tx_plan(in.xtal_hz, in.tx_if_hz, tr[m], &p, &out) == 0 && plan_eq(&s.si, &p),
@@ -238,9 +239,9 @@ int main(void)
             const int64_t rf = (int64_t)bk_hz * 10 - (int64_t)out / 4 + tr[m];
             CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
         }
-        CHECK(txc_si_offset(4, TXC_CW, 0) == 0 && txc_si_offset(3, TXC_SSB, 1) == 0
-              && txc_si_offset(5, TXC_SSB, 0) == 0 && txc_si_offset(-1, TXC_AM, 0) == 0
-              && txc_si_offset(1, TXC_AM, 0) == 6000 && txc_si_offset(2, TXC_FM, 0) == -6000,
+        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
+              && txc_si_offset(5, TXC_SSB, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(-1, TXC_AM, 0, TXC_IQ_PLAIN) == 0
+              && txc_si_offset(1, TXC_AM, 0, TXC_IQ_PLAIN) == 6000 && txc_si_offset(2, TXC_FM, 0, TXC_IQ_PLAIN) == -6000,
               "no offset in CW, at zero IF or outside 1-4");
     }
     /* finding 5: a TX move re-runs the frequency set: the Si5351 TX state, then 0x38/0x39 */
@@ -264,5 +265,48 @@ int main(void)
         expect("retune FM 145.5", &s, 0, w2, 2);
     }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
+    /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
+     * (IF = LO - bb), then the BK4819's high-side mix (RF = BK - IF). UHSDR's TX puts the carrier at
+     * baseband -t and a 1 kHz tone at -t + 1000 (USB) or -t - 1000 (LSB, its is_lsb). The carrier must
+     * land on the dial and the tone on the sideband the mode names, at every translation. */
+    {
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };
+        for (uint8_t iq = TXC_IQ_PLAIN; iq <= TXC_IQ_MIRROR; iq++)
+            for (int32_t m = 0; m <= 4; m++)
+                for (int lsb = 0; lsb <= 1; lsb++)
+                {
+                    txc_in_t in = base(14200000u, TXC_SSB);
+                    si5351_plan_t p;
+                    uint32_t out = 0;
+                    in.iq_path = iq;
+                    in.si_offset_hz = txc_si_offset(m, TXC_SSB, 0, iq);
+                    CHECK(txc_refused(&in) == TXC_MAY && si5351_tx_plan(in.xtal_hz, in.tx_if_hz, in.si_offset_hz, &p, &out) == 0,
+                          "iq %u mode %d: may key", iq, (int)m);
+                    const int64_t q = iq == TXC_IQ_PLAIN ? 1 : -1, lo = (int64_t)out / 4, bk = (int64_t)txc_bk_hz(&in);
+                    const int dsp_lsb = lsb != txc_invert_sb(iq);          /* the is_lsb the fork passes */
+                    const int64_t bb_c = -tr[m], bb_t = -tr[m] + (dsp_lsb ? -1000 : 1000);
+                    const int64_t rf_c = bk - (lo + q * bb_c), rf_t = bk - (lo + q * bb_t);
+                    CHECK(rf_c == 14200000 && rf_t == 14200000 + (lsb ? -1000 : 1000),
+                          "iq %u mode %d %s: carrier %lld, tone %lld", iq, (int)m, lsb ? "LSB" : "USB", (long long)rf_c, (long long)rf_t);
+                }
+        /* not known (every board in the table today): SSB refused, a translated AM or FM refused */
+        for (uint8_t a = 0; a <= 4; a++)
+            for (uint8_t b = 0; b <= 9; b++)
+                CHECK(txc_iq_path(a, b) == TXC_IQ_NK, "table %u/%u: not known", a, b);
+        txc_in_t in = base(14200000u, TXC_SSB);
+        in.iq_path = TXC_IQ_NK;
+        CHECK(txc_refused(&in) == TXC_NK_IQ, "not known: SSB at zero translation refused");
+        in.mode = TXC_AM;
+        CHECK(txc_refused(&in) == TXC_MAY, "not known: AM at zero translation may key");
+        in.si_offset_hz = txc_si_offset(4, TXC_AM, 0, TXC_IQ_NK);
+        CHECK(in.si_offset_hz != 0 && txc_refused(&in) == TXC_NK_IQ, "not known: translated AM refused");
+        in.mode = TXC_FM;
+        CHECK(txc_refused(&in) == TXC_NK_IQ, "not known: translated FM below 17 MHz refused");
+        in = base(14200000u, TXC_CW);
+        in.iq_path = TXC_IQ_NK;
+        CHECK(txc_refused(&in) == TXC_NK_CW, "CW: its own refusal, unchanged");
+        CHECK(txc_si_offset(4, TXC_SSB, 0, TXC_IQ_MIRROR) == 12000 && txc_si_offset(3, TXC_SSB, 0, TXC_IQ_PLAIN) == 12000
+              && txc_invert_sb(TXC_IQ_PLAIN) && !txc_invert_sb(TXC_IQ_MIRROR) && !txc_invert_sb(TXC_IQ_NK), "sign and sideband rule");
+    }
     return fails != 0;
 }

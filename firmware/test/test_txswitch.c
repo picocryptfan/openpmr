@@ -21,6 +21,22 @@ int main(void)
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 1);
     CHECK(p != NULL, "PMR-171 row");
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
+    /* tx-carrier-3, tx-review-5 finding 2: exp 2 bit 3 at an HF key-up only where the stock raises it */
+    {
+        CHECK(txsw_exp2_stock(6, 2, 14200000u) == 1 && txsw_exp2_stock(0, 2, 50100000u) == 1
+              && txsw_exp2_stock(4, 1, 7100000u) == 1 && txsw_exp2_stock(8, 3, 174999999u) == 1, "id 63 not 3, A > 1 or id 63 > 2: raised");
+        CHECK(txsw_exp2_stock(6, 2, 175000000u) == 0, "from 175 MHz: not raised");
+        CHECK(txsw_exp2_stock(3, 2, 14200000u) == 0 && txsw_exp2_stock(3, 1, 7100000u) == 0, "id 63 3 below 71 MHz: not raised");
+        CHECK(txsw_exp2_stock(3, 2, 71000000u) == -1, "id 63 3 from 71 MHz: not known");
+        CHECK(txsw_exp2_stock(2, 1, 14200000u) == -1 && txsw_exp2_stock(0, 1, 7100000u) == -1, "id 63 <= 2, A <= 1: 0x0806d0f0, not known");
+        CHECK(txsw_exp2_stock(6, 0, 14200000u) == -1 && txsw_exp2_stock(6, 4, 14200000u) == -1
+              && txsw_exp2_stock(9, 2, 14200000u) == -1, "outside the stock's ranges: not known");
+        unsigned n1 = txsw_key_path_x(p, 14200000u, 0, 1, ops), e1 = 0, e0 = 0;
+        for (unsigned i = 0; i < n1; i++) e1 += ops[i].kind == TXSW_OP_EXP && ops[i].a == 2 && ops[i].b == 3;
+        unsigned n0 = txsw_key_path_x(p, 14200000u, 0, 0, ops);
+        for (unsigned i = 0; i < n0; i++) e0 += ops[i].kind == TXSW_OP_EXP && ops[i].a == 2 && ops[i].b == 3;
+        CHECK(e1 == 1 && e0 == 0 && n0 + 1 == n1, "key path: exp 2 bit 3 only when raised (%u, %u)", e1, e0);
+    }
     /* HF filled since 8 Dec 2026 (the computed values matched the stock's keyed read); VHF/UHF not yet */
     CHECK(txsw_missing(p, 7100000u) == 0u, "HF: every entry filled");
     CHECK(txsw_missing(p, 145500000u) & 1u << TXSW_K_DAC_VU, "VHF/UHF values not known");
