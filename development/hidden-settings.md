@@ -69,4 +69,5 @@ Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 f
 
 - Hidden: UHSDR's five power levels, FULL, 5W, 2W, 1W and 0.5W, on the screen, in Settings (Tune power), in CAT 0x28 and on the link. The PMR-171 family shows and takes a step instead, 1-25 (25 the stock's top drive), in the channel programmer too, whether or not the model was read (power-steps-3).
 - Why: none of those watt figures was ever measured on this radio, and 0.5W gave the same drive as 1W (`docs/reports/hf-review.md` finding 2). The owner, 9 Dec 2026: "Yeah do 1-20", then "No full or half power, just 1-20 or 1 to 30" and "Do one to 25". The drive is the stock's rule at the step (row / 100 x 0.55 x step / 25, capped at 0.55; range 1 holds the step at 12, under the stock's top there). Watts come back only once a measurement ties steps to watts.
-- Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id). STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
+- Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id).
+- Not a setting: the store's marker `PMR171_PWR_STEPS` (816), how the store holds the power (0 UHSDR's levels, 1 steps 1-20 from power-steps-2's builds, 2 steps 1-25), read once at start to carry an older store over to steps. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
