@@ -16,3 +16,10 @@ Checks on fork 170dffed with main 6aee6efc (841cbffb and later add docs only): `
 Not run (out of calls): panelsim and `make -s -C firmware check test FLASH_SRC=/nonexistent`. The scenes `startup` and `startfail` should change: the row reads "TX calibration" instead of "PA bias", startfail loses the oscillator line, and the separate calibration line is gone. Not checked.
 
 Next: run `~/Work/.venv/bin/python -I tools/panelsim/check.py` and `make -s -C firmware check test FLASH_SRC=/nonexistent` through `tools/capped.sh` on main 841cbffb (or later), fork 170dffed. Then review: S1, T2, and the B1 PA range for the owner.
+
+## Fixes (legacy-startup-fix, 9 Dec 2026)
+
+- Review 3: `firmware/test/test_keyup_ops.c` now builds the op list as `pmr171_txswitch_glue.c` does (latch check, `txsw_latch_key(txsw_key_path_x(...))` with its `exp2_hf`, then `txsw_drive_cal` with `power()` NULL) and compares 26 lists (13 frequencies x 2 sources, the firmware's band index) op for op against `firmware/test/keyup_ops_recorded.h`; hash 0xed93a909 over 416 cases. A txswitch op-list pin only: `radio_management.c`'s call order and `Board_SetPaBiasValue` are not covered (the old before/after with its own copy could not fail). With one write changed (`txswitch.c:381` `v[0] >> 2` to `>> 3`): 23 failures. Commit c27efa6a.
+- Review 4: `rfp_startup.h` says only the screen falls back; `test_rfp_startup` checks an unknown model or variant gets no type (passes on the old code too: the comment was wrong, not the code). Commit: see git log.
+
+Next: review 1 (clock synth row), review 2 (TX calibration row), then panelsim, `make check test`, builds.
