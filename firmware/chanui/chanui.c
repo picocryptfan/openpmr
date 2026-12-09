@@ -209,8 +209,11 @@ int chanui_link_ext(uint16_t idx, bool fresh, int step)
 }
 
 /* Layout 1; any other version reads as none. A level out of range reads as 0, as the VFO. Byte 5 out
- * returns the step: the stored one while byte 2 is its nearest level, else byte 2's level's step (0
- * stored, out of range, or a level an older build changed). Nothing is written here. */
+ * returns the step: the stored one while byte 2 is its level (chanui_power_from_step), else byte 2's
+ * level's step (0 stored, out of range, or a level an older build changed). Nothing is written here.
+ * Known gap, accepted (chan-steps-review finding 1): an older build's write that leaves byte 2 as it
+ * was (its power turned up and back, or a save at that level) keeps byte 5 too, so back on this build
+ * the channel recalls the step it had before, not the step that build showed. No byte tells them apart. */
 static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
 {
     if (chan_get_ext(idx, e) != 0 || e[0] != CHANUI_EXT_VERSION)

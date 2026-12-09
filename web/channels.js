@@ -17,12 +17,12 @@
     if (steps(info)) return [['as VFO', 0], ...Array.from({ length: O.CHAN_STEP_MAX }, (_, n) => ['step ' + (n + 1), n + 1])];
     return [['', '']].concat((info ? info.power_dw : []).map((p, n) => [p / 10 + ' W', n]));
   }
-  const bulkPowerLabel = info => steps(info) || !info ? 'power step, 1-25' : 'power W';
+  const bulkPowerLabel = info => steps(info) ? 'power step, 1-' + O.CHAN_STEP_MAX : 'power W'; // bulkPower asks for watts without info
   // The bulk edit's power: the fields to set, or { error } to show.
   function bulkPower(v, info) {
     if (steps(info)) {
       const s = String(v).trim() === '' ? NaN : Number(v);
-      if (!Number.isInteger(s) || s < 0 || s > O.CHAN_STEP_MAX) return { error: 'Type a power step from 1 to 25, or 0 to use the VFO’s.' };
+      if (!Number.isInteger(s) || s < 0 || s > O.CHAN_STEP_MAX) return { error: 'Type a power step from 1 to ' + O.CHAN_STEP_MAX + ', or 0 to use the VFO’s.' };
       return { power_step: s };
     }
     const w = parseFloat(v) * 10, p = info ? info.power_dw : [];
