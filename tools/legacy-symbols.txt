@@ -152,3 +152,19 @@ SoftTcxo_HandleLoTemperatureDrift   H3
 tcxo_table_20m                      H3
 MX_I2C1_Init                        H3
 hi2c1                               H3
+# D4: UHSDR's text printing: its 1-bit renderer and fonts; its text calls draw in pmr171_font.c (legacy-fonts)
+UiLcdHy28_DrawChar                  D4
+UiLcdHy28_Font                      D4
+GL_Font8x8                          D4
+GL_Font8x12                         D4
+GL_Font8x12_bold                    D4
+GL_Font12x12                        D4
+GL_Font16x24                        D4
+GL_Font16x24_8b_Square              D4
+GL_ASCII8x8_Table                   D4
+GL_ASCII8x12_Table                  D4
+GL_ASCII8x12_bold_Table             D4
+GL_ASCII12x12_Table                 D4
+GL_ASCII16x24_Table                 D4
+SY_ASCII16x24_8b_Square             D4
+SY_Font16x24_8b_Square_Offset       D4
