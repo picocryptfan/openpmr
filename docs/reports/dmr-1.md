@@ -21,7 +21,8 @@ Brief `docs/briefs/dmr-1.md`. Static reading of the stock V3.7.6 app (SWD backup
 - Which fields the stock sends and in what order: its field wrappers weren't decoded (job 2).
 
 ## Commits and checks
-- Docs only, on branch `dmr`; hashes in the hand-back. No code changed, so no tests run.
+- `74efd48d` brief, `docs/dmr-design.md`, this report; `27e0f7c5` unknowns rows 10, 16, 28, 29, 38, 41, new 55-57, the coverage DMR row, roadmap item 71. Docs only on branch `dmr`; no code changed, so no tests run.
+- Scratch kept for job 2: `$CLAUDE_JOB_DIR/tmp/dmr-ana` (stock image copy and cache), `dmr-docs` (the maker's PDFs), `dmr-scripts` (a call-site scanner); none in any repository.
 
 ## Docs now out of date (not edited: outside the brief's list)
 - `docs/hardware-reference.md` DMR voice lines and the PC9-PC12/PH9-PH12 bus line; `docs/pin-map.md` rows PC9-PC12, PH9-PH12, PH14, PH15, PI0, PI10, PF10, PG11; `docs/reports/dmr-trace.md` and `apps-trace.md` "bus: none"; `docs/hardware-unknowns.md` has two rows numbered 46.
