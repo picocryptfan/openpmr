@@ -1,14 +1,16 @@
-Test build 9, held until the key-up test: the line marked TX is filled in after it. The owner posts it when they choose. The test.8 post is kept below.
+Test build 9, to post when the release is out. One line, marked [radio: after the flash test], is filled in after the final build is flashed and tried. The owner posts it when they choose. The test.8 post is kept below.
 
 ---
 
-OpenPMR test build 9 is out for the Guohetec PMR-171.
+OpenPMR test build 9 is out for the Guohetec PMR-171. It puts out RF on HF for the first time.
 
-New: three apps (A-CALL sends a stored text in CW, RTTY or PSK31; RADIO is the broadcast FM receiver; MUSIC plays Bluetooth music), a compass in the GPS app, a scrolling ABOUT page, more of the settings in the Settings app, and a battery voltage coloured by level. Power is now a step from 1 to 25, as the stock firmware sets it, with a watt limit on by default: transmit stops if the forward power stays over 21 W on HF or 6 W on VHF and UHF. Fixed: the black boxes over the scope.
+In test key-ups on 40 m (FM and USB), full power gave about 1.2 to 1.3 W by the radio's own meter. The stock firmware gave about 21 W on my meter. That gap is a known bug, and I haven't found the cause. Other HF bands aren't tried, and 2 m and 70 cm are refused for now. [radio: after the flash test]
 
-All of it is built and tested on a computer, not yet checked on my radio. [TX: filled in after the key-up test]
+Also new, tested on a computer only: a power step for each channel, and a GPS compass.
 
-It's a test build, run on one radio, mine. TX Lock is on in a fresh install. Keep your stock FW-NEW.bin: it's your way back, by USB stick. The notes from test.6 on, with the known bugs, are on GitHub.
+I need testers with an outside power or SWR meter. Turn TX Lock off, start at power step 1, and go up one step at a time only while the SWR stays low, never above what your antenna and meter are rated for. Send me the band, frequency, mode, step, the meter's watts and SWR, which meter, and what the radio's own meter showed.
+
+Test build, one radio, mine. Keep your stock FW-NEW.bin.
 
 SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
 GitHub: https://github.com/picocryptfan/openpmr
