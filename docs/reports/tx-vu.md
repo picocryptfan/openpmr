@@ -23,6 +23,6 @@ Fork `tx-vu` e15ba728, main `tx-vu` 6daf8d5d (code). 9 Dec 2026. Checks at the e
 
 Docs: `docs/protocol.md` PTT_STATE codes 56-58 added.
 
-Checks: pending.
+Checks (fork e15ba728; main 6daf8d5d code, 78b17547 with the panelsim stubs): `firmware-pmr171` rc 0, 36 warnings, layout, pins (57), legacy ok, bank 1 free 83,696 B (floor 65,536); `firmware-pmr171-rx` rc 0, 36 warnings, layout, pins (53), legacy ok, 155,052 B free. ELF `build/flash/tx-vu-e15ba728.elf` exists. panelsim 126/126 scenes (78b17547). `node --test web/test/` 269/269 (5a2ff89e). The five touched host suites pass. `make check test`: NOT run to the end; stopped at test_hopsync for the call budget (no failure seen before it).
 
-Next: run the checks on the final commits and fill them in.
+Next: `make -s -C firmware check test FLASH_SRC=/nonexistent` on 78b17547 (or the merge); then the coordinator's 50.125 MHz USB key-up, the only table row not refused by our code.
