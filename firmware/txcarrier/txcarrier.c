@@ -59,6 +59,11 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     {
         return TXC_NK_MODE;
     }
+    if (!txc_fm_hi(in) && in->iq_path != TXC_IQ_PLAIN && in->iq_path != TXC_IQ_MIRROR
+            && (in->mode == TXC_SSB || in->si_offset_hz != 0))
+    {
+        return TXC_NK_IQ;      /* tx-review-5 finding 1: the sideband or the carrier's place not known */
+    }
     if (txc_fm_hi(in))
     {
         if (in->tone)
@@ -165,14 +170,31 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s)
     return 0;
 }
 
-int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if)
+int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_path)
 {
     static const int32_t hz[5] = { 0, 6000, -6000, 12000, -12000 };  /* FREQ_IQ_CONV_* 0-4 */
     if (zero_if || mode == TXC_CW || iq_mode < 1 || iq_mode > 4)
     {
         return 0;
     }
-    return hz[iq_mode];
+    return iq_path == TXC_IQ_MIRROR ? -hz[iq_mode] : hz[iq_mode];
+}
+
+uint8_t txc_iq_path(uint8_t a, uint8_t b)
+{
+    /* Rows by variant A 1-3, model B 0-7. No board's exciter is known yet: the 74LCX74 and the mixer
+     * beside the BK4819 (teardown photos) don't say which quadrature phase leads. */
+    static const uint8_t tab[3][8] = {
+        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
+        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
+        { TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK, TXC_IQ_NK },
+    };
+    return (a >= 1u && a <= 3u && b <= 7u) ? tab[a - 1u][b] : (uint8_t)TXC_IQ_NK;
+}
+
+int txc_invert_sb(uint8_t iq_path)
+{
+    return iq_path == TXC_IQ_PLAIN;
 }
 
 txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
