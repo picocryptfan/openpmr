@@ -19,8 +19,9 @@ CW (`ts+0x1f4`/`+0x1f5`/`+0x142` meaning); DIGI, SAM and other modes (mode 6's o
 ## Tests (`firmware/test/test_txcarrier.c`, `test_bk4819.c`); each failed with its code removed
 SSB 14.2 (and swapped code, AM), FM 14.2, FM 29.6 at 5 kHz deviation, FM 29.6 with made-up PA/bandwidth words, unkey, key-then-unkey register model, nine refusals listing nothing. Removed and failing: exp 0/7 bit 15 writes (10 fails), Si5351 ops (75), refusal check (9), unkey's receive-on (5), FM-from-17-MHz test (26), keyed flag in `bk4819_write_keyed` (12), its stock-value check (11). The fork's unkey paths have no host test of their own.
 
-## Checks
-Running (chain started 9 Dec on main 3d5621ae, fork 661b11ce).
+## Checks (main d31e42a4, fork 7b138b80; chain from 03:01 UTC)
+`firmware-pmr171` rc 0, 36 warnings, layout, EEPROM, NOR and pins ok, bank 1 68 956 B free (floor 65 536); ELF `build/flash/tx-carrier-7b138b80.elf` (9 551 288 B, checked). `firmware-pmr171-rx` rc 0, 36 warnings, layout and pins (--rx) ok, 137 856 B free. panelsim 116/116 (the first run, fork 661b11ce, failed to build: the glue's header sat in the CAT block, and panelsim had no stubs; fixed in 7b138b80 and main d31e42a4). `node --test web/test/` 267/267. `make check test`: **still running at hand-back** (chain session 345974, unit `capped-370019-083055`; summary `$CLAUDE_JOB_DIR/tmp/tc-carrier/sum.txt`, log `make.log`): not known yet. Host `test_txcarrier` and `test_bk4819` passed on main 578c19fa's code (unchanged since).
 
 ## Next
+- Read `make check test`'s line in sum.txt when the chain ends (stop it: `kill -- -345974; systemctl --user stop capped-370019-083055.service`).
 - A dial move while keyed: not checked whether ours re-runs step 8 (the stock re-runs the frequency set). A BK4819 write skipped on a busy SPI2 (display drawing) fails the key-up (counted in `pmr171_txc_fails`).
