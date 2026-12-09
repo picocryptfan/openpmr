@@ -174,12 +174,14 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 
 /* ---- The HF power factor (docs/reports/tx-hfpower.md, docs/reports/hf-power.md) ----
  * The stock (0x08045978, its HF branch 0x08045cd6) sets UHSDR's tx_power_factor from the band
- * index i and the power step S (0-20 with range 0, 0-10 with range 1), by variant A (ts+0x5cf,
+ * index i and the power step S (saved 0-20 with range 0, id 585; 0-5 with range 1, id 584; the
+ * range, id 12, allows 0-2: on A 2 range 2 gives the stock no drive, ours refuses), by variant A (ts+0x5cf,
  * which our rfp_board a reads from the same pins as the same numbers):
  *   A 0-2:      f = row[i] / 100 x 0.55, and on A 2 also x S / 20 (range 0) or S / 10 (range 1);
  *   A 3 and up: f = B[i][max(S - 1, 0)] / 100 x 0.55;
  * then f = min(f, 0.55). row: the u16 at 0x24017014 + 0x286 + 2i, store ids 510-520, 524, none,
- * none, 525, 526, none (the descriptors at 0x080e6464: 0-250). B: the byte at 0x154 + 20i + k of
+ * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
+ * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
  * the 0x2a8-byte block the stock reads from chip address 0x1000 (0x0804a394). Read only. */
 #define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
 #define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
