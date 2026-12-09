@@ -9,4 +9,14 @@ Main `store-16` (7e9c92a4 test), fork `store-16` (3da190ae record, 9de6ba87 fix)
 - Ruled out: INCERR left pending (`FLASH_SetErrorCode` records every flag; the code held PGS only); the writes landing after the HAL cleared PG2 (the HAL couldn't then have seen the error).
 - Row E (fork 3da190ae: the old code plus `pmr171_hal_rec`, set after each program, nothing before or between its writes), installed once over a freshly restored stock, passed: `pmr171_store_state` 0x30000 0x750000 0 0, `pmr171_hal_rec` 0x378 (888 bank 2 programs, none refused), import 1, store 0xFF, dBm constant non-zero; restart: import 2. test.9 failed 2 of 2. So the failure depends on something that code moved (timing or placement, not logic): it fits a race and does not settle which.
 
-Next: the chain (host flash test, build F, rows F1-F3, rx build, panelsim, node, check) started 20:53 by `st16-chain.sh`.
+## Fix (fork 9de6ba87)
+- `uhsdr_flash.c` 585-604 `pmr171_pg_on`: sets PG2, reads CR2 until it shows PG2 (at most 64 reads), then `__DSB`/`__ISB`; `pmr171_pg_off` clears PG2. `Flash_Program` (641, 676) calls them around both `HAL_FLASH_Program` calls; if PG2 never reads set, the program fails as step 6 and nothing is written. No retry. Reading CR2 back is more than ST's barrier: the read returns only once the write to CR2 has landed.
+- HAL (3da190ae, kept): `pmr171_hal_rec` (`stm32h7xx_hal_flash.c` 173): bank 2 programs since start, the first refused one's number, which wait failed, SR2 and CR2 as it failed.
+
+## Tests
+- `test_flash_store` case "PG2 set after the word's writes": the stub refuses each program of a start but its first (PGSERR2, nothing written) unless the store read PG2 set first; over the stock and over a blank store. Fix out (fork 3da190ae): FAIL at line 775, `Flash_Init` (the run was cut at 200 s after it, so no full count). Fix in: 36/36 (main 7e9c92a4, fork 9de6ba87).
+
+## Device rows (ELF F `store-16-9de6ba87.elf`; each: `restore-all --write`, 60 s, `flash-boot-test --write`, reads at 30 s, `reset run`, reads at 30 s)
+- F1 21:02-21:05, F2 21:05-21:09: start 1 `pmr171_store_state` 0x30000 0x750000 0 0, `pmr171_hal_rec` 0x378 (none refused), import 1, store 0xFF, dBm non-zero; restart 0x30000 0xffff 0 0, import 2 (ALREADY), store 0xFF.
+
+Next: F3, then T9 (test.9 again, control), then F4 (the radio left on F); panelsim, node, check in the chain.
