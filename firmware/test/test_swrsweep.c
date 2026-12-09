@@ -59,7 +59,7 @@ static sws_out_t tick(sws_t *s, rig_t *r)
 {
     sws_in_t in = r->in;
     in.keyed = r->keyed != 0;
-    in.power_is_lowest = r->power_low && !r->force_high;
+    in.power_is_scan = r->power_low && !r->force_high;
     in.reading = r->keyed != 0;
     const float sw = rig_swr(r), rho = (sw - 1.0f) / (sw + 1.0f);
     in.fwd_w = r->fwd;
@@ -67,10 +67,10 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     sws_out_t o;
     sws_tick(s, &in, &o);
     if (o.swr_scan != o.key) r->bad_scan++;
-    if (o.key && !o.power_lowest) r->bad_power++;
+    if (o.key && !o.power_scan) r->bad_power++;
     if (o.freq_hz) { r->hz = o.freq_hz; if (r->ntuned < 1200) r->tuned[r->ntuned++] = o.freq_hz; }
     r->keyed = o.key;
-    r->power_low = o.power_lowest;
+    r->power_low = o.power_scan;
     if (o.key) r->keyed_ticks++;
     r->in.stop_key = r->in.ptt = 0;
     return o;
@@ -132,9 +132,9 @@ static void test_sweep(void)
     CHECK(sws_start(&s, &c, &p) == SWS_OK && sws_running(&s), "start");
     CHECK(sws_start(&s, &c, &p) == SWS_ERR_BUSY, "second start busy");
     sws_out_t o = tick(&s, &r);
-    CHECK(!o.key && !o.swr_scan && o.power_lowest && o.freq_hz == 14000000u, "first tick: tuned, lowest power, unkeyed");
+    CHECK(!o.key && !o.swr_scan && o.power_scan && o.freq_hz == 14000000u, "first tick: tuned, lowest power, unkeyed");
     o = tick(&s, &r);
-    CHECK(o.key && o.swr_scan && o.power_lowest && o.freq_hz == 0, "second tick: keyed, scan flag");
+    CHECK(o.key && o.swr_scan && o.power_scan && o.freq_hz == 0, "second tick: keyed, scan flag");
     run_until_idle(&s, &r, 100000);
     CHECK(s.stop == SWS_STOP_DONE && s.sweeps == 1, "done, one sweep: stop %d", s.stop);
     CHECK(!r.keyed && r.bad_scan == 0 && r.bad_power == 0, "unkeyed; scan flag only keyed; keyed only at lowest");
@@ -167,7 +167,35 @@ static void test_unread(void)
     rig_t r; rig_reset(&r); r.res_hz = 7100000u; r.fwd = 0.2f;
     sws_start(&s, &c, &p);
     run_until_idle(&s, &r, 10000);
-    CHECK(s.stop == SWS_STOP_DONE && s.swr[2] == SWS_UNREAD && s.best_swr == SWS_UNREAD, "low forward: unread, no trip, no best");
+    CHECK(s.stop == SWS_STOP_NO_READING && s.swr[2] == SWS_UNREAD && s.best_swr == SWS_UNREAD && !s.tripped,
+          "low forward: every point unread, no best, ends as no reading");
+    CHECK(strcmp(sws_stop_text(s.stop), "No SWR reading: power too low") == 0, "no reading: its message");
+    CHECK(r.keyed == 0 && s.sweeps == 1, "no reading: unkeyed after the one pass");
+
+    /* live: a pass with nothing read ends the sweep too, never keyed on */
+    c.live = 1;
+    sws_init(&s); rig_reset(&r); r.res_hz = 7100000u; r.fwd = 0.2f;
+    sws_start(&s, &c, &p);
+    run_until_idle(&s, &r, 10000);
+    CHECK(s.stop == SWS_STOP_NO_READING && s.sweeps == 1 && r.keyed == 0, "live, low forward: stops after one pass");
+
+    /* some points over the floor: done, the low ones unread */
+    c.live = 0;
+    sws_init(&s); rig_reset(&r); r.res_hz = 7100000u; r.fwd = 0.2f;
+    sws_start(&s, &c, &p);
+    for (int i = 0; i < 10000 && sws_running(&s) && s.idx < 2; i++) tick(&s, &r);
+    r.fwd = 0.4f;
+    run_until_idle(&s, &r, 10000);
+    CHECK(s.stop == SWS_STOP_DONE && s.swr[0] == SWS_UNREAD && s.swr[1] == SWS_UNREAD
+          && s.swr[4] != SWS_UNREAD && s.best_swr != SWS_UNREAD, "partly low: done, the low points unread");
+}
+
+static void test_scan_level(void)
+{
+    CHECK(sws_scan_level(1, 0, 4) == 0, "stock HF rule: the full level, the stock's scan drive");
+    CHECK(sws_scan_level(0, 0, 4) == 4, "not the stock rule's path: the lowest step");
+    CHECK(sws_scan_level(-1, 0, 4) == 4, "rule's inputs not known: the lowest step");
+    CHECK(sws_scan_level(2, 0, 4) == 4, "any other value: the lowest step");
 }
 
 /* run a sweep to its keyed middle, then apply one stop */
@@ -295,6 +323,7 @@ int main(void)
     test_formula();
     test_sweep();
     test_unread();
+    test_scan_level();
     test_stops();
     test_policy_mid();
     test_tot_live();

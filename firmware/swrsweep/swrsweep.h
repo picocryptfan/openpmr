@@ -12,8 +12,10 @@
  * refusal stops the sweep and unkeys.  The whole range must sit on one filter
  * selection (port.select gives the band-pass entry and low-pass setting for a
  * frequency): a range that crosses a relay edge is refused at the start, never
- * split, so no relay switches while keyed.  Power: the lowest step, asked for
- * before the key-up and checked every keyed tick.  The SWR trip is off only
+ * split, so no relay switches while keyed.  Power: the sweep's level
+ * (sws_scan_level), asked for before the key-up and checked every keyed tick.
+ * A pass with no point over the floor (SWS_MIN_CALC_W) ends the sweep with
+ * SWS_STOP_NO_READING, never a blank plot.  The SWR trip is off only
  * while keyed (out.swr_scan); every other protection stops the sweep.
  */
 #ifndef PMR171_SWRSWEEP_H
@@ -57,8 +59,9 @@ typedef enum {
     SWS_STOP_PROTECT,     /* a txprotect trip or refusal other than SWR (sws_t.tripped) */
     SWS_STOP_POLICY,      /* the TX policy refused a point (sws_t.refused) */
     SWS_STOP_TOT,         /* keyed past TOT-TIMER, or past SWS_KEY_CAP_S with TOT off */
-    SWS_STOP_POWER,       /* the power is not the lowest step */
+    SWS_STOP_POWER,       /* the power is not the sweep's level */
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed */
+    SWS_STOP_NO_READING,  /* a whole pass read no point: forward under SWS_MIN_CALC_W */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -82,7 +85,7 @@ typedef struct {
     uint32_t      dt_ms;            /* since the last tick */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
-    _Bool         power_is_lowest;  /* the power level is the lowest step now */
+    _Bool         power_is_scan;    /* the power level is the sweep's level now (sws_scan_level) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;          /* a new forward and reflected reading this tick */
@@ -92,7 +95,7 @@ typedef struct {
 typedef struct {
     _Bool    key;           /* keyed now */
     _Bool    swr_scan;      /* txprotect's scan flag: set only while keyed */
-    _Bool    power_lowest;  /* hold the lowest power step */
+    _Bool    power_scan;    /* hold the sweep's power level */
     uint32_t freq_hz;       /* tune here now; 0: no change */
     _Bool    changed;       /* a point, the best match or the state changed: redraw */
 } sws_out_t;
@@ -122,6 +125,12 @@ void        sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *out);
 _Bool       sws_running(const sws_t *s);
 uint32_t    sws_freq(const sws_t *s, uint16_t i);
 uint16_t    sws_swr_x100(float fwd_w, float rev_w);   /* UHSDR's formula, x100 */
+/* The level the sweep keys at.  hf_rule: 1 where the stock's HF power rule drives the band
+ * (Pmr171EepromCal_HfFactor), 0 elsewhere, -1 its inputs not known.  1: full_level, the stock's
+ * scan drive: its scan keys with the step factor skipped (0x08045d0c-0x08045d1a: the scan flags
+ * ts+0x142 and ts+0x5b0), the band's full drive, which our full level gives by that rule.
+ * Otherwise lowest_level: the stock's scan drive there is not traced. */
+uint8_t     sws_scan_level(int hf_rule, uint8_t full_level, uint8_t lowest_level);
 void        sws_marker_move(sws_t *s, int delta);
 uint16_t    sws_marker_swr(const sws_t *s);
 const char *sws_err_text(sws_err_t e);

@@ -103,7 +103,7 @@ static void stop(sws_t *s, sws_stop_t why, sws_out_t *o)
     best_update(s);
     o->key = 0;
     o->swr_scan = 0;
-    o->power_lowest = 0;
+    o->power_scan = 0;
     o->freq_hz = 0;
     o->changed = 1;
 }
@@ -134,7 +134,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     if (keyed_phase) s->keyed_ms += in->dt_ms;
     o->key = keyed_phase;
     o->swr_scan = keyed_phase;
-    o->power_lowest = 1;
+    o->power_scan = 1;
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
     if (in->ptt) { stop(s, SWS_STOP_PTT, o); return; }
@@ -150,16 +150,16 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
                             ? in->tot_s : SWS_KEY_CAP_S;
         if (s->keyed_ms >= (uint32_t)tot * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
         if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
-        if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+        if (!in->power_is_scan) { stop(s, SWS_STOP_POWER, o); return; }
     }
 
     switch (s->phase)
     {
-    case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
+    case PH_TUNE:   /* tune point 0 and ask for the sweep's power, unkeyed */
         if (tune(s, o)) { s->phase = PH_KEY; o->changed = 1; }
         return;
-    case PH_KEY:    /* key only at the lowest power */
-        if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+    case PH_KEY:    /* key only at the sweep's power */
+        if (!in->power_is_scan) { stop(s, SWS_STOP_POWER, o); return; }
         s->phase = PH_SETTLE;
         s->phase_ms = 0;
         o->key = o->swr_scan = 1;
@@ -184,6 +184,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         {
             s->sweeps++;
             best_update(s);
+            if (s->best_swr == SWS_UNREAD) { stop(s, SWS_STOP_NO_READING, o); return; }
             if (!s->cfg.live) { stop(s, SWS_STOP_DONE, o); return; }
             s->idx = 0;
         }
@@ -217,11 +218,17 @@ const char *sws_err_text(sws_err_t e)
     return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
 }
 
+uint8_t sws_scan_level(int hf_rule, uint8_t full_level, uint8_t lowest_level)
+{
+    return hf_rule == 1 ? full_level : lowest_level;
+}
+
 const char *sws_stop_text(sws_stop_t r)
 {
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
-        "TX refused", "TOT", "Power not lowest", "TX dropped",
+        "TX refused", "TOT", "Power changed", "TX dropped",
+        "No SWR reading: power too low",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }
