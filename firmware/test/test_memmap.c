@@ -277,7 +277,31 @@ static void t_steps(void)
     CHECK(chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000 && chanui_ext_step(3) == 25);
     const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4 };
     CHECK(chan_set_ext(3, v1) == 0 && memmap_chan_get(3, buf, 1022, &a) == OPE_OK && got(&a).power_step == 6);
+    /* chan-steps-3: a set without 0x0D keeps a channel's step, level and DCS; a slot not in use starts
+     * clean (as the radio's own save), with 0x0D or without, on either kind of radio */
+    struct oproto_chan k = { .have = OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_POWER_STEP), .rx_hz = 146520000, .power_step = 20 };
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && chanui_ext_step(9) == 20);
+    uint8_t x[CHAN_EXT_SIZE];
+    CHECK(chan_get_ext(9, x) == 0 && x[CHANUI_EXT_POWER] != 0);
+    x[CHANUI_EXT_DCS] = 7; x[CHANUI_EXT_DCS_INV] = 1;
+    CHECK(chan_set_ext(9, x) == 0);
+    k.have = OPROTO_TAG_BIT(OPT_RX_HZ); k.power_step = 0; k.rx_hz = 146550000;          /* in use */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 20 && !memcmp(EXT[9], x, sizeof x));
+    k.rx_hz = 0;                                                                        /* cleared */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && !memcmp(EXT[9], x, sizeof x));
+    k.rx_hz = 146520000;                                                                /* made again */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 0 && chanui_ext_step(9) == 0);
+    CHECK(chanui_ext_power(9) == 0 && !EXT[9][CHANUI_EXT_DCS] && !EXT[9][CHANUI_EXT_DCS_INV]);
+    k.rx_hz = 0;
+    CHECK(chan_set_ext(9, x) == 0 && chan_set(9, &k, &a, buf) == OPE_OK);
+    k.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); k.power_step = 3; k.rx_hz = 146520000;     /* made again, 0x0D */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 3 && chanui_ext_step(9) == 3);
+    CHECK(!EXT[9][CHANUI_EXT_DCS] && !EXT[9][CHANUI_EXT_DCS_INV]);
     chanui_power_steps(false);
+    k.have = OPROTO_TAG_BIT(OPT_RX_HZ); k.rx_hz = 0;
+    CHECK(chan_set_ext(9, x) == 0 && chan_set(9, &k, &a, buf) == OPE_OK);
+    k.rx_hz = 146520000;                                                                /* a watts model */
+    CHECK(chan_set(9, &k, &a, buf) == OPE_OK && chanui_ext_power(9) == 0 && !EXT[9][CHANUI_EXT_DCS]);
     chan_init(&BE);
 }
 

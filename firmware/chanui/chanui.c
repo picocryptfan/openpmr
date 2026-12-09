@@ -192,14 +192,19 @@ uint8_t chanui_ext_step(uint16_t idx)
     return e[CHANUI_EXT_STEP];
 }
 
-int chanui_set_step(uint16_t idx, uint8_t step)
+int chanui_set_step(uint16_t idx, uint8_t step) { return chanui_link_ext(idx, false, step); }
+
+int chanui_link_ext(uint16_t idx, bool fresh, int step)
 {
-    if (!chanui_in_use(idx) || step > CHANUI_STEPS) return -1;
+    if (!chanui_in_use(idx) || step > (int)CHANUI_STEPS) return -1;
     uint8_t e[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];
     ext_read(idx, e);
     memcpy(o, e, sizeof o);
-    e[CHANUI_EXT_STEP] = step;
-    e[CHANUI_EXT_POWER] = step ? chanui_power_from_step(step) : 0;
+    if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);              /* chan-steps-3: as chanui_store_vfo */
+    if (step >= 0) {
+        e[CHANUI_EXT_STEP] = (uint8_t)step;
+        e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
+    }
     return memcmp(o, e, sizeof e) ? chan_set_ext(idx, e) : 0;
 }
 

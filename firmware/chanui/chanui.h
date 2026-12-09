@@ -131,6 +131,9 @@ int  chanui_edit(uint16_t idx, uint8_t item, int delta);                  /* 0, 
 uint8_t chanui_ext_power(uint16_t idx);                                   /* 0 as the VFO, 1..5 */
 uint8_t chanui_ext_step(uint16_t idx);                                    /* 0 as the VFO, 1..25 */
 int     chanui_set_step(uint16_t idx, uint8_t step);                      /* 0 stored; -1 not in use or step > 25 */
+/* chan-steps-3: a channel set over the link. fresh (the slot wasn't in use) starts the extension clean, as
+ * the radio's own save does; step 0..25 is stored, -1 keeps the step. Written only when it changes. */
+int     chanui_link_ext(uint16_t idx, bool fresh, int step);
 /* power-steps-2: on a radio whose power is a step 1-25 (the PMR-171 family), a channel's power
  * 1..5 recalls as the step no higher than the same drive (0.5 W 1, 1 W 1, 2 W 2, 5 W 6,
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
