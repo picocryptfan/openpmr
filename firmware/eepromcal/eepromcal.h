@@ -110,19 +110,24 @@ typedef struct {
     uint8_t fwd[EEPROMCAL_FWD_SLOTS];   /* 0-200: forward W x v/100 */
     uint8_t swr[EEPROMCAL_SWR_SLOTS];   /* 0-200: SWR x v/100, lowering only */
     uint8_t bias[EEPROMCAL_BIAS_SLOTS]; /* 0-100, or EEPROMCAL_BIAS_UNSET */
-    uint16_t fwd_held;                  /* tx-vu-2: bit k, fwd[k] read in range from the unit's store */
-    uint16_t swr_held;                  /* tx-vu-2: bit k, swr[k] read in range from the unit's store */
 } eepromcal_bands_t;
 
 extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
-/* tx-vu-2: 1 when the unit's store gave the band's forward trim and SWR trim (the
- * meter's factors, the unit's own); 0 for an index with no SWR slot (14-17 too) or
- * a trim not read. A key-up there is refused (TXR_PWR_CAL_UNKNOWN). */
-int eepromcal_pwr_cal_held(const eepromcal_bands_t *b, uint8_t band_index);
-/* Every slot at its default: trims x1, no TX level, nothing held. */
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
+ * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
+ * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 8u
+#define EEPROMCAL_CPL_NONE  0xFFu
+extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
+/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+uint8_t eepromcal_cpl_band(uint32_t freq_hz);
+/* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
+ * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
+int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
+/* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default
  * and counts in *flagged. A failed check gives all defaults, all 46 flagged. */

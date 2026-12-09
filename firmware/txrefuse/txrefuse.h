@@ -36,7 +36,7 @@ typedef enum {
     TXR_TX_IF_UNKNOWN,  /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range, 56 */
     TXR_VU_UNKNOWN,     /* tx-vu: VHF/UHF's drive values not confirmed (txsw_vu_unknown), 57 */
     TXR_FM_HI_UNKNOWN,  /* tx-vu: FM from 17 MHz, a BK4819 direct value not known (txc_fm_hi_unknown), 58 */
-    TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's forward and SWR factors not in the unit's store (eepromcal_pwr_cal_held), 59 */
+    TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's store, or above 60 MHz (eepromcal_cpl_held), 59 */
     TXR_COUNT
 } txr_reason_t;
 
