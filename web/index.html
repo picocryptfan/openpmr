@@ -206,7 +206,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   <div class="controls">
     <label>Mode <select id="mode" disabled></select></label>
     <label>Filter <select id="filter" disabled></select></label>
-    <label>Power, W <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
+    <label><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
     <label>Step <select id="step">
       <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
       <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>

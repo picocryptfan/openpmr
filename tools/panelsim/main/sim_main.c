@@ -1038,6 +1038,21 @@ static float32_t txpwr_pf(uint8_t band_mode, int full)
     return ts.pwr_adj[full ? ADJ_FULL_POWER : ADJ_REF_PWR][band_mode]
         / (RadioManagement_IsPowerFactorReduce(RadioManagement_GetBandInfo(band_mode)->tune) ? 400.0f : 100.0f);
 }
+extern int sim_power_steps;
+/* power-steps: the PMR-171's 20 steps: step 7 set and shown, the fold-back's level is step 1 */
+static void pwrstep_set(void)
+{
+    sim_power_steps = 1;
+    const BandInfo* b = RadioManagement_GetBand(df.tune_new);
+    (void)RadioManagement_SetPowerLevel(b, (power_level_t)(PMR171_POWER_STEPS - 7u));
+    char pw[24];
+    if (RadioManagement_PowerLevels()->count != PMR171_POWER_STEPS || RadioManagement_PowerLevelMin() != PMR171_POWER_STEPS - 1u
+            || RadioManagement_PowerStepSet() != 7u || RadioManagement_PowerStep() != 7u
+            || strcmp(mv_fmt_pstep(0, RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw), "PA L 7") != 0)
+    { fprintf(stderr, "pwrstep: %u levels, lowest %u, step %u of %u\n", (unsigned)RadioManagement_PowerLevels()->count,
+              (unsigned)RadioManagement_PowerLevelMin(), (unsigned)RadioManagement_PowerStep(), (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+}
+
 static void txpwr_check(void)
 {
     static const struct { uint32_t f; uint8_t region, lo, hi; uint32_t rx; } c[] = {
@@ -1127,6 +1142,7 @@ int main(int argc, char** argv)
     strong = strcmp(scene, "strong") == 0;
     const int spec_only = strcmp(scene, "spec") == 0, wf_only = strcmp(scene, "wf") == 0;   /* the display choices */
     const int txpwr = strcmp(scene, "txpwr") == 0;   /* menu-out-fix-6: as main, after the power check */
+    const int pwrstep = strcmp(scene, "pwrstep") == 0;   /* power-steps: as main, the PMR-171's steps at step 7 */
     const int zoom = strcmp(scene, "zoom") == 0;   /* scope-draw: the main view at span 2 (a quarter of the I/Q rate) */
     const int l25 = strcmp(scene, "l25") == 0, l12 = strcmp(scene, "l12") == 0;   /* the 2/5 and 1/2 layouts (main is 1/3) */
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
@@ -1135,7 +1151,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1180,6 +1196,7 @@ int main(int argc, char** argv)
     pmr171_text_lost = 0;   /* each scene counts its own: the start-up screen's text is the startup and startfail scenes' (they stop above) */
     put(REC_SCENE, 0);      /* and the covered-text check starts again here */
     if (txpwr) txpwr_check();
+    if (pwrstep) pwrstep_set();   /* power-steps */
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */

@@ -218,12 +218,23 @@ uint8_t eepromcal_hfp_smax(uint8_t range);
 int eepromcal_hfp_path(int board_known, uint8_t board_model, uint8_t row_model, int hf);
 /* The stock's divisor of S for the range: 20 for 0, 10 for 1, 0 for any other. */
 uint8_t eepromcal_hfp_sdiv(uint8_t range);
-/* Our power level (its mW, 0 for full) as the stock's step S: full gives the top step, any other
- * mW / 1000 kept within 1 and the top step (0.5 W, the fold-back's level, gives S 1). 0 for a
- * range not 0 or 1. */
-uint8_t eepromcal_hfp_step(uint32_t mw, uint8_t range);
-/* 1 and *f from the rule above; 0 (TX values not known) for a model not traced, a range not 0
- * or 1, S past the top step, a band index with no slot, or the slot's value not loaded. */
+/* power-steps-3: on the PMR-171 family the power setting is a step 1-25 (25 the most, the stock's
+ * top drive), never watts (the owner, 9 Dec 2026: "Do one to 25"). */
+#define EEPROMCAL_POWER_STEPS 25u
+/* The highest step the range takes: 25 for 0, 12 for 1 (12 / 25 under the stock's top S1 5 of /10,
+ * never more), 0 for any other. */
+uint8_t eepromcal_hfp_stepmax(uint8_t range);
+/* power-steps-3: 1 when the model's power is a step 1-25, 0 for UHSDR's five watt levels; by the
+ * model id 0-7, EEPROMCAL_MODEL_NONE (not read) as the family's. Every model this firmware is built
+ * for (the PMR-171 family) takes steps; the table lets a model opt out. */
+int     eepromcal_power_steps(uint8_t model);
+/* The step in effect: the step kept within 1 and eepromcal_hfp_stepmax(range); 0 for a range not
+ * 0 or 1. */
+uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
+/* 1 and *f from the rule above with s our step 1-25 (A 2: row / 100 x 0.55 x step / 25, the step
+ * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
+ * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
+ * or past 25, a band index with no slot, or the slot's value not loaded. */
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
 

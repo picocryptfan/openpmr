@@ -254,6 +254,12 @@ static void test_watchdogs(void)
 static void test_step_held(void)
 {
     txpr_step_t s = { 0 };
+    {   /* power-steps: the PMR-171's 20 steps as level 20 - step: the fold-back goes to index 19, step 1, and back */
+        txpr_step_t s20 = {0};
+        CHECK(txpr_step(&s20, 1, 1, 5, 5, 19) == 19, "steps: hot goes to step 1");
+        CHECK(txpr_step(&s20, 1, 1, 19, 19, 19) == TXPR_LEVEL_KEEP, "steps: held at step 1");
+        CHECK(txpr_step(&s20, 0, 0, 19, 19, 19) == 5, "steps: unkeyed, the user's step 15 back");
+    }
     CHECK(txpr_step(&s, 0, 1, 0, 0, 4) == TXPR_LEVEL_KEEP, "cool: keep");
     CHECK(txpr_step(&s, 1, 1, 0, 0, 4) == 4, "hot: lowest");
     CHECK(txpr_step(&s, 1, 1, 4, 4, 4) == TXPR_LEVEL_KEEP, "held at the lowest");
@@ -276,6 +282,40 @@ static void test_swr_step(void)
     t = 2; CHECK(txpr_swr_step(&t, &d) == 0 && t == 2, "2, the lowest, stays");
     t = 3; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 3 && d == 1, "fresh store: 3 kept, marked done");
     t = 5; d = 0; CHECK(txpr_swr_step(&t, &d) == 0 && t == 5, "a set threshold stays");
+}
+
+/* power-steps-2: an earlier build's store, the values it holds (TX power 0.5 W, level 4;
+ * tune "as TX power", 5; the marker absent, read as its default 0) */
+static void test_power_store_step(void)
+{
+    static const uint8_t old_store[3] = { 4, 5, 0 };   /* power level, tune level, marker */
+    uint8_t l = old_store[0], t = old_store[1], d = old_store[2];
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == TXPR_TUNE_AS_TX && d == TXPR_MARK_STEPS,
+          "old store: 0.5 W is step 1 (level 24), tune as TX power stays, marked");
+    l = 2; CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 2, "marked: a new store's level stays");
+    static const uint8_t tune_step[TXPR_OLD_LEVELS] = { 25, 6, 2, 1, 1 };
+    for (uint8_t o = 0; o <= TXPR_OLD_LEVELS; o++) {
+        l = 0; t = o; d = 0;   /* FULL: the old highest */
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24, "old store, any level: step 1");
+        CHECK(o == TXPR_OLD_LEVELS ? t == TXPR_TUNE_AS_TX : t == 25 - tune_step[o], "old tune: the same drive's step");
+        CHECK(txpr_drive_step(o) == (o < TXPR_OLD_LEVELS ? tune_step[o] : 1), "drive step");
+    }
+    l = 4; t = 5; d = 0;
+    CHECK(txpr_power_store_step(&l, &t, &d, 0) == 0 && l == 4 && t == 5 && d == 0, "not in steps: UHSDR's levels, not marked");
+    /* power-steps-3: a store from power-steps-2's 1-20 builds (marker 1): TX step 1, tune the same drive's step */
+    static const uint8_t old20[][2] = { { 0, 0 }, { 10, 13 }, { 19, 24 }, { 20, 25 }, { 5, 7 } };   /* old tune level, new */
+    for (unsigned i = 0; i < sizeof old20 / sizeof old20[0]; i++) {
+        l = 3; t = old20[i][0]; d = 1;
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == old20[i][1] && d == TXPR_MARK_STEPS,
+              "1-20 store: TX step 1, tune %u to %u (got %u)", old20[i][0], old20[i][1], t);
+    }
+    l = 3; t = 7; d = TXPR_MARK_STEPS;
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-25 store: kept");
+    /* power-steps-3: a fresh store is step 5 (level 20) in steps, marked; else UHSDR's level 2 stays */
+    l = 2; d = 0;
+    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 20 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
+    l = 2; d = 0;
+    CHECK(txpr_power_fresh(&l, &d, 0) == 0 && l == 2 && d == 0, "fresh store not in steps: UHSDR's default");
 }
 
 /* legacy-temp: the meters' output fed through, as the glue does each 10 ms tick:
@@ -351,6 +391,7 @@ int main(void)
     test_watchdogs();
     test_step_held();
     test_swr_step();
+    test_power_store_step();
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

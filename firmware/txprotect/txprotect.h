@@ -143,4 +143,29 @@ uint8_t       txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t le
  * later OFF stays.  Returns 1 when it changed the threshold. */
 int           txpr_swr_step(uint8_t *threshold, uint8_t *done);
 
+/* power-steps-3: the PMR-171's power is a step 1-25, stored as level 25 - step, the tune
+ * power's 25 "as TX power" (power-steps-2's builds, never released: 1-20, level 20 - step).  Earlier builds stored UHSDR's five levels (0 full, 1 5 W,
+ * 2 2 W, 3 1 W, 4 0.5 W; tune 5 "as TX power"). */
+#define TXPR_POWER_STEPS 25u
+#define TXPR_OLD_STEPS   20u   /* power-steps-2's builds */
+#define TXPR_OLD_LEVELS   5u
+#define TXPR_TUNE_AS_TX  25u
+#define TXPR_OLD_TUNE_AS_TX 20u
+#define TXPR_MARK_STEPS  2u    /* the marker: 0 UHSDR's levels, 1 steps 1-20, 2 steps 1-25 */
+/* The step no higher than UHSDR's level's drive: 25, 6, 2, 1, 1; 1 past the five. */
+uint8_t       txpr_drive_step(uint8_t old_level);
+/* The one-time step for a store saved before the power was a step (*done 0, the marker
+ * EEPROM_PMR171_PWR_STEPS no earlier build wrote), on a radio in steps (steps 1) only:
+ * the TX power becomes step 1, the tune power keeps its meaning ("as TX power" stays,
+ * a level becomes txpr_drive_step's step); *done is then TXPR_MARK_STEPS.  A store from
+ * power-steps-2's builds (*done 1, steps 1-20): the TX power step 1 as well, the tune's step
+ * to the step of the same drive, rounded down (old x 25 / 20), "as TX power" stays.  A radio not in steps keeps
+ * UHSDR's levels and *done stays 0.  Returns 1 when it changed the levels. */
+int           txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps);
+/* power-steps-3: a fresh store's TX power on a radio in steps (steps 1) is step 5 (the owner, 9 Dec
+ * 2026: "Yes to your power recommendations"), *done TXPR_MARK_STEPS; not in steps, UHSDR's default
+ * level stays and *done 0.  Returns 1 when it set them. */
+#define TXPR_FRESH_STEP  5u
+int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
+
 #endif

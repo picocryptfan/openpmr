@@ -130,6 +130,20 @@ static void t_messages(void)
     M(OP_STATE); m.u.state.rx_hz = 14074000u; m.u.state.tx_hz = 14074000u; m.u.state.mode = 7; m.u.state.filter_hz = 3000; m.u.state.power_dw = 50; roundtrip(&m, 5);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | OPROTO_SET_POWER; m.u.state_set.v.rx_hz = 7074000u; m.u.state_set.v.mode = 6; m.u.state_set.v.power_dw = 100; roundtrip(&m, 6);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
+    /* power-steps (1.6): STATE's step at the end, only when nonzero; STATE_SET bit 5 */
+    M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_STEP; m.u.state_set.v.power_step = 7; roundtrip(&m, 6);
+    M(OP_STATE); m.u.state.power_dw = 50; m.u.state.power_step = 15; roundtrip(&m, 6);
+    {
+        uint8_t g[64]; struct oproto_msg a, b;
+        memset(&a, 0, sizeof a); a.type = OP_STATE; a.u.state.power_dw = 50;
+        const int n0 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        a.u.state.power_step = 15;
+        const int n1 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        CHECK(n0 > 0 && n1 == n0 + 1, "STATE: the step adds one byte, none when 0");
+        memset(&b, 0, sizeof b);
+        CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n1 - 8), &b) == OPE_OK && b.u.state.power_step == 15 && b.u.state.power_dw == 50,
+              "STATE: the step read back");
+    }
     M(OP_TX_STATE); m.u.tx_state.band = 1; m.u.tx_state.pins = 0x82; m.u.tx_state.dac1 = 4095; m.u.tx_state.dac2 = 200;
     m.u.tx_state.factor_x1000 = 1234; m.u.tx_state.fwd_dw = 243; m.u.tx_state.rev_dw = 7; m.u.tx_state.swr_x100 = 141;
     m.u.tx_state.pa_temp_x10 = -50; m.u.tx_state.supply_mv = 13800; m.u.tx_state.tx_hz = 145500000u; m.u.tx_state.mode = 5;
@@ -163,7 +177,7 @@ static void t_messages(void)
     M(OP_SPECTRUM); m.u.spectrum.count = 513; m.u.spectrum.points = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "513 points framed");
     M(OP_HELLO); m.u.hello.name_len = 33; m.u.hello.name = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "33-byte name framed");
     M(OP_AUDIO); m.u.audio.format = 1; m.u.audio.len = 1022; m.u.audio.samples = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "1025-byte payload framed");
-    M(OP_STATE_SET); m.u.state_set.mask = 0x20; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
+    M(OP_STATE_SET); m.u.state_set.mask = 0x40; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
     /* short payloads and bad values */
     struct oproto_msg b;
     CHECK(oproto_msg_decode(OP_STATE, f, 13, &b) == OPE_BAD_LENGTH, "STATE of 13 bytes");
@@ -962,7 +976,7 @@ static void t_update(void)
 {
     struct oproto_msg m, d;
     static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_UPD_CHUNK_MAX];
-    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 5u, "update: 0xB8-0xBF, bit 28, 1.5");
+    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 6u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.6, power-steps)");
     CHECK(oproto_type_from(OP_UPDATE_BEGIN) == 1 && oproto_type_from(OP_UPDATE_CHUNK) == 1 && oproto_type_from(OP_UPDATE_END) == 1
           && oproto_type_from(OP_FLASH_READ) == 1 && oproto_type_from(OP_UPDATE_GET) == 1 && oproto_type_from(OP_UPDATE_STATE) == 2
           && oproto_type_from(OP_UPDATE_ACK) == 2 && oproto_type_from(OP_FLASH_DATA) == 2, "update: directions");

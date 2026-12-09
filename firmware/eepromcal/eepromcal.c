@@ -483,22 +483,34 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range)
     return range == 0u ? 20u : range == 1u ? 10u : 0u;
 }
 
-uint8_t eepromcal_hfp_step(uint32_t mw, uint8_t range)
+uint8_t eepromcal_hfp_stepmax(uint8_t range)
 {
-    const uint8_t top = eepromcal_hfp_smax(range);
-    if (top == 0u || mw == 0u)
-        return top;
-    const uint32_t s = mw / 1000u;
-    return s < 1u ? 1u : s > top ? top : (uint8_t)s;
+    return range == 0u ? EEPROMCAL_POWER_STEPS : range == 1u ? 12u : 0u;   /* 12 / 25 < 10 / 20 */
+}
+
+int eepromcal_power_steps(uint8_t model)
+{
+    static const uint8_t steps[EEPROMCAL_MODEL_COUNT] = { 1, 1, 1, 1, 1, 1, 1, 1 };   /* 6 the PMR-171 */
+    return model < EEPROMCAL_MODEL_COUNT ? steps[model] : 1;   /* not read: the family's steps */
+}
+
+uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
+{
+    const uint8_t top = eepromcal_hfp_stepmax(range);
+    if (top == 0u)
+        return 0u;
+    return step < 1u ? 1u : step > top ? top : step;
 }
 
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
-    const uint8_t top = eepromcal_hfp_smax(range);
-    const uint8_t div = eepromcal_hfp_sdiv(range);
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || div == 0u || s > top || band_index >= EEPROMCAL_HFP_SLOTS)
+    const uint8_t top = eepromcal_hfp_stepmax(range);
+    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_POWER_STEPS
+            || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
+    if (s > top)
+        s = top;                        /* power-steps: range 1 holds the step at 12 */
     float v;
     if (variant <= 2u) {
         const uint16_t r = t->row[band_index];
@@ -506,11 +518,12 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
             return 0;
         v = (float)r / 100.0f * EEPROMCAL_HFP_CAP;
         if (variant == 2u)
-            v = v * (float)s / (float)div;  /* the stock's S0 / 20 or S1 / 10 */
+            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;  /* step / 25 of the stock's top (power-steps-3) */
     } else {
         if (!t->b_ok)
             return 0;
-        v = (float)t->b[band_index][s > 0u ? s - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
+        const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);   /* the stock's S, never above the step's */
+        v = (float)t->b[band_index][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
     }
     *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
     return 1;

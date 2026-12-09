@@ -111,7 +111,7 @@ static void test_saved(void)
     const long first_unused = define_of(h, "EEPROM_FIRST_UNUSED"), p1 = define_of(h, "EEPROM_PMR171_FM_PRESET");
     const long id[FA_PRESETS] = { p1, p1 + 1, p1 + 2, p1 + 3, p1 + 4, p1 + 5, p1 + 6, p1 + 7,
                                   define_of(h, "EEPROM_PMR171_FM_PRESET_9"), define_of(h, "EEPROM_PMR171_FM_PRESET_10") };
-    CHECK(p1 == 515 && id[8] == 814 && id[9] == 815 && first_unused == 816);
+    CHECK(p1 == 515 && id[8] == 814 && id[9] == 815 && first_unused == 817);   /* power-steps-2: 816 the power-steps marker */
     for (unsigned i = 0; i < FA_PRESETS; i++) {
         char row[96];
         CHECK(id[i] > 0 && id[i] < first_unused && ids_with(h, id[i]) == (i < 8 && i ? 0 : 1));

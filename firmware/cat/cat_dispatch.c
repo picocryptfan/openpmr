@@ -404,6 +404,14 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v)
     return range ? (uint8_t)clampi(v * 10, 0, 100) : (uint8_t)clampi(v * 5, 0, 100);
 }
 
+uint8_t cat_power_step(uint8_t range, uint8_t d0)
+{
+    const uint8_t v = cat_power_scale(range, d0);
+    const unsigned w = range ? v * 25u / 10u : v * 25u / 20u;   /* power-steps-3: the step of the same drive, rounded down */
+    const uint8_t s = (uint8_t)(range && w > 12u ? 12u : w > 25u ? 25u : w);
+    return s < 1u ? 1u : s;
+}
+
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
 {
     if (!count || d0 != range)
