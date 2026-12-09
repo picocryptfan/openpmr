@@ -155,7 +155,7 @@ static void t_store(void)
     struct chanui u;
     three();
     chanui_init(&u, CHAN_COUNT);
-    const struct chanui_vfo v = { 145500000, 145500000 - 600000, 5, 12, 0, 0, 0 };
+    const struct chanui_vfo v = { 145500000, 145500000 - 600000, 5, 12, 0, 0, 0, 0 };
     chanui_set_vfo(&u, &v);
     CHECK(enter(&u, 5) == CUI_A_ENTER);
     CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_PICK && u.pick == 5);
@@ -241,18 +241,26 @@ static void t_menu(void)
           chanui_power_from_step(5) == 3 && chanui_power_from_step(2) == 3 && chanui_power_from_step(1) == 1 &&
           chanui_power_from_step(0) == 1);
     chanui_power_steps(true);
-    {
-        static const char *const want[] = { "step 25", "step 6", "step 2", "step 1", "as VFO" };
-        static const uint8_t p_want[] = { 5, 4, 3, 1, 0 };
-        for (unsigned i = 0; i < 5; i++) {
-            if (i) chanui_turn(&u, -1);
+    {   /* chan-steps: the programmer sets any step 1-25, then as the VFO, and wraps */
+        chanui_text(&u, lab, line, &cur);
+        CHECK(strstr(line, "step 25") != NULL && chanui_ext_step(5) == 25);
+        for (int s = 24; s >= 1; s--) {
+            char want[12];
+            snprintf(want, sizeof want, "step %d", s);
+            chanui_turn(&u, -1);
             chanui_text(&u, lab, line, &cur);
-            CHECK(strstr(line, want[i]) != NULL && chanui_ext_power(5) == p_want[i]);
+            CHECK(strstr(line, want) != NULL && chanui_ext_step(5) == s && EXT[5][CHANUI_EXT_STEP] == s &&
+                  chanui_ext_power(5) == chanui_power_from_step((uint8_t)s));
         }
-        chanui_turn(&u, 1); chanui_turn(&u, 1);                   /* 1, then 3: 2 is skipped */
-        CHECK(chanui_ext_power(5) == 3);
-        chanui_turn(&u, 2);
-        CHECK(chanui_ext_power(5) == 5);
+        chanui_turn(&u, -1);
+        chanui_text(&u, lab, line, &cur);
+        CHECK(strstr(line, "as VFO") != NULL && chanui_ext_step(5) == 0 && chanui_ext_power(5) == 0);
+        chanui_turn(&u, -1);
+        CHECK(chanui_ext_step(5) == 25);
+        chanui_turn(&u, 1);
+        CHECK(chanui_ext_step(5) == 0);
+        chanui_turn(&u, 25);
+        CHECK(chanui_ext_step(5) == 25 && chanui_ext_power(5) == 5);
     }
     chanui_power_steps(false);
     chanui_key(&u, CUI_K_MENU);
@@ -303,7 +311,7 @@ static void t_list(void)
     reset();
     three();
     chanui_init(&u, CHAN_COUNT);
-    const struct chanui_vfo v = { 7074000, 7074000, 0, 0, 0, 42, 3 };
+    const struct chanui_vfo v = { 7074000, 7074000, 0, 0, 0, 42, 3, 0 };
     chanui_set_vfo(&u, &v);
     CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_list(&u) && u.cur == 0);
     CHECK(chanui_owns_keys(&u) && chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strstr(line, "save the VFO"));
@@ -442,8 +450,51 @@ static void t_scanrange(void)
     CHECK(chanui_prio(10, &t) && t.hz == chan_get(9)->rx_hz && t.mode == chan_get(9)->rx_mode);
 }
 
+/* chan-steps: the step in our extension. A layout 1 extension reads with its level's step and is not
+ * written by a read; every step 0-25 round-trips; 26 is refused, or read as 0 (as the VFO). */
+static void t_steps(void)
+{
+    static const uint8_t old_step[CHANUI_POWERS + 2] = { 0, 1, 1, 2, 6, 25, 0 };   /* 6: no level, as the VFO */
+    const char name[CHAN_NAME_LEN] = "S";
+    reset();
+    put(7, 145500000, 145500000, "S", 0);
+    chan_init(&BE);
+    for (uint8_t p = 0; p <= CHANUI_POWERS + 1; p++) {
+        const uint8_t v1[CHAN_EXT_SIZE] = { CHANUI_EXT_V1, 0, p, 0x11, 1 };
+        CHECK(chan_set_ext(7, v1) == 0);
+        const int n = stores;
+        CHECK(chanui_ext_step(7) == old_step[p] && chanui_ext_power(7) == (p <= CHANUI_POWERS ? p : 0));
+        CHECK(EXT[7][0] == CHANUI_EXT_V1 && EXT[7][CHANUI_EXT_STEP] == 0 && stores == n);   /* a read writes nothing */
+    }
+    chanui_power_steps(true);
+    {   /* the next edit writes layout 2, the DCS kept */
+        const uint8_t v1[CHAN_EXT_SIZE] = { CHANUI_EXT_V1, 0, 4, 0x11, 1 };
+        CHECK(chan_set_ext(7, v1) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0);
+        CHECK(EXT[7][0] == CHANUI_EXT_VERSION && EXT[7][CHANUI_EXT_STEP] == 7 && EXT[7][CHANUI_EXT_POWER] == 4 &&
+              EXT[7][CHANUI_EXT_DCS] == 0x11 && EXT[7][CHANUI_EXT_DCS_INV] == 1);
+    }
+    for (uint8_t s = 0; s <= CHANUI_STEPS; s++) {   /* the link's set, and a save from the VFO in steps */
+        CHECK(chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
+        CHECK(chanui_set_step(7, 0) == 0 && chanui_ext_step(7) == 0);
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, s };
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s &&
+              chanui_ext_power(7) == (s ? chanui_power_from_step(s) : 0));
+    }
+    CHECK(chanui_set_step(7, 26) == -1 && chanui_ext_step(7) == 25 && chanui_set_step(8, 5) == -1);   /* 8 empty */
+    {
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 26 };   /* no step: the level's */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 6 && chanui_ext_power(7) == 4);
+        const uint8_t bad[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION, 0, 9, 0, 0, 26 };
+        CHECK(chan_set_ext(7, bad) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
+        const uint8_t other[CHAN_EXT_SIZE] = { 9, 0, 3, 0, 0, 12 };
+        CHECK(chan_set_ext(7, other) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
+    }
+    chanui_power_steps(false);
+}
+
 int main(void)
 {
+    t_steps();
     t_next();
     t_name();
     t_mode();
