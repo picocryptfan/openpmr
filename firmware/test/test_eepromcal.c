@@ -651,6 +651,33 @@ static void test_cpl_held(void)
         CHECK(eepromcal_cpl_held(v, k, &raw) == 0);
 }
 
+/* tx-review-7 finding 2: the store's factor wins over UHSDR's saved one, only in 50-150 */
+static void test_cpl_take(void)
+{
+    eepromcal_value_t v[EEPROMCAL_COUNT];
+    unsigned flagged = 99;
+    uint8_t calc[EEPROMCAL_CPL_BANDS];
+    make_image(15);
+    put(94, 120); put(93, 50); put(95, 150); put(96, 49); put(312, 151); put(311, 30); put(92, 250);
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    memset(calc, 77, sizeof calc);                 /* UHSDR's saved factors, e.g. the menu's */
+    calc[4] = 50;                                  /* 40 m set to 50 in the menu and saved */
+    const uint8_t held = eepromcal_cpl_take(v, calc);
+    CHECK((held & (1u << 4)) && calc[4] == 120);   /* the store wins on 40 m */
+    CHECK((held & (1u << 3)) && calc[3] == 50 && (held & (1u << 5)) && calc[5] == 150);
+    CHECK(!(held & (1u << 6)) && calc[6] == 77);   /* 49: the meter keeps UHSDR's, 59 refuses */
+    CHECK(!(held & (1u << 7)) && calc[7] == 77 && !(held & (1u << 2)) && calc[2] == 77);
+    CHECK(!(held & (1u << 1)) && calc[1] == 77);   /* 250 is held by cpl_held, not taken */
+    put(94, 0xFFFF);                               /* a blank id: not taken */
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) == EEPROMCAL_OK);
+    calc[4] = 60;
+    CHECK(!(eepromcal_cpl_take(v, calc) & (1u << 4)) && calc[4] == 60);
+    img[1] = 0xFF;                                 /* a failed check: nothing taken */
+    CHECK(eepromcal_extract(img, sizeof img, v, &flagged) != EEPROMCAL_OK);
+    memset(calc, 77, sizeof calc);
+    CHECK(eepromcal_cpl_take(v, calc) == 0 && calc[0] == 77 && calc[7] == 77);
+}
+
 int main(void)
 {
     test_good();
@@ -660,6 +687,7 @@ int main(void)
     test_band_map();
     test_bands();
     test_cpl_held();
+    test_cpl_take();
     test_band_index();
     test_swr_trim();
     test_bias();

@@ -127,6 +127,13 @@ uint8_t eepromcal_cpl_band(uint32_t freq_hz);
 /* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
  * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
 int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
+/* The factors the meter may take: UHSDR's own range (SWR_COUPLING_MIN/MAX); below 50 the meter
+ * would read reflected power low and loosen the SWR trip. */
+#define EEPROMCAL_CPL_USE_MIN 50u
+#define EEPROMCAL_CPL_USE_MAX 150u
+/* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
+ * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
+uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default

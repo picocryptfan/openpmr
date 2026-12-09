@@ -225,6 +225,20 @@ int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_b
     return 0;
 }
 
+uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
+{
+    uint8_t held = 0;
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++) {
+        uint8_t raw;
+        if (eepromcal_cpl_held(v, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
+            held |= (uint8_t)(1u << k);
+            if (calc)
+                calc[k] = raw;
+        }
+    }
+    return held;
+}
+
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
 static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
                      unsigned max, uint8_t *dst, uint16_t *first_bad)
