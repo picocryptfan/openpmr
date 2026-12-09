@@ -238,6 +238,8 @@ unsigned Pmr171TxSwitch_KeyOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
+int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
+void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 void Pmr171TxSwitch_PinsInit(void) {}
 void Pmr171TxSwitch_PinsLow(void) {}
 int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
