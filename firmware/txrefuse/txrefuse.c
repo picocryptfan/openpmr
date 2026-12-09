@@ -49,6 +49,8 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_SWITCH_FAILED]   = { "TX off: TX switching failed", 1 },
     [TXR_UNKEY_FAILED]    = { "TX off: unkey failed, restart", 1 },
     [TXR_TX_IF_UNKNOWN]   = { "TX off: TX IF not known", 1 },
+    [TXR_VU_UNKNOWN]      = { "TX off: V/UHF drive not known", 1 },
+    [TXR_FM_HI_UNKNOWN]   = { "TX off: FM >17 MHz not known", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

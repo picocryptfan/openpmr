@@ -725,13 +725,22 @@ static void t_spectrum_reply(void)
     CHECK(send1(CAT_IF_USB, 0x44, D(0x00)) == 0);              /* short          */
 }
 
+/* tx-vu: a CAT mode set applies LSB and USB on any frequency; the others as the radio's enable says */
+static void t_cat_mode(void)
+{
+    CHECK(cat_mode_applies(CAT_M_USB, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0) == 0);
+    CHECK(cat_mode_applies(CAT_M_AM, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1) == 1);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
-    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply();
+    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

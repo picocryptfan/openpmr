@@ -53,6 +53,12 @@ int txc_if_ok(uint32_t tx_if_hz)
     return tx_if_hz >= TXC_TX_IF_MIN && tx_if_hz <= TXC_TX_IF_MAX;
 }
 
+int txc_fm_hi_unknown(const txc_in_t *in)
+{
+    const txc_refuse_t r = txc_refused(in);
+    return txc_fm_hi(in) && (r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW);
+}
+
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;

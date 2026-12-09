@@ -70,6 +70,11 @@ int main(void)
           && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
     CHECK(txr_wire(TXR_UNKEY_FAILED) == 55 && txr_screen(TXR_UNKEY_FAILED)
           && !strcmp(txr_text(TXR_UNKEY_FAILED), "TX off: unkey failed, restart"));
+    /* tx-vu: VHF/UHF's drive and FM above 17 MHz not known: 57 and 58, their own text on the screen */
+    CHECK(txr_wire(TXR_VU_UNKNOWN) == 57 && !strcmp(txr_text(TXR_VU_UNKNOWN), "TX off: V/UHF drive not known")
+          && txr_screen(TXR_VU_UNKNOWN));
+    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >17 MHz not known")
+          && txr_screen(TXR_FM_HI_UNKNOWN));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

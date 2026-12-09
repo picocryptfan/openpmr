@@ -20,6 +20,19 @@ int main(void)
     txsw_op_t ops[TXSW_MAX_OPS];
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 1);
     CHECK(p != NULL, "PMR-171 row");
+    /* tx-vu: VHF/UHF's drive not confirmed is its own refusal (TXR_VU_UNKNOWN); HF and no path are not */
+    CHECK(txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u
+          && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
+    CHECK(txsw_vu_unknown(p, 50200000u) == 0u && txsw_vu_unknown(p, 7240000u) == 0u
+          && txsw_vu_unknown(p, 600000000u) == 0u && txsw_vu_unknown(NULL, 146520000u) == 0u, "HF, no path: not this reason");
+    {
+        txsw_row_t v = *p;
+        v.vu_confirm = 1u;
+        v.known |= 1u << TXSW_K_DAC_VU;
+        CHECK(txsw_vu_unknown(&v, 146520000u) == 0u, "VHF/UHF confirmed: not refused here");
+        v.known &= ~(1u << TXSW_K_DAC_VU);
+        CHECK(txsw_vu_unknown(&v, 146520000u) == 1u, "confirmed without the values: still refused");
+    }
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
     /* tx-carrier-3, tx-review-5 finding 2: exp 2 bit 3 at an HF key-up only where the stock raises it */
     {

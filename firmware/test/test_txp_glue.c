@@ -74,6 +74,26 @@ int main(void)
     CHECK(Pmr171TxPolicy_KeyUp(146520000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && pmr171_region_lock == 0);
     CHECK(Pmr171TxPolicy_KeyUp(118500000u, DEMOD_FM) == TXP_OK);
+    /* tx-vu: ValidateFrequencyForTX's rule is ours alone: above 32 MHz at each TX range (Canada's plan) */
+    {
+        static const struct { uint32_t hz; uint8_t mode; } f[] = {
+            { 50200000u, DEMOD_FM }, { 52525000u, DEMOD_FM }, { 146520000u, DEMOD_FM }, { 147420000u, DEMOD_FM },
+            { 446000000u, DEMOD_FM }, { 445950000u, DEMOD_FM }, { 50125000u, DEMOD_USB }, { 144200000u, DEMOD_USB } };
+        for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++)
+            for (uint8_t r = TXP_RANGE_FILTERS; r < TXP_RANGE_COUNT; r++)
+                CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK && Pmr171TxPolicy_FreqOk(f[i].hz, f[i].mode));
+        /* past the bound: the 30-45 MHz gap and 480-520 MHz only in Wide open; past 520 MHz never */
+        CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && !Pmr171TxPolicy_FreqOk(32500000u, DEMOD_USB)
+              && !Pmr171TxPolicy_FreqOk(500000000u, DEMOD_FM) && !Pmr171TxPolicy_FreqOk(530000000u, DEMOD_FM));
+        CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_OK && !Pmr171TxPolicy_FreqOk(32500000u, DEMOD_USB)
+              && !Pmr171TxPolicy_FreqOk(500000000u, DEMOD_FM));
+        CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_WIDE) == TXP_OK && Pmr171TxPolicy_FreqOk(32500000u, DEMOD_USB)
+              && Pmr171TxPolicy_FreqOk(500000000u, DEMOD_FM) && !Pmr171TxPolicy_FreqOk(530000000u, DEMOD_FM));
+        ts.tx_disable = TX_DISABLE_ALWAYS;   /* TX lock holds above 32 MHz too */
+        CHECK(!Pmr171TxPolicy_FreqOk(146520000u, DEMOD_FM));
+        ts.tx_disable = 0;
+        CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK);
+    }
     /* A saved region lock "on" from an older build reads back as Regional. */
     txp_settings_t s;
     pmr171_region_lock = 1; pmr171_tx_range = TXP_RANGE_FILTERS;

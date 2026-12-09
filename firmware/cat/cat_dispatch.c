@@ -88,6 +88,11 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
         cat_parser_init(&c->parser[i]);
 }
 
+int cat_mode_applies(uint8_t cat_mode, int applicable)
+{
+    return (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB) ? 1 : (applicable != 0);
+}
+
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id)
 {
     c->board_model = board;
