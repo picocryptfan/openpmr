@@ -109,7 +109,7 @@ As the stock does (app series item 9: behind the module check), plus control fro
 |---|---|---|---|---|
 | 1 | `dmr-proto`: `firmware/dmr/` framing, field table, state machine, host tests | M | no device | |
 | 2 | `dmr-static-2`: done 9 Dec 2026 (`docs/reports/dmr-static-2.md`): packet builder and call flow, boot forms, key-up path; left: ids and slot senders, set-up values, PB9/PB12, the main board's DMR key-up | M | no device | rows 10, 38, 56, 57 in part |
-| 3 | `dmr-bootblock`: host tool to find the block by hash, link message, config store record | S | no device | |
+| 3 | `dmr-bootblock`: done 9 Dec 2026 (`docs/reports/dmr-bootblock.md`): host tool and web finder by hash, DMRBOOT messages 0xC0-0xC3, blob records in the config store | S | no device | |
 | 4 | `dmr-sitting`: stock with the module on, receive only; SWD halts at `0x080807B0` (built packets), `0x0807E112` and `0x08080168` to log every packet and the boot form; `0x2405E1EC`, `0x24000F79`, expander 5's cache; PI9, PB9, PB12, PC7, PG6, PG7, PF10 in FM and DMR; a DMR signal to receive if one is near | M | the owner at the radio, flash OK and a tested restore | rows 16, 28, 38, 55, 56, 57 |
 | 5 | `dmr-hpi`: fork glue, boot, versions read on our image | M | flash OK, no TX | row 55 |
 | 6 | `dmr-rx`: receive calls, caller id, audio | M | the owner, a DMR signal | |
