@@ -647,6 +647,26 @@ int main(void)
         CHECK(eepromcal_bk_cal(img, sizeof img, &c) == EEPROMCAL_OUT_OF_RANGE);
         CHECK(eepromcal_bk_cal(img, sizeof img - 1u, &c) == EEPROMCAL_SHORT);
     }
+    {   /* txif-import: the TX IF, id 74 the high 16 bits, id 73 the low; made-up values */
+        static const uint32_t ok[] = { 71250000u, 45000000u, 200000000u };
+        static const uint32_t bad[] = { 44999999u, 200000001u, 0u, 0xFFFFFFFFu };
+        uint32_t raw = 0, hz = 0;
+        memset(img, 0, sizeof img);
+        for (unsigned i = 0; i < sizeof ok / sizeof ok[0]; i++)
+        {
+            put(74, (uint16_t)(ok[i] >> 16));
+            put(73, (uint16_t)(ok[i] & 0xFFFFu));
+            CHECK(eepromcal_tx_if(img, sizeof img, &raw, &hz) == EEPROMCAL_OK && hz == ok[i] && raw == ok[i]);
+        }
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        {
+            put(74, (uint16_t)(bad[i] >> 16));
+            put(73, (uint16_t)(bad[i] & 0xFFFFu));
+            CHECK(eepromcal_tx_if(img, sizeof img, &raw, &hz) == EEPROMCAL_OUT_OF_RANGE && raw == bad[i] && hz == 200000000u);
+        }
+        CHECK(eepromcal_tx_if(img, sizeof img - 1u, &raw, &hz) == EEPROMCAL_SHORT);
+        CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
+    }
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }

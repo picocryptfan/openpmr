@@ -205,8 +205,11 @@ typedef struct {
     float    hf_pf[TXSW_HFP_LEVELS];  /* 52-71 (hf-power): tx_power_factor at hz for steps 1, 5, 10,
                                          15, 20 (power-steps) by the stock's HF rule (eepromcal_hfp_factor); -1 refused
                                          as not known or not that rule. The magic stays: bytes 0-51 as before */
+    uint32_t tx_if_hz;                /* 72-75 (txif-import): settings +0x4c as read from ids 74 and 73, in or out of range */
+    uint8_t  tx_if_status;            /* 76: its eepromcal_status_t (0 OK: step 8 uses it; else refused as not known) */
+    uint8_t  tx_if_pad[3];            /* 77-79 */
 } txsw_cal_check_t;
-_Static_assert(sizeof(txsw_cal_check_t) == 72u, "the check's layout");
+_Static_assert(sizeof(txsw_cal_check_t) == 80u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
 #endif

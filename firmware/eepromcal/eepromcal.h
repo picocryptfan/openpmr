@@ -190,6 +190,15 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 #define EEPROMCAL_BK_CAL_ID   546u
 #define EEPROMCAL_BK_CAL_MAX  1499
 eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
+/* txif-import: the TX IF, settings +0x4c, in Hz. Not a descriptor row: the stock's load (0x0804a370) reads it
+ * with 0x08049a4e as id 74 (high 16 bits) and id 73 (low 16 bits). Valid: the stock's menu clamp. raw gets the
+ * value as read (any status but BADARG and SHORT); hz only when OK. Out of range or 0xFFFFFFFF (never written):
+ * EEPROMCAL_OUT_OF_RANGE, and every key-up that uses the IF is refused (never the stock's 45 MHz default). */
+#define EEPROMCAL_TX_IF_ID_LO 73u
+#define EEPROMCAL_TX_IF_ID_HI 74u
+#define EEPROMCAL_TX_IF_MIN   45000000u
+#define EEPROMCAL_TX_IF_MAX   200000000u
+eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
 #define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
 #define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
 #define EEPROMCAL_HFP_ROW_MAX 250u    /* the descriptors' range */

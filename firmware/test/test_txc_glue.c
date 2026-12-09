@@ -21,6 +21,9 @@ static int zero_if;
 static int cal_ok = 1;
 static int32_t cal;
 int Pmr171EepromCal_BkCal(int32_t *c) { if (!cal_ok) return -1; *c = cal; return 0; }
+static int if_ok = 1;
+static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
+int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
 
 static void ev(int e, unsigned a, unsigned v)
 {
@@ -93,8 +96,9 @@ int main(void)
         nev = 0;
         CHECK(txc_fill(&in, 14200000u) && in.iq_path == TXC_IQ_NK && in.si_offset_hz == 0, "AM: not known, no offset");
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0 && !Pmr171TxCarrier_InvertSb(), "AM at zero translation: keys, sideband as UHSDR's");
-        CHECK(si5351_tx_plan(SI5351_CLK0_HZ, TXC_TX_IF_DEFAULT, 0, &p, &out) == 0 && plan_eq(&p, &txc_seq.si)
-              && bk_hz() == 14200000u + TXC_TX_IF_DEFAULT && bk_hz() - out / 4u == 14200000u, "AM: the carrier on the dial");
+        CHECK(in.tx_if_hz == if_hz, "the imported TX IF filled");   /* txif-import */
+        CHECK(si5351_tx_plan(SI5351_CLK0_HZ, if_hz, 0, &p, &out) == 0 && plan_eq(&p, &txc_seq.si)
+              && bk_hz() == 14200000u + if_hz && bk_hz() - out / 4u == 14200000u, "AM: the carrier on the dial, at the imported IF");
         unkey();
     }
     {
@@ -117,7 +121,7 @@ int main(void)
         const int i38 = find(EV_BK, 0x38, 0xFFFFFu, 0);
         CHECK(count(EV_SI) == txc_seq.si.n && txc_seq.si.n > 0 && evs[0].ev == EV_SI && i38 > 0
               && find(EV_SI, 0xFFFFu, 0xFFFFFu, (unsigned)i38) < 0, "move: the Si5351 first, then 0x38/0x39");
-        CHECK(bk_hz() == 14250000u - 12000u + 45000000u + 12000u, "move: BK4819 at %lu", (unsigned long)bk_hz());
+        CHECK(bk_hz() == 14250000u - 12000u + if_hz + 12000u, "move: BK4819 at %lu, the imported IF", (unsigned long)bk_hz());
         CHECK(count(EV_BK) == 2u && count(EV_EXP) == 0u, "move: only 0x38/0x39");
         CHECK(!Pmr171TxCarrier_MoveRefused(14260000u), "an AM move may go on");
         ts.dmod_mode = DEMOD_CW;
@@ -225,5 +229,26 @@ int main(void)
         CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails == 1u, "exp 7 code never out: latched");
     }
     printf("txc glue: %s\n", fails ? "FAILED" : "ok");
+    {   /* txif-import: the TX IF not loaded, or out of range: a key-up that uses it refused, nothing written */
+        static const struct { int ok; uint32_t hz; } c[] = { { 0, 58500000u }, { 1, 44999999u }, { 1, 200000001u } };
+        ts.iq_freq_mode = 0;
+        busy_ms = 0;
+        for (unsigned i = 0; i < 3; i++)
+        {
+            txc_fault = 0;
+            if_ok = c[i].ok;
+            if_hz = c[i].hz;
+            ts.dmod_mode = DEMOD_AM;
+            nev = 0;
+            CHECK(Pmr171TxCarrier_IfRefused(14200000u) && Pmr171TxCarrier_Refused(14200000u) == (unsigned)TXC_NK_IF
+                  && Pmr171TxCarrier_Key(14200000u) == 1 && nev == 0, "AM, TX IF case %u: refused, nothing written (%d %u %u)", i, Pmr171TxCarrier_IfRefused(14200000u), Pmr171TxCarrier_Refused(14200000u), nev);
+            ts.dmod_mode = DEMOD_FM;
+            CHECK(!Pmr171TxCarrier_IfRefused(145000000u), "FM from 17 MHz, TX IF case %u: no IF needed", i);
+        }
+        if_ok = 1;
+        if_hz = 58500000u;
+        ts.dmod_mode = DEMOD_AM;
+        CHECK(!Pmr171TxCarrier_IfRefused(14200000u), "AM, the TX IF loaded: not refused for it (%u)", Pmr171TxCarrier_Refused(14200000u));
+    }
     return fails != 0;
 }

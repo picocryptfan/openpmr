@@ -33,6 +33,7 @@ typedef enum {
     TXR_CRYPT,          /* Crypt on: this mode isn't sealed */
     TXR_SWITCH_FAILED,  /* a TX switching step (an expander write) failed at key-up: 54 on the wire */
     TXR_UNKEY_FAILED,   /* a BK4819 write at an unkey never went out: no key-up until a restart, 55 */
+    TXR_TX_IF_UNKNOWN,  /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range, 56 */
     TXR_COUNT
 } txr_reason_t;
 

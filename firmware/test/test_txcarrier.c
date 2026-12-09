@@ -196,11 +196,11 @@ int main(void)
         in.bk_cal = BK4819_FREQ_CAL_MAX + 1;
         refused("calibration out of range", &in, TXC_BAD);
         in = base(14200000u, TXC_SSB);
-        in.tx_if_hz = 0;
-        refused("Si5351 out of range", &in, TXC_BAD);
+        in.tx_if_hz = 0;            /* txif-import: an IF the Si5351 can't make is now refused as not known first */
+        refused("Si5351 out of range", &in, TXC_NK_IF);
         in = base(10000000u, TXC_FM);
-        in.tx_if_hz = 1000000u;     /* BK4819 at 11 MHz: below its band */
-        refused("BK4819 out of band", &in, TXC_BAD);
+        in.tx_if_hz = 1000000u;     /* BK4819 at 11 MHz: below its band, and below the IF's range */
+        refused("BK4819 out of band", &in, TXC_NK_IF);
     }
     /* unkey: Si5351 receive state, the tune, the BK4819 receive-on, the exp 7 code */
     {
@@ -307,6 +307,30 @@ int main(void)
         CHECK(txc_refused(&in) == TXC_NK_CW, "CW: its own refusal, unchanged");
         CHECK(txc_si_offset(4, TXC_SSB, 0, TXC_IQ_MIRROR) == 12000 && txc_si_offset(3, TXC_SSB, 0, TXC_IQ_PLAIN) == 12000
               && txc_invert_sb(TXC_IQ_PLAIN) && !txc_invert_sb(TXC_IQ_MIRROR) && !txc_invert_sb(TXC_IQ_NK), "sign and sideband rule");
+    }
+    {   /* txif-import: the unit's TX IF in 45-200 MHz, else every key-up that uses it refused (TXC_NK_IF) */
+        static const uint32_t ok[] = { 45000000u, 71250000u, 200000000u };
+        static const uint32_t bad[] = { 0u, 44999999u, 200000001u };
+        static const uint8_t modes[] = { TXC_SSB, TXC_AM, TXC_FM };
+        txc_seq_t s;
+        for (unsigned m = 0; m < 3; m++)
+        {
+            for (unsigned i = 0; i < 3; i++)
+            {
+                txc_in_t in = base(14200000u, modes[m]);
+                in.tx_if_hz = ok[i];
+                CHECK(txc_refused(&in) == TXC_MAY && txc_bk_hz(&in) == 14200000u + ok[i], "IF %u mode %u: may key", (unsigned)ok[i], m);
+                in.tx_if_hz = bad[i];
+                CHECK(txc_refused(&in) == TXC_NK_IF && txc_key(&in, &s) == TXC_NK_IF && s.n == 0,
+                      "IF %u mode %u: refused, nothing listed", (unsigned)bad[i], m);
+                in.iq_path = TXC_IQ_NK;
+                CHECK(txc_refused(&in) == TXC_NK_IF, "IF %u mode %u: before the I/Q path", (unsigned)bad[i], m);
+            }
+        }
+        txc_in_t in = base(145000000u, TXC_FM);  /* FM from 17 MHz: no IF, no IF refusal */
+        in.tx_if_hz = 0;
+        CHECK(txc_refused(&in) != TXC_NK_IF, "FM from 17 MHz: the IF not needed");
+        CHECK(txc_if_ok(45000000u) && txc_if_ok(200000000u) && !txc_if_ok(44999999u) && !txc_if_ok(200000001u), "IF range");
     }
     return fails != 0;
 }

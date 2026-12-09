@@ -24,7 +24,9 @@
 
 #define TXC_MAX_OPS        32u
 #define TXC_FM_HI_HZ       17000000u  /* the stock's FM test: above 16 999 999 Hz */
-#define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value */
+#define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value: never used for a key-up (txif-import) */
+#define TXC_TX_IF_MIN      45000000u  /* the stock's menu clamp: an IF outside refuses (TXC_NK_IF) */
+#define TXC_TX_IF_MAX      200000000u
 #define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
@@ -38,6 +40,7 @@ typedef enum {
     TXC_NK_FM_BW,   /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word not decoded */
     TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
     TXC_NK_IQ,      /* SSB, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
+    TXC_NK_IF,      /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range */
 } txc_refuse_t;
 /* tx-review-5 finding 1: the exciter, our baseband to the IF: plain IF = LO + bb, mirrored IF = LO - bb.
  * The BK4819 at dial + IF mirrors again (RF = BK - IF). With q = +1 plain, -1 mirrored, the carrier at
@@ -64,7 +67,7 @@ typedef struct {
     uint8_t  tone;        /* a sub-tone is on (ts+0x22c non-zero) */
     uint8_t  code_swap;   /* variant A 2 or 3: exp 7 codes 1 and 2 swapped (0x0805ef10) */
     uint32_t xtal_hz;     /* the Si5351's crystal */
-    uint32_t tx_if_hz;    /* settings +0x4c */
+    uint32_t tx_if_hz;    /* settings +0x4c: the unit's, stock ids 74 and 73 (txif-import); 0 not known */
     int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
     int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
     uint8_t  iq_path;     /* txc_iq_t, from the model table (txc_iq_path) */
@@ -73,6 +76,7 @@ typedef struct {
 } txc_in_t;
 
 int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 17 MHz, 2.5 kHz deviation */
+int txc_if_ok(uint32_t tx_if_hz);                   /* TXC_TX_IF_MIN-TXC_TX_IF_MAX (0 is the glue's not loaded) */
 uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF, or the dial when txc_fm_hi */
 uint8_t txc_exp7_code(const txc_in_t *in);          /* exp 7 bits 11-12's code, 0-3 */
 txc_refuse_t txc_refused(const txc_in_t *in);
