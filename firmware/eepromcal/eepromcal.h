@@ -151,6 +151,11 @@ typedef enum { EEPROMCAL_PLAN_ALL, EEPROMCAL_PLAN_ITU1, EEPROMCAL_PLAN_ITU2, EEP
  * start <= f <= end, from index 0. EEPROMCAL_NO_BAND for none, an unknown model
  * (TBR-119, Q900: not traced) or plan. */
 uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz);
+/* The band index the key-up's TX values come from (the drive's level and trim, the HF power row,
+ * the move check): the band freq_hz is in; below 60 MHz in no band, the nearest band of the plan
+ * (by its edge; the lower one on a tie), and *other (when not NULL) the band on the other side,
+ * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's. */
+uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other);
 /* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index);

@@ -359,6 +359,36 @@ uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint3
     return EEPROMCAL_NO_BAND;
 }
 
+uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other)
+{
+    const uint8_t k = eepromcal_band_index(model, variant, plan, freq_hz);
+    if (other)
+        *other = EEPROMCAL_NO_BAND;
+    if (k != EEPROMCAL_NO_BAND || freq_hz >= 60000000u)
+        return k;
+    const band_row_t *r = band_row(model, variant);
+    if (!r || plan >= EEPROMCAL_PLAN_COUNT)
+        return EEPROMCAL_NO_BAND;
+    uint8_t below = EEPROMCAL_NO_BAND, above = EEPROMCAL_NO_BAND;
+    uint32_t db = 0, da = 0;
+    for (uint8_t i = 0; i < 17u; i++) {
+        const band_edge_t e = r->plans[plan][i];
+        if (e.lo > e.hi || e.lo >= 60000000u)
+            continue;
+        if (e.hi < freq_hz && (below == EEPROMCAL_NO_BAND || freq_hz - e.hi < db)) {
+            below = i;
+            db = freq_hz - e.hi;
+        } else if (e.lo > freq_hz && (above == EEPROMCAL_NO_BAND || e.lo - freq_hz < da)) {
+            above = i;
+            da = e.lo - freq_hz;
+        }
+    }
+    const int take_below = below != EEPROMCAL_NO_BAND && (above == EEPROMCAL_NO_BAND || db <= da);
+    if (other)
+        *other = take_below ? above : below;
+    return take_below ? below : above;
+}
+
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index)
 {
     if (!b || band_index >= EEPROMCAL_FWD_SLOTS || b->fwd[band_index] > EEPROMCAL_TRIM_MAX)
