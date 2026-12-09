@@ -42,8 +42,8 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | 0x10 | CONTROL | C | u8 want: 1 ask for control, 0 give it back | |
 | 0x11 | ACCESS | R | u8 access (0 listen-only, 1 waiting for the operator, 2 control), u8 reason | |
 | 0x20 | STATE_GET | C | empty; answered by STATE | |
-| 0x21 | STATE | R | u32 RX Hz, u32 TX Hz, u8 mode, u8 flags, u16 filter width Hz, u16 power in 0.1 W (UHSDR's level, not measured; 0 on the PMR-171, whose power is a step), then (1.6) u8 power step 1-20, sent only by a radio whose power is steps: the step set, which the stock's power range may hold lower (10 on range 1) | |
-| 0x22 | STATE_SET | C | u8 mask, then for each bit set, in order: 0 u32 RX Hz, 1 u32 TX Hz, 2 u8 mode, 3 u16 filter Hz, 4 u16 power, 5 (1.6) u8 power step, held to 1-20; a radio in steps ignores bit 4 and one not in steps ignores bit 5; answered by STATE as set (clamped) | yes |
+| 0x21 | STATE | R | u32 RX Hz, u32 TX Hz, u8 mode, u8 flags, u16 filter width Hz, u16 power in 0.1 W (UHSDR's level, not measured; 0 on the PMR-171, whose power is a step), then (1.6) u8 power step 1-25, sent only by a radio whose power is steps: the step set, which the stock's power range may hold lower (10 on range 1) | |
+| 0x22 | STATE_SET | C | u8 mask, then for each bit set, in order: 0 u32 RX Hz, 1 u32 TX Hz, 2 u8 mode, 3 u16 filter Hz, 4 u16 power, 5 (1.6) u8 power step, held to 1-25; a radio in steps ignores bit 4 and one not in steps ignores bit 5; answered by STATE as set (clamped) | yes |
 | 0x23 | METERS | R | s16 signal in 0.1 dBm, u16 forward power in 0.1 W, u16 SWR x 100 (0 = none), u16 battery mV, s16 PA temperature in 0.1 degC | |
 | 0x24 | SUBSCRIBE | C | u8 stream, u8 rate per second (0 stops it), u16 points (spectrum, else 0) | |
 | 0x25 | SUBSCRIBED | R | the same, as the radio will send it (§4, §5) | |
