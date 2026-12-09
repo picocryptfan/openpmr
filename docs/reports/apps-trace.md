@@ -1,5 +1,7 @@
 # apps-trace: what each stock app is and what it drives
 
+> Correction, 9 Dec 2026 (dmr-1, dmr-static-2): the DMR row's "bus and chip (unknown)" and "none of the five UARTs" are settled: the stack reaches the module's SCT3258 through its 8-bit host port, bit-banged on GPIOs (PH9-PH12, PC9-PC12, PH15, PI0, PG11, PH14, PI10), not a UART. See `docs/dmr-design.md`. The text below is kept as written.
+
 Static reading of the V3.7.6 app image (SWD backup from 0x20000, linked at 0x08020000), `tools/stock-ana.sh` with small capstone helpers outside the repository. No device, no build, no code changed. Brief: `docs/briefs/apps-trace.md`.
 
 ## Commits

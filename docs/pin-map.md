@@ -114,10 +114,10 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PC5 | af-pp AF11 | 08065828 | - | Ethernet RMII RXD1 | AF11 with the other RMII pins, one setup function | one | differs (OVI40: BUTTON_STEPP) |
 | PC7 | out-pp | 0808f1ce | - | output, use not traced | - | guess | differs (OVI40: FREQ_ENC_CH2) |
 | PC8 | in | 0806cbb2 | - | key, own pin, low = pressed (code 16): power-button candidate | read in the scan 0x0806dcfc (keys) | guess | same |
-| PC9 | af-pp AF0; out-pp; in | 0802f932 0808f11c 0808f2cc +1 | 0808f2d8 | MCO2 clock out (AF0), or a scan line: several setups | - | guess | differs (OVI40: IQ_CLOCK_DIV4_SIG) |
-| PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_SCK, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SCK | two | same |
-| PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MISO, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDI | two | same |
-| PC12 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SPI3_MOSI, or a scan line | `__FILE__` spi.c; clock SPI3; OVI40 CODEC_I2S_SDO | two | same |
+| PC9 | af-pp AF0; out-pp; in | 0802f932 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D0 when DMR runs (the same byte routines, GPIOH address minus 0x1400); other set-ups also present (MCO2) | dmr-1 | high | differs (OVI40: IQ_CLOCK_DIV4_SIG) |
+| PC10 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D1 when DMR runs, as PC9; also set up as SPI3_SCK | dmr-1; `__FILE__` spi.c | high | same |
+| PC11 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D2 when DMR runs, as PC9; also set up as SPI3_MISO | dmr-1; `__FILE__` spi.c | high | same |
+| PC12 | af-pp AF6; out-pp; in | 080302ec 0808f11c 0808f2cc +1 | 0808f2d8 | SCT3258 host port D3 when DMR runs, as PC9; also set up as SPI3_MOSI | dmr-1; `__FILE__` spi.c | high | same |
 | PC13 | out-pp up | 0802f766 | 0806cd2e 0806cd44 | power hold: set high early in `main` (its 11th call), cleared by the shutdown routine (board-chips) | the same helper also drives two expander outputs | two | differs (unused) |
 | PD2 | out-pp | 0802f778 0803bede | 0803bee2 0803bef2 0803befa | display backlight; OVI40 LCD_BACKLIGHT | OVI40 LCD_BACKLIGHT; written from the display start-up path | two | same |
 | PD3 | out-pp | 0802f778 0803bf60 | - | set up as the display reset (OVI40 LCD_RESET) but never written: the panel is reset through expander 0 bit 5 | display GPIO setup; the reset routine drives the expander (board-io) | one | same |
@@ -140,13 +140,13 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PF7 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_TX or SAI1_MCLK_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC3 input 7, the hand mic's keys (read at 0806daf0, 0806db50); SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF9 | analog; af-pp AF6 | 0802f3ae 0802ff6c | - | ADC3 input 2: reflected power, read with forward (ADC3 input 1, the analog-only pad PC3_C) at 08046638 and 0805cf90 into UHSDR's SWR meter (adc-meters); or SAI1_FS_B | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
-| PF10 | out-pp | 0808f1f2 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_E3) |
+| PF10 | out-pp | 0808f1f2 | - | set high in the DMR module start-up before the reset pulse; role not known (unknowns row 55) | dmr-1 | low | differs (OVI40: BUTTON_E3) |
 | PG3 | out-pp | 0802f7f4 | 0806c47e 0806c680 | chip select (active low) of the SPI NOR flash on SPI2 (board-chips); not the display RS | set and cleared around the 25-series commands (06, 03, 02, 20, 35) | two | same pin as OVI40 LCD_RS, different use |
 | PG6 | out-pp | 0808f1e0 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G1) |
 | PG7 | out-pp | 0808f204 | 0803bc78 0803bd0a | touch controller select (touch not fitted) | raised before the display prescaler is restored, as UHSDR's touch transfer end (board-io) | one | differs (OVI40: BUTTON_E4) |
 | PG9 | in up | 0802f81c | - | MENU key or the encoder push, own pin, low = pressed (code 10) | read in the scan 0x0806dcfc; F9 and ENTER send code 10 (keys) | one | differs |
 | PG10 | in-irq-fall up | 0802f830 | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PA10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs |
-| PG11 | out-pp | 0808f176 | - | output, use not traced | - | guess | differs (OVI40: BUTTON_G4) |
+| PG11 | out-pp | 0808f176 | - | SCT3258 data strobe, pulsed low once per byte both ways | dmr-1 | medium-high | differs (OVI40: BUTTON_G4) |
 | PG12 | out-pp up; af-pp AF5 | 0802f80a 08030372 | - | SPI6_MISO, or an output: both set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init | two | same |
 | PG13 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD0; SPI6_SCK also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
 | PG14 | af-pp AF5; af-pp AF11 | 08030372 08065836 | - | Ethernet RMII TXD1; SPI6_MOSI also set up | `__FILE__` spi.c; clock SPI6; OVI40 HAL_SPI_Init; AF11 with the other RMII pins, one setup function | two | same |
@@ -155,14 +155,14 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PH6 | in up | 0802f842 | - | key matrix line 1 | as PD13 (keys) | one | differs (unused) |
 | PH7 | out-pp up | 0805da0c | - | bit-banged I2C clock (SCL) of the expanders, the EEPROM and the codec (WM8731-class, write address 0x34, audio-out); ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | set up with PH8; only ever written, never switched to input (expander-bus) | two | differs (unused) |
 | PH8 | out-pp up; in | 0805da0c 0805da3e 0805da92 +6 | - | bit-banged I2C data (SDA) of the expanders and the EEPROM; ours: open drain, pull-up, only the bus hooks touch it (expander-bus) | its mode is switched between output and input inside the software I2C routines, around each ACK and read | two | differs (unused) |
-| PH9 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | scan line, set and read in turn: guess, key matrix | - | guess | differs (unused) |
-| PH10 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
-| PH11 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
-| PH12 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | as PH9 | - | guess | differs (unused) |
+| PH9 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | SCT3258 host port D7 (DMR module), bit-banged: byte write `0x0808F224`, read `0x0808F2A4` | dmr-1, dmr-static-2 | high | differs (unused) |
+| PH10 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | SCT3258 host port D6, as PH9 | dmr-1 | high | differs (unused) |
+| PH11 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | SCT3258 host port D5, as PH9 | dmr-1 | high | differs (unused) |
+| PH12 | out-pp; in | 0808f12e 0808f2e4 0808f310 | 0808f2f0 | SCT3258 host port D4, as PH9 | dmr-1 | high | differs (unused) |
 | PH13 | af-pp AF8 | 08093f32 | - | UART4_TX | `__FILE__` usart.c; clock UART4 | two | differs (unused) |
-| PH14 | in up | 0808f1a2 | - | input, use not traced | - | guess | differs (unused) |
-| PH15 | out-pp | 0808f18e | - | output, use not traced | - | guess | differs (unused) |
-| PI0 | out-pp | 0808f15e | - | output, use not traced | - | guess | differs (unused) |
+| PH14 | in up | 0808f1a2 | - | SCT3258 output status (HOBIB), polled before reads (`0x0808F0DC`); no interrupt found | dmr-1 | medium | differs (unused) |
+| PH15 | out-pp | 0808f18e | - | SCT3258 host port select (HCSN), low for every access (`0x0808EF54`, `0x0808F088`) | dmr-1 | high | differs (unused) |
+| PI0 | out-pp | 0808f15e | - | SCT3258 read/write (HWRN, Motorola style): low in writes, high in reads | dmr-1 | medium-high | differs (unused) |
 | PI1 | af-pp down AF5 | 0803025c | - | SPI2_SCK | `__FILE__` spi.c; clock SPI2 | two | differs (unused) |
 | PI2 | af-pp down AF5 | 0803025c | - | SPI2_MISO | `__FILE__` spi.c; clock SPI2 | two | differs (unused) |
 | PI3 | af-pp down AF5 | 0803026a | - | SPI2_MOSI (tool: SPI2 or SPI3) | `__FILE__` spi.c; clock SPI3 | two | differs (unused) |
@@ -172,5 +172,5 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PI7 | af-pp AF10 | 08030004 | - | SAI2_FS_A, 48 kHz (audio-sai) | `__FILE__` sai.c; clock SAI2 | two | differs (unused) |
 | PI8 | out-pp; ? | 0802f85a 0803bf7a | - | display data/command: high for data, low for a command | BSRR stores in the display's prepare functions and its data write (board-io) | two | differs (unused) |
 | PI9 | in down; in-irq-both up; out-pp | 0802f86e 0808f342 0808f36c | - | output, use not traced | - | guess | differs (unused) |
-| PI10 | out-pp | 0808f1b8 | - | output, use not traced | - | guess | differs (unused) |
+| PI10 | out-pp | 0808f1b8 | - | SCT3258 reset (RSTN): high, low, high in the module start-up `0x0808EFE0` | dmr-1 | medium | differs (unused) |
 | PI11 | out-pp up; in | 0807ed74 0807edf2 | - | output, use not traced | - | guess | differs (unused) |
