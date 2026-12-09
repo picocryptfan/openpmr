@@ -68,6 +68,7 @@ CAP_TUNER = 1 << 23                               # TUNER_STATE
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
+CAP_DMRBOOT = 1 << 30                             # the DMR boot block, 0xC0-0xC3 (later in 1.6)
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
 HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX

@@ -90,7 +90,7 @@ def fake_radio(fd, got):
             return
         got.append(t)
         if t == 0x01:
-            port.send(0x02, struct.pack("<BBHBBIB", 1, 6, 1024, 0, 0, 0, 0))
+            port.send(0x02, struct.pack("<BBHBBIB", 1, 6, 1024, 0, 0, 1 << 30, 0))
         elif t == 0x10:
             port.send(0x11, b"\x01\x00")
             port.send(0x11, b"\x02\x00")

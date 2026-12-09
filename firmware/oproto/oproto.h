@@ -202,6 +202,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap);
 enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONOFF = 3, OPMK_INFO = 4, OPMK_ACTION = 5, OPMK_TEXT = 6 };
 #define OPROTO_MENU_KIND_MAX    6u
 #define OPROTO_CAP_SETTAB       (1u << 29)  /* the settings table: ids stable, MENU_READ starts with it; SET_DESC, SET_TEXT */
+#define OPROTO_CAP_DMRBOOT      (1u << 30)  /* DMRBOOT_BEGIN to DMRBOOT_STATE, 0xC0-0xC3 (firmware/dmrboot) */
 #define OPROTO_UNIT_MAX         8u          /* SET_DESC_R: a unit */
 #define OPROTO_MF_ON            0x01u   /* MENU_ITEM flags: the menu shows it now */
 #define OPROTO_MF_TX            0x02u   /* TX-related: changes need control and stay behind the TX check */

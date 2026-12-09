@@ -63,6 +63,7 @@ static uint8_t begin(struct dmrboot_rx *rx, const struct dmrboot_io *io, const u
     if (form >= DMRBOOT_FORMS) return refuse(rx, DMRBOOT_FORM);
     if (len != DMRBOOT_LEN) return refuse(rx, DMRBOOT_LENGTH);
     if (memcmp(p + 3, io->hashes[form], 32) != 0) return refuse(rx, DMRBOOT_HASH);
+    if (!rx->known) refresh(rx, io);   /* before buf holds the block: a BEGIN first after a start answered flags 0 */
     rx->form = form;
     rx->next = 0;
     return DMRBOOT_OK;

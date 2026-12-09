@@ -84,6 +84,11 @@ int main(void)
     store[0][100] ^= 1;
     dmrboot_init(&rx);
     CHECK(say(DMRBOOT_T_STATE, NULL, 0) == DMRBOOT_OK && out[5] == DMRBOOT_STORED && dmrboot_get(&io, 0, rec) == 0);
+    /* a BEGIN as the first message after a start, and the chunk after it: the stored forms' flags (review 3) */
+    dmrboot_init(&rx);
+    CHECK(begin(3, DMRBOOT_LEN, hashes[3]) == DMRBOOT_OK && out[5] == DMRBOOT_STORED && out[8] == (DMRBOOT_STORED | DMRBOOT_HASH_OK));
+    CHECK(chunk(blocks[3], 0, 512) == DMRBOOT_OK && out[1] == 3 && out[5] == DMRBOOT_STORED && out[8] == (DMRBOOT_STORED | DMRBOOT_HASH_OK));
+    dmrboot_init(&rx);
 
     /* a wrong length, a wrong hash, an unknown form: refused at BEGIN, nothing stored */
     reset();

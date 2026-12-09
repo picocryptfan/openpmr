@@ -125,6 +125,7 @@
     // sends each form found; say(text) is told the progress. The radio's state after the last.
     async send(say = () => {}) {
       if (!this.found.size) throw new DmrBootError('No boot block found yet: choose your vendor file first.');
+      if (!this.s || !this.s.has(O.Cap.DMRBOOT)) throw new DmrBootError("This radio's firmware can't store the DMR start-up code: update the radio first.");
       for (const [form, { block }] of [...this.found].sort((x, y) => x[0] - y[0])) {
         let st = await this.ask(T.DMRBOOT_BEGIN, await beginPayload(form, block));
         for (let off = 0; !st.result && off < block.length; off += CHUNK) {
@@ -188,7 +189,9 @@
       const found = page ? page.found : new Map();
       page = new DmrBootPage(s); page.found = found;
       draw();
-      try { const st = await page.refresh(); say(stateWords(st)); } catch (e) { /* an older radio: no DMRBOOT */ }
+      if (s.has(O.Cap.DMRBOOT)) {   // capability bit 30: older radios are never asked
+        try { const st = await page.refresh(); say(stateWords(st)); } catch (e) { /* no answer: nothing to show */ }
+      }
     },
     closed() { if (views.closed) views.closed(); if (page) page.s = null; draw(); },
   });

@@ -33,6 +33,7 @@ BASE = 0                                    # the form the others are changed fr
 
 T_HELLO, T_HELLO_ACK, T_BYE, T_ERROR, T_CONTROL, T_ACCESS = 0x01, 0x02, 0x03, 0x06, 0x10, 0x11
 T_BEGIN, T_CHUNK, T_END, T_STATE = 0xC0, 0xC1, 0xC2, 0xC3
+CAP_DMRBOOT = 1 << 30   # HELLO_ACK's capability bit for the four (docs/protocol.md)
 CHUNK = 512
 RESULTS = ["ok", "unknown form", "wrong length", "wrong SHA-256", "chunk out of order", "no transfer begun",
            "store failed", "busy (transmitting)", "bad message"]
@@ -190,6 +191,8 @@ def send(path: str, blocks: dict) -> int:
         t, p = port.wait({T_HELLO_ACK}, 5)
         if t == T_ERROR:
             raise RuntimeError("HELLO refused, ERROR %d" % p[0])
+        if len(p) < 10 or not struct.unpack_from("<I", p, 6)[0] & CAP_DMRBOOT:
+            raise RuntimeError("this radio's firmware can't store the DMR start-up code: update the radio first")
         port.send(T_CONTROL, b"\x01")
         print("Answer the control prompt on the radio.")
         while True:

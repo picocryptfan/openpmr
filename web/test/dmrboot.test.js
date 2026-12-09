@@ -92,6 +92,7 @@ function radio(forms, opts = {}) {
   };
   return {
     store, log,
+    has(cap) { return cap === O.Cap.DMRBOOT; },
     async request(type, fields, replies) {
       assert.deepEqual(replies, [O.T.DMRBOOT_STATE]);
       const sent = O.decodePayload(type, O.encodePayload(type, fields));   // through the codec both ways
@@ -123,4 +124,13 @@ test('dmrboot: a refusal stops the send and says why', async () => {
   await assert.rejects(page.send(), /Form 0 not stored: the SHA-256 doesn't match\./);
   assert.equal(Object.keys(r.store).length, 0);
   await assert.rejects(new D.DmrBootPage(r).send(), /No boot block found yet/);
+});
+
+test('dmrboot: a radio without capability bit 30 is sent nothing', async () => {
+  const { b0, forms } = made();
+  const r = radio(forms);
+  const page = new D.DmrBootPage(Object.assign({}, r, { has: () => false }));
+  await page.findIn(b0, forms);
+  await assert.rejects(page.send(), /update the radio first/);
+  assert.equal(r.log.length, 0); assert.equal(Object.keys(r.store).length, 0);
 });
