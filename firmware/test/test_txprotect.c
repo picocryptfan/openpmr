@@ -397,11 +397,6 @@ int main(void)
     for (uint8_t l = 0; l < 25; l++)
         CHECK(txpr_step_set(l, 1) == 25 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 25u - l);
     CHECK(txpr_step_set(25, 0) == 0 && txpr_step_set(4, 0) == 0 && txpr_level_held(25, 0) == 25, "not in steps: 0, level kept");
-    /* a CAT minimal request (UHSDR level 4, step 21 by level) and a link watts request on a stored 25 */
-    CHECK(txpr_req_level(1, 3, 4, 25) == 22, "CAT in steps: the step asked (3)");
-    CHECK(txpr_req_level(1, 0, 4, 25) == 24, "CAT percent or link watts in steps, stored 25: step 1, never level 4");
-    CHECK(txpr_req_level(1, 0, 0, 10) == 10 && txpr_req_level(1, 40, 4, 10) == 0, "in steps: level kept, step held to 25");
-    CHECK(txpr_req_level(0, 3, 4, 25) == 4, "not in steps: the UHSDR level");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

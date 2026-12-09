@@ -256,15 +256,6 @@ uint8_t txpr_step_set(uint8_t level, int steps)
     return steps ? (uint8_t)(TXPR_POWER_STEPS - txpr_level_held(level, steps)) : 0u;
 }
 
-uint8_t txpr_req_level(int steps, uint8_t step, uint8_t uhsdr, uint8_t cur)
-{
-    if (!steps)
-        return uhsdr;
-    if (step == 0u)
-        return txpr_level_held(cur, steps);
-    return (uint8_t)(TXPR_POWER_STEPS - (step > TXPR_POWER_STEPS ? TXPR_POWER_STEPS : step));
-}
-
 int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)
 {
     if (!steps)

@@ -172,9 +172,6 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 uint8_t       txpr_level_held(uint8_t level, int steps);
 /* The step a level is: 1-25 in steps, 0 not in steps. */
 uint8_t       txpr_step_set(uint8_t level, int steps);
-/* The level a CAT or link power request sets. In steps: the step asked (1-25), or with none (step 0:
- * a watts or percent request) the current level held, never the request's UHSDR level. Not in steps:
- * uhsdr, the request's UHSDR level. */
-uint8_t       txpr_req_level(int steps, uint8_t step, uint8_t uhsdr, uint8_t cur);
+
 
 #endif
