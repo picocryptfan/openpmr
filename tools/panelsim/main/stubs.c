@@ -244,6 +244,7 @@ void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 17 MHz taken as known */
+int Pmr171EepromCal_PwrCalHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's meter factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }

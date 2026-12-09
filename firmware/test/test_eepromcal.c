@@ -615,6 +615,37 @@ static void test_read_at(void)
     CHECK(write_cycles == 0);
 }
 
+/* tx-vu-2: a band keys only with its forward and SWR trims from the unit's store */
+static void test_pwr_cal_held(void)
+{
+    eepromcal_bands_t b;
+    unsigned flagged = 99;
+    eepromcal_bands_default(&b);
+    for (uint8_t k = 0; k <= EEPROMCAL_NO_BAND; k++)
+        CHECK(eepromcal_pwr_cal_held(&b, k) == 0);        /* never imported: none */
+    CHECK(eepromcal_pwr_cal_held(NULL, 0) == 0);
+    make_image(15);
+    put_groups(20, 60, 30);
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) == EEPROMCAL_OK && flagged == 0);
+    for (uint8_t k = 0; k < EEPROMCAL_SWR_SLOTS; k++)
+        CHECK(eepromcal_pwr_cal_held(&b, k) == 1);
+    /* 14, 15: a forward trim but no SWR slot; 16, 17: no slot */
+    for (uint8_t k = EEPROMCAL_SWR_SLOTS; k <= EEPROMCAL_NO_BAND; k++)
+        CHECK(eepromcal_pwr_cal_held(&b, k) == 0);
+    /* a blank or out-of-range trim: that band only, forward or SWR alike; 0 and 200 held */
+    put(eepromcal_fwd_ids[2], 201), put(eepromcal_swr_ids[10], 0xFFFF);
+    put(eepromcal_fwd_ids[3], 0), put(eepromcal_swr_ids[4], 200);
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) == EEPROMCAL_OK && flagged == 2);
+    CHECK(eepromcal_pwr_cal_held(&b, 2) == 0 && eepromcal_pwr_cal_held(&b, 10) == 0);
+    CHECK(eepromcal_pwr_cal_held(&b, 3) == 1 && eepromcal_pwr_cal_held(&b, 4) == 1
+          && eepromcal_pwr_cal_held(&b, 9) == 1 && eepromcal_pwr_cal_held(&b, 11) == 1);
+    /* an image that fails the check: none held */
+    img[1] = 0xFF;
+    CHECK(eepromcal_extract_bands(img, sizeof img, &b, &flagged) != EEPROMCAL_OK);
+    for (uint8_t k = 0; k <= EEPROMCAL_NO_BAND; k++)
+        CHECK(eepromcal_pwr_cal_held(&b, k) == 0);
+}
+
 int main(void)
 {
     test_good();
@@ -623,6 +654,7 @@ int main(void)
     test_short_read();
     test_band_map();
     test_bands();
+    test_pwr_cal_held();
     test_band_index();
     test_swr_trim();
     test_bias();

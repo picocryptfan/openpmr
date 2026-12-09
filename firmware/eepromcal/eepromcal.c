@@ -205,18 +205,30 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
         b->swr[k] = EEPROMCAL_TRIM_X1;
     for (unsigned k = 0; k < EEPROMCAL_BIAS_SLOTS; k++)
         b->bias[k] = EEPROMCAL_BIAS_UNSET;
+    b->fwd_held = 0;
+    b->swr_held = 0;
+}
+
+int eepromcal_pwr_cal_held(const eepromcal_bands_t *b, uint8_t band_index)
+{
+    if (!b || band_index >= EEPROMCAL_SWR_SLOTS)
+        return 0;
+    const uint16_t bit = (uint16_t)(1u << band_index);
+    return (b->fwd_held & bit) && (b->swr_held & bit);
 }
 
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
 static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
-                     unsigned max, uint8_t *dst, uint16_t *first_bad)
+                     unsigned max, uint8_t *dst, uint16_t *first_bad, uint16_t *held)
 {
     unsigned bad = 0;
     for (unsigned k = 0; k < n; k++) {
         uint16_t raw = ok ? (uint16_t)(img[2u * ids[k]] << 8 | img[2u * ids[k] + 1u]) : 0xFFFFu;
-        if (raw <= max)
+        if (raw <= max) {
             dst[k] = (uint8_t)raw;
-        else {
+            if (held)
+                *held |= (uint16_t)(1u << k);
+        } else {
             bad++;
             if (first_bad && !*first_bad)
                 *first_bad = ids[k];
@@ -233,9 +245,9 @@ eepromcal_status_t eepromcal_extract_bands(const uint8_t *img, size_t len,
     eepromcal_status_t st = eepromcal_check(img, len);
     int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
     eepromcal_bands_default(out);
-    *flagged = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, out->fwd, NULL)
-             + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, out->swr, NULL)
-             + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, out->bias, NULL);
+    *flagged = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, out->fwd, NULL, &out->fwd_held)
+             + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, out->swr, NULL, &out->swr_held)
+             + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, out->bias, NULL, NULL);
     return st;
 }
 
@@ -251,9 +263,9 @@ eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t mode
     uint16_t first = 0;
     eepromcal_bands_default(bands);
     unsigned bad = extract_values(img, len, ok, out, &first)
-                 + take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, bands->fwd, &first)
-                 + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, bands->swr, &first)
-                 + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, bands->bias, &first);
+                 + take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, bands->fwd, &first, &bands->fwd_held)
+                 + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, bands->swr, &first, &bands->swr_held)
+                 + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, bands->bias, &first, NULL);
     if (ok && img[0] == EEPROMCAL_TYPE_BLANK && bad) {
         for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
             out[i].raw = 0, out[i].ok = 0;

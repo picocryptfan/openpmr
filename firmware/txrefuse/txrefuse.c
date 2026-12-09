@@ -51,6 +51,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_TX_IF_UNKNOWN]   = { "TX off: TX IF not known", 1 },
     [TXR_VU_UNKNOWN]      = { "TX off: V/UHF drive not known", 1 },
     [TXR_FM_HI_UNKNOWN]   = { "TX off: FM >17 MHz not known", 1 },
+    [TXR_PWR_CAL_UNKNOWN] = { "TX off: meter cal not known", 1 },
 };
 
 txr_reason_t txr_from_txp(txp_result_t r)

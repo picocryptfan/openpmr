@@ -75,6 +75,8 @@ int main(void)
           && txr_screen(TXR_VU_UNKNOWN));
     CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >17 MHz not known")
           && txr_screen(TXR_FM_HI_UNKNOWN));
+    /* tx-vu-2: the band's meter factors not the unit's own: 59, its own text */
+    CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }
