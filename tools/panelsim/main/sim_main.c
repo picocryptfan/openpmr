@@ -219,7 +219,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1001,9 +1001,20 @@ static void ui_scene(const char* s)
                 steps(20);
             }
             if (!strcmp(s, "tiletext")) tile_text(s);   /* tile 12 (TEXT) */
-            if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 5);   /* the knob down past the end: the last rows */
+            if (!strcmp(s, "aboutend")) Pmr171UiApps_Key(UK_TURN, false, 9);   /* the knob down past the end: the last row picked, the last rows shown */
+            if (!strcmp(s, "aboutpick") || !strcmp(s, "aboutscroll"))   /* about-scroll: the "Source code" row picked, a value the row cuts off */
+            {
+                Pmr171UiApps_Key(UK_TURN, false, 8);
+                steps(!strcmp(s, "aboutpick") ? 10 : 200);   /* then the 50 below: 0.6 s in the start pause, or 2.5 s in: three characters along */
+            }
             if (!strcmp(s, "links")) { sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; sim_link_bits[1] = UA_L_UP; }
             steps(50);
+            if (!strcmp(s, "aboutpick") || !strcmp(s, "aboutscroll"))   /* the pick's value cut off, at its start or three characters on (300 ms each after 1.5 s) */
+            {
+                const unsigned want = !strcmp(s, "aboutpick") ? 0u : 3u;
+                if (Pmr171UiApps_AboutHidden() < 5u || Pmr171UiApps_AboutOffset() != want)
+                { fprintf(stderr, "%s: the picked value hides %u characters, shifted %u, expected 5 or more and %u\n", s, Pmr171UiApps_AboutHidden(), Pmr171UiApps_AboutOffset(), want); host_exit(2); }
+            }
         }
     }
     else
@@ -1376,9 +1387,13 @@ int main(int argc, char** argv)
     if (ui && !strncmp(ui, "about", 5))   /* the About screen: its title, its rows, the scroll's mark */
     {
         area("abouttitle", 0, 16, 120, 32, 60);    /* "OpenPMR" */
-        area("aboutlabels", 0, 48, 120, 176, 400);
-        area("aboutvalues", 160, 48, 152, 176, 400);
-        area("aboutmark", 316, 48, 2, 176, 300);
+        area("aboutlabels", 0, 48, 120, 168, 400);
+        area("aboutvalues", 160, 48, 152, 168, 400);
+        area("aboutmark", 316, 48, 2, 168, 300);
+        if (!strcmp(ui, "aboutpick") || !strcmp(ui, "aboutscroll"))
+            area("aboutpicked", 0, 195, 316, 20, 6000);   /* the picked row (the 8th shown) is filled, full width */
+        if (!strcmp(ui, "aboutend"))
+            area("aboutpickedend", 0, 195, 316, 20, 6000);   /* the last row picked: the 8th shown, filled */
     }
     if (ui && (!strcmp(ui, "modelask") || !strcmp(ui, "modelno")))   /* the model question's page */
     {

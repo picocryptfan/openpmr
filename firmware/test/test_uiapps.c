@@ -493,6 +493,29 @@ static void test_gps(void)
     CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS, "gps: hold the knob back");
 }
 
+/* about-scroll: the sideways scroll of a picked long value: a pause, a character each STEP, a pause, again */
+static void test_about_pace(void)
+{
+    const unsigned h = 7u;
+    const uint32_t P = UA_ABOUT_PAUSE_MS, S = UA_ABOUT_STEP_MS, per = 2u * P + h * S;
+    CHECK(S >= 250u && S <= 333u, "pace: %u ms a character is 3 to 4 a second", (unsigned)S);
+    CHECK(P >= 1000u, "pace: a pause of %u ms at each end", (unsigned)P);
+    for (uint32_t t = 0; t < 3u * per; t += 7u)
+        CHECK(ua_about_offset(0, t) == 0, "pace: nothing hidden never moves, at %u", (unsigned)t);
+    CHECK(ua_about_offset(h, 0) == 0 && ua_about_offset(h, P - 1u) == 0 && ua_about_offset(h, P + S - 1u) == 0, "pace: the start pause");
+    CHECK(ua_about_offset(h, P + S) == 1u && ua_about_offset(h, P + 3u * S) == 3u && ua_about_offset(h, P + 4u * S - 1u) == 3u, "pace: one character each step");
+    CHECK(ua_about_offset(h, P + h * S) == h && ua_about_offset(h, P + h * S + P - 1u) == h && ua_about_offset(h, per - 1u) == h, "pace: the end pause shows the last characters");
+    CHECK(ua_about_offset(h, per) == 0 && ua_about_offset(h, per + P + 2u * S) == 2u && ua_about_offset(h, 5u * per + P + 2u * S) == 2u, "pace: then it starts again");
+    unsigned prev = 0, last = 0;
+    for (uint32_t t = 0; t < per; t++) {
+        const unsigned o = ua_about_offset(h, t);
+        CHECK(o >= prev && o <= h, "pace: never back or past the end, at %u", (unsigned)t);
+        if (o != prev) CHECK(o == prev + 1u, "pace: never skips a character");
+        prev = o; last = o;
+    }
+    CHECK(last == h, "pace: reaches the end");
+}
+
 static void test_about(void)
 {
     ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT };
@@ -521,35 +544,48 @@ static void test_about(void)
         CHECK(src && st && st[0] && strlen(st) <= 32 && !strcmp(src, own ? "stock, serial EEPROM" : "defaults, not this unit's"), "about: cal %u", c);
         CHECK(c > UA_CAL_CHECK_FAILED ? !strcmp(st, "not known") : strcmp(st, "not known") != 0, "about: cal %u words", c);
     }
-    /* the scroll: down to the last rows, no further; up to the top, no further; a page redraw only when it moved */
+    /* the pick: the knob moves the highlight a row, the list follows so it is shown; no wrap; a redraw only when it moved */
     ua_state_t s;
     ua_init(&s);
     s.view = UA_V_APPS;
     s.app = 8;
     CHECK(!strcmp(ua_apps[8].name, "ABOUT") && ua_apps[8].kind == UA_K_ABOUT, "about: tile 9");
     s.about_top = 5;
+    s.about_sel = 7;
     ua_out_t o = ua_press(&s, UK_ENC, 0, 0, NULL);
-    CHECK(o.act == UA_A_DRAW && s.view == UA_V_ABOUT && s.about_top == 0, "about: opens at the top");
+    CHECK(o.act == UA_A_DRAW && s.view == UA_V_ABOUT && s.about_top == 0 && s.about_sel == 0, "about: opens with the first row picked");
     o = ua_press(&s, UK_TURN, 0, 1, NULL);
-    CHECK(o.act == UA_A_DRAW && s.about_top == 1, "about: knob down");
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 0, "about: knob down picks the next row, list stays");
+    o = ua_press(&s, UK_TURN, 0, 6, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 7 && s.about_top == 0, "about: the last shown row, list stays");
+    o = ua_press(&s, UK_TURN, 0, 1, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 8 && s.about_top == 1, "about: past the last shown row, list follows %u", s.about_top);
     o = ua_press(&s, UK_TURN, 0, 9, NULL);
-    CHECK(o.act == UA_A_DRAW && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: stops at the end %u", s.about_top);
+    CHECK(o.act == UA_A_DRAW && s.about_sel == UA_ABOUT_ROWS - 1u && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: stops at the last row %u %u", s.about_sel, s.about_top);
     o = ua_press(&s, UK_TURN, 0, 1, NULL);
-    CHECK(o.act == UA_A_NONE && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: past the end, nothing");
+    CHECK(o.act == UA_A_NONE && s.about_sel == UA_ABOUT_ROWS - 1u, "about: past the end, nothing");
     o = ua_press(&s, UK_UD, 0, 1, NULL);
-    CHECK(o.act == UA_A_DRAW && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN - 1u, "about: up arrow up");
-    o = ua_press(&s, UK_UD, 0, 5, NULL);
-    CHECK(o.act == UA_A_DRAW && s.about_top == 0, "about: up to the top");
+    CHECK(o.act == UA_A_DRAW && s.about_sel == UA_ABOUT_ROWS - 2u && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: up arrow picks the row above, list stays");
+    o = ua_press(&s, UK_UD, 0, 7, NULL);
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 1, "about: up to the first shown row %u %u", s.about_sel, s.about_top);
     o = ua_press(&s, UK_UD, 0, 1, NULL);
-    CHECK(o.act == UA_A_NONE && s.about_top == 0, "about: past the top, nothing");
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 0 && s.about_top == 0, "about: above the first shown row, list follows");
+    o = ua_press(&s, UK_UD, 0, 1, NULL);
+    CHECK(o.act == UA_A_NONE && s.about_sel == 0 && s.about_top == 0, "about: past the top, nothing");
     o = ua_press(&s, UK_UD, 0, -1, NULL);
-    CHECK(o.act == UA_A_DRAW && s.about_top == 1, "about: down arrow down");
+    CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 0, "about: down arrow down");
+    for (unsigned k = 0; k < 40; k++) {   /* any walk keeps the pick on screen */
+        ua_press(&s, k % 3 ? UK_TURN : UK_UD, 0, (int)(k % 5) - 2, NULL);
+        CHECK(s.about_sel >= s.about_top && s.about_sel < s.about_top + UA_ABOUT_SHOWN && s.about_sel < UA_ABOUT_ROWS, "about: pick shown at step %u", k);
+    }
+    s.about_sel = 1; s.about_top = 0;
     o = ua_press(&s, UK_MENU, 0, 0, NULL);
     CHECK(o.act == UA_A_MSG && s.view == UA_V_ABOUT && s.msg, "about: MENU short: a message, stays");
     o = ua_press(&s, UK_NUM, 0, 3, NULL);
     CHECK(o.act == UA_A_MSG && s.view == UA_V_ABOUT, "about: a number: a message");
     const ua_pair_t *p;
     CHECK(ua_bar(&s, &p) == 2 && !strcmp(p[0].what, "scroll") && !strcmp(p[1].what, "hold: back"), "about: bar");
+    test_about_pace();
     o = ua_press(&s, UK_MENU, 1, 0, NULL);
     CHECK(o.act == UA_A_DRAW && s.view == UA_V_APPS && s.app == 8, "about: hold MENU back");
     ua_press(&s, UK_ENC, 0, 0, NULL);

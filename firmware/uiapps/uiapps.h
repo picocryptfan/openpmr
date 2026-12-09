@@ -83,6 +83,7 @@ typedef struct {
     char text[ST_TEXT_MAX + 1];   /* Settings: a text row's edit, set only when kept */
     uint8_t tpos;            /* the text entry's place in it */
     uint8_t about_top;       /* About: the first list row shown */
+    uint8_t about_sel;       /* About: the picked row (the highlight); the list scrolls so it is shown */
     uint8_t acl_row;         /* A-CALL: the field the knob changes, UA_ACL_R_* */
     uint8_t acl_edit;        /* A-CALL: a slot's text entry is open (acall-2; the glue runs t9 and clears it) */
     uint8_t aprs_view;       /* APRS: UA_APRS_LIST, _DETAIL or _MSGS */
@@ -167,6 +168,13 @@ typedef struct {
 #define UA_ABOUT_ROWS   10u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
 #define UA_ABOUT_VALUE  40u
+/* A picked value too long for its place scrolls sideways: a pause at its start, then one character each
+ * UA_ABOUT_STEP_MS (3.3 characters a second), a pause at its end, then it starts again. */
+#define UA_ABOUT_STEP_MS  300u
+#define UA_ABOUT_PAUSE_MS 1500u
+/* How many characters the picked value is shifted left, ms after it was picked; hidden is how many
+ * characters are cut off at its start position (0: nothing to scroll, always 0). */
+unsigned ua_about_offset(unsigned hidden, uint32_t ms);
 typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t;
 #define UA_ABOUT_URL     "github.com/picocryptfan/openpmr"
 #define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"

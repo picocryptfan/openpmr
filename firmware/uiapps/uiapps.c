@@ -100,7 +100,7 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_LINKS: s->view = UA_V_LINKS; break;
     case UA_K_SWR:   s->view = UA_V_SWR; break;
     case UA_K_KEYS:  s->view = UA_V_KEYS; break;
-    case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; break;
+    case UA_K_ABOUT: s->view = UA_V_ABOUT; s->about_top = 0; s->about_sel = 0; break;
     case UA_K_GPS:   s->view = UA_V_GPS; break;
     case UA_K_HOP:   s->view = UA_V_HOP; break;
     case UA_K_ACALL: s->view = UA_V_ACALL; s->acl_row = 0; s->acl_edit = 0; break;
@@ -423,21 +423,38 @@ static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
-/* About: the knob or up and down scroll the list (no wrap); MENU or the press held goes back */
+/* About: the knob or up and down move the pick from row to row (no wrap) and the list follows so the picked row
+ * is shown; MENU or the press held goes back */
 static ua_out_t about_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
     switch (key) {
     case UK_TURN: case UK_UD: {
-        const int top = s->about_top, max = (int)UA_ABOUT_ROWS - (int)UA_ABOUT_SHOWN;
-        s->about_top = (uint8_t)clampi(top + (key == UK_UD ? -arg : arg), 0, max > 0 ? max : 0);
+        const int sel = clampi((int)s->about_sel + (key == UK_UD ? -arg : arg), 0, (int)UA_ABOUT_ROWS - 1);
+        int top = s->about_top;
+        if (sel < top) top = sel;
+        else if (sel >= top + (int)UA_ABOUT_SHOWN) top = sel - (int)UA_ABOUT_SHOWN + 1;
+        const int moved = sel != s->about_sel;
+        s->about_sel = (uint8_t)sel;
+        s->about_top = (uint8_t)top;
         s->msg = NULL;
-        return out(s->about_top != top ? UA_A_DRAW : UA_A_NONE, 0);
+        return out(moved ? UA_A_DRAW : UA_A_NONE, 0);
     }
     case UK_ENC: case UK_MENU:
         return is_long ? back_to_apps(s) : none(s);
     default:
         return none(s);
     }
+}
+
+unsigned ua_about_offset(unsigned hidden, uint32_t ms)
+{
+    if (hidden == 0u)
+        return 0;
+    const uint32_t t = ms % ((uint32_t)hidden * UA_ABOUT_STEP_MS + 2u * UA_ABOUT_PAUSE_MS);
+    if (t < UA_ABOUT_PAUSE_MS)
+        return 0;
+    const uint32_t k = (t - UA_ABOUT_PAUSE_MS) / UA_ABOUT_STEP_MS;
+    return k < hidden ? (unsigned)k : hidden;
 }
 
 void ua_about_cal(unsigned cal, const char **source, const char **state)
