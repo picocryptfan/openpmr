@@ -6,4 +6,7 @@
 - Item 2: `Pmr171EepromCal_LoadTx` reads the serial EEPROM, not the store, at every start, so it was right already; `UseCoupling` puts the same factors the store now gives. Touchscreen Int32 ids 392-403 are not import ids.
 - Test: `test_import_boot` in `firmware/test/test_eepromcal.c` (blank store, import, load with no record, two saves, next start; with and without the mark). With the rule taken out of `eepromcal_load_default`: 121 failures; with it: 0.
 - Not touched: `uhsdr_flash.c`, TX Lock and TX range defaults, power steps, watt limit, SWR trip.
-- Next: the checks (both builds, panelsim, web tests, firmware check test), then counts here.
+- Builds on fork 0c755119 (main 0faf631a): `firmware-pmr171` rc 0, 36 warnings, 0 errors, layout ok, bank 1 81,260 B free (floor 65,536 B), legacy ok, pins ok (57 on the allow-list); `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, bank 1 153,492 B free, legacy ok, pins ok (53).
+- ELF: `/home/user/Work/pmr171-open-source/build/flash/import-boot-0c755119.elf` (9,646,448 B).
+- Tests on main 0faf631a, fork 0c755119: `node --test web/test/` 273/273; panelsim 126/126 scenes, 0 warnings; `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, 55 result lines with 0 failures, 0 with any.
+- Not on the device: the next radio run should show `ts.dbm_constant` and the S-meter right on the start that imports (start 2 of 9 Dec).
