@@ -1,0 +1,28 @@
+# tx-vu: our rules decide TX above 32 MHz
+
+Fork `tx-vu` e15ba728, main `tx-vu` 6daf8d5d (code). 9 Dec 2026. Checks at the end.
+
+1. **The rule.** `radio_management.c:1101-1123`: on `PMR171_BOARD`, `ValidateFrequencyForTX` asks only `Pmr171TxPolicy_FreqOk` (`pmr171_txpolicy_glue.c`, = `Pmr171TxPolicy_Check` OK: the TX range, `txp_hw_bound`, the board by model id and variant A, the calibration, TX lock, region). `mchf_pa`'s 1.8-32 MHz is asked only on other boards. `txp_hw_bound` is one const table, not yet keyed by model (as before; the board check is).
+2. **Oscillator.** No refusal: on the PMR-171 the Si5351 isn't the LO and `Si5351a_PrepareNextFrequency` returns `OSC_OK` at every frequency (`osc_si5351a.c:392-396`), as the dummy does (`osc_interface.c:36-39`). Left as is, with a comment.
+3. **Other gates above 32 MHz** (key path `radio_management.c:1390-1470`):
+   - txswitch: `PMR171_VU_CONFIRM` 0 and `PMR171_DAC_VU` 0 (`txswitch.c:26-36`): every VHF/UHF key-up refused. Was the generic 45; now its own reason 57 "TX off: V/UHF drive not known" (`txsw_vu_unknown` `txswitch.c:113`, check `radio_management.c:1429`). Ours, left closed.
+   - txcarrier: FM from 17 MHz goes BK4819 direct; `pa36_fm_hi`, `bw43_fm_hi` are -1 (`pmr171_txcarrier_glue.c:49-50`), tone table not decoded: refused. Now its own reason 58 "TX off: FM >17 MHz not known" (`txc_fm_hi_unknown` `txcarrier.c:56`, check `radio_management.c:1438`). Ours, left closed.
+   - exp 2 branch: model 6 known up to 174 MHz (`txswitch.c:133-141`). TX paths: PB1 to 74 MHz, PA9 118-225 and 300-520 (`txswitch.c:66-71`).
+   - Watt limit: HF/VU split at the board's `vu_from_hz` (`pmr171_txprotect_glue.c:88`, `txprotect.c:102,137`), defaults 21 W HF, 6 W VU (`txprotect.h:37-38`); unchanged.
+   - SWR trip and meters: `coupling_calc[ts.coupling_band]` (`pmr171_meters_glue.c:69`), the band from UHSDR's table (`radio_management.c:1755-1766`: 6 m below 60 MHz, then 2 m, 70 cm). Whether those factors were measured on this radio: not checked here. A finding for review, not changed.
+4. **This radio (PMR-171, A 2), Filters and Wide open alike** (all inside the bound and Canada's plan; the runtime protections assumed passing as on the 9 Dec 7.240 MHz key-ups):
+
+   | Freq, mode | Result |
+   |---|---|
+   | 50.2, 52.525 FM | refused, 58 FM >17 MHz not known |
+   | 146.52, 147.42, 446.0, 445.95 FM | refused, 57 V/UHF drive not known |
+   | 144.2 USB | refused, 57 |
+   | 50.125 USB | passes the policy, IF, IQ (A 2 model 6 plain) and exp 2; keys only if the unit's store holds 6 m's TX level and power factor (`txsw_cal_refused`, `Pmr171EepromCal_HfFactor`), else 45 TX values not known. Which: not known without the unit's store |
+5. **CAT mode.** `RadioManagement_IsApplicableDemodMode` (`radio_management.c:~2125`) with UHSDR's default `AUTO_LSB_USB_60M` (`ui_configuration.h:115`) allows only LSB below 10 MHz, so `glue_set_mode` dropped USB silently. The 12:12 dial frequency isn't in `tx-selftest-9dec.md`; that session was on 40 m, where this holds. Fix: `cat_mode_applies` (`cat_dispatch.c:91`): a CAT LSB/USB always applies; others keep the enable (`pmr171_cat_glue.c:232`).
+6. **Tests** (host): `test_txp_glue` 8 table rows x 3 ranges, past the bound (32.5, 500, 530 MHz), TX lock; `test_txswitch`, `test_txcarrier`, `test_txrefuse` (57, 58), `test_cat` (`t_cat_mode`). Failing with the edit out: `txsw_vu_unknown` returning 0 (test_txswitch.c:24,34), `txc_fm_hi_unknown` returning 0 (test_txcarrier.c:141,143 and 2 more), `cat_mode_applies` returning the enable (test_cat.c:731). The validate test checks the glue; `radio_management.c` itself has no host test.
+
+Docs: `docs/protocol.md` PTT_STATE codes 56-58 added.
+
+Checks: pending.
+
+Next: run the checks on the final commits and fill them in.
