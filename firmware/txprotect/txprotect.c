@@ -239,3 +239,22 @@ int txpr_swr_step(uint8_t *threshold, uint8_t *done)
     *threshold = TXPR_SWR_DEFAULT;
     return 1;
 }
+
+uint8_t txpr_drive_step(uint8_t old_level)
+{
+    static const uint8_t step[TXPR_OLD_LEVELS] = { 20, 5, 2, 1, 1 };
+    return old_level < TXPR_OLD_LEVELS ? step[old_level] : 1u;
+}
+
+int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
+{
+    if (!steps || *done)
+        return 0;
+    *done = 1;
+    *level = (uint8_t)(TXPR_POWER_STEPS - 1u);   /* step 1: the user turns it up */
+    if (*tune < TXPR_OLD_LEVELS)
+        *tune = (uint8_t)(TXPR_POWER_STEPS - txpr_drive_step(*tune));
+    else if (*tune == TXPR_OLD_LEVELS)
+        *tune = TXPR_TUNE_AS_TX;
+    return 1;
+}

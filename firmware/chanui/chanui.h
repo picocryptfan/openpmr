@@ -121,6 +121,13 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN]);
 int  chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN]);
 int  chanui_edit(uint16_t idx, uint8_t item, int delta);                  /* 0, -1, CHAN_NOT_STORED */
 uint8_t chanui_ext_power(uint16_t idx);                                   /* 0 as the VFO, 1..5 */
+/* power-steps-2: on a radio whose power is a step 1-20 (the PMR-171), a channel's power
+ * 1..5 recalls as the step no higher than the same drive (0.5 W 1, 1 W 1, 2 W 2, 5 W 5,
+ * full 20), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
+ * Other models keep UHSDR's names. */
+void    chanui_power_steps(bool on);
+uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */
+uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */
 /* The screen: an 8-character label (the channel number) and the text line; the cursor's column or -1. */
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor);
 #endif
