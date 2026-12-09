@@ -27,3 +27,6 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 ## Next
 - A saved level from an earlier build reads as another step (level 4, 0.5W, becomes step 16; tune 5 becomes step 15) if the config persists on this radio: not checked.
 - CHAN_INFO's power list and channel power are still UHSDR's levels; on other models (TBR-119, Q900) the Tune power labels would read as steps. Both for a later job.
+
+## Stored power (power-steps-2, in progress)
+- Next: the take-out checks, then the build and test chain.
