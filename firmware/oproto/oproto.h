@@ -66,6 +66,7 @@ enum oproto_type {
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_DMRBOOT_BEGIN = 0xC0, OP_DMRBOOT_CHUNK = 0xC1, OP_DMRBOOT_END = 0xC2, OP_DMRBOOT_STATE = 0xC3,   /* firmware/dmrboot */
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -310,6 +311,7 @@ struct oproto_msg {
         struct { uint32_t offset; uint16_t len; } flash_read;                           /* FLASH_READ */
         struct { uint32_t offset; uint16_t len; const uint8_t *data; } flash_data;      /* FLASH_DATA: len bytes */
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
+        struct { uint16_t len; const uint8_t *data; } dmrboot;   /* DMRBOOT_*: the payload as is; firmware/dmrboot checks it */
     } u;
 };
 

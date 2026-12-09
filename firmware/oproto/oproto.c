@@ -445,6 +445,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_UPDATE_GET:
         if (m->u.upd_get.has_size) { if (!upd_size_ok(m->u.upd_get.size)) return -1; w32(&w, m->u.upd_get.size); }
         break;
+    case OP_DMRBOOT_BEGIN: case OP_DMRBOOT_CHUNK: case OP_DMRBOOT_END: case OP_DMRBOOT_STATE:
+        if (m->u.dmrboot.len && !m->u.dmrboot.data) return -1;
+        if (m->u.dmrboot.len) wbytes(&w, m->u.dmrboot.data, m->u.dmrboot.len);
+        break;
     case OP_AUDIO:
         w16(&w, m->u.audio.counter); w8(&w, m->u.audio.format); wbytes(&w, m->u.audio.samples, m->u.audio.len);
         break;
@@ -1042,6 +1046,9 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
             if (!upd_size_ok(m->u.upd_get.size)) return OPE_BAD_VALUE;
         }
         break;
+    case OP_DMRBOOT_BEGIN: case OP_DMRBOOT_CHUNK: case OP_DMRBOOT_END: case OP_DMRBOOT_STATE:   /* firmware/dmrboot checks them */
+        m->u.dmrboot.data = rrest(&r, &m->u.dmrboot.len);
+        break;
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
         FIXED_OK();
@@ -1185,6 +1192,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
+    case OP_DMRBOOT_BEGIN: case OP_DMRBOOT_CHUNK: case OP_DMRBOOT_END:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_TX_STATE: case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -1198,7 +1206,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST: case OP_SAT_LIST:
+    case OP_KEY_LIST: case OP_SAT_LIST: case OP_DMRBOOT_STATE:   /* a client's asks, the radio's answers */
         return 3;
     default:
         return 0;
@@ -1215,6 +1223,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only */
+    case OP_DMRBOOT_BEGIN: case OP_DMRBOOT_CHUNK: case OP_DMRBOOT_END:   /* DMRBOOT_STATE reads only */
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;

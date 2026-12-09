@@ -7,6 +7,7 @@
 #include <string.h>
 #include "dmrboot.h"
 #include "fwwriter.h"
+#include "oproto.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -127,6 +128,24 @@ int main(void)
     /* the store fails: said so, and the status shows nothing stored */
     put_fails = 1;
     CHECK(begin(0, DMRBOOT_LEN, hashes[0]) == DMRBOOT_OK && send_all(blocks[0], 512) == DMRBOOT_STORE && puts_n == 1 && out[5] == 0 && nothing_stored());
+
+    /* the link carries the payloads as they are; the types are oproto's and DMRBOOT_STATE alone needs no control */
+    {
+        uint8_t p[DMRBOOT_BEGIN_LEN] = { 3, 0x00, 0x08 }, enc[64];
+        memcpy(p + 3, hashes[3], 32);
+        struct oproto_msg m = { .type = OP_DMRBOOT_BEGIN }, d;
+        m.u.dmrboot.data = p; m.u.dmrboot.len = sizeof p;
+        CHECK((int)OP_DMRBOOT_BEGIN == (int)DMRBOOT_T_BEGIN && (int)OP_DMRBOOT_CHUNK == (int)DMRBOOT_T_CHUNK
+              && (int)OP_DMRBOOT_END == (int)DMRBOOT_T_END && (int)OP_DMRBOOT_STATE == (int)DMRBOOT_T_STATE);
+        CHECK(oproto_msg_encode(&m, enc, sizeof enc) == (int)sizeof p && !memcmp(enc, p, sizeof p));
+        CHECK(oproto_msg_decode(OP_DMRBOOT_BEGIN, enc, sizeof p, &d) == OPE_OK && d.u.dmrboot.len == sizeof p && !memcmp(d.u.dmrboot.data, p, sizeof p));
+        CHECK(oproto_needs_control(&m));
+        m.type = OP_DMRBOOT_END; m.u.dmrboot.len = 0; m.u.dmrboot.data = NULL;
+        CHECK(oproto_msg_encode(&m, enc, sizeof enc) == 0 && oproto_needs_control(&m));
+        CHECK(oproto_msg_decode(OP_DMRBOOT_END, enc, 0, &d) == OPE_OK && d.u.dmrboot.len == 0);
+        m.type = OP_DMRBOOT_STATE;
+        CHECK(!oproto_needs_control(&m));
+    }
 
     printf("dmrboot: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
