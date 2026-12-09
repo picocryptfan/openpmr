@@ -34,14 +34,14 @@ The script refuses before keying when (one SWD read, no halt): `ts+0xaf` is 1, a
 ## 3. The read list (each read: the question it settles)
 
 Receive, `stockrx.sh` (one session, no halt):
-- R1 DAC `0x40007400` x16 (CR, DOR1 `+0x2c`, DOR2 `+0x30`, MCR `+0x3c`): rf-pa 6 (buffer and mode against ours).
-- R2 GPIOA-K `0x58020000 + 0x400k`, MODER to AFRH: rf-pa 1 (PA8, PA15, the 12 untraced outputs), unknowns rows 12, 35; the PA8/PA15 conflict between `stock-rx-1` and `device-run-1`.
+- R1 DAC `0x40007400` x16 (CR, DOR1 `+0x2c`, DOR2 `+0x30`, MCR `+0x3c`; rf-pa 6, tx-static): rf-pa 6 (buffer and mode against ours).
+- R2 GPIOA-K `0x58020000 + 0x400k`, MODER to AFRH (the H7's GPIO map; GPIOG `0x58021800` and the ODR/IDR offsets as tx-static's reads): rf-pa 1 (PA8, PA15, the 12 untraced outputs), unknowns rows 12, 35; the PA8/PA15 conflict between `stock-rx-1` and `device-run-1`.
 - R3 SYSCFG EXTICR1-4 `0x58000408`, EXTI `0x58000000`/`+4`/`+0x80`/`+0x88`: PTT lines (tx-static), row 12 (fan line 12).
-- R4 expander caches `0x24000b20` x24 words: per-band relays and codes (rows 4, 6 with a CAT band step), the base for the keyed reads.
-- R5 `ts` whole (0x600 bytes): `+0x1c`, `+0x22`-`+0x27`, `+0x44` (HF factor), `+0x4c` TX IF, `+0x50`, `+0x64`, `+0xab`, `+0xaf`, `+0x128`, `+0x131`, `+0x142`, `+0x143`, `+0x16d`/`+0x17f` (T tables), `+0x1e1`, `+0x1e6`, `+0x1f4`/`+0x1f5`, `+0x1f8` (rf-pa 4: the translate), `+0x22c`, `+0x455`, `+0x5a2`, `+0x5b0`, `+0x5b6`, `+0x5bd`, `+0x5cf`: reasons 57 and 58's inputs, the refusals above.
-- R6 `store` (0x600 bytes): `+0x2a8`-`+0x2b7` and `+0x2e0` (the 0x36 PA word from 17 MHz: reason 58), `+0x2b9` TX levels, `+0x286` HF rows, `+0x2de`/`+0x2df`, `+0x30` g, `+0x0c` SWR trims, `+0x264` forward trims (reason 59 and the stop), `+0x5dc` BK4819 c.
-- R7 table A/B `0x24017418` (0x2a8 bytes). R8 `0x24016f80` x32 words: `swrm`, trip count `0x24016f82`, flag `0x24016f8c`, coupling slots `swrm+0x2c` (reason 59: which slots the stock holds).
-- R9 `0x24033d80`, `0x2400dd1c`, `0x240799f4`, `0x24033e08`, `0x2405e1ec`. R10 `ts+0x1e8` twice 10 s apart (the tick unit, tx-static).
+- R4 expander caches `0x24000b20` x24 words (tx-static's 8, widened: dmr-static-2 puts an object at `0x24000b3c`): per-band relays and codes (rows 4, 6 with a CAT band step), the base for the keyed reads.
+- R5 `ts` whole (0x600 bytes): `+0x1c`, `+0x22`-`+0x27`, `+0x44` (HF factor), `+0x4c` TX IF, `+0x50`, `+0x64`, `+0xab`, `+0xaf`, `+0x128`, `+0x131`, `+0x142`, `+0x143`, `+0x16d`/`+0x17f` (T tables), `+0x1e1`, `+0x1e6`, `+0x1f4`/`+0x1f5`, `+0x1f8` (rf-pa 4: the translate), `+0x22c`, `+0x455`, `+0x5a2`, `+0x5b0`, `+0x5b6`, `+0x5bd`, `+0x5cf`: reasons 57 and 58's inputs, the refusals above. Sources: tx-static, tx-carrier, tx-power, hf-power, pa-study, protect-trace(-3, -4), setup-trace-4, unknowns row 1 (`+0x5bd`); `+0x5cf` this job (switched on by `0x08045978`'s V/UHF branch at `0x08045a2e`, meaning not known).
+- R6 `store` (0x600 bytes; tx-carrier, pa-study, hf-power, protect-trace-3): `+0x2a8`-`+0x2b7` and `+0x2e0` (the 0x36 PA word from 17 MHz: reason 58), `+0x2b9` TX levels, `+0x286` HF rows, `+0x2de`/`+0x2df`, `+0x30` g, `+0x0c` SWR trims, `+0x264` forward trims (reason 59 and the stop), `+0x5dc` BK4819 c.
+- R7 table A/B `0x24017418` (0x2a8 bytes; hf-power). R8 `0x24016f80` x32 words: `swrm`, trip count `0x24016f82` (protect-trace), flag `0x24016f8c` (tx-carrier), coupling slots `swrm+0x2c` (reason 59: which slots the stock holds).
+- R9 `0x24033d80`, `0x240799f4` (tx-static), `0x2400dd1c` (this job), `0x24033e08` (protect-trace-4), `0x2405e1ec` (tx-carrier). R10 `ts+0x1e8` twice 10 s apart (the tick unit, tx-static).
 - Not settled statically, so not in the list: the stock's S-meter word (listen first uses the CAT 0x39 spectrum instead, its units not known in dB), the stock's TX gain words and DMA I/Q level (rf-pa 3; no address in the repository), a RAM copy of the BK4819 key-up words, the USART1 receive buffer (row 25).
 
 Keyed, `stocksit.py key` (every poll: `swrm`, `ts+0xaf`, `0x240799f5`, DOR1/DOR2, GPIOA/B ODR, `ts+0x44`, `ts+0x1c`; every fifth poll: expander caches, GPIOA-K, `ts+0x1f8`, `ts+0x224`):
