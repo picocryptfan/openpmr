@@ -1,3 +1,23 @@
+Test build 9, held until the key-up test: the line marked TX is filled in after it. The owner posts it when they choose. The test.8 post is kept below.
+
+---
+
+OpenPMR test build 9 is out for the Guohetec PMR-171.
+
+New: three apps (A-CALL sends a stored text in CW, RTTY or PSK31; RADIO is the broadcast FM receiver; MUSIC plays Bluetooth music), a compass in the GPS app, a scrolling ABOUT page, more of the settings in the Settings app, and a battery voltage coloured by level. Power is now a step from 1 to 25, as the stock firmware sets it, with a watt limit on by default: transmit stops if the forward power stays over 21 W on HF or 6 W on VHF and UHF. Fixed: the black boxes over the scope.
+
+All of it is built and tested on a computer, not yet checked on my radio. [TX: filled in after the key-up test]
+
+It's a test build, run on one radio, mine. TX Lock is on in a fresh install. Keep your stock FW-NEW.bin: it's your way back, by USB stick. The notes from test.6 on, with the known bugs, are on GitHub.
+
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 8:
+
 Ready for test.8, held until the owner's TX tests: the lines marked TX settle after them. The owner posts it when they choose.
 
 ---
