@@ -529,15 +529,18 @@ static void test_hfp(void)
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 20, &f) && near(f, 0.70f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f * 0.5f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 2, &f) && near(f, 0.70f * 0.55f * 0.2f));
+    /* hf-fix finding 1: range 1 at full asks S 5, the stock's top saved S1, so FULL gives the
+     * stock's row x 0.55 x 5 / 10, never twice it */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(0, 1), &f) && near(f, 0.80f * 0.55f * 0.5f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f) && near(f, 0.0f));
     /* A 0 and 1: the row alone, S not taken */
     CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 10, &f) && near(f, 0.70f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 0, &t, 3, 1, 5, &f) && near(f, 0.70f * 0.55f));
     /* A 3: B[i][max(S - 1, 0)] / 100 x 0.55, no S factor */
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 6, &f) && near(f, (float)t.b[2][5] / 100.0f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 1, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 0, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
-    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 10, &f) && near(f, (float)t.b[4][9] / 100.0f * 0.55f));
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 5, &f) && near(f, (float)t.b[4][4] / 100.0f * 0.55f));
     /* the cap at 0.55 */
     t.row[3] = 250;
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.55f));
@@ -547,7 +550,8 @@ static void test_hfp(void)
      * another model, nothing loaded */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 11, &f)
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 6, &f)
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 10, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 6, &f)
           && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 21, &f));
     CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
@@ -569,10 +573,11 @@ static void test_hfp(void)
     /* the mapping: our levels (full, 5 W, 2 W, 1 W, 0.5 W) to the stock's S */
     CHECK(eepromcal_hfp_step(0, 0) == 20 && eepromcal_hfp_step(5000, 0) == 5 && eepromcal_hfp_step(2000, 0) == 2
           && eepromcal_hfp_step(1000, 0) == 1 && eepromcal_hfp_step(500, 0) == 1);
-    CHECK(eepromcal_hfp_step(0, 1) == 10 && eepromcal_hfp_step(5000, 1) == 5 && eepromcal_hfp_step(500, 1) == 1
-          && eepromcal_hfp_step(50000, 1) == 10 && eepromcal_hfp_step(50000, 0) == 20);
+    CHECK(eepromcal_hfp_step(0, 1) == 5 && eepromcal_hfp_step(5000, 1) == 5 && eepromcal_hfp_step(500, 1) == 1
+          && eepromcal_hfp_step(50000, 1) == 5 && eepromcal_hfp_step(50000, 0) == 20);
     CHECK(eepromcal_hfp_step(0, 2) == 0 && eepromcal_hfp_step(5000, 2) == 0);
-    CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 10 && eepromcal_hfp_smax(2) == 0);
+    CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 5 && eepromcal_hfp_smax(2) == 0);
+    CHECK(eepromcal_hfp_sdiv(0) == 20 && eepromcal_hfp_sdiv(1) == 10 && eepromcal_hfp_sdiv(2) == 0);
 }
 
 /* the block at chip address 0x1000, read only over the simulated bus */

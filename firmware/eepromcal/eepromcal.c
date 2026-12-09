@@ -466,6 +466,11 @@ eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const u
 
 uint8_t eepromcal_hfp_smax(uint8_t range)
 {
+    return range == 0u ? 20u : range == 1u ? 5u : 0u;  /* S0 0-20 (id 585), S1 0-5 (id 584) */
+}
+
+uint8_t eepromcal_hfp_sdiv(uint8_t range)
+{
     return range == 0u ? 20u : range == 1u ? 10u : 0u;
 }
 
@@ -482,7 +487,8 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
                          uint8_t range, uint8_t s, float *f)
 {
     const uint8_t top = eepromcal_hfp_smax(range);
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s > top || band_index >= EEPROMCAL_HFP_SLOTS)
+    const uint8_t div = eepromcal_hfp_sdiv(range);
+    if (!t || !f || !hfp_traced(model, variant) || top == 0u || div == 0u || s > top || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     float v;
     if (variant <= 2u) {
@@ -491,7 +497,7 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
             return 0;
         v = (float)r / 100.0f * EEPROMCAL_HFP_CAP;
         if (variant == 2u)
-            v = v * (float)s / (float)top;  /* the stock's S0 / 20 or S1 / 10 */
+            v = v * (float)s / (float)div;  /* the stock's S0 / 20 or S1 / 10 */
     } else {
         if (!t->b_ok)
             return 0;

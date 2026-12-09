@@ -205,8 +205,11 @@ size_t eepromcal_read_at(const softi2c_bus_t *bus, uint16_t addr, uint8_t *buf, 
  * loads neither. Returns the board check's status; *out all unset unless EEPROMCAL_OK. */
 eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const uint8_t *blk, size_t blk_len,
                                          uint8_t model, uint8_t variant, eepromcal_hfp_t *out);
-/* The stock's top step for the power range: 20 for 0, 10 for 1, 0 for any other. */
+/* The stock's top saved step for the power range, its descriptors' own (S0, id 585: 0-20;
+ * S1, id 584: 0-5): 20 for 0, 5 for 1, 0 for any other (range 2 is refused). */
 uint8_t eepromcal_hfp_smax(uint8_t range);
+/* The stock's divisor of S for the range: 20 for 0, 10 for 1, 0 for any other. */
+uint8_t eepromcal_hfp_sdiv(uint8_t range);
 /* Our power level (its mW, 0 for full) as the stock's step S: full gives the top step, any other
  * mW / 1000 kept within 1 and the top step (0.5 W, the fold-back's level, gives S 1). 0 for a
  * range not 0 or 1. */
