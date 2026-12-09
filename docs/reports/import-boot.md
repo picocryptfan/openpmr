@@ -1,0 +1,9 @@
+# import-boot: the start that imports keeps the calibration in RAM and in the store
+
+- Cause: on the start that imports, `UiConfiguration_LoadEepromValues` found no record and gave every config entry its default (fork `ui_configuration.c` 1355-1362), the calibration ids too; the saves then wrote those over the import and its mark.
+- Fix (fork 0c755119, main 6e486fb6): a defaults load reads the ids the import writes (the table's 73 as UHSDR ids, forward trims 440-455, SWR trims 456-469, TX levels 470-485, the mark 435) from the store while it holds the mark; every other id still gets its default. `eepromcal_load_default` and `eepromcal_import_id` (`firmware/eepromcal/eepromcal.c` 64-85), `Pmr171EepromCal_LoadDefault` (`pmr171_eepromcal_glue.c` 31-37), the mark read once per load (`ui_configuration.c` 1367-1369) and used per entry in `UiConfiguration_ReadConfigEntries` (1265-1275). The first choice of item 1: RAM gets the store's values, so `Loaded()` and RAM agree and no refusal is needed. A read keeps the entry's range check.
+- Default chosen: this holds on any defaults load while the mark is there (also a defaults load asked for at boot), since the same save would otherwise clear the mark and the values there too.
+- Item 2: `Pmr171EepromCal_LoadTx` reads the serial EEPROM, not the store, at every start, so it was right already; `UseCoupling` puts the same factors the store now gives. Touchscreen Int32 ids 392-403 are not import ids.
+- Test: `test_import_boot` in `firmware/test/test_eepromcal.c` (blank store, import, load with no record, two saves, next start; with and without the mark). With the rule taken out of `eepromcal_load_default`: 121 failures; with it: 0.
+- Not touched: `uhsdr_flash.c`, TX Lock and TX range defaults, power steps, watt limit, SWR trip.
+- Next: the checks (both builds, panelsim, web tests, firmware check test), then counts here.
