@@ -121,6 +121,7 @@ static bool sim_true(void) { return true; }
 static int startup_stop;   /* the startup scene: stop at the start-up screen's hold */
 static void dump(void);
 extern int sim_hop;       /* stubs.c: the hfss scenes' hopping state */
+void sim_aprs_heard(void);   /* stubs.c: a station the list has not shown */
 extern int sim_aprs;      /* stubs.c: the aprs scenes' stations and messages */
 extern int sim_gps_fix;   /* stubs.c: the "gps" scene's made-up fix; "gpsnone" none */
 extern uint32_t sim_ms;
@@ -945,7 +946,7 @@ static void ui_scene(const char* s)
                    if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1);
                    if (!strcmp(s, "radiopre")) Pmr171UiApps_Key(UK_NUM, true, 1);   /* a long 1: the station stored on preset 1 too */
                    if (!strcmp(s, "gpsrun") || !strcmp(s, "hfssrun") || !strcmp(s, "musicrun")) steps(120);   /* redraw-fix: past the timed redraw (GPS 1 s, HFSS and MUSIC 500 ms): it must leave the key line (rows 224-239) alone */
-                   if (!strcmp(s, "aprsrun")) steps(1100);   /* redraw-fix: past the list's 10 s redraw */
+                   if (!strcmp(s, "aprsrun")) { sim_aprs_heard(); steps(120); }   /* redraw-fix: a new station files, the list redraws within a second (the key line shows 5 s after a key, the 10 s redraw comes too late to cover it) */
                    if (!strcmp(s, "acallrun"))   /* acall-2: CW, slot 1 a made-up text, COUNT 3, key 1, then a second into its DELAY */
                    { ts.dmod_mode = DEMOD_CW; (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
