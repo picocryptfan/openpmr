@@ -180,6 +180,7 @@ unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, co
 /* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
  * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */
 #define TXSW_CHECK_MAGIC 0x31435854u  /* "TXC1" */
+#define TXSW_HFP_LEVELS  5u           /* UHSDR's power levels (radio_management.c) */
 typedef struct {
     uint32_t magic;                   /*  0: TXSW_CHECK_MAGIC once filled */
     uint32_t hz;                      /*  4: the frequency the values are for (14.2 MHz) */
@@ -193,8 +194,11 @@ typedef struct {
     uint8_t  level[TXSW_LEVEL_SLOTS]; /* 35-50: the TX level */
     uint8_t  plan;                    /* 51: the band list band_index is from, as the stock numbers its region
                                          ts+0x5bd (store id 34): 0 ALL, 1-3 ITU 1-3 (4 AIR, not in eepromcal) */
+    float    hf_pf[TXSW_HFP_LEVELS];  /* 52-71 (hf-power): tx_power_factor at hz for our levels full, 5 W, 2 W,
+                                         1 W, 0.5 W by the stock's HF rule (eepromcal_hfp_factor); -1 refused
+                                         as not known or not that rule. The magic stays: bytes 0-51 as before */
 } txsw_cal_check_t;
-_Static_assert(sizeof(txsw_cal_check_t) == 52u, "the check's layout");
+_Static_assert(sizeof(txsw_cal_check_t) == 72u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
 #endif

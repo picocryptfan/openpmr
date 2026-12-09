@@ -172,4 +172,59 @@ typedef struct {
 eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
                                            eepromcal_txcal_t *out);
 
+/* ---- The HF power factor (docs/reports/tx-hfpower.md, docs/reports/hf-power.md) ----
+ * The stock (0x08045978, its HF branch 0x08045cd6) sets UHSDR's tx_power_factor from the band
+ * index i and the power step S (saved 0-20 with range 0, id 585; 0-5 with range 1, id 584; the
+ * range, id 12, allows 0-2: on A 2 range 2 gives the stock no drive, ours refuses), by variant A (ts+0x5cf,
+ * which our rfp_board a reads from the same pins as the same numbers):
+ *   A 0-2:      f = row[i] / 100 x 0.55, and on A 2 also x S / 20 (range 0) or S / 10 (range 1);
+ *   A 3 and up: f = B[i][max(S - 1, 0)] / 100 x 0.55;
+ * then f = min(f, 0.55). row: the u16 at 0x24017014 + 0x286 + 2i, store ids 510-520, 524, none,
+ * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
+ * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
+ * the 0x2a8-byte block the stock reads from chip address 0x1000 (0x0804a394). Read only. */
+#define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
+#define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
+#define EEPROMCAL_HFP_ROW_MAX 250u    /* the descriptors' range */
+#define EEPROMCAL_HFP_B_MAX   100u    /* ours: more would ask past the cap; a blank chip reads 0xFF */
+#define EEPROMCAL_HFP_UNSET   0xFFFFu /* a row slot with no id, or out of range */
+#define EEPROMCAL_BLOCK_ADDR  0x1000u
+#define EEPROMCAL_BLOCK_LEN   0x2A8u
+#define EEPROMCAL_BLOCK_B     0x154u
+#define EEPROMCAL_HFP_CAP     0.55f
+typedef struct {
+    uint8_t  row_ok;                    /* 1: the row read on a traced model */
+    uint8_t  b_ok;                      /* 1: B read whole on a traced model, every entry 0-100 */
+    uint16_t row[EEPROMCAL_HFP_SLOTS];  /* 0-250, or EEPROMCAL_HFP_UNSET */
+    uint8_t  b[EEPROMCAL_HFP_SLOTS][EEPROMCAL_HFP_STEPS];
+} eepromcal_hfp_t;
+/* The row's store ids by band index, 0 for none (the PMR-171's; other models not traced). */
+extern const uint16_t eepromcal_hfp_row_ids[EEPROMCAL_HFP_SLOTS];
+/* eepromcal_read from chip address addr: the bytes read (addr + len at most 0x10000). */
+size_t eepromcal_read_at(const softi2c_bus_t *bus, uint16_t addr, uint8_t *buf, size_t len);
+/* The row from a checked image (eepromcal_check_board), B from the block read at
+ * EEPROMCAL_BLOCK_ADDR (blk_len EEPROMCAL_BLOCK_LEN or it's not loaded). A model not traced
+ * loads neither. Returns the board check's status; *out all unset unless EEPROMCAL_OK. */
+eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const uint8_t *blk, size_t blk_len,
+                                         uint8_t model, uint8_t variant, eepromcal_hfp_t *out);
+/* The stock's top saved step for the power range, its descriptors' own (S0, id 585: 0-20;
+ * S1, id 584: 0-5): 20 for 0, 5 for 1, 0 for any other (range 2 is refused). */
+uint8_t eepromcal_hfp_smax(uint8_t range);
+/* Whether the stock's HF rule decides the drive. hf: the TX frequency is on the HF path of the
+ * row in use (the board's model when known, else the TX switch's row model). 1: the board is
+ * known and the PMR-171, take eepromcal_hfp_factor; -1 (TX values not known, refuse): the board
+ * isn't known and the TX row's model is the PMR-171, never UHSDR's factor; 0: not this path
+ * (other models, VHF/UHF), UHSDR's factor. */
+int eepromcal_hfp_path(int board_known, uint8_t board_model, uint8_t row_model, int hf);
+/* The stock's divisor of S for the range: 20 for 0, 10 for 1, 0 for any other. */
+uint8_t eepromcal_hfp_sdiv(uint8_t range);
+/* Our power level (its mW, 0 for full) as the stock's step S: full gives the top step, any other
+ * mW / 1000 kept within 1 and the top step (0.5 W, the fold-back's level, gives S 1). 0 for a
+ * range not 0 or 1. */
+uint8_t eepromcal_hfp_step(uint32_t mw, uint8_t range);
+/* 1 and *f from the rule above; 0 (TX values not known) for a model not traced, a range not 0
+ * or 1, S past the top step, a band index with no slot, or the slot's value not loaded. */
+int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
+                         uint8_t range, uint8_t s, float *f);
+
 #endif
