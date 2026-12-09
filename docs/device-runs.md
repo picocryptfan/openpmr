@@ -39,6 +39,8 @@ Rows that read or write flash (`verify-app`, `verify-store`, `restore-app`, `fla
 
 Every `openocd` session also turns off its GDB, Tcl and telnet ports, and the runner checks each row's commands against the row's allowed list before sending.
 
+TX with the ST-Link connected (9 Dec 2026, the owner: "you can't reliably tx with stlink on"): at the stock's setting 10 (about 1 W) the SWD link failed the instant it keyed, both tries, and the CAT unkey took 2 and 3 tries; at 0.1 to 0.3 W both held through every key-up that day. So SWD is never a safety while keyed, and with the ST-Link on, key-ups stay at 0.3 W or less and rely on the firmware's own protections and the CAT unkey. Anything higher waits for the owner at the radio with the ST-Link unplugged.
+
 A setting written into RAM by SWD for a test (TX lock, the watt limit, the TX audio source) can be stored by the firmware's own saves: on 9 Dec 2026 a TX lock of 0 and a 5 W limit set that way were still there after a restart. The run puts each one back by SWD before it ends, gives the radio a CAT change so a save follows, restarts it and reads the value back.
 
 ## Before an image is offered
