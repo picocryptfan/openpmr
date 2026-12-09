@@ -208,6 +208,12 @@ eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const u
 /* The stock's top saved step for the power range, its descriptors' own (S0, id 585: 0-20;
  * S1, id 584: 0-5): 20 for 0, 5 for 1, 0 for any other (range 2 is refused). */
 uint8_t eepromcal_hfp_smax(uint8_t range);
+/* Whether the stock's HF rule decides the drive. hf: the TX frequency is on the HF path of the
+ * row in use (the board's model when known, else the TX switch's row model). 1: the board is
+ * known and the PMR-171, take eepromcal_hfp_factor; -1 (TX values not known, refuse): the board
+ * isn't known and the TX row's model is the PMR-171, never UHSDR's factor; 0: not this path
+ * (other models, VHF/UHF), UHSDR's factor. */
+int eepromcal_hfp_path(int board_known, uint8_t board_model, uint8_t row_model, int hf);
 /* The stock's divisor of S for the range: 20 for 0, 10 for 1, 0 for any other. */
 uint8_t eepromcal_hfp_sdiv(uint8_t range);
 /* Our power level (its mW, 0 for full) as the stock's step S: full gives the top step, any other

@@ -469,6 +469,15 @@ uint8_t eepromcal_hfp_smax(uint8_t range)
     return range == 0u ? 20u : range == 1u ? 5u : 0u;  /* S0 0-20 (id 585), S1 0-5 (id 584) */
 }
 
+int eepromcal_hfp_path(int board_known, uint8_t board_model, uint8_t row_model, int hf)
+{
+    if (!hf)
+        return 0;
+    if (board_known)
+        return board_model == EEPROMCAL_MODEL_PMR171 ? 1 : 0;
+    return row_model == EEPROMCAL_MODEL_PMR171 ? -1 : 0;
+}
+
 uint8_t eepromcal_hfp_sdiv(uint8_t range)
 {
     return range == 0u ? 20u : range == 1u ? 10u : 0u;

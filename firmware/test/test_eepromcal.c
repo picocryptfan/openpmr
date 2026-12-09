@@ -577,6 +577,13 @@ static void test_hfp(void)
           && eepromcal_hfp_step(50000, 1) == 5 && eepromcal_hfp_step(50000, 0) == 20);
     CHECK(eepromcal_hfp_step(0, 2) == 0 && eepromcal_hfp_step(5000, 2) == 0);
     CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 5 && eepromcal_hfp_smax(2) == 0);
+    /* hf-fix finding 3: on the PMR-171's TX row a board not known refuses HF (-1), never UHSDR's
+     * factor (0); a known PMR-171 takes the rule (1); other models and VHF/UHF stay UHSDR's */
+    CHECK(eepromcal_hfp_path(0, 0u, P6, 1) == -1 && eepromcal_hfp_path(0, 7u, P6, 1) == -1);
+    CHECK(eepromcal_hfp_path(1, P6, P6, 1) == 1 && eepromcal_hfp_path(1, P6, 0xFFu, 1) == 1);
+    CHECK(eepromcal_hfp_path(0, 0u, P6, 0) == 0 && eepromcal_hfp_path(1, P6, P6, 0) == 0);
+    CHECK(eepromcal_hfp_path(0, 0u, 7u, 1) == 0 && eepromcal_hfp_path(0, 0u, 0xFFu, 1) == 0
+          && eepromcal_hfp_path(1, 7u, P6, 1) == 0);
     CHECK(eepromcal_hfp_sdiv(0) == 20 && eepromcal_hfp_sdiv(1) == 10 && eepromcal_hfp_sdiv(2) == 0);
 }
 
