@@ -176,7 +176,6 @@ bool dmr_call_boot(dmr_call_t *c, const uint8_t *block, size_t n)
         return false;
     }
     uint32_t now = c->io.now_ms(c->io.ctx);
-    c->rn = 0; /* anything read before the block is not a reply to it */
     if (c->io.write(c->io.ctx, block, n) != 0)
     {
         fault(c, DMR_X_WRITE);
@@ -418,13 +417,16 @@ void dmr_call_poll(dmr_call_t *c)
         return;
     }
     uint32_t now = c->io.now_ms(c->io.ctx);
+    if (c->st == DMR_S_RESET || c->st == DMR_S_WAIT || c->st == DMR_S_NEED_BOOT || c->st == DMR_S_FAULT)
+    {
+        /* nothing to read: HOBIB is low from reset to the boot block with no data behind it,
+         * and a faulted chip is held in reset */
+        timers(c, now);
+        return;
+    }
     if (c->rn < sizeof c->rbuf)
     {
         c->rn += c->io.read(c->io.ctx, &c->rbuf[c->rn], sizeof c->rbuf - c->rn);
-    }
-    if (c->st == DMR_S_RESET || c->st == DMR_S_WAIT || c->st == DMR_S_NEED_BOOT || c->st == DMR_S_FAULT)
-    {
-        c->rn = 0; /* nothing before the boot reply is ours, and a faulted chip is in reset */
     }
     while (c->rn > 0)
     {

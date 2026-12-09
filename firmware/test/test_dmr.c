@@ -449,10 +449,13 @@ static void test_boot(void)
     f.now += 1;
     dmr_call_poll(&c);
     CHECK(c.st == DMR_S_WAIT && f.reset_level == 0, "reset released across the wrap");
+    dmr_call_poll(&c);
+    CHECK(c.st == DMR_S_WAIT, "the wait starts across the wrap");
     reply(&f, DMR_F_ACK, DMR_ACK_READY); /* noise before the block: dropped */
     f.now += T.reset_wait_ms - 1;
     dmr_call_poll(&c);
-    CHECK(c.st == DMR_S_WAIT && f.qn == 0, "waiting, early data dropped");
+    CHECK(c.st == DMR_S_WAIT && f.qn == 8, "waiting, nothing read before the boot block");
+    f.qn = 0;
     f.now += 1;
     dmr_call_poll(&c);
     CHECK(c.st == DMR_S_NEED_BOOT, "asks for the boot block");
@@ -486,6 +489,10 @@ static void test_boot(void)
     CHECK(!dmr_call_boot(&c, block, DMR_BOOT_LEN) && c.fault == DMR_X_WRITE, "write failure");
     f.write_fail = 0;
 
+    dmr_call_start(&c);
+    f.now += T.reset_hold_ms;
+    dmr_call_poll(&c);
+    CHECK(c.st == DMR_S_WAIT && f.reset_level == 0, "reset released again");
     dmr_call_off(&c);
     CHECK(c.st == DMR_S_OFF && f.reset_level == 1, "off holds reset");
 }
@@ -645,6 +652,10 @@ static void test_tx(void)
     reply(&f, DMR_F_CALL_START, 0);
     dmr_call_poll(&c);
     CHECK(c.st == DMR_S_TX, "transmitting");
+    uint8_t vs[4] = { DMR_F_NEW_EVENT, DMR_EV_VOICE_SYNC, DMR_F_CALL_MATCH, 0x02 };
+    chip(&f, 0x20, vs, 4);
+    dmr_call_poll(&c);
+    CHECK(c.st == DMR_S_TX, "a call heard while sending doesn't take the state");
     CHECK(dmr_call_ptt(&c, false) && c.st == DMR_S_TX_STOP && last_is(&f, DMR_F_CALL_STOP), "unkey: call stop out");
     reply(&f, DMR_F_CALL_STOP, 0);
     dmr_call_poll(&c);
