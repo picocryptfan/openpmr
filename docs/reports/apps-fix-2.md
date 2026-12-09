@@ -17,9 +17,8 @@ Branch `apps-fix` in both repositories. Base main 205cd9bf, fork 354fc286.
 
 ## Checks (main 3a029878, fork 009e3efe; the code of ec108f33 and 009e3efe, 00:34-01:00 UTC)
 - `build-uhsdr.sh firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok (57), eeprom ok; bank 1 73,412 B free (floor 65,536 B met). ELF `/home/user/Work/pmr171-open-source/build/flash/apps-fix-2-009e3efe.elf`, 9,499,356 B, checked to exist. `-rx`: rc 0, 36 warnings, layout ok, pins ok (53), bank 1 139,112 B free.
-- panelsim: rc 0, 116/116 scenes pass, 0 new warnings. `node --test web/test/`: 267 pass, 0 fail.
+- TX lock's and TX range's defaults and every TX check: not changed by this job. panelsim: rc 0, 116/116 scenes pass, 0 new warnings. `node --test web/test/`: 267 pass, 0 fail.
 - `make -s -C firmware check test FLASH_SRC=/nonexistent`: rc 0; settings-rows-check 0 failing; t9 all passed; test_acall_glue 84 checks, 0 failed.
-- Item 4 untouched: TX lock and TX range defaults and every TX check as they were.
 
 ## Next: item 4 (MUSIC, GPS, APRS, HFSS redraws over the key line), not done, out of calls
 - Sites: `pmr171_uiapps_glue.c` `banded(16, 212, ...)` at `:2589`, `:2609`, `:2681`, `:2688`, `:2697`, `:2707`, and the bodies' `rect(0, 16, W, 212, bg)` (`gps_body`, `hop_body`, `aprs_body`, `mu_body`); A-CALL's fix is `rect(0, 16, W, 208)` and `banded(16, 208, ...)`. APRS's list comment says rows 40-224 (`#define AP_Y0`): check its last row stays above 224.
