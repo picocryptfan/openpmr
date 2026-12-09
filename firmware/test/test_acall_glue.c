@@ -121,10 +121,14 @@ int main(void)
         CHECK(!strcmp(b, "CQ D"));                                         /* a hold leaves it as it was */
         CHECK(Pmr171Acall_SetText(4, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB") == 0);
         CHECK(Pmr171Acall_Ui(UA_ACL_EDIT, UA_ACL_R_ON1 + 4) == 1);
-        CHECK(Pmr171Acall_Ui(K + 2, 0) == 1 && Pmr171Acall_Ui(K + UA_T9_ACCEPT, 0) == 1);
-        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 1);                        /* 33: refused, the entry stays */
+        Pmr171Acall_Line(11, b, sizeof b);
+        CHECK(strstr(b, " 0 left.") != NULL);                              /* apps-fix-2: full at what a slot saves */
+        CHECK(Pmr171Acall_Ui(K + 2, 0) == 1);                              /* a 33rd: the key is refused, the entry stays */
         Pmr171Acall_Line(11, b, sizeof b);
         CHECK(!strcmp(b, "32 characters at most"));
+        now_ms += 1500;
+        (void)Pmr171Acall_Poll(1);
+        CHECK(Pmr171Acall_Ui(UA_ACL_SAVE, 0) == 0);                        /* what was typed is what the slot takes */
         Pmr171Acall_Text(4, b, sizeof b);
         CHECK(!strcmp(b, "ABCDEFGHIJABCDEFGHIJABCDEFGHIJAB"));
         (void)Pmr171Acall_Poll(0);                                         /* leaving the screen closes it */
