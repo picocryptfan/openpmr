@@ -764,13 +764,45 @@ static void t_cat_mode_keyed(void)
     k_txm = TXP_MODE_USB;
 }
 
+/* tx-review-7 finding 1: a VFO swap (0x1B) or a split change (0x1C) while keyed would change
+ * the mode or the TX frequency with no TX check; both are ignored in TX, echo kept */
+static int kv_calls, ks_calls; static bool kv_b;
+static void k_vfo(bool b)    { kv_calls++; kv_b = b; }
+static void k_split(bool on) { (void)on; ks_calls++; }
+static void t_cat_vfo_keyed(void)
+{
+    static const struct { uint32_t hz; uint8_t a, b; txp_mode_t m; } row[] = {
+        { 28500000u, CAT_M_AM,  CAT_M_NFM, TXP_MODE_AM },    /* FM on the IF path, 58 skipped */
+        { 14200000u, CAT_M_USB, CAT_M_CWR, TXP_MODE_USB },   /* CW on the USB key-up's carrier */
+    };
+    for (unsigned i = 0; i < sizeof row / sizeof row[0]; i++) {
+        k_reset();
+        static struct cat_radio_ops mops;
+        mops = *kc.ops; mops.set_mode = k_mode; mops.select_vfo = k_vfo; mops.set_split = k_split;
+        kc.ops = &mops;
+        km_calls = kv_calls = ks_calls = 0;
+        k.tx_hz = row[i].hz; k_txm = row[i].m;
+        const uint8_t f[8] = { row[i].hz >> 24, row[i].hz >> 16, row[i].hz >> 8, row[i].hz,
+                               row[i].hz >> 24, row[i].hz >> 16, row[i].hz >> 8, row[i].hz };
+        CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, f, 8) == 1);          /* A = B */
+        CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(row[i].a, row[i].b)) == 1 && km_calls == 1);
+        CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.keyed);
+        CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && is_echo() && kv_calls == 0);
+        CHECK(send1(CAT_IF_USB, CAT_SPLIT, D(1)) == 1 && is_echo() && ks_calls == 0);
+        CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && !k.keyed);
+        CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && kv_calls == 1 && kv_b);
+        CHECK(send1(CAT_IF_USB, CAT_SPLIT, D(1)) == 1 && ks_calls == 1);
+    }
+    k_txm = TXP_MODE_USB;
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
     t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
-    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed();
+    t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

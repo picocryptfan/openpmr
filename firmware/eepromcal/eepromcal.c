@@ -225,6 +225,26 @@ int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_b
     return 0;
 }
 
+uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt)
+{
+    const uint8_t k = eepromcal_cpl_band(tx_hz);
+    return k < EEPROMCAL_CPL_BANDS && calc ? calc[k] : dflt;
+}
+
+uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
+{
+    uint8_t held = 0;
+    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++) {
+        uint8_t raw;
+        if (eepromcal_cpl_held(v, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
+            held |= (uint8_t)(1u << k);
+            if (calc)
+                calc[k] = raw;
+        }
+    }
+    return held;
+}
+
 /* One group: each id's u16, kept when it is at most max. Returns the misses. */
 static unsigned take(const uint8_t *img, int ok, const uint16_t *ids, unsigned n,
                      unsigned max, uint8_t *dst, uint16_t *first_bad)
@@ -337,6 +357,36 @@ uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint3
         if (freq_hz >= r->plans[plan][k].lo && freq_hz <= r->plans[plan][k].hi)
             return k;
     return EEPROMCAL_NO_BAND;
+}
+
+uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other)
+{
+    const uint8_t k = eepromcal_band_index(model, variant, plan, freq_hz);
+    if (other)
+        *other = EEPROMCAL_NO_BAND;
+    if (k != EEPROMCAL_NO_BAND || freq_hz >= 60000000u)
+        return k;
+    const band_row_t *r = band_row(model, variant);
+    if (!r || plan >= EEPROMCAL_PLAN_COUNT)
+        return EEPROMCAL_NO_BAND;
+    uint8_t below = EEPROMCAL_NO_BAND, above = EEPROMCAL_NO_BAND;
+    uint32_t db = 0, da = 0;
+    for (uint8_t i = 0; i < 17u; i++) {
+        const band_edge_t e = r->plans[plan][i];
+        if (e.lo > e.hi || e.lo >= 60000000u)
+            continue;
+        if (e.hi < freq_hz && (below == EEPROMCAL_NO_BAND || freq_hz - e.hi < db)) {
+            below = i;
+            db = freq_hz - e.hi;
+        } else if (e.lo > freq_hz && (above == EEPROMCAL_NO_BAND || e.lo - freq_hz < da)) {
+            above = i;
+            da = e.lo - freq_hz;
+        }
+    }
+    const int take_below = below != EEPROMCAL_NO_BAND && (above == EEPROMCAL_NO_BAND || db <= da);
+    if (other)
+        *other = take_below ? above : below;
+    return take_below ? below : above;
 }
 
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index)

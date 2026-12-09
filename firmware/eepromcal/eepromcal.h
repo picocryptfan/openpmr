@@ -127,6 +127,16 @@ uint8_t eepromcal_cpl_band(uint32_t freq_hz);
 /* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
  * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
 int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
+/* The factors the meter may take: UHSDR's own range (SWR_COUPLING_MIN/MAX); below 50 the meter
+ * would read reflected power low and loosen the SWR trip. */
+#define EEPROMCAL_CPL_USE_MIN 50u
+#define EEPROMCAL_CPL_USE_MAX 150u
+/* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
+ * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
+/* The meter's coupling factor for a key-up at tx_hz, the TX dial: calc[] of the band refusal 59
+ * checks (eepromcal_cpl_band of the same frequency), dflt from 60 MHz. */
+uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt);
+uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default
@@ -141,6 +151,11 @@ typedef enum { EEPROMCAL_PLAN_ALL, EEPROMCAL_PLAN_ITU1, EEPROMCAL_PLAN_ITU2, EEP
  * start <= f <= end, from index 0. EEPROMCAL_NO_BAND for none, an unknown model
  * (TBR-119, Q900: not traced) or plan. */
 uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz);
+/* The band index the key-up's TX values come from (the drive's level and trim, the HF power row,
+ * the move check): the band freq_hz is in; below 60 MHz in no band, the nearest band of the plan
+ * (by its edge; the lower one on a tie), and *other (when not NULL) the band on the other side,
+ * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's. */
+uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other);
 /* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index);
