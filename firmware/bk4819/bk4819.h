@@ -7,8 +7,8 @@
  * frequency (0x38/0x39) only when it transmits, so the receive side here sends none;
  * bk4819_freq_words gives the words for a later job.
  *
- * Transmit: any write bk4819_write_is_tx names is refused and sends nothing, whoever
- * asks. That is register 0x30 with its TX DSP, mic ADC or PA gain bit (bits 1-3) set,
+ * Transmit: any write bk4819_write_is_tx names is refused by bk4819_write and sends
+ * nothing, whoever asks; bk4819_write_keyed lets the stock's keyed values through. That is register 0x30 with its TX DSP, mic ADC or PA gain bit (bits 1-3) set,
  * and register 0x36 (PA bias, enable and gain) with any value but 0.
  */
 #ifndef BK4819_H
@@ -38,6 +38,12 @@ extern const bk4819_band_t bk4819_bands[BK4819_BANDS]; /* 18-660 MHz, 840-1300 M
 void bk4819_frame(uint8_t reg, uint16_t value, uint8_t frame[3]);
 int bk4819_write_is_tx(uint8_t reg, uint16_t value);
 bk4819_status_t bk4819_write(const bk4819_t *bk, uint8_t reg, uint16_t value);
+/* 1 for the stock's keyed values only: 0x30 0xC0FA or 0xC1FE (0x0805f4ec), 0x36 0xFF80 with
+ * 0x38-0x3F or 0x10-0x17 (0x0805f2e8: a 0-7 level with 0x38 or 0x10). */
+int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value);
+/* bk4819_write, except that a transmit write goes out when keyed is set (the caller's: keyed
+ * on a path the TX switch allows) and the value is one of the stock's; else refused. */
+bk4819_status_t bk4819_write_keyed(const bk4819_t *bk, uint8_t reg, uint16_t value, int keyed);
 
 /* The stock's start-up, less its PA write (0x36, refused); ends with the receive-on. */
 bk4819_status_t bk4819_startup(const bk4819_t *bk);
