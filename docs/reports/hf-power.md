@@ -22,8 +22,7 @@ Each failed with its code taken out (scratch copies): S factor line removed (6 c
 
 ## Checks (main 95621c03 + fork 38b09af8; final main adds only the panelsim stub and docs)
 - `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 36 warnings, layout, eeprom, nor and pins ok, bank 1 88,832 B free (floor 65,536). ELF `/home/user/Work/pmr171-open-source/build/flash/hf-power-38b09af8.elf` (9,364,876 B, exists).
-- `firmware-pmr171-rx`: rc 0, 36 warnings, layout, eeprom and pins ok, bank 1 154,968 B free.
-- `node --test web/test/`: rc 0, 265 of 265 pass.
+- `firmware-pmr171-rx`: rc 0, 36 warnings, layout, eeprom and pins ok, bank 1 154,968 B free. `node --test web/test/`: rc 0, 265 of 265 pass.
 - `make -s -C firmware check test FLASH_SRC=/nonexistent`: rc 0, no FAIL line, no suite with a failure (`firmware/` is the same at main 78946018).
 - panelsim: the first run failed its main build (undefined `Pmr171EepromCal_HfFactor`): stub added (main 78946018). Rerun on main 78946018 + fork 38b09af8: 111/111 scenes pass, 0 warnings; its rc was not captured (run detached without it).
 
