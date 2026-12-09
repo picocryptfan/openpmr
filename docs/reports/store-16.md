@@ -18,9 +18,8 @@ Main `store-16` (7e9c92a4 test), fork `store-16` (3da190ae record, 9de6ba87 fix)
 
 ## Device rows (each: `restore-all --write`, 60 s, `flash-boot-test --write`, reads at 30 s, `reset run`, reads at 30 s)
 - E 20:48 (`store-16E-3da190ae.elf`), F1 21:02, F2 21:05, F3 21:09, F4 21:16 (`store-16-9de6ba87.elf`): start 1 `pmr171_store_state` 0x30000 0x750000 0 0, `pmr171_hal_rec` 0x378 (888 programs, none refused), import 1, store 0xFF, dBm constant non-zero; restart 0x30000 0xffff 0 0, import 2, store 0xFF.
-- T9 21:12, test.9's ELF: 0x30001 0xffff 0x106 0x2, import 3, store 0x05, dBm constant zero; restart valid, import 1.
-- The radio is left running F (row F4), its store valid. 6 installs; nothing set to ring.
+- T9 21:12, test.9's ELF: 0x30001 0xffff 0x106 0x2, import 3, store 0x05, dBm constant zero; restart valid, import 1. 6 installs in all; the radio is left on F (row F4), its store valid; nothing set to ring.
 
 ## Checks (main 7e9c92a4, fork 9de6ba87)
 - `firmware-pmr171` rc 0, 36 warnings, layout, pins, legacy ok, bank 1 80,924 B free; `-rx` rc 0, 36 warnings, layout, pins, legacy ok, 153,156 B free. Both above the 65,536 B floor. ELF `/home/user/Work/pmr171-open-source/build/flash/store-16-9de6ba87.elf`.
-- panelsim 126/126 scenes; `node --test web/test/` 273/273; check: running.
+- panelsim 126/126 scenes; `node --test web/test/` 273/273; `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, 11 min, 85 suite lines, each 0 failed (the flash store skipped there; run on its own above).
