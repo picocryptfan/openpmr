@@ -39,7 +39,7 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 ## Next
 - Run `$CLAUDE_JOB_DIR/tmp/ps2-chain2/chain.sh` (new log folder) on main HEAD + fork 810074a1: both builds (warnings back to 36), web, panelsim, make check test; then the owner's steps-only and watt-limit-group job.
 
-## Steps only (power-steps-3, 9 Dec 2026; brief `docs/briefs/power-steps-3.md`; main a5333716 + 9823bc72, fork fd7ec175)
+## Steps only (power-steps-3, 9 Dec 2026; brief `docs/briefs/power-steps-3.md`; main a5333716 + 6b1197b1, fork fd7ec175)
 - Brief vs the owner: steps are 1-25, not 1-20 (the owner, after 02:31 UTC: "Do one to 25"). Step 25 is the stock's top drive: A 2 row x 0.55 x S/25, capped 0.55 (`eepromcal.c:515`); range 1 held at 12 (`eepromcal.c:488`, 12/25 under the stock's 10/20); A 3 takes B at S = step x sdiv / 25 rounded down. Fold-back to step 1 unchanged.
 - Steps on the whole family: `eepromcal_power_steps` (`eepromcal.c:491`), a table by model id, 1 for models 0-7 and a model not read; fork `pmr171_eepromcal_glue.c:45` uses it (was: only a read model 6, so an unread board fell back to FULL/5W/2W/1W/0.5W). UHSDR's levels stay for other UHSDR boards (not PMR171_BOARD builds). `PMR171_POWER_STEPS` 25, levels 0-24, tune "as TX power" 25 (`radio_management.h:105,124`).
 - Everywhere the step is set: CAT 0x28 S0 x 25/20, S1 x 25/10 held at 12 (`cat_dispatch.c:410`); Settings Tune power "25".."1", row 313 0-25 (`settings.c:172`); channel programmer: the five stored slots show steps 1, 2, 6, 25 (`chanui.c:163`); link STATE_SET bit 5 held to 1-25 (`docs/protocol.md`); web "Power step, 1-25", max 25 (`app.js:222,263`).
@@ -47,8 +47,8 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 - Watt limit: rows 672-674 now directly after the SWR trip (426) in group 2, before the TX timer (`settings.c:164`, `settings.h:77`); ids unchanged; meaning unchanged (a trip).
 - `tools/settings-rows-check.py`: marker 816 (from power-steps-2, never checked) put on INTERNAL, with its line in `development/hidden-settings.md`.
 - Tests, each failing with its edit taken out: test_eepromcal steps 1-25 (STEPS 20, range-1 top 10 back: 81 failed), model table (old model-6 rule back: 8 failed); test_cat 0x28 (old formula: 3); test_txprotect 1-20 store (branch out: 4); test_chanui (old map: 4); test_settings watt rows after SWR (TX timer back between: 1). Changed with the meaning: test_settings tune range 0-25 and labels; panelsim pwrstep's lowest level is 24.
-- Checks: CHECKS
+- Checks: builds and panelsim on main bc6853b2 + fork fd7ec175 (later main commits: the rows check script and docs). `firmware-pmr171` rc 0, 36 warnings, layout ok, pins ok, bank 1 70,884 B free (floor 65,536); ELF `/home/user/Work/pmr171-open-source/build/flash/power-steps-fd7ec175.elf` (9,520,424 B, exists). `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, pins ok, bank 1 137,456 B free. `node --test web/test/` rc 0, 269/269. Panelsim rc 0, 117 scenes pass, `pwrstep` among them, 0 host warnings. `make -s -C firmware check test FLASH_SRC=/nonexistent` on main 9823bc72 + fork fd7ec175: rc 0, 0 FAIL lines, 0 nonzero failed counts (the run on bc6853b2 failed only check-rows, on marker 816, fixed in 6b1197b1).
 - Not done: a channel holds only UHSDR's five slots (shown as steps 1, 2, 6, 25), not any step 1-25: that needs a channel record change. The web channel bulk edit's "power W" option (`web/index.html:360`) not checked.
 
 ## Next
-- NEXT
+- Fresh-store default step 23 (UHSDR's level 2): the coordinator's call. A channel that holds any step 1-25 needs a channel record change. Check the web bulk edit's "power W" option. Then a device check of the steps and the Settings order (no key-up in this job).
