@@ -53,7 +53,14 @@ typedef struct {
     const t9_fields_t *fields;
 } t9_t;
 
-/* The radio words, in rank order (t9_words.c), and the phrases. */
+/* The radio words, in rank order (t9_words.c), and the phrases. On the radio t9_words is read only
+ * from the main loop (keypad text entry): flash sectors 8-9 (the PMR-171 linker script's .bank2_ro,
+ * layout check 5), not bank 1 with the code. Elsewhere it is plain const data. */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define T9_BANK2 __attribute__((section(".bank2_ro.t9")))
+#else
+#define T9_BANK2
+#endif
 extern const char t9_words[];
 extern const size_t t9_words_size;
 /* The English words, packed in frequency order, and where the radio words go among them in

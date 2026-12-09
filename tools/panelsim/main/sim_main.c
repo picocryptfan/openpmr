@@ -1357,7 +1357,8 @@ int main(int argc, char** argv)
         {
             const mv_colours_t *mc = Pmr171MainView_Layout()->col;
             fprintf(man, "some gpsneedle %u %u %u %u %04X 8\n", 262u - 28u, 92u - 4u, 22u, 8u, (unsigned)mv_rgb565(mc->amb));
-            const unsigned w = (unsigned)Pmr171Font_Width("Compass P+3 R-1", P171_FONT_14);
+            /* "Compass P+3 R-1" is wider than the rose (2 * GP_R + 8, 116 px), so the GPS glue draws the tilt alone */
+            const unsigned w = (unsigned)Pmr171Font_Width("P+3 R-1", P171_FONT_14);
             fprintf(man, "some gpscaptilt %u %u %u %u %04X 4\n", 262u - w / 2u, 150u, 9u, 18u, (unsigned)mv_rgb565(mc->fg));
         }
     }

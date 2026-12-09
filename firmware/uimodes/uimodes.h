@@ -7,6 +7,15 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* On the radio um_dial_rows is read only from the main loop (the modes screen and its dial): flash
+ * sectors 8-9 (the PMR-171 linker script's .bank2_ro, layout check 5), not bank 1 with the code.
+ * Elsewhere it is plain const data. */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define UM_BANK2 __attribute__((section(".bank2_ro.uimodes")))
+#else
+#define UM_BANK2
+#endif
+
 enum um_mode { UM_M_OTHER = 0, UM_M_CW, UM_M_RTTY, UM_M_PSK, UM_M_FT8, UM_M_FDV };
 enum um_home { UM_H_MAIN = 0, UM_H_TEXT, UM_H_FT8, UM_H_FDV };
 unsigned um_home_of(unsigned mode);

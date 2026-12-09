@@ -10,7 +10,7 @@
  * every word can be typed. */
 #include "t9.h"
 
-const char t9_words[] =
+T9_BANK2 const char t9_words[] =
     /* radio words, in rank order */
     "CQ DE TNX 73 FB OM RST QTH WX ANT PWR HR UR ES GM GN GA GE TU 88 K R KN BK PSE "
     "QSO QSL QRZ QRM QRN QSB QSY QRP QRO QRT QRL QRS QRQ QRV QRX QSK QSP QST QTC QTR QRG "
