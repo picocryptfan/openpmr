@@ -461,6 +461,68 @@ static void case_keys(void)
     CHECK(refused == 0);
 }
 
+/* blob records (the DMR boot block's forms) among the variables and keys: back whole,
+ * the newest wins, a torn newest falls back to the older, transfers both ways keep them */
+static void blob_rec(uint8_t* rec, uint8_t v) { for (uint32_t i = 0; i < 2048; i++) rec[i] = (uint8_t)(v + i * 7u); }
+static void case_blobs(void)
+{
+    static uint8_t rec[2048], got[2048];
+    uint8_t key[48], kgot[48];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    CHECK(Pmr171Flash_BlobGet(0, got) == 0);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 5u + 1u));
+    key_rec(key, 0x33);
+    CHECK(Pmr171Flash_KeyPut(1, key) == 0);
+    for (uint8_t b = 0; b < 4; b++) { blob_rec(rec, (uint8_t)(0x10 * (b + 1))); CHECK(Pmr171Flash_BlobPut(b, rec) == 0); }
+    read_all();
+    CHECK(Flash_Init() == HAL_OK);
+    read_all();
+    for (uint8_t b = 0; b < 4; b++) { blob_rec(rec, (uint8_t)(0x10 * (b + 1))); CHECK(Pmr171Flash_BlobGet(b, got) == 1 && !memcmp(got, rec, 2048)); }
+    CHECK(Pmr171Flash_KeyGet(1, kgot) == 1 && kgot[47] == 0x33);
+    CHECK(Pmr171Flash_BlobGet(4, got) == -1 && Pmr171Flash_BlobPut(4, rec) == -1 && Pmr171Flash_BlobPut(0, NULL) == -1);
+    /* a newer record of 2, then one of 1 whose part 40 is torn: 1 reads its older record */
+    blob_rec(rec, 0x99);
+    CHECK(Pmr171Flash_BlobPut(2, rec) == 0 && Pmr171Flash_BlobGet(2, got) == 1 && !memcmp(got, rec, 2048));
+    blob_rec(rec, 0x77);
+    CHECK(Pmr171Flash_BlobPut(1, rec) == 0 && Pmr171Flash_BlobGet(1, got) == 1 && got[5] == rec[5]);
+    {
+        uint8_t* hit = NULL;
+        for (uintptr_t a = 0x08140000u; a < 0x08180000u; a += 32u)
+            if (a >= WIN_BASE && a + 32u <= WIN_BASE + WIN_SIZE) { uint32_t w0; memcpy(&w0, (void*)a, 4); if (w0 == (0x424C0000u | 1u << 8 | 40u)) hit = (uint8_t*)a; }
+        CHECK(hit != NULL);
+        if (hit) hit[12] ^= 0x01;   /* the newest part 40: its check fails */
+        blob_rec(rec, 0x20);
+        CHECK(Pmr171Flash_BlobGet(1, got) == 1 && !memcmp(got, rec, 2048));
+    }
+    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    {
+        long before = erases[10] + erases[11];
+        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
+        CHECK(erases[10] + erases[11] == before + 1);
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+        blob_rec(rec, 0x10); CHECK(Pmr171Flash_BlobGet(0, got) == 1 && !memcmp(got, rec, 2048));
+        blob_rec(rec, 0x20); CHECK(Pmr171Flash_BlobGet(1, got) == 1 && !memcmp(got, rec, 2048));
+        blob_rec(rec, 0x99); CHECK(Pmr171Flash_BlobGet(2, got) == 1 && !memcmp(got, rec, 2048));
+        blob_rec(rec, 0x40); CHECK(Pmr171Flash_BlobGet(3, got) == 1 && !memcmp(got, rec, 2048));
+        CHECK(Pmr171Flash_KeyGet(1, kgot) == 1 && kgot[47] == 0x33);
+    }
+    /* puts until the page is full: the put that doesn't fit moves to the other page with everything */
+    {
+        long before = erases[10] + erases[11];
+        uint32_t n = 0;
+        for (; erases[10] + erases[11] == before && n < 200 && !fails; n++) { blob_rec(rec, (uint8_t)n); CHECK(Pmr171Flash_BlobPut(3, rec) == 0); }
+        CHECK(erases[10] + erases[11] == before + 1);
+        blob_rec(rec, (uint8_t)(n - 1)); CHECK(Pmr171Flash_BlobGet(3, got) == 1 && !memcmp(got, rec, 2048));
+        blob_rec(rec, 0x99); CHECK(Pmr171Flash_BlobGet(2, got) == 1 && !memcmp(got, rec, 2048));
+        read_all();
+        CHECK(Pmr171Flash_KeyGet(1, kgot) == 1 && kgot[47] == 0x33);
+    }
+    CHECK(refused == 0);
+}
+
 static void case_transfer(void)
 {
     flash_blank();
@@ -1109,6 +1171,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "ids above 511 survive transfers both ways", case_high_ids },
     { "a store with ids 1-494 boots unchanged", case_old_store },
     { "key records: settings unchanged, keys kept through transfers", case_keys },
+    { "blob records: whole, newest, torn, kept through transfers", case_blobs },
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },
