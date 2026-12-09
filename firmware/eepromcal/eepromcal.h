@@ -133,6 +133,9 @@ int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_b
 #define EEPROMCAL_CPL_USE_MAX 150u
 /* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
  * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
+/* The meter's coupling factor for a key-up at tx_hz, the TX dial: calc[] of the band refusal 59
+ * checks (eepromcal_cpl_band of the same frequency), dflt from 60 MHz. */
+uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt);
 uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);

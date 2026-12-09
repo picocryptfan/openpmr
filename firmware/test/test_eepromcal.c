@@ -651,6 +651,24 @@ static void test_cpl_held(void)
         CHECK(eepromcal_cpl_held(v, k, &raw) == 0);
 }
 
+/* tx-review-7 finding 3: the meter's factor comes from the band 59 checks, the TX dial's,
+ * never the LO's (dial + translate); at each edge of UHSDR's table */
+static void test_cpl_factor(void)
+{
+    const uint8_t calc[EEPROMCAL_CPL_BANDS] = { 60, 61, 62, 63, 64, 65, 66, 67 };
+    static const struct { uint32_t hz; uint8_t want; } row[] = {
+        { 199999u, 60 }, { 200000u, 61 }, { 2499999u, 62 }, { 2500000u, 63 }, { 7999999u, 64 },
+        { 8000000u, 65 }, { 31999999u, 66 }, { 32000000u, 67 }, { 59995000u, 67 }, { 59999999u, 67 },
+        { 60000000u, 100 }, { 60005000u, 100 }, { 146520000u, 100 },
+    };
+    for (unsigned i = 0; i < sizeof row / sizeof row[0]; i++) {
+        CHECK(eepromcal_cpl_factor(row[i].hz, calc, 100) == row[i].want);
+        const uint8_t k = eepromcal_cpl_band(row[i].hz);   /* 59's band for the same frequency */
+        CHECK(k < EEPROMCAL_CPL_BANDS ? calc[k] == row[i].want : row[i].want == 100);
+    }
+    CHECK(eepromcal_cpl_factor(7100000u, NULL, 100) == 100);
+}
+
 /* tx-review-7 finding 2: the store's factor wins over UHSDR's saved one, only in 50-150 */
 static void test_cpl_take(void)
 {
@@ -688,6 +706,7 @@ int main(void)
     test_bands();
     test_cpl_held();
     test_cpl_take();
+    test_cpl_factor();
     test_band_index();
     test_swr_trim();
     test_bias();

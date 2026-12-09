@@ -225,6 +225,12 @@ int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_b
     return 0;
 }
 
+uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt)
+{
+    const uint8_t k = eepromcal_cpl_band(tx_hz);
+    return k < EEPROMCAL_CPL_BANDS && calc ? calc[k] : dflt;
+}
+
 uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
 {
     uint8_t held = 0;
