@@ -1,6 +1,6 @@
 # redraw: GPS, HFSS, APRS and MUSIC keep their redraws off the key line (report)
 
-Branch `redraw` in both repositories. Base main 329f2c2b, fork 009e3efe. Code: main 6ea05d16 (scenes) plus the commit holding this report, fork 49db71e6 (fix).
+Branch `redraw` in both repositories. Base main 329f2c2b, fork 009e3efe. Code: main 6ea05d16 (scenes) and the commit after the report (aprsrun), fork 49db71e6 (fix).
 - Fix (fork 49db71e6, `pmr171_uiapps_glue.c`): `gps_body`, `hop_body`, `aprs_body`, `mu_body` fill `rect(0, 16, W, 208)` and the six timed redraws use `banded(16, 208, ...)`: rows 16-223, the key line's 224-239 are drawBar's. APRS's last list row is 188-223 (`AP_Y0` 40, `AP_RH` 37, 5 rows, rect height 36): above 224.
 - Scenes (`sim_main.c`, `stubs.c`, `check.py`): `gpsrun`, `hfssrun`, `musicrun` run 1.2 s past the open (GPS 1 s, HFSS and MUSIC 500 ms); `aprsrun` files a new station (`sim_aprs_heard`) and runs 1.2 s. The 10 s age redraw cannot be tested: the key line hides 5 s after a key (`UK_BAR_MS`), so an 11 s run finds nothing to cover (my first `aprsrun`, 11 s, passed on the old redraw for that reason). The check is panelsim's covered-text rule.
 - Fail before: full panelsim on fork 009e3efe with the new scenes: `gpsrun`, `hfssrun`, `musicrun` FAIL ("text 'MENU' ... covered ... y 216-227"), 117/120 scenes pass. `aprsrun` (the 11 s version) passed there; the new-station `aprsrun` was not run on the old redraw (out of calls), so its fail-before is not shown.
