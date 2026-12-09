@@ -318,6 +318,9 @@ _Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 #include <stdint.h>
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
 int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr171_eepromcal_result == 0x02; }   /* as pmr171_eepromcal_glue.c */
+#include "txswitch.h"
+volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
+txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
