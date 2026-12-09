@@ -200,15 +200,21 @@ typedef struct ua_gps {
     int8_t sun;                    /* gps_sun's answer for today here (GPS_SUN_*), -1 when not worked out */
     int16_t rise_min, set_min;     /* minutes of the UTC day */
     uint8_t clock_src;             /* UA_ID_CLOCK: 0 from GPS, 1 from the laptop, 2 set by hand */
-    uint8_t compass;               /* 1 when a magnetometer answered (no driver yet: always 0) */
-    uint16_t compass_dd;           /* its heading, degrees x 10 */
+    uint8_t compass;               /* 1 when the compass module gave a heading (firmware/compass) */
+    uint16_t compass_dd;           /* its heading, magnetic, degrees x 10 */
+    uint8_t attitude;              /* 1 when pitch_dd and roll_dd hold the module's tilt */
+    int16_t pitch_dd, roll_dd;     /* degrees x 10 */
 } ua_gps_t;
 #define UA_GPS_ROWS 10u
 enum { UA_HD_NONE = 0, UA_HD_COURSE, UA_HD_COMPASS };
 /* data at all: a line under UA_GPS_NODATA_MS ago */
 int ua_gps_data(const ua_gps_t *g);
-/* the rose's heading in degrees x 10 into *dd, and where it came from (UA_HD_*) */
+/* the rose's heading in degrees x 10 into *dd, and where it came from (UA_HD_*):
+ * the compass module first, the GPS course (moving) when there is none */
 int ua_gps_heading(const ua_gps_t *g, int *dd);
+/* the caption under the rose for heading source hd: "Compass", "GPS course" or
+ * "No compass", then " P+2 R-1" (pitch and roll, whole degrees) when attitude is set */
+void ua_gps_caption(const ua_gps_t *g, int hd, char *out, size_t n);
 /* the rows, in order (UA_GPS_ROWS of them): status, latitude, longitude, height, speed, heading, UTC, time from, sunrise, sunset */
 unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *out);
 
