@@ -1,7 +1,7 @@
 /* The page: wires the session (link.js) to the controls, the meters and the scope. */
 (function () {
   'use strict';
-let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
+  let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
   const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
