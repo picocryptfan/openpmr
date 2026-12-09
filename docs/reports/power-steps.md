@@ -38,3 +38,6 @@ Brief `docs/briefs/power-steps.md`. Main `power-steps`, fork `power-steps` (f162
 
 ## Next
 - Run `$CLAUDE_JOB_DIR/tmp/ps2-chain2/chain.sh` (new log folder) on main HEAD + fork 810074a1: both builds (warnings back to 36), web, panelsim, make check test; then the owner's steps-only and watt-limit-group job.
+
+## Steps only (power-steps-3, 9 Dec 2026; brief `docs/briefs/power-steps-3.md`; fork fd7ec175)
+- In progress: steps 1-25 (the owner's change after the brief), model table, watt limit rows moved. Next: fail-before runs, then the chain.
