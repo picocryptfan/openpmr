@@ -1,0 +1,8 @@
+# legacy-fonts: purge job 7 (D4), UHSDR's text printing
+
+Fork `legacy-fonts` from 7a9a124a: cea6d8f2. Main from 84a0a3c9: panelsim 28962f62, guard list 7920de8e.
+
+- Callers found (disassembly of the base ELF, `room-99fb457c`, the same tree as fork master): 49 calls to `UiLcdHy28_PrintText`/`PrintTextCentered` from `ui_driver.c` (start-up load lines 5749-5792 and touch calibration 6185-6281, reached from `UiDriver_Init`; save and power-down 5225-5276; TX protect 3000-3070; old frequency display 2744-2765; VFO copy 1323), `pmr171_chanui_glue.c:328-335`, `pmr171_oproto_glue.c:425-437`.
+- Moved: chanui's text line, cursor and label, and the operator prompt (`panel_draw`) call our font directly (`P171_FONT_13`, the 14-row cell the prompt's 14-row spacing fits); new `Pmr171Font_PrintCentered`. The `ui_driver.c` callers are not edited (the start-up lines stay as they are for job 3): under `PMR171_BOARD` UHSDR's `PrintText`, `PrintTextRight`, `PrintTextCentered`, `TextWidth`, `TextHeight` are thin wrappers that draw in our font (UHSDR font 0, 3, 4 to 13 px; 2 to 14 px; 1 and 5 to 28 px bold). UHSDR's renderer (`DrawChar*`, `PrintTextLen`, `fontList`, `UiLcdHy28_Font`) and six fonts are compiled out; the generic build keeps them; the boot test image keeps 16x24 and 8x12.
+- Guard: 15 symbols listed (D4); `check-legacy-symbols.sh` on the new ELF ok (155 listed, none linked); with `GL_Font8x8` put back (an nm that adds it) it fails naming it; on the base ELF it fails with 13.
+- Freed: bank 1 838,256 to 833,248 B used (5,008 B; free 79,248 to 84,256, floor 65,536); sectors 8-9 257,423 to 245,951 B (11,472 B).
