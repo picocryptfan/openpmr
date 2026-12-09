@@ -12,7 +12,12 @@ Brief `docs/briefs/apps-fix.md`. Base main 0c633a4c, fork 1942d228. Branch `apps
 - `fuapps`, `fuappsref`, `fuappsout`: the scene took System to be the last group (`ST_GROUPS - 1`); acall (7ee8511b) and fmapp added A-CALL and Broadcast FM after it, so the scene opened Broadcast FM. Scene out of date: `sim_group("System")` finds the group by name (`sim_main.c:726`, `:743`).
 
 ## Checks
-Running (chain started 23:42 UTC on main 27d1c67c, fork 354fc286).
+On main 27d1c67c, fork 354fc286 (logs `$CLAUDE_JOB_DIR/tmp/af-2`):
+- `firmware-pmr171`: rc 0, 36 warnings, layout ok, pins ok (57), eeprom, nor and flash guard ok; bank 1 73,684 B free (floor 65,536 met). ELF `/home/user/Work/pmr171-open-source/build/flash/apps-fix-354fc286.elf`, 9,497,612 B, checked to exist.
+- `firmware-pmr171-rx`: rc 0, 36 warnings, layout ok, pins ok (53); bank 1 139,448 B free.
+- panelsim: rc 0, 116 of 116 scenes pass, 0 new warnings (`music` included).
+- `node --test web/test/`: 266 of 266.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent`: running.
 
 ## Next
 - MUSIC, GPS, APRS and HFSS redraws have the same `banded(16, 212, ...)` over the key line (`pmr171_uiapps_glue.c:2589`, `:2609`, `:2681`, `:2688`, `:2697`, `:2707`); no scene catches them yet. Not changed here (the brief named A-CALL and RADIO).
