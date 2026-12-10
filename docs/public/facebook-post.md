@@ -1,4 +1,4 @@
-Test build 10, ready to post once its release is published (the download link works then). The owner posts it when they choose. The test.9 post is kept below.
+Test build 10, published 10 Dec 2026; the link works. The owner posts it when they choose. The test.9 post is kept below.
 
 ---
 
@@ -8,7 +8,7 @@ A tester's radio on test.9 drew current on HF with no power out. The newer stock
 
 Also new: the PA key sets the real power step, USB control needs no question on the radio (on USB only), every decoder can be picked from the app, and setting modes by CAT and the app is fixed. CW, VHF and UHF TX are still refused.
 
-If you have a current meter and a wattmeter: on 40 m, power step 25, key by the mic's PTT for 2 or 3 seconds, and send me the supply current and the watts.
+If you have a current meter and a wattmeter: turn TX Lock off, then on 40 m, power step 25, key by the mic's PTT for 2 or 3 seconds, and send me the supply current and the watts.
 
 Test build, one radio, mine. Keep your stock FW-NEW.bin.
 
