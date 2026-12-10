@@ -495,6 +495,7 @@ void Pmr171Hop_Screen(struct ua_hop *h)
     else { h->sync = UA_HS_PARKED; h->parked = 1; h->ch = 12; h->hz = 145300000u; }
 }
 const char *Pmr171Hop_Ui(int what) { (void)what; return NULL; }
+void Pmr171Hop_Cat(uint8_t on) { (void)on; }
 void Pmr171Gps_Screen(struct ua_gps *g)
 {
     memset(g, 0, sizeof *g);
