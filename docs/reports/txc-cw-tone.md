@@ -28,3 +28,9 @@ Read each time: the refusal reason if any, forward power, SWR, that unkey return
 ## Notes
 - The TX range check uses the dial; in CW modes 0-5 the carrier is a sidetone away (model), so at a band edge it could be outside by up to the sidetone. Not changed (TX rules left alone); for review.
 - Next: the coordinator's merge check and the key-up plan above.
+
+## txc-cw-tone-2
+- Fork f1e9717d: `Pmr171TxPolicy_CheckTx` in CW also checks the dial (XIT included by the caller) plus and minus the sidetone and plus and minus 750 Hz, each through the filter path the dial selects; the first refusal wins and the PA is none. Every key-up path (keys, paddle, CAT, A-CALL, the recheck while keyed, tuner, sweep) comes through it. Other modes unchanged.
+- Default chosen: 750 Hz (tune's offset, `TXC_CW_TUNE_HZ`) is checked always, since `ts.tune` is set only after the tune keys; it narrows a CW key-up by up to 750 Hz less the sidetone at a band edge. Row 1 of the key-up plan above settles the side; then one candidate each.
+- Main df1de767: `test_txp_glue` `t_cw_carrier` (US, Regional, 20 m): bottom and top edge refused with the dial inside, well inside allowed, the 750 Hz pair, USB unchanged. Taking out the above line fails lines 47 and 51, the below line 45 and 50, the 750 Hz term 50 and 51, the CW gate 53.
+- Builds: see Checks below.
