@@ -4,6 +4,9 @@
 #include "chanstore.h"
 #include "chanimport.h"
 #include "calib.h"
+#include "channel_manager.h"
+
+#include <stddef.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -230,6 +233,13 @@ static void t_bad_crc_busy_full(void)
 
 /* A made-up stock block: magic 1, three channels with frequencies. */
 static uint8_t blk[CALIB_STORE_SIZE];
+
+/* What the import should store for stock record sr: its byte i at i + 0x24, its
+ * last 0x24 bytes at 0x00 (chan_record_t counts from the block, channel_manager.h). */
+static int same_as_stock(const uint8_t *got, const uint8_t *sr)
+{
+    return got && memcmp(got + 0x24, sr, 0x50) == 0 && memcmp(got, sr + 0x50, 0x24) == 0;
+}
 static void t_import(void)
 {
     memset(blk, 0, sizeof blk);
@@ -255,8 +265,7 @@ static void t_import(void)
     for (uint16_t c = 0; c < 1000; c++) if (chanstore_get(&st, c)) n++;
     CHECK(n == 3);
     for (int i = 0; i < 3; i++)
-        CHECK(chanstore_get(&st, chs[i]) &&
-              memcmp(chanstore_get(&st, chs[i]), blk + CALIB_CHANNEL_BASE + chs[i] * CALIB_CHANNEL_SIZE, 0x74) == 0);
+        CHECK(same_as_stock(chanstore_get(&st, chs[i]), blk + CALIB_CHANNEL_BASE + chs[i] * CALIB_CHANNEL_SIZE));
     CHECK(memcmp(copy, blk, sizeof blk) == 0);
     /* a cut during the import leaves a blank store, and it runs again */
     for (long k = 0; k < 4; k++) {
@@ -425,6 +434,47 @@ static void t_import_range(void)
     CHECK(im.skipped == 2 && chanstore_get(&st, 0) && !chanstore_get(&st, 1) && !chanstore_get(&st, 2));
 }
 
+/* One channel set from the stock record's own layout (docs/stock-firmware.md
+ * § Channel record, offsets from the record's start), read back by field. */
+static void t_import_fields(void)
+{
+    memset(blk, 0, sizeof blk);
+    blk[0] = 1;
+    uint8_t *rr = blk + CALIB_CHANNEL_BASE + 42 * CALIB_CHANNEL_SIZE;
+    const uint16_t num = 42; const uint32_t rx = 145500000u, tx = 145100000u, fl = 0x80u,
+        ttone = 12, rtone = 19, dmrid = 0x00123456u;
+    const uint16_t fpath = 37;
+    memcpy(rr + 0x00, &num, 2);
+    rr[0x02] = 0;                                   /* analogue */
+    memcpy(rr + 0x03, "REPEATER-1\0\0", 12);
+    memcpy(rr + 0x18, &rx, 4);
+    memcpy(rr + 0x1C, &tx, 4);
+    rr[0x21] = 6; rr[0x22] = 5;                     /* RX, TX CAT modes */
+    memcpy(rr + 0x24, &fl, 4);
+    memcpy(rr + 0x32, &fpath, 2);
+    memcpy(rr + 0x34, &ttone, 4);
+    memcpy(rr + 0x38, &rtone, 4);
+    rr[0x4B] = 9;                                   /* band */
+    memcpy(rr + 0x50, &dmrid, 4);
+    rr[0x73] = 0xA5;                                /* the record's last byte */
+    struct chanimport im = { blk, sizeof blk, 100000000u, 480000000u, 9, 0 };
+    wipe(); boot();
+    CHECK(chanstore_rebuild(&st, chanimport_src, &im, true) == CHS_OK);
+    const uint8_t *g = chanstore_get(&st, 42);
+    CHECK(g != NULL);
+    if (!g) return;
+    chan_record_t r; memcpy(&r, g, sizeof r);
+    uint16_t n2; memcpy(&n2, &r._pre[0x24], 2);
+    uint32_t id2; memcpy(&id2, &r._pre[0x00], 4);   /* the record's +0x50, at 0x00 */
+    CHECK(n2 == num && r._pre[0x26] == 0);
+    CHECK(memcmp(r.name, "REPEATER-1", 10) == 0 && r.name[10] == 0);
+    CHECK(r.rx_hz == rx && r.tx_hz == tx);
+    CHECK(r.rx_mode == 6 && r.tx_mode == 5);
+    CHECK(r.flags == fl && r.filter_path == fpath);
+    CHECK(r.tx_ctcss == ttone && r.rx_ctcss == rtone && r.band == 9);
+    CHECK(id2 == dmrid && ((const uint8_t *)&r)[0x23] == 0xA5);
+}
+
 static void t_wear_ext(void)
 {
     fill(1000);
@@ -507,6 +557,7 @@ int main(void)
     t_cut_compact();
     t_bad_crc_busy_full();
     t_import();
+    t_import_fields();
     t_wear();
     t_probe();
     t_tx_copy();

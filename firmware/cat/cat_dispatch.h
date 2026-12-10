@@ -67,6 +67,8 @@ struct cat_radio_ops {
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
     int     (*region)(int set);
+    /* 0x49: hopping on (1) or off (0) (stock: FHSS on or off, 0x080560f8); never turned on in TX */
+    void    (*hop_set)(uint8_t on);
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 

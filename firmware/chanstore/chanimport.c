@@ -31,6 +31,7 @@ bool chanimport_src(void *ctx, uint16_t ch, uint8_t *rec)
             return false;
         }
     }
-    memcpy(rec, p, CALIB_CHANNEL_SIZE);
+    memcpy(rec + CHANIMPORT_SHIFT, p, CALIB_CHANNEL_SIZE - CHANIMPORT_SHIFT);
+    memcpy(rec, p + CALIB_CHANNEL_SIZE - CHANIMPORT_SHIFT, CHANIMPORT_SHIFT);
     return true;
 }
