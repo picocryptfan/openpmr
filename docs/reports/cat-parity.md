@@ -8,40 +8,27 @@ Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379
 | 00, 07 | key / unkey, reply 07 00 / 07 01 | same; keys through `glue_set_ptt` (glue:262) |
 | 01, 06, 2B, 38, 3A-3F, 46-48, 4A-4F, 5A-5F, 68, 6A-FF | echo (no handler; table cases 2, 8, 43, 56, 58-63, 70-79, 90-95) | same: echo (cd:209, cd:412) |
 | 02-05 | 02 d0 0/1/2 run handlers 3/4/5; 03 (and 07 d0 1 with `ts+0x64` = 1) opens the RADIO app `0x080579ac` (broadcast FM, radio-trace); 04 replies cmd 02 with its frequency | 03 echoes only; 04, 05 no reply (cd:225-227): missing |
-| 08 | CW speed 5-48, echo | same (cd:228) |
+| 08, 1C, 1D, 27, 29, 2F-37, 40, 41, 44, 53, 66, 67 | CW speed; split; band; device type; RIT; CW panel; channel write, read, summary; model id; id + tick; model set | same (cd:228, 255-266, 311, 340-405; glue:498, cwpanel); 1C and 1D refused in TX (glue:287, 642); 67 changes the reported byte only; 33 RAM only |
 | 09 | VFO A and B, echo | same; in TX the new dial goes through the policy (radio_management.c:1135, 1275) |
 | 0A | modes, echo | same; ignored in TX; 5 WFM, 8, 9 dropped (cat-modes) |
 | 0B | 24-byte status | same layout; d11 VFO fixed (glue:557); filter, span, volts, UTC, meters sent as 0 (glue:559-560): **different** |
 | 0C | calls `0x0806d374(0)` whatever d0, echo; what that routine does is not known (hardware-reference.md:464 calls it a loop on `ts+0x5d7`) | echo; `power_off` NULL on the radio (glue:688): nothing happens |
 | 0D, 0E, 0F, 11-17, 1E-20 | one panel value each, echo | same through rxpanel / mic (glue:486-503) |
-| 10 | compression (0x2E byte 3) | echo only (glue:447-450): missing |
-| 18 | filter path direct set `0x0805143c` (bw-cat-trace) | `CAT_FILTER` reaches no glue case: missing |
-| 19, 1A | NR, NB on/off via `0x08054b30`, `0x08050bdc` (medium) | no glue case: missing |
+| 10, 23, 24 | compression; reference level, spectrum speed (0x2E bytes 3, 15, 16) | set nothing (glue:447-450): missing |
+| 18, 19, 1A | filter path direct set `0x0805143c` (bw-cat-trace); NR, NB on/off via `0x08054b30`, `0x08050bdc` (medium) | `CAT_FILTER`, `CAT_NR`, `CAT_NB` reach no glue case: missing |
 | 1B | VFO select, echo (handler `0x08057ff0` not read) | 0 A, 1 B; d0 2 (A=B in cd:250's comment) selects A: different |
-| 1C, 1D | split, band, echo | same, refused in TX (glue:287, 642) |
 | 21 | tuner: d0 0-1 `0x0805d29c` (short TUNE: stored match or bypass), d0 2+ `0x08057618` (long TUNE, a tune that keys TX; tuner.md) | level(CAT_ATU), no glue case: missing |
 | 22 | span: stores 5 - d0 at `+0xbfd`, redraws | magnify d0 (glue:515; cat-spectrum kept the wire code) |
-| 23, 24 | reference level, spectrum speed (0x2E bytes 15-16) | set nothing (glue:450): missing |
-| 25 | d0 3 tested, calls `0x08050af4`, `0x0803e2e8`, `0x0803ed44`: meaning not known | echo only |
+| 25, 42, 43, 45, 49, 50, 51, 65 | 25: tests d0 3, calls `0x08050af4`, `0x0803e2e8`, `0x0803ed44`. 42: when d0 differs from `ts+0x22b`, the AF key's long-press handler `0x08055c68` (hold-trace). 43: `0x08055e70`. 45: d0 clamped 0-7 to a struct +0x23, then the RF path table reader `0x0806b7f8` (spi4-pll). 49: d0 to `0x080560f8`, d1-d2 (u16) clamped 1-1000, d3 a flag. 50, 51: data and length to `0x0804964c` (reply mode by its result), `0x08049404` (echo). 65: `ts+0x5a` = (d0 != 0). What each means: not known | 50 no reply, the rest echo only |
 | 26 | three clamped bytes to `ts+0x22c`, `+0x23c`, `+0x230` (0x2E bytes 17-19; CTCSS by cd:306's reading) | packed to level(CAT_CTCSS), no glue case: missing |
-| 27, 53, 66, 67 | device type, model id, id + tick, model set | same (cd:311, 340-362); 67 changes the reported byte only |
 | 28, 2C | power by range, range step | different scale: onto UHSDR's levels, never past FULL (glue:504-526); range RAM only |
-| 29 | RIT | same (glue:498) |
 | 2A | XIT `ts+6` | nothing (UHSDR has no XIT, glue:450): missing |
 | 2D | meters, 2 bytes | replies from 0x0B d22-23 (cd:320), so 0 but the TX bit; glue:685 still says "no reply" |
 | 2E | 30 parameter bytes | same order; CMP and bytes 14-20 sent as 0 (cw-cat) |
-| 2F-37 | CW panel | same (cwpanel; 0x33 RAM only) |
 | 39 | spectrum, 512 bytes | same, with a CRC (PanCAT wants one) |
-| 40, 41, 44 | channel write, read, summary | same (cd:365-405) |
-| 42 | when d0 differs from `ts+0x22b`, calls `0x08055c68` (the AF key's long-press handler, hold-trace); echo | echo only; meaning not known |
-| 43 | calls `0x08055e70`, echo: meaning not known | echo only |
-| 45 | d0 clamped 0-7 to a struct +0x23, then `0x0806b7f8` (the RF path table reader, spi4-pll): meaning not known | echo only |
-| 49 | d0 to `0x080560f8`; d1-d2 (u16) clamped 1-1000; d3 a flag: meaning not known | echo only |
-| 50, 51 | data and its length to `0x0804964c` (reply mode by its result) and `0x08049404` (echo): not known | 50 none, 51 echo |
 | 52 | clock set (reads the RTC, clamps year 0-99, month 1-12, ...; PanCAT's time sync) | echo only: missing |
 | 54 | region query / set 0-4 | sets our Region (TX policy), refuses 4, never in TX (glue:664): different |
 | 55-59, 60-64 | calibration get / set | same layout; id 1 is UHSDR's power factor, ids 2-10 RAM only, used by nothing (glue:431) |
-| 65 | `ts+0x5a` = (d0 != 0), echo: meaning not known | echo only |
 | 7E | echo (default) | dropped, no reply (cd:201): different, harmless |
 
 ## Gaps, by what a user notices first
