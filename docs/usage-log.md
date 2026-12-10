@@ -281,3 +281,5 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-377-4 (Opus xhigh): 131,980 tokens, 50 tool calls, 16 min; PA9 never on HF in V3.7.7, V/UHF exp table.
 - 10 Dec 2026 exp-decode (Opus xhigh): 109,453 tokens, 42 tool calls, 10 min; sitting 1's expander reads decoded.
 - 10 Dec 2026 chanimport-off (Opus high): 60,298 tokens, 28 tool calls, 12 min; the stock channel import's 0x24 shift fixed.
+- 10 Dec 2026 keyup-exp (Opus xhigh): 113,489 tokens, 57 tool calls, 17 min; the strobe and PTT source bits settled from the stock's code.
+- 10 Dec 2026 keyup-exp-2 (Opus high): 131,584 tokens, 58 tool calls, 20 min; strobe pulse and CAT source in ours.
