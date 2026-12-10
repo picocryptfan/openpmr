@@ -280,7 +280,8 @@ static void set_write_check(void)
         if (sim_n_txcomp - tc != (txeq ? 2 : 0)) sw_fail(r, "AudioManagement_CalcTxCompLevel: not once a write");
         if (sim_n_beep_prep - prep != (r == ST_R_BEEP_HZ ? 2 : 0) || sim_n_beep - beep != (r == ST_R_BEEP_HZ ? 2 : 0))
             sw_fail(r, "the beep: not prepared and sounded once a write");
-        if (sim_n_lineout - lo != (r == ST_R_LINEOUT ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
+        /* dead-settings: HVOL drives codec register 3 through Codec_VolumeLineOut, at once like LINEOUT */
+        if (sim_n_lineout - lo != (r == ST_R_LINEOUT || r == ST_R_HVOL ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
         if (sim_n_agc - agc != (r == ST_R_AGC || r == ST_R_AGC_THRESH ? 2 : 0)) sw_fail(r, "AudioDriver_AgcWdsp_Set: not once a write");
         if (sim_n_edges - edg != (r >= ST_R_EDGE_SSB_LO && r <= ST_R_EDGE_CW_HI ? 2 : 0)) sw_fail(r, "Pmr171Afx_SetEdges: not once a write");
         if (sim_n_fdv - fdv != (r >= ST_R_FDV_MODE && r <= ST_R_FDV_LVL ? 2 : 0)) sw_fail(r, "Pmr171Fdv_PanelSet: not once a write");
