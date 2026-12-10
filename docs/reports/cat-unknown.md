@@ -1,6 +1,6 @@
 # cat-unknown: the eight stock CAT commands whose meaning wasn't known (static)
 
-Brief `docs/briefs/cat-unknown.md`, 10 Dec 2026 UTC. Branch `cat-unknown`: main c38e9f19, fork 8a625fa2. No device. The brief names V3.7.2 and V3.7.7, but `tools/stock-ana.sh` reads only the SWD backup (V3.7.6). So every address here is from that image: dispatcher `0x08057b28`, switch `0x08057b4a`, `ts` = `0x2405d3a0`, d0 = the first data byte. Record offsets count from the channel record (block + 0x24 + 0x74 n, `docs/stock-firmware.md`).
+Brief `docs/briefs/cat-unknown.md`, 10 Dec 2026 UTC. Branch `cat-unknown`: main c38e9f19, fork 8a625fa2. No device. The brief names V3.7.2 and V3.7.7, but `tools/stock-ana.sh` reads only the SWD backup (V3.7.2, by its version string). So every address here is from that image: dispatcher `0x08057b28`, switch `0x08057b4a`, `ts` = `0x2405d3a0`, d0 = the first data byte. Record offsets count from the channel record (block + 0x24 + 0x74 n, `docs/stock-firmware.md`).
 
 | cmd | stock (case address): what it does | meaning | ours |
 |---|---|---|---|
