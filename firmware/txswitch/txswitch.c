@@ -60,6 +60,7 @@ static const txsw_row_t rows[] = {
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
       .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .strobe_wait_ms = 11u, .src_on = 1u << 12, .exp2_stock = 1u,
       .vu_confirm = PMR171_VU_CONFIRM,
+      .spk_tx_off = 1u, .spk_exp = 0, .spk_bit = 3,   /* spkamp-tx: exp 0 bit 3, the speaker amp (expander.c row 0) */
       /* The TX path (docs/reports/tx-split.md, tx-drive.md item 3).  The stock's 0x0806d1a0 keys
        * PA9 when 0x0804ee70 finds the band index (0x0804591c: start <= f <= start + size, first
        * match) 12-13 with the ITU 1-3 lists, 11-15 with ALL and AIR, else PB1; it refuses TX in
@@ -322,6 +323,42 @@ unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
             n = on_bit(r, ops, n);
         }
     return n;
+}
+
+_Static_assert(TXSW_MAX_OPS >= 19u, "the unkey's 18 steps and the speaker amp's");
+
+int txsw_spk_keeps(uint8_t mode)
+{
+    return mode == TXSW_MODE_CW || mode == TXSW_MODE_DIGI;   /* ts+0xb3 2 or 6: no clear (0x08051ad2-0x08051ae4) */
+}
+
+unsigned txsw_spk_key(const txsw_row_t *r, uint8_t mode, int amp_on, txsw_spk_t *s, txsw_op_t *ops, unsigned n)
+{
+    if (r == NULL || !r->spk_tx_off || n == 0u || n >= TXSW_MAX_OPS || txsw_spk_keeps(mode))
+        return n;                           /* refused, no room, a row without it, CW or DIGI: the amp as it is */
+    for (unsigned i = n; i > 0u; i--)
+        ops[i] = ops[i - 1u];
+    (void)put(ops, 0u, TXSW_OP_EXP, r->spk_exp, r->spk_bit, 1, 0u);   /* bit 3 low (0x08051b50-0x08051b5a) */
+    if (!s->muted)
+        s->restore = amp_on ? 1u : 0u;      /* a second key-up keeps the first's level */
+    s->muted = 1u;                          /* the stock's byte 0x24033dda */
+    return n + 1u;
+}
+
+unsigned txsw_spk_unkey(const txsw_row_t *r, txsw_spk_t *s, txsw_op_t *ops, unsigned n)
+{
+    if (r != NULL && s->muted && s->restore)
+        n = put(ops, n, TXSW_OP_EXP, r->spk_exp, r->spk_bit, 1, 1u);  /* bit 3 high (0x080518bc-0x080518c2) */
+    s->muted = 0u;                          /* restore: the next key-up sets it */
+    return n;
+}
+
+int txsw_spk_may_on(txsw_spk_t *s)
+{
+    if (!s->muted)
+        return 1;
+    s->restore = 1u;                        /* keyed: the unkey turns it on */
+    return 0;
 }
 
 unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_index, uint32_t hz, uint8_t index)

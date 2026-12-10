@@ -7,6 +7,7 @@
  * RadioManagement_SwitchTxRx(RX) in the fork; that routing isn't tested here.
  */
 #include <stdio.h>
+#include <string.h>
 #include "txswitch.h"
 
 static int fails;
@@ -15,6 +16,15 @@ static int fails;
 static int is(const txsw_op_t *o, uint8_t kind, uint8_t a, uint8_t b, uint8_t n, uint16_t v)
 {
     return o->kind == kind && o->a == a && o->b == b && o->n == n && o->v == v;
+}
+
+/* spkamp-tx: the speaker amp's level (exp 0 bit 3) after the steps, from amp */
+static int amp_after(const txsw_op_t *o, unsigned n, int amp)
+{
+    for (unsigned i = 0; i < n; i++)
+        if (o[i].kind == TXSW_OP_EXP && o[i].a == 0u && o[i].b <= 3u && 3u < (unsigned)o[i].b + o[i].n)
+            amp = (int)((o[i].v >> (3u - o[i].b)) & 1u);
+    return amp;
 }
 
 int main(void)
@@ -150,6 +160,67 @@ int main(void)
         CHECK(txsw_move_refused(p, 14200000u, 0u, 100000000u, 0u) == 1u && txsw_move_refused(p, 145000000u, 0u, 230000000u, 0u) == 1u
               && txsw_move_refused(p, 433000000u, 0u, 600000000u, 0u) == 1u, "into a refused range (no path): unkey");
         CHECK(txsw_move_refused(NULL, 14200000u, 0u, 14200000u, 0u) == 1u, "no row: unkey");
+    }
+    {   /* spkamp-tx: the speaker amp keyed as the stock's 0x08051880 (stock-377-7 § 1), per mode and key source */
+        const txsw_row_t *r = txsw_row(TXSW_PMR171, 1);
+        static const struct { uint8_t mode; int keeps; const char *name; } m[] = {
+            { TXSW_MODE_USB, 0, "USB" }, { TXSW_MODE_LSB, 0, "LSB" }, { TXSW_MODE_AM, 0, "AM" },
+            { TXSW_MODE_FM, 0, "FM" }, { TXSW_MODE_CW, 1, "CW" }, { TXSW_MODE_DIGI, 1, "DIGI" } };
+        static const txsw_by_t by[] = { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE, TXSW_BY_TUNE };
+        static const uint32_t hz[] = { 14200000u, 145000000u };
+        CHECK(r && r->spk_tx_off == 1u && r->spk_exp == 0u && r->spk_bit == 3u, "spk: the PMR-171's amp is exp 0 bit 3");
+        for (unsigned f = 0; f < 2u; f++)
+            for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++)
+                for (unsigned j = 0; j < sizeof by / sizeof by[0]; j++) {
+                    txsw_spk_t s = { 0 };
+                    uint8_t last = TXSW_SRC_FIRST;
+                    const uint8_t src = txsw_source_last(&last, by[j], 0, m[i].mode == TXSW_MODE_CW);
+                    txsw_op_t k[TXSW_MAX_OPS], want[TXSW_MAX_OPS];
+                    const unsigned n0 = txsw_key_path(r, hz[f], src, k);
+                    memcpy(want, k, sizeof k);
+                    const unsigned n = txsw_spk_key(r, m[i].mode, 1, &s, k, n0);
+                    const int keyed = amp_after(k, n, 1);
+                    CHECK(n0 > 0u && keyed == m[i].keeps, "spk %s by %d at %u: keyed amp %d", m[i].name, (int)by[j], hz[f], keyed);
+                    CHECK(m[i].keeps ? n == n0 && memcmp(k, want, n0 * sizeof k[0]) == 0
+                                     : n == n0 + 1u && is(&k[0], TXSW_OP_EXP, 0, 3, 1, 0)
+                                       && memcmp(&k[1], want, n0 * sizeof k[0]) == 0,
+                          "spk %s by %d: the key-up's other steps as before, the amp first", m[i].name, (int)by[j]);
+                    const int other = txsw_spk_may_on(&s);
+                    CHECK(other == m[i].keeps, "spk %s by %d: another writer keyed %d", m[i].name, (int)by[j], other);
+                    txsw_op_t u[TXSW_MAX_OPS], uw[TXSW_MAX_OPS];
+                    const unsigned u0 = txsw_unkey(r, 1, u);
+                    memcpy(uw, u, sizeof u);
+                    const unsigned un = txsw_spk_unkey(r, &s, u, u0);
+                    CHECK(amp_after(u, un, keyed) == 1 && memcmp(u, uw, u0 * sizeof u[0]) == 0
+                          && un == u0 + (m[i].keeps ? 0u : 1u) && (m[i].keeps || is(&u[u0], TXSW_OP_EXP, 0, 3, 1, 1)),
+                          "spk %s by %d: on again at the unkey, last", m[i].name, (int)by[j]);
+                    CHECK(s.muted == 0u && txsw_spk_may_on(&s) == 1, "spk %s by %d: received", m[i].name, (int)by[j]);
+                }
+        txsw_op_t k[TXSW_MAX_OPS], u[TXSW_MAX_OPS];
+        txsw_spk_t s = { 0 };
+        unsigned n = txsw_spk_key(r, TXSW_MODE_USB, 0, &s, k, txsw_key_path(r, 14200000u, 1u, k));
+        unsigned un = txsw_spk_unkey(r, &s, u, txsw_unkey(r, 1, u));
+        CHECK(amp_after(k, n, 0) == 0 && amp_after(u, un, 0) == 0, "spk: off before the key-up, off after");
+        n = txsw_spk_key(r, TXSW_MODE_USB, 0, &s, k, txsw_key_path(r, 14200000u, 1u, k));
+        CHECK(txsw_spk_may_on(&s) == 0 && amp_after(k, n, 0) == 0, "spk: off before, asked for keyed: still off keyed");
+        un = txsw_spk_unkey(r, &s, u, txsw_unkey(r, 1, u));
+        CHECK(amp_after(u, un, 0) == 1, "spk: asked for keyed: on at the unkey");
+        s = (txsw_spk_t){ 0 };
+        n = txsw_spk_key(r, TXSW_MODE_AM, 1, &s, k, txsw_key_path(r, 14200000u, 1u, k));
+        un = txsw_spk_unkey(r, &s, u, txsw_unkey(r, 1, u));
+        CHECK(amp_after(k, n, 1) == 0 && amp_after(u, un, 0) == 1, "spk: on before, nothing asked keyed: on at the unkey");
+        s = (txsw_spk_t){ 0 };
+        (void)txsw_spk_key(r, TXSW_MODE_FM, 1, &s, k, txsw_key_path(r, 14200000u, 1u, k));
+        n = txsw_spk_key(r, TXSW_MODE_FM, 0, &s, k, txsw_key_path(r, 14200000u, 1u, k));
+        un = txsw_spk_unkey(r, &s, u, txsw_unkey(r, 1, u));
+        CHECK(amp_after(k, n, 1) == 0 && amp_after(u, un, 0) == 1, "spk: a second key-up keeps the first's level");
+        CHECK(txsw_spk_key(r, TXSW_MODE_USB, 1, &s, k, 0u) == 0u && s.muted == 0u, "spk: a refused key-up: nothing");
+        CHECK(txsw_spk_key(r, TXSW_MODE_USB, 1, &s, k, TXSW_MAX_OPS) == TXSW_MAX_OPS && s.muted == 0u, "spk: no room: nothing");
+        txsw_row_t r0 = *r;
+        r0.spk_tx_off = 0u;
+        n = txsw_key_path(&r0, 14200000u, 1u, k);
+        CHECK(txsw_spk_key(&r0, TXSW_MODE_USB, 1, &s, k, n) == n && s.muted == 0u, "spk: a row without it: nothing");
+        CHECK(txsw_unkey(r, 1, u) + 1u <= TXSW_MAX_OPS, "spk: room for the unkey's amp step");
     }
     if (fails) { printf("test_txswitch_fill: %d failed\n", fails); return 1; }
     printf("test_txswitch_fill: all passed\n");
