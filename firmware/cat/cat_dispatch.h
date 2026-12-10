@@ -63,6 +63,9 @@ struct cat_radio_ops {
      * range: never a flash or EEPROM write. NULL cal_get: no reply.          */
     int32_t (*cal_get)(uint8_t id);
     void    (*cal_set)(uint8_t id, int32_t v);
+    void    (*vfo_copy)(void);   /* 0x1B d0 2: A=B (stock 0x080512d4); never in TX */
+    /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
+    void    (*set_clock)(const uint8_t t[6]);
     int     (*region)(int set);   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
@@ -113,6 +116,20 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v);
  * as S1 x 25 / 10, at most 12; the stock's 0 (no drive) is step 1. */
 uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
+/* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
+ * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
+ * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
+ * 0x26 d0 the TX tone, d1 the RX tone (d2, the stock's +0x230, not known: kept); 0x2A the XIT steps;
+ * 0x21 the TUNE key, short for d0 0-1, long (a tune that keys TX) for 2 (stock 0x0805d29c, 0x08057618).
+ * Returns how many were written to out. */
+enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPEC_SPEED,
+               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
+struct cat_ctl_set { uint8_t ctl; int32_t v; };
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+/* 0x52's six bytes clamped as the stock (0x08058880): year 0-99, month 1-12, day 1-31, hour 0-23,
+ * minute and second 0-59. */
+void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);
+
 /* 0x55-0x59, 0x60-0x64 to the stock's calibration id (bw-cat-trace § 4), else -1.
  * 0x60 and 0x61 carry the value + 100 on the wire (cat_cal_offset). */
 int     cat_cal_id(uint8_t cmd);

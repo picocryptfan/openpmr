@@ -797,6 +797,72 @@ static void t_cat_vfo_keyed(void)
     k_txm = TXP_MODE_USB;
 }
 
+/* cat-fill: 0x0B's d14-d23 from live values (stock builder 0x08052fb8), the controls'
+ * mapping, 0x1B's A=B and 0x52's clock with the stock's clamps */
+static int cf_copy, cf_sel = -1, cf_clock_n, cf_lcmd = -1;
+static int32_t cf_lv;
+static uint8_t cf_clock[6];
+static bool cf_tx;
+static void cf_vfo_copy(void) { cf_copy++; }
+static void cf_select(bool b) { cf_sel = b; }
+static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
+static bool cf_in_tx(void) { return cf_tx; }
+static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
+static void t_cat_fill(void)
+{
+    cat_status_t s;
+    memset(&s, 0, sizeof s);
+    cat_live_t l = { .tx = false, .xit = -3, .filter_path = 300, .span_code = 1, .volt_10mv = 1386,
+                     .h = 13, .m = 5, .s = 59, .top = 21, .btm = 9, .meter_kind = 2 };
+    uint8_t o[27];
+    cat_status_live(&s, &l);
+    CHECK(cat_status_encode(&s, o) >= 24);
+    CHECK(o[14] == 57);                     /* XIT - 3 steps + 60 */
+    CHECK(o[15] == (300 & 0xFF));           /* the filter path's low byte */
+    CHECK(o[16] == 4);                      /* 5 - span code 1 */
+    CHECK(o[17] == 138);                    /* 13.86 V: 1386 x 10 mV / 10, truncated */
+    CHECK(o[18] == 13 && o[19] == 5 && o[20] == 59);
+    CHECK(o[22] == 21);                     /* RX: the S-meter count, bit 7 clear */
+    CHECK(o[23] == ((2 << 6) | 9));         /* ALC, the lower meter's value */
+    l.tx = true; l.top = 0x95; l.btm = 0x7F; l.xit = 99; l.span_code = 9;
+    cat_status_live(&s, &l);
+    cat_status_encode(&s, o);
+    CHECK(o[22] == (0x80 | 0x15) && o[23] == ((2 << 6) | 0x3F) && o[14] == 120 && o[16] == 0);
+
+    struct cat_ctl_set m[2];
+    CHECK(cat_ctl_map(CAT_COMPRESSION, 0, m) == 1 && m[0].ctl == CAT_CTL_COMP && m[0].v == -1);
+    CHECK(cat_ctl_map(CAT_COMPRESSION, 14, m) == 1 && m[0].v == 13);
+    CHECK(cat_ctl_map(CAT_FILTER, 40, m) == 1 && m[0].ctl == CAT_CTL_FILTER && m[0].v == 40);
+    CHECK(cat_ctl_map(CAT_NR, 1, m) == 1 && m[0].ctl == CAT_CTL_NR && m[0].v == 1);
+    CHECK(cat_ctl_map(CAT_NB, 0, m) == 1 && m[0].ctl == CAT_CTL_NB && m[0].v == 0);
+    CHECK(cat_ctl_map(CAT_SPEC_RATE, 1, m) == 1 && m[0].ctl == CAT_CTL_SPEC_SPEED && m[0].v == 30);
+    CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
+    CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
+    CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
+    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 2 && m[0].ctl == CAT_CTL_TONE_TX
+          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7);
+    CHECK(cat_ctl_map(CAT_REF_LEVEL, 5, m) == 0);
+
+    static struct cat_radio_ops fo;
+    memset(&fo, 0, sizeof fo);
+    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
+    fo.in_tx = cf_in_tx; fo.set_level = cf_level;
+    cat_ctx_init(&kc, &fo, my_send);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
+    cf_tx = true;
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
+    cf_tx = false;
+    CHECK(send1(CAT_IF_USB, 0x52, D(26, 13, 40, 24, 60, 7)) == 1 && is_echo() && cf_clock_n == 1);
+    CHECK(cf_clock[0] == 26 && cf_clock[1] == 12 && cf_clock[2] == 31 && cf_clock[3] == 23
+          && cf_clock[4] == 59 && cf_clock[5] == 7);
+    CHECK(send1(CAT_IF_USB, 0x52, D(0, 0, 0, 0, 0, 0)) == 1 && cf_clock[1] == 1 && cf_clock[2] == 1);
+    CHECK(send1(CAT_IF_USB, 0x52, D(1, 2, 3)) == 1 && cf_clock_n == 2);   /* short: echo only */
+    CHECK(send1(CAT_IF_USB, CAT_FILTER, D(88)) == 1 && cf_lcmd == CAT_FILTER && cf_lv == 87);
+    CHECK(send1(CAT_IF_USB, CAT_FILTER, D(0)) == 1 && cf_lv == 1);
+    CHECK(send1(CAT_IF_USB, CAT_XIT, D(53)) == 1 && cf_lcmd == CAT_XIT && cf_lv == -7);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -804,6 +870,7 @@ int main(void)
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
+    t_cat_fill();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

@@ -17,6 +17,19 @@ static uint32_t rd_be32(const uint8_t *p)
 }
 static uint8_t clip7(int v) { return (uint8_t)(v < 0 ? 0 : v > 0x7F ? 0x7F : v); }
 
+void cat_status_live(cat_status_t *s, const cat_live_t *l)
+{
+    s->xit        = (int8_t)(l->xit < -60 ? -60 : l->xit > 60 ? 60 : l->xit);
+    s->filter_bw  = (uint8_t)l->filter_path;
+    s->span       = l->span_code <= 5 ? (uint8_t)(5 - l->span_code) : 0;
+    s->voltage_mv = (uint16_t)(l->volt_10mv > 6553u ? 65530u : l->volt_10mv * 10u);
+    s->utc_h = l->h; s->utc_m = l->m; s->utc_s = l->s;
+    s->meter_is_po = l->tx;
+    s->s_or_po  = l->top & 0x7F;
+    s->saa_type = l->meter_kind & 3;
+    s->saa      = l->btm & 0x3F;
+}
+
 uint8_t cat_status_encode(const cat_status_t *s, uint8_t out[27])
 {
     memset(out, 0, 27);

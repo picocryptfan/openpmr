@@ -36,6 +36,26 @@ typedef struct {
     uint8_t  saa;                /* d23 low6                                  */
 } cat_status_t;
 
+/* cat-fill: the live values the stock's 0x0B builder (V3.7.6 0x08052fb8) reads for d13-d23, in
+ * ours' units; cat_status_live puts them in the stock's:
+ *   d14 XIT steps (ts+6, + 60 on the wire, as RIT's ts+4), d15 the filter path's low byte (ts+0x10e,
+ *   UHSDR's ts.filter_path), d16 the span byte the stock's 0x22 stores as 5 - code (+0xbfd), d17
+ *   UHSDR's pwmt.voltage (10 mV) / 10, d18-20 the RTC's h, m, s (HAL_RTC_GetTime, binary), d22 the
+ *   upper meter's value (RX: the S-meter count before it is drawn, 0x0804c27e; TX: the power the
+ *   meter is drawn with, 0x0804f1ba) with bit 7 in TX, d23 the lower meter's last TX value
+ *   (0x0804f226, written in TX only) with the TX meter's kind (ts.tx_meter_mode, +0xbb) in bits 6-7. */
+typedef struct {
+    bool     tx;
+    int16_t  xit;            /* steps of 20 Hz                                  */
+    uint16_t filter_path;
+    uint8_t  span_code;      /* 0x22's code for the span shown (ours: magnify)  */
+    uint32_t volt_10mv;
+    uint8_t  h, m, s;
+    uint8_t  top, btm;       /* the meters' values as drawn                     */
+    uint8_t  meter_kind;     /* 0 SWR, 1 AUD, 2 ALC                             */
+} cat_live_t;
+void cat_status_live(cat_status_t *s, const cat_live_t *l);
+
 uint8_t cat_status_encode(const cat_status_t *s, uint8_t out[27]);
 bool    cat_status_decode(const uint8_t *d, uint8_t n, cat_status_t *s);
 
