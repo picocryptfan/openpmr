@@ -541,7 +541,7 @@ Nothing in flight. Two merge checks failed on 6 Dec 2026 and nothing from them w
 
 Next, after the reset: find and fix `settings-move-8`'s two warnings in the plain build (`tools/build-uhsdr.sh both` on its branch against `origin/master`), merge it with one merge check; then `settings-move-9` (main e09d983d..9db483da, fork 09265142): fix its settext manifest or the row, a review, merge; then the FM RX tone's "no tone" as off, and group 7 onward (brief `docs/briefs/settings-move-9.md`, its Next).
 
-## Pick up here as of 10 Dec 2026 19:39 UTC (archived 20:33 UTC)
+## Pick up here as of 10 Dec 2026 19:39 UTC (archived 20:31 UTC)
 
 
 My last message: 10 Dec 2026 by 12:05 UTC ("1. Yes. 2. Yes. I just want the pa setting 3. Still away. 4. Still away.": publish test.10; no H/L range, only the PA power step; still away, so no key-ups and no CAT power-off test yet). Earlier detail of 9-10 Dec is in `docs/status-archive.md` (the last section).

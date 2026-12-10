@@ -28,7 +28,7 @@ Last pull request merged: none
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (10 Dec 2026 20:33 UTC)
+## Pick up here (10 Dec 2026 20:31 UTC)
 
 My last message: 10 Dec 2026 by 12:05 UTC ("1. Yes. 2. Yes. I just want the pa setting 3. Still away. 4. Still away.": publish test.10; no H/L range, only the PA power step; still away, so no key-ups and no CAT power-off test yet). The day's detail, merges 10-16 and each job, is in `docs/status-archive.md` (the last section).
 
@@ -40,7 +40,7 @@ My last message: 10 Dec 2026 by 12:05 UTC ("1. Yes. 2. Yes. I just want the pa s
 - `stock-377-6` (docs, branch 23a70bfe, not merged): the stock's exp 3 bit 3 follows the mode, not keying: high only in its mode 8 "DFM", low otherwise whatever keys (V3.7.7), matching sitting 1; ours never sets it and needs no change unless it gets a DFM mode (`rfpath.h:42`'s "3 is TX" is wrong). Exp 0 bit 3, Mic/Line's codec value and the loader not settled.
 
 ## Waiting on me
-- (10 Dec 20:33 UTC) When you're back: (a) one keyed read of ours on HF at the lowest power, USB by CAT and CW by mic, to confirm the new tuner latch timing and PTT source bits (keyup-exp-2/-3); I tell you before I key. (b) test.11 (the channel import fix, the link fixes, CAT 0x25/0x42/0x44/0x49, the key-up changes): publish? My recommendation: after (a); if you say nothing, held.
+- (10 Dec 20:31 UTC) When you're back: (a) one keyed read of ours on HF at the lowest power, USB by CAT and CW by mic, to confirm the new tuner latch timing and PTT source bits (keyup-exp-2/-3); I tell you before I key. (b) test.11 (the channel import fix, the link fixes, CAT 0x25/0x42/0x44/0x49, the key-up changes): publish? My recommendation: after (a); if you say nothing, held.
 - (10 Dec 10:15 UTC) When you're around: (a) the CW key-up test (`docs/reports/txc-cw-tone.md` key-up plan row 1: 40 m CW at the lowest power, the carrier read on a second receiver); I tell you before I key. (b) Optional: CAT 0x0C power off on the radio (only the power key turns it back on).
 - (10 Dec 01:29 UTC) For the tester, through you: which OpenPMR version (ABOUT), band and frequency, USB or LSB, the power step, speaking or silent, what the radio's own TX meter showed; the same with the TUNE carrier and with FM; and, if they can, the V/UHF port's output while keying HF. README warning on long key-ups pushed (2a4279a3; the owner by 02:05 UTC 10 Dec: "Yes on the readme"). (Answered, the owner by 02:04 UTC 10 Dec: no power out of the V/UHF port keying HF or VHF. Still open: the step, the TUNE carrier at step 25.)
 - (9 Dec 18:44 UTC) TX power: ours gives 1.2-1.3 W at full on 40 m, about 12 dB under the stock's 21 W (`docs/reports/tx-selftest-9dec.md`). When you're back, at the radio: (a) I set ours to full on 40 m and you key it by the mic, FM then USB with a whistle, and read your meter (average or peak: you said it reads either); my scripts' 5 W stop lifted for that key-up only, with your OK. The release no longer waits on it (your word, 9 Dec). Update 22:16 UTC: sitting 1 found ours and the stock the same at 0.1 W and under (`docs/reports/tx-power-s1.md` § Results), so the gap must be measured on your meter: sitting 2, you at the radio, ST-Link unplugged from the PC between swaps, ours then the stock at full on 40 m, FM by CAT and USB by the mic. Tell me your meter's model and whether it reads average or peak (if you say nothing: I treat its readings as peak). (10 Dec, by 00:33 UTC, the owner: "I can't do that test.")
