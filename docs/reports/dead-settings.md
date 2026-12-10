@@ -12,3 +12,19 @@ Brief: `docs/briefs/dead-settings.md`. Branch `dead-settings`, both repositories
 7. **R1, R2**: see below.
 
 ## Checks
+- Builds at fork 1f6333ef, main d65c6403 (firmware/ as e3d1bd33): `firmware-pmr171` rc 0, 36 warnings, bank 1 79,172 B free (floor 65,536 met); `firmware-pmr171-rx` rc 0, 36 warnings, 151,580 B free; layout, pins, legacy, EEPROM, NOR and bool order checks ok. ELF `build/flash/dead-settings-1f6333ef.elf` (main checkout).
+- A fresh worktree fails the bool order check: it compiles `firmware/build/radio/js8_tables.c` before the build makes it. I made it first with the Makefile's own command (`tools/js8/gen_tables.py`).
+- Host suites run one at a time at e3d1bd33: test_spkvol, test_rtsrule, test_txrefuse, test_mainview, test_cwprac, test_settings (6,411,127 checks), test_uiapps: 0 failed. `node --test web/test/`: 279 of 279 passed.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent`: started detached (pid 1576718, log `$CLAUDE_JOB_DIR/tmp/dset-a/mk.log`); result in the hand-back if it ends in time.
+- Known from the base branch, not this job (coordinator): `test_fmapp.c:114` (817 vs 818), panelsim scenes `setbeacon` and `setkoch`.
+- Not done: panelsim (no calls left); the radio (radio was free at 03:05 UTC, but no link readback tool found in the calls left; nothing flashed).
+
+## R1 and R2
+purge-map-2 gives R1 as a count (20), not by name. My scan (each `ConfigEntry` row's `ts.` field, named in any of the 390 compiled files of this ELF's units, glue and config excluded) finds 8 that nothing reads: AGC_CUSTOM_DECAY, WIDE_FILT_CW_DISABLE, NARROW_FILT_SSB_DISABLE, MAX_RX_GAIN, NB_AGC_TIME_CONST, SPECTRUM_SCOPE_NOSIG_ADJUST, FFT_WINDOW, Freq_Display_Font (item 4). The other 12 of purge-map-2's 20 are named in a compiled file but, by its count, in code not linked; not reproduced here. None is a duplicate of a working row by name. R2 `ts.pa_cw_bias`: named at `radio_management.c:902`; purge-map-2 found nothing linked reads it. All left in place.
+
+## Docs made out of date
+`docs/stock-firmware.md` (HVOL, TRAINING "none"), the PTT_STATE reason list (60 new) if `docs/protocol.md` lists codes (not checked), `development/hidden-settings.md` once 4 and 6 go.
+
+## Next
+1. Remove the Frequency font and Apps shown rows: `settings.c` rows 406, 551, `ST_R_FREQ_FONT`/`ST_R_APPS`, glue cases (`pmr171_uiapps_glue.c`), `UA_MENU_ROWS` and `test_uiapps.c:119-120,305`, `test_settings.c:263,314,624`; list both in `development/hidden-settings.md`.
+2. Panelsim; flash the ELF (`tools/swd/run.py flash-boot-test <elf> --write`) and read 359, 488, 489, 409 back over the link, receive only.
