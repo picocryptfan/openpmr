@@ -26,3 +26,8 @@ Host on 08c1589e: test_txcarrier ok, test_eepromcal ok (0 failures), test_txswee
 
 ## Docs out of date
 `docs/reports/txc-cw-tone.md` item 4, `tx-carrier.md` line 17 (these refusals), `docs/stock-firmware.md` on `+0x2e0` and `0x0805f454`, `setup-trace.md` rows 521-544 ("unknown").
+
+## txc-fm-digi-2 (10 Dec 2026): the power loop for FM from 28 MHz
+- Stock loop read (listings outside the repository): FM branch `0x08048a2e` (modes 2, 5, 6), HF (`0x0804ee70` false), 20 W range (`ts+0x128` 0). Target W = setting `+0x2df` (`0x080485a6`, 0-20 W); measured = swrm forward W (+8) x 16 x 30 / 34 (`0x080488a0`-`0x080488ca`); no change at measured <= 0.1 or error <= 10 % (`0x08048764`-`0x08048788`, 0.1 at `0x08048860`); step only past 20 % (0.2 at `0x08048ba0`): +1/-1, +2/-2 above 5 (`0x08048a86`, `0x08048acc`, `0x08048b34`, `0x08048b90`); P above 99 -> 100 under target (`0x08048ad6`); lowering never under 10 (`0x08048b40`); clamp 0-100 (`0x0804d6d2` at `0x08048ae8`). High for the code.
+- Not copied, a gate for the coordinator: the stock trims only when variant A (`+0x5cf`) is 2 or less (`0x08048736`, `bhi` to `0x08048bc2`); above 2 its P stays 100 keyed. Ours trims on every variant. This unit's A: not read here.
+- Next: the fork glue (P at key-up, a step per new reading, 0x36 rewritten while keyed), builds, this section's checks.
