@@ -34,7 +34,10 @@ int main(void)
           && is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1)
           && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 7), "HF steps 4-6 in order (%u)", n);
     n = txsw_key_path(p, 7100000u, 1u | TXSW_SRC_LINE, ops);
-    CHECK(n == 6u && is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 1), "HF, the mic's line: PA9 with PB1 (%u)", n);
+    CHECK(n == 5u && is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1),
+          "HF, the mic's line: PB1, no PA9 (V3.7.7, 0x08095d22) (%u)", n);
+    for (unsigned i = 0; i < n; i++)
+        CHECK(!(ops[i].kind == TXSW_OP_PIN && ops[i].a == 0u && ops[i].b == 9u), "HF, the mic's line: PA9 untouched");
     n = txsw_drive(p, 7100000u, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 50) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 100)
           && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 200) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 40), "HF step 10 (%u)", n);
