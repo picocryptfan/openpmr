@@ -313,11 +313,16 @@ ROM_SETTLE_MS = 300     # after the reset: the bootloader's check and the ROM's 
 ROM_WAIT_S = 10         # the host watches for 0483:df11 this long, then leaves at once
 DFU_ID = ("0483", "df11")
 USB_DEVICES = "/sys/bus/usb/devices"
-RAM_ROWS = ("rom-dfu", "key")          # need --write: a RAM word (rom-dfu resets too), never flash
+RAM_ROWS = ("rom-dfu", "key", "ft8-mode")   # need --write: a RAM word (rom-dfu resets too), never flash
 # key: the SWD key word (the fork's pmr171_keys_glue.c, firmware/keys keys_swd_step), one word in
 # SRAM4 the firmware reads once a key scan and clears once taken; its key goes in as the panel's own.
 KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
 KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
+# ft8-mode (rx-trials-2): pmr171_ft8_mode alone (fork pmr171_ft8_glue.h: 0 off, 1 FT8, 2 FT4, 3-6 JS8, 7 WSPR,
+# 8 Olivia), one byte of RAM at the ELF's address, the core running: read; with --value and --write, write,
+# 500 ms, read. Without --value it only reads.
+FT8_SYM, FT8_MODE_MAX, FT8_WAIT_MS = "pmr171_ft8_mode", 8, 500
+FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a-f]{8}) 0x0([0-8])" % FT8_WAIT_MS)
 
 
 # nor-read (nor-flash): the SPI NOR's probe result and a dump of the whole chip, the chip read only.
@@ -547,6 +552,37 @@ def key_cmds(word):
     return ["init", "mdw 0x%08x" % KEY_ADDR, "mww 0x%08x 0x%08x" % (KEY_ADDR, word),
             "sleep %d" % KEY_WAIT_MS, "mdw 0x%08x" % KEY_ADDR, "mww 0x%08x 0x00000000" % KEY_ADDR,
             "mdw 0x%08x" % KEY_ADDR, "shutdown"]
+
+
+def ft8_mode_addr(elf):
+    addr, size, rc = nm_symbol(elf, FT8_SYM)
+    if addr is None:
+        raise Refused("%s has no %s symbol (nm exit %s)" % (elf, FT8_SYM, rc))
+    if size != 1 or not any(lo <= addr < hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x, size %d: not one byte of RAM" % (FT8_SYM, addr, size))
+    return addr
+
+
+def ft8_mode_cmds(addr, value=None):
+    rd = "mdb 0x%08x 1" % addr
+    if value is None:
+        return ["init", rd, "shutdown"]
+    return ["init", rd, "mwb 0x%08x 0x%02x" % (addr, value), "sleep %d" % FT8_WAIT_MS, rd, "shutdown"]
+
+
+def decode_ft8_mode(reads, ctx):
+    a, v = ctx["ft8_addr"], ctx["value"]
+    vals = [r[2][0] for r in reads if r[0] == a and r[1] == 1]
+    if len(vals) != (1 if v is None else 2):
+        raise RunError("ft8-mode: %d reads of 0x%08x" % (len(vals), a))
+    if v is None:
+        s = ["ft8-mode: %s at 0x%08x reads %d" % (FT8_SYM, a, vals[0])]
+    else:
+        s = ["ft8-mode: %s at 0x%08x was %d, wrote %d, reads %d" % (FT8_SYM, a, vals[0], v, vals[1])]
+    if vals[0] > FT8_MODE_MAX:
+        s.append("the value before is no mode (0-%d): is the running image the ELF's?" % FT8_MODE_MAX)
+        return 3, s
+    return (0, s) if v is None or vals[1] == v else (3, s + ["the read-back differs from the value written"])
 
 
 def decode_key(reads, word):
@@ -1477,6 +1513,19 @@ def check_ops(row, cmds):
             if not m and not KEY_OPS.fullmatch(c):
                 raise Refused("internal: %r is not allowed in row key" % c)
         return
+    if row == "ft8-mode":
+        addrs, writes = set(), 0
+        for c in cmds:
+            m = FT8_OPS.fullmatch(c)
+            if not m:
+                raise Refused("internal: %r is not allowed in row ft8-mode" % c)
+            a = m.group(1) or m.group(2)
+            if a:
+                addrs.add(int(a, 16))
+            writes += bool(m.group(2))
+        if len(addrs) != 1 or writes > 1 or not any(lo <= min(addrs) < hi for lo, hi in RAM_SPANS):
+            raise Refused("internal: row ft8-mode reads and writes one byte of RAM, at most once written")
+        return
     if row in RAM_ROWS:
         for c in cmds:
             if c.startswith("mww ") and c not in ROM_WRITES:
@@ -1514,8 +1563,11 @@ def prepare(args, tmp, dry_run):
         raise Refused("only diag takes --since")
     if row in WRITE_ROWS and not args.write and not dry_run:
         raise Refused("%s writes flash: it needs --write" % row)
-    if row in RAM_ROWS and not args.write and not dry_run:
-        raise Refused("%s writes a RAM word: it needs --write" % row if row == "key" else
+    value = getattr(args, "value", None)
+    if value is not None and (row != "ft8-mode" or not 0 <= value <= FT8_MODE_MAX):
+        raise Refused("only ft8-mode takes --value, 0-%d" % FT8_MODE_MAX)
+    if row in RAM_ROWS and not args.write and not dry_run and not (row == "ft8-mode" and value is None):
+        raise Refused("%s writes a RAM word: it needs --write" % row if row in ("key", "ft8-mode") else
                       "%s halts, writes a RAM word and resets into the ROM: it needs --write" % row)
     if row == "key":
         k = getattr(args, "key", None)
@@ -1527,7 +1579,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -1690,6 +1742,9 @@ def prepare(args, tmp, dry_run):
     if row == "key":
         ctx["word"] = key_word(args.key, args.long)
         return key_cmds(ctx["word"]), ctx
+    if row == "ft8-mode":
+        ctx["ft8_addr"], ctx["value"] = ft8_mode_addr(args.elf), value
+        return ft8_mode_cmds(ctx["ft8_addr"], value), ctx
     if row == "dtcm-reset":
         return dtcm_cmds(), ctx
     if row == "iwdg-reset":
@@ -3195,6 +3250,7 @@ def main(argv=None):
     ap.add_argument("--stuck-s", type=int,
                     help="watch: a bit changed for longer than this moves to the baseline "
                          "(default %d)" % WATCH_STUCK_S)
+    ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
@@ -3301,6 +3357,8 @@ def main(argv=None):
                     code, s = decode_key(parse_reads(out), ctx["word"])
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
+                elif args.row == "ft8-mode":
+                    code, s = decode_ft8_mode(parse_reads(out), ctx)
                 elif args.row in ("tune", "keys", "encoder", "audio"):
                     dec = {"tune": decode_tune, "keys": decode_keys, "encoder": decode_encoder,
                            "audio": decode_audio}[args.row]

@@ -264,3 +264,16 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[56], 'TX IF not known'); // txif-import
   assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named
 });
+
+// usb-control: the Mode row's choices, by number, as firmware/settings/settings.c o_mode (uk_mode)
+test('RADIO_MODES: every decoder a client can pick, at its uk_mode number', () => {
+  const O = require('../oproto.js');
+  assert.equal(O.MODE_ROW, 0x1000 + 49);
+  const c = require('fs').readFileSync(require('path').join(__dirname, '../../firmware/settings/settings.c'), 'utf8');
+  const m = c.match(/o_mode\[\] ST_BANK2 = \{([^}]*)\}/);
+  assert.ok(m, 'o_mode in settings.c');
+  const names = [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1]);
+  assert.deepEqual(names.slice(0, O.RADIO_MODES.length), O.RADIO_MODES);
+  for (const d of ['CW', 'RTTY', 'PSK31', 'Feld Hell', 'NavTex', 'DSC', 'APRS', 'FT8', 'FT4', 'JS8', 'Olivia', 'SSTV', 'WeFax']) assert.ok(O.RADIO_MODES.includes(d), d);
+  assert.ok(c.includes('{ ST_KEY_NONE + 49, 4, ST_LIST, 0, A, 1, 0, 20, 1, "Mode"'), 'the Mode row at 0x1000 + 49');
+});

@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "oproto.h"
+#include "opctl_usb.h"   /* the "USB control" setting's values and default */
 
 #define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
 #define OPCTL_PROMPT_MS    60000u  /* an unanswered prompt refuses */
@@ -33,6 +34,8 @@ struct opctl {
     uint32_t lines;           /* the port's line changes, as last seen */
     const struct opctl *const *ports;   /* every port's opctl, this one's too (opctl_share) */
     uint8_t  n_ports;
+    bool     usb;             /* this port is the USB cable (opctl_usb_control) */
+    uint8_t  usb_ctl;         /* the "USB control" setting, OPCTL_USB_* */
 };
 
 /* The radio as the glue reads it at the call. */
@@ -51,6 +54,9 @@ void    opctl_init(struct opctl *c);
 /* The ports that share control (USB, Bluetooth): one at a time holds it, waits on the
  * prompt or keys; another's CONTROL gets ERROR 7 (busy).  Call it after opctl_init. */
 void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n);
+/* The port's kind and the "USB control" setting: with usb and OPCTL_USB_ALLOW a CONTROL is granted
+ * without the prompt (still one port at a time, still the refusal's hold-off).  Call it each pass. */
+void    opctl_usb_control(struct opctl *c, bool usb, uint8_t setting);
 /* Whether this port holds control, waits on the prompt or keys. */
 bool    opctl_engaged(const struct opctl *c);
 /* Whether this port holds control now: a SET_VALUE or SET_STEP in progress goes on only

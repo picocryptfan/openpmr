@@ -24,6 +24,10 @@ static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "" };   /*
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
     "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
+static const st_opt_t o_usb_ctl[] ST_BANK2 = { "Ask on the radio", "Allow", "" };   /* OPCTL_USB_* (usb-control) */
+/* usb-control: the Mode key's modes by uk_mode number (uikeys.h, test_settings checks the names), then "other" */
+static const st_opt_t o_mode[] ST_BANK2 = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI",
+    "FT4", "Olivia", "NavTex", "DSC", "Feld Hell", "APRS", "SSTV", "WeFax", "other", "" };
 static const st_opt_t o_decoder[] ST_BANK2 = { "off", "NavTex", "DSC HF", "DSC VHF", "Feld Hell", "APRS", "SSTV", "WeFax", "" };
 static const st_opt_t o_lpm[] ST_BANK2 = { "60", "90", "120", "240", "" };
 static const st_opt_t o_ioc[] ST_BANK2 = { "576", "288", "" };
@@ -298,6 +302,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The Olivia or Contestia signal's audio centre." },
     { 540, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 7, 1, "Text decoder", "", "", o_decoder, NULL,
       "NavTex, DSC, Feld Hell, APRS (in FM), SSTV or WeFax receive, the text in the decoder box." },
+    { ST_KEY_NONE + 49, 4, ST_LIST, 0, A, 1, 0, 20, 1, "Mode", "", "", o_mode, NULL,
+      "The mode and its decoder, as the Mode key picks them. Other: a mode not in the list." },   /* usb-control */
     { 660, 4, ST_LIST, 0, A, 1, 0, 3, 1, "WeFax lines/min", "", "", o_lpm, NULL,
       "Weather fax lines a minute, as the station's schedule lists." },
     { 661, 4, ST_LIST, 0, A, 1, 0, 1, 1, "WeFax IOC", "", "", o_ioc, NULL,
@@ -396,6 +402,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* menu-out-fix-7 */
     { ST_KEY_NONE + 48, 7, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT in sandbox", "", "", o_offon, NULL,
       "Off by default. On: frequency changes by CAT don't switch bands or change the frequencies set by hand." },
+    { 817, 7, ST_LIST, 0, A, 1, 0, 1, 1, "USB control", "", "", o_usb_ctl, NULL,
+      "Allow: a program on the USB cable gets control at once. Bluetooth always asks." },
     { 498, 8, ST_NUM, 0, A, 1, 30, 70, 1, "Fan on at", " C", "", NULL, NULL,
       "The PA temperature the fan starts at, in degrees C." },
     { 499, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Fan follows temp", "", "", o_offon, NULL,

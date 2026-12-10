@@ -40,3 +40,35 @@ test('comeBack: already up, nothing tried', async () => {
   assert.equal(await R.comeBack({ reconnect: async () => { tries++; return true; }, open: () => true }), true);
   assert.equal(tries, 0);
 });
+
+// usb-control: after a restart the page that held control comes back and asks for it again by itself
+function held(answerAt, access = 0) {
+  const p = page(answerAt), asked = [];
+  let s = null;
+  const reconnect = async () => { const ok = await p.reconnect(); if (ok) s = { connected: true, access, askControl: async () => asked.push(1) }; return ok; };
+  return { p, asked, o: { reconnect, open: () => !!(s && s.connected), session: () => s, now: p.now, sleep: p.sleep } };
+}
+test('rejoin: held control, the link lost: back and control asked again', async () => {
+  const h = held(2500);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
+  assert.equal(h.asked.length, 1);
+});
+test('rejoin: no control held: nothing tried', async () => {
+  const h = held(2500);
+  assert.equal(await R.rejoin({ ...h.o, had: false, why: 'lost' }), 'none');
+  assert.equal(h.asked.length, 0);
+});
+test('rejoin: the page closed it: nothing tried', async () => {
+  const h = held(2500);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'closed' }), 'none');
+});
+test('rejoin: the radio never back: gone, nothing asked', async () => {
+  const h = held(1e9);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost', capMs: 3000 }), 'gone');
+  assert.equal(h.asked.length, 0);
+});
+test('rejoin: control already given back by the radio: not asked twice', async () => {
+  const h = held(2500, 2);
+  assert.equal(await R.rejoin({ ...h.o, had: true, why: 'lost' }), 'asked');
+  assert.equal(h.asked.length, 0);
+});

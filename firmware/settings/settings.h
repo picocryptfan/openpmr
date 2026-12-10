@@ -82,13 +82,13 @@ enum st_row {
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
     ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
     ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
-    ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
+    ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_MODE, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_CW_OFFSET, ST_R_BEACON_ON, ST_R_BEACON_MODE, ST_R_BEACON_DOT, ST_R_KOCH_ON, ST_R_KOCH_LESSON, ST_R_KOCH_WPM, ST_R_KOCH_EFF, ST_R_LSB_USB, ST_R_CW_BLOCK, ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, ST_R_FM_MODE_ON, ST_R_SAM_ON,   /* menu-out-fix, menu-out-fix-5 */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
     ST_R_CLOCK, ST_R_TZ, ST_R_TIME_H, ST_R_TIME_M, ST_R_TIME_S, ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS,                                                                      /* 7 Position and time */
-    ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_CAT_SANDBOX,                                            /* 8 Links (settings-g89) */
+    ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_CAT_SANDBOX, ST_R_USB_CONTROL,                                            /* 8 Links (settings-g89) */
     ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,    /* 9 Radio (settings-g89) */
     ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_TUNER_STATE, ST_R_LOWV_ON, ST_R_LOWV_AT,   /* integ-11: the TCXO rows out (nothing in the image reads the field) */
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */

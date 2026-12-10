@@ -2562,3 +2562,29 @@ def test_diag_bk4819_sequences():
     assert run.bk_lines(w, 22) == ["BK4819 writes: 7 sequences run, 2 skipped (a write not sent)"]
     assert run.bk_lines(w[:21], 21) == []
     assert run.DIAG_WORDS_BK == 22
+
+
+def test_ft8_mode_writes_only_its_byte():
+    run = load_run()
+    a = 0x2400AE39
+    run.check_ops("ft8-mode", run.ft8_mode_cmds(a, 1))
+    run.check_ops("ft8-mode", run.ft8_mode_cmds(a))
+    for bad in ("mwb 0x2400ae39 0x09", "mwb 0x2400ae3a 0x01", "mww 0x2400ae38 0x00000001", "mwb 0x08020000 0x01",
+                "mdb 0x2400ae3a 1", "mww 0x38000020 0x4b590105", "reset run", "halt", "sleep 9000"):
+        with pytest.raises(run.Refused):
+            run.check_ops("ft8-mode", ["init", "mdb 0x2400ae39 1", bad, "shutdown"])
+    with pytest.raises(run.Refused):                       # one write a session
+        run.check_ops("ft8-mode", ["init", "mwb 0x2400ae39 0x01", "mwb 0x2400ae39 0x00", "shutdown"])
+    with pytest.raises(run.Refused):                       # RAM only
+        run.check_ops("ft8-mode", ["init", "mdb 0x08020000 1", "mwb 0x08020000 0x01", "shutdown"])
+
+
+def test_ft8_mode_decode():
+    run = load_run()
+    ctx = {"ft8_addr": 0x2400AE39, "value": 1}
+    rd = lambda v: (0x2400AE39, 1, [v])
+    assert run.decode_ft8_mode([rd(0), rd(1)], ctx)[0] == 0
+    assert run.decode_ft8_mode([rd(0), rd(0)], ctx)[0] == 3
+    assert run.decode_ft8_mode([rd(0x5A), rd(1)], ctx)[0] == 3
+    assert run.decode_ft8_mode([rd(2)], {"ft8_addr": 0x2400AE39, "value": None}) == (
+        0, ["ft8-mode: pmr171_ft8_mode at 0x2400ae39 reads 2"])

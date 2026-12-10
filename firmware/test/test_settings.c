@@ -9,6 +9,8 @@
 #include "settings.h"
 #include "txpolicy.h"
 #include "uimodes.h"
+#include "uikeys.h"   /* uk_mode_name: the Mode row (usb-control) */
+#include "opctl.h"    /* OPCTL_USB_DEFAULT */
 #ifdef ST_FORK
 #include "pmr171_font_tables.h"
 #endif
@@ -40,7 +42,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 814u ||   /* acall: 675-813 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->key < 818u ||   /* acall: 675-813; usb-control: 817 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
@@ -324,7 +326,7 @@ static void test_fork(void)
         { ST_R_GPS, "EEPROM_PMR171_GPS", 0, 1, 1, 0, "" }, { ST_R_GPS_CLOCK, "EEPROM_PMR171_GPS_CLOCK", 0, 1, 1, 0, "" },   /* settings-g7-10 */
         { ST_R_GPS_GRID, "EEPROM_PMR171_GPS_GRID", 0, 1, 1, 0, "" }, { ST_R_APRS_INT, "EEPROM_PMR171_APRS_INT", 0, 60, 1, 0, "off" },
         { ST_R_APRS_SSID, "EEPROM_PMR171_APRS_SSID", 0, 15, 1, 0, "" }, { ST_R_APRS_PATH, "EEPROM_PMR171_APRS_PATH", 0, 2, 1, 0, "" },
-        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" },
+        { ST_R_APRS_SYM, "EEPROM_PMR171_APRS_SYM", 0, 5, 1, 0, "" }, { ST_R_KISS, "EEPROM_PMR171_KISS_TNC", 0, 1, 1, 0, "" }, { ST_R_USB_CONTROL, "EEPROM_PMR171_USB_CONTROL", 0, 1, 1, 0, "" },
         { ST_R_CRYPT, "EEPROM_PMR171_CRYPT", 0, 1, 1, 0, "" }, { ST_R_CRYPT_SLOT, "EEPROM_PMR171_CRYPT_KEY", 1, 4, 1, 0, "" },
         { ST_R_CRYPT_RX, "EEPROM_PMR171_CRYPT_RX", 0, 1, 1, 0, "" }, { ST_R_OWN_ID, "EEPROM_PMR171_OWN_ID", 1, 255, 1, 0, "" },
         { ST_R_TARGET_ID, "EEPROM_PMR171_TARGET_ID", 0, 255, 1, 0, "all" }, { ST_R_HOP_ON, "EEPROM_PMR171_HOP", 0, 1, 1, 0, "" },
@@ -441,6 +443,12 @@ static void test_fork(void)
     CHECK(ranged >= 10, "store ranges compared: %u", ranged);
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_TX_DISABLE,&ts.tx_disable,PMR171_TX_LOCK_DEFAULT,0,1},") != NULL,
           "TX lock's default: PMR171_TX_LOCK_DEFAULT, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_USB_CONTROL, &pmr171_usb_control, OPCTL_USB_DEFAULT, 0, 1},") != NULL
+          && OPCTL_USB_DEFAULT == OPCTL_USB_ALLOW && OPCTL_USB_ALLOW == 1 && strcmp(st_table[ST_R_USB_CONTROL].opt[1], "Allow") == 0,
+          "usb-control: a fresh store comes up USB control Allow, stored at id 817");
+    for (unsigned m = 0; m < UK_MODES; m++)    /* usb-control: the Mode row's choices are uk_mode's, by number */
+        CHECK(strcmp(st_table[ST_R_MODE].opt[m], uk_mode_name[m]) == 0, "Mode row choice %u: %s", m, st_table[ST_R_MODE].opt[m]);
+    CHECK(st_table[ST_R_MODE].hi == UK_MODES && strcmp(st_table[ST_R_MODE].opt[UK_MODES], "other") == 0, "Mode row: every mode, then other");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TX_RANGE, &pmr171_tx_range, TXP_RANGE_FILTERS, 0, TXP_RANGE_COUNT - 1},") != NULL,
           "TX range's default: filters, as before");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_REGION, &pmr171_region, TXP_REGION_NONE, 0, TXP_REGION_COUNT - 1},") != NULL,

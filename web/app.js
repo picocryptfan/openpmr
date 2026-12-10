@@ -29,6 +29,9 @@
     if (!window.isSecureContext) ui['no-secure'].hidden = false;
   }
   for (let m = 0; m < O.MODES.length; m++) ui.mode.add(new Option(O.MODES[m], m));
+  // usb-control: the Mode key's modes, each decoder with its mode (the settings row MODE_ROW, a SET_VALUE)
+  O.RADIO_MODES.forEach((m, i) => ui['radio-mode'].add(new Option(m, i)));
+  ui['radio-mode'].onchange = () => { if (control()) session.request(O.T.SET_VALUE, { item: O.MODE_ROW, value: +ui['radio-mode'].value }, [O.T.SETTING]).catch(e => say('Mode: ' + (e.message || e))); };
 
   // --- theme --------------------------------------------------------------------------------------------
   const themes = ['auto', 'light', 'dark'];
@@ -151,6 +154,7 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
   function closed(why) {
+    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
@@ -165,6 +169,10 @@
     session = null; demo = null;
     enableControls();
     if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
+    if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
+      R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
+        .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
+    }
   }
   ui.connect.onclick = () => connect(false);
   ui.demo.onclick = () => connect(true);
@@ -202,7 +210,7 @@
   // --- state and settings ------------------------------------------------------------------------------
   function enableControls() {
     const on = control();
-    for (const el of [ui.freq, ui.mode, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    for (const el of [ui.freq, ui.mode, ui['radio-mode'], ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
   }
