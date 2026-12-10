@@ -25,10 +25,10 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_FAULT, S_IF, S_VU, S_FMHI, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_FAULT, S_IF, S_VU, S_FMHI, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy",
-    "unkey fault", "TX IF", "VHF/UHF", "FM high", "coupling (59)", "switch", "hop", "crypt" };
+    "CW practice", "unkey fault", "TX IF", "VHF/UHF", "FM high", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
 static uint8_t noted;
@@ -55,6 +55,7 @@ static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { crypt_why = why; return on[S_CRYPT]; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
+#define pmr171_cw_practice (on[S_PRACTICE])   /* dead-settings: CW practice (TRAINING) refuses after the policy, PTT kept */
 
 static bool chain(uint32_t tune_new, bool *pa)
 {
@@ -73,6 +74,7 @@ static uint8_t reason_of(int s)
     case S_BADMODE: return txr_from_txp(TXP_REFUSED_BAD_MODE);
     case S_PROTECT: return txr_from_txpr(TXPR_VSWR_HIGH);
     case S_POLICY:  return txr_from_txp(TXP_REFUSED_TX_LOCK);
+    case S_PRACTICE: return TXR_PRACTICE;
     case S_FAULT:   return TXR_UNKEY_FAILED;
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;
