@@ -10,8 +10,8 @@ Job of 10 Dec 2026, branch `vfo-keep` in both repositories. Brief: `docs/briefs/
 Defaults: RIT and XIT absent from STATE when both are 0, so the vectors and older frames stay as they were. No link version bump (whether one is owed is not known). No dependencies, no permission changes.
 Panelsim compiles `ui_configuration.c` (`mainbuild.py:21`); the new call reaches `rfp_tune_limits` and `pmr171_board` through `pmr171_tune_glue.h`; panelsim is the coordinator's.
 
-Checks: see the Checks line below (filled in at the end).
+Checks (openpmr 9c9eb57c, fork 902dc27b): `firmware-pmr171` rc 0, 36 warnings, flash guard 59/0 failed, bank 1 68 940 B free; `firmware-pmr171-rx` rc 0, 36 warnings, guard 59/0, bank 1 143 136 B free. Host: `test_uitime` ok, `test_oproto` 0 failed (124 good, 152 bad vectors), `pytest pmr171` 125 passed. `make check test` and panelsim not run (the coordinator's).
 
 Receive-only radio row: from 20 m, tune USB to 15.000 MHz (outside 20 m), wait until `pmr171_autosave[0]` rises, reset over SWD (no flash write), then STATE: expect rx 15 000 000, USB. Repeat at 14.200 MHz. Then set RIT +340 Hz by the stock CAT: STATE is 19 bytes with `rit_hz` 340.
 
-Next: the build results, then hand back.
+Next: the link set for RIT and XIT (item 3 design); the radio row above.
