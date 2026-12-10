@@ -10,7 +10,7 @@ Brief `docs/briefs/spkamp-tx.md`. Source: `docs/reports/stock-377-7.md` § 1 (74
 - Tests (`firmware/test/test_txswitch_fill.c`): USB, LSB, AM, FM, CW, DIGI by each of the 6 key sources at 14.2 and 145 MHz: the bit keyed, another writer keyed, the bit after the unkey, the other steps unchanged; plus off-before, asked-keyed, a second key-up, a refused key-up, no room, a row without it. Mutants (each under `tools/capped.sh`): 12 of 12 lines taken out fail the test; `TXSW_MAX_OPS` back to 18 fails the build's static assert. One line no test could catch (`s->restore = 0` at the unkey) was dead and is gone.
 - Not host-tested: the glue's mode map and amp read (fork code, no harness).
 - Runs: test_txswitch, test_txswitch_fill, test_keyup_ops (26 lists, hash 0x9dfa5581), test_txsweep pass on 3a910ac7.
-- Builds: see Next.
+- Builds (`tools/build-uhsdr.sh`, fork 52f35178 with master-side 3a910ac7): firmware-pmr171 rc 0, warnings 36, flash guard 59/59, eeprom, nor, pins, legacy and layout ok, bank 1 69276 B free; firmware-pmr171-rx rc 0, warnings 36, guards ok, bank 1 143472 B free.
 - Keyed read to confirm on the radio (stock-377-7 § 1): exp 0 bit 3 keyed by mic in USB 0, in CW 1, after each unkey 1; the same keyed by CAT in FM (0).
 
-Next: the two image builds, then this report's build line.
+Next: the coordinator's `make check test` and panelsim (no new panel-reachable call: `Pmr171TxSwitch_SpkMayOn` is called only from the expander glue, whose `SpeakerAmp` panelsim stubs); the keyed read above on the radio.
