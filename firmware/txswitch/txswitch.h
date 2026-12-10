@@ -123,6 +123,10 @@ unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op
 #define TXSW_EXP2_HIGH(c)  ((unsigned)(c) & 0x1eu)
 #define TXSW_REGION_NONE   0xffu
 int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz, uint8_t index, uint8_t region);
+/* cat25-regionx: txsw_exp2_stock's region from ours' plan (eepromcal.h EEPROMCAL_PLAN_*: 0 ALL, 1-3 ITU_R1-3, the
+ * stock's own numbers for ts+0x5b9, docs/reports/stock-377-5.md § 1).  The stock's start-up forces 0 (ALL) for id 63
+ * 3 and 5 (V3.7.2 0x0804a274-0x0804a29a); 4 (AIR) is kept, though ours has no AIR plan; above 4 TXSW_REGION_NONE. */
+uint8_t txsw_region_stock(uint8_t model, uint8_t plan);
 /* txsw_key_path with exp 2 as txsw_exp2_stock gave it (exp2 < 0: none written; the caller refuses the key-up);
  * txsw_key_path gives the default branch's (id 63 6, A 2). */
 unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int exp2, txsw_op_t *ops);
