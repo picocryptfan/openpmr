@@ -32,5 +32,4 @@ Readings (local, never committed): `$JOB/tmp/s1/logs/`, R-ours-213115 and R-stoc
 
 ## Left
 - To settle: at a V3.7.2 40 m key-up, the frequency set's c (V3.7.2's equivalent of V3.7.7's `0x240185c0`), id 63 and A (V3.7.2 offsets not read); how `0x0806cfc4` writes exp 3.
-- For a code job (no code changed): exp 5 bit 14 pulsed, not held, on key-up; exp 1 bits 8-10 on a CAT key-up and at unkey; exp 0 bit 3 keyed; exp 2 bit 3 in receive after unkey. Whether any bears on the HF power shortfall: not known; a keyed read with each one changed in turn would settle it.
-- Out of date by this reading (comments, not changed): `expander.h:91`-`:92`, `txswitch.c:163`.
+- For a code job (no code changed): exp 5 bit 14 pulsed, not held, on key-up; exp 1 bits 8-10 on a CAT key-up and at unkey; exp 0 bit 3 keyed; exp 2 bit 3 in receive after unkey. Whether any bears on the HF power shortfall: not known; a keyed read with each one changed in turn would settle it. Out of date by this reading (comments, not changed): `expander.h:91`-`:92`, `txswitch.c:163`.
