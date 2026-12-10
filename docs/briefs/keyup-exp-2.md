@@ -1,0 +1,21 @@
+# keyup-exp-2: the tuner strobe and the PTT source bits as the stock does them
+
+Agent: pmr171-dev, Opus high (TX key-up code). Call budget 70, hard: 12 for reading (the three stock reads below included), 35 for the code and host tests, 12 for the builds, 11 for checks and the report. Run times on this busy machine: a build 3-6 min; run each long one detached with a summary file and wait on it yourself in calls of at most 280 s. Past about 150k tokens of context with work left: commit, push, write what's left and stop. Never guess (a hard rule since 8 Dec 2026): every claim with its source. Written 10 Dec 2026 by the coordinator.
+
+## Why
+`docs/reports/keyup-exp.md` (this branch: read it whole) settled from the stock's code (V3.7.2 and V3.7.7) and two keyed readings: on an HF key-up the stock holds exp 5 bit 14 (the tuner relays' latch strobe) low only in CW and pulses it (low, wait, high) in every other mode, and pulses it twice at the unkey (code 6, then code 4); ours holds it low the whole key-up in every mode and writes 6, 4 at the unkey with no pulse between. The stock writes exp 1 bits 8-10 by its PTT source byte (mic 7, source 0 gives 1, CAT 2 writes nothing); ours writes 1 for CAT, the link, tune and the paddle alike. The owner: the tuner copies the stock in every behaviour.
+
+## Start
+Worktree `/home/user/Work/pmr171-wt/keyup-exp-2`, branch `keyup-exp-2` in both repositories (based on keyup-exp). Read by search: `firmware/txswitch/` (`txswitch.c:161`, `:171`-`:172`, `:259`-`:261`, `txsw_source`, the key-up and unkey ops and how a wait is expressed as an op), `firmware/expander/expander.h:91`-`:92`, `txswitch.h:45`-`:46`, the fork's `pmr171_txswitch_glue.c` (where the key source and mode are known). The stock: `tools/stock-ana.sh` (the V3.7.2 backup) for three reads first: `0x080203b4`'s unit (the strobe's wait, called with 10), and the stock's `ts+0x1c` value on a TUNE key-up and on a paddle key-up (its writers are listed in keyup-exp § 2).
+
+## What to do
+1. **Strobe**: the HF key-up writes the code, the strobe low, then, outside CW (and in a CW VSWR scan, if ours has one), the stock's wait and the strobe high; CW keeps it low as now. The unkey pulses for code 6 and again for code 4 with the same wait, strobe high after each. The mode reaches the key path from the fork's glue. Fix the comments the reading made out of date (`expander.h:91`-`:92`, `txswitch.h:45`-`:46`, `txswitch.c:161`, `docs/reports/tx-cal-2.md:5` with a pointer to keyup-exp).
+2. **PTT source**: ours' source tells CAT apart from tune, the link and the paddle; exp 1 bits 8-10: mic 7, CAT no write, and tune, the link and the paddle as the stock's reads in Start give (if a read can't be settled in budget, keep ours' 1 for that source and say so).
+3. Not exp 0 bit 3 and not exp 2 bit 3 in receive (keyup-exp § 3-4: not settled or not a key-up op). No change to DAC, drive, PTT pins, the TX range, TX lock, the SWR trip or any protection; no value on any key-up changes but these bits and the strobe's timing.
+4. **Host tests**: per mode (CW, USB, FM) and key source (mic, CAT, tune, paddle): the key-up ops and the unkey ops in the stock's order, with the waits; each fails with its line taken out. The existing txswitch, key-up and tuner tests still pass, or each changed expectation is named with the stock address behind it.
+
+## Leave alone
+`firmware/txcarrier/`, the calibration code, `STATUS.md`, `README.md`, `CHANGELOG.md`, `docs/public/`, `vendor/`, `swd/`. No device, no flash write, no key-up. A new fork call the panel can reach gets a stub in `tools/panelsim/main/stubs.c`. Scratch under `$CLAUDE_JOB_DIR/tmp/kx2-*`.
+
+## Checks and report
+On your final code: `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx`, one build per image (rc 0, warnings at most 36, guards ok, bank 1 free stated), and the host tests you touched with their mutants. The full `make check test` and panelsim are the coordinator's, in the merge check. Commit and push after each item, in both repositories where both change. Report: add `## keyup-exp-2` to `docs/reports/keyup-exp.md`, at most 25 lines: the three reads, what changed (file:line), tests with mutants, checks with counts, the keyed read that would confirm it on ours. Hand back at most 4 lines.
