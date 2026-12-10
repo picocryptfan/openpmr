@@ -90,11 +90,65 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
 
 int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path)
 {
-    if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB)
+    if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB || cat_mode == CAT_M_AM)
         return 1;
     if (cat_mode == CAT_M_NFM)
         return fm_path != 0;
     return enabled != 0;
+}
+
+int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
+{
+    switch (m) {
+    case CAT_M_USB:  s->mode = CAT_RM_USB;  return 1;
+    case CAT_M_LSB:  s->mode = CAT_RM_LSB;  return 1;
+    case CAT_M_CWR:  s->mode = CAT_RM_CW;   s->cw_lsb = 0; return 1;
+    case CAT_M_CWL:  s->mode = CAT_RM_CW;   s->cw_lsb = 1; return 1;
+    case CAT_M_AM:   s->mode = CAT_RM_AM;   return 1;
+    case CAT_M_NFM:  s->mode = CAT_RM_FM;   return 1;
+    case CAT_M_DIGI: s->mode = CAT_RM_DIGI; return 1;
+    default:         return 0;              /* WFM, PKT, DMR: no radio mode */
+    }
+}
+
+int cat_rsel_from_link(uint8_t m, struct cat_rsel *s)
+{
+    static const uint8_t rm[8] = { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_CW,
+                                   CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_DIGI };
+    if (m > 7u)
+        return 0;
+    s->mode = rm[m];
+    if (m == 2u || m == 3u) s->cw_lsb = m == 3u;
+    if (m == 6u || m == 7u) s->digi_lsb = m == 6u;
+    return 1;
+}
+
+uint8_t cat_rsel_to_cat(const struct cat_rsel *s)
+{
+    static const uint8_t m[CAT_RM_COUNT] = { CAT_M_LSB, CAT_M_USB, CAT_M_CWR, CAT_M_AM, CAT_M_NFM, CAT_M_DIGI };
+    if (s->mode == CAT_RM_CW && s->cw_lsb)
+        return CAT_M_CWL;
+    return s->mode < CAT_RM_COUNT ? m[s->mode] : CAT_M_USB;
+}
+
+uint8_t cat_rsel_to_link(const struct cat_rsel *s)
+{
+    static const uint8_t m[CAT_RM_COUNT] = { 0, 1, 2, 4, 5, 7 };
+    if (s->mode == CAT_RM_CW && s->cw_lsb)
+        return 3;
+    if (s->mode == CAT_RM_DIGI && s->digi_lsb)
+        return 6;
+    return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
+}
+
+int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path)
+{
+    if (!cat_mode_applies(cat_rsel_to_cat(want), enabled, fm_path))
+        return 0;
+    if (want->mode == now->mode && want->cw_lsb == now->cw_lsb && want->digi_lsb == now->digi_lsb)
+        return 0;
+    *now = *want;
+    return 1;
 }
 
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id)

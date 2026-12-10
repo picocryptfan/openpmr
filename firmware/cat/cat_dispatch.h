@@ -178,12 +178,27 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 /* tx-vu: whether a CAT mode set (0x0A) applies its mode: LSB and USB on any frequency (the operator's
- * choice; UHSDR's LSB/USB auto-select only steers the Mode key); NFM wherever the radio can receive FM
+ * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key sets it
+ * (cat-modes: UHSDR's AM enable, off by default, only steers the Mode key's list); NFM wherever the radio can receive FM
  * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says, which only steers the Mode key
  * (tx-vu-2); the others as the radio's own enable says (enabled 1).  1 applies, 0 doesn't.
  * A 0x0A while keyed never reaches set_mode (tx-vu-2: the mode is not changed in TX, as the link's
  * SET and the Mode key do). */
 int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
+
+/* cat-modes: the radio's modes as CAT 0x0A and the link's STATE_SET set them and CAT 0x0B and the
+ * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
+ * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
+enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
+struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: CW-L (CAT) or CW reverse (link) */
+/* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
+ * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
+int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);
+int     cat_rsel_from_link(uint8_t link_mode, struct cat_rsel *s);
+uint8_t cat_rsel_to_cat(const struct cat_rsel *s);
+uint8_t cat_rsel_to_link(const struct cat_rsel *s);   /* docs/protocol.md: 0 LSB ... 6 DIGI-L, 7 DIGI-U */
+/* *want into *now when cat_mode_applies lets it and it differs: 1 when *now changed. */
+int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path);
 
 /* Feed received bytes from one interface, into that interface's own parser; a
  * frame's reply goes out on the interface that completed it.  An iface outside

@@ -320,6 +320,26 @@ build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(S
 run-txsweep: build/test_txsweep
 	./build/test_txsweep
 test: run-txsweep
+# cat-modes: every mode set by CAT 0x0A and the link, read back by both
+test: run-catmode
+run-catmode: build/test_catmode
+	timeout 60 ./build/test_catmode
+build/test_catmode: $(CORE) $(TXP) test/test_catmode.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+# cat-modes: the fork's key-up refusal chain (radio_management.c, uhsdr/, gitignored), cut out of its
+# text and run over stubs: skipped when it isn't there
+RM_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/radio_management.c
+TXCH_T = $(if $(wildcard $(RM_SRC)),build/test_txchain)
+test: run-txchain
+run-txchain: $(TXCH_T)
+	$(if $(TXCH_T),timeout 60 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")
+build/txchain_frag.c: $(RM_SRC) | build
+	awk -v f="$(abspath $(RM_SRC))" -f tools/txchain_cut.awk $< > $@
+build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c | build
+	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
