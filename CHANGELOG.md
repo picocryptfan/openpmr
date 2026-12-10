@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0-beta1-test.10 - (date when published)
+## 1.0-beta1-test.10 - 2026-12-10
 
 The tenth build for testers, not a release. Its main purpose: a tester's radio on test.9 drew current on HF with no power out, and this build carries a change that may fix it. Whether it does is not known yet, since nothing has keyed on a radio with it. Changes since test.9:
 
