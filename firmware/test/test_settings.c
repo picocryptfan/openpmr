@@ -554,7 +554,8 @@ static void test_sound(void)
     char t[32];
     st_text(ST_R_BEEP_HZ, 750, t, sizeof t);
     CHECK(!strcmp(t, "750 Hz") && st_step(ST_R_BEEP_HZ, 750, 1) == 775 && st_step(ST_R_BEEP_HZ, 3000, 1) == 3000, "beep pitch: '%s'", t);
-    CHECK(st_step(ST_R_HVOL, 72, 1) == 74 && st_clamp(ST_R_HVOL, 99) == 80 && (st_table[ST_R_HVOL].flags & ST_F_STORED), "handset volume: by 2, stored only");
+    CHECK(st_step(ST_R_HVOL, 72, 1) == 74 && st_clamp(ST_R_HVOL, 99) == 80 && !(st_table[ST_R_HVOL].flags & ST_F_STORED), "handset volume: by 2, acting (dead-settings)");
+    CHECK(!(st_table[ST_R_CW_PRACTICE].flags & (ST_F_STORED | ST_F_TX)), "CW practice: stored only or a TX row");
     st_text(ST_R_BASS, -6, t, sizeof t);
     CHECK(strstr(t, "-6") != NULL && strstr(t, "dB") != NULL && st_step(ST_R_BASS, -20, -1) == -20, "RX bass: signed, in dB: '%s'", t);
     CHECK(st_table[ST_R_EQ1K].key == st_table[ST_R_EQ500].key + 1 && st_table[ST_R_EQ2K].key == st_table[ST_R_EQ500].key + 2, "RX EQ: three store ids in a row");

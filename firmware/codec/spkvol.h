@@ -39,5 +39,13 @@ int spkvol_att_db(uint8_t step);
 
 /* The registers and sample gain for a step. */
 void spkvol_map(uint8_t step, spkvol_t *out);
+/* dead-settings: spkvol_map with the handset at the stock's HVOL (50-80, held to it): register 3
+ * at the top step is HVOL + 0x2F, as the stock writes it, and each step under the top takes it down
+ * as spkvol_map does; HVOL 64 is spkvol_map itself.  The speaker and the amp are as spkvol_map: the
+ * stock's rule that picks amp mode 2 above HVOL 65 is not followed, mode 2 is silent on this unit. */
+#define SPKVOL_HVOL_MIN 50u
+#define SPKVOL_HVOL_MAX 80u
+#define SPKVOL_HVOL_REF 64u    /* spkvol_map's handset at the top */
+void spkvol_map_hvol(uint8_t step, uint8_t hvol, spkvol_t *out);
 
 #endif

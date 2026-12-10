@@ -65,6 +65,28 @@ int main(void)
     CHECK(fresh.line_reg > SPKVOL_REG_MUTE && fresh.spk_reg > SPKVOL_REG_MUTE, "fresh: muted");
     CHECK(fresh.line_reg < v.line_reg && spk_db(&fresh) < spk_db(&v), "fresh: not under the HVOL 50 default");
 
+    /* dead-settings: HVOL sets the handset as the stock's register 3 (HVOL + 0x2F at the top); the speaker stays */
+    for (unsigned h = SPKVOL_HVOL_MIN; h <= SPKVOL_HVOL_MAX; h++) {
+        spkvol_t a, b;
+        spkvol_map_hvol(SPKVOL_STEPS, (uint8_t)h, &a);
+        CHECK(a.line_reg == h + 0x2F, "HVOL %u: top 0x%02X", h, a.line_reg);
+        for (unsigned s = 0; s <= SPKVOL_STEPS; s++) {
+            spkvol_map_hvol((uint8_t)s, (uint8_t)h, &a);
+            spkvol_map((uint8_t)s, &b);
+            CHECK(a.spk_reg == b.spk_reg && a.soft_gain == b.soft_gain && a.amp_mode == SPKVOL_AMP_MODE, "HVOL %u step %u: the speaker moved", h, s);
+            CHECK(s ? a.line_reg > SPKVOL_REG_MUTE || (int)h - (int)SPKVOL_HVOL_REF + spkvol_att_db((uint8_t)s) <= -64 : a.line_reg == SPKVOL_REG_MUTE, "HVOL %u step %u: 0x%02X", h, s, a.line_reg);
+        }
+    }
+    spkvol_map(20, &prev);
+    spkvol_map_hvol(20, 64, &v);
+    CHECK(v.line_reg == prev.line_reg, "HVOL 64 is not spkvol_map's handset");
+    spkvol_map_hvol(20, 70, &v);
+    CHECK(v.line_reg == prev.line_reg + 6, "HVOL 70 at step 20: 0x%02X", v.line_reg);
+    spkvol_map_hvol(SPKVOL_STEPS, 10, &v);
+    CHECK(v.line_reg == 50 + 0x2F, "HVOL 10 not held to 50");
+    spkvol_map_hvol(SPKVOL_STEPS, 200, &v);
+    CHECK(v.line_reg == 80 + 0x2F, "HVOL 200 not held to 80");
+
     printf("spkvol: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

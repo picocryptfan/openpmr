@@ -116,6 +116,14 @@ int main(void)
     CHECK(mv_bat_level(1719, 0xff) == MV_BAT_YELLOW && mv_bat_level(1720, 0xff) == MV_BAT_GREEN);
     CHECK(mv_bat_rgb(MV_BAT_RED) == MV_RED && mv_bat_rgb(MV_BAT_GREEN) == MV_BAT_GREEN_RGB && mv_bat_rgb(MV_BAT_YELLOW) == MV_BAT_YELLOW_RGB);
     CHECK(mv_bat_rgb(MV_BAT_NONE) == 0xffffffu && mv_rgb565(MV_BAT_GREEN_RGB) != mv_rgb565(MV_BAT_YELLOW_RGB));
+    /* dead-settings: Signal in dBm (the stock's DBM_EN) puts dBm in the S label's place */
+    CHECK(mv_meter_label(0, 0) == MV_LBL_S && mv_meter_label(0, 1) == MV_LBL_DBM && mv_meter_label(0, 2) == MV_LBL_DBMHZ);
+    CHECK(mv_meter_label(1, 0) == MV_LBL_DBM && mv_meter_label(2, 1) == MV_LBL_VOLTS && mv_meter_label(1, 2) == MV_LBL_DBMHZ);
+    {
+        char t[8];
+        CHECK(!strcmp(mv_dbm_text(-73, 0, t), "-73 dBm") && !strcmp(mv_dbm_text(-120, 0, t), "-120dBm"));
+        CHECK(!strcmp(mv_dbm_text(-150, 1, t), "-150/Hz") && strlen(mv_dbm_text(-99999, 1, t)) == 7);
+    }
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;
 }

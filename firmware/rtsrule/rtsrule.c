@@ -55,3 +55,5 @@ bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
 {
     return r->hello && (int32_t)(now_ms - last_rx_ms) >= (int32_t)RTSRULE_IDLE_MS;
 }
+
+bool rtsrule_ptt(bool enabled, bool keyed) { return enabled && keyed; }

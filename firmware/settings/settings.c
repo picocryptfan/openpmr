@@ -145,7 +145,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
       "The highest the volume knob goes, for the speaker and headphones." },
-    { 488, 1, ST_NUM, ST_F_STORED, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL, "The handset's volume." },
+    { 488, 1, ST_NUM, 0, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL,
+      "The front handset's level at the top volume step, as the stock's HVOL: 64 by default, 80 is 16 dB louder." },   /* dead-settings */
     { 372, 1, ST_NUM, 0, A, 1, 1, 80, 1, "Line out level", "", "", NULL, NULL,
       "The level at the line out jack. The volume knob does not change it." },
     { 360, 1, ST_NUM, 0, A, 1, -20, 20, 1, "RX bass", " dB", "", NULL, NULL, "The receive EQ's low shelf, at 250 Hz." },
@@ -281,8 +282,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
     /* settings-move-8: CW practice and break-in, FreeDV */
-    { 489, 4, ST_ONOFF, ST_F_STORED, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
-      "The CW panel's training switch, kept as the stock firmware keeps it. What it does there is not traced yet." },
+    { 489, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
+      "Practice, as the stock's TRAINING: the paddles sound the sidetone in CW and nothing transmits; TX is refused while it is on." },   /* dead-settings */
     { ST_KEY_NONE + 5, 4, ST_INFO, 0, A, 1, 0, 0, 1, "CW break-in", "", "", o_bkin, NULL,
       "Semi break-in: keying sends at once, and receive comes back after the TX to RX delay. No full break-in yet." },
     { ST_KEY_NONE + 6, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FreeDV mode", "", "", o_fdv, NULL,

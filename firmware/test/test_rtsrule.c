@@ -84,6 +84,22 @@ int main(void)
     (void)rtsrule_lines(&r, true, false, 0xFFFFFF00u + 499u);
     CHECK(rtsrule_lines(&r, true, true, 0xFFFFFF00u + 500u), "wrap: 500 ms did not key");
 
+    /* dead-settings: PTT by USB RTS: off never keys; RTS falling, the port closing or a HELLO unkeys at once */
+    rtsrule_init(&r);
+    (void)rtsrule_lines(&r, true, false, 1000);
+    CHECK(rtsrule_lines(&r, true, true, 2000) && rtsrule_ptt(true, rtsrule_keyed(&r)), "RTS PTT on: no key");
+    CHECK(!rtsrule_ptt(false, rtsrule_keyed(&r)), "RTS PTT off: keyed");
+    (void)rtsrule_lines(&r, true, false, 2001);
+    CHECK(!rtsrule_ptt(true, rtsrule_keyed(&r)), "RTS fell: still keyed");
+    (void)rtsrule_lines(&r, true, true, 3000);
+    CHECK(rtsrule_ptt(true, rtsrule_keyed(&r)), "RTS PTT on again: no key");
+    rtsrule_close(&r);
+    CHECK(!rtsrule_ptt(true, rtsrule_keyed(&r)), "port closed: still keyed");
+    (void)rtsrule_lines(&r, true, false, 4000);
+    (void)rtsrule_lines(&r, true, true, 5000);
+    rtsrule_hello(&r);
+    CHECK(!rtsrule_ptt(true, rtsrule_keyed(&r)), "HELLO: still keyed");
+
     printf("rtsrule: %d failed\n", fails);
     return fails != 0;
 }

@@ -38,4 +38,8 @@ bool rtsrule_idle(const struct rtsrule *r, uint32_t last_rx_ms, uint32_t now_ms)
 /* Whether the port is open (DTR high). */
 bool rtsrule_open(const struct rtsrule *r);
 bool rtsrule_keyed(const struct rtsrule *r);
+/* dead-settings: UHSDR's virtual RTS PTT (cat_driver.c, CatDriver_PTTKeyPressed): keys only with the
+ * setting PTT by USB RTS on (ts.enable_ptt_rts, off by default) and the rule keyed.  The key-up it
+ * asks for goes through RadioManagement_Request_TxOn and every TX check, as a CAT key-up. */
+bool rtsrule_ptt(bool enabled, bool keyed);
 #endif

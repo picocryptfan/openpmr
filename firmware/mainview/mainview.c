@@ -270,3 +270,18 @@ uint32_t mv_tuner_rgb(unsigned icon)
     default: return 0;
     }
 }
+
+unsigned mv_meter_label(unsigned meter, unsigned display_dbm)
+{
+    if (meter == 2)
+        return MV_LBL_VOLTS;
+    if (display_dbm == 2)
+        return MV_LBL_DBMHZ;
+    return display_dbm == 1 || meter == 1 ? MV_LBL_DBM : MV_LBL_S;
+}
+
+const char *mv_dbm_text(int dbm, int per_hz, char *out)
+{
+    snprintf(out, 8, per_hz ? "%d/Hz" : dbm <= -100 ? "%ddBm" : "%d dBm", dbm);
+    return out;
+}
