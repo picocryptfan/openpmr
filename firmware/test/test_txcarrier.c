@@ -297,6 +297,40 @@ int main(void)
         const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)) };
         expect("retune FM 145.5", &s, 0, w2, 2);
     }
+    {   /* txc-fm-digi: DIGI keys as SSB (the IF way), CLK2 at zero IF without offset; SAM and others refused */
+        txc_in_t a = base(7074000u, TXC_SSB), d = base(7074000u, TXC_DIGI);
+        txc_seq_t sa, sd;
+        CHECK(txc_key(&a, &sa) == TXC_MAY && txc_key(&d, &sd) == TXC_MAY && sa.n == sd.n && sa.si.n == sd.si.n
+              && memcmp(sa.op, sd.op, sizeof sa.op[0] * sa.n) == 0, "DIGI 7.074 not keyed as SSB");
+        d.iq_path = TXC_IQ_NK;
+        refused("DIGI, the exciter not known", &d, TXC_NK_IQ);
+        d = base(29600000u, TXC_DIGI);
+        CHECK(!txc_fm_hi(&d) && txc_bk_hz(&d) == 29600000u + TXC_TX_IF_DEFAULT, "DIGI 29.6 not the IF way");
+        CHECK(txc_si_offset(1, TXC_DIGI, 1, TXC_IQ_PLAIN) == 0 && txc_si_offset(1, TXC_DIGI, 0, TXC_IQ_PLAIN) == 6000
+              && txc_si_offset(2, TXC_DIGI, 0, TXC_IQ_MIRROR) == 6000, "DIGI's CLK2 offset");
+        txc_in_t o = base(7074000u, TXC_OTHER);
+        refused("SAM (other)", &o, TXC_NK_MODE);
+        /* the stock's 0x36 (0x0805f2e8) on made-up levels */
+        CHECK(txc_fm_pa36(7, 100, 6, 1) == 0xFF97 && txc_fm_pa36(7, 100, 2, 1) == 0xFFBF && txc_fm_pa36(7, 100, 3, 0) == 0xFF97,
+              "0x36: model and region bits");
+        CHECK(txc_fm_pa36(5, 50, 6, 0) == 0xFF92 && txc_fm_pa36(0, 100, 6, 1) == 0xFF90 && txc_fm_pa36(3, 0, 3, 1) == 0xFFB8
+              && txc_fm_pa36(7, 120, 6, 1) == 0xFF97, "0x36: level x pct / 100, 0-7");
+        CHECK(txc_fm_pa36(8, 100, 6, 1) == -1 && txc_fm_pa36(-1, 100, 6, 1) == -1, "0x36: a level outside 0-7");
+        txc_in_t f = base(29600000u, TXC_FM);
+        txc_seq_t sf;
+        f.pa36_fm_hi = txc_fm_pa36(4, TXC_FM_PA_PCT, 6, 1);
+        f.bw43_fm_hi = TXC_FM_BW43;
+        int got36 = -1, got43 = -1;
+        CHECK(txc_key(&f, &sf) == TXC_MAY, "FM 29.6 with the stock's words refused");
+        for (unsigned i = 0; i < sf.n; i++)
+        {
+            if (sf.op[i].kind == TXC_OP_BK && sf.op[i].a == 0x36) { got36 = sf.op[i].v; }
+            if (sf.op[i].kind == TXC_OP_BK && sf.op[i].a == 0x43) { got43 = sf.op[i].v; }   /* the last 0x43 */
+        }
+        CHECK(got36 == 0xFF94 && got43 == 0x3028, "FM 29.6: 0x36 %04x, 0x43 %04x", got36, got43);
+        f.pa36_fm_hi = txc_fm_pa36(9, TXC_FM_PA_PCT, 6, 1);
+        refused("FM 29.6, the level not held", &f, TXC_NK_FM_PA);
+    }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
      * (IF = LO - bb), then the BK4819's high-side mix (RF = BK - IF). UHSDR's TX puts the carrier at

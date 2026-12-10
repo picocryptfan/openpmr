@@ -241,6 +241,15 @@ eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
 #define EEPROMCAL_TX_IF_MIN   45000000u
 #define EEPROMCAL_TX_IF_MAX   200000000u
 eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
+/* txc-fm-digi: the BK4819 PA level by band for FM from 28 MHz, store +0x2a8 + k (setup-trace: slot k 0-2 ids
+ * 521-523, 3-15 ids 532-544; 0-7, default 7), read by 0x0805f2e8 at 0x0804591c's band index. lvl[k]: 0-7, or
+ * EEPROMCAL_FM_PA_UNSET above 7 (0xFFFF: never written). BADARG and SHORT as eepromcal_tx_if (every slot
+ * unset), else EEPROMCAL_OK. Read only. */
+#define EEPROMCAL_FM_PA_SLOTS 16u
+#define EEPROMCAL_FM_PA_MAX   7u
+#define EEPROMCAL_FM_PA_UNSET 0xFFu
+extern const uint16_t eepromcal_fm_pa_ids[EEPROMCAL_FM_PA_SLOTS];
+eepromcal_status_t eepromcal_fm_pa_levels(const uint8_t *img, size_t len, uint8_t lvl[EEPROMCAL_FM_PA_SLOTS]);
 #define EEPROMCAL_HFP_SLOTS   17u     /* band index 0-16 */
 #define EEPROMCAL_HFP_STEPS   20u     /* B's k: 0-19 */
 #define EEPROMCAL_HFP_ROW_MAX 250u    /* the descriptors' range */

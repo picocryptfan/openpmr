@@ -26,6 +26,20 @@ int txc_fm_hi(const txc_in_t *in)
     return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
+int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
+{
+    if (level < 0 || level > 7)
+    {
+        return -1;
+    }
+    uint32_t v = ((uint32_t)level * pct / 100u) & 0xFFu;   /* smull by 0x51EB851F, ubfx #5, #8 */
+    if (v > 7u)
+    {
+        v = 7u;                    /* 0x0804d6d2(v, 0, 7) */
+    }
+    return (int32_t)(0xFF80u | v | (model_b <= 3u && region_itu ? 0x38u : 0x10u));
+}
+
 int32_t txc_cw_offset(const txc_in_t *in)
 {
     int32_t hz;
@@ -87,7 +101,7 @@ int txc_fm_hi_unknown(const txc_in_t *in)
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;
-    if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM && in->mode != TXC_CW)
+    if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM && in->mode != TXC_CW && in->mode != TXC_DIGI)
     {
         return TXC_NK_MODE;
     }
@@ -96,7 +110,7 @@ txc_refuse_t txc_refused(const txc_in_t *in)
         return TXC_NK_IF;      /* txif-import: the unit's TX IF, never the 45 MHz default */
     }
     if (!txc_fm_hi(in) && in->iq_path != TXC_IQ_PLAIN && in->iq_path != TXC_IQ_MIRROR
-            && (in->mode == TXC_SSB || in->mode == TXC_CW || in->si_offset_hz != 0))
+            && (in->mode == TXC_SSB || in->mode == TXC_DIGI || in->mode == TXC_CW || in->si_offset_hz != 0))
     {
         return TXC_NK_IQ;      /* tx-review-5 finding 1: the sideband or the carrier's place not known */
     }
