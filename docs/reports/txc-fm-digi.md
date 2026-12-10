@@ -22,7 +22,7 @@ SAM (no TX in UHSDR); FM from 28 MHz in tune, with the band's level unset, or a 
 2. DIGI RTTY on 40 m (7.080 MHz): on a receiver, the signal on the sideband the menu names (USB or LSB), at the dial plus or minus its audio tone.
 
 ## Checks
-Host on 08c1589e: test_txcarrier ok, test_eepromcal ok (0 failures), test_txsweep 160374 checks, 0 failures. Builds: pending.
+Host on 08c1589e: test_txcarrier ok, test_eepromcal ok (0 failures), test_txsweep 160374 checks, 0 failures. On fork bd1e19d9, main 08c1589e: `both` rc 0 (bootloader 5 warnings, firmware 38, baseline 38); `firmware-pmr171` rc 0, 36 (36), guards ok, bank 1 73 532 B free; `firmware-pmr171-rx` rc 0, 36 (36), guards ok, bank 1 147 604 B free. No new fork call the panel reaches (panelsim builds no TX glue): no stub.
 
 ## Docs out of date
 `docs/reports/txc-cw-tone.md` item 4, `tx-carrier.md` line 17 (these refusals), `docs/stock-firmware.md` on `+0x2e0` and `0x0805f454`, `setup-trace.md` rows 521-544 ("unknown").
