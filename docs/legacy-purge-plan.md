@@ -73,3 +73,29 @@ One build each, host tests first, the order set by what breaks things for users.
 6. `legacy-temp` (H3): trace the temperature path first, then move it. Risk high: the PA temperature protection must hold, so an xhigh review. Under 1 KB.
 7. `legacy-fonts` (D4), once jobs 4 and 5 leave few callers. Under 2 KB.
 8. The settings store shell (E1) stays until the settings table owns every store id; it is not planned here.
+
+## 4. The map again, and jobs 9 onward
+
+Written 10 Dec 2026 by purge-map-2 (report `docs/reports/purge-map-2.md`), from `store-16-9de6ba87.elf` (fork 0829f4cd): `nm -S -l`, its compile units, and the sources with the build's `#if` lines resolved. Jobs 1-7 are done. In bank 1, UHSDR's tree holds 186,170 B of code (with ST's USB library and our store in `uhsdr_flash.c`) and 106,352 B of named tables; all of it is reached on the PMR-171 except the items below. Measured bank 1 savings left: 320 B. Bank 1 has 80,924 B free.
+
+| # | Part | Evidence | Class |
+|---|---|---|---|
+| R1 | 20 store rows that load and nothing reads: `ts.agc_custom_decay`, `meter_colour_up`, `meter_colour_down`, `spectrum_freqscale_colour`, `pa_cw_bias`, `filter_cw_wide_disable`, `filter_ssb_narrow_disable`, `freq_step_config`, `max_rf_gain`, `nb_agc_time_const`, `spectrum_scope_nosig_adjust`, `fft_window_type`, `filter_disp_colour`, `s_meter`, six touchscreen calibration rows | `ui_configuration.c:178-356`; no reader in a compiled file, comments and `#if` branches out (`freq_step_config`, `s_meter`: set at start-up only). `ConfigEntryInfo` is in bank 2, 24 B a row: 480 B there | remove; check with keep-audit first (the stock carries UHSDR's AGC and NB, `docs/stock-firmware.md:185`) |
+| R2 | T2's rest: `ts.pa_cw_bias` (store id 153, a calibration row) | in R1; `ts.pa_bias` no longer loads (`ui_configuration.c:189-191`) | remove in R1's job, xhigh review; keep-audit first |
+| R3 | `ts.menu_mode`: set only to 0 at start-up (`uhsdr_main.c:204`) since menu-out took its setter, read 22 times (`pmr171_uikeys_glue.c` 11, `ui_driver.c` 5, 6 elsewhere); menu-out's leftovers (`UK_S_OPENING`, `UK_S_UHSDR`, `uk_menu_key`, `uhsdr_has`, `P171_UA_MENU`); the empty `UiDriver_DisplayMemoryLabel` (`ui_driver.c:1803`) | resolved sources; bytes inlined, not measured | remove |
+| R4 | Our rows that drive nothing: dBm, frequency font, PTT on RTS; only the settings glue reads them (`pmr171_uiapps_glue.c:385,464,454`) | UHSDR's readers are compiled out or not linked (`cat_driver.c`) | not purge: keep-audit (the stock shows dBm, `stock-firmware.md:115`) |
+| D4r | 61 calls through UHSDR's `UiLcdHy28_PrintText*` (`ui_driver.c` 58, `ui_spectrum.c` 3), drawn in our font; `UiLcdHy28_PrintTextCentered` linked | `nm`, resolved sources | replace: `Pmr171Font_*` |
+| E2r | `SerialEEPROM_eepromTypeDescs` (320 B, bank 1) for the info screen's EEPROM line (`ui_sysinfo.c:249-271`), `serial_eeprom.c:295` | `nm` | replace: the model table's type |
+| T3 | `PMR171_RX_ONLY`: 101 lines (fork and `firmware/`, tests apart), 0 B in the TX image; `firmware-pmr171-rx` still built (`tools/build-uhsdr.sh:10`) | grep | remove on the owner's word |
+| E1 | As on 7 Dec: `ConfigEntryInfo` 11,904 B (bank 2, 496 rows), `ui_configuration.c` 1,964 B, `config_storage.c` 512 B, UHSDR's `Flash_*` 1,532 B; three version rows nothing reads (`:253-255`) | `nm` | keep until the settings table owns every store id |
+| A4 | `codes0`, `codes1` (81,920 B) are FreeDV 700D's codebooks (`codebooknewamp1.c:11,526`) | `nm`, compile units | keep while 700D is offered (`freedv_uhsdr.c:389-391`); bank 2 has 16,125 B free, too little to move them |
+| T1 | UHSDR's power level (`RadioManagement_SetPowerLevel` 1,252 B) | the PA key's Power panel only stores (`firmware/uikeys/uikeys.c:83`) | keep: possibly needed |
+
+Jobs 9 onward wait for keep-audit's findings. Each is one build with host tests first; no symbol on the guard list unless named.
+
+9. `menu-mode-out` (R3): files above plus `firmware/uikeys/`, `test_uikeys.c`. Tests: `test_every_key`, panelsim key scenes. Risk low-medium (keys). Bytes: the build measures.
+10. `font-names` (D4r): the 61 calls to `Pmr171Font_*`; guard `UiLcdHy28_PrintTextCentered`. Tests: panelsim every scene. Risk low.
+11. `legacy-rows` (R1, R2): the rows out under `PMR171_BOARD`, stored ids left as legacy-startup left id 7, the fields out of `ts`; a check that the 20 ids stay out. Tests: `test_flash_store`, `make -C firmware check test`, settings kept over a restart. Risk medium (store; xhigh review for `pa_cw_bias`). 480 B of bank 2.
+12. `eeprom-type` (E2r): guard `SerialEEPROM_eepromTypeDescs`. Tests: `check-pmr171-eeprom.sh`, `eeprom-negtest`, `test_eepromcal`. Risk medium, near the calibration read: xhigh review. 320 B.
+13. `rx-only-out` (T3): the branches, the RX target and its test cases. 0 B in the TX image.
+14. `store-own` (E1): a design job first (xhigh), then the shell goes. Bytes not known until designed.
