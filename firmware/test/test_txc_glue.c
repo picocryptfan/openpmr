@@ -21,6 +21,13 @@ static int zero_if;
 static int cal_ok = 1;
 static int32_t cal;
 int Pmr171EepromCal_BkCal(int32_t *c) { if (!cal_ok) return -1; *c = cal; return 0; }
+/* txc-fm-digi-3: the band index is 20 + the dial in MHz / 100; the level of each band is in fm_lvl[], -1 not held */
+static uint8_t plan_v = EEPROMCAL_PLAN_ALL, pwr_step = 5;
+static int fm_lvl[256];
+uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
+uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return (uint8_t)(20u + hz / 100000000u); }
+int Pmr171EepromCal_FmPaLevel(uint8_t band) { return fm_lvl[band]; }
+uint8_t RadioManagement_PowerStepSet(void) { return pwr_step; }
 static int if_ok = 1;
 static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
 int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
@@ -293,6 +300,35 @@ int main(void)
         ts.fm_subaudible_tone_gen_select = 0;
         (void)txc_fill(&in, 145000000u);
         CHECK(in.tone_dhz == 0, "tone off (%u)", in.tone_dhz);
+    }
+    {   /* txc-fm-digi-3: FM from 28 MHz takes the band's level from Pmr171EepromCal_FmPaLevel(BandIndex(dial)) */
+        txc_in_t in;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;   /* every other band: 3, so a wrong band index shows */
+        fm_lvl[21] = 6;                                      /* 145 MHz -> band 21 */
+        fm_lvl[20] = -1;                                     /* 70 MHz class (band 20): not held */
+        ts.dmod_mode = DEMOD_FM;
+        ts.tune = 0;
+        var_a = 2;
+        var_b = 6;
+        plan_v = EEPROMCAL_PLAN_ITU2;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(txc_fill_lvl == 6 && in.pa36_fm_hi == txc_fm_pa36(6, TXC_FMPL_START, 6, 1), "FM 145 MHz: the band's level 6 (%d, %d)", txc_fill_lvl, (int)in.pa36_fm_hi);
+        fm_lvl[21] = 2;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(txc_fill_lvl == 2 && in.pa36_fm_hi == txc_fm_pa36(2, TXC_FMPL_START, 6, 1), "FM 145 MHz, the level changed to 2: followed (%d)", txc_fill_lvl);
+        fm_lvl[21] = -1;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(txc_fill_lvl == -1 && in.pa36_fm_hi == -1, "FM 145 MHz, level not held: -1, refused (%d)", (int)in.pa36_fm_hi);
+        fm_lvl[21] = 6;
+        plan_v = EEPROMCAL_PLAN_ITU1;
+        var_b = 3;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(txc_fill_itu == 1 && txc_fill_b == 3 && in.pa36_fm_hi == txc_fm_pa36(6, TXC_FMPL_START, 3, 1), "ITU 1, model 3: the region flag set");
+        plan_v = EEPROMCAL_PLAN_ALL;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(txc_fill_itu == 0, "plan ALL: not ITU");
+        var_a = 1;
+        var_b = 0;
     }
     return fails != 0;
 }
