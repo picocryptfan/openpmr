@@ -33,6 +33,28 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
     return 1;
 }
 
+/* txc-cw-tone-2: in CW the TX range sees the carrier's candidates (the dial +/- the sidetone, +/- 750 Hz), not
+ * only the dial; other modes the dial alone. US, Regional, 20 m: 14.000-14.350 for CW. */
+static void t_cw_carrier(void)
+{
+    CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_US) == TXP_OK && Pmr171TxPolicy_SetTxRange(TXP_RANGE_REGIONAL) == TXP_OK);
+    ts.cw_sidetone_freq = 600;
+    txp_settings_t s;
+    Pmr171TxPolicy_GetSettings(&s);                               /* CW's span: 200 Hz each side */
+    CHECK(txp_check(&s, 14000300u, TXP_MODE_CW) == TXP_OK && txp_check(&s, 14349700u, TXP_MODE_CW) == TXP_OK); /* the dials: inside */
+    CHECK(Pmr171TxPolicy_KeyUp(14000300u, DEMOD_CW) == TXP_REFUSED_REGION_BAND && pmr171_tx_pa == TXP_PA_NONE); /* bottom: dial - 600 out */
+    CHECK(Pmr171TxPolicy_KeyUp(14030000u, DEMOD_CW) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);                    /* well inside */
+    CHECK(Pmr171TxPolicy_Check(14349700u, DEMOD_CW) == TXP_REFUSED_REGION_BAND);                                 /* top: dial + 600 out */
+    CHECK(Pmr171TxPolicy_Check(14340000u, DEMOD_CW) == TXP_OK);                                                  /* well inside */
+    ts.cw_sidetone_freq = 400;                                    /* tune's 750 Hz still checked */
+    CHECK(Pmr171TxPolicy_Check(14000600u, DEMOD_CW) == TXP_REFUSED_REGION_BAND);
+    CHECK(Pmr171TxPolicy_Check(14349400u, DEMOD_CW) == TXP_REFUSED_REGION_BAND);
+    CHECK(Pmr171TxPolicy_Check(14000950u, DEMOD_CW) == TXP_OK && Pmr171TxPolicy_Check(14349050u, DEMOD_CW) == TXP_OK);
+    CHECK(Pmr171TxPolicy_Check(14347000u, DEMOD_USB) == TXP_OK);  /* other modes: the dial alone (USB 0-3000 Hz up) */
+    CHECK(Pmr171TxPolicy_SetTxRange(TXP_RANGE_FILTERS) == TXP_OK && Pmr171TxPolicy_SetRegion(TXP_REGION_NONE) == TXP_OK);
+    ts.cw_sidetone_freq = 0;
+}
+
 int main(void)
 {
     /* Filters, the default: the PA the row names. */
@@ -147,6 +169,7 @@ int main(void)
         CHECK(bandinfo_idx == want[r] && Pmr171TxPolicy_BandSet(pmr171_region) == bandinfo_idx);
     }
     CHECK(Pmr171TxPolicy_SetRegion(TXP_REGION_COUNT) != TXP_OK && bandinfo_idx == want[pmr171_region]);
+    t_cw_carrier();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("txp glue: all passed\n");
     return 0;
