@@ -99,3 +99,23 @@ int keyslot_clear_all(const struct keyslot_io *io)
             r = KEYSLOT_STORE;
     return r;
 }
+
+uint8_t keyslot_index(uint8_t setting)
+{
+    return setting >= 1u && setting <= KEYSLOT_COUNT ? (uint8_t)(setting - 1u) : (uint8_t)KEYSLOT_COUNT;
+}
+
+int keyslot_load(const struct keyslot_io *io, uint8_t setting, uint8_t master[32], struct keyslot_info *out)
+{
+    const uint8_t slot = keyslot_index(setting);
+    int e = keyslot_info(io, slot, out);
+    if (e == KEYSLOT_OK && !out->present)
+        e = KEYSLOT_BAD;
+    if (e == KEYSLOT_OK)
+        e = keyslot_master(io, slot, master);
+    if (e != KEYSLOT_OK) {
+        memset(master, 0, 32);
+        memset(out, 0, sizeof *out);
+    }
+    return e;
+}

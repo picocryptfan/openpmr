@@ -40,6 +40,13 @@ int keyslot_info(const struct keyslot_io *io, uint8_t slot, struct keyslot_info 
 int keyslot_master(const struct keyslot_io *io, uint8_t slot, uint8_t master[32]);
 int keyslot_clear(const struct keyslot_io *io, uint8_t slot);
 int keyslot_clear_all(const struct keyslot_io *io);
+/* keyslot-fix: the Key slot setting (config 620) runs 1-4, as the Keys screen and the apps name
+ * the slots; the slots themselves are 0-3 (KEY_SET, the store). Every reader of the setting turns it
+ * into a slot here: 1-4 give 0-3, anything else KEYSLOT_COUNT (no slot). */
+uint8_t keyslot_index(uint8_t setting);
+/* The key the Key slot setting names, for Hop: its master and what the slot holds. KEYSLOT_OK only
+ * with a key there; else the master zeroed, *out empty, and KEYSLOT_BAD (or KEYSLOT_STORE). */
+int keyslot_load(const struct keyslot_io *io, uint8_t setting, uint8_t master[32], struct keyslot_info *out);
 /* A net name the slots take: 0-12 bytes, 0x20-0x7E. */
 int keyslot_net_ok(const uint8_t *net, size_t net_len);
 

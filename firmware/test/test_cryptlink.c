@@ -184,6 +184,29 @@ int main(void)
         CHECK(!strcmp(lk, "Cryp") && strlen(rl) == 11u, "words: cut to fit");
     }
 
+    /* keyslot-fix: Crypt's key for each Key slot setting 1-4 is slot 0-3's, on send and in its key id */
+    {
+        static struct cryptlink e;
+        struct stub r3 = { 0x2468ACEu, 0 };
+        const struct rng_port p3 = { stub_read, &r3 };
+        uint8_t mk[32];
+        cryptlink_init(&e, &p3);
+        for (uint8_t v = 1; v <= KEYSLOT_COUNT; v++) {
+            uint16_t idv = 0;
+            CHECK(keyslot_clear_all(&io) == KEYSLOT_OK, "setting %u: slots cleared", v);
+            memset(mk, 0x40 + v, sizeof mk);
+            CHECK(keyslot_set(&io, (uint8_t)(v - 1u), NULL, 0, mk, &idv) == KEYSLOT_OK, "setting %u: slot %u set", v, v - 1u);
+            CHECK(cryptlink_keys_reload(&e, &io) == 1, "setting %u: one key held", v);
+            struct cryptlink_cfg cv = { 1, v, 0, 12, 0 };
+            cryptlink_config(&e, &cv);
+            CHECK(cryptlink_key_id(&e) == idv, "setting %u: key id of slot %u", v, v - 1u);
+            CHECK(cryptlink_send(&e, fr, n, s, sizeof s) > 0, "setting %u: sealed with slot %u's key", v, v - 1u);
+            cv.slot = (uint8_t)(v % KEYSLOT_COUNT + 1u);
+            cryptlink_config(&e, &cv);
+            CHECK(cryptlink_key_id(&e) == 0u && cryptlink_send(&e, fr, n, s, sizeof s) == CL_REFUSED_KEY,
+                  "setting %u: slot %u's key not used", cv.slot, v - 1u);
+        }
+    }
     printf("test_cryptlink: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

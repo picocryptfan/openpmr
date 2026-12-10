@@ -65,6 +65,26 @@ int main(void)
     CHECK(keyslot_clear_all(&io) == KEYSLOT_OK, "clear all");
     for (uint8_t k = 0; k < KEYSLOT_COUNT; k++)
         CHECK(keyslot_info(&io, k, &in) == KEYSLOT_OK && !in.present, "slot %u empty after clear all", k);
+    /* keyslot-fix: the Key slot setting 1-4 names slot 0-3, for Hop (keyslot_load) as for Crypt */
+    uint8_t mk[KEYSLOT_COUNT][32];
+    uint16_t ids[KEYSLOT_COUNT];
+    for (uint8_t k = 0; k < KEYSLOT_COUNT; k++) {
+        memset(mk[k], 0x30 + k, sizeof mk[k]);
+        CHECK(keyslot_set(&io, k, NULL, 0, mk[k], &ids[k]) == KEYSLOT_OK, "slot %u set", k);
+    }
+    for (uint8_t v = 1; v <= KEYSLOT_COUNT; v++) {
+        CHECK(keyslot_index(v) == v - 1u, "setting %u: slot %u", v, v - 1u);
+        memset(got, 0, sizeof got);
+        CHECK(keyslot_load(&io, v, got, &in) == KEYSLOT_OK && !memcmp(got, mk[v - 1u], 32)
+              && in.present && in.id == ids[v - 1u], "setting %u: Hop's key is slot %u's", v, v - 1u);
+    }
+    CHECK(keyslot_index(0) == KEYSLOT_COUNT && keyslot_index(5) == KEYSLOT_COUNT, "settings 0 and 5: no slot");
+    memset(got, 0xAA, sizeof got);
+    CHECK(keyslot_load(&io, 0, got, &in) == KEYSLOT_BAD && !in.present && got[0] == 0 && got[31] == 0, "setting 0: no key, zeroed");
+    CHECK(keyslot_load(&io, 5, got, &in) == KEYSLOT_BAD && !in.present, "setting 5: no key");
+    CHECK(keyslot_clear(&io, 3) == KEYSLOT_OK, "clear slot 3");
+    memset(got, 0xAA, sizeof got);
+    CHECK(keyslot_load(&io, 4, got, &in) == KEYSLOT_BAD && !in.present && got[0] == 0, "setting 4, slot 3 empty: no key, zeroed");
     printf("test_keyslot: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
