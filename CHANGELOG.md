@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0-beta1-test.10 - (date when published)
+
+The tenth build for testers, not a release. Its main purpose: a tester's radio on test.9 drew current on HF with no power out, and this build carries a change that may fix it. Whether it does is not known yet, since nothing has keyed on a radio with it. Changes since test.9:
+
+- On HF, a key-up by the mic's PTT or by the paddle no longer raises PA9, the line for the V/UHF transmit side. The newer stock firmware (V3.7.7) doesn't raise it there; V3.7.2 did, and test.9 copied that. A test.9 radio keyed in SSB drew 0.3 to 2.9 A with 0 W on the tester's outside meter. V/UHF key-ups still raise PA9, and the unkey lowers it. Built, and tested on a computer (8 new checks fail with the old value). Not keyed on a radio: whether the current with no power out is fixed is not known. <!-- TX -->
+- The PA key's panel has one row, "Power step", 1 to 25, and it sets the real step, as the app and CAT 0x28 do. Before, the radio's own keys couldn't change the step. Over the link the step set, read back and was put back on the radio (5, 8, 5). Not tried from the radio's keys by a person. The panel's Range and Drive rows and the PA key's hold are gone (see the last item). <!-- TX -->
+- USB control: from the USB cable a client gets control at once, with no question on the radio. "USB control" is a new setting (Links group) with "Allow" by default, on USB only: Bluetooth and the other links keep the on-radio prompt, and every TX rule still applies. It survives a restart: the app and `tools/rx-trial.py` open the link again and ask for control by themselves. On the radio, control came back 4.8 s after a reset with no prompt. The status strip shows "USB CTL" or "BT CTL" while a client holds control. To go back to the prompt, set "USB control" to "Ask on the radio".
+- Every decoder can be chosen from a client: a "Mode" settings row (Modes group) does what the Mode key does, so each decoder comes on with its mode. The web app has a "Decoder mode" list beside Mode. Over the link on the radio (receive only), the RTTY and FT8 rows ran clean; PSK31, APRS and NAVTEX showed no decode (no signal heard or none decoded: not known which).
+- Modes by CAT and the link: AM was dropped by both and now applies. The link dropped NFM without "FM on Mode", and USB or LSB against the LSB/USB auto side, which CAT applied; both routes now follow one rule. The link read DIGI-L back as DIGI-U, and a change between them did nothing: fixed. On the radio, every mode set and read back by CAT and by the link, at 14.200 and 3.503 MHz, receive only: 0 failures. WFM, PKT and DMR (CAT 5, 8, 9) have no radio mode and are ignored, as before.
+- A refused key-up keeps its first reason: after UHSDR's frequency check or TX disable refused, a later check could replace the reason on the screen and the links. Nothing keyed either way. Built and tested on a computer.
+- Handset volume (Settings) now sets the front handset's volume. Its default is 64 (was 73); a store that holds the old default loads 64 once. Built and tested on a computer; I haven't listened to it.
+- CW practice (Settings): with it on, in CW and in receive, the paddles key a keyer of our own and sound at the sidetone pitch, with no transmit. While it is on, every key-up is refused ("TX off: CW practice", code 60). Built and tested on a computer.
+- Signal in dBm (Settings): the S label shows dBm, or dBm per Hz. Built and tested on a computer.
+- Apps shown (Settings): "used ones first" orders the Apps screen by how often each app was opened, and the order survives a restart. Built and tested on a computer.
+- PTT on RTS (Settings), off by default: with it on, the USB serial RTS line keys through the same TX rules and protections as CAT (TX lock, watt limit, SWR trip), and the radio unkeys when RTS drops, the port closes or a link starts (HELLO). Built and tested on a computer; no key-up tried. <!-- TX -->
+- Rows removed because they drove nothing, listed in `development/hidden-settings.md`: Frequency font (OpenPMR draws the frequency in one 28 px font, and the stock firmware has no such setting); and the PA panel's Range and Drive (OpenPMR has no power range, since CAT 0x2C only scales the next CAT 0x28; the drive follows the stock's rule at the step).
+
 ## 1.0-beta1-test.9 - 2026-12-09
 
 The ninth build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Changes since test.8:
