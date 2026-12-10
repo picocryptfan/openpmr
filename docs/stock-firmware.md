@@ -250,6 +250,7 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
 ## 7. Version history (newest first)
 
 - V3.7.7 (July 2026, per the guide; image built 29 Jun 2026): no change list found. Image grew from 1.13 to 1.37 MB with an Opus audio codec (network audio, inferred); one new string "Mic/Line Select".
+  - Mic/Line Select's codec writes are UHSDR's own `Codec_SwitchTxRxMode`: MIC sets the mic path (boost above gain 50); DIGITAL, DIG I/Q and CODEC each set the line-in gain from their own slot. Ours runs the same code (`docs/reports/stock-377-8.md` § 2).
 - V3.7.6 (30 Mar 2026; build stamp matches): network stack memory and driver fixes, DHCP, audio source logic, UV-band and NFM 21 MHz VSWR protection fixes, handset PTT power match, knob lag, old GPS modules.
 - 21 Nov 2025: frequency hopping stability (disables spectrum), signal-setting CAT commands, IP entry error, FLASH ECC boot failure, channel-init fix with OUT_BAND_EN on by default, NFM PA freeze, BAND list overflow.
 - 24 Jun 2025: adjustable power, better VSWR, network port off for faster boot, ALE, voltage display removed, custom WSJT-X and Hamlib library, black screen fix.
