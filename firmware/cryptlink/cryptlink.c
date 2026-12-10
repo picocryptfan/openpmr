@@ -57,7 +57,7 @@ void cryptlink_clock(struct cryptlink *c, int trusted, uint64_t utc_ms)
 
 uint16_t cryptlink_key_id(const struct cryptlink *c)
 {
-    const struct cryptdata_key *k = &c->keys.k[c->cfg.slot - 1u];
+    const struct cryptdata_key *k = &c->keys.k[keyslot_index(c->cfg.slot)];   /* cfg.slot held to 1-4 */
     return k->present ? k->id : 0u;
 }
 
@@ -79,7 +79,7 @@ int cryptlink_send(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
         return (int)n;
     }
     if (!ax25_decode(f, n, &d)) return refuse(c, CD_ERR_ARG);
-    const struct cryptdata_key *k = &c->keys.k[c->cfg.slot - 1u];
+    const struct cryptdata_key *k = &c->keys.k[keyslot_index(c->cfg.slot)];
     if (!k->present) return refuse(c, CD_ERR_KEY);
     const size_t len = d.info_len;
     memcpy(pt, d.info, len);
