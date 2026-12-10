@@ -17,7 +17,10 @@ static uint32_t now_ms;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
 static txp_result_t policy = TXP_OK;
-txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return policy; }
+static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
+static int32_t xit_hz;
+txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; policy_hz = f; return policy; }
+int32_t Pmr171UiKeys_XitHz(void) { return xit_hz; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }
 int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { *ms = 0; return 0; }
@@ -66,7 +69,10 @@ int main(void)
     CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} {CALL} K") == 0);
     char buf[40];
     CHECK(Pmr171Acall_RowText(ST_R_ACL_TEXT3, buf, sizeof buf) == 1 && !strcmp(buf, "CQ DE {CALL} {CALL} K"));
+    xit_hz = 1500;                                    /* dead-keys: the policy sees dial plus XIT */
     Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+    CHECK(policy_hz == 7031500u);
+    xit_hz = 0;
     CHECK(sends == 1 && sent_target == 1u && !strcmp(sent, "CQ DE VE1XYZ VE1XYZ K"));
     Pmr171Acall_Ui(UA_ACL_KEY, 0);                     /* any key ends the run */
     CHECK(!Pmr171Acall_Running());
