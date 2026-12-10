@@ -1,0 +1,20 @@
+# exp-decode: the expander bits sitting 1 already read, ours against the stock, keyed and not
+
+Agent: pmr171-dev, Opus xhigh (the TX power deep dive, the owner's most important feature). Call budget 50, hard: 30 for reading and decoding, 10 for a small decoder script with a test, 10 for the report. No device: the readings already exist. Past about 150k tokens of context with work left: commit, push, write what's left and stop. Never guess (a hard rule since 8 Dec 2026): every claim with its source (a log line, file:line, or a stock address); inferences marked; what isn't known said so. Written 10 Dec 2026 by the coordinator.
+
+## Why
+`docs/reports/stock-377-4.md` § 2 (this branch: read it whole) lists, by key-up case, the expander 2 and 3 bits V3.7.7 sets and the ones ours sets, and leaves open which call of `0x0806e09c` is the TX one (so whether the stock raises exp 3 bit 3 keyed). Sitting 1 (`docs/reports/tx-power-s1.md`, 9 Dec, 40 m, FM by CAT, ours test.9 and the stock V3.7.2, the radio's own meter at 0.1 W and under) already read the expander caches of both firmwares in receive and keyed, but its compare says only "layouts differ" (`$JOB/tmp/s1/logs/compare.md` row 6). Decoding them may settle, from measurement, which exp bits differ on an HF key-up between ours and the stock, which bears on the HF power shortfall.
+
+## Start
+Worktree `/home/user/Work/pmr171-wt/exp-decode`, branch `exp-decode` (main only). The readings, local and never committed: `/home/user/.claude/jobs/8d7d82b5/tmp/s1/logs/` (R, Q and L files of both firmwares, `*.swd.txt` and `*.txt`, `compare.md`) and the scripts that took them, `/home/user/.claude/jobs/8d7d82b5/tmp/s1/` (`s1.py`, `s1lib.py`, `compare.py`: how each word was read and from where). Ours' layout: `pmr171_expanders` in `/home/user/Work/rc/1.0-beta1-test.9/fw.1.elf` (`nm`, `gdb -batch -nx`) and its source (the fork's expander driver, by search). The stock's: V3.7.2's expander objects at `0x24000b20` + 4n (`tools/rfswitch/rfswitch.py:178`, stock-377-4 § 3) and the driver that writes them (`tools/stock-ana.sh`, the V3.7.2 backup); listings stay outside the repository. `docs/hardware-reference.md` by search for what each expander and bit drives.
+
+## What to do
+1. **Decode** each firmware's expander caches into expander number and 16-bit value, with the layout's source (static, not assumed from the numbers): for the stock, what each 32-bit word holds (value and chip address or id), and which word is exp 0-7; for ours, `pmr171_expanders`' fields. A short decoder script in your scratch folder, with a test on a made-up word of each layout.
+2. **Compare** per expander and bit: ours against the stock in receive and keyed (R, Q, L rows), and each firmware's receive against its keyed. List each bit that differs, what it drives if `hardware-reference.md` or a report says (else not known), and whether stock-377-4 § 2 predicts it.
+3. **Settle what you can**: whether the stock had exp 3 bit 3 high while keyed on 40 m (so which `0x0806e09c` call is the TX one on V3.7.2, as far as this reading shows), whether exp 2 bits 3 and 4 on an HF key-up match between the two, and the stock's id 63 and A values if the R files hold them (they choose the branch). Say what can't be told from these readings and the read that would settle it.
+
+## Leave alone
+Code, `uhsdr/` (read only), `tools/`, `STATUS.md`, `README.md`, `CHANGELOG.md`, `docs/public/`, `vendor/`, `swd/`, and the logs (read only). No device, no `openocd`, no serial port, no build. No unit calibration, DAC, EEPROM or TX IF values in anything committed: expander bits and setting ids only. Scratch under `$CLAUDE_JOB_DIR/tmp/xd-*`.
+
+## Report
+`docs/reports/exp-decode.md`, at most 35 lines: the two layouts with their sources, a table of the bits that differ (expander, bit, ours rx/keyed, stock rx/keyed, what it drives, predicted by stock-377-4 or not), item 3's answers, what's left. Commit and push branch `exp-decode`. Hand back at most 4 lines: the HF keyed differences first.

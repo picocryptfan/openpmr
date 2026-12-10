@@ -23,6 +23,7 @@ Brief: `docs/briefs/settings-trace-4.md`. Stock V3.7.6 app from the SWD backup, 
 - `ts+0x5b5` is menu item 95 of the stock's UHSDR-style menu (`0x08042180`, 0-1): set it shows "SET", clear it shows "RESET" and writes 1 into all six bytes `+0x1b0`-`+0x1b5`, so the next enable stamps again. `+0x1b0`-`+0x1b2` is a second date of the same form (its writer not traced).
 - Read by the System Info list (`0x0803fde4`, UHSDR's GetSystemInfo): rows 11 and 12 print `+0x1b0`-`+0x1b2` and `+0x1b3`-`+0x1b5` as `YY-MM-DD`.
 - Saved: `0x24017014` is the stock's user-settings block (settings-trace-3: saved to sector 14 with the user block). UHSDR match: none.
+- Update, 10 Dec 2026 (stock-377-3 § 1): the boot dispatcher's non-code choice writes the RTC date into `+0x1b0`-`+0x1b2` (year, month, day), sets id 40 and TX Disable (V3.7.2 ts+0x1e1 bit 0), then saves.
 
 ## Not reached
 
