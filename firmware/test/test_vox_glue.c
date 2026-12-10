@@ -23,8 +23,10 @@ uint16_t UsbdAudio_OutRecent(int16_t *dst, uint16_t n)
     return n;
 }
 bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+static int in_vox, plain;   /* keyup-exp-3: VOX keys through its own entry (the stock's PTT source 2) */
 void RadioManagement_Request_TxOn(void)
 {
+    if (!in_vox) plain++;
     requests++;
 #ifdef PMR171_RX_ONLY
     refused++;
@@ -32,6 +34,7 @@ void RadioManagement_Request_TxOn(void)
     ts.ptt_req = true;
 #endif
 }
+void RadioManagement_Request_TxOnVox(void) { in_vox = 1; RadioManagement_Request_TxOn(); in_vox = 0; }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return true; }
@@ -85,6 +88,7 @@ int main(void)
     ts.tx_disable = 1;                           /* TX lock: the glue asks nothing */
     off_on(); amp = 32000; loop(300, 10);
     CHECK(ts.txrx_mode != TRX_MODE_TX && Pmr171Vox_Locked(), "TX lock: never keys, locked");
+    CHECK(plain == 0, "VOX keyed through Request_TxOn %d times, not Request_TxOnVox", plain);
     printf("test_vox_glue%s: %s\n",
 #ifdef PMR171_RX_ONLY
            "_rx",
