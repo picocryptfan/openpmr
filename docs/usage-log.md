@@ -291,3 +291,5 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-377-5 (Opus high): 98,545 tokens, 42 tool calls, 13 min; region byte, CAT 0x25, Mic/Line item.
 - 10 Dec 2026 cat25-regionx (Opus high): 91,439 tokens, 45 tool calls, 14 min; CAT 0x25 and branch X's region.
 - 10 Dec 2026 radio-check-5 (Opus high): 88,766 tokens, 33 tool calls, 7 min; every row passed on merge 16.
+- 10 Dec 2026 keyslot-fix (Opus high): 111,054 tokens, 41 tool calls, 23 min; key slot numbering, store-check.
+- 10 Dec 2026 stock-377-6 (Opus high): 74,376 tokens, 43 tool calls, 9 min; exp 3 bit 3 follows mode 8 (DFM).
