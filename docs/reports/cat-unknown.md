@@ -20,6 +20,6 @@ Brief `docs/briefs/cat-unknown.md`, 10 Dec 2026 UTC. Branch `cat-unknown`: main 
 
 ## Checks
 - `test_cat` on c38e9f19: all passed. Mutants: without `d[0] <= 1`, 2 CHECKs fail; without the TX test, 1. A third mutant, the call emptied, didn't build (-Werror empty body), so that line was not checked this way.
-- Builds: running.
+- Builds on c38e9f19 and fork 8a625fa2: `both` rc 0 (bootloader 5 warnings, firmware 38); `firmware-pmr171` rc 0, 36 warnings (cat-modes' baseline 36), flash guard 59/0, layout, legacy, EEPROM, NOR and pins (57) ok, negative tests ok, bank 1 72,736 B free. firmware-pmr171-rx: firmware-pmr171-rx rc=0 116s warnings=36 errors=0; guards: 4 ok lines, 1 failing lines; === firmware-pmr171-rx rc=0. Panelsim not built (stub added). Hamlib not run: no reply it reads changed.
 
-Next: build results here; then the coordinator reviews 0x44's reply and the 0x49 or 0x65 decisions.
+Next: the coordinator reviews 0x44's reply and the 0x49 or 0x65 decisions.
