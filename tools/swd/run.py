@@ -26,11 +26,13 @@ import hashlib
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
@@ -231,12 +233,12 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected")
+             "verify-protected", "store-check")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
-              "verify-protected") + WRITE_ROWS     # need RDP level 0
+              "verify-protected", "store-check") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -1765,6 +1767,10 @@ def prepare(args, tmp, dry_run):
         ctx["dumps"] = [os.path.join(tmp, "s14-%d.bin" % i) for i in (1, 2)]
         return (["init"] + ["dump_image %s 0x%08x 0x%x" % (tcl_path(d), S14_LO, SECTOR)
                             for d in ctx["dumps"]] + ["shutdown"]), ctx
+    if row == "store-check":  # keyslot-fix: read only, judged on its own, no backup needed
+        ctx["dump"] = os.path.join(tmp, "chanstore-readback.bin")
+        return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), CHS_LO,
+                                                       len(CHS_SECTORS) * SECTOR), "shutdown"], ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
@@ -2667,6 +2673,101 @@ def decode_save(ctx, rec):
                "saved: %s" % p]
 
 
+# store-check (keyslot-fix): ours' channel store in sectors 12-13, judged by the checks the
+# firmware's own store code makes (firmware/chanstore/chanstore.c: header_kind, chanstore_open's
+# pick of the active sector, scan_active). Read only. A word the flash's ECC can't read faults the
+# firmware's read and is skipped there; here it fails the dump instead.
+CHS_SECTORS = (12, 13)
+CHS_LO = FLASH_BASE + CHS_SECTORS[0] * SECTOR
+CHS_MAGIC, CHS_FW, CHS_EXT, CHS_LAYOUT, CHS_TAG = 0x31534843, 32, 16, 2, 0xA5   # "CHS1"
+CHS_CHAN, CHS_EXTE = 1, 2
+CHS_MODELS = {1: (1000, 0x74)}  # chanstore.c models[], by model id: (channels, record bytes)
+CHS_MODEL = 1                   # CHANSTORE_MODEL_PMR171
+
+
+def chs_header(sec, model=CHS_MODEL):
+    """header_kind: (0, None) no header (blank or torn), (1, generation) ours, (2, None) ours,
+    magic and CRC good, of another layout or model (the firmware opens it read only)."""
+    if sec[:4] != struct.pack("<I", CHS_MAGIC):
+        return 0, None
+    if struct.unpack_from("<I", sec, 28)[0] != zlib.crc32(sec[:28]):
+        return 0, None
+    n, size = CHS_MODELS[model]
+    if (struct.unpack_from("<HH", sec, 8) != (n, size)
+            or tuple(sec[12:15]) != (model, CHS_EXT, CHS_LAYOUT)):
+        return 2, None
+    return 1, struct.unpack_from("<I", sec, 4)[0]
+
+
+def chs_scan(sec, model=CHS_MODEL):
+    """scan_active: channels and exts with a good entry, entries skipped, words free at the end."""
+    n_ch, words = CHS_MODELS[model][0], len(sec) // CHS_FW
+    chan, ext, bad, w, nxt = set(), set(), 0, 1, 1
+    while w < words:
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e == b"\xff" * CHS_FW:
+            w += 1
+            continue
+        n = min((4 if e[1] == CHS_CHAN else 1) if e[0] == CHS_TAG else 1, words - w)
+        e, k = sec[w * CHS_FW:(w + n) * CHS_FW], n * CHS_FW - 4
+        if (e[0] == CHS_TAG and e[1] in (CHS_CHAN, CHS_EXTE)
+                and struct.unpack_from("<H", e, 2)[0] < n_ch
+                and n == (4 if e[1] == CHS_CHAN else 1)
+                and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k])):
+            (chan if e[1] == CHS_CHAN else ext).add(struct.unpack_from("<H", e, 2)[0])
+        else:
+            bad += 1
+        w += n
+        nxt = w
+    return len(chan), len(ext), bad, words - nxt
+
+
+def store_verdict(secs, model=CHS_MODEL):
+    """(code, lines) for sectors 12 and 13's bytes: 0 valid, 3 not."""
+    kinds = [chs_header(s, model) for s in secs]
+    blank = [s == b"\xff" * len(s) for s in secs]
+    lines = []
+    for i, n in enumerate(CHS_SECTORS):
+        k, g = kinds[i]
+        lines.append("sector %d: %s" % (n, "blank" if blank[i]
+                     else "header good, generation %d" % g if k == 1
+                     else "header good, another layout or model" if k == 2
+                     else "our magic, header torn (CRC fails)" if secs[i][:4] == struct.pack("<I", CHS_MAGIC)
+                     else "no header, not blank"))
+    if any(k == 2 for k, _ in kinds):
+        return 3, lines + ["store-check: not valid for this firmware: another layout or model, "
+                           "which it opens read only"]
+    good = [k == 1 for k, _ in kinds]
+    if not any(good):
+        return 3, lines + ["store-check: not valid: %s" % ("both sectors blank, no store yet"
+                           if all(blank) else "no sector with a good header")]
+    if all(good):   # the newer generation, as (int32_t)(gen[1] - gen[0]) > 0
+        d = (kinds[1][1] - kinds[0][1]) & 0xFFFFFFFF
+        a = 1 if 0 < d < 0x80000000 else 0
+    else:
+        a = 0 if good[0] else 1
+    ch, ex, bad, free = chs_scan(secs[a], model)
+    lines.append("active: sector %d, %d channels, %d exts, %d entries skipped (bad tag or CRC), "
+                 "%d words free" % (CHS_SECTORS[a], ch, ex, bad, free))
+    if not blank[1 - a]:
+        lines.append("sector %d: not active and not blank: the firmware erases it later"
+                     % CHS_SECTORS[1 - a])
+    return 0, lines + ["store-check: valid"]
+
+
+def decode_store_check(ctx, rec):
+    got = read_file(ctx["dump"])
+    if got is None or len(got) != len(CHS_SECTORS) * SECTOR:
+        raise RunError("readback of sectors 12-13 missing or short")
+    secs = [got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(CHS_SECTORS))]
+    for n, s in zip(CHS_SECTORS, secs):
+        rec.add("sector %d: sha256 %s" % (n, hashlib.sha256(s).hexdigest()))
+    code, lines = store_verdict(secs)
+    for line in lines:
+        rec.add(line)
+    return code, lines
+
+
 def decode_store(ctx, rec):
     """Sectors 10-15 against the backup: per sector match or differs; hashes in the record."""
     got = read_file(ctx["dump"])
@@ -3367,6 +3468,8 @@ def main(argv=None):
                     code, s = decode_save(ctx, rec)
                 elif args.row == "verify-store":
                     code, s = decode_store(ctx, rec)
+                elif args.row == "store-check":
+                    code, s = decode_store_check(ctx, rec)
                 elif args.row == "verify-protected":
                     code, s = decode_protected(ctx, rec)
                 else:

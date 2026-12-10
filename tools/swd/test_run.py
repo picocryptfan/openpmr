@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import types
+import zlib
 from pathlib import Path
 
 import pytest
@@ -2588,3 +2589,64 @@ def test_ft8_mode_decode():
     assert run.decode_ft8_mode([rd(0x5A), rd(1)], ctx)[0] == 3
     assert run.decode_ft8_mode([rd(2)], {"ft8_addr": 0x2400AE39, "value": None}) == (
         0, ["ft8-mode: pmr171_ft8_mode at 0x2400ae39 reads 2"])
+
+
+# keyslot-fix: store-check judges sectors 12-13 by the firmware's own store checks (chanstore.c)
+def chs_head(gen, layout=2):
+    h = bytearray(32)
+    struct.pack_into("<IIHHBBB", h, 0, 0x31534843, gen, 1000, 0x74, 1, 16, layout)
+    struct.pack_into("<I", h, 28, zlib.crc32(bytes(h[:28])))
+    return bytes(h)
+
+
+def chs_entry(kind, ch):
+    e = bytearray((4 if kind == 1 else 1) * 32)
+    e[0], e[1] = 0xA5, kind
+    struct.pack_into("<H", e, 2, ch)
+    e[4:4 + (0x74 if kind == 1 else 16)] = bytes([0x11 + ch & 0xFF]) * (0x74 if kind == 1 else 16)
+    struct.pack_into("<I", e, len(e) - 4, zlib.crc32(bytes(e[:-4])))
+    return bytes(e)
+
+
+def chs_sec(*parts):
+    b = b"".join(parts)
+    return b + b"\xff" * (S - len(b))
+
+
+def torn(b, at):
+    b = bytearray(b)
+    b[at] ^= 0xFF
+    return bytes(b)
+
+
+BLANK = b"\xff" * S
+GOOD = chs_sec(chs_head(5), chs_entry(1, 0), chs_entry(1, 7), chs_entry(2, 7))
+
+
+@pytest.mark.parametrize("s12,s13,code,lines", [
+    (GOOD, BLANK, 0, ["sector 12: header good, generation 5", "sector 13: blank",
+                      "active: sector 12, 2 channels, 1 exts, 0 entries skipped", "store-check: valid"]),
+    (GOOD, chs_sec(chs_head(6), chs_entry(1, 1)), 0,
+     ["active: sector 13, 1 channels, 0 exts", "sector 12: not active and not blank", "store-check: valid"]),
+    (chs_sec(chs_head(0xFFFFFFFF)), chs_sec(chs_head(0), chs_entry(2, 3)), 0,
+     ["active: sector 13, 0 channels, 1 exts", "store-check: valid"]),
+    (chs_sec(chs_head(5), chs_entry(1, 0), torn(chs_entry(1, 1), 100)), BLANK, 0,
+     ["active: sector 12, 1 channels, 0 exts, 1 entries skipped", "store-check: valid"]),
+    (torn(GOOD, 29), BLANK, 3, ["sector 12: our magic, header torn (CRC fails)",
+                                "store-check: not valid: no sector with a good header"]),
+    (BLANK, BLANK, 3, ["sector 12: blank", "store-check: not valid: both sectors blank, no store yet"]),
+    (chs_sec(chs_head(5, layout=1)), GOOD, 3, ["sector 12: header good, another layout or model",
+                                               "store-check: not valid for this firmware"]),
+], ids=["valid", "newer-13", "generation-wrap", "torn-entry", "torn-header", "blank", "other-layout"])
+def test_store_check(rig, s12, s13, code, lines):
+    dev = bytearray(pattern(0))
+    dev[12 * S:13 * S], dev[13 * S:14 * S] = s12, s13
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("store-check")
+    assert p.returncode == code, p.stdout
+    for line in lines:
+        assert line in p.stdout, (line, p.stdout)
+    cmds = rig.calls()[1]
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08180000 0x40000")
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    assert rig.flash.read_bytes() == bytes(dev)
