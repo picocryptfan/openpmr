@@ -12,7 +12,7 @@ Brief: `docs/briefs/chanimport-off.md`. Branch `chanimport-off` (firmware only; 
 ## What changed (fbc325f6)
 - `chanimport_src`: the record's bytes 0x00-0x4F go to `chan_record_t` 0x24-0x73; its last 0x24 bytes (+0x50-0x73: the rest of the DMR copy, own/call ids at +0x50/+0x54, then 14 unknown) have no field there and go to the reserved 0x00-0x23, so nothing is lost. `CHANIMPORT_SHIFT` in `chanimport.h`. Default chosen: keep the tail there rather than drop it. Nothing of ours reads 0x00-0x23 (only `_pre[0x24]`, `_pre[0x26]` are used); memmap's raw tag carries them to the app.
 - `test_chanstore`: new `t_import_fields` builds one record from the stock layout as documented and reads it back through `chan_record_t` (number, DMR flag, name, RX/TX Hz, modes, flags, filter path, tones, band, a DMR id, last byte). `t_import`'s byte-for-byte check now compares against the record moved by 0x24 (it asserted the bug).
-- Mutants (each through the new tests): 1 the old `memcpy(rec, p, 0x74)`: 10 FAIL lines; 2 the tail zeroed instead of kept: 4; 3 shift 0x20: 9.
+- Mutants (each through the new tests): 1 the old `memcpy(rec, p, 0x74)`: 10 FAIL lines; 2 the tail zeroed instead of kept: 4; 3 the head copied to 0x20 instead of 0x24: 9.
 
 ## Other readers of stock records
 None. Only `chanimport_src` reads sector 14's records (`grep CALIB_CHANNEL_BASE`, `calib_channel`: calib.c, chanimport.c, tests). CAT 0x44 (`channel_manager.c`) sends zeros for the DMR fields, chansets and memmap work on `chan_record_t` in our layout. No export to the stock layout exists.
@@ -22,4 +22,6 @@ Not changed: the store's layout (2) and stored records stay as they are, so a st
 
 ## Checks (on fbc325f6)
 - `test_chanstore`: ok (0 failed).
-- Builds: pending.
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 159 s, warnings 36, errors 0; flash guard 59/0 failed; layout, eeprom, nor ok; bank 1 72576 B free.
+- `firmware-pmr171-rx`: rc 0, 136 s, warnings 36, errors 0; flash guard 59/0 failed; layout, eeprom, pins ok; bank 1 146780 B free.
+- Full `make check test` and panelsim: the coordinator's.
