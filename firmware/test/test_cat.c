@@ -319,7 +319,7 @@ static int op_chan_write(uint16_t i, const uint8_t r[32]) { return chan_write_wi
 static void t_channel_refused(void)
 {
     memset(&store_cell, 0, sizeof store_cell);
-    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL, NULL };
     chan_init(&be);
     uint8_t w[32] = {0}, before[24], after[24];
     w[1] = 42; w[2] = w[3] = CAT_M_NFM;
@@ -344,7 +344,7 @@ static void t_channel_refused(void)
 static void t_channel(void)
 {
     memset(&store_cell, 0, sizeof store_cell);
-    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL, NULL };
     chan_init(&be);
 
     uint8_t w[32] = {0};
@@ -709,7 +709,7 @@ static void t_spectrum_reply(void)
     send1(CAT_IF_USB, CAT_SPAN, D(9)); CHECK(k.lvl == 5);
 
     memset(&store_cell, 0, sizeof store_cell);
-    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL };
+    struct chan_backend be = { be_load, be_store, be_band, NULL, NULL, NULL };
     chan_init(&be);
     uint8_t w[32] = {0, 42, CAT_M_NFM, CAT_M_USB, 0x08, 0xAF, 0x2E, 0xC0, 0x08, 0xA9, 0x9E, 0xC0, 9, 9};
     memcpy(&w[14], "RPT-1", 5);

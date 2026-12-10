@@ -140,6 +140,10 @@ int     chanui_set_step(uint16_t idx, uint8_t step);                      /* 0 s
 /* chan-steps-3: a channel set over the link. fresh (the slot wasn't in use) starts the extension clean, as
  * the radio's own save does; step 0..25 is stored, -1 keeps the step. Written only when it changes. */
 int     chanui_link_ext(uint16_t idx, bool fresh, int step);
+/* chan-capacity: the ext chanui_link_ext would store, in e: 1 changed, 0 the same, -1 a step
+ * out of range. Writes nothing and doesn't check the channel is in use (the caller's record
+ * may not be stored yet: memmap's CHAN_SET stores both with chan_write_record_ext). */
+int     chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE]);
 /* power-steps-2: on a radio whose power is a step 1-25 (the PMR-171 family), a channel's power
  * 1..5 recalls as the step no higher than the same drive (0.5 W 1, 1 W 1, 2 W 2, 5 W 6,
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).

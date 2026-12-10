@@ -21,7 +21,7 @@ static int st(uint16_t i, const chan_record_t *r) { if (refuse) return -1; ROM[i
 static bool ldx(uint16_t i, uint8_t e[CHAN_EXT_SIZE]) { if (!has_ext[i]) return false; memcpy(e, EXT[i], CHAN_EXT_SIZE); return true; }
 static int stx(uint16_t i, const uint8_t e[CHAN_EXT_SIZE]) { if (refuse) return -1; memcpy(EXT[i], e, CHAN_EXT_SIZE); has_ext[i] = true; return 0; }
 static uint8_t band(uint32_t hz) { return hz >= 100000000u ? 2 : 1; }
-static const struct chan_backend BE = { ld, st, band, ldx, stx };
+static const struct chan_backend BE = { ld, st, band, ldx, stx, NULL };
 
 static void put(uint16_t i, uint32_t rx, uint32_t tx, const char *name, uint32_t flags)
 {

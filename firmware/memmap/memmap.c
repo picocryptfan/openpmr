@@ -291,13 +291,18 @@ int memmap_chan_set(const struct oproto_msg *set, const struct memmap_chan_limit
     const bool fresh = !chanui_in_use(idx);   /* chan-steps-3: a new channel's extension starts clean */
     e = memmap_from_chan(&r, &c, lim);
     if (e != OPE_OK) return e;
-    const int w = chan_write_record(idx, &r);
-    if (w) return w == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
     const bool step = (c.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && chanui_power_steps_on();   /* chan-steps */
+    /* chan-capacity: the record and its ext are stored together or not at all, so NOT_STORED
+     * means nothing changed (docs/protocol.md, CHAN_SET) */
+    uint8_t x[CHAN_EXT_SIZE];
+    int xs = 0;
     if (r.rx_hz && (fresh || step)) {
-        const int s = chanui_link_ext(idx, fresh, step ? c.power_step : -1);
-        if (s) return s == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
+        if (r.rx_hz == 0xFFFFFFFFu) return OPE_BAD_VALUE;   /* not in use: as chanui_link_ext */
+        xs = chanui_ext_next(idx, fresh, step ? c.power_step : -1, x);
+        if (xs < 0) return OPE_BAD_VALUE;
     }
+    const int w = xs ? chan_write_record_ext(idx, &r, x) : chan_write_record(idx, &r);
+    if (w) return w == CHAN_NOT_STORED ? OPE_NOT_STORED : OPE_BAD_VALUE;
     return memmap_chan_get(idx, buf, cap, answer);
 }
 
