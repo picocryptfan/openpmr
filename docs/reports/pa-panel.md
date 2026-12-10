@@ -18,7 +18,7 @@ Brief `docs/briefs/pa-panel.md`. Branch `pa-panel` in both repositories, based o
 - `firmware-pmr171-rx` rc 0, 36 warnings, layout ok, pins ok, legacy ok, bank 1 152,476 B free.
 - Panelsim: 125/127 scenes pass, `papanel` among them, 0 host warnings, 0 new fork warnings. Known from the base usb-control (its two new settings rows, c2bb607e; being fixed there): `setbeacon`, `setkoch` fail, both again on a direct rerun. Also known from the base: `test_fmapp.c:114` (817 vs 818).
 - `node --test web/test/`: 273/273 pass.
-- `make -s -C firmware check test FLASH_SRC=/nonexistent`: started 02:55 UTC, still running at the last update; result below if it ended in time.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent` (fork 8fd2c6e3): rc 2, 35 suites 0 failed, then it stopped at the base's known `test_fmapp.c:114` (1 failed); the suites after it in the Makefile's order did not run in this command (test_uikeys and test_uikeys_rxonly ran on their own above, 0 failed).
 
 ## On the radio (10 Dec 2026, 02:59-03:01 UTC)
 1. `tools/swd/run.py flash-boot-test pa-panel-8fd2c6e3.elf --write`: sectors 1-7 and 8-9 written and read back ok, core running (record `pmr171-re/swd/runs/20261210T025958Z-flash-boot-test.txt`). The radio stays on this build.
@@ -28,4 +28,4 @@ Brief `docs/briefs/pa-panel.md`. Branch `pa-panel` in both repositories, based o
 - The panel change on the radio itself (needs a person at the keys): PA, turn the knob, check "PA L n" and the app.
 
 ## Next
-- Read the result of the host check run (pid 1556922, log `pap-work/check-1.log` in the job folder); if it ended, its counts go above.
+- Once usb-control's fix for `test_fmapp.c:114` is merged in: `make -s -k -C firmware check test FLASH_SRC=/nonexistent` on this branch, so every suite runs.
