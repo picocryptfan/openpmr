@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host tests for txcarrier: the stock's TX frequency set (key-up step 8) for HF SSB at
- * 14.2 MHz and FM at 14.2 and 29.6 MHz, its undo, and the refusals that list nothing.
- * The FM-from-17-MHz PA and bandwidth words here are made up: their stock values are
+ * 14.2 MHz, CW, FM at 14.2 and 29.6 MHz with and without a sub-tone, its undo, and the refusals
+ * that list nothing. The FM-from-28-MHz PA and bandwidth words here are made up: their stock values are
  * not known (txcarrier.h). */
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +32,7 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 #define BKW(r, v) { TXC_OP_BK, r, 0, 0, v }
 #define EXPW(e, b, n, v) { TXC_OP_EXP, e, b, n, v }
 #define WAITW { TXC_OP_WAIT, 0, 0, 0, TXC_WAIT_MS }
+#define WAITF { TXC_OP_WAIT, 0, 0, 0, 200 }   /* V3.7.7's FM-from-28-MHz wait */
 #define LO(hz) ((uint16_t)(((hz) / 10u) & 0xFFFFu))
 #define HI(hz) ((uint16_t)(((hz) / 10u) >> 16))
 
@@ -136,17 +137,21 @@ static void round_trip(const char *what, const txc_in_t *in)
 
 int main(void)
 {
-    {   /* tx-vu: FM from 17 MHz with a BK4819 direct value not known is its own refusal (TXR_FM_HI_UNKNOWN) */
+    {   /* tx-vu: FM from 28 MHz with a BK4819 direct value not known is its own refusal (TXR_FM_HI_UNKNOWN) */
         txc_in_t in = base(146520000u, TXC_FM);
         CHECK(txc_fm_hi_unknown(&in) == 1, "146.52 FM: 0x36 not read");
         in = base(50200000u, TXC_FM);
         CHECK(txc_fm_hi_unknown(&in) == 1, "50.2 FM: 0x36 not read");
-        in.tone = 1; in.pa36_fm_hi = 0xFFBA; in.bw43_fm_hi = 0x1234;   /* made up */
-        CHECK(txc_fm_hi_unknown(&in) == 1, "a sub-tone: the tone table not decoded");
-        in.tone = 0;
+        in.tone_dhz = 2600; in.pa36_fm_hi = 0xFFBA; in.bw43_fm_hi = 0x1234;   /* made up */
+        CHECK(txc_fm_hi_unknown(&in) == 1, "a sub-tone outside the stock's table");
+        in.tone_dhz = 885;
+        CHECK(txc_fm_hi_unknown(&in) == 0, "88.5 Hz: known");
+        in.tone_dhz = 0;
         CHECK(txc_fm_hi_unknown(&in) == 0, "both values known, no tone: not this reason");
         in = base(7240000u, TXC_FM);
-        CHECK(txc_fm_hi_unknown(&in) == 0, "FM below 17 MHz: the Si5351 path");
+        CHECK(txc_fm_hi_unknown(&in) == 0, "FM below 28 MHz: the Si5351 path");
+        in = base(21400000u, TXC_FM);
+        CHECK(txc_fm_hi_unknown(&in) == 0, "FM 21.4: the Si5351 path since V3.7.7");
         in = base(50125000u, TXC_SSB);
         CHECK(txc_fm_hi_unknown(&in) == 0, "USB: not FM");
     }
@@ -161,14 +166,19 @@ int main(void)
         in = base(14200000u, TXC_AM);
         key_if("AM 14.2", &in, 59200000u, t, sizeof t / sizeof t[0]);
     }
-    /* FM at 14.2 MHz: below 17 MHz it goes through the IF like SSB */
+    /* FM at 14.2 MHz: below 28 MHz it goes through the IF like SSB */
     {
         const want_t t[] = HF_TAIL(59200000u, 2);
         txc_in_t in = base(14200000u, TXC_FM);
-        CHECK(!txc_fm_hi(&in), "FM 14.2 taken as FM from 17 MHz");
+        CHECK(!txc_fm_hi(&in), "FM 14.2 taken as FM from 28 MHz");
         key_if("FM 14.2", &in, 59200000u, t, sizeof t / sizeof t[0]);
-        in = base(16999999u, TXC_FM);
-        CHECK(!txc_fm_hi(&in), "FM 16.999999 taken as FM from 17 MHz");
+        in = base(27999999u, TXC_FM);
+        CHECK(!txc_fm_hi(&in), "FM 27.999999 taken as FM from 28 MHz");
+        in = base(28000000u, TXC_FM);
+        CHECK(txc_fm_hi(&in), "FM 28.0 not FM from 28 MHz (V3.7.7 0x0805f696)");
+        in = base(18100000u, TXC_FM);   /* V3.7.2 sent this from the BK4819; V3.7.7 through the IF */
+        const want_t t18[] = HF_TAIL(63100000u, 2);
+        key_if("FM 18.1", &in, 63100000u, t18, sizeof t18 / sizeof t18[0]);
         in = base(29600000u, TXC_FM);
         in.fm_5k = 1;       /* 5 kHz deviation: the IF path at any frequency */
         const want_t t5[] = HF_TAIL(74600000u, 2);
@@ -179,19 +189,30 @@ int main(void)
         const want_t t[] = {
             BKW(0x50, 0x3B20), BKW(0x51, 0), BKW(0x38, LO(29600000u)), BKW(0x39, HI(29600000u)),
             BKW(0x36, 0xFFBA), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
-            BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0x1234), WAITW, BKW(0x30, 0xC1FE),
+            BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0x1234), WAITF, BKW(0x30, 0xC1FE),
             EXPW(7, 15, 1, 0), EXPW(7, 11, 2, 3) };
         txc_in_t in = base(29600000u, TXC_FM);
         txc_seq_t s;
         in.pa36_fm_hi = 0xFFBA;   /* made up */
         in.bw43_fm_hi = 0x1234;   /* made up */
-        CHECK(txc_fm_hi(&in) && txc_bk_hz(&in) == 29600000u, "FM 29.6 not FM from 17 MHz");
+        CHECK(txc_fm_hi(&in) && txc_bk_hz(&in) == 29600000u, "FM 29.6 not FM from 28 MHz");
         CHECK(txc_key(&in, &s) == TXC_MAY && s.si.n == 0, "FM 29.6 refused or Si5351 listed");
         expect("FM 29.6", &s, 0, t, sizeof t / sizeof t[0]);
         round_trip("FM 29.6", &in);
-        in.tone = 1;
-        refused("FM 29.6 tone", &in, TXC_NK_TONE);
-        in.tone = 0;
+        in.tone_dhz = 885;      /* 88.5 Hz: 0x51 0x9045, 0x07 the word, in place of 0x51 0 (0x0805f790) */
+        txc_seq_t st;
+        const want_t tt[] = {
+            BKW(0x50, 0x3B20), BKW(0x51, 0x9045), BKW(0x07, 1827), BKW(0x38, LO(29600000u)), BKW(0x39, HI(29600000u)),
+            BKW(0x36, 0xFFBA), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
+            BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0x1234), WAITF, BKW(0x30, 0xC1FE),
+            EXPW(7, 15, 1, 0), EXPW(7, 11, 2, 3) };
+        CHECK(txc_key(&in, &st) == TXC_MAY && st.si.n == 0, "FM 29.6 88.5 Hz refused");
+        expect("FM 29.6 88.5 Hz", &st, 0, tt, sizeof tt / sizeof tt[0]);
+        in.tone_dhz = 669;
+        refused("FM 29.6 tone below the table", &in, TXC_NK_TONE);
+        in.tone_dhz = 2542;
+        refused("FM 29.6 tone above the table", &in, TXC_NK_TONE);
+        in.tone_dhz = 0;
         in.bw43_fm_hi = -1;
         refused("FM 29.6 bandwidth not known", &in, TXC_NK_FM_BW);
         in.pa36_fm_hi = -1;
@@ -202,9 +223,7 @@ int main(void)
     }
     /* refusals list nothing */
     {
-        txc_in_t in = base(14200000u, TXC_CW);
-        refused("CW", &in, TXC_NK_CW);
-        in.mode = TXC_OTHER;
+        txc_in_t in = base(14200000u, TXC_OTHER);
         refused("other mode", &in, TXC_NK_MODE);
         in = base(14200000u, TXC_SSB);
         in.bk_cal = BK4819_FREQ_CAL_MAX + 1;
@@ -269,12 +288,12 @@ int main(void)
         CHECK(si5351_tx_plan(in.xtal_hz, in.tx_if_hz, -12000, &p, &out) == 0 && plan_eq(&s.si, &p), "retune: Si5351 TX plan");
         const want_t w[] = { BKW(0x38, LO(59250000u)), BKW(0x39, HI(59250000u)) };
         expect("retune 14.25", &s, p.n, w, 2);
-        in = base(14250000u, TXC_CW);
-        CHECK(txc_retune(&in, &s) == TXC_NK_CW && s.n == 0 && s.si.n == 0, "a refused retune lists nothing");
+        in = base(14250000u, TXC_OTHER);
+        CHECK(txc_retune(&in, &s) == TXC_NK_MODE && s.n == 0 && s.si.n == 0, "a refused retune lists nothing");
         in = base(145500000u, TXC_FM);
         in.pa36_fm_hi = 0xFFB8;
         in.bw43_fm_hi = 0x0000;
-        CHECK(txc_retune(&in, &s) == TXC_MAY && s.si.n == 0, "FM from 17 MHz: no Si5351 write");
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.si.n == 0, "FM from 28 MHz: no Si5351 write");
         const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)) };
         expect("retune FM 145.5", &s, 0, w2, 2);
     }
@@ -316,10 +335,10 @@ int main(void)
         in.si_offset_hz = txc_si_offset(4, TXC_AM, 0, TXC_IQ_NK);
         CHECK(in.si_offset_hz != 0 && txc_refused(&in) == TXC_NK_IQ, "not known: translated AM refused");
         in.mode = TXC_FM;
-        CHECK(txc_refused(&in) == TXC_NK_IQ, "not known: translated FM below 17 MHz refused");
+        CHECK(txc_refused(&in) == TXC_NK_IQ, "not known: translated FM below 28 MHz refused");
         in = base(14200000u, TXC_CW);
         in.iq_path = TXC_IQ_NK;
-        CHECK(txc_refused(&in) == TXC_NK_CW, "CW: its own refusal, unchanged");
+        CHECK(txc_refused(&in) == TXC_NK_IQ, "CW: the carrier's place not known (baseband at the sidetone)");
         CHECK(txc_si_offset(4, TXC_SSB, 0, TXC_IQ_MIRROR) == 12000 && txc_si_offset(3, TXC_SSB, 0, TXC_IQ_PLAIN) == 12000
               && txc_invert_sb(TXC_IQ_PLAIN) && !txc_invert_sb(TXC_IQ_MIRROR) && !txc_invert_sb(TXC_IQ_NK), "sign and sideband rule");
     }
@@ -342,10 +361,71 @@ int main(void)
                 CHECK(txc_refused(&in) == TXC_NK_IF, "IF %u mode %u: before the I/Q path", (unsigned)bad[i], m);
             }
         }
-        txc_in_t in = base(145000000u, TXC_FM);  /* FM from 17 MHz: no IF, no IF refusal */
+        txc_in_t in = base(145000000u, TXC_FM);  /* FM from 28 MHz: no IF, no IF refusal */
         in.tx_if_hz = 0;
-        CHECK(txc_refused(&in) != TXC_NK_IF, "FM from 17 MHz: the IF not needed");
+        CHECK(txc_refused(&in) != TXC_NK_IF, "FM from 28 MHz: the IF not needed");
+        in = base(21400000u, TXC_FM);            /* V3.7.7: FM below 28 MHz needs the IF */
+        in.tx_if_hz = 0;
+        CHECK(txc_refused(&in) == TXC_NK_IF, "FM 21.4: the IF needed");
         CHECK(txc_if_ok(45000000u) && txc_if_ok(200000000u) && !txc_if_ok(44999999u) && !txc_if_ok(200000001u), "IF range");
+    }
+    /* txc-cw-tone: the CW offset, 0x080454a8(1): SHIFT modes 6-8 only, + sidetone (750 in tune), negated in CW-L */
+    {
+        txc_in_t in = base(14200000u, TXC_CW);
+        in.cw_sidetone_hz = 600;
+        for (uint8_t m = 0; m <= 5; m++)
+        {
+            in.cw_offset_mode = m;
+            in.cw_lsb = m & 1u;
+            CHECK(txc_cw_offset(&in) == 0, "CW mode %u: no offset", m);
+        }
+        in.cw_offset_mode = 6; in.cw_lsb = 0;
+        CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));
+        in.cw_offset_mode = 7; in.cw_lsb = 1;
+        CHECK(txc_cw_offset(&in) == -600, "CW-L shift: - sidetone (%d)", (int)txc_cw_offset(&in));
+        in.cw_offset_mode = 8; in.cw_lsb = 0; in.tune = 1;
+        CHECK(txc_cw_offset(&in) == 750, "CW-U shift, tune: + 750 (%d)", (int)txc_cw_offset(&in));
+        in.cw_lsb = 1;
+        CHECK(txc_cw_offset(&in) == -750, "CW-L shift, tune: - 750 (%d)", (int)txc_cw_offset(&in));
+        in.iq_path = TXC_IQ_MIRROR;
+        CHECK(txc_cw_offset(&in) == 750, "mirrored exciter: negated (%d)", (int)txc_cw_offset(&in));
+        in.iq_path = TXC_IQ_PLAIN; in.tune = 0; in.cw_offset_mode = 9;
+        CHECK(txc_cw_offset(&in) == 0, "CW mode 9: no offset");
+        in.cw_offset_mode = 6; in.mode = TXC_SSB;
+        CHECK(txc_cw_offset(&in) == 0, "USB: no CW offset");
+        /* key-ups: BK4819 at dial + IF + offset, Si5351 with no offset, the HF tail */
+        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200600u, 2), tl[] = HF_TAIL(59199400u, 2);
+        in = base(14200000u, TXC_CW);
+        in.cw_sidetone_hz = 600;
+        key_if("CW 14.2 mode 0", &in, 59200000u, t0, sizeof t0 / sizeof t0[0]);
+        in.cw_offset_mode = 6;
+        key_if("CW-U 14.2 shift", &in, 59200600u, tu, sizeof tu / sizeof tu[0]);
+        in.cw_offset_mode = 7; in.cw_lsb = 1;
+        key_if("CW-L 14.2 shift", &in, 59199400u, tl, sizeof tl / sizeof tl[0]);
+        in = base(7030000u, TXC_CW);
+        in.cw_offset_mode = 8; in.cw_lsb = 1; in.tune = 1; in.cw_sidetone_hz = 600;
+        const want_t t7[] = HF_TAIL(52029250u, 2);
+        key_if("CW-L 7.03 shift, tune", &in, 52029250u, t7, sizeof t7 / sizeof t7[0]);
+        txc_seq_t s;
+        in.cw_lsb = 0;
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030750u), "CW retune: the offset kept");
+    }
+    /* txc-cw-tone: the tone words, floor(t x 2.064888) in 0.1 Hz, for every tone of the stock's table */
+    {
+        static const uint16_t dhz[55] = { 670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035,
+            1072, 1109, 1148, 1188, 1230, 1273, 1318, 1365, 1413, 1462, 1500, 1514, 1567, 1598, 1622, 1655, 1679,
+            1713, 1738, 1773, 1799, 1835, 1862, 1899, 1928, 1966, 1995, 2035, 2065, 2107, 2138, 2181, 2213, 2257,
+            2291, 2336, 2371, 2418, 2455, 2503, 2541 };
+        static const uint16_t word[55] = { 1383, 1430, 1484, 1536, 1589, 1645, 1703, 1763, 1827, 1889, 1957, 2011,
+            2064, 2137, 2213, 2289, 2370, 2453, 2539, 2628, 2721, 2818, 2917, 3018, 3097, 3126, 3235, 3299, 3349,
+            3417, 3466, 3537, 3588, 3661, 3714, 3789, 3844, 3921, 3981, 4059, 4119, 4202, 4263, 4350, 4414, 4503,
+            4569, 4660, 4730, 4823, 4895, 4992, 5069, 5168, 5246 };
+        for (unsigned i = 0; i < 55u; i++)
+        {
+            CHECK(txc_tone_word(dhz[i]) == word[i], "tone %u.%u Hz: word %d, want %u", dhz[i] / 10u, dhz[i] % 10u,
+                  (int)txc_tone_word(dhz[i]), word[i]);
+        }
+        CHECK(txc_tone_word(0) == -1 && txc_tone_word(669) == -1 && txc_tone_word(2542) == -1, "outside the table");
     }
     return fails != 0;
 }

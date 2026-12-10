@@ -26,9 +26,34 @@ int txc_fm_hi(const txc_in_t *in)
     return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
+int32_t txc_cw_offset(const txc_in_t *in)
+{
+    int32_t hz;
+    if (in->mode != TXC_CW || in->cw_offset_mode < 6u || in->cw_offset_mode > 8u)
+    {
+        return 0;               /* 0x080454aa-0x080454b2: ts+0x1f4 - 6 above 2, 0 */
+    }
+    hz = in->tune ? TXC_CW_TUNE_HZ : (int32_t)in->cw_sidetone_hz;   /* ts+0x142, else ts+0x120 */
+    if (in->cw_lsb)
+    {
+        hz = -hz;               /* TX (r0 1): ts+0x1f5 set, negated (0x080454d0-0x08045504) */
+    }
+    return in->iq_path == TXC_IQ_MIRROR ? -hz : hz;
+}
+
+int32_t txc_tone_word(uint16_t tone_dhz)
+{
+    if (tone_dhz < TXC_TONE_MIN_DHZ || tone_dhz > TXC_TONE_MAX_DHZ)
+    {
+        return -1;
+    }
+    /* 0x0805f7c0-0x0805f7d4: x 20.64888, truncated; 0x0805f4b6: the low 13 bits to 0x07 */
+    return (int32_t)(((uint64_t)tone_dhz * 2064888u / 1000000u) & 0x1FFFu);
+}
+
 uint32_t txc_bk_hz(const txc_in_t *in)
 {
-    return txc_fm_hi(in) ? in->dial_hz : in->dial_hz + in->tx_if_hz;
+    return txc_fm_hi(in) ? in->dial_hz : (uint32_t)((int64_t)in->dial_hz + in->tx_if_hz + txc_cw_offset(in));
 }
 
 uint8_t txc_exp7_code(const txc_in_t *in)
@@ -62,11 +87,7 @@ int txc_fm_hi_unknown(const txc_in_t *in)
 txc_refuse_t txc_refused(const txc_in_t *in)
 {
     uint16_t lo, hi;
-    if (in->mode == TXC_CW)
-    {
-        return TXC_NK_CW;
-    }
-    if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM)
+    if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM && in->mode != TXC_CW)
     {
         return TXC_NK_MODE;
     }
@@ -75,13 +96,13 @@ txc_refuse_t txc_refused(const txc_in_t *in)
         return TXC_NK_IF;      /* txif-import: the unit's TX IF, never the 45 MHz default */
     }
     if (!txc_fm_hi(in) && in->iq_path != TXC_IQ_PLAIN && in->iq_path != TXC_IQ_MIRROR
-            && (in->mode == TXC_SSB || in->si_offset_hz != 0))
+            && (in->mode == TXC_SSB || in->mode == TXC_CW || in->si_offset_hz != 0))
     {
         return TXC_NK_IQ;      /* tx-review-5 finding 1: the sideband or the carrier's place not known */
     }
     if (txc_fm_hi(in))
     {
-        if (in->tone)
+        if (in->tone_dhz != 0u && txc_tone_word(in->tone_dhz) < 0)
         {
             return TXC_NK_TONE;
         }
@@ -131,7 +152,15 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     else
     {
         bk(s, 0x50, 0x3B20);
-        bk(s, 0x51, 0x0000);           /* sub-tone off */
+        if (in->tone_dhz != 0u)        /* 0x0805f790: ts+0x22c's tone, 0x0805f4a8 */
+        {
+            bk(s, 0x51, TXC_TONE_51);
+            bk(s, 0x07, (uint16_t)txc_tone_word(in->tone_dhz));
+        }
+        else
+        {
+            bk(s, 0x51, 0x0000);       /* sub-tone off, 0x0805f4c2 */
+        }
     }
     bk(s, 0x38, lo);
     bk(s, 0x39, hi);
@@ -150,7 +179,7 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
         bk(s, 0x40, 0x0000);
         bk(s, 0x43, 0x0050);
     }
-    op(s, TXC_OP_WAIT, 0, 0, 0, TXC_WAIT_MS);
+    op(s, TXC_OP_WAIT, 0, 0, 0, fm_hi ? TXC_WAIT_FM_HI_MS : TXC_WAIT_MS);
     bk(s, 0x30, fm_hi ? 0xC1FEu : 0xC0FAu);
     if (!fm_hi)
     {

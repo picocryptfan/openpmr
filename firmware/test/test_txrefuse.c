@@ -70,10 +70,10 @@ int main(void)
           && !strcmp(txr_text(TXR_SWITCH_FAILED), "TX off: TX switching failed"));
     CHECK(txr_wire(TXR_UNKEY_FAILED) == 55 && txr_screen(TXR_UNKEY_FAILED)
           && !strcmp(txr_text(TXR_UNKEY_FAILED), "TX off: unkey failed, restart"));
-    /* tx-vu: VHF/UHF's drive and FM above 17 MHz not known: 57 and 58, their own text on the screen */
+    /* tx-vu: VHF/UHF's drive and FM from 28 MHz not known: 57 and 58, their own text on the screen */
     CHECK(txr_wire(TXR_VU_UNKNOWN) == 57 && !strcmp(txr_text(TXR_VU_UNKNOWN), "TX off: V/UHF drive not known")
           && txr_screen(TXR_VU_UNKNOWN));
-    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >17 MHz not known")
+    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >28 MHz not known")
           && txr_screen(TXR_FM_HI_UNKNOWN));
     /* tx-vu-2: the band's meter factors not the unit's own: 59, its own text */
     CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));

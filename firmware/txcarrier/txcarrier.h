@@ -2,16 +2,18 @@
  * PMR-171 open firmware: the stock's TX frequency set (key-up step 8, 0x08046fd4(1,f,1))
  * and its undo, as lists of writes; portable C11 (docs/reports/tx-carrier.md).
  *
- * Key-up, outside FM or FM below 17 MHz (or with the 5 kHz deviation flag): the Si5351
+ * FM's path edge is V3.7.7's, 28 MHz (0x0805f696, f >= 28 000 000; V3.7.2 had above 16 999 999 at 0x0805f546),
+ * and its FM wait 200 ms (0x0805f6b6; V3.7.2 150): docs/reports/txc-cw-tone.md.
+ * Key-up, outside FM or FM below 28 MHz (or with the 5 kHz deviation flag): the Si5351
  * to its transmit state (CLK2 = 4 x (TX IF + offset), 0x0804537c(1)); BK4819 audio
  * muted (0x50 0xBB20, 0x0805f4ce); BK4819 at dial + TX IF (0x38/0x39, 0x0805f580) and
- * its transmit-on (0x0805f4ec): PA 0x36 0xFFB8, 0x37 0x1D0F, 0x52 0x028F, 0x30 0,
+ * (plus the CW offset, txc_cw_offset) and its transmit-on (0x0805f4ec): PA 0x36 0xFFB8, 0x37 0x1D0F, 0x52 0x028F, 0x30 0,
  * 0x40 0, 0x43 0x0050, 150 ms, 0x30 0xC0FA; exp 0 bit 2 and exp 7 bit 15 high
  * (0x0806cd60(1)); exp 7 bits 11-12 the tune's code (0x080473ac).
- * FM from 17 MHz: no Si5351 write; 0x50 0x3B20 (0x0805f4dc); sub-tone (0x0805f790,
- * off: 0x51 0); BK4819 at the dial; transmit-on with the PA value from the store's
- * per-band level, 0x40 0x34D0, 0x43 0x7F20, 0x43 the bandwidth word (0x0805f454(2)),
- * 150 ms, 0x30 0xC1FE; exp 7 bit 15 low (0x0806cd60(2)); exp 7 code 3.
+ * FM from 28 MHz: no Si5351 write; 0x50 0x3B20 (0x0805f4dc); sub-tone (0x0805f790: on,
+ * 0x51 0x9045 and 0x07 the tone word, 0x0805f4a8; off, 0x51 0); BK4819 at the dial; transmit-on
+ * with the PA value from the store's per-band level, 0x40 0x34D0, 0x43 0x7F20, 0x43 the bandwidth
+ * word (0x0805f454(2)), 200 ms, 0x30 0xC1FE; exp 7 bit 15 low (0x0806cd60(2)); exp 7 code 3.
  * Unkey (the receive frequency set, 0x08046fd4(0,f,0)): the Si5351 receive state, then
  * the receive tune (the caller's), then the BK4819 receive-on (0x0805f5e8) and the exp 7
  * code. Exp 0 bit 2 and exp 7 bit 15 are left as they are: the stock never lowers them.
@@ -23,23 +25,27 @@
 #include "si5351_plan.h"
 
 #define TXC_MAX_OPS        32u
-#define TXC_FM_HI_HZ       17000000u  /* the stock's FM test: above 16 999 999 Hz */
+#define TXC_FM_HI_HZ       28000000u  /* V3.7.7's FM test, f >= 28 000 000 Hz (0x0805f696; V3.7.2: 17 MHz) */
 #define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value: never used for a key-up (txif-import) */
 #define TXC_TX_IF_MIN      45000000u  /* the stock's menu clamp: an IF outside refuses (TXC_NK_IF) */
 #define TXC_TX_IF_MAX      200000000u
-#define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value */
+#define TXC_WAIT_MS        150u       /* transmit-on, before 0x30's TX value (V3.7.7 0x0805f678) */
+#define TXC_WAIT_FM_HI_MS  200u       /* the same, FM from 28 MHz (V3.7.7 0x0805f6b6; V3.7.2 150) */
+#define TXC_TONE_51        0x9045u    /* BK4819 0x51 with a sub-tone on (0x0805f4ac) */
+#define TXC_TONE_MIN_DHZ   670u       /* the stock's tone table, 0.1 Hz: 67.0 to 254.1 (0x080e9fac) */
+#define TXC_TONE_MAX_DHZ   2541u
+#define TXC_CW_TUNE_HZ     750        /* 0x080454e8: the CW offset in tune, UHSDR's CW_SIDETONE_FREQ_DEFAULT */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_OTHER } txc_mode_t;
 typedef enum {
     TXC_MAY = 0,
-    TXC_NK_CW,      /* the CW offset 0x080454a8 reads ts+0x1f4/+0x1f5/+0x142: not mapped to ours */
     TXC_NK_MODE,    /* a mode the stock's offsets (0x0804552c) were not decoded for */
-    TXC_NK_TONE,    /* FM from 17 MHz with a sub-tone: the tone word table not decoded */
-    TXC_NK_FM_PA,   /* FM from 17 MHz: 0x36 from the store's per-band level, not read */
-    TXC_NK_FM_BW,   /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word not decoded */
+    TXC_NK_TONE,    /* FM from 28 MHz with a sub-tone outside the stock's table (TXC_TONE_MIN_DHZ-MAX) */
+    TXC_NK_FM_PA,   /* FM from 28 MHz: 0x36 from the store's per-band level, not read */
+    TXC_NK_FM_BW,   /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word not decoded */
     TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
-    TXC_NK_IQ,      /* SSB, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
+    TXC_NK_IQ,      /* SSB, CW, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
     TXC_NK_IF,      /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range */
 } txc_refuse_t;
 /* tx-review-5 finding 1: the exciter, our baseband to the IF: plain IF = LO + bb, mirrored IF = LO - bb.
@@ -64,23 +70,34 @@ typedef struct {
     uint32_t dial_hz;
     uint8_t  mode;        /* txc_mode_t */
     uint8_t  fm_5k;       /* ts+0x1e6 bit 1, UHSDR's FLAGS2_FM_MODE_DEVIATION_5KHZ */
-    uint8_t  tone;        /* a sub-tone is on (ts+0x22c non-zero) */
+    uint16_t tone_dhz;    /* the sub-tone in 0.1 Hz, 0 off (ts+0x22c, the stock's table index) */
+    uint8_t  cw_offset_mode; /* ts+0x1f4, UHSDR's ts.cw_offset_mode: 6-8 the SHIFT modes */
+    uint8_t  cw_lsb;      /* ts+0x1f5, UHSDR's ts.cw_lsb */
+    uint8_t  tune;        /* ts+0x142, the tune flag (stock-377), ours's ts.tune */
+    uint32_t cw_sidetone_hz; /* ts+0x120, UHSDR's ts.cw_sidetone_freq */
     uint8_t  code_swap;   /* variant A 2 or 3: exp 7 codes 1 and 2 swapped (0x0805ef10) */
     uint32_t xtal_hz;     /* the Si5351's crystal */
     uint32_t tx_if_hz;    /* settings +0x4c: the unit's, stock ids 74 and 73 (txif-import); 0 not known */
     int32_t  si_offset_hz;/* 0x08032fd4 from ts+0x1f8 (txc_si_offset) */
     int32_t  bk_cal;      /* store +0x5dc, 0.1 ppm */
     uint8_t  iq_path;     /* txc_iq_t, from the model table (txc_iq_path) */
-    int32_t  pa36_fm_hi;  /* FM from 17 MHz: 0x36's value, -1 not known */
-    int32_t  bw43_fm_hi;  /* FM from 17 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
+    int32_t  pa36_fm_hi;  /* FM from 28 MHz: 0x36's value, -1 not known */
+    int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
 } txc_in_t;
 
-int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 17 MHz, 2.5 kHz deviation */
+int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 28 MHz, 2.5 kHz deviation */
+/* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
+ * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
+ * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */
+int32_t txc_cw_offset(const txc_in_t *in);
+/* The BK4819 0x07 word for a sub-tone in 0.1 Hz: floor(t x 20.64888 / 10), the stock's scale (0x0805f7e0);
+ * -1 outside TXC_TONE_MIN_DHZ-MAX. The stock first cuts the tone to whole Hz (0x0805f7ae); ours keeps the tenth. */
+int32_t txc_tone_word(uint16_t tone_dhz);
 int txc_if_ok(uint32_t tx_if_hz);                   /* TXC_TX_IF_MIN-TXC_TX_IF_MAX (0 is the glue's not loaded) */
-uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF, or the dial when txc_fm_hi */
+uint32_t txc_bk_hz(const txc_in_t *in);             /* dial + TX IF + CW offset, or the dial when txc_fm_hi */
 uint8_t txc_exp7_code(const txc_in_t *in);          /* exp 7 bits 11-12's code, 0-3 */
 txc_refuse_t txc_refused(const txc_in_t *in);
-/* tx-vu: 1 when the key-up is FM from 17 MHz (the BK4819 direct) and refused for a value of that path not
+/* tx-vu: 1 when the key-up is FM from 28 MHz (the BK4819 direct) and refused for a value of that path not
  * known (TXC_NK_TONE, TXC_NK_FM_PA, TXC_NK_FM_BW): its own reason, txrefuse's TXR_FM_HI_UNKNOWN. */
 int txc_fm_hi_unknown(const txc_in_t *in);
 /* The key-up's writes in the stock's order; none (n 0) when refused. */
@@ -99,6 +116,6 @@ uint8_t txc_iq_path(uint8_t a, uint8_t b);
 /* 1: UHSDR's TX sideband inverted (its is_lsb flipped) on the HF IF path, a plain exciter. */
 int txc_invert_sb(uint8_t iq_path);
 /* A TX move while keyed that isn't refused (the stock re-runs its frequency set): the
- * Si5351 TX state (none for FM from 17 MHz), then 0x38/0x39 at the new dial; none when refused. */
+ * Si5351 TX state (none for FM from 28 MHz), then 0x38/0x39 at the new dial; none when refused. */
 txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s);
 #endif

@@ -4,12 +4,12 @@
 #include "crypt.h"
 #include "rfp_exp4.h"
 
-/* The receive IF changes at 64 MHz and FM TX changes path at 17 MHz (design §3, static
- * reading of the stock). Keyed by model identity like the band tables; a model outside
+/* The receive IF changes at 64 MHz and FM TX changes path at 28 MHz (design §3, static
+ * reading of the stock; V3.7.7's edge, txcarrier's TXC_FM_HI_HZ, docs/reports/txc-cw-tone.md). Keyed by model identity like the band tables; a model outside
  * every row is refused. */
 typedef struct { uint8_t b_lo, b_hi; uint32_t if_edge_hz, fm_edge_hz; } hop_edges_t;
 static const hop_edges_t hop_edges[] = {
-    { 0u, 7u, 64000000u, 17000000u },
+    { 0u, 7u, 64000000u, 28000000u },
 };
 
 static const hop_edges_t *edges_for(uint8_t b)

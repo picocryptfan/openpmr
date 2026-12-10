@@ -6,6 +6,8 @@
 #include <stdint.h>
 typedef struct {
     uint8_t  dmod_mode, digital_mode, fm_subaudible_tone_gen_select;
+    uint8_t  cw_offset_mode, cw_lsb, tune;
+    uint32_t cw_sidetone_freq;
     uint32_t flags2;
     int32_t  iq_freq_mode;
 } stub_ts_t;

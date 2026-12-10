@@ -275,5 +275,24 @@ int main(void)
         var_b = 0;
         ts.iq_freq_mode = 0;
     }
+    {   /* txc-cw-tone: the stock's CW offset inputs and the tone in 0.1 Hz from ours's table */
+        txc_in_t in;
+        ts.dmod_mode = DEMOD_CW;
+        ts.cw_offset_mode = 7; ts.cw_lsb = 1; ts.tune = 1; ts.cw_sidetone_freq = 650;
+        (void)txc_fill(&in, 7030000u);
+        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
+              "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        ts.cw_offset_mode = 0; ts.cw_lsb = 0; ts.tune = 0;
+        ts.dmod_mode = DEMOD_FM;
+        ts.fm_subaudible_tone_gen_select = 3;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(in.tone_dhz == 719, "tone 3: 71.9 Hz (%u)", in.tone_dhz);
+        ts.fm_subaudible_tone_gen_select = 4;       /* past the table */
+        (void)txc_fill(&in, 145000000u);
+        CHECK(in.tone_dhz == 0xFFFFu, "tone past the table: refused (%u)", in.tone_dhz);
+        ts.fm_subaudible_tone_gen_select = 0;
+        (void)txc_fill(&in, 145000000u);
+        CHECK(in.tone_dhz == 0, "tone off (%u)", in.tone_dhz);
+    }
     return fails != 0;
 }
