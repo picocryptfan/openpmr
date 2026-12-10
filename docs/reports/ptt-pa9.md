@@ -9,4 +9,6 @@ Branch `ptt-pa9`, based on `stock-377`. Brief `docs/briefs/ptt-pa9.md`. No devic
 - With the row set back to 1: 6 FAILs in test_txswitch (105, 107, 111, 112, 114, 286), 2 in test_txswitch_fill (37, 40). The old assertions of PA9 high on an HF line key-up were changed to the new rule, as the brief asks.
 - Docs (one line each): `hardware-reference.md:515`, `hardware-unknowns.md` row 1, `reports/tx-static.md:6`, `reports/tx-cal.md:23`.
 
-Next: build `tools/build-uhsdr.sh firmware-pmr171` and `make -s -C firmware check test FLASH_SRC=/nonexistent` on the final commit; add results here.
+- Build on 16a35fa3 (code as 6a6dfd75): `tools/build-uhsdr.sh firmware-pmr171` rc=0, 197 s, warnings 36, errors 0; flash guard 59 checks 0 failed; layout, legacy (156 symbols), eeprom, nor, pins, saicheck (15/15) ok, every negative test ok; bool order 194 files 0 failing. ELF: `/home/user/Work/pmr171-wt/ptt-pa9/build/uhsdr/fw-i40h7-pmr171.elf` (kept for the coordinator).
+- Host on 16a35fa3: `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 0, no FAIL line; 21 suites print "all passed"; the suites that print "N checks, M failed" sum to 6670390 checks, 0 failed.
+- Not done: no device, no key-up, so the 0 W / 2.6 A symptom is not yet shown fixed on the radio.
