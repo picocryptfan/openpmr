@@ -16,10 +16,11 @@ Brief `docs/briefs/cat25-regionx.md`. Branch `cat25-regionx` in both repositorie
 
 ## Checks
 - Host, final code: test_txswitch, test_txswitch_fill, test_keyup_ops, test_cat, test_mainview all pass (each under `tools/capped.sh`).
-- Builds: pending.
+- Builds through `tools/build-uhsdr.sh` on main 21126869, fork c70ad9ef: `firmware-pmr171` rc 0, warnings 36, errors 0, flash guard 59/0 failed, layout, eeprom and nor checks ok, bank 1 71800 B free; `firmware-pmr171-rx` rc 0, warnings 36, errors 0, layout, legacy, eeprom and pins ok, bank 1 146460 B free.
+- Not run here (the coordinator's): full `make check test`, panelsim.
 
 ## Seen, not changed
 - `cat_dispatch.h`: the `region` op's comment ("0x54: sets the region ...") sits after `chan_mode`'s line, since c38e9f19.
 
 ## Next
-- Builds `firmware-pmr171` and `firmware-pmr171-rx` on the final code, then this section.
+- Merge both branches; expect the `docs/stock-firmware.md` CAT line to conflict with stock-377-5's edit.
