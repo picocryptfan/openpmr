@@ -31,4 +31,20 @@ Brief: `docs/briefs/rx-trials-2.md`. No control, no key-up, no flash write; the 
 
 **CAT path** (`74107b67`, `1a67e95c`, `70921cc0`, rows `tools/rx-trial-rows-cat.txt`): `--cat` never sends CONTROL. Found on the radio: CAT frames sent inside an open-protocol session are dropped (STATE unchanged, no echo), since once a HELLO claims the USB port every packet is the open protocol's until DTR falls (fork `pmr171_oproto_glue.c` `Pmr171Oproto_UsbReceive`). So each CAT step gets a port session of its own (no HELLO, closed so DTR falls) between listen-only sessions. The allowlist adds, on a `--cat` link only, CAT 0x09 (VFO A inside a Region 2 ham band, VFO B 0: left alone) and 0x0A (VFO A's mode, VFO B 0xFF: left alone); 0x07, 0x00 (keys TX) and every other command 0x00-0x6F refused, and a bad CRC (`test_cat_allowlist_only_freq_and_mode`, `test_send_cat_writes_nothing_refused`). `tools/swd/run.py ft8-mode ELF [--value 0-8 --write]`: one byte at the ELF's `pmr171_ft8_mode`, read, write, 500 ms, read; `check_ops` refuses any other address, a word write, a second write, flash (`test_ft8_mode_writes_only_its_byte`). Checked live: CAT tuned 3.503 MHz LSB to 7.074 MHz USB and back; `pmr171_ft8_mode` read 0 (FT8_STATE mode 0, clock 3 GPS).
 
-Next: the rows batch, then the table.
+Later commits: `76347bc2` (a listen-only session gets FT8_LIST and JS8 pushes only after an FT8 command or a settings read, fork `pmr171_oproto_glue.c` `ft8_on`: the rows now ask JS8_TABLE, a read; the undo's notes reach the summary), `a427526b` (CW search below the FT4 frequency). Host tests on `a427526b`: `pmr171/tests` and `tools/swd/test_run.py` together 351 passed.
+
+**Rows** (10 Dec 2026, 00:56-01:10 and 01:11-01:25 UTC, about 30 minutes of radio time, receive only; second batch below, raw logs in the job's scratch). Each FT8, FT4 and JS8 row wrote `pmr171_ft8_mode` (was 0), put 0 back, then the CAT frequency change back to 3.503 MHz LSB, and read 0 again; at the end: `pmr171_ft8_mode` 0, STATE 3.503 MHz LSB.
+| Row | Result | Evidence |
+|---|---|---|
+| FT8 40 m 7.074 | worked | 8 slots, 165 decodes, SNR -21 to -4 dB; FT8_STATE mode 1, clock 3 (GPS) |
+| FT8 80 m 3.573 | worked | 9 slots, 53 decodes, SNR -16 to -2 dB |
+| FT4 40 m 7.0475 | worked | 10 slots, 44 decodes, SNR -11 to 0 dB; FT8_STATE mode 2 |
+| JS8 40 m 7.078 | worked | 10 slots, 7 frames, 7 messages, 0 lost, SNR -18 to -13 dB; FT8_STATE mode 3 |
+| CW 40 m | heard nothing | CW decoder setting 1, CW mode by CAT; strongest peak 7.03989 MHz, 15.5 dB over median; 180 s, no TEXT frame; S-meter -105 to -87.6 dBm, spectrum 14.3 to 31.2 dB over median. The first batch's search (to 7.06 MHz) landed on 7.04795, the FT4 frequency, and heard nothing too |
+| RTTY, PSK31 | needs the owner | CAT's DIGI mode clears the digital mode unless one is on (fork `pmr171_cat_glue.c` `mode_from_cat`); the mode is in `ts`, not item 2's variable |
+| APRS 2 m | needs the owner | follows `pmr171_decoder` (0x2400AD27 in the ELF, 5 APRS), a second RAM variable the brief does not allow |
+| NavTex 518 kHz | not run | outside the ham bands (the brief's limit); also `pmr171_decoder` (1) |
+
+**Failures and open points.** 1. CW heard nothing: whether a CW signal was in the passband is not known (the peak may be a digital signal near 7.04 MHz), and whether the CW decoder's text reaches a listen-only session's TEXT stream was not traced (no TEXT push found by name in `pmr171_oproto_glue.c`); confidence low. Next: a CW row at a time of known CW activity, and the CW decoder's text path to the link, by search. 2. The first batch's FT8, FT4 and JS8 rows saw no lists (the runner's fault, fixed in `76347bc2`). 3. The saved store's `pmr171_ft8_mode` after the CAT change was not read after a restart (the brief has no restart; `docs/device-runs.md` asks for one).
+
+**Needs the owner:** RTTY, PSK31, APRS and NavTex: the control batch in Next above, or an OK for `pmr171_decoder` by SWD as for FT8. `docs/device-runs.md` lacks the `ft8-mode` row; `docs/protocol.md` may want the CAT-in-session drop and the FT8_LIST rule said for clients.
