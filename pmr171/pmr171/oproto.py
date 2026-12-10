@@ -354,9 +354,16 @@ def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
 
 
 def encode_payload(mtype: int, fields: dict) -> bytes:
-    if mtype == T.STATE and "power_step" in fields:   # 1.6: a radio in steps adds u8 power step
-        rest = {k: v for k, v in fields.items() if k != "power_step"}
-        return encode_payload(mtype, rest) + bytes((fields["power_step"],))
+    offs = ("rit_hz", "xit_hz")
+    if mtype == T.STATE and ("power_step" in fields or any(k in fields for k in offs)):   # 1.6: a radio in steps adds u8 power step
+        rest = {k: v for k, v in fields.items() if k != "power_step" and k not in offs}
+        out = encode_payload(mtype, rest)
+        sent = any(fields.get(k, 0) for k in offs)   # vfo-keep: RIT and XIT in Hz, sent when either is not 0, as the radio
+        if "power_step" in fields or sent:
+            out += bytes((fields.get("power_step", 0),))
+        if sent:
+            out += struct.pack("<hh", fields.get("rit_hz", 0), fields.get("xit_hz", 0))
+        return out
     """The payload of one message from its fields (names as in docs/protocol.md)."""
     mtype = T(mtype)
     if mtype in _UPD_TYPES:
@@ -408,9 +415,11 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
 
 
 def decode_payload(mtype: int, p: bytes) -> dict:
-    if mtype == T.STATE and len(p) > 14:   # 1.6: then u8 power step; anything after it is ignored
+    if mtype == T.STATE and len(p) > 14:   # 1.6: then u8 power step; vfo-keep: then i16 RIT, i16 XIT (Hz); the rest ignored
         out = decode_payload(mtype, p[:14])
         out["power_step"] = p[14]
+        if len(p) >= 19:
+            out["rit_hz"], out["xit_hz"] = struct.unpack("<hh", p[15:19])
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:

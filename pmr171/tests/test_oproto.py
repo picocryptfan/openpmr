@@ -669,3 +669,15 @@ def test_state_power_step():
     assert "power_step" not in decode_payload(T.STATE, p[:14])
     s = encode_payload(T.STATE_SET, {"power_step": 25})
     assert s == bytes((0x20, 25)) and decode_payload(T.STATE_SET, s) == {"mask": 0x20, "power_step": 25}
+
+
+def test_state_rit_xit():
+    """vfo-keep: RIT and XIT ride after the power step (0 when not in steps); an older reader stops at the step"""
+    f = {"rx_hz": 14200000, "tx_hz": 14200000, "mode": 1, "flags": 0, "filter_hz": 2400, "power_dw": 0,
+         "rit_hz": -340, "xit_hz": 1200}
+    p = encode_payload(T.STATE, f)
+    assert len(p) == 19 and p[14] == 0
+    d = decode_payload(T.STATE, p)
+    assert d["rit_hz"] == -340 and d["xit_hz"] == 1200 and d["power_step"] == 0
+    assert "rit_hz" not in decode_payload(T.STATE, p[:15])
+    assert len(encode_payload(T.STATE, dict(f, rit_hz=0, xit_hz=0))) == 14

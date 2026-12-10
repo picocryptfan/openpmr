@@ -106,7 +106,11 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_STATE:
         w32(&w, m->u.state.rx_hz); w32(&w, m->u.state.tx_hz); w8(&w, m->u.state.mode); w8(&w, m->u.state.flags);
         w16(&w, m->u.state.filter_hz); w16(&w, m->u.state.power_dw);
-        if (m->u.state.power_step) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
+        {
+            const int offs = m->u.state.rit_hz != 0 || m->u.state.xit_hz != 0;   /* vfo-keep: after the step, 0 when not in steps */
+            if (m->u.state.power_step || offs) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
+            if (offs) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
+        }
         break;
     case OP_STATE_SET: {
         uint8_t k = m->u.state_set.mask;
@@ -506,6 +510,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.state.rx_hz = r32(&r); m->u.state.tx_hz = r32(&r); m->u.state.mode = r8(&r); m->u.state.flags = r8(&r);
         m->u.state.filter_hz = r16(&r); m->u.state.power_dw = r16(&r);
         if (!r.bad && r.i < r.n) m->u.state.power_step = r8(&r);   /* 1.6 (power-steps) */
+        if (!r.bad && r.i < r.n) { m->u.state.rit_hz = (int16_t)r16(&r); m->u.state.xit_hz = (int16_t)r16(&r); }   /* vfo-keep: RIT, XIT in Hz */
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;

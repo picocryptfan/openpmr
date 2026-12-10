@@ -143,6 +143,14 @@ static void t_messages(void)
         memset(&b, 0, sizeof b);
         CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n1 - 8), &b) == OPE_OK && b.u.state.power_step == 15 && b.u.state.power_dw == 50,
               "STATE: the step read back");
+        a.u.state.power_step = 0; a.u.state.rit_hz = -340; a.u.state.xit_hz = 1200;   /* vfo-keep */
+        const int n2 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        CHECK(n2 == n0 + 5, "STATE: RIT and XIT add the step byte and four");
+        memset(&b, 0, sizeof b);
+        CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n2 - 8), &b) == OPE_OK && b.u.state.rit_hz == -340 && b.u.state.xit_hz == 1200
+              && b.u.state.power_step == 0, "STATE: RIT and XIT read back");
+        a.u.state.rit_hz = 0; a.u.state.xit_hz = 0;
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n0, "STATE: none when both are 0");
     }
     M(OP_TX_STATE); m.u.tx_state.band = 1; m.u.tx_state.pins = 0x82; m.u.tx_state.dac1 = 4095; m.u.tx_state.dac2 = 200;
     m.u.tx_state.factor_x1000 = 1234; m.u.tx_state.fwd_dw = 243; m.u.tx_state.rev_dw = 7; m.u.tx_state.swr_x100 = 141;
