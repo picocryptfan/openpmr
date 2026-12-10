@@ -24,4 +24,4 @@ Rows for the owner's session: `tools/rx-trial-rows.txt`, 9 rows, 2085 s of radio
 3. CW decoder, Digital on Mode and GPS are on (SET_GET 1 each).
 
 ## Next
-The owner at the radio, any time: `cd ~/Work/pmr171-wt/rx-trials-1 && CLAUDE_JOB_DIR=<a job folder> python3 tools/rx-trial.py menu && python3 tools/rx-trial.py batch --rows tools/rx-trial-rows.txt`, then accept "Allow rx-trial on USB" within 60 s; about 36 minutes, receive only. Then a job writes the rows table from `summary.txt`. The RTTY offset in the rows file is not known (0); read it from the fork's RTTY code first.
+The owner at the radio, any time: `cd ~/Work/pmr171-wt/rx-trials-1 && export CLAUDE_JOB_DIR=<a job folder> && python3 tools/rx-trial.py menu && python3 tools/rx-trial.py batch --rows tools/rx-trial-rows.txt`, then accept "Allow rx-trial on USB" within 60 s; about 36 minutes, receive only. Then a job writes the rows table from `summary.txt`. The RTTY offset in the rows file is not known (0); read it from the fork's RTTY code first.
