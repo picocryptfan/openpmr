@@ -12,4 +12,12 @@ Brief `docs/briefs/small-fixes.md`, branch `small-fixes` in both repositories. W
    - Tests: `test_clock_rows` (8 checks). Mutants killed: daylight ignored, seconds always shown.
 3. **FM close** (openpmr 21da8c8d, fork 6ea18215). The poll's close retries stop after `FMCHIP_CLOSE_TRIES` (20, as `FMCHIP_MAX_IO`'s bus failures in a row) failed closes in a row; the source is then stuck: still owed (lines not back, so TX stays refused), no other source opens over it, `fmchip_share_stuck` says so, and the FM screen's State reads "Bus stuck: turn off to retry". The user's own close or open tries again with a fresh count. Time for 20 tries: not known (one try a `Pmr171Fm_Poll` pass; the pass rate wasn't measured). Tests: dead bus in test_fmchip (`devs[0].absent`), test_fmapp's new text. Mutants killed: poll ignores the cap, open over a stuck close.
 
-Checks: see below. Next: the two builds and the final host test run.
+Also: the WSPR screen's clock call, missed at first, broke the first build (fork 76f10fe4 fixes it).
+
+Checks on openpmr ee8f9607 + this report, fork 76f10fe4:
+- firmware-pmr171: firmware-pmr171 rc=0 123s warnings=36 errors=0 layout: bank 1 847244 B used, 70260 B free; sectors 8-9 247791 B bool order check: 195 PMR-171 files, 0 failing (warnings 36, the limit; guards ok).
+- firmware-pmr171-rx: firmware-pmr171-rx rc=0 127s warnings=36 errors=0 layout: bank 1 772924 B used, 144580 B free; sectors 8-9 226231 B
+- Host tests, all 0 failed: test_fmchip, test_fmapp, test_uimodes, test_uimodes_rxonly, test_settings (6411187 checks), test_menuwalk, test_uiapps, test_acall_glue, test_mainview; settings-rows-check 0 failing (273 table rows). Mutants (scratch copies, under tools/capped.sh): 7 killed, 0 survived.
+- test_flash_store (the fork's store, touched by the 50 new ids): passed nothing printed in the first run; timed out at 60 s under capped.sh while a build ran (rc 124). Not known whether it passes: rerun it on an idle machine.
+- Not run (the coordinator's): make check test in full, panelsim (mainview, uiapps, uimodes, js8, wspr and modekey glue changed: `Pmr171MainView_ClockText` takes a size now). No web change.
+Docs out of date: queue-audit rows 7, 8, 12 (`origin/queue-audit`).
