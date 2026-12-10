@@ -41,3 +41,13 @@ Brief `docs/briefs/dead-settings-2.md`. Main 140af7eb (report after), fork ef416
 1. Read the check run's summary; then panelsim.
 2. Item 2: build the Apps shown use count, or remove both rows (`settings.c` 406, 551, enum, glue cases, `UA_MENU_ROWS`, `test_uiapps.c:119-120,305`, `test_settings.c:263,314,624`, `tools/settings-rows-check.py`) and list them in `development/hidden-settings.md`.
 3. The radio: `tools/swd/run.py flash-boot-test build/uhsdr/fw-i40h7-pmr171.elf --write`, then read 359, 488, 489, 409, 406, 551 back.
+
+## dead-settings-3 (10 Dec 2026)
+Brief `docs/briefs/dead-settings-3.md`. Main ff683d5c, fork 53d926fb. No device.
+1. **Last host run** (dset2, main 829072b6): two failures. `settings-rows-check` named `PMR171_HVOL_MARK` (this branch's, dead-settings-2) with no line in `development/hidden-settings.md`: fixed, line added (ff683d5c). `test_fmapp.c:114` (first_unused): known from the base, not fixed here.
+2. **Apps shown** (works, ff683d5c, fork 53d926fb): "used ones first" orders the apps screen by a use count, more uses first, a tie in the apps' own order. Counted each time an app opens from the apps screen (`ua_use_note`, firmware/uiapps); a full count (255) halves all counts first. Kept in the store, ids 819-825 (`PMR171_APP_USE_0`-`6`, two 8-bit counts a word; FIRST_UNUSED 826), so the order survives a restart; saved with the store's own saves, no extra flash writes. The cursor stays an app index; the tiles, page, number keys and turns map through `ua_app_at` / `ua_slot_of`. The stored value now lives in `ua_apps_order` (was `pmr171_apps_order`). Host test `test_apps_used_first` (test_uiapps): taking out the count line fails 5, the rank line 17, the halving 2, the number-key map 3, the turn map 1.
+3. **Frequency font** (removed, ff683d5c, fork 53d926fb): the stock has no such setting; our main view draws the frequency in `P171_FONT_28B`, the only font of that size in the image, so there is nothing to choose without new font data. Row 406, `o_ffont`, `ST_R_FREQ_FONT`, its glue cases and test rows are gone; listed in `development/hidden-settings.md` §2 and on the rows check's INTERNAL list. `docs/settings-app.md` §1 row dropped.
+4. **Checks**: running (pid 1651512, summary `$CLAUDE_JOB_DIR/tmp/dset3-run/summary.txt`). Flash cost: not known yet.
+- Not done: the cursor is not moved when Apps shown changes while the SET app is open (the cursor stays on the SET app, its tile may move). Code and its docs went in one commit (ff683d5c), as the rows check reads both.
+## Next (dead-settings-3)
+1. Read the run's summary; state flash cost, warnings, panelsim and host counts. 2. The radio: install, read 551 and the use counts back.
