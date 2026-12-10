@@ -299,3 +299,6 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 chan-capacity-review (Opus xhigh): 122,222 tokens, 32 tool calls, 19 min; no blocking findings, t_review added.
 - 10 Dec 2026 radio-check-6 (Opus high): 92,447 tokens, 32 tool calls, 8 min; merge 18 on the radio, one tool failure.
 - 10 Dec 2026 storecheck-l3 (Sonnet): 39,773 tokens, 12 tool calls, 7 min; store-check reads layout 3.
+- 10 Dec 2026 rel11-prep (Sonnet): 116,940 tokens, 20 tool calls, 4 min; test.11 text drafted on a branch.
+- 10 Dec 2026 stock-377-7 (Opus high): 93,235 tokens, 46 tool calls, 13 min; speaker amp at TX, DFM.
+- 10 Dec 2026 spkamp-tx (Opus high): 95,139 tokens, 29 tool calls, 16 min; speaker amp off keyed.
