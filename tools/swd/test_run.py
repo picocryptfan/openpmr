@@ -2599,11 +2599,12 @@ def chs_head(gen, layout=2):
     return bytes(h)
 
 
-def chs_entry(kind, ch):
-    e = bytearray((4 if kind == 1 else 1) * 32)
+def chs_entry(kind, ch):   # kind 1 channel, 2 ext, 3 chan+ext (layout 3)
+    e = bytearray((4 if kind in (1, 3) else 1) * 32)
     e[0], e[1] = 0xA5, kind
     struct.pack_into("<H", e, 2, ch)
-    e[4:4 + (0x74 if kind == 1 else 16)] = bytes([0x11 + ch & 0xFF]) * (0x74 if kind == 1 else 16)
+    sz = {1: 0x74, 2: 16, 3: 0x78}[kind]
+    e[4:4 + sz] = bytes([0x11 + ch & 0xFF]) * sz
     struct.pack_into("<I", e, len(e) - 4, zlib.crc32(bytes(e[:-4])))
     return bytes(e)
 
@@ -2621,6 +2622,7 @@ def torn(b, at):
 
 BLANK = b"\xff" * S
 GOOD = chs_sec(chs_head(5), chs_entry(1, 0), chs_entry(1, 7), chs_entry(2, 7))
+GOOD3 = chs_sec(chs_head(5, layout=3), chs_entry(3, 0), chs_entry(1, 7), chs_entry(2, 7), chs_entry(3, 9))
 
 
 @pytest.mark.parametrize("s12,s13,code,lines", [
@@ -2637,7 +2639,21 @@ GOOD = chs_sec(chs_head(5), chs_entry(1, 0), chs_entry(1, 7), chs_entry(2, 7))
     (BLANK, BLANK, 3, ["sector 12: blank", "store-check: not valid: both sectors blank, no store yet"]),
     (chs_sec(chs_head(5, layout=1)), GOOD, 3, ["sector 12: header good, another layout or model",
                                                "store-check: not valid for this firmware"]),
-], ids=["valid", "newer-13", "generation-wrap", "torn-entry", "torn-header", "blank", "other-layout"])
+    (GOOD, BLANK, 0, ["sector 12: header good, generation 5, layout 2", "layout 2, 0 chan+ext entries",
+                      "store-check: valid (layout 2)"]),
+    (GOOD3, BLANK, 0, ["sector 12: header good, generation 5, layout 3",
+                       "active: sector 12, 3 channels, 3 exts, 0 entries skipped",
+                       "layout 3, 2 chan+ext entries", "store-check: valid (layout 3)"]),
+    (chs_sec(chs_head(5, layout=3), chs_entry(3, 0), torn(chs_entry(3, 1), 100), chs_entry(3, 2)), BLANK, 0,
+     ["active: sector 12, 2 channels, 2 exts, 1 entries skipped", "layout 3, 2 chan+ext entries"]),
+    (chs_sec(chs_head(5, layout=2), chs_entry(1, 0), chs_entry(3, 1), chs_entry(1, 2)), BLANK, 0,
+     ["active: sector 12, 2 channels, 0 exts, 1 entries skipped", "layout 2, 0 chan+ext entries"]),
+    (chs_sec(chs_head(5, layout=4)), GOOD3, 3, ["sector 12: header good, another layout or model (layout byte 4)",
+                                                "store-check: not valid for this firmware"]),
+    (GOOD, chs_sec(chs_head(6, layout=3), chs_entry(3, 4)), 0,
+     ["active: sector 13, 1 channels, 1 exts", "layout 3, 1 chan+ext entries", "store-check: valid (layout 3)"]),
+], ids=["valid", "newer-13", "generation-wrap", "torn-entry", "torn-header", "blank", "other-layout",
+        "layout2-named", "layout3-chanx", "layout3-torn-chanx", "layout2-chanx-skipped", "layout4", "layout3-newer"])
 def test_store_check(rig, s12, s13, code, lines):
     dev = bytearray(pattern(0))
     dev[12 * S:13 * S], dev[13 * S:14 * S] = s12, s13
