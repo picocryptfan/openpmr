@@ -248,11 +248,11 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
+        echo(c, fr);                           /* cat-fill-2: the echo first */
         if (dl >= 1 && d[0] == 2 && o->vfo_copy && !in_tx(c))   /* stock 0x08057ff0 */
             o->vfo_copy();
         else if (dl >= 1 && d[0] != 2 && o->select_vfo && !in_tx(c))  /* ignored in TX; echo */
             o->select_vfo(d[0] == 1);
-        echo(c, fr);
         return;
     case CAT_SPLIT:                            /* 0x1C: ignored in TX; echo */
         if (dl >= 1 && o->set_split && !in_tx(c)) o->set_split(d[0] != 0);
@@ -288,7 +288,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
-    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 30));  break;
+    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 31));  break;   /* 31 off (cat-fill-2) */
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);
@@ -484,6 +484,13 @@ uint8_t cat_power_step(uint8_t range, uint8_t d0)
     const unsigned w = range ? v * 25u / 10u : v * 25u / 20u;   /* power-steps-3: the step of the same drive, rounded down */
     const uint8_t s = (uint8_t)(range && w > 12u ? 12u : w > 25u ? 25u : w);
     return s < 1u ? 1u : s;
+}
+
+uint8_t cat_po_bar(uint8_t range, float w)
+{
+    const float v = w * (range == 1 ? 70.0f : 16.0f);
+    if (!(v > 0.0f)) return 0;
+    return v >= 127.0f ? 127 : (uint8_t)v;   /* truncated, as the stock's vcvt.u32 */
 }
 
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)

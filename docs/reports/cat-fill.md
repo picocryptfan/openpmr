@@ -22,3 +22,14 @@ Brief `docs/briefs/cat-fill.md`, 10 Dec 2026 UTC. Stock: V3.7.6 from the SWD bac
 
 ## Next
 The A=B stall (row 4); 0x0C after a trace of `0x0806d374`; the stock's TX power-bar formula.
+
+## cat-fill-2
+
+Brief `docs/briefs/cat-fill-2.md`, 10 Dec 2026 UTC. Main `2d975870`, fork `2d73dcee`.
+- **A=B stall**, cause by code: `UiAction_CopyVfoAB` ends in a "VFO A -> VFO B" note with `HAL_Delay(3000)`, holding the main loop (and CAT) 3 s. The stock's A=B (`0x080512d4`, from 0x1B's case `0x08057ff0`) copies, updates the frequency (`0x0805122c(1)`) and has no wait in its body; its calls at `0x08051328`-`34` (when `ts+0x58` is set) not read. Fix: CAT calls the new `UiAction_CopyVfoABQuiet` (the copy, no note; the key keeps the note), and 0x1B echoes before it acts. The stock's reply time is not known (no figure found); measured below. Test: `t_cat_fill` checks the echo is out before the copy.
+- **0x0C off**: d0 0, after the echo, sets a request the main loop takes where the power key's 3 s hold is taken: `UiDriver_PowerDownCleanup(true)` (store and EEPROM values saved first), then `Board_HandlePowerDown`; RX only, as the key. The stock's `0x0806d374` read only in part (a loop on `+0x5d7` that may call `0x0804ffd8`, `0x0806ccf8`, `0x0806d21c(2)`): not matched to it. Not run on the radio (it can't be switched back on without the key).
+- **0x0B d22 in TX**: the stock's bar (`0x0804f1a4`-`ba`) is forward W (`swrm+8`) x 16 in power range 0, x 70 in range 1 (the literal at `0x0804f378`, 70.0), truncated; `cat_po_bar` uses `pmr171_pwr_range`. The stock keeps the low byte (wraps, and meets d22's TX bit past 127); ours stops at 127, so range 0 reads up to 7.9 W. Host test on known values. TX not keyed.
+- **0x24 off**: the stock's case (`0x0805829c`) calls `0x0804d6d2(d0, 1, 30)` and stores 31 - result: no off by its CAT. Ours now takes d0 31 as off (speed 0); 0x2E byte 16 reads off as 0 (glue: 31 - speed only for 1-30).
+- Tests: `test_cat` all pass, `test_catmode` 1680 pairs, 0 failed, on main `2d975870`. Builds on fork `2d73dcee`: `firmware-pmr171` rc 0, 36 warnings, guards ok, 74360 B free; `-rx` rc 0, 36 warnings, 148180 B free; `both` bootloader rc 0 (5), firmware rc 0 (38). Panelsim: the glue is not in it, no stub added.
+- Radio, receive only, no 0x00, 0x07, 0x21, 0x0C: (1) `flash-boot-test` 08:59 UTC, written, verified, running. (2) 0x1B d0 2 then 0x0B, ten times: echo 0.5-2.7 ms, 0x0B reply 0.6-3.2 ms, 10/10 (S count 7-8). (3) 0x24 d0 31: 0x2E byte 16 21 -> 0; speed now off, as before cat-fill. "USB control" and the store untouched; nothing set that rings.
+- Next: trace the rest of `0x0806d374` and the A=B calls at `0x08051328`; a 0x0C row with the owner there to switch it back on.
