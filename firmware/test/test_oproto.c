@@ -1219,6 +1219,7 @@ static void t_pager(void)
     CHECK(s.items == 1000 && s.ends == 1 && s.after_end == 0 && s.bad == 0 && s.end_next == 1000,
           "pager: 1000 in order, CHAN_END last (%d %d %d %d)", s.items, s.ends, s.after_end, s.bad);
     CHECK(PR.over == 0 && PR.max <= sizeof PR.b - 24 && pumps > 100 && !pg.active, "pager: never past the room (%d %zu %d)", PR.over, PR.max, pumps);
+    CHECK(!oproto_pager_pump(&pg, &l, 0) && PR.n == 0, "pager: done, nothing more sent");
     /* empty indexes skipped, a range larger than one pump's skips */
     memset(&s, 0, sizeof s); pg_skip = true;
     CHECK(oproto_pager_start(&pg, 0, 1000, 9), "pager: again once done");
