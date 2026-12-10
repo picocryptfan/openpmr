@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""rx-trial: receive-only trials of the radio's decoders over the open protocol (docs/protocol.md), USB link.
+
+One row per run: set the frequency and mode, turn one decoder on, send FT8_CLOCK from the PC's UTC where the
+decoder uses slots, collect the radio's pushes for a fixed time, turn the decoder off, put the state back.
+The raw log (every frame, both ways, as hex) goes to the log folder; one summary line goes to stdout and to
+summary.txt there. The summary holds counts, SNR ranges and frame types only, never a decoded text.
+
+It sends only the frame types in ALLOWED, each checked again on the bytes that go out (check_out): never PTT,
+FT8_SEND, JS8_SEND, TEXT_SEND, a PACKET, a key press, a stock CAT frame, tune or carrier.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import select
+import statistics
+import struct
+import sys
+import time
+import tty
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pmr171"))
+from pmr171.oproto import SYNC, Decoder, Stream, T, frame  # noqa: E402
+from pmr171.fwupdate import parse_hello_ack  # noqa: E402
+
+SET_DESC, SET_DESC_R = 0x87, 0x88
+ALLOWED = {T.HELLO, T.BYE, T.PING, T.PONG, T.CONTROL, T.STATE_GET, T.STATE_SET, T.SUBSCRIBE, T.MENU_READ,
+           T.SET_GET, SET_DESC, T.SET_VALUE, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_TABLE}
+STATE_SET_OK = 0x01 | 0x04 | 0x08          # RX Hz, mode, filter; never TX Hz (0x02) or power (0x10, 0x20)
+FT8_MODES = {0: "off", 1: "ft8", 2: "ft4"}
+DAY_MS = 86400000
+
+
+class Refused(Exception):
+    """The runner itself refused to send a frame."""
+
+
+class LinkLost(Exception):
+    pass
+
+
+class RadioRefused(Exception):
+    def __init__(self, code, about, detail):
+        super().__init__(f"ERROR code {code} to 0x{about:02X} detail {detail}")
+
+
+def check_out(data: bytes, decoder_item=None) -> int:
+    """The type of an outgoing frame, or Refused: the allowlist, checked on the very bytes sent."""
+    if len(data) < 8 or data[:2] != SYNC:
+        raise Refused("not an open-protocol frame (a stock CAT frame or raw bytes)")
+    n = data[2] | data[3] << 8
+    if len(data) != n + 8:
+        raise Refused("frame length does not match its header")
+    mtype, p = data[4], data[6:6 + n]
+    if mtype not in ALLOWED:
+        raise Refused(f"type 0x{mtype:02X} is not on the allowlist")
+    if mtype == T.STATE_SET and (not p or p[0] & ~STATE_SET_OK):
+        raise Refused("STATE_SET may set only RX Hz, mode and filter")
+    if mtype == T.SET_VALUE and (decoder_item is None or len(p) < 2 or struct.unpack_from("<H", p)[0] != decoder_item):
+        raise Refused("SET_VALUE only for the DECODER setting")
+    if mtype == T.FT8_CTL and (len(p) != 1 or p[0] not in FT8_MODES):
+        raise Refused("FT8_CTL only off, FT8 or FT4")
+    if mtype == T.JS8_CTL and (len(p) < 1 or p[0] > 4):
+        raise Refused("JS8_CTL only 0-4")
+    if mtype == T.SUBSCRIBE and (not p or p[0] == Stream.AUDIO):
+        raise Refused("no audio stream")
+    if mtype == T.CONTROL and (len(p) != 1 or p[0] > 1):
+        raise Refused("CONTROL takes 0 or 1")
+    return mtype
+
+
+class Port:
+    """The CDC ACM port, raw, without pyserial."""
+
+    def __init__(self, path):
+        self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        tty.setraw(self.fd)
+
+    def write(self, data: bytes) -> None:
+        view, end = memoryview(data), time.monotonic() + 2.0
+        while view:
+            if time.monotonic() > end:
+                raise LinkLost("write stalled for 2 s")
+            select.select([], [self.fd], [], 0.5)
+            try:
+                view = view[os.write(self.fd, view):]
+            except BlockingIOError:
+                continue
+
+    def read(self, timeout: float) -> bytes:
+        r, _, _ = select.select([self.fd], [], [], timeout)
+        if not r:
+            return b""
+        data = os.read(self.fd, 4096)
+        if not data:
+            raise LinkLost("port closed")
+        return data
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+def printable(b: bytes) -> bool:
+    return all(32 <= c < 127 for c in b)
+
+
+def parse_lines(p: bytes, most: int) -> tuple:
+    """FT8_LIST and JS8_LIST: (slot, mode, flags, [(snr, dt, hz, kind, text)]); ValueError when it doesn't add up."""
+    slot, mode, flags, n = struct.unpack_from("<HBBB", p)
+    off, lines = 5, []
+    for _ in range(n):
+        snr, dt, hz, kind, m = struct.unpack_from("<bhHBB", p, off)
+        off += 7
+        if m > most or off + m > len(p):
+            raise ValueError("line past the payload")
+        lines.append((snr, dt, hz, kind, p[off:off + m]))
+        off += m
+    if off != len(p):
+        raise ValueError("bytes after the last line")
+    return slot, mode, flags, lines
+
+
+def spectrum_points(p: bytes) -> tuple:
+    """(centre Hz, span Hz, levels in dB) from a SPECTRUM payload."""
+    _, centre, span, floor_x10, step_x10, n = struct.unpack_from("<HIIhBH", p)
+    pts = p[15:15 + n]
+    if len(pts) != n or n == 0:
+        raise ValueError("short spectrum")
+    return centre, span, [floor_x10 / 10 + v * step_x10 / 10 for v in pts]
+
+
+def find_peak(frames: list, lo: int, hi: int) -> tuple | None:
+    """(peak Hz, dB over the window's median) from SPECTRUM frames with one centre and span, or None."""
+    if not frames:
+        return None
+    centre, span, _ = frames[-1]
+    same = [lv for c, s, lv in frames if c == centre and s == span and len(lv) == len(frames[-1][2])]
+    n = len(same[0])
+    avg = [sum(col) / len(same) for col in zip(*same)]
+    hz = [centre - span / 2 + (i + 0.5) * span / n for i in range(n)]
+    win = [i for i in range(n) if lo <= hz[i] <= hi]
+    if len(win) < 5:
+        return None
+    med = statistics.median(avg[i] for i in win)
+    i = max(win, key=lambda k: avg[k])
+    return int(hz[i]), round(avg[i] - med, 1)
+
+
+class Stats:
+    def __init__(self):
+        self.types, self.slots, self.snr = Counter(), defaultdict(int), []
+        self.js8_slots, self.js8_msgs, self.js8_lost = defaultdict(int), 0, 0
+        self.text, self.text_bad, self.decode, self.navtex = Counter(), 0, Counter(), [0, 0, 0]
+        self.packets, self.sig, self.peaks, self.spec = 0, [], [], []
+        self.errors, self.pong, self.gps, self.ft8_state, self.garbage = [], None, None, None, 0
+
+    def take(self, mtype: int, p: bytes) -> None:
+        self.types[mtype] += 1
+        try:
+            self._take(mtype, p)
+        except (struct.error, ValueError, IndexError):
+            self.garbage += 1
+
+    def _take(self, mtype, p):
+        if mtype == T.FT8_LIST:
+            slot, _, _, lines = parse_lines(p, 35)
+            self.slots[slot] += len(lines)
+            self.snr += [s for s, *_ in lines]
+            self.garbage += sum(not printable(t) for *_, t in lines)
+        elif mtype == T.JS8_LIST:
+            slot, _, _, lines = parse_lines(p, 12)
+            self.js8_slots[slot] += len(lines)
+            self.snr += [s for s, *_ in lines]
+        elif mtype == T.JS8_MSG:
+            self.js8_msgs += 1
+            self.js8_lost += bool(p[1] & 0x04)
+        elif mtype == T.TEXT:
+            self.text[p[0]] += len(p) - 2
+            self.text_bad += sum(not (32 <= c < 127 or c in (10, 13)) for c in p[2:])
+        elif mtype == T.DECODE:
+            self.decode[f"{p[0]}.{p[1]}"] += 1
+            if p[0] == 1 and p[1] == 2:
+                complete, chars, lost = struct.unpack_from("<BHH", p, 2)
+                self.navtex = [self.navtex[0] + complete, self.navtex[1] + chars, self.navtex[2] + lost]
+        elif mtype == T.PACKET:
+            self.packets += 1
+        elif mtype == T.METERS:
+            self.sig.append(struct.unpack_from("<h", p)[0] / 10)
+        elif mtype == T.SPECTRUM:
+            c, s, lv = spectrum_points(p)
+            self.spec = (self.spec + [(c, s, lv)])[-40:]
+            self.peaks.append(round(max(lv) - statistics.median(lv), 1))
+        elif mtype == T.ERROR:
+            self.errors.append(tuple(p[:4]))
+        elif mtype == T.PONG and len(p) >= 20:
+            self.pong = struct.unpack_from("<IIII", p, 4)
+        elif mtype == T.GPS:
+            self.gps = (p[0], p[1], p[2])
+        elif mtype == T.FT8_STATE:
+            self.ft8_state = (p[0], p[1])
+
+    def line(self) -> str:
+        def rng(v):
+            return f"{min(v):g}..{max(v):g}" if v else "none"
+        out = [f"frames {sum(self.types.values())}"]
+        if self.slots or self.types[T.FT8_LIST]:
+            out.append(f"ft8 slots {len(self.slots)} decodes {sum(self.slots.values())} per-slot "
+                       f"{[self.slots[k] for k in sorted(self.slots)]}")
+        if self.js8_slots or self.js8_msgs:
+            out.append(f"js8 slots {len(self.js8_slots)} frames {sum(self.js8_slots.values())} msgs {self.js8_msgs}"
+                       f" (frame lost {self.js8_lost})")
+        if self.snr:
+            out.append(f"snr {rng(self.snr)} dB")
+        if self.text:
+            out.append(f"text chars {dict(self.text)} non-printable {self.text_bad}")
+        if self.decode:
+            out.append(f"decode {dict(self.decode)} navtex complete/chars/lost {self.navtex}")
+        if self.types[T.PACKET]:
+            out.append(f"packets {self.packets}")
+        if self.gps:
+            out.append(f"gps fix {self.gps[0]} flags 0x{self.gps[1]:02X} sats {self.gps[2]}")
+        out.append(f"signal {rng(self.sig)} dBm")
+        out.append(f"spectrum peak-over-median {rng(self.peaks)} dB")
+        out.append(f"errors {self.errors or 'none'} garbage {self.garbage}")
+        if self.pong:
+            out.append("radio drops too_big/bad_crc/bad_len/idle %d/%d/%d/%d" % self.pong)
+        if self.ft8_state:
+            out.append(f"ft8_state mode {self.ft8_state[0]} clock {self.ft8_state[1]}")
+        return " | ".join(out)
+
+
+class Link:
+    def __init__(self, port, log, clock=time.monotonic):
+        self.port, self.log, self.clock = port, log, clock
+        self.dec, self.seq, self.inbox, self.stats = Decoder(), 0, [], Stats()
+        self.decoder_item, self.t0 = None, clock()
+
+    def _note(self, way, mtype, seq, p):
+        self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype,
+                                   "seq": seq, "hex": p.hex()}) + "\n")
+
+    def send(self, mtype: int, payload: bytes = b"") -> int:
+        self.seq = (self.seq + 1) & 0xFF
+        data = frame(mtype, self.seq, payload)
+        check_out(data, self.decoder_item)
+        self._note("out", mtype, self.seq, payload)
+        self.port.write(data)
+        return self.seq
+
+    def pump(self, timeout: float) -> None:
+        for mtype, seq, p in self.dec.feed(self.port.read(timeout), int(self.clock() * 1000)):
+            self._note("in", mtype, seq, p)
+            self.stats.take(mtype, p)
+            if mtype == T.PING:
+                self.send(T.PONG, p[:4])
+                continue
+            self.inbox = (self.inbox + [(mtype, seq, p)])[-512:]
+
+    def request(self, mtype, payload, replies, timeout=2.0) -> bytes:
+        self.inbox = [q for q in self.inbox if q[0] not in replies]
+        seq, end = self.send(mtype, payload), self.clock() + timeout
+        while True:
+            for i, (m, s, p) in enumerate(self.inbox):
+                if m in replies:
+                    del self.inbox[i]
+                    return p
+                if m == T.ERROR and len(p) >= 4 and p[2] == seq and p[1] == mtype:
+                    del self.inbox[i]
+                    raise RadioRefused(p[0], p[1], p[3])
+            if self.clock() >= end:
+                raise LinkLost(f"no answer to 0x{mtype:02X} in {timeout} s")
+            self.pump(min(0.25, max(0.01, end - self.clock())))
+
+    def take(self, mtype):
+        got = [p for m, _, p in self.inbox if m == mtype]
+        self.inbox = [q for q in self.inbox if q[0] != mtype]
+        return got
+
+
+def utc_ms() -> int:
+    return int(time.time() * 1000) % DAY_MS
+
+
+def hello(link) -> dict:
+    name = b"rx-trial"
+    ack = parse_hello_ack(link.request(T.HELLO, struct.pack("<BBHB", 1, 6, 1024, len(name)) + name, {T.HELLO_ACK}))
+    acc = link.request(T.CONTROL, b"\x01", {T.ACCESS}, 3.0)
+    end = link.clock() + 5
+    while acc[0] != 2 and link.clock() < end:
+        got = link.take(T.ACCESS)
+        acc = got[-1] if got else acc
+        link.pump(0.25)
+    if acc[0] != 2:
+        raise LinkLost(f"control not given: access {acc[0]} reason {acc[1]}")
+    return ack
+
+
+def read_menu(link, path) -> dict:
+    link.send(T.MENU_READ, struct.pack("<HH", 0, 2000))
+    end, items = link.clock() + 20, {}
+    while link.clock() < end and not link.take(T.MENU_END):
+        link.pump(0.25)
+        for p in link.take(T.MENU_ITEM):
+            item, parent, kind, flags, n = struct.unpack_from("<HHBBB", p)
+            items[item] = {"label": p[7:7 + n].decode("utf-8", "replace"), "kind": kind, "parent": parent}
+    menu = {"items": items, "choices": {}}
+    for item, it in items.items():
+        if it["label"].strip().upper() in ("DECODER", "GPS"):
+            p = link.request(SET_DESC, struct.pack("<HH", item, 0), {SET_DESC_R})
+            count = struct.unpack_from("<H", p, 4)[0]
+            off = 10
+            off += 1 + p[off]
+            off += 1 + p[off]
+            names = []
+            while off < len(p):
+                names.append(p[off + 1:off + 1 + p[off]].decode("utf-8", "replace"))
+                off += 1 + p[off]
+            menu["choices"][str(item)] = {"label": it["label"], "count": count, "names": names}
+    with open(path, "w") as f:
+        json.dump(menu, f)
+    return menu
+
+
+def decoder_choice(menu, name):
+    for item, c in menu["choices"].items():
+        if c["label"].strip().upper() == "DECODER":
+            for i, n in enumerate(c["names"]):
+                if n.strip().upper() == name.upper():
+                    return int(item), i
+    raise Refused(f"no DECODER choice named {name}")
+
+
+def set_state(link, hz=None, mode=None) -> tuple:
+    mask, body = 0, b""
+    if hz is not None:
+        mask, body = mask | 1, body + struct.pack("<I", hz)
+    if mode is not None:
+        mask, body = mask | 4, body + struct.pack("<B", mode)
+    p = link.request(T.STATE_SET, bytes([mask]) + body, {T.STATE})
+    return struct.unpack_from("<IIBB", p)
+
+
+def collect(link, secs, clock_every=None):
+    end, ping, clk = link.clock() + secs, link.clock() + 2, link.clock() + (clock_every or 1e9)
+    while link.clock() < end:
+        link.pump(0.25)
+        if link.clock() >= ping:
+            link.send(T.PING, struct.pack("<I", link.seq))
+            ping += 2
+        if link.clock() >= clk:
+            link.send(T.FT8_CLOCK, struct.pack("<I", utc_ms()))
+            clk += clock_every
+
+
+def run_row(link, a, menu) -> str:
+    note = []
+    hello(link)
+    orig = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
+    undo = [lambda: set_state(link, orig[0], orig[2])]
+    try:
+        for stream, rate, pts in ((Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 512), (Stream.TEXT, 1, 0),
+                                  (Stream.GPS, 1, 0)):
+            link.request(T.SUBSCRIBE, struct.pack("<BBH", stream, rate, pts), {T.SUBSCRIBED})
+            undo.append(lambda s=stream: link.send(T.SUBSCRIBE, struct.pack("<BBH", s, 0, 0)))
+        if a.hz:
+            got = set_state(link, a.hz, a.mode)
+            note.append(f"tuned {got[0]} mode {got[2]}")
+            if got[0] != a.hz or got[2] != a.mode:
+                note.append("STATE differs from the asked")
+        if a.find:
+            lo, hi = (int(x) for x in a.find.split("-"))
+            link.stats.spec = []
+            collect(link, 8)
+            pk = find_peak(link.stats.spec, lo, hi)
+            if not pk or pk[1] < a.min_db:
+                return "; ".join(note + [f"no signal found ({pk[1] if pk else 'no spectrum'} dB over median)"])
+            got = set_state(link, pk[0] - a.audio_hz, a.mode)
+            note.append(f"peak {pk[1]} dB, retuned {got[0]}")
+            link.stats.spec = []
+        dec = a.decoder
+        if dec in ("ft8", "ft4"):
+            link.request(T.FT8_CLOCK, struct.pack("<I", utc_ms()), {T.FT8_STATE})
+            undo.append(lambda: link.request(T.FT8_CTL, b"\x00", {T.FT8_STATE}))
+            link.request(T.FT8_CTL, bytes([1 if dec == "ft8" else 2]), {T.FT8_STATE})
+        elif dec == "js8":
+            link.request(T.FT8_CLOCK, struct.pack("<I", utc_ms()), {T.FT8_STATE})
+            undo.append(lambda: link.request(T.JS8_CTL, struct.pack("<Bh", 0, 0), {T.JS8_CTL}))
+            link.request(T.JS8_CTL, struct.pack("<Bh", 1, 0), {T.JS8_CTL})
+            link.request(T.JS8_TABLE, b"\x00", {T.JS8_TABLE})
+        elif dec.startswith("set:"):
+            item, val = decoder_choice(menu, dec[4:])
+            link.decoder_item = item
+            was = struct.unpack_from("<i", link.request(T.SET_GET, struct.pack("<H", item), {T.SETTING}), 3)[0]
+            undo.append(lambda: link.request(T.SET_VALUE, struct.pack("<Hi", item, was), {T.SETTING}))
+            now = struct.unpack_from("<i", link.request(T.SET_VALUE, struct.pack("<Hi", item, val), {T.SETTING}), 3)[0]
+            note.append(f"decoder {val} (was {was}, now {now})")
+        collect(link, a.secs, 60 if dec in ("ft8", "ft4", "js8") else None)
+        link.request(T.PING, struct.pack("<I", 7), {T.PONG})
+        return "; ".join(note + ["collected"])
+    finally:
+        for u in reversed(undo):
+            try:
+                u()
+            except (LinkLost, RadioRefused, Refused, OSError) as e:
+                note.append(f"undo failed: {e}")
+        try:
+            link.send(T.BYE)
+        except (LinkLost, Refused, OSError):
+            pass
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("row", help="the row's name, or 'menu' to read the menu and the DECODER choices")
+    ap.add_argument("--port", default="/dev/ttyACM0")
+    ap.add_argument("--hz", type=int)
+    ap.add_argument("--mode", type=int, default=1, help="0 LSB, 1 USB, 2 CW, 4 AM, 5 FM, 7 digital USB")
+    ap.add_argument("--decoder", default="none", help="ft8, ft4, js8, set:<DECODER choice>, none")
+    ap.add_argument("--secs", type=float, default=60)
+    ap.add_argument("--find", help="LO-HI Hz: retune to the strongest spectrum peak there first")
+    ap.add_argument("--audio-hz", type=int, default=0, help="with --find: the dial goes this far below the peak")
+    ap.add_argument("--min-db", type=float, default=10)
+    ap.add_argument("--logdir", default=os.path.join(os.environ.get("CLAUDE_JOB_DIR", "/tmp"), "tmp", "rxt-logs"))
+    a = ap.parse_args(argv)
+    if a.secs > 900:
+        ap.error("at most 900 s a row")
+    os.makedirs(a.logdir, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    menu_path = os.path.join(a.logdir, "menu.json")
+    with open(os.path.join(a.logdir, f"{a.row}-{stamp}.jsonl"), "w") as log:
+        port = Port(a.port)
+        link = Link(port, log)
+        try:
+            if a.row == "menu":
+                hello(link)
+                m = read_menu(link, menu_path)
+                link.send(T.BYE)
+                result = f"menu items {len(m['items'])}; choices " + "; ".join(
+                    f"{c['label']} {c['names']}" for c in m["choices"].values())
+            else:
+                menu = json.load(open(menu_path)) if os.path.exists(menu_path) else {"choices": {}}
+                result = run_row(link, a, menu)
+        except (LinkLost, RadioRefused, Refused, OSError) as e:
+            result = f"FAILED: {type(e).__name__}: {e}"
+        finally:
+            port.close()
+    line = (f"{stamp} {a.row} hz {a.hz} mode {a.mode} decoder {a.decoder} secs {a.secs:g}: {result} || "
+            f"{link.stats.line()} | host bad_crc/bad_len/skipped {link.dec.bad_crc}/{link.dec.bad_len}/{link.dec.skipped}")
+    print(line)
+    with open(os.path.join(a.logdir, "summary.txt"), "a") as f:
+        f.write(line + "\n")
+    return 1 if result.startswith("FAILED") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
