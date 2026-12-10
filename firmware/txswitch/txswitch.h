@@ -13,7 +13,8 @@
 #define TXSW_ANY_VARIANT 0u
 #define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
 #define TXSW_NONE        0xffu   /* no value: no write */
-#define TXSW_MAX_OPS     18u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12) */
+#define TXSW_MAX_OPS     19u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12),
+                                  then the speaker amp on again (txsw_spk_unkey) */
 
 typedef enum { TXSW_HF = 0, TXSW_VU, TXSW_BANDS } txsw_band_t;
 
@@ -57,6 +58,8 @@ typedef struct {
     uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (CAT: none written) */
     uint8_t    exp1_first;              /* 8 */
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
+    uint8_t    spk_tx_off, spk_exp, spk_bit;  /* spkamp-tx: 1 turns the speaker amp (expander spk_exp, bit spk_bit) off
+                                           keyed, as txsw_spk_key; 0 leaves it alone */
     uint8_t    n_paths;                 /* TXSW_K_PATHS: every TX frequency in none is refused */
     txsw_path_t path[TXSW_MAX_PATHS];
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
@@ -160,6 +163,22 @@ void txsw_latch_unkey(txsw_latch_t *l);
  * (keyed only, tuner source known) the latch for code 6 then for code 4 (0x0805cd1e-0x0805cd26):
  * each the code, the strobe low, the wait, the strobe high.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
+/* spkamp-tx: the speaker amp keyed, as the stock's 0x08051880 (V3.7.2, docs/reports/stock-377-7.md § 1): on the
+ * first TX tick it turns the amp (exp 0 bit 3) off unless the mode ts+0xb3 is 2 (CW) or 6 (the digital family), and
+ * on again on the first receive tick if it turned it off; the key source plays no part.  The stock's mode numbers
+ * (V3.7.7's name switch 0x08050d70; V3.7.2 numbering them the same is an inference, stock-377-7 § 1): */
+typedef enum { TXSW_MODE_USB = 0, TXSW_MODE_LSB, TXSW_MODE_CW, TXSW_MODE_AM, TXSW_MODE_SAM, TXSW_MODE_FM,
+               TXSW_MODE_DIGI, TXSW_MODE_DATA, TXSW_MODE_DFM } txsw_mode_t;
+typedef struct { uint8_t muted, restore; } txsw_spk_t;  /* muted: a key-up turned the amp off; restore: the unkey
+                                                           turns it on (it was on, or something asked for it keyed) */
+int txsw_spk_keeps(uint8_t mode);       /* 1: the amp stays as it is keyed (CW, DIGI) */
+/* After a key path of n steps (0: refused, nothing added): the amp off as step 0, before any TX pin, for a row with
+ * spk_tx_off, in every mode but CW and DIGI; amp_on: its level before, what the unkey puts back.  n + 1 when added. */
+unsigned txsw_spk_key(const txsw_row_t *r, uint8_t mode, int amp_on, txsw_spk_t *s, txsw_op_t *ops, unsigned n);
+/* After the unkey's n steps: the amp on again as the last step when the key-up turned it off and restore is set. */
+unsigned txsw_spk_unkey(const txsw_row_t *r, txsw_spk_t *s, txsw_op_t *ops, unsigned n);
+/* Another writer about to turn the amp on: 0 while a key-up holds it off (the unkey turns it on instead), else 1. */
+int txsw_spk_may_on(txsw_spk_t *s);
 
 /* Keyed at key_hz, a move to hz: 1 (unkey fully first) when hz may not key (no path, or a
  * value its band needs is not known), its band, PB1's or PA9's with its own drive values,
