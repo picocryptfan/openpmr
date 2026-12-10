@@ -1,0 +1,21 @@
+# vfo-keep: the dial frequency kept across a restart, and RIT and XIT over the link
+
+Agent: pmr171-dev, Opus high (code in the settings save path, flash wear). Call budget 50, hard: 10 for reading, 22 for the code and host tests, 9 for the builds, 9 for checks and the report. Run times on this busy machine: a build 3-6 min; run each long one detached with a summary file and wait on it yourself in calls of at most 280 s. Past about 150k tokens of context with work left: commit, push, write what's left and stop. Never guess (a hard rule since 8 Dec 2026): every claim with its source. Written 10 Dec 2026 by the coordinator.
+
+## Why
+radio-check-7 (`git show d9b90bf2:docs/reports/radio-check-7.md`) row 3: after the install's restart (a reset, not a power-off) the radio came back in USB, row 1's last mode, but on the VFO frequency it had before row 1, not row 1's last USB dial change, though the autosave count (`pmr171_autosave`, fork `ui_driver.c:2974`) rose 14 s after that change. The autosave is there so a pulled battery or a crash keeps the settings (its comment); the dial frequency looks left out. Row 5: the link has no read of RIT and XIT (STATE has no offset field), and `SET_GET` refuses store ids 826-873 (ERROR 3).
+
+## Start
+Worktree `/home/user/Work/pmr171-wt/vfo-keep`, branch `vfo-keep` in both repositories. Read by search: the fork's `UiDriver_AutoSave` (`ui_driver.c:2975`), `UiConfiguration_SettingsHash` and `UiConfiguration_SaveEepromValues` (`ui_configuration.c`: which store values hold the dial frequency, band and mode, and when they're filled from the live dial: `vfo[..].band[..].dial_value`, `df.tune_new`), the power-off save, `pmr171_dial_keep` (`pmr171_modekey_glue.c`) and `docs/reports/small-fixes.md`, `firmware/uitime/` (`uitime_save_due`), the store's size and wear (`Pmr171Flash_FreeSlots`, `MAX_VAR_ADDR`, its sectors), the link's STATE frame and `SET_GET` in `firmware/oproto/` and the client in `pmr171/pmr171/oproto.py`.
+
+## What to do
+1. Why the last dial frequency didn't come back (file:line): whether the hash sees the dial, whether the save copies the live dial into the stored values. Fix it so the dial frequency, band and mode in use come back after a restart that followed an autosave. Flash wear: the writes per hour for someone tuning and stopping every 15 s, and the store's life at that rate (the erase cycles from `docs/hardware-reference.md` if there, else not known); if a frequency-only change needs a longer wait to keep wear sane, add it and say why. Nothing else in the save changes.
+2. RIT and XIT over the link: how a client sets them now, if at all; add a read (and a set if missing) the way the link's versioning allows without breaking an older client (a field added at STATE's end, or `SET_GET` ids), with `pmr171/pmr171/oproto.py` and its tests. If it can't be done without breaking older clients, write the design in the report and leave the code.
+3. Store ids 826-873: why `SET_GET` refuses them (file:line) and whether a client needs them. Change nothing.
+Host tests: the dial kept across a simulated save and reload (frequency, band, mode), the wear wait if added, the link read. Each fails with its line taken out.
+
+## Leave alone
+`firmware/txcarrier/`, `firmware/txswitch/`, TX range, TX lock and every protection, the calibration code, `STATUS.md`, `README.md`, `CHANGELOG.md`, `docs/public/`, `vendor/`, `swd/`. No device, no flash write, no key-up. A file you change that this brief's checks don't name: search the build files and check scripts for its name and run the harnesses found. A new fork call the panel can reach gets a stub in `tools/panelsim/main/stubs.c`. Scratch under `$CLAUDE_JOB_DIR/tmp/vk-*`.
+
+## Checks and report
+On your final code: `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx`, one build per image (rc 0, warnings at most 36, guards ok, bank 1 free stated), the host tests you touched with their mutants (each under `tools/capped.sh`, as the Makefile runs them), `tools/capped.sh python3 -I -m pytest -q pmr171` if the client changed. The full `make check test` and panelsim are the coordinator's. Commit and push after each item, in both repositories where both change. Report `docs/reports/vfo-keep.md`, at most 25 lines, with the receive-only radio row that would confirm it. Hand back at most 3 lines.
