@@ -17,6 +17,9 @@
  * Unkey (the receive frequency set, 0x08046fd4(0,f,0)): the Si5351 receive state, then
  * the receive tune (the caller's), then the BK4819 receive-on (0x0805f5e8) and the exp 7
  * code. Exp 0 bit 2 and exp 7 bit 15 are left as they are: the stock never lowers them.
+ * txc-fm-digi: 0x36 there is txc_fm_pa36 (the band's level, ids 521-523/532-544, x the stock's loop value
+ * +0x2e0, 100 in receive), 0x43 the word 0x3028 (0x0805f454(2); V3.7.7 0x0805f5a4(2)). DIGI keys as SSB
+ * (the IF way; CLK2's offset 0 at zero IF, 0x0804552c's mode 6 branch); SAM has no TX in UHSDR.
  * A value not known refuses the whole key-up: nothing is listed.
  */
 #ifndef TXCARRIER_H
@@ -35,15 +38,20 @@
 #define TXC_TONE_MIN_DHZ   670u       /* the stock's tone table, 0.1 Hz: 67.0 to 254.1 (0x080e9fac) */
 #define TXC_TONE_MAX_DHZ   2541u
 #define TXC_CW_TUNE_HZ     750        /* 0x080454e8: the CW offset in tune, UHSDR's CW_SIDETONE_FREQ_DEFAULT */
+#define TXC_FM_BW43        0x3028u    /* 0x43 in FM from 28 MHz: 0x0805f454's case 2, its one caller's constant (V3.7.7 0x0805f5a4) */
+#define TXC_FM_PA_PCT      100u       /* store +0x2e0, the stock's power loop (0x08048558) in receive: its key-up value */
+#define TXC_FMPL_FLOOR     10u        /* txc-fm-digi-2: the loop's lowest when it lowers P (0x08048b40-0x08048b48) */
+#define TXC_FMPL_START     TXC_FMPL_FLOOR /* ours: P at key-up (the stock's is 100); level x 10 / 100 is 0 for every level 0-7 */
+#define TXC_FMPL_STEPS     25u        /* our power steps; the stock's HF setting +0x2df is 0-20 W, one setting 1.25 of our steps */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
-typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_OTHER } txc_mode_t;
+typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;
 typedef enum {
     TXC_MAY = 0,
-    TXC_NK_MODE,    /* a mode the stock's offsets (0x0804552c) were not decoded for */
+    TXC_NK_MODE,    /* a mode with no TX: SAM (UHSDR's TxPermitted, Tune and TX processor leave it out) and any other */
     TXC_NK_TONE,    /* FM from 28 MHz with a sub-tone outside the stock's table (TXC_TONE_MIN_DHZ-MAX) */
-    TXC_NK_FM_PA,   /* FM from 28 MHz: 0x36 from the store's per-band level, not read */
-    TXC_NK_FM_BW,   /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word not decoded */
+    TXC_NK_FM_PA,   /* FM from 28 MHz: the band's 0x36 level not held (txc_fm_pa36 -1), or tune (the loop's value there not read) */
+    TXC_NK_FM_BW,   /* FM from 28 MHz: the 0x43 word not given (the glue gives TXC_FM_BW43) */
     TXC_BAD,        /* a frequency outside the BK4819 or Si5351 ranges */
     TXC_NK_IQ,      /* SSB, CW, or a translated AM/FM: the exciter's mirror (txc_iq_path) not known */
     TXC_NK_IF,      /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range */
@@ -86,6 +94,24 @@ typedef struct {
 } txc_in_t;
 
 int txc_fm_hi(const txc_in_t *in);                  /* no IF: FM from 28 MHz, 2.5 kHz deviation */
+/* txc-fm-digi: the stock's 0x36 in FM from 28 MHz (0x0805f2e8; V3.7.7 0x0805f456): 0xFF80 | clamp((level x pct
+ * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
+ * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
+int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
+/* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70
+ * false, so 10 m and 6 m) and the 20 W range (ts+0x128 0), one new forward reading:
+ *   target W = the setting +0x2df (0x080485a6); ours: step x 20 / 25 (txc_fmpl_target_w)
+ *   measured = swrm's forward W (+8; ours meters' fwd_w, which the glue puts there) x 16 x 30 / 34 (0x080488a0-0x080488ca)
+ *   no change when measured <= 0.1 or |m - t| / t <= 0.1 (0x08048764-0x08048788, 0.1 at 0x08048860)
+ *   below target: P above 99 becomes 100 (0x08048ad6); else when |m - t| / t > 0.2 (0x08048a78, 0.2 at 0x08048ba0)
+ *     P + 1, or + 2 when measured > 5 (0x08048a86, 0x08048acc)
+ *   at or over: on the same test P - 1, or - 2 when measured > 5 (0x08048b34, 0x08048b90), never under
+ *     TXC_FMPL_FLOOR (0x08048b40); then P clamped 0-100 (0x0804d6d2(P, 0, 100) at 0x08048ae8).
+ * Ours: fresh 0 (no new reading) or a forward reading not a number holds P; a step outside 1-25 has no target and
+ * lowers P as over target; a P under the floor is never raised by an over-target reading (the stock's sets 10). */
+float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
+float    txc_fmpl_meas_w(float fwd_w);
+uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */

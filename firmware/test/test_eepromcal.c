@@ -904,6 +904,18 @@ int main(void)
         CHECK(eepromcal_tx_if(img, sizeof img - 1u, &raw, &hz) == EEPROMCAL_SHORT);
         CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
     }
+    {   /* txc-fm-digi: the FM PA levels, ids 521-523 then 532-544; made-up values */
+        uint8_t lvl[EEPROMCAL_FM_PA_SLOTS];
+        memset(img, 0xFF, sizeof img);
+        put(521, 3); put(523, 7); put(532, 0); put(544, 8);
+        CHECK(eepromcal_fm_pa_levels(img, sizeof img, lvl) == EEPROMCAL_OK && lvl[0] == 3 && lvl[1] == EEPROMCAL_FM_PA_UNSET
+              && lvl[2] == 7 && lvl[3] == 0 && lvl[4] == EEPROMCAL_FM_PA_UNSET && lvl[15] == EEPROMCAL_FM_PA_UNSET);
+        put(524, 5); put(531, 5); put(544, 6);   /* 524-531 are no slot's */
+        CHECK(eepromcal_fm_pa_levels(img, sizeof img, lvl) == EEPROMCAL_OK && lvl[2] == 7 && lvl[3] == 0 && lvl[15] == 6);
+        CHECK(eepromcal_fm_pa_levels(img, sizeof img - 1u, lvl) == EEPROMCAL_SHORT && lvl[0] == EEPROMCAL_FM_PA_UNSET);
+        CHECK(eepromcal_fm_pa_levels(NULL, sizeof img, lvl) == EEPROMCAL_BADARG && lvl[15] == EEPROMCAL_FM_PA_UNSET);
+        CHECK(eepromcal_fm_pa_levels(img, sizeof img, NULL) == EEPROMCAL_BADARG);
+    }
     printf("eepromcal: %s (%d failures)\n", failures ? "FAIL" : "ok", failures);
     return failures != 0;
 }
