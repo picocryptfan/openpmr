@@ -1,0 +1,13 @@
+# radio-check-7 report (10 Dec 2026, 23:08-23:15 UTC, receive only)
+
+Brief `docs/briefs/radio-check-7.md`. ELF merge20-4db98088 (master f648b00f, fork 4db98088). Script `rc7.py` (on rc5.py, rc5lib.py from radio-check-6), `diag1.py` (reads only); evidence `r1-row1.json`, `r2.json`-`r5.json`, `diag1.json`, `*-raw.jsonl`, `sym-*.txt`, `sc-*.txt` in `$CLAUDE_JOB_DIR/tmp/rc7/` (not committed). No PTT, TUNE, key-up or keys; CAT sent: 0x0A, 0x0B, 0x2D. One flash write: the install. No SWD write. Audio settings not touched (mute not read).
+
+1. Before the install (merge 18): PASS. FT8 entered by the mode row (0x1031 = 7), moved 2 kHz, left for USB by the mode row, then the USB dial moved elsewhere in the same band. The link refuses store ids 826-873 (`SET_GET` answers ERROR code 3), so the slots were read from RAM (`pmr171_dial_keep`, symbol read): slot 0 = FT8 on the moved frequency. Autosave count (`pmr171_autosave` ok, failed, skipped) 4,0,0 -> 5,0,0, 14 s after the last change. `store-check` before and after: valid (layout 3).
+2. Install: PASS. `openocd` none, port free; `flash-boot-test --write` rc 0, sectors 1-9 read back ok; `pmr171_calib_imported` 1; `diag` "problems: none"; link back; `store-check` valid (layout 3); flash SR1, SR2 clear.
+3. After the restart: PASS. FT8 slot in RAM at boot = row 1's moved frequency; FT8 entered from USB came up on it (not on its usual one). Put back: FT8 on its usual frequency, left for USB; RAM slot as put back; autosave 0,0,0 -> 1,0,0 after 14 s.
+   - Seen: the radio came back in USB (row 1's last mode) but on the VFO frequency it had before row 1, not row 1's last USB dial change, though a save followed that change. Whether the autosave keeps the VFO frequency is not known; reading what `UiConfiguration_SaveEepromValues` stores for the dial would settle it.
+4. Speaker amp in receive: PASS. `pmr171_expanders.output[0]` (symbol read) 0x4028, bit 3 = 1 in USB (mode row "USB") and in FM (mode row "FM"); mode put back to USB.
+5. 40 m USB receive and end: PASS except RIT and XIT, not known. USB on 40 m: CAT 0x2D S byte 7 x4; `diag` "problems: none". End: LSB on the brief's frequency, RX = TX (split off), Hop off (setting 0, HOP_STATE 0), VFO (chanui 0), "USB control" Allow, `diag` "problems: none", `store-check` valid (layout 3). RIT, XIT: STATE has no offset field and no read was found: not known. `verify-store`: sectors 10, 12, 14 differ from the stock backup (as in radio-check-6, which also listed 13, since erased; sector 14 differs since the stock saved after the backup, `docs/device-runs.md`).
+
+## Next
+Coordinator: the VFO frequency after a restart (row 3, seen); a link read for RIT and XIT; whether store ids 826-873 should be readable over the link.
