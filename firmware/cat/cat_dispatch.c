@@ -405,6 +405,13 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
             reply(c, 0x44, r, sizeof r);
         return;
     }
+    case CAT_SPEC_MODE:                        /* cat25-regionx: stock 0x080582ee-0x08058316 */
+        /* The stock sets its Spectrum Type to 3 - d0: 0 both, 1 scope, 2 waterfall, 3 off; above 3 it
+         * sets stray bits (stock-377-5 § 3). Ours: 0-2 set the layout to match; ours has no off, so 3
+         * and above do nothing. In TX too (the stock's range has no TX check). Echo. */
+        if (dl >= 1 && d[0] <= 2 && o->spec_type)
+            o->spec_type(d[0]);
+        break;
     case 0x42:                                 /* cat-unknown: stock 0x080587c8 */
         /* VFO (0) or channel (1) mode: the stock runs its AF key's long press (0x08055c68,
          * the mode switch) when d0 differs from its mode flag (ts+0x22b); ours as BAND held.
@@ -429,7 +436,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         }
         break;
 
-    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x43, 0x45-0x48, 0x4A-0x4F,
+    /* 0x03 (session), 0x06, 0x2B, 0x38, 0x3A-0x3F, 0x43, 0x45-0x48, 0x4A-0x4F,
      * 0x51, 0x52, 0x5A-0x5F, 0x65 and every other value up to 0x67, the
      * handler-less 2 included: stock echoes. */
     default:

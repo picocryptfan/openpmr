@@ -28,6 +28,11 @@ int main(void)
             if (s.h) CHECK(s.h >= 24 && s.y + s.h <= m->keybar.y);   /* UHSDR's least scope; edge labels clear of the key line */
             if (s.h && w.h) CHECK(w.h >= 16);               /* UHSDR's least waterfall */
             CHECK(mv_disp_next((uint8_t)d) == (d + 1) % MV_DISP_N);
+            /* cat25-regionx: CAT 0x25's types: 1 spectrum only, 2 waterfall only, 0 both (a layout showing both
+             * kept, else 2/5), 3 (off) and up the layout kept */
+            CHECK(mv_disp_by_spec((uint8_t)d, 1) == MV_DISP_SPEC && mv_disp_by_spec((uint8_t)d, 2) == MV_DISP_WFALL);
+            CHECK(mv_disp_by_spec((uint8_t)d, 0) == (d == MV_DISP_WFALL || d == MV_DISP_SPEC ? MV_DISP_TWO_FIFTHS : d));
+            CHECK(mv_disp_by_spec((uint8_t)d, 3) == d && mv_disp_by_spec((uint8_t)d, 0xff) == d);
         }
         if (m) {
             mv_box_t s, w;

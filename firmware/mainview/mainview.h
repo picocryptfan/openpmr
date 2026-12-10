@@ -140,5 +140,15 @@ void mv_disp_boxes(const mv_layout_t *m, unsigned disp, mv_box_t *spec, mv_box_t
  * waterfall-only view, scope_h 0) the scope the default 2/5 view has in the same area. */
 uint16_t mv_wf_colour_rows(uint16_t scope_h, uint16_t wfall_h);
 static inline uint8_t mv_disp_next(uint8_t d) { return (uint8_t)(d + 1u < MV_DISP_N ? d + 1u : 0u); }
+/* cat25-regionx: the layout for CAT 0x25, the stock's Spectrum Type by its d0 (0 both, 1 scope only, 2 waterfall only;
+ * docs/reports/stock-377-5.md § 3) from the layout cur: both keeps a layout showing both (1/3, 2/5, 1/2), else 2/5,
+ * the default; any other type (3: off, which ours has no layout for) keeps cur. */
+static inline uint8_t mv_disp_by_spec(uint8_t cur, uint8_t type)
+{
+    if (type == 1u) return MV_DISP_SPEC;
+    if (type == 2u) return MV_DISP_WFALL;
+    if (type == 0u) return cur <= MV_DISP_HALF ? cur : MV_DISP_TWO_FIFTHS;
+    return cur;
+}
 
 #endif

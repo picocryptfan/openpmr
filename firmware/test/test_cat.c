@@ -812,6 +812,8 @@ static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
 static int cf_cmode = -1, cf_cmode_n;
 static void cf_chan_mode(uint8_t m) { cf_cmode = m; cf_cmode_n++; }
+static int cf_spec = -1, cf_spec_n;
+static void cf_spec_type(uint8_t t) { cf_spec = t; cf_spec_n++; }
 static int cf_hop = -1, cf_hop_n;
 static void cf_hop_set(uint8_t on) { cf_hop = on; cf_hop_n++; }
 static void t_cat_fill(void)
@@ -862,6 +864,7 @@ static void t_cat_fill(void)
     fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
+    fo.spec_type = cf_spec_type;
     fo.hop_set = cf_hop_set;
     cat_ctx_init(&kc, &fo, my_send);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
@@ -890,6 +893,18 @@ static void t_cat_fill(void)
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, 0x42, D(1)) == 1 && is_echo() && cf_cmode_n == 2);
     cf_tx = false;
+    /* cat25-regionx: 0x25, the stock's Spectrum Type: 0 both, 1 scope, 2 waterfall; 3 (off) and up nothing;
+     * TX too; always an echo, and nothing else (0x42's mode switch untouched) */
+    const int cm25 = cf_cmode_n;
+    CHECK(send1(CAT_IF_USB, 0x25, D(1)) == 1 && is_echo() && cf_spec == 1 && cf_spec_n == 1);
+    CHECK(send1(CAT_IF_USB, 0x25, D(2)) == 1 && is_echo() && cf_spec == 2 && cf_spec_n == 2);
+    CHECK(send1(CAT_IF_USB, 0x25, D(0)) == 1 && is_echo() && cf_spec == 0 && cf_spec_n == 3);
+    CHECK(send1(CAT_IF_USB, 0x25, D(3)) == 1 && is_echo() && cf_spec_n == 3);
+    CHECK(send1(CAT_IF_USB, 0x25, D(0xff)) == 1 && is_echo() && cf_spec_n == 3);
+    cf_tx = true;
+    CHECK(send1(CAT_IF_USB, 0x25, D(1)) == 1 && is_echo() && cf_spec == 1 && cf_spec_n == 4);
+    cf_tx = false;
+    CHECK(cf_cmode_n == cm25);
     /* cat-hop: 0x49, d0 nonzero hopping on, zero off; d1-d4 ignored; on refused in TX, off not */
     CHECK(send1(CAT_IF_USB, 0x49, D(0x80, 0x03, 0xE8, 1, 2)) == 1 && is_echo() && cf_hop == 1 && cf_hop_n == 1);
     CHECK(send1(CAT_IF_USB, 0x49, D(0, 0, 0)) == 1 && is_echo() && cf_hop == 0 && cf_hop_n == 2);

@@ -69,6 +69,8 @@ struct cat_radio_ops {
     int     (*region)(int set);
     /* 0x49: hopping on (1) or off (0) (stock: FHSS on or off, 0x080560f8); never turned on in TX */
     void    (*hop_set)(uint8_t on);
+    /* 0x25: the display to both (0), the spectrum only (1) or the waterfall only (2), the stock's Spectrum Type */
+    void    (*spec_type)(uint8_t type);
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
