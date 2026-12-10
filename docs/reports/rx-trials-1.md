@@ -25,3 +25,10 @@ Rows for the owner's session: `tools/rx-trial-rows.txt`, 9 rows, 2085 s of radio
 
 ## Next
 The owner at the radio, any time: `cd ~/Work/pmr171-wt/rx-trials-1 && export CLAUDE_JOB_DIR=<a job folder> && python3 tools/rx-trial.py menu && python3 tools/rx-trial.py batch --rows tools/rx-trial-rows.txt`, then accept "Allow rx-trial on USB" within 60 s; about 36 minutes, receive only. Then a job writes the rows table from `summary.txt`. The RTTY offset in the rows file is not known (0); read it from the fork's RTTY code first.
+
+## rx-trials-2
+Brief: `docs/briefs/rx-trials-2.md`. No control, no key-up, no flash write; the one SWD write is `pmr171_ft8_mode`.
+
+**CAT path** (`74107b67`, `1a67e95c`, `70921cc0`, rows `tools/rx-trial-rows-cat.txt`): `--cat` never sends CONTROL. Found on the radio: CAT frames sent inside an open-protocol session are dropped (STATE unchanged, no echo), since once a HELLO claims the USB port every packet is the open protocol's until DTR falls (fork `pmr171_oproto_glue.c` `Pmr171Oproto_UsbReceive`). So each CAT step gets a port session of its own (no HELLO, closed so DTR falls) between listen-only sessions. The allowlist adds, on a `--cat` link only, CAT 0x09 (VFO A inside a Region 2 ham band, VFO B 0: left alone) and 0x0A (VFO A's mode, VFO B 0xFF: left alone); 0x07, 0x00 (keys TX) and every other command 0x00-0x6F refused, and a bad CRC (`test_cat_allowlist_only_freq_and_mode`, `test_send_cat_writes_nothing_refused`). `tools/swd/run.py ft8-mode ELF [--value 0-8 --write]`: one byte at the ELF's `pmr171_ft8_mode`, read, write, 500 ms, read; `check_ops` refuses any other address, a word write, a second write, flash (`test_ft8_mode_writes_only_its_byte`). Checked live: CAT tuned 3.503 MHz LSB to 7.074 MHz USB and back; `pmr171_ft8_mode` read 0 (FT8_STATE mode 0, clock 3 GPS).
+
+Next: the rows batch, then the table.
