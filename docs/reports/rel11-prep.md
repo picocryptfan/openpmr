@@ -1,6 +1,6 @@
 # rel11-prep: test.11's public text, drafted (10 Dec 2026), not published
 
-Brief `docs/briefs/rel11-prep.md`. Branch `rel11-prep`. No tag, release or push to master. Sources: the reports of the 22 merges after test.10's tag f3058a20 (read from origin/master 4afb0d8a) and radio-check-6 from `origin/radio-check-6`.
+Brief `docs/briefs/rel11-prep.md`. Branch `rel11-prep`. No tag, release or push to master. Sources: the reports of the 26 merges after test.10's tag f3058a20 (read from origin/master 4afb0d8a) and radio-check-6 from `origin/radio-check-6`.
 
 - `CHANGELOG.md`: a `1.0-beta1-test.11 - (date when published)` section above test.10's, 23 lines, each item marked tried (with its radio-check row) or not tried. Includes the stock import fix and the Import channels again step, the new store layout and the older-build empty list, and the HF key-up changes marked not keyed.
 - `README.md`: a "seen on builds after test.10" line under What works; the CW, sub-tone and V/UHF line and the R/X and SPLIT line changed in What doesn't work; two "New in test.11" lines under Built, not yet checked; the 1000-channel extras bug replaced by four known-bug lines.
