@@ -740,7 +740,7 @@ def test_new_rows_refuse_writes_and_halts():
     run = load_run()
     for row in ("tune", "keys", "encoder", "audio", "gpio", "stock-ram", "heartbeat"):
         label = {"encoder": "cw"}.get(row, "rx")
-        args = types.SimpleNamespace(row=row, label=label, write=False, elf=None, backup=None)
+        args = types.SimpleNamespace(row=row, label=label, write=False, elf=None, backup=None, stock="V3.7.2")
         cmds, _ = run.prepare(args, "<tmp>", True)
         run.check_ops(row, cmds)                   # the row's own commands pass
         for c in BAD:
@@ -937,7 +937,7 @@ RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0
 def test_reset_rows_send_only_their_own_commands():
     run = load_run()
     for row in RESET_ROWS:
-        args = types.SimpleNamespace(row=row, label=None, write=False, elf=None, backup=None,
+        args = types.SimpleNamespace(row=row, label=None, stock="V3.7.2", write=False, elf=None, backup=None,
                                      reset=True)
         cmds, _ = run.prepare(args, "<tmp>", False)
         run.check_ops(row, cmds)
@@ -1213,7 +1213,7 @@ def test_save_poll_target_lost_before_save(rig):
 
 def test_save_poll_options_and_halts(rig, tmp_path):
     run = load_run()
-    args = types.SimpleNamespace(row="save-poll", label=None, write=False, elf=None,
+    args = types.SimpleNamespace(row="save-poll", label=None, stock="V3.7.2", write=False, elf=None,
                                  backup=None, store_dir=str(tmp_path), cap=None,
                                  power_off=True)
     cmds, ctx = run.prepare(args, "<tmp>", True)
@@ -1407,7 +1407,7 @@ def test_watch_bt_words_never_names_or_addresses(rig):
 def test_watch_check_ops_refuses_halts():
     run = load_run()
     for wset in ("keys", "encoder", "bt"):
-        args = types.SimpleNamespace(row="watch", wset=wset, cap=None, power_off=False,
+        args = types.SimpleNamespace(row="watch", wset=wset, stock="V3.7.2", cap=None, power_off=False,
                                      settle=None, events=None, label=None, write=False,
                                      elf=None, backup=None)
         cmds, _ = run.prepare(args, "/tmp/x", True)
