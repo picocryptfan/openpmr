@@ -148,8 +148,19 @@ typedef struct {
     int (*open)(void *u, unsigned src);  /* 0 opened */
     void *u;
 } fmchip_share_ops_t;
-typedef struct { const fmchip_share_ops_t *ops; uint8_t want, owed; } fmchip_share_t;
+/* The poll's retries of a close are capped: after FMCHIP_CLOSE_TRIES failed closes in a
+ * row the source is stuck and the poll stops trying (a dead bus would otherwise be written
+ * on every pass for ever, with nothing shown). A stuck source stays owed: its lines are not
+ * back, so TX stays refused and nothing else opens; the screen says so. The user's own
+ * close or open tries again, with a fresh count. */
+#define FMCHIP_CLOSE_TRIES 20u /* as FMCHIP_MAX_IO: the bus failures in a row the chip gets */
+typedef struct {
+    const fmchip_share_ops_t *ops;
+    uint8_t want, owed, stuck;   /* stuck: a bit per source, given up */
+    uint8_t tries[FMCHIP_SRCS];  /* failed closes in a row */
+} fmchip_share_t;
 int fmchip_share_open(fmchip_share_t *s, unsigned src);
 void fmchip_share_close(fmchip_share_t *s, unsigned src); /* also drops its pending open */
 void fmchip_share_poll(fmchip_share_t *s);
+int fmchip_share_stuck(const fmchip_share_t *s, unsigned src); /* 1: its close was given up */
 #endif

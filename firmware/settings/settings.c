@@ -367,6 +367,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "When set, a scan checks this channel every 3 s for a moment and stops there if it is busy." },
     { 552, 6, ST_LIST, 0, A, 1, 0, 2, 1, "Clock", "", "", o_clock, NULL,
       "Where the time comes from. FT8 needs it right to within a second." },
+    { 875, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Clock seconds", "", "", o_offon, NULL,
+      "Shows the seconds on the clock." },
+    { 874, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "Daylight time", "", "", o_offon, NULL,
+      "On adds an hour to the clock shown, for summer time. GPS, FT8, WSPR and logs keep UTC." },
     { 669, 6, ST_NUM, 0, A, 15, -48, 56, 1, "Time zone", " min", "UTC", NULL, NULL,
       "The clock shown, in minutes from UTC. GPS, FT8, WSPR and logs keep UTC." },
     { ST_KEY_NONE + 27, 6, ST_NUM, ST_F_HAND, A, 1, 0, 23, 1, "Time: hour", "", "", NULL, NULL,   /* settings-time: UHSDR's RTC Hour, Min, Seconds */
@@ -838,4 +842,15 @@ void st_local_hm(int32_t tz_q, uint8_t *h, uint8_t *m)
     int32_t t = ((int32_t)*h * 60 + (int32_t)*m + tz_q * 15) % 1440;
     if (t < 0) t += 1440;   /* west of UTC past midnight: the day before */
     *h = (uint8_t)(t / 60); *m = (uint8_t)(t % 60);
+}
+
+int32_t st_zone_q(int32_t tz_q, unsigned dst) { return tz_q + (dst ? 4 : 0); }
+
+void st_clock_text(char *out, size_t n, unsigned h, unsigned m, unsigned s, int32_t tz_q, unsigned dst, unsigned secs)
+{
+    if (!out || !n) return;
+    uint8_t hh = (uint8_t)(h % 24u), mm = (uint8_t)(m % 60u);
+    st_local_hm(st_zone_q(tz_q, dst), &hh, &mm);
+    if (secs) snprintf(out, n, "%02u:%02u:%02u", (unsigned)hh, (unsigned)mm, s % 60u);
+    else snprintf(out, n, "%02u:%02u", (unsigned)hh, (unsigned)mm);
 }

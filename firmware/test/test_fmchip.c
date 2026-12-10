@@ -291,6 +291,7 @@ static void test_stop_retried(void)
 static expander_t rex;
 static fmchip_route_t froute;
 static int fm_is, mu_is;
+static unsigned closes; /* close calls, for the retry cap */
 static uint16_t rx0;
 static int mu_route(int in)
 {
@@ -304,6 +305,7 @@ static int s_is_open(void *u, unsigned s) { (void)u; return s == FMCHIP_SRC_FM ?
 static int s_close(void *u, unsigned s)
 {
     (void)u;
+    closes++;
     if (s == FMCHIP_SRC_MUSIC) { mu_is = 0; return mu_route(0); }
     if (fmchip_route_close(&froute, &rex)) fm_is = 0;
     return !fm_is;
@@ -325,7 +327,7 @@ static void share_reset(void)
     CHECK(expander_start(&rex, &bus) == 0 && mu_route(0)); /* btmod's boot: MUSIC out */
     rx0 = expander_output(&rex, 0);
     fm_is = mu_is = 0;
-    sh = (fmchip_share_t){ &sops, 0, 0 };
+    sh = (fmchip_share_t){ .ops = &sops };
 }
 static int at_rx(void)
 {
@@ -392,6 +394,41 @@ static void test_share(void)
         fmchip_share_poll(&sh);
         CHECK(at_rx());
     }
+
+    /* a dead bus: the poll's retries of FM's close stop at the cap, FM stays owed (TX refused)
+     * and stuck, MUSIC can't open over it; the user's close tries again and ends it */
+    share_reset();
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_OPEN);
+    devs[0].absent = 1;
+    closes = 0;
+    fmchip_share_close(&sh, FMCHIP_SRC_FM);
+    for (unsigned i = 0; i + 2u < FMCHIP_CLOSE_TRIES; i++) fmchip_share_poll(&sh);
+    CHECK(closes == FMCHIP_CLOSE_TRIES - 1u && !fmchip_share_stuck(&sh, FMCHIP_SRC_FM));
+    fmchip_share_poll(&sh);
+    CHECK(closes == FMCHIP_CLOSE_TRIES && fmchip_share_stuck(&sh, FMCHIP_SRC_FM) && fm_is
+          && (sh.owed & (1u << FMCHIP_SRC_FM)) && !fmchip_share_stuck(&sh, FMCHIP_SRC_MUSIC));
+    for (int i = 0; i < 100; i++) fmchip_share_poll(&sh);
+    CHECK(closes == FMCHIP_CLOSE_TRIES && fm_is); /* capped: no more writes */
+    sh.want = FMCHIP_SRC_MUSIC; /* a MUSIC open left from before: dropped, never opened over it */
+    fmchip_share_poll(&sh);
+    CHECK(!sh.want && !mu_is && fm_is && closes == FMCHIP_CLOSE_TRIES);
+    devs[0].absent = 0;
+    fmchip_share_poll(&sh);
+    CHECK(fm_is && fmchip_share_stuck(&sh, FMCHIP_SRC_FM)); /* the poll no longer tries */
+    fmchip_share_close(&sh, FMCHIP_SRC_FM); /* the user's close: a fresh try */
+    CHECK(at_rx() && !fmchip_share_stuck(&sh, FMCHIP_SRC_FM) && !sh.tries[FMCHIP_SRC_FM]);
+    /* the user's open over a stuck close also tries again, with a fresh count */
+    share_reset();
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_FM) == FMCHIP_SHARE_OPEN);
+    devs[0].absent = 1;
+    fmchip_share_close(&sh, FMCHIP_SRC_FM);
+    for (unsigned i = 0; i < FMCHIP_CLOSE_TRIES; i++) fmchip_share_poll(&sh);
+    CHECK(fmchip_share_stuck(&sh, FMCHIP_SRC_FM));
+    closes = 0;
+    CHECK(fmchip_share_open(&sh, FMCHIP_SRC_MUSIC) == FMCHIP_SHARE_PENDING && closes == 1u && sh.tries[FMCHIP_SRC_FM] == 1u);
+    devs[0].absent = 0;
+    fmchip_share_poll(&sh);
+    CHECK(mu_lines() && !sh.owed && !sh.stuck);
 }
 
 int main(void)

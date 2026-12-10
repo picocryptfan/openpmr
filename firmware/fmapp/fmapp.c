@@ -98,7 +98,8 @@ unsigned fa_apply(fa_saved_t *s, fa_cmd_t c, char *msg, size_t n)
 unsigned fa_rows(const fa_screen_t *in, fa_row_t *out)
 {
     static const char *const err[] = { "", "Not on this model", "Not while transmitting", "No FM chip found",
-                                       "Bus error: closed", "Closed: MUSIC took the audio" };
+                                       "Bus error: closed", "Closed: MUSIC took the audio",
+                                       "Bus stuck: turn off to retry" };
     fa_row_t *r = out;
     r->label = "Station";
     fa_freq_text(in->freq, r->value, FA_VALUE);

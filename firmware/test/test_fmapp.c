@@ -111,7 +111,7 @@ static void test_saved(void)
     const long first_unused = define_of(h, "EEPROM_FIRST_UNUSED"), p1 = define_of(h, "EEPROM_PMR171_FM_PRESET");
     const long id[FA_PRESETS] = { p1, p1 + 1, p1 + 2, p1 + 3, p1 + 4, p1 + 5, p1 + 6, p1 + 7,
                                   define_of(h, "EEPROM_PMR171_FM_PRESET_9"), define_of(h, "EEPROM_PMR171_FM_PRESET_10") };
-    CHECK(p1 == 515 && id[8] == 814 && id[9] == 815 && first_unused == 826);   /* power-steps-2: 816 the power-steps marker; usb-control: 817 the USB control setting; dead-settings: 818 the handset mark, 819-825 the apps use counts */
+    CHECK(p1 == 515 && id[8] == 814 && id[9] == 815 && first_unused == 876);   /* power-steps-2: 816 the power-steps marker; usb-control: 817 the USB control setting; dead-settings: 818 the handset mark, 819-825 the apps use counts; small-fixes: 826-873 the modes' last frequencies, 874-875 daylight time and clock seconds */
     for (unsigned i = 0; i < FA_PRESETS; i++) {
         char row[96];
         CHECK(id[i] > 0 && id[i] < first_unused && ids_with(h, id[i]) == (i < 8 && i ? 0 : 1));
@@ -134,6 +134,9 @@ static void test_rows(void)
     in = (fa_screen_t){ 0, 0, 0, FA_E_CHIP, 0, 0, 6, 10110, -1 };
     fa_rows(&in, r);
     CHECK(!strcmp(r[0].value, "101.1 MHz") && !strcmp(r[1].value, "No FM chip found") && !strcmp(r[2].value, "-"));
+    in.err = FA_E_STUCK; /* the close given up on a dead bus (fmchip_share_stuck) */
+    fa_rows(&in, r);
+    CHECK(!strcmp(r[1].value, "Bus stuck: turn off to retry"));
 }
 
 /* The TX hand-over and the bus rule, on the real chip driver (a logging bus) and the real
