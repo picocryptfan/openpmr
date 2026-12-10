@@ -22,7 +22,7 @@ Radio on this build, receive only. Last tune: 3.503 MHz USB (CAT mode 1), not th
 Scripts: `rc4.py`, `rc4.sh`, `all.sh`, `rc4.elf` (scratch copy of the ELF with four added symbols) in the scratch folder.
 
 ## radio-check-4b (10 Dec 2026, 17:16-17:22 UTC, same build, receive only)
-Brief `docs/briefs/radio-check-4b.md`. Scripts `rc4b.py`, `b/r5.sh`; evidence in `$CLAUDE_JOB_DIR/tmp/rc4/b/` (not committed). Keys sent: LEFT (7) only. CAT sent: 0x42, 0x49, 0x0A, 0x0B, 0x2D, 0x2E. No PTT, TUNE, key-up or flash write by me. The brief and § Next say MENU closes the list; the code says otherwise (`firmware/chanui/chanui.c:404-414`: MENU in the list opens a name entry or goes to channel mode), so LEFT was used (`list_close`).
+Brief `docs/briefs/radio-check-4b.md`. Scripts `rc4b.py`, `b/r5.sh`; evidence in `$CLAUDE_JOB_DIR/tmp/rc4/b/` (not committed). Keys sent: LEFT (7) only. CAT sent: 0x42, 0x49, 0x0A, 0x0B, 0x2D, 0x2E. No PTT, TUNE, key-up or flash write by me. The brief and § Next say MENU closes the list; the code says otherwise (`firmware/chanui/chanui.c:399-410`: MENU in the list opens a name entry or goes to channel mode), so LEFT was used (`list_close`).
 
 1. The list: PASS after closing. Chanui state read 7 (CUI_LIST); LEFT, then 0 (CUI_VFO). What opened it: CAT 0x42 d0=1. Shown in row 2: from state 0, 0x42 1 gave state 7. Fork `pmr171_chanui_glue.c:392-396` turns 0x42 1 into BAND held, and BAND held in VFO opens the list (`chanui.c:382`), not channel mode. run 1's 0x42 1 left the list up until now. Why it already read 7 at run 1's cat42 start, before any 0x42: not known (no earlier read).
 2. 0x42 and 0x49: FAIL, both.
