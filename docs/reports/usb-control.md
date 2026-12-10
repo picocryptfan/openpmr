@@ -23,3 +23,17 @@ Brief `docs/briefs/usb-control.md`, with the coordinator's two changes of 10 Dec
 ## Next
 1. `firmware-pmr171-rx` on the same commits: rc 0, 36 warnings, bank 1 152,700 B free. Still running at hand-off (pid 1455419, started 02:05 UTC): `make -s -C firmware check test FLASH_SRC=/nonexistent`; summary `$CLAUDE_JOB_DIR/tmp/usbc-1/checks.sum`. Not yet run: panelsim (`tools/panelsim/check.py`).
 2. Device rows not run (call budget): the restart row (control held, openocd `reset run`, control back in about 10 s with no prompt); `tools/rx-trial-rows.txt` rows RTTY, PSK31 (add `--decoder set:MODE=RTTY` / `set:MODE=PSK31`), APRS 2 m (`set:MODE=APRS`), NavTex 518 kHz (`set:MODE=NavTex`), FT8 40 m. A fresh `rx-trial.py menu` read is needed first so the Mode row's choices are in the menu file.
+
+## usb-control-2
+Run 10 Dec 2026 02:06-02:45 UTC on commits `bafa7c3e` (main) and fork `3929cc77`; no code changed, receive only, no key-up. Raw logs in `$CLAUDE_JOB_DIR/tmp/usbc2-*`.
+- **Checks**: `firmware-pmr171-rx` rc 0, 36 warnings, bank 1 152,700 B free. `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 2: 9 ok lines, 1 FAIL: `test/test_fmapp.c:114` (`first_unused == 817`; the branch's id 817 moved `EEPROM_FIRST_UNUSED` to 818, so the test needs 818 and its comment updated). `make test` stopped there: the tests after test_fmapp did not run (not known whether they pass). Not fixed (no code changes in this job).
+- **Panelsim** (`tools/panelsim/check.py`): start 02:31:27 
+- **Restart row**: client held control, openocd `reset run` through `tools/capped.sh` (rc 0, store untouched), `regain` had control again 5.0 s after the reset ended with no prompt; "USB control" read 1 (Allow) before and after. Pass.
+- **Menu**: fresh read, 283 items; the Mode row has 21 choices (LSB to other); Mode read 0 (LSB).
+- **RTTY 40 m** (7.0964 MHz found, 20.8 dB peak, Mode row set RTTY, decoder 5): 180 s, 1631 frames, TEXT frames 370 characters (content not kept here), no errors. Pass.
+- **PSK31 40 m**: none found (2.6 dB over median); row not collected.
+- **APRS 2 m** 144.390 MHz (Mode row APRS, decoder 17), 600 s: 3929 frames, no packet or text frames, no errors. NAVTEX 518 kHz (Mode row NavTex, decoder 14), 300 s: 1975 frames, no text frames, no errors. The Mode row took each decoder on and off (read back 17, 14, 0); no signal decoded, not known whether any was on air.
+- **FT8 40 m** 7.074 MHz through FT8_CTL, 120 s (8 slots): FT8_STATE mode 1 for all 8 slots then back to 0, 805 frames, no decode frames, no errors.
+- **Finding, cause not known**: in the APRS, NAVTEX and FT8 rows the STATE read back mode 0 where the row asked 5 or 1 (the RTTY row's 7 held). What would settle it: read STATE after a STATE_SET mode 1 and 5 with the Mode row on LSB, in a row of its own.
+- State put back by the runner (3.503 MHz, mode 0, decoders off); link ended with BYE; the radio is on this build, "USB control" Allow (the owner's rule), nothing ringing. 
+Next: fix test_fmapp.c:114 (818), then run `make -k -s -C firmware test FLASH_SRC=/nonexistent` for the tests after it.
