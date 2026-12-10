@@ -6,7 +6,7 @@
  *   Pmr171TxSwitch_KeyUpRefused: txsw_latch_check(&latch, hz)
  *   Pmr171TxSwitch_KeyOps:   txsw_latch_key(&latch, txsw_key_path_x(row, latch.check_hz, src, exp2_hf(hz), ops))
  *                            (exp2_hf: 1 off HF, else txsw_exp2_stock(variant B 6, A 2, hz))
- *   Pmr171TxSwitch_DriveOps: latch.keyed ? txsw_drive_cal(row, latch.key_hz, band index, &cal, power() NULL, ops) : 0
+ *   Pmr171TxSwitch_DriveOps: latch.keyed ? txsw_drive_cal(row, latch.key_hz, band index, &cal, ops) : 0
  * The recorded lists: 13 frequencies x 2 sources at the band index the firmware takes
  * (Pmr171EepromCal_BandIndex: eepromcal_band_index, plan all). The hash: every band index, 416 cases.
  * One calibration, variant A 2 and the stock's exp 2 value only.
@@ -41,7 +41,7 @@ static unsigned keyup(const txsw_row_t *r, uint32_t hz, uint8_t src, uint8_t bi,
     txsw_latch_check(&latch, hz);
     unsigned n = txsw_latch_key(&latch, txsw_key_path_x(r, latch.check_hz, src, exp2_hf(r, latch.check_hz), o));
     if (latch.keyed)
-        n += txsw_drive_cal(r, latch.key_hz, bi, c, NULL, o + n);
+        n += txsw_drive_cal(r, latch.key_hz, bi, c, o + n);
     return n;
 }
 
