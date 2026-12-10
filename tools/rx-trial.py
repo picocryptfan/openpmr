@@ -608,11 +608,11 @@ def run_row_cat(port_path, a, menu, log, stats=None):
                 note.append(f"undo failed: {e}")
 
 
-def batch(port_path, logdir, rows_file, cat=False) -> int:
+def batch(port_path, logdir, rows_file, cat=False, elf=None) -> int:
     """Every row of `rows_file` (one row's arguments a line) in one session: the operator accepts control once."""
     rows = [parser().parse_args(shlex.split(ln)) for ln in open(rows_file) if ln.strip() and not ln.startswith("#")]
     for r in rows:
-        r.cat = r.cat or cat
+        r.cat, r.elf = r.cat or cat, r.elf or elf
     if cat:
         fails = 0
         for r in rows:
@@ -704,7 +704,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.row == "batch":
         os.makedirs(a.logdir, exist_ok=True)
-        return batch(a.port, a.logdir, a.rows, a.cat)
+        return batch(a.port, a.logdir, a.rows, a.cat, a.elf)
     if a.secs > 900:
         ap.error("at most 900 s a row")
     os.makedirs(a.logdir, exist_ok=True)
