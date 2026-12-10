@@ -320,6 +320,13 @@ build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(S
 run-txsweep: build/test_txsweep
 	./build/test_txsweep
 test: run-txsweep
+# cat-modes: every mode set by CAT 0x0A and the link, read back by both
+test: run-catmode
+run-catmode: build/test_catmode
+	timeout 60 ./build/test_catmode
+build/test_catmode: $(CORE) $(TXP) test/test_catmode.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
