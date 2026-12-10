@@ -22,9 +22,9 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest is 1.0-beta1-test.9 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on one radio, mine. TX has put out RF on HF only, on 40 m, at about 1.2 to 1.3 W at full power (see the known bugs), so TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest is 1.0-beta1-test.10 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release: the firmware, the Linux app (`.deb` and AppImage), the tester zip and the source, on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on one radio, mine. test.10 carries a change that may fix the current an HF key-up drew with no power out on a tester's radio (see the known bugs); it hasn't keyed on a radio yet. In test.9 TX put out RF on HF only, on 40 m, at about 1.2 to 1.3 W at full power, so TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
-The release text for this build, from test.6 on, is [docs/public/release-notes-test9.md](docs/public/release-notes-test9.md).
+The release text for this build is [docs/public/release-notes-test10.md](docs/public/release-notes-test10.md); test.9's is [docs/public/release-notes-test9.md](docs/public/release-notes-test9.md).
 
 ## What works on the radio
 
@@ -35,11 +35,23 @@ Only what I have seen work on the radio:
 - The desktop app on Linux: connecting over USB-C, the radio's "allow control?" question, and control.
 - Updating over the cable from the app (it backs up, writes, checks and restarts the radio, about 30 s after the radio's 5 s notice) and from the command line (`pmr171 fw update`), on 6 and 7 Dec 2026.
 - Installing by USB stick, and going back to stock V3.7.2 by stick (checked byte for byte against the radio's original backup), on 7 Dec 2026.
+- Seen on the merged test.10 build on 10 Dec 2026, receive only: every radio mode set and read back by CAT and by the link (14.200 and 3.503 MHz, 0 failures); the power step set from the link and read back; Handset volume 64, Frequency font gone; USB control back by itself with no question 4.8 s after a reset. The RTTY and FT8 decoders chosen from a client ran on an earlier build the same day.
+- RF on 40 m in test.9, on 9 Dec 2026, at a low step and at full power (see the known bugs).
+
+## What doesn't work yet
+
+- HF TX power: low or missing. test.10's PA9 change may fix it; not tried on a radio. <!-- TX -->
+- CW never transmits (every CW key-up is refused). FM with a sub-tone from 17 MHz, and transmitting while hopping, are refused. VHF and UHF TX is refused. <!-- TX -->
+- The R/X and SPLIT keys do nothing (RIT and split work by CAT only; no XIT). The CTCSS, USB audio and repeater offset panels drive nothing.
+- The radio's own tuner can't tune yet (relays untested).
+- PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
 ## Built, not yet checked on the radio
 
 Written and tested on a computer, never tried on the radio. [docs/coverage.md](docs/coverage.md) lists every row and its state.
 
+- New in test.10, built and tested on a computer, not yet seen on the radio: on an HF key-up by the mic's PTT or the paddle the radio no longer raises PA9, as the newer stock firmware doesn't (the possible fix; nothing keyed on a radio with it yet); the PA key's panel sets the real power step (1 to 25; Range and Drive rows removed); Handset volume works (default 64, was 73); CW practice (receive only; key-ups are refused while it is on); the dBm display; Apps shown orders the Apps screen by use; PTT on RTS (off by default, through the same TX rules and protections); and a refused key-up keeps its first reason. <!-- TX -->
+- New in test.10, seen on the radio (see What works): USB control with no question on the radio ("USB control", Allow by default, on USB only; Bluetooth and other links still ask; "Ask on the radio" brings the question back), every decoder chosen from a client by a Mode settings row, and the mode fixes by CAT and the link (AM, NFM, the USB/LSB side, DIGI-L).
 - New in test.9: three apps. A-CALL sends a stored text in CW, RTTY or PSK31 from 8 slots, typed on the keypad. RADIO is the broadcast FM receiver (knob steps 100 kHz, seek, volume, 10 presets, no RDS). MUSIC plays Bluetooth music and ends when you key up. A-CALL's sending is TX. <!-- TX -->
 - New in test.9: ABOUT's knob picks a line and a long one scrolls; Settings gains GPS, APRS beacon, KISS TNC, and Crypt and hopping, and UHSDR's old menu is out of the PMR-171 build; the PA temperature has a start-up row (ok, or failed in red); the battery voltage is coloured by level; JS8 CQ and HB lines are built as JS8Call's heartbeat frames; black boxes over the scope under a link panel are fixed.
 - New in test.9: the GPS app's compass. The radio probes the three sensor modules the stock firmware knows and shows heading, pitch and roll; without a module it shows the GPS course when moving. I don't know yet whether my radio has the module.
@@ -47,7 +59,7 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - Packet: a KISS TNC and APRS at 1200 baud. New in test.8: the APRS tile, receive only, a list of stations heard with distance and direction once the GPS has a fix. Mic-E, objects, items and weather positions aren't decoded yet.
 - New apps and screens in test.8: the HFSS tile (frequency hopping: on or off, hop set, rate, key slot, sync; memories as a hop set and TX hops are still refused), the TEXT tile (opens the last text mode, CW, RTTY or PSK31), and FT8's BAND list (a pick tunes to the band's FT8 frequency, 70 cm excepted).
 - The scope and waterfall are now drawn by OpenPMR's own code, not UHSDR's, and the edge labels and zoom come from the same model. On the computer's simulator the pictures match the old ones pixel for pixel; I haven't seen it on the radio, or measured the frame time.
-- Settings: the Links and Radio groups (USB to the PC, RS-232 CAT, PTT by USB RTS, fan, tuner, low voltage cutoff) are now in the Settings app. Only Crypt and hopping is still UHSDR's menu.
+- Settings: the Links and Radio groups (USB to the PC, RS-232 CAT, PTT by USB RTS, fan, tuner, low voltage cutoff) are in the Settings app, and since test.9 so are GPS, APRS beacon, KISS TNC, and Crypt and hopping.
 - The model question at start-up: on a radio that isn't a PMR-171 the radio asks, and TX stays off unless you answer that you take the risk. My radio is a PMR-171, so I haven't seen it on any other model.
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
 - Channel sets by region (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
@@ -70,7 +82,7 @@ The Settings app is still moving UHSDR's menu into it, and custom TX regions are
 
 ## What comes first
 
-1. Finding why full power on 40 m gives about 1.2 to 1.3 W where the stock gave about 21 W, and checking the radio's power and SWR readings against an outside meter. VHF and UHF TX come after. <!-- TX -->
+1. Finding out whether test.10's PA9 change fixes the current with no power out on HF, then why full power on 40 m gave about 1.2 to 1.3 W in test.9 where the stock gave about 21 W, and checking the radio's power and SWR readings against an outside meter. VHF and UHF TX, CW TX and the R/X and SPLIT keys come after. <!-- TX -->
 2. Checking the repairs since test.6 on the radio: the S-meter against a known signal, the Apps grid, the DSP, the scope drawing.
 3. A build testers can use with TX on.
 
@@ -114,25 +126,24 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
 - The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
-- The app's firmware list wants a GitHub token before it shows releases, which a public repository shouldn't need.
 - Noise reduction had no audible effect on the radio in test.6. since test.7 it turns on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
 - On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 and test.8 number every tile and have fixes for the rest, not yet seen on the radio.
 - The radio's own tuner can't tune yet: short TUNE switches it on and off, but the relays are untested, so holding TUNE says the tune is held off. On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
 - The JS8 word list is capped at 10,800 words, so a word outside it shows as "?". In my test text about 9.6% of words and 53% of lines showed one; grid squares were the worst, 97%. Whether to raise the cap waits on flash space.
 - I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
-- Crypt and hopping isn't in the Settings app yet.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
-- HF transmit power is low or missing. Full power on 40 m is about 1.2 to 1.3 W by the radio's own meter, where the stock firmware gave about 21 W on my meter. A tester with a current meter and an outside wattmeter saw nothing on HF in USB, LSB and FM, while the radio drew about 2.9 A keyed in SSB; the stock firmware draws about 4 A at 20 W on the same radio. Until this is found, keep key-ups to 2 or 3 seconds and stop if the current climbs with nothing coming out: that energy turns to heat inside the radio. Also check the power step: a new setting starts at step 5, which gives almost nothing even where TX works; step 25 is full. Cause not found. Other HF bands aren't tried, 2 m and 70 cm are refused, and the radio's own power and SWR readings aren't checked against an outside meter. <!-- TX -->
+- HF transmit power is low or missing. In test.9, full power on 40 m was about 1.2 to 1.3 W by the radio's own meter, where the stock firmware gave about 21 W on my meter. A tester with a current meter and an outside wattmeter saw nothing on HF in USB, LSB and FM, while the radio drew 0.3 to 2.9 A keyed in SSB; the stock firmware draws about 4 A at 20 W on the same radio. test.10's PA9 change may fix the current with no power out: not known yet, since nothing has keyed on a radio with it. Until a tester reports power out, keep key-ups to 2 or 3 seconds and stop if the current climbs with nothing coming out: that energy turns to heat inside the radio. Also check the power step: a new setting starts at step 5, which gives almost nothing even where TX works; step 25 is full. Cause not found. Other HF bands aren't tried, 2 m and 70 cm are refused, and the radio's own power and SWR readings aren't checked against an outside meter. <!-- TX -->
 - JS8 has never decoded a real signal on the radio.
 - A key-up in SSB may go out on the other sideband: it hasn't been checked on a receiver. <!-- TX -->
 - With all 1000 channels in use, a new channel extra (power step, DCS, level) is refused after 55 of them: the link answers "not stored". From the code, not tried on the radio.
 - A channel's power step can come back stale after an older build changes that channel's power to the same level or saves over it.
-- A mode set from the app's link (not CAT) is dropped for FM when "FM on Mode" is off, and for AM when AM is off.
+- The power, SWR and S-meter trims from your radio's calibration are shown read only, so a wrong imported trim can't be corrected from OpenPMR. Whether any trim on a tester's radio is wrong is not known. <!-- TX -->
+- The Handset volume default changed from 73 to 64; a store that held 73 loads 64 once.
 - I don't know whether my radio has the compass module, or the GPS app a module to read.
 
 ## Testing
 
-Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS, TEXT, A-CALL, RADIO and MUSIC tiles, the GPS compass, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. If you have an outside power or SWR meter, the most useful TX test: HF only, TX lock off, power step 1, then up one step at a time only while the SWR stays low, and no step above what your antenna and meter are rated for. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
+Testers are welcome. The most useful things now: the S-meter against a known signal, FT8 on 7.074 MHz and JS8 on 7.078 MHz (the mode pick tunes there), the new APRS, HFSS, TEXT, A-CALL, RADIO and MUSIC tiles, the GPS compass, the scope and waterfall, the ABOUT and GPS apps, and the Apps grid and Settings screens. If you have a supply current meter and an outside wattmeter, the most useful test is test.10's: on 40 m, TX lock off, Power step 25 on the PA key, key by the mic's PTT for 2 or 3 seconds and note the supply current and the watts; the same with the tuning carrier (hold `.`) and keyed by CAT. [docs/public/release-notes-test10.md](docs/public/release-notes-test10.md) has the steps. Otherwise, with an outside power or SWR meter: HF only, TX lock off, power step 1, then up one step at a time only while the SWR stays low, and no step above what your antenna and meter are rated for. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. The tester guide has the first key-up steps. <!-- TX -->
 
 ## Report a problem
 

@@ -71,7 +71,7 @@ Built and tested on a computer, never tried on the radio: the PA9 change, the PA
 - A key-up in SSB may go out on the other sideband: the sideband after the radio's mixing hasn't been checked on a receiver. <!-- TX -->
 - Channel extras (power step, DCS, level) share a small area of the radio's memory. With all 1000 channels in use, a new extra is refused after 55 of them: the link answers "not stored", and the channel's own record is already written. Read from the code, not tried on the radio.
 - A channel's power step can come back stale. If an older build changes a channel's power to the same level, or saves over it, the step this build stored stays, and this build shows it again.
-- A mode set from the app's link (not CAT) is still dropped for FM when "FM on Mode" is off, and for AM when AM is off. WFM has no mode in this firmware.
+- WFM has no mode in this firmware.
 - When start-up fails, the warning line is cut at 47 characters.
 - JS8 has never decoded a real signal on the radio.
 - I don't know whether the GPS app has a module to read on my radio.
