@@ -107,8 +107,8 @@ static void t_cells(void)   /* test 7, first part */
           "29.8-30.2 MHz refused at %u", (unsigned)bad);
     CHECK(range(&set_x, 63000000u, 65000000u, 25, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
           "63-65 MHz refused at %u", (unsigned)bad);
-    CHECK(range(&set_x, 16000000u, 18000000u, 100, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
-          "16-18 MHz FM refused at %u", (unsigned)bad);
+    CHECK(range(&set_x, 27000000u, 29000000u, 100, NULL, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE,
+          "27-29 MHz FM refused at %u", (unsigned)bad);
     CHECK(range(&set_x, 14000000u, 14300000u, 5, &txs, TXP_MODE_USB, &bad) == HOP_OK && set_x.n == 61, "20 m, 61 channels");
     hop_settings_t hs;
     hop_settings_default(&hs, 0);
