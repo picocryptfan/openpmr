@@ -15,6 +15,95 @@ static int is(const txsw_op_t *o, uint8_t kind, uint8_t a, uint8_t b, uint8_t n,
     return o->kind == kind && o->a == a && o->b == b && o->n == n && o->v == v;
 }
 
+/* gate-tidy: step 10 of every HF and VHF/UHF key-up as before the drive-steps gate was retired,
+ * recorded from txsw_drive_cal at power steps 1, 5, 12 and 25 and with none: all five wrote the same
+ * ops (288 compares, none differing).  cal: made-up calibration 0 or 1 (keyup_cal); vu: the PMR-171's
+ * row with VHF/UHF confirmed; n 0: refused.  Ops: channel 1 v[0], v[1], v[2], then channel 2 v[3]. */
+typedef struct { uint8_t cal, vu; uint32_t hz; uint8_t bi, n; uint16_t v[4]; } keyup_row_t;
+static const keyup_row_t keyup_table[] = {
+    { 0, 0,   1900000u,  0, 4, {  20,  40,  80,  96 } },
+    { 0, 0,   3600000u,  1, 4, {  22,  44,  88,  98 } },
+    { 0, 0,   7100000u,  2, 4, {  24,  48,  96, 102 } },
+    { 0, 0,  10120000u,  3, 4, {  26,  52, 104, 106 } },
+    { 0, 0,  14200000u,  4, 4, {  28,  56, 112,  54 } },
+    { 0, 0,  18100000u,  5, 4, {  30,  60, 120,  56 } },
+    { 0, 0,  21200000u,  6, 4, {  32,  64, 128,  57 } },
+    { 0, 0,  24900000u,  7, 4, {  34,  68, 136,  59 } },
+    { 0, 0,  28500000u,  8, 4, {  36,  72, 144,  60 } },
+    { 0, 0,  50200000u,  9, 4, {  38,  76, 152,  62 } },
+    { 0, 0,   1900000u, 10, 4, {  40,  80, 160,  63 } },
+    { 0, 0,   3600000u, 11, 4, {  42,  84, 168,  65 } },
+    { 0, 0,   7100000u, 12, 4, {  44,  88, 176,  66 } },
+    { 0, 0,  10120000u, 13, 4, {  46,  92, 184,  68 } },
+    { 0, 0,  14200000u, 14, 4, {  48,  96, 192,  69 } },
+    { 0, 0,  18100000u, 15, 4, {  50, 100, 200,  71 } },
+    { 0, 0, 145500000u, 11, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 145500000u, 12, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 145500000u, 13, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 145500000u, 14, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 145500000u, 15, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 435000000u, 11, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 435000000u, 12, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 435000000u, 13, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 435000000u, 14, 0, {   0,   0,   0,   0 } },
+    { 0, 0, 435000000u, 15, 0, {   0,   0,   0,   0 } },
+    { 0, 1, 145500000u, 11, 4, {  59, 118, 236, 168 } },
+    { 0, 1, 145500000u, 12, 4, {  62, 125, 250, 176 } },
+    { 0, 1, 145500000u, 13, 4, {  62, 125, 250, 184 } },
+    { 0, 1, 145500000u, 14, 4, {  62, 125, 250, 192 } },
+    { 0, 1, 145500000u, 15, 4, {  62, 125, 250, 200 } },
+    { 0, 1, 435000000u, 11, 4, {  59, 118, 236, 168 } },
+    { 0, 1, 435000000u, 12, 4, {  62, 125, 250, 176 } },
+    { 0, 1, 435000000u, 13, 4, {  62, 125, 250, 184 } },
+    { 0, 1, 435000000u, 14, 4, {  62, 125, 250, 192 } },
+    { 0, 1, 435000000u, 15, 4, {  62, 125, 250, 200 } },
+    { 1, 0,   1900000u,  0, 4, {  35,  70, 140, 236 } },
+    { 1, 0,   3600000u,  1, 4, {  36,  72, 144, 232 } },
+    { 1, 0,   7100000u,  2, 4, {  37,  74, 148, 228 } },
+    { 1, 0,  10120000u,  3, 4, {  38,  76, 152, 224 } },
+    { 1, 0,  14200000u,  4, 4, {  39,  78, 156, 110 } },
+    { 1, 0,  18100000u,  5, 4, {  40,  80, 160, 108 } },
+    { 1, 0,  21200000u,  6, 4, {  41,  82, 164, 106 } },
+    { 1, 0,  24900000u,  7, 4, {  42,  84, 168, 104 } },
+    { 1, 0,  28500000u,  8, 4, {  43,  86, 172, 102 } },
+    { 1, 0,  50200000u,  9, 4, {  44,  88, 176, 100 } },
+    { 1, 0,   1900000u, 10, 4, {  45,  90, 180,  99 } },
+    { 1, 0,   3600000u, 11, 4, {  46,  92, 184,  97 } },
+    { 1, 0,   7100000u, 12, 4, {  47,  94, 188,  95 } },
+    { 1, 0,  10120000u, 13, 4, {  48,  96, 192,  93 } },
+    { 1, 0,  14200000u, 14, 4, {  49,  98, 196,  91 } },
+    { 1, 0,  18100000u, 15, 4, {  50, 100, 200,  89 } },
+    { 1, 0, 145500000u, 11, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 145500000u, 12, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 145500000u, 13, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 145500000u, 14, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 145500000u, 15, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 435000000u, 11, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 435000000u, 12, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 435000000u, 13, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 435000000u, 14, 0, {   0,   0,   0,   0 } },
+    { 1, 0, 435000000u, 15, 0, {   0,   0,   0,   0 } },
+    { 1, 1, 145500000u, 11, 4, {  32,  64, 128, 184 } },
+    { 1, 1, 145500000u, 12, 4, {  34,  68, 136, 188 } },
+    { 1, 1, 145500000u, 13, 4, {  28,  56, 112, 192 } },
+    { 1, 1, 145500000u, 14, 4, {  26,  52, 104, 196 } },
+    { 1, 1, 145500000u, 15, 4, {  24,  48,  96, 200 } },
+    { 1, 1, 435000000u, 11, 4, {  32,  64, 128, 184 } },
+    { 1, 1, 435000000u, 12, 4, {  34,  68, 136, 188 } },
+    { 1, 1, 435000000u, 13, 4, {  28,  56, 112, 192 } },
+    { 1, 1, 435000000u, 14, 4, {  26,  52, 104, 196 } },
+    { 1, 1, 435000000u, 15, 4, {  24,  48,  96, 200 } },
+};
+static txsw_cal_t keyup_cal(unsigned k)
+{
+    txsw_cal_t c = { .ok = 1u, .vu_ok = 1u, .range = (uint8_t)k, .hf_power = k ? 47u : 23u, .vu_power = k ? 38u : 35u };
+    for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++)
+        c.trim[i] = (uint8_t)(k ? 120u - 2u * i : 95u + 3u * i);
+    for (unsigned i = 0; i < TXSW_LEVEL_SLOTS; i++)
+        c.level[i] = (uint8_t)(k ? 70u + 2u * i : 40u + 4u * i);
+    return c;
+}
+
 int main(void)
 {
     txsw_op_t ops[TXSW_MAX_OPS];
@@ -165,8 +254,7 @@ int main(void)
 
     /* tx-power: the stock's drive by power step, made-up inputs (0x08045f54 HF ch2, 0x08045590 VHF/UHF ch1) */
     {
-        txsw_row_t s = r;                   /* every entry known, the gate set */
-        s.known |= 1u << TXSW_K_DRIVE_STEPS;
+        txsw_row_t s = r;                   /* every entry known */
         s.dac_step_ch[TXSW_HF] = 2; s.dac_step_ch[TXSW_VU] = 1;
         s.dac_bias[TXSW_HF] = 100; s.dac_bias[TXSW_VU] = 60;
         txsw_power_t w = { 1, 10, 5, 0, 100, 0, 100.0f };
@@ -224,35 +312,23 @@ int main(void)
         w.range = 0; w.ok = 0;
         CHECK(txsw_stock_drive(&s, TXSW_HF, &w) == -1 && txsw_stock_drive(&s, TXSW_HF, NULL) == -1, "not ok, NULL");
 
-        /* the gate: clear, the filled value at every step; set, the formula on the step's channel */
-        CHECK((p->known & (1u << TXSW_K_DRIVE_STEPS)) == 0u, "PMR-171: the gate clear");
-        txsw_row_t gc = s;
-        gc.known &= ~(1u << TXSW_K_DRIVE_STEPS);
-        txsw_op_t o2[TXSW_MAX_OPS];
-        w = (txsw_power_t){ 1, 50, 5, 0, 150, 1, 120.0f };
-        for (unsigned k = 0; k < 3u; k++) {
-            const txsw_power_t *wp = k == 0u ? &w : (k == 1u ? NULL : &(txsw_power_t){ 0 });
-            const unsigned nh = txsw_drive_step(&gc, 7100000u, wp, ops), nf = txsw_drive(&gc, 7100000u, o2);
-            CHECK(nh == 4u && nh == nf && txsw_step_refused(&gc, 7100000u, wp) == 0u, "gate clear: may key (%u)", k);
-            for (unsigned j = 0; j < nh && j < nf; j++)
-                CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear: the filled value, op %u (%u)", j, k);
-            const unsigned nv = txsw_drive_step(&gc, 145500000u, wp, ops), nw = txsw_drive(&gc, 145500000u, o2);
-            CHECK(nv == 4u && nv == nw && txsw_step_refused(&gc, 145500000u, wp) == 0u, "gate clear VHF/UHF: may key (%u)", k);
-            for (unsigned j = 0; j < nv && j < nw; j++)
-                CHECK(is(&ops[j], o2[j].kind, o2[j].a, o2[j].b, o2[j].n, o2[j].v), "gate clear VHF/UHF: the filled value, op %u (%u)", j, k);
+    }
+
+    {   /* gate-tidy: the key-up table, row by row */
+        txsw_row_t vu = *p;
+        vu.vu_confirm = 1u;
+        vu.known |= 1u << TXSW_K_DAC_VU;
+        for (unsigned i = 0; i < sizeof keyup_table / sizeof keyup_table[0]; i++) {
+            const keyup_row_t *t = &keyup_table[i];
+            const txsw_cal_t c = keyup_cal(t->cal);
+            txsw_op_t o[TXSW_MAX_OPS];
+            const unsigned m = txsw_drive_cal(t->vu ? &vu : p, t->hz, t->bi, &c, o);
+            int ok = m == t->n;
+            for (unsigned j = 0; ok && j < m; j++)
+                ok = is(&o[j], TXSW_OP_DAC, j < 3u ? 1u : 2u, 0, 0, t->v[j]);
+            CHECK(ok, "key-up table row %u: %u Hz, index %u, cal %u, vu %u", i, (unsigned)t->hz, t->bi, t->cal, t->vu);
         }
-        n = txsw_drive_step(&s, 7100000u, &w, ops);
-        const unsigned nf = txsw_drive(&s, 7100000u, o2);
-        CHECK(n == 4u && n == nf && is(&ops[2], o2[2].kind, 1, 0, 0, o2[2].v) && is(&ops[3], o2[3].kind, 2, 0, 0, o2[3].v),
-              "gate set, HF: the filled values (no step on HF)");
-        CHECK(txsw_step_refused(&s, 7100000u, NULL) == 0u && txsw_drive_step(&s, 7100000u, NULL, ops) == 4u, "gate set, HF: never refused for the step");
-        w.band_index = 13; w.power = 35; w.trim = 110;
-        n = txsw_drive_step(&s, 145500000u, &w, ops);
-        CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 41) && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 164)
-              && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 60), "gate set VHF/UHF: drive ch1 ramped, bias ch2");
-        CHECK(txsw_step_refused(&s, 145500000u, NULL) == 1u && txsw_drive_step(&s, 145500000u, NULL, ops) == 0u, "gate set, not settled: refused");
-        w.range = 2;
-        CHECK(txsw_step_refused(&s, 145500000u, &w) == 1u && txsw_drive_step(&s, 145500000u, &w, ops) == 0u, "gate set, range 2: refused");
+        CHECK(sizeof keyup_table / sizeof keyup_table[0] == 72u, "the key-up table: 72 rows");
     }
 
     /* tx-recheck finding A: a check while keyed can't move the latched key-up frequency */
@@ -298,53 +374,53 @@ int main(void)
             c.level[k] = 60u;
         txsw_op_t o[TXSW_MAX_OPS];
         /* ch2 = trunc(51 x 1.1) = 56 (gain 100: x 1, no +25); ch1 = 2 x 60 */
-        unsigned m = txsw_drive_cal(&r, 7100000u, 5u, &c, NULL, o);
+        unsigned m = txsw_drive_cal(&r, 7100000u, 5u, &c, o);
         CHECK(m == 4u && is(&o[0], TXSW_OP_DAC, 1, 0, 0, 30) && is(&o[1], TXSW_OP_DAC, 1, 0, 0, 60)
               && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 120) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 56), "HF from the calibration (%u)", m);
         CHECK(txsw_cal_refused(&r, 7100000u, 5u, &c) == 0u, "loaded: may key");
-        m = txsw_drive_cal(&r, 7100000u, 2u, &c, NULL, o);
+        m = txsw_drive_cal(&r, 7100000u, 2u, &c, o);
         CHECK(m == 4u && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 112), "index 0-3 doubled");
         c.trim[7] = 90u, c.level[7] = 33u;
-        m = txsw_drive_cal(&r, 7100000u, 7u, &c, NULL, o);
+        m = txsw_drive_cal(&r, 7100000u, 7u, &c, o);
         CHECK(m == 4u && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 66) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 45), "the band's own entries");
         c.hf_power = 50u, c.trim[5] = 200u;
-        CHECK(txsw_drive_cal(&r, 7100000u, 5u, &c, NULL, o) == 4u && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 200), "range 1: 200");
+        CHECK(txsw_drive_cal(&r, 7100000u, 5u, &c, o) == 4u && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 200), "range 1: 200");
         c.range = 0u;
-        CHECK(txsw_drive_cal(&r, 7100000u, 5u, &c, NULL, o) == 4u && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 210), "range 0: 210");
+        CHECK(txsw_drive_cal(&r, 7100000u, 5u, &c, o) == 4u && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 210), "range 0: 210");
         txsw_cal_t bad = c;
         bad.ok = 0u;
-        CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u && txsw_drive_cal(&r, 7100000u, 5u, &bad, NULL, o) == 0u, "not loaded: refused");
+        CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u && txsw_drive_cal(&r, 7100000u, 5u, &bad, o) == 0u, "not loaded: refused");
         CHECK(txsw_cal_refused(&r, 7100000u, 5u, NULL) == 1u, "none: refused");
         bad = c, bad.range = 2u;
         CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u, "range 2: refused");
         bad = c, bad.level[5] = TXSW_LEVEL_MAX + 1u;
-        CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u && txsw_drive_cal(&r, 7100000u, 5u, &bad, NULL, o) == 0u, "no TX level: refused");
+        CHECK(txsw_cal_refused(&r, 7100000u, 5u, &bad) == 1u && txsw_drive_cal(&r, 7100000u, 5u, &bad, o) == 0u, "no TX level: refused");
         CHECK(txsw_cal_refused(&r, 7100000u, TXSW_LEVEL_SLOTS, &c) == 1u, "no band slot: refused");
         CHECK(txsw_cal_refused(&r, 100000000u, 12u, NULL) == 0u, "no path: not this check");
         /* tx-cal-2: VHF/UHF from the calibration behind vu_confirm (made up: power 35, entry 110) */
         c.vu_ok = 1u, c.vu_power = 35u;
         CHECK(r.vu_confirm == 0u && txsw_cal_refused(&r, 145500000u, 12u, &c) == 1u
-              && txsw_drive_cal(&r, 145500000u, 12u, &c, NULL, o) == 0u, "VHF/UHF: refused while PMR171_VU_CONFIRM is 0");
+              && txsw_drive_cal(&r, 145500000u, 12u, &c, o) == 0u, "VHF/UHF: refused while PMR171_VU_CONFIRM is 0");
         txsw_row_t v = r;
         v.vu_confirm = 1u;
-        m = txsw_drive_cal(&v, 145500000u, 12u, &c, NULL, o);   /* ch1 4 x (35 + 10) = 180, ch2 2 x 60 */
+        m = txsw_drive_cal(&v, 145500000u, 12u, &c, o);   /* ch1 4 x (35 + 10) = 180, ch2 2 x 60 */
         CHECK(txsw_cal_refused(&v, 145500000u, 12u, &c) == 0u && m == 4u && is(&o[0], TXSW_OP_DAC, 1, 0, 0, 45)
               && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 180) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 120), "VHF/UHF index 12 (%u)", m);
-        m = txsw_drive_cal(&v, 435000000u, 13u, &c, NULL, o);   /* off index 12: 4 x (35 - 4 + 10) */
+        m = txsw_drive_cal(&v, 435000000u, 13u, &c, o);   /* off index 12: 4 x (35 - 4 + 10) */
         CHECK(m == 4u && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 164), "VHF/UHF index 13 (%u)", m);
         bad = c, bad.vu_power = 38u, bad.trim[12] = 220u, bad.level[12] = 100u;
-        m = txsw_drive_cal(&v, 145500000u, 12u, &bad, NULL, o);
+        m = txsw_drive_cal(&v, 145500000u, 12u, &bad, o);
         CHECK(m == 4u && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 250) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 200), "VHF/UHF cap 250 (%u)", m);
         bad = c, bad.vu_ok = 0u;
-        CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u && txsw_drive_cal(&v, 145500000u, 12u, &bad, NULL, o) == 0u,
+        CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u && txsw_drive_cal(&v, 145500000u, 12u, &bad, o) == 0u,
               "VHF/UHF: id 59 not loaded, refused");
         bad = c, bad.level[12] = TXSW_LEVEL_MAX + 1u;
         CHECK(txsw_cal_refused(&v, 145500000u, 12u, &bad) == 1u, "VHF/UHF: no TX level, refused");
-        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, NULL, o) != 0u, "the PMR-171 row: HF keys on the computed values (PMR171_DAC_HF 1)");
+        CHECK(txsw_drive_cal(p, 7100000u, 5u, &c, o) != 0u, "the PMR-171 row: HF keys on the computed values (PMR171_DAC_HF 1)");
         {
             txsw_row_t u = *p;
             u.known &= ~(1u << TXSW_K_DAC_HF);
-            CHECK(txsw_drive_cal(&u, 7100000u, 5u, &c, NULL, o) == 0u, "HF unfilled: refused");
+            CHECK(txsw_drive_cal(&u, 7100000u, 5u, &c, o) == 0u, "HF unfilled: refused");
         }
         /* tx-cal-2: the check without TX, the loaded inputs and the values at 14.2 MHz */
         txsw_cal_check_t k;

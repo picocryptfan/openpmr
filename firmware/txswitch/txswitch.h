@@ -25,10 +25,7 @@ typedef enum {
     TXSW_K_PATHS,         /* the TX frequencies where the stock's band check (0x0806d1a0) settles PB1 or PA9 */
     TXSW_K_TUNER_SOURCE,  /* exp 5/6 source codes: the strobe's safety (held off until the SWD check, PMR171_TUNER_RELAYS) */
     TXSW_K_SKIP_FLAG,     /* byte 0x24033d80: when 1 the stock skips PB1/PA9 and the DACs; what sets it */
-    TXSW_K_COUNT,
-    TXSW_K_DRIVE_STEPS = TXSW_K_COUNT  /* not an entry a band needs but the gate: the sitting's keyed reads at
-                             two power steps match txsw_stock_drive(); while clear, every step uses the
-                             row's filled (lowest step's) drive value */
+    TXSW_K_COUNT
 } txsw_known_t;
 
 typedef struct { uint8_t port, pin; } txsw_pin_t;   /* port 0 = A, 1 = B ... */
@@ -101,8 +98,8 @@ unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int e
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */
 unsigned txsw_drive(const txsw_row_t *r, uint32_t hz, txsw_op_t *ops);
-/* The stock's drive at one power step (docs/hardware-reference.md, TX/RX sequence, step 10).
- * The caller fills it from the calibration it loaded; ok 0 when it can't (a part not settled). */
+/* The stock's drive inputs (docs/hardware-reference.md, TX/RX sequence, step 10); no power step is one.
+ * txsw_hf_cal and vu_cal fill it from the calibration loaded; ok 0 when it can't (a part not settled). */
 typedef struct {
     uint8_t ok;          /* 1: every field below is the stock's */
     uint8_t power;       /* VHF/UHF the power setting ts+0x27; HF ts+0x23, a setup value, not the power step */
@@ -118,13 +115,6 @@ typedef struct {
  * -1 when not settled: p NULL or not ok, a range other than 0 or 1, or the VHF/UHF cut by up to
  * 20% (models 0-2 at power 38; its input 0x24034004 is not loaded). */
 int txsw_stock_drive(const txsw_row_t *r, txsw_band_t b, const txsw_power_t *p);
-/* Gate set, VHF/UHF, and the step's drive not settled (txsw_stock_drive -1): 1, refused as not known. */
-unsigned txsw_step_refused(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p);
-/* Step 10 by power step: with TXSW_K_DRIVE_STEPS clear, and on HF always (the stock's keyed HF
- * DAC values didn't move between two power settings, 8 Dec 2026), txsw_drive() (the filled
- * values); set, on VHF/UHF, the stock's drive on the band's dac_step_ch and the filled bias on the other.
- * None when refused. */
-unsigned txsw_drive_step(const txsw_row_t *r, uint32_t hz, const txsw_power_t *p, txsw_op_t *ops);
 /* Finding A (tx-recheck): the frequency each TX check passed for, and the one the PA switch
  * was keyed at, latched when the key-up's steps ran; a check while keyed can't move it. */
 typedef struct { uint32_t check_hz, key_hz; uint8_t keyed; } txsw_latch_t;
@@ -183,10 +173,10 @@ int txsw_hf_cal(const txsw_row_t *r, uint8_t band_index, const txsw_cal_t *c, ui
  * a range not 0 or 1, no TX level for the band); on VHF/UHF also while vu_confirm is 0 or id 59
  * isn't loaded.  No path: 0 (txsw_refused says so). */
 unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c);
-/* Step 10 from c (channel 1 ramped v>>2, v>>1, v, then channel 2), none when refused.  p is
- * not used since tx-cal-2 (kept for the callers). */
+/* Step 10 from c (channel 1 ramped v>>2, v>>1, v, then channel 2), none when refused.  No power
+ * step is an input (docs/reports/drive-gate.md). */
 unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
-                        const txsw_power_t *p, txsw_op_t *ops);
+                        txsw_op_t *ops);
 
 /* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
  * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */
