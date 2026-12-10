@@ -47,8 +47,8 @@ typedef struct {
                                            an HF key-up in CW outside a VSWR scan, where it stays low (docs/reports/keyup-exp.md § 1) */
     uint8_t    strobe_wait_ms;          /* the latch's wait 0x0805cbf4: HAL_Delay(10) (0x080203b4) on a 1 ms tick
                                            (uwTickFreq 1, 0x08131638; HAL_InitTick 0x08020324): 10-11 ms; ours 11 */
-    uint8_t    exp2_key[TXSW_BANDS];    /* step 5: the exp 2 bit set with the pin: HF 3 (the same reads);
-                                           VHF/UHF TXSW_NONE (no keyed read: none written) */
+    uint8_t    exp2_stock;              /* step 5: 1 writes the stock's exp 2 code (txsw_exp2_stock, V3.7.7 0x0806e09c)
+                                           with the pin, on every band (vu-exp2); 0 none */
     uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
                                            calibration; 0 refuses VHF/UHF as not known */
     uint16_t   src_on;                  /* keyup-exp-3: mask of the bit on src_exp the latch sets high before the code
@@ -86,7 +86,7 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
- * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
+ * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3
  * (0 the link, tune, the paddle, 1 the mic, 2 CAT: none written).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
 #define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
 #define TXSW_SRC_CW   0x40u   /* the mode is CW and no VSWR scan keyed it (the stock's ts+0xb3 2, ts+0x142 not 1):
@@ -101,16 +101,30 @@ uint8_t txsw_source_ex(int from_line, int dah, int cat, int cw);
 /* keyup-exp-3: who asked for the key-up, as the stock's ts+0x1c writers tell them apart: LINE the mic's PTT or the
  * paddle (1, or 7 with dah), CAT 2 (0x08094ecc), VOX 2 (0x0806bf82), OTHER (tune, a link, an app) ours' 0 (the
  * stock's tune value is not read: docs/reports/keyup-exp.md). */
-typedef enum { TXSW_BY_OTHER = 0, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX } txsw_by_t;
+typedef enum { TXSW_BY_OTHER = 0, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE, TXSW_BY_TUNE } txsw_by_t;
 uint8_t txsw_source_by(txsw_by_t by, int dah, int cw);
+/* vu-exp2: as txsw_source_by, keeping the source byte in *last as the stock keeps ts+0x1c.  PADDLE and TUNE
+ * write no ts+0x1c (keyup-exp-3: the paddle's EXTI handler 0x08095174, TUNE's 0x08057618 and 0x0805d29c, V3.7.2):
+ * they take *last's source & 3 (the last mic, CAT, VOX or other key-up's), the paddle with TXSW_SRC_LINE; the
+ * others store theirs.  *last starts at TXSW_SRC_FIRST: the mic's 1, the stock's only line writer of ts+0x1c
+ * (0x08095294); its start-up value is not read. */
+#define TXSW_SRC_FIRST 1u
+uint8_t txsw_source_last(uint8_t *last, txsw_by_t by, int dah, int cw);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
-/* tx-review-5 finding 2: exp 2 bit 3 at an HF key-up as the stock's 0x0806cfc4 (f in Hz, model the
- * stock's id 63, a its +0x5cf: variant A, which its start-up reads from row 0 as rfp does): model 3 never
- * raises it below 71 MHz (0x0806d046: bits 1-4 low); model <= 2 with A <= 1 goes to 0x0806d0f0, the band
- * index of 0x0804591c and the region (0x0804fcf8), not decoded to the end: not known; else raised up
- * to 174 MHz (0x0806d008: f / 1e6 <= 174), bit 4 low. 1 raise, 0 not, -1 not known (refuse). */
-int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz);
-/* txsw_key_path with the HF exp 2 bit as txsw_exp2_stock says: raised only when exp2 > 0. */
+/* vu-exp2: the exp 2 bits the stock's frequency set writes at a key-up, V3.7.7's 0x0806e09c (V3.7.2's
+ * 0x0806cfc4, the same code: docs/reports/stock-377-4.md § 2).  model: the stock's id 63, a its variant A
+ * (V3.7.7 ts+0x5cb), index: 0x0804591c's band index for hz, region: the stock's ts+0x5b9 (TXSW_REGION_NONE: not
+ * known).  Branch X (id 63 <= 2, A <= 1): bit 1 high, then bit 4 high and 3 low at index 13 (or 13-15 with region
+ * 0 or 4: 0x08050298), else bit 3 high and 4 low; V3 (id 63 3): bits 1-4 from a code by whole MHz; default: up
+ * to 174 MHz bit 3 high, 4 low, above bit 4 high, 3 low.  TXSW_EXP2(write, high), masks of exp 2 bits 1-4; -1 not
+ * known (outside the stock's ranges id 63 0-8, A 1-3, or X at index 14-15 with the region not known). */
+#define TXSW_EXP2(w, h)    ((int)(((unsigned)(w) << 8) | (unsigned)(h)))
+#define TXSW_EXP2_WRITE(c) (((unsigned)(c) >> 8) & 0x1eu)
+#define TXSW_EXP2_HIGH(c)  ((unsigned)(c) & 0x1eu)
+#define TXSW_REGION_NONE   0xffu
+int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz, uint8_t index, uint8_t region);
+/* txsw_key_path with exp 2 as txsw_exp2_stock gave it (exp2 < 0: none written; the caller refuses the key-up);
+ * txsw_key_path gives the default branch's (id 63 6, A 2). */
 unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int exp2, txsw_op_t *ops);
 /* Step 10 (the DACs): channel 1 as the stock's 0x0806cf28 ramps it, v>>2, v>>1, v, then
  * channel 2; none while anything is missing. */

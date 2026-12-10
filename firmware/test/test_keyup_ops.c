@@ -5,7 +5,7 @@
  * Built as pmr171_txswitch_glue.c builds it on the PMR-171 (model 6, variant A 2):
  *   Pmr171TxSwitch_KeyUpRefused: txsw_latch_check(&latch, hz)
  *   Pmr171TxSwitch_KeyOps:   txsw_latch_key(&latch, txsw_key_path_x(row, latch.check_hz, src, exp2_hf(hz), ops))
- *                            (exp2_hf: 1 off HF, else txsw_exp2_stock(variant B 6, A 2, hz))
+ *                            (exp2_code: txsw_exp2_stock(variant B 6, A 2, hz, band index, region not known))
  *   Pmr171TxSwitch_DriveOps: latch.keyed ? txsw_drive_cal(row, latch.key_hz, band index, &cal, ops) : 0
  * The recorded lists: 13 frequencies x 2 sources at the band index the firmware takes
  * (Pmr171EepromCal_BandIndex: eepromcal_band_index, plan all). The hash: every band index, 416 cases.
@@ -29,9 +29,11 @@ static int fails;
 typedef struct { uint32_t hz; uint8_t src, bi, n; txsw_op_t ops[MAXOPS]; } keyup_rec_t;
 #include "keyup_ops_recorded.h"
 
-static int exp2_hf(const txsw_row_t *r, uint32_t hz)
+static int exp2_code(uint32_t hz)   /* vu-exp2: every band, as the glue */
 {
-    return txsw_band(r, hz) != TXSW_HF ? 1 : txsw_exp2_stock(VARIANT_B, VARIANT_A, hz);
+    return txsw_exp2_stock(VARIANT_B, VARIANT_A, hz,
+                           eepromcal_band_index(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ALL, hz),
+                           TXSW_REGION_NONE);
 }
 
 static unsigned keyup(const txsw_row_t *r, uint32_t hz, uint8_t src, uint8_t bi, const txsw_cal_t *c, txsw_op_t *o)
@@ -39,7 +41,7 @@ static unsigned keyup(const txsw_row_t *r, uint32_t hz, uint8_t src, uint8_t bi,
     txsw_latch_t latch;
     memset(&latch, 0, sizeof latch);
     txsw_latch_check(&latch, hz);
-    unsigned n = txsw_latch_key(&latch, txsw_key_path_x(r, latch.check_hz, src, exp2_hf(r, latch.check_hz), o));
+    unsigned n = txsw_latch_key(&latch, txsw_key_path_x(r, latch.check_hz, src, exp2_code(latch.check_hz), o));
     if (latch.keyed)
         n += txsw_drive_cal(r, latch.key_hz, bi, c, o + n);
     return n;
@@ -114,7 +116,8 @@ int main(int argc, char **argv)
                 cases++;
             }
     /* taken with firmware/txswitch as at main 30fd2657 (unchanged by this job) */
-    const uint32_t pinned = 0x89796fb1u;   /* keyup-exp-3: exp 6 bit 12 (0x0805cc0c, 0x0805cc5c); keyup-exp-2 0x968fdac1 */
+    const uint32_t pinned = 0x9dfa5581u;   /* vu-exp2: exp 2 bit 4 low (0x0806e0f0-0x0806e0f6); keyup-exp-3 0x89796fb1
+                                              (exp 6 bit 12, 0x0805cc0c, 0x0805cc5c); keyup-exp-2 0x968fdac1 */
     printf("keyup ops: %u lists compared, %u cases hashed, %u DAC writes, hash 0x%08lx\n", compared, cases, dacs, (unsigned long)h);
     CHECK(compared == 2u * NHZ, "%u lists compared", compared);
     CHECK(h == pinned, "hash 0x%08lx, pinned 0x%08lx", (unsigned long)h, (unsigned long)pinned);
