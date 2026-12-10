@@ -169,6 +169,15 @@ int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz, uint8_t index, uint8_
                        : TXSW_EXP2(0x18u, 1u << 4);  /* bit 3 low, 4 high (0x0806e146-0x0806e158) */
 }
 
+uint8_t txsw_region_stock(uint8_t model, uint8_t plan)
+{
+    if (model == 3u || model == 5u)
+        return 0u;                          /* the stock's start-up: ALL for id 63 3 and 5 */
+    if (plan > 4u)
+        return TXSW_REGION_NONE;            /* outside the stock's 0-4 */
+    return plan;                            /* ours' plan numbers are the stock's region values */
+}
+
 /* keyup-exp-3: the latch's exp 6 bit 12 high (0x0805cc0c before the code, 0x0805cc5c after the strobe high) */
 static unsigned on_bit(const txsw_row_t *r, txsw_op_t *ops, unsigned n)
 {

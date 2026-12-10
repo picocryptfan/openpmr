@@ -174,6 +174,35 @@ int main(void)
             const int got = txsw_exp2_stock(t[i].id, t[i].a, t[i].hz, t[i].index, t[i].region);
             CHECK(got == t[i].code, "exp 2, %s: 0x%x, want 0x%x", t[i].what, (unsigned)got, (unsigned)t[i].code);
         }
+        /* cat25-regionx: the region from ours' plan (0 ALL, 1-3 ITU_R1-3, the stock's numbers), id 63 3 and 5
+         * forced to ALL (V3.7.2 0x0804a274-0x0804a29a), AIR (4) kept, above 4 not known */
+        for (uint8_t p = 0; p <= 4u; p++) {
+            CHECK(txsw_region_stock(0, p) == p && txsw_region_stock(2, p) == p && txsw_region_stock(6, p) == p,
+                  "region from plan %u: kept", p);
+            CHECK(txsw_region_stock(3, p) == 0u, "region, id 63 3, plan %u: forced to ALL", p);
+            CHECK(txsw_region_stock(5, p) == 0u, "region, id 63 5, plan %u: forced to ALL", p);
+        }
+        CHECK(txsw_region_stock(2, 5) == TXSW_REGION_NONE && txsw_region_stock(1, 0xfe) == TXSW_REGION_NONE,
+              "region from plan 5, 0xfe: not known");
+        CHECK(txsw_region_stock(3, 9) == 0u && txsw_region_stock(5, 0xff) == 0u, "region, id 63 3, 5: forced, any plan");
+        /* branch X at each plan and band index 12-16: bit 4 at 13, at 14-15 only for ALL (plan 0), else bit 3 */
+        static const uint8_t x4[5][5] = {   /* [plan 0-4][index 12-16]: 1 bits 1, 4; 0 bits 1, 3 */
+            { 0, 1, 1, 1, 0 }, { 0, 1, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 0, 1, 1, 1, 0 } };
+        for (uint8_t id = 0; id <= 2u; id++)
+            for (uint8_t p = 0; p <= 4u; p++)
+                for (uint8_t ix = 12; ix <= 16u; ix++) {
+                    const int got = txsw_exp2_stock(id, 1, 435000000u, ix, txsw_region_stock(id, p));
+                    const int want = x4[p][ix - 12u] ? TXSW_EXP2(0x1a, 0x12) : TXSW_EXP2(0x1a, 0x0a);
+                    CHECK(got == want, "X id 63 %u, plan %u, index %u: 0x%x, want 0x%x", id, p, ix,
+                          (unsigned)got, (unsigned)want);
+                }
+        /* the forced models never take branch X: V3 and default by MHz alone, whatever the plan */
+        for (uint8_t p = 0; p <= 3u; p++) {
+            CHECK(txsw_exp2_stock(3, 1, 435000000u, 14, txsw_region_stock(3, p)) == TXSW_EXP2(0x1e, 0x12),
+                  "V3 70 cm, plan %u", p);
+            CHECK(txsw_exp2_stock(5, 1, 70200000u, 14, txsw_region_stock(5, p)) == TXSW_EXP2(0x18, 0x08),
+                  "default (id 63 5) 4 m, plan %u", p);
+        }
         /* the key path writes them with the pin, in the stock's order; none when not known */
         unsigned n1 = txsw_key_path_x(p, 14200000u, 0, TXSW_EXP2(0x18, 0x08), ops), e = 0;
         for (unsigned i = 0; i < n1; i++) e += ops[i].kind == TXSW_OP_EXP && ops[i].a == 2;
