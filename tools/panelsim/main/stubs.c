@@ -356,6 +356,7 @@ void Pmr171Sat_Pick(uint8_t row) { (void)row; }
 uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
+void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }

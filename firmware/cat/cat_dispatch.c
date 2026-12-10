@@ -405,6 +405,13 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
             reply(c, 0x44, r, sizeof r);
         return;
     }
+    case 0x42:                                 /* cat-unknown: stock 0x080587c8 */
+        /* VFO (0) or channel (1) mode: the stock runs its AF key's long press (0x08055c68,
+         * the mode switch) when d0 differs from its mode flag (ts+0x22b); ours as BAND held.
+         * Other values (the stock toggles on each) and TX: nothing. Echo. */
+        if (dl >= 1 && d[0] <= 1 && o->chan_mode && !(o->in_tx && o->in_tx()))
+            o->chan_mode(d[0]);
+        break;
     case 0x50:                                 /* 0x50: stock sends none    */
         return;
     case 0x52:                                 /* clock set, then echo      */
@@ -415,7 +422,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         }
         break;
 
-    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x42, 0x43, 0x45-0x4F,
+    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x43, 0x45-0x4F,
      * 0x51, 0x52, 0x5A-0x5F, 0x65 and every other value up to 0x67, the
      * handler-less 2 included: stock echoes. */
     default:
