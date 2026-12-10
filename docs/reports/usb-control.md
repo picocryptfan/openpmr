@@ -37,3 +37,10 @@ Run 10 Dec 2026 02:06-02:45 UTC on commits `bafa7c3e` (main) and fork `3929cc77`
 - **Finding, cause not known**: in the APRS, NAVTEX and FT8 rows the STATE read back mode 0 where the row asked 5 or 1 (the RTTY row's 7 held). What would settle it: read STATE after a STATE_SET mode 1 and 5 with the Mode row on LSB, in a row of its own.
 - State put back by the runner (3.503 MHz, mode 0, decoders off); link ended with BYE; the radio is on this build, "USB control" Allow (the owner's rule), nothing ringing. 
 Next: fix test_fmapp.c:114 (818) and find the setbeacon and setkoch scene change, then run `make -k -s -C firmware test FLASH_SRC=/nonexistent` for the tests after it.
+
+## usb-control-3
+Started 10 Dec 2026 02:56 UTC (`date -u`). Running record; final counts below when the checks end.
+- **test_fmapp**: id 817 is this branch's `EEPROM_PMR171_USB_CONTROL` (fork `e8e6ffcd`), so `EEPROM_FIRST_UNUSED` is 818; the test expects 818 with the comment saying why.
+- **Panelsim** `setbeacon`, `setkoch`: this branch's Mode row (group 4, after "Text decoder") sits above the CW beacon and Koch rows, a move on purpose; the scenes turn one more (28, 31).
+- **Mode 0**: the usb-control-2 summary shows the mode read 0 in the STATE that answers the STATE_SET, before the row's decoder was set, so neither the Mode row nor the decoder can have caused it. Asked 7 held, 1 and 5 did not. Fork `pmr171_oproto_glue.c` set_state applies a mode only when UHSDR's `RadioManagement_IsApplicableDemodMode` allows it: with "LSB/USB auto" on, USB only where the auto side is USB (under 10 MHz it is LSB); FM only with "FM on Mode" on or on 10 m. A refused mode is dropped without an error. Device row to settle it: next.
+Next: device row, then the checks.
