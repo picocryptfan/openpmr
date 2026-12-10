@@ -62,7 +62,7 @@ C = client, R = radio. Payloads list fields in order; `name[n]` is n bytes after
 | 0x62 | MEM_SET | C | as MEM; answered by MEM as stored | yes |
 | 0x63 | CHAN_INFO_GET | C | empty; answered by CHAN_INFO | |
 | 0x64 | CHAN_INFO | R | u16 channel count, u8 name length, u8 raw length, u32 fields (bit n: the model keeps tag n; bit 31: raw), tones[7] (bit i: tone table entry i), dcs[13] (bit i: DCS table entry i), u8 n (up to 4), n x (u32 low Hz, u32 high Hz), u8 p (up to 8), p x u16 power level in 0.1 W | |
-| 0x65 | CHAN_READ | C | u16 first, u16 count (at least 1); answered by a CHAN for each channel from first up to the last one, then CHAN_END | |
+| 0x65 | CHAN_READ | C | u16 first, u16 count (at least 1); answered by a CHAN for each channel from first up to the last one, then CHAN_END, sent as the port has room (any count; none dropped). A CHAN_READ while the last one is still being answered gets ERROR 7; a new HELLO or a closed link ends the answer with no CHAN_END, so a read without CHAN_END is incomplete: read on from the last CHAN's index + 1 | |
 | 0x66 | CHAN | R | u16 index, rest: tags | |
 | 0x67 | CHAN_END | R | u16 next index (the channel count when all were read) | |
 | 0x6C | CHAN_SET | C | as CHAN; answered by CHAN as stored | yes |
