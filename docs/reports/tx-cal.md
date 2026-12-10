@@ -20,7 +20,7 @@ Brief `docs/briefs/tx-cal.md`. Main `80673ed7`, fork `fe0c7ee2`. Static (stock i
 - Skip flag filled (0 in both keyed reads). DAC roles filled: HF's pair, per band `dac_step_ch`; a VHF/UHF fill stops the build unless the roles are its own. HF values: computed, not known (above). VHF/UHF: not known (`txswitch.c:26`).
 - Tuner source: no match (keyed exp 6 bits 0-3 and exp 5 bits 9/13 are not code 5; receive not code 4): not filled. Exp 1 bits 8-10: keyed and receive caches alike, not the 7 the row writes for the mic: unchanged, needs a decision.
 - So every key-up is still refused as not known (tuner source, HF values).
-- CAT: the stock sets PA9 on HF only in the PG10 press handler (`0x0809529c`; `0x08095174` reached only from the EXTI dispatch `0x080248b8`): its CAT HF key-up leaves PA9 low. Ours raises it on every HF key-up: a difference to decide.
+- CAT: the stock sets PA9 on HF only in the PG10 press handler (`0x0809529c`; `0x08095174` reached only from the EXTI dispatch `0x080248b8`): its CAT HF key-up leaves PA9 low. Ours raises it on every HF key-up: a difference to decide. V3.7.7 dropped the press's PA9 (`0x08095d22`-`0x08095d2a`, stock-377 § PA9); ours now leaves PA9 low on every HF key-up (ptt-pa9).
 
 ## Tests (made-up values; each edit on a copy, failures counted)
 - `test_txswitch`: PA9 out 8; channels swapped 2; gain not 100 4; TX level check out 1; loaded check out 1; range check out 0 (`txsw_stock_drive` refuses it too). `test_eepromcal`: power by range out 4; power range out 3; table by range out 2; range 2 taken 2; table range out 2; model row out 2. VHF/UHF pass-through: not run. HF key steps 3 to 4 for PA9 (`test_txswitch.c`, `test_txswitch_fill.c`). No test runs the glue's calls.

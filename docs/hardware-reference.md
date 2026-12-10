@@ -512,7 +512,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   PTT: PG10 on EXTI line 10, active low (`0x0806d1d4` reads PC2 or PG10 low as held; PG10's
   set-up at `0x0802f830` follows PA10's at `0x0802f6cc`, so line 10 is on port G). The press
   (callback `0x08095174`, case `0x080951f8`) sets the PTT source byte `ts+0x1c` to 1, sets PA9
-  high at once, before any check (`0x0809529c`), and raises the TX request (`0x080460e0`). The
+  high at once, before any check (`0x0809529c`; that is V3.7.2: V3.7.7 dropped it, `0x08095d22`-`0x08095d2a`), and raises the TX request (`0x080460e0`). The
   keying routine `0x0804781c` then calls the TX/RX switch `0x080473e8`. Release is polled: 3 ticks of
   `ts+0x1e8` after the PTT reads released (tick unit not known). PC2 (line 2) and PB8 (line
   8) are the paddles and act only in CW, RTTY, BPSK or with `ts+0x11d` set. Key, in order:
