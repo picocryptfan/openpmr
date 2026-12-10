@@ -602,3 +602,4 @@ int Pmr171Audio_MusicOn(void) { return 1; }
 int Pmr171Audio_MusicWaiting(void) { return 0; }
 int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
+void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
