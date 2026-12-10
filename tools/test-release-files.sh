@@ -12,8 +12,8 @@ mk good; "$S" "$T/good" >/dev/null 2>&1 && [ "$(ls "$T/good/out" | wc -l)" = 4 ]
 mk a; rm "$T/a/FW-NEW.bin"; "$S" "$T/a" >/dev/null 2>&1 && ck no "missing image" || ck ok
 mk b; rm "$T/b/source/pmr171-uhsdr-"*.tar.gz; "$S" "$T/b" >/dev/null 2>&1 && ck no "missing archive" || ck ok
 mk c; echo x > "$T/c/source/extra.txt"; "$S" "$T/c" >/dev/null 2>&1 && ck no "extra file" || ck ok
-mk d; head -c 1703936 /dev/zero > "$T/d/FW-NEW.bin"; "$S" "$T/d" >/dev/null 2>&1 && ck no "oversize" || ck ok
+mk d; head -c 1179649 /dev/zero > "$T/d/FW-NEW.bin"; "$S" "$T/d" >/dev/null 2>&1 && ck no "oversize" || ck ok
 [ ! -e "$T/d/out" ] && ck ok || ck no "refusal left out/"
 "$S" "$ROOT/rt-inside-repo" >/dev/null 2>&1 && ck no "inside repo accepted" || ck ok
-mk e; head -c 1703935 /dev/zero > "$T/e/FW-NEW.bin"; "$S" "$T/e" >/dev/null 2>&1 && ck ok || ck no "1703935 refused"
+mk e; head -c 1179648 /dev/zero > "$T/e/FW-NEW.bin"; "$S" "$T/e" >/dev/null 2>&1 && ck ok || ck no "1179648 refused"
 echo "release-files tests: $pass passed, $fail failed"; rm -rf "${T:?}"; [ "$fail" = 0 ]
