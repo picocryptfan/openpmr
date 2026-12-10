@@ -28,3 +28,8 @@ purge-map-2 gives R1 as a count (20), not by name. My scan (each `ConfigEntry` r
 ## Next
 1. Remove the Frequency font and Apps shown rows: `settings.c` rows 406, 551, `ST_R_FREQ_FONT`/`ST_R_APPS`, glue cases (`pmr171_uiapps_glue.c`), `UA_MENU_ROWS` and `test_uiapps.c:119-120,305`, `test_settings.c:263,314,624`; list both in `development/hidden-settings.md`.
 2. Panelsim; flash the ELF (`tools/swd/run.py flash-boot-test <elf> --write`) and read 359, 488, 489, 409 back over the link, receive only.
+
+## dead-settings-2 (running record)
+1. Handset: store mark `EEPROM_PMR171_HVOL_MARK` (818, FIRST_UNUSED 819); a store without it loads HVOL once as 64 (`spkvol_hvol_load`, `ui_configuration.c` after the power steps). Test `test_spkvol` (older 73 -> 64, new 73 stays).
+3. PTT on RTS: `test_rtsrule` `test_rts_tx`: TX lock (txp_check), watt trip, SWR trip, latch held while RTS stays high.
+Next: mutation checks, item 2, builds, suites, panelsim, the radio.
