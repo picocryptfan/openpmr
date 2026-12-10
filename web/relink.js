@@ -47,6 +47,17 @@
       await sleep(o.stepMs || 2000);
     }
   }
+  // usb-control: the radio restarted (or the cable was pulled) while this page held control: come back on its own
+  // (comeBack) and ask for control again, which the radio grants at once on "USB control: Allow" (Bluetooth asks
+  // the person at the radio). o: comeBack's, had (the page held control when the link dropped), why ('lost': not the
+  // page's own close), session(). Resolves 'none' (nothing to do), 'gone' (the radio never came back) or 'asked'.
+  async function rejoin(o) {
+    if (!o.had || o.why !== 'lost') return 'none';
+    if (!await comeBack(o)) return 'gone';
+    const s = o.session();
+    if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
+    return 'asked';
+  }
   // After HELLO: the page's start-up requests, unless the radio runs the update's writer. Resolves whether they ran.
   async function startUp(ack, steps) {
     if (isWriter(ack)) return false;
@@ -58,7 +69,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

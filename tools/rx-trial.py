@@ -40,7 +40,7 @@ ALLOWED = {T.HELLO, T.BYE, T.PING, T.PONG, T.CONTROL, T.STATE_GET, T.STATE_SET, 
 STATE_SET_OK = 0x01 | 0x04 | 0x08          # RX Hz, mode, filter; never TX Hz (0x02) or power (0x10, 0x20)
 FT8_MODES = {0: "off", 1: "ft8", 2: "ft4"}
 DAY_MS = 86400000
-DECODER_LABELS = ("DECODER", "CW DECODER", "DIGITAL ON MODE")   # the only settings SET_VALUE may change
+DECODER_LABELS = ("DECODER", "CW DECODER", "DIGITAL ON MODE", "MODE")   # MODE: the Mode key's row (usb-control)   # the only settings SET_VALUE may change
 CAT_SYNC, CAT_FREQ, CAT_MODE = b"\xA5\xA5\xA5\xA5", 0x09, 0x0A
 CAT_MODES = {0: 1, 1: 0, 2: 2, 3: 3, 4: 4, 5: 6, 7: 7}   # STATE mode to cat_mode (firmware/cat/cat_proto.h)
 CAT_B_KEEP = 0xFF                                         # 0x0A's VFO B mode: none, so VFO B keeps its own
@@ -359,6 +359,21 @@ def hello(link, control=True, wait=5.0) -> dict:
     return ack
 
 
+def regain(port_path, log, cap=30.0, clock=time.monotonic, sleep=time.sleep, opener=None):
+    """usb-control: the radio restarted (the link lost): open the port again as it comes back, HELLO and CONTROL,
+    which "USB control: Allow" grants at once.  Returns (link, seconds); raises LinkLost after `cap` seconds."""
+    t0 = clock()
+    while True:
+        try:
+            link = Link((opener or Port)(port_path), log)
+            hello(link, control=True, wait=5.0)
+            return link, clock() - t0
+        except (LinkLost, OSError) as e:
+            if clock() - t0 >= cap:
+                raise LinkLost(f"not back with control in {cap:.0f} s: {e}")
+            sleep(1.0)
+
+
 def read_menu(link, path) -> dict:
     first, items = 0, {}
     for _ in range(64):                          # the radio answers in parts: MENU_END names the next item
@@ -655,8 +670,12 @@ def batch(port_path, logdir, rows_file, cat=False, elf=None) -> int:
                         result = f"FAILED: {type(e).__name__}: {e}"
                 fails += result.startswith("FAILED")
                 report(logdir, stamp, r, result, link)
-                if "LinkLost" in result:
-                    break
+                if "LinkLost" in result or "OSError" in result:
+                    if cat:
+                        break
+                    link, secs = regain(port_path, log)   # usb-control: back with control, no one at the radio
+                    port = link.port
+                    print(f"batch: link back with control after {secs:.1f} s", flush=True)
         except (LinkLost, RadioRefused, Refused, OSError) as e:
             print(f"batch FAILED: {type(e).__name__}: {e}")
             fails += 1
