@@ -5,4 +5,4 @@ ft8-40m --hz 7074000 --mode 1 --decoder ft8 --secs 135
 ft8-80m --hz 3573000 --mode 1 --decoder ft8 --secs 135
 ft4-40m --hz 7047500 --mode 1 --decoder ft4 --secs 75
 js8-40m --hz 7078000 --mode 1 --decoder js8 --secs 300
-cw-40m --hz 7030000 --mode 2 --find 7000000-7060000 --decoder "set:CW decoder=on" --secs 180
+cw-40m --hz 7030000 --mode 2 --find 7000000-7040000 --decoder "set:CW decoder=on" --secs 180
