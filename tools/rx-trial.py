@@ -302,16 +302,23 @@ def hello(link, control=True) -> dict:
 
 
 def read_menu(link, path) -> dict:
-    link.send(T.MENU_READ, struct.pack("<HH", 0, 2000))
-    end, items = link.clock() + 20, {}
-    while link.clock() < end and not link.take(T.MENU_END):
-        link.pump(0.25)
-        for p in link.take(T.MENU_ITEM):
-            item, parent, kind, flags, n = struct.unpack_from("<HHBBB", p)
-            items[item] = {"label": p[7:7 + n].decode("utf-8", "replace"), "kind": kind, "parent": parent}
+    first, items = 0, {}
+    for _ in range(64):                          # the radio answers in parts: MENU_END names the next item
+        link.send(T.MENU_READ, struct.pack("<HH", first, 2000))
+        end, nxt = link.clock() + 10, None
+        while link.clock() < end and nxt is None:
+            link.pump(0.25)
+            for p in link.take(T.MENU_ITEM):
+                item, parent, kind, flags, n = struct.unpack_from("<HHBBB", p)
+                items[item] = {"label": p[7:7 + n].decode("utf-8", "replace"), "kind": kind, "parent": parent}
+            got = link.take(T.MENU_END)
+            nxt = struct.unpack_from("<H", got[0])[0] if got else None
+        if nxt is None or nxt <= first:
+            break
+        first = nxt
     menu = {"items": items, "choices": {}}
     for item, it in items.items():
-        if it["label"].strip().upper() in ("DECODER", "GPS"):
+        if it["label"].strip().upper() in ("DECODER", "GPS", "GPS CLOCK") and it["kind"] == 1:
             p = link.request(SET_DESC, struct.pack("<HH", item, 0), {SET_DESC_R})
             count = struct.unpack_from("<H", p, 4)[0]
             off = 10
