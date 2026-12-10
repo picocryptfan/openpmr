@@ -26,6 +26,53 @@ int txc_fm_hi(const txc_in_t *in)
     return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
+float txc_fmpl_target_w(uint8_t step)
+{
+    return step >= 1u && step <= TXC_FMPL_STEPS ? (float)step * 20.0f / (float)TXC_FMPL_STEPS : 0.0f;
+}
+
+float txc_fmpl_meas_w(float fwd_w)
+{
+    return fwd_w * 16.0f * 30.0f / 34.0f;      /* 0x080488a0 x 16, 0x080488b6 x 30, / 34.0f (0x08048bb0) */
+}
+
+uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
+{
+    if (p > 100u)
+    {
+        p = 100u;                              /* 0x0804d6d2(P, 0, 100) */
+    }
+    if (!fresh || fwd_w != fwd_w)
+    {
+        return p;                              /* ours: missing or stale, hold */
+    }
+    const float t = txc_fmpl_target_w(step);
+    const float m = txc_fmpl_meas_w(fwd_w);
+    const int over = t <= 0.0f || m >= t;      /* no target: lowered as over (ours) */
+    if (t > 0.0f)
+    {
+        const float rel = (m > t ? m - t : t - m) / t;
+        if (m <= 0.1f || rel <= 0.1f)
+        {
+            return p;                          /* 0x08048764-0x08048788 */
+        }
+        if (rel <= 0.2f)
+        {
+            return p;                          /* 0x08048a7c, 0x08048b24: the step's own test */
+        }
+    }
+    const uint16_t d = m > 5.0f ? 2u : 1u;    /* 0x08048a52, 0x08048b02 */
+    if (!over)
+    {
+        return p > 99u ? 100u : (uint16_t)(p + d);   /* 0x08048a46, 0x08048a86, 0x08048acc; then the clamp */
+    }
+    if (p <= TXC_FMPL_FLOOR)
+    {
+        return p;                              /* ours: never raised here (the stock's sets 10) */
+    }
+    return p > TXC_FMPL_FLOOR + d ? (uint16_t)(p - d) : (uint16_t)TXC_FMPL_FLOOR;   /* 0x08048b34, 0x08048b40 */
+}
+
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
 {
     if (level < 0 || level > 7)

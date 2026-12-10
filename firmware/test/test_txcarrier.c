@@ -330,6 +330,49 @@ int main(void)
         CHECK(got36 == 0xFF94 && got43 == 0x3028, "FM 29.6: 0x36 %04x, 0x43 %04x", got36, got43);
         f.pa36_fm_hi = txc_fm_pa36(9, TXC_FM_PA_PCT, 6, 1);
         refused("FM 29.6, the level not held", &f, TXC_NK_FM_PA);
+        /* txc-fm-digi-2: the power loop on made-up readings; plant: forward W = k x P */
+        CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
+              && txc_fmpl_target_w(26) == 0.0f, "loop: target W from the step");
+        CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
+        for (uint16_t from = TXC_FMPL_START; from <= 100u; from += 90u)   /* from below and from above */
+        {
+            uint16_t p = from, last = 0;
+            unsigned moves = 0;
+            for (unsigned i = 0; i < 300u; i++)
+            {
+                last = p;
+                p = txc_fmpl_step(p, 10, 0.01f * p, 1);   /* target 8 W */
+                moves += p != last;
+            }
+            const float m = txc_fmpl_meas_w(0.01f * p);
+            CHECK(p == last && m > 8.0f * 0.8f && m < 8.0f * 1.2f && moves > 0, "loop: settles at the target from %u: P %u, m %.2f",
+                  (unsigned)from, (unsigned)p, (double)m);
+        }
+        {
+            uint16_t p = TXC_FMPL_START, hi = 0;
+            for (unsigned i = 0; i < 1000u; i++)
+            {
+                p = txc_fmpl_step(p, 25, 0.001f * p, 1);    /* a weak plant: always under 20 W */
+                hi = p > hi ? p : hi;
+            }
+            CHECK(hi == 100u && (txc_fm_pa36(5, hi, 6, 0) & 7) == 5 && txc_fmpl_step(250, 25, 0.0f, 0) == 100u,
+                  "loop: never past the band's level (P %u)", (unsigned)hi);
+        }
+        int low = TXC_FMPL_START < 100u;
+        for (int l = 0; l <= 7; l++)
+        {
+            low = low && (txc_fm_pa36(l, TXC_FMPL_START, 6, 0) & 7) == 0;
+        }
+        CHECK(low && txc_fmpl_step(TXC_FMPL_START, 1, 0.01f * TXC_FMPL_START, 1) <= TXC_FMPL_START + 1u,
+              "loop: starts at the lowest level at a low step");
+        CHECK(txc_fmpl_step(40, 25, 0.1f, 0) == 40 && txc_fmpl_step(40, 25, 0.0f / 0.0f, 1) == 40
+              && txc_fmpl_step(40, 25, 0.005f, 1) == 40, "loop: holds on a missing, stale or near-zero reading");
+        CHECK(txc_fmpl_step(40, 1, 1.0f, 1) == 38 && txc_fmpl_step(40, 1, 0.2f, 1) == 39 && txc_fmpl_step(11, 1, 1.0f, 1) == 10
+              && txc_fmpl_step(9, 1, 1.0f, 1) == 9 && txc_fmpl_step(40, 0, 0.0f, 1) == 39
+              && txc_fmpl_step(40, 0, -1.0f, 1) == 39, "loop: lowers over target, to the floor");
+        CHECK(txc_fmpl_step(40, 10, 0.3f, 1) == 41 && txc_fmpl_step(40, 25, 0.4f, 1) == 42 && txc_fmpl_step(40, 10, 0.6f, 1) == 40
+              && txc_fmpl_step(100, 25, 0.4f, 1) == 100
+              && txc_fmpl_step(40, 10, 0.5f, 1) == 40, "loop: raises under target by 1 or 2, holds inside 20 %%");
     }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
