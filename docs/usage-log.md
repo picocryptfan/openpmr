@@ -293,3 +293,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 radio-check-5 (Opus high): 88,766 tokens, 33 tool calls, 7 min; every row passed on merge 16.
 - 10 Dec 2026 keyslot-fix (Opus high): 111,054 tokens, 41 tool calls, 23 min; key slot numbering, store-check.
 - 10 Dec 2026 stock-377-6 (Opus high): 74,376 tokens, 43 tool calls, 9 min; exp 3 bit 3 follows mode 8 (DFM).
+- 10 Dec 2026 queue-audit (Sonnet): 63,500 tokens, 24 tool calls, 2 min; 16 Queue items checked.
