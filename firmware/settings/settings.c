@@ -83,7 +83,6 @@ static const st_help_t h_onsig[] ST_BANK2 = {
 /* menu-out-fix-5: UHSDR's colour list (mchf_color_t order), the TX meter, the frequency font, the CW decoder's spike canceller,
    the TX filter (0 its own choice) */
 static const st_opt_t o_colour[] ST_BANK2 = { "white", "grey", "blue", "red 1", "red 2", "red 3", "magenta", "green", "cyan", "yellow", "orange", "cream", "black", "grey 1", "grey 2", "grey 3", "grey 4", "grey 5", "grey 6", "" };
-static const st_opt_t o_ffont[] ST_BANK2 = { "old", "modern", "" };
 static const st_opt_t o_txmeter[] ST_BANK2 = { "SWR", "audio", "ALC", "" };
 static const st_opt_t o_cwspike[] ST_BANK2 = { "off", "spike", "short", "" };
 static const st_opt_t o_txfilt[] ST_BANK2 = { "standard", "soprano", "tenor", "bass", "" };
@@ -130,8 +129,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* menu-out-fix-5 */
     { 90, 0, ST_LIST, 0, A, 1, 0, 18, 1, "TX carrier colour", "", "", o_colour, NULL,
       "Colour of the line that marks the TX carrier in the spectrum and waterfall. Grey 4 by default." },
-    { 406, 0, ST_LIST, 0, A, 1, 0, 1, 1, "Frequency font", "", "", o_ffont, NULL,
-      "Font of the frequency display: UHSDR's old one or its modern one. Old by default." },
     { 412, 0, ST_NUM, 0, A, 1, 1, 100, 1, "S-meter attack", "", "", NULL, NULL,
       "How quickly the S-meter rises with a signal. Higher is quicker. 50 by default." },
     { ST_KEY_NONE + 33, 0, ST_NUM, 0, A, 1, 1, 100, 1, "S-meter decay", "", "", NULL, NULL,

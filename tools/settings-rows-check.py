@@ -82,6 +82,14 @@ INTERNAL = [
     # power-steps-3: the one-time marker of how the store holds the power (0 levels, 1 steps 1-20, 2 steps 1-25)
     'PMR171_PWR_STEPS',
     'PMR171_HVOL_MARK',
+    'Freq_Display_Font',
+    'PMR171_APP_USE_0',
+    'PMR171_APP_USE_1',
+    'PMR171_APP_USE_2',
+    'PMR171_APP_USE_3',
+    'PMR171_APP_USE_4',
+    'PMR171_APP_USE_5',
+    'PMR171_APP_USE_6',
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);
     # the TX range's Regional mirror and the one-time SWR step flag (ui_configuration.c); the notch buffer and taps, whose

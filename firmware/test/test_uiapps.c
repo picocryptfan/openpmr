@@ -901,6 +901,34 @@ static void test_aprs(void)
           && ua_aprs_first(4, 4) == 0, "aprs: first row");
 }
 
+/* dead-settings-3: Apps shown's "used ones first" by a use count; each check fails with its line taken out. */
+static void test_apps_used_first(void)
+{
+    ua_state_t s; ua_out_t o;
+    memset(ua_app_use, 0, sizeof ua_app_use);
+    ua_apps_order = 1;
+    CHECK(UA_PER_PAGE > 5u, "app 5 on the first page");
+    for (unsigned k = 0; k < UA_APPS; k++)
+        CHECK(ua_app_at(k) == k && ua_slot_of(k) == k, "no use yet: slot %u shows app %u", k, ua_app_at(k));
+    ua_init(&s); ua_open_apps(&s);
+    o = ua_press(&s, UK_NUM, 0, 6, &io);                 /* slot 5: app 5 */
+    CHECK(s.app == 5 && ua_use_count(5) == 1, "opened app %u, count %u", s.app, ua_use_count(5));
+    CHECK(ua_app_at(0) == 5 && ua_slot_of(5) == 0 && ua_slot_of(0) == 1 && ua_app_at(5) == 4, "app 5 first, the rest after in order");
+    ua_open_apps(&s);
+    o = ua_press(&s, UK_NUM, 0, 1, &io);                 /* slot 0 now shows app 5 */
+    CHECK(s.app == 5 && ua_use_count(5) == 2, "key 1 opened app %u", s.app);
+    ua_app_use[1] = 0xff00u;                              /* app 3 at 255 */
+    ua_use_note(3);
+    CHECK(ua_use_count(3) == 128 && ua_use_count(5) == 1, "a full count halves them all: %u %u", ua_use_count(3), ua_use_count(5));
+    ua_open_apps(&s); s.app = 3;                          /* slot 0 */
+    o = ua_press(&s, UK_TURN, 0, 1, &io);
+    CHECK(s.app == 5 && o.act == UA_A_SEL && o.arg == 0, "a turn goes to slot 1 (app 5), got app %u", s.app);
+    ua_apps_order = 0;
+    CHECK(ua_app_at(0) == 0 && ua_slot_of(5) == 5, "all: the apps' own order");
+    (void)o;
+    memset(ua_app_use, 0, sizeof ua_app_use);
+}
+
 int main(void)
 {
     test_aprs();
@@ -912,6 +940,7 @@ int main(void)
     test_rows_past_256();
     test_hop();
     test_apps();
+    test_apps_used_first();
     test_set();
     test_menu_rows();
     test_links_swr_linked();

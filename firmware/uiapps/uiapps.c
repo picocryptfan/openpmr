@@ -91,9 +91,57 @@ static ua_out_t none(ua_state_t *s)
     return out(UA_A_MSG, 0);
 }
 
+uint8_t ua_apps_order;
+uint16_t ua_app_use[UA_USE_WORDS];
+_Static_assert(UA_APPS <= 2u * UA_USE_WORDS, "a use count for each app");
+
+unsigned ua_use_count(unsigned app)
+{
+    return app < UA_APPS ? (ua_app_use[app / 2u] >> (8u * (app & 1u))) & 0xffu : 0u;
+}
+
+static void use_put(unsigned app, unsigned n)
+{
+    const unsigned sh = 8u * (app & 1u);
+    ua_app_use[app / 2u] = (uint16_t)((ua_app_use[app / 2u] & ~(0xffu << sh)) | ((n & 0xffu) << sh));
+}
+
+void ua_use_note(unsigned app)
+{
+    if (app >= UA_APPS)
+        return;
+    if (ua_use_count(app) == 255u)   /* full: halve them all, so the ranks hold and new use still counts */
+        for (unsigned i = 0; i < UA_APPS; i++)
+            use_put(i, ua_use_count(i) / 2u);
+    use_put(app, ua_use_count(app) + 1u);
+}
+
+unsigned ua_slot_of(unsigned app)
+{
+    if (ua_apps_order != 1u || app >= UA_APPS)
+        return app;
+    const unsigned c = ua_use_count(app);
+    unsigned k = 0;
+    for (unsigned j = 0; j < UA_APPS; j++) {   /* more uses first; a tie keeps the apps' own order */
+        const unsigned cj = ua_use_count(j);
+        if (cj > c || (cj == c && j < app))
+            k++;
+    }
+    return k;
+}
+
+unsigned ua_app_at(unsigned slot)
+{
+    for (unsigned i = 0; i < UA_APPS; i++)
+        if (ua_slot_of(i) == slot)
+            return i;
+    return slot;
+}
+
 static ua_out_t open_app(ua_state_t *s, unsigned i)
 {
     s->app = (uint8_t)i;
+    ua_use_note(i);
     s->msg = NULL;
     switch (ua_apps[i].kind) {
     case UA_K_SET:   s->view = UA_V_SET; s->row = 0; s->edit = 0; break;
@@ -116,11 +164,12 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
 
 static ua_out_t app_move(ua_state_t *s, int d)
 {
-    const unsigned old = s->app;
+    const unsigned old = ua_slot_of(s->app);
     const int n = (int)UA_APPS;
-    s->app = (uint8_t)(((int)s->app + d % n + n) % n);
+    const unsigned now = (unsigned)(((int)old + d % n + n) % n);
+    s->app = (uint8_t)ua_app_at(now);
     s->msg = NULL;
-    return out(old / UA_PER_PAGE == s->app / UA_PER_PAGE ? UA_A_SEL : UA_A_DRAW, (int32_t)old);
+    return out(old / UA_PER_PAGE == now / UA_PER_PAGE ? UA_A_SEL : UA_A_DRAW, (int32_t)old);   /* arg: the old slot */
 }
 
 static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
@@ -137,9 +186,9 @@ static ua_out_t apps_key(ua_state_t *s, unsigned key, int is_long, int arg)
         if (arg == 0)
             return none(s);   /* menu-out: 0 opened UHSDR's menu, gone */
         {
-            const unsigned i = (s->app / UA_PER_PAGE) * UA_PER_PAGE + (unsigned)arg - 1u;
+            const unsigned i = (ua_slot_of(s->app) / UA_PER_PAGE) * UA_PER_PAGE + (unsigned)arg - 1u;
             if (arg > 0 && arg <= 9 && i < UA_APPS)
-                return open_app(s, i);
+                return open_app(s, ua_app_at(i));
         }
         s->msg = "No app with that number on this page";
         return out(UA_A_MSG, 0);
