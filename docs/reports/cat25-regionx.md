@@ -15,9 +15,8 @@ Brief `docs/briefs/cat25-regionx.md`. Branch `cat25-regionx` in both repositorie
 - Docs: `cat-unknown.md` row 0x25 (meaning, d0 3 corrected, ours) and `docs/stock-firmware.md`'s CAT line. stock-377-5 (fea99579, not merged here) edits the same `stock-firmware.md` line: a merge conflict to expect.
 
 ## Checks
-- Host, final code: test_txswitch, test_txswitch_fill, test_keyup_ops, test_cat, test_mainview all pass (each under `tools/capped.sh`).
+- Host, final code: test_txswitch, test_txswitch_fill, test_keyup_ops, test_cat, test_mainview all pass (each under `tools/capped.sh`). Full `make check test` and panelsim: the coordinator's.
 - Builds through `tools/build-uhsdr.sh` on main 21126869, fork c70ad9ef: `firmware-pmr171` rc 0, warnings 36, errors 0, flash guard 59/0 failed, layout, eeprom and nor checks ok, bank 1 71800 B free; `firmware-pmr171-rx` rc 0, warnings 36, errors 0, layout, legacy, eeprom and pins ok, bank 1 146460 B free.
-- Not run here (the coordinator's): full `make check test`, panelsim.
 
 ## Seen, not changed
 - `cat_dispatch.h`: the `region` op's comment ("0x54: sets the region ...") sits after `chan_mode`'s line, since c38e9f19.
