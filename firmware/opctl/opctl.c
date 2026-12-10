@@ -73,6 +73,12 @@ void opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n)
     c->n_ports = n;
 }
 
+void opctl_usb_control(struct opctl *c, bool usb, uint8_t setting)
+{
+    c->usb = usb;
+    c->usb_ctl = setting;
+}
+
 bool opctl_in_control(const struct opctl *c) { return c->access == OPA_CONTROL; }
 
 bool opctl_engaged(const struct opctl *c)
@@ -109,6 +115,10 @@ static uint8_t control(struct opctl *c, struct oproto_link *l, uint8_t seq, bool
     if (c->refused && now - c->refused_ms < OPCTL_REFUSE_MS)
         return set_access(c, l, OPA_LISTEN, OPCTL_AR_REFUSED);
     c->refused = false;
+    if (c->usb && c->usb_ctl == OPCTL_USB_ALLOW) {   /* "USB control" Allow: the cable's client, no prompt */
+        c->prompt = OPCTL_PROMPT_NONE;
+        return set_access(c, l, OPA_CONTROL, OPCTL_AR_ACCEPTED);
+    }
     c->prompt = OPCTL_PROMPT_ASKED;
     c->prompt_ms = now;
     return set_access(c, l, OPA_WAITING, 0);

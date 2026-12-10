@@ -19,6 +19,10 @@
 enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };
 enum opctl_key { OPCTL_KEY_ALLOW = 1, OPCTL_KEY_REFUSE = 2, OPCTL_KEY_PTT = 3 };   /* RIGHT, LEFT, the radio's PTT */
 enum opctl_prompt { OPCTL_PROMPT_NONE = 0, OPCTL_PROMPT_ASKED = 1, OPCTL_PROMPT_SHOWN = 2 };
+/* The "USB control" setting (Links): Ask, the prompt on the radio as on every port; Allow, a CONTROL
+ * on USB is granted at once.  Bluetooth and every other port keep the prompt whatever it says. */
+enum opctl_usb { OPCTL_USB_ASK = 0, OPCTL_USB_ALLOW = 1 };
+#define OPCTL_USB_DEFAULT  OPCTL_USB_ALLOW /* the setting's default: Allow (the owner, 10 Dec 2026); OPCTL_USB_ASK for the prompt */
 /* ACCESS reasons (docs/protocol.md 3) */
 enum { OPCTL_AR_ACCEPTED = 1, OPCTL_AR_REFUSED = 2, OPCTL_AR_GIVEN_BACK = 5, OPCTL_AR_TAKEN_BACK = 6 };
 
@@ -33,6 +37,8 @@ struct opctl {
     uint32_t lines;           /* the port's line changes, as last seen */
     const struct opctl *const *ports;   /* every port's opctl, this one's too (opctl_share) */
     uint8_t  n_ports;
+    bool     usb;             /* this port is the USB cable (opctl_usb_control) */
+    uint8_t  usb_ctl;         /* the "USB control" setting, OPCTL_USB_* */
 };
 
 /* The radio as the glue reads it at the call. */
@@ -51,6 +57,9 @@ void    opctl_init(struct opctl *c);
 /* The ports that share control (USB, Bluetooth): one at a time holds it, waits on the
  * prompt or keys; another's CONTROL gets ERROR 7 (busy).  Call it after opctl_init. */
 void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n);
+/* The port's kind and the "USB control" setting: with usb and OPCTL_USB_ALLOW a CONTROL is granted
+ * without the prompt (still one port at a time, still the refusal's hold-off).  Call it each pass. */
+void    opctl_usb_control(struct opctl *c, bool usb, uint8_t setting);
 /* Whether this port holds control, waits on the prompt or keys. */
 bool    opctl_engaged(const struct opctl *c);
 /* Whether this port holds control now: a SET_VALUE or SET_STEP in progress goes on only

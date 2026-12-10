@@ -311,8 +311,52 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     CHECK(!txreq && C.access == OPA_LISTEN, "BYE kept the key-up");
 }
 
+/* usb-control: the "USB control" setting.  Allow grants a USB CONTROL at once; Ask, and every
+ * other port whatever it says, keep the prompt; another port in control still gets busy. */
+static void usb_control(uint32_t b)
+{
+    start(b);
+    CHECK(OPCTL_USB_DEFAULT == OPCTL_USB_ALLOW, "the default is Allow (the owner, 10 Dec 2026)");
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    CHECK(C.access == OPA_CONTROL && C.prompt == OPCTL_PROMPT_NONE, "Allow on USB: control at once, no prompt");
+    CHECK(S.access == OPA_CONTROL && S.access_reason == OPCTL_AR_ACCEPTED, "Allow on USB: ACCESS control, accepted");
+    policy_code = 3;                    /* the TX check still refuses a key-up */
+    keyup(b + 20);
+    CHECK(tx_on_count == 0 || !R.tx, "Allow: the TX policy still refuses");
+    policy_code = 0;
+    start(b);
+    opctl_usb_control(&C, true, OPCTL_USB_ASK);
+    send(OP_CONTROL, 1, b + 10);
+    CHECK(C.access == OPA_WAITING && C.prompt == OPCTL_PROMPT_ASKED, "Ask on USB: the prompt");
+    start(b);
+    opctl_usb_control(&C, false, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    CHECK(C.access == OPA_WAITING && C.prompt == OPCTL_PROMPT_ASKED, "Allow, another port: the prompt");
+    start(b);
+    struct opctl other;
+    opctl_init(&other);
+    other.access = OPA_CONTROL;
+    const struct opctl *const both[2] = { &C, &other };
+    opctl_share(&C, both, 2);
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    CHECK(S.error == OPE_BUSY && C.access == OPA_LISTEN, "Allow on USB, another port in control: busy");
+    opctl_share(&C, NULL, 0);
+    start(b);                           /* the operator's take-back holds off a re-grant for OPCTL_REFUSE_MS */
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    key(OPCTL_KEY_REFUSE, b + 20, false, b + 30);
+    send(OP_CONTROL, 1, b + 40);
+    CHECK(C.access == OPA_LISTEN, "Allow: a take-back still holds for OPCTL_REFUSE_MS");
+    send(OP_CONTROL, 1, b + 40 + OPCTL_REFUSE_MS);
+    CHECK(C.access == OPA_CONTROL, "Allow: granted again after the hold-off");
+}
+
 int main(void)
 {
+    usb_control(1000);
+    usb_control(0xFFFFFFFFu - 100u);
     run(1000);
     run(0xFFFFFFFFu - 1500u);           /* the tick wraps inside every case */
     printf("opctl: %s\n", fails ? "FAILED" : "ok");
