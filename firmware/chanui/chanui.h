@@ -95,6 +95,10 @@ void chanui_init(struct chanui *u, uint16_t count);
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
+/* CAT 0x42 (link-fix): 1 channel mode on the channel in use, without the list; 0 VFO mode. CUI_A_NONE and
+ * nothing changed while scanning, with the channel menu, the pick, the name entry or a confirm up, or for 2
+ * and above. The glue refuses it in TX and with UHSDR's menu up, and saves the VFO before a CUI_A_ENTER. */
+enum chanui_act chanui_cat_mode(struct chanui *u, uint8_t want);
 /* The glue's scan ended (signal, PTT, empty list) or started. */
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem);
 /* Whether the keys (MENU, LEFT, RIGHT) and the encoder are ours rather than UHSDR's. */

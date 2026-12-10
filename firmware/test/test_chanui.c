@@ -526,6 +526,48 @@ static void t_steps(void)
     chanui_power_steps(false);
 }
 
+static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the list, 0 VFO mode */
+{
+    struct chanui u;
+    reset();
+    chanui_init(&u, CHAN_COUNT);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_EMPTY && u.state == CUI_VFO && !u.list);    /* none stored */
+    three();
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_NONE && u.state == CUI_VFO);                /* VFO mode already */
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN && !u.list && u.cur == 5);   /* 0 empty: the next */
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.state == CUI_CHAN && u.cur == 5);  /* channel mode: recalled */
+    CHECK(chanui_key(&u, CUI_K_UP) == CUI_A_RECALL && u.cur == 9);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO && u.cur == 9);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == 9);   /* the last channel */
+    /* the list opened in channel mode */
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && u.list);
+    chanui_turn(&u, 1);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_RECALL && u.state == CUI_CHAN && !u.list && u.cur == 9);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO && !u.list && u.cur == 9);
+    /* the list opened in VFO mode, on the first empty one */
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list && u.cur == 0);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN && !u.list && u.cur == 9);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_LEAVE && u.state == CUI_VFO);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list && u.cur == 0);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_DRAW && u.state == CUI_VFO && !u.list && u.cur == 9);
+    /* refused: 2 and above, a scan, the channel menu (from channel mode and from the list) */
+    CHECK(chanui_cat_mode(&u, 2) == CUI_A_NONE && u.state == CUI_VFO);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_ENTER && u.state == CUI_CHAN);
+    CHECK(chanui_cat_mode(&u, 2) == CUI_A_NONE && u.state == CUI_CHAN);
+    chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_NONE && u.state == CUI_CHAN && u.scanning);
+    chanui_scan_state(&u, false, SCAN_STOP_NONE, SCAN_NO_MEM);
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_MENU);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_NONE && u.state == CUI_MENU);
+    CHECK(chanui_key(&u, CUI_K_LEFT) == CUI_A_DRAW && u.state == CUI_CHAN);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.list);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_MENU && u.list);
+    CHECK(chanui_cat_mode(&u, 0) == CUI_A_NONE && u.state == CUI_MENU && u.list);
+    CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU && u.list);
+}
+
 int main(void)
 {
     t_steps();
@@ -537,6 +579,7 @@ int main(void)
     t_list();
     t_filter();
     t_scanrange();
+    t_cat();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }
