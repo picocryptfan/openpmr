@@ -55,3 +55,24 @@ void spkvol_map(uint8_t step, spkvol_t *out)
     out->soft_gain = SPKVOL_TOP_SOFT * db_gain(att - (codec_db - SPKVOL_TOP_SPK_DB));
     out->line_reg = reg_for(SPKVOL_TOP_LINE_DB + att);
 }
+
+void spkvol_map_hvol(uint8_t step, uint8_t hvol, spkvol_t *out)
+{
+    spkvol_map(step, out);
+    if (hvol < SPKVOL_HVOL_MIN)
+        hvol = SPKVOL_HVOL_MIN;
+    if (hvol > SPKVOL_HVOL_MAX)
+        hvol = SPKVOL_HVOL_MAX;
+    const int att = spkvol_att_db(step);
+    if (att != SPKVOL_ATT_MUTE)
+        out->line_reg = reg_for(SPKVOL_TOP_LINE_DB + ((int)hvol - (int)SPKVOL_HVOL_REF) + att);
+}
+
+int spkvol_hvol_load(uint8_t *hvol, uint8_t *mark)
+{
+    if (*mark >= SPKVOL_HVOL_MARK)
+        return 0;
+    *hvol = SPKVOL_HVOL_REF;
+    *mark = SPKVOL_HVOL_MARK;
+    return 1;
+}

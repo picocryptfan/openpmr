@@ -311,7 +311,7 @@ static void test_fork(void)
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
         { ST_R_PTT_RTS, "EEPROM_ENABLE_PTT_RTS", 0, 1, 1, 0, "" },
-        { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" }, { ST_R_FREQ_FONT, "EEPROM_Freq_Display_Font", 0, 1, 1, 0, "" },   /* menu-out-fix-5 */
+        { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" },   /* menu-out-fix-5 */
         { ST_R_SM_ATTACK, "EEPROM_SMETER_ALPHAS", 1, 100, 1, 0, "" }, { ST_R_TX_METER, "EEPROM_METER_MODE", 0, 2, 1, 0, "" },
         { ST_R_AM_ON, "EEPROM_AM_MODE_DISABLE", 0, 1, 1, 0, "" }, { ST_R_CWD_NOISE, "EEPROM_CW_DECODER_FLAGS", 0, 1, 1, 0, "" },
         { ST_R_SSB_TXF, "EEPROM_FLAGS1", 0, 1, 1, 0, "" },   /* menu-out-fix-7; fix-8: FLAGS2 has no row of its id (the scale rows are HELD) */
@@ -554,7 +554,8 @@ static void test_sound(void)
     char t[32];
     st_text(ST_R_BEEP_HZ, 750, t, sizeof t);
     CHECK(!strcmp(t, "750 Hz") && st_step(ST_R_BEEP_HZ, 750, 1) == 775 && st_step(ST_R_BEEP_HZ, 3000, 1) == 3000, "beep pitch: '%s'", t);
-    CHECK(st_step(ST_R_HVOL, 72, 1) == 74 && st_clamp(ST_R_HVOL, 99) == 80 && (st_table[ST_R_HVOL].flags & ST_F_STORED), "handset volume: by 2, stored only");
+    CHECK(st_step(ST_R_HVOL, 72, 1) == 74 && st_clamp(ST_R_HVOL, 99) == 80 && !(st_table[ST_R_HVOL].flags & ST_F_STORED), "handset volume: by 2, acting (dead-settings)");
+    CHECK(!(st_table[ST_R_CW_PRACTICE].flags & (ST_F_STORED | ST_F_TX)), "CW practice: stored only or a TX row");
     st_text(ST_R_BASS, -6, t, sizeof t);
     CHECK(strstr(t, "-6") != NULL && strstr(t, "dB") != NULL && st_step(ST_R_BASS, -20, -1) == -20, "RX bass: signed, in dB: '%s'", t);
     CHECK(st_table[ST_R_EQ1K].key == st_table[ST_R_EQ500].key + 1 && st_table[ST_R_EQ2K].key == st_table[ST_R_EQ500].key + 2, "RX EQ: three store ids in a row");
@@ -621,7 +622,6 @@ static void test_rownext(void)
 {
     static const struct { const char *label; unsigned key; uint8_t group, kind; int32_t lo, hi; int tx; unsigned n; const char *first; } w[] = {
         { "TX carrier colour", 90, 0, ST_LIST, 0, 18, 0, 19, "white" },
-        { "Frequency font", 406, 0, ST_LIST, 0, 1, 0, 2, "old" },
         { "S-meter attack", 412, 0, ST_NUM, 1, 100, 0, 0, NULL },
         { "S-meter decay", 0, 0, ST_NUM, 1, 100, 0, 0, NULL },
         { "TX meter", 156, 0, ST_LIST, 0, 2, 0, 3, "SWR" },

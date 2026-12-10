@@ -22,6 +22,16 @@ typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
 #define UA_APPS      14u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
+/* dead-settings-3: Apps shown (551). 0 shows the apps in their own order; 1 puts the used ones first, by a use count
+ * kept in the store (ids 819-825, two 8-bit counts a word), so the order survives a restart. A slot is a place on the
+ * apps screen; ua_state_t.app stays the app's own index. */
+#define UA_USE_WORDS 7u
+extern uint8_t ua_apps_order;
+extern uint16_t ua_app_use[UA_USE_WORDS];
+unsigned ua_use_count(unsigned app);
+void ua_use_note(unsigned app);      /* one more use; a full count halves every count first */
+unsigned ua_slot_of(unsigned app);   /* where the app shows */
+unsigned ua_app_at(unsigned slot);   /* the app a slot shows */
 
 /* Config ids (UHSDR's EEPROM_* numbers; the glue asserts they match). 0: held in RAM only. */
 #define UA_ID_BACKLIGHT    497u   /* EEPROM_PMR171_BACKLIGHT, 0-5 stored, 0 brightest */

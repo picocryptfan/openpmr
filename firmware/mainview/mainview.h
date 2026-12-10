@@ -98,6 +98,13 @@ const char *mv_fmt_step(uint32_t hz, char *out);
 int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused);
 /* "S7", "S9+20" from dBm, as the mockup's sLabel; out holds 8. */
 const char *mv_s_label(int dbm, char *out);
+/* dead-settings: what the S label shows, from the meter choice (0 S units, 1 dBm, 2 volts) and Signal
+ * in dBm (ts.display_dbm: 0 off, 1 dBm, 2 dBm/Hz), which puts dBm in the S units' place as the
+ * stock's DBM_EN does.  Volts win. */
+enum mv_lbl { MV_LBL_S = 0, MV_LBL_DBM, MV_LBL_DBMHZ, MV_LBL_VOLTS };
+unsigned mv_meter_label(unsigned meter, unsigned display_dbm);
+/* "-73 dBm", "-120dBm", or per Hz "-150/Hz": 7 characters at most; out holds 8. */
+const char *mv_dbm_text(int dbm, int per_hz, char *out);
 /* The mockup's frac() in thousandths: S9 (-73 dBm) at 600, S9+60 at 1000. */
 unsigned mv_smeter_milli(int dbm);
 /* The same from UHSDR's S-meter count (0-34: S9 at 18, then 16 counts to S9+60). */

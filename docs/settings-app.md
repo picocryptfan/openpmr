@@ -22,7 +22,6 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Waterfall contrast | WATERFALL_CONTRAST (182) | 10-225 | store |
 | | Waterfall step | WATERFALL_VERTICAL_STEP_SIZE (180) | 1-5 | store |
 | | TX carrier colour (menu-out-fix: the line marking the TX carrier in the spectrum and waterfall) | SPECTRUM_CENTRE_LINE_COLOUR (90) | 0-18: white, grey, blue, red 1-3, magenta, green, cyan, yellow, orange, cream, black, grey 1-6 | grey 4 |
-| | Frequency font (menu-out-fix: the frequency display) | `Freq_Display_Font` (406) | old, modern | old |
 | | S-meter attack; S-meter decay (menu-out-fix: how fast the meter rises and falls; higher is quicker) | SMETER_ALPHAS (412), the two halves of one field; `no store id of its own` for decay | 1-100; 1-100 | 50; 5 |
 | | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
 | | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |

@@ -39,5 +39,20 @@ int spkvol_att_db(uint8_t step);
 
 /* The registers and sample gain for a step. */
 void spkvol_map(uint8_t step, spkvol_t *out);
+/* dead-settings: spkvol_map with the handset at the stock's HVOL (50-80, held to it): register 3
+ * at the top step is HVOL + 0x2F, as the stock writes it, and each step under the top takes it down
+ * as spkvol_map does; HVOL 64 is spkvol_map itself.  The speaker and the amp are as spkvol_map: the
+ * stock's rule that picks amp mode 2 above HVOL 65 is not followed, mode 2 is silent on this unit. */
+#define SPKVOL_HVOL_MIN 50u
+#define SPKVOL_HVOL_MAX 80u
+#define SPKVOL_HVOL_REF 64u    /* spkvol_map's handset at the top */
+void spkvol_map_hvol(uint8_t step, uint8_t hvol, spkvol_t *out);
+
+/* dead-settings-2: the store's handset mark (EEPROM_PMR171_HVOL_MARK).  A store from before it holds
+ * HVOL as the stock's 73, which drove nothing then, so it holds no choice of the user's: it loads
+ * once as SPKVOL_HVOL_REF, and no handset gets louder from the update.  A store with the mark keeps
+ * its value.  1 when it changed *hvol and *mark. */
+#define SPKVOL_HVOL_MARK 1u
+int spkvol_hvol_load(uint8_t *hvol, uint8_t *mark);
 
 #endif

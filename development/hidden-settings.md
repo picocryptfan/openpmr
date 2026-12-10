@@ -51,6 +51,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 - The stock's own settings we don't offer: not known. Nobody has made that list; a pass of `docs/stock-firmware.md` against the settings table would settle it.
 
 - The PA key's Power panel rows Power (1-20 W), Range (H up to 20 W, L up to 5 W) and Drive (0-100 %), and the PA key's hold (UK_A_PA_RANGE): stored in the panel only, nothing on the radio read them. The panel's one row is now the real power step 1-25 (the link's setter). Ours has no power range to set: the only range is CAT 0x2C's, which only scales the next CAT 0x28 (RAM only) and moves no power; the drive is the stock's rule at the step (`Pmr171EepromCal_HfFactor`), with no setting of its own. Job pa-panel, 10 Dec 2026.
+- Frequency font (`Freq_Display_Font`, 406, dead-settings-3): removed. It chose between UHSDR's old and modern digits, which only UHSDR's own frequency draw (`UiDriver_UpdateLcdFreq`) reads; our main view draws the frequency in the 28 px semibold font (`MV_F_FREQ`), the only font in the image of that size, and the stock has no such setting. The store keeps its value; nothing on the screen follows it.
 
 ## 3. Internal
 
@@ -64,6 +65,8 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `DSP_NOTCH_DECOR_BUFLEN`, `DSP_NOTCH_FFT_NUMTAPS`: the notch buffer and taps; the store's range is one value each (128, 64), so there is nothing to choose.
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
+- `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
+- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6` (819-825): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
 
