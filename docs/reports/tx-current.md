@@ -38,3 +38,11 @@ Tester (their current meter and wattmeter, 2-3 s key-ups):
 
 ## Left
 V3.7.7 not read (no copy here). Not traced: what PA9 and exp 2 bit 3 power, the coupler's place, `0x08045e78`, the supply reading's scale. Next: C1 and C2, then T1-T5 from the answers.
+
+## Addendum (coordinator, 10 Dec): the expander rows keyed, ours against the stock, from sitting 1
+Like-for-like FM by CAT key-ups on 40 m (`tx-power-s1.md` § Results; ours `L10`, the stock `L08`), rows numbered as `firmware/expander/expander.c:15` (the stock's cache order, which the stock's own cache tags with each address). Equal keyed: rows 2 (bit 3 set on key, both), 6 (code 5 in bits 0-3 keyed, 4 in receive, both), 7. Different:
+- Row 0 bit 3 (speaker amp, `expander.c:17`): the stock clears it keyed; ours keeps it set.
+- Row 5 bit 14 (the latch strobe for row 6's bits 0-3, HWR line 476: high at rest, pulsed low on each change): ours holds it low for the whole key-up (`expander_key_bits[5] = 0x4000`, `expander.c:53`); the stock reads high on all 7 keyed polls.
+- Row 1 bit 8: set in ours around and during the key-up (clear at ours' start-up read, R row), clear in the stock's. Function: not known.
+- Row 4 bit 3: set in the stock in every state, clear in ours (row 4 bits 2-3 are the 60 MHz-up band pair, HWR line 475; inference: the stock's left from an earlier V/UHF tune).
+At 0.06 W both gave the same forward watts with these differences, so none of them stops RF at low drive by CAT; whether row 5 bit 14 held low matters for the relay on row 6's group 0 (code 5 keyed): not known.
