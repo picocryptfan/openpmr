@@ -300,6 +300,46 @@ static void test_exit(void)
     CHECK(uk_mode_of(UK_MD_USB, 7) == UK_MD_WSPR && uk_mode_of(UK_MD_USB, 0) == UK_MD_USB, "WSPR is USB with v523 7; 0 is USB");
 }
 
+/* small-fixes: the last frequencies kept over power off; only keep[] is saved */
+static void test_dial_keep(void)
+{
+    uint16_t keep[UM_DIAL_KEEP_IDS] = { 0 };
+    uint32_t mem[UM_DIAL_ROWS] = { 0 };
+    um_dial_keep(keep, UK_MD_FT8, UM_RG_CANADA, 7076000u);
+    um_dial_keep(keep, UK_MD_JS8, UM_RG_CANADA, 7080000u);
+    um_dial_keep(keep, UK_MD_FT8, UM_RG_CANADA, 7075000u);   /* the same row again: its old slot, no copy */
+    um_dial_keep(keep, UK_MD_FT8, UM_RG_CANADA, 99000000u);  /* no row: nothing */
+    CHECK(keep[0] == UK_MD_FT8 + 1u && keep[1] == (7075000u & 0xFFFFu) && keep[2] == (7075000u >> 16)
+          && keep[3] == UK_MD_JS8 + 1u && keep[6] == 0u, "kept most recent first, one slot a row");
+    um_dial_restore(keep, UM_RG_CANADA, mem);   /* the next start */
+    um_dial_t d = um_dial_start(UK_MD_FT8, UM_RG_CANADA, 7150000u, mem);
+    CHECK(d.hz == 7075000u && d.remembered, "FT8 starts where it was left, after power off");
+    CHECK(um_dial_start(UK_MD_JS8, UM_RG_CANADA, 7001000u, mem).hz == 7080000u, "JS8 too");
+    CHECK(um_dial_start(UK_MD_FT8, UM_RG_CANADA, 14100000u, mem).hz == 14074000u, "a band not left: its usual dial");
+    /* full: a new row drops the oldest */
+    memset(keep, 0, sizeof keep);
+    unsigned rows[UM_DIAL_KEEP + 1u], n = 0;
+    for (unsigned i = 0; i < um_dial_count && n <= UM_DIAL_KEEP; i++)
+        if (um_dial_row(um_dial_rows[i].mode, UM_RG_ITU2, um_dial_rows[i].dial) == (int)i) rows[n++] = i;
+    CHECK(n == UM_DIAL_KEEP + 1u, "enough rows");
+    for (unsigned i = 0; i < n; i++)
+        um_dial_keep(keep, um_dial_rows[rows[i]].mode, UM_RG_ITU2, um_dial_rows[rows[i]].dial + 100u);
+    memset(mem, 0, sizeof mem);
+    um_dial_restore(keep, UM_RG_ITU2, mem);
+    unsigned ok = mem[rows[0]] == 0u;
+    for (unsigned i = 1; i < n; i++) ok &= mem[rows[i]] == um_dial_rows[rows[i]].dial + 100u;
+    CHECK(ok, "the oldest of 17 dropped, 16 kept");
+    /* what the store hands back is checked: a mode past the list, a frequency no row holds */
+    memset(keep, 0, sizeof keep);
+    memset(mem, 0, sizeof mem);
+    keep[0] = UK_MODES + 1u; keep[1] = (uint16_t)(7076000u & 0xFFFFu); keep[2] = (uint16_t)(7076000u >> 16);
+    keep[3] = UK_MD_FT8 + 1u; keep[4] = 0xFFFFu; keep[5] = 0xFFFFu;
+    um_dial_restore(keep, UM_RG_ITU2, mem);
+    ok = 1;
+    for (unsigned i = 0; i < UM_DIAL_ROWS; i++) ok &= mem[i] == 0u;
+    CHECK(ok, "bad slots skipped");
+}
+
 /* decoders-mode: where a digital mode starts, not forced */
 static void test_dial(void)
 {
@@ -366,6 +406,7 @@ int main(void)
 {
     test_exit();
     test_dial();
+    test_dial_keep();
     test_home();
     test_fdv();
     test_text();

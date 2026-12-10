@@ -127,5 +127,15 @@ unsigned um_dial_itu(unsigned region);                          /* txp_region_t 
 int um_dial_row(unsigned mode, unsigned region, uint32_t hz);   /* the row for hz, -1 for none */
 um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint32_t *mem);
 void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem);   /* the mode left at hz */
+/* small-fixes: the last frequencies kept over power off (the owner, 7 Dec 2026: "starts there next
+ * time"). The UM_DIAL_KEEP most recent mode-and-row frequencies, most recent first, three store ids
+ * a slot: the mode + 1 (0 an empty slot), then hz's low and high halves. um_dial_keep records a
+ * leave beside um_dial_leave (the same row again takes its old slot; a new one drops the oldest);
+ * um_dial_restore puts the slots back in mem at start, the oldest first, through um_dial_leave, so
+ * a slot whose frequency no row of the mode holds any more is skipped. */
+#define UM_DIAL_KEEP     16u
+#define UM_DIAL_KEEP_IDS (3u * UM_DIAL_KEEP)
+void um_dial_keep(uint16_t *keep, unsigned mode, unsigned region, uint32_t hz);
+void um_dial_restore(const uint16_t *keep, unsigned region, uint32_t *mem);
 
 #endif

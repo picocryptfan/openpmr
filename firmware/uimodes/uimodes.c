@@ -498,3 +498,33 @@ void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem)
     if (i >= 0 && mem)
         mem[i] = hz;
 }
+
+static uint32_t keep_hz(const uint16_t *k) { return (uint32_t)k[1] | ((uint32_t)k[2] << 16); }
+
+void um_dial_keep(uint16_t *keep, unsigned mode, unsigned region, uint32_t hz)
+{
+    const int row = um_dial_row(mode, region, hz);
+    if (!keep || row < 0)
+        return;
+    unsigned j = UM_DIAL_KEEP - 1u;   /* the oldest slot, when the row has none */
+    for (unsigned i = 0; i < UM_DIAL_KEEP; i++) {
+        const uint16_t *k = keep + 3u * i;
+        if (k[0] == mode + 1u && um_dial_row(mode, region, keep_hz(k)) == row) { j = i; break; }
+    }
+    for (unsigned i = 3u * j; i-- > 0;)
+        keep[i + 3u] = keep[i];
+    keep[0] = (uint16_t)(mode + 1u);
+    keep[1] = (uint16_t)(hz & 0xFFFFu);
+    keep[2] = (uint16_t)(hz >> 16);
+}
+
+void um_dial_restore(const uint16_t *keep, unsigned region, uint32_t *mem)
+{
+    if (!keep || !mem)
+        return;
+    for (unsigned i = UM_DIAL_KEEP; i-- > 0;) {
+        const uint16_t *k = keep + 3u * i;
+        if (k[0] != 0u && k[0] <= UK_MODES)
+            um_dial_leave(k[0] - 1u, region, keep_hz(k), mem);
+    }
+}
