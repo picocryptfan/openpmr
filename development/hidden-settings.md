@@ -50,6 +50,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 - Not dropped after all, now rows: transverter factor, Koch trainer, CW beacon, FM radio (question 4 in §7 had "drop" as the default and has no answer from the owner; the table shows rows for them). The transverter offsets themselves are dropped: the owner, 8 Dec 2026, "Remove it" (question 5). Per-band power adjust (30) and coupling (11) are the held fields in section 1.
 - The stock's own settings we don't offer: not known. Nobody has made that list; a pass of `docs/stock-firmware.md` against the settings table would settle it.
 
+- The PA key's Power panel rows Power (1-20 W), Range (H up to 20 W, L up to 5 W) and Drive (0-100 %), and the PA key's hold (UK_A_PA_RANGE): stored in the panel only, nothing on the radio read them. The panel's one row is now the real power step 1-25 (the link's setter). Ours has no power range to set: the only range is CAT 0x2C's, which only scales the next CAT 0x28 (RAM only) and moves no power; the drive is the stock's rule at the step (`Pmr171EepromCal_HfFactor`), with no setting of its own. Job pa-panel, 10 Dec 2026.
 
 ## 3. Internal
 

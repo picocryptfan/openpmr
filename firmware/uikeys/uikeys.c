@@ -28,7 +28,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_RX]    = E(RIT,         NONE,  PANEL,       RIT,   0, 1),
     [UK_NR]    = E(NR,          NONE,  DISPLAY,     NONE,  0, 1),
     [UK_DSP]   = E(PANEL,       DSP,   NR_OFF,      NONE,  0, 1),
-    [UK_PA]    = E(PANEL,       PA,    PA_RANGE,    NONE,  0, 1),
+    [UK_PA]    = E(PANEL,       PA,    NONE,        NONE,  0, 1),  /* hold: nothing, ours has no power range (pa-panel) */
     [UK_TUNE]  = E(TUNER,       NONE,  TUNE_TX,     NONE,  1, 1),
     [UK_DOT]   = E(DMR,         NONE,  CARRIER,     NONE,  1, 1),
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
@@ -41,7 +41,6 @@ static const char *const o_att[] = {"0 dB", "10 dB", "20 dB"};
 static const char *const o_span[] = {"48 kHz", "24 kHz", "12 kHz", "6 kHz", "3 kHz", "1.5 kHz"};
 static const char *const o_range[] = {"5 dB/div", "7.5 dB/div", "10 dB/div", "15 dB/div", "20 dB/div", "1 S/div", "2 S/div", "3 S/div"};
 static const char *const o_wfs[] = {"slow", "medium", "fast"};
-static const char *const o_pa[] = {"H, up to 20 W", "L, up to 5 W"};
 static const char *const o_key[] = {"iambic", "iambic, reversed", "straight"};
 static const char *const o_bkin[] = {"semi", "full", "off"};
 static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
@@ -80,9 +79,8 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, 3, {   /* stored only: no TX call is reached */
-        NUM("Power", " W", 1, 20, 1, 5, NONE, 0), OPT("Range", o_pa, 0, NONE, 0),
-        NUM("Drive", "%", 0, 100, 1, 80, NONE, 0) } },
+    [UK_P_PA] = { "Power", UK_PA, 1, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
@@ -471,11 +469,11 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
+    (void)s;   /* pa-panel: no row's range hangs on another row's value now (was the PA range) */
     const uk_panel_t *p = uk_panel(panel);
     if (p == NULL || row >= p->nrows) return v;
     const uk_row_t *r = &p->row[row];
     int32_t hi = r->hi;
-    if (panel == UK_P_PA && row == 0 && s->val[UK_P_PA][1] == 1) hi = 5;   /* L: up to 5 W */
     const int32_t n = hi - r->lo + 1;
     if (r->opt) return r->lo + (((v - r->lo + dir) % n) + n) % n;
     int32_t w = v + (int32_t)dir * r->step;
@@ -491,8 +489,6 @@ static int panel_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     if (k == UK_TURN || k == UK_LR) {
         int16_t *v = &s->val[s->panel][s->row];
         *v = (int16_t)uk_row_step(s, s->panel, s->row, *v, a);
-        if (s->panel == UK_P_PA && s->row == 1)   /* the range keeps the power inside it */
-            s->val[UK_P_PA][0] = (int16_t)uk_row_step(s, UK_P_PA, 0, s->val[UK_P_PA][0], 0);
         if (p->row[s->row].src == UK_SRC_NONE) s->msg = UK_MSG_STORED;
         o->act = UK_A_PANEL_SET;
         o->arg = s->row;

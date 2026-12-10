@@ -123,7 +123,11 @@ int uk_step_index(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV, UK_SRC_PWR };
+/* UK_SRC_PWR rows: the TX power step 1-25 (docs/reports/power-steps.md), read with
+ * RadioManagement_PowerStepSet and set with RadioManagement_SetPowerStep, the setter the
+ * link's STATE_SET uses: every TX rule and protection applies as to a change from the app. */
+enum uk_pwr_ctl { UK_PWR_STEP = 0 };
 /* UK_SRC_FDV rows: UHSDR's FreeDV settings (freedv_conf: the submode, the squelch on or off
  * and its SNR level), read and set through the fork's freedv_uhsdr.c. */
 enum uk_fdv_ctl { UK_FDV_SUB = 0, UK_FDV_SQL, UK_FDV_LVL };

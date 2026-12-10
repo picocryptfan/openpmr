@@ -30,7 +30,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_RX,    UK_A_RIT,         UK_P_NONE,  UK_A_PANEL,     UK_P_RIT,   0},
     {UK_NR,    UK_A_NR,          UK_P_NONE,  UK_A_DISPLAY,   UK_P_NONE,  0},
     {UK_DSP,   UK_A_PANEL,       UK_P_DSP,   UK_A_NR_OFF,    UK_P_NONE,  0},
-    {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_PA_RANGE,  UK_P_NONE,  0},
+    {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_NONE,      UK_P_NONE,  0},   /* pa-panel: no power range in ours */
     {UK_TUNE,  UK_A_TUNER,       UK_P_NONE,  UK_A_TUNE_TX,   UK_P_NONE,  1},
     {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_CARRIER,   UK_P_NONE,  1},
     {UK_PWR,   UK_A_METER,       UK_P_NONE,  UK_A_POWER_OFF, UK_P_NONE,  0},
@@ -442,7 +442,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 3, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_PA, UK_PA, 1, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
@@ -569,21 +569,33 @@ static void test_panels(void)
     uk_init(&s, 1800000u, 54000000u);
     o = uk_press(&s, UK_SPLIT, 0, 0);
     CHECK(o.act == UK_A_PANEL && o.panel == UK_P_SPLIT && s.panel == UK_P_NONE);
-    /* PA: L keeps the power at 5 W or under, H lets it reach 20 W */
-    uk_press(&s, UK_PA, 0, 0);
-    uk_press(&s, UK_TURN, 0, 100);
-    CHECK(s.val[UK_P_PA][0] == 20);
-    uk_press(&s, UK_UD, 0, -1);
+    /* PA (pa-panel): one row, the real power step 1-25 (the glue's RadioManagement_SetPowerStep, as the
+     * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
+    {
+        const uk_panel_t *pp = uk_panel(UK_P_PA);
+        CHECK(pp != NULL && pp->nrows == 1 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+              && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 25 && pp->row[0].step == 1 && !pp->row[0].wrap);
+        char t[24];
+        uk_row_text(&pp->row[0], 17, t, sizeof t);
+        CHECK(strcmp(t, "17") == 0);
+    }
+    o = uk_press(&s, UK_PA, 0, 0);
+    CHECK(o.act == UK_A_PANEL && s.panel == UK_P_PA && s.val[UK_P_PA][0] == 5);
+    o = uk_press(&s, UK_TURN, 0, 100);
+    CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 25 && s.msg == NULL);
     o = uk_press(&s, UK_TURN, 0, 1);
-    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][1] == 1 && s.val[UK_P_PA][0] == 5);
-    uk_press(&s, UK_UD, 0, 1);
-    uk_press(&s, UK_TURN, 0, 3);
-    CHECK(s.val[UK_P_PA][0] == 5);
-    uk_press(&s, UK_UD, 0, -1);
-    uk_press(&s, UK_TURN, 0, 1);
-    uk_press(&s, UK_UD, 0, 1);
-    uk_press(&s, UK_TURN, 0, 3);
-    CHECK(s.val[UK_P_PA][1] == 0 && s.val[UK_P_PA][0] == 8);
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 25);   /* held at 25, no wrap to 1 */
+    o = uk_press(&s, UK_TURN, 0, -100);
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 1 && s.msg == NULL);
+    o = uk_press(&s, UK_TURN, 0, 9);
+    CHECK(s.val[UK_P_PA][0] == 10);
+    o = uk_press(&s, UK_UD, 0, -1);
+    CHECK(s.row == 0 && s.val[UK_P_PA][0] == 10);
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 0, 0) == 1 && uk_row_step(&s, UK_P_PA, 0, 40, 0) == 25);   /* the radio's 0 (not in steps) shows as 1 */
+    uk_press(&s, UK_MENU, 0, 0);
+    o = uk_press(&s, UK_PA, 1, 0);   /* the hold: nothing */
+    CHECK(o.act == UK_A_NONE && s.panel == UK_P_NONE);
+    uk_press(&s, UK_PA, 0, 0);
     /* the key line names the panel's keys */
     const uk_pair_t *bp;
     CHECK(uk_bar(&s, &bp) == 3 && strcmp(bp[1].what, "row") == 0 && strcmp(bp[1].key, "▲▼") == 0);   /* the font's ▲▼, not ASCII */
