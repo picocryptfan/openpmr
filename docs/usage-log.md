@@ -285,3 +285,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 keyup-exp-2 (Opus high): 131,584 tokens, 58 tool calls, 20 min; strobe pulse and CAT source in ours.
 - 10 Dec 2026 keyup-exp-3 (Opus high): 116,973 tokens, 49 tool calls, 17 min; VOX source and exp 6 bit 12 as the stock.
 - 10 Dec 2026 radio-check-4 (Sonnet): 107,200 tokens, 36 tool calls, 15 min; stopped at its budget, rows 3-5 open.
+- 10 Dec 2026 vu-exp2 (Opus high): 151,483 tokens, 49 tool calls, 19 min; exp 2 by the stock's branches on every band, TUNE and paddle keep the last source.
