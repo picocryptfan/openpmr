@@ -374,8 +374,31 @@ static void test_table(void)
     CHECK(mw_row_text(ST_R_FT8_STATION, false, 17) == MW_ERR_BAD);
 }
 
+static void t_action(void)   /* link-fix: Import channels and Load channel sets from a link, asked twice */
+{
+    struct mw_arm a = { 0, 0, 0, 0 };
+    const unsigned I = ST_R_CHAN_IMPORT, S = ST_R_CHAN_SETS;
+    CHECK(mw_action_step(&a, I, 0, 1, false, 1000) == MW_ACT_ASK && a.on);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 1000 + MW_ARM_MS) == MW_ACT_RUN && !a.on);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 20000) == MW_ACT_ASK);        /* run once: asks again */
+    CHECK(mw_action_step(&a, I, 0, 1, false, 20001 + MW_ARM_MS) == MW_ACT_ASK);   /* too late: asked anew */
+    CHECK(mw_action_step(&a, I, 1, 1, false, 40000) == MW_ACT_ASK);        /* another port: its own question */
+    CHECK(mw_action_step(&a, S, 1, 1, false, 40001) == MW_ACT_ASK);        /* another row: asked anew */
+    CHECK(mw_action_step(&a, S, 1, 1, false, 40002) == MW_ACT_RUN);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 50000) == MW_ACT_ASK);
+    CHECK(mw_action_step(&a, I, 0, 1, true, 50001) == MW_ERR_BUSY && !a.on);   /* TX: refused, question gone */
+    CHECK(mw_action_step(&a, I, 0, 1, false, 50002) == MW_ACT_ASK);
+    CHECK(mw_action_step(&a, I, 0, -1, false, 50003) == MW_ERR_BAD && !a.on);  /* down: refused, question gone */
+    CHECK(mw_action_step(&a, I, 0, 2, false, 50004) == MW_ERR_BAD);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 50005) == MW_ACT_ASK);
+    CHECK(mw_action_step(&a, ST_R_SWR, 0, 1, false, 50006) == MW_ERR_BAD && !a.on);   /* not an action a link runs */
+    CHECK(mw_action_step(&a, I, 0, 1, false, 50007) == MW_ACT_ASK && a.row == I && a.port == 0 && a.at_ms == 50007);
+    CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && strlen(mw_action_text(S)) <= 32 && !*mw_action_text(ST_R_SWR));
+}
+
 int main(void)
 {
+    t_action();
     test_table();
     test_sat_list();
     test_flood();

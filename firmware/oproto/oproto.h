@@ -210,6 +210,7 @@ enum oproto_menu_kind { OPMK_GROUP = 0, OPMK_LIST = 1, OPMK_NUMBER = 2, OPMK_ONO
 #define OPROTO_MF_HIDDEN        0x08u   /* hidden now: its show-when is false */
 #define OPROTO_SF_NUMBER        0x01u   /* SETTING flags: value, min and max hold */
 #define OPROTO_SF_PUSHED        0x02u   /* sent because it changed on the radio */
+#define OPROTO_SF_ASK           0x04u   /* an action row asks: a second SET_STEP +1 within 15 s runs it (link-fix) */
 enum oproto_key_action { OPKA_PRESS = 0, OPKA_HOLD = 1, OPKA_RELEASE = 2, OPKA_TURN = 3 };
 enum oproto_key {                       /* the key map's names (firmware/keys/keys_map.c) */
     OPKEY_0 = 0x00,                     /* the digits, OPKEY_0 + d */
