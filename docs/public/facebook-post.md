@@ -1,3 +1,26 @@
+Test build 10, ready to post once its release is published (the download link works then). The owner posts it when they choose. The test.9 post is kept below.
+
+---
+
+OpenPMR test build 10 is out for the Guohetec PMR-171. Its main job is to find out whether one change fixes HF.
+
+A tester's radio on test.9 drew current on HF with no power out. The newer stock firmware doesn't raise the V/UHF transmit line when the mic's PTT is pressed on HF. Test.9 did. Test.10 doesn't. I haven't keyed it on a radio yet, so I don't know if it fixes anything.
+
+Also new: the PA key sets the real power step, USB control needs no question on the radio (on USB only), every decoder can be picked from the app, and setting modes by CAT and the app is fixed. CW, VHF and UHF TX are still refused.
+
+If you have a current meter and a wattmeter: on 40 m, power step 25, key by the mic's PTT for 2 or 3 seconds, and send me the supply current and the watts.
+
+Test build, one radio, mine. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.10
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 9:
+
 Test build 9, ready to post. The owner posts it when they choose. The test.8 post is kept below.
 
 ---
