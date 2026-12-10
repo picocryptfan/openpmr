@@ -1346,7 +1346,7 @@ void oproto_link_init(struct oproto_link *l, uint8_t kind, uint8_t model, uint8_
     l->h = h; l->ctx = ctx;
 }
 
-int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq)
+static int link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq, size_t keep)
 {
     uint8_t s = seq < 0 ? l->push_seq++ : (uint8_t)seq;
     size_t cap = l->client_max ? (size_t)l->client_max + OPROTO_HEADER + 2u : sizeof l->out;
@@ -1358,8 +1358,46 @@ int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq
         }
         return OPL_NOT_SENT;
     }
+    if (l->h->room && l->h->room(l->ctx) < n + keep)
+        return OPL_NOT_SENT;                    /* no room now: the caller can tell, and try again */
     l->h->send(l->ctx, l->out, n);
     return OPL_SENT;
+}
+
+int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq)
+{
+    return link_offer(l, m, seq, 0);
+}
+
+bool oproto_pager_start(struct oproto_pager *p, uint16_t first, uint16_t end, uint8_t seq)
+{
+    if (p->active) return false;
+    p->next = first;
+    p->end = end;
+    p->seq = seq;
+    p->active = 1;
+    return true;
+}
+
+bool oproto_pager_pump(struct oproto_pager *p, struct oproto_link *l, size_t keep)
+{
+    if (!p->active) return false;
+    if (!l->hello) { p->active = 0; return false; }   /* the link closed: the reply ends there */
+    unsigned skips = 0;
+    for (;;) {
+        struct oproto_msg m;
+        memset(&m, 0, sizeof m);
+        const bool more = p->next < p->end;
+        if (more && !p->item(p->ctx, p->next, &m)) {
+            p->next++;
+            if (++skips >= OPROTO_PAGER_SKIPS) return true;
+            continue;
+        }
+        if (!more) p->last(p->ctx, p->end, &m);
+        if (link_offer(l, &m, p->seq, keep) == OPL_NOT_SENT) return true;   /* the same frame next pump */
+        if (!more) { p->active = 0; return false; }
+        p->next++;
+    }
 }
 
 bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq)

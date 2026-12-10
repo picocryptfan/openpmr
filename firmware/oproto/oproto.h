@@ -465,6 +465,9 @@ struct oproto_handlers {
     void (*on_msg)(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m);
     /* the link's PTT must drop now: OPP_LAPSED, OPP_LINK_CLOSED or OPP_OK (BYE) */
     void (*on_ptt_drop)(void *ctx, struct oproto_link *l, uint8_t reason);
+    /* bytes the port takes now (link-fix); NULL: no limit. A frame that doesn't fit isn't sent, and
+     * oproto_link_send and oproto_link_offer say so (OPL_NOT_SENT), so nothing is dropped unseen. */
+    size_t (*room)(void *ctx);
 };
 struct oproto_link {
     struct oproto_dec dec;
@@ -493,6 +496,22 @@ bool oproto_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq
 enum { OPL_NOT_SENT = 0, OPL_SENT = 1, OPL_TOO_BIG = 2 };
 int oproto_link_offer(struct oproto_link *l, const struct oproto_msg *m, int seq);
 void oproto_link_set_access(struct oproto_link *l, uint8_t access, uint8_t reason);
+/* A reply of many frames (CHAN_READ, link-fix), sent as the port has room rather than all at once: item
+ * fills frame i of first..end-1 (false: none for i, skipped), last the closing frame (CHAN_END), always
+ * sent last. A frame that doesn't fit waits for the next pump; one too big for the client is counted in
+ * too_big and skipped. A closed link (no HELLO) ends the reply with no closing frame. */
+#define OPROTO_PAGER_SKIPS 64u          /* items skipped in one pump at most (empty channels) */
+struct oproto_pager {
+    bool (*item)(void *ctx, uint16_t i, struct oproto_msg *m);
+    void (*last)(void *ctx, uint16_t end, struct oproto_msg *m);
+    void *ctx;
+    uint16_t next, end;
+    uint8_t seq, active;
+};
+/* false (and nothing changed) while a reply is still being sent: the caller answers ERROR 7 (busy). */
+bool oproto_pager_start(struct oproto_pager *p, uint16_t first, uint16_t end, uint8_t seq);
+/* Sends while each frame fits the port's room with keep bytes left over. True while frames are left. */
+bool oproto_pager_pump(struct oproto_pager *p, struct oproto_link *l, size_t keep);
 /* The app's answer to a PTT on: keyed or not, with PTT_STATE back to the client. */
 void oproto_link_ptt_result(struct oproto_link *l, int seq, bool on, uint8_t reason, uint8_t txcheck, uint32_t now_ms);
 /* The link dropped: PTT off, listen-only, a new HELLO needed. */
