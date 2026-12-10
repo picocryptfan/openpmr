@@ -151,3 +151,27 @@ def test_request_raises_on_the_radios_error():
     port.to_read = frame(T.ERROR, 1, bytes([4, T.FT8_CTL, 1, 0]))
     with pytest.raises(rx.RadioRefused):
         link.request(T.FT8_CTL, b"\x01", {T.FT8_STATE}, timeout=0.5)
+
+
+MENU = {"choices": {"600": {"label": "CW decoder", "names": ["Off", "On"]},
+                    "601": {"label": "TX lock", "names": ["Off", "On"]}}}
+
+
+def test_decoder_choice_only_decoder_settings():
+    assert rx.decoder_choice(MENU, "CW decoder=On") == (600, 1)
+    with pytest.raises(rx.Refused):
+        rx.decoder_choice(MENU, "TX lock=Off")
+    with pytest.raises(rx.Refused):
+        rx.decoder_choice(MENU, "CW decoder=Loud")
+
+
+def test_batch_refuses_more_than_an_hour(tmp_path):
+    rows = tmp_path / "rows.txt"
+    rows.write_text("a --secs 900\nb --secs 900\nc --secs 900\nd --secs 900\ne --secs 60\n")
+    with pytest.raises(SystemExit):
+        rx.batch("/nonexistent", str(tmp_path), str(rows))
+
+
+def test_rows_parse_with_quoted_labels():
+    a = rx.parser().parse_args(rx.shlex.split("cw-40m --hz 7030000 --mode 2 --decoder 'set:CW decoder=On'"))
+    assert a.decoder == "set:CW decoder=On" and a.hz == 7030000

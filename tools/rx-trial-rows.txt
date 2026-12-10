@@ -1,0 +1,14 @@
+# rx-trials-1's rows for `tools/rx-trial.py batch --rows tools/rx-trial-rows.txt`: one session, one accept on the radio.
+# Receive only; 2085 s of radio time. Region 2 calling frequencies.
+ft8-40m --hz 7074000 --mode 1 --decoder ft8 --secs 135
+ft8-80m --hz 3573000 --mode 1 --decoder ft8 --secs 135
+ft4-40m --hz 7047500 --mode 1 --decoder ft4 --secs 75
+js8-40m --hz 7078000 --mode 1 --decoder js8 --secs 300
+cw-40m --hz 7030000 --mode 2 --find 7000000-7060000 --decoder "set:CW decoder=on" --secs 180
+# RTTY and PSK: no client control turns these decoders on (report); the rows record the spectrum and any TEXT.
+# PSK's 500 Hz is PSK_OFFSET in the fork's drivers/audio/psk.h; RTTY's audio offset is not known, so 0.
+rtty-40m --hz 7085000 --mode 7 --find 7080000-7100000 --secs 180
+psk-40m --hz 7070000 --mode 7 --find 7070000-7072500 --audio-hz 500 --secs 180
+# APRS and NavTex: the DECODER setting is not in the settings a client reads (report); listen for PACKET or DECODE.
+aprs-2m --hz 144390000 --mode 5 --secs 600
+navtex --hz 518000 --mode 1 --secs 300

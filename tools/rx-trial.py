@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import select
+import shlex
 import statistics
 import struct
 import sys
@@ -32,6 +33,7 @@ ALLOWED = {T.HELLO, T.BYE, T.PING, T.PONG, T.CONTROL, T.STATE_GET, T.STATE_SET, 
 STATE_SET_OK = 0x01 | 0x04 | 0x08          # RX Hz, mode, filter; never TX Hz (0x02) or power (0x10, 0x20)
 FT8_MODES = {0: "off", 1: "ft8", 2: "ft4"}
 DAY_MS = 86400000
+DECODER_LABELS = ("DECODER", "CW DECODER", "DIGITAL ON MODE")   # the only settings SET_VALUE may change
 
 
 class Refused(Exception):
@@ -284,18 +286,21 @@ def utc_ms() -> int:
     return int(time.time() * 1000) % DAY_MS
 
 
-def hello(link, control=True) -> dict:
+def hello(link, control=True, wait=5.0) -> dict:
     """HELLO, then CONTROL unless `control` is False (listen-only: reads and streams only, protocol 2.3)."""
     name = b"rx-trial"
     ack = parse_hello_ack(link.request(T.HELLO, struct.pack("<BBHB", 1, 6, 1024, len(name)) + name, {T.HELLO_ACK}))
     if not control:
         return ack
     acc = link.request(T.CONTROL, b"\x01", {T.ACCESS}, 3.0)
-    end = link.clock() + 5
-    while acc[0] != 2 and link.clock() < end:
+    end, ping = link.clock() + wait, link.clock() + 1.5
+    while acc[0] == 1 and link.clock() < end:   # 1: the radio asks the person at it (protocol 2.3)
         got = link.take(T.ACCESS)
         acc = got[-1] if got else acc
         link.pump(0.25)
+        if link.clock() >= ping:                 # a PING every 1.5 s keeps the session while the prompt shows
+            link.send(T.PING, struct.pack("<I", link.seq))
+            ping += 1.5
     if acc[0] != 2:
         raise LinkLost(f"control not given: access {acc[0]} reason {acc[1]}")
     return ack
@@ -318,7 +323,7 @@ def read_menu(link, path) -> dict:
         first = nxt
     menu = {"items": items, "choices": {}}
     for item, it in items.items():
-        if it["label"].strip().upper() in ("DECODER", "GPS", "GPS CLOCK") and it["kind"] == 1:
+        if it["label"].strip().upper() in DECODER_LABELS + ("GPS",) and it["kind"] in (1, 3):
             p = link.request(SET_DESC, struct.pack("<HH", item, 0), {SET_DESC_R})
             count = struct.unpack_from("<H", p, 4)[0]
             off = 10
@@ -334,13 +339,18 @@ def read_menu(link, path) -> dict:
     return menu
 
 
-def decoder_choice(menu, name):
+def decoder_choice(menu, spec):
+    """'LABEL=CHOICE' (or a DECODER choice alone) to (item, value); only the labels in DECODER_LABELS."""
+    label, _, name = spec.rpartition("=")
+    label = (label or "DECODER").strip().upper()
+    if label not in DECODER_LABELS:
+        raise Refused(f"setting {label} is not a decoder setting")
     for item, c in menu["choices"].items():
-        if c["label"].strip().upper() == "DECODER":
+        if c["label"].strip().upper() == label:
             for i, n in enumerate(c["names"]):
-                if n.strip().upper() == name.upper():
+                if n.strip().upper() == name.strip().upper():
                     return int(item), i
-    raise Refused(f"no DECODER choice named {name}")
+    raise Refused(f"no {label} choice named {name}")
 
 
 def set_state(link, hz=None, mode=None) -> tuple:
@@ -365,11 +375,12 @@ def collect(link, secs, clock_every=None):
             clk += clock_every
 
 
-def run_row(link, a, menu) -> str:
+def run_row(link, a, menu, session=True) -> str:
     note = []
     if a.listen and (a.hz or a.find or a.decoder != "none"):
         raise Refused("listen-only: no tuning and no decoder")
-    hello(link, control=not a.listen)
+    if session:
+        hello(link, control=not a.listen)
     orig = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
     note.append(f"state rx {orig[0]} mode {orig[2]} flags 0x{orig[3]:02X}" + (" listen-only" if a.listen else ""))
     undo = [lambda: set_state(link, orig[0], orig[2])] if a.hz else []
@@ -420,25 +431,81 @@ def run_row(link, a, menu) -> str:
             except (LinkLost, RadioRefused, Refused, OSError) as e:
                 note.append(f"undo failed: {e}")
         try:
-            link.send(T.BYE)
+            if session:
+                link.send(T.BYE)
         except (LinkLost, Refused, OSError):
             pass
 
 
-def main(argv=None) -> int:
+def batch(port_path, logdir, rows_file) -> int:
+    """Every row of `rows_file` (one row's arguments a line) in one session: the operator accepts control once."""
+    rows = [parser().parse_args(shlex.split(ln)) for ln in open(rows_file) if ln.strip() and not ln.startswith("#")]
+    if sum(r.secs for r in rows) > 3600 or any(r.secs > 900 or r.row in ("menu", "batch") for r in rows):
+        raise SystemExit("more than 60 minutes of radio time")
+    menu_path = os.path.join(logdir, "menu.json")
+    menu = json.load(open(menu_path)) if os.path.exists(menu_path) else {"choices": {}}
+    port, fails = Port(port_path), 0
+    with open(os.path.join(logdir, f"batch-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.jsonl"), "w") as log:
+        link = Link(port, log)
+        try:
+            print("batch: accept the control prompt on the radio within 60 s", flush=True)
+            hello(link, wait=62.0)
+            for r in rows:
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                link.stats, link.decoder_item = Stats(), None
+                with open(os.path.join(logdir, f"{r.row}-{stamp}.jsonl"), "w") as link.log:
+                    try:
+                        result = run_row(link, r, menu, session=False)
+                    except (LinkLost, RadioRefused, Refused, OSError) as e:
+                        result = f"FAILED: {type(e).__name__}: {e}"
+                fails += result.startswith("FAILED")
+                report(logdir, stamp, r, result, link)
+                if "LinkLost" in result:
+                    break
+        except (LinkLost, RadioRefused, Refused, OSError) as e:
+            print(f"batch FAILED: {type(e).__name__}: {e}")
+            fails += 1
+        finally:
+            try:
+                link.log = log
+                link.send(T.BYE)
+            except (LinkLost, Refused, OSError):
+                pass
+            port.close()
+    return 1 if fails else 0
+
+
+def report(logdir, stamp, a, result, link) -> None:
+    line = (f"{stamp} {a.row} hz {a.hz} mode {a.mode} decoder {a.decoder} secs {a.secs:g}: {result} || "
+            f"{link.stats.line()} | host bad_crc/bad_len/skipped {link.dec.bad_crc}/{link.dec.bad_len}/{link.dec.skipped}")
+    print(line, flush=True)
+    with open(os.path.join(logdir, "summary.txt"), "a") as f:
+        f.write(line + "\n")
+
+
+def parser():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("row", help="the row's name, or 'menu' to read the menu and the DECODER choices")
+    ap.add_argument("row", help="the row's name, 'menu' to read the menu, or 'batch' with --rows")
+    ap.add_argument("--rows", help="batch: a file of rows, one row's arguments a line")
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--hz", type=int)
     ap.add_argument("--mode", type=int, default=1, help="0 LSB, 1 USB, 2 CW, 4 AM, 5 FM, 7 digital USB")
-    ap.add_argument("--decoder", default="none", help="ft8, ft4, js8, set:<DECODER choice>, none")
+    ap.add_argument("--decoder", default="none", help="ft8, ft4, js8, set:<LABEL>=<choice>, none")
     ap.add_argument("--secs", type=float, default=60)
     ap.add_argument("--find", help="LO-HI Hz: retune to the strongest spectrum peak there first")
     ap.add_argument("--audio-hz", type=int, default=0, help="with --find: the dial goes this far below the peak")
     ap.add_argument("--min-db", type=float, default=10)
     ap.add_argument("--listen", action="store_true", help="listen-only: no CONTROL, no tuning, no decoder change")
     ap.add_argument("--logdir", default=os.path.join(os.environ.get("CLAUDE_JOB_DIR", "/tmp"), "tmp", "rxt-logs"))
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = parser()
     a = ap.parse_args(argv)
+    if a.row == "batch":
+        os.makedirs(a.logdir, exist_ok=True)
+        return batch(a.port, a.logdir, a.rows)
     if a.secs > 900:
         ap.error("at most 900 s a row")
     os.makedirs(a.logdir, exist_ok=True)
@@ -468,11 +535,7 @@ def main(argv=None) -> int:
                 pass
         finally:
             port.close()
-    line = (f"{stamp} {a.row} hz {a.hz} mode {a.mode} decoder {a.decoder} secs {a.secs:g}: {result} || "
-            f"{link.stats.line()} | host bad_crc/bad_len/skipped {link.dec.bad_crc}/{link.dec.bad_len}/{link.dec.skipped}")
-    print(line)
-    with open(os.path.join(a.logdir, "summary.txt"), "a") as f:
-        f.write(line + "\n")
+    report(a.logdir, stamp, a, result, link)
     return 1 if result.startswith("FAILED") else 0
 
 
