@@ -13,7 +13,7 @@
 #define TXSW_ANY_VARIANT 0u
 #define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
 #define TXSW_NONE        0xffu   /* no value: no write */
-#define TXSW_MAX_OPS     12u
+#define TXSW_MAX_OPS     18u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12) */
 
 typedef enum { TXSW_HF = 0, TXSW_VU, TXSW_BANDS } txsw_band_t;
 
@@ -42,13 +42,19 @@ typedef struct {
     uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: the source code, HF 5, VHF/UHF 7 */
     uint8_t    tuner_rx[2];             /* unkey: 6 then 4 */
     uint8_t    src_exp, src_first;      /* the code's 4 bits: exp 6 bits 0-3 (4 in receive, 5 keyed on HF) */
-    uint8_t    strobe_exp, strobe_bit;  /* its strobe, exp 5 bit 14: low while keyed, high in receive (the
-                                           stock's keyed HF reads against receive at the same frequency, 8 Dec 2026) */
+    uint8_t    strobe_exp, strobe_bit;  /* its strobe, exp 5 bit 14: the stock's latch 0x0805cc00 (V3.7.7 0x0805ce20)
+                                           writes the code, the strobe low, then the wait and the strobe high, except on
+                                           an HF key-up in CW outside a VSWR scan, where it stays low (docs/reports/keyup-exp.md § 1) */
+    uint8_t    strobe_wait_ms;          /* the latch's wait 0x0805cbf4: HAL_Delay(10) (0x080203b4) on a 1 ms tick
+                                           (uwTickFreq 1, 0x08131638; HAL_InitTick 0x08020324): 10-11 ms; ours 11 */
     uint8_t    exp2_key[TXSW_BANDS];    /* step 5: the exp 2 bit set with the pin: HF 3 (the same reads);
                                            VHF/UHF TXSW_NONE (no keyed read: none written) */
     uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
                                            calibration; 0 refuses VHF/UHF as not known */
-    uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (none) */
+    uint16_t   src_on;                  /* keyup-exp-3: mask of the bit on src_exp the latch sets high before the code
+                                           (0x0805cc0c) and again after the strobe high (0x0805cc5c; not when held):
+                                           exp 6 bit 12 (1u << 12); 0: no write.  The stock's only writes of it (V3.7.2) */
+    uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (CAT: none written) */
     uint8_t    exp1_first;              /* 8 */
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
     uint8_t    n_paths;                 /* TXSW_K_PATHS: every TX frequency in none is refused */
@@ -59,11 +65,11 @@ typedef struct {
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
-typedef enum { TXSW_OP_TUNER = 1, TXSW_OP_PIN, TXSW_OP_EXP, TXSW_OP_DAC } txsw_kind_t;
+typedef enum { TXSW_OP_TUNER = 1, TXSW_OP_PIN, TXSW_OP_EXP, TXSW_OP_DAC, TXSW_OP_WAIT } txsw_kind_t;
 typedef struct {
     uint8_t  kind;    /* txsw_kind_t */
     uint8_t  a, b, n; /* PIN: port, pin; EXP: expander, first bit, bit count; DAC: channel */
-    uint16_t v;       /* PIN: level; TUNER: code; EXP: value; DAC: value */
+    uint16_t v;       /* PIN: level; TUNER: code; EXP: value; DAC: value; WAIT: ms (none fails) */
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
@@ -78,14 +84,25 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
-/* Steps 4-6, none while anything is missing: the source code then its strobe low; PB1 (HF) or PA9,
+/* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
+ * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
- * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
+ * (0 the link, tune, the paddle, 1 the mic, 2 CAT: none written).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
 #define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
+#define TXSW_SRC_CW   0x40u   /* the mode is CW and no VSWR scan keyed it (the stock's ts+0xb3 2, ts+0x142 not 1):
+                                 the HF strobe stays low the whole key-up (0x0805cc2e-0x0805cc44) */
+#define TXSW_SRC_CAT  2u      /* source & 3: a CAT key-up, the stock's ts+0x1c 2 (0x08094ecc): exp 1 bits 8-10 not written */
 /* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
  * the radio (the mic's PTT or the paddle), never a CAT, link or tune key-up; dah: the mic's PTT line is
  * held (exp 1's code 1).  TXSW_SRC_LINE only from from_line, whatever the lines read. */
 uint8_t txsw_source(int from_line, int dah);
+/* keyup-exp-2: as txsw_source, with cat (a CAT key-up: TXSW_SRC_CAT, whatever dah reads) and cw (TXSW_SRC_CW). */
+uint8_t txsw_source_ex(int from_line, int dah, int cat, int cw);
+/* keyup-exp-3: who asked for the key-up, as the stock's ts+0x1c writers tell them apart: LINE the mic's PTT or the
+ * paddle (1, or 7 with dah), CAT 2 (0x08094ecc), VOX 2 (0x0806bf82), OTHER (tune, a link, an app) ours' 0 (the
+ * stock's tune value is not read: docs/reports/keyup-exp.md). */
+typedef enum { TXSW_BY_OTHER = 0, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX } txsw_by_t;
+uint8_t txsw_source_by(txsw_by_t by, int dah, int cw);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
 /* tx-review-5 finding 2: exp 2 bit 3 at an HF key-up as the stock's 0x0806cfc4 (f in Hz, model the
  * stock's id 63, a its +0x5cf: variant A, which its start-up reads from row 0 as rfp does): model 3 never
@@ -122,7 +139,8 @@ void txsw_latch_check(txsw_latch_t *l, uint32_t hz);
 unsigned txsw_latch_key(txsw_latch_t *l, unsigned n_ops);   /* n_ops from txsw_key_path: returns it */
 void txsw_latch_unkey(txsw_latch_t *l);
 /* The unkey's hardware steps: DACs 0, PB1 low, PA9 low, exp 2 bits 3 and 4 low, then
- * (keyed only, tuner source known) codes 6 then 4 and the strobe high.  With no row, nothing. */
+ * (keyed only, tuner source known) the latch for code 6 then for code 4 (0x0805cd1e-0x0805cd26):
+ * each the code, the strobe low, the wait, the strobe high.  With no row, nothing. */
 unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops);
 
 /* Keyed at key_hz, a move to hz: 1 (unkey fully first) when hz may not key (no path, or a

@@ -149,9 +149,12 @@ int main(void)
 
     /* the PMR-171's unkey now: the safe steps, then codes 6, 4 and the strobe high (tx-cal-2) */
     unsigned n = txsw_unkey(p, 1, ops);
-    CHECK(n == 9u, "unkey steps %u", n);
-    CHECK(is(&ops[6], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 4)
-          && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 1), "exp 6 bits 0-3 to 6 then 4, exp 5 bit 14 high last");
+    CHECK(n == 18u, "unkey steps %u", n);   /* keyup-exp-2: a pulse per code (0x0805cd1e-0x0805cd26); keyup-exp-3: bit 12 */
+    CHECK(is(&ops[6], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 0)
+          && is(&ops[9], TXSW_OP_WAIT, 0, 0, 0, 11) && is(&ops[10], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[11], TXSW_OP_EXP, 6, 12, 1, 1)
+          && is(&ops[12], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[13], TXSW_OP_EXP, 6, 0, 4, 4) && is(&ops[14], TXSW_OP_EXP, 5, 14, 1, 0)
+          && is(&ops[15], TXSW_OP_WAIT, 0, 0, 0, 11) && is(&ops[16], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[17], TXSW_OP_EXP, 6, 12, 1, 1),
+          "exp 6 bit 12, bits 0-3 to 6, pulse, bit 12, then the same for 4 (0x0805cc0c, 0x0805cc5c)");
     CHECK(is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 0) && is(&ops[1], TXSW_OP_DAC, 2, 0, 0, 0), "DACs 0 first");
     CHECK(is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 0), "PB1 low");
     CHECK(is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 0), "PA9 low");
@@ -183,8 +186,8 @@ int main(void)
             CHECK(txsw_refused(p, hz) == TXSW_NO_PATH, "%lu Hz: the path's reason first", f);
         } else {
             const int hf = at[i].band == TXSW_HF;
-            n = txsw_key_path(&r, hz, 1, ops);
-            CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == (hf ? 5u : 4u) && is(&ops[2], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
+            n = txsw_key_path(&r, hz, 1, ops);   /* keyup-exp-2: not CW, the strobe pulsed first (0x0805cc52) */
+            CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == (hf ? 9u : 8u) && is(&ops[6], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
                   && txsw_drive(&r, hz, ops) == 4u, "%lu Hz: %s", f, hf ? "PB1" : "PA9");
             CHECK(txsw_refused(p, hz) == (hf ? TXSW_MAY_KEY : TXSW_NOT_KNOWN), "%lu Hz: the PMR-171's row: %s", f,
                   hf ? "HF may key (filled 8 Dec 2026)" : "VHF/UHF values not known");
@@ -192,32 +195,35 @@ int main(void)
     }
 
     CHECK(p->hf_vu_pin == 0u, "the PMR-171's row: no PA9 on an HF key-up (V3.7.7, 0x08095d22)");
-    n = txsw_key_path(&r, 7100000u, 1u | TXSW_SRC_LINE, ops);
-    CHECK(n == 5u, "HF key steps %u", n);
-    CHECK(is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 5), "step 4: HF code 5 in exp 6 bits 0-3");
-    CHECK(is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0), "step 4: exp 5 bit 14 low while keyed");
-    CHECK(is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1), "step 5: PB1 high");
-    CHECK(is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1), "step 5: exp 2 bit 3 high on HF");
-    CHECK(is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
+    n = txsw_key_path(&r, 7100000u, 1u | TXSW_SRC_LINE | TXSW_SRC_CW, ops);   /* keyup-exp-2: CW, the order below */
+    CHECK(n == 6u, "HF key steps %u", n);
+    CHECK(is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1), "step 4: exp 6 bit 12 high first (0x0805cc0c); held: not again");
+    CHECK(is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 5), "step 4: HF code 5 in exp 6 bits 0-3");
+    CHECK(is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0), "step 4: exp 5 bit 14 low the whole key-up in CW (0x0805cc2e)");
+    CHECK(is(&ops[3], TXSW_OP_PIN, 1, 1, 0, 1), "step 5: PB1 high");
+    CHECK(is(&ops[4], TXSW_OP_EXP, 2, 3, 1, 1), "step 5: exp 2 bit 3 high on HF");
+    CHECK(is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
     for (unsigned i = 0; i < n; i++)
         CHECK(!(ops[i].kind == TXSW_OP_PIN && ops[i].a == 0u && ops[i].b == 9u), "HF, the mic's line: no PA9 (V3.7.7)");
     for (unsigned i = 0; i < n; i++)
         CHECK(!(ops[i].kind == TXSW_OP_EXP && ops[i].a == 1u && ops[i].b != 8u), "exp 1 bits 2, 3, 7 left alone");
-    n = txsw_key_path(&r, 7100000u, 0, ops);
-    CHECK(n == 5u && is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1)
-          && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 1), "HF, CAT or link (no line): PB1 alone, PA9 low (%u)", n);
+    n = txsw_key_path(&r, 7100000u, TXSW_SRC_CW, ops);
+    CHECK(n == 6u && is(&ops[3], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[4], TXSW_OP_EXP, 2, 3, 1, 1)
+          && is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 1), "HF, CAT or link (no line): PB1 alone, PA9 low (%u)", n);
     {
         txsw_row_t nv = r;
         nv.hf_vu_pin = 1u;                  /* made up: a row that keeps V3.7.2's PA9 */
-        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_LINE, ops) == 6u && is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 1)
-              && is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 7), "a row with it: PA9 with PB1");
-        CHECK(txsw_key_path(&nv, 7100000u, 1u, ops) == 5u, "a row with it, CAT or link: PB1 alone");
+        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_LINE | TXSW_SRC_CW, ops) == 7u && is(&ops[4], TXSW_OP_PIN, 0, 9, 0, 1)
+              && is(&ops[6], TXSW_OP_EXP, 1, 8, 3, 7), "a row with it: PA9 with PB1");
+        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_CW, ops) == 6u, "a row with it, CAT or link: PB1 alone");
     }
     n = txsw_key_path(&r, 145500000u, 0, ops);
-    CHECK(n == 4u && is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0)
-          && is(&ops[2], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[3], TXSW_OP_EXP, 1, 8, 3, 1),
+    /* keyup-exp-2: not CW, the latch pulses the strobe (0x0805cc2a low, 0x0805cbf4 wait, 0x0805cc52 high): 2 ops more */
+    CHECK(n == 8u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0)
+          && is(&ops[3], TXSW_OP_WAIT, 0, 0, 0, 11) && is(&ops[4], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[5], TXSW_OP_EXP, 6, 12, 1, 1)
+          && is(&ops[6], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[7], TXSW_OP_EXP, 1, 8, 3, 1),
           "VHF/UHF, source 0: code 7, strobe low, PA9, no exp 2 bit, exp 1 = 1");
-    CHECK(txsw_key_path(&r, 145500000u, 2u | TXSW_SRC_LINE, ops) == 3u, "source 2: no exp 1 write; VHF/UHF one pin");
+    CHECK(txsw_key_path(&r, 145500000u, 2u | TXSW_SRC_LINE, ops) == 7u, "source 2: no exp 1 write; VHF/UHF one pin");
 
     n = txsw_drive(&r, 7100000u, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 50) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 100)
@@ -234,8 +240,10 @@ int main(void)
     }
 
     n = txsw_unkey(&r, 1, ops);
-    CHECK(n == 9u && is(&ops[6], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 4)
-          && is(&ops[8], TXSW_OP_EXP, 5, 14, 1, 1), "keyed: codes 6 then 4, the strobe high last");
+    /* keyup-exp-2: each code latched with its own pulse (0x0805cd1e-0x0805cd26 through 0x0805cc00) */
+    CHECK(n == 18u && is(&ops[7], TXSW_OP_EXP, 6, 0, 4, 6) && is(&ops[10], TXSW_OP_EXP, 5, 14, 1, 1)
+          && is(&ops[13], TXSW_OP_EXP, 6, 0, 4, 4) && is(&ops[16], TXSW_OP_EXP, 5, 14, 1, 1),
+          "keyed: codes 6 then 4, the strobe high after each");
     CHECK(txsw_unkey(&r, 0, ops) == 6u, "never keyed: no tuner codes");
 
     /* tx-fix finding 1: unfilled, every move unkeys (nothing is known); HF filled since 8 Dec 2026 */
@@ -335,7 +343,7 @@ int main(void)
     {
         txsw_latch_t l = { 0 };
         txsw_latch_check(&l, 14200000u);
-        CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 5u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
+        CHECK(txsw_latch_key(&l, txsw_key_path(&r, l.check_hz, 1, ops)) == 9u && l.keyed && l.key_hz == 14200000u, "keyed at 14.2 MHz");
         txsw_latch_check(&l, 145000000u);   /* a TX check while keyed, nothing switched */
         CHECK(l.key_hz == 14200000u, "latched: %lu", (unsigned long)l.key_hz);
         CHECK(txsw_move_refused(&r, l.key_hz, 3u, 145000000u, 3u) == 1u, "the move to 145 MHz still refused");
@@ -346,21 +354,22 @@ int main(void)
         CHECK(txsw_move_refused(&r, l.key_hz, 0u, 14250000u, 3u) == 1u, "index 0 to 3: unkeyed");
         /* finding 3: the first failed step before PB1 refuses; after it, unkey fully */
         txsw_op_t k[TXSW_MAX_OPS];
-        const unsigned kn = txsw_key_path(&r, 14200000u, 1, k);   /* code, strobe, PB1, exp 2, exp 1 */
-        CHECK(kn == 5u && k[2].kind == TXSW_OP_PIN, "the key path: PB1 third");
+        const unsigned kn = txsw_key_path(&r, 14200000u, 1, k);   /* bit 12, code, strobe low, wait, high, bit 12, PB1, exp 2, exp 1 */
+        CHECK(kn == 9u && k[6].kind == TXSW_OP_PIN, "the key path: PB1 seventh");
         CHECK(txsw_key_failed(k, kn, kn) == TXSW_KEY_DONE, "none failed");
         CHECK(txsw_key_failed(k, kn, 0u) == TXSW_KEY_REFUSE && txsw_key_failed(k, kn, 1u) == TXSW_KEY_REFUSE,
               "the code or its strobe failed: refused");
-        CHECK(txsw_key_failed(k, kn, 3u) == TXSW_KEY_UNKEY && txsw_key_failed(k, kn, 4u) == TXSW_KEY_UNKEY,
+        CHECK(txsw_key_failed(k, kn, 3u) == TXSW_KEY_REFUSE && txsw_key_failed(k, kn, 7u) == TXSW_KEY_UNKEY
+              && txsw_key_failed(k, kn, 8u) == TXSW_KEY_UNKEY,
               "exp 2 or exp 1 failed after PB1: unkey");
         CHECK(txsw_count_add(0u, 2u) == 2u && txsw_count_add(65534u, 3u) == 65535u && txsw_count_add(7u, 0u) == 7u,
               "unkey failures counted, held at 65535");
         /* finding 5, then V3.7.7: no PA9 on HF from any source, whatever the lines read */
         CHECK(txsw_source(0, 1) == 1u && txsw_source(1, 1) == (1u | TXSW_SRC_LINE) && txsw_source(1, 0) == TXSW_SRC_LINE,
               "the source from the caller");
-        CHECK(txsw_key_path(&r, 14200000u, txsw_source(0, 1), k) == 5u, "CAT, link or tune with the PTT held: PB1 alone");
-        CHECK(txsw_key_path(&r, 14200000u, txsw_source(1, 1), k) == 5u && is(&k[2], TXSW_OP_PIN, 1, 1, 0, 1u)
-              && is(&k[3], TXSW_OP_EXP, 2, 3, 1, 1u), "the mic's PTT: PB1, no PA9 (V3.7.7)");
+        CHECK(txsw_key_path(&r, 14200000u, txsw_source(0, 1), k) == 9u, "CAT, link or tune with the PTT held: PB1 alone");
+        CHECK(txsw_key_path(&r, 14200000u, txsw_source(1, 1), k) == 9u && is(&k[6], TXSW_OP_PIN, 1, 1, 0, 1u)
+              && is(&k[7], TXSW_OP_EXP, 2, 3, 1, 1u), "the mic's PTT: PB1, no PA9 (V3.7.7)");
         txsw_latch_unkey(&l);
         CHECK(!l.keyed, "unkeyed");
         CHECK(txsw_latch_key(&l, 0u) == 0u && !l.keyed, "nothing switched: not keyed");

@@ -89,7 +89,8 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
 /* The key-up's and the unkey's writes (txswitch): as expander_set, and expander_key_bits[n] may
- * also move off start-up: expander 5 bit 14, low while keyed on the stock's keyed HF reads. */
+ * also move off start-up: expander 5 bit 14, the tuner code's latch strobe, pulsed low then high at a
+ * key-up and twice at the unkey, held low the whole key-up only on HF in CW (docs/reports/keyup-exp.md § 1). */
 extern const uint16_t expander_key_bits[EXPANDER_COUNT];
 expander_status_t expander_key_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
 expander_status_t expander_set_bit(expander_t *ex, unsigned n, unsigned bit, int on);

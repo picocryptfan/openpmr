@@ -58,7 +58,7 @@ static const txsw_row_t rows[] = {
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
       .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 0u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
-      .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .exp2_key = { 3, TXSW_NONE },
+      .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .strobe_wait_ms = 11u, .src_on = 1u << 12, .exp2_key = { 3, TXSW_NONE },
       .vu_confirm = PMR171_VU_CONFIRM,
       /* The TX path (docs/reports/tx-split.md, tx-drive.md item 3).  The stock's 0x0806d1a0 keys
        * PA9 when 0x0804ee70 finds the band index (0x0804591c: start <= f <= start + size, first
@@ -146,6 +146,17 @@ int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz)
     return hz / 1000000u <= 174u ? 1 : 0;
 }
 
+/* keyup-exp-3: the latch's exp 6 bit 12 high (0x0805cc0c before the code, 0x0805cc5c after the strobe high) */
+static unsigned on_bit(const txsw_row_t *r, txsw_op_t *ops, unsigned n)
+{
+    if (r->src_on == 0u)
+        return n;
+    uint8_t bit = 0;
+    while (!(r->src_on & (1u << bit)))
+        bit++;
+    return put(ops, n, TXSW_OP_EXP, r->src_exp, bit, 1, 1u);
+}
+
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops)
 {
     return txsw_key_path_x(r, hz, source, 1, ops);
@@ -157,8 +168,14 @@ unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int e
         return 0u;                          /* refused: nothing switches */
     const txsw_band_t b = txsw_band(r, hz);
     unsigned n = 0;
+    n = on_bit(r, ops, n);                                                        /* exp 6 bit 12 high (0x0805cc0c), */
     n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_tx[b]);  /* step 4: the code, */
-    n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 0u);          /* its strobe low while keyed */
+    n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 0u);          /* its strobe low, */
+    if (b != TXSW_HF || !(source & TXSW_SRC_CW)) {                               /* HF in CW: held low (0x0805cc2e) */
+        n = put(ops, n, TXSW_OP_WAIT, 0, 0, 0, r->strobe_wait_ms);               /* 0x0805cbf4 */
+        n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 1u);      /* the strobe high (0x0805cc52) */
+        n = on_bit(r, ops, n);                                                    /* bit 12 high again (0x0805cc5c) */
+    }
     n = put(ops, n, TXSW_OP_PIN, r->key[b].port, r->key[b].pin, 0, 1u);          /* step 5 */
     if (b == TXSW_HF && r->hf_vu_pin && (source & TXSW_SRC_LINE))  /* PA9 with PB1 on a mic or paddle key-up, for
                                                a row that sets it (V3.7.2's press handler did, 0x0809529c; V3.7.7
@@ -255,11 +272,15 @@ unsigned txsw_unkey(const txsw_row_t *r, int keyed, txsw_op_t *ops)
     n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 0u); /* 0x0806d174: PA9 low */
     n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_bits[0], 1, 0u);                     /* exp 2 bits 3 and 4 low */
     n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_bits[1], 1, 0u);
-    if (keyed && (r->known & K(TXSW_K_TUNER_SOURCE))) {                          /* codes 6 then 4, */
-        n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_rx[0]);
-        n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_rx[1]);
-        n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 1u);      /* then the strobe high */
-    }
+    if (keyed && (r->known & K(TXSW_K_TUNER_SOURCE)))                            /* codes 6 then 4 (0x0805cd1e), */
+        for (unsigned i = 0; i < 2u; i++) {                                      /* each latched as 0x0805cc00 */
+            n = on_bit(r, ops, n);
+            n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_rx[i]);
+            n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 0u);
+            n = put(ops, n, TXSW_OP_WAIT, 0, 0, 0, r->strobe_wait_ms);
+            n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 1u);
+            n = on_bit(r, ops, n);
+        }
     return n;
 }
 
@@ -274,7 +295,24 @@ unsigned txsw_move_refused(const txsw_row_t *r, uint32_t key_hz, uint8_t key_ind
 
 uint8_t txsw_source(int from_line, int dah)
 {
-    return (uint8_t)((dah ? 1u : 0u) | (from_line ? TXSW_SRC_LINE : 0u));
+    return txsw_source_ex(from_line, dah, 0, 0);
+}
+
+uint8_t txsw_source_ex(int from_line, int dah, int cat, int cw)
+{
+    const unsigned s = cat ? TXSW_SRC_CAT : (dah ? 1u : 0u);   /* 0x08094ecc: 2 before CAT TX on; the mic press 1 */
+    return (uint8_t)(s | (from_line ? TXSW_SRC_LINE : 0u) | (cw ? TXSW_SRC_CW : 0u));
+}
+
+uint8_t txsw_source_by(txsw_by_t by, int dah, int cw)
+{
+    int cat = 0;
+    switch (by) {
+    case TXSW_BY_CAT: cat = 1; break;      /* 0x08094ecc: 2 before CAT TX on */
+    case TXSW_BY_VOX: cat = 1; break;      /* 0x0806bf82: VOX's key-up sets 2 */
+    default: break;
+    }
+    return txsw_source_ex(by == TXSW_BY_LINE, dah, cat, cw);
 }
 
 txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed)
