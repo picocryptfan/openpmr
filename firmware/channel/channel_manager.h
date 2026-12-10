@@ -75,6 +75,9 @@ struct chan_backend {
     uint8_t (*band_from_hz)(uint32_t hz);
     bool (*load_ext)(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE]);         /* true: found; NULL: none */
     int  (*store_ext)(uint16_t idx, const uint8_t ext[CHAN_EXT_SIZE]);  /* 0 stored, else refused */
+    /* chan-capacity: both or neither, 0 stored, else refused with nothing changed. NULL: store
+     * then store_ext (a refused ext then leaves the record stored). */
+    int  (*store_both)(uint16_t idx, const chan_record_t *rec, const uint8_t ext[CHAN_EXT_SIZE]);
 };
 
 void chan_init(const struct chan_backend *be);
@@ -95,6 +98,9 @@ int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
  * Returns 0, -1 for an index out of range (refused, never clamped), or
  * CHAN_NOT_STORED when the backend refused it (the stored record stays). */
 int  chan_write_record(uint16_t idx, const chan_record_t *rec);
+/* chan-capacity: chan_write_record with the channel's extension, stored together: 0, -1 bad
+ * index, or CHAN_NOT_STORED with neither changed (with a store_both backend). */
+int  chan_write_record_ext(uint16_t idx, const chan_record_t *rec, const uint8_t ext[CHAN_EXT_SIZE]);
 /* The channel's extension: 0 found, 1 none (ext zeroed), -1 bad index. */
 int  chan_get_ext(uint16_t idx, uint8_t ext[CHAN_EXT_SIZE]);
 /* 0 stored, -1 bad index, CHAN_NOT_STORED refused (or no backend for it). */

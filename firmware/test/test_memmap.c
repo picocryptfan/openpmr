@@ -20,7 +20,7 @@ static bool has_ext[CHAN_COUNT];
 static bool ldx(uint16_t i, uint8_t e[CHAN_EXT_SIZE]) { if (!has_ext[i]) return false; memcpy(e, EXT[i], CHAN_EXT_SIZE); return true; }
 static int stx(uint16_t i, const uint8_t e[CHAN_EXT_SIZE]) { if (refuse) return -1; memcpy(EXT[i], e, CHAN_EXT_SIZE); has_ext[i] = true; return 0; }
 static uint8_t band(uint32_t hz) { return hz >= 100000000u ? 2 : 1; }
-static const struct chan_backend BE = { ld, st, band, NULL, NULL };
+static const struct chan_backend BE = { ld, st, band, NULL, NULL, NULL };
 static const struct memmap_limits LIM = { 100000, 470000000 };   /* made up for the test */
 
 static struct oproto_msg mem_set(uint16_t i, uint8_t fl, uint32_t rx, uint32_t tx, uint8_t mode, uint16_t tone, const char *name)
@@ -151,7 +151,7 @@ static int chan_set(uint16_t idx, const struct oproto_chan *c, struct oproto_msg
 static void t_not_stored(void)
 {
     struct oproto_msg a;
-    const struct chan_backend bx = { ld, st, band, ldx, stx };
+    const struct chan_backend bx = { ld, st, band, ldx, stx, NULL };
     chan_init(&bx);
     struct oproto_msg ok = mem_set(21, 1, 146520000, 146520000, 5, 1000, "Simplex");
     CHECK(memmap_set(&ok, &LIM, &a) == OPE_OK);
@@ -254,7 +254,7 @@ static void t_steps(void)
     struct oproto_msg a;
     struct oproto_chan_info ci;
     struct oproto_chan c;
-    static const struct chan_backend bx = { ld, st, band, ldx, stx };
+    static const struct chan_backend bx = { ld, st, band, ldx, stx, NULL };
     memset(ROM, 0, sizeof ROM); memset(has_ext, 0, sizeof has_ext); refuse = 0;
     chan_init(&bx);
     memset(&c, 0, sizeof c);
@@ -305,9 +305,46 @@ static void t_steps(void)
     chan_init(&BE);
 }
 
+/* chan-capacity: a CHAN_SET (or the radio's own save) whose ext can't be stored stores nothing
+ * and answers NOT_STORED; the backend stores both in one step (chanstore_put_both). */
+static int refuse_both, boths;
+static int stb(uint16_t i, const chan_record_t *r, const uint8_t e[CHAN_EXT_SIZE])
+{
+    if (refuse_both) return -1;
+    ROM[i] = *r; memcpy(EXT[i], e, CHAN_EXT_SIZE); has_ext[i] = true; boths++;
+    return 0;
+}
+static void t_whole(void)
+{
+    static uint8_t buf[1024];
+    struct oproto_msg a;
+    static const struct chan_backend bw = { ld, st, band, ldx, stx, stb };
+    memset(ROM, 0, sizeof ROM); memset(has_ext, 0, sizeof has_ext); refuse = 0; refuse_both = 1; boths = 0;
+    chan_init(&bw);
+    chanui_power_steps(true);
+    struct oproto_chan k = { .have = OPROTO_TAG_BIT(OPT_RX_HZ) | OPROTO_TAG_BIT(OPT_POWER_STEP), .rx_hz = 146520000, .power_step = 20 };
+    const int s0 = stores;
+    CHECK(chan_set(4, &k, &a, buf) == OPE_NOT_STORED && stores == s0 && !has_ext[4] && chan_get(4)->rx_hz == 0);
+    refuse_both = 0;
+    CHECK(chan_set(4, &k, &a, buf) == OPE_OK && boths == 1 && stores == s0 && ROM[4].rx_hz == 146520000 && chanui_ext_step(4) == 20);
+    refuse_both = 1; k.rx_hz = 146550000; k.power_step = 3;     /* an edit refused: the old record and ext stay */
+    CHECK(chan_set(4, &k, &a, buf) == OPE_NOT_STORED && ROM[4].rx_hz == 146520000 && chan_get(4)->rx_hz == 146520000);
+    CHECK(chanui_ext_step(4) == 20 && boths == 1 && stores == s0);
+    k.have = OPROTO_TAG_BIT(OPT_RX_HZ);                          /* no 0x0D, in use: the record alone */
+    CHECK(chan_set(4, &k, &a, buf) == OPE_OK && stores == s0 + 1 && ROM[4].rx_hz == 146550000 && chanui_ext_step(4) == 20);
+    const struct chanui_vfo v = { .rx_hz = 145000000, .power = 3 };   /* the radio's own save, a new channel */
+    char name[CHAN_NAME_LEN] = "T";
+    CHECK(chanui_store_vfo(5, &v, name) == CHAN_NOT_STORED && ROM[5].rx_hz == 0 && !has_ext[5] && chan_get(5)->rx_hz == 0);
+    refuse_both = 0;
+    CHECK(chanui_store_vfo(5, &v, name) == 0 && boths == 2 && ROM[5].rx_hz == 145000000 && chanui_ext_power(5) == 3);
+    chanui_power_steps(false);
+    chan_init(&BE);
+}
+
 int main(void)
 {
     t_steps();
+    t_whole();
     t_tables(); t_layout(); t_chan(); t_both_ways(); t_refused(); t_not_stored();
     printf("memmap: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

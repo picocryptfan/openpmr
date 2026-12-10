@@ -18,7 +18,7 @@ static int b_store(uint16_t i, const chan_record_t *r)
     if (refuse_from >= 0 && i >= refuse_from) return -1;
     store[i] = *r; stores++; return 0;
 }
-static const struct chan_backend be = { b_load, b_store, NULL, NULL, NULL };
+static const struct chan_backend be = { b_load, b_store, NULL, NULL, NULL, NULL };
 
 static int at(uint8_t reg, uint16_t slot, const char *name, uint32_t rx, uint32_t tx, uint8_t mode)
 {

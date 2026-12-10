@@ -87,7 +87,8 @@ static void t_basics(void)
     uint8_t x[16] = { 1, 1 };
     CHECK(chanstore_put_ext(&st, 5, x, false) == CHS_OK);
     boot();
-    CHECK(chanstore_get_ext(&st, 5) && memcmp(chanstore_get_ext(&st, 5), x, 16) == 0 && ver_of(5) == 1);
+    uint8_t g[16];
+    CHECK(chanstore_get_ext(&st, 5, g) && memcmp(g, x, 16) == 0 && ver_of(5) == 1);
     /* sectors other than 12 and 13 refused before any flash call */
     struct chanstore z;
     long o = ops; int rf = refused;
@@ -216,9 +217,10 @@ static void t_bad_crc_busy_full(void)
     CHECK(chanstore_put(&st, 7, r, true) == CHS_OK);
     boot();
     CHECK(check_all(900, 7, v, v) == 0);
-    /* full: 1000 channels fit, then ext entries until there is no room */
+    /* full: 1000 channels fit, then exts that need a word each (not inline, chanstore.h)
+     * until there is no room; inline ones: t_capacity */
     fill(1000);
-    uint8_t x[16] = { 1 };
+    uint8_t x[16] = { 2 };
     int full = 0, ok = 0;
     for (uint16_t c = 0; c < 1000 && !full; c++) {
         int res = chanstore_put_ext(&st, c, x, true);
@@ -373,7 +375,8 @@ static void t_same(void)
     o = ops;
     CHECK(chanstore_put_ext(&st, 3, x, true) == CHS_OK && ops == o);
     boot();
-    CHECK(ver_of(3) == 2 && chanstore_get_ext(&st, 3) && chanstore_get_ext(&st, 3)[1] == 2);
+    uint8_t g[16];
+    CHECK(ver_of(3) == 2 && chanstore_get_ext(&st, 3, g) && g[1] == 2);
 }
 
 static void set_hdr(int i, uint8_t layout, uint32_t gen)
@@ -550,6 +553,192 @@ static void t_erase_cap(void)
     CHECK(ver_of(2) == 7);
 }
 
+/* ---- chan-capacity: 1000 channels, each with its ext */
+static void ext_of(uint8_t *x, uint16_t ch, uint8_t v)   /* an inline ext: version 1, bytes 2-5 */
+{
+    memset(x, 0, CHANSTORE_EXT_SIZE);
+    x[0] = 1; x[2] = (uint8_t)(v % 6); x[3] = (uint8_t)(ch % 105); x[4] = (uint8_t)(ch & 1); x[5] = (uint8_t)(v + ch % 25);
+}
+static int ext_is(uint16_t ch, const uint8_t *x)
+{
+    uint8_t g[CHANSTORE_EXT_SIZE];
+    return chanstore_get_ext(&st, ch, g) && !memcmp(g, x, CHANSTORE_EXT_SIZE);
+}
+static int exts_bad(uint16_t skip, uint8_t v)   /* channels other than skip: ext_of(c, v), 7 as v too */
+{
+    int bad = 0;
+    uint8_t x[CHANSTORE_EXT_SIZE];
+    for (uint16_t c = 0; c < 1000; c++) { ext_of(x, c, v); if (c != skip && !ext_is(c, x)) bad++; }
+    return bad;
+}
+static int all_exts(uint16_t from, uint16_t to, uint8_t v)
+{
+    int bad = 0;
+    uint8_t x[CHANSTORE_EXT_SIZE];
+    for (uint16_t c = from; c < to; c++) { ext_of(x, c, v); if (chanstore_put_ext(&st, c, x, true) != CHS_OK) bad++; }
+    return bad;
+}
+
+static void t_capacity(void)
+{
+    fill(1000);
+    CHECK(all_exts(0, 1000, 1) == 0 && chanstore_live_words(&st) == 4001);
+    boot();
+    CHECK(exts_bad(0xFFFF, 1) == 0 && check_all(1000, 0xFFFF, 1, 1) == 0);
+    uint8_t x[CHANSTORE_EXT_SIZE], r[116];
+    int bad = 0;
+    for (uint16_t c = 0; c < 1000; c++) {      /* every channel saved with its ext (CHAN_SET, the panel) */
+        rec_of(r, c, 2); ext_of(x, c, 2);
+        if (chanstore_put_both(&st, c, r, x, true) != CHS_OK) bad++;
+    }
+    CHECK(bad == 0);
+    rec_of(r, 10, 3);                           /* a record alone keeps the inline ext */
+    CHECK(chanstore_put(&st, 10, r, true) == CHS_OK);
+    boot();
+    CHECK(exts_bad(0xFFFF, 2) == 0 && ver_of(10) == 3 && ver_of(999) == 2);
+    /* an ext of another form needs a word: the reserve holds, a refused save writes nothing */
+    uint8_t y[CHANSTORE_EXT_SIZE] = { 2 };
+    int full = 0, ok = 0;
+    for (uint16_t c = 0; c < 1000 && !full; c++) {
+        int res = chanstore_put_ext(&st, c, y, true);
+        if (res == CHS_ERR_FULL) full = 1; else if (res == CHS_OK) ok++;
+    }
+    CHECK(full && ok == (int)(CHANSTORE_WORDS - 1 - 4000 - CHANSTORE_EXT_RESERVE));
+    memcpy(snap, fl, sizeof fl);
+    const long o = ops;
+    rec_of(r, 999, 4);
+    CHECK(chanstore_put_both(&st, 999, r, y, true) == CHS_ERR_FULL && ops == o && !memcmp(snap, fl, sizeof fl));
+    boot();
+    ext_of(x, 999, 2);
+    CHECK(ver_of(999) == 2 && ext_is(999, x));
+}
+
+/* A cut at every program and erase step of a record-and-ext save that copies first. */
+static void t_cut_both(void)
+{
+    for (torn_mode = 0; torn_mode < 2; torn_mode++) {
+        fill(1000);
+        CHECK(all_exts(0, 1000, 1) == 0);
+        uint8_t x1[CHANSTORE_EXT_SIZE], x2[CHANSTORE_EXT_SIZE], x3[CHANSTORE_EXT_SIZE], r[116];
+        ext_of(x1, 7, 1); ext_of(x3, 7, 3);
+        while (st.next + 4u <= CHANSTORE_WORDS) {   /* the sector to its end: the save copies */
+            CHECK(chanstore_put_ext(&st, 7, x3, true) == CHS_OK);
+            CHECK(chanstore_put_ext(&st, 7, x1, true) == CHS_OK);
+        }
+        memcpy(snap, fl, sizeof fl);
+        ext_of(x1, 5, 1); ext_of(x2, 5, 2); rec_of(r, 5, 2);
+        boot();                                 /* the steps of the save: a copy and the entry */
+        long n = ops;
+        CHECK(chanstore_put_both(&st, 5, r, x2, true) == CHS_OK);
+        n = ops - n;
+        CHECK(n > 4000);
+        const long edge = torn_mode ? 8 : 48, every = torn_mode ? 61 : 11;   /* each step near the ends */
+        int done = 0, cuts = 0;
+        for (long k = 0; k <= n && !done; k++) {
+            if (k > edge && k < n - edge && k % every)
+                continue;
+            memcpy(fl, snap, sizeof fl);
+            boot();
+            cut_at = ops + k;
+            const int res = chanstore_put_both(&st, 5, r, x2, true);
+            const int hit = dead;
+            boot();
+            const int was = ver_of(5) == 1 && ext_is(5, x1), now = ver_of(5) == 2 && ext_is(5, x2);
+            CHECK(was || now);
+            if (k % 100 == 0 || !hit)
+                CHECK(check_all(1000, 5, 1, 2) == 0 && exts_bad(5, 1) == 0);
+            if (!hit) { CHECK(res == CHS_OK && now); done = 1; } else cuts++;
+        }
+        CHECK(done); CHECK(cuts > 60);
+    }
+    torn_mode = 0;
+}
+
+/* A layout 2 store (what builds before chan-capacity wrote) opens, fills and moves to layout 3. */
+static void t_old_store(void)
+{
+    fill(1000);
+    CHECK(all_exts(0, 55, 1) == 0);             /* the 55 exts a layout 2 store had room for */
+    set_hdr(0, CHANSTORE_REC_LAYOUT_2, 1);
+    boot();
+    CHECK(!chanstore_readonly(&st) && st.layout == CHANSTORE_REC_LAYOUT_2);
+    CHECK(check_all(1000, 0xFFFF, 1, 1) == 0 && exts_bad(0xFFFF, 1) == 1000 - 55);
+    uint8_t x[CHANSTORE_EXT_SIZE], r[116];
+    rec_of(r, 60, 2); ext_of(x, 60, 2);
+    memcpy(snap, fl, sizeof fl);
+    const long o = ops;
+    CHECK(chanstore_put_both(&st, 60, r, x, false) == CHS_BUSY && ops == o && !memcmp(snap, fl, sizeof fl));
+    CHECK(all_exts(55, 1000, 1) == 0);          /* ext words until the sector fills, then the copy */
+    CHECK(st.layout == CHANSTORE_REC_LAYOUT && fl[st.active][14] == CHANSTORE_REC_LAYOUT);
+    CHECK(chanstore_put_both(&st, 60, r, x, true) == CHS_OK);
+    boot();
+    CHECK(st.layout == CHANSTORE_REC_LAYOUT && check_all(1000, 60, 2, 2) == 0 && exts_bad(60, 1) == 0 && ext_is(60, x));
+}
+
+/* chan-capacity review: a check for each store rule the tests above let a mutant through */
+static void t_review(void)
+{
+    uint8_t r[116], x[CHANSTORE_EXT_SIZE], y[CHANSTORE_EXT_SIZE], g[CHANSTORE_EXT_SIZE], e20[CHANSTORE_EXT_SIZE];
+    /* an ext with byte 1 or a byte past 5 set is not inline: kept whole, now and after a copy */
+    fill(10);
+    ext_of(x, 1, 1); x[1] = 7;
+    ext_of(y, 2, 1); y[15] = 9;
+    CHECK(!chanstore_ext_inline(&st, x) && !chanstore_ext_inline(&st, y));
+    rec_of(r, 1, 2); CHECK(chanstore_put_both(&st, 1, r, x, true) == CHS_OK && ext_is(1, x));
+    rec_of(r, 2, 2); CHECK(chanstore_put_both(&st, 2, r, y, true) == CHS_OK && ext_is(2, y));
+    /* a channel with an ext and no record: its inline ext still takes a word, and a copy keeps it */
+    ext_of(e20, 20, 1); CHECK(chanstore_put_ext(&st, 20, e20, true) == CHS_OK);
+    CHECK(chanstore_live_words(&st) == 1u + 40u + 3u);
+    ext_of(g, 7, 3);
+    const int a = st.active;
+    for (int i = 0; i < 5000 && st.active == a; i++) { g[2] ^= 1; CHECK(chanstore_put_ext(&st, 7, g, true) == CHS_OK); }
+    CHECK(st.active != a);
+    boot();
+    CHECK(ver_of(1) == 2 && ext_is(1, x) && ver_of(2) == 2 && ext_is(2, y) && ext_is(20, e20) && ext_is(7, g));
+    /* a chan+ext entry with a byte of its inline ext changed fails its CRC: the older entries stand */
+    rec_of(r, 3, 2); ext_of(x, 3, 2);
+    CHECK(chanstore_put_both(&st, 3, r, x, true) == CHS_OK && ver_of(3) == 2 && ext_is(3, x));
+    fl[st.active][(uint32_t)st.chan[3] * CHANSTORE_FW + 4u + 116u] ^= 0x01;
+    boot();
+    CHECK(ver_of(3) == 1 && !chanstore_get_ext(&st, 3, g));
+    /* the same kind of entry in a sector whose header says layout 2 is not read */
+    rec_of(r, 4, 2); ext_of(x, 4, 2);
+    CHECK(chanstore_put_both(&st, 4, r, x, true) == CHS_OK && ver_of(4) == 2);
+    set_hdr(st.active, CHANSTORE_REC_LAYOUT_2, st.gen);
+    boot();
+    CHECK(st.layout == CHANSTORE_REC_LAYOUT_2 && ver_of(4) == 1 && !chanstore_get_ext(&st, 4, g));
+    /* the reserve full of exts that need a word: an inline ext of a channel with a record is still taken */
+    fill(1000);
+    CHECK(all_exts(0, 1000, 1) == 0);
+    uint8_t q[CHANSTORE_EXT_SIZE] = { 2 };
+    int n = 0;
+    for (uint16_t c = 0; c < 1000 && chanstore_put_ext(&st, c, q, true) == CHS_OK; c++) n++;
+    CHECK(n == (int)(CHANSTORE_WORDS - 1 - 4000 - CHANSTORE_EXT_RESERVE));
+    ext_of(x, 998, 4);
+    CHECK(chanstore_put_ext(&st, 998, x, true) == CHS_OK && ext_is(998, x));
+    /* a record and an ext that needs a word, saved at the sector's last 4 words: copied first, both kept */
+    for (int i = 0; i < 200 && st.next != CHANSTORE_WORDS - 4u; i++) { x[2] ^= 1; CHECK(chanstore_put_ext(&st, 998, x, true) == CHS_OK); }
+    CHECK(st.next == CHANSTORE_WORDS - 4u);
+    uint8_t q2[CHANSTORE_EXT_SIZE] = { 2, 1 };
+    rec_of(r, 0, 2);
+    CHECK(chanstore_put_both(&st, 0, r, q2, true) == CHS_OK && ver_of(0) == 2 && ext_is(0, q2));
+    boot();
+    CHECK(ver_of(0) == 2 && ext_is(0, q2) && check_all(1000, 0, 1, 2) == 0);
+    /* exts with no record take a word each; records then fill the sector, and the one that
+     * doesn't fit is refused with nothing written */
+    wipe(); boot();
+    n = 0;
+    for (uint16_t c = 0; c < 1000; c++) n += chanstore_put_ext(&st, c, q, true) == CHS_OK;
+    CHECK(n == 1000);
+    n = 0;
+    for (uint16_t c = 0; c < 773; c++) { rec_of(r, c, 1); n += chanstore_put(&st, c, r, true) == CHS_OK; }
+    CHECK(n == 773);
+    memcpy(snap, fl, sizeof fl);
+    const long o = ops;
+    rec_of(r, 773, 1);
+    CHECK(chanstore_put(&st, 773, r, true) == CHS_ERR_FULL && ops == o && !memcmp(snap, fl, sizeof fl));
+}
+
 int main(void)
 {
     t_basics();
@@ -567,6 +756,10 @@ int main(void)
     t_wear_ext();
     t_failed_copy();
     t_erase_cap();
+    t_capacity();
+    t_cut_both();
+    t_old_store();
+    t_review();
     printf("chanstore: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

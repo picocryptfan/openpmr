@@ -112,8 +112,6 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     if (!was) r.flags &= ~CHAN_FLAG_SKIP;
     memcpy(r.name, name, CHAN_NAME_LEN);
     r.filter_path = v->filter < CHANUI_FILTER_PATHS ? v->filter : 0;
-    const int e = chan_write_record(idx, &r);
-    if (e) return e;
     uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];      /* the power; a new channel's extension starts clean */
     ext_read(idx, x);
     memcpy(o, x, sizeof o);
@@ -122,7 +120,8 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     const bool st = v->step && v->step <= CHANUI_STEPS;          /* chan-steps: the VFO's step as it is */
     x[CHANUI_EXT_STEP] = st ? v->step : chanui_power_step(lv);
     x[CHANUI_EXT_POWER] = st ? chanui_power_from_step(v->step) : lv;
-    return memcmp(o, x, sizeof x) ? chan_set_ext(idx, x) : 0;
+    /* chan-capacity: the record and a changed ext stored together, or neither */
+    return memcmp(o, x, sizeof x) ? chan_write_record_ext(idx, &r, x) : chan_write_record(idx, &r);
 }
 
 uint16_t chanui_filter(uint16_t idx)
@@ -196,8 +195,16 @@ int chanui_set_step(uint16_t idx, uint8_t step) { return chanui_link_ext(idx, fa
 
 int chanui_link_ext(uint16_t idx, bool fresh, int step)
 {
-    if (!chanui_in_use(idx) || step > (int)CHANUI_STEPS) return -1;
-    uint8_t e[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];
+    if (!chanui_in_use(idx)) return -1;
+    uint8_t e[CHAN_EXT_SIZE];
+    const int n = chanui_ext_next(idx, fresh, step, e);
+    return n > 0 ? chan_set_ext(idx, e) : n;
+}
+
+int chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE])
+{
+    if (step > (int)CHANUI_STEPS) return -1;
+    uint8_t o[CHAN_EXT_SIZE];
     ext_read(idx, e);
     memcpy(o, e, sizeof o);
     if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);              /* chan-steps-3: as chanui_store_vfo */
@@ -205,7 +212,7 @@ int chanui_link_ext(uint16_t idx, bool fresh, int step)
         e[CHANUI_EXT_STEP] = (uint8_t)step;
         e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
     }
-    return memcmp(o, e, sizeof e) ? chan_set_ext(idx, e) : 0;
+    return memcmp(o, e, CHAN_EXT_SIZE) != 0;
 }
 
 /* Layout 1; any other version reads as none. A level out of range reads as 0, as the VFO. Byte 5 out

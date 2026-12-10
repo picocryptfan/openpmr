@@ -7,7 +7,7 @@
 
 #include <string.h>
 
-enum { T_CHAN = 1, T_EXT = 2 };
+enum { T_CHAN = 1, T_EXT = 2, T_CHANX = 3 };
 #define TAG0 0xA5u
 
 static const struct chanstore_model models[] = {
@@ -94,7 +94,7 @@ static bool blank(const uint8_t *p, size_t n)
     return true;
 }
 
-static uint16_t entry_words(uint8_t type) { return type == T_CHAN ? 4u : 1u; }   /* unknown: 1 */
+static uint16_t entry_words(uint8_t type) { return type == T_CHAN || type == T_CHANX ? 4u : 1u; }   /* unknown: 1 */
 
 static bool entry_good(const uint8_t *e, uint16_t words)
 {
@@ -114,7 +114,7 @@ static bool sector_blank(const struct chanstore *s, int i)
 
 /* 0: not a header (blank, torn or unreadable); 1: ours, this layout; 2: ours (magic
  * and CRC good), another layout or model: never erased, opened read only. */
-static int header_kind(struct chanstore *s, int i, uint32_t *gen)
+static int header_kind(struct chanstore *s, int i, uint32_t *gen, uint8_t *lay)
 {
     if (!readable(s, i, 0))
         return 0;
@@ -125,9 +125,11 @@ static int header_kind(struct chanstore *s, int i, uint32_t *gen)
     if (rd32(h + 28) != chanstore_crc32(h, 28))
         return 0;
     if (rd16(h + 8) != s->model->channels || rd16(h + 10) != s->model->rec_size
-        || h[12] != s->model->model || h[13] != CHANSTORE_EXT_SIZE || h[14] != CHANSTORE_REC_LAYOUT)
+        || h[12] != s->model->model || h[13] != CHANSTORE_EXT_SIZE
+        || (h[14] != CHANSTORE_REC_LAYOUT && h[14] != CHANSTORE_REC_LAYOUT_2))
         return 2;
     *gen = rd32(h + 4);
+    *lay = h[14];
     return 1;
 }
 
@@ -155,9 +157,15 @@ static void scan_active(struct chanstore *s)
         for (uint16_t k = 1; k < n && ok; k++)
             ok = readable(s, s->active, w + k);
         const uint16_t ch = rd16(e + 2);
-        if (ok && e[0] == TAG0 && (e[1] == T_CHAN || e[1] == T_EXT) && ch < s->model->channels
-            && n == entry_words(e[1]) && entry_good(e, n))
-            (e[1] == T_CHAN ? s->chan : s->ext)[ch] = (uint16_t)w;
+        const bool chanx = e[1] == T_CHANX && s->layout == CHANSTORE_REC_LAYOUT
+                           && s->model->rec_size + CHANSTORE_EXT_INLINE <= CHANSTORE_MAX_REC;
+        if (ok && e[0] == TAG0 && (e[1] == T_CHAN || e[1] == T_EXT || chanx) && ch < s->model->channels
+            && n == entry_words(e[1]) && entry_good(e, n)) {
+            if (e[1] != T_EXT)
+                s->chan[ch] = (uint16_t)w;
+            if (e[1] != T_CHAN)
+                s->ext[ch] = (uint16_t)w;   /* a chan+ext entry is both */
+        }
         w += n;
         s->next = (uint16_t)w;
     }
@@ -180,8 +188,9 @@ int chanstore_open(struct chanstore *s, const struct chanstore_flash *fl,
     s->active = -1;
     bool good[2];
     uint32_t gen[2] = { 0, 0 };
+    uint8_t lay[2] = { 0, 0 };
     for (int i = 0; i < 2; i++) {
-        const int k = header_kind(s, i, &gen[i]);
+        const int k = header_kind(s, i, &gen[i], &lay[i]);
         good[i] = k == 1;
         if (k == 2)
             s->readonly = true;
@@ -190,8 +199,10 @@ int chanstore_open(struct chanstore *s, const struct chanstore_flash *fl,
         s->active = (int8_t)((int32_t)(gen[1] - gen[0]) > 0 ? 1 : 0);
     else if (good[0] || good[1])
         s->active = good[0] ? 0 : 1;
-    if (s->active >= 0)
+    if (s->active >= 0) {
         s->gen = gen[s->active];
+        s->layout = lay[s->active];
+    }
     for (int i = 0; i < 2; i++)
         s->dirty[i] = i != s->active && !sector_blank(s, i);
     scan_active(s);
@@ -209,11 +220,39 @@ const uint8_t *chanstore_get(const struct chanstore *s, uint16_t ch)
     return sec_map(s, s->active) + (uint32_t)s->chan[ch] * CHANSTORE_FW + 4u;
 }
 
-const uint8_t *chanstore_get_ext(const struct chanstore *s, uint16_t ch)
+/* chan-capacity: an inline ext's bytes 2-5 follow the record in a chan+ext entry. */
+static bool inline_room(const struct chanstore *s) { return s->model->rec_size + CHANSTORE_EXT_INLINE <= CHANSTORE_MAX_REC; }
+
+static bool ext_inline_form(const uint8_t *x)
 {
-    if (s->active < 0 || ch >= s->model->channels || !s->ext[ch])
-        return NULL;
-    return sec_map(s, s->active) + (uint32_t)s->ext[ch] * CHANSTORE_FW + 4u;
+    if (x[0] != 1u || x[1] != 0u)
+        return false;
+    for (unsigned i = 2u + CHANSTORE_EXT_INLINE; i < CHANSTORE_EXT_SIZE; i++)
+        if (x[i])
+            return false;
+    return true;
+}
+
+bool chanstore_ext_inline(const struct chanstore *s, const uint8_t ext[CHANSTORE_EXT_SIZE])
+{
+    return s && s->model && ext && inline_room(s) && ext_inline_form(ext);
+}
+
+bool chanstore_get_ext(const struct chanstore *s, uint16_t ch, uint8_t ext[CHANSTORE_EXT_SIZE])
+{
+    if (!ext)
+        return false;
+    memset(ext, 0, CHANSTORE_EXT_SIZE);
+    if (!s || s->active < 0 || ch >= s->model->channels || !s->ext[ch])
+        return false;
+    const uint8_t *e = sec_map(s, s->active) + (uint32_t)s->ext[ch] * CHANSTORE_FW;
+    if (e[1] == T_CHANX) {
+        ext[0] = 1u;
+        memcpy(ext + 2, e + 4 + s->model->rec_size, CHANSTORE_EXT_INLINE);
+    } else {
+        memcpy(ext, e + 4, CHANSTORE_EXT_SIZE);
+    }
+    return true;
 }
 
 static int write_header(struct chanstore *s, int i, uint32_t gen)
@@ -255,11 +294,29 @@ static uint16_t make_entry(uint8_t *e, uint8_t type, uint16_t ch, const uint8_t 
     return words;
 }
 
+/* A channel entry, or a chan+ext entry when x (an inline ext) is given. */
+static uint16_t make_chan(const struct chanstore *s, uint8_t *e, uint16_t ch, const uint8_t *rec, const uint8_t *x)
+{
+    if (!x)
+        return make_entry(e, T_CHAN, ch, rec, s->model->rec_size);
+    uint8_t d[CHANSTORE_MAX_REC];
+    memcpy(d, rec, s->model->rec_size);
+    memcpy(d + s->model->rec_size, x + 2, CHANSTORE_EXT_INLINE);
+    return make_entry(e, T_CHANX, ch, d, (size_t)s->model->rec_size + CHANSTORE_EXT_INLINE);
+}
+
+/* Channel c's ext takes a word of its own after a copy (it has no record, or isn't inline). */
+static bool ext_word(const struct chanstore *s, uint16_t c)
+{
+    uint8_t x[CHANSTORE_EXT_SIZE];
+    return chanstore_get_ext(s, c, x) && !(s->chan[c] && chanstore_ext_inline(s, x));
+}
+
 uint32_t chanstore_live_words(const struct chanstore *s)
 {
     uint32_t n = 1;
     for (uint16_t c = 0; c < s->model->channels; c++)
-        n += (s->chan[c] ? 4u : 0u) + (s->ext[c] ? 1u : 0u);
+        n += (s->chan[c] ? 4u : 0u) + (ext_word(s, c) ? 1u : 0u);
     return n;
 }
 
@@ -291,25 +348,33 @@ static int commit(struct chanstore *s, int t, int r)
     }
     s->active = (int8_t)t;
     s->dirty[t] = false;
+    s->layout = CHANSTORE_REC_LAYOUT;
     scan_active(s);
     return CHS_OK;
 }
 
+/* The live entries into the other sector, as layout 3: a channel with an inline ext gets one
+ * chan+ext entry, other exts a word each. Built from what get and get_ext read. */
 static int compact(struct chanstore *s, bool may_erase)
 {
     const int t = 1 - s->active;
     int r = ready_other(s, t, may_erase);
     if (r)
         return r;
-    const uint8_t *b = sec_map(s, s->active);
+    uint8_t e[4u * CHANSTORE_FW], x[CHANSTORE_EXT_SIZE];
     uint32_t at = 1;
     for (uint16_t c = 0; c < s->model->channels && r == CHS_OK; c++) {
-        const uint16_t src[2] = { s->chan[c], s->ext[c] };
-        for (int k = 0; k < 2 && r == CHS_OK; k++) {
-            if (!src[k])
-                continue;
-            const uint16_t n = k == 0 ? 4u : 1u;
-            r = write_entry(s, t, at, b + (uint32_t)src[k] * CHANSTORE_FW, n);
+        const uint8_t *rec = chanstore_get(s, c);
+        const bool hx = chanstore_get_ext(s, c, x);
+        const bool in = rec && hx && chanstore_ext_inline(s, x);
+        if (rec) {
+            const uint16_t n = make_chan(s, e, c, rec, in ? x : NULL);
+            r = write_entry(s, t, at, e, n);
+            at += n;
+        }
+        if (hx && !in && r == CHS_OK) {
+            const uint16_t n = make_entry(e, T_EXT, c, x, CHANSTORE_EXT_SIZE);
+            r = write_entry(s, t, at, e, n);
             at += n;
         }
     }
@@ -317,58 +382,138 @@ static int compact(struct chanstore *s, bool may_erase)
     return commit(s, t, r);
 }
 
-static int append(struct chanstore *s, uint8_t type, uint16_t ch, const uint8_t *data, size_t n, bool may_erase)
+static int check(const struct chanstore *s, uint16_t ch, const void *p)
 {
-    if (!s || !s->model || !data || ch >= s->model->channels)
+    if (!s || !s->model || !p || ch >= s->model->channels)
         return CHS_ERR_ARG;
-    if (s->readonly)
-        return CHS_ERR_LAYOUT;
-    uint8_t e[4u * CHANSTORE_FW];
-    const uint16_t words = make_entry(e, type, ch, data, n);
-    const uint16_t *idx = type == T_CHAN ? s->chan : s->ext;
-    if (s->active >= 0 && idx[ch]
-        && !memcmp(sec_map(s, s->active) + (uint32_t)idx[ch] * CHANSTORE_FW, e, (size_t)words * CHANSTORE_FW))
-        return CHS_OK;                            /* the same as stored: nothing to write */
-    if (s->active < 0) {                          /* blank store: a header first */
-        int t = s->dirty[0] && !s->dirty[1] ? 1 : 0;
-        int r = ready_other(s, t, may_erase);
-        if (r)
-            return r;
-        s->dirty[t] = true;
-        r = commit(s, t, CHS_OK);
-        if (r)
-            return r;
-    }
-    const uint32_t live = chanstore_live_words(s);
-    /* ext entries leave room for channel edits; a new ext entry past that is refused */
-    if (type == T_EXT && !s->ext[ch] && live + words + CHANSTORE_EXT_RESERVE > CHANSTORE_WORDS)
+    return s->readonly ? CHS_ERR_LAYOUT : CHS_OK;
+}
+
+/* A blank store gets its header first. */
+static int start(struct chanstore *s, bool may_erase)
+{
+    if (s->active >= 0)
+        return CHS_OK;
+    const int t = s->dirty[0] && !s->dirty[1] ? 1 : 0;
+    int r = ready_other(s, t, may_erase);
+    if (r)
+        return r;
+    s->dirty[t] = true;
+    return commit(s, t, CHS_OK);
+}
+
+/* Room for words more in the active sector, copying first if it must. live: what a copy
+ * keeps; the copy keeps the old entries until the new ones are written. */
+static int room(struct chanstore *s, uint32_t live, uint16_t words, bool may_erase)
+{
+    if (s->next + words <= CHANSTORE_WORDS)
+        return CHS_OK;
+    if (live + words > CHANSTORE_WORDS)
         return CHS_ERR_FULL;
-    if (s->next + words > CHANSTORE_WORDS) {
-        /* the copy keeps the old entry until the new one is written */
-        if (live + words > CHANSTORE_WORDS)
-            return CHS_ERR_FULL;
-        if (!may_erase)
-            return CHS_BUSY;                      /* a copy is thousands of programs: not in TX */
-        int r = compact(s, may_erase);
-        if (r)
-            return r;
-    }
+    if (!may_erase)
+        return CHS_BUSY;                          /* a copy is thousands of programs: not in TX */
+    return compact(s, may_erase);
+}
+
+static int put_at(struct chanstore *s, uint8_t type, uint16_t ch, const uint8_t *e, uint16_t words)
+{
     const uint16_t at = s->next;
     s->next = (uint16_t)(at + words);            /* used even if the write fails */
-    int r = write_entry(s, s->active, at, e, words);
-    if (r == CHS_OK)
-        (type == T_CHAN ? s->chan : s->ext)[ch] = at;
+    const int r = write_entry(s, s->active, at, e, words);
+    if (r == CHS_OK) {
+        if (type != T_EXT)
+            s->chan[ch] = at;
+        if (type != T_CHAN)
+            s->ext[ch] = at;
+    }
     return r;
+}
+
+static bool same_rec(const struct chanstore *s, uint16_t ch, const uint8_t *rec)
+{
+    const uint8_t *p = chanstore_get(s, ch);
+    return p && !memcmp(p, rec, s->model->rec_size);
+}
+
+static bool same_ext(const struct chanstore *s, uint16_t ch, const uint8_t *x)
+{
+    uint8_t o[CHANSTORE_EXT_SIZE];
+    return chanstore_get_ext(s, ch, o) && !memcmp(o, x, CHANSTORE_EXT_SIZE);
 }
 
 int chanstore_put(struct chanstore *s, uint16_t ch, const uint8_t *rec, bool may_erase)
 {
-    return append(s, T_CHAN, ch, rec, s && s->model ? s->model->rec_size : 0u, may_erase);
+    int r = check(s, ch, rec);
+    if (r || same_rec(s, ch, rec))               /* the same as stored: nothing to write */
+        return r;
+    if ((r = start(s, may_erase)))
+        return r;
+    uint8_t e[4u * CHANSTORE_FW];
+    const uint16_t n = make_chan(s, e, ch, rec, NULL);
+    if ((r = room(s, chanstore_live_words(s), n, may_erase)))
+        return r;
+    return put_at(s, T_CHAN, ch, e, n);
+}
+
+/* An ext that needs a word of its own leaves room for channel edits; past that it is refused. */
+static bool ext_refused(const struct chanstore *s, uint16_t ch, uint32_t live, uint32_t rec_words)
+{
+    return !ext_word(s, ch) && live + rec_words + 1u + CHANSTORE_EXT_RESERVE > CHANSTORE_WORDS;
 }
 
 int chanstore_put_ext(struct chanstore *s, uint16_t ch, const uint8_t ext[CHANSTORE_EXT_SIZE], bool may_erase)
 {
-    return append(s, T_EXT, ch, ext, CHANSTORE_EXT_SIZE, may_erase);
+    int r = check(s, ch, ext);
+    if (r || same_ext(s, ch, ext))
+        return r;
+    if ((r = start(s, may_erase)))
+        return r;
+    const uint32_t live = chanstore_live_words(s);
+    if (!(s->chan[ch] && chanstore_ext_inline(s, ext)) && ext_refused(s, ch, live, 0u))
+        return CHS_ERR_FULL;
+    uint8_t e[CHANSTORE_FW];
+    const uint16_t n = make_entry(e, T_EXT, ch, ext, CHANSTORE_EXT_SIZE);
+    if ((r = room(s, live, n, may_erase)))
+        return r;
+    return put_at(s, T_EXT, ch, e, n);
+}
+
+int chanstore_put_both(struct chanstore *s, uint16_t ch, const uint8_t *rec,
+                       const uint8_t ext[CHANSTORE_EXT_SIZE], bool may_erase)
+{
+    int r = check(s, ch, rec);
+    if (r || (r = check(s, ch, ext)))
+        return r;
+    const bool sr = same_rec(s, ch, rec), sx = same_ext(s, ch, ext);
+    if (sr && sx)
+        return CHS_OK;
+    if (sr || sx)                                 /* one entry either way */
+        return sr ? chanstore_put_ext(s, ch, ext, may_erase) : chanstore_put(s, ch, rec, may_erase);
+    if ((r = start(s, may_erase)))
+        return r;
+    uint8_t e[5u * CHANSTORE_FW];
+    if (chanstore_ext_inline(s, ext)) {
+        if (s->layout != CHANSTORE_REC_LAYOUT) {  /* a layout 2 sector never holds chan+ext */
+            if (!may_erase)
+                return CHS_BUSY;
+            if ((r = compact(s, may_erase)))
+                return r;
+        }
+        const uint16_t n = make_chan(s, e, ch, rec, ext);
+        if ((r = room(s, chanstore_live_words(s), n, may_erase)))
+            return r;
+        return put_at(s, T_CHANX, ch, e, n);
+    }
+    const uint32_t live = chanstore_live_words(s);
+    if (ext_refused(s, ch, live, s->chan[ch] ? 0u : 4u))
+        return CHS_ERR_FULL;
+    const uint16_t n = make_chan(s, e, ch, rec, NULL);
+    const uint16_t m = make_entry(e + (uint32_t)n * CHANSTORE_FW, T_EXT, ch, ext, CHANSTORE_EXT_SIZE);
+    if ((r = room(s, live, (uint16_t)(n + m), may_erase)))   /* both fit without a copy between */
+        return r;
+    if ((r = put_at(s, T_CHAN, ch, e, n)))
+        return r;
+    return put_at(s, T_EXT, ch, e + (uint32_t)n * CHANSTORE_FW, m);
 }
 
 int chanstore_rebuild(struct chanstore *s, chanstore_src src, void *ctx, bool may_erase)
