@@ -297,3 +297,5 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 chan-capacity (Opus high): 130,967 tokens, 49 tool calls, 27 min; layout 3, all-or-nothing channel saves.
 - 10 Dec 2026 small-fixes (Opus high): 127,766 tokens, 64 tool calls, 28 min; mode frequencies kept, clock zone/daylight/seconds, FM close capped.
 - 10 Dec 2026 chan-capacity-review (Opus xhigh): 122,222 tokens, 32 tool calls, 19 min; no blocking findings, t_review added.
+- 10 Dec 2026 radio-check-6 (Opus high): 92,447 tokens, 32 tool calls, 8 min; merge 18 on the radio, one tool failure.
+- 10 Dec 2026 storecheck-l3 (Sonnet): 39,773 tokens, 12 tool calls, 7 min; store-check reads layout 3.
