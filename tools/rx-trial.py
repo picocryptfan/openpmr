@@ -524,8 +524,22 @@ def run_row(link, a, menu, session=True) -> str:
 
 def run_row_cat(port_path, a, menu, log, stats=None):
     """One --cat row: listen-only sessions for the pushes, CAT in sessions of its own between them, FT8, FT4
-    and JS8 by pmr171_ft8_mode over SWD. (result, the last link) for report()."""
-    dec, note, undo = a.decoder, [], []
+    and JS8 by pmr171_ft8_mode over SWD. (result, the last link) for report(); the undo's notes included."""
+    note, undo = [], []
+    try:
+        res, link = _cat_body(port_path, a, menu, log, stats, note, undo)
+        n = len(note)
+    finally:
+        for u in reversed(undo):
+            try:
+                u()
+            except (LinkLost, RadioRefused, Refused, OSError, subprocess.TimeoutExpired) as e:
+                note.append(f"undo failed: {e}")
+    return "; ".join([res] + note[n:]), link
+
+
+def _cat_body(port_path, a, menu, log, stats, note, undo):
+    dec = a.decoder
     if dec in FT8_RAM and not a.elf:
         raise Refused("--cat with ft8, ft4 or js8 needs --elf (the running image)")
     if dec not in FT8_RAM and dec != "none" and not dec.startswith("set:"):
@@ -540,6 +554,8 @@ def run_row_cat(port_path, a, menu, log, stats=None):
             for stream, rate, pts in ((Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 512), (Stream.TEXT, 1, 0),
                                       (Stream.GPS, 1, 0)):
                 link.request(T.SUBSCRIBE, struct.pack("<BBH", stream, rate, pts), {T.SUBSCRIBED})
+            if dec in FT8_RAM:                   # a JS8_TABLE ask (listen-only) starts the session's FT8_LIST
+                link.send(T.JS8_TABLE, b"\x00")  # and JS8 pushes (fork pmr171_oproto_glue.c, ft8_on)
             return link
         except BaseException:
             link.port.close()
@@ -601,11 +617,7 @@ def run_row_cat(port_path, a, menu, log, stats=None):
         finally:
             close(link)
     finally:
-        for u in reversed(undo):
-            try:
-                u()
-            except (LinkLost, RadioRefused, Refused, OSError, subprocess.TimeoutExpired) as e:
-                note.append(f"undo failed: {e}")
+        pass
 
 
 def batch(port_path, logdir, rows_file, cat=False, elf=None) -> int:
