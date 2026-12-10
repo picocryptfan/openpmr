@@ -1,0 +1,24 @@
+# link-fix: CAT 0x42's channel mode, CHAN_READ's lost frames, and Import channels from a client
+
+Agent: pmr171-dev, Opus high (link and CAT code, the user's channels). Call budget 70, hard: 12 for reading, 38 for the code and host tests, 10 for the builds, 10 for checks and the report. Run times on this busy machine: a build 3-6 min; run each long one detached with a summary file and wait on it yourself in calls of at most 280 s. Past about 150k tokens of context with work left: commit, push, write what's left and stop. Never guess (a hard rule since 8 Dec 2026): every claim with its source. Written 10 Dec 2026 by the coordinator.
+
+## Why
+The owner wants the radio and its settings 100% controllable from a phone or laptop, with an app to compete with professional software. `docs/reports/radio-check-4.md` § radio-check-4b (on branch `radio-check-4`, commit 6d355c4b: read that section with `git show 6d355c4b:docs/reports/radio-check-4.md`) found on the radio:
+1. CAT 0x42 1 opens the channel list instead of entering channel mode (fork `pmr171_chanui_glue.c:392`-`:396` sends BAND held; `firmware/chanui/chanui.c:382` opens the list from VFO), and 0x42 0 does nothing outside channel mode. The stock's 1 recalls the current channel in channel mode, its 0 goes to VFO mode (`docs/reports/cat-unknown.md`).
+2. CHAN_READ of more than about 12 channels loses frames and never sends CHAN_END: the fork's `pmr171_oproto_glue.c:935`-`:941` sends every frame in one loop and ignores `oproto_link_send`'s result, and `link_send` (`:231`-`:232`) drops a frame that doesn't fit `cdc_room()`.
+3. "Import channels" (menu item 4105, kind 5 in MENU_READ) answers SET_STEP with ERROR 3: no client route to run it was found.
+
+## Start
+Worktree `/home/user/Work/pmr171-wt/link-fix`, branch `link-fix` in both repositories. Read by search: the three places above; `docs/protocol.md` (CHAN_READ, CHAN, CHAN_END, MENU_READ's kinds, SET_STEP, any action or run message); `firmware/chanui/`; `firmware/oproto/` and the fork's oproto glue (every reply that sends more than one frame); how the radio's own menu runs a kind-5 item and whether it asks to confirm.
+
+## What to do
+1. **0x42**: a chanui entry that enters channel mode on the current channel without the list (1), and one that leaves channel mode or a list for VFO (0), each refused as now in TX, in a scan, or with a menu up; 2 and above ignored. Host tests: from VFO, from the list, from channel mode, refused cases; each fails with its line taken out.
+2. **No silent drops**: CHAN_READ sends its frames as the CDC ring has room, from the link's poll, with CHAN_END always last, for any count the protocol allows; then every other multi-frame reply that loops the same way (find each caller that ignores `oproto_link_send`'s result) is fixed the same way or listed with file:line. A frame that can't be sent is never dropped without the client being able to tell (say how). Host tests with a small ring: 1000 channels all arrive in order with CHAN_END last; the link closing mid-reply ends it cleanly.
+3. **Import from a client**: find whether the protocol has a way to run a kind-5 item. If it has, say which and why SET_STEP was refused; if not, add the smallest route (in `docs/protocol.md` too) that runs it with the same confirmation the radio's own menu asks for (on the radio's screen, or by the client, whichever ours' menu does), and the web app's settings get it where they list items. Import replaces the whole channel store: the confirmation says so. Host tests and `node --test web/test/`.
+Leave 0x49 as it is: it was refused because no hop key was loaded, which is right.
+
+## Leave alone
+TX code, `firmware/txswitch/`, `firmware/txcarrier/`, the calibration code, `STATUS.md`, `README.md`, `CHANGELOG.md`, `docs/public/`, `vendor/`, `swd/`. No device, no flash write. Never write flash sectors 0, 14 or 15 or the serial EEPROM from any code path. A file you change that this brief's checks don't name: search the build files and check scripts for its name and run the harnesses found. A new fork call the panel can reach gets a stub in `tools/panelsim/main/stubs.c`. Scratch under `$CLAUDE_JOB_DIR/tmp/lf-*`.
+
+## Checks and report
+On your final code: `tools/build-uhsdr.sh firmware-pmr171` and `firmware-pmr171-rx`, one build per image (rc 0, warnings at most 36, guards ok, bank 1 free stated), the host tests you touched with their mutants (each under `tools/capped.sh`, as the Makefile runs them), `node --test web/test/` if the web app changed. The full `make check test` and panelsim are the coordinator's. Commit and push after each item, in both repositories where both change. Report `docs/reports/link-fix.md`, at most 30 lines: each item's cause, change (file:line) and tests with mutants, checks with counts, and the radio rows that would confirm each. Hand back at most 4 lines.
