@@ -812,6 +812,8 @@ static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
 static int cf_cmode = -1, cf_cmode_n;
 static void cf_chan_mode(uint8_t m) { cf_cmode = m; cf_cmode_n++; }
+static int cf_hop = -1, cf_hop_n;
+static void cf_hop_set(uint8_t on) { cf_hop = on; cf_hop_n++; }
 static void t_cat_fill(void)
 {
     cat_status_t s;
@@ -860,6 +862,7 @@ static void t_cat_fill(void)
     fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
+    fo.hop_set = cf_hop_set;
     cat_ctx_init(&kc, &fo, my_send);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
     CHECK(cf_copy_echoed);                  /* cat-fill-2: the echo is out before the copy */
@@ -887,6 +890,16 @@ static void t_cat_fill(void)
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, 0x42, D(1)) == 1 && is_echo() && cf_cmode_n == 2);
     cf_tx = false;
+    /* cat-hop: 0x49, d0 nonzero hopping on, zero off; d1-d4 ignored; on refused in TX, off not */
+    CHECK(send1(CAT_IF_USB, 0x49, D(0x80, 0x03, 0xE8, 1, 2)) == 1 && is_echo() && cf_hop == 1 && cf_hop_n == 1);
+    CHECK(send1(CAT_IF_USB, 0x49, D(0, 0, 0)) == 1 && is_echo() && cf_hop == 0 && cf_hop_n == 2);
+    CHECK(send1(CAT_IF_USB, 0x49, D(1)) == 1 && is_echo() && cf_hop == 1 && cf_hop_n == 3);
+    cf_tx = true;
+    CHECK(send1(CAT_IF_USB, 0x49, D(1, 0x00, 0x05)) == 1 && is_echo() && cf_hop == 1 && cf_hop_n == 3);
+    CHECK(send1(CAT_IF_USB, 0x49, D(0)) == 1 && is_echo() && cf_hop == 0 && cf_hop_n == 4);
+    cf_tx = false;
+    fo.hop_set = NULL;
+    CHECK(send1(CAT_IF_USB, 0x49, D(1)) == 1 && is_echo() && cf_hop_n == 4);   /* no hook: echo only */
 }
 
 int main(void)

@@ -412,6 +412,13 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] <= 1 && o->chan_mode && !(o->in_tx && o->in_tx()))
             o->chan_mode(d[0]);
         break;
+    case 0x49:                                 /* cat-hop: stock 0x08058810 */
+        /* d0 nonzero: hopping on, zero: off (the stock's FHSS, 0x080560f8). Ours has no hop
+         * count and no fields for d3, d4: d1-d4 ignored. On is refused in TX (ours starts a
+         * set only in receive and refuses key-ups while Hop is on); off works keyed. Echo. */
+        if (dl >= 1 && o->hop_set && !(d[0] && o->in_tx && o->in_tx()))
+            o->hop_set(d[0] ? 1 : 0);
+        break;
     case 0x50:                                 /* 0x50: stock sends none    */
         return;
     case 0x52:                                 /* clock set, then echo      */
@@ -422,7 +429,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         }
         break;
 
-    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x43, 0x45-0x4F,
+    /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x43, 0x45-0x48, 0x4A-0x4F,
      * 0x51, 0x52, 0x5A-0x5F, 0x65 and every other value up to 0x67, the
      * handler-less 2 included: stock echoes. */
     default:
