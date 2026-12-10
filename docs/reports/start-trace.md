@@ -26,7 +26,8 @@ Brief: `docs/briefs/start-trace.md`. Static reading of the V3.7.6 app (SWD backu
 - Address: 8-bit 0x20 write, 0x21 read (7-bit 0x10, the RDA5807's sequential mode that starts at register 02h). synth's 0x22 accesses (7-bit 0x11) are the same chip's random-access mode (medium: `0x0805ef60`'s bus routines not compared).
 - Step: the SPACE bits come from the shadow and the app steps 100 kHz; no step setting found (low: not searched). Audio path to the speaker: not traced.
 
-## 5. CAT 0x44 (medium)
+## 5. CAT 0x44 (medium; corrected 10 Dec 2026, `docs/reports/cat-hop.md`)
+- Correction: the base `0x2401773c` is the block, and records start at its +0x24 (CAT 0x41 `0x0804e050` reads the frequencies at base +0x3C and +0x40, record +0x18 and +0x1C). So 0x44's base +0x70-0x89 is record +0x4C-0x65, the DMR fields; the next two bullets and the 0x44 job line below are wrong.
 - The record read is `0x2401773c` + 0x74 n, offsets 0x70-0x89; calib-format's frequencies (+0x18, +0x1C) and mode (+0x20) land on 0x74, 0x78 and 0x7C, so the channel record starts at +0x5C of that base.
 - Reply data: 0-1 n (BE); 2-5 record +0x14-0x17 (in calib-format's guessed name stretch: unknown); 6-9 RX frequency (+0x18, BE); 10-13 TX frequency (+0x1C, BE); 14 mode (+0x20); 15-21 +0x21-0x27 (unknown, includes the u32 at +0x24); 22-23 +0x28 (DSP mode, as a 16-bit value, low); 24-25 +0x2C, +0x2D (the u16 stored + 60: unknown). No tones (+0x34, +0x38) and no name.
 

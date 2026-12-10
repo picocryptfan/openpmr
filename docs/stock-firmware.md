@@ -62,7 +62,7 @@ The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`)
 | 0x02 | u8 | DMR channel | 1 when the mode is DMR, else 0 | high |
 | 0x03 | 12 B | name, ASCII, NUL padded (0x41 sends it) | | high |
 | 0x03-0x16 | 20 B | on a DMR channel set by 0x40 with more than 16 data bytes: cleared, then the DMR fields from the payload (order not traced) | | medium |
-| 0x0F-0x17 | 9 B | unknown (0x44 sends 0x14-0x17) | | unknown |
+| 0x0F-0x17 | 9 B | unknown | | unknown |
 | 0x18 | u32 | RX frequency | Hz | high |
 | 0x1C | u32 | TX frequency | Hz | high |
 | 0x20 | u8 | demodulator mode (the live mode byte) | 2 CW, 8 DMR | high |
@@ -71,7 +71,7 @@ The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`)
 | 0x24 | u32 | flags, a copy of the live VFO flags | bit 7 split (0x40 sets it when TX differs from RX, clears it when equal) | high |
 | 0x28 | u8 | DSP mode (NR or NB) when DSP is on, else 0 | | medium |
 | 0x29 | u8 | RIT/XIT on | 0, 1 | medium |
-| 0x2A, 0x2C | s16 | RIT, XIT offsets (0x44 sends 0x2C + 60) | -60..60 | medium |
+| 0x2A, 0x2C | s16 | RIT, XIT offsets | -60..60 | medium |
 | 0x2E-0x30 | u8 | three settings the 0x2E report also carries (one from a separate state block; two reported as 21-x and 31-x) | | low |
 | 0x32 | u16 | receive filter path index | | medium |
 | 0x34 | u32 | TX CTCSS index (UHSDR's tone generator select) | 0 off, 1-55 | high |
@@ -193,9 +193,9 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
   - Replies: most set commands answer by echoing the request; status (0x0B), parameters (0x2E), meter (0x2D), channel read (0x41), spectrum (0x39), device type (0x27, always 0), model id (0x53, 0x66) and a few others build their own reply; commands with no handler echo too.
   - CAT 0x28-0x37: 0x28 TX power (d0/10 or d0/5 by the power range), 0x29 and 0x2A RIT and XIT (d0 - 60), 0x2C the power range (medium), 0x2F-0x37 the CW_SET panel: key mode (0 AUTO-L, 1 AUTO-R, 2 KEY), sidetone gain 0-15, sidetone 400-2000 Hz (d0 x 10), TX-to-RX delay 0-50, an unknown 1-5 item, practice on/off, speed 5-48 wpm, decoder on/off, decoder threshold 1-50 (x 1000); each echoes. 0x2E reads back 30 of these settings in a fixed order, and 0x55-0x64 get or set per-band calibration values (0x56 the TX power table). Layouts: `docs/reports/bw-cat-trace.md`.
   - CAT 0x39 (spectrum, spectrum-trace): one frame per request, no on/off or rate byte; the PC polls. The frame is the 512-point display spectrum of a 1024-point FFT, each value rounded to a byte. On USB: A5 A5 A5 A5, a zero length byte, 0x39, the 512 bytes and 2 unset bytes, no CRC (520 bytes). On USART1: 7E 7E 7E 7E and 80 bytes picked evenly from the 512 (84 bytes).
-  - CAT 0x44 (channel summary): d0 d1 a channel number, clamped to 0-999; the reply is 26 bytes: the number, then fields of that channel's stored record (two 4-byte values, likely RX and TX frequency, a 16-bit value and single bytes). CAT 0x04: with the FM broadcast radio on, it redraws and sends a cmd 02 reply holding the broadcast frequency (16 bits, 10 kHz units); otherwise no reply.
+  - CAT 0x44 (`0x0804e0d4`, checked by cat-hop, high): d0 d1 a channel number, clamped to 0-999; the reply is 26 bytes: the number (BE), then the record's +0x4C-0x65 (the DMR fields, which 0x43 writes): +0x4C-0x4F as bytes, the u32s at +0x50 and +0x54 big-endian, +0x58-0x5F as bytes, the u16 at +0x60 big-endian, +0x64 and +0x65. No frequency, mode or name. CAT 0x04: with the FM broadcast radio on, it redraws and sends a cmd 02 reply holding the broadcast frequency (16 bits, 10 kHz units); otherwise no reply.
   - CAT 0x44's 26 bytes, against the channel record: the number (2), 4 bytes before the frequencies (record +0x14-0x17), the RX and TX frequencies (4 each), the mode byte, 7 unknown bytes, a 16-bit field (record +0x28, the DSP mode setting), 2 unknown bytes. No name and no tones (medium; start-trace).
-  - Eight more (cat-unknown, the V3.7.2 backup): 0x42 sets VFO (0) or channel (1) mode through the AF key's long press `0x08055c68`, high. 0x43 writes channel d1's record +0x4C-0x65 (the DMR fields), the same 26 bytes 0x44 reads, high. So 0x44 sends the DMR fields, not frequencies: the line above is wrong. 0x49 sets FHSS on or off (saving and restoring the VFO) and the hop count 1-1000, high. 0x50 and 0x51 run a swept range that keys TX, medium. 0x65 sets the factory-setup flag `ts+0x5a`, high. 0x25 and 0x45: not known. Details: `docs/reports/cat-unknown.md`.
+  - Eight more (cat-unknown, the V3.7.2 backup): 0x42 sets VFO (0) or channel (1) mode through the AF key's long press `0x08055c68`, high. 0x43 writes channel d1's record +0x4C-0x65 (the DMR fields), the same 26 bytes 0x44 reads, high. So 0x44 sends the DMR fields, not frequencies (checked against its own case: the line above). 0x49 sets FHSS on or off (saving and restoring the VFO) and the hop count 1-1000, high. 0x50 and 0x51 run a swept range that keys TX, medium. 0x65 sets the factory-setup flag `ts+0x5a`, high. 0x25 and 0x45: not known. Details: `docs/reports/cat-unknown.md`.
   - CAT 0x55-0x64 (calibration get and set for the current band): a set only changes the working value. It is written to the serial EEPROM with every other setting when the settings are saved (the power-off and menu save path), so a CAT calibration change becomes permanent at the next normal power-off (medium; start-trace).
   - CAT 0x2C (TX power range): when d0 equals the current range, the range steps to the next one (wrapping) and is applied; any other d0 changes nothing.
   - MODE long press in FM flips the 5 kHz deviation flag (NFM/WFM) with no band or frequency test, in the same switch that flips the CW and SSB sidebands.
