@@ -274,3 +274,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 6 Dec 2026 public-writeup-1 (Sonnet): 55,625 tokens, 17 tool calls, 2.5 min; README, Facebook post, test pass.
 - 6 Dec 2026 public-writeup-1 passes 2-3 (Sonnet): about 5,000 more tokens, 6 tool calls; README and post additions, the rewrite from the owner's reasons.
 - 6 Dec 2026 app-reconnect-1 (Opus high): 101,829 tokens, 34 tool calls, 15 min; the app's reconnect to the writer, two device updates.
+- 10 Dec 2026 gate-tidy (Opus high): 88,748 tokens, 27 tool calls, 17 min; the drive-steps gate retired, no write changed.
