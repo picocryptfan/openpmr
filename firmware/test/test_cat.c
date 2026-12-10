@@ -717,12 +717,12 @@ static void t_spectrum_reply(void)
     CHECK(send1(CAT_IF_USB, 0x44, D(0x00, 0x2A)) == 0);        /* no hook       */
     so.chan_summary = chan_summary_wire;
     CHECK(send1(CAT_IF_USB, 0x44, D(0x00, 0x2A)) == 1);
-    static const uint8_t want[26] = { 0, 42, 0, 0, 0, 0, 0x08, 0xAF, 0x2E, 0xC0,
-                                      0x08, 0xA9, 0x9E, 0xC0, CAT_M_NFM };
+    /* cat-hop: the stock sends the DMR fields (+0x4C-0x65), never the frequencies or mode */
+    static const uint8_t want[26] = { 0, 42 };
     CHECK(sent_cmd == 0x44 && sent_raw[4] == 0x1D && sent_dl == 26 && memcmp(sent_data, want, 26) == 0);
     CHECK(send1(CAT_IF_USB, 0x44, D(0x03, 0xE8)) == 1 && sent_data[0] == 0x03 && sent_data[1] == 0xE7);
     CHECK(send1(CAT_IF_USB, 0x44, D(0xFF, 0xFF)) == 1 && sent_data[0] == 0x03 && sent_data[1] == 0xE7);
-    CHECK(send1(CAT_IF_USB, 0x44, D(0x03, 0xE7)) == 1 && sent_data[1] == 0xE7 && sent_data[6] == 0x08);
+    CHECK(send1(CAT_IF_USB, 0x44, D(0x03, 0xE7)) == 1 && sent_data[1] == 0xE7 && sent_data[6] == 0);
     CHECK(send1(CAT_IF_USB, 0x44, D(0x00)) == 0);              /* short          */
 }
 

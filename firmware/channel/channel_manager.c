@@ -51,13 +51,11 @@ const chan_record_t *chan_get(uint16_t idx)
 
 int chan_summary_wire(uint16_t idx, uint8_t out26[26])
 {
-    const chan_record_t *r = fetch(idx);
     memset(out26, 0, 26);
     out26[0] = (uint8_t)(idx >> 8);
     out26[1] = (uint8_t)idx;
-    wr_be32(&out26[6], r->rx_hz);
-    wr_be32(&out26[10], r->tx_hz);
-    out26[14] = r->rx_mode;
+    /* 2-25: the stock record's DMR fields (+0x4C-0x65, which 0x43 writes); ours holds
+     * none yet, so zeros. Never the frequencies: the stock's 0x44 doesn't send them. */
     return 0;
 }
 

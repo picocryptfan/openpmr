@@ -81,8 +81,10 @@ void chan_init(const struct chan_backend *be);
 
 /* CAT 0x41: fill `out24` with the wire record for `idx`.  Returns 0 on OK. */
 int  chan_read_wire(uint16_t idx, uint8_t out24[24]);
-/* CAT 0x44 summary (start-trace § 5, medium): 0-1 idx BE, 6-9 RX Hz BE,
- * 10-13 TX Hz BE, 14 RX mode; every byte it couldn't name (2-5, 15-25) 0. */
+/* CAT 0x44 summary (stock 0x0804e0d4, docs/reports/cat-hop.md): 0-1 idx BE, then the
+ * stock record's +0x4C-0x65 (its DMR fields): 2-5 bytes +0x4C-0x4F, 6-9 u32 +0x50 BE,
+ * 10-13 u32 +0x54 BE, 14-21 bytes +0x58-0x5F, 22-23 u16 +0x60 BE, 24-25 bytes +0x64,
+ * +0x65. Ours holds no DMR channel fields yet: 2-25 are 0. */
 int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
 
 /* CAT 0x40: apply a 32-byte write payload (index BE, rxMode, txMode,
