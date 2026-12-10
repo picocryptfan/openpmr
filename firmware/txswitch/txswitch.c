@@ -58,7 +58,7 @@ static const txsw_row_t rows[] = {
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
       .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 0u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
-      .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .strobe_wait_ms = 11u, .src_on = 1u << 12, .exp2_key = { 3, TXSW_NONE },
+      .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .strobe_wait_ms = 11u, .src_on = 1u << 12, .exp2_stock = 1u,
       .vu_confirm = PMR171_VU_CONFIRM,
       /* The TX path (docs/reports/tx-split.md, tx-drive.md item 3).  The stock's 0x0806d1a0 keys
        * PA9 when 0x0804ee70 finds the band index (0x0804591c: start <= f <= start + size, first
@@ -135,15 +135,38 @@ static unsigned put(txsw_op_t *ops, unsigned n, uint8_t kind, uint8_t a, uint8_t
     return n + 1u;
 }
 
-int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz)
+int txsw_exp2_stock(uint8_t model, uint8_t a, uint32_t hz, uint8_t index, uint8_t region)
 {
     if (a < 1u || a > 3u || model > 8u)
         return -1;                          /* the stock's ranges: id 63 0-8, A 1-3 */
-    if (model <= 2u && a <= 1u)
-        return -1;                          /* 0x0806d0f0: not decoded to the end */
-    if (model == 3u)
-        return hz < 71000000u ? 0 : -1;     /* 0x0806d046: below 71 MHz r5 = 0 */
-    return hz / 1000000u <= 174u ? 1 : 0;
+    const uint32_t mhz = hz / 1000000u;     /* 0x0806e0b4-0x0806e0ba: f * 0x431bde83 >> 50 */
+    if (model <= 2u && a <= 1u) {           /* branch X: 0x0806e0a4-0x0806e0b0 to 0x0806e1c4 */
+        int x;                              /* 0x08050298: index 13, or 13-15 with ts+0x5b9 0 or 4 */
+        if (index == 13u)
+            x = 1;
+        else if ((uint8_t)(index - 13u) > 2u)
+            x = 0;
+        else if (region == TXSW_REGION_NONE)
+            return -1;                      /* index 14 or 15: by the region, not known */
+        else
+            x = region == 0u || region == 4u;
+        return x ? TXSW_EXP2(0x1au, 0x12u)  /* bit 1 (0x0806e1d6), bit 3 = r4 = 0, bit 4 (0x0806e1fe-0x0806e210) */
+                 : TXSW_EXP2(0x1au, 0x0au); /* bit 1 (0x0806e1d6), bit 3, bit 4 low (0x0806e1e2-0x0806e1f4) */
+    }
+    if (model == 3u) {                      /* branch V3: 0x0806e0dc to 0x0806e11e, a code by whole MHz */
+        unsigned hi = 0u;                   /* below 71: code 0 (0x0806e142) */
+        if (mhz >= 71u && mhz <= 134u)
+            hi = (1u << 2) | (1u << 4);     /* code 10 (0x0806e15e) */
+        else if (mhz >= 135u && mhz <= 174u)
+            hi = (1u << 2) | (1u << 3);     /* code 9 (0x0806e162) */
+        else if (mhz >= 175u && mhz <= 299u)
+            hi = (1u << 1) | (1u << 3);     /* code 5 (0x0806e166) */
+        else if (mhz >= 300u)
+            hi = (1u << 1) | (1u << 4);     /* code 6 (0x0806e16a) */
+        return TXSW_EXP2(0x1eu, hi);        /* code bits 3-0 to exp 2 bits 2, 1, 4, 3 (0x0806e18c-0x0806e1ba) */
+    }
+    return mhz <= 174u ? TXSW_EXP2(0x18u, 1u << 3)   /* default: bit 3 high, 4 low (0x0806e0e0-0x0806e0f6) */
+                       : TXSW_EXP2(0x18u, 1u << 4);  /* bit 3 low, 4 high (0x0806e146-0x0806e158) */
 }
 
 /* keyup-exp-3: the latch's exp 6 bit 12 high (0x0805cc0c before the code, 0x0805cc5c after the strobe high) */
@@ -159,7 +182,7 @@ static unsigned on_bit(const txsw_row_t *r, txsw_op_t *ops, unsigned n)
 
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops)
 {
-    return txsw_key_path_x(r, hz, source, 1, ops);
+    return txsw_key_path_x(r, hz, source, txsw_exp2_stock(6u, 2u, hz, 0xffu, TXSW_REGION_NONE), ops);  /* default */
 }
 
 unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int exp2, txsw_op_t *ops)
@@ -182,8 +205,16 @@ unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int e
                                                no longer does, 0x08095d22: the PMR-171's row is 0), here only once
                                                every check passed */
         n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 1u);
-    if (r->exp2_key[b] != TXSW_NONE && (b != TXSW_HF || exp2 > 0))              /* with the pin (0x0806d1a0); HF: txsw_exp2_stock */
-        n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_key[b], 1, 1u);
+    if (r->exp2_stock && exp2 >= 0) {     /* with the pin, every band: 0x0806e09c's writes in its order, V3 bits 2, 1,
+                                             4, 3 (0x0806e18c-0x0806e1ba), X 1, 3, 4 (0x0806e1d6-0x0806e210), else 3, 4 */
+        static const uint8_t v3[4] = { 2, 1, 4, 3 }, other[3] = { 1, 3, 4 };
+        const unsigned w = TXSW_EXP2_WRITE(exp2), hi = TXSW_EXP2_HIGH(exp2);
+        const uint8_t *o = (w & (1u << 2)) ? v3 : other;
+        const unsigned k = (w & (1u << 2)) ? 4u : 3u;
+        for (unsigned i = 0; i < k; i++)
+            if (w & (1u << o[i]))
+                n = put(ops, n, TXSW_OP_EXP, 2, o[i], 1, (uint16_t)((hi >> o[i]) & 1u));
+    }
     const uint8_t s = (uint8_t)(source & 3u);
     if (s < 3u && r->exp1_src[s] != TXSW_NONE)                                   /* step 6 */
         n = put(ops, n, TXSW_OP_EXP, 1, r->exp1_first, 3, r->exp1_src[s]);
@@ -313,6 +344,18 @@ uint8_t txsw_source_by(txsw_by_t by, int dah, int cw)
     default: break;
     }
     return txsw_source_ex(by == TXSW_BY_LINE, dah, cat, cw);
+}
+
+uint8_t txsw_source_last(uint8_t *last, txsw_by_t by, int dah, int cw)
+{
+    if (by == TXSW_BY_PADDLE || by == TXSW_BY_TUNE) {   /* no ts+0x1c write: the last key-up's (keyup-exp-3) */
+        const unsigned s = (last != NULL && (*last & 3u) < 3u) ? (*last & 3u) : TXSW_SRC_FIRST;
+        return (uint8_t)(s | (by == TXSW_BY_PADDLE ? TXSW_SRC_LINE : 0u) | (cw ? TXSW_SRC_CW : 0u));
+    }
+    const uint8_t s = txsw_source_by(by, dah, cw);
+    if (last != NULL)
+        *last = (uint8_t)(s & 3u);
+    return s;
 }
 
 txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed)

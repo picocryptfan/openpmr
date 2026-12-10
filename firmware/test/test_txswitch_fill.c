@@ -32,12 +32,13 @@ int main(void)
     unsigned n = txsw_key_path(p, 7100000u, 1, ops);
     /* keyup-exp-2: not CW, so the latch pulses the strobe (0x0805cc2a low, 0x0805cbf4 wait, 0x0805cc52 high) */
     /* keyup-exp-3: exp 6 bit 12 high before the code (0x0805cc0c) and after the strobe high (0x0805cc5c) */
-    CHECK(n == 9u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 5) && is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0)
+    /* vu-exp2: exp 2 bit 4 low after bit 3 (0x0806e0f0-0x0806e0f6) */
+    CHECK(n == 10u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 5) && is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0)
           && is(&ops[3], TXSW_OP_WAIT, 0, 0, 0, 11) && is(&ops[4], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[5], TXSW_OP_EXP, 6, 12, 1, 1)
-          && is(&ops[6], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[7], TXSW_OP_EXP, 2, 3, 1, 1)
-          && is(&ops[8], TXSW_OP_EXP, 1, 8, 3, 7), "HF steps 4-6 in order (%u)", n);
+          && is(&ops[6], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[7], TXSW_OP_EXP, 2, 3, 1, 1) && is(&ops[8], TXSW_OP_EXP, 2, 4, 1, 0)
+          && is(&ops[9], TXSW_OP_EXP, 1, 8, 3, 7), "HF steps 4-6 in order (%u)", n);
     n = txsw_key_path(p, 7100000u, 1u | TXSW_SRC_LINE, ops);
-    CHECK(n == 9u && is(&ops[6], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[7], TXSW_OP_EXP, 2, 3, 1, 1),
+    CHECK(n == 10u && is(&ops[6], TXSW_OP_PIN, 1, 1, 0, 1) && is(&ops[7], TXSW_OP_EXP, 2, 3, 1, 1),
           "HF, the mic's line: PB1, no PA9 (V3.7.7, 0x08095d22) (%u)", n);
     for (unsigned i = 0; i < n; i++)
         CHECK(!(ops[i].kind == TXSW_OP_PIN && ops[i].a == 0u && ops[i].b == 9u), "HF, the mic's line: PA9 untouched");
@@ -46,9 +47,29 @@ int main(void)
           && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 200) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 40), "HF step 10 (%u)", n);
     /* VHF/UHF, source 0: tuner 7, PA9 high, exp 1 = 1; ch1 100 ramped, ch2 30 */
     n = txsw_key_path(p, 145500000u, 0, ops);
-    CHECK(n == 8u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0)
+    /* vu-exp2: exp 2 bit 3 high, bit 4 low on 2 m (0x0806e0e0-0x0806e0f6), where none was written */
+    CHECK(n == 10u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[1], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[2], TXSW_OP_EXP, 5, 14, 1, 0)
           && is(&ops[3], TXSW_OP_WAIT, 0, 0, 0, 11) && is(&ops[4], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[5], TXSW_OP_EXP, 6, 12, 1, 1)
-          && is(&ops[6], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[7], TXSW_OP_EXP, 1, 8, 3, 1), "VHF/UHF steps 4-6 in order (%u)", n);
+          && is(&ops[6], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[7], TXSW_OP_EXP, 2, 3, 1, 1) && is(&ops[8], TXSW_OP_EXP, 2, 4, 1, 0)
+          && is(&ops[9], TXSW_OP_EXP, 1, 8, 3, 1), "VHF/UHF steps 4-6 in order (%u)", n);
+    /* vu-exp2: the V/UHF key-up's exp 2 writes by branch, after PA9, in the stock's order (0x0806e09c) */
+    {
+        static const struct { uint32_t hz; uint8_t id, a, index; uint8_t b[4], v[4], k; const char *what; } t[] = {
+            { 145500000u, 6, 2, 12, { 3, 4 }, { 1, 0 }, 2, "default 2 m: bit 3 on, 4 off (0x0806e0e0-0x0806e0f6)" },
+            { 435000000u, 6, 2, 13, { 3, 4 }, { 0, 1 }, 2, "default 70 cm: bit 3 off, 4 on (0x0806e146-0x0806e158)" },
+            { 145500000u, 3, 2, 12, { 2, 1, 4, 3 }, { 1, 0, 0, 1 }, 4, "V3 2 m: code 9 (0x0806e162)" },
+            { 435000000u, 3, 2, 13, { 2, 1, 4, 3 }, { 0, 1, 1, 0 }, 4, "V3 70 cm: code 6 (0x0806e16a)" },
+            { 145500000u, 2, 1, 12, { 1, 3, 4 }, { 1, 1, 0 }, 3, "X 2 m: bits 1, 3 (0x0806e1d6-0x0806e1f4)" },
+            { 435000000u, 2, 1, 13, { 1, 3, 4 }, { 1, 0, 1 }, 3, "X 70 cm: bits 1, 4 (0x0806e1fe-0x0806e210)" },
+        };
+        for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+            n = txsw_key_path_x(p, t[i].hz, 0, txsw_exp2_stock(t[i].id, t[i].a, t[i].hz, t[i].index, TXSW_REGION_NONE), ops);
+            int same = n == 8u + t[i].k && is(&ops[6], TXSW_OP_PIN, 0, 9, 0, 1) && is(&ops[n - 1], TXSW_OP_EXP, 1, 8, 3, 1);
+            for (unsigned j = 0; same && j < t[i].k; j++)
+                same = is(&ops[7 + j], TXSW_OP_EXP, 2, t[i].b[j], 1, t[i].v[j]);
+            CHECK(same, "VHF/UHF key-up, %s (%u)", t[i].what, n);
+        }
+    }
     n = txsw_drive(p, 145500000u, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_DAC, 1, 0, 0, 25) && is(&ops[1], TXSW_OP_DAC, 1, 0, 0, 50)
           && is(&ops[2], TXSW_OP_DAC, 1, 0, 0, 100) && is(&ops[3], TXSW_OP_DAC, 2, 0, 0, 30), "VHF/UHF step 10 (%u)", n);
@@ -76,6 +97,7 @@ int main(void)
                 }
                 want[w++] = (txsw_op_t){ TXSW_OP_PIN, 1, 1, 0, 1 };
                 want[w++] = (txsw_op_t){ TXSW_OP_EXP, 2, 3, 1, 1 };
+                want[w++] = (txsw_op_t){ TXSW_OP_EXP, 2, 4, 1, 0 };   /* vu-exp2: 0x0806e0f0-0x0806e0f6 */
                 if (exp1[k] >= 0)
                     want[w++] = (txsw_op_t){ TXSW_OP_EXP, 1, 8, 3, (uint16_t)exp1[k] };
                 const uint8_t src = txsw_source_by(by[k], dah[k], m == 0u);
@@ -92,7 +114,7 @@ int main(void)
             }
         /* VHF/UHF in CW: code 7 is never held (0x0805cc2e: only code 5), so pulsed */
         n = txsw_key_path(p, 145500000u, txsw_source_ex(0, 0, 0, 1), ops);
-        CHECK(n == 8u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[3], TXSW_OP_WAIT, 0, 0, 0, 11)
+        CHECK(n == 10u && is(&ops[0], TXSW_OP_EXP, 6, 12, 1, 1) && is(&ops[3], TXSW_OP_WAIT, 0, 0, 0, 11)
               && is(&ops[4], TXSW_OP_EXP, 5, 14, 1, 1) && is(&ops[5], TXSW_OP_EXP, 6, 12, 1, 1),
               "VHF/UHF in CW: the strobe pulsed (%u)", n);
         CHECK(txsw_source(1, 1) == (1u | TXSW_SRC_LINE) && txsw_source_ex(0, 1, 1, 0) == TXSW_SRC_CAT
