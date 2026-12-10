@@ -139,6 +139,8 @@ typedef struct { uint8_t act, tx; int32_t arg; } ua_out_t;
 
 void ua_init(ua_state_t *s);
 void ua_open_apps(ua_state_t *s);
+/* dead-keys: opens the app of this kind (ua_kind) as its grid tile does: 0, or -1 when none is built */
+int ua_open_kind(ua_state_t *s, unsigned kind);
 /* The linked view: shown when a port holds control, the Linked view setting is "when
  * linked" (linked_view 0) and the home screen is up; one key dismisses it until the
  * control ends. Returns 1 when the view changed. */

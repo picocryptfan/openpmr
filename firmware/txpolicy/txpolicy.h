@@ -170,6 +170,9 @@ txp_result_t txp_check_tx_cal(int board_known, int cal_loaded, const txp_setting
 /* True when [lo, hi] sits inside one row of the table. */
 _Bool         txp_span_in(const txp_range_t *t, size_t n, uint32_t lo_hz, uint32_t hi_hz);
 
+/* dead-keys: the TX frequency of a key-up at dial_hz with an XIT of xit_hz (0 off), held to 0..UINT32_MAX:
+ * every TX check is asked for this, never the dial. */
+uint32_t     txp_tx_hz(uint32_t dial_hz, int32_t xit_hz);
 const char  *txp_reason(txp_result_t r);
 const char  *txp_region_name(uint8_t region);
 const char  *txp_range_name(uint8_t range);

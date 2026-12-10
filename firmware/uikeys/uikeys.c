@@ -22,7 +22,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_BAND]  = E(PANEL,       BAND,  CHANNELS,    NONE,  0, 0),  /* hold: channel mode; the CW keyer: Modes list, CW, ▶ */
     [UK_BW]    = E(NEXT_FILTER, NONE,  PANEL,       SPAN,  0, 1),
     [UK_AB]    = E(SWAP_AB,     NONE,  COPY_AB,     NONE,  0, 1),
-    [UK_SPLIT] = E(PANEL,       SPLIT, PANEL,       CTCSS, 0, 1),
+    [UK_SPLIT] = E(SPLIT,       NONE,  PANEL,       CTCSS, 0, 1),  /* press: split on or off; hold: the stock's CTCSS panel */
     [UK_AF]    = E(PANEL,       AF,    MUTE,        NONE,  0, 0),
     [UK_RF]    = E(PANEL,       RF,    PANEL,       USBA,  0, 1),
     [UK_RX]    = E(RIT,         NONE,  PANEL,       RIT,   0, 1),
@@ -34,18 +34,16 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
 };
 
-static const char *const o_onoff[] = {"off", "on"}, *const o_spk[] = {"on", "off"};
+static const char *const o_onoff[] = {"off", "on"};
 static const char *const o_agc[] = {"I", "II", "III", "IV", "V", "OFF"}, *const o_ab[] = {"A", "B"};
-static const char *const o_att[] = {"0 dB", "10 dB", "20 dB"};
 /* the Spectrum panel: UHSDR's magnify (48 kHz >> c), its dB a division (DB_DIV_5 to S_3_DIV) */
 static const char *const o_span[] = {"48 kHz", "24 kHz", "12 kHz", "6 kHz", "3 kHz", "1.5 kHz"};
 static const char *const o_range[] = {"5 dB/div", "7.5 dB/div", "10 dB/div", "15 dB/div", "20 dB/div", "1 S/div", "2 S/div", "3 S/div"};
 static const char *const o_wfs[] = {"slow", "medium", "fast"};
 static const char *const o_key[] = {"iambic", "iambic, reversed", "straight"};
 static const char *const o_bkin[] = {"semi", "full", "off"};
-static const char *const o_tone[] = {"off", "67.0 Hz", "88.5 Hz", "100.0 Hz", "123.0 Hz", "141.3 Hz"};
-static const char *const o_fmt[] = {"48 kHz, 16-bit", "48 kHz, 24-bit", "I/Q, 48 kHz"};
-static const char *const o_shift[] = {"simplex", "minus", "plus"};
+static const char *const o_burst[] = {"off", "1750 Hz", "2135 Hz"};   /* Settings row 303, the stock's L-Voice */
+static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Settings row 436, the stock's USB or SDR */
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};   /* 700E: not in the fork's codec2 */
@@ -60,15 +58,14 @@ static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", 
 #define UK_BANK2
 #endif
 static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
-    [UK_P_AF] = { "Audio", UK_AF, 5, {
-        NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL), OPT("Speaker", o_spk, 0, NONE, 0),
-        NUM("Line out", "", 0, 31, 1, 16, NONE, 0),
+    [UK_P_AF] = { "Audio", UK_AF, 4, {   /* dead-keys: Speaker removed (development/hidden-settings.md) */
+        NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL),
+        NUM("Line out", "", 1, 80, 1, 1, SET, UK_SET_LINE_OUT),   /* Settings' Line out level, its range */
         NUM("Treble", " dB", -20, 20, 2, 0, RX, RXP_TRB), NUM("Bass", " dB", -20, 20, 2, 2, RX, RXP_BAS) } },
-    [UK_P_RF] = { "RF and IF", UK_RF, 6, {
+    [UK_P_RF] = { "RF and IF", UK_RF, 5, {   /* dead-keys: Attenuator removed (development/hidden-settings.md) */
         NUM("RF gain", "", 0, 100, 2, 40, RX, RXP_RFG), OPT("AGC", o_agc, 2, RX, RXP_AGC),
         { "IF gain", "", NULL, -20, 60, 5, 20, 20, 0, UK_SRC_RX, RXP_IFG },
-        NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP),
-        OPT("Attenuator", o_att, 0, NONE, 0) } },
+        NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP) } },
     [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
         OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
@@ -84,13 +81,17 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
-    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 2, {
-        OPT("Tone", o_tone, 0, NONE, 0), OPT("Squelch by tone", o_onoff, 0, NONE, 0) } },
-    [UK_P_USBA] = { "USB audio", UK_RF, 3, {
-        OPT("Format", o_fmt, 0, NONE, 0), NUM("To the laptop", "", 0, 31, 1, 20, NONE, 0),
-        NUM("From the laptop", "", 0, 31, 1, 20, NONE, 0) } },
-    [UK_P_RIT] = { "Repeater offset", UK_RX, 2, {
-        OPT("Shift", o_shift, 0, NONE, 0), NUM("Offset", " kHz", 0, 10000, 10, 100, NONE, 0) } },
+    /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS and L-Voice: the FM panel's tone items and
+     * Settings' FM tone burst; the stock's L-Time has nothing behind it (UHSDR's burst is a fixed 1 s) */
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 3, {
+        NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
+        OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
+    /* dead-keys: RF held, the stock's USB or SDR; the TX gain from USB is the line in gain (Settings 79) */
+    [UK_P_USBA] = { "USB audio", UK_RF, 2, {
+        OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("USB/line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
+    /* dead-keys: R/X held, the stock's RIT and XIT offsets (value x 20 Hz, -60..60) */
+    [UK_P_RIT] = { "RIT and XIT", UK_RX, 2, {
+        NUM("RIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_RIT), NUM("XIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_XIT) } },
     /* each mode's own settings, right on its Modes row; the UHSDR rows take ui_menu.c's ranges */
     [UK_P_M_SSB] = { "LSB and USB", UK_BAND, 3, {
         OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Compressor", "", -1, 13, 1, 2, MENU, UK_MENU_COMP),
@@ -135,6 +136,45 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
     case UK_SPEC_WFSPEED: return u <= 0 || u > 14 ? 0 : u > 7 ? 1 : 2;   /* 0 (off) shows as slow */
     default:              return 0;
     }
+}
+
+unsigned uk_set_key(unsigned ctl)
+{
+    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79 };   /* Line out level, FM tone burst, USB to the PC, Line in gain */
+    return ctl < UK_SETS ? key[ctl] : 0u;
+}
+
+unsigned uk_rx_next(uk_rx_t *r)
+{
+    r->sel = (uint8_t)(r->sel >= UK_RX_XIT ? UK_RX_OFF : r->sel + 1u);
+    return r->sel;
+}
+
+int16_t uk_rx_hz(int32_t hz)
+{
+    if (hz > UK_RX_MAX_HZ) hz = UK_RX_MAX_HZ;
+    if (hz < -UK_RX_MAX_HZ) hz = -UK_RX_MAX_HZ;
+    const int32_t h = UK_RX_STEP_HZ / 2;
+    return (int16_t)((hz >= 0 ? (hz + h) / UK_RX_STEP_HZ : -((-hz + h) / UK_RX_STEP_HZ)) * UK_RX_STEP_HZ);
+}
+
+int16_t uk_rx_rit_steps(const uk_rx_t *r)
+{
+    return r->sel == UK_RX_RIT ? (int16_t)(uk_rx_hz(r->rit) / UK_RX_STEP_HZ) : 0;
+}
+
+int32_t uk_rx_xit_hz(const uk_rx_t *r)
+{
+    return r->sel == UK_RX_XIT ? uk_rx_hz(r->xit) : 0;
+}
+
+void uk_rx_text(const uk_rx_t *r, char *buf, size_t n)
+{
+    if (n == 0) return;
+    if (r->sel == UK_RX_RIT || r->sel == UK_RX_XIT)
+        snprintf(buf, n, "%s %+d", r->sel == UK_RX_RIT ? "RIT" : "XIT", r->sel == UK_RX_RIT ? uk_rx_hz(r->rit) : uk_rx_hz(r->xit));
+    else
+        buf[0] = 0;
 }
 
 const uk_panel_t *uk_panel(unsigned panel)
@@ -571,6 +611,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
         break;
     }
     case UK_A_MUTE: s->muted = !s->muted; o.arg = s->muted; break;
+    case UK_A_RIT: o.arg = (int32_t)uk_rx_next(&s->rx); break;   /* R/X: off, RIT, XIT (dead-keys) */
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
         if (o.panel == UK_P_BAND) open_list(s, &o);

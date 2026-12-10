@@ -162,6 +162,13 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     return out(UA_A_DRAW, 0);
 }
 
+int ua_open_kind(ua_state_t *s, unsigned kind)
+{
+    for (unsigned i = 0; i < UA_APPS; i++)
+        if (ua_apps[i].kind == kind) { (void)open_app(s, i); return 0; }
+    return -1;
+}
+
 static ua_out_t app_move(ua_state_t *s, int d)
 {
     const unsigned old = ua_slot_of(s->app);

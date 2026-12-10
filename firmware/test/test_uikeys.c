@@ -24,7 +24,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_BAND,  UK_A_PANEL,       UK_P_BAND,  UK_A_CHANNELS,  UK_P_NONE,  0},
     {UK_BW,    UK_A_NEXT_FILTER, UK_P_NONE,  UK_A_PANEL,     UK_P_SPAN,  0},
     {UK_AB,    UK_A_SWAP_AB,     UK_P_NONE,  UK_A_COPY_AB,   UK_P_NONE,  0},
-    {UK_SPLIT, UK_A_PANEL,       UK_P_SPLIT, UK_A_PANEL,     UK_P_CTCSS, 0},
+    {UK_SPLIT, UK_A_SPLIT,       UK_P_NONE,  UK_A_PANEL,     UK_P_CTCSS, 0},
     {UK_AF,    UK_A_PANEL,       UK_P_AF,    UK_A_MUTE,      UK_P_NONE,  0},
     {UK_RF,    UK_A_PANEL,       UK_P_RF,    UK_A_PANEL,     UK_P_USBA,  0},
     {UK_RX,    UK_A_RIT,         UK_P_NONE,  UK_A_PANEL,     UK_P_RIT,   0},
@@ -440,10 +440,10 @@ static uk_out_t open_panel(uk_state_t *s, unsigned p, unsigned key, int lng)
 static void test_panels(void)
 {
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
-        { UK_P_AF, UK_AF, 5, UK_AF, 0 },    { UK_P_RF, UK_RF, 6, UK_RF, 0 },
+        { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
         { UK_P_PA, UK_PA, 1, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
-        { UK_P_CTCSS, UK_SPLIT, 2, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 3, UK_RF, 1 },
+        { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
         { UK_P_M_RTTY, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_PSK, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_FT8, UK_BAND, 1, UK_LR, 0 },
@@ -565,10 +565,10 @@ static void test_panels(void)
     CHECK(s.val[UK_P_AF][0] == 30 && s.msg == NULL);
     o = uk_press(&s, UK_TURN, 0, -100);
     CHECK(s.val[UK_P_AF][0] == 0);
-    /* the split screen has no panel yet */
+    /* SPLIT pressed: split on or off (dead-keys), no panel */
     uk_init(&s, 1800000u, 54000000u);
     o = uk_press(&s, UK_SPLIT, 0, 0);
-    CHECK(o.act == UK_A_PANEL && o.panel == UK_P_SPLIT && s.panel == UK_P_NONE);
+    CHECK(o.act == UK_A_SPLIT && o.tx == 0 && s.panel == UK_P_NONE);
     /* PA (pa-panel): one row, the real power step 1-25 (the glue's RadioManagement_SetPowerStep, as the
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
@@ -804,6 +804,69 @@ static void test_carrier(void)
 
 /* legacy-keys: every key and hold of map_main is reached from a code and lands in our map;
  * no code on any screen falls through to UHSDR's old key path, which is gone. */
+/* dead-keys: R/X (RIT, XIT, off), its offsets panel, SPLIT's CTCSS panel, RF's USB audio panel, the
+ * Audio panel's Line out: each row bound, none left with nothing behind it */
+static void test_dead_keys(void)
+{
+    uk_state_t s;
+    uk_out_t o;
+    char t[16];
+    uk_init(&s, 1800000u, 54000000u);
+    s.rx.rit = 120;
+    s.rx.xit = -200;
+    o = uk_press(&s, UK_RX, 0, 0);
+    CHECK(o.act == UK_A_RIT && o.tx == 0 && o.arg == UK_RX_RIT && s.rx.sel == UK_RX_RIT);
+    CHECK(uk_rx_rit_steps(&s.rx) == 6 && uk_rx_xit_hz(&s.rx) == 0);
+    uk_rx_text(&s.rx, t, sizeof t);
+    CHECK(strcmp(t, "RIT +120") == 0);
+    o = uk_press(&s, UK_RX, 0, 0);
+    CHECK(o.arg == UK_RX_XIT && uk_rx_rit_steps(&s.rx) == 0 && uk_rx_xit_hz(&s.rx) == -200);
+    uk_rx_text(&s.rx, t, sizeof t);
+    CHECK(strcmp(t, "XIT -200") == 0);
+    o = uk_press(&s, UK_RX, 0, 0);
+    CHECK(o.arg == UK_RX_OFF && uk_rx_rit_steps(&s.rx) == 0 && uk_rx_xit_hz(&s.rx) == 0);
+    uk_rx_text(&s.rx, t, sizeof t);
+    CHECK(t[0] == 0 && s.rx.rit == 120 && s.rx.xit == -200);   /* off keeps both offsets */
+    CHECK(uk_rx_hz(1300) == 1200 && uk_rx_hz(-5000) == -1200 && uk_rx_hz(29) == 20 && uk_rx_hz(31) == 40);
+    CHECK(uk_rx_hz(-31) == -40 && uk_rx_hz(-9) == 0 && uk_rx_hz(0) == 0);
+    s.rx.sel = UK_RX_XIT;
+    s.rx.xit = 5000;                                            /* a stored value past the range is held to it */
+    CHECK(uk_rx_xit_hz(&s.rx) == 1200);
+    const uk_panel_t *p = uk_panel(UK_P_RIT);
+    CHECK(p->nrows == 2 && p->row[0].src == UK_SRC_RXO && p->row[1].src == UK_SRC_RXO);
+    CHECK(p->row[0].ctl == UK_RXO_RIT && p->row[1].ctl == UK_RXO_XIT);
+    CHECK(p->row[0].lo == -UK_RX_MAX_HZ && p->row[0].hi == UK_RX_MAX_HZ && p->row[0].step == UK_RX_STEP_HZ);
+    CHECK(p->row[1].lo == -UK_RX_MAX_HZ && p->row[1].hi == UK_RX_MAX_HZ && p->row[1].step == UK_RX_STEP_HZ);
+    p = uk_panel(UK_P_CTCSS);
+    CHECK(p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_TONE_TX);
+    CHECK(p->row[1].src == UK_SRC_MENU && p->row[1].ctl == UK_MENU_TONE_RX);
+    CHECK(p->row[2].src == UK_SRC_SET && p->row[2].ctl == UK_SET_BURST && p->row[2].hi == 2);
+    {   /* the CTCSS panel's tone rows are the FM panel's, range and all */
+        const uk_panel_t *fm = uk_panel(UK_P_M_FM);
+        CHECK(p->row[0].lo == fm->row[2].lo && p->row[0].hi == fm->row[2].hi && fm->row[2].ctl == UK_MENU_TONE_TX);
+        CHECK(p->row[1].lo == fm->row[3].lo && p->row[1].hi == fm->row[3].hi && fm->row[3].ctl == UK_MENU_TONE_RX);
+    }
+    p = uk_panel(UK_P_USBA);
+    CHECK(p->row[0].src == UK_SRC_SET && p->row[0].ctl == UK_SET_USB_FMT && p->row[0].hi == 1);
+    CHECK(p->row[1].src == UK_SRC_SET && p->row[1].ctl == UK_SET_LINE_IN);
+    p = uk_panel(UK_P_AF);
+    CHECK(p->row[1].src == UK_SRC_SET && p->row[1].ctl == UK_SET_LINE_OUT);
+    CHECK(uk_set_key(UK_SET_LINE_OUT) == 372 && uk_set_key(UK_SET_BURST) == 303);
+    CHECK(uk_set_key(UK_SET_USB_FMT) == 436 && uk_set_key(UK_SET_LINE_IN) == 79 && uk_set_key(UK_SETS) == 0);
+    static const uint8_t bound[] = { UK_P_AF, UK_P_RF, UK_P_CTCSS, UK_P_USBA, UK_P_RIT };
+    for (unsigned i = 0; i < sizeof bound; i++) {
+        p = uk_panel(bound[i]);
+        for (unsigned r = 0; r < p->nrows; r++)
+            CHECK(p->row[r].src != UK_SRC_NONE);
+    }
+    /* long 1-4: A-CALL's slot, a TX job; long 5: nothing */
+    uk_init(&s, 1800000u, 54000000u);
+    o = uk_press(&s, UK_NUM, 1, 4);
+    CHECK(o.act == UK_A_AUTOCALL && o.arg == 4 && o.tx == 1);
+    o = uk_press(&s, UK_NUM, 1, 5);
+    CHECK(o.act == UK_A_NONE && o.tx == 0);
+}
+
 static void test_every_key(void)
 {
     unsigned seen[UK_KEYS] = {0};
@@ -842,6 +905,7 @@ static void test_every_key(void)
 
 int main(void)
 {
+    test_dead_keys();
     test_carrier();
     test_mode_key();
     test_dsp_key();
