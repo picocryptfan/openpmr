@@ -48,4 +48,11 @@ void spkvol_map(uint8_t step, spkvol_t *out);
 #define SPKVOL_HVOL_REF 64u    /* spkvol_map's handset at the top */
 void spkvol_map_hvol(uint8_t step, uint8_t hvol, spkvol_t *out);
 
+/* dead-settings-2: the store's handset mark (EEPROM_PMR171_HVOL_MARK).  A store from before it holds
+ * HVOL as the stock's 73, which drove nothing then, so it holds no choice of the user's: it loads
+ * once as SPKVOL_HVOL_REF, and no handset gets louder from the update.  A store with the mark keeps
+ * its value.  1 when it changed *hvol and *mark. */
+#define SPKVOL_HVOL_MARK 1u
+int spkvol_hvol_load(uint8_t *hvol, uint8_t *mark);
+
 #endif

@@ -67,3 +67,12 @@ void spkvol_map_hvol(uint8_t step, uint8_t hvol, spkvol_t *out)
     if (att != SPKVOL_ATT_MUTE)
         out->line_reg = reg_for(SPKVOL_TOP_LINE_DB + ((int)hvol - (int)SPKVOL_HVOL_REF) + att);
 }
+
+int spkvol_hvol_load(uint8_t *hvol, uint8_t *mark)
+{
+    if (*mark >= SPKVOL_HVOL_MARK)
+        return 0;
+    *hvol = SPKVOL_HVOL_REF;
+    *mark = SPKVOL_HVOL_MARK;
+    return 1;
+}

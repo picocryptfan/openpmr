@@ -346,8 +346,8 @@ build/test_btmod: $(BTM) $(KPT) test/test_btmod.c | build
 build/test_btmod_rx: $(BTM) $(KPT) test/test_btmod.c | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY $^ -o $@
 
-build/test_rtsrule: $(RTSR) test/test_rtsrule.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_rtsrule: $(RTSR) $(TXP) $(BRD) $(TXPR) $(MTR) test/test_rtsrule.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_cwprac: $(CWPR) test/test_cwprac.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_mainview: $(MV) test/test_mainview.c | build

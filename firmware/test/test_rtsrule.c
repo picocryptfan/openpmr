@@ -2,9 +2,64 @@
  * Host test of the USB serial port's RTS rule (rtsrule.h, docs/protocol.md 6.5). */
 #include <stdio.h>
 #include "rtsrule.h"
+#include "txpolicy.h"
+#include "txprotect.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* dead-settings-2: PTT on RTS meets the TX lock, the watt limit and the SWR trip as every key request
+ * does.  The fork's chain (CatDriver_PTTKeyPressed, CatDriver_CatEnableTX, RadioManagement_Request_TxOn)
+ * doesn't build on the host; this is its order: the RTS rule, then the TX policy's check (TX lock),
+ * then the protections' answer, with the RTS key as a key request (CatDriver_CatPttActive) so a trip's
+ * latch holds while RTS stays high. */
+static txpr_t pr;
+static txpr_in_t pin;
+static txpr_out_t pout;
+static void ptick(unsigned n) { while (n--) { pin.clock++; txpr_tick(&pr, &pin, &pout); } }
+static void pfresh(void)
+{
+    txpr_init(&pr, TXPR_PMR171, TXPR_ANY_VARIANT);
+    pin = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
+                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10 };
+    ptick(1);
+}
+static int rts_keys(const txp_settings_t *s, bool rts)
+{
+    if (!rtsrule_ptt(true, rts)) return 0;
+    pin.key_req = 1;
+    ptick(1);
+    return txp_check(s, 14200000u, TXP_MODE_USB) == TXP_OK && txpr_keyup(&pr) == TXPR_OK;
+}
+static void result(float swr, float fwd_w, unsigned n)
+{
+    pin.swr_new = 1; pin.swr = swr; pin.fwd_w = fwd_w;
+    while (n--) ptick(1);
+    pin.swr_new = 0;
+}
+static void test_rts_tx(void)
+{
+    txp_settings_t s;
+    txp_settings_default(&s);
+    pfresh();
+    CHECK(rts_keys(&s, true), "RTS with TX lock off: no key-up");
+    CHECK(txp_set_tx_lock(&s, true) == TXP_OK && !rts_keys(&s, true), "RTS with TX lock on: keyed");
+    txp_set_tx_lock(&s, false);
+
+    pfresh(); pin.watt_on = 1; pin.watt_w[0] = 21; pin.watt_w[1] = 6;
+    CHECK(rts_keys(&s, true), "RTS, watt limit on, under it: no key-up");
+    pin.keyed = 1; result(1.0f, 24.3f, 25);
+    CHECK(pout.unkey && pout.pa_off && pout.tripped == TXPR_WATT_HIGH, "RTS keyed over the watt limit: no trip");
+    pin.keyed = 0; ptick(1);
+    CHECK(!rts_keys(&s, true) && txpr_keyup(&pr) == TXPR_WATT_HIGH, "RTS still high after a watt trip: keyed again");
+
+    pfresh();
+    CHECK(rts_keys(&s, true), "RTS, SWR fine: no key-up");
+    pin.keyed = 1; result(3.5f, 5.0f, 25);
+    CHECK(pout.unkey && pout.pa_off && pout.tripped == TXPR_VSWR_HIGH, "RTS keyed at SWR 3.5: no trip");
+    pin.keyed = 0; ptick(1);
+    CHECK(!rts_keys(&s, true) && txpr_keyup(&pr) == TXPR_VSWR_HIGH, "RTS still high after an SWR trip: keyed again");
+}
 
 int main(void)
 {
@@ -101,5 +156,6 @@ int main(void)
     CHECK(!rtsrule_ptt(true, rtsrule_keyed(&r)), "HELLO: still keyed");
 
     printf("rtsrule: %d failed\n", fails);
+    test_rts_tx();
     return fails != 0;
 }

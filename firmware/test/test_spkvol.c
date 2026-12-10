@@ -88,5 +88,12 @@ int main(void)
     CHECK(v.line_reg == 80 + 0x2F, "HVOL 200 not held to 80");
 
     printf("spkvol: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
+    /* dead-settings-2: an older store's handset (the stock's 73, which drove nothing) loads once as 64 */
+    {
+        uint8_t hv = 73, mk = 0;
+        CHECK(spkvol_hvol_load(&hv, &mk) == 1 && hv == 64 && mk == SPKVOL_HVOL_MARK, "older store's 73: %u", hv);
+        hv = 73; mk = SPKVOL_HVOL_MARK;
+        CHECK(spkvol_hvol_load(&hv, &mk) == 0 && hv == 73 && mk == SPKVOL_HVOL_MARK, "new store's 73: %u", hv);
+    }
     return fails ? 1 : 0;
 }
