@@ -1,13 +1,11 @@
 # stock-377-4: the V/UHF and PA9 setters, and stock-377-3's item 4 (10 Dec 2026)
 Brief `docs/briefs/stock-377-4.md`. Static only: no device, SWD, serial port or build. V3.7.7 (`FW-NEW.bin`, SHA-256 f5886b47fd371b2e...) and V3.7.2 (the SWD backup's app), both at `0x08020000` through `tools/stock-ana.sh`; listings in scratch, deleted at the end. Addresses are V3.7.7's unless marked V3.7.2. No unit values. Inferences are marked.
-
 ## 1. PA9 on an HF key-up: V3.7.7 never raises it (high)
 - Band switch `0x0806e274(1)`: `0x0804f3d0` returns 0 → PB1 high (`0x0806e27e`-`0x0806e282`); else PA9 high through `0x0806e290` → `0x0806e238`. The bytes at `0x0806e284`-`0x0806e28e` are not a test: `0x0806e284` ends the PB1 arm, and `0x0806e286`-`0x0806e28e` put `!0x08050298()` in r0, which `0x0806e238` never reads (`0x0806e238`-`0x0806e240`: GPIOA, 0x200 to BSRR, return). PA9 goes high exactly when `0x0804f3d0` is nonzero.
 - `0x0804f3d0`: the band index of a stored frequency (`0x08045dc8` → `0x08045f84`) in 12-13 when the region byte ts+0x5b9 is not 0 or 4, in 11-15 when it is. It reads no mode, key source or PTT flag. It is V3.7.2's `0x0804ee70` with the field moved (+0x5bd → +0x5b9), the logic ours copies (`firmware/txswitch/txswitch.c:64`-`:80`). `0x08045f84` is V3.7.2's `0x0804591c` instruction for instruction, and the 85 band-entry pointers behind V3.7.2's `0x08131a20` resolve to the same (start, size) values as a pointer table at V3.7.7 `0x0816ca08` (scripted compare). That V3.7.7's start-up loads that table: no direct literal for it, not confirmed.
 - The only other bit-9 BSRR set in V3.7.7, `0x0806e050` (`0x0806e044`), is on GPIOB (PB9). The band switch and its two helpers match V3.7.2's `0x0806d1a0` (normalised diff: moved fields only).
 - Callers with r0 = 1: `0x08047ccc` in the TX/RX switch `0x08047a80` (keying routine `0x08047e04` → `0x08047a80` → `0x0806e274`, `stock-ana.sh path`), taken at `0x08047c9e` when byte `0x24034d6c`+0x644 is not 1; and `0x08074334` in `0x08074324`, only when that byte is nonzero and its argument changes. What the byte is: not known. Unkey (r0 = 0): `0x08047070`, `0x08047d6e`, `0x08074350`.
 - So test.10's ours (`hf_vu_pin` 0, `txswitch.c:60`; PB1 to 73.999999 MHz, PA9 118-225 and 300-520) matches V3.7.7 for every key source and mode. Settles it on the radio: keyed 20 m on V3.7.7, GPIOA ODR bit 9 low.
-
 ## 2. Key-up by case: V3.7.7 against ours
 `0x0806e09c(c, hz)` runs in the frequency set `0x08047670` (c = 3 at `0x08047734` when byte `0x240185c0` is 0, `0x080476be`; c = 4 at `0x0804799e`), reached from the keying routine (`0x08047e04` → `0x08047a80` → `0x08047670`). Which call is the TX one: not read (ours' `firmware/rfpath/rfpath.h:42` says 3). Its branches, by id 63 (ts+0x59e) and A (ts+0x5cb): **default** (id 63 not 3 and not (id 63 <= 2 and A <= 1)), **V3** (id 63 = 3), **X** (id 63 <= 2 and A <= 1). Same code as V3.7.2's `0x0806cfc4` (normalised diff: moved fields, registers, one operand below). The bit writer `0x0805ee54` → `0x0805ed80` sets the bit when the value is nonzero.
 
@@ -23,16 +21,17 @@ Brief `docs/briefs/stock-377-4.md`. Static only: no device, SWD, serial port or 
 - Branch X (`0x0806e1c4`-`0x0806e214`): `0x08050298` (index 13; 13-15 with region 0 or 4) false → bits 1, 3; true → bits 1, 4; only on a change of cache `0x24000dba`. At `0x0806e1fe` bit 3 gets r4, which is 0 there (`cbz` at `0x0806e1e0`): stock-377 § 3's "if r4 is nonzero" can't happen, and V3.7.7 equals V3.7.2's `movs r2, #0`. Ours: -1 (`txswitch.c:144`-`:145`), now decodable.
 - Row 7: `0x0806de3c` = V3.7.2's `0x0806cd60` per argument: 0 → exp 0 bit 2 and exp 7 bit 15 low; 1 → both high; 2 → exp 7 bit 15 low. Ours: 1 at `firmware/txcarrier/txcarrier.c:247`-`:248`, 2 at `:252`; no write of exp 0 bit 2 low found in `firmware/txcarrier` or `firmware/txswitch` (the fork not searched).
 - For the V/UHF sitting (inference: what these bits drive is not known): on a keyed 2 m, ours lacks exp 2 bit 3 and exp 3 bit 3; on 70 cm, exp 2 bit 4 and exp 3 bit 3. Settles: exp 2 (`0x24000b2c`) and exp 3 (`0x24000b30`) on V3.7.7 keyed 2 m against ours' same bits, one row at a time.
-
 ## 3. Row 1: V3.7.7's expander objects start at `0x24000b24` (high)
 - Static: `0x0806de3c` writes exp 0 bit 2 at `0x24000b24` and exp 7 bit 15 at +0x1c (`0x24000b40`) where V3.7.2's `0x0806cd60` uses `0x24000b20` and `0x24000b3c`; `0x0806e09c` uses `0x24000b2c` (exp 2) and `0x24000b30` (exp 3): base + 4n.
 - So on V3.7.7, `tools/rfswitch/rfswitch.py:178` (`--objects 0x24000b20:8`) and `tools/swd/test_run.py:118` (`mdw 0x24000b20 8`) read a word that is not an expander first, label exp n-1 as exp n and miss exp 7. `test_run.py:116`'s `0x2405d988` is a V3.7.2 ts address (ts moved to `0x2403e7a0`, stock-377). No code changed. Settles: on V3.7.7, `mdw 0x24000b24 8`.
-
-## 4. Item 4
-(in progress)
-
-## 5. Docs out of date
-(in progress)
-
+## 4. Item 4 (partial)
+- V3.7.2's menu call of the TX/RX switch `0x080473e8`: none. Its five direct calls are all at `0x080477c0`-`0x080479b6` (`bl` at `0x080477c0`, `0x080477d8`, `0x0804785c`, `0x0804796e`, `0x080479b6`), and no literal `0x080473e9` exists in the listing. The graph lists `0x08040260`/`0x0804027a` (and `0x08020bf4`, `0x08020c2c`) as callers with no call site: an artefact (its cause not read). The menu switch (`0x08040280`, 254 cases) makes one call into that area, `0x080408b6` → `0x080479d0(b != 0)`, in the case that toggles ts+0x1e6 bit 1 (`0x08046d2c`) and shows the wide (5 kHz) or the other width text: FM deviation (inference from the labels), not TX/RX.
+- "Mic/Line Select" (V3.7.7 descriptor `0x0811939c`): label `0x08104eb0`, 0x00010007, 0x3a, 0; the next descriptor has the same layout with 0x35. That 0x3a (58) is the item number the menu switch takes: inference from the layout; V3.7.2's case 58 is `0x080418bc` (`stock-ana.sh cases 0x08040280`), not read. Its byte, readers and ours' equivalent: not read. The stock loader's range rule: not read.
+## 5. Docs
+- Fixed in a line each, pointing to stock-377-3: `docs/reports/stock-377-2.md` (the 5 → 3), `setup-trace.md` (the second pad), `settings-trace-4.md` § 3 (the date's writer).
+- Still out of date (not in this brief): stock-377 § 2's "if r4 is nonzero" (§ 2 above); stock-377-2 § 3's "the menu code called it" (§ 4 above).
 ## Left
-Next: item 4 (V3.7.2's menu code `0x08040260` is a 254-case switch on the item id, `0x0804027a`-`0x08040280`), then item 5.
+- Item 4's rest: V3.7.2's case 58 (`0x080418bc`) and V3.7.7's matching case, the Mic/Line byte, its readers and ours; the stock loader's range rule.
+- Which of `0x0806e09c`'s two calls runs at a TX key-up (`0x080476be`, byte `0x240185c0`); what byte `0x24034d6c`+0x644 is.
+- For a code job (no code changed here): exp 2 and exp 3 bit 3 at a V/UHF key-up (§ 2's table), and `txsw_exp2_stock`'s two -1 cases, now decoded.
+- Next: read `0x080418bc` and V3.7.7's menu case 58, then the stock's settings load for its range rule.
