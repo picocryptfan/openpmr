@@ -134,6 +134,9 @@ static void test_rows(void)
     in = (fa_screen_t){ 0, 0, 0, FA_E_CHIP, 0, 0, 6, 10110, -1 };
     fa_rows(&in, r);
     CHECK(!strcmp(r[0].value, "101.1 MHz") && !strcmp(r[1].value, "No FM chip found") && !strcmp(r[2].value, "-"));
+    in.err = FA_E_STUCK; /* the close given up on a dead bus (fmchip_share_stuck) */
+    fa_rows(&in, r);
+    CHECK(!strcmp(r[1].value, "Bus stuck: turn off to retry"));
 }
 
 /* The TX hand-over and the bus rule, on the real chip driver (a logging bus) and the real

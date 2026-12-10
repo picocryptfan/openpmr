@@ -46,7 +46,7 @@ fa_cmd_t fa_unpack(int32_t a);
 unsigned fa_apply(fa_saved_t *s, fa_cmd_t c, char *msg, size_t n);
 
 /* The screen's rows, from what the glue reads */
-enum fa_err { FA_E_NONE = 0, FA_E_MODEL, FA_E_TX, FA_E_CHIP, FA_E_IO, FA_E_MUSIC };
+enum fa_err { FA_E_NONE = 0, FA_E_MODEL, FA_E_TX, FA_E_CHIP, FA_E_IO, FA_E_MUSIC, FA_E_STUCK };
 typedef struct {
     uint8_t open, starting, seeking, err;   /* err: enum fa_err, the last open or close's */
     uint8_t rssi, stereo, vol;              /* the chip's RSSI field (0-127) and its stereo bit */

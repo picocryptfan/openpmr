@@ -266,6 +266,29 @@ int fmchip_route_close(fmchip_route_t *r, expander_t *ex)
     return 1;
 }
 
+/* One close of k: 1 done. A failure counts, and the count's cap marks k stuck. */
+static int share_close1(fmchip_share_t *s, unsigned k)
+{
+    const uint8_t bit = (uint8_t)(1u << k);
+    if (s->ops->close(s->ops->u, k)) {
+        s->owed &= (uint8_t)~bit;
+        s->stuck &= (uint8_t)~bit;
+        s->tries[k] = 0;
+        return 1;
+    }
+    s->owed |= bit;
+    if (s->tries[k] < FMCHIP_CLOSE_TRIES) s->tries[k]++;
+    if (s->tries[k] >= FMCHIP_CLOSE_TRIES) s->stuck |= bit;
+    return 0;
+}
+
+/* The user's close or open: a stuck source gets a fresh count. */
+static void share_unstick(fmchip_share_t *s, unsigned k)
+{
+    s->stuck &= (uint8_t)~(1u << k);
+    s->tries[k] = 0;
+}
+
 static int share_step(fmchip_share_t *s)
 {
     const fmchip_share_ops_t *o = s->ops;
@@ -273,8 +296,12 @@ static int share_step(fmchip_share_t *s)
     for (unsigned k = FMCHIP_SRC_FM; k < FMCHIP_SRCS; k++) {
         const uint8_t bit = (uint8_t)(1u << k);
         if (k == s->want || !(o->is_open(o->u, k) || (s->owed & bit))) continue;
-        if (o->close(o->u, k)) s->owed &= (uint8_t)~bit;
-        else { s->owed |= bit; waiting = 1; }
+        if (!(s->stuck & bit) && share_close1(s, k)) continue;
+        waiting = 1;
+        if (s->stuck & bit) { /* never opens over a close given up */
+            s->want = FMCHIP_SRC_NONE;
+            return FMCHIP_SHARE_FAILED;
+        }
     }
     if (waiting) return FMCHIP_SHARE_PENDING;
     const unsigned w = s->want;
@@ -286,6 +313,7 @@ int fmchip_share_open(fmchip_share_t *s, unsigned src)
 {
     if (!s || !s->ops || src == FMCHIP_SRC_NONE || src >= FMCHIP_SRCS) return FMCHIP_SHARE_FAILED;
     s->want = (uint8_t)src;
+    for (unsigned k = FMCHIP_SRC_FM; k < FMCHIP_SRCS; k++) share_unstick(s, k);
     return share_step(s);
 }
 
@@ -293,14 +321,19 @@ void fmchip_share_close(fmchip_share_t *s, unsigned src)
 {
     if (!s || !s->ops || src == FMCHIP_SRC_NONE || src >= FMCHIP_SRCS) return;
     if (s->want == src) s->want = FMCHIP_SRC_NONE;
-    if (s->ops->close(s->ops->u, src)) s->owed &= (uint8_t)~(1u << src);
-    else s->owed |= (uint8_t)(1u << src);
+    share_unstick(s, src);
+    (void)share_close1(s, src);
 }
 
 void fmchip_share_poll(fmchip_share_t *s)
 {
     if (!s || !s->ops) return;
     for (unsigned k = FMCHIP_SRC_FM; k < FMCHIP_SRCS; k++)
-        if ((s->owed & (1u << k)) && s->ops->close(s->ops->u, k)) s->owed &= (uint8_t)~(1u << k);
+        if ((s->owed & (1u << k)) && !(s->stuck & (1u << k))) (void)share_close1(s, k);
     if (s->want) (void)share_step(s);
+}
+
+int fmchip_share_stuck(const fmchip_share_t *s, unsigned src)
+{
+    return s && src < FMCHIP_SRCS && (s->stuck & (1u << src)) != 0;
 }
