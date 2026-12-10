@@ -57,11 +57,12 @@ int main(void)
      * 0x0805cc52), PB1, exp 2 bit 3, exp 1 bits 8-10 by ts+0x1c (0x0806d524: 0 -> 1, 1 -> 7, 2 -> none). */
     {
         static const char *const mname[3] = { "CW", "USB", "FM" };
-        static const char *const sname[4] = { "mic", "CAT", "tune", "paddle" };
-        static const int line[4] = { 1, 0, 0, 1 }, dah[4] = { 1, 0, 0, 0 }, cat[4] = { 0, 1, 0, 0 };
-        static const int exp1[4] = { 7, -1, 1, 1 };   /* -1: not written */
+        static const char *const sname[5] = { "mic", "CAT", "tune", "paddle", "VOX" };
+        static const txsw_by_t by[5] = { TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_VOX };
+        static const int dah[5] = { 1, 0, 0, 0, 1 };   /* VOX with the dah line held: still 2 (0x0806bf82) */
+        static const int exp1[5] = { 7, -1, 1, 1, -1 };   /* -1: not written */
         for (unsigned m = 0; m < 3u; m++)
-            for (unsigned k = 0; k < 4u; k++) {
+            for (unsigned k = 0; k < 5u; k++) {
                 txsw_op_t want[TXSW_MAX_OPS];
                 unsigned w = 0;
                 want[w++] = (txsw_op_t){ TXSW_OP_EXP, 6, 0, 4, 5 };
@@ -74,7 +75,7 @@ int main(void)
                 want[w++] = (txsw_op_t){ TXSW_OP_EXP, 2, 3, 1, 1 };
                 if (exp1[k] >= 0)
                     want[w++] = (txsw_op_t){ TXSW_OP_EXP, 1, 8, 3, (uint16_t)exp1[k] };
-                const uint8_t src = txsw_source_ex(line[k], dah[k], cat[k], m == 0u);
+                const uint8_t src = txsw_source_by(by[k], dah[k], m == 0u);
                 n = txsw_key_path(p, 7100000u, src, ops);
                 int same = n == w;
                 for (unsigned i = 0; same && i < w; i++)

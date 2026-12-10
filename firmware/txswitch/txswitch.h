@@ -95,6 +95,11 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 uint8_t txsw_source(int from_line, int dah);
 /* keyup-exp-2: as txsw_source, with cat (a CAT key-up: TXSW_SRC_CAT, whatever dah reads) and cw (TXSW_SRC_CW). */
 uint8_t txsw_source_ex(int from_line, int dah, int cat, int cw);
+/* keyup-exp-3: who asked for the key-up, as the stock's ts+0x1c writers tell them apart: LINE the mic's PTT or the
+ * paddle (1, or 7 with dah), CAT 2 (0x08094ecc), VOX 2 (0x0806bf82), OTHER (tune, a link, an app) ours' 0 (the
+ * stock's tune value is not read: docs/reports/keyup-exp.md). */
+typedef enum { TXSW_BY_OTHER = 0, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX } txsw_by_t;
+uint8_t txsw_source_by(txsw_by_t by, int dah, int cw);
 unsigned txsw_key_path(const txsw_row_t *r, uint32_t hz, uint8_t source, txsw_op_t *ops);
 /* tx-review-5 finding 2: exp 2 bit 3 at an HF key-up as the stock's 0x0806cfc4 (f in Hz, model the
  * stock's id 63, a its +0x5cf: variant A, which its start-up reads from row 0 as rfp does): model 3 never

@@ -289,6 +289,17 @@ uint8_t txsw_source_ex(int from_line, int dah, int cat, int cw)
     return (uint8_t)(s | (from_line ? TXSW_SRC_LINE : 0u) | (cw ? TXSW_SRC_CW : 0u));
 }
 
+uint8_t txsw_source_by(txsw_by_t by, int dah, int cw)
+{
+    int cat = 0;
+    switch (by) {
+    case TXSW_BY_CAT: cat = 1; break;      /* 0x08094ecc: 2 before CAT TX on */
+    case TXSW_BY_VOX: cat = 1; break;      /* 0x0806bf82: VOX's key-up sets 2 */
+    default: break;
+    }
+    return txsw_source_ex(by == TXSW_BY_LINE, dah, cat, cw);
+}
+
 txsw_key_fail_t txsw_key_failed(const txsw_op_t *ops, unsigned n, unsigned failed)
 {
     if (failed >= n)
