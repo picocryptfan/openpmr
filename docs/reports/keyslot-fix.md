@@ -13,5 +13,7 @@ Brief `docs/briefs/keyslot-fix.md`. Running record; Next at the end.
 - Not covered: settings and key slots, which aren't in 12-13 today (`docs/flash-design.md` §3 plans them there as CHS2).
 - Tests: `test_run.py::test_store_check`, 7 made-up cases (valid, newer in 13, generation wrap, torn entry, torn header, blank, another layout), each checking the openocd commands are one read and the device image is unchanged. Mutants, each killed: header CRC check taken out, the signed generation compare made plain, the entry CRC check taken out, the layout check taken out.
 
-## Next
-Builds of both images on the final commit, then the report's test counts.
+## Checks
+- Builds on main 1d2fd2bf, fork e49f1d7d, through `tools/build-uhsdr.sh`: `firmware-pmr171` rc 0, 36 warnings, guards ok, bank 1 70600 B free; `firmware-pmr171-rx` rc 0, 36 warnings, guards ok, bank 1 144936 B free.
+- Host tests (the C tree of 672413c9, unchanged since; run before that commit): test_keyslot 43/0 failed, test_cryptlink 68/0, test_keymsg 18/0, test_keyscreen 33/0, test_cryptdata 158/0, test_arqx 1357/0. `pytest tools/swd` on 1d2fd2bf: 245 passed. Web not changed. Panelsim builds `keyslot.c` (new functions only, no new fork call to stub); its run is the coordinator's.
+- Left for the coordinator: scratch copies under `$CLAUDE_JOB_DIR/tmp/ks-mut/` (m1-m5, r1-r4) and the build outputs in this worktree: a removal in a script was refused by the safety check, so nothing was deleted.
