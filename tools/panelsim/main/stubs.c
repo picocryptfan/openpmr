@@ -235,7 +235,7 @@ int Pmr171TxProtect_KeyUp(void) { return 0; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
 int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
-unsigned Pmr171TxSwitch_KeyOps(void *ops) { (void)ops; return 0; }
+unsigned Pmr171TxSwitch_KeyOps(void *ops, int from_line, int from_cat) { (void)ops; (void)from_line; (void)from_cat; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
