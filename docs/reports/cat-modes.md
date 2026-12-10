@@ -18,8 +18,11 @@ Agent, 9 Dec 2026 UTC. Branch `cat-modes` in both repositories. Item 1: fork aa3
 CAT `A5 A5 A5 A5 05 0A 0m 00` and its CRC, then 0x0B `A5 A5 A5 A5 03 0B F9 37`: the reply's data byte 1 must be m for m = 0-4, 6, 7, each from every other; after 5, 8 or 9 it stays as it was. CRC by m: 0 `FF 44`, 1 `CC 75`, 2 `99 26`, 3 `AA 17`, 4 `33 80`, 5 `00 B1`, 6 `55 E2`, 7 `66 D3`, 8 `76 ED`, 9 `45 DC`.
 Link, control granted at the radio: STATE_SET (0x22) payload `04 m`, m = 0-7, each answered by STATE with mode m; 6, 7, 6 must read 6, 7, 6. STATE after a CAT set and CAT 0x0B after a link set must agree (CAT 7 is link 6 or 7 by DIGI's side).
 
-## Checks
-PENDING
+## Checks (fork 44222bc8, main e44ffcf8; code unchanged since)
+- `tools/build-uhsdr.sh firmware-pmr171`: rc 0, 36 warnings, 0 errors; layout, pins (57), legacy, EEPROM, NOR, saicheck ok; bank 1 80,700 B free (floor 65,536). ELF `/home/user/Work/pmr171-open-source/build/flash/cat-modes-44222bc8.elf`.
+- `firmware-pmr171-rx`: rc 0, 36 warnings, 0 errors; layout, pins --rx (53), legacy ok; bank 1 152,964 B free.
+- panelsim: rc 0, 126/126 scenes, 0 new warnings. `node --test web/test/`: 273 pass, 0 fail.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent`: rc 0; 86 suite summaries, none failing; test_catmode 64,751 checks, test_txchain 14 + 88 pairs, 0 failed.
 
 ## Docs made out of date
 None found: `docs/protocol.md` already names 6 and 7 DIGI-L and DIGI-U. tx-review-7 items 4 and 5 are closed by this.
