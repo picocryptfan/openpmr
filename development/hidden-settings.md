@@ -76,3 +76,11 @@ Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 f
 - Why: none of those watt figures was ever measured on this radio, and 0.5W gave the same drive as 1W (`docs/reports/hf-review.md` finding 2). The owner, 9 Dec 2026: "Yeah do 1-20", then "No full or half power, just 1-20 or 1 to 30" and "Do one to 25". The drive is the stock's rule at the step (row / 100 x 0.55 x step / 25, capped at 0.55; range 1 holds the step at 12, under the stock's top there). Watts come back only once a measurement ties steps to watts.
 - Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id).
 - Not a setting: the store's marker `PMR171_PWR_STEPS` (816), how the store holds the power (0 UHSDR's levels, 1 steps 1-20 from power-steps-2's builds, 2 steps 1-25), read once at start to carry an older store over to steps. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
+
+## Key panel rows removed (dead-keys, 10 Dec 2026)
+Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them; brief `docs/briefs/dead-keys.md`.
+- Audio panel, Speaker (on, off): no speaker switch in ours and none found in the stock's AF panel (`docs/stock-firmware.md`, AF › SVOL is the volume).
+- RF panel, Attenuator (0, 10, 20 dB): no attenuator found on the board or in either stock (`docs/reports/keep-audit.md`, preamp and attenuator row).
+- R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
+- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), which is the USB TX gain too.
+- SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone (the tone squelch is on while an RX tone is picked).
