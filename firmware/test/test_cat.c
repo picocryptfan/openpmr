@@ -803,7 +803,9 @@ static int cf_copy, cf_sel = -1, cf_clock_n, cf_lcmd = -1;
 static int32_t cf_lv;
 static uint8_t cf_clock[6];
 static bool cf_tx;
-static void cf_vfo_copy(void) { cf_copy++; }
+static int cf_off, cf_copy_echoed, cf_off_echoed;
+static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
+static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
@@ -838,6 +840,12 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_NR, 1, m) == 1 && m[0].ctl == CAT_CTL_NR && m[0].v == 1);
     CHECK(cat_ctl_map(CAT_NB, 0, m) == 1 && m[0].ctl == CAT_CTL_NB && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 1, m) == 1 && m[0].ctl == CAT_CTL_SPEC_SPEED && m[0].v == 30);
+    CHECK(cat_ctl_map(CAT_SPEC_RATE, 31, m) == 1 && m[0].v == 0);   /* cat-fill-2: off */
+    /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
+    CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
+    CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
+    CHECK(cat_po_bar(1, 1.0f) == 70 && cat_po_bar(1, 0.5f) == 35 && cat_po_bar(1, 2.0f) == 127);
+    CHECK(cat_po_bar(0, -1.0f) == 0 && cat_po_bar(1, 0.0f) == 0);
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
@@ -848,9 +856,15 @@ static void t_cat_fill(void)
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
     fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
-    fo.in_tx = cf_in_tx; fo.set_level = cf_level;
+    fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     cat_ctx_init(&kc, &fo, my_send);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
+    CHECK(cf_copy_echoed);                  /* cat-fill-2: the echo is out before the copy */
+    CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
+    CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */

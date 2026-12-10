@@ -116,6 +116,10 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v);
  * as S1 x 25 / 10, at most 12; the stock's 0 (no drive) is step 1. */
 uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
+/* cat-fill-2: 0x0B d22 in TX, the stock's power bar (0x0804f1a4-0x0804f1ba): forward W x 16 in
+ * power range 0, x 70 in range 1 (the literal at 0x0804f378), truncated. The stock keeps the
+ * low byte, so it wraps past 255 W-units and runs into d22's TX bit past 127; ours stops at 127. */
+uint8_t cat_po_bar(uint8_t range, float w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
