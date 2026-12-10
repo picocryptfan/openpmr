@@ -22,3 +22,7 @@ Brief `docs/briefs/cat-fill.md`, 10 Dec 2026 UTC. Stock: V3.7.6 from the SWD bac
 
 ## Next
 The A=B stall (row 4); 0x0C after a trace of `0x0806d374`; the stock's TX power-bar formula.
+
+## cat-fill-2
+
+Started 10 Dec 2026. Next: build, then the radio rows.
