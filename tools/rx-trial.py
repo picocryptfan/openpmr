@@ -284,9 +284,12 @@ def utc_ms() -> int:
     return int(time.time() * 1000) % DAY_MS
 
 
-def hello(link) -> dict:
+def hello(link, control=True) -> dict:
+    """HELLO, then CONTROL unless `control` is False (listen-only: reads and streams only, protocol 2.3)."""
     name = b"rx-trial"
     ack = parse_hello_ack(link.request(T.HELLO, struct.pack("<BBHB", 1, 6, 1024, len(name)) + name, {T.HELLO_ACK}))
+    if not control:
+        return ack
     acc = link.request(T.CONTROL, b"\x01", {T.ACCESS}, 3.0)
     end = link.clock() + 5
     while acc[0] != 2 and link.clock() < end:
@@ -357,9 +360,12 @@ def collect(link, secs, clock_every=None):
 
 def run_row(link, a, menu) -> str:
     note = []
-    hello(link)
+    if a.listen and (a.hz or a.find or a.decoder != "none"):
+        raise Refused("listen-only: no tuning and no decoder")
+    hello(link, control=not a.listen)
     orig = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
-    undo = [lambda: set_state(link, orig[0], orig[2])]
+    note.append(f"state rx {orig[0]} mode {orig[2]} flags 0x{orig[3]:02X}" + (" listen-only" if a.listen else ""))
+    undo = [lambda: set_state(link, orig[0], orig[2])] if a.hz else []
     try:
         for stream, rate, pts in ((Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 512), (Stream.TEXT, 1, 0),
                                   (Stream.GPS, 1, 0)):
@@ -423,6 +429,7 @@ def main(argv=None) -> int:
     ap.add_argument("--find", help="LO-HI Hz: retune to the strongest spectrum peak there first")
     ap.add_argument("--audio-hz", type=int, default=0, help="with --find: the dial goes this far below the peak")
     ap.add_argument("--min-db", type=float, default=10)
+    ap.add_argument("--listen", action="store_true", help="listen-only: no CONTROL, no tuning, no decoder change")
     ap.add_argument("--logdir", default=os.path.join(os.environ.get("CLAUDE_JOB_DIR", "/tmp"), "tmp", "rxt-logs"))
     a = ap.parse_args(argv)
     if a.secs > 900:
@@ -435,16 +442,23 @@ def main(argv=None) -> int:
         link = Link(port, log)
         try:
             if a.row == "menu":
-                hello(link)
+                hello(link, control=False)
                 m = read_menu(link, menu_path)
+                for item, c in m["choices"].items():
+                    v = struct.unpack_from("<i", link.request(T.SET_GET, struct.pack("<H", int(item)), {T.SETTING}), 3)
+                    c["value"] = v[0]
                 link.send(T.BYE)
                 result = f"menu items {len(m['items'])}; choices " + "; ".join(
-                    f"{c['label']} {c['names']}" for c in m["choices"].values())
+                    f"{c['label']} = {c['value']} of {c['names']}" for c in m["choices"].values())
             else:
                 menu = json.load(open(menu_path)) if os.path.exists(menu_path) else {"choices": {}}
                 result = run_row(link, a, menu)
         except (LinkLost, RadioRefused, Refused, OSError) as e:
             result = f"FAILED: {type(e).__name__}: {e}"
+            try:
+                link.send(T.BYE)                     # a CONTROL left waiting ends with the session
+            except (LinkLost, Refused, OSError):
+                pass
         finally:
             port.close()
     line = (f"{stamp} {a.row} hz {a.hz} mode {a.mode} decoder {a.decoder} secs {a.secs:g}: {result} || "
