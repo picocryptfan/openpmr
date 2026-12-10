@@ -13,7 +13,7 @@
 #define TXSW_ANY_VARIANT 0u
 #define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
 #define TXSW_NONE        0xffu   /* no value: no write */
-#define TXSW_MAX_OPS     16u   /* the unkey: 6 steps and two latch pulses of 4 */
+#define TXSW_MAX_OPS     18u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12) */
 
 typedef enum { TXSW_HF = 0, TXSW_VU, TXSW_BANDS } txsw_band_t;
 
@@ -51,6 +51,9 @@ typedef struct {
                                            VHF/UHF TXSW_NONE (no keyed read: none written) */
     uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
                                            calibration; 0 refuses VHF/UHF as not known */
+    uint16_t   src_on;                  /* keyup-exp-3: mask of the bit on src_exp the latch sets high before the code
+                                           (0x0805cc0c) and again after the strobe high (0x0805cc5c; not when held):
+                                           exp 6 bit 12 (1u << 12); 0: no write.  The stock's only writes of it (V3.7.2) */
     uint8_t    exp1_src[3];             /* step 6: exp 1 bits 8-10 by PTT source 0, 1 (mic), 2 (CAT: none written) */
     uint8_t    exp1_first;              /* 8 */
     uint8_t    exp2_bits[2];            /* unkey: exp 2 bits 3 and 4 low (with PA9) */
