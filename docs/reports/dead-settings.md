@@ -15,7 +15,7 @@ Brief: `docs/briefs/dead-settings.md`. Branch `dead-settings`, both repositories
 - Builds at fork 1f6333ef, main d65c6403 (firmware/ as e3d1bd33): `firmware-pmr171` rc 0, 36 warnings, bank 1 79,172 B free (floor 65,536 met); `firmware-pmr171-rx` rc 0, 36 warnings, 151,580 B free; layout, pins, legacy, EEPROM, NOR and bool order checks ok. ELF `build/flash/dead-settings-1f6333ef.elf` (main checkout).
 - A fresh worktree fails the bool order check: it compiles `firmware/build/radio/js8_tables.c` before the build makes it. I made it first with the Makefile's own command (`tools/js8/gen_tables.py`).
 - Host suites run one at a time at e3d1bd33: test_spkvol, test_rtsrule, test_txrefuse, test_mainview, test_cwprac, test_settings (6,411,127 checks), test_uiapps: 0 failed. `node --test web/test/`: 279 of 279 passed.
-- `make -s -C firmware check test FLASH_SRC=/nonexistent`: started detached (pid 1576718, log `$CLAUDE_JOB_DIR/tmp/dset-a/mk.log`); result in the hand-back if it ends in time.
+- `make -s -C firmware check test FLASH_SRC=/nonexistent` at e3d1bd33: rc 2, stopped at the known `test_fmapp.c:114`; 61 suites passed before it (test_cwprac among them: yes); the suites after test_fmapp did not run.
 - Known from the base branch, not this job (coordinator): `test_fmapp.c:114` (817 vs 818), panelsim scenes `setbeacon` and `setkoch`.
 - Not done: panelsim (no calls left); the radio (radio was free at 03:05 UTC, but no link readback tool found in the calls left; nothing flashed).
 
