@@ -8,6 +8,12 @@ summary.txt there. The summary holds counts, SNR ranges and frame types only, ne
 
 It sends only the frame types in ALLOWED, each checked again on the bytes that go out (check_out): never PTT,
 FT8_SEND, JS8_SEND, TEXT_SEND, a PACKET, a key press, a stock CAT frame, tune or carrier.
+
+--cat (rx-trials-2): no CONTROL; the link stays listen-only and the row tunes by the stock-style CAT frames
+0x09 (VFO A Hz inside a ham band, VFO B 0: left alone) and 0x0A (VFO A's mode, VFO B 0xFF: left alone),
+the only two CAT frames check_out lets through, and only on a link opened with --cat. FT8, FT4 and JS8 go on
+by pmr171_ft8_mode alone, written in RAM by `tools/swd/run.py ft8-mode` (read back, put back after the row,
+then a CAT frequency change so a save follows, and read once more).
 """
 from __future__ import annotations
 
@@ -17,6 +23,7 @@ import os
 import select
 import shlex
 import statistics
+import subprocess
 import struct
 import sys
 import time
@@ -34,6 +41,15 @@ STATE_SET_OK = 0x01 | 0x04 | 0x08          # RX Hz, mode, filter; never TX Hz (0
 FT8_MODES = {0: "off", 1: "ft8", 2: "ft4"}
 DAY_MS = 86400000
 DECODER_LABELS = ("DECODER", "CW DECODER", "DIGITAL ON MODE")   # the only settings SET_VALUE may change
+CAT_SYNC, CAT_FREQ, CAT_MODE = b"\xA5\xA5\xA5\xA5", 0x09, 0x0A
+CAT_MODES = {0: 1, 1: 0, 2: 2, 3: 3, 4: 4, 5: 6, 7: 7}   # STATE mode to cat_mode (firmware/cat/cat_proto.h)
+CAT_B_KEEP = 0xFF                                         # 0x0A's VFO B mode: none, so VFO B keeps its own
+HAM_HZ = ((1800000, 2000000), (3500000, 4000000), (5330500, 5406500), (7000000, 7300000), (10100000, 10150000),
+          (14000000, 14350000), (18068000, 18168000), (21000000, 21450000), (24890000, 24990000),
+          (28000000, 29700000), (50000000, 54000000), (144000000, 148000000), (222000000, 225000000),
+          (420000000, 450000000))                         # Region 2
+FT8_RAM = {"ft8": 1, "ft4": 2, "js8": 3}                 # pmr171_ft8_mode: 1 FT8, 2 FT4, 3 JS8 Normal
+SWD_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swd", "run.py")
 
 
 class Refused(Exception):
@@ -49,8 +65,39 @@ class RadioRefused(Exception):
         super().__init__(f"ERROR code {code} to 0x{about:02X} detail {detail}")
 
 
-def check_out(data: bytes, decoder_item=None) -> int:
+def cat_crc(b: bytes) -> int:
+    crc = 0xFFFF
+    for x in b:
+        crc ^= x << 8
+        for _ in range(8):
+            crc = (crc << 1 ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
+    return crc
+
+
+def cat_frame(cmd: int, data: bytes) -> bytes:
+    body = bytes([len(data) + 3, cmd]) + data
+    return CAT_SYNC + body + struct.pack(">H", cat_crc(body))
+
+
+def check_cat(data: bytes) -> int:
+    """0x100 | the command of a CAT frame check_out may let through (--cat only), or Refused."""
+    if len(data) < 8 or data[4] + 5 != len(data) or cat_crc(data[4:-2]) != struct.unpack(">H", data[-2:])[0]:
+        raise Refused("CAT frame length or CRC wrong")
+    cmd, d = data[5], data[6:-2]
+    if cmd == CAT_FREQ and len(d) == 8:
+        a, b = struct.unpack(">II", d)
+        if b != 0 or not any(lo <= a <= hi for lo, hi in HAM_HZ):
+            raise Refused("CAT 0x09 only VFO A inside a ham band, VFO B 0")
+        return 0x100 | cmd
+    if cmd == CAT_MODE and len(d) == 2 and d[0] in CAT_MODES.values() and d[1] == CAT_B_KEEP:
+        return 0x100 | cmd
+    raise Refused(f"CAT 0x{cmd:02X} is not on the allowlist (only 0x09 and 0x0A, as above)")
+
+
+def check_out(data: bytes, decoder_item=None, cat=False) -> int:
     """The type of an outgoing frame, or Refused: the allowlist, checked on the very bytes sent."""
+    if cat and data[:4] == CAT_SYNC:
+        return check_cat(data)
     if len(data) < 8 or data[:2] != SYNC:
         raise Refused("not an open-protocol frame (a stock CAT frame or raw bytes)")
     n = data[2] | data[3] << 8
@@ -238,7 +285,7 @@ class Link:
     def __init__(self, port, log, clock=time.monotonic):
         self.port, self.log, self.clock = port, log, clock
         self.dec, self.seq, self.inbox, self.stats = Decoder(), 0, [], Stats()
-        self.decoder_item, self.t0 = None, clock()
+        self.decoder_item, self.t0, self.cat = None, clock(), False
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype,
@@ -251,6 +298,12 @@ class Link:
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
         return self.seq
+
+    def send_cat(self, cmd: int, data: bytes) -> None:
+        out = cat_frame(cmd, data)
+        check_out(out, self.decoder_item, self.cat)
+        self._note("out", 0x100 | cmd, None, data)
+        self.port.write(out)
 
     def pump(self, timeout: float) -> None:
         for mtype, seq, p in self.dec.feed(self.port.read(timeout), int(self.clock() * 1000)):
@@ -363,6 +416,34 @@ def set_state(link, hz=None, mode=None) -> tuple:
     return struct.unpack_from("<IIBB", p)
 
 
+def cat_tune(link, hz, mode) -> tuple:
+    """CAT 0x0A then 0x09 (no CONTROL), then STATE_GET; one more 0x09 if the mode moved the dial."""
+    if mode not in CAT_MODES:
+        raise Refused(f"mode {mode} has no CAT mode")
+    link.send_cat(CAT_MODE, bytes([CAT_MODES[mode], CAT_B_KEEP]))
+    collect(link, 0.5)
+    for _ in range(2):
+        link.send_cat(CAT_FREQ, struct.pack(">II", hz, 0))
+        collect(link, 0.7)
+        got = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
+        if got[0] == hz:
+            break
+    return got
+
+
+def ft8_ram(elf, value=None) -> int:
+    """pmr171_ft8_mode over SWD (tools/swd/run.py ft8-mode): written when value is given; the value read."""
+    cmd = [sys.executable, "-I", SWD_RUN, "ft8-mode", elf] + ([] if value is None else ["--value", str(value), "--write"])
+    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       timeout=120)
+    for ln in p.stdout.splitlines():
+        if ln.startswith("ft8-mode: ") and " reads " in ln:
+            got = int(ln.rsplit(" reads ", 1)[1].split()[0])
+            if p.returncode == 0 and (value is None or got == value):
+                return got
+    raise LinkLost(f"ft8-mode over SWD: exit {p.returncode}: {p.stdout.strip().splitlines()[-1:] or ''}")
+
+
 def collect(link, secs, clock_every=None):
     end, ping, clk = link.clock() + secs, link.clock() + 2, link.clock() + (clock_every or 1e9)
     while link.clock() < end:
@@ -379,19 +460,23 @@ def run_row(link, a, menu, session=True) -> str:
     note = []
     if a.listen and (a.hz or a.find or a.decoder != "none"):
         raise Refused("listen-only: no tuning and no decoder")
+    if a.cat and a.decoder in FT8_RAM and not a.elf:
+        raise Refused("--cat with ft8, ft4 or js8 needs --elf (the running image)")
+    link.cat = a.cat
+    tune = (lambda hz, mode: cat_tune(link, hz, mode)) if a.cat else (lambda hz, mode: set_state(link, hz, mode))
     if session:
-        hello(link, control=not a.listen)
+        hello(link, control=not (a.listen or a.cat))
     orig = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
     note.append(f"state rx {orig[0]} mode {orig[2]} flags 0x{orig[3]:02X}" + (" listen-only" if a.listen else ""))
-    undo = [lambda: set_state(link, orig[0], orig[2])] if a.hz else []
+    undo = [lambda: tune(orig[0], orig[2])] if a.hz else []
     try:
         for stream, rate, pts in ((Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 512), (Stream.TEXT, 1, 0),
                                   (Stream.GPS, 1, 0)):
             link.request(T.SUBSCRIBE, struct.pack("<BBH", stream, rate, pts), {T.SUBSCRIBED})
             undo.append(lambda s=stream: link.send(T.SUBSCRIBE, struct.pack("<BBH", s, 0, 0)))
         if a.hz:
-            got = set_state(link, a.hz, a.mode)
-            note.append(f"tuned {got[0]} mode {got[2]}")
+            got = tune(a.hz, a.mode)
+            note.append(f"tuned {got[0]} mode {got[2]}" + (" by CAT" if a.cat else ""))
             if got[0] != a.hz or got[2] != a.mode:
                 note.append("STATE differs from the asked")
         if a.find:
@@ -401,11 +486,24 @@ def run_row(link, a, menu, session=True) -> str:
             pk = find_peak(link.stats.spec, lo, hi)
             if not pk or pk[1] < a.min_db:
                 return "; ".join(note + [f"no signal found ({pk[1] if pk else 'no spectrum'} dB over median)"])
-            got = set_state(link, pk[0] - a.audio_hz, a.mode)
+            got = tune(pk[0] - a.audio_hz, a.mode)
             note.append(f"peak {pk[1]} dB, retuned {got[0]}")
             link.stats.spec = []
         dec = a.decoder
-        if dec in ("ft8", "ft4"):
+        if a.cat and dec in FT8_RAM:
+            was = ft8_ram(a.elf)
+            undo.insert(0, lambda: note.append(f"ft8_mode read after the save {ft8_ram(a.elf)}"))
+            undo.append(lambda: ft8_ram(a.elf, was))
+            note.append(f"ft8_mode {ft8_ram(a.elf, FT8_RAM[dec])} by SWD (was {was})")
+        elif a.cat and dec.startswith("set:"):
+            item, val = decoder_choice(menu, dec[4:])
+            now = struct.unpack_from("<i", link.request(T.SET_GET, struct.pack("<H", item), {T.SETTING}), 3)[0]
+            note.append(f"decoder setting {now}, wanted {val}" + ("" if now == val else ": needs the owner"))
+            if now != val:
+                return "; ".join(note)
+        elif a.cat and dec != "none":
+            raise Refused(f"--cat: decoder {dec} has no route without control")
+        elif dec in ("ft8", "ft4"):
             link.request(T.FT8_CLOCK, struct.pack("<I", utc_ms()), {T.FT8_STATE})
             undo.append(lambda: link.request(T.FT8_CTL, b"\x00", {T.FT8_STATE}))
             link.request(T.FT8_CTL, bytes([1 if dec == "ft8" else 2]), {T.FT8_STATE})
@@ -421,7 +519,7 @@ def run_row(link, a, menu, session=True) -> str:
             undo.append(lambda: link.request(T.SET_VALUE, struct.pack("<Hi", item, was), {T.SETTING}))
             now = struct.unpack_from("<i", link.request(T.SET_VALUE, struct.pack("<Hi", item, val), {T.SETTING}), 3)[0]
             note.append(f"decoder {val} (was {was}, now {now})")
-        collect(link, a.secs, 60 if dec in ("ft8", "ft4", "js8") else None)
+        collect(link, a.secs, 60 if dec in ("ft8", "ft4", "js8") and not a.cat else None)
         link.request(T.PING, struct.pack("<I", 7), {T.PONG})
         return "; ".join(note + ["collected"])
     finally:
@@ -437,9 +535,11 @@ def run_row(link, a, menu, session=True) -> str:
             pass
 
 
-def batch(port_path, logdir, rows_file) -> int:
+def batch(port_path, logdir, rows_file, cat=False) -> int:
     """Every row of `rows_file` (one row's arguments a line) in one session: the operator accepts control once."""
     rows = [parser().parse_args(shlex.split(ln)) for ln in open(rows_file) if ln.strip() and not ln.startswith("#")]
+    for r in rows:
+        r.cat = r.cat or cat
     if sum(r.secs for r in rows) > 3600 or any(r.secs > 900 or r.row in ("menu", "batch") for r in rows):
         raise SystemExit("more than 60 minutes of radio time")
     menu_path = os.path.join(logdir, "menu.json")
@@ -448,8 +548,9 @@ def batch(port_path, logdir, rows_file) -> int:
     with open(os.path.join(logdir, f"batch-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.jsonl"), "w") as log:
         link = Link(port, log)
         try:
-            print("batch: accept the control prompt on the radio within 60 s", flush=True)
-            hello(link, wait=62.0)
+            if not cat:
+                print("batch: accept the control prompt on the radio within 60 s", flush=True)
+            hello(link, control=not cat, wait=62.0)
             for r in rows:
                 stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
                 link.stats, link.decoder_item = Stats(), None
@@ -495,6 +596,9 @@ def parser():
     ap.add_argument("--find", help="LO-HI Hz: retune to the strongest spectrum peak there first")
     ap.add_argument("--audio-hz", type=int, default=0, help="with --find: the dial goes this far below the peak")
     ap.add_argument("--min-db", type=float, default=10)
+    ap.add_argument("--cat", action="store_true", help="no CONTROL: tune by CAT 0x09 and 0x0A; FT8, FT4 and JS8 "
+                    "by pmr171_ft8_mode in RAM over SWD (needs --elf)")
+    ap.add_argument("--elf", help="--cat: the running image's ELF, for pmr171_ft8_mode's address")
     ap.add_argument("--listen", action="store_true", help="listen-only: no CONTROL, no tuning, no decoder change")
     ap.add_argument("--logdir", default=os.path.join(os.environ.get("CLAUDE_JOB_DIR", "/tmp"), "tmp", "rxt-logs"))
     return ap
@@ -505,7 +609,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.row == "batch":
         os.makedirs(a.logdir, exist_ok=True)
-        return batch(a.port, a.logdir, a.rows)
+        return batch(a.port, a.logdir, a.rows, a.cat)
     if a.secs > 900:
         ap.error("at most 900 s a row")
     os.makedirs(a.logdir, exist_ok=True)

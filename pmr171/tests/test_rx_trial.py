@@ -175,3 +175,51 @@ def test_batch_refuses_more_than_an_hour(tmp_path):
 def test_rows_parse_with_quoted_labels():
     a = rx.parser().parse_args(rx.shlex.split("cw-40m --hz 7030000 --mode 2 --decoder 'set:CW decoder=On'"))
     assert a.decoder == "set:CW decoder=On" and a.hz == 7030000
+
+
+class _Port:
+    def __init__(self):
+        self.out = b""
+
+    def write(self, data):
+        self.out += data
+
+
+def test_cat_frames_refused_without_cat():
+    for cmd, d in ((0x09, struct.pack(">II", 7074000, 0)), (0x0A, bytes([0, 0xFF]))):
+        with pytest.raises(rx.Refused):
+            rx.check_out(rx.cat_frame(cmd, d))
+
+
+def test_cat_allowlist_only_freq_and_mode():
+    ok = rx.cat_frame(0x09, struct.pack(">II", 7074000, 0))
+    assert rx.check_out(ok, cat=True) == 0x109
+    assert rx.check_out(rx.cat_frame(0x0A, bytes([0, 0xFF])), cat=True) == 0x10A
+    refused = [rx.cat_frame(0x07, b"\x00"), rx.cat_frame(0x07, b"\x01"), rx.cat_frame(0x00, b"\x00"),
+               rx.cat_frame(0x09, struct.pack(">II", 7074000, 7074000)),      # VFO B: TX in split
+               rx.cat_frame(0x09, struct.pack(">II", 6000000, 0)),            # outside the ham bands
+               rx.cat_frame(0x0A, bytes([0, 0])), rx.cat_frame(0x0A, bytes([9, 0xFF])),
+               ok[:-1] + bytes([ok[-1] ^ 1]), stock_cat(0x07, b"\x01")]
+    refused += [rx.cat_frame(c, b"\x01") for c in range(0x70) if c not in (0x09, 0x0A)]
+    for data in refused:
+        with pytest.raises(rx.Refused):
+            rx.check_out(data, cat=True)
+
+
+def test_send_cat_writes_nothing_refused():
+    port = _Port()
+    link = rx.Link(port, io.StringIO())
+    with pytest.raises(rx.Refused):
+        link.send_cat(0x09, struct.pack(">II", 7074000, 0))     # a link opened without --cat
+    link.cat = True
+    with pytest.raises(rx.Refused):
+        link.send_cat(0x07, b"\x01")
+    assert port.out == b""
+    link.send_cat(0x0A, bytes([0, 0xFF]))
+    assert port.out == rx.cat_frame(0x0A, bytes([0, 0xFF]))
+
+
+def test_cat_needs_elf_for_ft8():
+    a = rx.parser().parse_args(["r", "--cat", "--hz", "7074000", "--decoder", "ft8"])
+    with pytest.raises(rx.Refused):
+        rx.run_row(None, a, {"choices": {}}, session=False)
