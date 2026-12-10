@@ -1,0 +1,34 @@
+# keyup-exp: the HF key-up expander bits, ours against the stock's code (10 Dec 2026)
+
+Brief `docs/briefs/keyup-exp.md`. Static, plus the local reads of 8 Dec (`tmp/txpoll/stock-key-*`) and sitting 1 (`tmp/s1/logs/L0*-stock-*`). V3.7.2 is the SWD backup's app, V3.7.7 is `firmware-V3.7.7/V3.7.7/FW-NEW.bin` (SHA-256 f5886b47fd371b2e...), both at `0x08020000` through `tools/stock-ana.sh` (listings in scratch, deleted). `vendor/PMR-171/FW-NEW.bin` in pmr171-re is V3.7.6 (SHA-256 1102424f5b4dcb31...), not V3.7.7. **No code changed**: the call budget went on the stock's code, and two of the rules need inputs ours' key path doesn't get (see Next).
+
+## 1. Exp 5 bit 14 (tuner relay strobe): per mode, both firmwares
+- Every key-up runs the source state with the band check's result (V3.7.2 `0x08047604` `bl 0x0804ee70`, `0x08047608` `bl 0x0805ccc4`): HF is state 0, code 5 (`0x0805cce2`). The latch `0x0805cc00(code)`: exp 6 bit 12 high (`0x0805cc0c`), exp 6 bits 0-3 = code (`0x0805cc20`), exp 5 bit 14 low (`0x0805cc2a`); then **if code is 5, `ts+0x142` is not 1 and `ts+0xb3` is 2, it returns with the strobe held low** (`0x0805cc2e`-`0x0805cc44`, ts = `0x2405d3a0`, literal `0x0805cc68`); else wait `0x0805cbf4` (`0x080203b4(10)`, its unit not read), exp 5 bit 14 high (`0x0805cc52`), exp 6 bit 12 high (`0x0805cc5c`).
+- V3.7.7 `0x0805ce20` is the same, with `ts'+0x13e` for `+0x142` and ts' = `0x2403e7a0` (`0x0805ce4e`-`0x0805ce64`); wait `0x0805ce14`.
+- `ts+0xb3` is the mode byte, 2 = CW (`bw-cat-trace.md:28`); `ts+0x142` the VSWR scan's keyed flag (`protect-trace.md:6`). So: **CW holds the strobe low the whole key-up; every other mode (and a VSWR scan in CW) pulses it low, wait, high**. Key source doesn't enter.
+- Unkey: source state 2 (`0x08047684`) runs the latch for code 6 then code 4 (`0x0805cd1e`-`0x0805cd26`): two pulses, strobe high after each.
+- Reconciled: sitting 1 (FM, CAT) pulsed: agrees with the code. 8 Dec (the basis of `expander.h:91`-`:92`, `txswitch.h:45`-`:46`, `txswitch.c:161`, the brief's `:163`; `tx-cal-2.md:5`) held it low: the code does that only in CW; that reading's mode isn't in its files (they don't read `ts+0xb3`), so whether it was CW is not known (inference: it was, or the hold has a path not read).
+- Ours (`txswitch.c:161`): low for the whole key-up in every mode; unkey writes 6, 4, then the strobe high (`:259`-`:261`): no latch between 6 and 4. Not changed: needs the mode at the key path (a fork change) and a pulsed unkey.
+
+## 2. Exp 1 bits 8-10: by the PTT source byte `ts+0x1c`
+- At every key-up, after the band switch (or straight there when `0x24033d80` is 1), `0x0806d524(ts+0x1c)` (`0x08047616`-`0x0804761a`): 0 → `0x0805eec8(3, 1)`, 1 → 7, 2 → **no write** (`0x0806d524`-`0x0806d53a`). V3.7.7 `0x0806e5f4` the same (`0x0806e5f4`-`0x0806e60a`). Unkey doesn't write them (`tx-static.md:26`).
+- Writers of `ts+0x1c` (V3.7.2): 1 by the mic press `0x08095294` (and `0x0804ce20`, `0x08094ac4`, `0x08094bd0`); 2 at `0x08094ecc` just before CAT TX on `0x08094308`, also `0x0803a292`, `0x08057c2a`, VOX `0x0806bf82`; 0 at `0x0809494a` just before CAT TX on. Which CAT port each serves: not read.
+- Measured: sitting 1's stock CAT key-ups read `ts+0x1c` = 2 (word `0x2405d3bc` = `0x00491e02` in every block of L05, L06, L08), exp 1 bits 8-10 stayed 0: agrees with the code. 8 Dec mic: 1 (`0x00491e01`), bits 8-10 = 7: agrees.
+- Ours (`txswitch.c:171`-`:172`, `txsw_source`): `source & 3` 0 (CAT, link, tune, and a paddle without dah) writes 1. Not changed: the stock's 2 comes from the CAT path, but ours' source can't tell CAT from tune or the paddle, and the stock's tune and paddle values are not read.
+
+## 3. Exp 0 bit 3: not settled
+- The TX/RX switch `0x080473e8` makes no call of `0x0806d21c` (its 15 call sites, none in `0x080473e8`-`0x080477ff`). Sitting 1 (FM CAT) read it low keyed, 8 Dec (mic) high keyed. Which routine clears it on the FM key-up: not read (the 2-callers `0x0802fd6c`, `0x08051b52`, `0x080526bc`, `0x08052716`, `0x08056320`, `0x0806d280`, `0x0806d332`, `0x0806d3c8` not traced). Ours unchanged.
+
+## 4. Exp 2 bit 3 in receive after an unkey: not a key-up op
+- The stock's unkey clears bits 3 and 4 (`0x0806d174`) as ours does (`txsw_unkey`); the 1 back in receive comes from the frequency set's `0x0806cfc4` (inference, exp-decode § 3), outside the key-up and unkey ops. Ours unchanged.
+
+## Checks
+No code changed: no build, no host test run. Nothing under `vendor/` or `swd/` committed.
+
+## Keyed read to confirm (coordinator's next key-up, stock)
+One HF key-up in CW and one in USB, each by mic and by CAT, reading `0x2405d3a0+0xb3`, `+0x142`, `+0x1c` and the exp caches: CW keyed exp 5 bit 14 = 0, USB keyed = 1; CAT `+0x1c` = 2 with exp 1 bits 8-10 unwritten; exp 0 bit 3 per mode.
+
+## Next
+1. Key path: pass the mode (CW or not) in the source byte from the fork's key-up glue; HF key-up: code, strobe low, then (not CW) wait and strobe high; unkey: code 6 low/high, code 4 low/high. Needs an op or glue wait for `0x080203b4(10)` (read its unit first). Fix `expander.h:91`-`:92`, `txswitch.h:45`-`:46`, `txswitch.c:161`.
+2. Exp 1: a CAT source code (the stock's 2: no write) separate from tune and paddle; read the stock's `ts+0x1c` on TUNE and the paddle first.
+3. Exp 0 bit 3: trace the 2-callers above for the FM key-up.
