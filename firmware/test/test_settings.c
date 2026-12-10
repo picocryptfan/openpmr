@@ -42,7 +42,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK(e->key < 818u ||   /* acall: 675-813; usb-control: 817 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK(e->key < 876u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u)), "row %u on every model", r);
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
@@ -309,6 +309,7 @@ static void test_fork(void)
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
+        { ST_R_DST, "EEPROM_PMR171_DST", 0, 1, 1, 0, "" }, { ST_R_SECS, "EEPROM_PMR171_CLOCK_SECS", 0, 1, 1, 0, "" },   /* small-fixes */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
         { ST_R_PTT_RTS, "EEPROM_ENABLE_PTT_RTS", 0, 1, 1, 0, "" },
         { ST_R_TXLINE_COL, "EEPROM_SPECTRUM_CENTRE_LINE_COLOUR", 0, 18, 1, 0, "" },   /* menu-out-fix-5 */
@@ -700,8 +701,28 @@ static void test_uk_set_rows(void)
     CHECK(n == 4, "dead-keys");
 }
 
+/* small-fixes: the daylight and seconds rows, and the clock as shown */
+static void test_clock_rows(void)
+{
+    char t[12];
+    CHECK(st_table[ST_R_DST].key == 874 && st_table[ST_R_DST].kind == ST_ONOFF && st_table[ST_R_DST].group == st_table[ST_R_TZ].group, "clock 1");
+    CHECK(st_table[ST_R_SECS].key == 875 && st_table[ST_R_SECS].kind == ST_ONOFF && st_table[ST_R_TIME_H].key == ST_KEY_NONE + 27, "clock 2");
+    st_clock_text(t, sizeof t, 23, 30, 5, -14, 1, 1);   /* Newfoundland -3:30, daylight: -2:30 */
+    CHECK(!strcmp(t, "21:00:05"), "clock 3");
+    st_clock_text(t, sizeof t, 23, 30, 5, -14, 0, 0);
+    CHECK(!strcmp(t, "20:00"), "clock 4");
+    st_clock_text(t, sizeof t, 0, 10, 59, -16, 1, 1);   /* west past midnight: the day before */
+    CHECK(!strcmp(t, "21:10:59"), "clock 5");
+    st_clock_text(t, sizeof t, 23, 50, 0, 0, 1, 1);     /* daylight past midnight, east */
+    CHECK(!strcmp(t, "00:50:00"), "clock 6");
+    st_clock_text(t, 6, 12, 0, 0, 0, 0, 1);              /* a 6-byte field: cut to hh:mm */
+    CHECK(!strcmp(t, "12:00"), "clock 7");
+    CHECK(st_zone_q(-16, 1) == -12 && st_zone_q(-16, 0) == -16, "clock 8");
+}
+
 int main(void)
 {
+    test_clock_rows();
     test_uk_set_rows();
     test_time();
     test_sound();
