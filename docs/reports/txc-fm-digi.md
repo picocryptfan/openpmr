@@ -15,10 +15,10 @@ Brief `docs/briefs/txc-fm-digi.md`. Static decode of V3.7.2 (SWD backup's app) a
 - Defaults chosen: P 100 at key-up; no level for k 16-17.
 
 ## Still refused
-SAM (no TX in UHSDR); FM from 28 MHz in tune, with the band's level unset, or a tone outside the table. Not copied: the stock's loop that trims P while keyed; ours holds the key-up value, the loop's highest. FreeDV's TX sideband and the USB IQ source (DIGIQ) were not read: neither follows the plain-exciter inversion, as before for SSB.
+SAM (no TX in UHSDR); FM from 28 MHz in tune, with the band's level unset, or a tone outside the table. The stock's loop that trims P while keyed: copied in txc-fm-digi-2 below. FreeDV's TX sideband and the USB IQ source (DIGIQ) were not read: neither follows the plain-exciter inversion, as before for SSB.
 
 ## Key-up plan (coordinator, lowest power, antenna through the ATU)
-1. 10 m FM 29.600 MHz, no tone, PTT: expect a key-up; 0x36 = 0xFF90 | the 10 m level (read ids 521-523/532-544 first); check the power meter against the stock at the same setting, since the stock's loop trims while keyed and ours doesn't.
+1. 10 m FM 29.600 MHz, no tone, step 1 (0.8 W target), PTT 2 s: expect 0x36 = 0xFF90 at key-up (level 0), then rising by one level at most per few readings while the meter is under 0.8 x 34 / 480 W; unkey at once if the meter passes 1 W or 0x36 passes the 10 m level (ids 521-523/532-544, read first). Then step 5, then the stock at setting 1 for the meter.
 2. DIGI RTTY on 40 m (7.080 MHz): on a receiver, the signal on the sideband the menu names (USB or LSB), at the dial plus or minus its audio tone.
 
 ## Checks
@@ -30,4 +30,9 @@ Host on 08c1589e: test_txcarrier ok, test_eepromcal ok (0 failures), test_txswee
 ## txc-fm-digi-2 (10 Dec 2026): the power loop for FM from 28 MHz
 - Stock loop read (listings outside the repository): FM branch `0x08048a2e` (modes 2, 5, 6), HF (`0x0804ee70` false), 20 W range (`ts+0x128` 0). Target W = setting `+0x2df` (`0x080485a6`, 0-20 W); measured = swrm forward W (+8) x 16 x 30 / 34 (`0x080488a0`-`0x080488ca`); no change at measured <= 0.1 or error <= 10 % (`0x08048764`-`0x08048788`, 0.1 at `0x08048860`); step only past 20 % (0.2 at `0x08048ba0`): +1/-1, +2/-2 above 5 (`0x08048a86`, `0x08048acc`, `0x08048b34`, `0x08048b90`); P above 99 -> 100 under target (`0x08048ad6`); lowering never under 10 (`0x08048b40`); clamp 0-100 (`0x0804d6d2` at `0x08048ae8`). High for the code.
 - Not copied, a gate for the coordinator: the stock trims only when variant A (`+0x5cf`) is 2 or less (`0x08048736`, `bhi` to `0x08048bc2`); above 2 its P stays 100 keyed. Ours trims on every variant. This unit's A: not read here.
-- Next: the fork glue (P at key-up, a step per new reading, 0x36 rewritten while keyed), builds, this section's checks.
+- Done, main b624e429 (`txc_fmpl_step`, `txc_fmpl_target_w`: step x 20 / 25 W, the stock's setting being 1.25 of our steps; `txc_fmpl_meas_w`), fork 10ce1fb1 (glue: P at key-up `TXC_FMPL_START` 10; one step per new forward reading from the meters glue, on the step set now; 0x36 rewritten keyed when its value changes, a failed write keeps P; the loop stops as the unkey begins), panelsim stub 19793296.
+- The improvement: P starts at 10, the loop's own floor; the loop holds no watts-per-P model and the levels' watts aren't known, so it can't be worked backwards; level x 10 / 100 is 0 for every level 0-7, so every step begins at the lowest level and climbs 1 or 2 per reading. Ours also holds on a stale or not-a-number reading; a step outside 1-25 lowers P.
+- Not known: the stock's call rate of the loop (its callers weren't traced); ours steps once per averaged forward result. Whether the x 16 x 30 / 34 measure reads high or low against true watts is not known: if high, the loop settles under the step's watts (it errs low).
+- Tests (made-up readings, test_txcarrier): settles within 20 % from below and above, never past the band's level (P at most 100), starts at level 0, holds on a missing, stale or near-zero reading, lowers to the floor, raises by 1 or 2. Each loop line taken out (11 mutants, outside the repository) failed a test.
+- Checks on main 19793296, fork 10ce1fb1: test_txcarrier ok, test_txsweep 160374 checks, 0 failures. `both` rc 0 (bootloader 5 warnings, firmware 38, baseline 38); `firmware-pmr171` rc 0, 36 (36), guards ok, bank 1 72 920 B free; `firmware-pmr171-rx` rc 0, 36 (36), guards ok, bank 1 147 140 B free. Not run: `make check test`, panelsim (the coordinator's).
+- Docs out of date: `docs/stock-firmware.md` on `+0x2e0` and the loop; `tx-power-plan.md` if it lists the loop as not copied.
