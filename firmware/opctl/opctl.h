@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "oproto.h"
+#include "opctl_usb.h"   /* the "USB control" setting's values and default */
 
 #define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
 #define OPCTL_PROMPT_MS    60000u  /* an unanswered prompt refuses */
@@ -19,10 +20,6 @@
 enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };
 enum opctl_key { OPCTL_KEY_ALLOW = 1, OPCTL_KEY_REFUSE = 2, OPCTL_KEY_PTT = 3 };   /* RIGHT, LEFT, the radio's PTT */
 enum opctl_prompt { OPCTL_PROMPT_NONE = 0, OPCTL_PROMPT_ASKED = 1, OPCTL_PROMPT_SHOWN = 2 };
-/* The "USB control" setting (Links): Ask, the prompt on the radio as on every port; Allow, a CONTROL
- * on USB is granted at once.  Bluetooth and every other port keep the prompt whatever it says. */
-enum opctl_usb { OPCTL_USB_ASK = 0, OPCTL_USB_ALLOW = 1 };
-#define OPCTL_USB_DEFAULT  OPCTL_USB_ALLOW /* the setting's default: Allow (the owner, 10 Dec 2026); OPCTL_USB_ASK for the prompt */
 /* ACCESS reasons (docs/protocol.md 3) */
 enum { OPCTL_AR_ACCEPTED = 1, OPCTL_AR_REFUSED = 2, OPCTL_AR_GIVEN_BACK = 5, OPCTL_AR_TAKEN_BACK = 6 };
 
