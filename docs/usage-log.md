@@ -283,3 +283,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 chanimport-off (Opus high): 60,298 tokens, 28 tool calls, 12 min; the stock channel import's 0x24 shift fixed.
 - 10 Dec 2026 keyup-exp (Opus xhigh): 113,489 tokens, 57 tool calls, 17 min; the strobe and PTT source bits settled from the stock's code.
 - 10 Dec 2026 keyup-exp-2 (Opus high): 131,584 tokens, 58 tool calls, 20 min; strobe pulse and CAT source in ours.
+- 10 Dec 2026 keyup-exp-3 (Opus high): 116,973 tokens, 49 tool calls, 17 min; VOX source and exp 6 bit 12 as the stock.
