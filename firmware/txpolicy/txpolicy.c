@@ -206,3 +206,9 @@ _Bool txp_settings_same(const txp_settings_t *a, const txp_settings_t *b)
 {
     return a->tx_lock == b->tx_lock && a->tx_range == b->tx_range && a->region == b->region;
 }
+
+uint32_t txp_tx_hz(uint32_t dial_hz, int32_t xit_hz)
+{
+    const int64_t f = (int64_t)dial_hz + xit_hz;
+    return f < 0 ? 0u : f > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)f;
+}

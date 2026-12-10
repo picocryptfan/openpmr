@@ -680,8 +680,29 @@ static void test_flagrows(void)
         CHECK(!strstr(st_table[j].label, "band scale") && st_table[j].key != 298u, "row %u: no band power scale row", j);
 }
 
+/* dead-keys: a key panel's Settings row (UK_SRC_SET) has the Settings row's range */
+static void test_uk_set_rows(void)
+{
+    static const uint8_t ps[] = { UK_P_AF, UK_P_CTCSS, UK_P_USBA };
+    unsigned n = 0;
+    for (unsigned i = 0; i < sizeof ps; i++) {
+        const uk_panel_t *p = uk_panel(ps[i]);
+        for (unsigned r = 0; r < p->nrows; r++) {
+            if (p->row[r].src != UK_SRC_SET) continue;
+            const int row = st_find(uk_set_key(p->row[r].ctl));
+            CHECK(row >= 0, "dead-keys");
+            if (row < 0) continue;
+            CHECK(st_clamp((unsigned)row, p->row[r].lo - 1000) == p->row[r].lo, "dead-keys");
+            CHECK(st_clamp((unsigned)row, p->row[r].hi + 1000) == p->row[r].hi, "dead-keys");
+            n++;
+        }
+    }
+    CHECK(n == 4, "dead-keys");
+}
+
 int main(void)
 {
+    test_uk_set_rows();
     test_time();
     test_sound();
     test_transmit();

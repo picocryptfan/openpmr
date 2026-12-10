@@ -45,6 +45,7 @@ enum uk_act {
     UK_A_NEXT_MODE,     /* channel mode's MODE: the next mode (UHSDR's mode step) */
     UK_A_SIDEBAND,      /* channel mode's MODE held: the other sideband */
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
+    UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
     UK_ACTS
 };
 enum uk_panel {
@@ -123,7 +124,26 @@ int uk_step_index(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV, UK_SRC_PWR };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV, UK_SRC_PWR, UK_SRC_RXO, UK_SRC_SET };
+/* UK_SRC_RXO rows (dead-keys): the RIT and XIT offsets in Hz (uk_rx_t), the stock's value x 20 Hz,
+ * -60..60 (docs/stock-firmware.md, R/X long; CAT 0x2A and 0x2C). */
+enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
+/* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
+ * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
+enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN, UK_SETS };
+unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
+/* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
+ * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
+ * XIT moves TX only: the key-up adds it before every TX check (RadioManagement_SwitchTxRx). */
+enum { UK_RX_OFF = 0, UK_RX_RIT, UK_RX_XIT };
+#define UK_RX_STEP_HZ 20
+#define UK_RX_MAX_HZ 1200
+typedef struct { uint8_t sel; int16_t rit, xit; } uk_rx_t;
+unsigned uk_rx_next(uk_rx_t *r);                 /* off, RIT, XIT, off: the new pick */
+int16_t  uk_rx_hz(int32_t hz);                   /* to the nearest 20 Hz, held to +-1200 */
+int16_t  uk_rx_rit_steps(const uk_rx_t *r);      /* UHSDR's ts.rit_value (20 Hz steps): 0 unless RIT is picked */
+int32_t  uk_rx_xit_hz(const uk_rx_t *r);         /* the TX shift in Hz: 0 unless XIT is picked */
+void     uk_rx_text(const uk_rx_t *r, char *buf, size_t n);   /* "RIT +120", "XIT -200", "" when off */
 /* UK_SRC_PWR rows: the TX power step 1-25 (docs/reports/power-steps.md), read with
  * RadioManagement_PowerStepSet and set with RadioManagement_SetPowerStep, the setter the
  * link's STATE_SET uses: every TX rule and protection applies as to a change from the app. */
@@ -218,6 +238,7 @@ typedef struct {
     uint8_t muted;                  /* AF hold's mute */
     const char *msg;                /* shown on the key line instead of the keys, or NULL */
     int16_t val[UK_PANELS][UK_ROWS_MAX];  /* each panel row's value */
+    uk_rx_t rx;                     /* R/X: RIT, XIT or off, and the offsets (dead-keys) */
 } uk_state_t;
 
 typedef struct {

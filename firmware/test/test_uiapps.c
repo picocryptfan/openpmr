@@ -929,8 +929,19 @@ static void test_apps_used_first(void)
     memset(ua_app_use, 0, sizeof ua_app_use);
 }
 
+/* dead-keys: long 1-4 opens A-CALL as its tile does */
+static void test_open_kind(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    CHECK(ua_open_kind(&s, UA_K_ACALL) == 0 && s.view == UA_V_ACALL && s.acl_row == 0, "dead-keys");
+    ua_init(&s);
+    CHECK(ua_open_kind(&s, UA_K_NOT_BUILT + 200u) == -1 && s.view != UA_V_ACALL, "dead-keys");
+}
+
 int main(void)
 {
+    test_open_kind();
     test_aprs();
     test_acall_keys();
     test_ft8();

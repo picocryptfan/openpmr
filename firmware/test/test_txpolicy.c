@@ -468,8 +468,22 @@ static void t_services(void)
         }
 }
 
+/* dead-keys: XIT moves the TX frequency: the TX range check sees the shifted one */
+static void test_xit(void)
+{
+    txp_settings_t s = locked_to(TXP_REGION_US);
+    CHECK(txp_tx_hz(14349000u, 1200) == 14350200u && txp_tx_hz(14349000u, -1200) == 14347800u);
+    CHECK(txp_tx_hz(14349000u, 0) == 14349000u && txp_tx_hz(500u, -1200) == 0u);
+    CHECK(txp_check(&s, 14349000u, TXP_MODE_CW) == TXP_OK);                       /* the dial alone: inside */
+    CHECK(txp_check(&s, txp_tx_hz(14349000u, 1200), TXP_MODE_CW) != TXP_OK);     /* XIT past 14.350: refused */
+    CHECK(txp_check(&s, txp_tx_hz(14349000u, -1200), TXP_MODE_CW) == TXP_OK);    /* XIT down: inside */
+    CHECK(txp_check(&s, 14000600u, TXP_MODE_CW) == TXP_OK);
+    CHECK(txp_check(&s, txp_tx_hz(14000600u, -1200), TXP_MODE_CW) != TXP_OK);    /* below 14.000: refused */
+}
+
 int main(void)
 {
+    test_xit();
     t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range(); t_services();
