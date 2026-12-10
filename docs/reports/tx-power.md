@@ -11,7 +11,7 @@ Brief `docs/briefs/tx-power.md`. Main `22ba40e4` (code), fork `83bee5f6`; static
 ## Built
 - `firmware/txswitch/txswitch.c:156` `txsw_stock_drive` (the formula, the stock's float steps), `:185` `txsw_step_refused`, `:193` `txsw_drive_step`, `:211` the latch; `txswitch.h` `txsw_power_t`, `TXSW_K_DRIVE_STEPS`.
 - Glue (fork) `pmr171_txswitch_glue.c:36` `power()` returns NULL (not settled), `:47` the key-up refuses as not known when the gate is set and the step isn't settled, `:66` `KeyOps` latches the key-up frequency; `DriveOps`, `MoveRefused`, `UnkeyOps` use the latch.
-- Gate: `TXSW_K_DRIVE_STEPS` clear, so every step uses the row's filled (lowest step's) value, as before. The one edit that lifts it: `PMR171_DRIVE_STEPS 1` (`txswitch.c:32`), once the sitting's keyed reads at two power steps match; then `power()` must be filled, or every key-up is refused as not known. The bit sits outside the needed set, so `txsw_missing` and the fill test are unchanged. TX lock, TX range, fold-back and every protection untouched.
+- Gate: retired by gate-tidy (10 Dec 2026) with `txsw_step_refused`, `txsw_drive_step` and `power()`: it changed no write (drive-gate.md). No power step reaches step 10: HF writes the radio's own `ts+0x23` rule (`txsw_hf_cal`, since tx-cal), the stock's value at every power setting; VHF/UHF writes `ts+0x27` (`vu_cal`), refused while `PMR171_VU_CONFIRM` is 0.
 
 ## Tests (`test_txswitch`, made-up values; each removal run on a copy, failures counted)
 - Formula: spot values and every index 0-17 x power 0-50 (HF, both ranges) and 11-15 x 0-50 (VHF/UHF). Gain step merged into one multiply: 3 fail; doubling out: 410; range-1 cap out: 1; sxtb out: 1; index-12 rule out: 51.
