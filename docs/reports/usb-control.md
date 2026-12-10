@@ -27,7 +27,7 @@ Brief `docs/briefs/usb-control.md`, with the coordinator's two changes of 10 Dec
 ## usb-control-2
 Run 10 Dec 2026 02:06-02:45 UTC on commits `bafa7c3e` (main) and fork `3929cc77`; no code changed, receive only, no key-up. Raw logs in `$CLAUDE_JOB_DIR/tmp/usbc2-*`.
 - **Checks**: `firmware-pmr171-rx` rc 0, 36 warnings, bank 1 152,700 B free. `make -s -C firmware check test FLASH_SRC=/nonexistent` rc 2: 9 ok lines, 1 FAIL: `test/test_fmapp.c:114` (`first_unused == 817`; the branch's id 817 moved `EEPROM_FIRST_UNUSED` to 818, so the test needs 818 and its comment updated). `make test` stopped there: the tests after test_fmapp did not run (not known whether they pass). Not fixed (no code changes in this job).
-- **Panelsim** (`tools/panelsim/check.py`): start 02:31:27 
+- **Panelsim** (`tools/panelsim/check.py`) rc 1, 21 min: host build 0 warnings, main build 0 new fork warnings, 124 of 126 scenes pass. Fails: `setbeacon` (selected row "CW offset", expected "CW beacon") and `setkoch` (selected "Beacon dot length", expected "Koch trainer"): the scenes' row counts are off by one or more, so the new settings rows moved them (cause not checked; not known whether this branch or the base).
 - **Restart row**: client held control, openocd `reset run` through `tools/capped.sh` (rc 0, store untouched), `regain` had control again 5.0 s after the reset ended with no prompt; "USB control" read 1 (Allow) before and after. Pass.
 - **Menu**: fresh read, 283 items; the Mode row has 21 choices (LSB to other); Mode read 0 (LSB).
 - **RTTY 40 m** (7.0964 MHz found, 20.8 dB peak, Mode row set RTTY, decoder 5): 180 s, 1631 frames, TEXT frames 370 characters (content not kept here), no errors. Pass.
@@ -36,4 +36,4 @@ Run 10 Dec 2026 02:06-02:45 UTC on commits `bafa7c3e` (main) and fork `3929cc77`
 - **FT8 40 m** 7.074 MHz through FT8_CTL, 120 s (8 slots): FT8_STATE mode 1 for all 8 slots then back to 0, 805 frames, no decode frames, no errors.
 - **Finding, cause not known**: in the APRS, NAVTEX and FT8 rows the STATE read back mode 0 where the row asked 5 or 1 (the RTTY row's 7 held). What would settle it: read STATE after a STATE_SET mode 1 and 5 with the Mode row on LSB, in a row of its own.
 - State put back by the runner (3.503 MHz, mode 0, decoders off); link ended with BYE; the radio is on this build, "USB control" Allow (the owner's rule), nothing ringing. 
-Next: fix test_fmapp.c:114 (818), then run `make -k -s -C firmware test FLASH_SRC=/nonexistent` for the tests after it.
+Next: fix test_fmapp.c:114 (818) and find the setbeacon and setkoch scene change, then run `make -k -s -C firmware test FLASH_SRC=/nonexistent` for the tests after it.
