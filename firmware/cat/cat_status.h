@@ -46,6 +46,7 @@ typedef struct {
  *   (0x0804f226, written in TX only) with the TX meter's kind (ts.tx_meter_mode, +0xbb) in bits 6-7. */
 typedef struct {
     bool     tx;
+    bool     nr, nb;         /* d12: 1 NR on, else 2 NB on, else 0 (0x0805308a)  */
     int16_t  xit;            /* steps of 20 Hz                                  */
     uint16_t filter_path;
     uint8_t  span_code;      /* 0x22's code for the span shown (ours: magnify)  */

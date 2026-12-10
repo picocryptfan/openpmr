@@ -20,6 +20,7 @@ static uint8_t clip7(int v) { return (uint8_t)(v < 0 ? 0 : v > 0x7F ? 0x7F : v);
 void cat_status_live(cat_status_t *s, const cat_live_t *l)
 {
     s->xit        = (int8_t)(l->xit < -60 ? -60 : l->xit > 60 ? 60 : l->xit);
+    s->nr_nb      = l->nr ? 1 : l->nb ? 2 : 0;
     s->filter_bw  = (uint8_t)l->filter_path;
     s->span       = l->span_code <= 5 ? (uint8_t)(5 - l->span_code) : 0;
     s->voltage_mv = (uint16_t)(l->volt_10mv > 6553u ? 65530u : l->volt_10mv * 10u);

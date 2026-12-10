@@ -817,13 +817,15 @@ static void t_cat_fill(void)
     uint8_t o[27];
     cat_status_live(&s, &l);
     CHECK(cat_status_encode(&s, o) >= 24);
-    CHECK(o[14] == 57);                     /* XIT - 3 steps + 60 */
+    CHECK(o[12] == 0 && o[14] == 57);       /* NR, NB off; XIT - 3 steps + 60 */
     CHECK(o[15] == (300 & 0xFF));           /* the filter path's low byte */
     CHECK(o[16] == 4);                      /* 5 - span code 1 */
     CHECK(o[17] == 138);                    /* 13.86 V: 1386 x 10 mV / 10, truncated */
     CHECK(o[18] == 13 && o[19] == 5 && o[20] == 59);
     CHECK(o[22] == 21);                     /* RX: the S-meter count, bit 7 clear */
     CHECK(o[23] == ((2 << 6) | 9));         /* ALC, the lower meter's value */
+    l.nb = true; cat_status_live(&s, &l); cat_status_encode(&s, o); CHECK(o[12] == 2);
+    l.nr = true; cat_status_live(&s, &l); cat_status_encode(&s, o); CHECK(o[12] == 1);   /* NR first */
     l.tx = true; l.top = 0x95; l.btm = 0x7F; l.xit = 99; l.span_code = 9;
     cat_status_live(&s, &l);
     cat_status_encode(&s, o);
