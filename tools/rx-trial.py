@@ -416,19 +416,20 @@ def set_state(link, hz=None, mode=None) -> tuple:
     return struct.unpack_from("<IIBB", p)
 
 
-def cat_tune(link, hz, mode) -> tuple:
-    """CAT 0x0A then 0x09 (no CONTROL), then STATE_GET; one more 0x09 if the mode moved the dial."""
+def cat_tune(port_path, log, hz, mode) -> None:
+    """CAT 0x0A then 0x09 in a port session of their own, no HELLO: once a HELLO claims the radio's USB port,
+    every packet is the open protocol's until DTR falls (fork pmr171_oproto_glue.c), so the close comes first."""
     if mode not in CAT_MODES:
         raise Refused(f"mode {mode} has no CAT mode")
-    link.send_cat(CAT_MODE, bytes([CAT_MODES[mode], CAT_B_KEEP]))
-    collect(link, 0.5)
-    for _ in range(2):
+    link = Link(Port(port_path), log)
+    link.cat = True
+    try:
+        link.send_cat(CAT_MODE, bytes([CAT_MODES[mode], CAT_B_KEEP]))
+        collect(link, 0.5)
         link.send_cat(CAT_FREQ, struct.pack(">II", hz, 0))
         collect(link, 0.7)
-        got = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
-        if got[0] == hz:
-            break
-    return got
+    finally:
+        link.port.close()
 
 
 def ft8_ram(elf, value=None) -> int:
@@ -460,12 +461,11 @@ def run_row(link, a, menu, session=True) -> str:
     note = []
     if a.listen and (a.hz or a.find or a.decoder != "none"):
         raise Refused("listen-only: no tuning and no decoder")
-    if a.cat and a.decoder in FT8_RAM and not a.elf:
-        raise Refused("--cat with ft8, ft4 or js8 needs --elf (the running image)")
-    link.cat = a.cat
-    tune = (lambda hz, mode: cat_tune(link, hz, mode)) if a.cat else (lambda hz, mode: set_state(link, hz, mode))
+    if a.cat:
+        raise Refused("--cat rows run by run_row_cat")
+    tune = lambda hz, mode: set_state(link, hz, mode)
     if session:
-        hello(link, control=not (a.listen or a.cat))
+        hello(link, control=not a.listen)
     orig = struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
     note.append(f"state rx {orig[0]} mode {orig[2]} flags 0x{orig[3]:02X}" + (" listen-only" if a.listen else ""))
     undo = [lambda: tune(orig[0], orig[2])] if a.hz else []
@@ -476,7 +476,7 @@ def run_row(link, a, menu, session=True) -> str:
             undo.append(lambda s=stream: link.send(T.SUBSCRIBE, struct.pack("<BBH", s, 0, 0)))
         if a.hz:
             got = tune(a.hz, a.mode)
-            note.append(f"tuned {got[0]} mode {got[2]}" + (" by CAT" if a.cat else ""))
+            note.append(f"tuned {got[0]} mode {got[2]}")
             if got[0] != a.hz or got[2] != a.mode:
                 note.append("STATE differs from the asked")
         if a.find:
@@ -490,20 +490,7 @@ def run_row(link, a, menu, session=True) -> str:
             note.append(f"peak {pk[1]} dB, retuned {got[0]}")
             link.stats.spec = []
         dec = a.decoder
-        if a.cat and dec in FT8_RAM:
-            was = ft8_ram(a.elf)
-            undo.insert(0, lambda: note.append(f"ft8_mode read after the save {ft8_ram(a.elf)}"))
-            undo.append(lambda: ft8_ram(a.elf, was))
-            note.append(f"ft8_mode {ft8_ram(a.elf, FT8_RAM[dec])} by SWD (was {was})")
-        elif a.cat and dec.startswith("set:"):
-            item, val = decoder_choice(menu, dec[4:])
-            now = struct.unpack_from("<i", link.request(T.SET_GET, struct.pack("<H", item), {T.SETTING}), 3)[0]
-            note.append(f"decoder setting {now}, wanted {val}" + ("" if now == val else ": needs the owner"))
-            if now != val:
-                return "; ".join(note)
-        elif a.cat and dec != "none":
-            raise Refused(f"--cat: decoder {dec} has no route without control")
-        elif dec in ("ft8", "ft4"):
+        if dec in ("ft8", "ft4"):
             link.request(T.FT8_CLOCK, struct.pack("<I", utc_ms()), {T.FT8_STATE})
             undo.append(lambda: link.request(T.FT8_CTL, b"\x00", {T.FT8_STATE}))
             link.request(T.FT8_CTL, bytes([1 if dec == "ft8" else 2]), {T.FT8_STATE})
@@ -519,7 +506,7 @@ def run_row(link, a, menu, session=True) -> str:
             undo.append(lambda: link.request(T.SET_VALUE, struct.pack("<Hi", item, was), {T.SETTING}))
             now = struct.unpack_from("<i", link.request(T.SET_VALUE, struct.pack("<Hi", item, val), {T.SETTING}), 3)[0]
             note.append(f"decoder {val} (was {was}, now {now})")
-        collect(link, a.secs, 60 if dec in ("ft8", "ft4", "js8") and not a.cat else None)
+        collect(link, a.secs, 60 if dec in ("ft8", "ft4", "js8") else None)
         link.request(T.PING, struct.pack("<I", 7), {T.PONG})
         return "; ".join(note + ["collected"])
     finally:
@@ -535,11 +522,106 @@ def run_row(link, a, menu, session=True) -> str:
             pass
 
 
+def run_row_cat(port_path, a, menu, log, stats=None):
+    """One --cat row: listen-only sessions for the pushes, CAT in sessions of its own between them, FT8, FT4
+    and JS8 by pmr171_ft8_mode over SWD. (result, the last link) for report()."""
+    dec, note, undo = a.decoder, [], []
+    if dec in FT8_RAM and not a.elf:
+        raise Refused("--cat with ft8, ft4 or js8 needs --elf (the running image)")
+    if dec not in FT8_RAM and dec != "none" and not dec.startswith("set:"):
+        raise Refused(f"--cat: decoder {dec} has no route without control")
+    stats = stats or Stats()
+
+    def listen():
+        link = Link(Port(port_path), log)
+        link.stats = stats
+        try:
+            hello(link, control=False)
+            for stream, rate, pts in ((Stream.METERS, 2, 0), (Stream.SPECTRUM, 2, 512), (Stream.TEXT, 1, 0),
+                                      (Stream.GPS, 1, 0)):
+                link.request(T.SUBSCRIBE, struct.pack("<BBH", stream, rate, pts), {T.SUBSCRIBED})
+            return link
+        except BaseException:
+            link.port.close()
+            raise
+
+    def close(link):
+        try:
+            link.send(T.BYE)
+        except (LinkLost, Refused, OSError):
+            pass
+        link.port.close()
+
+    def state(link):
+        return struct.unpack_from("<IIBB", link.request(T.STATE_GET, b"", {T.STATE}))
+
+    link = listen()
+    try:
+        orig = state(link)
+        note.append(f"state rx {orig[0]} mode {orig[2]} flags 0x{orig[3]:02X}")
+        if dec.startswith("set:"):
+            item, val = decoder_choice(menu, dec[4:])
+            now = struct.unpack_from("<i", link.request(T.SET_GET, struct.pack("<H", item), {T.SETTING}), 3)[0]
+            note.append(f"decoder setting {now}, wanted {val}")
+            if now != val:
+                return "; ".join(note + ["needs the owner"]), link
+    finally:
+        close(link)
+    try:
+        if a.hz:
+            undo.append(lambda: cat_tune(port_path, log, orig[0], orig[2]))
+            cat_tune(port_path, log, a.hz, a.mode)
+        if dec in FT8_RAM:
+            was = ft8_ram(a.elf)
+            undo.insert(0, lambda: note.append(f"ft8_mode after the CAT change {ft8_ram(a.elf)}"))
+            undo.append(lambda: ft8_ram(a.elf, was))
+            note.append(f"ft8_mode {ft8_ram(a.elf, FT8_RAM[dec])} by SWD (was {was})")
+        link = listen()
+        try:
+            got = state(link)
+            note.append(f"tuned {got[0]} mode {got[2]} by CAT")
+            if a.hz and (got[0] != a.hz or got[2] != a.mode):
+                note.append("STATE differs from the asked")
+            if a.find:
+                lo, hi = (int(x) for x in a.find.split("-"))
+                stats.spec = []
+                collect(link, 8)
+                pk = find_peak(stats.spec, lo, hi)
+                if not pk or pk[1] < a.min_db:
+                    return "; ".join(note + [f"no signal found ({pk[1] if pk else 'no spectrum'} dB over median)"]), link
+                close(link)
+                cat_tune(port_path, log, pk[0] - a.audio_hz, a.mode)
+                link = listen()
+                got = state(link)
+                note.append(f"peak {pk[1]} dB, retuned {got[0]}")
+                stats.spec = []
+            collect(link, a.secs)
+            link.request(T.PING, struct.pack("<I", 7), {T.PONG})
+            return "; ".join(note + ["collected"]), link
+        finally:
+            close(link)
+    finally:
+        for u in reversed(undo):
+            try:
+                u()
+            except (LinkLost, RadioRefused, Refused, OSError, subprocess.TimeoutExpired) as e:
+                note.append(f"undo failed: {e}")
+
+
 def batch(port_path, logdir, rows_file, cat=False) -> int:
     """Every row of `rows_file` (one row's arguments a line) in one session: the operator accepts control once."""
     rows = [parser().parse_args(shlex.split(ln)) for ln in open(rows_file) if ln.strip() and not ln.startswith("#")]
     for r in rows:
         r.cat = r.cat or cat
+    if cat:
+        fails = 0
+        for r in rows:
+            stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+            with open(os.path.join(logdir, f"{r.row}-{stamp}.jsonl"), "w") as log:
+                result, link = cat_row(port_path, r, logdir, log)
+            fails += result.startswith("FAILED")
+            report(logdir, stamp, r, result, link)
+        return 1 if fails else 0
     if sum(r.secs for r in rows) > 3600 or any(r.secs > 900 or r.row in ("menu", "batch") for r in rows):
         raise SystemExit("more than 60 minutes of radio time")
     menu_path = os.path.join(logdir, "menu.json")
@@ -574,6 +656,19 @@ def batch(port_path, logdir, rows_file, cat=False) -> int:
                 pass
             port.close()
     return 1 if fails else 0
+
+
+def cat_row(port_path, a, logdir, log):
+    """run_row_cat with its failures as a FAILED result, as run_row's are."""
+    menu_path = os.path.join(logdir, "menu.json")
+    menu = json.load(open(menu_path)) if os.path.exists(menu_path) else {"choices": {}}
+    stats = Stats()
+    try:
+        return run_row_cat(port_path, a, menu, log, stats)
+    except (LinkLost, RadioRefused, Refused, OSError, subprocess.TimeoutExpired) as e:
+        link = Link(None, log)
+        link.stats = stats
+        return f"FAILED: {type(e).__name__}: {e}", link
 
 
 def report(logdir, stamp, a, result, link) -> None:
@@ -614,6 +709,11 @@ def main(argv=None) -> int:
         ap.error("at most 900 s a row")
     os.makedirs(a.logdir, exist_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    if a.cat and a.row != "menu":
+        with open(os.path.join(a.logdir, f"{a.row}-{stamp}.jsonl"), "w") as log:
+            result, link = cat_row(a.port, a, a.logdir, log)
+        report(a.logdir, stamp, a, result, link)
+        return 1 if result.startswith("FAILED") else 0
     menu_path = os.path.join(a.logdir, "menu.json")
     with open(os.path.join(a.logdir, f"{a.row}-{stamp}.jsonl"), "w") as log:
         port = Port(a.port)

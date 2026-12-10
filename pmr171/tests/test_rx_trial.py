@@ -222,4 +222,10 @@ def test_send_cat_writes_nothing_refused():
 def test_cat_needs_elf_for_ft8():
     a = rx.parser().parse_args(["r", "--cat", "--hz", "7074000", "--decoder", "ft8"])
     with pytest.raises(rx.Refused):
-        rx.run_row(None, a, {"choices": {}}, session=False)
+        rx.run_row_cat(None, a, {"choices": {}}, io.StringIO())
+    a = rx.parser().parse_args(["r", "--cat", "--hz", "7085000", "--decoder", "set:DECODER=RTTY"])
+    with pytest.raises(rx.Refused):                         # not opened: a setting is read first, so the port
+        rx.run_row(None, a, {"choices": {}}, session=False)  # path refuses in run_row
+    a = rx.parser().parse_args(["r", "--cat", "--decoder", "aprs"])
+    with pytest.raises(rx.Refused):
+        rx.run_row_cat(None, a, {"choices": {}}, io.StringIO())
