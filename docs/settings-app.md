@@ -92,6 +92,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 6 Scan | Range, from, to | 554-556 | the band, two channels, channels list; 1-1000 | the band; 1; 1000 |
 | | On a signal, wait after, time on, stop level, priority channel | 557-560, PMR171_SCAN_SLEVEL (491) | 3 choices; 1-10 s; 1-30 s; S1-S15; off, 1-1000 | wait until it drops; 2 s; 5 s; store; off |
 | 7 Position and time | Clock | 552 (GPS clock follows it) | from GPS, from the laptop, set by hand | from GPS |
+| | Clock seconds (the clock shown as hh:mm:ss or hh:mm) | PMR171_CLOCK_SECS (875) | off, on | on |
+| | Daylight time (one hour added to the clock shown; GPS, FT8, FT4, WSPR, JS8 and logs keep UTC) | PMR171_DST (874) | off, on | off |
 | | Time zone (the clock shown only; GPS, FT8, FT4, WSPR, JS8 and logs keep UTC) | PMR171_TZ (669) | -12:00 to +14:00 in 15 min | UTC |
 | | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
