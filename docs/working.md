@@ -32,7 +32,7 @@ A brief's Checks for a job that changes fork code come from `tools/merge-check.s
 
 A job's main and fork bases pair: the fork commit the main commit was built and checked with (both `origin/master` and `origin/pmr171`, both one job's branch, or both the coordinator's local merge). A main base from one line and a fork base from another fails the build on glue that needs main code the main base lacks (8 Dec 2026: `js8-first` on js8-words with the local merge's fork).
 
-`tools/merge-check.sh` always checks the main checkout (`~/Work/pmr171-open-source` and its `uhsdr/`), wherever it is started from: merge the branches into `master` and `pmr171` there, run it, and push when it passes. A merge made in another worktree is not what it checks (8 Dec 2026: a run started from the `integ-8` worktree checked master for an hour).
+`tools/merge-check.sh` always checks the main checkout (`~/Work/pmr171-open-source` and its `uhsdr/`), wherever it is started from: merge the branches into `master` and `pmr171` there, run it, and push when it passes. While it runs, the main checkout's branch, HEAD and files stay as they are: no checkout, commit or edit there until it ends, since the builds read the files and embed HEAD (10 Dec 2026: a checkout during a check swapped the files under it for a few seconds). A merge made in another worktree is not what it checks (8 Dec 2026: a run started from the `integ-8` worktree checked master for an hour).
 
 ## Tracing the stock image
 
