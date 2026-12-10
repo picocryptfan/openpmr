@@ -66,7 +66,8 @@ struct cat_radio_ops {
     void    (*vfo_copy)(void);   /* 0x1B d0 2: A=B (stock 0x080512d4); never in TX */
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
-    int     (*region)(int set);   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
+    int     (*region)(int set);
+    void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
 /* 0x2E's 30 data bytes, in the stock's order (docs/reports/bw-cat-trace.md § 4:

@@ -810,6 +810,8 @@ static void cf_select(bool b) { cf_sel = b; }
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
+static int cf_cmode = -1, cf_cmode_n;
+static void cf_chan_mode(uint8_t m) { cf_cmode = m; cf_cmode_n++; }
 static void t_cat_fill(void)
 {
     cat_status_t s;
@@ -857,6 +859,7 @@ static void t_cat_fill(void)
     memset(&fo, 0, sizeof fo);
     fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
+    fo.chan_mode = cf_chan_mode;
     cat_ctx_init(&kc, &fo, my_send);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && is_echo() && cf_copy == 1 && cf_sel == -1);
     CHECK(cf_copy_echoed);                  /* cat-fill-2: the echo is out before the copy */
@@ -877,6 +880,13 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_FILTER, D(88)) == 1 && cf_lcmd == CAT_FILTER && cf_lv == 87);
     CHECK(send1(CAT_IF_USB, CAT_FILTER, D(0)) == 1 && cf_lv == 1);
     CHECK(send1(CAT_IF_USB, CAT_XIT, D(53)) == 1 && cf_lcmd == CAT_XIT && cf_lv == -7);
+    /* cat-unknown: 0x42, VFO (0) or channel (1) mode; 2 and up, and TX: nothing; always an echo */
+    CHECK(send1(CAT_IF_USB, 0x42, D(1)) == 1 && is_echo() && cf_cmode == 1 && cf_cmode_n == 1);
+    CHECK(send1(CAT_IF_USB, 0x42, D(0)) == 1 && is_echo() && cf_cmode == 0 && cf_cmode_n == 2);
+    CHECK(send1(CAT_IF_USB, 0x42, D(2)) == 1 && is_echo() && cf_cmode_n == 2);
+    cf_tx = true;
+    CHECK(send1(CAT_IF_USB, 0x42, D(1)) == 1 && is_echo() && cf_cmode_n == 2);
+    cf_tx = false;
 }
 
 int main(void)
