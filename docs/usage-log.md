@@ -302,3 +302,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 rel11-prep (Sonnet): 116,940 tokens, 20 tool calls, 4 min; test.11 text drafted on a branch.
 - 10 Dec 2026 stock-377-7 (Opus high): 93,235 tokens, 46 tool calls, 13 min; speaker amp at TX, DFM.
 - 10 Dec 2026 spkamp-tx (Opus high): 95,139 tokens, 29 tool calls, 16 min; speaker amp off keyed.
+- 10 Dec 2026 radio-check-7 (Opus high): 75,435 tokens, 26 tool calls, 11 min; merge 20 on the radio, all rows passed, the VFO frequency after a restart seen.
