@@ -359,6 +359,31 @@ static enum chanui_act list_vfo(struct chanui *u)
     return u->list_from == CUI_CHAN ? CUI_A_LEAVE : CUI_A_DRAW;
 }
 
+/* The stock's 0x42 (docs/reports/cat-unknown.md): 1 recalls the current channel in channel mode, 0 goes to
+ * VFO mode. From VFO mode 1 takes the last channel, or the next in use after it; from the list, the one in
+ * use when the list opened (the list closes as if never opened). */
+enum chanui_act chanui_cat_mode(struct chanui *u, uint8_t want)
+{
+    if (want > 1 || u->scanning) return CUI_A_NONE;
+    if (u->state != CUI_VFO && u->state != CUI_CHAN && u->state != CUI_LIST) return CUI_A_NONE;
+    if (!want) {
+        if (u->list) return list_vfo(u);
+        if (u->state != CUI_CHAN) return CUI_A_NONE;
+        u->state = CUI_VFO;
+        return CUI_A_LEAVE;
+    }
+    if (u->list && u->list_from == CUI_CHAN) return list_close(u);
+    if (u->list) { u->list = 0; u->cur = u->list_back; u->state = CUI_VFO; }
+    if (u->state == CUI_CHAN) return CUI_A_RECALL;
+    if (!chanui_in_use(u->cur)) {
+        const int n = chanui_next(u->cur, 1, u->count);
+        if (n < 0) return CUI_A_EMPTY;
+        u->cur = (uint16_t)n;
+    }
+    u->state = CUI_CHAN;
+    return CUI_A_ENTER;
+}
+
 static enum chanui_act edit(struct chanui *u, int delta)
 {
     return chanui_edit(u->cur, u->item, delta) ? CUI_A_REFUSED : CUI_A_RECALL;

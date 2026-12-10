@@ -55,7 +55,7 @@ static void app_drop(void *ctx, struct oproto_link *l, uint8_t reason)
     struct app *a = ctx;
     a->drops++; a->drop_reason = reason;
 }
-static const struct oproto_handlers H = { app_send, app_msg, app_drop };
+static const struct oproto_handlers H = { app_send, app_msg, app_drop, NULL };
 
 /* what the link sent, as frames */
 static void sent_frames(void)
@@ -1159,8 +1159,95 @@ static void test_settab(void)
     CHECK(oproto_msg_decode(OP_MENU_ITEM, b, (size_t)n, &d) == OPE_BAD_VALUE, "MENU_ITEM kind 7 refused");
 }
 
+/* link-fix: a reply of many frames through a small ring, sent as the ring has room */
+struct pg_ring { uint8_t b[200]; size_t n, max; int over; };
+static struct pg_ring PR;
+static void pg_send(void *ctx, const uint8_t *f, size_t n)
+{
+    struct pg_ring *r = ctx;
+    if (r->n + n > sizeof r->b) { r->over++; return; }   /* what the CDC ring would lose */
+    memcpy(r->b + r->n, f, n); r->n += n;
+    if (r->n > r->max) r->max = r->n;
+}
+static size_t pg_room(void *ctx) { const struct pg_ring *r = ctx; return sizeof r->b - r->n; }
+static void pg_nomsg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)ctx; (void)l; (void)seq; (void)m; }
+static void pg_nodrop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; (void)reason; }
+static const struct oproto_handlers PH = { pg_send, pg_nomsg, pg_nodrop, pg_room };
+static bool pg_skip;                     /* every 7th index from 3 has no frame (an empty channel) */
+static bool pg_item(void *ctx, uint16_t i, struct oproto_msg *m)
+{
+    (void)ctx;
+    if (pg_skip && i % 7u == 3u) return false;
+    m->type = OP_MENU_END; m->u.menu_end.next = i;   /* any small frame that carries i */
+    return true;
+}
+static void pg_last(void *ctx, uint16_t end, struct oproto_msg *m) { (void)ctx; m->type = OP_CHAN_END; m->u.chan_end.next = end; }
+struct pg_seen { int items, ends, after_end, bad; uint16_t want, end_next; };
+static void pg_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    struct pg_seen *s = ctx;
+    struct oproto_msg m;
+    if (seq != 9 || oproto_msg_decode(type, p, len, &m) != OPE_OK) { s->bad++; return; }
+    if (s->ends) s->after_end++;
+    if (type == OP_CHAN_END) { s->ends++; s->end_next = m.u.chan_end.next; return; }
+    while (pg_skip && s->want % 7u == 3u) s->want++;
+    if (type != OP_MENU_END || m.u.menu_end.next != s->want) s->bad++;
+    s->want++; s->items++;
+}
+static void pg_drain(struct oproto_dec *d, struct pg_seen *s, size_t k)
+{
+    if (k > PR.n) k = PR.n;
+    for (size_t i = 0; i < k; i++) oproto_dec_feed(d, PR.b[i], 0, pg_frame, s);
+    memmove(PR.b, PR.b + k, PR.n - k); PR.n -= k;
+}
+
+static void t_pager(void)
+{
+    struct oproto_link l;
+    struct oproto_pager pg = { pg_item, pg_last, NULL, 0, 0, 0, 0 };
+    struct oproto_dec d;
+    struct pg_seen s;
+    memset(&PR, 0, sizeof PR); memset(&s, 0, sizeof s);
+    oproto_dec_init(&d);
+    oproto_link_init(&l, OPL_USB, 1, 0, 0, &PH, &PR);
+    l.hello = 1;
+    pg_skip = false;
+    CHECK(oproto_pager_start(&pg, 0, 1000, 9) && !oproto_pager_start(&pg, 0, 5, 10) && pg.end == 1000, "pager: one at a time");
+    int pumps = 0;
+    while (oproto_pager_pump(&pg, &l, 24) && pumps < 100000) { pumps++; pg_drain(&d, &s, 37); }
+    pg_drain(&d, &s, PR.n);
+    CHECK(s.items == 1000 && s.ends == 1 && s.after_end == 0 && s.bad == 0 && s.end_next == 1000,
+          "pager: 1000 in order, CHAN_END last (%d %d %d %d)", s.items, s.ends, s.after_end, s.bad);
+    CHECK(PR.over == 0 && PR.max <= sizeof PR.b - 24 && pumps > 100 && !pg.active, "pager: never past the room (%d %zu %d)", PR.over, PR.max, pumps);
+    CHECK(!oproto_pager_pump(&pg, &l, 0) && PR.n == 0, "pager: done, nothing more sent");
+    /* empty indexes skipped, a range larger than one pump's skips */
+    memset(&s, 0, sizeof s); pg_skip = true;
+    CHECK(oproto_pager_start(&pg, 0, 1000, 9), "pager: again once done");
+    for (pumps = 0; oproto_pager_pump(&pg, &l, 0) && pumps < 100000; pumps++) pg_drain(&d, &s, 50);
+    pg_drain(&d, &s, PR.n);
+    CHECK(s.items == 857 && s.ends == 1 && s.after_end == 0 && s.bad == 0 && s.end_next == 1000 && PR.over == 0, "pager: skips (%d %d)", s.items, s.bad);
+    /* the link closes mid-reply: the reply ends, nothing more is sent, and a new one may start */
+    memset(&s, 0, sizeof s); pg_skip = false;
+    CHECK(oproto_pager_start(&pg, 0, 1000, 9), "pager: start");
+    for (int i = 0; i < 20; i++) { (void)oproto_pager_pump(&pg, &l, 0); pg_drain(&d, &s, 37); }
+    oproto_link_close(&l);
+    const size_t was = PR.n;
+    CHECK(!oproto_pager_pump(&pg, &l, 0) && !pg.active && PR.n == was, "pager: ends at a closed link");
+    pg_drain(&d, &s, PR.n);
+    CHECK(s.items > 0 && s.items < 1000 && s.ends == 0 && s.bad == 0, "pager: no CHAN_END after a close (%d %d)", s.items, s.ends);
+    CHECK(oproto_pager_start(&pg, 0, 1, 9) && !oproto_pager_pump(&pg, &l, 0) && !pg.active, "pager: a new start at a closed link ends");
+    /* a full ring: oproto_link_send says the frame wasn't sent */
+    l.hello = 1;
+    struct oproto_msg m = { .type = OP_CHAN_END };
+    PR.n = sizeof PR.b - 3;
+    CHECK(!oproto_link_send(&l, &m, 1) && PR.n == sizeof PR.b - 3 && PR.over == 0, "link: no room, not sent");
+    PR.n = 0;
+    CHECK(oproto_link_send(&l, &m, 1) && PR.n > 0, "link: room, sent");
+}
+
 int main(void)
 {
+    t_pager();
     test_settab();
     t_sstv();
     t_wefax();

@@ -83,6 +83,17 @@ bool mw_all_find(unsigned model, uint16_t id, struct mw_entry *e);
 int mw_row_value(unsigned row, bool tx_busy, int32_t *v);
 /* SET_STEP on a row: as mw_row_value, *v the stored value moved by steps as the radio's knob moves it. */
 int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v);
+/* SET_STEP +1 on an action row a link may run (link-fix): Import channels and Load channel sets, which
+ * the radio's own page runs on a second press. The first step asks (MW_ACT_ASK: SETTING with flag bit 2
+ * and mw_action_text's question); a second +1 on the same row from the same port within MW_ARM_MS runs
+ * it (MW_ACT_RUN). Any other step, row, port or a late one takes the question back. MW_ERR_BAD for
+ * another action row or steps other than +1, MW_ERR_BUSY while TX is on or asked for. */
+#define MW_ARM_MS   15000u
+#define MW_ACT_ASK  1
+#define MW_ACT_RUN  2
+struct mw_arm { uint8_t on; int8_t port; uint16_t row; uint32_t at_ms; };
+int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms);
+const char *mw_action_text(unsigned row);   /* the question, at most 32 characters; "" for another row */
 /* SET_TEXT on a row: 0, MW_ERR_BAD (not a text row, or longer than 32) or MW_ERR_BUSY. */
 int mw_row_text(unsigned row, bool tx_busy, unsigned n);
 #endif

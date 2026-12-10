@@ -232,6 +232,23 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
+int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms)
+{
+    const bool asked = a->on && a->row == row && a->port == port && now_ms - a->at_ms <= MW_ARM_MS;
+    a->on = 0;
+    if (row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS) return MW_ERR_BAD;   /* the others open a page */
+    if (steps != 1) return MW_ERR_BAD;
+    if (tx_busy) return MW_ERR_BUSY;
+    if (asked) return MW_ACT_RUN;
+    a->on = 1; a->port = (int8_t)port; a->row = (uint16_t)row; a->at_ms = now_ms;
+    return MW_ACT_ASK;
+}
+
+const char *mw_action_text(unsigned row)
+{
+    return row == ST_R_CHAN_IMPORT ? "Replaces every channel stored" : row == ST_R_CHAN_SETS ? "Writes over channels 801-1000" : "";
+}
+
 int mw_row_text(unsigned row, bool tx_busy, unsigned n)
 {
     if (mw_row_kind(row) != MW_K_TEXT || n > (unsigned)st_table[row].hi)   /* the row's own length (16 for the FT8 station) */

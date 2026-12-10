@@ -106,7 +106,10 @@
     try {
       const v = b.dataset.act === 'set' ? Number(b.closest('tr').querySelector('[data-act=value]').value) : null;
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
-      else if (b.dataset.act === 'set') await settings.set(session, id, v); else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
+      else if (b.dataset.act === 'set') await settings.set(session, id, v);
+      else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
+        if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
+      } else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
     } catch (e) {   // show what the radio holds now, read again
