@@ -219,7 +219,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass", "papanel" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -882,6 +882,27 @@ static void ui_scene(const char* s)
         steps(100);
     }
     else if (!strncmp(s, "fu", 2) || !strncmp(s, "sulink", 6)) { fu_scene(s); }
+    else if (!strcmp(s, "papanel"))
+    {   /* pa-panel: the PA key's Power panel on the PMR-171's steps: the link's setter puts step 7, the knob +3 sets
+         * step 10 (the step STATE reads, the main view's "PA L 10"), then the app's step 12 shows in the open panel */
+        extern int sim_power_steps;
+        sim_power_steps = 1;
+        if (!RadioManagement_SetPowerStep(7u) || RadioManagement_PowerStepSet() != 7u)
+        { fprintf(stderr, "papanel: the link's setter left step %u\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+        steps(50);
+        Pmr171UiKeys_Event(false, KEY_PA);   /* the press: the Power panel, loaded from the step in use */
+        steps(50);
+        for (int i = 0; i < 3; i++) { Pmr171UiKeys_TakeTurn(1); steps(5); }
+        steps(50);
+        char pw[24];
+        if (RadioManagement_PowerStepSet() != 10u
+                || strcmp(mv_fmt_pstep(ts.power_level == PA_LEVEL_FULL, RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw), "PA L 10") != 0)
+        { fprintf(stderr, "papanel: the knob left step %u (%s)\n", (unsigned)RadioManagement_PowerStepSet(), pw); host_exit(2); }
+        if (!RadioManagement_SetPowerStep(12u))   /* the app's STATE_SET, the panel still open */
+        { fprintf(stderr, "papanel: the app's step refused\n"); host_exit(2); }
+        steps(50);
+        if (RadioManagement_PowerStepSet() != 12u) { fprintf(stderr, "papanel: step %u after the app's\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+    }
     else if (!strncmp(s, "modes", 5))
     {
         Pmr171UiKeys_Event(false, KEY_MODE);   /* MODE: the Modes list, on the mode in use */
