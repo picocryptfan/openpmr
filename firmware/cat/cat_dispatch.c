@@ -248,7 +248,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
-        if (dl >= 1 && o->select_vfo && !in_tx(c))  /* ignored in TX; echo  */
+        if (dl >= 1 && d[0] == 2 && o->vfo_copy && !in_tx(c))   /* stock 0x08057ff0 */
+            o->vfo_copy();
+        else if (dl >= 1 && d[0] != 2 && o->select_vfo && !in_tx(c))  /* ignored in TX; echo */
             o->select_vfo(d[0] == 1);
         echo(c, fr);
         return;
@@ -277,7 +279,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_SQUELCH:        if (dl) level(c, h, d[0]);  break;
     case CAT_AGC:            if (dl) level(c, h, d[0]);   break;
     case CAT_PREAMP:         if (dl) level(c, h, d[0]);         break;
-    case CAT_FILTER:         if (dl) level(c, h, clampi(d[0], 1, 85));  break;
+    case CAT_FILTER:         if (dl) level(c, h, clampi(d[0], 1, 87));  break;   /* stock 0-87; 0 as 1 */
     case CAT_NR:
     case CAT_NB:             if (dl) level(c, h, d[0] ? 1 : 0);         break;
     case CAT_NR_THRESH:      if (dl) level(c, h, d[0]); break;
@@ -405,6 +407,13 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     }
     case 0x50:                                 /* 0x50: stock sends none    */
         return;
+    case 0x52:                                 /* clock set, then echo      */
+        if (dl >= 6 && o->set_clock) {
+            uint8_t t[6];
+            cat_clock_clamp(d, t);
+            o->set_clock(t);
+        }
+        break;
 
     /* 0x03 (session), 0x06, 0x25, 0x2B, 0x38, 0x3A-0x3F, 0x42, 0x43, 0x45-0x4F,
      * 0x51, 0x52, 0x5A-0x5F, 0x65 and every other value up to 0x67, the
@@ -518,4 +527,29 @@ void cat_push_status(struct cat_ctx *c)
     uint8_t n = c->ops->fill_status ? c->ops->fill_status(p) : 0;
     if (n)
         reply(c, CAT_STATUS, p, n);
+}
+
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
+{
+    switch (cmd) {
+    case CAT_COMPRESSION: out[0] = (struct cat_ctl_set){ CAT_CTL_COMP, v - 1 };          return 1;
+    case CAT_FILTER:      out[0] = (struct cat_ctl_set){ CAT_CTL_FILTER, v };            return 1;
+    case CAT_NR:          out[0] = (struct cat_ctl_set){ CAT_CTL_NR, v != 0 };           return 1;
+    case CAT_NB:          out[0] = (struct cat_ctl_set){ CAT_CTL_NB, v != 0 };           return 1;
+    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, 31 - v };   return 1;
+    case CAT_XIT:         out[0] = (struct cat_ctl_set){ CAT_CTL_XIT, v };               return 1;
+    case CAT_ATU:         out[0] = (struct cat_ctl_set){ CAT_CTL_TUNE, v >= 2 };         return 1;
+    case CAT_CTCSS:
+        out[0] = (struct cat_ctl_set){ CAT_CTL_TONE_TX, v & 0xFF };
+        out[1] = (struct cat_ctl_set){ CAT_CTL_TONE_RX, (v >> 8) & 0xFF };
+        return 2;
+    default: return 0;
+    }
+}
+
+void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])
+{
+    static const uint8_t lo[6] = { 0, 1, 1, 0, 0, 0 }, hi[6] = { 99, 12, 31, 23, 59, 59 };
+    for (int i = 0; i < 6; i++)
+        t[i] = d[i] < lo[i] ? lo[i] : d[i] > hi[i] ? hi[i] : d[i];
 }
