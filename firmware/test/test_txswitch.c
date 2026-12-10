@@ -102,14 +102,16 @@ int main(void)
         }
     }
 
+    CHECK(p->hf_vu_pin == 0u, "the PMR-171's row: no PA9 on an HF key-up (V3.7.7, 0x08095d22)");
     n = txsw_key_path(&r, 7100000u, 1u | TXSW_SRC_LINE, ops);
-    CHECK(n == 6u, "HF key steps %u", n);
+    CHECK(n == 5u, "HF key steps %u", n);
     CHECK(is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 5), "step 4: HF code 5 in exp 6 bits 0-3");
     CHECK(is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0), "step 4: exp 5 bit 14 low while keyed");
     CHECK(is(&ops[2], TXSW_OP_PIN, 1, 1, 0, 1), "step 5: PB1 high");
-    CHECK(is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 1), "step 5: PA9 high with PB1 on a mic key-up on HF");
-    CHECK(is(&ops[4], TXSW_OP_EXP, 2, 3, 1, 1), "step 5: exp 2 bit 3 high on HF");
-    CHECK(is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
+    CHECK(is(&ops[3], TXSW_OP_EXP, 2, 3, 1, 1), "step 5: exp 2 bit 3 high on HF");
+    CHECK(is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 7), "step 6: exp 1 bits 8-10 = 7 for the mic");
+    for (unsigned i = 0; i < n; i++)
+        CHECK(!(ops[i].kind == TXSW_OP_PIN && ops[i].a == 0u && ops[i].b == 9u), "HF, the mic's line: no PA9 (V3.7.7)");
     for (unsigned i = 0; i < n; i++)
         CHECK(!(ops[i].kind == TXSW_OP_EXP && ops[i].a == 1u && ops[i].b != 8u), "exp 1 bits 2, 3, 7 left alone");
     n = txsw_key_path(&r, 7100000u, 0, ops);
@@ -117,8 +119,10 @@ int main(void)
           && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 1), "HF, CAT or link (no line): PB1 alone, PA9 low (%u)", n);
     {
         txsw_row_t nv = r;
-        nv.hf_vu_pin = 0u;
-        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_LINE, ops) == 5u && is(&ops[4], TXSW_OP_EXP, 1, 8, 3, 7), "a row without it: PB1 alone");
+        nv.hf_vu_pin = 1u;                  /* made up: a row that keeps V3.7.2's PA9 */
+        CHECK(txsw_key_path(&nv, 7100000u, 1u | TXSW_SRC_LINE, ops) == 6u && is(&ops[3], TXSW_OP_PIN, 0, 9, 0, 1)
+              && is(&ops[5], TXSW_OP_EXP, 1, 8, 3, 7), "a row with it: PA9 with PB1");
+        CHECK(txsw_key_path(&nv, 7100000u, 1u, ops) == 5u, "a row with it, CAT or link: PB1 alone");
     }
     n = txsw_key_path(&r, 145500000u, 0, ops);
     CHECK(n == 4u && is(&ops[0], TXSW_OP_EXP, 6, 0, 4, 7) && is(&ops[1], TXSW_OP_EXP, 5, 14, 1, 0)
@@ -275,12 +279,12 @@ int main(void)
               "exp 2 or exp 1 failed after PB1: unkey");
         CHECK(txsw_count_add(0u, 2u) == 2u && txsw_count_add(65534u, 3u) == 65535u && txsw_count_add(7u, 0u) == 7u,
               "unkey failures counted, held at 65535");
-        /* finding 5: PA9 with PB1 on HF only from a line key-up, whatever the lines read */
+        /* finding 5, then V3.7.7: no PA9 on HF from any source, whatever the lines read */
         CHECK(txsw_source(0, 1) == 1u && txsw_source(1, 1) == (1u | TXSW_SRC_LINE) && txsw_source(1, 0) == TXSW_SRC_LINE,
               "the source from the caller");
         CHECK(txsw_key_path(&r, 14200000u, txsw_source(0, 1), k) == 5u, "CAT, link or tune with the PTT held: PB1 alone");
-        CHECK(txsw_key_path(&r, 14200000u, txsw_source(1, 1), k) == 6u && is(&k[3], TXSW_OP_PIN, 0, 9, 0, 1u),
-              "the mic's PTT: PA9 with PB1");
+        CHECK(txsw_key_path(&r, 14200000u, txsw_source(1, 1), k) == 5u && is(&k[2], TXSW_OP_PIN, 1, 1, 0, 1u)
+              && is(&k[3], TXSW_OP_EXP, 2, 3, 1, 1u), "the mic's PTT: PB1, no PA9 (V3.7.7)");
         txsw_latch_unkey(&l);
         CHECK(!l.keyed, "unkeyed");
         CHECK(txsw_latch_key(&l, 0u) == 0u && !l.keyed, "nothing switched: not keyed");

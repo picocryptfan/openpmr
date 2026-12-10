@@ -54,8 +54,10 @@ _Static_assert(!F0(PMR171_DAC_VU) || F2(PMR171_DAC_ROLES) == 1u, "VHF/UHF filled
 _Static_assert(F1(PMR171_DAC_HF) <= 250u && F2(PMR171_DAC_HF) <= 250u && F1(PMR171_DAC_VU) <= 250u
                && F2(PMR171_DAC_VU) <= 250u, "DAC values at most 250, the stock's cap (tx-review-3 finding 6)");
 static const txsw_row_t rows[] = {
+    /* hf_vu_pin 0: V3.7.7 (and V3.7.6) no longer raise PA9 at the mic's PTT press (0x08095d22-0x08095d2a; V3.7.2
+     * did, 0x0809529c); PA9 goes high only in the band switch's V/UHF branch (0x0806e290): stock-377 § PA9 */
     { .model = TXSW_PMR171, .variant = TXSW_ANY_VARIANT,
-      .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 1u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
+      .key = { { PB, 1 }, { PA, 9 } }, .hf_vu_pin = 0u, .tuner_tx = { 5, 7 }, .tuner_rx = { 6, 4 },
       .exp1_src = { 1, 7, TXSW_NONE }, .exp1_first = 8, .exp2_bits = { 3, 4 },
       .src_exp = 6, .src_first = 0, .strobe_exp = 5, .strobe_bit = 14, .exp2_key = { 3, TXSW_NONE },
       .vu_confirm = PMR171_VU_CONFIRM,
@@ -160,9 +162,10 @@ unsigned txsw_key_path_x(const txsw_row_t *r, uint32_t hz, uint8_t source, int e
     n = put(ops, n, TXSW_OP_EXP, r->src_exp, r->src_first, 4, r->tuner_tx[b]);  /* step 4: the code, */
     n = put(ops, n, TXSW_OP_EXP, r->strobe_exp, r->strobe_bit, 1, 0u);          /* its strobe low while keyed */
     n = put(ops, n, TXSW_OP_PIN, r->key[b].port, r->key[b].pin, 0, 1u);          /* step 5 */
-    if (b == TXSW_HF && r->hf_vu_pin && (source & TXSW_SRC_LINE))  /* PA9 with PB1 on a mic or paddle key-up, as
-                                               keyed on HF; the stock's press handler sets it before any check
-                                               (0x0809529c), here only once every check passed */
+    if (b == TXSW_HF && r->hf_vu_pin && (source & TXSW_SRC_LINE))  /* PA9 with PB1 on a mic or paddle key-up, for
+                                               a row that sets it (V3.7.2's press handler did, 0x0809529c; V3.7.7
+                                               no longer does, 0x08095d22: the PMR-171's row is 0), here only once
+                                               every check passed */
         n = put(ops, n, TXSW_OP_PIN, r->key[TXSW_VU].port, r->key[TXSW_VU].pin, 0, 1u);
     if (r->exp2_key[b] != TXSW_NONE && (b != TXSW_HF || exp2 > 0))              /* with the pin (0x0806d1a0); HF: txsw_exp2_stock */
         n = put(ops, n, TXSW_OP_EXP, 2, r->exp2_key[b], 1, 1u);

@@ -39,9 +39,9 @@ typedef struct {
     uint8_t    model, variant;          /* variant 0: any */
     txsw_pin_t key[TXSW_BANDS];         /* step 5: HF PB1, VHF/UHF PA9 */
     uint8_t    hf_vu_pin;               /* 1: on HF the VHF/UHF pin (PA9) goes high with PB1 on a key-up from a line on
-                                           the radio (TXSW_SRC_LINE: the mic's PTT or the paddle), as the stock's keyed
-                                           HF read; never on a CAT, link or tune key-up (only its press handler
-                                           0x0809529c sets it: tx-cal) */
+                                           the radio (TXSW_SRC_LINE: the mic's PTT or the paddle), as V3.7.2's press
+                                           handler did (0x0809529c: tx-cal); never on a CAT, link or tune key-up.
+                                           0 on the PMR-171: V3.7.7 dropped it (0x08095d22-0x08095d2a, stock-377) */
     uint8_t    tuner_tx[TXSW_BANDS];    /* step 4: the source code, HF 5, VHF/UHF 7 */
     uint8_t    tuner_rx[2];             /* unkey: 6 then 4 */
     uint8_t    src_exp, src_first;      /* the code's 4 bits: exp 6 bits 0-3 (4 in receive, 5 keyed on HF) */
@@ -82,7 +82,7 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 /* Steps 4-6, none while anything is missing: the source code then its strobe low; PB1 (HF) or PA9,
- * on HF PA9 too when source has TXSW_SRC_LINE; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
+ * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the band's exp 2 bit; exp 1 bits 8-10 by source & 3
  * (0 CAT/link, 1 the mic, 2 none).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
 #define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
 /* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
