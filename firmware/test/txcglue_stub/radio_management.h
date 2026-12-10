@@ -5,4 +5,5 @@
 #include <stdbool.h>
 #include <stdint.h>
 bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode);
+uint8_t RadioManagement_PowerStepSet(void);   /* txc-fm-digi-2: the power step set, the FM loop's target */
 #endif

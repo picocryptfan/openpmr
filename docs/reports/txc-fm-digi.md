@@ -36,3 +36,7 @@ Host on 08c1589e: test_txcarrier ok, test_eepromcal ok (0 failures), test_txswee
 - Tests (made-up readings, test_txcarrier): settles within 20 % from below and above, never past the band's level (P at most 100), starts at level 0, holds on a missing, stale or near-zero reading, lowers to the floor, raises by 1 or 2. Each loop line taken out (11 mutants, outside the repository) failed a test.
 - Checks on main 19793296, fork 10ce1fb1: test_txcarrier ok, test_txsweep 160374 checks, 0 failures. `both` rc 0 (bootloader 5 warnings, firmware 38, baseline 38); `firmware-pmr171` rc 0, 36 (36), guards ok, bank 1 72 920 B free; `firmware-pmr171-rx` rc 0, 36 (36), guards ok, bank 1 147 140 B free. Not run: `make check test`, panelsim (the coordinator's).
 - Docs out of date: `docs/stock-firmware.md` on `+0x2e0` and the loop; `tx-power-plan.md` if it lists the loop as not copied.
+
+## txc-fm-digi-3
+test_txc_glue didn't build: the glue's new calls had no stubs. Added `Pmr171EepromCal_Plan/BandIndex/FmPaLevel`, `EEPROMCAL_PLAN_*` and `RadioManagement_PowerStepSet` to `firmware/test/txcglue_stub/` and the test (values set by the test), and one block: FM from 145 MHz takes the level from `FmPaLevel(BandIndex(dial))` (6, then 2, then -1 not held refused; ITU flag from the plan, model b). No firmware code changed.
+Result: see the last line of this section (the full `make -k -s test` took over 15 min under load).
