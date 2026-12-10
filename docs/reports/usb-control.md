@@ -21,5 +21,5 @@ Brief `docs/briefs/usb-control.md`, with the coordinator's two changes of 10 Dec
 - Row A, receive only, no key-up: HELLO and CONTROL on `/dev/ttyACM0` got control (access 2) in 0.01 s with nobody at the radio; SET_GET of item 0x4000 + 817 read 1 (Allow). Control given back, BYE. The radio is left on this build, "USB control" on Allow (the owner's change).
 
 ## Next
-1. The checks run detached (pid in the hand-back): `firmware-pmr171-rx` build, then `make -s -C firmware check test FLASH_SRC=/nonexistent`; summary `$CLAUDE_JOB_DIR/tmp/usbc-1/checks.sum`. Not yet run: panelsim (`tools/panelsim/check.py`).
+1. `firmware-pmr171-rx` on the same commits: rc 0, 36 warnings, bank 1 152,700 B free. Still running at hand-off (pid 1455419, started 02:05 UTC): `make -s -C firmware check test FLASH_SRC=/nonexistent`; summary `$CLAUDE_JOB_DIR/tmp/usbc-1/checks.sum`. Not yet run: panelsim (`tools/panelsim/check.py`).
 2. Device rows not run (call budget): the restart row (control held, openocd `reset run`, control back in about 10 s with no prompt); `tools/rx-trial-rows.txt` rows RTTY, PSK31 (add `--decoder set:MODE=RTTY` / `set:MODE=PSK31`), APRS 2 m (`set:MODE=APRS`), NavTex 518 kHz (`set:MODE=NavTex`), FT8 40 m. A fresh `rx-trial.py menu` read is needed first so the Mode row's choices are in the menu file.
