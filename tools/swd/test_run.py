@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 RUN = HERE / "run.py"
 STANDIN = HERE / "standin_openocd.py"
 FB, S = 0x08000000, 0x20000
+STOCK_ROWS = ("stock-ram", "eeprom-cache", "tune", "keys", "save-poll")
 FORBIDDEN = ("halt", "reset", "write", "erase", "mww", "mwb", "mwh", "load_image",
              "program", "resume", "step", "flash", "verify_image")
 
@@ -69,7 +70,13 @@ class Rig:
         self.flash.write_bytes(pattern(0x5A))
         self.env = {}
 
+    stock = "V3.7.2"      # the build the rows that read stock RAM are run for; None: no flag
+
     def run(self, *args):
+        needs = args[0] in STOCK_ROWS or (args[0] == "watch" and "--set" in args
+                                          and args[args.index("--set") + 1] in ("keys", "bt"))
+        if needs and self.stock and "--stock" not in args:
+            args = args + ("--stock", self.stock)
         self.memf.write_text(json.dumps(self.mem))
         env = dict(os.environ, PATH="%s:%s" % (self.bindir, os.environ["PATH"]),
                    PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
@@ -733,7 +740,7 @@ def test_new_rows_refuse_writes_and_halts():
     run = load_run()
     for row in ("tune", "keys", "encoder", "audio", "gpio", "stock-ram", "heartbeat"):
         label = {"encoder": "cw"}.get(row, "rx")
-        args = types.SimpleNamespace(row=row, label=label, write=False, elf=None, backup=None)
+        args = types.SimpleNamespace(row=row, label=label, write=False, elf=None, backup=None, stock="V3.7.2")
         cmds, _ = run.prepare(args, "<tmp>", True)
         run.check_ops(row, cmds)                   # the row's own commands pass
         for c in BAD:
@@ -930,7 +937,7 @@ RESET_BAD = ["flash write_image erase {x.bin} 0x08020000 bin", "mww 0x08140000 0
 def test_reset_rows_send_only_their_own_commands():
     run = load_run()
     for row in RESET_ROWS:
-        args = types.SimpleNamespace(row=row, label=None, write=False, elf=None, backup=None,
+        args = types.SimpleNamespace(row=row, label=None, stock="V3.7.2", write=False, elf=None, backup=None,
                                      reset=True)
         cmds, _ = run.prepare(args, "<tmp>", False)
         run.check_ops(row, cmds)
@@ -1206,7 +1213,7 @@ def test_save_poll_target_lost_before_save(rig):
 
 def test_save_poll_options_and_halts(rig, tmp_path):
     run = load_run()
-    args = types.SimpleNamespace(row="save-poll", label=None, write=False, elf=None,
+    args = types.SimpleNamespace(row="save-poll", label=None, stock="V3.7.2", write=False, elf=None,
                                  backup=None, store_dir=str(tmp_path), cap=None,
                                  power_off=True)
     cmds, ctx = run.prepare(args, "<tmp>", True)
@@ -1400,7 +1407,7 @@ def test_watch_bt_words_never_names_or_addresses(rig):
 def test_watch_check_ops_refuses_halts():
     run = load_run()
     for wset in ("keys", "encoder", "bt"):
-        args = types.SimpleNamespace(row="watch", wset=wset, cap=None, power_off=False,
+        args = types.SimpleNamespace(row="watch", wset=wset, stock="V3.7.2", cap=None, power_off=False,
                                      settle=None, events=None, label=None, write=False,
                                      elf=None, backup=None)
         cmds, _ = run.prepare(args, "/tmp/x", True)
@@ -2666,3 +2673,49 @@ def test_store_check(rig, s12, s13, code, lines):
     assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08180000 0x40000")
     assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
     assert rig.flash.read_bytes() == bytes(dev)
+
+
+# --stock: the stock's RAM addresses by build (tools/stockaddrs.py)
+
+def test_stock_rows_need_a_build(rig):
+    rig.stock = None
+    for row, extra in (("stock-ram", []), ("keys", ["--label", "band"]), ("tune", ["--label", "1"]),
+                       ("eeprom-cache", []), ("save-poll", []), ("watch", ["--set", "bt"])):
+        p = rig.run(row, *extra, "--dry-run")
+        assert p.returncode == 2 and "name the build with --stock (V3.7.2, V3.7.7)" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_stock_unknown_build_refused(rig):
+    rig.stock = None
+    p = rig.run("stock-ram", "--stock", "V3.7.3", "--dry-run")
+    assert p.returncode == 2 and "unknown stock version 'V3.7.3'" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_stock_v372_reads_its_addresses(rig):
+    p = rig.run("stock-ram", "--stock", "V3.7.2", "--dry-run")
+    assert dry(p, "row stock-ram: ")[1] == "mdw 0x24000b20 8", p.stdout
+    p = rig.run("keys", "--label", "band", "--stock", "V3.7.2", "--dry-run")
+    assert dry(p, "row keys: ")[1] == "mdw 0x2405d988", p.stdout
+
+
+def test_stock_v377_refuses_what_it_does_not_know(rig):
+    rig.stock = None
+    p = rig.run("stock-ram", "--stock", "V3.7.7", "--dry-run")
+    assert p.returncode == 2 and "stock V3.7.7: ts not known" in p.stdout, p.stdout
+    p = rig.run("keys", "--label", "band", "--stock", "V3.7.7", "--dry-run")
+    assert p.returncode == 2 and "stock V3.7.7: keymap not known" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_stock_v377_picks_its_expanders(monkeypatch):
+    spec = importlib.util.spec_from_file_location("swd_run_stock", RUN)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.stockaddrs.pick("V3.7.7", "exp")["exp"] == 0x24000B24
+    monkeypatch.setitem(mod.stockaddrs.STOCK["V3.7.7"], "ts", 0x2403E7A0)   # as if the rest were known
+    mod.stock_select(types.SimpleNamespace(row="stock-ram", wset=None, stock="V3.7.7"))
+    assert mod.EXP_CACHE == 0x24000B24
+    mod.stock_select(types.SimpleNamespace(row="stock-ram", wset=None, stock="V3.7.2"))
+    assert mod.EXP_CACHE == 0x24000B20

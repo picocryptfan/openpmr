@@ -15,7 +15,8 @@ constant propagation.  It adds a record of every compare against a constant, the
   first frequency above the bank (a compare followed by an unsigned "lower or same"
   branch counts as constant + 1);
 - expander writes: calls whose first argument is one of the cached expander objects
-  (--objects, default the eight of the stock image at 0x24000b20, 4 bytes apart), by
+  (--objects ADDR:COUNT, or by the stock version: --stock V3.7.2|V3.7.7, or the version string found in
+  the image; the eight objects 4 bytes apart, tools/stockaddrs.py; none of these given stops), by
   callee, expander, second and third argument;
 - per function (--func): its GPIO writes (HAL calls and BSRR or ODR stores), its expander
   writes and the functions it calls; --callers lists the call sites of a function.
@@ -28,8 +29,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "boardchips"))
+sys.path.insert(0, os.path.join(HERE, ".."))
 import boardchips  # noqa: E402
 import pinmap  # noqa: E402
+import stockaddrs  # noqa: E402
 
 CMP = pinmap.A.ARM_INS_CMP
 FMIN, FMAX = 1000000, 3000000000
@@ -170,18 +173,34 @@ def mhz(f):
     return ("%.3f" % (f / 1e6)).rstrip("0").rstrip(".")
 
 
+def objects(a, data):
+    """The expander objects (address, count): --objects, else the stock version's from the table."""
+    if a.objects:
+        return tuple(num(x) for x in a.objects.split(":"))
+    ver = a.stock or stockaddrs.find_version(data)
+    if ver is None:
+        sys.exit("no stock version string found in the image: name one with --stock (%s) or give "
+                 "--objects ADDR:COUNT" % stockaddrs.versions())
+    try:
+        return stockaddrs.pick(ver, "exp")["exp"], 8
+    except ValueError as e:
+        sys.exit(str(e))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("image")
     ap.add_argument("--base", type=num)
     ap.add_argument("--offset", type=num, default=0)
-    ap.add_argument("--objects", default="0x24000b20:8")
+    ap.add_argument("--objects", help="ADDR:COUNT, the expander objects")
+    ap.add_argument("--stock", help="the stock version whose expander objects to read (%s); "
+                    "default: the version string found in the image" % stockaddrs.versions())
     ap.add_argument("--func", type=num, nargs="*", default=[])
     ap.add_argument("--callers", type=num, nargs="*", default=[])
     ap.add_argument("--json")
     a = ap.parse_args()
     b = load(a.image, a.base, a.offset)
-    obj, cnt = (num(x) for x in a.objects.split(":"))
+    obj, cnt = objects(a, open(a.image, "rb").read())
     tabs, chs, ex = b.tables(), b.chains(), b.expander_calls(obj, cnt)
     for t in tabs:
         print("table 0x%08x, %d entries, used by %s" % (t["addr"], len(t["entries"]), " ".join(
