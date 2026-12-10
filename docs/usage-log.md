@@ -303,3 +303,6 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-377-7 (Opus high): 93,235 tokens, 46 tool calls, 13 min; speaker amp at TX, DFM.
 - 10 Dec 2026 spkamp-tx (Opus high): 95,139 tokens, 29 tool calls, 16 min; speaker amp off keyed.
 - 10 Dec 2026 radio-check-7 (Opus high): 75,435 tokens, 26 tool calls, 11 min; merge 20 on the radio, all rows passed, the VFO frequency after a restart seen.
+- 10 Dec 2026 stock-377-8 (Opus high): 88,608 tokens, 44 tool calls, 9 min; the stock loader's size rule, Mic/Line, 0x45.
+- 10 Dec 2026 vfo-keep (Opus high): 114,734 tokens, 48 tool calls, 19 min; general-coverage dial kept at load, RIT/XIT in STATE.
+- 10 Dec 2026 stock-addrs (Sonnet): 80,923 tokens, 36 tool calls, 21 min; stock addresses by version, over budget.
