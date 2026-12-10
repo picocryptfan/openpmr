@@ -295,3 +295,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-377-6 (Opus high): 74,376 tokens, 43 tool calls, 9 min; exp 3 bit 3 follows mode 8 (DFM).
 - 10 Dec 2026 queue-audit (Sonnet): 63,500 tokens, 24 tool calls, 2 min; 16 Queue items checked.
 - 10 Dec 2026 chan-capacity (Opus high): 130,967 tokens, 49 tool calls, 27 min; layout 3, all-or-nothing channel saves.
+- 10 Dec 2026 small-fixes (Opus high): 127,766 tokens, 64 tool calls, 28 min; mode frequencies kept, clock zone/daylight/seconds, FM close capped.
