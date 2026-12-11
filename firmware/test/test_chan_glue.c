@@ -111,6 +111,29 @@ static void case_not_moved(void)
     const char* n = Pmr171Chan_Note();
     CHECK(n && strstr(n, "NOT MOVED") && strstr(n, "TX OFF") && strstr(n, "RESTART"));
 }
+/* store-v3-fix-3 2 (store-v3-review finding 2): a read-only store with no CHS2 copy (store-v2's 0x82
+ * header) isn't up: the config store is ERROR, so TX is refused (17), and the note says TX is off */
+static void case_readonly_no_copy(void)
+{
+    uint8_t* h = (uint8_t*)(uintptr_t)WIN;
+    const uint32_t m = CHANSTORE_MAGIC, gen = 1;
+    memcpy(h, &m, 4); memcpy(h + 4, &gen, 4);
+    h[8] = 1000 & 0xFF; h[9] = 1000 >> 8; h[10] = 116; h[11] = 0;
+    h[12] = CHANSTORE_MODEL_PMR171; h[13] = CHANSTORE_EXT_SIZE; h[14] = 0x82;
+    const uint32_t c = chanstore_crc32(h, 28);
+    memcpy(h + 28, &c, 4);
+    CHECK(Pmr171Store_Open() != 0 && chs2_readonly(&cs) && !chs2_in_use(&cs) && Pmr171Chan_IsChs2() == 0);
+    CHECK(Pmr171Store_SetPut(7, 70) != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "READ ONLY") && strstr(n, "TX OFF"));
+}
+/* and a healthy CHS2 store is up (config store FLASH: never 17), its note not TX OFF */
+static void case_chs2_up(void)
+{
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_IsChs2() == 1 && !chs2_readonly(&cs));
+    const char* n = Pmr171Chan_Note();
+    CHECK(!n || !strstr(n, "TX OFF"));
+}
 /* store-v2-fix-3 2: every use of the store is inside the fault path's store mark, once each */
 static void case_mark_whole(void)
 {
@@ -166,6 +189,8 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
     { "store-v2-fix 1: faults outside the store leave it open", case_boot_faults },
+    { "store-v3-fix-3 2: read only with no CHS2 copy: not up, TX off", case_readonly_no_copy },
+    { "store-v3-fix-3 2: a healthy CHS2 store is up", case_chs2_up },
     { "store-v2-fix 1: faults in the store close it, TX off", case_store_faults },
     { "store-v2-fix-3 1: not moved: TX off, a restart retries", case_not_moved },
     { "store-v2-fix-3 2: the mark over every store use", case_mark_whole },

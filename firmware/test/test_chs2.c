@@ -682,10 +682,65 @@ static void t_reserve(void)
     CHECK(chs2_get_ext(&st, 3, g) && memcmp(g, x, sizeof g) == 0 && chs2_get(&st, 999) != NULL);
 }
 
+/* store-v3-fix-3 1 (store-v3-review finding 1): a layout 3 store of 776 channels, 773 with a 16-byte
+ * ext and 2 inline, migrates past the reserve; new channels then stop while every setting and key
+ * still has room (before the fix the 999th channel left a base of 4,095 words: every save full) */
+static void t_reserve_migrated(void)
+{
+    static struct chanstore v1;
+    uint8_t r[REC], x[CHANSTORE_EXT_SIZE], k[CHS2_KEY_SIZE];
+    wipe();
+    CHECK(chanstore_open(&v1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    for (uint16_t c = 0; c < 776; c++) {
+        rec_of(r, c, 1);
+        if (c == 773 || c == 774) {
+            ext_in_of(x, c, 1);
+            CHECK(chanstore_put_both(&v1, c, r, x, true) == CHS_OK);
+            continue;
+        }
+        CHECK(chanstore_put(&v1, c, r, true) == CHS_OK);
+        ext_of(x, c, 1);
+        if (c < 773)
+            CHECK(chanstore_put_ext(&v1, c, x, true) == CHS_OK);
+    }
+    memset(pg_has, 0, sizeof pg_has);
+    memset(pg_key, 0, sizeof pg_key);
+    boot();
+    CHECK(chs2_needs_migration(&st) && chs2_migrate(&st, &SRC, true) == CHS_OK && chs2_in_use(&st));
+    CHECK(chs2_live_words(&st) == 3287u);        /* the review's CHS2 base of 3,286 words and the header word */
+    unsigned added = 0, full = 0;
+    for (uint16_t c = 776; c < NCH; c++) {
+        rec_of(r, c, 1);
+        const int e = chs2_put(&st, c, r, true);
+        added += e == CHS_OK;
+        full += e == CHS_ERR_FULL;
+    }
+    printf("migrated past the reserve: %u channels added, %u refused, live %u words\n", added, full, (unsigned)chs2_live_words(&st));
+    CHECK(full > 0 && added + full == NCH - 776u && chs2_live_words(&st) + CHS2_EXT_FREE <= NW);
+    CHECK(chs2_live_words(&st) + CHS2_EXT_FREE + 4u > NW);   /* the next channel (about 4 words) would pass it */
+    unsigned set_ok = 0, key_ok = 0;
+    for (unsigned v = 1; v <= 1500; v++) {
+        const uint16_t id = (uint16_t)(v % CHS2_SETTINGS), val = (uint16_t)v;
+        set_ok += chs2_set_put(&st, &id, &val, 1, true) == CHS_OK;
+    }
+    for (uint32_t ver = 1; ver <= 40; ver++)
+        for (uint8_t s = 0; s < CHS2_KEYS; s++) {
+            key_of(k, s, ver);
+            key_ok += chs2_key_put(&st, s, k, true) == CHS_OK;
+        }
+    rec_of(r, 10, 2);                            /* an existing channel's edit doesn't grow the base */
+    CHECK(set_ok == 1500u && key_ok == 160u && chs2_put(&st, 10, r, true) == CHS_OK);
+    memset(k, 0, sizeof k);
+    boot();
+    CHECK(chs2_in_use(&st) && chs2_get(&st, 10) && memcmp(chs2_get(&st, 10), r, REC) == 0 && chs2_get(&st, 775 + added)
+          && !chs2_get(&st, 776 + added));
+}
+
 int main(void)
 {
     t_migrate();
     t_reserve();
+    t_reserve_migrated();
     t_both();
     t_layouts();
     t_guard_fresh();

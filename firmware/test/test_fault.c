@@ -16,6 +16,7 @@ uint32_t stub_ipsr;
 stub_rcc_t stub_rcc;
 static uint32_t kr_at_tx_off, pr_at_tx_off;   /* the IWDG when TX goes off */
 stub_scb_t stub_scb;
+volatile pmr171_diag_t pmr171_diag;           /* Pmr171Power_HoldEarly's copy of RCC_RSR */
 static char ev[64];
 static int nev, fails;
 static jmp_buf jb;
@@ -179,6 +180,23 @@ static void t_store_irq_hang(void)
     stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();
     CHECK(Pmr171Fault_StoreFaults() == 1u && FAULT_WORDS[4] == 0u);   /* as a fault then: not counted */
 }
+/* store-v3-fix-3 3 (store-v3-review finding 3): on the radio Pmr171Power_HoldEarly has cleared RCC_RSR
+ * and kept it in pmr171_diag.rcc_rsr before WdgBoot: a watchdog reset is counted from that copy, and
+ * nothing else is */
+static void t_hang_after_hold(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; fault_frame = NULL;
+    stub_rcc.RSR = 0; pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF;
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && FAULT_WORDS[4] == 0u);
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 1u);   /* once: the mark is gone */
+    pmr171_diag.rcc_rsr = 0x00400000u;                            /* a power-on or pin reset: not counted */
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();   /* a watchdog reset with no mark */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = 0;
+}
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -188,11 +206,12 @@ int main(void)
     t_tx_off_first();
     t_store_faults();
     t_store_irq_hang();
+    t_hang_after_hold();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
-    printf("fault: %s\n", fails ? "FAILED" : "7/7 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "8/8 tests passed");
     return fails ? 1 : 0;
 }

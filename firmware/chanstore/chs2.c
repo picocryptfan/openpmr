@@ -556,11 +556,14 @@ int chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase)
     return first_copy(s, may_erase);
 }
 
-/* Append one entry to the log, a copy first when the log is full. *at: its word. dx, din: the
- * change in exts and inline exts the entry makes. An ext that grows the next base (new, or no
- * longer inline) is refused unless every channel, the exts and CHS2_EXT_FREE words still fit
- * (store-v3: so channel saves can't fill the store and settings saves always have room). */
-static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dx, int din, uint32_t *at, bool may_erase)
+/* Append one entry to the log, a copy first when the log is full. *at: its word. dn, dx, din: the
+ * change in channels, exts and inline exts the entry makes. An ext that grows the next base (new, or
+ * no longer inline) is refused unless every channel, the exts and CHS2_EXT_FREE words still fit
+ * (store-v3: so channel saves can't fill the store and settings saves always have room). A new
+ * channel is refused when the next base and CHS2_EXT_FREE words don't fit (store-v3-fix-3: a
+ * migrated store can be past the reserve; a copy can't help, the base is live data). Inside the
+ * reserve, which counts every channel, a new channel always fits. */
+static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dn, int dx, int din, uint32_t *at, bool may_erase)
 {
     if (s->readonly)
         return CHS_ERR_LAYOUT;
@@ -577,6 +580,9 @@ static int append(struct chs2 *s, const uint8_t *e, uint16_t words, int dx, int 
         return CHS_ERR_FULL;
     if ((dx > 0 || din < 0)
         && 1u + base_words(s, s->model->channels, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
+        return CHS_ERR_FULL;
+    if (dn > 0
+        && 1u + base_words(s, nch + (uint32_t)dn, (uint32_t)((int)nx + dx), (uint32_t)((int)nin + din)) + CHS2_EXT_FREE > WORDS)
         return CHS_ERR_FULL;
     if (s->next + words > WORDS) {
         if (!may_erase)
@@ -617,7 +623,7 @@ int chs2_put(struct chs2 *s, uint16_t ch, const uint8_t *rec, bool may_erase)
     uint8_t e[4u * FW];
     uint32_t at;
     make_entry(s, e, T_CHAN, ch, rec, s->model->rec_size);
-    const int r = append(s, e, 4, 0, 0, &at, may_erase);
+    const int r = append(s, e, 4, !old, 0, 0, &at, may_erase);
     if (r == CHS_OK)
         s->chan[ch] = (uint16_t)(at * (FW / 4u) + 1u);
     return r;
@@ -634,7 +640,7 @@ int chs2_put_ext(struct chs2 *s, uint16_t ch, const uint8_t ext[CHANSTORE_EXT_SI
     uint8_t e[FW];
     uint32_t at;
     make_entry(s, e, T_EXT, ch, ext, CHANSTORE_EXT_SIZE);
-    const int r = append(s, e, 1, !had, (int)inline_form(ext) - (int)(had && inline_form(old)), &at, may_erase);
+    const int r = append(s, e, 1, 0, !had, (int)inline_form(ext) - (int)(had && inline_form(old)), &at, may_erase);
     if (r == CHS_OK)
         set_ext(s, ch, (uint16_t)(at * (FW / 4u) + 1u), false);
     return r;
@@ -656,7 +662,7 @@ int chs2_put_both(struct chs2 *s, uint16_t ch, const uint8_t *rec, const uint8_t
     memcpy(d + rs, in ? ext + 2 : ext, in ? CHANSTORE_EXT_INLINE : CHANSTORE_EXT_SIZE);
     make_entry(s, e, type, ch, d, (size_t)rs + (in ? CHANSTORE_EXT_INLINE : CHANSTORE_EXT_SIZE));
     uint32_t at;
-    const int r = append(s, e, entry_words(s, type, false), !had, (int)inline_form(ext) - (int)(had && inline_form(old)),
+    const int r = append(s, e, entry_words(s, type, false), !r0, !had, (int)inline_form(ext) - (int)(had && inline_form(old)),
                          &at, may_erase);
     if (r == CHS_OK) {
         s->chan[ch] = (uint16_t)(at * (FW / 4u) + 1u);
@@ -678,7 +684,7 @@ int chs2_key_put(struct chs2 *s, uint8_t slot, const uint8_t *rec, bool may_eras
         return CHS_OK;
     uint32_t at;
     make_entry(s, e, T_KEY, slot, clear ? NULL : rec, CHS2_KEY_SIZE);
-    const int r = append(s, e, 2, 0, 0, &at, may_erase);
+    const int r = append(s, e, 2, 0, 0, 0, &at, may_erase);
     wipe(e, sizeof e);
     if (r == CHS_OK)
         s->key[slot] = (uint16_t)(at * (FW / 4u) + 1u);
@@ -714,7 +720,7 @@ int chs2_set_put(struct chs2 *s, const uint16_t *ids, const uint16_t *values, un
         e[3] = 0;
         wr32(e + FW - 4, chanstore_crc32(e, FW - 4));
         uint32_t at;
-        const int r = append(s, e, 1, 0, 0, &at, may_erase);
+        const int r = append(s, e, 1, 0, 0, 0, &at, may_erase);
         if (r)
             return r;
         for (unsigned j = 0; j < k; j++) {
