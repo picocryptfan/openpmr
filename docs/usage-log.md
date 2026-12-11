@@ -333,3 +333,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 app-strip (Opus high): 114,034 tokens, 47 tool calls, 14 min; the operating strip in view, one mode list, 289 web tests.
 - 11 Dec 2026 linked-off-2 (Opus high): 118,108 tokens, 43 tool calls, 14 min; out of calls: uncover one pass a part, longest 95 to 53 ms (UiSpectrum_Init), a new rx warning, tests and rows left.
 - 11 Dec 2026 radio-check-14 (Opus high): 88,726 tokens, 26 tool calls, 10 min; merge 27 on the radio, all 5 rows passed; FT8 row sets USB, no SETTING push for the Mode row on a MODE key.
+- 11 Dec 2026 bank2-code (Opus high): 114,364 tokens, 56 tool calls, 26 min; .bank2_text, check 5 for code, MPU over 8-9, the compass from bank 2; the save row and a final full build left.
