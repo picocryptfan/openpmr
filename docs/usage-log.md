@@ -337,3 +337,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 radio-check-15 (Sonnet): 55,531 tokens, 16 tool calls, 6 min; bank2-code image through a save, all 4 rows passed.
 - 11 Dec 2026 store-v3 (Opus high): 176,546 tokens, 65 tool calls, 31 min; store-v2 merged onto layout 3 in both repositories, CHS2 layout 0x83, ext reserve overflow fixed, store costs 5,024 B of bank 1; HELLO_ACK bit, store-check, mutants, panelsim left.
 - 11 Dec 2026 store-v3-2 (Opus high): 116,761 tokens, 49 tool calls, 33 min; HELLO_ACK CHS2 bit, store-check CHS2, reason 17 in the clients, mutants all caught; test_menuwalk fails (store-v3's Reset store row out of group order), builds and panelsim left.
+- 11 Dec 2026 store-v3-fix (Opus high): 78,305 tokens, 46 tool calls, 75 min; test_menuwalk fixed (Reset store row in group 10), make test check and every check pass but panelsim: 10 rs scenes fail, cause not known; final builds not run.
