@@ -801,7 +801,7 @@ static void rs_scene(const char *s)
     steps(50);
     Pmr171UiApps_Key(UK_TURN, false, 7);
     Pmr171UiApps_Key(UK_ENC, false, 0);
-    Pmr171UiApps_Key(UK_TURN, false, (int)ST_GROUPS - 1);
+    Pmr171UiApps_Key(UK_TURN, false, sim_group("System"));   /* store-v3-fix-2: by name; System is no longer the last group (A-CALL, Broadcast FM after it) */
     Pmr171UiApps_Key(UK_ENC, false, 0);
     Pmr171UiApps_Key(UK_TURN, false, 1);
     steps(50);
