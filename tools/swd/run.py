@@ -93,7 +93,8 @@ RCC_AHB4ENR = 0x580244E0
 EXTI_CPUPR1 = 0x58000088
 MODES = ("in", "out", "af", "analog")
 
-EXP_CACHE, EXP_WORDS = 0x24000B20, 8   # V3.7.2's; stock_select() sets the build's (tools/stockaddrs.py)
+# the stock addresses here are V3.7.2's; stock_select() sets the build's (tools/stockaddrs.py)
+EXP_CACHE, EXP_WORDS = 0x24000B20, 8
 SPI4_TABLE, SPI4_ENTRIES = 0x24000CA4, 8      # 24-byte entries, 6 words each
 SPI2_REGS = 0x40003800                        # CR1, CR2, CFG1, CFG2
 STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
@@ -115,7 +116,7 @@ EEPROM_CACHE, EEPROM_CACHE_SIZE = 0x2405D994, 0x49A
 # pairs until the target goes away or POLL_PAIRS are taken. The loop is checked against
 # this text with only the folder, the cap and the pair count free (check_ops).
 POLL_MS, POLL_PAIRS, POLL_CAP = 20, 100, 120
-POLL_TMPL = (
+POLL_RAW = (
     "set d @D@; set t0 [clock milliseconds]; set seen 0; set n 0; "
     "while {[clock milliseconds] - $t0 < @CAP@} {"
     " if {[catch {set s [read_memory 0x%(sb)08x 8 1]; set h [read_memory 0x%(c)08x 8 2]} e]}"
@@ -130,9 +131,17 @@ POLL_TMPL = (
     " echo \"sp-pair [clock milliseconds] $n $s2\";"
     " if {$n >= @PAIRS@} {break}};"
     " sleep %(ms)d}; echo \"sp-end [clock milliseconds]\""
-) % {"sb": STORE_BYTE, "c": EEPROM_CACHE, "n": EEPROM_CACHE_SIZE, "ms": POLL_MS}
-POLL_FORM = re.compile(re.escape(POLL_TMPL).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
-                       .replace("@CAP@", "[0-9]{1,6}").replace("@PAIRS@", "[0-9]{1,3}"))
+)
+
+
+def poll_forms():
+    """The save-poll loop for the current store byte and copy, and the form it is checked against."""
+    t = POLL_RAW % {"sb": STORE_BYTE, "c": EEPROM_CACHE, "n": EEPROM_CACHE_SIZE, "ms": POLL_MS}
+    return t, re.compile(re.escape(t).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
+                         .replace("@CAP@", "[0-9]{1,6}").replace("@PAIRS@", "[0-9]{1,3}"))
+
+
+POLL_TMPL, POLL_FORM = poll_forms()
 POLL_LINE = re.compile(r"^sp-(poll|pair|fail|end) ([0-9]+)(?: (.*))?$")
 PRESS = {False: "press now: long-press MENU, then long-press MENU again",
          True: "power off now: press the power key as usual"}
@@ -224,9 +233,13 @@ def watch_tmpl(s):
         " echo \"wr-end [clock milliseconds] $n\"") % (rd, WATCH_RETRY, WATCH_RETRY_MS, WATCH_TICK_MS)
 
 
-WATCH_FORMS = {s: re.compile(re.escape(watch_tmpl(s)).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
-                             .replace("@CAP@", "[0-9]{1,6}").replace("@SETTLE@", "[0-9]{1,6}"))
-               for s in WATCH_WORDS}
+def watch_forms():
+    return {s: re.compile(re.escape(watch_tmpl(s)).replace("@D@", r"\{[^{}\[\]$;\\\n\r]+\}")
+                          .replace("@CAP@", "[0-9]{1,6}").replace("@SETTLE@", "[0-9]{1,6}"))
+            for s in WATCH_WORDS}
+
+
+WATCH_FORMS = watch_forms()
 WATCH_LINE = re.compile(r"^wr-(start|pass|go|tick|retry|fail|end) ([0-9]+)(?: (.*))?$")
 
 READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep [0-9]{1,5}"
@@ -1575,9 +1588,17 @@ def check_ops(row, cmds):
 
 
 # What each row reads of the stock's RAM, by tools/stockaddrs.py name; "ts" stands for every
-# V3.7.2 settings-block offset in this file. A row not listed reads none and needs no --stock.
-STOCK_NEEDS = {"stock-ram": ("exp", "ts"), "eeprom-cache": ("ts",), "tune": ("exp", "ts"),
-               "keys": ("keymap", "exp"), "save-poll": ("ts",)}
+# V3.7.2 settings-block offset in this file (each mapped by stockaddrs.ts_field). A row not listed
+# reads none and needs no --stock.
+STOCK_NEEDS = {"stock-ram": ("exp", "spi4", "ts", "flags"), "eeprom-cache": ("ts", "eeprom"),
+               "tune": ("exp", "pll", "ts", "flags", "ab_saved"), "keys": ("keymap", "exp"),
+               "save-poll": ("ts", "eeprom")}
+STOCK_VER = "V3.7.2"                          # the build the stock addresses above are for
+
+
+def ts_addr(off):
+    """The current build's address of the ts field at V3.7.2's offset `off`."""
+    return stockaddrs.ts_field(STOCK_VER, off)
 STOCK_WATCH_NEEDS = {"keys": ("keymap",), "bt": ("ts", "exp")}
 
 
@@ -1591,13 +1612,32 @@ def stock_select(args):
     if not getattr(args, "stock", None):
         raise Refused("%s reads the stock's RAM, which moved between builds: name the build with "
                       "--stock (%s)" % (args.row, stockaddrs.versions()))
+    global EXP_CACHE, KEYMAP, SPI4_TABLE, PLL_OBJ, EEPROM_CACHE, FLAG_BYTES, AB_SAVED, STOCK_VER
+    global STOCK_BYTES, STORE_BYTE, POLL_TMPL, POLL_FORM, WATCH_FORMS
     try:
         t = stockaddrs.pick(args.stock, *needs)
+        f = t["flags"]
+        if t["ts"] is not None:
+            ts = [stockaddrs.ts_field(args.stock, o) for o in (0x5CF, 0x5A2, 0x5BD, 0x24E, 0x45A, 0x64)]
+            for o, _ in TUNE_BYTES + TUNE_WORDS:
+                stockaddrs.ts_field(args.stock, o)
     except ValueError as e:
         raise Refused(str(e))
-    global EXP_CACHE, KEYMAP
-    EXP_CACHE = t["exp"] if t["exp"] is not None else EXP_CACHE
-    KEYMAP = t["keymap"] if t["keymap"] is not None else KEYMAP
+    STOCK_VER = args.stock
+    EXP_CACHE, KEYMAP, SPI4_TABLE, PLL_OBJ = t["exp"], t["keymap"], t["spi4"], t["pll"]
+    EEPROM_CACHE, AB_SAVED, FLAG_BYTES = t["eeprom"], t["ab_saved"], list(f) if f else None
+    if t["exp"] is not None:
+        WATCH_WORDS["bt"][3:] = [("exp20", EXP_CACHE, 32, 0xFFFFFFFF), ("exp28", EXP_CACHE + 8, 32, 0xFFFFFFFF)]
+    if t["keymap"] is not None:
+        WATCH_WORDS["keys"][0] = ("map", KEYMAP, 32, 0xFFFFFFFF)
+    if t["ts"] is not None:
+        STOCK_BYTES = ts[:3] + ([f[0], f[2]] if f else [])
+        STORE_BYTE = ts[3]
+        WATCH_WORDS["bt"][:3] = [("setup", ts[4], 8, 0xFF), ("bt-audio", ts[5], 8, 0x40),
+                                 ("model", ts[1], 8, 0xFF)]
+        if EEPROM_CACHE is not None:
+            POLL_TMPL, POLL_FORM = poll_forms()
+    WATCH_FORMS = watch_forms()
 
 
 def prepare(args, tmp, dry_run):
@@ -1703,8 +1743,8 @@ def prepare(args, tmp, dry_run):
     if row == "tune":
         return (["init", "mdw 0x%08x %d" % (EXP_CACHE, EXP_WORDS),
                  "mdw 0x%08x %d" % (PLL_OBJ, PLL_WORDS), "mdw 0x%08x 4" % SPI4_REGS]
-                + ["mdw 0x%08x" % (SETTINGS + o) for o, _ in TUNE_WORDS]
-                + ["mdb 0x%08x 1" % (SETTINGS + o) for o, _ in TUNE_BYTES]
+                + ["mdw 0x%08x" % ts_addr(o) for o, _ in TUNE_WORDS]
+                + ["mdb 0x%08x 1" % ts_addr(o) for o, _ in TUNE_BYTES]
                 + ["mdb 0x%08x 1" % a for a in FLAG_BYTES + [AB_SAVED]] + ["shutdown"]), ctx
     if row == "keys":
         rd = (["mdw 0x%08x" % KEYMAP, "mdw 0x%08x" % EXTI_CPUPR1]
@@ -1935,7 +1975,7 @@ def decode_tune(reads, rec, label):
     exp = words_at(reads, EXP_CACHE, EXP_WORDS)
     obj = words_at(reads, PLL_OBJ, PLL_WORDS)
     spi = words_at(reads, SPI4_REGS, 4)
-    tw = [words_at(reads, SETTINGS + o, 1) for o, _ in TUNE_WORDS]
+    tw = [words_at(reads, ts_addr(o), 1) for o, _ in TUNE_WORDS]
     if exp is None or obj is None or spi is None or None in tw:
         raise RunError("tune reads missing from openocd output")
     b = lambda a: "??" if byte_at(reads, a) is None else "%02x" % byte_at(reads, a)
@@ -1951,7 +1991,7 @@ def decode_tune(reads, rec, label):
          "SPI4 obj +20 %02x, +23 %02x; SPI4 CR1 %08x CFG1 %08x (clock /%d, %d-bit)"
          % (obj[8] & 0xFF, obj[8] >> 24, spi[0], spi[2], 2 ** ((spi[2] >> 28 & 7) + 1),
             (spi[2] & 0x1F) + 1),
-         "settings: " + ", ".join("%s %s" % (n, b(SETTINGS + o)) for o, n in TUNE_BYTES),
+         "settings: " + ", ".join("%s %s" % (n, b(ts_addr(o))) for o, n in TUNE_BYTES),
          "A/B saved copy %s; TX IF %d Hz; mode offset %08x" % (b(AB_SAVED), tw[0][0], tw[1][0]),
          "flags: " + " ".join("%08x=%s" % (a, b(a)) for a in FLAG_BYTES)]
     rec.add(*s)

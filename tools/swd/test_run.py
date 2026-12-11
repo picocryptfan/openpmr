@@ -2702,11 +2702,59 @@ def test_stock_v372_reads_its_addresses(rig):
 
 def test_stock_v377_refuses_what_it_does_not_know(rig):
     rig.stock = None
-    p = rig.run("stock-ram", "--stock", "V3.7.7", "--dry-run")
-    assert p.returncode == 2 and "stock V3.7.7: ts not known" in p.stdout, p.stdout
-    p = rig.run("keys", "--label", "band", "--stock", "V3.7.7", "--dry-run")
-    assert p.returncode == 2 and "stock V3.7.7: keymap not known" in p.stdout, p.stdout
+    p = rig.run("tune", "--label", "1", "--stock", "V3.7.7", "--dry-run")
+    assert p.returncode == 2 and "stock V3.7.7: ab_saved not known" in p.stdout, p.stdout
     assert rig.calls() == []
+
+
+# V3.7.7's addresses: docs/reports/stock-377-9.md
+V377_TS = 0x2403E7A0
+
+
+def test_stock_v377_reads_its_addresses(rig):
+    p = rig.run("stock-ram", "--stock", "V3.7.7", "--dry-run")
+    c = dry(p, "row stock-ram: ")
+    assert c[1:3] == ["mdw 0x24000b24 8", "mdw 0x24000ca8 48"], p.stdout
+    assert [x for x in c if x.startswith("mdb")] == ["mdb 0x%08x 1" % a for a in (
+        V377_TS + 0x5CB, V377_TS + 0x59E, V377_TS + 0x5B9, 0x2403F5EC, 0x240185C0)], p.stdout
+    p = rig.run("keys", "--label", "band", "--stock", "V3.7.7", "--dry-run")
+    assert dry(p, "row keys: ")[1] == "mdw 0x2403ed84", p.stdout
+    p = rig.run("eeprom-cache", "--stock", "V3.7.7", "--dry-run")
+    c = dry(p, "row eeprom-cache: ")
+    assert c[1] == "mdb 0x%08x 1" % (V377_TS + 0x24A) and c[2].endswith(" 0x2403ed90 0x49a"), p.stdout
+    p = rig.run("save-poll", "--stock", "V3.7.7", "--dry-run")
+    assert p.returncode == 0 and "read_memory 0x%08x 8 1" % (V377_TS + 0x24A) in p.stdout, p.stdout
+    assert "read_memory 0x2403ed90 8 2" in p.stdout and "0x2405d" not in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_stock_v377_watch_reads_its_addresses():
+    run = load_run()
+    want = {"keys": ["0x2403ed84 32"],
+            "bt": ["0x%08x 8" % (V377_TS + 0x456), "0x%08x 8" % (V377_TS + 0x64),
+                   "0x%08x 8" % (V377_TS + 0x59E), "0x24000b24 32", "0x24000b2c 32"]}
+    for ver, wset in (("V3.7.7", "keys"), ("V3.7.7", "bt"), ("V3.7.2", "keys")):
+        args = types.SimpleNamespace(row="watch", wset=wset, stock=ver, cap=None, power_off=False,
+                                     settle=None, events=None, label=None, write=False,
+                                     elf=None, backup=None)
+        cmds, _ = run.prepare(args, "/tmp/x", True)
+        run.check_ops("watch", cmds)
+        reads = re.findall(r"read_memory (0x[0-9a-f]{8} \d+) 1", cmds[1])
+        assert reads[:len(want[wset])] == (want[wset] if ver == "V3.7.7" else ["0x2405d988 32"]), cmds[1]
+
+
+def test_stock_v377_tune_addresses(monkeypatch):
+    run = load_run()
+    monkeypatch.setitem(run.stockaddrs.STOCK["V3.7.7"], "ab_saved", 0x30000000)   # as if it were known
+    run.stock_select(types.SimpleNamespace(row="tune", wset=None, stock="V3.7.7"))
+    assert run.PLL_OBJ == 0x2403E608
+    assert run.FLAG_BYTES == [0x2403F5EC, 0x2403F5ED, 0x240185C0, 0x2400DD24, 0x2400DD2C, 0x2400DD38]
+    assert [run.ts_addr(o) - V377_TS for o in (0x1D, 0x1F, 0x4C, 0xB3, 0x1E6, 0x1F8)] == [
+        0x1D, 0x1F, 0x4C, 0xB3, 0x1E2, 0x1F4]
+    with pytest.raises(ValueError):
+        run.stockaddrs.ts_field("V3.7.7", 0x140)
+    run.stock_select(types.SimpleNamespace(row="tune", wset=None, stock="V3.7.2"))
+    assert run.PLL_OBJ == 0x2405D208 and run.ts_addr(0x1E6) == 0x2405D586
 
 
 def test_stock_v377_picks_its_expanders(monkeypatch):
