@@ -2,13 +2,17 @@ Test build 11: draft, not published. The owner posts it when they choose, after 
 
 ---
 
-OpenPMR test build 11 is out for the Guohetec PMR-171. It fixes channels and brings the HF key-up closer to the stock firmware's.
+OpenPMR test build 11 is out for the Guohetec PMR-171. It fixes channels and the frequency the radio lost at every restart, and brings the HF key-up closer to the stock firmware's.
 
 If you imported channels from the stock firmware, run Settings > Import channels again: they were read 0x24 bytes off, and the import replaces the whole list. On my radio the import now gives the same 34 channels the stock has, with valid modes and frequencies. The channel store also has a new layout, so all 1000 channels keep their power step, level and DCS. An older build shows an empty channel list on a store this one moved. Nothing is lost.
 
-The R/X and SPLIT keys and their panels work (checked on my radio by its state, not by looking at the screen). Reading 1000 channels over USB no longer loses frames, and CAT gets live values and more working controls. The clock has seconds and daylight rows, and each mode's last frequency is kept.
+In test.10 and earlier the radio forgot its last frequency at every restart: each band's saved frequency came back divided by four, then went to the band's default. That is fixed, and I saw it hold across two restarts on my radio. A frequency already saved divided stays until you tune that band again.
 
-The HF key-up changes follow what the stock firmware does on the expander lines. They are built and tested on a computer. Nothing has keyed on a radio with them, so I still don't know whether HF power is fixed. CW, FM sub-tone and DIGI key-ups are built the same way and also never keyed. VHF and UHF are still refused.
+Tuning from the app, by CAT or by the keypad now moves the band memory and keeps the mode. A frequency outside the bands goes under the nearest band, and the band list brings back each band's last frequency and mode (FT8 keeps its FT8 frequency). I tried the app and CAT on my radio, receive only, with Hamlib's rigctl among them; the keypad is tested on a computer only. In the app, the knob moves its full step count and the knob press works. The first knob turn after the app connects used to be lost, and now tunes, though its reply takes about 140 ms.
+
+The R/X and SPLIT keys and their panels work (checked on my radio by its state, not by looking at the screen). Reading 1000 channels over USB no longer loses frames, and CAT gets live values and more working controls. The clock has seconds and daylight rows, and each mode's last frequency is kept, also across a restart on my radio.
+
+The HF key-up changes follow what the stock firmware does on the expander lines. They are built and tested on a computer, and so is the speaker amp switching off while keyed. Nothing has keyed on a radio with them, so I still don't know whether HF power is fixed. CW, FM sub-tone and DIGI key-ups are built the same way and also never keyed. VHF and UHF are still refused.
 
 If you have a current meter and a wattmeter: TX Lock off, 40 m, power step 25, key by the mic's PTT for 2 or 3 seconds, and send me the supply current and the watts.
 
