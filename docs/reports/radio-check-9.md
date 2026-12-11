@@ -1,4 +1,4 @@
-# radio-check-9 report (11 Dec 2026, 01:10-01:30 UTC, receive only)
+# radio-check-9 report (11 Dec 2026, 01:10-01:15 UTC, receive only)
 
 Brief `docs/briefs/radio-check-9.md`. ELF merge22-6a155c53 (master 3e43d13b, fork 6a155c53). Script `rc9.py` (on rc5.py, rc5lib.py of radio-check-8, paths changed); evidence `r1-row.json`, `r2.json`, `r3-row.json`, `r4.json`, `r5.json`, `r6.json`, `r1-*`/`r3-*` install records, `sym-*`, `sc-*` in `$CLAUDE_JOB_DIR/tmp/rc9/` (not committed). X = 7.123 MHz USB, G = 14.360 MHz, CAT's 20 m frequency 14.230 MHz. No PTT, TUNE, long 1-4 or key-up; link frames: STATE_GET/SET, SET_GET (id 170, 561, 624, 817), KEY (BAND and KNOB press and release only); CAT sent 0x09 once. Flash writes: the two installs. No SWD write. `vfo[]` below as A (B where it differs); modes UHSDR's (0 USB, 1 LSB).
 
