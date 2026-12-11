@@ -88,6 +88,16 @@ int main(void)
         CHECK(uitime_dial_load(0xFFFFFFFFu, 0, 0, 14040000u) == 14040000u); /* a cleared memory: the default */
     }
 
+    /* dial-fix: a stored dial loads back unchanged, with the store's version read as older than 2.11.0
+     * (radio-check-8 row 3: 7.123 MHz came back as 1 780 750 Hz) */
+    {
+        const uint32_t x = 7123000u;
+        CHECK(uitime_dial_load(uitime_dial_stored(x, 1, UITIME_TIMES4_STORE), 1, 1, 7003000u) == x);
+        CHECK(uitime_dial_stored(14003000u, 1, UITIME_TIMES4_STORE) == 14003000u);
+        CHECK(uitime_dial_stored(4u * x, 1, 1) == x);       /* UHSDR's own old store */
+        CHECK(uitime_dial_stored(x, 0, 1) == x);            /* UHSDR's store from 2.11.0 on */
+    }
+
     printf("uitime: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

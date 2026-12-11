@@ -1,0 +1,78 @@
+/* dial-fix: the link's STATE_SET (set_state, pmr171_oproto_glue.c, cut out by the Makefile) moves
+ * the band memory with the frequency, as a typed frequency does (Pmr171UiKeys_TuneBand), so the
+ * saves go to the band tuned. radio-check-8 row 1: 14.360 MHz saved in 80 m's memory. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "oproto.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+#define TRX_MODE_TX 1
+typedef int power_level_t;
+typedef struct { uint8_t band_mode; } BandInfo;
+static struct { uint8_t dmod_mode, txrx_mode; const BandInfo *band; } ts;
+static struct { uint32_t tune_new; } df;
+typedef struct { uint32_t dial_value; } VfoReg;
+static VfoReg other;
+struct opctl_radio { int keyed; };
+struct opctl { int busy; };
+static struct { struct opctl ctl; } port0, *P = &port0;
+typedef struct { int32_t mW; } lvl_t;
+typedef struct { const lvl_t *levels; uint32_t count; } lvls_t;
+static const lvl_t lv[] = { { 5000 } };
+static const lvls_t mchf_power_levelsInfo = { lv, 1 };
+struct cat_rsel { int x; };
+
+static int errors, tune_calls, split, tx_after_tune;
+static uint32_t tuned_hz;
+static void radio(struct opctl_radio *r) { r->keyed = 0; }
+static int opctl_may_retune(const struct opctl *c, const struct opctl_radio *r) { (void)r; return !c->busy; }
+static void send_error(uint8_t code, uint8_t type, uint8_t seq) { (void)code; (void)type; (void)seq; errors++; }
+static uint32_t freq_delta(void) { return 0; }
+static bool is_splitmode(void) { return split; }
+static VfoReg *other_vfo(void) { tx_after_tune = tune_calls > 0; return &other; }
+static void Pmr171Cat_ModeNow(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; }
+static bool cat_rsel_from_link(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; return false; }
+static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; return false; }
+static void UiDriver_UpdateDisplayAfterParamChange(void) {}
+static void set_filter(uint32_t hz) { (void)hz; }
+static const lvls_t *RadioManagement_PowerLevels(void) { return &mchf_power_levelsInfo; }
+static int RadioManagement_SetPowerStep(uint8_t st) { (void)st; return 0; }
+static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
+static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
+
+#include SETSTATE
+
+int main(void)
+{
+    static const BandInfo b80 = { 0 };
+    ts.band = &b80;
+    struct oproto_msg m;
+    memset(&m, 0, sizeof m);
+    m.u.state_set.mask = OPROTO_SET_RX;
+    m.u.state_set.v.rx_hz = 14360000u;
+    df.tune_new = 3573000u;
+    CHECK(set_state(&m, 1));
+    CHECK(tune_calls == 1 && tuned_hz == 14360000u);       /* through the band move */
+    CHECK(df.tune_new == 3573000u);                         /* not the dial alone */
+
+    tune_calls = 0;                                         /* keyed: refused, nothing moves */
+    port0.ctl.busy = 1;
+    CHECK(!set_state(&m, 2) && errors == 1 && tune_calls == 0);
+    port0.ctl.busy = 0;
+
+    split = 1;                                              /* split: TX goes to the new band's other VFO */
+    m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_TX;
+    m.u.state_set.v.tx_hz = 14365000u;
+    CHECK(set_state(&m, 3) && tune_calls == 1 && tx_after_tune && other.dial_value == 14365000u);
+
+    tune_calls = 0;                                         /* no RX in the mask: no band move */
+    m.u.state_set.mask = OPROTO_SET_TX;
+    CHECK(set_state(&m, 4) && tune_calls == 0);
+
+    printf("setstate glue: %s\n", fails ? "FAILED" : "ok");
+    return fails != 0;
+}
