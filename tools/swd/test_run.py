@@ -2835,3 +2835,35 @@ def test_settings_read_args(rig):
         assert p.returncode == 2 and not rig.calls(), (args, p.stderr)
     p = rig.run("settings-read", "--id", "22014", "--dials", "--dry-run")
     assert p.returncode == 0 and "0x08140000 0x40000" in p.stdout
+
+
+def test_settings_read_page_end(rig):   # a key record's part 0 in a full page's last slot: no part 1 past the page
+    vars_ = b"".join(sr_var(i % 50, 1) for i in range(2, S // 32 - 1))
+    dev = bytearray(pattern(0))
+    dev[10 * S:11 * S] = SR_RECV + SR_VALID + vars_ + sr_key(0, SR_KEY)[:32]
+    dev[11 * S:12 * S] = SR_BLANK
+    rig.flash.write_bytes(bytes(dev))
+    p = rig.run("settings-read")
+    assert p.returncode == 0 and "4094 of 4094 slots used" in p.stdout and "1 empty (never set)" in p.stdout, p.stdout
+
+
+class SrRec:
+    def __init__(self):
+        self.lines = []
+
+    def add(self, line):
+        self.lines.append(line)
+
+
+@pytest.mark.parametrize("data", [b"\xff" * 100, sr_page(sr_key(0, SR_KEY)) + SR_BLANK], ids=["short", "whole"])
+def test_settings_dump_removed(tmp_path, data):   # the dump holds key bytes: gone after the decode, raise or not
+    m = load_run()
+    d = tmp_path / "settings-readback.bin"
+    d.write_bytes(data)
+    ctx = {"dump": str(d), "ids": [], "dials": False}
+    if len(data) != 2 * S:
+        with pytest.raises(m.RunError):
+            m.decode_settings(ctx, SrRec())
+    else:
+        assert m.decode_settings(ctx, SrRec())[0] == 0
+    assert not d.exists()
