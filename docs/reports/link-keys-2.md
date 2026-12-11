@@ -1,7 +1,6 @@
 # link-keys-2 report (11 Dec 2026, 03:12 UTC)
 
 Result: item 1 not done. The cause is narrowed by the radio rows below but not found; no firmware change, so no build was run. Items 2 and 3 done. Branch `link-keys-2` here; the fork's `link-keys-2` has no change (not pushed).
-
 2. Step field: `docs/reports/link-keys.md` row (1) now reads `df.tuning_step` (`df`+8, in Hz), commit 026ea94a.
 
 Findings from the code and radio-check-11's frames (`$CLAUDE_JOB_DIR/tmp/rc11/r2k-raw.jsonl`, `r2bk-raw.jsonl`, `r2b.json`):
