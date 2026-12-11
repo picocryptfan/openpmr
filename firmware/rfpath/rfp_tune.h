@@ -40,4 +40,7 @@ uint32_t rfp_tune_clamp(const rfp_tune_limits_t *l, uint32_t hz);
 
 /* hz moved up (up != 0) or down by amount, stopping at the limits: never wraps. */
 uint32_t rfp_tune_step(const rfp_tune_limits_t *l, uint32_t hz, int up, uint32_t amount);
+/* link-keys: n knob steps of step Hz, + up, as n detents at the knob's slowest speed make them:
+ * stops at the limits; the move is worked out in 64 bits, so no count or step overflows. */
+uint32_t rfp_tune_steps(const rfp_tune_limits_t *l, uint32_t hz, int32_t n, uint32_t step);
 #endif

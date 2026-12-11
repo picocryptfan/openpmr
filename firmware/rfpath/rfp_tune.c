@@ -53,3 +53,9 @@ uint32_t rfp_tune_step(const rfp_tune_limits_t *l, uint32_t hz, int up, uint32_t
         return (l->hi_hz - hz < amount) ? l->hi_hz : hz + amount;
     return (hz - l->lo_hz < amount) ? l->lo_hz : hz - amount;
 }
+
+uint32_t rfp_tune_steps(const rfp_tune_limits_t *l, uint32_t hz, int32_t n, uint32_t step)
+{
+    const uint64_t a = (uint64_t)(n < 0 ? -(int64_t)n : (int64_t)n) * step;
+    return rfp_tune_step(l, hz, n > 0, a > UINT32_MAX ? UINT32_MAX : (uint32_t)a);
+}
