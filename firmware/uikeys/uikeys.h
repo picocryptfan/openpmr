@@ -274,6 +274,10 @@ void uk_panel_open(uk_state_t *s, unsigned panel);
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
 /* a list, panel or typed frequency is open: its keys, never a mode screen's (the WSPR trap, 4 Dec 2026) */
 int uk_covered(const uk_state_t *s);
+/* encoder-fix: whether something takes a knob turn's steps off the dial: a list or panel of ours (s),
+ * an apps screen other than the linked view (apps_up, linked), or a mode's list (modes). The linked
+ * view closes on the turn and the dial tunes by its steps, as with nothing covering. */
+int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes);
 /* The stock codes whose key has a double action in the view shown (keys_double's codes):
  * none in a list, a panel, the typed frequency or asleep, so those keys stay immediate. */
 uint32_t uk_double_codes(const uk_state_t *s);
