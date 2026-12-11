@@ -2764,13 +2764,13 @@ SR_CLEAR = bytes(48)
 SR_BADNET = bytes([1, 13]) + SR_KEY[2:]
 SR_BLANK = b"\xff" * S
 SR_DIALS = [sr_var(183 + 3, 1 << 8), sr_var(201 + 3, 7074000 >> 16), sr_var(219 + 3, 7074000 & 0xFFFF),
-            sr_var(237 + 3, 5 << 8 | 2), sr_var(255 + 3, 0x00D6), sr_var(273 + 16, 0x1234)]
+            sr_var(237 + 3, 5 << 8 | 2), sr_var(255 + 3, 0x00D6), sr_var(273 + 16, 0x1234), sr_var(183 + 4, 7 << 8)]
 
 
 @pytest.mark.parametrize("s10,s11,args,code,lines", [
     (sr_page(sr_var(5, 42)), SR_BLANK, ["--id", "5", "--id", "9"], 0,
      ["sector 10: valid; sector 11: blank", "live: sector 10, 1 of 4094 slots used: 1 values, 0 key words, 0 skipped",
-      "id 5: 42 (0x002a)", "id 9: nothing stored", "key slots (1-4, as the Keys screen names them): 1 empty "
+      "id 5: 42 (0x002a)", "id 9: nothing stored", "!next start", "key slots (1-4, as the Keys screen names them): 1 empty "
       "(never set), 2 empty (never set), 3 empty (never set), 4 empty (never set)", "settings-read: valid, live sector 10"]),
     (sr_page(sr_var(5, 1), sr_var(6, 8), sr_var(5, 2), sr_var(5, 3)), SR_BLANK, ["--id", "5", "--id", "6"], 0,
      ["id 5: 3 (0x0003)", "id 6: 8 (0x0008)", "4 values"]),
@@ -2786,14 +2786,19 @@ SR_DIALS = [sr_var(183 + 3, 1 << 8), sr_var(201 + 3, 7074000 >> 16), sr_var(219 
      ["copied, its valid mark torn", "copies sector 10 again into sector 11"]),
     (pattern(0)[:S], SR_BLANK, [], 3, ["sector 10: not ours", "the next start formats the store"]),
     (sr_page(*SR_DIALS), SR_BLANK, ["--dials"], 0,
-     ["band 2: A - -, B - -; band 3: A 7074000 LSB (0), B - FM (2)", "band 16: A - -, B - -",
-      "6 values"]),
+     ["band 2: A - -, B - -; band 3: A 7074000 LSB (0), B - FM (2)", "band 16: A - -, B - -", "band 4: A - mode 7 (0), B - -",
+      "7 values"]),
     (sr_page(sr_key(0, SR_KEY), sr_key(1, SR_KEY), sr_key(1, SR_CLEAR), sr_key(2, SR_BADNET),
-             sr_key(3, SR_KEY), sr_key(3, SR_KEY2, torn_part=1), sr_key(3, SR_KEY2, torn_part=0)), SR_BLANK, [], 0,
+             sr_key(3, SR_KEY), sr_key(3, SR_BADNET, torn_part=1), sr_key(3, SR_CLEAR, torn_part=0)), SR_BLANK, [], 0,
      ["key slots (1-4, as the Keys screen names them): 1 in use, 2 empty (cleared), "
-      "3 empty (a whole record keyslot refuses), 4 in use (2 torn parts skipped)", "0 values, 11 key words, 2 skipped"]),
+      "3 empty (a whole record keyslot refuses), 4 in use (2 torn parts skipped)", "0 values, 10 key words, 2 skipped"]),
+    (sr_page(sr_key(0, bytes([2]) + SR_KEY[1:]), sr_key(1, SR_KEY[:4] + b"ZQ\x07" + SR_KEY[7:])), SR_BLANK, [], 0,
+     ["1 empty (a whole record keyslot refuses), 2 empty (a whole record keyslot refuses), 3 empty (never set)"]),
+    (sr_page(sr_var(5, 7)), sr_page(sr_var(5, 9)), ["--id", "5"], 0,
+     ["sector 10: valid; sector 11: valid", "the next start formats the store", "id 5: 7", "live sector 10"]),
+    (sr_page(sr_var(5, 7)), pattern(0)[:S], [], 0, ["sector 11: not ours", "the next start erases sector 11 (not blank)"]),
 ], ids=["valid", "twice", "torn", "page1", "copying", "receiving",
-       "mark-torn", "not-ours", "dials", "keys"])
+       "mark-torn", "not-ours", "dials", "keys", "keys-refused", "both-valid", "junk"])
 def test_settings_read(rig, s10, s11, args, code, lines):
     dev = bytearray(pattern(0))
     dev[10 * S:11 * S], dev[11 * S:12 * S] = s10, s11
@@ -2803,7 +2808,7 @@ def test_settings_read(rig, s10, s11, args, code, lines):
     p = rig.run("settings-read", *args)
     assert p.returncode == code, p.stdout
     for line in lines:
-        assert line in p.stdout, (line, p.stdout)
+        assert (line[1:] not in p.stdout) if line[0] == "!" else (line in p.stdout), (line, p.stdout)
     cmds = rig.calls()[1]
     assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x40000")
     assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
@@ -2825,8 +2830,8 @@ def test_settings_read(rig, s10, s11, args, code, lines):
 
 
 def test_settings_read_args(rig):
-    for args in (["store-check", "--dials"], ["settings-read", "--id", "21999"], ["settings-read", "--id", "-1"]):
+    for args in (["store-check", "--dials"], ["settings-read", "--id", "22015"], ["settings-read", "--id", "-1"]):
         p = rig.run(*args)
         assert p.returncode == 2 and not rig.calls(), (args, p.stderr)
-    p = rig.run("settings-read", "--id", "21998", "--dials", "--dry-run")
+    p = rig.run("settings-read", "--id", "22014", "--dials", "--dry-run")
     assert p.returncode == 0 and "0x08140000 0x40000" in p.stdout
