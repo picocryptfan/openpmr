@@ -1384,6 +1384,39 @@ bool oproto_pager_start(struct oproto_pager *p, uint16_t first, uint16_t end, ui
     return true;
 }
 
+void oproto_keydone_hold(struct oproto_keydone *d, uint8_t key, uint8_t action, uint8_t seq, uint32_t now)
+{
+    d->held = true;
+    d->key = key;
+    d->action = action;
+    d->seq = seq;
+    d->since_ms = now;
+}
+
+bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, uint32_t now, uint32_t hold_ms)
+{
+    if (!d->held)
+        return false;
+    if (d->action == OPKA_TURN)
+        return turn_left == 0;
+    if (d->action == OPKA_HOLD)
+        return key_up || now - d->since_ms >= hold_ms;
+    return key_up;
+}
+
+bool oproto_keydone_take(struct oproto_keydone *d, struct oproto_msg *m, uint8_t *seq)
+{
+    if (!d->held)
+        return false;
+    memset(m, 0, sizeof *m);
+    m->type = OP_KEY_DONE;
+    m->u.key.key = d->key;
+    m->u.key.action = d->action;
+    *seq = d->seq;
+    d->held = false;
+    return true;
+}
+
 bool oproto_pager_pump(struct oproto_pager *p, struct oproto_link *l, size_t keep)
 {
     if (!p->active) return false;
