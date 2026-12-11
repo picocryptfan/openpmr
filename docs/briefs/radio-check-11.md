@@ -3,7 +3,7 @@
 Agent: pmr171-dev, Opus high (device rows and judging what fails). Call budget 40, hard: 6 for reading, 6 for the script, 21 for device rows, 7 for the report. Past about 150k tokens of context with work left: commit, push, write what's left and stop. Never guess (a hard rule since 8 Dec 2026): each result with its evidence; what a row can't show is said to be not known. Written 11 Dec 2026 by the coordinator.
 
 ## Why
-`link-keys` (`docs/reports/link-keys.md`, read it whole): a link ENCODER frame now moves its full step count at the tune step; KEY_DONE carries its KEY's seq once the key has acted; `run.py symbol` takes `--offset` and `--words`. radio-check-10 (`docs/reports/radio-check-10.md`) found the 500 Hz per frame and the late KEY_DONE. The radio runs merge 23. Merge 24's ELF: `ELFPATH` (master MAIN, fork FORK).
+`link-keys` (`docs/reports/link-keys.md`, read it whole): a link ENCODER frame now moves its full step count at the tune step; KEY_DONE carries its KEY's seq once the key has acted; `run.py symbol` takes `--offset` and `--words`. radio-check-10 (`docs/reports/radio-check-10.md`) found the 500 Hz per frame and the late KEY_DONE. The radio runs merge 23. Merge 24's ELF: `/home/user/.claude/jobs/8d7d82b5/tmp/rc11/merge24-87f8933b.elf` (master 101adbc9, fork 87f8933b).
 
 ## Start
 Worktree `/home/user/Work/pmr171-wt/radio-check-11`, branch `radio-check-11` (main only). Read by search: `docs/device-runs.md` § Guards and the `symbol` row; radio-check-10's scripts in `/home/user/.claude/jobs/8d7d82b5/tmp/rc10/` (reuse them).
