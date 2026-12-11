@@ -17,4 +17,6 @@ Method: V3.7.2's sites from `tools/stock-ana.sh xref` (the SWD backup's app); ea
 - `tools/swd/run.py`: `stock_select` sets every stock address from the table (ts fields through `ts_field`), rebuilds the save-poll loop and the watch forms (they were built at import with V3.7.2's key map and expanders). On V3.7.7 stock-ram, keys, eeprom-cache, save-poll, watch keys and watch bt now run; tune refuses (ab_saved not known).
 - `tools/swd/test_run.py`: `test_stock_v377_refuses_what_it_does_not_know` now checks tune's refusal (stock-ram and keys run now); new `test_stock_v377_reads_its_addresses`, `..._watch_reads_its_addresses`, `..._tune_addresses`.
 ## Checks
-- Next: the swd suite result and the line-out checks on `49890085`.
+- `tools/capped.sh python3 -I -m pytest -q tools/swd`: 259 passed (256 before, 3 new), on the tree of `49890085` (the run started before the commit was made; no file changed between).
+- Each of the 18 new V3.7.7 table lines (keymap, ts, the 12 tsoff entries, spi4, pll, eeprom, flags) taken out one at a time: the `stock_v377` tests fail each time.
+- Docs not updated here: `docs/device-runs.md` and `docs/reports/stock-addrs.md` still say no run.py row runs on V3.7.7.
