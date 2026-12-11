@@ -2838,7 +2838,7 @@ SET_STATES = ("blank", "not ours", "receiving a copy", "copied, its valid mark t
 KEY_TAG, KEY_SLOTS, KEY_NET_MAX = 0x4B590000, 4, 12   # PMR171_KEY_TAG, PMR171_KEY_SLOTS, CRYPT_NET_MAX
 DIAL_IDS = (("A", 183, 201, 219), ("B", 237, 255, 273))   # ui_configuration.h EEPROM_BAND0_MODE_x,
 DIAL_BANDS = 17                   # _FREQ_HIGH_x, _FREQ_LOW_x; bands 0 to MAX_BANDS - 1 (uhsdr_board.h)
-DEMOD_NAMES = ("USB", "LSB", "CW", "AM", "SAM", "FM", "DIGI")   # uhsdr_board.h DemodModes_t 0-6
+SET_DEMODS = ("USB", "LSB", "CW", "AM", "SAM", "FM", "DIGI")   # uhsdr_board.h DemodModes_t 0-6
 
 
 def set_blank(sec, slot):
@@ -2883,7 +2883,7 @@ def set_find(sec, var_id, end):
     return None
 
 
-def key_check(w):
+def slot_check(w):
     """pmr171_key_check: FNV-1a over words 0 and 2-7, low byte first."""
     h = 0x811C9DC5
     for i, x in enumerate(w):
@@ -2893,22 +2893,22 @@ def key_check(w):
     return h
 
 
-def key_word(w, slot, part):
-    return w[0] == KEY_TAG | slot << 8 | part and w[1] == key_check(w)
+def slot_word(w, slot, part):
+    return w[0] == KEY_TAG | slot << 8 | part and w[1] == slot_check(w)
 
 
 def key_verdict(sec, slot, end):
     """pmr171_key_find then keyslot.c's load, as words only: the verdict and the slot's torn parts.
     Only these leave: never the record's bytes."""
     torn = sum(1 for s in range(SET_SLOT_FIRST, end) for w in [set_words(sec, s)]
-               if w[0] in (KEY_TAG | slot << 8, KEY_TAG | slot << 8 | 1) and w[1] != key_check(w))
+               if w[0] in (KEY_TAG | slot << 8, KEY_TAG | slot << 8 | 1) and w[1] != slot_check(w))
     for s in range(end, SET_SLOT_FIRST, -1):
         w = set_words(sec, s - 1)
-        if not key_word(w, slot, 0):
+        if not slot_word(w, slot, 0):
             continue
         if w[2] & 0xFF == 0:
             return "empty (cleared)", torn
-        if s < SET_SLOTS and key_word(set_words(sec, s), slot, 1):
+        if s < SET_SLOTS and slot_word(set_words(sec, s), slot, 1):
             net_len, off = w[2] >> 8 & 0xFF, (s - 1) * SET_FW + 8 + 4
             ok = (w[2] & 0xFF == 1 and net_len <= KEY_NET_MAX
                   and all(0x20 <= c <= 0x7E for c in sec[off:off + net_len]))
@@ -2948,7 +2948,7 @@ def settings_verdict(secs, ids=(), dials=False):
     used = [set_words(sec, s, 2) for s in range(SET_SLOT_FIRST, end)]
     nvar = sum(1 for w0, w1 in used if w0 >> 16 >= SET_VAR0 and w1 == w0 ^ 0xFFFFFFFF)
     nkey = sum(1 for s in range(SET_SLOT_FIRST, end) for w in [set_words(sec, s)]
-               if w[0] >> 16 == KEY_TAG >> 16 and w[1] == key_check(w))
+               if w[0] >> 16 == KEY_TAG >> 16 and w[1] == slot_check(w))
     lines.append("live: sector %d, %d of %d slots used: %d values, %d key words, %d skipped "
                  "(torn or not ours)" % (SET_SECTORS[live], end - SET_SLOT_FIRST,
                                          SET_SLOTS - SET_SLOT_FIRST, nvar, nkey, len(used) - nvar - nkey))
@@ -2966,7 +2966,7 @@ def settings_verdict(secs, ids=(), dials=False):
                 m, hi, lo = (set_find(sec, x + b, end) for x in (mode_id, hi_id, lo_id))
                 dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
                 mode = "-" if m is None else "%s (%d)" % (
-                    DEMOD_NAMES[m >> 8] if m >> 8 < len(DEMOD_NAMES) else "mode %d" % (m >> 8), m & 0xFF)
+                    SET_DEMODS[m >> 8] if m >> 8 < len(SET_DEMODS) else "mode %d" % (m >> 8), m & 0xFF)
                 vfo.append("%s %s %s" % (name, dial, mode))
             bands.append("band %d: %s" % (b, ", ".join(vfo)))
         lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
