@@ -144,7 +144,11 @@ int ua_open_kind(ua_state_t *s, unsigned kind);
 /* The linked view: shown when a port holds control, the Linked view setting is "when
  * linked" (linked_view 0) and the home screen is up; one key dismisses it until the
  * control ends. Returns 1 when the view changed. */
-int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);
+int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view);   /* linked_view: the setting, 0 never, 1 when linked */
+/* linked-off: a page drawn, or the screen cleared, one band of rows a main-loop pass, so no pass blocks the knob */
+typedef struct { int16_t row; uint8_t clear; } ua_stage_t;   /* row -1: nothing staged */
+void ua_stage_start(ua_stage_t *t, int clear);
+int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h);   /* 1: draw rows *y..+*h; 2: all drawn, finish; 0: none */
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
 unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);

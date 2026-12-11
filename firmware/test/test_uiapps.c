@@ -310,6 +310,36 @@ static void test_set(void)
         CHECK(st_table[keyed[i][0]].key == keyed[i][1], "row %u key %u", keyed[i][0], keyed[i][1]);
 }
 
+/* linked-off: the linked view off by default; its page and its close drawn a band a pass */
+static void test_linked_off(void)
+{
+    ua_state_t s;
+    ua_init(&s);
+    ua_links_t l;
+    memset(&l, 0, sizeof l);
+    l.bits[0] = UA_L_UP | UA_L_CONTROL;
+    CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_NONE, "the default 0: no linked view with control held");
+    char t[24];
+    st_text(ST_R_LINKED, 0, t, sizeof t);
+    CHECK(strcmp(t, "never") == 0, "store value 0 shows never: %s", t);
+    ua_stage_t g = { -1, 0 };
+    int y = -1, h = -1;
+    CHECK(ua_stage_step(&g, 40, 240, &y, &h) == 0, "nothing staged");
+    ua_stage_start(&g, 1);
+    CHECK(g.clear == 1 && g.row == 0, "a staged clear starts at row 0");
+    int bands = 0, ok = 1;
+    while (ua_stage_step(&g, 40, 240, &y, &h) == 1) { ok &= y == 40 * bands && h == 40; bands++; }
+    CHECK(bands == 6 && ok, "one 40-row band a pass, 6 for 240 rows: %d", bands);
+    CHECK(g.row == -1 && ua_stage_step(&g, 40, 240, &y, &h) == 0, "finished once, then nothing");
+    ua_stage_start(&g, 0);
+    CHECK(g.clear == 0, "a page draw");
+    for (int i = 0; i < 4; i++) (void)ua_stage_step(&g, 50, 240, &y, &h);
+    CHECK(ua_stage_step(&g, 50, 240, &y, &h) == 1 && y == 200 && h == 40, "the last band cut to the screen: %d %d", y, h);
+    (void)ua_stage_step(&g, 40, 240, &y, &h);
+    ua_stage_start(&g, 0);
+    CHECK(ua_stage_step(&g, 40, 240, &y, &h) == 1 && y == 0, "a new start draws from the top again");
+}
+
 static void test_links_swr_linked(void)
 {
     ua_state_t s;
@@ -355,21 +385,21 @@ static void test_links_swr_linked(void)
     /* the linked view */
     ua_links_t l = { { UA_L_UP, 0 }, 0 };
     s.view = UA_V_NONE;
-    CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_NONE, "no control, no view");
+    CHECK(ua_linked_poll(&s, &l, 1) == 0 && s.view == UA_V_NONE, "no control, no view");
     l.bits[1] = UA_L_UP | UA_L_CONTROL;
     CHECK(ua_links_holder(&l) == 1, "holder");
-    CHECK(ua_linked_poll(&s, &l, 1) == 0 && s.view == UA_V_NONE, "setting never");
-    CHECK(ua_linked_poll(&s, &l, 0) == 1 && s.view == UA_V_LINKED, "linked shows");
+    CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_NONE, "setting never");
+    CHECK(ua_linked_poll(&s, &l, 1) == 1 && s.view == UA_V_LINKED, "linked shows");
     o = ua_press(&s, UK_BAND, 0, 0, &io);
     CHECK(o.act == UA_A_PASS && s.view == UA_V_NONE, "any key takes the screen back");
-    CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_NONE, "stays back while the same control holds");
+    CHECK(ua_linked_poll(&s, &l, 1) == 0 && s.view == UA_V_NONE, "stays back while the same control holds");
     l.bits[1] = UA_L_UP;
-    ua_linked_poll(&s, &l, 0);
+    ua_linked_poll(&s, &l, 1);
     l.bits[1] |= UA_L_CONTROL;
-    CHECK(ua_linked_poll(&s, &l, 0) == 1 && s.view == UA_V_LINKED, "shows again on the next control");
-    CHECK(ua_linked_poll(&s, &l, 1) == 1 && s.view == UA_V_NONE, "setting off closes it");
+    CHECK(ua_linked_poll(&s, &l, 1) == 1 && s.view == UA_V_LINKED, "shows again on the next control");
+    CHECK(ua_linked_poll(&s, &l, 0) == 1 && s.view == UA_V_NONE, "setting off closes it");
     s.view = UA_V_APPS;
-    CHECK(ua_linked_poll(&s, &l, 0) == 0 && s.view == UA_V_APPS, "never over the apps");
+    CHECK(ua_linked_poll(&s, &l, 1) == 0 && s.view == UA_V_APPS, "never over the apps");
 }
 
 /* settings-move-8: the text entry: the knob picks, right moves on, left deletes, press sets, hold leaves it */
@@ -955,6 +985,7 @@ int main(void)
     test_set();
     test_menu_rows();
     test_links_swr_linked();
+    test_linked_off();
     test_text_entry();
     printf("test_uiapps: %d checks, %d failed\n", checks, failed);
     return failed != 0;
