@@ -324,3 +324,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 rel11-prep-2 (Sonnet): 69,471 tokens, 14 tool calls, 2 min; test.11 text to merge 25.
 - 11 Dec 2026 night-review (Opus xhigh): 116,727 tokens, 34 tool calls, 7 min; merges 21-25 reviewed, key dump on a killed run the top finding.
 - 11 Dec 2026 review-fixes (Opus high): 94,879 tokens, 56 tool calls, 15 min; CAT frequency set ignored in TX, key dump removed on signals.
+- 11 Dec 2026 review-fixes-2 (Opus high): 108,422 tokens, 36 tool calls, 19 min; KEY_DONE after the scan, link lows, model answer before the load.
