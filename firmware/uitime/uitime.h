@@ -109,6 +109,15 @@ static inline int uitime_enc_speed(uint32_t delta_ms, int counts)
 /* vfo-keep: a band memory's dial frequency at load. UHSDR resets one outside its band to the
  * band's default; on the PMR-171 a dial tuned into general coverage stays in the last band's
  * memory (band_to, pmr171_uikeys_glue.c), so a restart lost it. Kept when the radio can tune it. */
+/* dial-fix: UHSDR before 2.11.0 stored each dial as 4 x its frequency, and divides a store that reads
+ * older. No PMR-171 store ever held that form: this fork is UHSDR 2.12.2, and since legacy-startup our
+ * build no longer writes UHSDR's version, so the store reads older and every dial came back a quarter. */
+#define UITIME_TIMES4_STORE 0
+static inline uint32_t uitime_dial_stored(uint32_t stored, _Bool older_than_2_11, _Bool times4_store)
+{
+    return (older_than_2_11 && times4_store) ? stored / 4u : stored;
+}
+
 static inline uint32_t uitime_dial_load(uint32_t stored, _Bool in_band, _Bool tunable, uint32_t reset)
 {
     return (in_band || tunable) ? stored : reset;
