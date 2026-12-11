@@ -43,6 +43,8 @@ TX with the ST-Link connected (9 Dec 2026, the owner: "you can't reliably tx wit
 
 A setting written into RAM by SWD for a test (TX lock, the watt limit, the TX audio source) can be stored by the firmware's own saves: on 9 Dec 2026 a TX lock of 0 and a 5 W limit set that way were still there after a restart. The run puts each one back by SWD before it ends, gives the radio a CAT change so a save follows, restarts it and reads the value back.
 
+Audio muted (the owner, 5 Dec 2026, with the standing flash OK: "Just keep audio muted from the radio"): every run that installs an image or leaves the radio running ends with the speaker volume read at 0, `ts.rx_gain[0].value`, the byte at `ts`+8 (`run.py symbol ELF --sym ts --offset 8 --words 1`, the low byte; check the offset with `gdb -batch -ex "print (char*)&ts.rx_gain[0].value - (char*)&ts"` on the running ELF). If it isn't 0: by the link, AF press and release (the Audio panel opens at Volume), ENCODER turns down (the first turn after the link opens may be lost: send a zero turn first), AF press and release; read it again. The script `$CLAUDE_JOB_DIR/tmp/mute/mute.py` does this (keys AF and ENCODER only). Found 11 Dec 2026 03:47 UTC at 8 of 30 after the night's radio checks; set to 0.
+
 ## Before an image is offered
 
 A parity check comes first (3 Dec 2026, after image AA): what changed since the last image is checked against the stock for what the owner would feel (draw times, waits, anything that blocks the main loop, defaults), from the code, panelsim and the parity reports (`docs/reports/parity-ui.md`, `parity-radio.md`); panelsim's end frames are compared with the last image's and each difference is explained.
