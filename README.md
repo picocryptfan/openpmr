@@ -123,6 +123,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
+- In test.10 the web app and the desktop app don't start: a script error at load leaves every button doing nothing. It's fixed for the next test build.
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
 - The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.

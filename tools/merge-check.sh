@@ -24,6 +24,7 @@ tools/capped.sh make -s -C firmware check test >/dev/null 2>&1; echo "firmware c
 tools/capped.sh timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"
 (cd pmr171 && ../tools/capped.sh ~/Work/.venv/bin/python -m pytest -q -o tmp_path_retention_policy=failed >/dev/null 2>&1); echo "pmr171 tests rc=$?"
 tools/capped.sh timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"
+out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"
 (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"
 tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"
 echo "fx_tx symbols in the rx image: $(arm-none-eabi-nm build/uhsdr/fw-i40h7-pmr171-rx.elf 2>/dev/null | grep -c fx_tx_) (want 0)"
