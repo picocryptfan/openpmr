@@ -14,6 +14,14 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* On the radio the model rows (rxp_rows, cwp_rows) sit in flash sectors 8-9: read only from the
+ * main loop (the panels and key handling), the PMR-171 linker script's .bank2_ro, layout check 5. */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define RXP_BANK2 __attribute__((section(".bank2_ro.rxpanel")))
+#else
+#define RXP_BANK2
+#endif
+
 typedef enum {
     RXP_RFG = 0, /* RF gain, the SPI4 gain word (firmware/spipll) */
     RXP_IFG,     /* AGC threshold, shown + 20 */

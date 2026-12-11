@@ -22,7 +22,12 @@ const uint16_t oproto_tones[OPROTO_TONES] = {
     1188, 1230, 1273, 1318, 1365, 1413, 1462, 1500, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773,
     1799, 1835, 1862, 1899, 1928, 1966, 1995, 2035, 2065, 2107, 2138, 2181, 2213, 2257, 2291, 2336, 2371,
     2418, 2455, 2503, 2541 };
-const uint16_t oproto_dcs[OPROTO_DCS_CODES] = {
+/* On the radio in flash sectors 8-9 (.bank2_ro, layout check 5): read only by chanui_text in the main loop. */
+const uint16_t oproto_dcs[OPROTO_DCS_CODES]
+#if defined(PMR171_BOARD) && defined(__arm__)
+    __attribute__((section(".bank2_ro.oproto")))
+#endif
+    = {
     0023, 0025, 0026, 0031, 0032, 0036, 0043, 0047, 0051, 0053, 0054, 0065, 0071,
     0072, 0073, 0074, 0114, 0115, 0116, 0122, 0125, 0131, 0132, 0134, 0143, 0145,
     0152, 0155, 0156, 0162, 0165, 0172, 0174, 0205, 0212, 0223, 0225, 0226, 0243,

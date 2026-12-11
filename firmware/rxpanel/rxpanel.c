@@ -23,7 +23,7 @@
     [RXP_TRB]  = { -20,   20,   2,   0, 0, RXP_SHOW_NUM,    0x12, 1, -20, -20,   20 }, \
 }
 
-const rxp_row_t rxp_rows[] = {
+const rxp_row_t rxp_rows[] RXP_BANK2 = {
     /* the PMR-171's values; every model and variant until the others are traced */
     { RXP_ANY, RXP_ANY, 1, PMR171_CTLS },
 };

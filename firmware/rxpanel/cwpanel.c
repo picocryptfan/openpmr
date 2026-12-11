@@ -20,7 +20,7 @@
     [CWP_THRESH]   = {   1,   50,  1,  32, 0, RXP_SHOW_NUM, 0x37,  1, 0,   1,   50 }, \
 }
 
-const cwp_row_t cwp_rows[] = {
+const cwp_row_t cwp_rows[] RXP_BANK2 = {
     /* the PMR-171's values; every model and variant until the others are traced */
     { RXP_ANY, RXP_ANY, 1, PMR171_CW_CTLS },
 };
