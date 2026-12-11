@@ -516,11 +516,13 @@ bool oproto_pager_start(struct oproto_pager *p, uint16_t first, uint16_t end, ui
 bool oproto_pager_pump(struct oproto_pager *p, struct oproto_link *l, size_t keep);
 
 /* link-keys: a KEY's KEY_DONE, held until the key has been applied, then sent with the KEY's own
- * sequence number. Due: a turn once the link's steps are all taken (turn_left 0); a press or a
- * release once the link's key is up; a hold once up or down hold_ms. */
+ * sequence number. Never due while a key or turn waits in the radio's key queue (queued).
+ * Otherwise due: a turn once the link's steps are all taken (turn_left 0); a press or a release
+ * once the link's key is up and the key scan has given its event (key_up, review-fixes-2); a hold
+ * once that, or once the scan has given the held key's long (long_seen). */
 struct oproto_keydone { bool held; uint8_t seq, key, action; uint32_t since_ms; };
 void oproto_keydone_hold(struct oproto_keydone *d, uint8_t key, uint8_t action, uint8_t seq, uint32_t now);
-bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, uint32_t now, uint32_t hold_ms);
+bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, bool long_seen, bool queued);
 /* The held KEY_DONE into m and its seq; d is let go. False when none is held. */
 bool oproto_keydone_take(struct oproto_keydone *d, struct oproto_msg *m, uint8_t *seq);
 /* The app's answer to a PTT on: keyed or not, with PTT_STATE back to the client. */

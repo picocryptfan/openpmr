@@ -1393,14 +1393,14 @@ void oproto_keydone_hold(struct oproto_keydone *d, uint8_t key, uint8_t action, 
     d->since_ms = now;
 }
 
-bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, uint32_t now, uint32_t hold_ms)
+bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, bool long_seen, bool queued)
 {
-    if (!d->held)
+    if (!d->held || queued)
         return false;
     if (d->action == OPKA_TURN)
         return turn_left == 0;
     if (d->action == OPKA_HOLD)
-        return key_up || now - d->since_ms >= hold_ms;
+        return key_up || long_seen;
     return key_up;
 }
 
