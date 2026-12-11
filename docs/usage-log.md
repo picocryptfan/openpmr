@@ -332,3 +332,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 bank1-room (Opus high): 97,643 tokens, 45 tool calls, 29 min; 11 read-only tables to 8-9, bank 1 74,280 B free (8,744 above the floor), design A by about 19 Dec.
 - 11 Dec 2026 app-strip (Opus high): 114,034 tokens, 47 tool calls, 14 min; the operating strip in view, one mode list, 289 web tests.
 - 11 Dec 2026 linked-off-2 (Opus high): 118,108 tokens, 43 tool calls, 14 min; out of calls: uncover one pass a part, longest 95 to 53 ms (UiSpectrum_Init), a new rx warning, tests and rows left.
+- 11 Dec 2026 radio-check-14 (Opus high): 88,726 tokens, 26 tool calls, 10 min; merge 27 on the radio, all 5 rows passed; FT8 row sets USB, no SETTING push for the Mode row on a MODE key.
