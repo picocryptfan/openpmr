@@ -1,0 +1,5 @@
+# Bank-2 functions (BANK2_CODE, .bank2_text) whose address may be taken: one name a line, then
+# "# why". Read by check 5 of tools/check-pmr171-layout.sh. Each entry is reviewed by hand: every
+# call through that pointer must come from the main loop only, never from an interrupt handler
+# and never while the store erases or programs (the check doesn't follow pointers).
+# Empty to start (bank2-code, 11 Dec 2026): the trial module, firmware/compass, takes none.
