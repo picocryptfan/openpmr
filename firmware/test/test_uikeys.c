@@ -930,6 +930,14 @@ static void test_band_file(void)
     CHECK(uk_band_pick(b, n, 5, 1800000, 1840000, 1900000, 500000000) == 1840000);      /* below lo */
     CHECK(uk_band_pick(b, n, 9, 14230000, 14074000, 100000, 500000000) == 14074000);  /* no such band */
     CHECK(uk_band_pick(b, n, 4, 125000000, 145000000, 100000, 500000000) == 125000000);
+    /* the mode after the move: a jump keeps LSB (radio-check-9 row 4: 80 m LSB to 14.230 MHz came up USB) */
+    const uk_modes_t lsb = { 1, 0 }, usb = { 0, 0 }, digi = { 5, 2 };
+    uk_modes_t m = uk_move_modes(true, lsb, usb);
+    CHECK(m.mode == 1 && m.digital == 0);
+    m = uk_move_modes(true, digi, usb);
+    CHECK(m.mode == 5 && m.digital == 2);
+    m = uk_move_modes(false, lsb, digi);              /* the band list: the band memory's */
+    CHECK(m.mode == 5 && m.digital == 2);
 }
 
 int main(void)

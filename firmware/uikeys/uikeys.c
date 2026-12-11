@@ -310,6 +310,13 @@ uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t me
     return list_hz;
 }
 
+uk_modes_t uk_move_modes(bool jump, uk_modes_t now, uk_modes_t band)
+{
+    if (jump)
+        return now;
+    return band;
+}
+
 const uk_bmode_row_t uk_bmode_rows[] = {
     /* the PMR-171's; every model and variant until the others are traced */
     { UK_BM_ANY, UK_BM_ANY, 144000000u, 148000000u, UK_BM_FM },
