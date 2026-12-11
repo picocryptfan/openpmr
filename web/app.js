@@ -8,7 +8,10 @@
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
-    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state']) ui[id] = $(id);
+    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'radio-mode']) {
+    ui[id] = $(id); // a missing element stops here, by name, not later as an undefined call (test.10: radio-mode)
+    if (!ui[id]) throw new Error('app.js: no element with id "' + id + '" in index.html');
+  }
 
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
