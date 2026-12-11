@@ -209,7 +209,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_t9
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
-	timeout 300 ./build/test_chs2
+	timeout 900 ./build/test_chs2   # store-v3: 457 s on a loaded machine (11 Dec 2026)
 	timeout 60 ./build/test_chansets
 	timeout 30 ./build/test_arena
 	timeout 300 ./build/test_datac
