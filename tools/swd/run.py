@@ -2835,7 +2835,8 @@ def decode_save(ctx, rec):
 
 # store-check (keyslot-fix): ours' channel store in sectors 12-13, judged by the checks the
 # firmware's own store code makes (firmware/chanstore/chanstore.c: header_kind, chanstore_open's
-# pick of the active sector, scan_active). Read only. A word the flash's ECC can't read faults the
+# pick of the active sector, scan_active; store-v3-2: the CHS2 store, firmware/chanstore/chs2.c
+# header_kind, chs2_open's pick and scan_log). Read only. A word the flash's ECC can't read faults the
 # firmware's read and is skipped there; here it fails the dump instead.
 CHS_SECTORS = (12, 13)
 CHS_LO = FLASH_BASE + CHS_SECTORS[0] * SECTOR
@@ -2850,16 +2851,20 @@ CHS_MODEL = 1                   # CHANSTORE_MODEL_PMR171
 def chs_header(sec, model=CHS_MODEL):
     """header_kind: (0, None, None) no header (blank or torn), (1, generation, layout) ours, layout
     2 or 3, (2, None, None) ours, magic and CRC good, of another layout or model (the firmware
-    opens it read only)."""
+    opens it read only), (3, generation, 0x83) CHS2 with a base that checks (store-v3-2)."""
     if sec[:4] != struct.pack("<I", CHS_MAGIC):
         return 0, None, None
     if struct.unpack_from("<I", sec, 28)[0] != zlib.crc32(sec[:28]):
         return 0, None, None
     n, size = CHS_MODELS[model]
-    if (struct.unpack_from("<HH", sec, 8) != (n, size)
-            or tuple(sec[12:14]) != (model, CHS_EXT) or sec[14] not in CHS_LAYOUTS):
+    same = struct.unpack_from("<HH", sec, 8) == (n, size) and tuple(sec[12:14]) == (model, CHS_EXT)
+    if same and sec[14] in CHS_LAYOUTS:
+        return 1, struct.unpack_from("<I", sec, 4)[0], sec[14]
+    if not same or sec[14] != CHS2_LAYOUT or struct.unpack_from("<H", sec, 22)[0] != CHS2_SETTINGS:
         return 2, None, None
-    return 1, struct.unpack_from("<I", sec, 4)[0], sec[14]
+    if chs2_header(sec, model) is None:   # store-v3-2: a CHS2 header over a base that doesn't check
+        return 0, None, None
+    return 3, struct.unpack_from("<I", sec, 4)[0], CHS2_LAYOUT
 
 
 def chs_scan(sec, model=CHS_MODEL, layout=CHS_LAYOUT_CHANX):
@@ -2895,6 +2900,111 @@ def chs_scan(sec, model=CHS_MODEL, layout=CHS_LAYOUT_CHANX):
     return len(chan), len(ext), bad, words - nxt, len(chanx)
 
 
+# store-v3-2: CHS2 (chs2.h): header byte 14 0x83, a base after the header (setting map and values, the
+# key slots, the channel, ext and inline maps, the records, the exts), then a log of entries.
+CHS2_LAYOUT, CHS2_V2BASE = 0x83, 0x82   # 0x82: store-v2's base, never released: another layout, read only
+CHS2_SETTINGS, CHS2_KEYS, CHS2_KEY, CHS2_PAIRS, CHS2_MAPB = 1024, 4, 48, 6, 128
+CHS2_SETVAL = CHS2_SETTINGS // 8
+CHS2_KEYS_AT = CHS2_SETVAL + 2 * CHS2_SETTINGS
+CHS2_CHMAP = CHS2_KEYS_AT + CHS2_KEYS * CHS2_KEY
+CHS2_EXMAP, CHS2_INMAP, CHS2_RECS = CHS2_CHMAP + CHS2_MAPB, CHS2_CHMAP + 2 * CHS2_MAPB, CHS2_CHMAP + 3 * CHS2_MAPB
+CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI = 1, 2, 3, 4, 5, 6
+CHS_INLINE, CHS_MAX_REC = 4, 4 * CHS_FW - 8   # CHANSTORE_EXT_INLINE, CHANSTORE_MAX_REC
+
+
+def chs_bits(m, n):
+    return [i for i in range(n) if m[i >> 3] >> (i & 7) & 1]
+
+
+def chs2_base_bytes(model, nch, nx, nin):
+    return CHS2_RECS + nch * CHS_MODELS[model][1] + nin * CHS_INLINE + (nx - nin) * CHS_EXT
+
+
+def chs2_header(sec, model=CHS_MODEL):
+    """chs2.c header_kind for a header of layout 0x83: (bw, nch, nx, nin) when its base checks,
+    None when it doesn't (a torn copy, never read)."""
+    n_ch, words = CHS_MODELS[model][0], len(sec) // CHS_FW
+    bw, nch, nx = struct.unpack_from("<HHH", sec, 16)
+    if nch > n_ch or nx > n_ch or bw < -(-chs2_base_bytes(model, 0, 0, 0) // CHS_FW) or 1 + bw > words:
+        return None
+    b = sec[CHS_FW:CHS_FW * (1 + bw)]
+    m = lambda off: b[off:off + CHS2_MAPB]
+    nin = len(chs_bits(m(CHS2_INMAP), n_ch))
+    if any(i & ~x & 0xFF for i, x in zip(m(CHS2_INMAP), m(CHS2_EXMAP))):
+        return None   # an inline bit with no ext
+    size = chs2_base_bytes(model, nch, nx, nin)
+    if (nin > nx or bw != -(-size // CHS_FW) or zlib.crc32(b[:size]) != struct.unpack_from("<I", sec, 24)[0]
+            or len(chs_bits(m(CHS2_CHMAP), n_ch)) != nch or len(chs_bits(m(CHS2_EXMAP), n_ch)) != nx):
+        return None
+    return bw, nch, nx, nin
+
+
+def chs2_scan(sec, model=CHS_MODEL):
+    """chs2.c index_store and scan_log: the live settings, key slots, channels and exts, the log's
+    entries by kind, entries skipped, words free at the end. Key slots are counted, never shown."""
+    n_ch, rec = CHS_MODELS[model]
+    words = len(sec) // CHS_FW
+    bw = chs2_header(sec, model)[0]
+    b = sec[CHS_FW:]
+    sets = set(chs_bits(b[:CHS2_SETVAL], CHS2_SETTINGS))
+    keys = {k for k in range(CHS2_KEYS) if b[CHS2_KEYS_AT + k * CHS2_KEY]}   # byte 0 zero: empty
+    chan = set(chs_bits(b[CHS2_CHMAP:], n_ch))
+    inl = set(chs_bits(b[CHS2_INMAP:], n_ch))
+    ext = {c: c in inl for c in chs_bits(b[CHS2_EXMAP:], n_ch)}   # channel: its ext is inline
+    room = rec + CHS_INLINE <= CHS_MAX_REC
+
+    def words_of(t):
+        if t == CHS2_CHAN:
+            return 4
+        if t in (CHS2_CHANI, CHS2_CHANX):
+            return (8 + rec + (CHS_INLINE if t == CHS2_CHANI else CHS_EXT) + CHS_FW - 1) // CHS_FW
+        return 2 if t == CHS2_KEYE else 1
+    kinds = dict.fromkeys((CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI), 0)
+    bad, w, nxt = 0, 1 + bw, 1 + bw
+    while w < words:
+        e = sec[w * CHS_FW:(w + 1) * CHS_FW]
+        if e == b"\xff" * CHS_FW:
+            w += 1
+            continue
+        n = min(words_of(e[1]) if e[0] == CHS_TAG else 1, words - w)
+        e, k = sec[w * CHS_FW:(w + n) * CHS_FW], n * CHS_FW - 4
+        t, a = e[1], struct.unpack_from("<H", e, 2)[0]
+        both = t == CHS2_CHANX or (t == CHS2_CHANI and room)
+        ok = (e[0] == CHS_TAG and (both or CHS2_CHAN <= t <= CHS2_SET) and n == words_of(t)
+              and struct.unpack_from("<I", e, k)[0] == zlib.crc32(e[:k]))
+        used = True
+        if ok and t == CHS2_CHAN and a < n_ch:
+            chan.add(a)
+        elif ok and t == CHS2_EXT and a < n_ch:
+            ext[a] = False
+        elif ok and both and a < n_ch:
+            chan.add(a)
+            ext[a] = t == CHS2_CHANI
+        elif ok and t == CHS2_KEYE and a < CHS2_KEYS:
+            (keys.add if e[4] else keys.discard)(a)
+        elif ok and t == CHS2_SET and 1 <= e[2] <= CHS2_PAIRS and e[3] == 0:
+            sets.update(i for i in (struct.unpack_from("<H", e, 4 + 4 * j)[0] for j in range(e[2]))
+                        if i < CHS2_SETTINGS)
+        else:
+            used = False
+        if used:
+            kinds[t] += 1
+        else:
+            bad += 1
+        w += n
+        nxt = w
+    return {"settings": len(sets), "keys": len(keys), "channels": len(chan), "exts": len(ext),
+            "inline": sum(ext.values()), "kinds": kinds, "bad": bad, "free": words - nxt}
+
+
+def chs_newer(kinds, good):
+    """chs2_open and chanstore_open's pick: the newer generation, as (int32_t)(gen[1] - gen[0]) > 0."""
+    if all(good):
+        d = (kinds[1][1] - kinds[0][1]) & 0xFFFFFFFF
+        return 1 if 0 < d < 0x80000000 else 0
+    return 0 if good[0] else 1
+
+
 def store_verdict(secs, model=CHS_MODEL):
     """(code, lines) for sectors 12 and 13's bytes: 0 valid, 3 not."""
     kinds = [chs_header(s, model) for s in secs]
@@ -2904,21 +3014,39 @@ def store_verdict(secs, model=CHS_MODEL):
         k, g, lay = kinds[i]
         lines.append("sector %d: %s" % (n, "blank" if blank[i]
                      else "header good, generation %d, layout %d" % (g, lay) if k == 1
+                     else "header good, CHS2 (layout 0x83), generation %d" % g if k == 3
+                     else "header good, layout byte 0x82: store-v2's base, never released, read only"
+                     if k == 2 and secs[i][14] == CHS2_V2BASE
                      else "header good, another layout or model (layout byte %d)" % secs[i][14] if k == 2
+                     else "CHS2 header good, base doesn't check (a torn copy: never read)"
+                     if secs[i][:4] == struct.pack("<I", CHS_MAGIC) and secs[i][14] == CHS2_LAYOUT
+                     and struct.unpack_from("<I", secs[i], 28)[0] == zlib.crc32(secs[i][:28])
                      else "our magic, header torn (CRC fails)" if secs[i][:4] == struct.pack("<I", CHS_MAGIC)
                      else "no header, not blank"))
     if any(k == 2 for k, _, _ in kinds):
         return 3, lines + ["store-check: not valid for this firmware: another layout or model, "
                            "which it opens read only"]
+    v2 = [k == 3 for k, _, _ in kinds]
+    if any(v2):   # chs2_open: a CHS2 copy first; a v1 sector beside it is kept for a downgrade
+        a = chs_newer(kinds, v2)
+        r = chs2_scan(secs[a], model)
+        lines.append("active: sector %d, CHS2, %d settings, %d key slots in use, %d channels, %d exts (%d inline), "
+                     "%d entries skipped (bad tag or CRC), %d words free"
+                     % (CHS_SECTORS[a], r["settings"], r["keys"], r["channels"], r["exts"], r["inline"], r["bad"],
+                        r["free"]))
+        n = r["kinds"]
+        lines.append("log: %d channel, %d ext, %d key, %d settings, %d chan+ext 5-word, %d chan+ext 4-word entries"
+                     % tuple(n[t] for t in (CHS2_CHAN, CHS2_EXT, CHS2_KEYE, CHS2_SET, CHS2_CHANX, CHS2_CHANI)))
+        if kinds[1 - a][0] == 1:
+            lines.append("sector %d: layout %d store kept for a downgrade" % (CHS_SECTORS[1 - a], kinds[1 - a][2]))
+        elif not blank[1 - a]:
+            lines.append("sector %d: not active and not blank: the firmware erases it later" % CHS_SECTORS[1 - a])
+        return 0, lines + ["store-check: valid (CHS2)"]
     good = [k == 1 for k, _, _ in kinds]
     if not any(good):
         return 3, lines + ["store-check: not valid: %s" % ("both sectors blank, no store yet"
                            if all(blank) else "no sector with a good header")]
-    if all(good):   # the newer generation, as (int32_t)(gen[1] - gen[0]) > 0
-        d = (kinds[1][1] - kinds[0][1]) & 0xFFFFFFFF
-        a = 1 if 0 < d < 0x80000000 else 0
-    else:
-        a = 0 if good[0] else 1
+    a = chs_newer(kinds, good)
     ch, ex, bad, free, cx = chs_scan(secs[a], model, kinds[a][2])
     lines.append("active: sector %d, %d channels, %d exts, %d entries skipped (bad tag or CRC), "
                  "%d words free" % (CHS_SECTORS[a], ch, ex, bad, free))

@@ -2681,6 +2681,82 @@ def test_store_check(rig, s12, s13, code, lines):
     assert rig.flash.read_bytes() == bytes(dev)
 
 
+
+# store-v3-2: a CHS2 store (chs2.h), made up: settings, a key slot of made-up bytes, channels, exts
+def chs2_rec(c):
+    return bytes([0x11 + c & 0xFF]) * 0x74
+
+
+def chs2_ext(c):
+    return bytes([1, 0, 0x20 + c & 0xFF, 2, 3, 4]) + bytes(10)   # layout 3's inline form
+
+
+def chs2_sec(gen, chans=(), exts=(), inline=(), sets=None, keys=(), log=(), layout=0x83):
+    setmap, setval, keyb = bytearray(128), bytearray(2048), bytearray(192)
+    for i, v in (sets or {}).items():
+        setmap[i >> 3] |= 1 << (i & 7)
+        struct.pack_into("<H", setval, 2 * i, v)
+    for k in keys:
+        keyb[48 * k:48 * k + 48] = bytes([1]) + bytes(range(47))
+    maps = [bytearray(128) for _ in range(3)]
+    for m, cs in zip(maps, (chans, exts, inline)):
+        for c in cs:
+            m[c >> 3] |= 1 << (c & 7)
+    base = (bytes(setmap) + bytes(setval) + bytes(keyb) + b"".join(map(bytes, maps))
+            + b"".join(chs2_rec(c) for c in sorted(chans))
+            + b"".join(chs2_ext(c)[2:6] if c in inline else chs2_ext(c) for c in sorted(exts)))
+    bw = -(-len(base) // 32)
+    h = bytearray(32)
+    struct.pack_into("<IIHHBBBBHHHHI", h, 0, 0x31534843, gen, 1000, 0x74, 1, 16, layout, 0, bw, len(chans),
+                     len(exts), 1024, zlib.crc32(base))
+    struct.pack_into("<I", h, 28, zlib.crc32(bytes(h[:28])))
+    return chs_sec(bytes(h) + base + b"\xff" * (bw * 32 - len(base)) + b"".join(log))
+
+
+def chs2_entry(kind, a, body):
+    n = {1: 4, 2: 1, 3: 2, 4: 1, 5: 5, 6: 4}[kind]
+    e = bytearray(n * 32)
+    e[0], e[1] = 0xA5, kind
+    struct.pack_into("<H", e, 2, a)
+    e[4:4 + len(body)] = body
+    struct.pack_into("<I", e, len(e) - 4, zlib.crc32(bytes(e[:-4])))
+    return bytes(e)
+
+
+CHS2_LOG = (chs2_entry(1, 3, chs2_rec(3)), chs2_entry(2, 3, chs2_ext(3)), chs2_entry(3, 2, bytes([1]) + bytes(47)),
+            chs2_entry(4, 2, struct.pack("<HHHH", 6, 1, 7, 2)), chs2_entry(5, 10, chs2_rec(10) + chs2_ext(10)),
+            chs2_entry(6, 11, chs2_rec(11) + chs2_ext(11)[2:6]))
+CHS2 = chs2_sec(9, (0, 1, 2), (1, 2), (2,), {5: 7, 900: 1}, (0,), CHS2_LOG)
+
+
+@pytest.mark.parametrize("s12,s13,code,lines", [
+    (CHS2, BLANK, 0, ["sector 12: header good, CHS2 (layout 0x83), generation 9", "sector 13: blank",
+                      "active: sector 12, CHS2, 4 settings, 2 key slots in use, 6 channels, 5 exts (2 inline), "
+                      "0 entries skipped",
+                      "log: 1 channel, 1 ext, 1 key, 1 settings, 1 chan+ext 5-word, 1 chan+ext 4-word entries",
+                      "store-check: valid (CHS2)"]),
+    (chs2_sec(9, (0,), log=CHS2_LOG[:5] + (torn(CHS2_LOG[5], 100), CHS2_LOG[0])), BLANK, 0,
+     ["active: sector 12, CHS2, 2 settings, 1 key slots in use, 3 channels, 2 exts (0 inline), 1 entries skipped",
+      "1 chan+ext 5-word, 0 chan+ext 4-word entries", "store-check: valid (CHS2)"]),
+    (torn(CHS2, 32 + 2752), BLANK, 3, ["sector 12: CHS2 header good, base doesn't check (a torn copy: never read)",
+                                       "store-check: not valid: no sector with a good header"]),
+    (chs2_sec(9, (0,), layout=0x82), BLANK, 3,
+     ["sector 12: header good, layout byte 0x82: store-v2's base, never released, read only",
+      "store-check: not valid for this firmware"]),
+    (GOOD3, CHS2, 0, ["sector 12: header good, generation 5, layout 3", "active: sector 13, CHS2",
+                      "sector 12: layout 3 store kept for a downgrade", "store-check: valid (CHS2)"]),
+    (chs2_sec(10, (4,)), CHS2, 0, ["active: sector 12, CHS2, 0 settings, 0 key slots in use, 1 channels",
+                                   "sector 13: not active and not blank", "store-check: valid (CHS2)"]),
+    (GOOD, BLANK, 0, ["store-check: valid (layout 2)"]),
+    (GOOD3, BLANK, 0, ["layout 3, 2 chan+ext entries", "store-check: valid (layout 3)"]),
+    (chs2_sec(9, (0,), layout=0x84), CHS2, 3, ["sector 12: header good, another layout or model (layout byte 132)",
+                                               "store-check: not valid for this firmware"]),
+], ids=["chs2-every-kind", "chs2-torn-entry", "chs2-torn-base", "chs2-v2-base-0x82", "chs2-beside-layout3",
+        "chs2-newer-12", "layout2-still", "layout3-still", "unknown-layout"])
+def test_store_check_chs2(rig, s12, s13, code, lines):
+    test_store_check(rig, s12, s13, code, lines)
+
+
 # --stock: the stock's RAM addresses by build (tools/stockaddrs.py)
 
 def test_stock_rows_need_a_build(rig):
