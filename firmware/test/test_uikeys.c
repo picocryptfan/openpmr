@@ -960,6 +960,42 @@ static void test_turn_taken(void)
     CHECK(uk_turn_taken(&s, 1, 1, 0));            /* a list of ours keeps it whatever is under it */
 }
 
+static void test_uncover_staged(void)
+{   /* linked-off-2: the main view put back a part a main-loop pass */
+    uk_uncover_t u = { .part = UK_UC_NONE };
+    int y = -1, h = -1, r, bands = 0, ok = 1;
+    CHECK(uk_uncover_step(&u, 40, 240, 0, 0, &y, &h) == UK_UC_NONE);   /* nothing staged */
+    uk_uncover_start(&u, 1, 7);
+    while ((r = uk_uncover_step(&u, 40, 240, 7, 0, &y, &h)) == UK_UC_CLEAR) { ok &= y == 40 * bands && h == 40; bands++; }
+    CHECK(ok && bands == 6);   /* the clear a band a pass */
+    CHECK(r == UK_UC_FRAME);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_REFRESH);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_FREQ);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_SPECTRUM);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);   /* done, once */
+    uk_uncover_start(&u, 0, 7);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_FRAME);   /* no clear: the frame first */
+    uk_uncover_start(&u, 1, 7);
+    for (int i = 0; i < 4; i++) (void)uk_uncover_step(&u, 50, 240, 7, 0, &y, &h);
+    CHECK(uk_uncover_step(&u, 50, 240, 7, 0, &y, &h) == UK_UC_CLEAR && y == 200 && h == 40);   /* the last band cut to the screen */
+    CHECK(uk_uncover_step(&u, 50, 240, 7, 0, &y, &h) == UK_UC_FRAME);
+    uk_uncover_start(&u, 1, 7);
+    CHECK(uk_uncover_step(&u, 0, 240, 7, 0, &y, &h) == UK_UC_CLEAR && y == 0 && h == 240);   /* no band size: one clear */
+    CHECK(uk_uncover_step(&u, 0, 240, 7, 0, &y, &h) == UK_UC_FRAME);
+    uk_uncover_start(&u, 1, 7);   /* a start mid-way starts over */
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_CLEAR && y == 0);
+    CHECK(uk_uncover_step(&u, 40, 240, 8, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);   /* a screen opened: cancelled */
+    CHECK(uk_uncover_step(&u, 40, 240, 8, 0, &y, &h) == UK_UC_NONE);
+    uk_uncover_start(&u, 0, 255);
+    (void)uk_uncover_step(&u, 40, 240, 255, 0, &y, &h);
+    CHECK(uk_uncover_step(&u, 40, 240, 0, 0, &y, &h) == UK_UC_NONE && u.part == UK_UC_NONE);   /* after the frame too, the count wrapped */
+    uk_uncover_start(&u, 1, 7);
+    (void)uk_uncover_step(&u, 40, 240, 7, 0, &y, &h);
+    (void)uk_uncover_step(&u, 40, 240, 7, 0, &y, &h);
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 1, &y, &h) == UK_UC_NONE && u.part == UK_UC_CLEAR);   /* UHSDR's menu: nothing while up */
+    CHECK(uk_uncover_step(&u, 40, 240, 7, 0, &y, &h) == UK_UC_CLEAR && y == 0);   /* then the whole of it again */
+}
+
 int main(void)
 {
     test_turn_taken();
@@ -979,6 +1015,7 @@ int main(void)
     test_every_key();
     test_panels();
     test_dsp_nr_row();
+    test_uncover_staged();
     printf("uikeys: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }
