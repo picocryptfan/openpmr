@@ -8,7 +8,7 @@
   for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
-    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'radio-mode']) {
+    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'sideband', 'strip', 'ctl']) {
     ui[id] = $(id); // a missing element stops here, by name, not later as an undefined call (test.10: radio-mode)
     if (!ui[id]) throw new Error('app.js: no element with id "' + id + '" in index.html');
   }
@@ -31,10 +31,32 @@
     ui.connect.disabled = true;
     if (!window.isSecureContext) ui['no-secure'].hidden = false;
   }
-  for (let m = 0; m < O.MODES.length; m++) ui.mode.add(new Option(O.MODES[m], m));
-  // usb-control: the Mode key's modes, each decoder with its mode (the settings row MODE_ROW, a SET_VALUE)
-  O.RADIO_MODES.forEach((m, i) => ui['radio-mode'].add(new Option(m, i)));
-  ui['radio-mode'].onchange = () => { if (control()) session.request(O.T.SET_VALUE, { item: O.MODE_ROW, value: +ui['radio-mode'].value }, [O.T.SETTING]).catch(e => say('Mode: ' + (e.message || e))); };
+  // app-strip: one mode list, the radio's own (the settings row MODE_ROW, the Mode key's modes), the sideband beside it
+  const S = window.PmrStrip;
+  let modeRow = null, rowAt = -1;   // the Mode row as the radio last reported it, and STATE's mode when it was read
+  for (const c of S.choices()) ui.mode.add(new Option(c.name, c.value));
+  ui.mode.options[S.OTHER].disabled = true;   // "other": the radio reports it, nobody picks it
+  const rowSaid = f => { modeRow = f && f.value; showMode(); };
+  ui.mode.onchange = () => {
+    if (!control()) return;
+    const p = S.pick(+ui.mode.value);
+    session.request(p.type, p.fields, [O.T.SETTING]).then(rowSaid).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
+  };
+  ui.sideband.onchange = () => setState({ mode: +ui.sideband.value });   // STATE_SET's mode, as the old Mode list sent
+  function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
+    rowAt = state.mode;
+    if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
+    session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
+  }
+  function showMode() {
+    if (!state) return;
+    ui.mode.value = S.shown(modeRow, state.mode).row;
+    const sb = S.sidebands(state.mode);
+    ui.sideband.replaceChildren(...(sb.length ? sb.map(c => new Option(c.name, c.mode)) : [new Option('none', '')]));
+    if (sb.length) ui.sideband.value = state.mode;
+    enableControls();
+  }
+  if (window.ResizeObserver) new ResizeObserver(() => document.body.style.setProperty('--strip-h', ui.strip.offsetHeight + 'px')).observe(ui.strip);
 
   // --- theme --------------------------------------------------------------------------------------------
   const themes = ['auto', 'light', 'dark'];
@@ -91,6 +113,7 @@
       .on('txstate', showTxState)
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
       .on('access', showAccess)
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
       .on('ptt', showPtt)
       .on('text', cwText)
       .on('drops', showDrops)
@@ -169,7 +192,7 @@
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null;
+    session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
     if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
     if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
@@ -213,7 +236,9 @@
   // --- state and settings ------------------------------------------------------------------------------
   function enableControls() {
     const on = control();
-    for (const el of [ui.freq, ui.mode, ui['radio-mode'], ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    if (!ui.sideband.value) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
+    S.dock(document.body, on);   // app-strip: docked, and the notices folded, while control is held
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
     cwEnable();
   }
@@ -221,7 +246,8 @@
     if (!state) return;
     if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
-    ui.mode.value = state.mode;
+    if (state.mode !== rowAt) readRow();
+    showMode();
     const list = (FILTERS[state.mode] || []).slice();
     if (!list.includes(state.filter_hz)) list.push(state.filter_hz);
     list.sort((a, b) => a - b);
@@ -268,7 +294,6 @@
   });
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
-  ui.mode.onchange = () => setState({ mode: +ui.mode.value });
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
   ui.power.onchange = () => {
     if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps

@@ -1,6 +1,7 @@
 // Loads web/index.html in headless Chromium and fails on any uncaught script error or console error.
 // Two cases: as is (then Try the demo, Ask for control, and the demo radio's frequency must show), and with
-// Web Serial absent. A page counts as working only once rendered with no script error: the 282 node tests
+// Web Serial absent. In the first, once control is held, Hold to transmit must sit inside the viewport at
+// 1366x768 and 390x844 (app-strip: the strip docks at the top or the bottom). A page counts as working only once rendered with no script error: the 282 node tests
 // passed while app.js threw at load in test.10, because none of them loads the page.
 // Usage: timeout 120 node tools/page-load.js [chromium]   Prints one summary line; exit 0 only when both cases pass.
 'use strict';
@@ -82,6 +83,24 @@ const CASES = {
       }
       if (errs.length) problem = errs[0];
       else if (!/^\d+\.\d{3}\.\d{3}$/.test(freq)) problem = 'the demo radio did not answer in 10 s (frequency "' + freq + '")';
+    }
+    if (!problem && c.serial) {   /* app-strip: Allow on the demo radio's screen, then PTT in view at both sizes */
+      let held = false;
+      for (let i = 0; i < 40 && !held; i++) {
+        await wait(250);
+        held = (await evaluate(`(() => { const b = document.getElementById('op-accept'); if (b && !b.hidden && b.offsetParent) b.click();
+          return document.body.classList.contains('held'); })()`)).value;
+      }
+      if (!held) problem = 'control not held in 10 s (no body.held)';
+      for (const [w, h, mobile] of held ? [[1366, 768, false], [390, 844, true]] : []) {
+        await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
+        await wait(600);
+        const r = (await evaluate(`(() => { const b = document.getElementById('ptt').getBoundingClientRect(), v = window.visualViewport;
+          return [b.top, b.bottom, b.left, b.right, v.width, v.height, document.getElementById('ptt').disabled]; })()`)).value || [];
+        if (!(r[0] >= 0 && r[1] <= r[5] && r[2] >= 0 && r[3] <= r[4] && r[6] === false)) { problem = `PTT not in view at ${w}x${h}: ` + JSON.stringify(r.map(x => typeof x === 'number' ? Math.round(x) : x)); break; }
+      }
+      await send('Emulation.clearDeviceMetricsOverride');
+      if (!problem && errs.length) problem = errs[0];
     }
     if (added) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: added });
     results.push(problem ? 'FAIL ' + name + ': ' + problem.slice(0, 160) : 'ok ' + name);

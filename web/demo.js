@@ -42,6 +42,10 @@
   // each with a help (the 10th field) for SET_DESC, at the radio's own group ids (A-CALL 0xD00C, Broadcast FM 0xD00D);
   // then UHSDR's tree under "UHSDR menu", as an older radio sent it after its table's groups (apps-fix-2).
   const U = 0xD00E, R = k => 0x4000 + k;
+  // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
+  // each row's STATE mode (the digital modes on DIG-U, APRS on FM), and each STATE mode's row (DIG-L and DIG-U are DIGI)
+  const DEMO_ROW_STATE = [0, 1, 2, 4, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 7, 7];
+  const DEMO_STATE_ROW = [0, 1, 2, 2, 3, 4, 11, 11];
   const DEMO_MENU = [
     [0xD001, 0, 0, ON, 'Display'], [R(497), 0xD001, 2, ON, 'Brightness', 5, 0, 5, '', 'How bright the screen is.'],
     [R(177), 0xD001, 2, ON, 'Screen sleep', 0, 0, 15, ' s', 'The screen goes dark after this long with no key; off keeps it on.'],
@@ -51,7 +55,7 @@
     [R(433), 0xD003, 1, TXR, 'Region', 0, ['not set', 'ITU 1', 'ITU 2', 'ITU 3', 'Canada', 'USA'], 0, '',
       'The band plan Regional TX range uses, with its CB, marine, MURS and FRS services; not set refuses TX in Regional.'],
     [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
-    [0xD004, 0, 0, ON, 'Receive'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
+    [0xD004, 0, 0, ON, 'Receive'], [O.MODE_ROW, 0xD004, 1, ON, 'Mode', 7, O.RADIO_MODES.concat(['other']), 0, '', 'The mode and its decoder, as the Mode key picks them. Other: a mode not in the list.'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
     [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
     [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
     [0xD00C, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00C, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
@@ -226,7 +230,11 @@
           if (f.rx_hz !== undefined) s.rx_hz = clamp(f.rx_hz, 100000, 470000000);
           if (f.tx_hz !== undefined) s.tx_hz = clamp(f.tx_hz, 100000, 470000000);
           else if (f.rx_hz !== undefined && !(s.flags & 2)) s.tx_hz = s.rx_hz;
-          if (f.mode !== undefined) s.mode = f.mode;
+          if (f.mode !== undefined && f.mode !== s.mode) {   // app-strip: the Mode row follows; a digital row stays on DIG-L or DIG-U
+            s.mode = f.mode;
+            const row = this.menu.find(x => x.item === O.MODE_ROW);
+            if (row && !(s.mode >= 6 && DEMO_ROW_STATE[row.value] === 7)) row.value = DEMO_STATE_ROW[s.mode];
+          }
           if (f.filter_hz !== undefined) s.filter_hz = clamp(f.filter_hz, 50, 12500);
           if (f.power_dw !== undefined) s.power_dw = clamp(f.power_dw, 1, 200);
           return this.reply(T.STATE, seq, s);
@@ -334,6 +342,10 @@
             m.value = v;
           } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
+          if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
+            const want = DEMO_ROW_STATE[m.value], s = this.state;
+            if (!(want === 7 && s.mode === 6) && s.mode !== want) { s.mode = want; this.push(T.STATE, s); }
+          }
           if (m.item >= 140 && m.item <= 143 && type !== T.SET_GET) this.pushCrypt();
           this.reply(T.SETTING, seq, this.setting(m, 0));
           if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());
