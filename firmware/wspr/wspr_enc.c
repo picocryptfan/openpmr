@@ -7,7 +7,13 @@
 #define POLY1 0xf2d05351u
 #define POLY2 0xe4613c47u
 
-const uint8_t wspr_sync[WSPR_SYMS] = {
+/* On the radio in flash sectors 8-9 (.bank2_ro, layout check 5): read only by the decoder (dtrial,
+ * wspr_rx_step) in the main loop. */
+const uint8_t wspr_sync[WSPR_SYMS]
+#if defined(PMR171_BOARD) && defined(__arm__)
+    __attribute__((section(".bank2_ro.wspr")))
+#endif
+    = {
     1,1,0,0,0,0,0,0,1,0,0,0,1,1,1,0,0,0,1,0, 0,1,0,1,1,1,1,0,0,0,0,0,0,0,1,0,0,1,0,1,
     0,0,0,0,0,0,1,0,1,1,0,0,1,1,0,1,0,0,0,1, 1,0,1,0,0,0,0,1,1,0,1,0,1,0,1,0,1,0,0,1,
     0,0,1,0,1,1,0,0,0,1,1,0,1,0,1,0,0,0,1,0, 0,0,0,0,1,0,0,1,0,0,1,1,1,0,1,1,0,0,1,1,
