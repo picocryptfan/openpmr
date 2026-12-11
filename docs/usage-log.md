@@ -329,3 +329,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 app-review (Opus xhigh): 119,016 tokens, 35 tool calls, 19 min; the app throws at load since test.10, 13 ranked app jobs.
 - 11 Dec 2026 web-load (Opus high): 47,586 tokens, 13 tool calls, 4 min; the app load fix and a headless page-load test in the merge check.
 - 11 Dec 2026 linked-off (Opus high): 113,986 tokens, 52 tool calls, 24 min; linked view off by default, first link turn 137-141 ms to 6-11 ms; uncover still 95 ms; full image 488 B under the floor.
+- 11 Dec 2026 bank1-room (Opus high): 97,643 tokens, 45 tool calls, 29 min; 11 read-only tables to 8-9, bank 1 74,280 B free (8,744 above the floor), design A by about 19 Dec.
