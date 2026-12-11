@@ -9,10 +9,7 @@ Brief `docs/briefs/review-fixes-2.md`. Fork paths under `uhsdr/mchf-eclipse/driv
 4. Finding 4: `link_keys_off` sends KEY_DONE for a held answer already due (`keydone_due_now`), ERROR 7 only for a key not acted. Test: control-end rows.
 5. Finding 5: a RELEASE of a code other than the held `lk_code` is answered at once. Test: release rows.
 Mutants (each line out, `$CLAUDE_JOB_DIR/tmp/rf2-x/mut.py`): queued out, long_seen out (test_oproto fails); scan busy out, glue queue out, hello take out, control-end due out, stray release out (test_linkkeys_glue fails). All 7 fail.
-Not changed: `link_keys_off` while a link press is down still lets the key go, so the scan's release can still give a short press after the ERROR 7 (as before these fixes).
+Not changed: control ending while a link press is down still lets the key go, so the scan's release can give a short press after the ERROR 7, as before. Items 2-5 share one commit per repository. Radio rows (RX only, receive-only image or no key-up): KEY PRESS BAND then STATE_GET on KEY_DONE shows the new band; KEY HOLD MENU then KEY RELEASE UP answers UP at once; HELLO while a KEY is held gives no ERROR; a turn then control release gives KEY_DONE.
 
-## Checks
-Pending: builds, pytest pmr171.
-
-## Next
-Builds `firmware-pmr171` and `firmware-pmr171-rx` on fork 8375f317 / main c9d16f55, then pytest, then the report's checks.
+## Checks (fork 8375f317, main c9d16f55)
+`firmware-pmr171` rc 0, 36 warnings, guards ok, bank 1 65696 B free (516 B less than 66212); `firmware-pmr171-rx` rc 0, 36 warnings, guards ok, bank 1 140332 B free. `test_oproto` ok, `test_linkkeys_glue` ok, mutants as above; `pytest -q pmr171` 125 passed. Not run (coordinator's): `make check test`, panelsim (builds `ui_configuration.c`, `ui_driver.c`, `pmr171_uikeys_glue.c`, all changed). Web clients not changed.
