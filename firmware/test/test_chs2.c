@@ -549,6 +549,7 @@ static void t_layouts(void)
         save();
         boot();
         CHECK(chs2_needs_migration(&st) && st.v1 >= 0 && st.v1_layout[st.v1] == lay);
+        CHECK(!chs2_in_use(&st));   /* store-v3-2: no CHS2 bit before the migration */
         long n_old = 0, n_new = 0, n_bad = 0;
         for (long cut = 0;; cut++) {
             restore();
@@ -576,6 +577,7 @@ static void t_layouts(void)
                lay, n_old + n_new, n_old, n_new, n_bad);
         CHECK(n_bad == 0 && n_old > 3000 && n_new >= 1);
         CHECK(chs2_live_words(&st) == (lay == 3 ? 3837u : 3737u));   /* 1000 inline exts: 4 bytes each */
+        CHECK(chs2_in_use(&st));    /* store-v3-2: HELLO_ACK's bit 30 after it */
     }
 }
 

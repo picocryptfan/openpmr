@@ -96,6 +96,7 @@ int  chs2_migrate(struct chs2 *s, const struct chs2_v1 *src, bool may_erase);
 bool chs2_blank(const struct chs2 *s);
 bool chs2_import_ok(const struct chs2 *s);     /* neither sector ever held our magic */
 bool chs2_readonly(const struct chs2 *s);
+bool chs2_in_use(const struct chs2 *s);       /* a good CHS2 copy is the store (HELLO_ACK bit 30) */
 
 const uint8_t *chs2_get(const struct chs2 *s, uint16_t ch);
 /* The ext copied out (an inline one isn't 16 bytes in flash). True: found; false: none, ext zeroed. */

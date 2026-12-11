@@ -182,6 +182,7 @@
     const steps = ['backup', 'write', 'done'], k = steps.indexOf(updStep), waiting = upd.waiting();
     for (const n of $('upd-steps').children) { const i = steps.indexOf(n.dataset.step); n.className = i < k ? 'done' : i === k ? 'now' : ''; }
     $('upd-say').textContent = UPD_WORDS[updStep];
+    $('upd-store').textContent = S.storeWords(session);
     const w = $('upd-write'), c = $('upd-continue');
     const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :

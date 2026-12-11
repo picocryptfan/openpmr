@@ -263,7 +263,7 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2
   assert.equal(O.TX_CHECKS_MORE[55], 'a write at the last unkey failed: restart the radio'); // tx-carrier-2
   assert.equal(O.TX_CHECKS_MORE[56], 'TX IF not known'); // txif-import
-  assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named
+  assert.equal(O.TX_CHECKS_MORE[18], undefined);                 // 18: no reason named (17 is TXR_STORE since store-v2-fix-3)
 });
 
 // usb-control: the Mode row's choices, by number, as firmware/settings/settings.c o_mode (uk_mode)

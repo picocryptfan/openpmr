@@ -182,6 +182,15 @@ test('the path: the radio\'s writer with bit 28, else the ROM updater; dfu.js st
   for (const k of ['checkImage', 'backupVerdict', 'planBackups', 'pruneBackups', 'memoryStore', 'openStore', 'backupName']) assert.equal(D[k], I[k], k);
 });
 
+test('store-v3-2: HELLO_ACK bit 30 names the CHS2 store; without it the older layout; no words with no radio', async () => {
+  const a = rig({ caps: O.Cap.UPDATE | O.Cap.CHS2 }), b = rig();
+  await a.open(); await b.open();
+  assert.equal(O.Cap.CHS2, 1 << 30);
+  assert.match(S.storeWords(a.session()), /^Settings store: CHS2 /);
+  assert.match(S.storeWords(b.session()), /older layout/);
+  assert.equal(S.storeWords(null), '');
+});
+
 test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startable verdict, kept and pruned', async () => {
   const r = rig();
   await r.open();
