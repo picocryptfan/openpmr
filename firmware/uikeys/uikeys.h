@@ -99,6 +99,15 @@ extern const unsigned uk_band_count;
 /* The bands whose edges lie inside [lo, hi] (the model's tuning limits): their indexes
  * into idx, at most max; returns the count. */
 unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max);
+/* dial-fix-3: a band's edges, as UHSDR's band table gives them (lo..hi, both inside) */
+typedef struct { uint32_t lo, hi; } uk_edge_t;
+/* The band of n a frequency files under: the band holding it, else the nearest by distance to
+ * a band's edge (general coverage: 14.360 MHz goes to 20 m); a tie to the first; -1 when n is 0. */
+int uk_band_file(const uk_edge_t *b, unsigned n, uint32_t hz);
+/* The band list's pick of band want: its memory mem_hz when the radio tunes it (lo..hi, not 0) and
+ * it files under want (inside it, or general coverage nearest to it); else the list's list_hz. */
+uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t mem_hz, uint32_t list_hz,
+                      uint32_t lo, uint32_t hi);
 
 /* The mode a band starts in when its band memory holds none (a band the owner has used
  * keeps the mode last set there: UHSDR's band memory). The stock's per-band choice is
