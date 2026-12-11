@@ -20,12 +20,14 @@ an argument), 3 the row ran and a check failed.
 """
 
 import argparse
+import atexit
 import datetime
 import glob
 import hashlib
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -3594,6 +3596,36 @@ def run_rom_dfu(rec, cmds):
             s + ["rom-dfu: %s; wait 30 s, then run diag" % ans])
 
 
+TMP_PREFIX = "pmr171-swd-"     # + pid + "-": a folder whose run is gone is removed at the next start
+
+
+def tmp_sweep():
+    """review-fixes (night-review finding 1): folders of runs stopped where nothing could run
+    (SIGKILL, power loss) hold sector dumps (10-13: key slots); removed when their pid is gone."""
+    base = tempfile.gettempdir()
+    for d in glob.glob(os.path.join(base, TMP_PREFIX + "*-*")):
+        pid = os.path.basename(d)[len(TMP_PREFIX):].split("-", 1)[0]
+        if not pid.isdigit() or not os.path.isdir(d) or os.stat(d).st_uid != os.getuid():
+            continue
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+
+
+class Stopped(SystemExit):
+    pass
+
+
+def on_stop(signum, frame):
+    """SIGTERM, SIGINT, SIGHUP (timeout, Ctrl-C, a closed terminal): unwind, so subprocess.run
+    kills and waits for openocd and every finally removes its dump before the process ends."""
+    signal.signal(signum, signal.SIG_IGN)    # one unwind; a second signal can't cut the cleanup
+    raise Stopped(128 + signum)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
@@ -3661,7 +3693,13 @@ def main(argv=None):
     rec = Record(args.runs_dir, name)
     rec.add("row %s, args %r, started %s" % (args.row, sys.argv[1:] if argv is None else argv,
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
-    tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="pmr171-swd-")
+    if not args.dry_run:
+        tmp_sweep()
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, on_stop)
+    tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="%s%d-" % (TMP_PREFIX, os.getpid()))   # 0700
+    if not args.dry_run:
+        atexit.register(shutil.rmtree, tmp, True)
     summary, code = [], 0
     cap = SUMMARY_MAX - (2 if args.row in SET or args.row == "watch" else 1)
     if args.row in SET:
