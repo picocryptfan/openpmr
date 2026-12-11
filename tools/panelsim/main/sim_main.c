@@ -777,8 +777,8 @@ static void fu_scene(const char* s)
  * prompt, and RIGHT reaches Settings: it opens the selected group (Pmr171UiApps_SetSelLabel goes from none to a row). */
 extern int sim_prompt, sim_pk_calls;
 /* store-v2-fix-4: SET's Reset store row and its question, and the store's notes. rsopen: the store
- * open, System's second row is not there (the knob stays on Firmware update, whose question comes
- * up). rsrow: closed, the row picked. rsask: its question up, no text lost. rsno, rsyes, rsout: MENU
+ * open, System's second row is not Reset store but Model check, and its press asks nothing (store-v3-fix-2;
+ * on store-v2 the knob stayed on Firmware update, then System's only other row). rsrow: closed, the row picked. rsask: its question up, no text lost. rsno, rsyes, rsout: MENU
  * says no, a short RIGHT yes (one reset, one restart), 30 s no. rsnote, rstxoff: the store's note and
  * TX refusal through the notes' path, each narrower than the scope it is centred in. */
 extern int sim_store_closed, sim_store_resets, sim_restarts;
@@ -805,11 +805,16 @@ static void rs_scene(const char *s)
     Pmr171UiApps_Key(UK_ENC, false, 0);
     Pmr171UiApps_Key(UK_TURN, false, 1);
     steps(50);
+    if (!strcmp(s, "rsopen"))   /* store-v3-fix-2: System has more rows than on store-v2, so the knob no longer stays on Firmware update: */
+    {                           /* with Reset store hidden, the second row is the one after it, Model check, and its press asks nothing */
+        const char *l = Pmr171UiApps_SetSelLabel();
+        if (l == NULL || strcmp(l, "Model check") != 0) rs_fail(s, "store open: the second row is not Model check");
+    }
     if (!strcmp(s, "rsrow")) { if (Pmr171UiApps_ResetStoreUp() || sim_fu_up()) rs_fail(s, "a question is up"); return; }
     const uint16_t lost = pmr171_text_lost;
     Pmr171UiApps_Key(UK_ENC, false, 0);
     steps(50);
-    if (!strcmp(s, "rsopen")) { if (Pmr171UiApps_ResetStoreUp() || !sim_fu_up()) rs_fail(s, "store open: the press did not ask for the firmware update"); return; }
+    if (!strcmp(s, "rsopen")) { if (Pmr171UiApps_ResetStoreUp() || sim_fu_up()) rs_fail(s, "store open: the press asked a question"); return; }
     if (!Pmr171UiApps_ResetStoreUp()) rs_fail(s, "store closed: the question is not up");
     if (pmr171_text_lost != lost) rs_fail(s, "the question's text does not fit");
     if (!strcmp(s, "rsask")) return;
