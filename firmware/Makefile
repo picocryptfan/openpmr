@@ -338,6 +338,14 @@ build/test_catmode: $(CORE) $(TXP) test/test_catmode.c | build
 # text and run over stubs: skipped when it isn't there
 RM_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/radio_management.c
 TXCH_T = $(if $(wildcard $(RM_SRC)),build/test_txchain)
+# dial-fix-2: the power factor by the TX frequency's band (RadioManagement_SetBandPowerFactor), cut out the same way
+VUPW_T = $(if $(wildcard $(RM_SRC)),build/test_vupower)
+test: run-vupower
+run-vupower: $(VUPW_T)
+	$(if $(VUPW_T),timeout 60 ./build/test_vupower,@echo "vupower: skipped, no $(RM_SRC)")
+build/test_vupower: test/test_vupower.c $(RM_SRC) | build
+	awk '/^static bool RadioManagement_SetBandPowerFactor\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/vupower_fn.c
+	$(CC) $(CFLAGS) -DPMR171_BOARD -DVUPOWER='"$(abspath build/vupower_fn.c)"' test/test_vupower.c -o $@
 test: run-txchain
 run-txchain: $(TXCH_T)
 	$(if $(TXCH_T),timeout 60 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")
