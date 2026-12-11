@@ -903,8 +903,46 @@ static void test_every_key(void)
     CHECK(uk_map(UK_SCR_CHAN, UK_BW)->s == UK_A_NEXT_FILTER && uk_map(UK_SCR_CHAN, UK_BW)->l == UK_A_TONE_BURST);
 }
 
+/* dial-fix-3: general coverage files under the nearest band; the band list recalls the memory */
+static void test_band_file(void)
+{
+    /* region 2's 80, 40, 20, 17 m and 2 m, in UHSDR's order (80 m before 160 m) */
+    const uk_edge_t b[] = { {3500000, 4000000}, {7000000, 7300000}, {14000000, 14350000},
+                            {18068000, 18168000}, {144000000, 148000000}, {1800000, 2000000} };
+    const unsigned n = sizeof b / sizeof b[0];
+    CHECK(uk_band_file(b, 0, 14360000) == -1);
+    CHECK(uk_band_file(b, n, 7123000) == 1);       /* inside 40 m */
+    CHECK(uk_band_file(b, n, 7300000) == 1);       /* the top edge is inside */
+    CHECK(uk_band_file(b, n, 14360000) == 2);      /* radio-check-9's G: 20 m, not 40 m */
+    CHECK(uk_band_file(b, n, 13990000) == 2);      /* just below 20 m */
+    CHECK(uk_band_file(b, n, 16000000) == 2);      /* 1.65 MHz above 20 m, 2.068 MHz below 17 m */
+    CHECK(uk_band_file(b, n, 17000000) == 3);      /* 2.65 above 20 m, 1.068 below 17 m */
+    CHECK(uk_band_file(b, n, 125000000) == 4);     /* the air band: 2 m */
+    CHECK(uk_band_file(b, n, 500000) == 5);        /* below 160 m, though listed last */
+    CHECK(uk_band_file(b, n, 5000000) == 0);       /* 1 MHz above 80 m, 2 MHz below 40 m */
+    CHECK(uk_band_file(b, 2, 5500000) == 0);       /* a tie, 1.5 MHz each: the first */
+    /* the pick of 20 m (index 2): its memory when inside or filed there, else the list's */
+    CHECK(uk_band_pick(b, n, 2, 14230000, 14074000, 100000, 500000000) == 14230000);
+    CHECK(uk_band_pick(b, n, 2, 14360000, 14074000, 100000, 500000000) == 14360000);
+    CHECK(uk_band_pick(b, n, 2, 7123000, 14074000, 100000, 500000000) == 14074000);   /* 40 m's */
+    CHECK(uk_band_pick(b, n, 5, 0, 1840000, 0, 500000000) == 1840000);                   /* empty, nearest 160 m */
+    CHECK(uk_band_pick(b, n, 4, 125000000, 145000000, 100000, 120000000) == 145000000); /* untunable */
+    CHECK(uk_band_pick(b, n, 5, 1800000, 1840000, 1900000, 500000000) == 1840000);      /* below lo */
+    CHECK(uk_band_pick(b, n, 9, 14230000, 14074000, 100000, 500000000) == 14074000);  /* no such band */
+    CHECK(uk_band_pick(b, n, 4, 125000000, 145000000, 100000, 500000000) == 125000000);
+    /* the mode after the move: a jump keeps LSB (radio-check-9 row 4: 80 m LSB to 14.230 MHz came up USB) */
+    const uk_modes_t lsb = { 1, 0 }, usb = { 0, 0 }, digi = { 5, 2 };
+    uk_modes_t m = uk_move_modes(1, lsb, usb);
+    CHECK(m.mode == 1 && m.digital == 0);
+    m = uk_move_modes(1, digi, usb);
+    CHECK(m.mode == 5 && m.digital == 2);
+    m = uk_move_modes(0, lsb, digi);              /* the band list: the band memory's */
+    CHECK(m.mode == 5 && m.digital == 2);
+}
+
 int main(void)
 {
+    test_band_file();
     test_dead_keys();
     test_carrier();
     test_mode_key();

@@ -288,6 +288,35 @@ unsigned uk_band_list(uint32_t lo, uint32_t hi, uint8_t *idx, unsigned max)
     return n;
 }
 
+int uk_band_file(const uk_edge_t *b, unsigned n, uint32_t hz)
+{
+    int best = -1;
+    uint32_t bd = 0;
+    for (unsigned i = 0; i < n; i++)
+    {
+        const uint32_t d = hz < b[i].lo ? b[i].lo - hz : hz > b[i].hi ? hz - b[i].hi : 0;
+        if (best < 0 || d < bd) { best = (int)i; bd = d; }
+    }
+    return best;
+}
+
+uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t mem_hz, uint32_t list_hz,
+                      uint32_t lo, uint32_t hi)
+{
+    if (mem_hz == 0 || mem_hz < lo || mem_hz > hi)
+        return list_hz;
+    if (uk_band_file(b, n, mem_hz) == (int)want)
+        return mem_hz;
+    return list_hz;
+}
+
+uk_modes_t uk_move_modes(int jump, uk_modes_t now, uk_modes_t band)
+{
+    if (jump)
+        return now;
+    return band;
+}
+
 const uk_bmode_row_t uk_bmode_rows[] = {
     /* the PMR-171's; every model and variant until the others are traced */
     { UK_BM_ANY, UK_BM_ANY, 144000000u, 148000000u, UK_BM_FM },
