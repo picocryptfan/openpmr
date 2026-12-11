@@ -16,4 +16,6 @@ Branch `bank2-code` here and in the fork. Commits: fork a57da37f (linker `.bank2
 4. Speaker volume (`ts`+8) 0. `settings-read --dials`: band 0 A 3 503 000 LSB, valid, live sector 10. `diag` again 1 min later: problems none; compass state unchanged.
 5. Not done: the forced settings save and `diag` after it; VFO mode, Hop off and "USB control" Allow not read (the link tools for these were not looked up within the budget).
 
-**Next**: a runner row: force a settings save on the main screen (as radio-check-13's autosave), `diag`, read VFO mode, Hop, "USB control"; panelsim result below.
+**Panelsim** (c156c536, code as 5c81b6a0; 15:53-16:05 UTC): host build 0 warnings, 0 new fork warnings, 127/127 scenes pass.
+
+**Next**: a runner row: force a settings save on the main screen (as radio-check-13's autosave), `diag`, read VFO mode, Hop, "USB control".
