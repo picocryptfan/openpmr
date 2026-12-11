@@ -465,9 +465,227 @@ static void t_guard_fresh(void)
     CHECK(outside == 0 && reprog == 0);
 }
 
+/* store-v3: layout 3's inline ext form (chanstore.c ext_inline_form) */
+static void ext_in_of(uint8_t *x, uint16_t ch, uint32_t ver)
+{
+    memset(x, 0, CHANSTORE_EXT_SIZE);
+    x[0] = 1;
+    for (unsigned i = 2; i < 6; i++) x[i] = (uint8_t)(ch + ver * 3u + i);
+}
+static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+/* a CHS1 store of layout 3 written without chan+ext entries, relabelled as the layout 2 a v1 build wrote */
+static int relayout2(void)
+{
+    int n = 0;
+    for (int i = 0; i < 2; i++) {
+        uint8_t *h = fl[i];
+        if (le32(h) != CHANSTORE_MAGIC || le32(h + 28) != chanstore_crc32(h, 28) || h[14] != CHANSTORE_REC_LAYOUT) continue;
+        h[14] = CHANSTORE_REC_LAYOUT_2;
+        const uint32_t c = chanstore_crc32(h, 28);
+        for (int k = 0; k < 4; k++) h[28 + k] = (uint8_t)(c >> (8 * k));
+        n++;
+    }
+    return n;
+}
+static long chanx_entries(int i)   /* CHS1 chan+ext entries (tag A5, type 3) on a word start */
+{
+    long n = 0;
+    for (uint32_t w = 1; w < NW; w++) n += fl[i][w * 32] == 0xA5 && fl[i][w * 32 + 1] == 3;
+    return n;
+}
+/* A v1 radio of layout 2 (1000 channels, 50 exts of 16 bytes) or 3 (1000 channels, each with an
+ * inline ext in a chan+ext entry), edits past a copy, every setting id and 3 keys in the page. */
+static void make_v1x(struct want *w, uint8_t lay)
+{
+    static struct chanstore v1;
+    memset(w, 0, sizeof *w);
+    wipe();
+    CHECK(chanstore_open(&v1, &F, 12, 13, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    for (uint16_t c = 0; c < NCH; c++) {
+        rec_of(w->rec[c], c, 1);
+        w->ch[c] = 1;
+        if (lay == 3) {
+            ext_in_of(w->ext[c], c, 1);
+            w->x[c] = 1;
+            CHECK(chanstore_put_both(&v1, c, w->rec[c], w->ext[c], true) == CHS_OK);
+        } else {
+            CHECK(chanstore_put(&v1, c, w->rec[c], true) == CHS_OK);
+        }
+    }
+    for (uint16_t c = 0; lay == 2 && c < 50; c++) {
+        ext_of(w->ext[c], c, 1);
+        w->x[c] = 1;
+        CHECK(chanstore_put_ext(&v1, c, w->ext[c], true) == CHS_OK);
+    }
+    for (uint32_t v = 2; v < 30; v++) {
+        rec_of(w->rec[5], 5, v);
+        if (lay == 3) {
+            ext_in_of(w->ext[5], 5, v);
+            CHECK(chanstore_put_both(&v1, 5, w->rec[5], w->ext[5], true) == CHS_OK);
+        } else {
+            CHECK(chanstore_put(&v1, 5, w->rec[5], true) == CHS_OK);
+        }
+    }
+    if (lay == 2)
+        CHECK(relayout2() >= 1 && chanx_entries(0) + chanx_entries(1) == 0);
+    else
+        CHECK(chanx_entries(0) + chanx_entries(1) >= 1000);
+    for (uint16_t id = 0; id < CHS2_SETTINGS; id++) {
+        pg_val[id] = w->set[id] = (uint16_t)(id * 29u + lay);
+        pg_has[id] = w->sh[id] = 1;
+    }
+    for (uint8_t k = 0; k < CHS2_KEYS; k++) {
+        if (k == 1) { memset(pg_key[k], 0, 48); memset(w->key[k], 0, 48); continue; }
+        key_of(pg_key[k], k, 3);
+        memcpy(w->key[k], pg_key[k], 48);
+    }
+}
+
+/* store-v3: the migration from a layout 2 and a layout 3 store, cut at every step */
+static void t_layouts(void)
+{
+    for (uint8_t lay = 2; lay <= 3; lay++) {
+        make_v1x(&A, lay);
+        save();
+        boot();
+        CHECK(chs2_needs_migration(&st) && st.v1 >= 0 && st.v1_layout[st.v1] == lay);
+        long n_old = 0, n_new = 0, n_bad = 0;
+        for (long cut = 0;; cut++) {
+            restore();
+            boot();
+            const int v1 = st.v1;
+            ops = 0;
+            cut_at = cut;
+            const int r = chs2_migrate(&st, &SRC, true);
+            const bool done = !dead;
+            dead = 0;
+            cut_at = -1;
+            boot();
+            if (chs2_needs_migration(&st)) {
+                n_old++;
+                if (st.v1 != v1 || memcmp(fl[v1], snap[v1], SEC) != 0) n_bad++;
+                CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK);
+                boot();
+            } else {
+                n_new++;
+            }
+            if (!matches(&st, &A)) n_bad++;
+            if (done) { CHECK(r == CHS_OK); break; }
+        }
+        printf("layout %u migration cuts: %ld steps, %ld kept the old stores, %ld the new, %ld bad\n",
+               lay, n_old + n_new, n_old, n_new, n_bad);
+        CHECK(n_bad == 0 && n_old > 3000 && n_new >= 1);
+        CHECK(chs2_live_words(&st) == (lay == 3 ? 3837u : 3737u));   /* 1000 inline exts: 4 bytes each */
+    }
+}
+
+/* store-v3: chan+ext saves, one entry, cut at every step (chan-capacity's finding 1 for any ext) */
+static void t_both(void)
+{
+    make_v1x(&A, 3);
+    boot();
+    CHECK(chs2_migrate(&st, &SRC, true) == CHS_OK && matches(&st, &A));
+    for (int full = 0; full < 2; full++) {
+        save();
+        B = A;
+        rec_of(B.rec[9], 9, 50u + (uint32_t)full);
+        if (full) ext_of(B.ext[9], 9, 50); else ext_in_of(B.ext[9], 9, 50);
+        const long rp = reprog;
+        long n_a = 0, n_b = 0, n_bad = 0;
+        for (long cut = 0;; cut++) {
+            restore();
+            boot();
+            const uint32_t f0 = chs2_free_words(&st);
+            ops = 0;
+            cut_at = cut;
+            const int r = chs2_put_both(&st, 9, B.rec[9], B.ext[9], true);
+            const bool done = !dead;
+            if (done) CHECK(r == CHS_OK && f0 - chs2_free_words(&st) == (full ? 5u : 4u));
+            boot();
+            if (matches(&st, &A)) n_a++;
+            else if (matches(&st, &B)) n_b++;
+            else n_bad++;
+            if (done) break;
+            CHECK(chs2_put_both(&st, 9, B.rec[9], B.ext[9], true) == CHS_OK);
+            boot();
+            if (!matches(&st, &B)) n_bad++;
+        }
+        CHECK(n_bad == 0 && n_a == (full ? 5 : 4) && n_b == 1 && reprog == rp);
+        boot();
+        A = B;
+    }
+    /* the log filled, then a chan+ext save that needs a copy, cut at every step */
+    for (uint16_t v = 1; chs2_free_words(&st) > 4; v++) {
+        const uint16_t id = (uint16_t)(v % CHS2_SETTINGS), val = (uint16_t)(v * 7u);
+        CHECK(chs2_set_put(&st, &id, &val, 1, true) == CHS_OK);
+        A.set[id] = val;
+    }
+    CHECK(matches(&st, &A));
+    save();
+    B = A;
+    rec_of(B.rec[700], 700, 77);
+    ext_of(B.ext[700], 700, 77);                 /* inline before, 16 bytes after */
+    const long rp = reprog;
+    long n_a = 0, n_b = 0, n_bad = 0;
+    for (long cut = 0;; cut++) {
+        restore();
+        boot();
+        ops = 0;
+        cut_at = cut;
+        const int r = chs2_put_both(&st, 700, B.rec[700], B.ext[700], true);
+        const bool done = !dead;
+        boot();
+        if (matches(&st, &A)) n_a++;
+        else if (matches(&st, &B)) n_b++;
+        else n_bad++;
+        if (done) { CHECK(r == CHS_OK && matches(&st, &B)); break; }
+        (void)chs2_service(&st, true);
+        CHECK(chs2_put_both(&st, 700, B.rec[700], B.ext[700], true) == CHS_OK);
+        boot();
+        if (!matches(&st, &B)) n_bad++;
+    }
+    printf("chan+ext copy cuts: %ld steps, %ld before the save, %ld after, %ld bad\n", n_a + n_b + n_bad, n_a, n_b, n_bad);
+    CHECK(n_bad == 0 && n_a > 3000 && n_b >= 1 && reprog == rp);
+}
+
+/* store-v3: an ext that grows the next base is refused unless every channel still fits beside it, so
+ * channel saves never fill the store and settings saves keep their room */
+static void t_reserve(void)
+{
+    wipe();
+    boot();
+    CHECK(chs2_migrate(&st, NULL, true) == CHS_OK);
+    uint8_t r[REC], x[CHANSTORE_EXT_SIZE];
+    unsigned nx = 0, chan_ok = 0, set_ok = 0;
+    for (uint16_t c = 0; c < NCH; c++) {
+        ext_of(x, c, 1);
+        if (chs2_put_ext(&st, c, x, true) != CHS_OK) break;
+        nx++;
+    }
+    CHECK(nx == 640u);                           /* (4096 - 1 - 64) words: 1000 records and 640 exts of 16 bytes */
+    ext_in_of(x, 900, 1);
+    CHECK(chs2_put_ext(&st, 900, x, true) == CHS_ERR_FULL);
+    for (uint16_t c = 0; c < NCH; c++) {
+        rec_of(r, c, 1);
+        chan_ok += chs2_put(&st, c, r, true) == CHS_OK;
+    }
+    for (unsigned v = 1; v <= 1500; v++) {
+        const uint16_t id = (uint16_t)(v % CHS2_SETTINGS), val = (uint16_t)v;
+        set_ok += chs2_set_put(&st, &id, &val, 1, true) == CHS_OK;
+    }
+    ext_in_of(x, 3, 2);                          /* a 16-byte ext turned inline shrinks the base */
+    CHECK(chan_ok == NCH && set_ok == 1500u && chs2_put_ext(&st, 3, x, true) == CHS_OK);
+    boot();
+    uint8_t g[CHANSTORE_EXT_SIZE];
+    CHECK(chs2_get_ext(&st, 3, g) && memcmp(g, x, sizeof g) == 0 && chs2_get(&st, 999) != NULL);
+}
+
 int main(void)
 {
     t_migrate();
+    t_reserve();
+    t_both();
+    t_layouts();
     t_guard_fresh();
     t_fix();
     t_erase_cost();
