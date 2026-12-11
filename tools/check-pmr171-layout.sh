@@ -93,7 +93,8 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # reachable from an interrupt handler (*_Handler, *_IRQHandler, but Reset_Handler) by direct calls
 # and branches. With no threads, bank 2 is then read and run only in the main loop, and so never
 # while the store erases or programs there. A bank-2 function's address may be taken (a code
-# literal, a movw/movt pair into one register, a word in a data section) only where
+# literal, a movw/movt pair into one register, a word in a data section; odd, a Thumb function
+# pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
 # tools/bank2-addr-allow.txt lists it, reviewed by hand: a call through a pointer is not followed.
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
 # reach no bank-2 function. Misses calls through a pointer, a pointer built otherwise (movw and
@@ -181,7 +182,7 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" '
   /\t(b[a-z.]*|cbn?z)\t.*<[^>]+>/ { t = $0; sub(/.*</, "", t); sub(/[+>].*/, "", t); if (t != f) e[f] = e[f] " " t }
   END {
     for (f in lit) { m = split(lit[f], lv, " ")
-      for (j = 1; j <= m; j++) { x = lv[j] - lv[j] % 2; if ((x in at) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " f } }
+      for (j = 1; j <= m; j++) { x = lv[j] - 1; if (lv[j] % 2 == 1 && (x in at) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " f } }
     for (x in at) { y = x + 1; if ((y in dsec) && !(base(at[x]) in ok)) print "addr\t" at[x] " in " dsec[y] }
     sr = "^(Flash_Erase|Flash_Program|HAL_FLASHEx_Erase|HAL_FLASH_Program|FLASH_Erase_Sector)(\\.|$)"
     for (g in b2) { if (g ~ sr) print "store\t" g; else { p = walk(g, sr, 1); if (p != "") print "store\t" p } }
