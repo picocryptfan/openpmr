@@ -1,0 +1,7 @@
+# encoder-fix report (in progress)
+
+- Cause confirmed in the code: when a link takes control, `ua_linked_poll` (`firmware/uiapps/uiapps.c`) opens the linked view (`UA_V_LINKED`) once per link session while Settings' "linked view" (id 550) is 0, its default. `Pmr171UiKeys_TakeTurn` returned true for any apps screen (`Pmr171UiApps_Up()`), so `Pmr171Keys_EncoderCount` zeroed the link's and the knob's steps (`pmr171_keys_glue.c:366`, one path for both). The queued `UK_TURN` reaches `ua_press`, whose `UA_V_LINKED` case closes the view and returns `UA_A_PASS`; `apply` then gets `UK_TURN`, and its `UK_A_TUNE` case tunes only for `UK_LR` (`pmr171_uikeys_glue.c:818`), so the steps were lost.
+- Fix: `uk_turn_taken()` in `firmware/uikeys/` (6ba88c1d) decides; `TakeTurn` calls it with the new `Pmr171UiApps_Linked()` (fork 458751c8). The linked view no longer takes the turn: the dial tunes by its steps and the queued turn still closes the view. Lists, panels, other apps screens and a mode's list keep the knob as before.
+- Host test `test_turn_taken` (test_uikeys): with the fix taken out (`apps_up && !linked` made `apps_up`) both test_uikeys and test_uikeys_rxonly fail 1 (`dial == 3`); with it, 10658 checks, 0 failed. Also 0 failed: uiapps, menuwalk, settings, uimodes, uimodes_rxonly, acall_glue, fmapp, musicapp, keyscreen.
+
+Next: build both images (`tools/build-uhsdr.sh firmware-pmr171`, `firmware-pmr171-rx`), then finish this report.
