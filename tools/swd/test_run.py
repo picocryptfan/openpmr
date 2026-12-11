@@ -1,5 +1,6 @@
 """Tests for tools/swd/run.py against the stand-in openocd: no probe, no device."""
 
+import glob
 import hashlib
 import importlib.util
 import json
@@ -7,9 +8,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
+import time
 import types
 import zlib
 from pathlib import Path
@@ -77,16 +80,19 @@ class Rig:
                                           and args[args.index("--set") + 1] in ("keys", "bt"))
         if needs and self.stock and "--stock" not in args:
             args = args + ("--stock", self.stock)
-        self.memf.write_text(json.dumps(self.mem))
-        env = dict(os.environ, PATH="%s:%s" % (self.bindir, os.environ["PATH"]),
-                   PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
-                   STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash), **self.env)
-        p = subprocess.run([sys.executable, "-I", str(RUN), *args, "--runs-dir",
-                            str(self.runs), "--backup", str(self.backup)],
-                           env=env, capture_output=True, text=True,
+        p = subprocess.run(self.argv(*args), env=self.environ(), capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=120)
         assert len(p.stdout.splitlines()) <= 20, p.stdout
         return p
+
+    def argv(self, *args):
+        return [sys.executable, "-I", str(RUN), *args, "--runs-dir", str(self.runs), "--backup", str(self.backup)]
+
+    def environ(self):
+        self.memf.write_text(json.dumps(self.mem))
+        return dict(os.environ, PATH="%s:%s" % (self.bindir, os.environ["PATH"]),
+                    PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
+                    STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash), **self.env)
 
     def calls(self):
         if not self.log.exists():
@@ -2959,3 +2965,56 @@ def test_settings_dump_removed(tmp_path, data):   # the dump holds key bytes: go
     else:
         assert m.decode_settings(ctx, SrRec())[0] == 0
     assert not d.exists()
+
+
+# review-fixes (night-review finding 1): a row stopped mid-read (a signal, timeout) leaves no dump
+# of sectors 10-15 behind; openocd is stopped first, so nothing writes one after the cleanup
+def stop_mid_read(rig, row, stop):
+    t = rig.tmp / "t"
+    t.mkdir()
+    rig.env.update(TMPDIR=str(t), STANDIN_HANG_AFTER="dump_image")
+    argv = (["timeout", "8"] if stop == "timeout" else []) + rig.argv(row)
+    p = subprocess.Popen(argv, env=rig.environ(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(400):                  # 20 s at most for the first dump to show
+            seen = glob.glob(str(t / "pmr171-swd-*" / "*.bin"))
+            if seen or p.poll() is not None:
+                break
+            time.sleep(0.05)
+        assert seen, "no dump was written before the stop"
+        assert os.stat(os.path.dirname(seen[0])).st_mode & 0o777 == 0o700
+        if stop != "timeout":
+            p.send_signal(getattr(signal, "SIG" + stop))
+        rc = p.wait(timeout=30)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    return rc, t
+
+
+@pytest.mark.parametrize("stop", ["TERM", "INT", "HUP"])
+@pytest.mark.parametrize("row", ["settings-read", "store-check", "verify-store", "verify-protected"])
+def test_dump_gone_when_stopped(rig, row, stop):
+    rc, t = stop_mid_read(rig, row, stop)
+    assert rc != 0 and os.listdir(t) == [], os.listdir(t)
+
+
+def test_dump_gone_after_timeout(rig):
+    rc, t = stop_mid_read(rig, "settings-read", "timeout")
+    assert rc == 124 and os.listdir(t) == [], os.listdir(t)
+
+
+def test_stale_folder_swept(rig):   # a run killed where nothing could run (SIGKILL): its folder goes next time
+    t = rig.tmp / "t"
+    t.mkdir()
+    rig.env["TMPDIR"] = str(t)
+    q = subprocess.Popen(["true"])
+    q.wait()
+    dead, live = t / ("pmr171-swd-%d-x" % q.pid), t / ("pmr171-swd-%d-y" % os.getpid())
+    for d in (dead, live):
+        d.mkdir(mode=0o700)
+        (d / "settings-readback.bin").write_bytes(b"\0")
+    rig.run("settings-read")
+    assert not dead.exists() and live.exists()

@@ -1,6 +1,6 @@
 /* dial-fix-2: CAT's frequency set (glue_set_freq, pmr171_cat_glue.c, cut out by the Makefile) moves
  * the band memory with the frequency, as the link's STATE_SET does (Pmr171UiKeys_TuneBand), unless the
- * CAT sandbox is on or the radio is keyed; the other VFO is written after the move, in the new band. */
+ * CAT sandbox is on; keyed it does nothing (review-fixes); the other VFO is written after the move, in the new band. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -43,13 +43,14 @@ int main(void)
     CHECK(tune_calls == 0 && notes == 1 && df.tune_new == 7074000u);
     ts.flags1 = 0;
 
-    ts.txrx_mode = TRX_MODE_TX;                             /* keyed: the old write, no band move */
-    glue_set_freq(7075000u, 0);
-    CHECK(tune_calls == 0 && notes == 2 && df.tune_new == 7075000u);
+    ts.txrx_mode = TRX_MODE_TX;                             /* review-fixes: keyed, nothing moves, */
+    other.dial_value = 7000000u;                            /* neither VFO */
+    glue_set_freq(7075000u, 7076000u);
+    CHECK(tune_calls == 0 && notes == 1 && df.tune_new == 7074000u && other.dial_value == 7000000u);
     ts.txrx_mode = 0;
 
-    glue_set_freq(7075000u, 0);                             /* the same frequency: nothing */
-    CHECK(tune_calls == 0 && notes == 2);
+    glue_set_freq(7074000u, 0);                             /* the same frequency: nothing */
+    CHECK(tune_calls == 0 && notes == 1);
 
     printf("catfreq glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

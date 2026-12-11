@@ -188,6 +188,7 @@ def main():
     flash = bytearray(open(flash_path, "rb").read()) if flash_path else None
     files = {int(k, 16): v for k, v in mem.get("files", {}).items()}
     hang = os.environ.get("STANDIN_HANG")
+    hang_after, hang_next = os.environ.get("STANDIN_HANG_AFTER"), False   # hangs on the command after it
     if os.environ.get("STANDIN_BANNER"):
         say(os.environ["STANDIN_BANNER"])
 
@@ -217,8 +218,9 @@ def main():
         parts = c.split()
         if c in PORT_CMDS:
             continue
-        if hang and c.startswith(hang):
+        if (hang and c.startswith(hang)) or hang_next:
             time.sleep(3600)
+        hang_next = bool(hang_after and c.startswith(hang_after))
         if fail_at and c.startswith(fail_at):
             say("Error: stand-in failure at %s" % c)
             return 1

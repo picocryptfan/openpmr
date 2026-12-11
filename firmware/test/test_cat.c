@@ -116,6 +116,11 @@ static void t_dispatch(void)
     const uint8_t fd[8] = {0,0xD6,0xC0,0x90, 0,0x6B,0xF9,0x28};
     n = cat_frame_build(f, CAT_SET_FREQ, fd, 8);
     cat_rx(&c, CAT_IF_USB, f, n);
+    CHECK(g.fa == 0 && g.fb == 0);                       /* review-fixes: keyed, ignored */
+    cat_rx(&c, CAT_IF_USB, f, cat_frame_build(f, CAT_PTT, (const uint8_t[]){1}, 1));   /* key up */
+    CHECK(g.ptt_calls == 2 && g.last_tx == false);
+    n = cat_frame_build(f, CAT_SET_FREQ, fd, 8);
+    cat_rx(&c, CAT_IF_USB, f, n);
     CHECK(g.fa == 0x00D6C090u && g.fb == 0x006BF928u);   /* 14074000 / 7076136 Hz */
 
     n = cat_frame_build(f, CAT_STATUS, NULL, 0);
@@ -770,6 +775,8 @@ static void t_cat_mode_keyed(void)
 static int kv_calls, ks_calls; static bool kv_b;
 static void k_vfo(bool b)    { kv_calls++; kv_b = b; }
 static void k_split(bool on) { (void)on; ks_calls++; }
+static int kf_calls;
+static void k_freq(uint32_t a, uint32_t b) { (void)a; (void)b; kf_calls++; }
 static void t_cat_vfo_keyed(void)
 {
     static const struct { uint32_t hz; uint8_t a, b; txp_mode_t m; } row[] = {
@@ -780,6 +787,7 @@ static void t_cat_vfo_keyed(void)
         k_reset();
         static struct cat_radio_ops mops;
         mops = *kc.ops; mops.set_mode = k_mode; mops.select_vfo = k_vfo; mops.set_split = k_split;
+        mops.set_freq = k_freq;
         kc.ops = &mops;
         km_calls = kv_calls = ks_calls = 0;
         k.tx_hz = row[i].hz; k_txm = row[i].m;
@@ -789,10 +797,13 @@ static void t_cat_vfo_keyed(void)
         CHECK(send1(CAT_IF_USB, CAT_SET_MODE, D(row[i].a, row[i].b)) == 1 && km_calls == 1);
         CHECK(send1(CAT_IF_USB, CAT_PTT, D(0)) == 1 && k.keyed);
         CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && is_echo() && kv_calls == 0);
+        kf_calls = 0;                                               /* review-fixes: 0x09 too */
+        CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, f, 8) == 1 && is_echo() && kf_calls == 0);
         CHECK(send1(CAT_IF_USB, CAT_SPLIT, D(1)) == 1 && is_echo() && ks_calls == 0);
         CHECK(send1(CAT_IF_USB, CAT_PTT, D(1)) == 1 && !k.keyed);
         CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && kv_calls == 1 && kv_b);
         CHECK(send1(CAT_IF_USB, CAT_SPLIT, D(1)) == 1 && ks_calls == 1);
+        CHECK(send1(CAT_IF_USB, CAT_SET_FREQ, f, 8) == 1 && kf_calls == 1);
     }
     k_txm = TXP_MODE_USB;
 }

@@ -232,7 +232,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
 
     /* ---- tuning ------------------------------------------------------- */
     case CAT_SET_FREQ:                         /* 0x09: A u32 BE, B u32 BE  */
-        if (dl >= 8 && o->set_freq) o->set_freq(be32(d), be32(d + 4));
+        if (dl >= 8 && o->set_freq && !in_tx(c))   /* review-fixes: ignored in TX, */
+            o->set_freq(be32(d), be32(d + 4));    /* as the link's STATE_SET; echo */
         echo(c, fr);
         return;
     case CAT_SET_MODE:                         /* 0x0A: A mode, B mode; */
