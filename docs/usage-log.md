@@ -306,3 +306,5 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-377-8 (Opus high): 88,608 tokens, 44 tool calls, 9 min; the stock loader's size rule, Mic/Line, 0x45.
 - 10 Dec 2026 vfo-keep (Opus high): 114,734 tokens, 48 tool calls, 19 min; general-coverage dial kept at load, RIT/XIT in STATE.
 - 10 Dec 2026 stock-addrs (Sonnet): 80,923 tokens, 36 tool calls, 21 min; stock addresses by version, over budget.
+- 11 Dec 2026 radio-check-8 (Opus high): 91,754 tokens, 32 tool calls, 10 min; stored dials quartered at each start found.
+- 11 Dec 2026 dial-fix (Opus high): 109,527 tokens, 51 tool calls, 15 min; the quarter fixed, STATE_SET moves the band.
