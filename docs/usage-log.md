@@ -311,4 +311,5 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 dial-fix-2 (Opus high): 87,590 tokens, 43 tool calls, 16 min; CAT frequency set moves the band, V/UHF power by frequency, OPKEY_KNOB.
 - 11 Dec 2026 radio-check-9 (Opus high): 77,937 tokens, 24 tool calls, 9 min; dials kept across two restarts, general coverage jump stayed on the old band.
 - 11 Dec 2026 dial-fix-3 (Opus high): 84,057 tokens, 44 tool calls, 14 min; nearest band for general coverage, band list recalls memory (a follow-up running).
-- 11 Dec 2026 dial-fix-3 follow-up (Opus high, same agent): jumps keep the mode; tokens in the line above (not summed separately).
+- 11 Dec 2026 dial-fix-3 follow-up (Opus high, same agent): jumps keep the mode; the job's totals with it: 104,069 tokens, 58 tool calls, 27 min.
+- 11 Dec 2026 radio-check-10 (Opus high): 94,565 tokens, 27 tool calls, 13 min; band moves keep the mode, the band list recalls, all rows passed.
