@@ -9,15 +9,16 @@ trap 'rm -rf "${tmp:?}"' EXIT
 CC=arm-none-eabi-gcc
 command -v $CC >/dev/null || { echo "bank2 negtest: $CC not found"; exit 2; }
 fails=0
-# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated>
+# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist]
+printf '# empty\n' >"$tmp/allow-none.txt"; printf 'Cold   # the test\n' >"$tmp/allow-cold.txt"
 one() {
-  local d=$1 want=$2 not=$3 e="$tmp/${1#-}.elf" out
+  local d=$1 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
   [ "$d" = - ] && d= e="$tmp/plus.elf"
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
-    -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 \
+    -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 -Wl,--section-start=.bank2_text=0x08120000 \
     -Wl,--section-start=.s10=0x08140000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
-  out=$("$chk" "$e" 2>&1)
+  out=$(BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
   if [ "$want" != - ] && ! grep -q -- "layout FAIL: .*$want" <<<"$out"; then
     echo "FAIL ${d:-positive}: no \"$want\""; fails=$((fails + 1)); return
   fi
@@ -26,11 +27,18 @@ one() {
   fi
   [ "$want" = - ] && want="no check 5 or sector FAIL"; echo "ok ${d:-positive} ($want)"
 }
-one - - "bank 2|interrupt|free in bank 1|section .* outside"
+one - - "bank 2|bank-2|interrupt|free in bank 1|section .* outside"
 one ISR_READ "a bank-2 read reachable from an interrupt: TIM2_IRQHandler > Reader" "store write"
 one ISR_WRITE "a store write reachable from an interrupt: EXTI0_IRQHandler > Saver > Flash_Erase" "bank-2 read"
 one CODE_B2 "code in bank 2 (sectors 8-9): .bank2_code In_Bank2" "interrupt"
 one SECTOR10 "section .s10 0x08140000-0x0814000f outside" "interrupt"
 one BIG "B free in bank 1 (image ends at 0x080f" "interrupt|bank 2"
-[ $fails -eq 0 ] && echo "bank2 negtest: 6 of 6 ok" || echo "bank2 negtest: $fails FAILED"
+one ISR_CODE "bank-2 code reachable from an interrupt: TIM3_IRQHandler > Helper > Cold" "store|address"
+one ADDR_CODE "address taken off allow-none.txt: Cold in Hooker" "interrupt|store"
+one ADDR_MOVW "address taken off allow-none.txt: Cold in Builder" "interrupt|store"
+one ADDR_DATA "address taken off allow-none.txt: Cold in .rodata" "interrupt|store"
+one ADDR_OK - "bank 2|bank-2|interrupt" "$tmp/allow-cold.txt"
+one STORE_B2 "bank-2 code on the store's path: ColdSave > Saver > Flash_Erase" "interrupt|address"
+one STORE_IN "bank-2 code on the store's path: Flash_Erase > Cold" "interrupt|address"
+[ $fails -eq 0 ] && echo "bank2 negtest: 13 of 13 ok" || echo "bank2 negtest: $fails of 13 FAILED"
 exit $((fails > 0))

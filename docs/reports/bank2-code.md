@@ -1,0 +1,21 @@
+# bank2-code report (11 Dec 2026, design A job 4)
+
+Branch `bank2-code` here and in the fork. Commits: fork a57da37f (linker `.bank2_text`, `rom2 (rx)`, MPU region 3, include path); here 2a76bbc0 (`firmware/include/bank2.h` `BANK2_CODE`, check 5, negtests, compass trial), 5c81b6a0 (check 5: a function pointer is odd).
+
+1. **Section**: `.bank2_text` in `rom2` after `.bank2_ro` (linker script), set by `BANK2_CODE` = `section(".bank2_text"), noinline` on PMR171_BOARD arm builds, empty elsewhere. It survives `-flto`, clones included: `objdump -t` of the full ELF puts `cmp_init.constprop.0`, `probe.constprop.0`, `cmp_tick.constprop.0.isra.0`, `cmp_solve`, `sample.constprop.0`, `cmp_read.constprop.0` in `.bank2_text`, 0x0813e9cc + 0x92c.
+2. **Check 5** (`tools/check-pmr171-layout.sh`): code in bank 2 outside `.bank2_text` still fails; new: bank-2 code reachable from a handler by direct calls; a bank-2 function's address (an odd code literal, a movw/movt pair into one register, an aligned odd word in a non-code section) off `tools/bank2-addr-allow.txt` (empty, header only: the trial takes no address); a bank-2 function reaching a store write, or Flash_Erase/Flash_Program reaching bank-2 code. First build: two false hits, crt's `frame_dummy` and `__do_global_dtors_aux` hold 0x0813e9cc, an even data address (the end of `.bank2_ro`); fixed by taking odd words only (5c81b6a0). Negtests `bank2-negtest.sh`: 13 of 13 ok, new cases ISR_CODE, ADDR_CODE, ADDR_MOVW, ADDR_DATA, ADDR_OK (allowlisted), STORE_B2, STORE_IN. Still missed: calls through any pointer; a pointer built otherwise (movw and movt into different registers, arithmetic, `adr`); an unaligned data word. Seen, not changed (not this brief's): check 4's movw match needs objdump's `@ 0x` comment, which it omits for immediates under 10.
+3. **MPU**: region 3 (`basesw/ovi40-h7/Src/main.c`, after region 2): 0x08100000, 512 KB, TEX0 C=1 B=0 (write-through), executable, not shareable. Brief vs code: 10-11 still hold the settings store the app writes (`uhsdr_flash.c:115` layout 10-13, no CHS2 in the tree), so subregions 4-7 are off (SRD 0xF0): 8-9 cacheable, 10-15 stay in region 2, uncached; layout-11 sets SRD 0. MPU_Config runs at main.c:122, before the caches are enabled (:126, :130). The update writer cleans the D-cache and turns both caches off before it writes (`pmr171_fwprog.c:80-82`) and ends in a reset (`fwprog/fwprog_main.c:222`), so no stale line survives it.
+4. **Trial**: `firmware/compass/compass.c` (the probe, set-up, read and solve). Called only from the main loop: `Pmr171Compass_Poll` in `CatDriver_HandleProtocol` (`pmr171_cat_glue.c:1015`) and `Pmr171Compass_Fill` from the GPS screen's fill (`pmr171_gps_glue.c:327`); no address taken (check 5); not TX, store or protection code: it reaches its sensor through the glue's `bus_wr`/`bus_rd`, in bank 1. `test_compass`: 359 checks, 0 failed.
+
+**Builds**: `firmware-pmr171` (here 2a76bbc0, fork a57da37f) rc 0, warnings 36; its layout check failed on the false hits above, then passed when rerun at 5c81b6a0 on that ELF (5c81b6a0 changes only the check): bank 1 841,536 B used, 75,968 B free (73,632 before); 8-9 258,807 B used, 3,337 B free. `firmware-pmr171-rx` (5c81b6a0, a57da37f) rc 0, warnings 36, layout ok: bank 1 150,680 B free, 8-9 237,247 B used.
+
+**Radio** (receive only, 15:53-15:55 UTC, full ELF above, evidence `$CLAUDE_JOB_DIR/tmp/b2c-build/r1-r8.txt`):
+1. `flash-boot-test --write` rc 0: sectors 1-7 and 8-9 read back ok, core reset and running.
+2. `diag`: problems none. `store-check`: valid (layout 3).
+3. `symbol pmr171_compass`: magic 0x31504D43 (set only by `cmp_init`, now in bank 2), probe done, type 3, state 2 (READY), err 0: the bank-2 probe and set-up ran since this boot.
+4. Speaker volume (`ts`+8) 0. `settings-read --dials`: band 0 A 3 503 000 LSB, valid, live sector 10. `diag` again 1 min later: problems none; compass state unchanged.
+5. Not done: the forced settings save and `diag` after it; VFO mode, Hop off and "USB control" Allow not read (the link tools for these were not looked up within the budget).
+
+**Panelsim** (c156c536, code as 5c81b6a0; 15:53-16:05 UTC): host build 0 warnings, 0 new fork warnings, 127/127 scenes pass.
+
+**Next**: a runner row: force a settings save on the main screen (as radio-check-13's autosave), `diag`, read VFO mode, Hop, "USB control".

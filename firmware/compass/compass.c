@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "compass.h"
+#include "bank2.h"   /* BANK2_CODE: this module is the first code in bank 2 (main loop only) */
 
 _Static_assert(sizeof(cmp_probe_t) == 24, "the probe's SWD layout");
 _Static_assert(offsetof(cmp_probe_t, type) == 5 && offsetof(cmp_probe_t, acc_ack) == 8
@@ -77,7 +78,7 @@ static void busy(cmp_t *c)
     if (c->probe.busy < 255u) c->probe.busy++;
 }
 
-void cmp_init(cmp_t *c, const cmp_bus_t *bus)
+BANK2_CODE void cmp_init(cmp_t *c, const cmp_bus_t *bus)
 {
     memset(c, 0, sizeof *c);
     c->bus = bus;
@@ -87,7 +88,7 @@ void cmp_init(cmp_t *c, const cmp_bus_t *bus)
 
 /* The stock's three steps (0x0805FD18), each always run here so the probe holds
  * every answer, plus two read-only id reads; all again from the start when busy. */
-static int probe(cmp_t *c)
+BANK2_CODE static int probe(cmp_t *c)
 {
     cmp_probe_t p = c->probe;
     int r;
@@ -111,7 +112,7 @@ static int probe(cmp_t *c)
     return CMP_OK;
 }
 
-int cmp_tick(cmp_t *c, uint32_t now_ms)
+BANK2_CODE int cmp_tick(cmp_t *c, uint32_t now_ms)
 {
     cmp_probe_t *p = &c->probe;
     if (p->state == CMP_S_PROBE) {
@@ -149,7 +150,7 @@ static int16_t be16(const uint8_t *b) { return (int16_t)(uint16_t)((uint16_t)b[0
 static int16_t le16(const uint8_t *b) { return (int16_t)(uint16_t)((uint16_t)b[1] << 8 | b[0]); }
 
 /* One read; CMP_OK and *o filled, or why not. */
-static int sample(cmp_t *c, cmp_out_t *o)
+BANK2_CODE static int sample(cmp_t *c, cmp_out_t *o)
 {
     uint8_t b[7];
     float acc[3], mag[3];
@@ -183,7 +184,7 @@ static int sample(cmp_t *c, cmp_out_t *o)
     return CMP_OK;
 }
 
-int cmp_read(cmp_t *c, uint32_t now_ms, cmp_out_t *o)
+BANK2_CODE int cmp_read(cmp_t *c, uint32_t now_ms, cmp_out_t *o)
 {
     memset(o, 0, sizeof *o);
     if (c->probe.state != CMP_S_READY) return 0;
@@ -207,7 +208,7 @@ int cmp_read(cmp_t *c, uint32_t now_ms, cmp_out_t *o)
 
 static int16_t dd_of(float rad) { return (int16_t)lroundf(rad * (1800.0f / 3.14159265f)); }
 
-void cmp_solve(const float acc[3], const float *mag, cmp_out_t *o)
+BANK2_CODE void cmp_solve(const float acc[3], const float *mag, cmp_out_t *o)
 {
     o->heading = o->attitude = 0;
     const float n = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
