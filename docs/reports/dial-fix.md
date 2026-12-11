@@ -9,4 +9,6 @@ Brief `docs/briefs/dial-fix.md`. Branch `dial-fix` in both repositories, based o
 
 Receive-only rows to confirm: (2) tune 7.123 MHz, wait for the autosave, restart: STATE and `tune_new` read 7 123 000, band memories unchanged. (3) link STATE_SET to 14.360 MHz from 80 m: `ts.band` reads 20 m, after the autosave 20 m's memory holds 14 360 000 and 80 m's its last 80 m dial. (4) link BAND press, then read `st.panel`.
 
-Checks: (pending)
+Checks on fork 2474106b, main c67abada: `firmware-pmr171` rc 0, 36 warnings, layout, EEPROM, NOR, flash guard (59), bool order ok, bank 1 68 924 B free; `firmware-pmr171-rx` rc 0, 36 warnings, the same ok, bank 1 143 120 B free. Host tests under `tools/capped.sh`: `test_uitime` ok, `test_setstate_glue` ok, `test_send_glue` 67 checks 0 failed, `test_send_glue_rx` 7 checks 0 failed (they cut the oproto glue); `settings-rows-check.py` 0 failing. Client unchanged. `make check test` and panelsim (it builds the uikeys glue) are the coordinator's.
+
+Next: the CAT gap in item 3, then item 4's `OPKEY_KNOB` and the `st.panel` read.
