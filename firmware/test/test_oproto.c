@@ -1259,23 +1259,27 @@ static void t_keydone(void)
     struct oproto_keydone d = { 0 };
     struct oproto_msg m;
     uint8_t seq = 0;
-    CHECK(!oproto_keydone_due(&d, 0, true, 0, 1000) && !oproto_keydone_take(&d, &m, &seq), "none held");
+    CHECK(!oproto_keydone_due(&d, 0, true, true, false) && !oproto_keydone_take(&d, &m, &seq), "none held");
     oproto_keydone_hold(&d, OPKEY_ENCODER, OPKA_TURN, 42, 100);
-    CHECK(!oproto_keydone_due(&d, 53, true, 100, 1000), "turn: steps not yet taken");
-    CHECK(!oproto_keydone_due(&d, -1, true, 100, 1000), "turn: a step down not yet taken");
-    CHECK(oproto_keydone_due(&d, 0, false, 100, 1000), "turn: due once taken");
+    CHECK(!oproto_keydone_due(&d, 53, true, false, false), "turn: steps not yet taken");
+    CHECK(!oproto_keydone_due(&d, -1, true, false, false), "turn: a step down not yet taken");
+    CHECK(!oproto_keydone_due(&d, 0, true, false, true), "turn: taken, but its UK_TURN still queued (review-fixes-2)");
+    CHECK(oproto_keydone_due(&d, 0, false, false, false), "turn: due once taken");
     CHECK(oproto_keydone_take(&d, &m, &seq) && m.type == OP_KEY_DONE && m.u.key.key == OPKEY_ENCODER
-          && m.u.key.action == OPKA_TURN && seq == 42, "turn: its own frame's seq");
-    CHECK(!d.held && !oproto_keydone_due(&d, 0, true, 100, 1000), "taken once");
+          && m.u.key.action == OPKA_TURN && seq == 42, "turn: KEY_DONE with the KEY's seq");
+    CHECK(!d.held && !oproto_keydone_due(&d, 0, true, true, false), "taken once");
     oproto_keydone_hold(&d, OPKEY_MODE, OPKA_PRESS, 7, 100);
-    CHECK(!oproto_keydone_due(&d, 0, false, 5000, 1000), "press: not while down");
-    CHECK(oproto_keydone_due(&d, 0, true, 300, 1000), "press: due when up");
+    CHECK(!oproto_keydone_due(&d, 0, false, false, false), "press: not while down or before the scan's release");
+    CHECK(!oproto_keydone_due(&d, 0, true, false, true), "press: up, but its event still queued (review-fixes-2)");
+    CHECK(!oproto_keydone_due(&d, 0, false, true, false), "press: a long seen is no answer for a press");
+    CHECK(oproto_keydone_due(&d, 0, true, false, false), "press: due when up and handled");
     oproto_keydone_hold(&d, OPKEY_MODE, OPKA_HOLD, 8, 100);
-    CHECK(!oproto_keydone_due(&d, 0, false, 1099, 1000), "hold: not before its long");
-    CHECK(oproto_keydone_due(&d, 0, false, 1100, 1000), "hold: due at its long");
-    CHECK(oproto_keydone_due(&d, 0, true, 200, 1000), "hold: due when let go");
+    CHECK(!oproto_keydone_due(&d, 0, false, false, false), "hold: not before the scan's long");
+    CHECK(!oproto_keydone_due(&d, 0, false, true, true), "hold: long seen, still queued");
+    CHECK(oproto_keydone_due(&d, 0, false, true, false), "hold: due at the scan's long");
+    CHECK(oproto_keydone_due(&d, 0, true, false, false), "hold: due when let go");
     oproto_keydone_hold(&d, OPKEY_MODE, OPKA_RELEASE, 9, 100);
-    CHECK(!oproto_keydone_due(&d, 0, false, 200, 1000) && oproto_keydone_due(&d, 0, true, 100, 1000), "release: when up");
+    CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
 int main(void)
