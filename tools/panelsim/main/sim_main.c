@@ -841,8 +841,10 @@ static void model_scene(const char* s)
     if (Pmr171UiApps_Up() || pmr171_model_ask != want || sim_ma_applied != 1) { fprintf(stderr, "%s: up %d, 671 = %u (want %d), applied %d\n", s, Pmr171UiApps_Up(), pmr171_model_ask, want, sim_ma_applied); host_exit(2); }
 }
 
+extern uint8_t pmr171_linked_view;
 static void ui_scene(const char* s)
 {
+    pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }
     if (!strncmp(s, "prompt", 6)) { prompt_scene(s); return; }
     steps(300);   /* the key map starts; the mode's home screen opens by itself */

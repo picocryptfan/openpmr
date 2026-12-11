@@ -7,7 +7,7 @@
 
 static const st_opt_t o_labels[] ST_BANK2 = { "hide after 5 s", "always on", "" };
 static const st_opt_t o_step[] ST_BANK2 = { "1 Hz", "10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz", "1 MHz", "" };
-static const st_opt_t o_linked[] ST_BANK2 = { "when linked", "never", "" };
+static const st_opt_t o_linked[] ST_BANK2 = { "never", "when linked", "" };   /* linked-off: 0 never, the default (the owner, 11 Dec 2026) */
 static const st_opt_t o_mictype[] ST_BANK2 = { "electret", "dynamic", "" };   /* menu-out-fix: UHSDR's Mic Type, 0 and 14 dB */
 static const st_opt_t o_cwoff[] ST_BANK2 = { "TX", "RX", "shift", "" };   /* UHSDR's CW Freq. Offset */
 static const st_opt_t o_beacon[] ST_BANK2 = { "off", "QRSS", "DFCW", "" };

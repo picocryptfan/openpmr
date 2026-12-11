@@ -55,16 +55,36 @@ void ua_open_apps(ua_state_t *s)
     s->msg = NULL;
 }
 
+void ua_stage_start(ua_stage_t *t, int clear)
+{
+    t->row = 0;
+    t->clear = clear != 0;
+}
+
+int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h)
+{
+    if (t->row < 0)
+        return 0;
+    if (t->row >= height || band <= 0) {
+        t->row = -1;
+        return 2;   /* every band drawn: the caller finishes */
+    }
+    *y = t->row;
+    *h = height - t->row < band ? height - t->row : band;
+    t->row = (int16_t)(t->row + band);
+    return 1;
+}
+
 int ua_linked_poll(ua_state_t *s, const ua_links_t *l, int32_t linked_view)
 {
     const int holder = ua_links_holder(l);
     if (holder < 0)
         s->linked_seen = 0;
-    if (s->view == UA_V_LINKED && (holder < 0 || linked_view != 0)) {
+    if (s->view == UA_V_LINKED && (holder < 0 || linked_view == 0)) {   /* linked-off: 0 never, 1 when linked */
         s->view = UA_V_NONE;
         return 1;
     }
-    if (s->view == UA_V_NONE && holder >= 0 && !s->linked_seen && linked_view == 0) {
+    if (s->view == UA_V_NONE && holder >= 0 && !s->linked_seen && linked_view != 0) {
         s->view = UA_V_LINKED;
         s->msg = NULL;
         return 1;

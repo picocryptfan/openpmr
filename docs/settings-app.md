@@ -11,7 +11,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 1 Display | Brightness | PMR171_BACKLIGHT (497) | 0-5, 5 brightest | store (5) |
 | | Screen sleep | LCD_BLANKING_CONFIG (177) | off, 10-150 s in 10 s | off |
 | | Meter (the VFO line's right; its key changes it too) | PMR171_METER (670) | S units, dBm, supply volts | S units |
-| | Key labels; linked view | 549; 550 | hide after 5 s, always on; when linked, never | hide; when linked |
+| | Key labels; linked view | 549; 550 | hide after 5 s, always on; never, when linked | hide; never |
 | | Screen layout | PMR171_SCREEN_LAYOUT (561) | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
 | | Apps shown (stored only) | 551 | all, used ones first | all |
 | | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (off; 5) |
