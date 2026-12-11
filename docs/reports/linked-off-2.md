@@ -1,5 +1,14 @@
-# linked-off-2 report (in progress)
+# linked-off-2 report (11 Dec 2026, 14:10 UTC): partly done, out of calls
 
-Fork `linked-off-2` 462954e5 (staged uncover, counters `pmr171_linkdiag` words 30-39). Code here: `uk_uncover_start`/`uk_uncover_step` (`firmware/uikeys/uikeys.c`), test `test_uncover_staged`.
+Fork `linked-off-2` 462954e5; here `linked-off-2` 47678f75 (code). Radio rows: `$CLAUDE_JOB_DIR/tmp/lo2-radio/{off,on,end}.json`, runner `lo2.py`, rx image `lo2-462954e5-rx.elf` (installed 14:06 UTC, written and verified; `diag` problems none).
 
-Next: rx build, radio rows for the per-part times.
+- **Staged uncover**: `Pmr171UiKeys_Uncover` now starts a stage (`uk_uncover_start`/`uk_uncover_step`, `firmware/uikeys/uikeys.c`) stepped one part a pass at the top of `Pmr171UiKeys_Poll`, before the key queue: an optional clear a band a pass (`Pmr171UiKeys_UncoverClear`, the main view hidden till its frame), then frame, strip (`Refresh`), frequency, spectrum. Callers: uiapps `home()` and its update-cancel path, the linked view's staged close, chanui `list_hide`, uimodes `close_screen` (each did a one-pass 240-row clear), uikeys panel closes. A screen opening mid-way (new `Pmr171MainView_Covers` count, bumped by `Hide(true)`/`Popup(true)`) cancels the rest; a panel popup (`pop_frame`) first finishes the rest at once (a long pass in that race only); UHSDR's menu up starts it over. `UiSpectrum_Redraw` waits while staging.
+- **Counters** (`pmr171_linkdiag` words 30-39): `uc_clear_ms uc_frame_ms uc_refresh_ms uc_freq_ms uc_spec_ms uc_max_ms uc_done uc_cancels uc_menu uc_flushes`.
+- **Radio, row on (14:08 UTC)**: the old 95 ms pass is now frame **25 ms**, strip 9, frequency 6, spectrum **53 ms** (`UiSpectrum_Init`), clear bands 37 ms total (max band 12); `max_pass_ms` **53** (was 95). Turns 4 4 1 1 moved 4 4 1 1 (STATE = `df.tune_new`), KEY_DONE 7, 15, 18, 18 ms. Row off: moved 4 4 1 1, KEY_DONE 12, 18, 14, 14 ms, `max_pass_ms` 16.
+- **Not met**: no pass over 20 ms. `UiSpectrum_Init` (53) and `DrawFrame` (25) still need splitting; how is not worked out (not read).
+- **Not run**: the Settings and band list close rows: the runner's KEY guard (`rc11.py` `check_out`) allows only MODE press and encoder turns, and the link's key codes for MENU, BAND and digits were not found (keys.h codes are not the link's). The main screen's look after the close is not shown (no picture).
+- **Host tests**: `test_uikeys` and `test_uikeys_rxonly` 10676 checks 0 failed (new `test_uncover_staged`). Mutants under `tools/capped.sh`: cancel line out 2 failed; menu restart out 1; last-band cut out 1; covers record out 1. `test_uiapps`, panelsim: not run.
+- **Builds**: `firmware-pmr171-rx` on 462954e5 rc 0, **37 warnings** (36 on linked-off: one new, not looked at), bank 1 139 104 B free. `firmware-pmr171` not run.
+- **End state (14:09 UTC)**: 550 0 "never", Hop (624) off, USB control (817) "Allow", 3.503 MHz LSB set, panel 0, VFO mode (`cui` 0), `store-check` valid (layout 3), speaker volume word at `ts`+8 0x1E00 (byte 0, as linked-off read it). End `diag` not run. No key-up, no SWD write but the install and reads. The rx image 462954e5 is left on the radio.
+
+Next: split `UiSpectrum_Init` and `DrawFrame` into sub-parts under 20 ms; find the new warning; run `test_uiapps`, panelsim, `firmware-pmr171`; add MENU/BAND/digit link codes to the runner guard and run `lo2.py ELF sets band end`, then `diag`.
