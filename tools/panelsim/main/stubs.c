@@ -265,6 +265,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tx
 /* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
 int sim_store_closed, sim_store_resets, sim_restarts;
 int Pmr171Chan_Closed(void) { return sim_store_closed; }
+int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
 int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
 void Pmr171Chan_Restart(void) { sim_restarts++; }
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
