@@ -460,6 +460,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown while the store is closed: erases it, after a confirm, and restarts the radio." },   /* store-v3-fix: second in its group, after Firmware update, as panelsim's rs scenes press for it */
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,
@@ -572,8 +574,6 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The clock's correction in ppm. 1 s a day is 11.57 ppm." },   /* menu-out-fix-2 */
     { 315, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT IQ frequency", "", "", o_offon, NULL,
       "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
-    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
-      "Shown while the store is closed: erases it, after a confirm, and restarts the radio." },   /* store-v3-fix: last of its group, so the groups stay in order */
     /* acall: the A-CALL app (firmware/acall); 675-685, then each slot's text 16 ids from 686 */
     { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "A-CALL mode", "", "", o_aclmode, NULL,
       "How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode." },
