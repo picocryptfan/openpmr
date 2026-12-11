@@ -15,7 +15,8 @@
 
 - [ ] 2.1 No other build is running, then `setsid -w nohup tools/merge-check.sh >/dev/null 2>&1 & echo $!` and wait on that pid (`timeout 270 tail --pid=PID -f /dev/null`, repeated).
 - [ ] 2.2 `build/merge-check.txt`: its last lines are `result pass` and `DONE`, and its first line names the two commits of 1.3. A `result FAIL` line, or hashes that differ, fails the step. The pre-push guard reads the same file.
-- [ ] 2.3 The check's tests are the full suite for Beta 1: panelsim, rfswitch, boardio, boardchips, pinmap, swd, firmware, hamlib, pmr171, web and the mockup render. Copy the counts into the release notes' record.
+- [ ] 2.3 The check's tests are the full suite for Beta 1: panelsim, rfswitch, boardio, boardchips, pinmap, swd, firmware, hamlib, pmr171, web, the page load and the mockup render. Copy the counts into the release notes' record.
+- [ ] 2.4 The page load, for every build, test builds included: `build/merge-check.txt` has `web page load rc=0: page load: pass, 2 cases`; by hand, `tools/capped.sh timeout 120 node tools/page-load.js`. It opens `web/index.html` in headless Chromium as is and with Web Serial absent, clicks Try the demo and Ask for control, and fails on any script or console error or when the demo's frequency doesn't show. The desktop app loads the same page, so a failure stops the build (test.10 shipped with a script error at load that the node tests can't see).
 
 ## 3. The stick image, twice (coordinator)
 
