@@ -108,7 +108,7 @@
     'low-pass mismatch', 'DMR TX path not traced', 'receive-only image', 'unknown board: receive only'];
   // tx-indicator (firmware/txrefuse): the refusals past that list, by code: 16 the policy's no calibration,
   // the TX protection's from 33 (32 + its reason), the other refusals from 48
-  const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
+  const TX_CHECKS_MORE = { 16: 'no calibration loaded', 17: 'no settings loaded (store): restart' };
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
     'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR, TX timer or watt limit setting out of range',
     'audio clock stopped', 'no SWR reading', 'TX values not known',

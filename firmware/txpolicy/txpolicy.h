@@ -44,6 +44,7 @@ typedef enum {
     TXP_REFUSED_RX_ONLY,        /* the receive-only image (PMR171_RX_ONLY)      */
     TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
     TXP_REFUSED_NO_CALIB,       /* no calibration loaded (eepromcal): TX off    */
+    TXP_REFUSED_STORE,          /* TX lock not known: no settings loaded (store) */
     TXP_RESULT_COUNT
 } txp_result_t;
 

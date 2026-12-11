@@ -84,6 +84,7 @@ typedef struct {
     uint8_t view, app;
     uint16_t row;             /* row: Settings, the picked row on the group's page (apps-join: 16 bits, as the table's indices) */
     uint8_t group, model;     /* Settings: the picked group (0-11); the model (settings.h ST_M_*) */
+    uint8_t store_closed;     /* Settings: the store is closed (the glue sets it): System shows Reset store */
     uint8_t edit, typing;     /* Settings: editing the row; digits typed into a number */
     int32_t undo, typed;      /* the value from before the edit; the number typed so far */
     uint8_t linked_seen;     /* the linked view was dismissed for this hold of control */
@@ -128,6 +129,7 @@ enum ua_act {
     , UA_A_FM        /* RADIO: arg fa_pack(fa_key(...)); the glue applies it (fmapp.h) */
     , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
+    , UA_A_RESETSTORE  /* store-v2-fix-4: SET's Reset store row (only while the store is closed): the glue asks for the confirm */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */
 enum { UA_ACL_R_MODE = 0, UA_ACL_R_COUNT, UA_ACL_R_DELAY, UA_ACL_R_ON1, UA_ACL_ROWS = UA_ACL_R_ON1 + 8 };
@@ -152,6 +154,10 @@ int ua_stage_step(ua_stage_t *t, int band, int height, int *y, int *h);   /* 1: 
 /* One key (uikeys.h's uk_key), short or long. io for SET; keys and args as uk_press. */
 /* Settings: the rows of the picked group, in order (table rows): their count. */
 unsigned ua_set_rows(const ua_state_t *s, uint16_t *out);
+/* store-v2-fix-4: Reset store's question, drawn by the glue like the firmware update's */
+#define UA_RS_LINES 3u
+extern const char ua_rs_title[], ua_rs_yes[], ua_rs_refused[], ua_rs_going[];
+extern const char *const ua_rs_lines[UA_RS_LINES];
 /* Settings: the picked row's table row, or -1 (the group list, or an empty group). */
 int ua_set_entry(const ua_state_t *s);
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io);

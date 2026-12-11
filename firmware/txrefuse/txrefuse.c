@@ -2,7 +2,8 @@
  * PMR-171 open firmware: the key-up refusal reasons' table (txrefuse.h). */
 #include "txrefuse.h"
 
-_Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXP_REFUSED_NO_CALIB + 1 == TXP_RESULT_COUNT,
+_Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
+               && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
 _Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_REASON_COUNT,
                "every TX protection reason has its txr reason");
@@ -25,6 +26,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_RX_ONLY]         = { "TX off: receive-only firmware", 1 },
     [TXR_BOARD_UNKNOWN]   = { "TX off: model not known", 1 },
     [TXR_NO_CALIB]        = { "TX off: no calibration loaded", 1 },
+    [TXR_STORE]           = { "TX off: store", 1 },
     [TXR_VSWR_HIGH]       = { "TX off: SWR too high", 0 },
     [TXR_TOT]             = { "TX off: TX timer ran out", 0 },
     [TXR_HIGH_TEMP]       = { "TX off: PA too hot", 0 },
@@ -74,7 +76,7 @@ uint8_t txr_wire(txr_reason_t r)
 {
     if (r <= TXR_NONE || r >= TXR_COUNT)
         return 0;
-    if (r <= TXR_NO_CALIB)
+    if (r <= TXR_STORE)
         return (uint8_t)r;
     if (r <= TXR_WATT_HIGH)
         return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));

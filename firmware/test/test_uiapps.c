@@ -182,6 +182,7 @@ static void test_set(void)
         ua_init(&s);
         s.view = UA_V_SET;
         s.group = (uint8_t)g;
+        s.store_closed = 1;   /* store-v2-fix-4: Reset store shown too */
         ua_press(&s, UK_ENC, 0, 0, &io);
         uint16_t idx[ST_ROWS];
         const unsigned n = ua_set_rows(&s, idx);
@@ -192,7 +193,7 @@ static void test_set(void)
             if (w->kind == ST_ACTION) {
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
-                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
+                CHECK(o.act == (r == ST_R_CWKEYER ? UA_A_CW_PANEL : r == ST_R_RESETSTORE ? UA_A_RESETSTORE : r == ST_R_FWUPDATE ? UA_A_FWUPDATE : UA_A_ACT) && sets == 0 && !s.edit, "action row %u", r);
             } else if (w->kind == ST_INFO || w->kind == ST_TEXT) {   /* settings-move-8: no edit (text: no text_set in this io) */
                 sets = 0;
                 o = ua_press(&s, UK_ENC, 0, 0, &io);
@@ -228,6 +229,33 @@ static void test_set(void)
         for (unsigned i = 0; i < n6; i++) hid += ix[i] >= ST_R_TIME_H && ix[i] <= ST_R_TIME_S;
         CHECK(hid == 0 && n6 + 3u == a6, "the Time rows hidden unless set by hand: %u of %u", n6, a6);
         ua_clock = 2;
+    }
+    /* store-v2-fix-4: System's Reset store row only while the store is closed; its press asks for the confirm */
+    for (int closed = 0; closed < 2; closed++) {
+        ua_init(&s);
+        s.view = UA_V_SET;
+        s.group = 10;   /* System (settings.c st_groups) */
+        s.store_closed = (uint8_t)closed;
+        ua_press(&s, UK_ENC, 0, 0, &io);
+        uint16_t idx[ST_ROWS];
+        const unsigned n = ua_set_rows(&s, idx);
+        unsigned has = 0;
+        for (unsigned i = 0; i < n; i++)
+            has += idx[i] == ST_R_RESETSTORE;
+        CHECK(has == (unsigned)closed, "Reset store row %u times with the store %s", has, closed ? "closed" : "open");
+        for (unsigned i = 0; i < n; i++) {   /* store-v3: each row from a fresh page (System has more rows on master) */
+            ua_init(&s);
+            s.view = UA_V_SET;
+            s.group = 10;
+            s.store_closed = (uint8_t)closed;
+            ua_press(&s, UK_ENC, 0, 0, &io);
+            s.row = (uint16_t)i;
+            sets = 0;
+            o = ua_press(&s, UK_ENC, 0, 0, &io);
+            CHECK(closed || o.act != UA_A_RESETSTORE, "store open: no row asks for Reset store");
+            if (idx[i] == ST_R_RESETSTORE)
+                CHECK(o.act == UA_A_RESETSTORE && sets == 0, "store closed: the row asks for the confirm");
+        }
     }
     /* a number typed as shown, clamped; up and down step by 10 */
     ua_init(&s);
@@ -969,6 +997,14 @@ static void test_open_kind(void)
     CHECK(ua_open_kind(&s, UA_K_NOT_BUILT + 200u) == -1 && s.view != UA_V_ACALL, "dead-keys");
 }
 
+/* store-v2-fix-5 1: Reset store's question says settings and keys go back to before the move */
+static void test_rs_text(void)
+{
+    char all[160] = "";
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { strcat(all, ua_rs_lines[i]); strcat(all, " "); }
+    CHECK(strstr(all, "before the move") && strstr(all, "later changes") && strstr(all, "app's backup") && !strstr(all, "come back"),
+          "Reset store's text: %s", all);
+}
 int main(void)
 {
     test_open_kind();
@@ -976,6 +1012,7 @@ int main(void)
     test_acall_keys();
     test_ft8();
     test_text();
+    test_rs_text();
     test_about();
     test_gps();
     test_rows_past_256();

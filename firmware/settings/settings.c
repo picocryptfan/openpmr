@@ -617,6 +617,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps." },   /* menu-out-fix */
     { 514, 12, ST_NUM, 0, A, 1, 0, 15, 1, "FM volume", "", "", NULL, NULL,
       "The broadcast FM receiver's volume, 0 to 15." },   /* menu-out-fix */
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown while the store is closed: erases it, after a confirm, and restarts the radio." },
 };
 #undef A
 

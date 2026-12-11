@@ -51,7 +51,7 @@ MMP      = memmap/memmap.c
 CUI      = chanui/chanui.c
 CWT      = cwtext/cwtext.c cwtext/ita2.c
 T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
-CHS      = chanstore/chanstore.c chanstore/chanimport.c
+CHS      = chanstore/chanstore.c chanstore/chanimport.c chanstore/chs2.c
 CST      = chansets/chansets.c
 ARN      = arena/arena.c
 WSPR     = wspr/wspr_enc.c wspr/wspr_rx.c
@@ -130,7 +130,7 @@ CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
 SENDG_LIB = $(sort $(ARN) $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_chs2
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -209,6 +209,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	timeout 60 ./build/test_t9
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
 	timeout 120 ./build/test_chanstore
+	timeout 300 ./build/test_chs2
 	timeout 60 ./build/test_chansets
 	timeout 30 ./build/test_arena
 	timeout 300 ./build/test_datac
@@ -558,10 +559,17 @@ build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
 	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) $(TUN) -lm -o $@
 
-build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
-	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \
+build/test_flash_store: test/test_flash_store.c ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build build/storedump
+	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) -I$(dir $(FLASH_SRC))../../drivers/pmr171 \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
-	  test/test_flash_store.c -o $@
+	  test/test_flash_store.c chanstore/chanstore.c chanstore/chs2.c -o $@
+
+# tools/swd/storedump: the stores of a saved sectors 10-13 image, read by the fork's v1 page reader,
+# chanstore.c and chs2.c (store-run.sh step 3's compare)
+build/storedump: ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
+	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) -I$(dir $(FLASH_SRC))../../drivers/pmr171 \
+	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
+	  ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c -o $@
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
@@ -762,6 +770,9 @@ build/test_chan_glue: test/test_chan_glue.c $(wildcard test/glue_stub/*.h) $(GLU
 	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Itest/glue_stub -I$(dir $(GLUE_SRC)) -DGLUE_SRC='"$(abspath build/glue_src.c)"' test/test_chan_glue.c $(CHS) $(CAL) -o $@
 
 build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
+	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_chs2: $(CHS) $(CAL) test/test_chs2.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
 build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build

@@ -103,6 +103,7 @@ enum st_row {
     ST_R_ACL_MODE, ST_R_ACL_COUNT, ST_R_ACL_DELAY,   /* 12 A-CALL (acall); apps-join: each slot's on (678-685) and text (686 + 16 n) */
     ST_R_ACL_ON1, ST_R_ACL_TEXT1, ST_R_ACL_ON2, ST_R_ACL_TEXT2, ST_R_ACL_ON3, ST_R_ACL_TEXT3, ST_R_ACL_ON4, ST_R_ACL_TEXT4, ST_R_ACL_ON5, ST_R_ACL_TEXT5, ST_R_ACL_ON6, ST_R_ACL_TEXT6, ST_R_ACL_ON7, ST_R_ACL_TEXT7, ST_R_ACL_ON8, ST_R_ACL_TEXT8,
     ST_R_FM_ON, ST_R_FM_FREQ, ST_R_FM_VOL,   /* 13 Broadcast FM (fmapp): RADIO's station and volume; its presets are stored (ui_configuration.c) and have no rows yet */
+    ST_R_RESETSTORE,   /* store-v2-fix-4: shown only while the store is closed (ua_state_t store_closed) */
     ST_ROWS
 };
 

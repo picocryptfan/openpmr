@@ -252,6 +252,7 @@ test('TX_STATE decodes and the TX panel shows it (power-limit)', () => {
 
 test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[16], 'no calibration loaded');
+  assert.equal(O.TX_CHECKS_MORE[17], 'no settings loaded (store): restart');
   assert.equal(O.TX_CHECKS_MORE[33], 'SWR too high');            // 32 + TXPR_VSWR_HIGH
   assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
   assert.equal(O.TX_CHECKS_MORE[45], 'TX values not known');     // 32 + TXPR_TX_NOT_KNOWN
