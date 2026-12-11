@@ -81,8 +81,24 @@ static void tx_sweep(void)
     CHECK(refused > allowed && allowed > 0, "sweep %u allowed %u refused", allowed, refused);
 }
 
+/* link-keys: a link turn of n steps moves n tune steps, signed, and stops at the limits */
+static void t_steps(void)
+{
+    const rfp_tune_limits_t l = { .lo_hz = LO, .hi_hz = HI };
+    CHECK(rfp_tune_steps(&l, 14345000u, 1, 500u) == 14345500u, "one step up");
+    CHECK(rfp_tune_steps(&l, 14345000u, 53, 500u) == 14371500u, "53 steps up");
+    CHECK(rfp_tune_steps(&l, 14345000u, -4, 500u) == 14343000u, "4 steps down");
+    CHECK(rfp_tune_steps(&l, 14345000u, 0, 500u) == 14345000u, "no steps");
+    CHECK(rfp_tune_steps(&l, 14345000u, 127, 100000u) == 27045000u, "127 steps of 100 kHz");
+    CHECK(rfp_tune_steps(&l, HI - 1000u, 5, 500u) == HI, "stops at the top");
+    CHECK(rfp_tune_steps(&l, LO + 100u, -1, 500u) == LO, "stops at the bottom");
+    CHECK(rfp_tune_steps(&l, 14345000u, INT32_MAX, 100000u) == HI, "no overflow up");
+    CHECK(rfp_tune_steps(&l, 14345000u, INT32_MIN, 100000u) == LO, "no overflow down");
+}
+
 int main(void)
 {
+    t_steps();
     for (uint8_t m = 0; m < RFP_TUNE_MODELS; m++) {
         limits_of(m, RFP_TUNE_ANY_A + 1u);
         limits_of(m, 2);

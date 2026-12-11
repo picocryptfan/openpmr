@@ -1253,8 +1253,34 @@ static void t_pager(void)
     CHECK(oproto_link_send(&l, &m, 1) && PR.n > 0, "link: room, sent");
 }
 
+/* link-keys: KEY_DONE waits for its key: a turn for its steps, a press for its end, a hold for its long */
+static void t_keydone(void)
+{
+    struct oproto_keydone d = { 0 };
+    struct oproto_msg m;
+    uint8_t seq = 0;
+    CHECK(!oproto_keydone_due(&d, 0, true, 0, 1000) && !oproto_keydone_take(&d, &m, &seq), "none held");
+    oproto_keydone_hold(&d, OPKEY_ENCODER, OPKA_TURN, 42, 100);
+    CHECK(!oproto_keydone_due(&d, 53, true, 100, 1000), "turn: steps not yet taken");
+    CHECK(!oproto_keydone_due(&d, -1, true, 100, 1000), "turn: a step down not yet taken");
+    CHECK(oproto_keydone_due(&d, 0, false, 100, 1000), "turn: due once taken");
+    CHECK(oproto_keydone_take(&d, &m, &seq) && m.type == OP_KEY_DONE && m.u.key.key == OPKEY_ENCODER
+          && m.u.key.action == OPKA_TURN && seq == 42, "turn: its own frame's seq");
+    CHECK(!d.held && !oproto_keydone_due(&d, 0, true, 100, 1000), "taken once");
+    oproto_keydone_hold(&d, OPKEY_MODE, OPKA_PRESS, 7, 100);
+    CHECK(!oproto_keydone_due(&d, 0, false, 5000, 1000), "press: not while down");
+    CHECK(oproto_keydone_due(&d, 0, true, 300, 1000), "press: due when up");
+    oproto_keydone_hold(&d, OPKEY_MODE, OPKA_HOLD, 8, 100);
+    CHECK(!oproto_keydone_due(&d, 0, false, 1099, 1000), "hold: not before its long");
+    CHECK(oproto_keydone_due(&d, 0, false, 1100, 1000), "hold: due at its long");
+    CHECK(oproto_keydone_due(&d, 0, true, 200, 1000), "hold: due when let go");
+    oproto_keydone_hold(&d, OPKEY_MODE, OPKA_RELEASE, 9, 100);
+    CHECK(!oproto_keydone_due(&d, 0, false, 200, 1000) && oproto_keydone_due(&d, 0, true, 100, 1000), "release: when up");
+}
+
 int main(void)
 {
+    t_keydone();
     t_pager();
     test_settab();
     t_sstv();

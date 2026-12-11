@@ -2719,3 +2719,47 @@ def test_stock_v377_picks_its_expanders(monkeypatch):
     assert mod.EXP_CACHE == 0x24000B24
     mod.stock_select(types.SimpleNamespace(row="stock-ram", wset=None, stock="V3.7.2"))
     assert mod.EXP_CACHE == 0x24000B20
+
+
+# link-keys: symbol reads past 64 words, from an offset, within the symbol and RAM
+def symbol_rig(rig, line="24001000 00000400 B ts"):
+    return diag_rig(rig, line)
+
+
+def symbol_reads(rig):
+    return [c for call in rig.calls() for c in call if c.startswith("mdw 0x2400")]
+
+
+def test_symbol_offset_and_words_past_64(rig):
+    elf = symbol_rig(rig)
+    p = rig.run("symbol", elf, "--sym", "ts", "--offset", "0x190", "--words", "100")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001190 100"] * 2
+    assert "symbol: ts+0x190 at 0x24001190, 100 words" in p.stdout and "+310:" in p.stdout, p.stdout
+
+
+def test_symbol_default_stays_64_words(rig):
+    elf = symbol_rig(rig)
+    p = rig.run("symbol", elf, "--sym", "ts")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 64"] * 2
+
+
+@pytest.mark.parametrize("size,args,why", [
+    (0x400, ("--offset", "2"), "a multiple of 4"),
+    (0x400, ("--offset", "0x400"), "a multiple of 4 inside ts's 256 words"),
+    (0x400, ("--offset", "0x190", "--words", "157"), "--words 157: 1 to 156"),
+    (0x400, ("--words", "0"), "--words 0: 1 to 256"),
+    (0x2000, ("--words", "1025"), "at most 1024")])
+def test_symbol_refuses_a_bad_span(rig, size, args, why):
+    elf = symbol_rig(rig, "24001000 %08x B ts" % size)
+    p = rig.run("symbol", elf, "--sym", "ts", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_symbol_refuses_past_ram(rig):
+    elf = symbol_rig(rig, "2001ff00 00000400 B ts")
+    p = rig.run("symbol", elf, "--sym", "ts", "--words", "65")
+    assert p.returncode == 2 and "is not word-aligned RAM" in p.stdout, p.stdout
+    assert rig.calls() == []

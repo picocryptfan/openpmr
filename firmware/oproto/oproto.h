@@ -514,6 +514,15 @@ struct oproto_pager {
 bool oproto_pager_start(struct oproto_pager *p, uint16_t first, uint16_t end, uint8_t seq);
 /* Sends while each frame fits the port's room with keep bytes left over. True while frames are left. */
 bool oproto_pager_pump(struct oproto_pager *p, struct oproto_link *l, size_t keep);
+
+/* link-keys: a KEY's KEY_DONE, held until the key has been applied, then sent with the KEY's own
+ * sequence number. Due: a turn once the link's steps are all taken (turn_left 0); a press or a
+ * release once the link's key is up; a hold once up or down hold_ms. */
+struct oproto_keydone { bool held; uint8_t seq, key, action; uint32_t since_ms; };
+void oproto_keydone_hold(struct oproto_keydone *d, uint8_t key, uint8_t action, uint8_t seq, uint32_t now);
+bool oproto_keydone_due(const struct oproto_keydone *d, int32_t turn_left, bool key_up, uint32_t now, uint32_t hold_ms);
+/* The held KEY_DONE into m and its seq; d is let go. False when none is held. */
+bool oproto_keydone_take(struct oproto_keydone *d, struct oproto_msg *m, uint8_t *seq);
 /* The app's answer to a PTT on: keyed or not, with PTT_STATE back to the client. */
 void oproto_link_ptt_result(struct oproto_link *l, int seq, bool on, uint8_t reason, uint8_t txcheck, uint32_t now_ms);
 /* The link dropped: PTT off, listen-only, a new HELLO needed. */
