@@ -314,3 +314,7 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 dial-fix-3 follow-up (Opus high, same agent): jumps keep the mode; the job's totals with it: 104,069 tokens, 58 tool calls, 27 min.
 - 11 Dec 2026 radio-check-10 (Opus high): 94,565 tokens, 27 tool calls, 13 min; band moves keep the mode, the band list recalls, all rows passed.
 - 11 Dec 2026 link-keys (Opus high): 107,894 tokens, 49 tool calls, 31 min; encoder steps, KEY_DONE in its frame, symbol past 64 words.
+- 11 Dec 2026 settings-check (Opus high, with a follow-up): 111,543 tokens, 46 tool calls, 28 min; read-only settings store row, key slots state only.
+- 11 Dec 2026 stock-377-9 (Opus high): 118,667 tokens, 41 tool calls, 30 min; V3.7.7 addresses for the SWD rows.
+- 11 Dec 2026 radio-check-11 (Opus high): 85,239 tokens, 28 tool calls, 10 min; merge 24 on the radio, one link turn per session lost.
+- 11 Dec 2026 link-keys-2 (Opus high, with a device follow-up): 114,597 tokens, 50 tool calls, 9 min; the lost turn is the first after 0.3 s, cause not found.
