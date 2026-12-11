@@ -964,37 +964,50 @@ def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
 
 
 # symbol: one named variable of the running image, read twice 1 s apart, no halt
-SYM_DEFAULT, SYM_MAX_WORDS = "pmr171_wspr_time", 64
+SYM_DEFAULT, SYM_MAX_WORDS = "pmr171_wspr_time", 64          # 64 words unless --words asks
+SYM_CAP_WORDS = 1024                                            # link-keys: 4 KiB at most, a read stays short
 WSPR_TIME_MAGIC = 0x52505357                                    # pmr171_wspr_glue.h, "WSPR"
 WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_worst_ms",
                     "slice_us", "slice_worst_us", "hits", "cand", "bytes")
 
 
-def symbol_span(elf, sym):
-    """(address, words) of sym in elf: word-aligned RAM, at most SYM_MAX_WORDS read."""
+def symbol_span(elf, sym, offset=0, words=None):
+    """(address, words) of sym in elf from byte offset on: word-aligned RAM inside the symbol,
+    SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
-    n = min(max(size // 4, 1), SYM_MAX_WORDS)
-    if addr % 4 or not any(lo <= addr and addr + 4 * n <= hi for lo, hi in RAM_SPANS):
+    total = max(size // 4, 1)
+    if offset < 0 or offset % 4 or offset // 4 >= total:
+        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
+    left = total - offset // 4
+    if words is None:
+        n = min(left, SYM_MAX_WORDS)
+    elif not 1 <= words <= min(left, SYM_CAP_WORDS):
+        raise Refused("--words %d: 1 to %d (at most %d, and not past %s's end)"
+                      % (words, min(left, SYM_CAP_WORDS), SYM_CAP_WORDS, sym))
+    else:
+        n = words
+    a = addr + offset
+    if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return addr, n
+    return a, n
 
 
 def decode_symbol(reads, ctx, rec):
     """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
-    a, n, sym = ctx["sym_a"], ctx["sym_n"], ctx["sym"]
+    a, n, sym, off = ctx["sym_a"], ctx["sym_n"], ctx["sym"], ctx.get("sym_off", 0)
     w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
     if w is None:
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
-    head = "symbol: %s at 0x%08x, %d words" % (sym, a, n)
-    if sym != SYM_DEFAULT:
-        return 0, [head] + ["+%03x: %s" % (4 * i, hexes(w[i:i + 8])) for i in range(0, min(n, 96), 8)]
+    head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
+    if sym != SYM_DEFAULT or off:
+        return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
     if n < len(WSPR_TIME_FIELDS):
         return 3, [head, "%s is %d words, not %d: an older layout" % (sym, n, len(WSPR_TIME_FIELDS))]
     f = dict(zip(WSPR_TIME_FIELDS, w))
@@ -1716,7 +1729,8 @@ def prepare(args, tmp, dry_run):
         return ["init", rd, "sleep 1000", rd] + HB_CORE + ["shutdown"], ctx
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
-        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"])
+        ctx["sym_off"] = args.offset or 0
+        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"], ctx["sym_off"], args.words)
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -3400,6 +3414,10 @@ def main(argv=None):
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
+    ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
+                    "at (a multiple of 4, e.g. 0x190)")
+    ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
+                    "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
