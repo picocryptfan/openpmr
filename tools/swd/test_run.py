@@ -2719,3 +2719,114 @@ def test_stock_v377_picks_its_expanders(monkeypatch):
     assert mod.EXP_CACHE == 0x24000B24
     mod.stock_select(types.SimpleNamespace(row="stock-ram", wset=None, stock="V3.7.2"))
     assert mod.EXP_CACHE == 0x24000B20
+
+
+# settings-check: settings-read judges sectors 10-11 by the fork's store code (uhsdr_flash.c,
+# keyslot.c) and prints a key slot's state only, never its bytes. Made-up sectors.
+SR_RECV = struct.pack("<8I", 0x31373150, 0x726F7473, 0x76636572, 1,
+                      0xCEC8CEAF, 0x8D908B8C, 0x899C9A8D, 0xFFFFFFFE)
+SR_VALID = struct.pack("<8I", 0x31373150, 0x726F7473, 0x64696C61, 1,
+                       0xCEC8CEAF, 0x8D908B8C, 0x9B96939E, 0xFFFFFFFE)
+
+
+def sr_var(i, v, torn=False):
+    w0 = (0xAA01 + i) << 16 | v
+    return struct.pack("<8I", w0, w0 ^ 0xFFFFFFFF ^ (1 if torn else 0), 0, 0, 0, 0, 0, 0)
+
+
+def sr_fnv(w):
+    h = 0x811C9DC5
+    for x in w[:1] + w[2:]:
+        for b in x.to_bytes(4, "little"):
+            h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def sr_key(slot, rec, torn_part=None):
+    out = b""
+    for part in ((0, 1) if rec[0] else (0,)):
+        w = [0x4B590000 | slot << 8 | part, 0] + list(struct.unpack("<6I", rec[part * 24:part * 24 + 24]))
+        w[1] = sr_fnv(w) ^ (1 if part == torn_part else 0)
+        out += struct.pack("<8I", *w)
+    return out
+
+
+def sr_page(*slots, marks=SR_RECV + SR_VALID):
+    b = marks + b"".join(slots)
+    return b + b"\xff" * (S - len(b))
+
+
+SR_MASTER = bytes((0xC3 + 29 * i) & 0xFF for i in range(32))
+SR_NET = b"ZQXNETW"
+SR_KEY = bytes([1, len(SR_NET), 0xBE, 0xEF]) + SR_NET.ljust(12, b"\0") + SR_MASTER
+SR_KEY2 = bytes([1, 3, 0x5A, 0xA5]) + b"QJV".ljust(12, b"\0") + bytes(range(0x81, 0xA1))
+SR_CLEAR = bytes(48)
+SR_BADNET = bytes([1, 13]) + SR_KEY[2:]
+SR_BLANK = b"\xff" * S
+SR_DIALS = [sr_var(183 + 3, 1 << 8), sr_var(201 + 3, 7074000 >> 16), sr_var(219 + 3, 7074000 & 0xFFFF),
+            sr_var(237 + 3, 5 << 8 | 2), sr_var(255 + 3, 0x00D6), sr_var(273 + 16, 0x1234)]
+
+
+@pytest.mark.parametrize("s10,s11,args,code,lines", [
+    (sr_page(sr_var(5, 42)), SR_BLANK, ["--id", "5", "--id", "9"], 0,
+     ["sector 10: valid; sector 11: blank", "live: sector 10, 1 of 4094 slots used: 1 values, 0 key words, 0 skipped",
+      "id 5: 42 (0x002a)", "id 9: nothing stored", "key slots (1-4, as the Keys screen names them): 1 empty "
+      "(never set), 2 empty (never set), 3 empty (never set), 4 empty (never set)", "settings-read: valid, live sector 10"]),
+    (sr_page(sr_var(5, 1), sr_var(6, 8), sr_var(5, 2), sr_var(5, 3)), SR_BLANK, ["--id", "5", "--id", "6"], 0,
+     ["id 5: 3 (0x0003)", "id 6: 8 (0x0008)", "4 values"]),
+    (sr_page(sr_var(5, 1), sr_var(5, 2, torn=True)), SR_BLANK, ["--id", "5"], 0,
+     ["id 5: 1 (0x0001)", "1 values, 0 key words, 1 skipped"]),
+    (SR_BLANK, sr_page(sr_var(5, 7)), ["--id", "5"], 0, ["sector 10: blank; sector 11: valid", "id 5: 7",
+                                                        "settings-read: valid, live sector 11"]),
+    (sr_page(sr_var(5, 7)), sr_page(sr_var(5, 9), marks=SR_RECV + b"\xff" * 32), ["--id", "5"], 0,
+     ["sector 11: receiving a copy", "finishes the copy from sector 10 into sector 11", "id 5: 7"]),
+    (sr_page(sr_var(5, 7), marks=SR_RECV + b"\xff" * 32), SR_BLANK, ["--id", "5"], 3,
+     ["sector 10: receiving a copy", "marks sector 10 valid", "settings-read: not valid: no valid page"]),
+    (sr_page(sr_var(5, 7), marks=SR_RECV + SR_RECV), SR_BLANK, [], 3,
+     ["copied, its valid mark torn", "copies sector 10 again into sector 11"]),
+    (pattern(0)[:S], SR_BLANK, [], 3, ["sector 10: not ours", "the next start formats the store"]),
+    (sr_page(*SR_DIALS), SR_BLANK, ["--dials"], 0,
+     ["band 2: A - -, B - -; band 3: A 7074000 LSB (0), B - FM (2)", "band 16: A - -, B - -",
+      "6 values"]),
+    (sr_page(sr_key(0, SR_KEY), sr_key(1, SR_KEY), sr_key(1, SR_CLEAR), sr_key(2, SR_BADNET),
+             sr_key(3, SR_KEY), sr_key(3, SR_KEY2, torn_part=1), sr_key(3, SR_KEY2, torn_part=0)), SR_BLANK, [], 0,
+     ["key slots (1-4, as the Keys screen names them): 1 in use, 2 empty (cleared), "
+      "3 empty (a whole record keyslot refuses), 4 in use (2 torn parts skipped)", "0 values, 11 key words, 2 skipped"]),
+], ids=["valid", "twice", "torn", "page1", "copying", "receiving",
+       "mark-torn", "not-ours", "dials", "keys"])
+def test_settings_read(rig, s10, s11, args, code, lines):
+    dev = bytearray(pattern(0))
+    dev[10 * S:11 * S], dev[11 * S:12 * S] = s10, s11
+    rig.flash.write_bytes(bytes(dev))
+    (rig.tmp / "t").mkdir()
+    rig.env["TMPDIR"] = str(rig.tmp / "t")
+    p = rig.run("settings-read", *args)
+    assert p.returncode == code, p.stdout
+    for line in lines:
+        assert line in p.stdout, (line, p.stdout)
+    cmds = rig.calls()[1]
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x40000")
+    assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
+    assert rig.flash.read_bytes() == bytes(dev)
+    assert not any((rig.tmp / "t").iterdir())      # no dump of the key slots left behind
+    # no key byte reaches the output or the record: the masters, nets, ids and check words, in any form
+    text = p.stdout + "".join(f.read_text() for f in rig.runs.glob("*.txt"))
+    secrets = [SR_NET.decode(), "QJV"]
+    for k in (SR_KEY, SR_KEY2):
+        secrets += [k[16:].hex(), k[16:].hex().upper(), k[2:4].hex(), str(k[2] << 8 | k[3])]
+        for i in range(16, 48, 4):
+            for v in (int.from_bytes(k[i:i + 4], "little"), int.from_bytes(k[i:i + 4], "big")):
+                secrets += ["%08x" % v, "%08X" % v, str(v)]
+    for w in re.findall(rb"(?s).{32}", s10):
+        if w[2:4] == b"\x59\x4b":
+            secrets += ["%08x" % int.from_bytes(w[4:8], "little"), str(int.from_bytes(w[4:8], "little"))]
+    leaked = [x for x in secrets if x in text]
+    assert not leaked, leaked
+
+
+def test_settings_read_args(rig):
+    for args in (["store-check", "--dials"], ["settings-read", "--id", "21999"], ["settings-read", "--id", "-1"]):
+        p = rig.run(*args)
+        assert p.returncode == 2 and not rig.calls(), (args, p.stderr)
+    p = rig.run("settings-read", "--id", "21998", "--dials", "--dry-run")
+    assert p.returncode == 0 and "0x08140000 0x40000" in p.stdout

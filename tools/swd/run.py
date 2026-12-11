@@ -236,12 +236,12 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check")
+             "verify-protected", "store-check", "settings-read")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
-              "verify-protected", "store-check") + WRITE_ROWS     # need RDP level 0
+              "verify-protected", "store-check", "settings-read") + WRITE_ROWS     # need RDP level 0
 RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
@@ -1801,6 +1801,10 @@ def prepare(args, tmp, dry_run):
         ctx["dump"] = os.path.join(tmp, "chanstore-readback.bin")
         return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), CHS_LO,
                                                        len(CHS_SECTORS) * SECTOR), "shutdown"], ctx
+    if row == "settings-read":  # settings-check: read only, no backup; key slots never print their bytes
+        ctx.update(dump=os.path.join(tmp, "settings-readback.bin"), ids=args.ids or [], dials=args.dials)
+        return ["init", "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["dump"]), SET_LO,
+                                                       len(SET_SECTORS) * SECTOR), "shutdown"], ctx
     backup, h = load_backup(args, row in WRITE_ROWS, dry_run)
     ctx["backup"], ctx["hash"] = backup, h
     if row == "verify-app":
@@ -2812,6 +2816,186 @@ def decode_store_check(ctx, rec):
     return code, lines
 
 
+# settings-read (settings-check): ours' settings store in sectors 10-11, judged by the fork's own
+# store code (misc/v_eprom/uhsdr_flash.c, the PMR171_BOARD part: pmr171_page_state,
+# pmr171_valid_page, Flash_InitA, pmr171_next_free_slot, pmr171_find, pmr171_key_find) and
+# keyslot.c's load. Read only. The sectors hold the key slots' masters: a slot prints only its
+# number, empty or in use, and the integrity verdict. No key byte, net name, length, id, check word
+# or hash of the sectors reaches the summary or the record, and the dump is deleted once read.
+SET_SECTORS = (10, 11)
+SET_LO = FLASH_BASE + SET_SECTORS[0] * SECTOR
+SET_FW = 32                       # PMR171_FW_BYTES
+SET_SLOT_FIRST = 2                # PMR171_SLOT_FIRST: flash words 0 and 1 hold the marks
+SET_SLOTS = SECTOR // SET_FW      # PMR171_SLOTS
+SET_MARK_RECV = struct.pack("<8I", 0x31373150, 0x726F7473, 0x76636572, 0x00000001,
+                            0xCEC8CEAF, 0x8D908B8C, 0x899C9A8D, 0xFFFFFFFE)
+SET_MARK_VALID = struct.pack("<8I", 0x31373150, 0x726F7473, 0x64696C61, 0x00000001,
+                             0xCEC8CEAF, 0x8D908B8C, 0x9B96939E, 0xFFFFFFFE)
+SET_VAR0 = 0xAA01                 # VAR_ADDR_START: id N is virtual address 0xAA01 + N
+SET_ID_MAX = 0xFFFF - SET_VAR0    # the virtual address is 16 bits
+SET_ERASED, SET_OTHER, SET_RECEIVE, SET_DONE, SET_VALID = range(5)   # pmr171_page_state_t
+SET_STATES = ("blank", "not ours", "receiving a copy", "copied, its valid mark torn", "valid")
+KEY_TAG, KEY_SLOTS, KEY_NET_MAX = 0x4B590000, 4, 12   # PMR171_KEY_TAG, PMR171_KEY_SLOTS, CRYPT_NET_MAX
+DIAL_IDS = (("A", 183, 201, 219), ("B", 237, 255, 273))   # ui_configuration.h EEPROM_BAND0_MODE_x,
+DIAL_BANDS = 17                   # _FREQ_HIGH_x, _FREQ_LOW_x; bands 0 to MAX_BANDS - 1 (uhsdr_board.h)
+DEMOD_NAMES = ("USB", "LSB", "CW", "AM", "SAM", "FM", "DIGI")   # uhsdr_board.h DemodModes_t 0-6
+
+
+def set_blank(sec, slot):
+    return sec[slot * SET_FW:(slot + 1) * SET_FW] == b"\xff" * SET_FW
+
+
+def set_words(sec, slot, n=8):
+    return struct.unpack_from("<%dI" % n, sec, slot * SET_FW)
+
+
+def set_page_state(sec):
+    """pmr171_page_state: receiving only with the receive mark exact and flash word 1 blank,
+    valid only with both marks exact."""
+    if set_blank(sec, 0) and set_blank(sec, 1):
+        return SET_ERASED
+    if sec[:SET_FW] != SET_MARK_RECV:
+        return SET_OTHER
+    if set_blank(sec, 1):
+        return SET_RECEIVE
+    return SET_VALID if sec[SET_FW:2 * SET_FW] == SET_MARK_VALID else SET_DONE
+
+
+def set_next_free(sec):
+    """pmr171_next_free_slot: slots fill in order, so a binary search finds the first blank one."""
+    lo, hi = SET_SLOT_FIRST, SET_SLOTS
+    while lo < hi:
+        mid = lo + (hi - lo) // 2
+        if set_blank(sec, mid):
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+
+def set_find(sec, var_id, end):
+    """pmr171_find: the last good copy below the first free slot; a torn slot never matches."""
+    virt = SET_VAR0 + var_id
+    for s in range(end - 1, SET_SLOT_FIRST - 1, -1):
+        w0, w1 = set_words(sec, s, 2)
+        if w0 >> 16 == virt and w1 == w0 ^ 0xFFFFFFFF:
+            return w0 & 0xFFFF
+    return None
+
+
+def key_check(w):
+    """pmr171_key_check: FNV-1a over words 0 and 2-7, low byte first."""
+    h = 0x811C9DC5
+    for i, x in enumerate(w):
+        if i != 1:
+            for b in (0, 8, 16, 24):
+                h = ((h ^ (x >> b & 0xFF)) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def key_word(w, slot, part):
+    return w[0] == KEY_TAG | slot << 8 | part and w[1] == key_check(w)
+
+
+def key_verdict(sec, slot, end):
+    """pmr171_key_find then keyslot.c's load, as words only: the verdict and the slot's torn parts.
+    Only these leave: never the record's bytes."""
+    torn = sum(1 for s in range(SET_SLOT_FIRST, end) for w in [set_words(sec, s)]
+               if w[0] in (KEY_TAG | slot << 8, KEY_TAG | slot << 8 | 1) and w[1] != key_check(w))
+    for s in range(end, SET_SLOT_FIRST, -1):
+        w = set_words(sec, s - 1)
+        if not key_word(w, slot, 0):
+            continue
+        if w[2] & 0xFF == 0:
+            return "empty (cleared)", torn
+        if s < SET_SLOTS and key_word(set_words(sec, s), slot, 1):
+            net_len, off = w[2] >> 8 & 0xFF, (s - 1) * SET_FW + 8 + 4
+            ok = (w[2] & 0xFF == 1 and net_len <= KEY_NET_MAX
+                  and all(0x20 <= c <= 0x7E for c in sec[off:off + net_len]))
+            return ("in use" if ok else "empty (a whole record keyslot refuses)"), torn
+    return "empty (never set)", torn
+
+
+def set_boot_action(states):
+    """Flash_InitA: what the next start does to the pages, or None when it leaves them."""
+    best = 0 if states[0] >= states[1] else 1
+    sb, so = states[best], states[1 - best]
+    b, o = SET_SECTORS[best], SET_SECTORS[1 - best]
+    if sb < SET_RECEIVE or sb == so:
+        return "the next start formats the store: every setting and key slot back to its default"
+    if sb == SET_VALID:
+        if so == SET_RECEIVE:
+            return "the next start finishes the copy from sector %d into sector %d" % (b, o)
+        return None if so == SET_ERASED else "the next start erases sector %d (not blank)" % o
+    if sb == SET_DONE:
+        return "the next start copies sector %d again into sector %d and marks that valid" % (b, o)
+    return "the next start erases sector %d if needed and marks sector %d valid" % (o, b)
+
+
+def settings_verdict(secs, ids=(), dials=False):
+    """(code, lines) for sectors 10 and 11's bytes: 0 a valid page, 3 none."""
+    states = [set_page_state(s) for s in secs]
+    lines = ["; ".join("sector %d: %s" % (n, SET_STATES[st]) for n, st in zip(SET_SECTORS, states))]
+    act = set_boot_action(states)
+    if act:
+        lines.append(act)
+    live = 0 if states[0] == SET_VALID else 1 if states[1] == SET_VALID else None
+    if live is None:
+        return 3, lines + ["settings-read: not valid: no valid page, so every setting read and key "
+                           "slot read fails until the next start"]
+    sec = secs[live]
+    end = set_next_free(sec)
+    used = [set_words(sec, s, 2) for s in range(SET_SLOT_FIRST, end)]
+    nvar = sum(1 for w0, w1 in used if w0 >> 16 >= SET_VAR0 and w1 == w0 ^ 0xFFFFFFFF)
+    nkey = sum(1 for s in range(SET_SLOT_FIRST, end) for w in [set_words(sec, s)]
+               if w[0] >> 16 == KEY_TAG >> 16 and w[1] == key_check(w))
+    lines.append("live: sector %d, %d of %d slots used: %d values, %d key words, %d skipped "
+                 "(torn or not ours)" % (SET_SECTORS[live], end - SET_SLOT_FIRST,
+                                         SET_SLOTS - SET_SLOT_FIRST, nvar, nkey, len(used) - nvar - nkey))
+    for i in ids:
+        v = set_find(sec, i, end)
+        lines.append("id %d: %s" % (i, "nothing stored (the firmware loads its default)" if v is None
+                                    else "%d (0x%04x)" % (v, v)))
+    if dials:
+        lines.append("dials, per band: VFO, the stored 32-bit dial value, mode (digital mode); "
+                     "- nothing stored, the firmware loads its default")
+        bands = []
+        for b in range(DIAL_BANDS):
+            vfo = []
+            for name, mode_id, hi_id, lo_id in DIAL_IDS:
+                m, hi, lo = (set_find(sec, x + b, end) for x in (mode_id, hi_id, lo_id))
+                dial = "-" if hi is None or lo is None else "%d" % (hi << 16 | lo)
+                mode = "-" if m is None else "%s (%d)" % (
+                    DEMOD_NAMES[m >> 8] if m >> 8 < len(DEMOD_NAMES) else "mode %d" % (m >> 8), m & 0xFF)
+                vfo.append("%s %s %s" % (name, dial, mode))
+            bands.append("band %d: %s" % (b, ", ".join(vfo)))
+        lines += ["; ".join(bands[k:k + 2]) for k in range(0, len(bands), 2)]
+    keys = []
+    for k in range(KEY_SLOTS):
+        v, torn = key_verdict(sec, k, end)
+        keys.append("%d %s%s" % (k + 1, v, " (%d torn parts skipped)" % torn if torn else ""))
+    lines.append("key slots (1-4, as the Keys screen names them): " + ", ".join(keys))
+    return 0, lines + ["settings-read: valid, live sector %d" % SET_SECTORS[live]]
+
+
+def decode_settings(ctx, rec):
+    try:
+        got = read_file(ctx["dump"])
+    finally:
+        try:
+            os.remove(ctx["dump"])      # it holds the key slots' masters
+        except OSError:
+            pass
+    if got is None or len(got) != len(SET_SECTORS) * SECTOR:
+        raise RunError("readback of sectors 10-11 missing or short")
+    code, lines = settings_verdict([got[i * SECTOR:(i + 1) * SECTOR] for i in range(len(SET_SECTORS))],
+                                   ctx["ids"], ctx["dials"])
+    del got
+    for line in lines:
+        rec.add(line)
+    return code, lines
+
+
 def decode_store(ctx, rec):
     """Sectors 10-15 against the backup: per sector match or differs; hashes in the record."""
     got = read_file(ctx["dump"])
@@ -3401,9 +3585,17 @@ def main(argv=None):
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF" % SYM_DEFAULT)
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
+    ap.add_argument("--id", dest="ids", type=int, action="append",
+                    help="settings-read: a setting's id (0-%d) whose latest value to print; more than one allowed" % SET_ID_MAX)
+    ap.add_argument("--dials", action="store_true",
+                    help="settings-read: print the band dials and modes for VFO A and B")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
+    if (args.ids or args.dials) and args.row != "settings-read":
+        ap.error("--id and --dials are for settings-read")
+    if any(not 0 <= i <= SET_ID_MAX for i in args.ids or []):
+        ap.error("--id: 0-%d" % SET_ID_MAX)
     args.runs_dir = os.path.expanduser(args.runs_dir)
     args.store_dir = os.path.expanduser(args.store_dir)
     name = (args.row + ("-" + args.wset if args.row == "watch" and args.wset else "")
@@ -3514,6 +3706,8 @@ def main(argv=None):
                     code, s = decode_save(ctx, rec)
                 elif args.row == "verify-store":
                     code, s = decode_store(ctx, rec)
+                elif args.row == "settings-read":
+                    code, s = decode_settings(ctx, rec)
                 elif args.row == "store-check":
                     code, s = decode_store_check(ctx, rec)
                 elif args.row == "verify-protected":
