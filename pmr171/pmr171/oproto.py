@@ -85,7 +85,8 @@ MF_ON, MF_TX, MF_RESTART = 0x01, 0x02, 0x04      # MENU_ITEM flags
 SF_NUMBER, SF_PUSHED = 0x01, 0x02                 # SETTING flags
 KA_PRESS, KA_HOLD, KA_RELEASE, KA_TURN = 0, 1, 2, 3
 KEYS = {**{str(d): d for d in range(10)}, "MODE": 0x10, "BAND": 0x11, "RF": 0x12, "BW": 0x13, "AF": 0x14,
-        "PA": 0x15, "MENU": 0x16, "UP": 0x17, "DOWN": 0x18, "LEFT": 0x19, "RIGHT": 0x1A, "ENCODER": 0x20}
+        "PA": 0x15, "MENU": 0x16, "UP": 0x17, "DOWN": 0x18, "LEFT": 0x19, "RIGHT": 0x1A, "ENCODER": 0x20,
+        "KNOB": 0x21}
 TS_NOW, TS_CLEAR = 0x01, 0x02                     # TEXT_SEND flags
 SCALE_DBM = 0x01                                  # SPECTRUM scale; 0 or absent: dB relative to full scale
 CF_SKIP, CF_TX_OFF = 0x01, 0x02

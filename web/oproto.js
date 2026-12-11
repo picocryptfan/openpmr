@@ -95,7 +95,7 @@
   const MF = { ON: 1, TX: 2, RESTART: 4, HIDDEN: 8 }, SF = { NUMBER: 1, PUSHED: 2, ASK: 4 };
   const KeyAction = { PRESS: 0, HOLD: 1, RELEASE: 2, TURN: 3 };
   const KEYS = { 0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, MODE: 0x10, BAND: 0x11, RF: 0x12, BW: 0x13,
-    AF: 0x14, PA: 0x15, MENU: 0x16, UP: 0x17, DOWN: 0x18, LEFT: 0x19, RIGHT: 0x1A, ENCODER: 0x20 };
+    AF: 0x14, PA: 0x15, MENU: 0x16, UP: 0x17, DOWN: 0x18, LEFT: 0x19, RIGHT: 0x1A, ENCODER: 0x20, KNOB: 0x21 };
   const TS = { NOW: 1, CLEAR: 2 }, SCALE_DBM = 1;
   const MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U'];
   const ACCESS_REASONS = ['', 'the operator accepted', 'the operator refused', 'another client has control',

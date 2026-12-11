@@ -217,6 +217,7 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
     OPKEY_MODE = 0x10, OPKEY_BAND = 0x11, OPKEY_RF = 0x12, OPKEY_BW = 0x13, OPKEY_AF = 0x14, OPKEY_PA = 0x15,
     OPKEY_MENU = 0x16, OPKEY_UP = 0x17, OPKEY_DOWN = 0x18, OPKEY_LEFT = 0x19, OPKEY_RIGHT = 0x1A,
     OPKEY_ENCODER = 0x20,               /* the tuning encoder: OPKA_TURN only */
+    OPKEY_KNOB = 0x21,                  /* dial-fix-2: the knob press (KEY_KNOB): press, hold, release */
 };
 #define OPROTO_TS_NOW           0x01u   /* TEXT_SEND flags: send now */
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
