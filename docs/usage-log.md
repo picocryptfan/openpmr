@@ -308,3 +308,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 10 Dec 2026 stock-addrs (Sonnet): 80,923 tokens, 36 tool calls, 21 min; stock addresses by version, over budget.
 - 11 Dec 2026 radio-check-8 (Opus high): 91,754 tokens, 32 tool calls, 10 min; stored dials quartered at each start found.
 - 11 Dec 2026 dial-fix (Opus high): 109,527 tokens, 51 tool calls, 15 min; the quarter fixed, STATE_SET moves the band.
+- 11 Dec 2026 dial-fix-2 (Opus high): 87,590 tokens, 43 tool calls, 16 min; CAT frequency set moves the band, V/UHF power by frequency, OPKEY_KNOB.
