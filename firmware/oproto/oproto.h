@@ -471,6 +471,9 @@ struct oproto_handlers {
     /* bytes the port takes now (link-fix); NULL: no limit. A frame that doesn't fit isn't sent, and
      * oproto_link_send and oproto_link_offer say so (OPL_NOT_SENT), so nothing is dropped unseen. */
     size_t (*room)(void *ctx);
+    /* store-v3-fix-3: the caps for this HELLO_ACK from the link's own (bits that follow the radio's
+     * state, as OPROTO_CAP_CHS2 after a migration); NULL: the link's caps */
+    uint32_t (*caps)(void *ctx, uint32_t caps);
 };
 struct oproto_link {
     struct oproto_dec dec;

@@ -47,7 +47,7 @@ static void h_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct op
     apply(opctl_msg(&C, l, seq, m, &R, T));
 }
 static void h_drop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; apply(opctl_drop(&C, reason)); }
-static const struct oproto_handlers H = { h_send, h_msg, h_drop, NULL };
+static const struct oproto_handlers H = { h_send, h_msg, h_drop, NULL, NULL };
 static uint8_t f_policy(void *ctx, uint32_t hz) { (void)ctx; policy_hz = hz; return policy_code; }
 static uint8_t f_protect(void *ctx) { (void)ctx; return protect_code; }
 
