@@ -1,0 +1,13 @@
+# settings-check: report
+
+Branch `settings-check`; code `f4dd57a8`, `d2da865c`, `a388bfe3`; docs row `88e2ad7f`. No device run.
+
+- New row `settings-read` in `tools/swd/run.py`: one `dump_image` of sectors 10-11 (`0x08140000`, 256 KB), read only, needs RDP level 0 like every flash row. Judged by the fork's `uhsdr_flash.c` (PMR171_BOARD part): `pmr171_page_state`, `Flash_InitA` (what the next start would do), `pmr171_valid_page`, `pmr171_next_free_slot`, `pmr171_find` (latest good copy, torn slots skipped), `pmr171_key_find`, then `keyslot.c`'s `load` (present byte 1, net 0-12 printable).
+- Prints: both pages' states, the next start's action if any, the live page with slots used, values, key words and skipped slots; `--id N` (repeatable, 0-22014) its latest value; `--dials` the stored 32-bit dial value and mode (digital mode) of VFO A and B, bands 0-16 (ids 183/201/219 and 237/255/273, `ui_configuration.h`), two bands a line. Exit 0 valid page, 3 none.
+- Key slots: per slot 1-4 only "in use", "empty (cleared)", "empty (never set)" or "empty (a whole record keyslot refuses)", and a count of its torn parts. No key byte, net name, length, id, check word or sector hash goes to the summary or the record; the dump is deleted once read (and the runner's temp folder after).
+- Defaults chosen: the dial value is printed raw (the stored number, not converted to Hz: its unit isn't checked here); modes 0-6 named from `DemodModes_t`, others as "mode N".
+- Tests (`test_run.py`): 13 cases of `test_settings_read` (valid store, value updated twice, torn record, live page 11, copy in progress, receiving only, valid mark torn, not ours, both valid, junk beside a valid page, dials, key slots, refused records) and `test_settings_read_args`. Each case asserts the dump command, no write op, flash unchanged, temp folder empty, and that no key byte (masters as hex and as words both ways, nets, ids, check words) reaches stdout or the record.
+- Lines whose removal no test catches: the `s < SET_SLOTS` guard in `key_verdict` (page-end only) and the dump's `os.remove` (the runner's `rmtree` removes it too). No mutation run was made; the other checks each have a case built to fail without them.
+- Found on the way: a first version's `key_word` and `DEMOD_NAMES` shadowed the key row's and the diag's (4 tests failed); renamed in `a388bfe3`.
+- Checks: `tools/capped.sh python3 -I -m pytest -q tools/swd` on `a388bfe3`: 270 passed. (An earlier full run on `f4dd57a8` failed 6: the name clash above and the bound test.)
+- Next: a device run of `settings-read --dials` for radio-check's lost band dials, with the owner's OK.
