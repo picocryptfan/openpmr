@@ -10,6 +10,6 @@ Commits here: 1090c22a, 6f78dc4a, 5ad5e810, 333ddc37 (protocol.md). Tests on the
 Builds: not finished at hand-back. Detached chain pid 3321399 runs `tools/build-uhsdr.sh firmware-pmr171` then `firmware-pmr171-rx`, logs `$CLAUDE_JOB_DIR/tmp/lk-mut/build-tx.log`, `build-rx.log`, rcs in `builds.log`. Warnings, guards and bank 1 free: not known until they end.
 Panelsim: the dial's new call is under PMR171_CAT, which panelsim's `ui_driver.c` is built without (`tools/panelsim/mainbuild.py` CAT_FILES), so no stub.
 
-Receive-only radio rows: (1) `run.py symbol ELF --sym ts --offset 0x190 --words 1` for the tune step, then KEY ENCODER +1, +4, +53, -4 on 20 m: `tune_new` moves 1, 4, 53, -4 steps; near the top it stops at the limit. (2) After each, STATE_GET sent only after its KEY_DONE shows the move; a KEY MODE press's KEY_DONE carries its own seq, about 150 ms on. (3) `--sym ts --offset 0x160 --words 2` reads `ts.digital_mode` (+0x162).
+Receive-only radio rows: (1) `run.py symbol ELF --sym df --words 3` for the tune step: `df.tuning_step` (`df`+8, in Hz; `ts`+0x190 is `ts.tune_step`, a uint8, not the step), then KEY ENCODER +1, +4, +53, -4 on 20 m: `tune_new` moves 1, 4, 53, -4 steps; near the top it stops at the limit. (2) After each, STATE_GET sent only after its KEY_DONE shows the move; a KEY MODE press's KEY_DONE carries its own seq, about 150 ms on. (3) `--sym ts --offset 0x160 --words 2` reads `ts.digital_mode` (+0x162).
 
 Next: read the two build logs; the coordinator merges.

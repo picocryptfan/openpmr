@@ -940,8 +940,29 @@ static void test_band_file(void)
     CHECK(m.mode == 5 && m.digital == 2);
 }
 
+/* encoder-fix: a turn that closes the linked view tunes by its count; a list keeps the turn */
+static void test_turn_taken(void)
+{
+    uk_state_t s;
+    uk_init(&s, 100000, 2000000000u);
+    s.hz_now = 14074000;
+    int32_t dial = 0;
+    if (!uk_turn_taken(&s, 1, 1, 0)) dial += 3;   /* the linked view up: the dial takes the 3 steps */
+    CHECK(dial == 3);
+    CHECK(!uk_turn_taken(&s, 0, 0, 0));           /* nothing covering: the dial */
+    CHECK(uk_turn_taken(&s, 1, 0, 0));            /* any other apps screen keeps the knob */
+    CHECK(uk_turn_taken(&s, 0, 0, 1));            /* a mode's list */
+    uk_out_t o = uk_press(&s, UK_BAND, 0, 0);     /* the band list up */
+    CHECK(o.act == UK_A_PANEL && s.panel == UK_P_BAND && s.row == 5);
+    dial = 0;
+    if (uk_turn_taken(&s, 0, 0, 0)) o = uk_press(&s, UK_TURN, 0, 2); else dial += 2;
+    CHECK(dial == 0 && o.act == UK_A_LIST_ROW && s.row == 7);   /* the list moves, the dial doesn't */
+    CHECK(uk_turn_taken(&s, 1, 1, 0));            /* a list of ours keeps it whatever is under it */
+}
+
 int main(void)
 {
+    test_turn_taken();
     test_band_file();
     test_dead_keys();
     test_carrier();

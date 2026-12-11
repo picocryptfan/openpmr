@@ -442,6 +442,11 @@ unsigned uk_mode_heard(unsigned base, uint8_t v523, uint8_t vdec)
 
 int uk_covered(const uk_state_t *s) { return s->panel != UK_P_NONE || s->entry_on; }
 
+int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes)
+{
+    return s->panel != UK_P_NONE || (apps_up && !linked) || modes;
+}
+
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;
