@@ -13,7 +13,6 @@
 #define UIKEYS_H
 
 #include <stddef.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 /* Keys as the mockup names them; UD is up/down, LR left/right, NUM a digit. */
@@ -108,10 +107,10 @@ int uk_band_file(const uk_edge_t *b, unsigned n, uint32_t hz);
 /* The band list's pick of band want: its memory mem_hz when the radio tunes it (lo..hi, not 0) and
  * it files under want (inside it, or general coverage nearest to it); else the list's list_hz. */
 /* dial-fix-3 (coordinator, 11 Dec 2026): the mode after a band move. A frequency jump (STATE_SET,
- * CAT 0x09, keypad entry: jump true) keeps the mode in use, as CAT clients expect of a frequency set;
+ * CAT 0x09, keypad entry: jump not 0; no bool here, uhsdr_types.h must come first) keeps the mode in use, as CAT clients expect of a frequency set;
  * the band list's pick brings the band memory's. */
 typedef struct { uint16_t mode, digital; } uk_modes_t;
-uk_modes_t uk_move_modes(bool jump, uk_modes_t now, uk_modes_t band);
+uk_modes_t uk_move_modes(int jump, uk_modes_t now, uk_modes_t band);
 uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t mem_hz, uint32_t list_hz,
                       uint32_t lo, uint32_t hi);
 

@@ -310,7 +310,7 @@ uint32_t uk_band_pick(const uk_edge_t *b, unsigned n, unsigned want, uint32_t me
     return list_hz;
 }
 
-uk_modes_t uk_move_modes(bool jump, uk_modes_t now, uk_modes_t band)
+uk_modes_t uk_move_modes(int jump, uk_modes_t now, uk_modes_t band)
 {
     if (jump)
         return now;
