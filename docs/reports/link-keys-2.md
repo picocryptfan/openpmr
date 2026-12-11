@@ -1,6 +1,6 @@
 # link-keys-2 report (11 Dec 2026, 03:12 UTC)
 
-Result: item 1 not done. The cause of the dropped second turn is not found; no firmware change, so no build was run. Items 2 and 3 done. Branch `link-keys-2` here; the fork's `link-keys-2` has no change (not pushed).
+Result: item 1 not done. The cause is narrowed by the radio rows below but not found; no firmware change, so no build was run. Items 2 and 3 done. Branch `link-keys-2` here; the fork's `link-keys-2` has no change (not pushed).
 
 2. Step field: `docs/reports/link-keys.md` row (1) now reads `df.tuning_step` (`df`+8, in Hz), commit 026ea94a.
 
@@ -10,6 +10,12 @@ Findings from the code and radio-check-11's frames (`$CLAUDE_JOB_DIR/tmp/rc11/r2
 - Frames: in all three sessions nothing came in or went out between seq 6's reply and seq 7's KEY_DONE. Sequence each time: STATE_SET (separate session), HELLO, control, STATE_GET, KEY (moves), STATE_GET, about 2 s of SWD reads, STATE_GET, KEY seq 7 (dropped). Later turns at the same 2 s spacing moved their counts, including turns 2 s after a move. So the fault happens once per session (or once after the STATE_SET), not on every turn.
 - The settings autosave count went from 3 to 4 during row 2 (`r2.json` rp0 03:04:40, rpE 03:05:08 UTC). A save blocks the main loop for a time that has not been measured (`ui_driver.c:2975-3000`), so it is one candidate for the 150 ms. Whether it fell on seq 7 is not known, and a save does not reset `df.tune_new` (`ui_configuration.c:1576-1610`), so it would not explain the drop.
 
-3. Receive-only rows, not run. (a) Confirm a fix: `rc11.py r2b` (20 m USB, STATE_SET 14 200 000, turns 4 4 1 1 2 4 3). Passes when every turn moves its count and each KEY_DONE comes within 30 ms. (b) Find the cause first, with the same frames: read `pmr171_autosave`, `ks` (`button_just_pressed`), `ts.lcd_blanking_flag` and the key line's `st.panel` just before and just after seq 7's KEY_DONE. Run it once with and once without the STATE_SET first, and once with a 2 s wait in place of the SWD reads.
+3. Row 3(b) was run on the radio at 03:14-03:17 UTC on 11 Dec 2026, on merge 24 (ELF merge24-87f8933b), receive only. Evidence is in `$CLAUDE_JOB_DIR/tmp/lk2-dev/lk2-*.json`, with the script `lk2.py`. Moves were read from STATE_GET, at a step of 500 Hz.
+- A: STATE_SET, then turns 4 4 1 1 two seconds apart, with no SWD in the session. Moved 4 **0** 1 1; seq 7's KEY_DONE took 150 ms. B: the same without the STATE_SET: 4 **0** 1 1, 153 ms. C: STATE_SET, turns 0.3 s apart: 4 **0** 1 1, 153 ms. The autosave count stayed at 6/0/0 through A to E.
+- E: a STATE_SET to a new frequency, then the first turn 2.5 s after the link opened. That first turn (seq 4) moved **0** (132 ms); the four after it moved 1 each, including turns 9.9 and 10.6 s after the set.
+- F: SWD reads 0.5 s after turn 1 and again after the dropped turn 2. `ks` (key debounce state) was all zero both times. The key line's state showed panel 0, and only one word changed (11: 0x9b0, then 0xb54).
+- Ruled out: the SWD reads, the STATE_SET, the 2 s spacing and the autosave. The `symbol` row also doesn't halt the core: its commands are `init`, `mdw`, `sleep 1000`, `mdw`, `shutdown` (`tools/swd/run.py:1730-1735`). openocd's attach handler in `target/stm32h7x.cfg` only sets DBGMCU debug and freeze bits, and rc11 finished each read before sending the next KEY.
+- What the rows show: the first turn sent 0.3 s or more after the link opens moves nothing and is answered 130-150 ms late. A turn sent within 15 ms of the open moves, and every turn after the dropped one moves. So something happens once, within 0.3 s of HELLO and control, and eats the next turn while blocking the main loop about 150 ms. Which code does it is not found: the key-line panel was 0, and TX, frequency lock and `ks` were clear when read.
+- End state: STATE_GET reads 3 503 000 LSB, panel 0, `cui` 0 (VFO), store-check valid (layout 3). The key line's `hz_now` still read 14 205 500, which this run did not explain.
 
-Next: run row 3(b). Then fix the cause it names, with a host test that replays seq 1-7 and fails without the fix. A cheaper firmware option: add a counter for the longest main-loop pass, read over SWD.
+Next: trace what HELLO and control set up within 0.3 s that runs on the next dial turn (`pmr171_oproto_glue.c` HELLO and access handlers, then `Pmr171UiKeys_Poll` and `UiModes`), or watch the main-loop pass time with the `watch` row. Then the fix, with a host test that replays seq 1-7.
