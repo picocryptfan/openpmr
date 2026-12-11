@@ -323,3 +323,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 radio-check-12 (Opus high): 86,121 tokens, 24 tool calls, 9 min; merge 25 on the radio, rigctl keeps the mode, first link turn tunes (slow answer).
 - 11 Dec 2026 rel11-prep-2 (Sonnet): 69,471 tokens, 14 tool calls, 2 min; test.11 text to merge 25.
 - 11 Dec 2026 night-review (Opus xhigh): 116,727 tokens, 34 tool calls, 7 min; merges 21-25 reviewed, key dump on a killed run the top finding.
+- 11 Dec 2026 review-fixes (Opus high): 94,879 tokens, 56 tool calls, 15 min; CAT frequency set ignored in TX, key dump removed on signals.
