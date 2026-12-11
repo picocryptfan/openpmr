@@ -21,3 +21,10 @@ Done: items 1 and 2, item 4 in part, item 5. Left:
 5. Panelsim (detached, over 10 min): not run. The web client's test for code 17 not run.
 
 Radio run (the owner's OK): `tools/swd/store-run.sh` on a radio whose store is layout 3 with chan+ext entries: every setting, key, channel and ext came over; then a chan+ext save, a restart, and a downgrade to master's build (CHS2 read only, CHS1 kept).
+
+## store-v3-2
+Written 11 Dec 2026 (store-v3-2). Main 55432604 and 7e40a981, fork 5fc062ac.
+1. HELLO_ACK bit 30, the CHS2 store (55432604, fork 5fc062ac): `chs2_in_use` (an active CHS2 copy), `Pmr171Chan_IsChs2` in the caps word, `docs/protocol.md` §2 and §7; web `O.Cap.CHS2` and `storeWords` in the update panel (`upd-store`), `pmr171 fw status` prints a store line. Tests: test_chs2 (t_layouts, before and after the migration), web serial-update.test.js, pmr171 test_fwupdate_cli.py.
+2. store-check reads CHS2 (7e40a981): chs2.c's header_kind (base CRC, maps, inline bits), chs2_open's pick (CHS2 before a v1 sector, kept for a downgrade) and scan_log (all six entry kinds); 0x82 named, rc 3, read only. 9 new cases in `test_store_check_chs2`.
+3. TX reason 17: the web app already named it (`TX_CHECKS_MORE[17]`, from store-v2); oproto.test.js still asserted it unnamed (line 266, written before store-v2-fix-3), so it failed. That stale line now checks 18 is unnamed (55432604). The `pmr171/` client lists no TX reasons.
+Next: mutants (running), the full checks on the final commit, the two builds.
