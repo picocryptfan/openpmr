@@ -17,7 +17,7 @@ if git -C "$up" rev-parse --git-dir >/dev/null 2>&1; then die "refused: $r is in
 [ ! -e "$r/out" ] && [ ! -L "$r/out" ] || die "refused: $r/out exists"
 [ -f "$r/FW-NEW.bin" ] || die "refused: $r/FW-NEW.bin is missing"
 size=$(stat -c %s "$r/FW-NEW.bin")
-[ "$size" -lt 1703936 ] || die "refused: FW-NEW.bin is $size bytes, 1,703,936 or more"
+[ "$size" -le 1179648 ] || die "refused: FW-NEW.bin is $size bytes, over 1,179,648: past sector 9, and the stock loader would erase sector 10 on (docs/reports/stock-377-8.md)"
 [ -d "$r/source" ] || die "refused: $r/source is missing"
 mapfile -t files < <(ls -A -- "$r/source")
 main=(); fork=()

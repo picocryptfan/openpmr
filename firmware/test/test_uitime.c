@@ -74,6 +74,20 @@ int main(void)
     CHECK(uitime_enc_speed(0u, 1) == 500);              /* no divide by zero */
     CHECK(uitime_enc_speed(1000u / 18u, -1) < -80);     /* the other way */
 
+    /* vfo-keep: the dial across a save and reload. The save puts the live dial, band and mode in the
+     * active band's memory (UiConfiguration_SaveEepromValues); the load passes the dial through
+     * uitime_dial_load. 20 m's memory holds a general-coverage dial after a move out of the band. */
+    {
+        struct { uint32_t hz; uint8_t band, mode; } live = { 15000000u, 5u, 1u }, store, back;
+        store = live;                                                     /* the save */
+        back = store;
+        back.hz = uitime_dial_load(store.hz, 0, 1, 14000000u + 40000u);   /* the reload: out of 20 m, tunable */
+        CHECK(back.hz == live.hz && back.band == live.band && back.mode == live.mode);
+        CHECK(uitime_dial_load(14074000u, 1, 1, 14040000u) == 14074000u);   /* in the band */
+        CHECK(uitime_dial_load(14074000u, 1, 0, 14040000u) == 14074000u);   /* in the band, the range unknown */
+        CHECK(uitime_dial_load(0xFFFFFFFFu, 0, 0, 14040000u) == 14040000u); /* a cleared memory: the default */
+    }
+
     printf("uitime: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

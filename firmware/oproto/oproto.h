@@ -222,7 +222,7 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
-struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; };   /* power_step 1.6: 0 none */
+struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0 */
 
 /* One message. Text, names, points and samples point into the frame they came from. */
 struct oproto_msg {

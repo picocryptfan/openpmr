@@ -34,6 +34,9 @@ import threading
 import time
 import zlib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import stockaddrs  # noqa: E402
+
 FLASH_BASE = 0x08000000
 SECTOR = 0x20000                       # 128 KiB, 16 sectors, two banks of 8
 BANK2 = 0x08100000
@@ -90,7 +93,7 @@ RCC_AHB4ENR = 0x580244E0
 EXTI_CPUPR1 = 0x58000088
 MODES = ("in", "out", "af", "analog")
 
-EXP_CACHE, EXP_WORDS = 0x24000B20, 8
+EXP_CACHE, EXP_WORDS = 0x24000B20, 8   # V3.7.2's; stock_select() sets the build's (tools/stockaddrs.py)
 SPI4_TABLE, SPI4_ENTRIES = 0x24000CA4, 8      # 24-byte entries, 6 words each
 SPI2_REGS = 0x40003800                        # CR1, CR2, CFG1, CFG2
 STOCK_BYTES = [0x2405D3A0 + 0x5CF, 0x2405D3A0 + 0x5A2, 0x2405D3A0 + 0x5BD,
@@ -1558,9 +1561,36 @@ def check_ops(row, cmds):
             check_bound(int(m.group(2), 16), os.path.getsize(m.group(1)))
 
 
+# What each row reads of the stock's RAM, by tools/stockaddrs.py name; "ts" stands for every
+# V3.7.2 settings-block offset in this file. A row not listed reads none and needs no --stock.
+STOCK_NEEDS = {"stock-ram": ("exp", "ts"), "eeprom-cache": ("ts",), "tune": ("exp", "ts"),
+               "keys": ("keymap", "exp"), "save-poll": ("ts",)}
+STOCK_WATCH_NEEDS = {"keys": ("keymap",), "bt": ("ts", "exp")}
+
+
+def stock_select(args):
+    """Set the stock build's addresses for a row that reads the stock's RAM, or refuse."""
+    needs = STOCK_NEEDS.get(args.row, ())
+    if args.row == "watch":
+        needs = STOCK_WATCH_NEEDS.get(args.wset, ())
+    if not needs:
+        return
+    if not getattr(args, "stock", None):
+        raise Refused("%s reads the stock's RAM, which moved between builds: name the build with "
+                      "--stock (%s)" % (args.row, stockaddrs.versions()))
+    try:
+        t = stockaddrs.pick(args.stock, *needs)
+    except ValueError as e:
+        raise Refused(str(e))
+    global EXP_CACHE, KEYMAP
+    EXP_CACHE = t["exp"] if t["exp"] is not None else EXP_CACHE
+    KEYMAP = t["keymap"] if t["keymap"] is not None else KEYMAP
+
+
 def prepare(args, tmp, dry_run):
     """Local checks and the row's command list; nothing touches the probe."""
     row, ctx = args.row, {}
+    stock_select(args)
     if getattr(args, "since", None) and row != "diag":
         raise Refused("only diag takes --since")
     if row in WRITE_ROWS and not args.write and not dry_run:
@@ -3334,6 +3364,8 @@ def main(argv=None):
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
                     "the running image's ELF, for uwTick and the PC's function and line")
+    ap.add_argument("--stock", help="the stock build whose RAM addresses to read (%s), for the rows "
+                    "that read stock RAM; no default" % stockaddrs.versions())
     ap.add_argument("--label", help="a name for this read, such as rx, tx or a key")
     ap.add_argument("--write", action="store_true", help="allow a write row to write, and rom-dfu its RAM mark")
     ap.add_argument("--reset", action="store_true",
