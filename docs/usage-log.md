@@ -319,3 +319,4 @@ One line per job, from its transcript (`tools/usage.py` in the working guide). S
 - 11 Dec 2026 radio-check-11 (Opus high): 85,239 tokens, 28 tool calls, 10 min; merge 24 on the radio, one link turn per session lost.
 - 11 Dec 2026 link-keys-2 (Opus high, with a device follow-up): 114,597 tokens, 50 tool calls, 9 min; the lost turn is the first after 0.3 s, cause not found.
 - 11 Dec 2026 encoder-first (Opus high, with two follow-ups and a device run): 130,414 tokens, 60 tool calls, 23 min; counters name the lost turn: the linked view takes it.
+- 11 Dec 2026 encoder-fix (Opus high): 71,729 tokens, 36 tool calls, 14 min; a turn closing the linked view tunes.
