@@ -1,3 +1,28 @@
+Test build 11: draft, not published. The owner posts it when they choose, after the date and link are filled in. The test.10 post is kept below.
+
+---
+
+OpenPMR test build 11 is out for the Guohetec PMR-171. It fixes channels and brings the HF key-up closer to the stock firmware's.
+
+If you imported channels from the stock firmware, run Settings > Import channels again: they were read 0x24 bytes off, and the import replaces the whole list. On my radio the import now gives the same 34 channels the stock has, with valid modes and frequencies. The channel store also has a new layout, so all 1000 channels keep their power step, level and DCS. An older build shows an empty channel list on a store this one moved. Nothing is lost.
+
+The R/X and SPLIT keys and their panels work (checked on my radio by its state, not by looking at the screen). Reading 1000 channels over USB no longer loses frames, and CAT gets live values and more working controls. The clock has seconds and daylight rows, and each mode's last frequency is kept.
+
+The HF key-up changes follow what the stock firmware does on the expander lines. They are built and tested on a computer. Nothing has keyed on a radio with them, so I still don't know whether HF power is fixed. CW, FM sub-tone and DIGI key-ups are built the same way and also never keyed. VHF and UHF are still refused.
+
+If you have a current meter and a wattmeter: TX Lock off, 40 m, power step 25, key by the mic's PTT for 2 or 3 seconds, and send me the supply current and the watts.
+
+Test build, one radio, mine. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.11
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 10:
+
 Test build 10, published 10 Dec 2026; the link works. The owner posts it when they choose. The test.9 post is kept below.
 
 ---
