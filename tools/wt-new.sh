@@ -11,8 +11,8 @@ W=$HOME/Work/pmr171-wt/$job
 cd "$main"
 git fetch -q origin
 git -C uhsdr fetch -q origin
-git worktree add -q "$W" -b "$job" "$mb"
-git -C uhsdr worktree add -q "$W/uhsdr" -b "$job" "$fb"
+git worktree add -q "$W" --no-track -b "$job" "$mb"
+git -C uhsdr worktree add -q "$W/uhsdr" --no-track -b "$job" "$fb"
 # the identity comes from the main checkout's own git config, so no address is written here
 name=$(git -C "$main" config user.name); email=$(git -C "$main" config user.email)
 [ -n "$name" ] && [ -n "$email" ] || { echo "wt-new: set user.name and user.email in $main first" >&2; exit 2; }
