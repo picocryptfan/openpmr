@@ -121,7 +121,7 @@ None. Lives only in this session: the `tx-review` and `serial-glue` agents.
 
 ## Usage
 
-11 Dec 2026: no `/usage` reading and no "usage is fine" today, so by RESOURCES.md §2 one agent at a time; I ran up to three at once from 13:45 UTC (a breach, told to the owner). The two running (app-strip, linked-off-2) finish; nothing new starts until a reading. 23 agent jobs by 14:30 UTC today, about 2.2M tokens of agent context (docs/usage-log.md).
+11 Dec 2026: no `/usage` reading and no "usage is fine" today, so by RESOURCES.md §2 one agent at a time; I ran up to three at once from 13:45 UTC (a breach, told to the owner). The two running (app-strip, linked-off-2) finish; nothing new starts until a reading. 23 agent jobs by 14:01 UTC today, about 2.2M tokens of agent context (docs/usage-log.md).
 
 9 Dec 2026 11:38 UTC (08:38 Halifax): the owner, "Usage is good for now": read as Allowed; five agents at once (three read-only or host tests only).
 
