@@ -104,6 +104,7 @@ struct op_port {
     bool settings_on;                       /* this session read the menu or a setting: pushes go */
     bool ft8_on;                            /* this session sent an FT8 command: FT8_LIST pushes go */
     struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_GPS + 1];
+    uint32_t tx_state_ms;                   /* link-keyed: this port's last TX_STATE; one shared time let the first port starve the second */
     bool gps_once;                          /* a SUBSCRIBE to stream 6: one GPS at once */
     struct oproto_state last_state;
     bool state_due;
@@ -1379,13 +1380,12 @@ static void streams_poll(uint32_t now)
     }
 #ifndef PMR171_RX_ONLY
     /* power-limit: our TX state while keyed, at 5 Hz whatever the meters' rate, to a link taking METERS */
-    static uint32_t tx_state_ms;
-    if (P->sub[OPS_METERS].rate && ts.txrx_mode == TRX_MODE_TX && (uint32_t)(now - tx_state_ms) >= 200u
+    if (P->sub[OPS_METERS].rate && ts.txrx_mode == TRX_MODE_TX && (uint32_t)(now - P->tx_state_ms) >= 200u
         && stream_fits(OPROTO_HEADER + 2u + 24u)) {
         struct oproto_msg m = { .type = OP_TX_STATE };
         int16_t pa = 0;
         const float swr = Pmr171TxProtect_SwrLast();   /* the trip's, untrimmed */
-        tx_state_ms = now;
+        P->tx_state_ms = now;
         m.u.tx_state.tx_hz = RadioManagement_GetTXDialFrequency();
         m.u.tx_state.band = Pmr171TxProtect_Band(m.u.tx_state.tx_hz);
         m.u.tx_state.pins = (uint8_t)(((PMR171_FULL_TX_HF_PORT->ODR & PMR171_FULL_TX_HF_PIN) ? 1u : 0u)

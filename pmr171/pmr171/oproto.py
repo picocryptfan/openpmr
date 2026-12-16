@@ -127,6 +127,7 @@ class T(enum.IntEnum):
     SUBSCRIBED = 0x25
     PTT = 0x30
     PTT_STATE = 0x31
+    TX_STATE = 0x34      # power-limit: our TX state while keyed, at 5 Hz on the METERS stream
     SPECTRUM = 0x40
     TEXT = 0x50
     TEXT_SEND = 0x51
@@ -252,6 +253,8 @@ _LAYOUT = {
     T.SUBSCRIBED: ("BBH", ("stream", "rate", "points"), None),
     T.PTT: ("B", ("on",), None),
     T.PTT_STATE: ("BBB", ("on", "reason", "txcheck"), None),
+    T.TX_STATE: ("BBHHHHHHhHIBB", ("band", "pins", "dac1", "dac2", "factor_x1000", "fwd_dw", "rev_dw", "swr_x100",
+                                   "pa_temp_x10", "supply_mv", "tx_hz", "mode", "watt_limit"), None),   # 24 bytes; pa_temp_x10 -32768: no reading
     T.SPECTRUM: ("HIIhBH", ("frame", "centre_hz", "span_hz", "floor_dbm_x10", "step_x10", "_n"),
                  ("points", "n16", SRC_POINTS, False)),
     T.TEXT: ("BB", ("source", "flags"), ("text", "rest", None, True)),
