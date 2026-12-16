@@ -473,7 +473,7 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
     if (in->tripped != TXPR_OK) { t->tripped = in->tripped; end_abort(t, TUN_RES_PROTECT); }
-    else if (in->ptt) end_abort(t, TUN_RES_PTT);
+    else if (in->ptt || in->tx_other) end_abort(t, TUN_RES_PTT);
     else if (in->stop_key) end_abort(t, TUN_RES_STOP);
     else if (t->phase >= P_SETTLE && !in->keyed) end_abort(t, TUN_RES_UNKEYED);
     else if ((t->phase >= P_KEY || in->keyed) && !in->power_is_lowest) end_abort(t, TUN_RES_POWER);

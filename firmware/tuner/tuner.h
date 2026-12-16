@@ -124,6 +124,7 @@ typedef struct {
     uint32_t      dt_ms;
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         tx_other;         /* in TX, not keyed by the tune (a dit, CAT, VOX): stops it as PTT does */
     _Bool         power_is_lowest;
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */

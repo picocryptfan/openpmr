@@ -415,6 +415,18 @@ int main(void)
     setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
     for (int i = 0; i < 101 && T.state == TUN_TUNING; i++) tun_tick(&T, &in1, &o2);
     CHECK(T.result == TUN_RES_POWER && !o2.key, "lowest power never came: no key-up");
+    /* a dit between the start and the glue's key-up (review of #27): TX on, not the tune's, the PTT
+     * input clear; the glue holds the key-up while relays move (dt 0, unkeyed), so try a few ticks in */
+    for (int d = 0; d < 4; d++) {
+        setup(&T, &pc, &cfg); tun_start(&T, 7100000u);
+        memset(&in1, 0, sizeof in1); in1.power_is_lowest = 1;
+        for (int i = 0; i < d; i++) tun_tick(&T, &in1, &o2);
+        const int was_tuning = T.state == TUN_TUNING;
+        in1.tx_other = 1;
+        tun_tick(&T, &in1, &o2);
+        CHECK(was_tuning && T.result == TUN_RES_PTT && !o2.key && T.state == TUN_BYPASSED && tun_end_drops_ptt(T.result),
+              "dit after %d ticks: the tune stops, no key-up", d);
+    }
 
     /* limits, no reading */
     sim_t none = { 0, 0, 0 };

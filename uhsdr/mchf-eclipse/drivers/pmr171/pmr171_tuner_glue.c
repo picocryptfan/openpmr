@@ -369,6 +369,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .stop_key = stop_req || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
             .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
             .keyed = keyed,
+            .tx_other = tx && !ts.tune,   /* a dit the PTT input missed: the key-up would ride its TX at the user's power */
             .power_is_lowest = (keyed ? ts.power_level : ts.tune_power_level) == RadioManagement_PowerLevelMin(),
             .tripped = (txpr_reason_t)Pmr171TxProtect_KeyUp(),
             .tot_s = pmr171_tot_timer,
