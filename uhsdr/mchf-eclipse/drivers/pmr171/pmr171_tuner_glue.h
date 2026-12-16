@@ -26,6 +26,12 @@ const char *Pmr171Tuner_Key(int is_long);
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
+/* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
+ * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_CwHeld(void);
+/* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
+ * CW, goes back, so the save and the next start-up have it. */
+void        Pmr171Tuner_PowerOff(void);
 /* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune). */
 int         Pmr171Tuner_Icon(void);
 /* 1 while a tune runs: txprotect's SWR trip held for it, as the stock's (the TX timer still ends it). */

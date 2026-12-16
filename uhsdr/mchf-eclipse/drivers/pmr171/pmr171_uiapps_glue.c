@@ -2498,8 +2498,8 @@ static bool text_open(void)
 /* FT8 (or TEXT's mode) ends at the apps (MENU held) or a mode change; while sending or tuning, after it */
 static void ft8_back(bool apps)
 {
-    if (!ft8t.on || ts.tune || ts.txrx_mode != TRX_MODE_RX)
-        return;
+    if (!ft8t.on || ts.tune || ts.txrx_mode != TRX_MODE_RX || Pmr171Tuner_CwHeld())
+        return;   /* the tune's CW carrier is not a mode change: its end puts the mode back */
     const unsigned now = Pmr171ModeKey_Now();
     if (!apps && now == ft8t.to)
         return;
