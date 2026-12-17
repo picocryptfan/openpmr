@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * fix-104-1 (#104 review, point 2): the key-up's wait for the tuner's relays, from the fork's own text
+ * (radio_management.c, cut out by the Makefile): RadioManagement_TunerHoldsKeyUp, as SwitchTxRx asks it, and
+ * RadioManagement_HandlePttOnOff's PTT request, over stubs.  While the tuner says WAIT the request stays set (a
+ * held PTT, VOX, CAT, a key, an app), so it keys at GO; LATE refuses it with its own reason and drops CAT's
+ * PTT; the mic's PTT let go during the wait drops it; a TUNE press during the wait is refused at once.
+ */
+#define PMR171_BOARD 1
+#define PMR171_CAT 1
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "txrefuse.h"
+#include "../../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.h"
+
+enum { TRX_MODE_RX, TRX_MODE_TX };
+enum { DEMOD_USB, DEMOD_CW };
+enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX };
+static struct { uint8_t txrx_mode, dmod_mode; bool ptt_req, tx_stop_req, cw_text_entry; } ts;
+static struct { uint32_t tune_new; } df = { 14250000u };
+static uint8_t tx_by;
+static int gate, waiting, tuner_busy, line_pressed, drops, notes, keyups;
+static uint8_t noted;
+static int fails;
+#define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
+
+uint8_t pmr171_tuner_on;
+int Pmr171Tuner_KeyGate(void) { waiting = gate == PMR171_TUNER_WAIT; return gate; }   /* the glue: on after a WAIT */
+int Pmr171Tuner_KeyWaiting(void) { return waiting; }
+int Pmr171Tuner_Busy(void) { return tuner_busy; }
+static bool RadioManagement_IsTxDisabled(void) { return false; }
+static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
+static bool Board_PttDahLinePressed(void) { return line_pressed; }
+static void CatDriver_DropPtt(void) { drops++; }
+static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
+
+#include GATE
+
+/* SwitchTxRx's first lines as far as the tuner: the rest of its checks are test_txchain's */
+static void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
+{
+    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode))
+        return;
+    if (txrx_mode != TRX_MODE_RX)
+        keyups++;
+    ts.txrx_mode = txrx_mode;
+}
+
+static void ptt_pass(void)
+{
+#include REQ
+}
+
+static void reset(uint8_t by)
+{
+    memset(&ts, 0, sizeof ts);
+    gate = PMR171_TUNER_GO; waiting = tuner_busy = line_pressed = drops = notes = keyups = 0; noted = 0;
+    tx_by = by;
+    ts.ptt_req = true;   /* RadioManagement_Request_TxOn */
+}
+
+int main(void)
+{
+    reset(TXSW_BY_OTHER);
+    ptt_pass();
+    CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX && !ts.ptt_req && !notes);   /* quiet: keys at once */
+
+    /* VOX, CAT, an app: kept through the wait, keyed once quiet */
+    const uint8_t by[] = { TXSW_BY_VOX, TXSW_BY_CAT, TXSW_BY_OTHER };
+    for (unsigned i = 0; i < sizeof by; i++) {
+        reset(by[i]);
+        gate = PMR171_TUNER_WAIT;
+        for (int p = 0; p < 5; p++)
+            ptt_pass();
+        CHECK(ts.ptt_req && ts.txrx_mode == TRX_MODE_RX && !keyups && !notes && !drops);
+        gate = PMR171_TUNER_GO;
+        ptt_pass();
+        CHECK(keyups == 1 && ts.txrx_mode == TRX_MODE_TX && !ts.ptt_req && !notes);
+    }
+
+    /* the mic's PTT: held, kept; let go during the wait, dropped */
+    reset(TXSW_BY_LINE);
+    line_pressed = 1; gate = PMR171_TUNER_WAIT;
+    ptt_pass(); ptt_pass();
+    CHECK(ts.ptt_req && !keyups);
+    gate = PMR171_TUNER_GO;
+    ptt_pass();
+    CHECK(keyups == 1 && !ts.ptt_req);
+    reset(TXSW_BY_LINE);
+    line_pressed = 1; gate = PMR171_TUNER_WAIT;
+    ptt_pass();
+    line_pressed = 0;
+    ptt_pass();
+    CHECK(!ts.ptt_req && !keyups && !notes);
+    gate = PMR171_TUNER_GO;
+    ptt_pass();
+    CHECK(!keyups && ts.txrx_mode == TRX_MODE_RX);
+
+    /* past the wait's limit: refused with its reason, CAT's PTT dropped, the request gone */
+    reset(TXSW_BY_CAT);
+    gate = PMR171_TUNER_WAIT;
+    ptt_pass();
+    gate = PMR171_TUNER_LATE;
+    ptt_pass();
+    CHECK(!ts.ptt_req && !keyups && drops == 1 && notes == 1 && noted == TXR_TUNER_WAIT && txr_wire(noted) == 62);
+
+    /* a TUNE press while waiting: refused at once; the tuner's own key-up: silent, it asks again */
+    reset(TXSW_BY_OTHER);
+    ts.ptt_req = false;
+    gate = PMR171_TUNER_WAIT;
+    RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
+    CHECK(!keyups && notes == 1 && noted == TXR_TUNER_WAIT && !drops);
+    notes = 0; tuner_busy = 1;
+    RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
+    CHECK(!keyups && !notes);
+    gate = PMR171_TUNER_GO;
+    RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
+    CHECK(keyups == 1);
+
+    printf("test_pttwait: %d failed\n", fails);
+    return fails != 0;
+}

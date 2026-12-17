@@ -31,11 +31,14 @@
  * either search bypasses; neither writes the stock's failed-tune trim.
  *
  * TX safety: the frequency goes through the TX policy (the port) at the start
- * and again just before the key-up; a refusal tunes nothing.  The carrier is the
- * lowest power step, keyed through the radio's normal key-up (txprotect
- * included); the SWR trip stays armed (no scan flag).  Any trip, the stop key,
- * PTT, power not the lowest step, the radio leaving TX, the step limit, the time
- * limit or TOT ends the tune; it then bypasses unless the best so far is within
+ * and again just before each key-up; a refusal tunes nothing.  The carrier is the
+ * band's tune step (tun_tune_step: the lowest measured to read TUN_MIN_CALC_W,
+ * else the lowest step), keyed through the radio's normal key-up (txprotect
+ * included); the SWR trip stays armed (no scan flag).  Relays move only unkeyed
+ * (tune-power): each new set drops the key, moves, settles, keys again and reads.
+ * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
+ * a reading, the step limit, the time limit (the tune's whole time, relay busy
+ * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
 #ifndef TUNER_H
 #define TUNER_H
@@ -89,6 +92,9 @@ typedef struct {
     uint32_t side[TUN_SIDES_MAX];   /* configuration patterns with the network in */
     uint32_t config_mask;           /* the configuration relays */
     uint32_t invert;                /* relays whose 1 means the element is out */
+    uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
+    uint8_t  tune_step[TUN_BANDS];  /* tune-power: per band (tun_band), the lowest power step measured to give our meter's
+                                     * TUN_MIN_CALC_W; 0 no data: the lowest step (tun_tune_step) */
 } tun_layout_t;
 
 typedef struct {
@@ -101,13 +107,28 @@ typedef struct {
     uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
-/* One band's stored match.  For the config store later: 8 bytes per band. */
+/* The tuner memory (tuner-memory): TUN_MEM_N matches, each for a part of a band, a pool not a grid.
+ * A match holds within the layout's reach_ppm of its frequency; outside every reach the nearest
+ * on the band is switched in anyway (a miss).  A carried-over match (pos TUN_POS_ANY, today's one
+ * match per band) is its band's fallback until a tune there stores a part.  Each match keeps the SWR
+ * it was stored at and a check over the slot's number, its words and that SWR (review of #83, after
+ * #68): a match whose check fails is no match, and one over the SWR trip's cap
+ * (tun_trip_cap_x100) is never switched in, tried or recalled.  Both are checked before any relay moves. */
+#define TUN_MEM_N           24u
+#define TUN_MEM_IDS         (3u * TUN_MEM_N)   /* the config ids the store uses */
+#define TUN_MEM_SWR_MIN     100u    /* a stored SWR x100 below this is not valid (a word never written reads 0) */
+#define TUN_MEM_SWR_MAX     1023u   /* stored SWR x100, 10 bits: higher is stored as this, over any cap */
+#define TUN_POS_ANY         1023u
+#define TUN_TRY_SET         1u      /* tun_t.trying: the tried match's reading is under way */
+#define TUN_TRY_BYP         2u      /* tun_t.trying: bypass's reading, before the tried match's */
 typedef struct {
     uint8_t  stored;                /* 1: a match is stored */
+    uint8_t  band;                  /* tun_band() */
     uint8_t  side;                  /* index into the layout's side[] */
     uint8_t  l_mask, c_mask;        /* bit i: bank relay i in */
-    uint16_t swr_x100;              /* the SWR when it was stored */
-    uint16_t reserved;
+    uint16_t pos;                   /* above the band's low edge, in the band's unit; TUN_POS_ANY carried over */
+    uint16_t swr_x100;              /* the SWR it was stored at, TUN_MEM_SWR_MIN-TUN_MEM_SWR_MAX */
+    uint8_t  chk;                   /* tun_mem_check() for its slot, set when stored or loaded */
 } tun_match_t;
 
 typedef enum {
@@ -121,7 +142,7 @@ typedef enum {
     TUN_RES_PROTECT,      /* a txprotect trip or key-up refusal (tun_t.tripped) */
     TUN_RES_STOP,         /* the stop key */
     TUN_RES_PTT,
-    TUN_RES_POWER,        /* not the lowest power step */
+    TUN_RES_POWER,        /* not the tune's power step */
     TUN_RES_UNKEYED,      /* the radio left TX, or never keyed */
     TUN_RES_NO_READING,   /* forward power never reached TUN_MIN_CALC_W */
     TUN_RES_NO_TUNER,     /* no layout row for this model and variant */
@@ -141,9 +162,10 @@ typedef struct {
 
 typedef struct {
     uint32_t      dt_ms;
+    uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
-    _Bool         power_is_lowest;
+    _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
     _Bool         reading;
@@ -152,7 +174,7 @@ typedef struct {
 
 typedef struct {
     _Bool    key;                   /* ask for the carrier now */
-    _Bool    power_lowest;          /* hold the lowest power step */
+    _Bool    power_lowest;          /* hold the tune's power step (tun_tune_step) */
     uint32_t relays;                /* wanted relay positions, bit = relay number */
     _Bool    relays_changed;        /* move them this tick */
     uint8_t  state;                 /* the state byte */
@@ -163,12 +185,19 @@ typedef struct {
     const tun_layout_t *lay;
     tun_cfg_t     cfg;
     tun_port_t    port;
-    tun_match_t   match[TUN_BANDS];
+    tun_match_t   mem[TUN_MEM_N];
+    int8_t        slot;             /* the match switched in, -1 none */
+    uint8_t       trying;           /* a miss's nearest match (try_m) is tried: TUN_TRY_BYP bypass read first, then TUN_TRY_SET */
+    uint8_t       kept;             /* the last tune kept the tried match, no search */
+    tun_match_t   try_m;
+    uint32_t      nb_hz[TUN_BANDS]; /* per band, 0 none: a miss rejected, or a tune ended bypassed, here; within its reach no
+                                     * miss is recalled. Cleared only by a good tune on that band (review of #83, round 3); RAM only */
+    uint8_t       try_open;         /* the tried match has no reading of its own yet: not rejected, no note */
     uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];
     uint8_t       state, phase, band;
     uint32_t      hz, relays;
     _Bool         relays_dirty, was_keyed;
-    uint32_t      phase_ms, keyed_ms;
+    uint32_t      phase_ms, keyed_ms, run_ms;   /* run_ms: the tune's time, keyed or not (tune-power) */
     float         fwd_sum, rev_sum;
     uint16_t      n_read, reads;
     uint8_t       dropped;          /* this dwell's first reading came (and was dropped) */
@@ -195,7 +224,8 @@ typedef struct {
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
-    uint8_t       auto_band;        /* the band the auto trigger last fired on */
+    uint8_t       auto_band;        /* the band and frequency the auto trigger last fired at: once per part */
+    uint32_t      auto_hz;
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -207,9 +237,11 @@ uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
+uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 void         tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out);
-/* A band change, or the tuner switched on: the band's match, else bypass. */
+/* A band change, a dial move, or the tuner switched on: the match in reach (the one in use while
+ * still in its reach), else the nearest on the band, else bypass. */
 tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out);
 void         tun_bypass(tun_t *t, tun_out_t *out);
 /* The meter's trim gate: the band's trim applies only matched, in TX. */
@@ -222,6 +254,28 @@ _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
 const char  *tun_result_text(tun_result_t r);
+/* The tuner memory.  pick: the slot tun_recall switches in at hz (-1 none); in_reach: within its reach. */
+int          tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach);
+uint32_t     tun_mem_hz(const tun_match_t *m);       /* 0: carried over (anywhere on its band) */
+uint32_t     tun_reach_hz(const tun_t *t, uint32_t hz);
+/* Store a match for hz: replaces the band's carried-over one or one within reach, else an empty
+ * slot, else one of the two closest matches on one band (in reaches).  The slot, or -1. */
+int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100);
+/* Clear one slot, or every one (slot -1).  0: refused (a tune is running, or no tuner). */
+_Bool        tun_mem_clear(tun_t *t, int slot);
+/* The store: 3 ids a slot, slot k's A and B at 2k, 2k+1 and its C at 2 x TUN_MEM_N + k.  A: bits
+ * 15-12 the band + 1 (0 empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor
+ * bits 15-8; C: bits 9-0 the SWR x100, 15-10 the check.  The check: 6 bits of a CRC-16 (CCITT) over
+ * k, A, B and the SWR, so a changed word or one written for another slot passes about 1 time in 64. */
+uint8_t      tun_mem_check(unsigned k, uint16_t a, uint16_t b, uint16_t swr_x100);
+void         tun_mem_encode(const tun_match_t *m, uint16_t v[3]);   /* A, B, C */
+_Bool        tun_mem_decode(uint16_t a, uint16_t b, uint16_t c, unsigned k, tun_match_t *m);   /* 0: empty or not valid */
+/* Load the ids.  mark 0: today's 12 band records (4 ids a band: stored | side << 8, l | c << 8, the
+ * SWR, 0) are carried over in place, band b to slot 2b with that SWR, slot 2b+1 emptied; a band already carried
+ * (a power cut half-way) is read as it is.  v is rewritten to the new form: the glue writes the
+ * ids that changed, the highest first, then the mark. */
+void         tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark);
+void         tun_mem_save(const tun_t *t, uint16_t v[TUN_MEM_IDS]);
 
 /* The TUNE key as the stock's handlers (setup-trace-5, tuner-3): short turns the tuner on and off
  * (off: bypassed; on: the band's stored match); long recalls the band's stored match, or starts a
@@ -249,18 +303,24 @@ _Bool        tun_swr_trip_held(const tun_t *t);
  * group 1.  A position is the stock's "wanted" value; which one puts an element
  * in is not known (the layout's invert).  The stock's start-up sequence
  * (expander_start_ms) leaves relays 0, 1 and 3 at 1, the rest at 0: TUN_RLY_START.
- * One coil at a time: a pulse latches a coil's code for one 10 ms tick, the next
- * tick latches the group's code from before back.  Only relays whose position
+ * One coil at a time: a pulse is the stock's whole pulse (the glue's expander_relay_pulse: the code on the
+ * group's lines, its strobe low 10 ms, back at rest); the next tick is its end, which writes nothing and puts
+ * no code back (fix-104-2: the stock never does, and after start-up the groups' codes 0xB and 0xA are the
+ * codes that set relays 11 and 19 to 0).  Only relays whose position
  * differs from the wanted one, or is not known, are pulsed. */
 #define TUN_RLY_N       20u
 #define TUN_RLY_HOLD_MS 10u
 #define TUN_RLY_START   0x0000Bu   /* positions after the start-up sequence, bit = relay */
+#define TUN_RLY_NO_CODE 0xFFu      /* fix-104-2: a pulse's end (TUN_RLY_RELEASE) writes no code */
 typedef enum { TUN_RLY_NONE, TUN_RLY_PULSE, TUN_RLY_RELEASE } tun_rly_kind_t;
 typedef struct { uint8_t kind, group, code, relay, on; } tun_rly_act_t;
 typedef struct {
     uint32_t want, latched, known;   /* bit = relay number */
-    uint8_t  hold, g, prev;          /* hold: a coil's code is latched in group g; prev: its code before */
+    uint8_t  hold, g;                /* hold: a pulse in group g went out this tick; its end is the next */
     uint32_t pulses, fails;
+    uint16_t quiet_ms;               /* fix-83-6: ms since the last coil change (pulse or release), held at 0xFFFF */
+    uint32_t safe;                   /* fix-104-1: where every relay goes when a write keeps failing (the bypass) */
+    uint8_t  tries, failed;          /* fix-104-1: failed writes in a row; TUN_RLY_OK, _FALLBACK or _DEAD */
 } tun_rly_t;
 unsigned tun_rly_group(unsigned relay);
 uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets relay to on */
@@ -268,10 +328,43 @@ uint8_t  tun_rly_code(unsigned relay, unsigned on);   /* the coil code that sets
  * the first move pulses only the relays that differ. */
 void     tun_rly_startup(tun_rly_t *r);
 _Bool    tun_rly_busy(const tun_rly_t *r);
-/* The next step, at most one per tick: the release of the coil held since the
- * last tick, or the next relay's pulse (allowed 0: only the release).  cur is
- * each group's code now.  The glue latches act->code in act->group, then reports
- * with tun_rly_done. */
-void     tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act);
+/* fix-83-6 (PR #83 review): no key-up of any kind while a relay moves or settles.  tun_rly_age adds dt_ms
+ * to the time since the last coil change; tun_rly_quiet is 1 with nothing to move, no coil held and
+ * settle_ms since the last change (the tune's own settle, the stock's wait after the relays move). */
+void     tun_rly_age(tun_rly_t *r, uint32_t dt_ms);
+_Bool    tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms);
+/* fix-83-6 (PR #83 review): the frequency the match is picked by, the one the radio transmits on: the TX dial
+ * (in split the TX VFO's), plus XIT unless keyed (keyed, the dial has it already), plus the CW carrier's offset
+ * from the dial (0 outside CW).  Clamped to 0..UINT32_MAX. */
+uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_hz);
+/* fix-104-1 (#104 review, points 4 and 6): a write that fails is made again, TUN_RLY_TRIES in a row at most.
+ * A release that fails keeps the coil counted as held (released again on the next step; the settle starts
+ * only from a release that went out).  After TUN_RLY_TRIES failures the planner gives up: first every relay
+ * goes to `safe` (the bypass, TUN_RLY_FALLBACK); when that fails too it stops for good (TUN_RLY_DEAD): no
+ * coil is driven again, and nothing is left to move, so no key-up waits on it.  tun_rly_dead stops at once. */
+#define TUN_RLY_TRIES 3u
+enum { TUN_RLY_OK, TUN_RLY_FALLBACK, TUN_RLY_DEAD };
+void     tun_rly_dead(tun_rly_t *r);
+/* fix-104-1 (#104 review, point 2): the key-up's wait.  GO: key now; WAIT: not yet, the request stays set;
+ * LATE: waited limit_ms since the first WAIT: refuse it.  quiet: no relay to move, no coil held, settled;
+ * due: the match for the TX frequency is still to be switched in (tun_recall_due).  A wait not asked about
+ * for TUN_KEY_GAP_MS ended without a key-up (the request let go): the next ask starts a new one. */
+typedef enum { TUN_GATE_GO, TUN_GATE_WAIT, TUN_GATE_LATE } tun_gate_t;
+typedef struct { uint32_t t0, last; uint8_t on; } tun_kwait_t;
+#define TUN_KEY_GAP_MS   200u
+#define TUN_KEY_SPARE_MS 200u
+tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms);
+/* the wait's limit: every relay moved once (a pulse and its end, one 10 ms tick each), the settle, a spare */
+uint32_t tun_key_wait_ms(uint16_t settle_ms);
+/* fix-104-1 (#104 review, points 3 and 5): 1 when the next tick switches in another match: the tuner turned
+ * on or off, a new band, a recall asked for, or a dial move to another stored match.  The key-up waits for it
+ * (point 3: CAT sets a band and PTT in one pass).  Never during an SWR sweep (point 5): the sweep's dial
+ * moves recall nothing, so its key-ups aren't held back. */
+typedef struct { uint32_t hz, last_hz; uint8_t on, last_on, band, last_band, recall_req, sweep; } tun_due_in_t;
+_Bool    tun_recall_due(const tun_t *t, const tun_due_in_t *d);
+/* The next step, at most one per tick: the end of the pulse sent last tick, or the next relay's pulse
+ * (allowed 0: only the end).  The glue sends a pulse of act->code in act->group (an end sends nothing:
+ * act->code is TUN_RLY_NO_CODE), then reports with tun_rly_done. */
+void     tun_rly_step(tun_rly_t *r, _Bool allowed, tun_rly_act_t *act);
 void     tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok);
 #endif
