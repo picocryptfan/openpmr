@@ -7,16 +7,22 @@ enum { P_IDLE = 0, P_PREP, P_KEY, P_SETTLE, P_DWELL };
 enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
 
 /* PMR-171 (model 6, any variant): the stock's relay table (tuner job).  Relays
- * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Bypass: configuration
- * 0 0 1 0 and every bank relay at 1, as the stock writes it.  Sides: the
- * stock's patterns 1 1 1 0 and 1 1 0 0 (which side each is: a guess); its third
- * in-pattern, 1 1 1 1, is left out until traced.  Polarity 1 = in: a guess. */
+ * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Every value here is a
+ * wanted position, as the planner pulses it (TUN_RLY_START); the stock's four
+ * configuration patterns are its latched copy, and the wanted positions are
+ * their inverse (docs/hardware-unknowns.md row 45).  Bypass: relays 0-3 at
+ * 1 1 0 1 and every bank relay at 0, the positions the stock's start-up and
+ * bypass want (latched copy 0 0 1 0 and 1).  Sides: the inverses of the stock's
+ * 1 1 1 0 and 1 1 0 0, 0 0 0 1 and 0 0 1 1 (which side each is: a guess); its
+ * third, 1 1 1 1 (wanted 0 0 0 0), is left out until traced.  Polarity 1 = in: a
+ * guess (it fits bypass wanting every bank relay at 0 if bypass takes every
+ * element out; not read). */
 static const tun_layout_t layouts[] = {
     { TUN_PMR171, 0, 1, 1800000u, 74000000u, 8, 8,
       { 4, 5, 6, 7, 8, 9, 10, 11 }, { 12, 13, 14, 15, 16, 17, 18, 19 },
       { 160, 200, 260, 320, 620, 1100, 2100, 4000 },
       { 15, 25, 45, 88, 155, 330, 660, 1200 },
-      0xFFFF4u, 2, { 0x7u, 0x3u, 0 }, 0xFu, 0 },
+      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0 },
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {

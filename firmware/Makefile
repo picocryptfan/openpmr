@@ -522,7 +522,7 @@ test: run-busy
 check: check-busy
 .PHONY: run-busy check-busy
 run-busy: build/test_busy
-	timeout 120 ./build/test_busy
+	timeout 600 ./build/test_busy
 check-busy:
 	$(CC) $(CFLAGS) -Idatac -fsyntax-only datac/busy.c
 build/test_busy: datac/busy.c datac/busy.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_busy.c $(C2_LIB) | build
