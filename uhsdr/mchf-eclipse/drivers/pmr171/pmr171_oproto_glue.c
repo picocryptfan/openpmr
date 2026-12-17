@@ -899,6 +899,16 @@ static void noise_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
 }
 
+#ifndef PMR171_NO_RX_AUDIO
+static void rxa_told(uint8_t rate)
+{
+    struct oproto_msg r = { .type = OP_SUBSCRIBED };
+    r.u.sub.stream = OPS_AUDIO;
+    r.u.sub.rate = rate;
+    oproto_link_send(&ports[0].link, &r, -1);
+}
+#endif
+
 static void streams_off(void)
 {
 #ifndef PMR171_NO_RX_AUDIO
@@ -992,7 +1002,13 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             P->sub[OPS_TEXT].rate = r.u.sub.rate;
 #ifndef PMR171_NO_RX_AUDIO
         } else if (r.u.sub.stream == OPS_AUDIO) {
-            r.u.sub.rate = oprxa_sub_rate(P->link.kind, r.u.sub.rate);   /* 50 frames a second on USB; 0 on Bluetooth */
+            uint8_t rate;                   /* 50 frames a second on USB; 0 on Bluetooth */
+            const uint8_t e = oprxa_subscribe(&rxa, P->link.kind, P->link.client_max, r.u.sub.rate, &rate);
+            if (e != OPE_OK) {              /* a client too small for a frame, or a backup running: told why */
+                send_error(e, m->type, seq);
+                break;
+            }
+            r.u.sub.rate = rate;
             r.u.sub.points = 0;
             P->sub[OPS_AUDIO].rate = r.u.sub.rate;
             if (P == &ports[0])
@@ -1212,6 +1228,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         struct oproto_msg a = { .type = OP_FLASH_DATA };
         a.u.flash_data.offset = m->u.flash_read.offset; a.u.flash_data.len = m->u.flash_read.len;
         a.u.flash_data.data = (const uint8_t *)(FW_APP_BASE + m->u.flash_read.offset);
+#ifndef PMR171_NO_RX_AUDIO
+        if (P == &ports[0] && oprxa_hold(&rxa, HAL_GetTick()))
+            rxa_told(0);                    /* the receive audio pauses for the backup: SUBSCRIBED rate 0 */
+#endif
         reply_send(&a, seq);
         break;
     }
@@ -1426,6 +1446,8 @@ static void streams_poll(uint32_t now)
     }
 #endif
 #ifndef PMR171_NO_RX_AUDIO
+    if (P == &ports[0] && oprxa_hold_poll(&rxa, now))
+        rxa_told(OPRXA_RATE);               /* the backup's reads stopped: the audio sends again */
     if (P == &ports[0] && P->sub[OPS_AUDIO].rate)   /* whole frames, each only with OP_RESERVE left for replies */
         (void)oprxa_pump(&rxa, &P->link, port_room(), OP_RESERVE, OPRXA_SLOTS);
 #endif

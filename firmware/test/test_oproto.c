@@ -1384,11 +1384,52 @@ static void t_rxaudio(void)
     CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_OK && b.u.audio.counter == 1 && b.u.audio.len == 2, "format 2 read");
 }
 
+/* rxaudio-followups: a client too small for a frame is refused with a reason; a flash backup pauses the stream */
+static void t_rxaudio_hold(void)
+{
+    static struct oprxa a;
+    float blk[32];
+    uint8_t r = 9;
+    for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
+    memset(&a, 0, sizeof a);
+    /* the client's max payload against AUDIO's 483 bytes */
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 64: refused, ERROR 16, not a silent rate (%u)", r);
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD - 1u, 1, &r) == OPE_TOO_BIG && r == 0, "max payload 482: refused");
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPRXA_PAYLOAD, 1, &r) == OPE_OK && r == OPRXA_RATE, "max payload 483: rate 50 (%u)", r);
+    CHECK(oprxa_subscribe(&a, OPL_USB, OPROTO_CLIENT_MIN, 0, &r) == OPE_OK && r == 0, "a stop is never refused");
+    CHECK(oprxa_subscribe(&a, OPL_BT, 1024, 1, &r) == OPE_OK && r == 0, "Bluetooth: rate 0 as before");
+    /* a backup read while sending: paused at once, the waiting frames dropped, the client told */
+    oprxa_set(&a, true);
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 2, "two frames waiting");
+    CHECK(oprxa_hold(&a, 100) && !a.on && a.head == a.tail, "first read: paused, the ring emptied, told");
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == a.tail, "held: the tap makes nothing");
+    CHECK(!oprxa_hold(&a, 600), "the next read: still held, told once");
+    CHECK(!oprxa_hold_poll(&a, 599) && a.held && !a.on, "a poll whose time is 1 ms older than the last read's: still held, no wrap");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_BUSY && r == 0, "a SUBSCRIBE during the backup: ERROR 7, busy");
+    oprxa_set(&a, true);
+    CHECK(!a.on, "a SUBSCRIBE that got through waits for the hold's end");
+    CHECK(!oprxa_hold_poll(&a, 1599), "999 ms after the last read: still held");
+    CHECK(oprxa_hold_poll(&a, 1600) && a.on && a.head == a.tail, "1000 ms after: sending again, told");
+    CHECK(!oprxa_hold_poll(&a, 5000), "told once");
+    const uint16_t c = a.counter;
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 1 && a.num[a.tail % OPRXA_SLOTS] == c, "frames again, the counter goes on (%u)", c);
+    /* not subscribed: a backup holds a later SUBSCRIBE off, and nobody is told */
+    oprxa_set(&a, false);
+    CHECK(!oprxa_hold(&a, 6000), "not sending: nothing to tell");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_BUSY, "SUBSCRIBE during it: busy");
+    CHECK(!oprxa_hold_poll(&a, 7000) && !a.on && !a.held, "the hold ends; not subscribed, nothing sent, nobody told");
+    CHECK(oprxa_subscribe(&a, OPL_USB, 1024, 1, &r) == OPE_OK && r == OPRXA_RATE, "after it: rate 50");
+}
+
 int main(void)
 {
     t_keydone();
     t_pager();
     t_rxaudio();
+    t_rxaudio_hold();
     test_settab();
     t_sstv();
     t_wefax();

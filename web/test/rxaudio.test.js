@@ -180,3 +180,8 @@ test('the link closing during the start leaves it off without an error note', as
   h.open(); await a;
   assert.equal(f.p.state, 'off'); assert.deepEqual(notes, [['starting', 'Starting...'], ['off', '']]);
 });
+
+test('ERROR 16 has its own text, not only a code', () => {
+  assert.equal(typeof O.ERRORS[16], 'string');
+  assert.match(O.ERRORS[16], /too big/);
+});

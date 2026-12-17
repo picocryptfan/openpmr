@@ -8,7 +8,7 @@
 #define OPRXA_BARRIER() do { } while (0)
 #endif
 
-void oprxa_set(struct oprxa *a, bool on)
+static void restart(struct oprxa *a, bool on)
 {
     a->on = 0;                          /* the tap stops before the ring is reset */
     OPRXA_BARRIER();
@@ -18,6 +18,36 @@ void oprxa_set(struct oprxa *a, bool on)
     a->acc = 0.0f;
     OPRXA_BARRIER();
     a->on = on ? 1u : 0u;
+}
+
+void oprxa_set(struct oprxa *a, bool on)
+{
+    a->want = on ? 1u : 0u;
+    restart(a, on && !a->held);
+}
+
+bool oprxa_hold(struct oprxa *a, uint32_t now_ms)
+{
+    a->hold_ms = now_ms;
+    if (a->held)
+        return false;
+    a->held = 1u;
+    if (!a->on)
+        return false;
+    restart(a, false);                  /* frames waiting go too: the backup has the room */
+    return a->want != 0;
+}
+
+bool oprxa_hold_poll(struct oprxa *a, uint32_t now_ms)
+{
+    /* signed: a poll whose time was read before the last FLASH_READ's is a little older, not 49 days later */
+    if (!a->held || (int32_t)(now_ms - a->hold_ms) < (int32_t)OPRXA_HOLD_MS)
+        return false;
+    a->held = 0;
+    if (!a->want)
+        return false;
+    restart(a, true);
+    return true;
 }
 
 /* The interrupt's cost: the state in registers for the block; per 48 kHz sample a load, an add and a
@@ -98,4 +128,18 @@ uint32_t oprxa_caps(uint8_t kind)
 uint8_t oprxa_sub_rate(uint8_t kind, uint8_t rate)
 {
     return rate && oprxa_caps(kind) ? (uint8_t)OPRXA_RATE : 0u;
+}
+
+uint8_t oprxa_subscribe(const struct oprxa *a, uint8_t kind, uint16_t client_max, uint8_t rate, uint8_t *out)
+{
+    *out = oprxa_sub_rate(kind, rate);
+    if (!*out)
+        return OPE_OK;                  /* a stop, or a link that doesn't carry it (no cap bit) */
+    *out = 0;
+    if (client_max < OPRXA_PAYLOAD)
+        return OPE_TOO_BIG;
+    if (a->held)
+        return OPE_BUSY;
+    *out = (uint8_t)OPRXA_RATE;
+    return OPE_OK;
 }
