@@ -325,7 +325,60 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
+  // The front panel's buttons, without the page: a click presses the key; the main button held down HOLD_AFTER_MS
+  // holds it until let go. act(what, name): 'press', 'hold', 'release', or 'releaseAll' (no name) when every key is
+  // let go at once. clock: { setTimeout, clearTimeout }, a fake one in tests.
+  const HOLD_AFTER_MS = 500;
+  class PanelButtons {
+    constructor(act, clock) {
+      this.act = act; this.keys = new Map();
+      this.clock = clock || { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+    }
+    // b: the button (addEventListener, setPointerCapture); canHold: false for a short-press-only key (keyHolds).
+    // Each button keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+    // A key bound again (the panel redrawn) first loses the old button's timer, so a hold the old button started on its
+    // way out of the page never starts; the page calls letGoAll() before each redraw, which also lets go of a held one.
+    bind(b, name, canHold) {
+      const k = { timer: null, held: false, wasHeld: false }, c = this.clock, old = this.keys.get(name);
+      if (old && old.timer !== null) { c.clearTimeout(old.timer); old.timer = null; }
+      this.keys.set(name, k);
+      const stop = () => { if (k.timer !== null) c.clearTimeout(k.timer); k.timer = null; };
+      const up = () => { stop(); if (k.held) { k.held = false; this.act('release', name); } };
+      b.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;   // the main button only: a right click or a pen's barrel button holds nothing
+        k.wasHeld = false; stop();
+        if (!canHold) return;
+        // The capture is taken only when the hold starts: before that, a mouse that slides off fires pointerleave and
+        // cancels the key, and its click lands elsewhere. Once held, the capture keeps the release on this button.
+        // A capture refused means the pointer is gone: no hold then, as nothing would surely let it go.
+        const id = e.pointerId;
+        k.timer = c.setTimeout(() => {
+          k.timer = null;
+          try { b.setPointerCapture(id); } catch (_) { return; }
+          k.held = k.wasHeld = true; this.act('hold', name);
+        }, HOLD_AFTER_MS);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+      // The click that ends a hold is not a press. A keyboard's click (detail 0: Enter or Space) always is: after a
+      // finger slides off a held button no click comes, and wasHeld would otherwise eat the next key press.
+      b.addEventListener('click', e => { const ends = k.wasHeld && e.detail !== 0; k.wasHeld = false; if (!ends) this.act('press', name); });
+    }
+    // Every button let go at once (focus or control lost, the page hidden, the link closed, the panel about to be
+    // redrawn): no RELEASE each, one releaseAll for the lot
+    letGoAll() {
+      for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
+      this.act('releaseAll');
+    }
+    // win: the window (blur); doc: the page (hidden)
+    watch(win, doc) {
+      win.addEventListener('blur', () => this.letGoAll());
+      doc.addEventListener('visibilitychange', () => { if (doc.hidden) this.letGoAll(); });
+    }
+    // session: each link's (access); every key let go when this page no longer has control
+    follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
+  }
+
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
