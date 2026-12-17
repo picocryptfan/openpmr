@@ -875,7 +875,7 @@ build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
 
 build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) chanui/chanui.h scan/scan.h | build
-	awk '/^static (void (set_mode|set_mode_sides|set_cat_mode|recall|restore_vfo|scan_tick)|bool (fm_refused|scan_mem|scan_prio)|uint8_t mode_to_cat)\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
+	awk '/^(static (void (set_mode|set_mode_sides|set_mode_dig|set_cat_mode|recall|save_vfo|restore_vfo|scan_own_save|scan_retune|scan_tick|act|tx_release)|bool (keyed|fm_refused|scan_mem|scan_prio))|void Pmr171ChanUi_Tick)\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
 	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_IsApplicableDemodMode)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/chanrecall_rm.c
 	$(CC) $(CFLAGS) -DCHUI_FNS='"$(abspath build/chanrecall_fns.c)"' -DRM_FNS='"$(abspath build/chanrecall_rm.c)"' test/test_chanrecall_glue.c -o $@
 
