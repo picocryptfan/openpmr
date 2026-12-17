@@ -303,6 +303,7 @@ int main(void)
         (void)txc_fill(&in, 145000000u);
         CHECK(in.tone_dhz == 0, "tone off (%u)", in.tone_dhz);
     }
+#ifndef PMR171_FM_LEVEL_HOLD
     {   /* txc-fm-digi-3: FM from 28 MHz takes the band's level from Pmr171EepromCal_FmPaLevel(BandIndex(dial)) */
         txc_in_t in;
         for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;   /* every other band: 3, so a wrong band index shows */
@@ -364,5 +365,81 @@ int main(void)
         var_a = 1;
         var_b = 0;
     }
+    {   /* fm-level: the normal image holds nothing: at step 8, 0x36 is the loop's start (level 7 x 10 / 100: 0) */
+        txc_in_t in;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+        ts.dmod_mode = DEMOD_FM;
+        ts.tune = 0;
+        var_a = 2;
+        var_b = 6;
+        plan_v = EEPROMCAL_PLAN_ALL;
+        pwr_step = 8;
+        pwr_now = 0;
+        (void)txc_fill(&in, 28500000u);
+        CHECK(TXC_FMHOLD_ON == 0 && in.pa36_fm_hi == txc_fm_pa36(7, TXC_FMPL_START, 6, 0),
+              "normal image: no hold, 0x36 the loop's start at step 8 (%d)", (int)in.pa36_fm_hi);
+        pwr_step = 5;
+        var_a = 1;
+        var_b = 0;
+    }
+#else
+    {   /* fm-level: the test-only image (-DPMR171_FM_LEVEL_HOLD) holds the step's level, 10 m and 6 m */
+        txc_in_t in;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+        ts.dmod_mode = DEMOD_FM;
+        ts.tune = 0;
+        var_a = 2;
+        var_b = 6;
+        plan_v = EEPROMCAL_PLAN_ALL;
+        pwr_now = 0;
+        static const uint32_t hz[2] = { 28500000u, 50100000u };
+        unsigned bad = 0;
+        for (unsigned b = 0; b < 2u; b++)
+        {
+            for (unsigned st = 0; st <= 26u; st++)
+            {
+                pwr_step = (uint8_t)st;
+                (void)txc_fill(&in, hz[b]);
+                const int want = st >= 1u && st <= 8u ? (int)st - 1 : 0;
+                bad += in.pa36_fm_hi != txc_fm_pa36(want, 100u, 6, 0) || (in.pa36_fm_hi & 7) != want
+                       || pmr171_fm_level_hold != want;
+            }
+        }
+        CHECK(TXC_FMHOLD_ON == 1 && bad == 0, "hold image: steps 1-8 hold levels 0-7 on 10 m and 6 m, others 0 (%u wrong)", bad);
+        pwr_step = 8;
+        pwr_now = 3;
+        (void)txc_fill(&in, 28500000u);
+        CHECK((in.pa36_fm_hi & 7) == 2, "hold image: step set 8, in effect 3: level 2 (%d)", (int)(in.pa36_fm_hi & 7));
+        pwr_now = 0;
+        fm_lvl[20] = -1;   /* 28.5 and 50.1 MHz: band 20 in the stub */
+        (void)txc_fill(&in, 28500000u);
+        CHECK(in.pa36_fm_hi == -1, "hold image: the band's level not held: still refused (%d)", (int)in.pa36_fm_hi);
+        fm_lvl[20] = 7;
+        pwr_step = 6;
+        nev = 0;
+        const int key = Pmr171TxCarrier_Key(28500000u);
+        const int k36 = find(EV_BK, 0x36, txc_fm_pa36(5, 100u, 6, 0) & 0xFFFFu, 0);
+        const unsigned n0 = nev;
+        unsigned moved = 0, w36 = 0;
+        for (unsigned i = 0; i < 100u; i++)
+        {
+            Pmr171TxCarrier_Reading(i & 1u ? 0.01f : 50.0f);   /* a blind meter and one far over target, in turn */
+            moved += txc_fmpl_p != TXC_FMPL_START;
+        }
+        for (unsigned i = n0; i < nev; i++) w36 += evs[i].ev == EV_BK && evs[i].a == 0x36u;
+        CHECK(key == 0 && k36 >= 0 && moved == 0 && w36 == 0 && pmr171_fm_level_hold == 5,
+              "hold image, step 6 keyed at 28.5 MHz: 0x36 at level 5 from the key-up (%d), the loop never moves it (%u, %u)",
+              k36, moved, w36);
+        pwr_step = 2;
+        const unsigned n1 = nev;
+        Pmr171TxCarrier_Reading(1.0f);
+        CHECK(find(EV_BK, 0x36, txc_fm_pa36(1, 100u, 6, 0) & 0xFFFFu, n1) >= 0 && pmr171_fm_level_hold == 1,
+              "hold image: the step changed to 2 while keyed: level 1 written");
+        Pmr171TxCarrier_Abort(rx_tune);
+        pwr_step = 5;
+        var_a = 1;
+        var_b = 0;
+    }
+#endif
     return fails != 0;
 }
