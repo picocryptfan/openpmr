@@ -37,7 +37,7 @@ static struct chanui cui;
 static uint8_t cui_ready, cui_dirty, cui_label_shown, list_up;
 static enum chanui_act tx_held = CUI_A_NONE;   /* a close TX forced: its recall waits for RX */
 static const char *cui_note;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power; uint16_t filter; } saved;
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, digi_lsb, split, gen, det, power; uint16_t filter; } saved;
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
@@ -58,17 +58,24 @@ static uint8_t mode_to_cat(uint8_t dmod)
     }
 }
 
-static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+/* chan-recall-mode: a channel's (or the saved VFO's) own mode and side, exactly. Not through
+ * RadioManagement_IsApplicableDemodMode: its LSB/USB auto-select judged the side by df.tune_new, the
+ * dial before the recall, and its mode skips are the mode key's, so a recall could stay in the old
+ * mode and a TX go out in it. FM still needs the I/Q shift. */
+static void set_mode_sides(uint8_t dmod, uint8_t cw_lsb, uint8_t digi_lsb)
 {
-    /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
-     * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
-    const uint8_t digi_lsb = ts.digi_lsb;
-    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
-    ts.digi_lsb = digi_lsb;
-    if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
+    if (dmod == DEMOD_FM && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) return;
+    if (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb || digi_lsb != ts.digi_lsb) {
         ts.cw_lsb = cw_lsb;
+        ts.digi_lsb = digi_lsb;
         RadioManagement_SetDemodMode(dmod);
     }
+}
+
+/* the mode with the DIGI side in use (sideband-free, #72: RTTY and PSK keep the user's side) */
+static void set_mode(uint8_t dmod, uint8_t cw_lsb)
+{
+    set_mode_sides(dmod, cw_lsb, ts.digi_lsb);
 }
 
 /* The record's modes are the stock CAT modes; WFM, packet and DMR have no UHSDR mode: FM. */
@@ -80,9 +87,12 @@ static void set_cat_mode(uint8_t m)
     case CAT_M_CWR:  set_mode(DEMOD_CW, 0); break;
     case CAT_M_CWL:  set_mode(DEMOD_CW, 0); break;   /* a stock CW-L record: CW (round 5) */
     case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
-    case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already */
-        if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;
-        set_mode(DEMOD_DIGI, ts.cw_lsb); break;
+    case CAT_M_DIGI: { /* plain DIGI, no codec, unless a DIGI mode is on already. The record holds no side:
+                        * RTTY or PSK staying on keeps the side in use, plain DIGI is USB (Aram, #98) */
+        const bool keep = ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != DigitalMode_None;
+        if (!keep) ts.digital_mode = DigitalMode_None;
+        set_mode_sides(DEMOD_DIGI, ts.cw_lsb, keep ? ts.digi_lsb : 0); break;
+    }
     default:         set_mode(DEMOD_FM, ts.cw_lsb); break;
     }
 }
@@ -116,13 +126,24 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
+/* An FM channel while Settings' "Freq. translation" is off: set_mode() can't set FM then, so the
+ * channel is refused whole, before the dial moves, here and in the scans (Aram, #98). */
+static bool fm_refused(uint8_t m)
+{
+    switch (m) {
+    case CAT_M_LSB: case CAT_M_USB: case CAT_M_CWR: case CAT_M_CWL: case CAT_M_AM: case CAT_M_DIGI: return false;
+    default: return ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF;   /* set_cat_mode()'s FM */
+    }
+}
+
 static void recall(uint16_t idx)
 {
     const chan_record_t *r = chan_get(idx);
     if (!chanui_in_use(idx)) return;
-    set_cat_mode(r->rx_mode);
-    set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
+    if (fm_refused(r->rx_mode)) { cui_note = "FM channel: needs Freq. translation on"; cui_dirty = 1; return; }
     df.tune_new = Pmr171BandPull_Recall(Pmr171Tune_Clamp(r->rx_hz)); /* applied by the main loop, as a CAT set; OUT-BAND-EN */
+    set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
+    set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
     if (Pmr171EepromCal_PowerSteps()) {             /* chan-steps: the stored step 1-25, as the VFO's step path */
@@ -159,6 +180,7 @@ static void save_vfo(void)
     saved.other = other_vfo()->dial_value;
     saved.dmod = ts.dmod_mode;
     saved.cw_lsb = ts.cw_lsb;
+    saved.digi_lsb = ts.digi_lsb;
     saved.gen = (uint8_t)ts.fm_subaudible_tone_gen_select;
     saved.det = (uint8_t)ts.fm_subaudible_tone_det_select;
     saved.power = ts.power_level;
@@ -170,14 +192,24 @@ static void save_vfo(void)
 
 static void restore_vfo(void)
 {
-    set_mode(saved.dmod, saved.cw_lsb);
-    set_filter_path(saved.filter);
     df.tune_new = saved.rx;
+    set_mode_sides(saved.dmod, saved.cw_lsb, saved.digi_lsb);
+    set_filter_path(saved.filter);
     set_split(saved.rx, saved.split ? saved.other : saved.rx);
     set_tones(saved.gen, saved.det);
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)saved.power);
     UiDriver_UpdateDisplayAfterParamChange();
     cui_dirty = 1;
+}
+
+static bool scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
+{
+    return chanui_scan_mem(ctx, idx, t) && !fm_refused(t->mode);
+}
+
+static bool scan_prio(struct scan_target *t)
+{
+    return chanui_prio(pmr171_scan_prio, t) && !fm_refused(t->mode);
 }
 
 static void scan_begin(bool mem)
@@ -191,7 +223,7 @@ static void scan_begin(bool mem)
     int e;
     if (mem) {
         const struct chanui_range *g = chanui_scan_ctx(&cui);   /* SET's two channels, or all */
-        e = scan_start_memory(&cui_scan, &c, chanui_scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
+        e = scan_start_memory(&cui_scan, &c, scan_mem, (void *)(uintptr_t)g, CHAN_COUNT, chanui_scan_first(&cui), now);
     } else {
         const rfp_tune_limits_t l = Pmr171Tune_Limits();
         uint32_t lo = ts.band->tune, hi = ts.band->tune + ts.band->size;
@@ -201,7 +233,7 @@ static void scan_begin(bool mem)
     }
     if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
     struct scan_target pt;
-    if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
+    if (scan_prio(&pt))                             /* SET's priority channel */
         scan_set_priority(&cui_scan, &pt);
     sc_mem = mem;
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
@@ -362,8 +394,8 @@ static void scan_tick(void)
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
     if (o.retune) {
-        if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
+        if (sc_mem || o.mode != mode_to_cat(ts.dmod_mode)) set_cat_mode(o.mode);   /* a band scan's priority channel too */
         if (o.active) { chanui_scan_hz(&cui, o.hz); cui_dirty = 1; }   /* the scan line shows it */
     }
     if (!o.active) {
