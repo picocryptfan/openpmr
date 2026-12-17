@@ -378,6 +378,18 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
+# keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
+PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
+test: run-pttwait
+run-pttwait: $(PTTW_T)
+	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
+	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
+	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
+	@test "$$(grep -c Pmr171Tuner_KeyWaiting build/pttwait_req.c)" = 1 || { echo "pttwait: the request's text not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DGATE='"$(abspath build/pttwait_gate.c)"' -DREQ='"$(abspath build/pttwait_req.c)"' test/test_pttwait.c txrefuse/txrefuse.c -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

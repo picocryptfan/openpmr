@@ -904,6 +904,125 @@ int main(void)
     CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
 
+    /* fix-83-6 (PR #83 review, point 2): no key-up while a relay moves or inside its settle */
+    {
+        tun_rly_t R; memset(&R, 0, sizeof R);
+        tun_rly_startup(&R);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "after start-up: quiet");
+        uint8_t cur[3] = { 4, 0xB, 0xA };
+        R.want = R.latched ^ 1u;   /* one relay to move */
+        CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "a relay to move: not quiet");
+        tun_rly_act_t a;
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_PULSE && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "coil held: not quiet");
+        tun_rly_age(&R, TUN_RLY_HOLD_MS);
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_RELEASE && !tun_rly_busy(&R) && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS),
+              "released: nothing to move, still settling");
+        tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS - 1u);
+        CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "1 ms short of the settle: not quiet");
+        tun_rly_age(&R, 1u);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "settled: quiet");
+        tun_rly_age(&R, 100000u);
+        CHECK(R.quiet_ms == 0xFFFFu && tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "the time held at its top");
+    }
+    /* fix-104-1 (#104 review, point 6): a release that fails keeps the coil held; the settle starts at a release that went out */
+    {
+        tun_rly_t R; memset(&R, 0, sizeof R);
+        tun_rly_startup(&R);
+        uint8_t cur[3] = { 4, 0xB, 0xA };
+        tun_rly_act_t a;
+        R.want = R.latched ^ 1u;
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        tun_rly_age(&R, TUN_RLY_HOLD_MS);
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0);
+        CHECK(a.kind == TUN_RLY_RELEASE && R.hold && tun_rly_busy(&R), "release failed: still held, still busy");
+        tun_rly_age(&R, 1000u);
+        CHECK(!tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "release failed: never quiet, however long");
+        tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 1);
+        CHECK(a.kind == TUN_RLY_RELEASE && !R.hold && R.tries == 1u && !tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS),
+              "the release again, out: settling from here");
+        tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "then quiet");
+    }
+    /* fix-104-1 (point 4): writes that keep failing: the bypass after TUN_RLY_TRIES, then given up for good: quiet */
+    {
+        tun_rly_t R; memset(&R, 0, sizeof R);
+        tun_rly_startup(&R);
+        R.safe = 0x00005u;
+        uint8_t cur[3] = { 4, 0xB, 0xA };
+        tun_rly_act_t a;
+        R.want = 0x00F00u;
+        unsigned steps = 0;
+        while (R.failed == TUN_RLY_OK && steps < 50u) {
+            tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0); steps++;
+        }
+        CHECK(R.failed == TUN_RLY_FALLBACK && R.want == 0x00005u && R.known == 0 && steps == TUN_RLY_TRIES,
+              "failed TUN_RLY_TRIES times in a row: every relay to the bypass");
+        while (R.failed != TUN_RLY_DEAD && steps < 50u) {
+            tun_rly_step(&R, 1, cur, &a); tun_rly_done(&R, &a, 0); steps++;
+        }
+        CHECK(R.failed == TUN_RLY_DEAD && steps == 2u * TUN_RLY_TRIES, "the bypass failed too: given up");
+        R.want = 0x0FFFFu;   /* a recall after it */
+        tun_rly_step(&R, 1, cur, &a);
+        CHECK(a.kind == TUN_RLY_NONE && !tun_rly_busy(&R), "given up: no coil driven, nothing to move");
+        tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
+        CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "given up: the key-up no longer waits on it");
+        tun_rly_t S; memset(&S, 0, sizeof S);
+        tun_rly_startup(&S);
+        S.want = 0x1u;
+        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 0);
+        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
+        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 0);
+        CHECK(S.tries == 2u && S.failed == TUN_RLY_OK, "a pulse failing between releases that go out: still counted");
+        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
+        tun_rly_step(&S, 1, cur, &a); tun_rly_done(&S, &a, 1);
+        CHECK(a.kind == TUN_RLY_PULSE && S.tries == 0u && S.failed == TUN_RLY_OK, "a pulse that went out starts the count again");
+    }
+    /* fix-104-1 (point 2): the key-up's wait keeps the request, then keys, or refuses past its limit */
+    {
+        tun_kwait_t w; memset(&w, 0, sizeof w);
+        const uint32_t lim = tun_key_wait_ms(TUN_SETTLE_DEFAULT_MS);
+        CHECK(lim == 2u * TUN_RLY_N * TUN_RLY_HOLD_MS + TUN_SETTLE_DEFAULT_MS + TUN_KEY_SPARE_MS, "the limit");
+        CHECK(tun_key_gate(&w, 1000u, 1, 0, lim) == TUN_GATE_GO && !w.on, "quiet, nothing due: key");
+        CHECK(tun_key_gate(&w, 2000u, 0, 0, lim) == TUN_GATE_WAIT && w.on, "a relay moves: wait");
+        CHECK(tun_key_gate(&w, 2010u, 1, 1, lim) == TUN_GATE_WAIT, "quiet but a match due: wait");
+        CHECK(tun_key_gate(&w, 2020u, 1, 0, lim) == TUN_GATE_GO && !w.on, "then key");
+        uint32_t t = 3000u;
+        tun_gate_t g = TUN_GATE_WAIT;
+        while (g == TUN_GATE_WAIT && t < 3000u + 2u * lim) { g = tun_key_gate(&w, t, 0, 0, lim); t += 10u; }
+        CHECK(g == TUN_GATE_LATE && t - 10u - 3000u == lim && !w.on, "never quiet: refused at the limit");
+        CHECK(tun_key_gate(&w, 9000u, 0, 0, lim) == TUN_GATE_WAIT && w.t0 == 9000u, "a new request: a new wait");
+        memset(&w, 0, sizeof w);
+        (void)tun_key_gate(&w, 20000u, 0, 0, lim);
+        CHECK(tun_key_gate(&w, 20000u + TUN_KEY_GAP_MS + 1u, 0, 0, lim) == TUN_GATE_WAIT && w.t0 == 20000u + TUN_KEY_GAP_MS + 1u,
+              "not asked for longer than the gap: let go, a new wait");
+    }
+    /* fix-104-1 (points 3 and 5): the match for the TX frequency still to switch in; never during a sweep */
+    {
+        static pctx_t pc; tun_cfg_t c; tun_cfg_default(&c);
+        setup(&T, &pc, &c);
+        const uint8_t b20 = tun_band(14250000u), b40 = tun_band(7100000u);
+        tun_due_in_t d = { .hz = 14250000u, .last_hz = 14250000u, .on = 1, .last_on = 1, .band = b20, .last_band = b20 };
+        CHECK(b20 != b40 && !tun_recall_due(&T, &d), "nothing changed: none due");
+        d.hz = 7100000u;
+        CHECK(tun_recall_due(&T, &d), "CAT set a new band: due");
+        d.sweep = 1;
+        CHECK(!tun_recall_due(&T, &d), "during a sweep: none");
+        d.sweep = 0; d.hz = d.last_hz; d.recall_req = 1;
+        CHECK(tun_recall_due(&T, &d), "a recall asked for: due");
+        d.recall_req = 0; d.on = 0;
+        CHECK(tun_recall_due(&T, &d), "the tuner switched off: due");
+    }
+    /* fix-83-6 (point 1): the match by the frequency that transmits: split's TX dial, XIT, the CW offset */
+    {
+        CHECK(tun_tx_hz(14250000u, 0, 0, 0) == 14250000u, "the dial");
+        CHECK(tun_tx_hz(14250000u, 0, 2500, 0) == 14252500u, "XIT in receive");
+        CHECK(tun_tx_hz(14252500u, 1, 2500, 0) == 14252500u, "keyed: XIT is in the dial already");
+        CHECK(tun_tx_hz(7030000u, 1, 0, -700) == 7029300u && tun_tx_hz(7030000u, 0, 1000, 700) == 7031700u, "the CW offset");
+        CHECK(tun_tx_hz(100u, 0, -1000, 0) == 0u && tun_tx_hz(UINT32_MAX - 1u, 0, 1000, 0) == UINT32_MAX, "clamped");
+    }
+
     /* the relay planner: coil codes, one coil at a time, only changed relays, 10 ms */
     {
         CHECK(tun_rly_group(0) == 0 && tun_rly_group(3) == 0 && tun_rly_group(4) == 1 && tun_rly_group(11) == 1 &&

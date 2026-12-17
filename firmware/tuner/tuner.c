@@ -770,6 +770,62 @@ void tun_rly_startup(tun_rly_t *r)
     r->want = r->latched = TUN_RLY_START;
     r->known = (1u << TUN_RLY_N) - 1u;
     r->hold = 0;
+    r->quiet_ms = 0xFFFFu;   /* the start-up sequence ended long before */
+}
+
+void tun_rly_age(tun_rly_t *r, uint32_t dt_ms)
+{
+    const uint32_t q = (uint32_t)r->quiet_ms + dt_ms;
+    r->quiet_ms = (uint16_t)(q > 0xFFFFu ? 0xFFFFu : q);
+}
+
+void tun_rly_dead(tun_rly_t *r)
+{
+    r->failed = TUN_RLY_DEAD;
+    r->hold = 0;
+    r->tries = 0;
+}
+
+tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
+{
+    if (quiet && !due) {
+        w->on = 0;
+        return TUN_GATE_GO;
+    }
+    if (!w->on || now_ms - w->last > TUN_KEY_GAP_MS) {
+        w->on = 1;
+        w->t0 = now_ms;
+    }
+    w->last = now_ms;
+    if (now_ms - w->t0 >= limit_ms) {
+        w->on = 0;
+        return TUN_GATE_LATE;
+    }
+    return TUN_GATE_WAIT;
+}
+
+_Bool tun_recall_due(const tun_t *t, const tun_due_in_t *d)
+{
+    if (d->sweep)
+        return 0;
+    const _Bool moved = d->hz != d->last_hz && d->on && tun_mem_pick(t, d->hz, NULL) != t->slot;
+    return d->on != d->last_on || tun_band(d->hz) != d->last_band || d->recall_req || moved;
+}
+
+uint32_t tun_key_wait_ms(uint16_t settle_ms)
+{
+    return 2u * TUN_RLY_N * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
+}
+
+_Bool tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms)
+{
+    return !tun_rly_busy(r) && r->quiet_ms >= settle_ms;
+}
+
+uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_hz)
+{
+    const int64_t f = (int64_t)tx_dial_hz + (keyed ? 0 : xit_hz) + cw_hz;
+    return f < 0 ? 0u : f > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)f;
 }
 
 static uint32_t rly_todo(const tun_rly_t *r)
@@ -777,16 +833,19 @@ static uint32_t rly_todo(const tun_rly_t *r)
     return ((r->want ^ r->latched) | ~r->known) & ((1u << TUN_RLY_N) - 1u);
 }
 
-_Bool tun_rly_busy(const tun_rly_t *r) { return r->hold || rly_todo(r) != 0u; }
+_Bool tun_rly_busy(const tun_rly_t *r) { return r->failed != TUN_RLY_DEAD && (r->hold || rly_todo(r) != 0u); }
 
 void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act_t *act)
 {
     memset(act, 0, sizeof *act);
+    if (r->failed == TUN_RLY_DEAD)
+        return;   /* fix-104-1: given up: no coil is driven again */
     if (r->hold) {
         act->kind = TUN_RLY_RELEASE;
         act->group = r->g;
         act->code = r->prev;
         r->hold = 0;
+        r->quiet_ms = 0;   /* the settle counts from the coil's release */
         return;
     }
     const uint32_t todo = rly_todo(r);
@@ -804,16 +863,29 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, const uint8_t cur[3], tun_rly_act
     r->g = (uint8_t)g;
     r->prev = (uint8_t)(cur[g] & 0xFu);
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
+    r->quiet_ms = 0;
 }
 
 void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
 {
     if (!ok) {
         r->fails++;
+        if (act->kind == TUN_RLY_RELEASE)
+            r->hold = 1;   /* fix-104-1 (point 6): the coil may still be driven: released again, no settle yet */
+        if (++r->tries >= TUN_RLY_TRIES) {   /* fix-104-1 (point 4): give up on it */
+            r->tries = 0;
+            if (r->failed == TUN_RLY_OK) {
+                r->failed = TUN_RLY_FALLBACK;
+                r->want = r->safe;
+                r->known = 0;   /* every relay to the bypass */
+            } else
+                tun_rly_dead(r);
+        }
         return;
     }
     if (act->kind != TUN_RLY_PULSE)
-        return;
+        return;   /* a release that went out doesn't clear a pulse's failures: a pulse failing between them gives up too */
+    r->tries = 0;
     r->latched = (r->latched & ~(1u << act->relay)) | ((uint32_t)act->on << act->relay);
     r->known |= 1u << act->relay;
     r->pulses++;
