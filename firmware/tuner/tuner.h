@@ -89,6 +89,7 @@ typedef struct {
     uint32_t side[TUN_SIDES_MAX];   /* configuration patterns with the network in */
     uint32_t config_mask;           /* the configuration relays */
     uint32_t invert;                /* relays whose 1 means the element is out */
+    uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
 } tun_layout_t;
 
 typedef struct {
@@ -101,13 +102,28 @@ typedef struct {
     uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
-/* One band's stored match.  For the config store later: 8 bytes per band. */
+/* The tuner memory (tuner-memory): TUN_MEM_N matches, each for a part of a band, a pool not a grid.
+ * A match holds within the layout's reach_ppm of its frequency; outside every reach the nearest
+ * on the band is switched in anyway (a miss).  A carried-over match (pos TUN_POS_ANY, today's one
+ * match per band) is its band's fallback until a tune there stores a part.  Each match keeps the SWR
+ * it was stored at and a check over the slot's number, its words and that SWR (review of #83, after
+ * #68): a match whose check fails is no match, and one over the SWR trip's cap
+ * (tun_trip_cap_x100) is never switched in, tried or recalled.  Both are checked before any relay moves. */
+#define TUN_MEM_N           24u
+#define TUN_MEM_IDS         (3u * TUN_MEM_N)   /* the config ids the store uses */
+#define TUN_MEM_SWR_MIN     100u    /* a stored SWR x100 below this is not valid (a word never written reads 0) */
+#define TUN_MEM_SWR_MAX     1023u   /* stored SWR x100, 10 bits: higher is stored as this, over any cap */
+#define TUN_POS_ANY         1023u
+#define TUN_TRY_SET         1u      /* tun_t.trying: the tried match's reading is under way */
+#define TUN_TRY_BYP         2u      /* tun_t.trying: bypass's reading, before the tried match's */
 typedef struct {
     uint8_t  stored;                /* 1: a match is stored */
+    uint8_t  band;                  /* tun_band() */
     uint8_t  side;                  /* index into the layout's side[] */
     uint8_t  l_mask, c_mask;        /* bit i: bank relay i in */
-    uint16_t swr_x100;              /* the SWR when it was stored */
-    uint16_t reserved;
+    uint16_t pos;                   /* above the band's low edge, in the band's unit; TUN_POS_ANY carried over */
+    uint16_t swr_x100;              /* the SWR it was stored at, TUN_MEM_SWR_MIN-TUN_MEM_SWR_MAX */
+    uint8_t  chk;                   /* tun_mem_check() for its slot, set when stored or loaded */
 } tun_match_t;
 
 typedef enum {
@@ -163,7 +179,14 @@ typedef struct {
     const tun_layout_t *lay;
     tun_cfg_t     cfg;
     tun_port_t    port;
-    tun_match_t   match[TUN_BANDS];
+    tun_match_t   mem[TUN_MEM_N];
+    int8_t        slot;             /* the match switched in, -1 none */
+    uint8_t       trying;           /* a miss's nearest match (try_m) is tried: TUN_TRY_BYP bypass read first, then TUN_TRY_SET */
+    uint8_t       kept;             /* the last tune kept the tried match, no search */
+    tun_match_t   try_m;
+    uint32_t      nb_hz[TUN_BANDS]; /* per band, 0 none: a miss rejected, or a tune ended bypassed, here; within its reach no
+                                     * miss is recalled. Cleared only by a good tune on that band (review of #83, round 3); RAM only */
+    uint8_t       try_open;         /* the tried match has no reading of its own yet: not rejected, no note */
     uint8_t       l_sort[1u << TUN_BANK_MAX], c_sort[1u << TUN_BANK_MAX];
     uint8_t       state, phase, band;
     uint32_t      hz, relays;
@@ -195,7 +218,8 @@ typedef struct {
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
-    uint8_t       auto_band;        /* the band the auto trigger last fired on */
+    uint8_t       auto_band;        /* the band and frequency the auto trigger last fired at: once per part */
+    uint32_t      auto_hz;
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -209,7 +233,8 @@ void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, con
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 void         tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out);
-/* A band change, or the tuner switched on: the band's match, else bypass. */
+/* A band change, a dial move, or the tuner switched on: the match in reach (the one in use while
+ * still in its reach), else the nearest on the band, else bypass. */
 tun_result_t tun_recall(tun_t *t, uint32_t hz, tun_out_t *out);
 void         tun_bypass(tun_t *t, tun_out_t *out);
 /* The meter's trim gate: the band's trim applies only matched, in TX. */
@@ -222,6 +247,28 @@ _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
 uint16_t     tun_swr_x100(float fwd_w, float rev_w);
 const char  *tun_result_text(tun_result_t r);
+/* The tuner memory.  pick: the slot tun_recall switches in at hz (-1 none); in_reach: within its reach. */
+int          tun_mem_pick(const tun_t *t, uint32_t hz, _Bool *in_reach);
+uint32_t     tun_mem_hz(const tun_match_t *m);       /* 0: carried over (anywhere on its band) */
+uint32_t     tun_reach_hz(const tun_t *t, uint32_t hz);
+/* Store a match for hz: replaces the band's carried-over one or one within reach, else an empty
+ * slot, else one of the two closest matches on one band (in reaches).  The slot, or -1. */
+int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100);
+/* Clear one slot, or every one (slot -1).  0: refused (a tune is running, or no tuner). */
+_Bool        tun_mem_clear(tun_t *t, int slot);
+/* The store: 3 ids a slot, slot k's A and B at 2k, 2k+1 and its C at 2 x TUN_MEM_N + k.  A: bits
+ * 15-12 the band + 1 (0 empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor
+ * bits 15-8; C: bits 9-0 the SWR x100, 15-10 the check.  The check: 6 bits of a CRC-16 (CCITT) over
+ * k, A, B and the SWR, so a changed word or one written for another slot passes about 1 time in 64. */
+uint8_t      tun_mem_check(unsigned k, uint16_t a, uint16_t b, uint16_t swr_x100);
+void         tun_mem_encode(const tun_match_t *m, uint16_t v[3]);   /* A, B, C */
+_Bool        tun_mem_decode(uint16_t a, uint16_t b, uint16_t c, unsigned k, tun_match_t *m);   /* 0: empty or not valid */
+/* Load the ids.  mark 0: today's 12 band records (4 ids a band: stored | side << 8, l | c << 8, the
+ * SWR, 0) are carried over in place, band b to slot 2b with that SWR, slot 2b+1 emptied; a band already carried
+ * (a power cut half-way) is read as it is.  v is rewritten to the new form: the glue writes the
+ * ids that changed, the highest first, then the mark. */
+void         tun_mem_load(tun_t *t, uint16_t v[TUN_MEM_IDS], _Bool mark);
+void         tun_mem_save(const tun_t *t, uint16_t v[TUN_MEM_IDS]);
 
 /* The TUNE key as the stock's handlers (setup-trace-5, tuner-3): short turns the tuner on and off
  * (off: bypassed; on: the band's stored match); long recalls the band's stored match, or starts a

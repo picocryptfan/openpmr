@@ -126,6 +126,7 @@ static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
+    m_tclear[] ST_BANK2 = "Clears every tuner match: press again", m_tbusy[] ST_BANK2 = "Not during TX or a tune",
     m_done[] ST_BANK2 = "Done", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
 static const char no_build[] ST_BANK2 = "Not in this build", bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
@@ -2605,8 +2606,14 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
     case UA_A_DRAW:   draw(); break;
     case UA_A_ACT: {   /* settings-g11: SET's action rows; one that replaces channels asks once more */
         const unsigned r = (unsigned)o.arg;
+        if (r == ST_R_TUNER_CLEAR)   /* tuner-memory: every saved match, after a second press */
+        {
+            if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Tuner_Busy()) { s.msg = m_tbusy; act_armed = 0xFFFFu; }
+            else if (act_armed != r) { act_armed = (uint16_t)r; s.msg = m_tclear; }
+            else { act_armed = 0xFFFFu; s.msg = Pmr171Tuner_ClearMemory(-1) ? m_done : m_tbusy; }
+        }
 #ifdef PMR171_CAT
-        if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
+        else if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
         {
             if (Pmr171Sat_Count()) { Pmr171Sat_Pick(sat_row); s.msg = m_track; } else s.msg = m_nosat;
         }

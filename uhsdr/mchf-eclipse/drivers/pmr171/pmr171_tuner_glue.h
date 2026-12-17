@@ -45,5 +45,9 @@ int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
                               uint16_t *readings, uint8_t *end);
 /* The match record: read once at start-up (the config is loaded). */
 void        Pmr171Tuner_LoadMatches(void);
+/* tuner-memory: clear one slot or all (-1); 0 refused (TX, a tune, no tuner) */
+int         Pmr171Tuner_ClearMemory(int slot);
+/* slot k's match: 0 empty; hz 0 for a carried-over match (anywhere on its band) */
+int         Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask);
 
 #endif

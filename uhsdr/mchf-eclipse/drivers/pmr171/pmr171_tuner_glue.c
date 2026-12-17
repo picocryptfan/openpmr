@@ -155,7 +155,7 @@ static uint8_t saved_level, rec_dirty, recall_req;
 static volatile uint8_t rd_new;
 static volatile float rd_fwd, rd_rev;
 static uint16_t last_swr = TUN_SWR_INF;
-static uint32_t last_ms, wall_ms;
+static uint32_t last_ms, wall_ms, last_hz;
 #ifdef PMR171_CAT
 static uint8_t push_state = 0xFF, push_band, push_end;
 static uint16_t push_reads;
@@ -340,7 +340,10 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             pend_start = 1;
         } else if (!tx) {
             const uint8_t band = tun_band(hz);
-            if (pmr171_tuner_on != last_on || band != last_band || recall_req) {
+            /* tuner-memory: a dial move recalls only when the match to switch in changes */
+            const int moved = hz != last_hz && pmr171_tuner_on && tun_mem_pick(&tn, hz, NULL) != tn.slot;
+            last_hz = hz;
+            if (pmr171_tuner_on != last_on || band != last_band || recall_req || moved) {
                 recall_req = 0;
                 if (pmr171_tuner_on)
                     (void)tun_recall(&tn, hz, &o);
@@ -398,7 +401,12 @@ const char *Pmr171Tuner_StatusText(void)
     else if (tuning)
         snprintf(status, sizeof status, "Tuning %u", (unsigned)tn.reads);
     else if (tn.state == TUN_MATCHED && tn.band < TUN_BANDS)
-        snprintf(status, sizeof status, "Matched %u.%u", tn.match[tn.band].swr_x100 / 100u, tn.match[tn.band].swr_x100 / 10u % 10u);
+    {
+        if (last_swr >= 100u && last_swr != TUN_SWR_INF)   /* tuner-memory: no SWR stored with a match; the last reading */
+            snprintf(status, sizeof status, "Matched %u.%u", last_swr / 100u, last_swr / 10u % 10u);
+        else
+            snprintf(status, sizeof status, "Matched");
+    }
     else
         snprintf(status, sizeof status, "Bypassed");
     return status;
@@ -428,7 +436,7 @@ int Pmr171Tuner_SimState(int s)
     tun_out_t o;
     pmr171_tuner_on = s != 0;
     if (s == 2 && b != TUN_NO_BAND)
-        tn.match[b] = (tun_match_t){ .stored = 1, .swr_x100 = 130 };
+        (void)tun_mem_store(&tn, hz, 0, 0, 0, TUN_GOOD_X100);   /* no reading here: stored at 1.20 */
     const int r = s == 3 ? (int)tun_start(&tn, hz) : -1;
     if (r == TUN_RES_NONE)
         tun_bypass(&tn, &o);
@@ -458,7 +466,26 @@ int Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100, uint16_
     return 1;
 }
 
-/* ---- the match record: config ids EEPROM_PMR171_TUNER_MATCH + 4 per band ----- */
+/* ---- the tuner memory (tuner-memory): TUN_MEM_N slots, A and B from EEPROM_PMR171_TUNER_MATCH
+ * (571-618, today's 12 band records' ids), C (the SWR and the check) from EEPROM_PMR171_TUNER_SWR;
+ * EEPROM_PMR171_TUNER_MEM marks the new form ----- */
+_Static_assert(EEPROM_PMR171_TUNER_SWR + TUN_MEM_N <= EEPROM_FIRST_UNUSED && TUN_MEM_IDS == 3u * TUN_MEM_N,
+               "the tuner memory's C ids must be below EEPROM_FIRST_UNUSED");
+static uint16_t mem_id(unsigned i)
+{
+    return (uint16_t)(i < 2u * TUN_MEM_N ? EEPROM_PMR171_TUNER_MATCH + i : EEPROM_PMR171_TUNER_SWR + (i - 2u * TUN_MEM_N));
+}
+
+static void write_changed(const uint16_t v[TUN_MEM_IDS])
+{
+    for (int i = (int)TUN_MEM_IDS - 1; i >= 0; i--) {   /* C first: a power cut half-way fails the slot's check, never a wrong match */
+        const uint16_t id = mem_id((unsigned)i);
+        uint16_t now = 0;
+        if (ConfigStorage_ReadVariable(id, &now) != 0 || now != v[i])
+            (void)ConfigStorage_WriteVariable(id, v[i]);   /* only what changed */
+    }
+}
+
 static void save_record(void)
 {
     rec_dirty = 0;
@@ -467,36 +494,43 @@ static void save_record(void)
         rec_dirty = 1;   /* never during TX */
         return;
     }
-    for (unsigned b = 0; b < TUN_BANDS; b++) {
-        const tun_match_t *m = &tn.match[b];
-        const uint16_t v[4] = { (uint16_t)(m->stored | m->side << 8), (uint16_t)(m->l_mask | m->c_mask << 8), m->swr_x100, m->reserved };
-        for (unsigned i = 0; i < 4; i++) {
-            const uint16_t id = (uint16_t)(EEPROM_PMR171_TUNER_MATCH + 4u * b + i);
-            uint16_t now = 0;
-            if (ConfigStorage_ReadVariable(id, &now) != 0 || now != v[i])
-                (void)ConfigStorage_WriteVariable(id, v[i]);   /* only what changed */
-        }
-    }
+    uint16_t v[TUN_MEM_IDS];
+    tun_mem_save(&tn, v);
+    write_changed(v);
 }
 
 void Pmr171Tuner_LoadMatches(void)
 {
-    for (unsigned b = 0; b < TUN_BANDS; b++) {
-        uint16_t v[4] = { 0 };
-        int ok = 1;
-        for (unsigned i = 0; i < 4; i++)
-            ok &= ConfigStorage_ReadVariable((uint16_t)(EEPROM_PMR171_TUNER_MATCH + 4u * b + i), &v[i]) == 0;
-        tun_match_t *m = &tn.match[b];
-        if (ok && (v[0] & 0xFFu) == 1u && (v[0] >> 8) < TUN_SIDES_MAX) {
-            m->stored = 1;
-            m->side = (uint8_t)(v[0] >> 8);
-            m->l_mask = (uint8_t)v[1];
-            m->c_mask = (uint8_t)(v[1] >> 8);
-            m->swr_x100 = v[2];
-            m->reserved = 0;
-        } else
-            memset(m, 0, sizeof *m);
+    uint16_t v[TUN_MEM_IDS], mark = 0;
+    for (unsigned i = 0; i < TUN_MEM_IDS; i++)
+        if (ConfigStorage_ReadVariable(mem_id(i), &v[i]) != 0)
+            v[i] = 0;
+    if (ConfigStorage_ReadVariable(EEPROM_PMR171_TUNER_MEM, &mark) != 0)
+        mark = 0;
+    tun_mem_load(&tn, v, mark == 1u);
+    if (mark != 1u) {   /* today's band matches carried over, then the mark */
+        write_changed(v);
+        (void)ConfigStorage_WriteVariable(EEPROM_PMR171_TUNER_MEM, 1u);
     }
+}
+
+int Pmr171Tuner_ClearMemory(int slot)
+{
+    if (!setup() || ts.txrx_mode == TRX_MODE_TX || tuning || pend_start || !tun_mem_clear(&tn, slot))
+        return 0;   /* refused during TX and during a tune */
+    rec_dirty = 1;
+    recall_req = 1;   /* the cleared match out on the next tick */
+    change_n++;
+    return 1;
+}
+
+int Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
+{
+    if (!setup() || k >= TUN_MEM_N || !tn.mem[k].stored)
+        return 0;
+    *band = tn.mem[k].band; *hz = tun_mem_hz(&tn.mem[k]);   /* 0: carried over, anywhere on the band */
+    *side = tn.mem[k].side; *l_mask = tn.mem[k].l_mask; *c_mask = tn.mem[k].c_mask;
+    return 1;
 }
 
 #else
@@ -512,5 +546,8 @@ const char *Pmr171Tuner_StatusText(void) { return layout() ? "Off in this image"
 int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100, uint16_t *readings, uint8_t *end)
 { (void)state; (void)band; (void)swr_x100; (void)readings; (void)end; return 0; }
 void        Pmr171Tuner_LoadMatches(void) { }
+int         Pmr171Tuner_ClearMemory(int slot) { (void)slot; return 0; }
+int         Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
+{ (void)k; (void)band; (void)hz; (void)side; (void)l_mask; (void)c_mask; return 0; }
 
 #endif
