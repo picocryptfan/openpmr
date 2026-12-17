@@ -9,6 +9,7 @@ on:
     paths:
       - 'app/**'
       - 'web/**'
+      - '.github/workflows/windows-app.yml'
 
 permissions:
   contents: read
