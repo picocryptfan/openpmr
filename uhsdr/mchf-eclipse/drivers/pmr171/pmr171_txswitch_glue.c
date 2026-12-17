@@ -92,9 +92,15 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
             && txsw_cal_refused(row(), hz, Pmr171EepromCal_TxBandIndex(hz, NULL), &pmr171_txcal) == 0u
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
             && Pmr171TxCarrier_Refused(hz) == 0u           /* tx-carrier: step 8's values known */
-            && exp2_code(hz) >= 0)                         /* vu-exp2: the stock's exp 2 bits known */
+            && exp2_code(hz) >= 0                          /* vu-exp2: the stock's exp 2 bits known */
+            && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */
+            && Pmr171EepromCal_PwrTableBad(hz) == 0)       /* #66 blocking 1: watts set, the band's table usable */
     {
         return 0;
+    }
+    if (r == TXSW_MAY_KEY && (Pmr171EepromCal_PwrWBad(hz) != 0 || Pmr171EepromCal_PwrTableBad(hz) != 0))
+    {
+        why = TXPR_BAD_SETTING;                   /* the strip names the setting (txprotect glue) */
     }
     if (r == TXSW_NO_PATH)
     {

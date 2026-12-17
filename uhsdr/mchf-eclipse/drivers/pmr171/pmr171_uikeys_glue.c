@@ -13,6 +13,8 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_keys_glue.h"   /* pmr171_linkdiag, pmr171_knobdiag */
 #include "pmr171_uiapps_glue.h"
+#include "pmr171_eepromcal_glue.h"   /* fix-66-4: Q2's step on a band not measured */
+#include "mainview.h"                 /* and its text (mv_fmt_unmeasured) */
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_ft8_glue.h"
@@ -455,6 +457,8 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+    if (p->row[i].src == UK_SRC_PWR && Pmr171EepromCal_PwrUnmeasuredStep())   /* fix-66-4 (Q2) */
+        (void)mv_fmt_unmeasured(Pmr171EepromCal_PwrUnmeasuredStep(), t);
     if (st.panel == UK_P_DSP && p->row[i].src == UK_SRC_RX && p->row[i].ctl == RXP_NB)
     {   /* the NB's live pulse count beside its threshold */
         const size_t l = strlen(t);
@@ -603,7 +607,11 @@ static bool panel_set(unsigned i)
     {   /* dead-keys: set as the link sets a Settings row (a TX row is refused while TX is on), then what it took */
         const int row = st_find(uk_set_key(r->ctl));
         if (row >= 0)
-            (void)Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]);
+        {
+            const char *note;
+            if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
+                st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
+        }
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV

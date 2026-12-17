@@ -19,9 +19,8 @@
 /* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
-/* EEPROM_PMR171_WATT_ON, _HF, _VU: the watt limit (power-limit), on by default, 21 W HF, 6 W VHF/UHF */
-extern uint8_t pmr171_watt_on;
-extern uint8_t pmr171_watt_w[2];
+/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 21 W by default */
+extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
 
@@ -43,5 +42,6 @@ const char *Pmr171TxProtect_Tick(uint32_t ms);
 void Pmr171TxProtect_FaultOff(void);
 
 void Pmr171TxProtect_Refused(int reason);   /* a txpr_reason_t from another check */
+int Pmr171TxProtect_Stepped(void);          /* review-66: 1 while the PA temperature step-down holds the level */
 
 #endif

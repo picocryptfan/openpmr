@@ -3,6 +3,7 @@
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
+#include "pmr171_eepromcal_glue.h"   /* review-66 note 6: Pmr171EepromCal_PwrWBad */
 #include "ui_driver.h"
 #include "cat_driver.h"
 #include "pmr171_txprotect_glue.h"
@@ -18,8 +19,7 @@
 #include "cw_gen.h"
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
-uint8_t pmr171_watt_on = 1;
-uint8_t pmr171_watt_w[2] = { TXPR_WATT_HF_DEFAULT, TXPR_WATT_VU_DEFAULT };
+uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 static float  fwd_last;                /* the last result's forward power, W */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
@@ -62,6 +62,11 @@ int Pmr171TxProtect_KeyUp(void)
 }
 
 /* Another check's refusal (txswitch), shown and latched as the protection's own */
+int Pmr171TxProtect_Stepped(void)
+{
+    return step.stepped ? 1 : 0;
+}
+
 void Pmr171TxProtect_Refused(int reason)
 {
     req_seen = 1;
@@ -91,8 +96,8 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
 
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
-    const uint8_t band = Pmr171TxProtect_Band(hz);
-    return (pmr171_watt_on && band <= 1u) ? pmr171_watt_w[band] : 0u;
+    const txpr_t *p = Pmr171TxProtect_State();
+    return p->b ? txpr_watt_limit(p->b, pmr171_watt_w, hz) : 0u;   // watt-protect: always on, the V/UHF cap under it
 }
 
 static void Pmr171TxProtect_PaOff(void)
@@ -150,8 +155,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .fwd_w = fwd_last,
-        .watt_on = pmr171_watt_on != 0,
-        .watt_w = { pmr171_watt_w[0], pmr171_watt_w[1] },
+        .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };
     swr_new = 0;
@@ -172,7 +176,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         // the user's level: before tune when tune set its own (RadioManagement_Tune)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
-        const uint8_t lvl = txpr_step(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin());   /* power-steps: step 1 */
+        /* fix-66-2: with power in watts, set again on the step-down's first tick and release, even at step 1 */
+        const uint8_t lvl = txpr_step_w(&step, out.power_min, in.keyed, ts.power_level, user, RadioManagement_PowerLevelMin(),   /* power-steps: step 1 */
+                                        Pmr171EepromCal_PwrWOn(freq) != 0);   /* fix-66-8: steps on a band with top 0 */
         if (lvl != TXPR_LEVEL_KEEP)
         {
             (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
@@ -201,6 +207,16 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (pending != TXPR_OK && !in.keyed)
     {
         const char *txt = txpr_text(pending);
+        int tb;
+        if (pending == TXPR_BAD_SETTING && Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()))
+        {
+            txt = "NO TX: POWER IN WATTS UNDER 1 W\nSET 1-50 W OR STEPS";   // review-66 note 6: names the setting
+        }
+        else if (pending == TXPR_BAD_SETTING && (tb = Pmr171EepromCal_PwrTableBad(RadioManagement_GetTXDialFrequency())) != 0)
+        {
+            txt = tb == PWRTAB_FALLING ? "NO TX: POWER TABLE NOT RISING\nFIX THE BAND'S POINTS OR STEPS"
+                                       : "NO TX: POWER TABLE REFUSED\nCHECK THE BAND'S POINTS OR STEPS";   // #66 blocking 1
+        }
         if (pending == TXPR_WATT_HIGH && p->latch == TXPR_WATT_HIGH)
         {
             txpr_watt_text(p, watt_text, sizeof watt_text);   // two lines: the reading, the limit, what to do

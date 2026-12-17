@@ -40,6 +40,14 @@ test('the menu read, a step and a set, a refused value', async () => {
   assert.deepEqual(st.search('tx gain').map(i => i.item), [20]);
 });
 
+test('a power row refused with a reason shows the reason (fix-66-4, Q10)', async () => {
+  const st = new S.Settings();
+  const refuse = detail => ({ request: () => Promise.reject(Object.assign(new O.OprotoError(3, 'The radio refused SET_VALUE.'), { detail })) });
+  await assert.rejects(st.set(refuse(1), 0x1010, 300), e => S.errorText(e) === 'the power in watts is over the watt protection');
+  await assert.rejects(st.step(refuse(2), 0x1011, -1), e => S.errorText(e) === 'the watt protection is under the power in watts');
+  await assert.rejects(st.set(refuse(0), 0x1010, 5), e => S.errorText(e) === 'bad value', 'no reason: the code\'s text');
+});
+
 test('a text row: set by SET_TEXT, refused past its length or on a row that isn\'t text (settings-move-9)', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();

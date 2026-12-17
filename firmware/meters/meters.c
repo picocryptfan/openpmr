@@ -10,7 +10,7 @@ static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
       2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 } },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced) */
+      { METERS_LIMIT_X100, 0 }, 0 },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)

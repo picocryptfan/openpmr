@@ -112,6 +112,8 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
 float    txc_fmpl_meas_w(float fwd_w);
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* pwr-watts: one step toward target_w (the power setting's, Pmr171EepromCal_LoopTargetW); txc_fmpl_step is this at step x 20 / 25 */
+uint16_t txc_fmpl_step_w(uint16_t p, float target_w, float fwd_w, int fresh);
 /* fm-10m (issue #15): our guard on the stock's loop, which the glue calls. The stock's loop has no bound
  * but the meter: the meter's no-carrier value (0.01 W, meters_power_scaled) measures 0.14 W, over the 0.1 hold,
  * so a carrier the meter can't see counts as under target and P climbs to 100, the band's full level, at
@@ -127,6 +129,10 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh);
  * (RadioManagement_PowerStep: lower when calibration or the AM limit holds the drive down), the lower of the two.
  * txc_fmpl_next(p, s, ...) is txc_fmpl_held(p, s, s, ...). */
 uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd_w, int fresh);
+/* fix-66-2 (review-protect finding 1): the watts target under the cap, never without it: txc_fmpl_step_w toward
+ * target_w, held to txc_fmpl_cap(cap_step). In steps the glue passes the step set's target and the lower of the
+ * step set and the step in effect, which is txc_fmpl_held; with power in watts, pwrtab_loop_cap_step's. */
+uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd_w, int fresh);
 /* The CW carrier offset added to the BK4819's TX frequency, 0x080454a8(1) (CW only, 0 otherwise): in the
  * SHIFT modes (cw_offset_mode 6-8) + the sidetone (750 Hz in tune), negated in CW-L; 0 in modes 0-5. Times
  * q as txc_si_offset (-1 on a mirrored exciter, the model of tx-review-5; the stock's sign on a plain one). */

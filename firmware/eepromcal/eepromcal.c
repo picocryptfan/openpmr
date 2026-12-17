@@ -607,6 +607,22 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
+typedef struct { uint8_t model, variant, band_index; float scale; } drive_cap_t;
+static const drive_cap_t drive_caps[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_BI_80M, EEPROMCAL_CAP_80M },   /* cap-80m: about 20 W at step 25 in the strongest mode */
+};
+
+float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)
+{
+    float c = 1.0f;
+    for (size_t i = 0; i < sizeof drive_caps / sizeof drive_caps[0]; i++)
+        if (drive_caps[i].model == model && drive_caps[i].band_index == band_index
+                && (drive_caps[i].variant == EEPROMCAL_ANY_VARIANT || drive_caps[i].variant == variant)
+                && drive_caps[i].scale >= 0.0f && drive_caps[i].scale < c)   /* a NaN or negative entry: no cap */
+            c = drive_caps[i].scale;
+    return c;
+}
+
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
@@ -630,7 +646,7 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
         const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);   /* the stock's S, never above the step's */
         v = (float)t->b[band_index][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
     }
-    *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+    *f = (v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v) * eepromcal_drive_cap(model, variant, band_index);   /* cap-80m */
     return 1;
 }
 

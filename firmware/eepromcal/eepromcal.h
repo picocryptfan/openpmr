@@ -301,12 +301,26 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
 /* 1 and *f from the rule above with s our step 1-25 (A 2: row / 100 x 0.55 x step / 25, the step
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
- * or past 25, a band index with no slot, or the slot's value not loaded. */
+ * or past 25, a band index with no slot, or the slot's value not loaded. The factor is then
+ * scaled by eepromcal_drive_cap (cap-80m). */
 /* tx-vu-4: the power factor after a move while keyed: never above what a key-up at the new frequency
  * gets. ret and at_new are the HF rule's answer there (1 with its factor, -1 not known: 0, no drive;
  * 0 not that rule: keyed as it is); the lower of keyed and at_new, never raised. */
 float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
+/* cap-80m: the per-band drive cap, keyed by the model id and board variant as the filters' tables are:
+ * eepromcal_hfp_factor's answer, after its 0.55 ceiling, times this scale, on every mode and step. 1 (no
+ * cap) for every band, model and variant not in the table; never above 1 and never below 0, so the cap
+ * can only lower the drive. The PMR-171's one entry: band index 1, the 80 m slot of every plan (in the
+ * ALL plan that slot runs 3.5-5.3515 MHz), sized for the strongest mode: sqrt(20 / 27) x 0.875 / 1.037.
+ * Step 25 gave 27 W on 80 m FM (docs/reports/power-run-16dec.md); SSB, the digital modes and TUNE peak
+ * at 1.037 against FM's 0.875 at the ALC knee (docs/reports/tx-power-b.md, +1.48 dB), so about 20 W
+ * there and about 14 W on FM, taking power as the square of the drive (an assumption, not measured: the
+ * radio rows in docs/reports/cap-80m.md check it). Held until photos show this unit's HF finals (the
+ * owner, 16 Dec 2026; docs/reports/pa-safety.md). */
+#define EEPROMCAL_BI_80M      1u
+#define EEPROMCAL_CAP_80M     0.7262f   /* sqrt(20 / 27) x 0.875 / 1.037 = 0.72621 (fix-cap-80m) */
+float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index);
 
 #endif

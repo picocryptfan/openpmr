@@ -42,22 +42,20 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
 static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
-        {"Watt limit", UK_SET_WATT_ON, 672, 0, 1, 1}, {"HF limit", UK_SET_WATT_HF, 673, 1, 50, 21},
-        {"VHF/UHF limit", UK_SET_WATT_VU, 674, 1, 50, 6}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},
+        {"Watt protection", UK_SET_WATT, 673, 1, 50, 21}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
         {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
-    CHECK(pp != NULL && pp->nrows == 6 && pp->row[0].src == UK_SRC_PWR);
-    for (unsigned i = 0; pp != NULL && i < 5; i++) {
+    CHECK(pp != NULL && pp->nrows == 4 && pp->row[0].src == UK_SRC_PWR);
+    for (unsigned i = 0; pp != NULL && i < 3; i++) {
         const uk_row_t *r = &pp->row[i + 1];
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
               && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
     }
     char t[24];
-    uk_row_text(&pp->row[1], 1, t, sizeof t); CHECK(strcmp(t, "on") == 0);
-    uk_row_text(&pp->row[2], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
-    uk_row_text(&pp->row[4], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
-    uk_row_text(&pp->row[5], 0, t, sizeof t); CHECK(strcmp(t, "25") == 0);
-    uk_row_text(&pp->row[5], 25, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
+    uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
+    uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
+    uk_row_text(&pp->row[3], 0, t, sizeof t); CHECK(strcmp(t, "25") == 0);
+    uk_row_text(&pp->row[3], 25, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
     CHECK(strlen(UK_NOTE_TX) <= 36 && strlen(UK_NOTE_MUTE) <= 36 && strlen(UK_NOTE_BOTH) <= 36);   /* the line's longest message: 36 */
 
     uk_state_t s;
@@ -534,7 +532,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 6, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_PA, UK_PA, 4, UK_PA, 0 },    { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
@@ -665,7 +663,7 @@ static void test_panels(void)
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
-        CHECK(pp != NULL && pp->nrows == 6 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+        CHECK(pp != NULL && pp->nrows == 4 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
               && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 25 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);

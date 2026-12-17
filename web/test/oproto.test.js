@@ -247,7 +247,7 @@ test('TX_STATE decodes and the TX panel shows it (power-limit)', () => {
   assert.equal(rows.Supply, '13.80 V');
   assert.equal(rows['Watt limit'], '6 W');
   assert.equal(Object.fromEntries(O.txStateRows({ ...f, pins: 0, pa_temp_x10: -32768, watt_limit: 0 })).Pins, 'not set up');
-  assert.equal(Object.fromEntries(O.txStateRows({ ...f, watt_limit: 0 }))['Watt limit'], 'off');
+  assert.equal(Object.fromEntries(O.txStateRows({ ...f, watt_limit: 0 }))['Watt limit'], 'not known'); // watt-protect: always on, 0 is no model row, never off
 });
 
 test('TX check refusals past the policy list have texts (tx-indicator)', () => {
@@ -256,7 +256,7 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
   assert.equal(O.TX_CHECKS_MORE[45], 'TX values not known');     // 32 + TXPR_TX_NOT_KNOWN
   assert.equal(O.TX_CHECKS_MORE[46], 'TX path not known here');  // 32 + TXPR_TX_PATH_UNKNOWN
-  assert.equal(O.TX_CHECKS_MORE[47], 'over the watt limit: lower the power or turn the watt limit off'); // 32 + TXPR_WATT_HIGH (power-limit)
+  assert.equal(O.TX_CHECKS_MORE[47], 'over the watt limit: lower the power or raise the watt limit'); // 32 + TXPR_WATT_HIGH (power-limit)
   assert.equal(O.TX_CHECKS_MORE[48], 'broadcast FM open');
   assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2

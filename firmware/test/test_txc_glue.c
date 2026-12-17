@@ -30,6 +30,10 @@ int Pmr171EepromCal_FmPaLevel(uint8_t band) { return fm_lvl[band]; }
 uint8_t RadioManagement_PowerStepSet(void) { return pwr_step; }
 static uint8_t pwr_now;   /* fm-10m: the step in effect, 0 none (then the step set, as radio_management.c) */
 uint8_t RadioManagement_PowerStep(void) { return pwr_now ? pwr_now : pwr_step; }
+static float w_target = -1.0f;   /* fix-66-2: power in watts' loop target, -1 steps (then step_w) */
+static uint8_t w_cap;            /* and the cap step pwrtab worked out, 0 steps (then step_cap) */
+float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
+uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
 static int if_ok = 1;
 static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
 int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
@@ -359,6 +363,35 @@ int main(void)
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
             Pmr171TxCarrier_Abort(rx_tune);
         }
+        /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see
+         * the carrier climbs P to the cap of the step worked out for the watts, never to the band's full level */
+        static const struct { float w; uint8_t cap, set; } wc[3] = { { 2.0f, 3, 1 }, { 2.0f, 3, 25 }, { 20.0f, 10, 25 } };
+        for (unsigned k = 0; k < 3u; k++)
+        {
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+            ts.dmod_mode = DEMOD_FM;
+            ts.tune = 0;
+            var_a = 2;
+            var_b = 6;
+            pwr_step = wc[k].set;
+            pwr_now = 0;
+            w_target = wc[k].w;
+            w_cap = wc[k].cap;
+            nev = 0;
+            const int key = Pmr171TxCarrier_Key(28500000u);
+            unsigned over = 0;
+            for (unsigned i = 0; i < 200u; i++)
+            {
+                Pmr171TxCarrier_Reading(0.01f);
+                over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
+            }
+            CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
+                  "FM 28.5 MHz, %.0f W set (cap step %u, step set %u), meter blind: key %d, P %u (cap %u), %u over",
+                  (double)wc[k].w, wc[k].cap, wc[k].set, key, txc_fmpl_p, txc_fmpl_cap(wc[k].cap), over);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+        w_target = -1.0f;
+        w_cap = 0;
         pwr_step = 5;
         pwr_now = 0;
         var_a = 1;

@@ -23,11 +23,17 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 int32_t Pmr171UiApps_RowGet(unsigned row);
 void Pmr171UiApps_RowSet(unsigned row, int32_t v);
 int Pmr171UiApps_RowSetLink(unsigned row, int32_t v);
+/* fix-66-4 (Q10): the last RowSetLink's reason, taken (cleared): 1 power in watts over the watt protection,
+ * 2 the watt protection under the power, else 0; *note (may be NULL) its words. ERROR 3's detail on the link. */
+uint8_t Pmr171UiApps_LinkWhy(const char **note);
 unsigned Pmr171UiApps_AboutOffset(void);   /* panel simulator only: About's picked value, characters shifted left as drawn */
 unsigned Pmr171UiApps_AboutHidden(void);   /* panel simulator only: its characters cut off at the start (0: fits) */
 const char *Pmr171UiApps_SetSelLabel(void);   /* panel simulator only (PMR171_PANELSIM) */
 /* The link's SET_TEXT on a text row: 0, 7 (busy) or 3 (refused). */
 int Pmr171UiApps_TextSetLink(unsigned row, const char *t);
+/* #66 round 7: Save point from a link, as the page runs it: 0 stored or nothing changed, 7 (busy: TX on or asked
+ * for) or 3 (no table, watts not set); *msg its words. */
+int Pmr171UiApps_PointSaveLink(const char **msg);
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */

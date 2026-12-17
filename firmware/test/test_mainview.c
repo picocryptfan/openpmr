@@ -93,6 +93,7 @@ int main(void)
     CHECK(strcmp(mv_fmt_pa(0, 500, b), "PA L 0.5 W") == 0 && strcmp(mv_fmt_pa(0, 50, b), "PA L 50 mW") == 0);
     CHECK(strcmp(mv_fmt_pa(1, 2500, b), "PA H 2.5 W") == 0 && strcmp(mv_fmt_pa(0, 20000, b), "PA L 20 W") == 0);
     CHECK(strcmp(mv_fmt_pstep(1, 20, 20, b), "PA H 20") == 0 && strcmp(mv_fmt_pstep(0, 1, 1, b), "PA L 1") == 0);   /* power-steps */
+    CHECK(strcmp(mv_fmt_unmeasured(25, b), "STEP 25, NOT MEASURED") == 0 && strcmp(mv_fmt_unmeasured(1, b), "STEP 1, NOT MEASURED") == 0);   /* pwr-watts Q2 */
     CHECK(strcmp(mv_fmt_pstep(0, 10, 15, b), "PA L 10 (15)") == 0 && strcmp(mv_fmt_pstep(0, 7, 0, b), "PA L 7") == 0);
     CHECK(strcmp(mv_fmt_freq(7074000, b), " 7.074.000") == 0);
     CHECK(strcmp(mv_fmt_freq(145500123, b), "145.500.123") == 0);   /* vhf-ui: the 1 Hz digit from 100 MHz up */

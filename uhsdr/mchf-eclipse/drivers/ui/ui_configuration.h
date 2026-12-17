@@ -723,9 +723,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TZ                            669     // PMR-171 SET: time zone, quarter hours from UTC, -48 to 56, default 0 (UTC)
 #define EEPROM_PMR171_METER                         670     // PMR-171 main view: the meter choice, 0 S units (default), 1 dBm, 2 supply
 #define EEPROM_PMR171_MODEL_ASK                     671     // PMR-171 owner-asks: the model question's answer, rfp_board.h RFP_ASK_* 0-3, default 0 (not asked)
-#define EEPROM_PMR171_WATT_ON                       672     // PMR-171 TX protection: the watt limit on (1, default) or off (power-limit)
-#define EEPROM_PMR171_WATT_HF                       673     // PMR-171 TX protection: the HF watt limit, 1-50 W, default 21
-#define EEPROM_PMR171_WATT_VU                       674     // PMR-171 TX protection: the VHF/UHF watt limit, 1-50 W, default 6
+#define EEPROM_PMR171_WATT                          673     // PMR-171 TX protection: the watt protection, every band, 1-50 W, default 21 (watt-protect: the old HF limit's id, its value kept; 672 and 674 retired, never reuse)
 #define EEPROM_PMR171_ACL_MODE                      675     // PMR-171 A-CALL: 0 CW (default), 1 RTTY, 2 PSK31
 #define EEPROM_PMR171_ACL_COUNT                     676     // PMR-171 A-CALL: sends per press, 1-99, default 1 (the stock's stored id 492)
 #define EEPROM_PMR171_ACL_DELAY                     677     // PMR-171 A-CALL: seconds between sends, 1-60, default 3 (the stock's stored id 493)
@@ -750,7 +748,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
-#define EEPROM_FIRST_UNUSED                         964		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_PWR_W                         964     // PMR-171 pwr-watts: the power setting in watts, 0.1 W, 0 steps (off), 10-500
+#define EEPROM_FIRST_UNUSED                         965		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

@@ -104,7 +104,7 @@
       return this.items;
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
-    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s)); }
+    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s), setWhy); }
     // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
     // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
     // a second step within 15 s runs it. Null when not confirmed.
@@ -114,7 +114,7 @@
       if (!(await confirm(i.value.text))) return null;
       return this.step(session, item, 1);
     }
-    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s), setWhy); }
     setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
     // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
     groups() { const u = this.uhsdr(); return this.items.filter(i => i.kind === 0 && (i.parent === 0 || (u && i.parent === u)) && i.item !== u && !this.tableGroup(i)); }
@@ -163,7 +163,10 @@
       return r;
     }
   }
-  function errorText(e) { return e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
+  // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
+  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
+  function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
+  function errorText(e) { return e && e.why ? e.why : e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
 
   const C = root.OprotoChan || require('./channels.js');
   // A settings backup, or the channel backup with the settings beside its channels.
