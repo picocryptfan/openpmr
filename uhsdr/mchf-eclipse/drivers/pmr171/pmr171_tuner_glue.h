@@ -47,7 +47,10 @@ int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
 void        Pmr171Tuner_LoadMatches(void);
 /* tuner-memory: clear one slot or all (-1); 0 refused (TX, a tune, no tuner) */
 int         Pmr171Tuner_ClearMemory(int slot);
-/* slot k's match: 0 empty; hz 0 for a carried-over match (anywhere on its band) */
-int         Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask);
+/* tuner-link-mem: the same clear with its reason, tuner.h's TUN_CLR_* (0 cleared, 1 TX, 2 a tune, 3 no tuner) */
+int         Pmr171Tuner_ClearWhy(int slot);
+/* slot k's match as the link lists it (oproto.h): 0 empty (all 0); hz 0 for a carried-over match */
+struct oproto_tuner_slot;
+int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s);
 
 #endif

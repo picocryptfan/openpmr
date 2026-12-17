@@ -58,6 +58,7 @@ enum oproto_type {
     OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
+    OP_TUNER_MEM = 0xA7, OP_TUNER_MEM_CLEAR = 0xAF,   /* tuner-link-mem */
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
@@ -127,6 +128,20 @@ enum oproto_sat_state { OPROTO_SAT_OFF = 0, OPROTO_SAT_TRACK = 1, OPROTO_SAT_HEL
 #define OPROTO_SAT_STATE_MAX    7u
 enum oproto_sat_src { OPROTO_SAT_SRC_NONE = 0, OPROTO_SAT_SRC_GPS = 1, OPROTO_SAT_SRC_APP = 2 };
 
+/* The tuner memory (tuner-link-mem, cap bit 23). TUNER_MEM (0xA7) asks (empty) or gives u8 n (24), then per slot
+   u8 flags (OPROTO_TUNER_MEM_*), u8 band (0-11), u8 side, u8 inductor bits, u8 capacitor bits, u32 Hz (0 carried
+   over: anywhere on its band), u16 SWR x100 it was stored at; an empty slot all 0. TUNER_MEM_CLEAR (0xAF, control)
+   u8 slot (0-23) or OPROTO_TUNER_MEM_ALL: answered with TUNER_MEM, or ERROR 7 with the reason as detail
+   (OPROTO_TUNER_CLR_*; tuner.h's TUN_CLR_*) */
+#define OPROTO_TUNER_MEM_SLOTS  24u
+#define OPROTO_TUNER_MEM_ALL    0xFFu
+#define OPROTO_TUNER_MEM_ROW    11u
+#define OPROTO_TUNER_MEM_STORED 0x01u
+#define OPROTO_TUNER_MEM_CARRIED 0x02u
+#define OPROTO_TUNER_CLR_TX     1u
+#define OPROTO_TUNER_CLR_TUNING 2u
+#define OPROTO_TUNER_CLR_NONE   3u
+struct oproto_tuner_slot { uint8_t flags, band, side, l_mask, c_mask; uint32_t hz; uint16_t swr_x100; };
 enum oproto_err {
     OPE_OK = 0, OPE_UNKNOWN_TYPE = 1, OPE_BAD_LENGTH = 2, OPE_BAD_VALUE = 3, OPE_LISTEN_ONLY = 4,
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
@@ -299,6 +314,8 @@ struct oproto_msg {
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
+        struct { bool ask; uint8_t n; struct oproto_tuner_slot slot[OPROTO_TUNER_MEM_SLOTS]; } tuner_mem;   /* TUNER_MEM (ask: a client's) */
+        struct { uint8_t slot; } tuner_mem_clear;   /* TUNER_MEM_CLEAR */
         struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
         struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
                  uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */

@@ -242,8 +242,10 @@ def vectors_text():
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, f in SPECS_15]
+    lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
+                          "fields": _to_json(f)}) for n, t, s, _, f in SPECS_16]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15]
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16]
     return ('{"protocol": "1.5", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
@@ -257,7 +259,7 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
@@ -276,7 +278,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -646,6 +648,54 @@ def test_one_version():
     assert tuple(map(int, doc.groups())) == want, "docs/protocol.md"
     assert (int(c[0].group(1)), int(c[1].group(1))) == want, "oproto.h"
     assert tuple(map(int, js.groups())) == want, "web/oproto.js"
+
+
+# tuner-link-mem (1.6): TUNER_MEM 0xA7 (an ask, and the radio's 24 slots of 11 bytes) and TUNER_MEM_CLEAR 0xAF; a refused clear is ERROR 7 with the reason as detail.
+# Frames checked by the C test and the web test through vectors.json (the web reads the list as raw bytes, tuner-mem-ui.js listParse).
+_TM0 = {'flags': 0, 'band': 0, 'side': 0, 'l_mask': 0, 'c_mask': 0, 'hz': 0, 'swr_x100': 0}
+SPECS_16 = [
+    ('tuner_mem_ask', T.TUNER_MEM, 70, 'c35a0000a7462b28', {'ask': True}),
+    ('tuner_mem', T.TUNER_MEM, 0, 'c35a0901a70018010500152ac0acd80076000303010431000000008e000100007f01903a1c00af' + '00' * 232 + 'e5e7',
+     {'ask': False, 'slots': [{'flags': 1, 'band': 5, 'side': 0, 'l_mask': 21, 'c_mask': 42, 'hz': 14200000, 'swr_x100': 118},
+                              {'flags': 3, 'band': 3, 'side': 1, 'l_mask': 4, 'c_mask': 49, 'hz': 0, 'swr_x100': 142},
+                              {'flags': 1, 'band': 0, 'side': 0, 'l_mask': 127, 'c_mask': 1, 'hz': 1850000, 'swr_x100': 175}] + [_TM0] * 21}),
+    ('tuner_mem_clear', T.TUNER_MEM_CLEAR, 71, 'c35a0100af4702e99e', {'slot': 2}),
+    ('tuner_mem_clear_all', T.TUNER_MEM_CLEAR, 72, 'c35a0100af48ff65b0', {'slot': 255}),
+    ('error_tuner_clear_tuning', T.ERROR, 73, 'c35a0400064907af4902305d', {'code': 7, 'about_type': 175, 'about_seq': 73, 'detail': 2}),
+]
+_TMROW = lambda fl=0, band=0: struct.pack("<BBBBBIH", fl, band, 0, 0, 0, 0, 0)
+BAD_PAYLOAD_16 = [
+    ("tuner_mem_25_slots", "bad_value", T.TUNER_MEM, bytes((25,)) + _TMROW() * 25),
+    ("tuner_mem_short", "bad_length", T.TUNER_MEM, bytes((2,)) + (_TMROW() * 2)[:-1]),
+    ("tuner_mem_long", "bad_length", T.TUNER_MEM, bytes((1,)) + _TMROW() + b"\x00"),
+    ("tuner_mem_flags", "bad_value", T.TUNER_MEM, bytes((1,)) + _TMROW(4)),
+    ("tuner_mem_band", "bad_value", T.TUNER_MEM, bytes((1,)) + _TMROW(1, 12)),
+    ("tuner_mem_clear_24", "bad_value", T.TUNER_MEM_CLEAR, b"\x18"),
+    ("tuner_mem_clear_empty", "bad_length", T.TUNER_MEM_CLEAR, b""),
+]
+
+
+def test_tuner_mem():
+    for n, t, s, hexframe, f in SPECS_16:
+        assert encode(t, s, f).hex() == hexframe, n
+        got = Decoder().feed(bytes.fromhex(hexframe))
+        assert len(got) == 1 and got[0][:2] == (int(t), s), n
+        assert decode_payload(t, got[0][2]) == f, n
+    assert (T.TUNER_MEM, T.TUNER_MEM_CLEAR) == (0xA7, 0xAF)
+    assert needs_control(T.TUNER_MEM_CLEAR, {}) and not needs_control(T.TUNER_MEM, {"ask": True})
+    assert len(encode_payload(T.TUNER_MEM, {"ask": False, "slots": [_TM0] * 24})) == 1 + 24 * 11
+    for t, f in ((T.TUNER_MEM, {"slots": [_TM0] * 25}), (T.TUNER_MEM, {"slots": [dict(_TM0, flags=4)]}),
+                 (T.TUNER_MEM, {"slots": [dict(_TM0, flags=1, band=12)]})):
+        with pytest.raises(OprotoError) as e:
+            encode_payload(t, f)
+        assert e.value.code == Err.BAD_VALUE
+    # ERROR 7's reasons, the detail of a refused clear (docs/protocol.md 0xAF)
+    from pmr171.oproto import tuner_clear_why
+    assert [tuner_clear_why(d) for d in (1, 2, 3)] == ["the radio is transmitting", "a tune is running or starting", "no tuner"]
+    assert tuner_clear_why(0) == "busy" == tuner_clear_why(9)
+    for d in (1, 2, 3):
+        e = decode_payload(T.ERROR, encode_payload(T.ERROR, {"code": Err.BUSY, "about_type": T.TUNER_MEM_CLEAR, "about_seq": 5, "detail": d}))
+        assert (e["code"], e["about_type"], e["detail"]) == (7, 0xAF, d)
 
 
 if __name__ == "__main__":

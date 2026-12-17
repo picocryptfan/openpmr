@@ -746,6 +746,44 @@ static void t_tuner_state(void)
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }
 
+/* tuner-link-mem: TUNER_MEM and TUNER_MEM_CLEAR */
+static void t_tuner_mem(void)
+{
+    static uint8_t b[OPROTO_PAYLOAD_MAX];
+    static struct oproto_msg m, d;
+    int k;
+    m.type = OP_TUNER_MEM; m.u.tuner_mem.ask = true;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 0 && oproto_msg_decode(OP_TUNER_MEM, b, 0, &d) == OPE_OK && d.u.tuner_mem.ask,
+          "tuner mem: an ask is empty");
+    memset(&m, 0, sizeof m); m.type = OP_TUNER_MEM; m.u.tuner_mem.n = OPROTO_TUNER_MEM_SLOTS;
+    m.u.tuner_mem.slot[3] = (struct oproto_tuner_slot){ OPROTO_TUNER_MEM_STORED, 5, 1, 0x05, 0x06, 14100000u, 130u };
+    m.u.tuner_mem.slot[20] = (struct oproto_tuner_slot){ OPROTO_TUNER_MEM_STORED | OPROTO_TUNER_MEM_CARRIED, 1, 0, 3, 4, 0, 120u };
+    k = oproto_msg_encode(&m, b, sizeof b);
+    const uint8_t *s = b + 1 + 3 * OPROTO_TUNER_MEM_ROW;
+    CHECK(k == 1 + 24 * 11 && b[0] == 24 && s[0] == 1 && s[1] == 5 && s[2] == 1 && s[3] == 0x05 && s[4] == 0x06
+          && s[5] == 0x20 && s[6] == 0x26 && s[7] == 0xD7 && s[8] == 0x00 && s[9] == 130 && s[10] == 0 && b[1] == 0, "tuner mem: the bytes");
+    CHECK(oproto_msg_decode(OP_TUNER_MEM, b, (size_t)k, &d) == OPE_OK && !d.u.tuner_mem.ask && d.u.tuner_mem.n == 24
+          && d.u.tuner_mem.slot[3].hz == 14100000u && d.u.tuner_mem.slot[3].swr_x100 == 130u && d.u.tuner_mem.slot[3].c_mask == 0x06
+          && d.u.tuner_mem.slot[20].flags == 3 && d.u.tuner_mem.slot[20].hz == 0 && d.u.tuner_mem.slot[0].flags == 0, "tuner mem round trip");
+    CHECK(oproto_msg_decode(OP_TUNER_MEM, b, (size_t)k - 1u, &d) == OPE_BAD_LENGTH, "tuner mem short");
+    CHECK(oproto_msg_encode(&m, b, 100) < 0, "tuner mem: no room");
+    k = oproto_msg_encode(&m, b, sizeof b);
+    b[1 + 3 * OPROTO_TUNER_MEM_ROW] = 4; CHECK(oproto_msg_decode(OP_TUNER_MEM, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner mem flags 4");
+    b[1 + 3 * OPROTO_TUNER_MEM_ROW] = 1; b[2 + 3 * OPROTO_TUNER_MEM_ROW] = 12;
+    CHECK(oproto_msg_decode(OP_TUNER_MEM, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner mem band 12");
+    b[0] = 25; CHECK(oproto_msg_decode(OP_TUNER_MEM, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner mem 25 slots");
+    memset(&m, 0, sizeof m); m.type = OP_TUNER_MEM_CLEAR; m.u.tuner_mem_clear.slot = OPROTO_TUNER_MEM_ALL;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 1 && b[0] == 0xFF && oproto_msg_decode(OP_TUNER_MEM_CLEAR, b, 1, &d) == OPE_OK && d.u.tuner_mem_clear.slot == 0xFF,
+          "tuner mem clear all");
+    b[0] = 23; CHECK(oproto_msg_decode(OP_TUNER_MEM_CLEAR, b, 1, &d) == OPE_OK && d.u.tuner_mem_clear.slot == 23, "tuner mem clear 23");
+    b[0] = 24; CHECK(oproto_msg_decode(OP_TUNER_MEM_CLEAR, b, 1, &d) == OPE_BAD_VALUE, "tuner mem clear 24");
+    CHECK(oproto_msg_decode(OP_TUNER_MEM_CLEAR, b, 2, &d) == OPE_BAD_LENGTH, "tuner mem clear long");
+    CHECK(oproto_type_from(OP_TUNER_MEM) == 3 && oproto_type_from(OP_TUNER_MEM_CLEAR) == 1 && oproto_needs_control(&m),
+          "tuner mem: sides, a clear needs control");
+    m.type = OP_TUNER_MEM; m.u.tuner_mem.ask = true; CHECK(!oproto_needs_control(&m), "tuner mem: a list needs none");
+}
+
 static void t_sat(void)
 {
     static uint8_t b[OPROTO_PAYLOAD_MAX];
@@ -1303,6 +1341,7 @@ int main(void)
     t_crypt_state();
     t_time_set();
     t_tuner_state();
+    t_tuner_mem();
     t_noise_state();
     t_sat();
     t_vectors();

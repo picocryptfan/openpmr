@@ -1001,6 +1001,24 @@ _Bool tun_mem_clear(tun_t *t, int slot)
     return 1;
 }
 
+_Bool tun_mem_row(const tun_t *t, unsigned k, tun_mem_row_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (!t->lay || k >= TUN_MEM_N || !t->mem[k].stored) return 0;
+    const tun_match_t *m = &t->mem[k];
+    r->flags = (uint8_t)(TUN_ROW_STORED | (m->pos == TUN_POS_ANY ? TUN_ROW_CARRIED : 0u));
+    r->band = m->band; r->side = m->side; r->l_mask = m->l_mask; r->c_mask = m->c_mask;
+    r->hz = tun_mem_hz(m); r->swr_x100 = m->swr_x100;
+    return 1;
+}
+
+int tun_mem_clear_why(tun_t *t, int slot, _Bool keyed, _Bool tuning)
+{
+    if (keyed) return TUN_CLR_TX;
+    if (tuning || t->phase != P_IDLE) return TUN_CLR_TUNING;
+    return tun_mem_clear(t, slot) ? TUN_CLR_OK : TUN_CLR_NO_TUNER;
+}
+
 void tun_mem_encode(const tun_match_t *m, uint16_t v[3])
 {
     if (!m->stored || m->band >= TUN_BANDS) { v[0] = v[1] = v[2] = 0; return; }

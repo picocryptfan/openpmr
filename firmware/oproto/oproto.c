@@ -379,6 +379,19 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_SAT_CLEAR:
         w8(&w, m->u.sat_clear.slot);
         break;
+    case OP_TUNER_MEM:
+        if (m->u.tuner_mem.ask) break;
+        if (m->u.tuner_mem.n > OPROTO_TUNER_MEM_SLOTS) return -1;
+        w8(&w, m->u.tuner_mem.n);
+        for (uint8_t i = 0; i < m->u.tuner_mem.n; i++) {
+            const struct oproto_tuner_slot *s = &m->u.tuner_mem.slot[i];
+            w8(&w, s->flags); w8(&w, s->band); w8(&w, s->side); w8(&w, s->l_mask); w8(&w, s->c_mask);
+            w32(&w, s->hz); w16(&w, s->swr_x100);
+        }
+        break;
+    case OP_TUNER_MEM_CLEAR:
+        w8(&w, m->u.tuner_mem_clear.slot);
+        break;
     case OP_SAT_CTL:
         w8(&w, m->u.sat_ctl.action); w8(&w, m->u.sat_ctl.slot); w32(&w, m->u.sat_ctl.down_hz); w32(&w, m->u.sat_ctl.up_hz);
         w8(&w, m->u.sat_ctl.pos); w32(&w, (uint32_t)m->u.sat_ctl.lat_e7); w32(&w, (uint32_t)m->u.sat_ctl.lon_e7);
@@ -923,6 +936,25 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
         if (m->u.sat_clear.slot >= OPROTO_SAT_SLOTS && m->u.sat_clear.slot != OPROTO_SAT_ALL) return OPE_BAD_VALUE;
         break;
+    case OP_TUNER_MEM:
+        m->u.tuner_mem.ask = n == 0;
+        if (n == 0) break;
+        m->u.tuner_mem.n = r8(&r);
+        if (m->u.tuner_mem.n > OPROTO_TUNER_MEM_SLOTS) return OPE_BAD_VALUE;
+        if (n != 1u + (size_t)m->u.tuner_mem.n * OPROTO_TUNER_MEM_ROW) return OPE_BAD_LENGTH;
+        for (uint8_t i = 0; i < m->u.tuner_mem.n; i++) {
+            struct oproto_tuner_slot *s = &m->u.tuner_mem.slot[i];
+            s->flags = r8(&r); s->band = r8(&r); s->side = r8(&r); s->l_mask = r8(&r); s->c_mask = r8(&r);
+            s->hz = r32(&r); s->swr_x100 = r16(&r);
+            if (s->flags > (OPROTO_TUNER_MEM_STORED | OPROTO_TUNER_MEM_CARRIED)
+                || ((s->flags & OPROTO_TUNER_MEM_STORED) && s->band >= OPROTO_TUNER_BANDS)) return OPE_BAD_VALUE;
+        }
+        break;
+    case OP_TUNER_MEM_CLEAR:
+        m->u.tuner_mem_clear.slot = r8(&r);
+        if (r.bad || r.i != r.n) return OPE_BAD_LENGTH;
+        if (m->u.tuner_mem_clear.slot >= OPROTO_TUNER_MEM_SLOTS && m->u.tuner_mem_clear.slot != OPROTO_TUNER_MEM_ALL) return OPE_BAD_VALUE;
+        break;
     case OP_SAT_CTL:
         m->u.sat_ctl.action = r8(&r); m->u.sat_ctl.slot = r8(&r); m->u.sat_ctl.down_hz = r32(&r); m->u.sat_ctl.up_hz = r32(&r);
         m->u.sat_ctl.pos = r8(&r); m->u.sat_ctl.lat_e7 = (int32_t)r32(&r); m->u.sat_ctl.lon_e7 = (int32_t)r32(&r);
@@ -1195,7 +1227,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_MEM_CLEAR:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
@@ -1211,7 +1243,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CRYPT_STATE:
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST: case OP_SAT_LIST:
+    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM:
         return 3;
     default:
         return 0;
@@ -1226,7 +1258,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE: case OP_TUNER_MEM_CLEAR:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only */
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
